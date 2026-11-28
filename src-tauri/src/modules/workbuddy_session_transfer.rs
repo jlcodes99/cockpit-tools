@@ -256,10 +256,11 @@ fn transfer_local_pins(
     if columns.is_empty() {
         return Ok(0);
     }
+    // 官方 5.12+ 用 deleted_at = -1 表示未删除（旧版为 NULL），两者都要识别
     let sql = if columns.contains("transport") {
-        "SELECT id FROM sessions WHERE user_id = ?1 AND deleted_at IS NULL AND transport = 'local'"
+        "SELECT id FROM sessions WHERE user_id = ?1 AND (deleted_at IS NULL OR deleted_at = -1) AND transport = 'local'"
     } else {
-        "SELECT id FROM sessions WHERE user_id = ?1 AND deleted_at IS NULL"
+        "SELECT id FROM sessions WHERE user_id = ?1 AND (deleted_at IS NULL OR deleted_at = -1)"
     };
     let local_ids = connection
         .prepare(sql)
@@ -407,14 +408,40 @@ fn remap_workbuddy_database_user_id(
         return Ok(0);
     }
 
-    let update_count: usize = connection
+    // WorkBuddy 5.12+ 把「工作空间」存到 spaces 表（按 user_id 过滤），
+    // sessions.space_id 关联到它。只 remap sessions 会让切号后客户端按新 uid
+    // 查不到原账号创建的空间（表现为「会话还在、工作空间不见了」）。
+    // 两张表必须一起 remap；deleted_at = -1 是官方的「未删除」哨兵值。
+    let table_exists = |name: &str| -> Result<bool, String> {
+        connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                [name],
+                |row| row.get(0),
+            )
+            .map_err(|error| format!("检查 WorkBuddy 数据库结构失败: {error}"))
+    };
+    let has_spaces = table_exists("spaces")?;
+
+    let session_updates: usize = connection
         .query_row(
-            "SELECT COUNT(*) FROM sessions WHERE user_id != ?1 AND deleted_at IS NULL",
+            "SELECT COUNT(*) FROM sessions WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
             [target_uid],
             |row| row.get(0),
         )
         .map_err(|error| format!("读取 WorkBuddy 会话索引失败: {}", error))?;
-    if update_count == 0 {
+    let space_updates: usize = if has_spaces {
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM spaces WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
+                [target_uid],
+                |row| row.get(0),
+            )
+            .map_err(|error| format!("读取 WorkBuddy 工作空间索引失败: {}", error))?
+    } else {
+        0
+    };
+    if session_updates == 0 && space_updates == 0 {
         return Ok(0);
     }
 
@@ -432,14 +459,28 @@ fn remap_workbuddy_database_user_id(
         .map_err(|error| format!("开启 WorkBuddy 会话数据库事务失败: {}", error))?;
     let changed = transaction
         .execute(
-            "UPDATE sessions SET user_id = ?1 WHERE user_id != ?1 AND deleted_at IS NULL",
+            "UPDATE sessions SET user_id = ?1 WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
             [target_uid],
         )
         .map_err(|error| format!("更新 WorkBuddy 会话 user_id 失败: {}", error))?;
+    let space_changed = if has_spaces {
+        transaction
+            .execute(
+                "UPDATE spaces SET user_id = ?1 WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
+                [target_uid],
+            )
+            .map_err(|error| format!("更新 WorkBuddy 工作空间 user_id 失败: {}", error))?
+    } else {
+        0
+    };
     transaction
         .commit()
         .map_err(|error| format!("提交 WorkBuddy 会话数据库事务失败: {}", error))?;
-    Ok(changed)
+    logger::log_info(&format!(
+        "[WorkBuddy Session Transfer] 数据库 user_id 重映射: sessions={}, spaces={}, target_uid={}",
+        changed, space_changed, target_uid
+    ));
+    Ok(changed + space_changed)
 }
 
 fn backup_sqlite_database(db_path: &Path, backup_root: &Path) -> Result<(), String> {
@@ -585,6 +626,43 @@ mod tests {
         assert_eq!(active_non_target, 0);
         assert_eq!(deleted_user, "source");
         assert!(temp.0.join("backup/workbuddy.db").is_file());
+    }
+
+    #[test]
+    fn remaps_spaces_alongside_sessions_in_512_schema() {
+        let temp = TestDir::new();
+        let db_path = temp.0.join("workbuddy.db");
+        {
+            let connection = Connection::open(&db_path).unwrap();
+            connection.execute_batch(
+                "CREATE TABLE sessions (id TEXT, cwd TEXT, user_id TEXT, deleted_at INTEGER);
+                CREATE TABLE spaces (id TEXT, user_id TEXT, deleted_at INTEGER);
+                INSERT INTO sessions VALUES ('s1', '/', 'source', -1);
+                INSERT INTO sessions VALUES ('s2', '/', 'target', -1);
+                INSERT INTO spaces VALUES ('sp1', 'source', -1);
+                INSERT INTO spaces VALUES ('sp2', 'source', 3);
+                INSERT INTO spaces VALUES ('sp3', 'target', -1);",
+            )
+            .unwrap();
+        }
+        let changed =
+            remap_workbuddy_database_user_id(&db_path, "target", &temp.0.join("backup")).unwrap();
+        // 1 个活动 session + 1 个活动 space（deleted_at = -1）；已删除的 space 与
+        // 已属于 target 的记录都不应计入
+        assert_eq!(changed, 2);
+        let connection = Connection::open(&db_path).unwrap();
+        let active_non_target: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM spaces WHERE user_id != 'target' AND (deleted_at IS NULL OR deleted_at = -1)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(active_non_target, 0);
+        let deleted_owner: String = connection
+            .query_row("SELECT user_id FROM spaces WHERE id = 'sp2'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(deleted_owner, "source", "deleted spaces must stay untouched");
     }
 
     #[test]
