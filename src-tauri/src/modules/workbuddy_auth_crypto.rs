@@ -163,11 +163,51 @@ fn key_state(international: bool) -> &'static (Mutex<KeyState>, Condvar) {
     if international { &INTERNATIONAL_KEY_STATE } else { &KEY_STATE }
 }
 
+/// WorkBuddy 5.12+ 的根 `WorkBuddy.exe` 只是启动器（bootstrap），
+/// 不再响应 `ELECTRON_RUN_AS_NODE=1 -e`；真正带原生 storage binding 的
+/// Electron 主程序位于 `versions/<version>/WorkBuddy-app.exe`（Windows）。
+/// 从启动器路径推导该程序；找不到时保留原路径（旧版单文件布局仍可用）。
+fn official_node_executable(launcher: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let parent = match launcher.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => return launcher.to_path_buf(),
+        };
+        let versions = parent.join("versions");
+        let mut best: Option<(Vec<u32>, std::path::PathBuf)> = None;
+        if let Ok(entries) = std::fs::read_dir(&versions) {
+            for entry in entries.flatten() {
+                let Ok(kind) = entry.file_type() else { continue };
+                if !kind.is_dir() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.is_empty() || name.split('.').any(|part| part.parse::<u32>().is_err()) {
+                    continue;
+                }
+                let parsed: Vec<u32> = name.split('.').map(|part| part.parse::<u32>().unwrap_or(0)).collect();
+                let candidate = entry.path().join("WorkBuddy-app.exe");
+                if candidate.is_file() && best.as_ref().is_none_or(|(current, _)| parsed > *current) {
+                    best = Some((parsed, candidate));
+                }
+            }
+        }
+        if let Some((_, executable)) = best {
+            return executable;
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = launcher;
+    launcher.to_path_buf()
+}
+
 fn load_official_key(international: bool) -> Result<OfficialKey, String> {
     let executable = if international {
         super::workbuddy_ai_account::resolve_executable()?
     } else {
-        super::process::resolve_workbuddy_launch_path()?
+        let launcher = super::process::resolve_workbuddy_launch_path()?;
+        official_node_executable(&launcher)
     };
     let mut command = Command::new(executable);
     command
@@ -516,6 +556,48 @@ mod tests {
         wrapper.as_object_mut().unwrap().remove("scheme");
         wrapper["$wbEncrypted"] = json!(2);
         assert!(key.open(&wrapper).is_err());
+    }
+
+    #[test]
+    fn versioned_app_executable_is_preferred_over_launcher() {
+        #[cfg(target_os = "windows")]
+        {
+            use std::fs;
+            let root = std::env::temp_dir().join(format!(
+                "wb-official-node-test-{}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            let launcher = root.join("WorkBuddy.exe");
+            fs::create_dir_all(launcher.parent().unwrap()).unwrap();
+            fs::write(&launcher, b"launcher").unwrap();
+            let old = root.join("versions/5.11.0/WorkBuddy-app.exe");
+            let new = root.join("versions/5.12.1/WorkBuddy-app.exe");
+            for exe in [&old, &new] {
+                fs::create_dir_all(exe.parent().unwrap()).unwrap();
+                fs::write(exe, b"app").unwrap();
+            }
+            assert_eq!(official_node_executable(&launcher), new);
+            fs::remove_dir_all(&root).ok();
+        }
+    }
+
+    #[test]
+    fn launch_path_without_versions_is_kept_for_legacy_layout() {
+        #[cfg(target_os = "windows")]
+        {
+            use std::fs;
+            let root = std::env::temp_dir().join(format!(
+                "wb-official-node-legacy-{}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            let launcher = root.join("WorkBuddy.exe");
+            fs::create_dir_all(&root).unwrap();
+            fs::write(&launcher, b"launcher").unwrap();
+            assert_eq!(official_node_executable(&launcher), launcher);
+            fs::remove_dir_all(&root).ok();
+        }
     }
 
     #[test]
