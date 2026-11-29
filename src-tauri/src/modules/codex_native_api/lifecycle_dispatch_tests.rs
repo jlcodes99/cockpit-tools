@@ -357,3 +357,199 @@ async fn failure_feedback_marker_is_scoped_to_one_dispatch_and_never_serialized(
     tracker.mark_failure_cooldown_recorded("b");
     assert!(tracker.diagnostics.as_ref().unwrap().attempts.last().unwrap().failure_cooldown_recorded);
 }
+
+fn synthetic_unsent_failure() -> super::super::diagnostics::ConnectFailureMetadata {
+    super::super::diagnostics::ConnectFailureMetadata {
+        is_connect: true,
+        io_error_kind: Some(super::super::diagnostics::ConnectIoErrorKind::ConnectionRefused),
+        raw_os_error: Some(10061),
+        ..Default::default()
+    }
+}
+
+fn correlate_unsent(tracker: &mut RequestTracker) {
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("thread-id", "synthetic-thread".parse().unwrap());
+    headers.insert("session-id", "synthetic-session".parse().unwrap());
+    tracker.context("POST", "/v1/responses", &headers, true);
+    tracker.set_peer(Some("127.0.0.1".parse().unwrap()));
+    tracker.report.as_mut().unwrap().peer_ip = tracker.peer_ip;
+    tracker.payload("client_request", "http", &headers, "{\"input\":\"synthetic-private-body\"}");
+}
+
+async fn settle_unsent(activity: &Activity) {
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while activity.tasks.load(Ordering::SeqCst) != 0 {
+            tokio::task::yield_now().await;
+        }
+    }).await.expect("audit persistence finished");
+}
+
+#[tokio::test]
+async fn native_lifecycle_connection_diagnostics_preserve_zero_dispatch_audit_once() {
+    use super::super::diagnostics::ConnectionRecoveryStopReason as StopReason;
+    let (mut tracker, host, activity, _stop) = unsent_fixture();
+    correlate_unsent(&mut tracker);
+    for _ in 0..3 {
+        select_candidate(&mut tracker, "synthetic-secret-account");
+        tracker.begin_attempt("http");
+        assert!(tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+        assert!(!tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+    }
+    tracker.finish_connection_recovery(StopReason::FailureLimit);
+    assert_eq!(tracker.dispatch_count, 0);
+    assert!(tracker.upstream_account_ids().is_empty());
+    tracker.fail(&ServiceError::new(504, "network_recovery_exhausted", "Synthetic recovery ended")).await;
+    drop(tracker);
+    settle_unsent(&activity).await;
+    assert!(host.reports.lock().unwrap().is_empty());
+    assert!(host.contexts.lock().unwrap().is_empty());
+    assert!(host.quotas.lock().unwrap().is_empty());
+    let rejections = host.rejections.lock().unwrap();
+    assert_eq!(rejections.len(), 1);
+    assert!(rejections[0].usage.is_none());
+    assert!(rejections[0].account_id.is_empty());
+    let context = rejections[0].diagnostics.as_ref().unwrap();
+    assert_eq!(context.client_thread_id.as_deref(), Some("synthetic-thread"));
+    assert_eq!(context.client_session_id.as_deref(), Some("synthetic-session"));
+    assert!(context.attempts.is_empty());
+    assert!(context.payloads.is_empty());
+    let recovery = context.connection_recovery.as_ref().unwrap();
+    assert_eq!((recovery.total_attempts, recovery.dropped_attempts), (3, 0));
+    assert_eq!(recovery.stop_reason, Some(StopReason::FailureLimit));
+    assert!(recovery.finished_at_ms.is_some());
+    for (index, attempt) in recovery.attempts.iter().enumerate() {
+        assert_eq!(attempt.sequence, index as u32 + 1);
+        assert!(attempt.finished_at_ms >= attempt.started_at_ms);
+        assert_eq!(attempt.failure, synthetic_unsent_failure());
+    }
+    let encoded = serde_json::to_string(context).unwrap();
+    assert!(!encoded.contains("synthetic-private-body"));
+    assert!(!encoded.contains("synthetic-secret-account"));
+}
+
+#[tokio::test]
+async fn native_lifecycle_connection_diagnostics_cancel_and_stop_are_nonbillable() {
+    use super::super::diagnostics::ConnectionRecoveryStopReason as StopReason;
+    for stopping in [false, true] {
+        let (mut tracker, host, activity, stop) = unsent_fixture();
+        correlate_unsent(&mut tracker);
+        select_candidate(&mut tracker, "unsent");
+        tracker.begin_attempt("http");
+        assert!(tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+        if stopping { stop.send_replace(true); }
+        drop(tracker);
+        settle_unsent(&activity).await;
+        assert!(host.reports.lock().unwrap().is_empty());
+        assert!(host.contexts.lock().unwrap().is_empty());
+        let reports = host.rejections.lock().unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].status, if stopping { 503 } else { 499 });
+        assert_eq!(reports[0].diagnostics.as_ref().unwrap().connection_recovery.as_ref().unwrap().stop_reason,
+            Some(if stopping { StopReason::ServiceStopping } else { StopReason::ClientCancelled }));
+    }
+}
+
+#[tokio::test]
+async fn native_lifecycle_connection_diagnostics_recovery_retains_one_real_attempt() {
+    use super::super::diagnostics::ConnectionRecoveryStopReason as StopReason;
+    let (mut tracker, host, activity, _stop) = unsent_fixture();
+    correlate_unsent(&mut tracker);
+    select_candidate(&mut tracker, "unsent");
+    tracker.begin_attempt("http");
+    assert!(tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+    select_candidate(&mut tracker, "sent");
+    tracker.begin_attempt("http");
+    tracker.complete(200, true, Some(usage()), None).await;
+    let report = recorded(&host).await;
+    assert_eq!(report.account_id, "sent");
+    assert_eq!(report.usage, Some(usage()));
+    let context = report.diagnostics.unwrap();
+    assert_eq!(context.attempts.len(), 1);
+    assert_eq!(context.attempts[0].sequence, 1);
+    assert_eq!(context.connection_recovery.unwrap().stop_reason, Some(StopReason::Recovered));
+    tracker.context("POST", "/v1/responses", &axum::http::HeaderMap::new(), false);
+    assert!(tracker.diagnostics.as_ref().unwrap().connection_recovery.is_none());
+    drop(tracker);
+    settle_unsent(&activity).await;
+    assert!(host.rejections.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn native_lifecycle_connection_diagnostics_do_not_replace_real_429() {
+    let (mut tracker, host, _activity, _stop) = unsent_fixture();
+    select_candidate(&mut tracker, "sent");
+    tracker.begin_attempt("http");
+    tracker.attempt_error(&ServiceError::new(429, "upstream_rate_limited", "Synthetic actual throttle"));
+    select_candidate(&mut tracker, "unsent");
+    tracker.begin_attempt("http");
+    assert!(tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+    tracker.fail(&ServiceError::new(502, "upstream_unavailable", "Synthetic connection failure")).await;
+    let report = recorded(&host).await;
+    assert_eq!(report.status, 429);
+    assert_eq!(report.account_id, "sent");
+    let context = report.diagnostics.unwrap();
+    assert_eq!(context.attempts.len(), 1);
+    assert_eq!(context.attempts[0].status, Some(429));
+    assert_eq!(context.connection_recovery.unwrap().total_attempts, 1);
+    assert!(host.rejections.lock().unwrap().is_empty());
+}
+
+#[test]
+fn native_lifecycle_connection_diagnostics_are_bounded_and_require_unsent_proof() {
+    let (mut tracker, _host, _activity, _stop) = unsent_fixture();
+    select_candidate(&mut tracker, "synthetic");
+    tracker.begin_attempt("http");
+    assert!(!tracker.discard_unsent_attempt_with_diagnostic(Default::default()));
+    assert_eq!(tracker.dispatch_count, 1);
+    assert!(tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+    for _ in 0..39 {
+        tracker.begin_attempt("http");
+        assert!(tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+    }
+    let recovery = tracker.diagnostics.as_ref().unwrap().connection_recovery.as_ref().unwrap();
+    assert_eq!((recovery.total_attempts, recovery.attempts.len(), recovery.dropped_attempts), (40, 32, 8));
+    assert_eq!(tracker.dispatch_count, 0);
+}
+
+#[test]
+fn native_lifecycle_connection_recovery_latch_rearms_only_before_first_real_send() {
+    let (mut tracker, _host, _activity, _stop) = unsent_fixture();
+    select_candidate(&mut tracker, "initial-unsent");
+    tracker.begin_attempt("http");
+    tracker.stream_recovery_captured = true;
+    assert!(tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+    assert_eq!(tracker.dispatch_count, 0);
+    assert!(!tracker.stream_recovery_captured);
+
+    // Builder failures are not the typed network path granted this exception.
+    tracker.begin_attempt("http");
+    tracker.stream_recovery_captured = true;
+    let mut builder = synthetic_unsent_failure();
+    builder.is_builder = true;
+    assert!(tracker.discard_unsent_attempt_with_diagnostic(builder));
+    assert!(tracker.stream_recovery_captured);
+
+    // Earlier history must retain the latch even if diagnostic rows were bounded.
+    tracker.earlier_attempt_accounts.insert("previously-sent".into());
+    tracker.begin_attempt("http");
+    assert!(tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+    assert_eq!(tracker.dispatch_count, 0);
+    assert!(tracker.stream_recovery_captured);
+}
+
+#[test]
+fn native_lifecycle_connection_recovery_latch_never_rearms_after_real_send() {
+    let (mut tracker, _host, _activity, _stop) = unsent_fixture();
+    select_candidate(&mut tracker, "sent");
+    tracker.begin_attempt("http");
+    tracker.stream_recovery_captured = true;
+    tracker.attempt_error(&ServiceError::new(429, "upstream_rate_limited", "Synthetic actual throttle"));
+    select_candidate(&mut tracker, "unsent");
+    tracker.begin_attempt("http");
+    assert!(tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+    assert_eq!(tracker.dispatch_count, 1);
+    assert!(tracker.stream_recovery_captured);
+    assert!(!tracker.discard_unsent_attempt_with_diagnostic(synthetic_unsent_failure()));
+    assert!(tracker.stream_recovery_captured);
+}

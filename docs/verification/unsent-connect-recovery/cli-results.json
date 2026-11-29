@@ -1,0 +1,48 @@
+{
+  "schema": "connect-followup-cli-regression/1",
+  "sourceFingerprint": "9CD372888E44469B35642E32B17A318398E8A1C9D4F079FBDA5A865341F7D216",
+  "artifactSha256": "532ED167FAB78A398B6D848AB13145CEBB425F1A12911CC5A119DE03C1D058D2",
+  "sourceStable": true,
+  "passed": 2,
+  "failed": 0,
+  "ignored": 0,
+  "durationSeconds": 20.68,
+  "status": "Passed on final Build 8 source and artifact",
+  "limitation": "Synthetic loopback requests using installed CLI; configuration and directory isolation, not an OS network sandbox or real-account acceptance. Model metadata fallback notice retained as a fixture limitation.",
+  "cases": [
+    {
+      "scenario": "metadata-recovered",
+      "binarySha256": "2a1ec3f1dd463fd30224be4c0c67d3fe83d3d863a3d7539ccad366952436d2aa",
+      "exitCode": 0,
+      "timedOut": false,
+      "clientPostCount": 1,
+      "upstreamPostCount": 2,
+      "upstreamBodiesIdentical": true,
+      "transmittedCreatedCount": 2,
+      "turnCompleted": true,
+      "turnFailed": false,
+      "finalAnswerMatched": true,
+      "reportErrors": [
+        null
+      ],
+      "blockedProxyRequests": 0
+    },
+    {
+      "scenario": "budget-exhausted",
+      "binarySha256": "2a1ec3f1dd463fd30224be4c0c67d3fe83d3d863a3d7539ccad366952436d2aa",
+      "exitCode": 1,
+      "timedOut": false,
+      "clientPostCount": 1,
+      "upstreamPostCount": 1,
+      "upstreamBodiesIdentical": false,
+      "transmittedCreatedCount": 1,
+      "turnCompleted": false,
+      "turnFailed": true,
+      "finalAnswerMatched": false,
+      "reportErrors": [
+        "network_recovery_exhausted"
+      ],
+      "blockedProxyRequests": 0
+    }
+  ]
+}

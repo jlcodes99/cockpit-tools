@@ -962,7 +962,15 @@ fn insert_live_local_access_usage_event(
 
 fn insert_live_usage_event_in_transaction(conn:&Connection,event:&CodexLocalAccessUsageEvent,official:Option<&str>)->Result<(),String> {
     if event.local_rejection {
-        return insert_request_rejection(conn, event).map_err(|error| error.to_string());
+        insert_request_rejection(conn, event).map_err(|error| error.to_string())?;
+        if let Some(detail) = event.rejection_diagnostics.as_ref() {
+            let mut detail = normalize_rejection_diagnostics((**detail).clone());
+            // The queued audit owns identity and time; a companion cannot attach elsewhere.
+            detail.request_id = event.request_id.clone();
+            detail.captured_at_ms = event.timestamp;
+            insert_request_diagnostic(conn, detail)?;
+        }
+        return Ok(());
     }
     insert_local_access_usage_event_with_identity(conn, event,official)?;
     insert_request_connection_source(conn, event).map_err(|error| error.to_string())?;
@@ -1751,6 +1759,7 @@ fn usage_event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CodexLocalA
     };
     let mut event = CodexLocalAccessUsageEvent {
         local_rejection: false,
+        rejection_diagnostics: None,
         connection_source: request_connection_source_from_row(row),
         budget_settlement: None,
         service_tier_adaptation: row.get::<_, String>("authorization_route").ok()
@@ -2775,6 +2784,7 @@ fn append_usage_event_with_meta(
     let model_id = model_id.unwrap_or_default().trim().to_string();
     let event = CodexLocalAccessUsageEvent {
         local_rejection: false,
+        rejection_diagnostics: None,
         connection_source: None,
         budget_settlement: None,
         authorization_route: None,

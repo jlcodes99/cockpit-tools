@@ -1,0 +1,72 @@
+{
+  "schema": "connect-followup-upload-comparison/1",
+  "plannedRounds": 3,
+  "sequence": "baseline,current repeated three times; no parallel test/compiler during comparison",
+  "filter": "modules::codex_native_api::tests::request_upload_http_tests::upload_http_real_gateway_uses_progress_before_first_response",
+  "fixtureChanged": false,
+  "baselineArtifactSha256": "42C45758CE12B44F7C363339DA77588AE8AE3D22FFC7F30A6B83EBA4B7695FEB",
+  "currentArtifactSha256": "532ED167FAB78A398B6D848AB13145CEBB425F1A12911CC5A119DE03C1D058D2",
+  "results": [
+    {
+      "round": 1,
+      "variant": "baseline",
+      "exitCode": 0,
+      "sourceStable": true,
+      "sourceFingerprint": "B19A2940029F73A12982248711929C44C442929413835C9E79B3A8044E55915D",
+      "passed": 1,
+      "failed": 0,
+      "seconds": 6.42
+    },
+    {
+      "round": 1,
+      "variant": "current",
+      "exitCode": 0,
+      "sourceStable": true,
+      "sourceFingerprint": "9CD372888E44469B35642E32B17A318398E8A1C9D4F079FBDA5A865341F7D216",
+      "passed": 1,
+      "failed": 0,
+      "seconds": 6.22
+    },
+    {
+      "round": 2,
+      "variant": "baseline",
+      "exitCode": 0,
+      "sourceStable": true,
+      "sourceFingerprint": "B19A2940029F73A12982248711929C44C442929413835C9E79B3A8044E55915D",
+      "passed": 1,
+      "failed": 0,
+      "seconds": 6.25
+    },
+    {
+      "round": 2,
+      "variant": "current",
+      "exitCode": 0,
+      "sourceStable": true,
+      "sourceFingerprint": "9CD372888E44469B35642E32B17A318398E8A1C9D4F079FBDA5A865341F7D216",
+      "passed": 1,
+      "failed": 0,
+      "seconds": 5.71
+    },
+    {
+      "round": 3,
+      "variant": "baseline",
+      "exitCode": 0,
+      "sourceStable": true,
+      "sourceFingerprint": "B19A2940029F73A12982248711929C44C442929413835C9E79B3A8044E55915D",
+      "passed": 1,
+      "failed": 0,
+      "seconds": 6.1
+    },
+    {
+      "round": 3,
+      "variant": "current",
+      "exitCode": 0,
+      "sourceStable": true,
+      "sourceFingerprint": "9CD372888E44469B35642E32B17A318398E8A1C9D4F079FBDA5A865341F7D216",
+      "passed": 1,
+      "failed": 0,
+      "seconds": 6.55
+    }
+  ],
+  "limitation": "An earlier intermediate-artifact group had 9 passed and 1 timeout. These fixed controls do not explain that timeout and do not erase it."
+}

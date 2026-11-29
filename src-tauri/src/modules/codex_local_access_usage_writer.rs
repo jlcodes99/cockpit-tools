@@ -75,6 +75,9 @@ fn usage_log_encoded_bytes(event: &CodexLocalAccessUsageEvent) -> Result<usize, 
     }
     let mut counter = Counter(0);
     serde_json::to_writer(&mut counter, event).map_err(|e| e.to_string())?;
+    if let Some(detail) = &event.rejection_diagnostics {
+        serde_json::to_writer(&mut counter, detail).map_err(|e| e.to_string())?;
+    }
     Ok(counter.0)
 }
 
@@ -118,6 +121,11 @@ async fn queue_local_access_usage_event(event: CodexLocalAccessUsageEvent) -> Re
             && event.timestamp <= REQUEST_LOG_RECORDS_CLEARED_BEFORE.load(Ordering::Acquire)
         {
             return Ok(());
+        }
+        if event.rejection_diagnostics.is_some() {
+            // Reuse the existing periodic retention worker. Pruning is optional
+            // maintenance, never part of a usage batch's 25 ms SQL budget.
+            let _ = request_diagnostics_writer();
         }
         let bytes = usage_log_encoded_bytes(&event)?;
         let sender = usage_log_sender().ok_or("usage writer unavailable")?;

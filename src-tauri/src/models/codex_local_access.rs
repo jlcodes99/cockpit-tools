@@ -1068,6 +1068,9 @@ pub struct CodexLocalAccessConnectionSource {
 pub struct CodexLocalAccessUsageEvent {
     #[serde(skip)]
     pub(crate) local_rejection: bool,
+    /// Internal atomic audit companion; never treated as usage or accepted from sidecars.
+    #[serde(skip)]
+    pub(crate) rejection_diagnostics: Option<Box<CodexLocalAccessRequestDetail>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection_source: Option<CodexLocalAccessConnectionSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1418,6 +1421,8 @@ pub struct CodexLocalAccessRequestDetail {
     pub failure_phase: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_diagnostic_items")]
     pub attempts: Vec<CodexLocalAccessRequestAttempt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_recovery: Option<crate::modules::codex_native_api::diagnostics::ConnectionRecoveryDiagnostic>,
     #[serde(default, deserialize_with = "deserialize_optional_diagnostic_items")]
     pub payloads: Vec<CodexLocalAccessRequestPayload>,
     #[serde(default)]

@@ -1479,14 +1479,19 @@ impl native_contract::Host for NativeHostBridge {
                 "other" => CodexLocalAccessRequestKind::Other,
                 _ => CodexLocalAccessRequestKind::Text,
             };
+            let timestamp = context.started_at_ms;
+            let request_id = context.request_id.clone();
+            let client_instance_id = context.client_instance_id.clone().unwrap_or_default();
+            let rejection_diagnostics = Some(Box::new(native_rejection_diagnostic(context)));
             let event = CodexLocalAccessUsageEvent {
                 local_rejection: true,
+                rejection_diagnostics,
                 connection_source: Some(classify_native_request_peer(peer).await),
-                timestamp: context.started_at_ms,
-                request_id: context.request_id,
+                timestamp,
+                request_id,
                 api_key_id: report.caller.id,
                 api_key_label: report.caller.label,
-                client_instance_id: context.client_instance_id.unwrap_or_default(),
+                client_instance_id,
                 requested_model: report.requested_model,
                 request_kind,
                 http_status: Some(report.status),

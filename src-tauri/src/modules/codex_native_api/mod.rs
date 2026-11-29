@@ -31,6 +31,8 @@ mod compat;
 mod compat_http;
 mod compat_options;
 mod connection_error;
+#[cfg(test)]
+mod connect_recovery_http_tests;
 pub mod contract;
 pub mod continuity_bridge;
 pub mod diagnostics;

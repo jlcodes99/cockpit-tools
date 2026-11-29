@@ -8,6 +8,7 @@ use tokio::sync::Semaphore;
 struct Recorder {
     quotas: Mutex<Vec<(String, super::super::rate_limits::QuotaSnapshot)>>,
     reports: Mutex<Vec<RequestReport>>,
+    rejections: Mutex<Vec<RequestReport>>,
     contexts: Mutex<Vec<DiagnosticContext>>,
     invalidations: Mutex<Vec<String>>,
     changed: Notify,
@@ -52,6 +53,12 @@ impl Host for Recorder {
     fn record(&self, report: RequestReport) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             self.reports.lock().unwrap().push(report);
+            self.changed.notify_one();
+        })
+    }
+    fn record_rejection(&self, report: RequestReport) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            self.rejections.lock().unwrap().push(report);
             self.changed.notify_one();
         })
     }

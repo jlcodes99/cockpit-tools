@@ -561,7 +561,8 @@ impl RequestTracker {
     }
 
     /// Only the first actual dispatch can arm this one-shot body recovery.
-    /// This latch deliberately is not part of discard_unsent_attempt's rollback.
+    /// Generic rollback never re-arms this latch. Only a typed initial connection
+    /// failure, with no prior dispatch evidence, can return its unused eligibility.
     pub(super) fn capture_stream_recovery(
         &mut self, prepared: &super::mapping::Prepared, body: &serde_json::Value,
         request: &reqwest::Request,
@@ -582,6 +583,66 @@ impl RequestTracker {
     /// (e.g. reqwest's is_connect). A timeout/read failure is not such evidence.
     pub(super) fn discard_unsent_attempt(&mut self) -> bool {
         self.rollback_dispatch_checkpoint()
+    }
+
+    /// Retain only non-inference metadata while preserving the original rollback.
+    pub(super) fn discard_unsent_attempt_with_diagnostic(
+        &mut self,
+        failure: super::diagnostics::ConnectFailureMetadata,
+    ) -> bool {
+        if !failure.is_connect && !failure.is_builder {
+            return false;
+        }
+        let finished_at_ms = chrono::Utc::now().timestamp_millis();
+        let started_at_ms = self.diagnostics.as_ref()
+            .and_then(|context| context.attempts.last())
+            .map_or(finished_at_ms, |attempt| attempt.started_at_ms);
+        let latency_ms = self.quota_started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        if !self.rollback_dispatch_checkpoint() {
+            return false;
+        }
+        if failure.is_connect && !failure.is_builder
+            && self.dispatch_count == 0 && self.earlier_attempt_accounts.is_empty()
+        {
+            // begin_attempt clears the old candidate. A proven initial connect
+            // failure has not consumed the first real send's one-shot recovery.
+            // Never re-arm after any prior send, including truncated history.
+            self.stream_recovery = None;
+            self.stream_recovery_captured = false;
+        }
+        if let Some(context) = self.diagnostics.as_mut() {
+            let recovery = context.connection_recovery.get_or_insert_with(Default::default);
+            // A new proven-unsent failure starts a later connection episode.
+            recovery.stop_reason = None;
+            recovery.finished_at_ms = None;
+            recovery.total_attempts = recovery.total_attempts.saturating_add(1);
+            if recovery.attempts.len() < super::diagnostics::MAX_UNSENT_CONNECTION_ATTEMPTS {
+                recovery.attempts.push(super::diagnostics::UnsentConnectionAttempt {
+                    sequence: recovery.total_attempts,
+                    started_at_ms,
+                    finished_at_ms: finished_at_ms.max(started_at_ms),
+                    latency_ms,
+                    failure,
+                });
+            }
+            recovery.dropped_attempts = recovery.total_attempts.saturating_sub(recovery.attempts.len() as u32);
+        }
+        true
+    }
+
+    pub(super) fn finish_connection_recovery(
+        &mut self,
+        reason: super::diagnostics::ConnectionRecoveryStopReason,
+    ) {
+        if let Some(recovery) = self.diagnostics.as_mut()
+            .and_then(|context| context.connection_recovery.as_mut())
+        {
+            // Explicit policy outcomes take precedence over completion defaults.
+            if recovery.stop_reason.is_none() {
+                recovery.stop_reason = Some(reason);
+                recovery.finished_at_ms = Some(chrono::Utc::now().timestamp_millis());
+            }
+        }
     }
 
     /// The WebSocket upgrade succeeded, but the inference create frame was not
@@ -986,8 +1047,21 @@ impl RequestTracker {
         error: Option<&str>,
     ) -> Option<DiagnosticContext> {
         if self.dispatch_count == 0 {
-            self.diagnostics = None;
-            return None;
+            let mut context = self.diagnostics.take()?;
+            // Rejections retain correlation and typed connection metadata only.
+            context.attempts.clear();
+            context.payloads.clear();
+            context.proxy_route = None;
+            context.client_identity_metadata_captured = false;
+            context.client_installation_id = None;
+            context.client_chatgpt_account_id = None;
+            context.first_response_ms = None;
+            context.first_upstream_response_ms = None;
+            context.output_generation_ms = None;
+            context.failure_phase = Some(if context.connection_recovery.is_some() {
+                "connection"
+            } else { "routing" }.into());
+            return Some(context);
         }
         self.attempt_result(status, success, error);
         let mut context = self.diagnostics.take()?;
@@ -1228,6 +1302,17 @@ impl RequestTracker {
         usage: Option<serde_json::Value>,
         error: Option<String>,
     ) {
+        use super::diagnostics::ConnectionRecoveryStopReason as StopReason;
+        self.finish_connection_recovery(if success {
+            StopReason::Recovered
+        } else {
+            match error.as_deref() {
+                Some("client_cancelled") => StopReason::ClientCancelled,
+                Some("service_stopping") => StopReason::ServiceStopping,
+                Some("request_timeout" | "upstream_total_timeout") => StopReason::RequestDeadline,
+                _ => StopReason::RequestFailed,
+            }
+        });
         self.finish_overload(status, success);
         // A later candidate may fail locally after a real upstream rejection.
         // Persist that real response under its original account, not the
@@ -1278,7 +1363,10 @@ impl RequestTracker {
         mut diagnostics: Option<DiagnosticContext>,
         downstream: Option<oneshot::Receiver<DownstreamOutcome>>,
     ) -> Option<tokio::task::JoinHandle<()>> {
-        if self.dispatch_count == 0 || report.is_none() && diagnostics.is_none() {
+        let rejection = self.dispatch_count == 0;
+        if report.is_none() && diagnostics.is_none()
+            || rejection && (self.peer_ip.is_none() || report.is_none() || diagnostics.is_none())
+        {
             return None;
         }
         let runtime = tokio::runtime::Handle::try_current().ok()?;
@@ -1292,6 +1380,17 @@ impl RequestTracker {
         Some(runtime.spawn(async move {
             let _caller_permit = caller_permit;
             let _guard = PersistenceGuard(activity);
+            if rejection {
+                if let Some(mut report) = report {
+                    report.usage = None;
+                    report.credential_scope = false;
+                    report.diagnostics = diagnostics;
+                    if tokio::time::timeout(Duration::from_secs(5), host.record_rejection(report)).await.is_err() {
+                        eprintln!("Native API rejection persistence timed out");
+                    }
+                }
+                return;
+            }
             settle_downstream(
                 &mut report,
                 &mut diagnostics,
@@ -1357,22 +1456,9 @@ impl RequestTracker {
                 request_bytes=?self.request_size.as_ref().map(|size| size.total_bytes),
                 upstream_attempts=self.dispatch_count, "[NativeAPI][state_timeout]");
         }
-        // Preserve the accounting boundary for requests that never dispatched.
-        // An authenticated request still belongs in the host's audit log.
-        if self.dispatch_count == 0 && self.peer_ip.is_some() {
-            if let Some(mut report) = self.report.take() {
-                report.diagnostics = self.diagnostics.take();
-                report.status = error.status;
-                report.elapsed = self.started.elapsed();
-                report.error = Some(error.code.to_string());
+        if self.dispatch_count == 0 {
+            if let Some(report) = self.report.as_mut() {
                 report.error_message = Some(super::diagnostics::sanitize_error_text(&error.message));
-                let host = self.host.clone();
-                let activity = self.activity.clone();
-                activity.tasks.fetch_add(1, Ordering::SeqCst);
-                tokio::spawn(async move {
-                    let _guard = PersistenceGuard(activity);
-                    let _ = tokio::time::timeout(Duration::from_secs(5), host.record_rejection(report)).await;
-                });
             }
         }
         if dispatched && error.retry_after.is_some() {
@@ -1400,6 +1486,10 @@ impl RequestTracker {
 
 impl Drop for RequestTracker {
     fn drop(&mut self) {
+        use super::diagnostics::ConnectionRecoveryStopReason as StopReason;
+        self.finish_connection_recovery(if self.stop.stopped() {
+            StopReason::ServiceStopping
+        } else { StopReason::ClientCancelled });
         self.finish_overload(if self.stop.stopped() { 503 } else { 499 }, false);
         if let Some(abort) = self.rebuild_abort.take() {
             abort.store(true, Ordering::Release);

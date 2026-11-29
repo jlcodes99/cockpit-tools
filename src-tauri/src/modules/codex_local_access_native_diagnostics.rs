@@ -33,6 +33,7 @@ fn native_diagnostic_detail(
         first_response_ms: context.first_response_ms,
         failure_phase: context.failure_phase,
         captured_at_ms: context.started_at_ms,
+        connection_recovery: context.connection_recovery.map(|recovery| *recovery),
         truncated: context.truncated
             || context.attempts.len() > REQUEST_DIAGNOSTICS_MAX_ATTEMPTS
             || context.payloads.len() > REQUEST_DIAGNOSTICS_MAX_PAYLOADS,
@@ -135,6 +136,21 @@ fn native_diagnostic_detail(
     };
     detail = normalize_request_diagnostics(detail);
     detail
+}
+
+pub(crate) fn native_rejection_diagnostic(context: NativeDiagnosticContext) -> CodexLocalAccessRequestDetail {
+    // Only client correlation and typed unsent-connection metadata cross this path.
+    CodexLocalAccessRequestDetail {
+        request_id: context.request_id,
+        client_identity_captured: context.client_identity_captured,
+        client_session_id: context.client_session_id,
+        client_thread_id: context.client_thread_id,
+        captured_at_ms: context.started_at_ms,
+        failure_phase: context.failure_phase,
+        connection_recovery: context.connection_recovery.map(|recovery| *recovery),
+        truncated: context.truncated,
+        ..Default::default()
+    }
 }
 
 /// Fire-and-forget only optional diagnostics; usage persistence retains its existing guarantee.
