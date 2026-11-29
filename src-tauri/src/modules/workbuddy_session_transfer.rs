@@ -123,6 +123,7 @@ fn transfer_local_sessions(
 
     report.updated_session_rows += remap_workbuddy_database_user_id(
         &config_dir.join("workbuddy.db"),
+        source_uid,
         target_uid,
         &backup_root.join("database"),
     )?;
@@ -379,6 +380,7 @@ fn account_has_history(extension_data_dir: &Path, uid: &str) -> Result<bool, Str
 
 fn remap_workbuddy_database_user_id(
     db_path: &Path,
+    source_uid: &str,
     target_uid: &str,
     backup_root: &Path,
 ) -> Result<usize, String> {
@@ -425,16 +427,16 @@ fn remap_workbuddy_database_user_id(
 
     let session_updates: usize = connection
         .query_row(
-            "SELECT COUNT(*) FROM sessions WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
-            [target_uid],
+            "SELECT COUNT(*) FROM sessions WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1)",
+            [source_uid, target_uid],
             |row| row.get(0),
         )
         .map_err(|error| format!("读取 WorkBuddy 会话索引失败: {}", error))?;
     let space_updates: usize = if has_spaces {
         connection
             .query_row(
-                "SELECT COUNT(*) FROM spaces WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
-                [target_uid],
+                "SELECT COUNT(*) FROM spaces WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1)",
+                [source_uid, target_uid],
                 |row| row.get(0),
             )
             .map_err(|error| format!("读取 WorkBuddy 工作空间索引失败: {}", error))?
@@ -459,17 +461,37 @@ fn remap_workbuddy_database_user_id(
         .map_err(|error| format!("开启 WorkBuddy 会话数据库事务失败: {}", error))?;
     let changed = transaction
         .execute(
-            "UPDATE sessions SET user_id = ?1 WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
-            [target_uid],
+            "UPDATE sessions SET user_id = ?2 WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1)",
+            [source_uid, target_uid],
         )
         .map_err(|error| format!("更新 WorkBuddy 会话 user_id 失败: {}", error))?;
     let space_changed = if has_spaces {
         transaction
             .execute(
-                "UPDATE spaces SET user_id = ?1 WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
-                [target_uid],
+                "UPDATE spaces SET user_id = ?2 WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1)",
+                [source_uid, target_uid],
             )
             .map_err(|error| format!("更新 WorkBuddy 工作空间 user_id 失败: {}", error))?
+    } else {
+        0
+    };
+    // 官方 5.12+ 的会话列表用
+    // `JOIN spaces sp ON sp.id = s.space_id AND sp.user_id = s.user_id` 过滤，
+    // 因此 space_id 指向「不属于当前 uid 的空间」的会话会凭空消失（表现为
+    // 空间可见但「暂无任务」）。历史反复切号会留下这类孤儿引用：会话已搬到
+    // target，但它引用的 space 仍属另一 uid。
+    // 对于刚被搬走的会话，若其 space 不属于 target，清空 space_id 让官方按
+    // 「无空间会话」显示——保住对话可见性，且不触碰任何第三方空间。
+    let orphan_fix = if has_spaces {
+        transaction
+            .execute(
+                "UPDATE sessions SET space_id = NULL
+                 WHERE user_id = ?2 AND (deleted_at IS NULL OR deleted_at = -1)
+                   AND space_id IS NOT NULL AND space_id != '-1'
+                   AND NOT EXISTS (SELECT 1 FROM spaces sp WHERE sp.id = sessions.space_id AND sp.user_id = ?2)",
+                [source_uid, target_uid],
+            )
+            .map_err(|error| format!("修复 WorkBuddy 会话空间归属失败: {}", error))?
     } else {
         0
     };
@@ -477,8 +499,8 @@ fn remap_workbuddy_database_user_id(
         .commit()
         .map_err(|error| format!("提交 WorkBuddy 会话数据库事务失败: {}", error))?;
     logger::log_info(&format!(
-        "[WorkBuddy Session Transfer] 数据库 user_id 重映射: sessions={}, spaces={}, target_uid={}",
-        changed, space_changed, target_uid
+        "[WorkBuddy Session Transfer] 数据库 user_id 重映射: sessions={}, spaces={}, orphan_space_refs={}, target_uid={}",
+        changed, space_changed, orphan_fix, target_uid
     ));
     Ok(changed + space_changed)
 }
@@ -575,6 +597,39 @@ mod tests {
     }
 
     #[test]
+    fn clears_orphan_space_refs_after_remap() {
+        let temp = TestDir::new();
+        let db_path = temp.0.join("workbuddy.db");
+        {
+            let connection = Connection::open(&db_path).unwrap();
+            connection.execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT, space_id TEXT, deleted_at INTEGER);
+                CREATE TABLE spaces (id TEXT PRIMARY KEY, user_id TEXT, status TEXT, deleted_at INTEGER);
+                INSERT INTO spaces VALUES ('own', 'target', 'active', -1);
+                INSERT INTO spaces VALUES ('foreign', 'third', 'active', -1);
+                INSERT INTO sessions VALUES ('a', 'source', 'own', -1);
+                INSERT INTO sessions VALUES ('b', 'source', 'foreign', -1);
+                INSERT INTO sessions VALUES ('c', 'other', 'foreign', -1);",
+            )
+            .unwrap();
+        }
+        remap_workbuddy_database_user_id(&db_path, "source", "target", &temp.0.join("backup")).unwrap();
+        let connection = Connection::open(&db_path).unwrap();
+        let a: Option<String> = connection
+            .query_row("SELECT space_id FROM sessions WHERE id='a'", [], |r| r.get(0))
+            .unwrap();
+        let b: Option<String> = connection
+            .query_row("SELECT space_id FROM sessions WHERE id='b'", [], |r| r.get(0))
+            .unwrap();
+        let c: Option<String> = connection
+            .query_row("SELECT space_id FROM sessions WHERE id='c'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(a.as_deref(), Some("own"), "space owned by target must survive");
+        assert_eq!(b, None, "orphan space ref must be cleared so the task stays visible");
+        assert_eq!(c.as_deref(), Some("foreign"), "third-party session must not be touched");
+    }
+
+    #[test]
     fn rejects_unsafe_uids() {
         for uid in ["", "../a", "a/b", "a\\b", "a..b", " a"] {
             assert!(validate_uid(uid).is_err(), "uid should be rejected: {uid}");
@@ -606,24 +661,34 @@ mod tests {
             .unwrap();
         drop(connection);
 
-        let changed =
-            remap_workbuddy_database_user_id(&db_path, "target", &temp.0.join("backup")).unwrap();
-        assert_eq!(changed, 2);
+        let changed = remap_workbuddy_database_user_id(
+            &db_path,
+            "source",
+            "target",
+            &temp.0.join("backup"),
+        )
+        .unwrap();
+        // 只迁移来源账号的活跃会话；第三方账号与其他状态的行必须保持原样。
+        assert_eq!(changed, 1);
 
         let connection = Connection::open(&db_path).unwrap();
-        let active_non_target: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM sessions WHERE deleted_at IS NULL AND user_id != 'target'",
-                [],
-                |row| row.get(0),
-            )
+        let source_user: String = connection
+            .query_row("SELECT user_id FROM sessions WHERE id = 'a'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        let third_party_user: String = connection
+            .query_row("SELECT user_id FROM sessions WHERE id = 'b'", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         let deleted_user: String = connection
             .query_row("SELECT user_id FROM sessions WHERE id = 'c'", [], |row| {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(active_non_target, 0);
+        assert_eq!(source_user, "target");
+        assert_eq!(third_party_user, "other", "third-party account must not be rewritten");
         assert_eq!(deleted_user, "source");
         assert!(temp.0.join("backup/workbuddy.db").is_file());
     }
@@ -645,10 +710,15 @@ mod tests {
             )
             .unwrap();
         }
-        let changed =
-            remap_workbuddy_database_user_id(&db_path, "target", &temp.0.join("backup")).unwrap();
-        // 1 个活动 session + 1 个活动 space（deleted_at = -1）；已删除的 space 与
-        // 已属于 target 的记录都不应计入
+        let changed = remap_workbuddy_database_user_id(
+            &db_path,
+            "source",
+            "target",
+            &temp.0.join("backup"),
+        )
+        .unwrap();
+        // 1 个来源账号活动 session + 1 个来源账号活动 space（deleted_at = -1）；
+        // 已删除的 space 与已属于 target 的记录都不应计入
         assert_eq!(changed, 2);
         let connection = Connection::open(&db_path).unwrap();
         let active_non_target: i64 = connection
@@ -719,8 +789,13 @@ mod tests {
 
         let backup = temp.0.join("backup");
         assert_eq!(
-            remap_workbuddy_database_user_id(&db_path, target.uid, &backup.join("database"))
-                .unwrap(),
+            remap_workbuddy_database_user_id(
+                &db_path,
+                source.uid,
+                target.uid,
+                &backup.join("database")
+            )
+            .unwrap(),
             2
         );
         for unreadable_target in [
@@ -762,6 +837,7 @@ mod tests {
         assert_eq!(
             remap_workbuddy_database_user_id(
                 &temp.0.join("missing.db"),
+                "source",
                 "target",
                 &temp.0.join("backup")
             )

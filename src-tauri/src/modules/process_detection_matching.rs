@@ -1128,23 +1128,31 @@ fn collect_matching_pids_by_user_data_dir(
     target_dir: &str,
     allow_none_for_target: bool,
 ) -> Vec<u32> {
-    let mut matches = Vec::new();
+    let mut explicit_matches = Vec::new();
+    let mut missing_dir_matches = Vec::new();
     for (pid, dir) in entries {
         match dir.as_ref() {
             Some(value) => {
                 let normalized = normalize_path_for_compare(value);
                 if !normalized.is_empty() && normalized == target_dir {
-                    matches.push(*pid);
+                    explicit_matches.push(*pid);
                 }
             }
             None => {
                 if allow_none_for_target {
-                    matches.push(*pid);
+                    missing_dir_matches.push(*pid);
                 }
             }
         }
     }
-    matches
+    // 精确 `--user-data-dir` 匹配优先于「无目录参数」兜底：多开实例的窗口进程
+    // 可能不暴露目录（dir=None），若目标恰好是默认目录，无条件兜底会把这些
+    // 进程误判为默认实例，切号时误杀其它账号窗口，或把其它账号 PID 报成运行中。
+    // 只有当目标实例没有任何精确匹配时，才启用兜底以兼容旧版启动方式。
+    if !explicit_matches.is_empty() {
+        return explicit_matches;
+    }
+    missing_dir_matches
 }
 
 fn resolve_pid_from_entries_by_user_data_dir(

@@ -1123,6 +1123,23 @@ pub fn start_workbuddy_default_with_args_with_new_window(
         } else {
             cmd.creation_flags(0x08000000);
         }
+        // WorkBuddy 5.12+ 的进程探测依赖 cmdline 中的 `--user-data-dir` 区分实例。
+        // 默认实例此前不传该参数，导致其主进程在探测中恒为 dir=None；切号时
+        // allow_none_for_target 会把多开实例的子进程也当成默认实例误杀，
+        // 表现为「一个账号窗口丢失但列表仍显示已启动」。显式声明默认 Electron
+        // userData，使默认实例与多开实例拥有同等可辨识的目录标记。
+        let has_explicit_user_data_dir = extra_args.iter().any(|arg| {
+            let trimmed = arg.trim();
+            trimmed.starts_with("--user-data-dir=") || trimmed == "--user-data-dir"
+        });
+        if !has_explicit_user_data_dir {
+            let default_electron_dir =
+                crate::modules::workbuddy_instance::get_default_workbuddy_user_data_dir()?;
+            cmd.arg(format!(
+                "--user-data-dir={}",
+                default_electron_dir.to_string_lossy()
+            ));
+        }
         if use_new_window {
             cmd.arg("--new-window");
         } else {
@@ -1136,7 +1153,10 @@ pub fn start_workbuddy_default_with_args_with_new_window(
         }
         let child = spawn_command_with_trace(&mut cmd)
             .map_err(|e| format!("启动 WorkBuddy 失败：{}", e))?;
-        crate::modules::logger::log_info("WorkBuddy 默认实例启动命令已发送");
+        crate::modules::logger::log_info(&format!(
+            "WorkBuddy 默认实例启动命令已发送; explicit_user_data_dir={}",
+            !has_explicit_user_data_dir
+        ));
         return Ok(child.id());
     }
 

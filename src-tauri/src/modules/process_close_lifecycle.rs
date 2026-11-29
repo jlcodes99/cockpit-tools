@@ -599,6 +599,19 @@ pub fn close_workbuddy_instances(
                 .or_else(|| Some(trimmed.to_string()))
         })
         .collect();
+    // WorkBuddy 5.12+ 的托管默认实例现在显式携带 `--user-data-dir`，因此所有受管
+    // 进程都应有明确目录。dir=None 的条目几乎都是其它账号多开实例的进程或旧版
+    // 残留，若继续参与默认目录兜底会把它们误杀（用户表现为「一个账号界面丢失，
+    // 但列表仍显示已启动」）。这里只在 WorkBuddy 关闭链路上剔除这类条目。
+    let collect_workbuddy_with_dir = || {
+        collect_workbuddy_process_entries()
+            .into_iter()
+            .filter(|(_, dir)| {
+                dir.as_ref()
+                    .is_some_and(|value| !normalize_path_for_compare(value).is_empty())
+            })
+            .collect::<Vec<(u32, Option<String>)>>()
+    };
     close_user_data_dir_scoped_instances(
         "WorkBuddy Close",
         "WorkBuddy",
@@ -606,7 +619,7 @@ pub fn close_workbuddy_instances(
         &normalized,
         timeout_secs,
         default_dir,
-        collect_workbuddy_process_entries,
+        collect_workbuddy_with_dir,
     )
 }
 
