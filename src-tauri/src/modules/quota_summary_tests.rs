@@ -72,6 +72,7 @@ async fn model_list_forbidden_uses_quota_summary_and_keeps_ambiguous_denials_ret
             &QuotaCloudCodeContext::default(),
             &meta,
             &base_url,
+            None,
         )
         .await
         .unwrap();
@@ -230,6 +231,7 @@ async fn summary_verification_error_is_not_cached_as_a_successful_quota_refresh(
             project_id: None, subscription_tier: Some("free-tier".into()), credits: vec![], is_gcp_tos: None,
         },
         &base_url,
+        None,
     ).await.unwrap();
     server.abort();
 

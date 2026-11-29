@@ -1306,14 +1306,18 @@ pub fn start_antigravity_with_args(
     user_data_dir: &str,
     extra_args: &[String],
 ) -> Result<u32, String> {
-    start_antigravity_with_args_proxy(user_data_dir, extra_args, None)
+    start_antigravity_with_args_proxy(
+        user_data_dir,
+        extra_args,
+        &super::antigravity_proxy::LaunchProxy::Follow,
+    )
 }
 
-/// 启动 Antigravity IDE，注入账号自定义出口代理（None = 回落全局代理）。
+/// 启动 Antigravity IDE，注入账号出口（入口地址或强制直连）。
 pub fn start_antigravity_with_args_proxy(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &super::antigravity_proxy::LaunchProxy,
 ) -> Result<u32, String> {
     crate::modules::logger::log_info("正在启动 Antigravity IDE...");
 
@@ -1325,20 +1329,20 @@ pub fn start_antigravity_with_args_proxy(
             .ok_or_else(|| app_path_missing_error("antigravity"))?;
 
         let user_data_dir_trimmed = user_data_dir.trim();
+        let (switches, positional) =
+            split_antigravity_extra_args_with_proxy(extra_args, launch_proxy);
         let mut args: Vec<String> = Vec::new();
         if !user_data_dir_trimmed.is_empty() {
             args.push("--user-data-dir".to_string());
             args.push(user_data_dir_trimmed.to_string());
         }
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                args.push(arg.to_string());
-            }
-        }
-        let spawn_result = if egress_proxy_url.is_some() {
-            spawn_open_app_with_antigravity_proxy(&app_root, &args, true, egress_proxy_url)
-        } else {
+        args.extend(switches);
+        args.extend(positional);
+        // Following the global proxy keeps the original macOS behaviour: no injected env.
+        let spawn_result = if *launch_proxy == super::antigravity_proxy::LaunchProxy::Follow {
             spawn_open_app_with_options(&app_root, &args, true)
+        } else {
+            spawn_open_app_with_antigravity_proxy(&app_root, &args, true, launch_proxy)
         };
         let pid = spawn_result
             .map_err(|e| format!("启动 Antigravity IDE 失败: {}", e))?;
@@ -1371,7 +1375,7 @@ pub fn start_antigravity_with_args_proxy(
         if let Some(parent) = launch_path.parent() {
             cmd.current_dir(parent);
         }
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_to_command(&mut cmd, launch_proxy);
         if should_detach_child() {
             cmd.creation_flags(0x08000000 | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS); // CREATE_NO_WINDOW | detached
             cmd.stdin(Stdio::null())
@@ -1384,12 +1388,8 @@ pub fn start_antigravity_with_args_proxy(
             cmd.arg("--user-data-dir");
             cmd.arg(user_data_dir.trim());
         }
-        cmd.arg("--reuse-window");
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                cmd.arg(arg);
-            }
-        }
+        let (args, positional) = split_antigravity_extra_args_with_proxy(extra_args, launch_proxy);
+        cmd.arg("--reuse-window").args(&args).args(&positional);
         let child = spawn_command_with_trace(&mut cmd)
             .map_err(|e| format!("启动 Antigravity IDE 失败: {}", e))?;
         crate::modules::logger::log_info(&format!(
@@ -1402,7 +1402,7 @@ pub fn start_antigravity_with_args_proxy(
     #[cfg(target_os = "linux")]
     {
         let mut cmd = Command::new(&launch_path);
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_to_command(&mut cmd, launch_proxy);
         if should_detach_child() {
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -1412,12 +1412,8 @@ pub fn start_antigravity_with_args_proxy(
             cmd.arg("--user-data-dir");
             cmd.arg(user_data_dir.trim());
         }
-        cmd.arg("--reuse-window");
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                cmd.arg(arg);
-            }
-        }
+        let (args, positional) = split_antigravity_extra_args_with_proxy(extra_args, launch_proxy);
+        cmd.arg("--reuse-window").args(&args).args(&positional);
         let pid = spawn_detached_unix(&mut cmd)
             .map_err(|e| format!("启动 Antigravity IDE 失败: {}", e))?;
         crate::modules::logger::log_info(&format!(
@@ -1436,18 +1432,22 @@ pub(crate) fn start_managed_antigravity_on_macos(
     user_data_dir: &str,
     extra_args: &[String],
 ) -> Result<u32, String> {
-    start_managed_antigravity_on_macos_for_account(user_data_dir, extra_args, None)
+    start_managed_antigravity_on_macos_for_account(
+        user_data_dir,
+        extra_args,
+        &super::antigravity_proxy::LaunchProxy::Follow,
+    )
 }
 
-/// 启动受管 Antigravity 实例，注入账号自定义出口代理（None = 回落全局代理）。
+/// 启动受管 Antigravity 实例，注入账号出口（入口地址或强制直连）。
 #[cfg(target_os = "macos")]
 pub(crate) fn start_managed_antigravity_on_macos_for_account(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &super::antigravity_proxy::LaunchProxy,
 ) -> Result<u32, String> {
     crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
-        start_managed_antigravity_process(user_data_dir, args, egress_proxy_url)
+        start_managed_antigravity_process(user_data_dir, args, launch_proxy)
     })
 }
 
@@ -1455,20 +1455,18 @@ pub(crate) fn start_managed_antigravity_on_macos_for_account(
 fn start_managed_antigravity_process(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &super::antigravity_proxy::LaunchProxy,
 ) -> Result<u32, String> {
     let executable = resolve_antigravity_legacy_launch_path()?;
     let mut cmd = Command::new(executable);
     sanitize_macos_gui_launch_env(&mut cmd);
-    apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+    apply_antigravity_proxy_env_to_command(&mut cmd, launch_proxy);
     cmd.env_remove("JETSKI_OAUTH_TOKEN");
-    let positional_start = extra_args
-        .iter()
-        .position(|arg| arg == "--")
-        .unwrap_or(extra_args.len());
-    cmd.args(&extra_args[..positional_start]);
+    let (switches, positional) =
+        split_antigravity_extra_args_with_proxy(extra_args, launch_proxy);
+    cmd.args(&switches);
     cmd.arg(format!("--user-data-dir={}", user_data_dir.trim()));
-    cmd.args(&extra_args[positional_start..]);
+    cmd.args(&positional);
     spawn_detached_unix(&mut cmd)
 }
 
@@ -1476,24 +1474,28 @@ pub fn start_antigravity_legacy_with_args(
     user_data_dir: &str,
     extra_args: &[String],
 ) -> Result<u32, String> {
-    start_antigravity_legacy_with_args_proxy(user_data_dir, extra_args, None)
+    start_antigravity_legacy_with_args_proxy(
+        user_data_dir,
+        extra_args,
+        &super::antigravity_proxy::LaunchProxy::Follow,
+    )
 }
 
-/// 启动 Antigravity 桌面端，注入账号自定义出口代理（None = 回落全局代理）。
+/// 启动 Antigravity 桌面端，注入账号出口（入口地址或强制直连）。
 pub fn start_antigravity_legacy_with_args_proxy(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &super::antigravity_proxy::LaunchProxy,
 ) -> Result<u32, String> {
     crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
-        start_antigravity_legacy_process(user_data_dir, args, egress_proxy_url)
+        start_antigravity_legacy_process(user_data_dir, args, launch_proxy)
     })
 }
 
 fn start_antigravity_legacy_process(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &super::antigravity_proxy::LaunchProxy,
 ) -> Result<u32, String> {
     crate::modules::logger::log_info("正在启动 Antigravity...");
 
@@ -1504,20 +1506,20 @@ fn start_antigravity_legacy_process(
         let app_root = normalize_macos_app_root(&launch_path)
             .ok_or_else(|| app_path_missing_error("antigravity_legacy"))?;
         let user_data_dir_trimmed = user_data_dir.trim();
+        let (switches, positional) =
+            split_antigravity_extra_args_with_proxy(extra_args, launch_proxy);
         let mut args: Vec<String> = Vec::new();
         if !user_data_dir_trimmed.is_empty() {
             args.push("--user-data-dir".to_string());
             args.push(user_data_dir_trimmed.to_string());
         }
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                args.push(arg.to_string());
-            }
-        }
-        let spawn_result = if egress_proxy_url.is_some() {
-            spawn_open_app_with_antigravity_proxy(&app_root, &args, true, egress_proxy_url)
-        } else {
+        args.extend(switches);
+        args.extend(positional);
+        // Following the global proxy keeps the original macOS behaviour: no injected env.
+        let spawn_result = if *launch_proxy == super::antigravity_proxy::LaunchProxy::Follow {
             spawn_open_app_with_options(&app_root, &args, true)
+        } else {
+            spawn_open_app_with_antigravity_proxy(&app_root, &args, true, launch_proxy)
         };
         let pid = spawn_result
             .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
@@ -1550,7 +1552,7 @@ fn start_antigravity_legacy_process(
         if let Some(parent) = launch_path.parent() {
             cmd.current_dir(parent);
         }
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_to_command(&mut cmd, launch_proxy);
         if should_detach_child() {
             cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
             cmd.stdin(Stdio::null())
@@ -1559,16 +1561,13 @@ fn start_antigravity_legacy_process(
         } else {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
+        let (args, positional) = split_antigravity_extra_args_with_proxy(extra_args, launch_proxy);
         if user_data_dir.trim().is_empty() {
-            cmd.arg("--reuse-window").args(extra_args);
+            cmd.arg("--reuse-window").args(&args).args(&positional);
         } else {
-            let positional_start = extra_args
-                .iter()
-                .position(|arg| arg == "--")
-                .unwrap_or(extra_args.len());
-            cmd.args(&extra_args[..positional_start])
+            cmd.args(&args)
                 .arg(format!("--user-data-dir={}", user_data_dir.trim()))
-                .args(&extra_args[positional_start..]);
+                .args(&positional);
         }
         let child = spawn_command_with_trace(&mut cmd)
             .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
@@ -1582,7 +1581,7 @@ fn start_antigravity_legacy_process(
     #[cfg(target_os = "linux")]
     {
         let mut cmd = Command::new(&launch_path);
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_to_command(&mut cmd, launch_proxy);
         if should_detach_child() {
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -1592,12 +1591,8 @@ fn start_antigravity_legacy_process(
             cmd.arg("--user-data-dir");
             cmd.arg(user_data_dir.trim());
         }
-        cmd.arg("--reuse-window");
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                cmd.arg(arg);
-            }
-        }
+        let (args, positional) = split_antigravity_extra_args_with_proxy(extra_args, launch_proxy);
+        cmd.arg("--reuse-window").args(&args).args(&positional);
         let pid =
             spawn_detached_unix(&mut cmd).map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
         crate::modules::logger::log_info(&format!(

@@ -180,6 +180,15 @@ pub async fn refresh_access_token(refresh_token: &str) -> Result<TokenResponse, 
     refresh_access_token_with_client(refresh_token, None).await
 }
 
+/// Refresh with an already-built client so account-level egress applies to the token endpoint.
+pub async fn refresh_access_token_with_http_client(
+    refresh_token: &str,
+    oauth_client_key: Option<&str>,
+    client: &reqwest::Client,
+) -> Result<TokenResponse, String> {
+    refresh_access_token_at(client, TOKEN_URL, refresh_token, oauth_client_key).await
+}
+
 /// 使用指定 OAuth client 刷新 access_token。
 pub async fn refresh_access_token_with_client(
     refresh_token: &str,
@@ -273,6 +282,14 @@ pub async fn get_user_info(access_token: &str) -> Result<UserInfo, String> {
 pub async fn ensure_fresh_token(
     current_token: &crate::models::TokenData,
 ) -> Result<crate::models::TokenData, String> {
+    ensure_fresh_token_with_client(current_token, None).await
+}
+
+/// Same as [`ensure_fresh_token`], but uses the supplied client for the token endpoint.
+pub async fn ensure_fresh_token_with_client(
+    current_token: &crate::models::TokenData,
+    client: Option<&reqwest::Client>,
+) -> Result<crate::models::TokenData, String> {
     let now = chrono::Local::now().timestamp();
 
     if !token_needs_refresh(current_token.expiry_timestamp, now) {
@@ -280,11 +297,23 @@ pub async fn ensure_fresh_token(
     }
 
     crate::modules::logger::log_info("Token 即将过期，正在刷新...");
-    let response = refresh_access_token_with_client(
-        &current_token.refresh_token,
-        current_token.oauth_client_key.as_deref(),
-    )
-    .await?;
+    let response = match client {
+        Some(client) => {
+            refresh_access_token_with_http_client(
+                &current_token.refresh_token,
+                current_token.oauth_client_key.as_deref(),
+                client,
+            )
+            .await?
+        }
+        None => {
+            refresh_access_token_with_client(
+                &current_token.refresh_token,
+                current_token.oauth_client_key.as_deref(),
+            )
+            .await?
+        }
+    };
 
     Ok(build_refreshed_token(current_token, response))
 }

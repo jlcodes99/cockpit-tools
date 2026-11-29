@@ -913,8 +913,17 @@ pub async fn fetch_project_metadata_for_token(
     token: &TokenData,
     email: &str,
 ) -> ProjectMetadataResult {
+    fetch_project_metadata_for_token_with_client(token, email, None).await
+}
+
+/// Same as [`fetch_project_metadata_for_token`], routed through an account-level client.
+pub async fn fetch_project_metadata_for_token_with_client(
+    token: &TokenData,
+    email: &str,
+    client: Option<&reqwest::Client>,
+) -> ProjectMetadataResult {
     let ctx = QuotaCloudCodeContext::from_token(token);
-    fetch_project_metadata_with_context(&token.access_token, email, &ctx).await
+    fetch_project_metadata_with_context_and_client(&token.access_token, email, &ctx, client).await
 }
 
 pub async fn fetch_project_id_with_context(
@@ -931,7 +940,17 @@ pub async fn fetch_project_metadata_with_context(
     email: &str,
     ctx: &QuotaCloudCodeContext,
 ) -> ProjectMetadataResult {
-    let client = create_client();
+    fetch_project_metadata_with_context_and_client(access_token, email, ctx, None).await
+}
+
+/// Account-level egress: `client` is built from the account's resolved exit.
+pub async fn fetch_project_metadata_with_context_and_client(
+    access_token: &str,
+    email: &str,
+    ctx: &QuotaCloudCodeContext,
+    client: Option<&reqwest::Client>,
+) -> ProjectMetadataResult {
+    let client = client.cloned().unwrap_or_else(|| create_client());
     let mut subscription_tier: Option<String> = None;
     let mut allowed_tiers: Vec<AllowedTier> = Vec::new();
     let mut last_error: Option<String> = None;
@@ -1569,8 +1588,23 @@ pub async fn fetch_quota_for_token(
     ProjectMetadataResult,
     crate::error::AppResult<QuotaFetchResult>,
 ) {
+    fetch_quota_for_token_with_client(token, email, skip_cache, None).await
+}
+
+/// Host-side quota requests follow the account exit; `None` keeps the process default.
+pub async fn fetch_quota_for_token_with_client(
+    token: &TokenData,
+    email: &str,
+    skip_cache: bool,
+    client: Option<&reqwest::Client>,
+) -> (
+    ProjectMetadataResult,
+    crate::error::AppResult<QuotaFetchResult>,
+) {
     let ctx = QuotaCloudCodeContext::from_token(token);
-    let meta = fetch_project_metadata_with_context(&token.access_token, email, &ctx).await;
+    let meta =
+        fetch_project_metadata_with_context_and_client(&token.access_token, email, &ctx, client)
+            .await;
     let resolved_context = ctx.after_project_discovery(&meta);
     let base_url = resolve_cloud_code_base_url(&resolved_context);
     let route_changed = base_url != resolve_cloud_code_base_url(&ctx);
@@ -1581,6 +1615,7 @@ pub async fn fetch_quota_for_token(
         &resolved_context,
         &meta,
         &base_url,
+        client,
     )
     .await;
     (meta, quota)
@@ -1593,6 +1628,7 @@ async fn fetch_quota_with_project_metadata(
     ctx: &QuotaCloudCodeContext,
     meta: &ProjectMetadataResult,
     base_url: &str,
+    client: Option<&reqwest::Client>,
 ) -> crate::error::AppResult<QuotaFetchResult> {
     use crate::error::AppError;
 
@@ -1656,7 +1692,7 @@ async fn fetch_quota_with_project_metadata(
         }
     }
 
-    let client = create_client();
+    let client = client.cloned().unwrap_or_else(|| create_client());
     let payload = effective_project_id
         .as_ref()
         .filter(|id| !id.trim().is_empty() && id.trim() != "aicode-consumers")

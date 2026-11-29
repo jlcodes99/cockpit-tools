@@ -10125,7 +10125,19 @@
     "proxy": {
       "followHint": "Gunakan proxy global dari Pengaturan; jika nonaktif, jaringan bawaan yang digunakan.",
       "independentHint": "Hanya berlaku untuk akun ini dan menimpa proxy global.",
-      "invalidUrl": "URL proxy tidak didukung. Hanya http, https, socks5, dan socks5h yang didukung.",
+      "sourceLabel": "Jenis keluar",
+      "sourceResource": "Node sumber daya",
+      "sourceDirect": "Alamat langsung",
+      "directHint": "Mendukung HTTP, HTTPS, SOCKS5, dan SOCKS5H dengan nama pengguna dan kata sandi opsional. Kredensial dienkripsi dan tidak pernah ditampilkan di daftar akun.",
+      "directAuthSaved": "Kredensial tersimpan. Biarkan nama pengguna dan kata sandi kosong untuk mempertahankannya.",
+      "directAuthRequired": "Nama pengguna wajib diisi jika kata sandi diisi.",
+      "entryUnavailable": "Entri proxy lokal tidak dapat dijalankan; pengaturan sebelumnya dipertahankan. Coba lagi nanti atau mulai ulang Cockpit.",
+      "showPassword": "Tampilkan kata sandi",
+      "hidePassword": "Sembunyikan kata sandi",
+      "authBadge": "Dengan autentikasi",
+      "legacyNotice": "Akun ini masih memakai URL proxy lama yang hanya berlaku untuk CLI yang membaca variabel lingkungan.",
+      "legacyMigrate": "Gunakan alamat langsung",
+      "invalidUrl": "Alamat proxy tidak valid. Hanya http, https, socks5, dan socks5h yang didukung, serta host dan port wajib diisi.",
       "restartHint": "Mulai ulang Antigravity setelah pengikatan pertama, menghapus ikatan, atau mengganti akun. Kegagalan proxy tidak pernah beralih ke koneksi langsung.",
       "hostHint": "Biarkan Cockpit tetap berjalan. Setelah memulai ulang Cockpit, jalankan kembali klien melalui Cockpit untuk memulihkan pintu masuk proxy."
     }

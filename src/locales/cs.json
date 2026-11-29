@@ -10125,7 +10125,19 @@
     "proxy": {
       "followHint": "Použije globální proxy z nastavení; při vypnutí se použije výchozí síť.",
       "independentHint": "Platí pouze pro tento účet a má přednost před globálním proxy.",
-      "invalidUrl": "Nepodporovaná adresa proxy. Podporovány jsou pouze protokoly http, https, socks5 a socks5h.",
+      "sourceLabel": "Typ výstupu",
+      "sourceResource": "Uzel zdroje",
+      "sourceDirect": "Přímá adresa",
+      "directHint": "Podporuje HTTP, HTTPS, SOCKS5 a SOCKS5H s volitelným uživatelským jménem a heslem. Přihlašovací údaje se šifrují a v seznamu účtů se nezobrazují.",
+      "directAuthSaved": "Přihlašovací údaje jsou uloženy. Ponechte uživatelské jméno a heslo prázdné, chcete-li je zachovat.",
+      "directAuthRequired": "Při zadání hesla je nutné zadat i uživatelské jméno.",
+      "entryUnavailable": "Místní vstup proxy se nepodařilo spustit; předchozí nastavení zůstalo zachováno. Zkuste to později nebo restartujte Cockpit.",
+      "showPassword": "Zobrazit heslo",
+      "hidePassword": "Skrýt heslo",
+      "authBadge": "S ověřením",
+      "legacyNotice": "Tento účet stále používá starou proxy URL, která platí jen pro CLI čtoucí proměnné prostředí.",
+      "legacyMigrate": "Použít přímou adresu",
+      "invalidUrl": "Neplatná adresa proxy. Podporovány jsou pouze http, https, socks5 a socks5h; je nutné zadat hostitele a port.",
       "restartHint": "Po prvním navázání, zrušení vazby nebo změně účtu restartujte Antigravity. Chyba proxy nikdy nepřejde na přímé připojení.",
       "hostHint": "Nechte Cockpit spuštěný. Po jeho restartu spusťte klienta znovu přes Cockpit, aby se obnovil vstup proxy."
     }

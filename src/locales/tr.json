@@ -10125,7 +10125,19 @@
     "proxy": {
       "followHint": "Ayarlar'daki global proxy'yi kullanır; devre dışıysa varsayılan ağı kullanır.",
       "independentHint": "Yalnızca bu hesap için geçerlidir ve global proxy'ye göre önceliklidir.",
-      "invalidUrl": "Desteklenmeyen proxy URL'si. Yalnızca http, https, socks5 ve socks5h desteklenir.",
+      "sourceLabel": "Çıkış türü",
+      "sourceResource": "Kaynak düğümü",
+      "sourceDirect": "Doğrudan adres",
+      "directHint": "HTTP, HTTPS, SOCKS5 ve SOCKS5H desteklenir; kullanıcı adı ve parola isteğe bağlıdır. Kimlik bilgileri şifrelenir ve hesap listesinde gösterilmez.",
+      "directAuthSaved": "Kimlik bilgileri kayıtlı. Korumak için kullanıcı adı ve parolayı boş bırakın.",
+      "directAuthRequired": "Parola girildiğinde kullanıcı adı da gereklidir.",
+      "entryUnavailable": "Yerel proxy girişi başlatılamadı; önceki ayar korundu. Daha sonra tekrar deneyin veya Cockpit’i yeniden başlatın.",
+      "showPassword": "Parolayı göster",
+      "hidePassword": "Parolayı gizle",
+      "authBadge": "Kimlik doğrulamalı",
+      "legacyNotice": "Bu hesap hâlâ yalnızca ortam değişkenlerini okuyan CLI'lar için geçerli eski bir proxy URL'si kullanıyor.",
+      "legacyMigrate": "Doğrudan adres kullan",
+      "invalidUrl": "Geçersiz proxy adresi. Yalnızca http, https, socks5 ve socks5h desteklenir; ana bilgisayar ve port gereklidir.",
       "restartHint": "İlk bağlamadan, bağlantıyı temizledikten veya hesap değiştirdikten sonra Antigravity’yi yeniden başlatın. Proxy hataları doğrudan bağlantıya geçmez.",
       "hostHint": "Cockpit’i çalışır durumda tutun. Cockpit’i yeniden başlattıktan sonra proxy girişini geri yüklemek için istemciyi Cockpit üzerinden tekrar başlatın."
     }

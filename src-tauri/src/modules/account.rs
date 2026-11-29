@@ -95,8 +95,24 @@ fn write_list_accounts_cache(accounts: &[Account]) {
     }
 }
 
+/// The only raw serialization path for the legacy exit URL: the encrypted account file.
+/// `Account` itself skips the field so IPC, websocket and export payloads never carry it.
+pub(crate) fn storage_value(account: &Account) -> Result<serde_json::Value, String> {
+    let mut value = serde_json::to_value(account).map_err(|e| format!("序列化账号失败: {}", e))?;
+    if let Some(raw) = account.egress_proxy_url.as_ref() {
+        value
+            .as_object_mut()
+            .ok_or_else(|| "序列化账号失败".to_string())?
+            .insert("egress_proxy_url".into(), serde_json::json!(raw));
+    }
+    Ok(value)
+}
+
 fn serialize_account_for_storage(account: &Account) -> Result<String, String> {
-    crate::modules::secure_account_storage::serialize_account_file("antigravity", account)
+    crate::modules::secure_account_storage::serialize_account_file(
+        "antigravity",
+        &storage_value(account)?,
+    )
 }
 
 fn deserialize_account_from_storage(
@@ -438,8 +454,17 @@ pub fn save_account(account: &Account) -> Result<(), String> {
     let account_path = accounts_dir.join(format!("{}.json", account.id));
 
     crate::modules::secure_account_storage::write_account_preserving_switch_time(
-        &account_path, "antigravity", account)?;
+        &account_path, "antigravity", &storage_value(account)?)?;
     invalidate_list_accounts_cache();
+    Ok(())
+}
+
+pub(crate) fn clear_legacy_egress_proxy_url(account_id: &str) -> Result<(), String> {
+    let _lock = lock_account_index()?;
+    let mut account = load_account(account_id)?;
+    if account.egress_proxy_url.take().is_some() {
+        save_account(&account)?;
+    }
     Ok(())
 }
 
@@ -2569,7 +2594,12 @@ pub async fn fetch_quota_with_fresh_token(
     use crate::modules::oauth;
 
     let mut expected_token = account.token.clone();
-    let token = match oauth::ensure_fresh_token(&expected_token).await {
+    // Resolve the account exit before any token or quota request. A stale binding fails here
+    // instead of silently falling back to the process default route.
+    let client = modules::antigravity_proxy::http_client(&account.id, 15)
+        .await
+        .map_err(AppError::Account)?;
+    let token = match oauth::ensure_fresh_token_with_client(&expected_token, Some(&client)).await {
         Ok(t) => t,
         Err(e) => {
             if e.contains("invalid_grant") {
@@ -2602,9 +2632,13 @@ pub async fn fetch_quota_with_fresh_token(
     let verification_pending = account.quota_error.as_ref().is_some_and(|error| {
         error.reason.as_deref() == Some("VALIDATION_REQUIRED") || error.validation_url.is_some()
     });
-    let (metadata, result) = modules::quota::fetch_quota_for_token(
-        &account.token, &account.email, skip_cache || verification_pending,
-    ).await;
+    let (metadata, result) = modules::quota::fetch_quota_for_token_with_client(
+        &account.token,
+        &account.email,
+        skip_cache || verification_pending,
+        Some(&client),
+    )
+    .await;
     // loadCodeAssist and the quota endpoints are separate requests. Persist any
     // project data it returned even if fetching model quotas subsequently failed.
     apply_project_metadata(&mut account.token, &metadata);
@@ -2730,7 +2764,7 @@ fn persist_switch_history(item: modules::antigravity_switch_history::Antigravity
 }
 
 fn ensure_antigravity_running_for_no_restart_switch(
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &modules::antigravity_proxy::LaunchProxy,
 ) -> Result<bool, String> {
     let default_settings = modules::instance::load_default_settings()?;
     let resolved_pid = modules::process::resolve_antigravity_pid(default_settings.last_pid, None);
@@ -2748,7 +2782,7 @@ fn ensure_antigravity_running_for_no_restart_switch(
     modules::logger::log_info("[Switch][NoRestart] Antigravity IDE 未运行，尝试自动启动");
     let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
     let launch_result =
-        modules::process::start_antigravity_with_args_proxy("", &extra_args, egress_proxy_url);
+        modules::process::start_antigravity_with_args_proxy("", &extra_args, launch_proxy);
     match launch_result {
         Ok(pid) => {
             if let Err(err) = modules::instance::update_default_pid(Some(pid)) {
@@ -2839,9 +2873,9 @@ pub async fn switch_account_dual_no_restart(
         }
     };
 
-    let egress_proxy_url = modules::antigravity_proxy::launch_url(&account.id).await?;
+    let launch_proxy = modules::antigravity_proxy::launch_proxy(&account.id).await?;
     let was_started =
-        match ensure_antigravity_running_for_no_restart_switch(egress_proxy_url.as_deref())
+        match ensure_antigravity_running_for_no_restart_switch(&launch_proxy)
         {
         Ok(started_now) => started_now,
         Err(error) => {
@@ -3074,8 +3108,8 @@ async fn perform_ide_switch(
     }
     // Prepare the account route before initialization can launch a client, or any
     // credentials are injected. Never block_on an async engine from this worker.
-    let egress_proxy_url = modules::antigravity_proxy::launch_url(account_id).await?;
-    let initialization_proxy_url = egress_proxy_url.clone();
+    let launch_proxy = modules::antigravity_proxy::launch_proxy(account_id).await?;
+    let initialization_proxy_url = launch_proxy.clone();
     let (local_profile, initialization) = tokio::task::spawn_blocking(move || {
         if crate::commands::system::antigravity_ide_uses_shared_credentials() {
             return Ok((None, None));
@@ -3090,7 +3124,7 @@ async fn perform_ide_switch(
                     if modules::process::resolve_antigravity_pid(settings.last_pid, None).is_none() {
                         let args = modules::process::parse_extra_args(&settings.extra_args);
                         modules::process::start_antigravity_with_args_proxy(
-                            "", &args, initialization_proxy_url.as_deref(),
+                            "", &args, &initialization_proxy_url,
                         )?;
                     }
                     Ok(())
@@ -3119,7 +3153,7 @@ async fn perform_ide_switch(
                 modules::antigravity_shared_switch::SwitchTarget::Ide,
                 launch || dual_no_restart,
                 true,
-                egress_proxy_url.as_deref(),
+                &launch_proxy,
             )?;
             return Ok(IdeSwitchResult {
                 account,
@@ -3165,7 +3199,7 @@ async fn perform_ide_switch(
         let launch_error = if launch {
             let result = modules::instance::load_default_settings().and_then(|settings| {
                 let args = modules::process::parse_extra_args(&settings.extra_args);
-                modules::process::start_antigravity_with_args_proxy("", &args, egress_proxy_url.as_deref())
+                modules::process::start_antigravity_with_args_proxy("", &args, &launch_proxy)
             });
             match result {
                 Ok(pid) => {
@@ -3216,7 +3250,10 @@ pub async fn prepare_account_for_injection(account_id: &str) -> Result<Account, 
             .map_err(|error| error.to_string())??
     };
     let original_token = account.token.clone();
-    let fresh_token = modules::oauth::ensure_fresh_token(&original_token)
+    // Token refresh and metadata probes are host-side requests: they follow the account exit
+    // and fail closed on a stale binding, like the launch that follows.
+    let client = modules::antigravity_proxy::http_client(&account.id, 15).await?;
+    let fresh_token = modules::oauth::ensure_fresh_token_with_client(&original_token, Some(&client))
         .await
         .map_err(|e| format!("Token 刷新失败: {}", e))?;
     let refreshed = !same_oauth_credentials(&fresh_token, &original_token)
@@ -3238,8 +3275,12 @@ pub async fn prepare_account_for_injection(account_id: &str) -> Result<Account, 
             "[Account] 准备注入时发现缺少 GCP ToS 或 ProjectId 元数据，执行自动探测: {}",
             account.email
         ));
-        let meta =
-            modules::quota::fetch_project_metadata_for_token(&account.token, &account.email).await;
+        let meta = modules::quota::fetch_project_metadata_for_token_with_client(
+            &account.token,
+            &account.email,
+            Some(&client),
+        )
+        .await;
         token_changed |= apply_project_metadata(&mut account.token, &meta);
     }
 

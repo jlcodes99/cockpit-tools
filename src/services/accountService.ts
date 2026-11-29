@@ -105,13 +105,10 @@ export function launchAntigravityCli(options: AntigravityCliLaunchOptions): Prom
     return invoke('launch_antigravity_cli', { ...options });
 }
 
-export function getAntigravityCliLaunchCommand(options: AntigravityCliLaunchOptions): Promise<string> {
-    return invoke('antigravity_cli_launch_command', { ...options });
+export function getAntigravityCliLaunchCommand(options: AntigravityCliLaunchOptions, accountId?: string): Promise<string> {
+    return invoke('antigravity_cli_launch_command', { ...options, ...(accountId ? { accountId } : {}) });
 }
 
-export function updateAntigravityAccountEgressProxy(accountId: string, egressProxyUrl: string | null): Promise<Account> {
-    return invoke('update_antigravity_account_egress_proxy', { accountId, egressProxyUrl });
-}
 
 
 export interface AntigravitySwitchHistoryItem {

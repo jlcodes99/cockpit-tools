@@ -591,11 +591,11 @@ pub(crate) fn spawn_open_app_with_antigravity_proxy(
     app_root: &str,
     args: &[String],
     force_new_instance: bool,
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &super::antigravity_proxy::LaunchProxy,
 ) -> Result<u32, String> {
     let mut cmd = Command::new("open");
     sanitize_macos_gui_launch_env(&mut cmd);
-    append_antigravity_proxy_env_to_open_args(&mut cmd, egress_proxy_url);
+    append_antigravity_proxy_env_to_open_args(&mut cmd, launch_proxy);
     if force_new_instance {
         cmd.arg("-n");
     }

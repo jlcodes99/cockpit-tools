@@ -10125,7 +10125,19 @@
     "proxy": {
       "followHint": "Sử dụng proxy toàn cục trong Cài đặt; nếu tắt sẽ dùng mạng mặc định.",
       "independentHint": "Chỉ áp dụng cho tài khoản này và được ưu tiên hơn proxy toàn cục.",
-      "invalidUrl": "URL proxy không được hỗ trợ. Chỉ hỗ trợ http, https, socks5 và socks5h.",
+      "sourceLabel": "Loại lối ra",
+      "sourceResource": "Nút tài nguyên",
+      "sourceDirect": "Địa chỉ trực tiếp",
+      "directHint": "Hỗ trợ HTTP, HTTPS, SOCKS5 và SOCKS5H với tên người dùng và mật khẩu tùy chọn. Thông tin đăng nhập được mã hóa và không hiển thị trong danh sách tài khoản.",
+      "directAuthSaved": "Thông tin đăng nhập đã được lưu. Để trống tên người dùng và mật khẩu để giữ nguyên.",
+      "directAuthRequired": "Khi nhập mật khẩu thì cũng phải nhập tên người dùng.",
+      "entryUnavailable": "Không thể khởi động cổng proxy cục bộ; thiết lập trước đó được giữ nguyên. Hãy thử lại sau hoặc khởi động lại Cockpit.",
+      "showPassword": "Hiện mật khẩu",
+      "hidePassword": "Ẩn mật khẩu",
+      "authBadge": "Có xác thực",
+      "legacyNotice": "Tài khoản này vẫn dùng URL proxy cũ, chỉ có hiệu lực với CLI đọc biến môi trường.",
+      "legacyMigrate": "Dùng địa chỉ trực tiếp",
+      "invalidUrl": "Địa chỉ proxy không hợp lệ. Chỉ hỗ trợ http, https, socks5 và socks5h, và phải nhập máy chủ cùng cổng.",
       "restartHint": "Khởi động lại Antigravity sau khi liên kết lần đầu, xóa liên kết hoặc đổi tài khoản. Lỗi proxy không bao giờ chuyển sang kết nối trực tiếp.",
       "hostHint": "Giữ Cockpit đang chạy. Sau khi khởi động lại Cockpit, hãy mở lại ứng dụng khách qua Cockpit để khôi phục cổng proxy."
     }

@@ -10125,7 +10125,19 @@
     "proxy": {
       "followHint": "Używa globalnego proxy z ustawień; gdy wyłączone, używa sieci domyślnej.",
       "independentHint": "Dotyczy tylko tego konta i ma pierwszeństwo przed globalnym proxy.",
-      "invalidUrl": "Nieobsługiwany adres proxy. Obsługiwane są tylko http, https, socks5 i socks5h.",
+      "sourceLabel": "Typ wyjścia",
+      "sourceResource": "Węzeł zasobu",
+      "sourceDirect": "Adres bezpośredni",
+      "directHint": "Obsługuje HTTP, HTTPS, SOCKS5 i SOCKS5H z opcjonalną nazwą użytkownika i hasłem. Poświadczenia są szyfrowane i nie są pokazywane na liście kont.",
+      "directAuthSaved": "Dane logowania są zapisane. Pozostaw nazwę użytkownika i hasło puste, aby je zachować.",
+      "directAuthRequired": "Po podaniu hasła wymagana jest również nazwa użytkownika.",
+      "entryUnavailable": "Nie udało się uruchomić lokalnego wejścia proxy; poprzednie ustawienie zostało zachowane. Spróbuj ponownie później lub uruchom ponownie Cockpit.",
+      "showPassword": "Pokaż hasło",
+      "hidePassword": "Ukryj hasło",
+      "authBadge": "Z uwierzytelnianiem",
+      "legacyNotice": "To konto nadal używa starego adresu proxy, działającego tylko dla CLI czytających zmienne środowiskowe.",
+      "legacyMigrate": "Użyj adresu bezpośredniego",
+      "invalidUrl": "Nieprawidłowy adres proxy. Obsługiwane są tylko http, https, socks5 i socks5h; wymagane są host i port.",
       "restartHint": "Uruchom ponownie Antigravity po pierwszym powiązaniu, usunięciu powiązania lub zmianie konta. Błędy proxy nigdy nie powodują połączenia bezpośredniego.",
       "hostHint": "Pozostaw Cockpit uruchomiony. Po jego ponownym uruchomieniu uruchom klienta przez Cockpit, aby przywrócić punkt wejścia proxy."
     }

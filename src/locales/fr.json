@@ -10125,7 +10125,19 @@
     "proxy": {
       "followHint": "Utilise le proxy global des réglages ; s'il est désactivé, le réseau par défaut est utilisé.",
       "independentHint": "S'applique à ce compte uniquement et prime sur le proxy global.",
-      "invalidUrl": "URL de proxy non prise en charge. Seuls http, https, socks5 et socks5h sont acceptés.",
+      "sourceLabel": "Type de sortie",
+      "sourceResource": "Nœud de ressource",
+      "sourceDirect": "Adresse directe",
+      "directHint": "Prend en charge HTTP, HTTPS, SOCKS5 et SOCKS5H avec nom d'utilisateur et mot de passe facultatifs. Les identifiants sont chiffrés et jamais affichés dans la liste des comptes.",
+      "directAuthSaved": "Les identifiants sont enregistrés. Laissez le nom d’utilisateur et le mot de passe vides pour les conserver.",
+      "directAuthRequired": "Un nom d’utilisateur est requis lorsqu’un mot de passe est saisi.",
+      "entryUnavailable": "L’entrée proxy locale n’a pas pu démarrer ; le réglage précédent est conservé. Réessayez plus tard ou redémarrez Cockpit.",
+      "showPassword": "Afficher le mot de passe",
+      "hidePassword": "Masquer le mot de passe",
+      "authBadge": "Authentifié",
+      "legacyNotice": "Ce compte utilise encore une ancienne URL de proxy, effective uniquement pour les CLI lisant les variables d'environnement.",
+      "legacyMigrate": "Utiliser une adresse directe",
+      "invalidUrl": "Adresse de proxy invalide. Seuls http, https, socks5 et socks5h sont pris en charge ; l’hôte et le port sont obligatoires.",
       "restartHint": "Redémarrez Antigravity après la première liaison, sa suppression ou un changement de compte. Une erreur de proxy ne provoque jamais de connexion directe.",
       "hostHint": "Gardez Cockpit ouvert. Après son redémarrage, relancez le client depuis Cockpit pour rétablir son point d’entrée proxy."
     }

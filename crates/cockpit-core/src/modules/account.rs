@@ -300,15 +300,27 @@ pub fn load_account(account_id: &str) -> Result<Account, String> {
     Ok(account)
 }
 
+pub(crate) fn storage_value(account: &Account) -> Result<serde_json::Value, String> {
+    let mut value = serde_json::to_value(account).map_err(|e| format!("序列化账号失败: {}", e))?;
+    if let Some(raw) = account.egress_proxy_url.as_ref() {
+        value
+            .as_object_mut()
+            .ok_or_else(|| "序列化账号失败".to_string())?
+            .insert("egress_proxy_url".into(), serde_json::json!(raw));
+    }
+    Ok(value)
+}
+
 /// 保存账号数据
 pub fn save_account(account: &Account) -> Result<(), String> {
     let accounts_dir = get_accounts_dir()?;
     let account_path = accounts_dir.join(format!("{}.json", account.id));
+    let persisted = storage_value(account)?;
 
     crate::modules::secure_account_storage::write_account_file_preserving_fields(
         &account_path,
         "antigravity",
-        account,
+        &persisted,
         &[(
             "",
             &[
@@ -2420,6 +2432,40 @@ mod tests {
         let group_account_ids = parsed_groups[0]["accountIds"].as_array().unwrap();
         assert_eq!(group_account_ids.len(), 1);
         assert_eq!(group_account_ids[0].as_str(), Some(legacy_id.as_str()));
+    }
+
+    #[test]
+    fn account_serialization_omits_legacy_egress_url_while_storage_preserves_it() {
+        let _lock = TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let _guard = TestEnvGuard::new("antigravity-core-egress-redaction-test");
+
+        let token = TokenData::new(
+            "access-token".to_string(),
+            "refresh-token".to_string(),
+            3600,
+            Some("core.redaction@example.com".to_string()),
+            None,
+            None,
+        );
+        let mut account = Account::new(
+            "core-redaction".to_string(),
+            "core.redaction@example.com".to_string(),
+            token,
+        );
+        account.egress_proxy_url = Some("http://user:TOPSECRET@127.0.0.1:8080".to_string());
+
+        let public = serde_json::to_string(&account).unwrap();
+        assert!(!public.contains("TOPSECRET"));
+        assert!(!public.contains("egress_proxy_url"));
+
+        save_account(&account).unwrap();
+        let reloaded = load_account(&account.id).unwrap();
+        assert_eq!(
+            reloaded.egress_proxy_url.as_deref(),
+            Some("http://user:TOPSECRET@127.0.0.1:8080")
+        );
     }
 }
 

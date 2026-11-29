@@ -1938,16 +1938,35 @@ pub fn apply_managed_proxy_env_to_command(cmd: &mut Command) {
 }
 
 /// Antigravity 启动代理注入：账号自定义出口优先，未配置时回落全局代理。
-pub fn antigravity_launch_proxy_pairs(egress_proxy_url: Option<&str>) -> Vec<(&'static str, String)> {
-    match egress_proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(url) => account_proxy_env_pairs(url),
-        None => managed_proxy_env_pairs(),
+pub fn antigravity_launch_proxy_pairs(
+    proxy: &super::antigravity_proxy::LaunchProxy,
+) -> Vec<(&'static str, String)> {
+    use super::antigravity_proxy::LaunchProxy;
+    match proxy {
+        LaunchProxy::Follow => managed_proxy_env_pairs(),
+        LaunchProxy::Entry(url) | LaunchProxy::Legacy(url) => account_proxy_env_pairs(url),
+        LaunchProxy::Direct => [
+            ("http_proxy", ""),
+            ("https_proxy", ""),
+            ("all_proxy", ""),
+            ("HTTP_PROXY", ""),
+            ("HTTPS_PROXY", ""),
+            ("ALL_PROXY", ""),
+            ("no_proxy", "*"),
+            ("NO_PROXY", "*"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key, value.to_owned()))
+        .collect(),
     }
 }
 
 /// Direct `Command` 注入，用于 Antigravity 桌面/受管实例启动（Windows/Linux 及 macOS 直启）。
-pub fn apply_antigravity_proxy_env_to_command(cmd: &mut Command, egress_proxy_url: Option<&str>) {
-    let pairs = antigravity_launch_proxy_pairs(egress_proxy_url);
+pub fn apply_antigravity_proxy_env_to_command(
+    cmd: &mut Command,
+    proxy: &super::antigravity_proxy::LaunchProxy,
+) {
+    let pairs = antigravity_launch_proxy_pairs(proxy);
     if pairs.is_empty() {
         return;
     }
@@ -1959,8 +1978,11 @@ pub fn apply_antigravity_proxy_env_to_command(cmd: &mut Command, egress_proxy_ur
 
 /// macOS `open --env` 注入：跟随 Antigravity 出口（账号代理优先，回落全局）。
 #[cfg(target_os = "macos")]
-pub fn append_antigravity_proxy_env_to_open_args(cmd: &mut Command, egress_proxy_url: Option<&str>) {
-    let pairs = antigravity_launch_proxy_pairs(egress_proxy_url);
+pub fn append_antigravity_proxy_env_to_open_args(
+    cmd: &mut Command,
+    proxy: &super::antigravity_proxy::LaunchProxy,
+) {
+    let pairs = antigravity_launch_proxy_pairs(proxy);
     if pairs.is_empty() {
         return;
     }
@@ -1968,6 +1990,51 @@ pub fn append_antigravity_proxy_env_to_open_args(cmd: &mut Command, egress_proxy
     for (key, value) in pairs {
         cmd.arg("--env").arg(format!("{}={}", key, value));
     }
+}
+
+/// Electron/Chromium only accepts credential-free proxy URLs. Account exits therefore use the
+/// loopback entry, and the entry performs upstream authentication. Legacy URLs stay env-only.
+pub fn append_antigravity_electron_proxy_args(
+    args: &mut Vec<String>,
+    proxy: &super::antigravity_proxy::LaunchProxy,
+) {
+    use super::antigravity_proxy::LaunchProxy;
+    match proxy {
+        LaunchProxy::Follow | LaunchProxy::Legacy(_) => (),
+        LaunchProxy::Direct => {
+            clear_electron_proxy_args(args);
+            args.push("--no-proxy-server".into());
+        }
+        LaunchProxy::Entry(url) => {
+            let extra_direct_hosts =
+                super::codex_proxy_direct_hosts::extract_from_electron_args(args);
+            clear_electron_proxy_args(args);
+            args.push(format!("--proxy-server={url}"));
+            args.push(format!(
+                "--proxy-bypass-list={}",
+                super::codex_proxy_direct_hosts::chromium_rules(&extra_direct_hosts)
+            ));
+        }
+    }
+}
+
+/// Split `extra_args` at the first `--` so Electron proxy flags are inserted as switches before
+/// positional file/folder paths across every platform launch branch.
+pub fn split_antigravity_extra_args_with_proxy(
+    extra_args: &[String],
+    proxy: &super::antigravity_proxy::LaunchProxy,
+) -> (Vec<String>, Vec<String>) {
+    let positional_start = extra_args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(extra_args.len());
+    let mut switches: Vec<String> = extra_args[..positional_start]
+        .iter()
+        .filter(|arg| !arg.trim().is_empty())
+        .cloned()
+        .collect();
+    append_antigravity_electron_proxy_args(&mut switches, proxy);
+    (switches, extra_args[positional_start..].to_vec())
 }
 
 fn account_proxy_env_pairs(proxy_url: &str) -> Vec<(&'static str, String)> {
@@ -2016,22 +2083,78 @@ mod account_egress_proxy_tests {
 
     #[test]
     fn antigravity_launch_proxy_pairs_prefer_account_egress_and_fall_back_to_global() {
-        let pairs = antigravity_launch_proxy_pairs(Some(" socks5://127.0.0.1:19009 "));
+        use super::super::antigravity_proxy::LaunchProxy;
+        let pairs = antigravity_launch_proxy_pairs(&LaunchProxy::Entry(
+            "http://127.0.0.1:19009".into(),
+        ));
         for key in ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"] {
-            assert!(pairs.iter().any(|(name, value)| *name == key && value == "socks5://127.0.0.1:19009"));
+            assert!(pairs.iter().any(|(name, value)| *name == key && value == "http://127.0.0.1:19009"));
         }
         for key in ["no_proxy", "NO_PROXY"] {
             let value = &pairs.iter().find(|(name, _)| *name == key).expect("no_proxy injected").1;
             assert!(value.contains("localhost") && value.contains("127.0.0.1"));
         }
-        // 空值回落全局代理：与受管注入取同一数据源，结果一致。
+        // Follow still falls back to the shared global proxy source.
         assert_eq!(
-            antigravity_launch_proxy_pairs(None).len(),
+            antigravity_launch_proxy_pairs(&LaunchProxy::Follow).len(),
             managed_proxy_env_pairs().len()
         );
+        // Explicit direct mode must clear inherited proxies instead of leaving them untouched.
+        let direct = antigravity_launch_proxy_pairs(&LaunchProxy::Direct);
+        for key in ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            assert!(direct.iter().any(|(name, value)| *name == key && value.is_empty()));
+        }
+        assert!(direct
+            .iter()
+            .any(|(name, value)| *name == "no_proxy" && value == "*"));
+    }
+
+    #[test]
+    fn antigravity_electron_args_never_contain_credentials() {
+        use super::super::antigravity_proxy::LaunchProxy;
+        let mut entry = vec!["--proxy-server=http://user:pass@old.invalid:1".into()];
+        append_antigravity_electron_proxy_args(
+            &mut entry,
+            &LaunchProxy::Entry("http://127.0.0.1:41000".into()),
+        );
         assert_eq!(
-            antigravity_launch_proxy_pairs(Some("   ")).len(),
-            antigravity_launch_proxy_pairs(None).len()
+            entry,
+            vec![
+                "--proxy-server=http://127.0.0.1:41000".to_owned(),
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1]".to_owned(),
+            ]
+        );
+        let mut direct = vec!["--proxy-pac-url=http://old.invalid/pac".into()];
+        append_antigravity_electron_proxy_args(&mut direct, &LaunchProxy::Direct);
+        assert_eq!(direct, vec!["--no-proxy-server".to_owned()]);
+        // Legacy URLs may hold credentials; they must not reach Chromium arguments.
+        let mut legacy = Vec::new();
+        append_antigravity_electron_proxy_args(
+            &mut legacy,
+            &LaunchProxy::Legacy("http://user:pass@old.invalid:1".into()),
+        );
+        assert!(legacy.is_empty());
+
+        // User --proxy-bypass-list rules survive Entry injection and flags stay before `--`.
+        let extra = vec![
+            "--proxy-bypass-list=corp.internal".to_owned(),
+            "--".to_owned(),
+            "/tmp/workspace".to_owned(),
+        ];
+        let (switches, positional) = split_antigravity_extra_args_with_proxy(
+            &extra,
+            &LaunchProxy::Entry("http://127.0.0.1:41000".into()),
+        );
+        assert_eq!(
+            switches,
+            vec![
+                "--proxy-server=http://127.0.0.1:41000".to_owned(),
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];corp.internal".to_owned(),
+            ]
+        );
+        assert_eq!(
+            positional,
+            vec!["--".to_owned(), "/tmp/workspace".to_owned()]
         );
     }
 
