@@ -178,6 +178,7 @@ fn transfer_local_sessions_with_namespace(
 
         report.updated_session_rows += remap_workbuddy_database_user_id(
             &config_dir.join("workbuddy.db"),
+            source_uid,
             target_uid,
             &backup_root.join("database"),
         )?;
@@ -456,6 +457,7 @@ fn session_index_columns(connection: &Connection) -> rusqlite::Result<HashSet<St
 
 fn remap_workbuddy_database_user_id(
     db_path: &Path,
+    source_uid: &str,
     target_uid: &str,
     backup_root: &Path,
 ) -> Result<usize, String> {
@@ -484,19 +486,27 @@ fn remap_workbuddy_database_user_id(
             |row| row.get(0),
         )
         .map_err(|error| format!("检查 WorkBuddy 工作空间数据库结构失败: {error}"))?;
+    // 老版本 sessions 表没有 space_id 列，孤儿清理需跳过。
+    let has_space_id_column: bool = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'space_id')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("检查 WorkBuddy 会话空间列失败: {error}"))?;
 
     let session_updates: bool = connection
         .query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM sessions WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1){local_transport})"),
-            [target_uid],
+            &format!("SELECT EXISTS(SELECT 1 FROM sessions WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1){local_transport}"),
+            [source_uid, target_uid],
             |row| row.get(0),
         )
         .map_err(|error| format!("读取 WorkBuddy 会话索引失败: {error}"))?;
     let space_updates: bool = if has_spaces {
         connection
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM spaces WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1))",
-                [target_uid],
+                "SELECT EXISTS(SELECT 1 FROM spaces WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1))",
+                [source_uid, target_uid],
                 |row| row.get(0),
             )
             .map_err(|error| format!("读取 WorkBuddy 工作空间索引失败: {}", error))?
@@ -514,17 +524,33 @@ fn remap_workbuddy_database_user_id(
         data_version,
         |transaction| {
             let changed = transaction.execute(
-                &format!("UPDATE sessions SET user_id = ?1 WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1){local_transport}"),
-                [target_uid],
+                &format!("UPDATE sessions SET user_id = ?2 WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1){local_transport}"),
+                [source_uid, target_uid],
             )?;
             let space_changed = if has_spaces {
                 transaction.execute(
-                    "UPDATE spaces SET user_id = ?1 WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
-                    [target_uid],
+                    "UPDATE spaces SET user_id = ?2 WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1)",
+                    [source_uid, target_uid],
                 )?
             } else {
                 0
             };
+            // 官方 5.12+ 用 `JOIN spaces sp ON sp.id=s.space_id AND sp.user_id=s.user_id`
+            // 过滤会话。历史切号会留下孤儿 space_id（会话已搬、space 仍属别的 uid），
+            // 导致「空间可见但对话没了」。这里只清理刚搬来的会话中的孤儿引用，
+            // 置 NULL 后按「无空间会话」显示，且不触碰任何第三方空间。
+            let orphan_fix = if has_spaces && has_space_id_column {
+                transaction.execute(
+                    "UPDATE sessions SET space_id = NULL
+                     WHERE user_id = ?2 AND (deleted_at IS NULL OR deleted_at = -1)
+                       AND space_id IS NOT NULL AND space_id != '-1'
+                       AND NOT EXISTS (SELECT 1 FROM spaces sp WHERE sp.id = sessions.space_id AND sp.user_id = ?2)",
+                    [source_uid, target_uid],
+                )?
+            } else {
+                0
+            };
+            let _ = orphan_fix;
             Ok((changed, space_changed))
         },
     )?;
@@ -801,7 +827,7 @@ mod tests {
         drop(connection);
 
         let changed =
-            remap_workbuddy_database_user_id(&db_path, "target", &temp.0.join("backup")).unwrap();
+            remap_workbuddy_database_user_id(&db_path, "source", "target", &temp.0.join("backup")).unwrap();
         assert_eq!(changed, 2);
 
         let connection = Connection::open(&db_path).unwrap();
@@ -840,7 +866,7 @@ mod tests {
             .unwrap();
         }
         let changed =
-            remap_workbuddy_database_user_id(&db_path, "target", &temp.0.join("backup")).unwrap();
+            remap_workbuddy_database_user_id(&db_path, "source", "target", &temp.0.join("backup")).unwrap();
         // The public transfer report counts sessions independently of spaces.
         assert_eq!(changed, 1);
         let connection = Connection::open(&db_path).unwrap();
@@ -916,7 +942,7 @@ mod tests {
 
         let backup = temp.0.join("backup");
         assert_eq!(
-            remap_workbuddy_database_user_id(&db_path, target.uid, &backup.join("database"))
+            remap_workbuddy_database_user_id(&db_path, source.uid, target.uid, &backup.join("database"))
                 .unwrap(),
             2
         );
@@ -1046,6 +1072,7 @@ mod tests {
         assert_eq!(
             remap_workbuddy_database_user_id(
                 &temp.0.join("missing.db"),
+                "source",
                 "target",
                 &temp.0.join("backup")
             )
@@ -1259,4 +1286,44 @@ mod tests {
             .join("check-point/workspace/source-only/meta.json")
             .is_file());
     }
+
+    #[test]
+    fn clears_orphan_space_refs_after_remap() {
+        let temp = TestDir::new();
+        let db_path = temp.0.join("workbuddy.db");
+        {
+            let connection = Connection::open(&db_path).unwrap();
+            connection.execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT, space_id TEXT, deleted_at INTEGER, transport TEXT);
+                 CREATE TABLE spaces (id TEXT PRIMARY KEY, user_id TEXT, status TEXT, deleted_at INTEGER);
+                 INSERT INTO spaces VALUES ('own', 'target', 'active', -1);
+                 INSERT INTO spaces VALUES ('foreign', 'third', 'active', -1);
+                 INSERT INTO sessions VALUES ('a', 'source', 'own', -1, 'local');
+                 INSERT INTO sessions VALUES ('b', 'source', 'foreign', -1, 'local');
+                 INSERT INTO sessions VALUES ('c', 'other', 'foreign', -1, 'local');",
+            )
+            .unwrap();
+        }
+        remap_workbuddy_database_user_id(
+            &db_path,
+            "source",
+            "target",
+            &temp.0.join("backup"),
+        )
+        .unwrap();
+        let connection = Connection::open(&db_path).unwrap();
+        let a: Option<String> = connection
+            .query_row("SELECT space_id FROM sessions WHERE id='a'", [], |r| r.get(0))
+            .unwrap();
+        let b: Option<String> = connection
+            .query_row("SELECT space_id FROM sessions WHERE id='b'", [], |r| r.get(0))
+            .unwrap();
+        let c: Option<String> = connection
+            .query_row("SELECT space_id FROM sessions WHERE id='c'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(a.as_deref(), Some("own"), "space owned by target must survive");
+        assert_eq!(b, None, "orphan space ref must be cleared so the task stays visible");
+        assert_eq!(c.as_deref(), Some("foreign"), "third-party session must not be touched");
+    }
+
 }
