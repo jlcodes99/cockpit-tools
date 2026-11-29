@@ -1,6 +1,7 @@
 //! Synthetic loopback regressions for host observations injected by the client.
 //! No real account, browser content or production identity store is used.
 use super::codex_app_failover_tests::assert_oauth_rebuild;
+use super::notify_results_tests::{interleaved_exec_call, interleaved_exec_history};
 use super::*;
 use crate::modules::codex_native_api::codex_cpa_wire::synthetic_gpt_signature;
 
@@ -175,6 +176,72 @@ impl Host for CoolingHost {
     fn record(&self, report: RequestReport) -> BoxFuture<'_, ()> {
         self.inner.record(report)
     }
+}
+
+#[tokio::test]
+async fn notify_results_interleaved_exec_notifications_bypass_cooling_owner() {
+    let mut fixture = Fixture::new(
+        true,
+        vec![Step::Complete(
+            "notify-a-cooling",
+            Some(interleaved_exec_call()),
+        )],
+        vec![Step::Complete("notify-b-cooling", None)],
+    )
+    .await;
+    fixture.host.oauth.store(true, Ordering::SeqCst);
+    fixture
+        .handle
+        .shutdown(Duration::from_secs(3))
+        .await
+        .unwrap();
+    let cooling_host = Arc::new(CoolingHost {
+        inner: fixture.host.clone(),
+        cooling: AtomicBool::new(false),
+    });
+    fixture.handle = start(
+        "127.0.0.1:0".parse().unwrap(),
+        cooling_host.clone(),
+        fixture.path(),
+        Options::default(),
+    )
+    .await
+    .unwrap();
+
+    let root = fixture.root().await;
+    let request = body(interleaved_exec_history(&root, true), None, false);
+    cooling_host.cooling.store(true, Ordering::SeqCst);
+    let response = fixture
+        .post(&request, Some("synthetic-state-notify-a-cooling"))
+        .await;
+    let status = response.status();
+    let output = response.text().await.unwrap();
+    assert_eq!(status, 200, "original owner cooling: {output}");
+    assert!(output.contains("notify-b-cooling"));
+
+    let sent = fixture.sent();
+    assert_eq!(
+        sent.len(),
+        2,
+        "the cooled account receives no second request"
+    );
+    assert_eq!(sent[0].account, "a");
+    assert_eq!(sent[1].account, "b");
+    assert_rebuilt_request(&sent[1], request["input"].clone());
+    assert_eq!(fixture.active().unwrap().0, "b");
+    fixture.assert_owner("notify-a-cooling", "a");
+    fixture.assert_owner("notify-b-cooling", "b");
+    {
+        let selections = fixture.host.selections.lock().unwrap();
+        assert!(selections
+            .iter()
+            .any(|request| request.preferred_account_id.as_deref() == Some("a")));
+        assert!(selections
+            .iter()
+            .any(|request| request.preferred_account_id.is_none()
+                && request.excluded_account_ids.iter().any(|id| id == "a")));
+    }
+    fixture.finish().await;
 }
 
 #[tokio::test]

@@ -226,6 +226,100 @@ async fn notify_results_http_quota_and_revoked_token_failover_preserve_parts_and
     }
 }
 
+pub(super) fn interleaved_exec_call() -> Value {
+    let mut call = custom_call("exec-call");
+    call["status"] = json!("completed");
+    call
+}
+
+pub(super) fn interleaved_exec_history(root: &Value, with_ids: bool) -> Vec<Value> {
+    let [mut initial, mut first_notice, mut second_notice] =
+        <[Value; 3]>::try_from(result_group("exec-call", "initial output")).unwrap();
+    if with_ids {
+        // Desktop-generated results carry response item IDs in the HTTP history.
+        for (index, item) in [&mut initial, &mut first_notice, &mut second_notice]
+            .into_iter()
+            .enumerate()
+        {
+            item["id"] = json!(format!("ctco_00000000-0000-4000-8000-{index:012}"));
+        }
+    }
+    let mut history = vec![message("user", "first")];
+    history.extend(root["output"].as_array().unwrap().iter().cloned());
+    history.extend([
+        initial,
+        json!({"type":"function_call","call_id":"inspect-call","name":"inspect","arguments":"{}"}),
+        first_notice,
+        json!({"type":"function_call_output","call_id":"inspect-call","output":"inspect result"}),
+        message("assistant", "intervening observation"),
+        second_notice,
+        message("user", "continue"),
+    ]);
+    history
+}
+
+#[tokio::test]
+async fn notify_results_interleaved_exec_notifications_http_quota_failover_preserves_history() {
+    for already_limited in [false, true] {
+        let mut primary = vec![Step::Complete(
+            "notify-a-interleaved",
+            Some(interleaved_exec_call()),
+        )];
+        if !already_limited {
+            primary.push(Step::HttpRateLimit);
+        }
+        let fixture = Fixture::new(
+            true,
+            primary,
+            vec![Step::Complete("notify-b-interleaved", None)],
+        )
+        .await;
+        fixture.host.oauth.store(true, Ordering::SeqCst);
+        let root = fixture.root().await;
+        fixture.assert_owner("notify-a-interleaved", "a");
+
+        let history = interleaved_exec_history(&root, already_limited);
+        let request = body(history.clone(), None, false);
+        if already_limited {
+            fixture
+                .host
+                .local_quota_preparation_denied
+                .lock()
+                .unwrap()
+                .push("a".into());
+        }
+        let response = fixture
+            .post(&request, Some("synthetic-state-notify-a-interleaved"))
+            .await;
+        let status = response.status();
+        let output = response.text().await.unwrap();
+        assert_eq!(status, 200, "already_limited={already_limited}: {output}");
+        assert!(output.contains("notify-b-interleaved"));
+
+        let sent = fixture.sent();
+        if already_limited {
+            assert_eq!(sent.len(), 2);
+            assert!(fixture.host.failures.lock().unwrap().is_empty());
+        } else {
+            assert_eq!(sent.len(), 3);
+            assert_eq!(sent[1].account, "a");
+            assert_eq!(sent[1].body["input"], request["input"]);
+            assert_eq!(
+                fixture.host.failures.lock().unwrap().as_slice(),
+                &[("a".into(), 429)]
+            );
+        }
+        let rebuilt = sent.last().unwrap();
+        assert_eq!(rebuilt.account, "b");
+        assert_rebuilt_request(rebuilt, request["input"].clone());
+        assert_eq!(fixture.active().unwrap().0, "b");
+        fixture.assert_owner("notify-a-interleaved", "a");
+        fixture.assert_owner("notify-b-interleaved", "b");
+        assert!(checkpoint(&fixture, "caller", "notify-b-interleaved").starts_with(&history));
+        fixture.finish().await;
+    }
+}
+
 #[tokio::test]
 async fn notify_results_long_websocket_replay_keeps_history_and_publishes_backup() {
     let fixture = Fixture::new(

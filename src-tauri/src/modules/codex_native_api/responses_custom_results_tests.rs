@@ -9,6 +9,127 @@ fn result(id: &str, item: &str, output: Value) -> Value {
     json!({"type":"custom_tool_call_output","call_id":id,"id":item,"output":output})
 }
 
+fn delayed_notices() -> Vec<Value> {
+    vec![
+        call("exec-a"),
+        json!({"type":"custom_tool_call_output","call_id":"exec-a","output":[
+            {"type":"input_image","image_url":"data:image/png;base64,fixture"}
+        ]}),
+        json!({"type":"function_call","call_id":"other","name":"read","arguments":"{}"}),
+        json!({"type":"function_call_output","call_id":"other","output":"done"}),
+        json!({"type":"custom_tool_call_output","name":"exec","call_id":"exec-a","output":"one"}),
+        json!({"role":"assistant","content":"between notifications"}),
+        json!({"type":"custom_tool_call_output","name":"exec","call_id":"exec-a","output":"two"}),
+    ]
+}
+
+#[test]
+fn delayed_exec_notifications_keep_the_wire_history_in_order() {
+    let mut history = delayed_notices();
+    assert!(!paired_tools(&history));
+    assert!(replayable(&history));
+    assert!(matches!(replay(&history), Some(Cow::Borrowed(items)) if items == history));
+    history[4]["id"] = json!("ctco_00000000-0000-4000-8000-000000000001");
+    assert!(matches!(replay(&history), Some(Cow::Borrowed(items)) if items == history));
+    history[6]["id"] = history[4]["id"].clone();
+    assert!(replay(&history).is_none(), "conflicting item IDs");
+}
+
+#[test]
+fn delayed_exec_notifications_and_adjacent_custom_results_replay_together() {
+    let mut history = delayed_notices();
+    history[4]["id"] = json!("ctco_00000000-0000-4000-8000-000000000001");
+    history[6]["id"] = json!("ctco_00000000-0000-4000-8000-000000000002");
+    let mut adjacent_call = call("adjacent");
+    adjacent_call["name"] = json!("lookup");
+    history.splice(
+        5..5,
+        [
+            adjacent_call,
+            result("adjacent", "lookup-1", json!("  first")),
+            result("adjacent", "lookup-2", json!("second\n")),
+        ],
+    );
+    let mut expected = history.clone();
+    expected.splice(
+        6..8,
+        [result(
+            "adjacent",
+            "lookup-1",
+            json!([
+                {"type":"input_text","text":"  first"},
+                {"type":"input_text","text":"second\n"}
+            ]),
+        )],
+    );
+    assert!(replayable(&history));
+    assert_eq!(replay(&history).unwrap().as_ref(), expected.as_slice());
+    assert_eq!(replay(&expected).unwrap().as_ref(), expected.as_slice());
+
+    history[7]["id"] = history[6]["id"].clone();
+    assert!(!replayable(&history), "conflicting adjacent IDs");
+    assert!(replay(&history).is_none());
+}
+
+#[test]
+fn delayed_exec_notifications_keep_same_call_result_id_conflicts_rejected() {
+    let mut history = delayed_notices();
+    let primary_id = json!("ctco_00000000-0000-4000-8000-000000000001");
+    history[1]["id"] = primary_id.clone();
+    let mut adjacent = result("exec-a", "legacy-result", json!("adjacent result"));
+    adjacent["name"] = json!("exec");
+    history.insert(2, adjacent);
+    assert!(matches!(replay(&history), Some(Cow::Owned(_))));
+
+    history[2]["id"] = primary_id.clone();
+    assert!(
+        replay(&history).is_none(),
+        "conflict within the adjacent group"
+    );
+
+    history[2]["id"] = json!("legacy-result");
+    history[5]["id"] = primary_id;
+    assert!(
+        replay(&history).is_none(),
+        "conflict with a late notification"
+    );
+}
+
+#[test]
+fn delayed_exec_notifications_require_a_completed_call_an_initial_result_and_plain_notices() {
+    let history = delayed_notices();
+    for (index, key, value) in [
+        (0, "name", json!("another_tool")),
+        (0, "status", json!("in_progress")),
+        (0, "signature", json!("signed")),
+        (1, "name", json!("exec")),
+        (1, "signature", json!("signed")),
+        (4, "call_id", json!("other")),
+        (4, "name", json!("other")),
+        (4, "id", json!("server-item")),
+        (4, "signature", json!("signed")),
+        (
+            4,
+            "output",
+            json!([{"type":"input_text","text":"not a notify string"}]),
+        ),
+        (6, "type", json!("function_call_output")),
+    ] {
+        let mut invalid = history.clone();
+        invalid[index][key] = value;
+        assert!(replay(&invalid).is_none(), "accepted {index}:{key}");
+    }
+    let mut no_primary = history.clone();
+    no_primary.remove(1);
+    assert!(replay(&no_primary).is_none());
+    let mut missing_other_result = history.clone();
+    missing_other_result.remove(3);
+    assert!(replay(&missing_other_result).is_none());
+    let mut duplicate_call = history;
+    duplicate_call.insert(2, call("exec-a"));
+    assert!(replay(&duplicate_call).is_none());
+}
+
 fn source() -> Vec<Value> {
     let mut notification = result("c", "notice", json!("\n  second \"exact\"  "));
     notification["name"] = json!("exec");
