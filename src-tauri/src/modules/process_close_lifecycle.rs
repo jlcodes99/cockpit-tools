@@ -599,10 +599,12 @@ pub fn close_workbuddy_instances(
                 .or_else(|| Some(trimmed.to_string()))
         })
         .collect();
-    // WorkBuddy 5.12+ 的托管默认实例现在显式携带 `--user-data-dir`，因此所有受管
-    // 进程都应有明确目录。dir=None 的条目几乎都是其它账号多开实例的进程或旧版
-    // 残留，若继续参与默认目录兜底会把它们误杀（用户表现为「一个账号界面丢失，
-    // 但列表仍显示已启动」）。这里只在 WorkBuddy 关闭链路上剔除这类条目。
+    // WorkBuddy 5.12+ 的托管实例由 Cockpit 启动时显式携带 `--user-data-dir`，
+    // 因此受管进程的目录字段明确。dir=None 的条目既可能是其它账号多开实例的
+    // 主进程，也可能是用户手动启动、不受 Cockpit 管理的官方窗口——两者都不应
+    // 被切号流程关闭。这里剔除这类条目，避免误杀多开窗口。
+    // 副作用：用户手动启动的官方窗口不会被 Cockpit 关闭，这是正确的边界——
+    // Cockpit 只管理自己启动的实例。
     let collect_workbuddy_with_dir = || {
         collect_workbuddy_process_entries()
             .into_iter()

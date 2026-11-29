@@ -4000,3 +4000,56 @@ where
 
     Ok(())
 }
+
+#[cfg(test)]
+mod workbuddy_multi_instance_matching_tests {
+    use super::collect_matching_pids_by_user_data_dir;
+
+    fn dir(value: &str) -> Option<String> {
+        Some(value.to_string())
+    }
+
+    #[test]
+    fn explicit_dir_match_wins_over_missing_dir_entries() {
+        // 复刻本机日志 L23398 的场景：默认目录目标 + 一条明确带多开目录的条目
+        // + 多条 dir=None 的条目（其中混有多开实例子进程）。
+        // 修复前：全部被兜底当成默认实例 → 误杀多开窗口。
+        // 修复后：只返回带明确默认目录的 PID。
+        let entries = vec![
+            (4504, None),
+            (21892, None),
+            (37652, dir("e:/subwb/app")),
+            (41844, dir("c:/users/administrator/.workbuddy/app")),
+        ];
+        let matches = collect_matching_pids_by_user_data_dir(
+            &entries,
+            "c:/users/administrator/.workbuddy/app",
+            true,
+        );
+        assert_eq!(matches, vec![41844], "only explicit default-dir PID must match");
+    }
+
+    #[test]
+    fn missing_dir_fallback_applies_only_without_explicit_match() {
+        // 旧版启动方式：默认实例主进程不带 --user-data-dir，
+        // 没有任何明确匹配时才允许兜底（保证兼容性）。
+        let entries = vec![(4504, None), (21892, None)];
+        let matches = collect_matching_pids_by_user_data_dir(
+            &entries,
+            "c:/users/administrator/.workbuddy/app",
+            true,
+        );
+        assert_eq!(matches, vec![4504, 21892]);
+    }
+
+    #[test]
+    fn multi_instance_dir_never_matches_default_target() {
+        let entries = vec![(37652, dir("e:/subwb/app"))];
+        let matches = collect_matching_pids_by_user_data_dir(
+            &entries,
+            "c:/users/administrator/.workbuddy/app",
+            true,
+        );
+        assert!(matches.is_empty(), "multi-instance must never match default target");
+    }
+}
