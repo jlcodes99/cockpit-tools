@@ -1026,13 +1026,19 @@ fn build_antigravity_display_info(lang: &str) -> AccountDisplayInfo {
     match crate::modules::account::get_current_account() {
         Ok(Some(account)) => {
             let quota_lines = if let Some(quota) = &account.quota {
-                let window_lines = build_antigravity_summary_window_lines(lang, quota);
+                let effective_quota = if account.disabled {
+                    quota.clone()
+                } else {
+                    quota.effective_now()
+                };
+                let window_lines = build_antigravity_summary_window_lines(lang, &effective_quota);
                 if !window_lines.is_empty() {
                     window_lines
                 } else {
-                    let grouped_lines = build_antigravity_group_quota_lines(lang, &quota.models);
+                    let grouped_lines =
+                        build_antigravity_group_quota_lines(lang, &effective_quota.models);
                     if grouped_lines.is_empty() {
-                        build_model_quota_lines(lang, &quota.models)
+                        build_model_quota_lines(lang, &effective_quota.models)
                     } else {
                         grouped_lines
                     }

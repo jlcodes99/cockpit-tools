@@ -1110,6 +1110,161 @@ fn save_quota_after_wakeup(queried: &Account, quota: QuotaData) -> Result<(), St
     save_account_quota(latest, quota)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CdpQuotaSyncOutcome {
+    NoActiveAccount,
+    SkippedIdentityMismatch,
+    Unchanged { account_id: String },
+    Updated { account_id: String },
+}
+
+pub(crate) fn active_antigravity_desktop_account() -> Result<Option<Account>, String> {
+    let bound_id = modules::antigravity_legacy_instance::load_default_settings()
+        .ok()
+        .and_then(|settings| settings.bind_account_id)
+        .filter(|id| !id.trim().is_empty());
+    let target_id = match bound_id.or_else(|| get_current_account_id().ok().flatten()) {
+        Some(id) => id,
+        None => return Ok(None),
+    };
+    match load_account_if_present(&target_id) {
+        Ok(Some(account)) => Ok(Some(account)),
+        Ok(None) => match get_current_account_id()? {
+            Some(fallback_id) if fallback_id != target_id => load_account_if_present(&fallback_id),
+            _ => Ok(None),
+        },
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn merge_preserved_quota_metadata(
+    incoming: &mut QuotaData,
+    previous: Option<&QuotaData>,
+) {
+    let Some(previous) = previous else {
+        return;
+    };
+    if incoming.credits.is_empty() && !previous.credits.is_empty() {
+        incoming.credits.clone_from(&previous.credits);
+    }
+    if incoming.tier_id.is_none() {
+        incoming.tier_id.clone_from(&previous.tier_id);
+    }
+    if incoming.subscription_tier.is_none() {
+        incoming
+            .subscription_tier
+            .clone_from(&previous.subscription_tier);
+    }
+    if incoming.is_gcp_tos.is_none() {
+        incoming.is_gcp_tos = previous.is_gcp_tos;
+    }
+    if incoming.project_id.is_none() {
+        incoming.project_id.clone_from(&previous.project_id);
+    }
+}
+
+pub(crate) fn quota_snapshot_changed(existing: Option<&QuotaData>, incoming: &QuotaData) -> bool {
+    let Some(existing) = existing else {
+        return true;
+    };
+    if existing.is_forbidden != incoming.is_forbidden
+        || (existing.quota_summary_stale && !incoming.quota_summary_stale)
+    {
+        return true;
+    }
+    if existing.models.len() != incoming.models.len() {
+        return true;
+    }
+    let models_equal = existing.models.iter().zip(&incoming.models).all(|(a, b)| {
+        a.name == b.name
+            && a.percentage == b.percentage
+            && a.reset_time == b.reset_time
+            && a.summary_exhausted == b.summary_exhausted
+    });
+    if !models_equal {
+        return true;
+    }
+    match (&existing.quota_summary_groups, &incoming.quota_summary_groups) {
+        (None, None) => false,
+        (Some(left), Some(right)) if left.len() == right.len() => !left
+            .iter()
+            .zip(right)
+            .all(|(lg, rg)| {
+                lg.id == rg.id
+                    && lg.windows.len() == rg.windows.len()
+                    && lg.windows.iter().zip(&rg.windows).all(|(lw, rw)| {
+                        lw.id == rw.id
+                            && lw.period == rw.period
+                            && lw.percentage == rw.percentage
+                            && lw.reset_time == rw.reset_time
+                            && lw.summary_exhausted == rw.summary_exhausted
+                    })
+            }),
+        _ => true,
+    }
+}
+
+pub(crate) fn sync_antigravity_quota_from_cdp(
+    cdp_email: Option<&str>,
+    attached_account_id: Option<&str>,
+    mut quota: QuotaData,
+) -> Result<CdpQuotaSyncOutcome, String> {
+    let _lock = lock_account_index()?;
+    let Some(account) = active_antigravity_desktop_account()? else {
+        return Ok(CdpQuotaSyncOutcome::NoActiveAccount);
+    };
+    let normalized_cdp_email = cdp_email.map(str::trim).filter(|value| !value.is_empty());
+    let identity_matches = match normalized_cdp_email {
+        Some(email) => email.eq_ignore_ascii_case(account.email.trim()),
+        None => attached_account_id == Some(account.id.as_str()),
+    };
+    if !identity_matches {
+        return Ok(CdpQuotaSyncOutcome::SkippedIdentityMismatch);
+    }
+    merge_preserved_quota_metadata(&mut quota, account.quota.as_ref());
+    if !quota_snapshot_changed(account.quota.as_ref(), &quota) {
+        return Ok(CdpQuotaSyncOutcome::Unchanged {
+            account_id: account.id,
+        });
+    }
+    let account_id = account.id.clone();
+    save_account_quota(account, quota)?;
+    Ok(CdpQuotaSyncOutcome::Updated { account_id })
+}
+
+pub(crate) fn any_antigravity_candidate_reset_crossed(since_ms: i64, now_ms: i64) -> bool {
+    if now_ms <= since_ms {
+        return false;
+    }
+    let Ok(accounts) = list_accounts() else {
+        return false;
+    };
+    let crossed = |raw: &str| {
+        chrono::DateTime::parse_from_rfc3339(raw.trim())
+            .ok()
+            .map(|dt| dt.timestamp_millis())
+            .is_some_and(|reset_ms| reset_ms > since_ms && reset_ms <= now_ms)
+    };
+    accounts.iter().any(|account| {
+        if account.disabled {
+            return false;
+        }
+        let Some(quota) = account.quota.as_ref() else {
+            return false;
+        };
+        if quota.is_forbidden {
+            return false;
+        }
+        quota.models.iter().any(|model| crossed(&model.reset_time))
+            || quota
+                .quota_summary_groups
+                .iter()
+                .flatten()
+                .flat_map(|group| &group.windows)
+                .any(|window| crossed(&window.reset_time))
+    })
+}
+
 #[derive(Serialize)]
 pub struct RefreshStats {
     pub total: usize,
@@ -1753,6 +1908,18 @@ fn reported_auto_switch_groups(
         .collect()
 }
 
+pub(super) fn account_with_effective_quota_now(account: &Account) -> Account {
+    if account.disabled {
+        return account.clone();
+    }
+    let Some(quota) = account.quota.as_ref() else {
+        return account.clone();
+    };
+    let mut effective = account.clone();
+    effective.quota = Some(quota.effective_now());
+    effective
+}
+
 fn evaluate_auto_switch_trigger(
     account: &Account,
     threshold: i32,
@@ -1780,6 +1947,9 @@ fn evaluate_auto_switch_trigger(
                 .flatten(),
         });
     }
+
+    let effective_account = account_with_effective_quota_now(account);
+    let account = &effective_account;
 
     let Some(quota) = account.quota.as_ref() else {
         return None;
@@ -1863,6 +2033,9 @@ fn can_be_auto_switch_candidate(
         return false;
     }
 
+    let effective_account = account_with_effective_quota_now(account);
+    let account = &effective_account;
+
     let Some(quota) = account.quota.as_ref() else {
         return false;
     };
@@ -1911,7 +2084,8 @@ fn can_be_quota_alert_candidate(account: &Account, current_id: &str) -> bool {
 }
 
 fn average_quota_percentage(account: &Account) -> f64 {
-    let Some(quota) = account.quota.as_ref() else {
+    let effective_account = account_with_effective_quota_now(account);
+    let Some(quota) = effective_account.quota.as_ref() else {
         return 0.0;
     };
     if quota.models.is_empty() {
@@ -1990,8 +2164,8 @@ pub(crate) fn pick_quota_alert_recommendation(
 ) -> Option<Account> {
     let mut candidates: Vec<Account> = accounts
         .iter()
+        .map(account_with_effective_quota_now)
         .filter(|a| can_be_quota_alert_candidate(a, current_id))
-        .cloned()
         .collect();
 
     if candidates.is_empty() {
@@ -2144,7 +2318,10 @@ pub fn run_quota_alert_if_needed() -> Result<Option<QuotaAlertPayload>, String> 
         None => return Ok(None),
     };
 
-    let accounts = list_accounts()?;
+    let accounts: Vec<Account> = list_accounts()?
+        .into_iter()
+        .map(|account| account_with_effective_quota_now(&account))
+        .collect();
     let current = match accounts.iter().find(|a| a.id == current_id) {
         Some(acc) => acc,
         None => return Ok(None),
@@ -2236,7 +2413,10 @@ where
         None => return Ok(None),
     };
 
-    let accounts = list_accounts()?;
+    let accounts: Vec<Account> = list_accounts()?
+        .into_iter()
+        .map(|account| account_with_effective_quota_now(&account))
+        .collect();
     let monitored_account_ids = resolve_monitored_auto_switch_account_ids(
         &account_scope_mode,
         &cfg.auto_switch_selected_account_ids,
@@ -2323,15 +2503,16 @@ where
     ));
 
     let switched = switch(target.id.clone(), reason_snapshot).await?;
+    let effective_switched = account_with_effective_quota_now(&switched);
     modules::websocket::broadcast_data_changed("auto_switch");
     antigravity_auto_switch_notify::dispatch(
         &cfg.language,
         current,
-        &switched,
+        &effective_switched,
         &monitored_groups,
         &trigger_context,
     );
-    Ok(Some(switched))
+    Ok(Some(effective_switched))
 }
 
 pub(crate) async fn execute_ide_auto_switch(
@@ -2450,6 +2631,18 @@ pub async fn refresh_all_quotas_logic(
             let permit = semaphore.clone();
             async move {
                 let _guard = permit.acquire().await.unwrap();
+                if trigger == QuotaRefreshTrigger::Auto {
+                    if let Some(mut cdp_quota) =
+                        modules::antigravity_composer_status::try_live_quota_for_account(&account)
+                            .await
+                    {
+                        merge_preserved_quota_metadata(&mut cdp_quota, account.quota.as_ref());
+                        if let Err(e) = update_account_quota(&account, cdp_quota) {
+                            return Err(format!("Account {}: Save quota failed - {}", email, e));
+                        }
+                        return Ok(());
+                    }
+                }
                 match fetch_quota_with_fresh_token(&mut account, trigger.skip_cache()).await {
                     Ok(quota) => {
                         let unresolved_forbidden = account.quota_error.as_ref().filter(|error| {
@@ -3753,5 +3946,166 @@ mod quota_alert_label_tests {
         assert_eq!(quota_alert_platform_label("antigravity"), "Antigravity IDE");
         // Only the unknown case may fall back to the default platform.
         assert_eq!(quota_alert_platform_label("qoder-typo"), "Antigravity IDE");
+    }
+}
+
+#[cfg(test)]
+mod antigravity_cdp_and_reset_tests {
+    use super::*;
+
+    #[test]
+    fn cdp_quota_sync_verifies_identity_preserves_credits_and_skips_unchanged() {
+        let _lock = crate::modules::test_support::env_lock()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        const KEY: &str = "COCKPIT_TOOLS_TEST_DATA_DIR";
+        struct Restore(Option<std::ffi::OsString>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                match &self.0 {
+                    Some(value) => std::env::set_var(KEY, value),
+                    None => std::env::remove_var(KEY),
+                }
+            }
+        }
+        let _restore = Restore(std::env::var_os(KEY));
+        std::env::set_var(KEY, dir.path());
+
+        let mut account = Account::new(
+            "cdp-sync-acc".into(),
+            "active@example.test".into(),
+            TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
+        );
+        let mut initial = QuotaData::new();
+        initial.subscription_tier = Some("g1-pro-tier".into());
+        initial.project_id = Some("proj-123".into());
+        initial.credits.push(crate::models::quota::CreditInfo {
+            credit_type: "AI".into(),
+            credit_amount: Some("50".into()),
+            minimum_credit_amount_for_usage: None,
+        });
+        initial.add_model("gemini-5h".into(), None, 80, "2099-01-01T05:00:00Z".into());
+        account.update_quota(initial);
+        save_new_account(&account).unwrap();
+        set_current_account_id(&account.id).unwrap();
+
+        let mut incoming = QuotaData::new();
+        incoming.add_model("gemini-5h".into(), None, 40, "2099-01-01T05:00:00Z".into());
+
+        assert_eq!(
+            sync_antigravity_quota_from_cdp(Some("wrong@example.test"), None, incoming.clone())
+                .unwrap(),
+            CdpQuotaSyncOutcome::SkippedIdentityMismatch
+        );
+        assert_eq!(
+            sync_antigravity_quota_from_cdp(None, Some("other-id"), incoming.clone()).unwrap(),
+            CdpQuotaSyncOutcome::SkippedIdentityMismatch
+        );
+
+        assert_eq!(
+            sync_antigravity_quota_from_cdp(Some("Active@Example.Test"), None, incoming.clone())
+                .unwrap(),
+            CdpQuotaSyncOutcome::Updated {
+                account_id: account.id.clone(),
+            }
+        );
+        let updated = load_account(&account.id).unwrap().quota.unwrap();
+        assert_eq!(updated.models[0].percentage, 40);
+        assert_eq!(updated.credits.len(), 1);
+        assert_eq!(updated.project_id.as_deref(), Some("proj-123"));
+        assert_eq!(updated.subscription_tier.as_deref(), Some("g1-pro-tier"));
+
+        assert_eq!(
+            sync_antigravity_quota_from_cdp(Some("active@example.test"), None, incoming).unwrap(),
+            CdpQuotaSyncOutcome::Unchanged {
+                account_id: account.id,
+            }
+        );
+    }
+
+    #[test]
+    fn expired_5h_reset_restores_auto_switch_candidate_while_active_exhausted_weekly_blocks_it() {
+        let past_reset = "2020-01-01T00:00:00Z".to_string();
+        let future_reset = "2099-01-01T00:00:00Z".to_string();
+
+        let make_account = |id: &str, pct_5h: i32, reset_5h: &str, pct_weekly: i32, reset_weekly: &str| {
+            let mut acc = Account::new(
+                id.into(),
+                format!("{id}@example.test"),
+                TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
+            );
+            let mut quota = QuotaData::new();
+            quota.quota_summary_groups = crate::models::quota::QuotaSummaryGroup::parse(
+                &serde_json::json!({
+                    "groups": [{
+                        "displayName": "Claude",
+                        "buckets": [
+                            {
+                                "bucketId": "claude:5h",
+                                "window": "5h",
+                                "remainingFraction": pct_5h as f64 / 100.0,
+                                "resetTime": reset_5h
+                            },
+                            {
+                                "bucketId": "claude:weekly",
+                                "window": "weekly",
+                                "remainingFraction": pct_weekly as f64 / 100.0,
+                                "resetTime": reset_weekly
+                            }
+                        ]
+                    }]
+                }),
+            );
+            quota.add_model("claude:5h".into(), None, pct_5h, reset_5h.to_string());
+            quota.add_model("claude:weekly".into(), None, pct_weekly, reset_weekly.to_string());
+            acc.update_quota(quota);
+            acc
+        };
+
+        let current = make_account("current", 0, &future_reset, 50, &future_reset);
+        let expired_5h_ok_weekly = make_account("cand-ready", 0, &past_reset, 60, &future_reset);
+        let expired_5h_exhausted_weekly =
+            make_account("cand-weekly-out", 0, &past_reset, 0, &future_reset);
+        let mut disabled_expired = make_account("cand-disabled", 0, &past_reset, 80, &future_reset);
+        disabled_expired.disabled = true;
+
+        let groups = AutoSwitchGroups::resolve(
+            AUTO_SWITCH_SCOPE_ANY_GROUP,
+            default_auto_switch_groups(),
+            &current,
+        );
+        let windows = Some(AutoSwitchWindowThresholds {
+            five_hour: 20,
+            weekly: 20,
+        });
+
+        assert!(can_be_auto_switch_candidate(
+            &expired_5h_ok_weekly,
+            &current.id,
+            20,
+            &groups,
+            false,
+            0,
+            windows,
+        ));
+        assert!(!can_be_auto_switch_candidate(
+            &expired_5h_exhausted_weekly,
+            &current.id,
+            20,
+            &groups,
+            false,
+            0,
+            windows,
+        ));
+        assert!(!can_be_auto_switch_candidate(
+            &disabled_expired,
+            &current.id,
+            20,
+            &groups,
+            false,
+            0,
+            windows,
+        ));
     }
 }

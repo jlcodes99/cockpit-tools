@@ -139,7 +139,7 @@ function mountComposer(metadata = null, reportedSummary = null) {
   assert.equal(mount(), true);
   const [capsule, details] = body.children;
   return {
-    picker, capsule, details, listeners, focused, body, head, createNode, requestSignals, mount,
+    picker, capsule, details, listeners, focused, body, head, createNode, requestSignals, mount, window,
     changed: (...records) => deliver?.(records),
     refresh: () => window.__cockpitAntigravityComposer.refresh(settings),
     dispose: () => window.__cockpitAntigravityComposer.dispose(),
@@ -466,4 +466,23 @@ test('the Antigravity capsule falls back to response speed when streaming speed 
   const emptyMetric = empty.capsule.children.find(child => child.getAttribute('data-cockpit-metric-key') === 'speed');
   assert.equal(emptyMetric.children.at(-1).textContent, '— tok/s');
   assert.equal(emptyMetric.title, 'Streaming speed · No data');
+});
+
+test('the Antigravity composer exposes incremental quota snapshots when updated', async () => {
+  const summary = {
+    groups: [{
+      modelIds: ['Gemini 4 Hydrogen'],
+      buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.72, resetTime: '2026-12-01T10:00:00Z' }],
+    }],
+  };
+  const { window, dispose } = mountComposer(null, summary);
+  await new Promise(resolve => setImmediate(resolve));
+
+  const first = window.__cockpitAntigravityComposer.quotaSnapshot(0);
+  assert.ok(first);
+  assert.ok(first.updatedAt > 0);
+  assert.deepEqual(first.summary, summary);
+  assert.equal(window.__cockpitAntigravityComposer.quotaSnapshot(first.updatedAt), null);
+
+  dispose();
 });

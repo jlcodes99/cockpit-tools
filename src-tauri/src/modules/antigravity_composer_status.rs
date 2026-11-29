@@ -7,11 +7,13 @@ use std::time::{Duration, Instant};
 
 use reqwest::Client;
 use serde_json::json;
+use tauri::Emitter;
 
 use super::{app_cdp, app_lifecycle, config, i18n, logger};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const CONNECTION_GRACE: Duration = Duration::from_secs(45);
+const LIVE_QUOTA_TTL: Duration = Duration::from_secs(45);
 const SHUTDOWN_CLEANUP_TIMEOUT: Duration = Duration::from_millis(550);
 const DISPOSE_SCRIPT: &str = "window.__cockpitAntigravityComposer?.dispose?.(); \
     window.__cockpitAntigravityLocalization?.setEnabled?.(false); true";
@@ -27,10 +29,20 @@ const LOCALIZATION_SCRIPT: &str = concat!(
 
 struct Attachment {
     port: u16,
+    attached_account_id: Option<String>,
     task: tauri::async_runtime::JoinHandle<()>,
 }
 
+#[derive(Clone)]
+struct LiveCdpQuotaSnapshot {
+    observed_at: Instant,
+    attached_account_id: Option<String>,
+    email: Option<String>,
+    quota: crate::models::quota::QuotaData,
+}
+
 static ATTACHMENTS: OnceLock<Mutex<HashMap<String, Attachment>>> = OnceLock::new();
+static LATEST_CDP_QUOTA: OnceLock<Mutex<Option<LiveCdpQuotaSnapshot>>> = OnceLock::new();
 
 pub(crate) fn needs_cdp_attachment(cfg: &config::UserConfig) -> bool {
     cfg.antigravity_desktop_chinese_enabled
@@ -85,6 +97,10 @@ pub(super) fn launch(
 }
 
 fn start_attachment(profile: &str, port: u16) {
+    let initial_account_id = crate::modules::account::active_antigravity_desktop_account()
+        .ok()
+        .flatten()
+        .map(|account| account.id);
     let mut attachments = ATTACHMENTS
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
@@ -96,16 +112,23 @@ fn start_attachment(profile: &str, port: u16) {
     if let Some(attachment) = attachments.remove(profile) {
         attachment.task.abort();
     }
+    if let Some(cache) = LATEST_CDP_QUOTA.get() {
+        *cache.lock().unwrap_or_else(|error| error.into_inner()) = None;
+    }
     attachments.insert(
         profile.to_owned(),
         Attachment {
             port,
-            task: tauri::async_runtime::spawn(attach(port)),
+            attached_account_id: initial_account_id.clone(),
+            task: tauri::async_runtime::spawn(attach(port, initial_account_id)),
         },
     );
 }
 
 pub fn stop_all() {
+    if let Some(cache) = LATEST_CDP_QUOTA.get() {
+        *cache.lock().unwrap_or_else(|error| error.into_inner()) = None;
+    }
     let Some(attachments) = ATTACHMENTS.get() else {
         return;
     };
@@ -165,7 +188,220 @@ fn is_chat_target(target: &app_cdp::CdpTarget) -> bool {
         })
 }
 
-async fn attach(port: u16) {
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawComposerQuotaSnapshot {
+    updated_at: i64,
+    #[serde(default)]
+    summary: Option<serde_json::Value>,
+    #[serde(default)]
+    status: Option<serde_json::Value>,
+}
+
+fn store_live_cdp_quota(
+    attached_account_id: Option<String>,
+    email: Option<String>,
+    quota: crate::models::quota::QuotaData,
+) {
+    let cache = LATEST_CDP_QUOTA.get_or_init(|| Mutex::new(None));
+    *cache.lock().unwrap_or_else(|error| error.into_inner()) = Some(LiveCdpQuotaSnapshot {
+        observed_at: Instant::now(),
+        attached_account_id,
+        email,
+        quota,
+    });
+}
+
+fn live_snapshot_matches_account(
+    snapshot: &LiveCdpQuotaSnapshot,
+    account: &crate::models::Account,
+) -> bool {
+    match snapshot
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(email) => email.eq_ignore_ascii_case(account.email.trim()),
+        None => snapshot.attached_account_id.as_deref() == Some(account.id.as_str()),
+    }
+}
+
+pub(crate) async fn try_live_quota_for_account(
+    account: &crate::models::Account,
+) -> Option<crate::models::quota::QuotaData> {
+    if let Some(cache) = LATEST_CDP_QUOTA.get() {
+        let guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(snapshot) = guard.as_ref() {
+            if snapshot.observed_at.elapsed() <= LIVE_QUOTA_TTL
+                && live_snapshot_matches_account(snapshot, account)
+            {
+                return Some(snapshot.quota.clone());
+            }
+        }
+    }
+
+    let targets_info: Vec<(u16, Option<String>)> = ATTACHMENTS
+        .get()?
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .values()
+        .filter(|attachment| !attachment.task.inner().is_finished())
+        .map(|attachment| (attachment.port, attachment.attached_account_id.clone()))
+        .collect();
+    if targets_info.is_empty() {
+        return None;
+    }
+
+    let client = Client::builder().no_proxy().build().ok()?;
+    for (port, attached_account_id) in targets_info {
+        let Some(targets) = app_cdp::query_targets(&client, port, is_chat_target).await else {
+            continue;
+        };
+        for target in targets {
+            let Some(raw) = app_cdp::evaluate_target::<RawComposerQuotaSnapshot>(
+                &target,
+                "window.__cockpitAntigravityComposer?.quotaSnapshot?.(0) ?? null",
+                false,
+            )
+            .await
+            else {
+                continue;
+            };
+            let Some(parsed) = crate::modules::quota::quota_data_from_composer_snapshot(
+                raw.summary.as_ref(),
+                raw.status.as_ref(),
+            ) else {
+                continue;
+            };
+            store_live_cdp_quota(
+                attached_account_id.clone(),
+                parsed.email.clone(),
+                parsed.quota.clone(),
+            );
+            let snapshot = LiveCdpQuotaSnapshot {
+                observed_at: Instant::now(),
+                attached_account_id: attached_account_id.clone(),
+                email: parsed.email,
+                quota: parsed.quota,
+            };
+            if live_snapshot_matches_account(&snapshot, account) {
+                return Some(snapshot.quota);
+            }
+        }
+    }
+    None
+}
+
+async fn process_cdp_quota_snapshot(
+    raw: RawComposerQuotaSnapshot,
+    attached_account_id: Option<String>,
+    last_auto_switch_eval_ms: &mut i64,
+) {
+    let Some(parsed) = crate::modules::quota::quota_data_from_composer_snapshot(
+        raw.summary.as_ref(),
+        raw.status.as_ref(),
+    ) else {
+        return;
+    };
+    store_live_cdp_quota(
+        attached_account_id.clone(),
+        parsed.email.clone(),
+        parsed.quota.clone(),
+    );
+
+    let email_for_sync = parsed.email;
+    let quota_for_sync = parsed.quota;
+    let attached_for_sync = attached_account_id;
+    let outcome = match tauri::async_runtime::spawn_blocking(move || {
+        crate::modules::account::sync_antigravity_quota_from_cdp(
+            email_for_sync.as_deref(),
+            attached_for_sync.as_deref(),
+            quota_for_sync,
+        )
+    })
+    .await
+    {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(error)) => {
+            logger::log_warn(&format!("[Antigravity Composer] 同步 CDP 额度失败: {error}"));
+            return;
+        }
+        Err(error) => {
+            logger::log_warn(&format!(
+                "[Antigravity Composer] CDP 额度同步任务异常: {error}"
+            ));
+            return;
+        }
+    };
+
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    match outcome {
+        crate::modules::account::CdpQuotaSyncOutcome::Updated { .. } => {
+            *last_auto_switch_eval_ms = now_ms;
+            if let Some(app) = crate::get_app_handle().cloned() {
+                let _ = app.emit(
+                    "accounts:changed",
+                    json!({
+                        "platformId": "antigravity",
+                        "reason": "cdp-quota-sync"
+                    }),
+                );
+                // Run post-update auto-switch off the attachment task because switching
+                // Antigravity desktop replaces the running attachment.
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) =
+                        crate::commands::account::evaluate_antigravity_after_quota_update(
+                            &app,
+                            Some("antigravity"),
+                        )
+                        .await
+                    {
+                        logger::log_warn(&format!(
+                            "[Antigravity Composer] CDP 同步后评估切号/预警失败: {error}"
+                        ));
+                    }
+                });
+            }
+        }
+        crate::modules::account::CdpQuotaSyncOutcome::Unchanged { .. } => {
+            if config::get_user_config().auto_switch_enabled
+                && crate::modules::account::any_antigravity_candidate_reset_crossed(
+                    *last_auto_switch_eval_ms,
+                    now_ms,
+                )
+            {
+                *last_auto_switch_eval_ms = now_ms;
+                if let Some(app) = crate::get_app_handle().cloned() {
+                    let _ = app.emit(
+                        "accounts:changed",
+                        json!({
+                            "platformId": "antigravity",
+                            "reason": "local-reset-elapsed"
+                        }),
+                    );
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) =
+                            crate::commands::account::evaluate_antigravity_after_quota_update(
+                                &app,
+                                Some("antigravity"),
+                            )
+                            .await
+                        {
+                            logger::log_warn(&format!(
+                                "[Antigravity Composer] 重置时间到期后评估切号失败: {error}"
+                            ));
+                        }
+                    });
+                }
+            }
+        }
+        crate::modules::account::CdpQuotaSyncOutcome::NoActiveAccount
+        | crate::modules::account::CdpQuotaSyncOutcome::SkippedIdentityMismatch => {}
+    }
+}
+
+async fn attach(port: u16, attached_account_id: Option<String>) {
     let Ok(client) = Client::builder().no_proxy().build() else {
         return;
     };
@@ -174,6 +410,8 @@ async fn attach(port: u16) {
     let mut preferences_pending = true;
     let preferences_deadline = Instant::now() + CONNECTION_GRACE;
     let mut preferences_target: Option<app_cdp::CdpTarget> = None;
+    let mut last_quota_snapshot_at: i64 = 0;
+    let mut last_auto_switch_eval_ms: i64 = chrono::Utc::now().timestamp_millis();
     let mut tick = tokio::time::interval(POLL_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -256,6 +494,9 @@ async fn attach(port: u16) {
             !chinese_enabled
         );
         let install = settings.as_ref().map(build_script);
+        let snapshot_expr = format!(
+            "window.__cockpitAntigravityComposer?.quotaSnapshot?.({last_quota_snapshot_at}) ?? null"
+        );
         let results = futures_util::future::join_all(targets.iter().map(|target| async {
             let (status_ready, language_ready) =
                 app_cdp::evaluate_target::<(bool, bool)>(target, &refresh, false)
@@ -270,10 +511,40 @@ async fn attach(port: u16) {
             if !language_ready && chinese_enabled {
                 app_cdp::evaluate_target::<bool>(target, LOCALIZATION_SCRIPT, false).await;
             }
-            status_ready
+            let snapshot = if status_ready {
+                app_cdp::evaluate_target::<RawComposerQuotaSnapshot>(target, &snapshot_expr, false)
+                    .await
+            } else {
+                None
+            };
+            (status_ready, snapshot)
         }))
         .await;
-        attachment_ready |= settings.is_none() || results.into_iter().any(|ready| ready);
+        let mut latest_snapshot: Option<RawComposerQuotaSnapshot> = None;
+        let mut any_ready = false;
+        for (ready, snapshot) in results {
+            any_ready |= ready;
+            if let Some(snapshot) = snapshot {
+                if latest_snapshot
+                    .as_ref()
+                    .is_none_or(|current| snapshot.updated_at > current.updated_at)
+                {
+                    latest_snapshot = Some(snapshot);
+                }
+            }
+        }
+        attachment_ready |= settings.is_none() || any_ready;
+        if let Some(snapshot) = latest_snapshot {
+            if snapshot.updated_at > last_quota_snapshot_at {
+                last_quota_snapshot_at = snapshot.updated_at;
+                process_cdp_quota_snapshot(
+                    snapshot,
+                    attached_account_id.clone(),
+                    &mut last_auto_switch_eval_ms,
+                )
+                .await;
+            }
+        }
     }
 }
 
@@ -405,7 +676,14 @@ mod tests {
             .get_or_init(|| Mutex::new(HashMap::new()))
             .lock()
             .unwrap()
-            .insert("test-profile".into(), Attachment { port, task });
+            .insert(
+                "test-profile".into(),
+                Attachment {
+                    port,
+                    attached_account_id: None,
+                    task,
+                },
+            );
 
         stop_all();
         server.abort();
@@ -419,5 +697,45 @@ mod tests {
         assert!(expression.contains("window.__cockpitAntigravityComposer?.dispose?.()"));
         assert!(expression.contains("window.__cockpitAntigravityLocalization?.setEnabled?.(false)"));
         assert!(ATTACHMENTS.get().unwrap().lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn live_cdp_quota_matches_by_email_and_falls_back_to_attached_id() {
+        let account = crate::models::Account::new(
+            "acc-1".into(),
+            "User@Example.Test".into(),
+            crate::models::TokenData::new("a".into(), "r".into(), 3600, None, None, None),
+        );
+        let with_email = LiveCdpQuotaSnapshot {
+            observed_at: Instant::now(),
+            attached_account_id: Some("other".into()),
+            email: Some("user@example.test".into()),
+            quota: crate::models::quota::QuotaData::new(),
+        };
+        assert!(live_snapshot_matches_account(&with_email, &account));
+
+        let mismatched_email = LiveCdpQuotaSnapshot {
+            observed_at: Instant::now(),
+            attached_account_id: Some("acc-1".into()),
+            email: Some("other@example.test".into()),
+            quota: crate::models::quota::QuotaData::new(),
+        };
+        assert!(!live_snapshot_matches_account(&mismatched_email, &account));
+
+        let no_email_same_id = LiveCdpQuotaSnapshot {
+            observed_at: Instant::now(),
+            attached_account_id: Some("acc-1".into()),
+            email: None,
+            quota: crate::models::quota::QuotaData::new(),
+        };
+        assert!(live_snapshot_matches_account(&no_email_same_id, &account));
+
+        let no_email_other_id = LiveCdpQuotaSnapshot {
+            observed_at: Instant::now(),
+            attached_account_id: Some("acc-2".into()),
+            email: None,
+            quota: crate::models::quota::QuotaData::new(),
+        };
+        assert!(!live_snapshot_matches_account(&no_email_other_id, &account));
     }
 }

@@ -78,6 +78,7 @@ import {
   normalizeAntigravitySortBy,
   normalizeAntigravitySortDirection,
 } from '../utils/antigravityAccountSort'
+import { resolveEffectiveAntigravityQuota } from '../utils/antigravityQuotaReset'
 import {
   mergeIdListsPreferExisting,
   subscribeUserMemory,
@@ -750,8 +751,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   // 获取账号的配额数据 (modelId -> percentage)
   const getAccountQuotas = (account: Account): Record<string, number> => {
     const quotas: Record<string, number> = {}
-    if (account.quota?.models) {
-      for (const model of account.quota.models) {
+    const effectiveQuota = resolveEffectiveAntigravityQuota(
+      account.quota,
+      Date.now(),
+      Boolean(account.disabled),
+    )
+    if (effectiveQuota?.models) {
+      for (const model of effectiveQuota.models) {
         quotas[model.name] = model.percentage
       }
     }

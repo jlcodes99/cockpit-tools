@@ -44,6 +44,7 @@ import { Page } from '../types/navigation';
 import { Users, CheckCircle2, Sparkles, RotateCw, Play, Tag, ChevronDown, EyeOff, X } from 'lucide-react';
 import { TagEditModal } from '../components/TagEditModal';
 import { Account } from '../types/account';
+import { resolveEffectiveAntigravityQuota } from '../utils/antigravityQuotaReset';
 import {
   CodebuddyAccount,
   getCodebuddyQuotaCategoryGroups,
@@ -1719,12 +1720,17 @@ export function DashboardPage({
     if (others.length === 0) return null;
 
     return others.reduce((prev, curr) => {
-      // Calculate a score based on quotas
+      // Calculate a score based on effective quotas (including locally restored resets).
       const getScore = (acc: Account) => {
-        if (!acc.quota?.models) return -1;
+        const effectiveQuota = resolveEffectiveAntigravityQuota(
+          acc.quota,
+          Date.now(),
+          Boolean(acc.disabled),
+        );
+        if (!effectiveQuota?.models?.length) return -1;
         // Average percentage of all models
-        const total = acc.quota.models.reduce((sum, m) => sum + m.percentage, 0);
-        return total / acc.quota.models.length;
+        const total = effectiveQuota.models.reduce((sum, m) => sum + m.percentage, 0);
+        return total / effectiveQuota.models.length;
       };
 
       return getScore(curr) > getScore(prev) ? curr : prev;

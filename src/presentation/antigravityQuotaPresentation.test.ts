@@ -413,3 +413,72 @@ test('dynamic summary groups render unknown pools and keep their bucket IDs out 
   const modelItems = getAntigravityModelQuotaDisplayItems(fixture);
   assert.deepEqual(modelItems.map(({ key }) => key), ['gemini-4-neon-high']);
 });
+
+test('expired 5h reset restores to 100% locally while active weekly stays unchanged or blocks when exhausted', async () => {
+  const { resolveEffectiveAntigravityQuota } = await import('../utils/antigravityQuotaReset');
+  const pastReset = new Date(Date.now() - 60_000).toISOString();
+  const futureWeekly = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+
+  const partial = account([
+    { name: 'claude:5h', percentage: 34, reset_time: pastReset, summary_exhausted: false },
+    { name: 'claude:weekly', percentage: 84, reset_time: futureWeekly, summary_exhausted: false },
+    { name: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6', percentage: 34, reset_time: pastReset },
+  ]);
+  const partialItems = getAntigravityQuotaDisplayItems(partial, []);
+  assert.deepEqual(
+    partialItems.map(({ key, percentage }) => [key, percentage]),
+    [
+      ['claude:5h', 100],
+      ['claude:weekly', 84],
+    ],
+  );
+  const partialModels = getAntigravityModelQuotaDisplayItems(partial);
+  assert.equal(partialModels[0].percentage, 100);
+
+  const weeklyBlocked = account([
+    { name: 'claude:5h', percentage: 0, reset_time: pastReset, summary_exhausted: true },
+    { name: 'claude:weekly', percentage: 0, reset_time: futureWeekly, summary_exhausted: true },
+    { name: 'gemini:5h', percentage: 0, reset_time: pastReset, summary_exhausted: true },
+    { name: 'gemini:weekly', percentage: 0, reset_time: futureWeekly, summary_exhausted: true },
+  ]);
+  const blockedItems = getAntigravityQuotaDisplayItems(weeklyBlocked, []);
+  assert.deepEqual(
+    blockedItems.map(({ key, percentage, blockedByWeekly }) => [key, percentage, Boolean(blockedByWeekly)]),
+    [
+      ['claude:5h', 0, true],
+      ['claude:weekly', 0, false],
+      ['gemini:5h', 0, false],
+      ['gemini:weekly', 0, false],
+    ],
+  );
+
+  const weeklyExpired = account([
+    { name: 'gemini:5h', percentage: 0, reset_time: '', summary_exhausted: true },
+    { name: 'gemini:weekly', percentage: 0, reset_time: pastReset, summary_exhausted: true },
+  ]);
+  const restoredItems = getAntigravityQuotaDisplayItems(weeklyExpired, []);
+  assert.deepEqual(
+    restoredItems.map(({ key, percentage }) => [key, percentage]),
+    [
+      ['gemini:5h', 100],
+      ['gemini:weekly', 100],
+    ],
+  );
+
+  const disabledFixture = account([
+    { name: 'claude:5h', percentage: 0, reset_time: pastReset, summary_exhausted: true },
+  ]);
+  disabledFixture.disabled = true;
+  assert.equal(getAntigravityQuotaDisplayItems(disabledFixture, [])[0].percentage, 0);
+
+  const forbiddenQuota = resolveEffectiveAntigravityQuota(
+    {
+      is_forbidden: true,
+      last_updated: 0,
+      models: [{ name: 'claude:5h', percentage: 0, reset_time: pastReset }],
+    },
+    Date.now(),
+    false,
+  );
+  assert.equal(forbiddenQuota?.models[0].percentage, 0);
+});

@@ -5,6 +5,7 @@ import {
   calculateOverallQuota,
 } from '../services/groupService';
 import { getAntigravityGroupResetTimestamp } from '../presentation/platformAccountPresentation';
+import { resolveEffectiveAntigravityQuota } from './antigravityQuotaReset';
 import { compareCurrentAccountFirst } from './currentAccountSort';
 
 export type AntigravitySortDirection = 'asc' | 'desc';
@@ -15,10 +16,15 @@ export const DEFAULT_ANTIGRAVITY_SORT_DIRECTION: AntigravitySortDirection = 'des
 
 const getAccountQuotas = (account: Account): Record<string, number> => {
   const quotas: Record<string, number> = {};
-  if (!account.quota?.models) {
+  const effectiveQuota = resolveEffectiveAntigravityQuota(
+    account.quota,
+    Date.now(),
+    Boolean(account.disabled),
+  );
+  if (!effectiveQuota?.models) {
     return quotas;
   }
-  for (const model of account.quota.models) {
+  for (const model of effectiveQuota.models) {
     quotas[model.name] = model.percentage;
   }
   return quotas;

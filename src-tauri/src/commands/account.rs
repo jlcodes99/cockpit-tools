@@ -520,13 +520,27 @@ async fn refresh_current_quota_for_target(
         return Ok(false);
     };
     let mut account = account;
-    let quota = modules::fetch_quota_with_fresh_token(&mut account, true)
-        .await
-        .map_err(|e| e.to_string())?;
+    let quota = if let Some(mut cdp_quota) =
+        modules::antigravity_composer_status::try_live_quota_for_account(&account).await
+    {
+        modules::account::merge_preserved_quota_metadata(&mut cdp_quota, account.quota.as_ref());
+        cdp_quota
+    } else {
+        modules::fetch_quota_with_fresh_token(&mut account, true)
+            .await
+            .map_err(|e| e.to_string())?
+    };
     modules::update_account_quota(&account, quota)?;
+    evaluate_antigravity_after_quota_update(&app, runtime_target.as_deref()).await?;
+    Ok(true)
+}
 
+pub(crate) async fn evaluate_antigravity_after_quota_update(
+    app: &tauri::AppHandle,
+    runtime_target: Option<&str>,
+) -> Result<(), String> {
     let mut switched = false;
-    match run_auto_switch_for_runtime_target(&app, runtime_target.as_deref()).await {
+    match run_auto_switch_for_runtime_target(app, runtime_target).await {
         Ok(Some(account)) => {
             modules::logger::log_info(&format!(
                 "[AutoSwitch] 当前账号刷新后自动切号完成: {}",
@@ -546,8 +560,8 @@ async fn refresh_current_quota_for_target(
         }
     }
 
-    let _ = crate::modules::tray::update_tray_menu(&app);
-    Ok(true)
+    let _ = crate::modules::tray::update_tray_menu(app);
+    Ok(())
 }
 
 async fn run_auto_switch_for_runtime_target(

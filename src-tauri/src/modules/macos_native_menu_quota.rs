@@ -1794,13 +1794,15 @@
         if metric.is_empty() {
             return None;
         }
-        if let Some(window) = modules::quota::resolve_antigravity_summary_windows("en", quota)
+        let effective = quota.effective_now();
+        if let Some(window) = modules::quota::resolve_antigravity_summary_windows("en", &effective)
             .into_iter()
             .find(|window| window.matches_metric(metric))
         {
             return Some(window.percentage);
         }
-        selected_antigravity_menu_quota(quota, metric).map(|model| model.percentage.clamp(0, 100))
+        selected_antigravity_menu_quota(&effective, metric)
+            .map(|model| model.percentage.clamp(0, 100))
     }
 
     fn model_to_quota_row(lang: &str, model: &crate::models::quota::ModelQuota) -> QuotaRow {
@@ -1826,7 +1828,8 @@
         quota: &crate::models::quota::QuotaData,
         metric: &str,
     ) -> (Vec<QuotaRow>, bool) {
-        let summary_windows = modules::quota::resolve_antigravity_summary_windows(lang, quota);
+        let effective = quota.effective_now();
+        let summary_windows = modules::quota::resolve_antigravity_summary_windows(lang, &effective);
         let has_summary_windows = !summary_windows.is_empty();
         let selected_window_index = if metric.is_empty() {
             None
@@ -1838,7 +1841,7 @@
         if let Some(idx) = selected_window_index {
             rows.push(resolved_window_to_quota_row(lang, &summary_windows[idx]));
         } else if !metric.is_empty() {
-            if let Some(model) = quota.models.iter().find(|model| model.name.eq_ignore_ascii_case(metric)) {
+            if let Some(model) = effective.models.iter().find(|model| model.name.eq_ignore_ascii_case(metric)) {
                 rows.push(model_to_quota_row(lang, model));
             }
         }
@@ -1867,17 +1870,18 @@
         let Some(quota) = quota else {
             return Vec::new();
         };
-        let (mut rows, has_summary_windows) = collect_antigravity_window_rows(lang, quota, metric);
+        let effective = quota.effective_now();
+        let (mut rows, has_summary_windows) = collect_antigravity_window_rows(lang, &effective, metric);
         if !has_summary_windows {
-            let group_rows = build_antigravity_group_quota_rows(lang, quota);
+            let group_rows = build_antigravity_group_quota_rows(lang, &effective);
             if !group_rows.is_empty() {
                 rows.extend(group_rows);
             } else if rows.is_empty() {
-                rows = build_antigravity_fallback_quota_rows(lang, quota);
+                rows = build_antigravity_fallback_quota_rows(lang, &effective);
             }
         }
 
-        if let Some(credits) = format_antigravity_available_credits(Some(quota)) {
+        if let Some(credits) = format_antigravity_available_credits(Some(&effective)) {
             rows.push(QuotaRow {
                 label: modules::i18n::translate(lang, "common.shared.credits.availableAiCredits", &[]),
                 value: credits,

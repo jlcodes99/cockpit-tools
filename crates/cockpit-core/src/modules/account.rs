@@ -1134,6 +1134,18 @@ fn reported_auto_switch_groups(
         .collect()
 }
 
+fn account_with_effective_quota_now(account: &Account) -> Account {
+    if account.disabled {
+        return account.clone();
+    }
+    let Some(quota) = account.quota.as_ref() else {
+        return account.clone();
+    };
+    let mut effective = account.clone();
+    effective.quota = Some(quota.effective_now());
+    effective
+}
+
 fn evaluate_auto_switch_trigger(
     account: &Account,
     threshold: i32,
@@ -1163,6 +1175,9 @@ fn evaluate_auto_switch_trigger(
             hit_groups: Vec::new(),
         });
     }
+
+    let effective_account = account_with_effective_quota_now(account);
+    let account = &effective_account;
 
     let Some(quota) = account.quota.as_ref() else {
         return None;
@@ -1216,6 +1231,9 @@ fn can_be_auto_switch_candidate(
         return false;
     }
 
+    let effective_account = account_with_effective_quota_now(account);
+    let account = &effective_account;
+
     let Some(quota) = account.quota.as_ref() else {
         return false;
     };
@@ -1250,7 +1268,8 @@ fn can_be_quota_alert_candidate(account: &Account, current_id: &str) -> bool {
 }
 
 fn average_quota_percentage(account: &Account) -> f64 {
-    let Some(quota) = account.quota.as_ref() else {
+    let effective_account = account_with_effective_quota_now(account);
+    let Some(quota) = effective_account.quota.as_ref() else {
         return 0.0;
     };
     if quota.models.is_empty() {
@@ -1311,8 +1330,8 @@ pub(crate) fn pick_quota_alert_recommendation(
 ) -> Option<Account> {
     let mut candidates: Vec<Account> = accounts
         .iter()
+        .map(account_with_effective_quota_now)
         .filter(|a| can_be_quota_alert_candidate(a, current_id))
-        .cloned()
         .collect();
 
     if candidates.is_empty() {
@@ -1457,7 +1476,10 @@ pub fn run_quota_alert_if_needed() -> Result<Option<QuotaAlertPayload>, String> 
         None => return Ok(None),
     };
 
-    let accounts = list_accounts()?;
+    let accounts: Vec<Account> = list_accounts()?
+        .into_iter()
+        .map(|account| account_with_effective_quota_now(&account))
+        .collect();
     let current = match accounts.iter().find(|a| a.id == current_id) {
         Some(acc) => acc,
         None => return Ok(None),
@@ -1538,7 +1560,10 @@ async fn run_auto_switch_if_needed_inner() -> Result<Option<Account>, String> {
         None => return Ok(None),
     };
 
-    let accounts = list_accounts()?;
+    let accounts: Vec<Account> = list_accounts()?
+        .into_iter()
+        .map(|account| account_with_effective_quota_now(&account))
+        .collect();
     let monitored_account_ids = resolve_monitored_auto_switch_account_ids(
         &account_scope_mode,
         &cfg.auto_switch_selected_account_ids,
@@ -2533,5 +2558,71 @@ mod new_antigravity_model_tests {
             normalize_model_for_group_match("gemini-3.8-flash-high"),
             normalize_model_for_group_match("gemini-4-hydrogen-xhigh")
         );
+    }
+
+    #[test]
+    fn expired_5h_reset_restores_candidate_and_prevents_stale_trigger() {
+        let past_reset = "2020-01-01T00:00:00Z".to_string();
+        let future_reset = "2099-01-01T00:00:00Z".to_string();
+
+        let make_account = |id: &str, pct_5h: i32, reset_5h: &str, pct_weekly: i32, reset_weekly: &str| {
+            let mut acc = Account::new(
+                id.into(),
+                format!("{id}@example.test"),
+                TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
+            );
+            let mut quota = QuotaData::new();
+            quota.add_model("claude:5h".into(), None, pct_5h, reset_5h.to_string());
+            quota.add_model("claude:weekly".into(), None, pct_weekly, reset_weekly.to_string());
+            quota.add_model("claude-sonnet-4-6".into(), None, pct_5h, reset_5h.to_string());
+            acc.update_quota(quota);
+            acc
+        };
+
+        let groups: Vec<AutoSwitchGroupDefinition> = default_auto_switch_groups()
+            .into_iter()
+            .filter(|group| group.id == "claude_45")
+            .collect();
+
+        let active_exhausted_current = make_account("low-curr", 0, &future_reset, 80, &future_reset);
+        assert!(evaluate_auto_switch_trigger(
+            &active_exhausted_current,
+            20,
+            AUTO_SWITCH_SCOPE_ANY_GROUP,
+            &groups,
+        )
+        .is_some());
+
+        let expired_current = make_account("curr", 0, &past_reset, 80, &future_reset);
+        assert!(evaluate_auto_switch_trigger(
+            &expired_current,
+            20,
+            AUTO_SWITCH_SCOPE_ANY_GROUP,
+            &groups,
+        )
+        .is_none());
+
+        let ready_candidate = make_account("cand-ready", 0, &past_reset, 80, &future_reset);
+        assert!(can_be_auto_switch_candidate(
+            &ready_candidate,
+            "other",
+            20,
+            &groups,
+        ));
+
+        let blocked_candidate = make_account("cand-blocked", 0, &past_reset, 0, &future_reset);
+        assert!(evaluate_auto_switch_trigger(
+            &blocked_candidate,
+            20,
+            AUTO_SWITCH_SCOPE_ANY_GROUP,
+            &groups,
+        )
+        .is_some());
+        assert!(!can_be_auto_switch_candidate(
+            &blocked_candidate,
+            "other",
+            20,
+            &groups,
+        ));
     }
 }

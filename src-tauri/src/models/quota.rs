@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 
 #[path = "../../../crates/cockpit-core/src/models/antigravity_quota_summary.rs"]
 mod antigravity_quota_summary;
+#[path = "../../../crates/cockpit-core/src/models/antigravity_quota_reset.rs"]
+mod antigravity_quota_reset;
 pub use antigravity_quota_summary::{QuotaSummaryGroup, QuotaSummaryWindow};
 
 /// 模型配额信息

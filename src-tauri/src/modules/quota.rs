@@ -1334,6 +1334,132 @@ fn build_quota_data_from_response(
     quota_data
 }
 
+pub(crate) struct ComposerQuotaSnapshot {
+    pub email: Option<String>,
+    pub quota: QuotaData,
+}
+
+pub(crate) fn quota_data_from_composer_snapshot(
+    summary: Option<&serde_json::Value>,
+    status: Option<&serde_json::Value>,
+) -> Option<ComposerQuotaSnapshot> {
+    let summary_body = summary
+        .and_then(|value| value.get("response").or(Some(value)))
+        .filter(|value| !value.is_null())
+        .cloned();
+    let status_root = status
+        .and_then(|value| value.get("userStatus").or(Some(value)))
+        .filter(|value| !value.is_null());
+
+    let email = status_root
+        .and_then(|root| {
+            root.get("email").and_then(Value::as_str).or_else(|| {
+                root.get("userInfo")
+                    .and_then(|info| info.get("email"))
+                    .and_then(Value::as_str)
+            })
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+
+    let subscription_tier = status_root
+        .and_then(|root| {
+            root.get("userTier")
+                .and_then(|tier| tier.get("id").or_else(|| tier.get("name")))
+                .or_else(|| {
+                    root.get("planStatus")
+                        .and_then(|plan| plan.get("planInfo"))
+                        .and_then(|info| info.get("planName"))
+                })
+                .and_then(Value::as_str)
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("unknown"))
+        .map(str::to_string);
+
+    let mut models = std::collections::HashMap::new();
+    if let Some(configs) = status_root
+        .and_then(|root| root.get("cascadeModelConfigData"))
+        .and_then(|data| data.get("clientModelConfigs"))
+        .and_then(Value::as_array)
+    {
+        for config in configs {
+            let Some(quota_info) = config.get("quotaInfo") else {
+                continue;
+            };
+            let Some(remaining_fraction) =
+                quota_info.get("remainingFraction").and_then(Value::as_f64)
+            else {
+                continue;
+            };
+            let reset_time = quota_info
+                .get("resetTime")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let display_name = config
+                .get("label")
+                .or_else(|| config.get("modelDisplayName"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            let Some(raw_id) = config
+                .get("modelOrAlias")
+                .and_then(|model| model.get("model").or_else(|| model.get("alias")))
+                .or_else(|| config.get("modelId"))
+                .or_else(|| config.get("model"))
+                .or_else(|| config.get("label"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            else {
+                continue;
+            };
+            let lower_id = raw_id.to_ascii_lowercase();
+            let lower_label = display_name.as_deref().unwrap_or("").to_ascii_lowercase();
+            let is_relevant = lower_id.contains("gemini")
+                || lower_id.contains("claude")
+                || lower_label.contains("gemini")
+                || lower_label.contains("claude")
+                || lower_label.contains("gpt");
+            if !is_relevant {
+                continue;
+            }
+            let key = if lower_id.contains("gemini") || lower_id.contains("claude") {
+                lower_id
+            } else if let Some(label) = display_name.as_deref() {
+                label.to_ascii_lowercase().replace(' ', "-")
+            } else {
+                lower_id
+            };
+            models.insert(
+                key,
+                ModelInfo {
+                    display_name,
+                    quota_info: Some(QuotaInfo {
+                        remaining_fraction: Some(remaining_fraction),
+                        reset_time,
+                    }),
+                },
+            );
+        }
+    }
+
+    let quota = build_quota_data_from_response(
+        QuotaResponse { models },
+        subscription_tier,
+        Vec::new(),
+        summary_body,
+        None,
+        None,
+    );
+    if quota.models.is_empty() && quota.quota_summary_groups.is_none() {
+        return None;
+    }
+    Some(ComposerQuotaSnapshot { email, quota })
+}
+
 #[derive(Debug, Clone, serde::Deserialize)]
 pub(crate) struct AntigravityQuotaWindowSpec {
     pub id: String,
@@ -1427,8 +1553,9 @@ pub(crate) fn resolve_antigravity_summary_windows(
     lang: &str,
     quota: &QuotaData,
 ) -> Vec<ResolvedAntigravityWindow> {
+    let effective = quota.effective_now();
     let windows = antigravity_quota_windows();
-    if let Some(groups) = quota.quota_summary_groups.as_ref() {
+    if let Some(groups) = effective.quota_summary_groups.as_ref() {
         let mut resolved = Vec::new();
         let mut seen_ids = std::collections::HashSet::new();
         for group in crate::models::quota::QuotaSummaryGroup::without_retired_argon(groups.clone())
@@ -1454,7 +1581,7 @@ pub(crate) fn resolve_antigravity_summary_windows(
                 let reset_time = if !window.reset_time.is_empty() {
                     window.reset_time
                 } else {
-                    quota
+                    effective
                         .models
                         .iter()
                         .find(|model| model.name.eq_ignore_ascii_case(&window.id))
@@ -1480,7 +1607,7 @@ pub(crate) fn resolve_antigravity_summary_windows(
         .iter()
         .enumerate()
         .filter_map(|(rank, window)| {
-            let model = window.find(quota)?;
+            let model = window.find(&effective)?;
             Some(ResolvedAntigravityWindow {
                 canonical_id: window.id.clone(),
                 raw_id: model.name.clone(),
@@ -2050,5 +2177,67 @@ mod tests {
             format_google_validation_url(query_substr, "target@gmail.com"),
             query_substr
         );
+    }
+
+    #[test]
+    fn composer_snapshot_converts_wrapped_summary_and_user_status() {
+        let summary = serde_json::json!({
+            "response": {
+                "groups": [
+                    {
+                        "displayName": "Gemini Models",
+                        "buckets": [
+                            {
+                                "bucketId": "gemini-5h",
+                                "window": "5h",
+                                "remainingFraction": 0.34,
+                                "resetTime": "2099-01-01T05:00:00Z"
+                            },
+                            {
+                                "bucketId": "gemini-weekly",
+                                "window": "weekly",
+                                "remainingFraction": 0.84,
+                                "resetTime": "2099-01-07T00:00:00Z"
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+        let status = serde_json::json!({
+            "userStatus": {
+                "email": "Active@Example.Test ",
+                "userTier": { "id": "g1-pro-tier" },
+                "cascadeModelConfigData": {
+                    "clientModelConfigs": [
+                        {
+                            "label": "Gemini 4 Hydrogen",
+                            "modelOrAlias": { "model": "MODEL_PLACEHOLDER_H" },
+                            "quotaInfo": {
+                                "remainingFraction": 0.34,
+                                "resetTime": "2099-01-01T05:00:00Z"
+                            }
+                        }
+                    ]
+                }
+            }
+        });
+
+        let parsed = quota_data_from_composer_snapshot(Some(&summary), Some(&status)).unwrap();
+        assert_eq!(parsed.email.as_deref(), Some("Active@Example.Test"));
+        assert_eq!(parsed.quota.subscription_tier.as_deref(), Some("g1-pro-tier"));
+        assert!(!parsed.quota.quota_summary_stale);
+        assert!(parsed.quota.quota_summary_groups.is_some());
+        assert!(parsed
+            .quota
+            .models
+            .iter()
+            .any(|model| model.name == "gemini-5h" && model.percentage == 34));
+        assert!(parsed
+            .quota
+            .models
+            .iter()
+            .any(|model| model.name == "gemini-4-hydrogen" && model.percentage == 34));
+        assert!(quota_data_from_composer_snapshot(None, None).is_none());
     }
 }
