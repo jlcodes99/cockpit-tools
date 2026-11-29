@@ -1832,7 +1832,11 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         await navigator.clipboard.writeText(oauthUrl);
         setOauthUrlCopied(true);
         setTimeout(() => setOauthUrlCopied(false), 1200);
-      } catch {}
+      } catch {
+        setOauthUrlCopied(false);
+        setAddStatus("error");
+        setAddMessage(t("common.shared.export.copyFailed"));
+      }
     };
   
     const handleReleaseOauthPort = async () => {
@@ -1906,9 +1910,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       try {
         await openUrl(oauthUrl);
       } catch {
-        await navigator.clipboard.writeText(oauthUrl).catch(() => {});
-        setOauthUrlCopied(true);
-        setTimeout(() => setOauthUrlCopied(false), 1200);
+        await handleCopyOauthUrl();
       }
     };
   
@@ -1928,29 +1930,27 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       }
     };
 
-    const handleOpenOauthIncognitoBrowser = async () => {
-      if (!oauthUrl) return;
-      if (oauthProxyEnabled) {
-        await handleOpenOauthIncognitoWindow();
-        return;
-      }
-      setAddStatus("idle");
-      setAddMessage("");
+    const handleOpenAuthorizationBrowser = async (target: "oauth" | "device", incognito: boolean) => {
+      const url = target === "device" ? deviceAuthInfo?.verificationUrl : oauthUrl;
+      if (!url) throw new Error(t("codex.oauth.browserMode.sessionInvalid"));
       try {
-        await codexService.openCodexOAuthIncognitoBrowser(oauthUrl);
+        if (incognito) {
+          await codexService.openCodexOAuthIncognitoBrowser(url);
+        } else {
+          await openUrl(url);
+        }
       } catch (error) {
-        await navigator.clipboard.writeText(oauthUrl).catch(() => {});
-        setOauthUrlCopied(true);
-        setTimeout(() => setOauthUrlCopied(false), 1200);
-        setAddStatus("error");
-        setAddMessage(
-          t("common.shared.oauth.failed", "授权失败") +
-            ": " +
-            describeOauthProxyError(error),
-        );
+        switch (String(error).replace(/^Error:\s*/, "")) {
+          case "CODEX_PRIVATE_BROWSER_UNAVAILABLE":
+            throw new Error(t("codex.oauth.browserMode.unavailable"));
+          case "CODEX_PRIVATE_BROWSER_SESSION_INVALID":
+            throw new Error(t("codex.oauth.browserMode.sessionInvalid"));
+          default:
+            throw new Error(t("codex.oauth.browserMode.launchFailed"));
+        }
       }
     };
-  
+
     const handleStartDeviceAuth = async () => {
       if (oauthProxyEnabled) {
         setDeviceAuthError(t("codex.oauthProxy.deviceUnavailable"));
@@ -2052,25 +2052,6 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       }
     };
   
-    const handleOpenDeviceAuthUrl = async () => {
-      if (!deviceAuthInfo?.verificationUrl) return;
-      try {
-        await openUrl(deviceAuthInfo.verificationUrl);
-      } catch (error) {
-        setDeviceAuthError(String(error).replace(/^Error:\s*/, ""));
-      }
-    };
-
-    const handleOpenDeviceAuthIncognitoBrowser = async () => {
-      if (!deviceAuthInfo?.verificationUrl) return;
-      setDeviceAuthError(null);
-      try {
-        await codexService.openCodexOAuthIncognitoBrowser(deviceAuthInfo.verificationUrl);
-      } catch (error) {
-        setDeviceAuthError(String(error).replace(/^Error:\s*/, ""));
-      }
-    };
-  
     const handleOpenCodexSecuritySettings = async () => {
       try {
         await openUrl("https://chatgpt.com/#settings/Security");
@@ -2167,9 +2148,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     handleCopyDeviceCode,
     handleCopyOauthUrl,
     handleOpenCodexSecuritySettings,
-    handleOpenDeviceAuthIncognitoBrowser,
-    handleOpenDeviceAuthUrl,
-    handleOpenOauthIncognitoBrowser,
+    handleOpenAuthorizationBrowser,
     handleOpenOauthIncognitoWindow,
     handleOpenOauthUrl,
     handleOauthProxyToggle,

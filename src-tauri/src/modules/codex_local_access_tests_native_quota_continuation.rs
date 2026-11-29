@@ -45,9 +45,11 @@ fn native_quota_continuation_fixture(
 async fn native_pool_quota_floor_keeps_other_members_available_and_reports_a_protected_owner() {
     let (_root, mut host, request) = native_quota_continuation_fixture(None);
     let caller = native_test_caller(NATIVE_PRIMARY_CALLER);
-    host.collection_override.as_mut().unwrap().account_quota_floors.insert("pool-a".into(), 5);
+    host.collection_override.as_mut().unwrap().account_quota_floors.insert("pool-a".into(),
+        CodexLocalAccessQuotaFloors { hourly_percent: Some(5), weekly_percent: None });
     let quota = host.account_overrides.get_mut("pool-a").unwrap().quota.as_mut().unwrap();
     quota.hourly_percentage = 6;
+    quota.weekly_percentage = 3;
     quota.raw_data = Some(json!({"credits": {"balance": 8}}));
     assert_eq!(native_select_route(&host, &caller, request.clone()).await.unwrap().account_id, "pool-a");
 
@@ -63,11 +65,44 @@ async fn native_pool_quota_floor_keeps_other_members_available_and_reports_a_pro
     assert_eq!(native_select_route(&host, &caller, request).await.unwrap().account_id, "pool-a");
 }
 
+#[tokio::test]
+async fn native_pool_member_speed_follows_the_member_selected_after_quota_rejection() {
+    let (_root, mut host, mut request) = native_quota_continuation_fixture(None);
+    host.profile_dir = None;
+    let mut backup = host.account_overrides["pool-a"].clone();
+    backup.id = "pool-b".into();
+    let quota = backup.quota.as_mut().unwrap();
+    quota.hourly_percentage = 100;
+    quota.weekly_percentage = 100;
+    host.account_overrides.insert(backup.id.clone(), backup);
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.account_speeds.insert("pool-a".into(), CodexAppSpeed::Fast);
+    collection.account_speeds.insert("pool-b".into(), CodexAppSpeed::Standard);
+    collection.account_quota_floors.insert("pool-a".into(),
+        CodexLocalAccessQuotaFloors { hourly_percent: Some(20), weekly_percent: None });
+    let quota = host.account_overrides.get_mut("pool-a").unwrap().quota.as_mut().unwrap();
+    quota.hourly_percentage = 21;
+    quota.weekly_percentage = 1;
+
+    let caller = native_test_caller(NATIVE_PRIMARY_CALLER);
+    let first = native_select_route(&host, &caller, request.clone()).await.unwrap();
+    assert_eq!(first.account_id, "pool-a");
+    assert!(matches!(first.default_service_tier, Some(native_contract::RouteServiceTier::MemberOverride(CodexAppSpeed::Fast))));
+    drop(first);
+
+    host.account_overrides.get_mut("pool-a").unwrap().quota.as_mut().unwrap().hourly_percentage = 19;
+    request.preferred_account_id = None;
+    let next = native_select_route(&host, &caller, request).await.unwrap();
+    assert_eq!(next.account_id, "pool-b");
+    assert!(matches!(next.default_service_tier, Some(native_contract::RouteServiceTier::MemberOverride(CodexAppSpeed::Standard))));
+}
+
 #[test]
 fn native_pool_quota_floor_uses_present_active_windows_and_ignores_unknown_values() {
     let (_root, mut host, _) = native_quota_continuation_fixture(None);
     let collection = host.collection_override.as_mut().unwrap();
-    collection.account_quota_floors.insert("pool-a".into(), 5);
+    collection.account_quota_floors.insert("pool-a".into(),
+        CodexLocalAccessQuotaFloors { hourly_percent: Some(5), weekly_percent: Some(10) });
     let account = host.account_overrides.get_mut("pool-a").unwrap();
     let now = now_ms();
     let quota = account.quota.as_mut().unwrap();
@@ -77,11 +112,18 @@ fn native_pool_quota_floor_uses_present_active_windows_and_ignores_unknown_value
     assert!(!pool_account_quota_cooldown(collection, account, now).unwrap().active(now));
 
     let quota = account.quota.as_mut().unwrap();
-    quota.weekly_percentage = 4;
+    quota.weekly_percentage = 9;
     quota.weekly_reset_time = Some(now / 1000 + 60);
     assert!(pool_account_quota_cooldown(collection, account, now).unwrap().active(now));
     assert!(!pool_account_quota_cooldown(collection, account, now + 60_000).unwrap().active(now + 60_000));
     assert!(native_pool_quota_floor_error(collection, account, CODEX_GPT_RESERVE_MODEL_ID).is_none());
+
+    let model = api_service_routable_codex_model_ids().into_iter()
+        .find(|model| !native_is_reserve_model(model)).unwrap();
+    collection.account_quota_floors.get_mut("pool-a").unwrap().weekly_percent = None;
+    account.quota.as_mut().unwrap().weekly_percentage = 0;
+    assert!(pool_account_quota_cooldown(collection, account, now).unwrap().active(now));
+    assert!(native_pool_quota_floor_error(collection, account, &model).is_none());
 
     account.quota = None;
     assert!(pool_account_quota_cooldown(collection, account, now).is_none());
@@ -535,8 +577,9 @@ async fn native_quota_error_uses_the_accounts_mapped_model_window() {
     native_upsert_cooldown(
         &mut host.cooldowns.lock().unwrap(), "pool-a", "gpt-reserve", 503, None, false, Instant::now(),
     );
-    let error = native_select_route(&host, &caller, request).await.err().unwrap();
-    assert_eq!((error.status, error.code), (503, "no_available_account"));
+    // Included quota exhaustion does not block the authorized reserve model.
+    let route = native_select_route(&host, &caller, request).await.unwrap();
+    assert_eq!((route.account_id.as_str(), route.model.as_str()), ("pool-a", "gpt-reserve"));
 }
 
 #[tokio::test]
@@ -555,7 +598,7 @@ async fn native_quota_snapshot_unknown_pool_reset_is_explicit_without_invented_r
 }
 
 #[tokio::test]
-async fn native_quota_snapshot_mixed_transient_pool_does_not_claim_every_account_exhausted() {
+async fn native_quota_snapshot_mixed_pool_uses_soft_cooled_account() {
     let (_root, host, mut request) =
         native_quota_continuation_fixture(Some(chrono::Utc::now().timestamp() + 60));
     request.preferred_account_id = None;
@@ -563,10 +606,9 @@ async fn native_quota_snapshot_mixed_transient_pool_does_not_claim_every_account
         &mut host.cooldowns.lock().unwrap(), "pool-b", &request.model,
         503, None, false, Instant::now(),
     );
-    let error = native_select_route(&host, &native_test_caller(NATIVE_PRIMARY_CALLER), request)
-        .await.err().unwrap();
-    assert_eq!((error.status, error.code), (503, "no_available_account"));
-    assert!(error.retry_after.is_some());
+    let route = native_select_route(&host, &native_test_caller(NATIVE_PRIMARY_CALLER), request)
+        .await.unwrap();
+    assert_eq!(route.account_id, "pool-b");
 }
 
 #[tokio::test]

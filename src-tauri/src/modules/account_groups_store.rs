@@ -418,6 +418,32 @@ impl GroupStore {
         tx.commit().map_err(error)
     }
 
+    pub(super) fn remove_member(&self, account_id: &str) -> Result<(), String> {
+        let mut conn = self.open()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(error)?;
+        let mut state = self.state(&tx)?;
+        if !state.complete {
+            drop(tx);
+            return self.edit(|groups| {
+                for group in groups {
+                    if let Some(members) = group.get_mut("accountIds").and_then(Value::as_array_mut) {
+                        members.retain(|member| member.as_str().map(str::trim) != Some(account_id));
+                    }
+                }
+            });
+        }
+        if tx.execute(
+            "DELETE FROM group_members WHERE scope=?1 AND source=?2 AND account_key=?3",
+            params![self.scope, state.source, account_id],
+        ).map_err(error)? > 0 {
+            state.revision = state.revision.checked_add(1).ok_or("账号分组版本溢出")?;
+            self.set_state(&tx, &state)?;
+        }
+        tx.commit().map_err(error)
+    }
+
     fn edit(&self, update: impl Fn(&mut Vec<Value>)) -> Result<(), String> {
         for _ in 0..3 {
             let (state, groups) = self.load()?;

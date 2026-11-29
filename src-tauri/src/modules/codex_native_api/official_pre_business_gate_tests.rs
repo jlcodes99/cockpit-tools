@@ -267,7 +267,7 @@ async fn official_pre_business_gate_never_replays_after_text_tools_or_output_usa
 }
 
 #[tokio::test]
-async fn official_pre_business_gate_timeout_does_not_replay_unknown_execution() {
+async fn official_pre_business_gate_retries_before_output_until_bootstrap_budget_is_used() {
     let fixture =
         GateFixture::new(handshake_prefix(), false, Duration::from_millis(100), false).await;
     let response = fixture.send(false).await;
@@ -276,7 +276,7 @@ async fn official_pre_business_gate_timeout_does_not_replay_unknown_execution() 
         response.json::<Value>().await.unwrap()["error"]["code"],
         "upstream_idle_timeout"
     );
-    assert_eq!(*fixture.order.lock().unwrap(), vec!["/official/responses"]);
+    assert_eq!(*fixture.order.lock().unwrap(), vec!["/official/responses"; 3]);
     assert!(fixture
         .host
         .inner
@@ -286,7 +286,7 @@ async fn official_pre_business_gate_timeout_does_not_replay_unknown_execution() 
         .is_empty());
     let reports = fixture.close().await;
     assert_eq!(reports.len(), 1);
-    assert_eq!(reports[0].diagnostics.as_ref().unwrap().attempts.len(), 1);
+    assert_eq!(reports[0].diagnostics.as_ref().unwrap().attempts.len(), 3);
 }
 
 #[tokio::test]

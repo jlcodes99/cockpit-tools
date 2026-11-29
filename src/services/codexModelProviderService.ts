@@ -30,7 +30,7 @@ import {
 import { moveCodexProviderApiKey } from '../utils/codexModelProviderApiKeyMove';
 import { migrateCodexModelProviderVisionCapabilities } from '../utils/codexModelProviderVisionMigration';
 import { cloneCodexProviderModelConfig, type CodexProviderModelConfig } from '../utils/codexModelProviderKeyConfig';
-import { findCodexAccountsForModelProviderDeletion } from '../utils/codexModelProviderAccountSync';
+import type { CodexModelProviderReference } from '../utils/codexModelProviderAccountSync';
 
 export interface CodexModelProviderApiKey extends CodexProviderModelConfig {
   id: string;
@@ -385,7 +385,7 @@ export function normalizeCodexModelProviderBaseUrl(value: string): string | null
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '').toLowerCase();
+    return `${parsed.origin.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}`;
   } catch {
     return null;
   }
@@ -1311,9 +1311,24 @@ export const upsertCodexModelProviderFromCredential = serializedProviderMutation
   return { ...provider, apiKeys: provider.apiKeys.map((item) => ({ ...item, ...cloneCodexProviderModelConfig(item) })) };
 });
 
+export function findCodexModelProviderAccountIds(
+  providers: CodexModelProviderReference[],
+  accounts: CodexAccount[],
+): string[] {
+  const providerIds = new Set(providers.map(provider => provider.id.trim()).filter(Boolean));
+  const baseUrls = new Set(providers.map(provider => normalizeCodexModelProviderBaseUrl(provider.baseUrl))
+    .filter(url => url !== null));
+  return accounts.filter(account => {
+    if ((account.auth_mode ?? '').trim().toLowerCase() !== 'apikey') return false;
+    if (providerIds.has(account.api_provider_id?.trim() ?? '')) return true;
+    const baseUrl = normalizeCodexModelProviderBaseUrl(resolveAccountUsageBaseUrl(account));
+    return baseUrl !== null && baseUrls.has(baseUrl);
+  }).map(account => account.id);
+}
+
 export function countCodexModelProviderReferences(
   provider: CodexModelProvider,
   accounts: CodexAccount[],
 ): number {
-  return findCodexAccountsForModelProviderDeletion([provider], accounts).length;
+  return findCodexModelProviderAccountIds([provider], accounts).length;
 }

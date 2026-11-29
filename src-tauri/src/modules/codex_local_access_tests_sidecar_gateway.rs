@@ -412,7 +412,7 @@
         let account = oauth_account_with_quota(0, 0, Some(raw.clone()));
         assert!(!super::account_quota_cooldown(&account, now).unwrap().exhausted);
         assert_eq!(super::resolve_remaining_quota(&account), Some(1));
-        assert!(super::account_quota_cooldown_at_floor(&account, now, 5).unwrap().exhausted);
+        assert!(super::account_quota_cooldown_at_floors(&account, now, super::CodexLocalAccessQuotaFloors { hourly_percent: Some(5), weekly_percent: Some(5) }).unwrap().exhausted);
 
         for (pointer, value) in [
             ("/plan_type", serde_json::json!("plus")),
@@ -1156,6 +1156,7 @@
             custom_routing_rules: Vec::new(),
             account_model_rules: Vec::new(),
             account_quota_floors: HashMap::new(),
+            account_speeds: HashMap::new(),
             account_concurrency_limits: HashMap::new(),
             model_aliases: Vec::new(),
             suppress_oauth_model_alias: false,
@@ -1169,7 +1170,7 @@
             responses_websockets_enabled: false,
             max_retry_credentials: 0,
             max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,
-            continuous_overload_retry: false,
+            availability_defaults_v1_migrated: true,
             timeouts: CodexLocalAccessTimeouts::default(),
             active_timeout_preset_id: "long_wait".to_string(),
             timeout_presets: Vec::new(),

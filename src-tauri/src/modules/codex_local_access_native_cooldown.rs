@@ -95,7 +95,7 @@ fn native_update_upstream_failure_streak(
     state.recorded_at = now;
     state.non_quota_failures = state.non_quota_failures.saturating_add(1);
     if state.non_quota_failures >= 3 {
-        state.until = now + Duration::from_secs(600);
+        state.until = now + Duration::from_secs(15);
     }
 }
 
@@ -208,6 +208,11 @@ fn native_update_cooldown(
     if account.is_empty() || !matches!(status, 401 | 402 | 403 | 404 | 408 | 429 | 500..=599) {
         return;
     }
+    // The final report for an already recorded attempt must not escalate
+    // transient backoff again or recreate it after another request succeeds.
+    if !count_failure && matches!(status, 408 | 500..=599) {
+        return;
+    }
     if count_failure {
         native_update_upstream_failure_streak(states, account, status, now);
     }
@@ -223,11 +228,19 @@ fn native_write_cooldown(
     now: Instant,
 ) {
     let previous = states.get(&key);
-    if previous.is_some_and(|state| state.reason == NATIVE_CONFIRMED_QUOTA && state.until > now) {
+    if previous.is_some_and(|state| {
+        state.until > now && (state.reason == NATIVE_CONFIRMED_QUOTA || (state.quota && status != 429))
+    }) {
         return;
     }
-    let mut backoff_level = previous.map_or(0, |state| state.backoff_level);
-    let (mut until, quota) = if status == 429 {
+    let quota = status == 429;
+    let transient = matches!(status, 408 | 500..=599);
+    let mut backoff_level = previous
+        .filter(|state| {
+            (quota && state.quota) || (transient && state.reason == "transient_upstream")
+        })
+        .map_or(0, |state| state.backoff_level);
+    let until = if quota {
         let until = if let Some(hint) = retry_after {
             now.checked_add(hint.max(Duration::from_secs(10)))
                 .unwrap_or_else(|| now + Duration::from_secs(10 * 365 * 86400))
@@ -241,29 +254,29 @@ fn native_write_cooldown(
             }
             now + delay
         };
-        (until, true)
+        previous.filter(|state| state.quota && state.until > now)
+            .map_or(until, |state| until.max(state.until))
     } else {
-        let duration = match status {
-            401 | 402 | 403 => Duration::from_secs(1800),
-            404 => Duration::from_secs(12 * 3600),
-            _ => Duration::from_secs(60),
+        let delay = match status {
+            401 | 402 | 403 => 60,
+            404 => 120,
+            _ => {
+                let delay = [3, 8, 15, 30][usize::from(backoff_level.min(3))];
+                backoff_level = backoff_level.saturating_add(1);
+                delay
+            }
         };
-        (now + duration, false)
+        now + Duration::from_secs(delay)
     };
-    // A late transient failure must never shorten an established quota window.
-    let retain_quota = previous.is_some_and(|state| state.quota && state.until > now);
-    if let Some(current) = previous.filter(|state| state.quota && state.until > now) {
-        until = until.max(current.until);
-    }
     states.insert(
         key,
         NativeCooldown {
             until,
             recorded_at: now,
-            quota: quota || retain_quota,
+            quota,
             backoff_level,
             non_quota_failures: 0,
-            reason: if quota || retain_quota {
+            reason: if quota {
                 "quota"
             } else {
                 match status {
@@ -285,6 +298,18 @@ fn native_cooldown_wait(
     disable_cooling: bool,
     now: Instant,
 ) -> Option<Duration> {
+    let (quota, soft) = native_cooldown_waits(states, account, model, disable_cooling, now);
+    quota.max(soft)
+}
+
+// Keep quota barriers separate so the scheduler can bypass soft cooldowns.
+fn native_cooldown_waits(
+    states: &HashMap<NativeCooldownKey, NativeCooldown>,
+    account: &str,
+    model: &str,
+    disable_cooling: bool,
+    now: Instant,
+) -> (Option<Duration>, Option<Duration>) {
     [
         native_cooldown_key(account, model, false),
         native_cooldown_key(account, model, true),
@@ -294,8 +319,15 @@ fn native_cooldown_wait(
     .into_iter()
     .filter_map(|key| states.get(&key))
     .filter(|state| state.active(now, disable_cooling))
-    .map(|state| state.until.saturating_duration_since(now))
-    .max()
+    .fold((None, None), |(mut quota, mut soft), state| {
+        let wait = Some(state.until.saturating_duration_since(now));
+        if state.quota || state.reason == NATIVE_CONFIRMED_QUOTA {
+            quota = quota.max(wait);
+        } else {
+            soft = soft.max(wait);
+        }
+        (quota, soft)
+    })
 }
 
 fn native_upsert_transient_rate_limit(
@@ -327,10 +359,10 @@ fn native_upsert_challenge_cooldown(
     if previous.is_some_and(|state| state.until > now) {
         return;
     }
-    let level = previous.map_or(0, |state| state.backoff_level);
-    let delay = Duration::from_secs(1u64 << level.min(11))
-        .max(Duration::from_secs(10))
-        .min(Duration::from_secs(1800));
+    let level = previous
+        .filter(|state| state.reason == "cloudflare_challenge")
+        .map_or(0, |state| state.backoff_level);
+    let delay = Duration::from_secs((5u64 << level.min(5)).min(120));
     states.insert(
         key,
         NativeCooldown {
@@ -338,7 +370,7 @@ fn native_upsert_challenge_cooldown(
             recorded_at: now,
             quota: false,
             non_quota_failures: 0,
-            backoff_level: level.saturating_add(u8::from(delay < Duration::from_secs(1800))),
+            backoff_level: level.saturating_add(1),
             reason: "cloudflare_challenge",
         },
     );

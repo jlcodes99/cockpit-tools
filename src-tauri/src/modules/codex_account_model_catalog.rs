@@ -905,8 +905,30 @@ fn is_valid_model_catalog_id(model_id: &str) -> bool {
     !model_id.is_empty()
         && model_id.len() <= 128
         && model_id.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'/' | b'-')
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'.' | b'_' | b':' | b'/' | b'-' | b'@' | b'+')
         })
+        && !model_id.split('/').any(|segment| matches!(segment, "." | ".."))
+}
+
+#[cfg(test)]
+#[test]
+fn codex_account_model_catalog_accepts_provider_tags_and_rejects_path_traversal() {
+    for id in ["team/model@stable", "model+thinking", "vendor/version..2"] {
+        assert!(is_valid_model_catalog_id(id), "{id:?}");
+    }
+    for id in [
+        "",
+        "model with space",
+        "model\n",
+        "../model",
+        "team/../model",
+        "team/./model",
+        r"team\..\model",
+        "team/%2e%2e/model",
+    ] {
+        assert!(!is_valid_model_catalog_id(id), "{id:?}");
+    }
 }
 
 fn normalize_reasoning_efforts(
@@ -1099,7 +1121,7 @@ pub(crate) fn normalize_experimental_model_definitions_with_template(
     let mut seen = HashSet::new();
     let mut normalized = Vec::with_capacity(models.len());
     for model in models {
-        let model_id = model.model_id.trim();
+        let model_id = model.model_id.as_str();
         let display_name = model.display_name.trim();
         if !is_valid_model_catalog_id(model_id) {
             return Err("EXPERIMENTAL_MODEL_CATALOG_MODEL_ID_INVALID".to_string());
@@ -1695,7 +1717,6 @@ pub(crate) fn catalog_model_definitions(
             let model_id = model
                 .get("slug")
                 .and_then(serde_json::Value::as_str)
-                .map(str::trim)
                 .filter(|value| is_valid_model_catalog_id(value))?;
             if uses_chatgpt_models && is_retired_gpt55_model(model_id) {
                 return None;

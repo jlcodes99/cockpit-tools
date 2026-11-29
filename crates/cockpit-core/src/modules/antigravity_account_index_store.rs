@@ -175,6 +175,46 @@ impl State {
     }
 }
 
+impl IndexStore<AccountIndex> {
+    /// Returns None while the legacy index is still the source of truth.
+    pub(crate) fn active_contains_account(&self, id: &str) -> Result<Option<bool>, String> {
+        let mut conn = self.open()?;
+        let tx = conn.transaction().map_err(error)?;
+        let state = read_state(&tx)?;
+        if !state.complete {
+            return Ok(None);
+        }
+        let exists = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM summaries WHERE source=?1 AND account_id=?2)",
+            params![state.source, id],
+            |row| row.get(0),
+        ).map_err(error)?;
+        tx.commit().map_err(error)?;
+        Ok(Some(exists))
+    }
+
+    /// The caller holds the cross-process account index write lock.
+    pub(crate) fn remove_active_account(&self, id: &str) -> Result<(), String> {
+        let mut conn = self.open()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(error)?;
+        let mut state = read_state(&tx)?;
+        if !state.complete {
+            return Err("账号索引尚未完成迁移".into());
+        }
+        tx.execute(
+            "DELETE FROM summaries WHERE source=?1 AND account_id=?2",
+            params![state.source, id],
+        ).map_err(error)?;
+        if state.current_id.as_deref() == Some(id) {
+            state.current_id = None;
+            write_state(&tx, &state)?;
+        }
+        tx.commit().map_err(error)
+    }
+}
+
 impl<T: IndexDocument> IndexStore<T> {
     pub(crate) fn new(root: PathBuf) -> Self {
         Self {

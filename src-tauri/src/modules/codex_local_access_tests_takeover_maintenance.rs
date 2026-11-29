@@ -53,7 +53,8 @@ supports_websockets = false
     let cache = profile.join(super::CODEX_MODEL_CACHE_FILE);
     fs::write(&cache, "{}").unwrap();
     super::sync_owned_oauth_profile_websockets(profile, &collection).unwrap();
-    let expected = config.replace("supports_websockets = false", "supports_websockets = true");
+    let maintained_config = format!("{config}request_max_retries = 1\nstream_max_retries = 2\n");
+    let expected = maintained_config.replace("supports_websockets = false", "supports_websockets = true");
     assert_eq!(fs::read_to_string(&config_path).unwrap(), expected);
     let mut expected_catalog = catalog.clone();
     expected_catalog["models"][0]["prefer_websockets"] = json!(true);
@@ -66,7 +67,7 @@ supports_websockets = false
     collection.bound_oauth_account_id = None;
     collection.api_keys[0].model_routing = mixed_routing;
     super::sync_owned_oauth_profile_websockets(profile, &collection).unwrap();
-    assert_eq!(fs::read_to_string(&config_path).unwrap(), config);
+    assert_eq!(fs::read_to_string(&config_path).unwrap(), maintained_config);
     let actual_catalog: Value =
         serde_json::from_str(&fs::read_to_string(&catalog_path).unwrap()).unwrap();
     assert_eq!(actual_catalog, catalog);

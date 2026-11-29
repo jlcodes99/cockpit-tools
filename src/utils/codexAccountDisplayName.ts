@@ -11,6 +11,11 @@ export interface CodexAccountDisplayIdentity {
 
 const generatedApiKeyName = /^api-key-[a-f0-9]{8}$/i;
 
+export function getCodexAccountCustomName(account: CodexAccountDisplayIdentity): string | undefined {
+  const name = account.account_name?.trim();
+  return name && !generatedApiKeyName.test(name) ? name : undefined;
+}
+
 /** Labels only: persisted credential identities must remain unchanged. */
 export function resolveCodexAccountDisplayName(
   account: CodexAccountDisplayIdentity,
@@ -23,7 +28,8 @@ export function resolveCodexAccountDisplayName(
   if (account.api_provider_id === 'cockpit_chatgpt_plan' || account.id.startsWith('chatgpt_plan_')) {
     return email || name || account.id;
   }
-  if (name && !generatedApiKeyName.test(name)) return name;
+  const customName = getCodexAccountCustomName(account);
+  if (customName) return customName;
 
   const isApiKey = account.auth_mode?.trim().toLowerCase() === 'apikey' ||
     generatedApiKeyName.test(email ?? '') || generatedApiKeyName.test(name ?? '') ||

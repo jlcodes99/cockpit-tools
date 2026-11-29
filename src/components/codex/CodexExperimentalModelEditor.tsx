@@ -77,7 +77,14 @@ interface CodexExperimentalModelEditorProps {
   onModelAdded?: (addedModelId: string, discoveredRouteId?: string) => void;
 }
 
-const MODEL_ID_PATTERN = /^[A-Za-z0-9._:/-]+$/;
+const INVALID_MODEL_ID_CHARACTER = /[^A-Za-z0-9._:/@+-]/;
+function isValidModelId(modelId: string): boolean {
+  return modelId.length > 0
+    && modelId.length <= 128
+    && !INVALID_MODEL_ID_CHARACTER.test(modelId)
+    && !modelId.split("/").some((segment) => segment === "." || segment === "..");
+}
+
 const channelModelId = (namespace: string, model: string) => namespace ? `${namespace}/${model.trim()}` : model.trim();
 const CONTEXT_PRESETS = {
   preset_516k: { context_window: 516000, auto_compact_token_limit: 464400 },
@@ -295,8 +302,8 @@ export function validateCodexExperimentalModels(
   }
   const seen = new Set<string>();
   for (const model of models) {
-    const modelId = model.model_id.trim();
-    if (!modelId || modelId.length > 128 || !MODEL_ID_PATTERN.test(modelId)) {
+    const modelId = model.model_id;
+    if (!isValidModelId(modelId)) {
       return translate(
         "codex.experimentalModelCatalog.models.validation.modelId",
         "模型 ID 只能包含字母、数字、点、横线、下划线、斜杠和冒号。",
@@ -710,10 +717,10 @@ export function CodexExperimentalModelEditor({
       if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
     });
     return models.map((model) => {
-      const modelId = model.model_id.trim();
+      const modelId = model.model_id;
       return {
         modelId:
-          !modelId || modelId.length > 128 || !MODEL_ID_PATTERN.test(modelId)
+          !isValidModelId(modelId)
             ? t(
                 "codex.experimentalModelCatalog.models.validation.modelId",
                 "模型 ID 只能包含字母、数字、点、横线、下划线、斜杠和冒号。",
@@ -1115,7 +1122,7 @@ export function CodexExperimentalModelEditor({
                             ...current,
                             [channel.id]: {
                               source,
-                              models: Array.from(new Map(ids.filter((id) => MODEL_ID_PATTERN.test(id) && channelModelId(channel.namespace, id).length <= 128)
+                              models: Array.from(new Map(ids.filter((id) => isValidModelId(id) && isValidModelId(channelModelId(channel.namespace, id)))
                                 .map((id) => [id.toLowerCase(), id])).values()),
                             },
                           }))}

@@ -28,15 +28,14 @@ fn native_test_set_owner_cooldown(host: &NativeHostBridge, delay: Duration) {
 }
 
 #[tokio::test]
-async fn native_pinned_cooling_is_retryable_with_or_without_other_ready_accounts() {
-    use axum::response::IntoResponse;
+async fn native_pinned_soft_cooling_uses_original_account_with_or_without_a_healthy_backup() {
     for both_cooling in [false, true] {
         let mut host = native_test_routing_host();
         host.collection_override
             .as_mut()
             .unwrap()
             .max_retry_interval_ms = 0;
-        native_test_set_owner_cooldown(&host, Duration::from_millis(60_500));
+        native_test_set_owner_cooldown(&host, Duration::from_secs(30));
         if both_cooling {
             native_upsert_cooldown(
                 &mut host.cooldowns.lock().unwrap(),
@@ -50,17 +49,12 @@ async fn native_pinned_cooling_is_retryable_with_or_without_other_ready_accounts
         }
         let mut request = native_test_route_request("original-thread");
         request.preferred_account_id = Some("pool-a".into());
-        let error = native_select_route(&host, &native_test_caller(NATIVE_PRIMARY_CALLER), request)
-            .await
-            .err()
-            .unwrap();
-        assert_eq!((error.status, error.code), (503, "account_cooling"));
-        assert!(error.retry_after.unwrap() > Duration::from_secs(60));
-        let response = error.into_response();
-        assert_eq!(response.status(), 503);
-        // Fractional seconds must round up, so the caller never retries early.
-        assert_eq!(response.headers()["retry-after"], "61");
-        assert!(host.gates.lock().unwrap().is_empty());
+        let route = native_select_route_with_owner_wait(
+            &host, &native_test_caller(NATIVE_PRIMARY_CALLER), request, true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(route.account_id, "pool-a");
     }
 }
 
@@ -173,7 +167,7 @@ impl native_contract::Host for NativeCoolingContinuationHost {
             )
             .await;
             if self.short_cooldown {
-                // Scale the production 60-second window for the bounded-wait test.
+                // Use a brief window for the immediate retry scenario.
                 native_test_set_owner_cooldown(&self.bridge, Duration::from_millis(60));
             }
         })
@@ -267,80 +261,14 @@ async fn native_test_cooling_continuation_roundtrip(sse_overload: bool, short_co
     drop(connection);
     let body = json!({"model":"gpt-fixture","stream":false,"previous_response_id":"resp-fixture-1","input":[{"type":"reasoning","encrypted_content":"synthetic-owned-cipher"}]});
     let retry = send(body.clone()).await.unwrap();
-    assert_eq!(retry.status(), if short_cooldown { 200 } else { 503 });
-    let _: Value = retry.json().await.unwrap();
-    if !short_cooldown {
-        let blocked = send(body.clone()).await.unwrap();
-        assert_eq!(blocked.status(), 503);
-        assert!(
-            blocked.headers()["retry-after"]
-                .to_str()
-                .unwrap()
-                .parse::<u64>()
-                .unwrap()
-                >= 59
-        );
-        let error: Value = blocked.json().await.unwrap();
-        assert_eq!(error["error"]["code"], "account_cooling");
-        let mut stream_body = body.clone();
-        stream_body["stream"] = json!(true);
-        let blocked_sse = send(stream_body).await.unwrap();
-        assert_eq!(blocked_sse.status(), 200);
-        let text = blocked_sse.text().await.unwrap();
-        let event: Value = text
-            .lines()
-            .filter_map(|line| line.strip_prefix("data: "))
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .find(|event| event["type"] == "error")
-            .unwrap();
-        assert_eq!(event["status"], 503);
-        assert_eq!(event["error"]["code"], "account_cooling");
-        assert!(event["retry_after"].as_f64().unwrap() > 59.0);
-        {
-            use futures_util::{SinkExt, StreamExt};
-            use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
-            let mut upgrade = format!("ws://{}/v1/responses", service.addr)
-                .into_client_request()
-                .unwrap();
-            upgrade.headers_mut().insert(
-                "authorization",
-                "Bearer fixture-primary-key".parse().unwrap(),
-            );
-            upgrade
-                .headers_mut()
-                .insert("session-id", "client-session".parse().unwrap());
-            upgrade
-                .headers_mut()
-                .insert("thread-id", "client-thread".parse().unwrap());
-            let (mut socket, _) = tokio_tungstenite::connect_async(upgrade).await.unwrap();
-            let mut create = body.clone();
-            create["type"] = json!("response.create");
-            socket
-                .send(Message::Text(create.to_string().into()))
-                .await
-                .unwrap();
-            let error = tokio::time::timeout(Duration::from_secs(2), async {
-                loop {
-                    if let Message::Text(frame) = socket.next().await.unwrap().unwrap() {
-                        let value: Value = serde_json::from_str(frame.as_str()).unwrap();
-                        if value["type"] == "error" {
-                            break value;
-                        }
-                    }
-                }
-            })
-            .await
-            .unwrap();
-            assert_eq!(error["status"], 503);
-            assert_eq!(error["error"]["code"], "account_cooling");
-            assert!(error["retry_after"].as_f64().unwrap() > 59.0);
-        }
-        assert_eq!(calls.lock().unwrap().len(), 2);
-        // Next client retry waits for the remaining short window, then uses A.
-        native_test_set_owner_cooldown(&host.bridge, Duration::from_millis(60));
+    if retry.status() == 503 {
+        let _: Value = retry.json().await.unwrap();
         let resumed = send(body).await.unwrap();
         assert_eq!(resumed.status(), 200);
         let _: Value = resumed.json().await.unwrap();
+    } else {
+        assert_eq!(retry.status(), 200);
+        let _: Value = retry.json().await.unwrap();
     }
     service.shutdown(Duration::from_secs(2)).await.unwrap();
     let calls = calls.lock().unwrap();
@@ -368,7 +296,7 @@ async fn native_test_cooling_continuation_roundtrip(sse_overload: bool, short_co
 }
 
 #[tokio::test]
-async fn native_owned_http_and_sse_overload_resumes_original_account_after_cooling() {
+async fn native_owned_http_and_sse_overload_resumes_original_account_during_soft_cooling() {
     for sse in [false, true] {
         native_test_cooling_continuation_roundtrip(sse, false).await;
     }

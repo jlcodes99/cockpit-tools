@@ -1,7 +1,6 @@
 import { CodexAppEnhancementSettings } from '../components/codex/CodexAppEnhancementSettings';
 import { CodexRefreshPlanScopeControl } from '../components/CodexRefreshPlanScopeControl';
 import { CodexRequestPayloadSetting } from '../components/codex/CodexRequestPayloadSetting';
-import { CodexOverloadRetrySetting } from '../components/codex/CodexOverloadRetrySetting';
 import { CodexQuotaRecoverySettings } from '../components/codex/CodexQuotaRecoverySettings';
 import { CodexQuotaHistorySettings } from '../components/codex/CodexQuotaHistorySettings';
 import { AutoSwitchAccountScopeSelector } from '../components/AutoSwitchAccountScopeSelector';
@@ -188,7 +187,6 @@ export function SettingsCodexPlatformPanel(props: SettingsPageViewProps) {
 
               <CodexRefreshPlanScopeControl value={codexAutoRefreshPlanTypes} onChange={setCodexAutoRefreshPlanTypes} />
               <CodexRequestPayloadSetting />
-              <CodexOverloadRetrySetting />
               {renderCurrentAccountRefreshRow('codex')}
               {renderAccountLevelRefreshConfig('codex')}
 

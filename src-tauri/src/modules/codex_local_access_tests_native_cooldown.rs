@@ -117,9 +117,9 @@ fn native_actual_upstream_failures_keep_auth_quota_and_server_cooldowns() {
             until
                 >= before
                     + Duration::from_secs(match status {
-                        401 | 403 => 1800,
+                        401 | 403 => 60,
                         429 => 1,
-                        _ => 60,
+                        _ => 3,
                     })
         );
     }
@@ -131,7 +131,7 @@ fn native_actual_upstream_failures_keep_auth_quota_and_server_cooldowns() {
     let cooldowns = host.cooldowns.lock().unwrap();
     assert!(
         cooldowns[&native_cooldown_key("pool-a", "fixture-model", false)].until
-            >= before + Duration::from_secs(60)
+            >= before + Duration::from_secs(3)
     );
     assert!(!cooldowns[&native_cooldown_key("pool-a", "fixture-model", false)].quota);
 }
@@ -152,8 +152,8 @@ async fn native_cloudflare_challenge_cools_briefly_without_marking_credentials_i
     .await;
     let key = native_cooldown_key("pool-a", "fixture-model", false);
     let until = host.cooldowns.lock().unwrap()[&key].until;
-    assert!(until >= before + Duration::from_secs(10));
-    assert!(until < before + Duration::from_secs(11));
+    assert!(until >= before + Duration::from_secs(5));
+    assert!(until < before + Duration::from_secs(6));
     let mut report = native_cooldown_report(403, "upstream_http_error");
     report.error_message = Some("cloudflare challenge".into());
     host.record_failure_cooldown(&report);
@@ -273,7 +273,7 @@ fn native_quota_backoff_escalates_once_per_window_and_hints_never_shorten_it() {
 }
 
 #[tokio::test]
-async fn native_cooldown_wait_is_scoped_and_initial_selection_waits_only_within_limit() {
+async fn native_quota_cooldown_wait_is_scoped_and_initial_selection_waits_only_within_limit() {
     let mut host = native_test_routing_host();
     let collection = host.collection_override.as_mut().unwrap();
     collection.max_retry_interval_ms = 200;
@@ -286,9 +286,9 @@ async fn native_cooldown_wait_is_scoped_and_initial_selection_waits_only_within_
                 non_quota_failures: 0,
                 recorded_at: Instant::now(),
                 until,
-                quota: false,
+                quota: true,
                 backoff_level: 0,
-                reason: "transient_upstream",
+                reason: NATIVE_CONFIRMED_QUOTA,
             },
         );
     }
@@ -309,7 +309,7 @@ async fn native_cooldown_wait_is_scoped_and_initial_selection_waits_only_within_
 }
 
 #[tokio::test]
-async fn native_cooldown_wait_can_be_cancelled_without_holding_selection_or_state_locks() {
+async fn native_quota_cooldown_wait_can_be_cancelled_without_holding_selection_or_state_locks() {
     let mut host = native_test_routing_host();
     host.collection_override
         .as_mut()
@@ -321,9 +321,9 @@ async fn native_cooldown_wait_can_be_cancelled_without_holding_selection_or_stat
             non_quota_failures: 0,
             recorded_at: Instant::now(),
             until: Instant::now() + Duration::from_millis(500),
-            quota: false,
+            quota: true,
             backoff_level: 0,
-            reason: "transient_upstream",
+            reason: NATIVE_CONFIRMED_QUOTA,
         },
     );
     let caller = native_test_caller(NATIVE_PRIMARY_CALLER);
@@ -399,7 +399,7 @@ fn model_errors_cool_only_the_model_and_parameters_do_not_cool() {
     let states = host.cooldowns.lock().unwrap();
     assert!(
         states[&native_cooldown_key("pool-a", "fixture-model", false)].until
-            >= before + Duration::from_secs(12 * 3600)
+            >= before + Duration::from_secs(120)
     );
     assert!(native_cooldown_wait(&states, "pool-a", "another-model", false, before).is_none());
     drop(states);
@@ -508,6 +508,10 @@ async fn native_queued_affinity_rechecks_cooling_without_blocking_legal_routes()
             .await
             .unwrap();
         assert_eq!(busy.account_id, "pool-a", "{case}");
+        let collection = host.collection().await.unwrap();
+        let (_, mut busy_b) = native_acquire_account_permit(
+            &host, &collection, &[host.account_overrides["pool-b"].clone()], true,
+        ).await.unwrap();
         let mut queued = Box::pin(native_select_route(&host, &caller, request));
         native_test_wait_for_account_queue(&host, &mut queued).await;
         assert_eq!(host.account_waiters.load(Ordering::Acquire), 1, "{case}");
@@ -532,13 +536,19 @@ async fn native_queued_affinity_rechecks_cooling_without_blocking_legal_routes()
             }
         }
         drop(busy);
+        if expected == "pool-b" {
+            assert!(futures_util::poll!(&mut queued).is_pending());
+            assert!(host.gates.lock().unwrap().get("pool-a:1")
+                .is_none_or(|gate| gate.available_permits() == 1));
+            drop(busy_b.take());
+        }
         let selected = tokio::time::timeout(Duration::from_millis(500), queued)
             .await
             .expect(case)
             .expect(case);
         assert_eq!(selected.account_id, expected, "{case}");
         assert_eq!(host.account_waiters.load(Ordering::Acquire), 0, "{case}");
-        drop(selected);
+        drop((selected, busy_b));
         assert!(
             host.gates
                 .lock()
@@ -617,7 +627,7 @@ async fn native_queued_pool_skips_newly_cooled_candidate_and_waits_for_backup() 
 }
 
 #[tokio::test]
-async fn native_queued_cooling_without_backup_returns_error_and_releases_permit() {
+async fn native_queued_cooling_admits_soft_candidates_and_rejects_confirmed_quota() {
     let _env = crate::modules::test_support::env_lock()
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -642,6 +652,17 @@ async fn native_queued_cooling_without_backup_returns_error_and_releases_permit(
         let busy = native_select_route(&host, &caller, request.clone())
             .await
             .unwrap();
+        let busy_b = if all_cooling {
+            let collection = host.collection().await.unwrap();
+            native_acquire_account_permit(
+                &host, &collection, &[host.account_overrides["pool-b"].clone()], true,
+            )
+            .await
+            .unwrap()
+            .1
+        } else {
+            None
+        };
         let mut queued = Box::pin(native_select_route_with_owner_wait(
             &host,
             &caller,
@@ -679,28 +700,19 @@ async fn native_queued_cooling_without_backup_returns_error_and_releases_permit(
             );
         }
         drop(busy);
-        let error = tokio::time::timeout(Duration::from_millis(500), queued)
+        let result = tokio::time::timeout(Duration::from_millis(500), queued)
             .await
-            .unwrap()
-            .err()
-            .expect("cooled account must not be selected");
-        assert_eq!(error.status, 503);
-        assert_eq!(
-            error.code,
-            if pinned {
-                "account_cooling"
-            } else {
-                "no_available_account"
-            }
-        );
+            .unwrap();
         if rebuild_available {
-            assert!(
-                error.retry_after.is_none(),
-                "verified rebuild must not wait for the exhausted owner"
-            );
+            let error = result.err().expect("confirmed quota must block the owner");
+            assert_eq!((error.status, error.code), (503, "account_cooling"));
+            assert!(error.retry_after.is_none());
         } else {
-            assert!(error.retry_after.unwrap() > Duration::from_secs(50));
+            let route = result.unwrap();
+            assert_eq!(route.account_id, "pool-a");
+            drop(route);
         }
+        drop(busy_b);
         assert_eq!(host.account_waiters.load(Ordering::Acquire), 0);
         assert!(host
             .gates
@@ -708,6 +720,46 @@ async fn native_queued_cooling_without_backup_returns_error_and_releases_permit(
             .unwrap()
             .values()
             .all(|gate| gate.available_permits() == 1));
+    }
+}
+
+#[tokio::test]
+async fn native_queued_route_reuses_deferred_candidates_after_health_changes() {
+    for hard_quota in [false, true] {
+        let mut host = native_test_routing_host();
+        host.collection_override.as_mut().unwrap().account_concurrency_wait_ms = 1_000;
+        let caller = native_test_caller(NATIVE_PRIMARY_CALLER);
+        let request = native_test_route_request("deferred-backup");
+        let backup_key = native_cooldown_key("pool-b", &request.model, false);
+        native_upsert_cooldown(
+            &mut host.cooldowns.lock().unwrap(),
+            "pool-b",
+            &request.model,
+            404,
+            None,
+            false,
+            Instant::now(),
+        );
+        let busy = native_select_route(&host, &caller, request.clone()).await.unwrap();
+        assert_eq!(busy.account_id, "pool-a");
+        let mut queued = Box::pin(native_select_route(&host, &caller, request.clone()));
+        native_test_wait_for_account_queue(&host, &mut queued).await;
+        {
+            let now = Instant::now();
+            let mut states = host.cooldowns.lock().unwrap();
+            if hard_quota {
+                native_mark_quota_exhausted(&mut states, "pool-a", None, now);
+            } else {
+                states.get_mut(&backup_key).unwrap().until = now;
+                native_upsert_cooldown(&mut states, "pool-a", &request.model, 503, None, false, now);
+            }
+        }
+        drop(busy);
+        let route = tokio::time::timeout(Duration::from_millis(500), queued)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(route.account_id, "pool-b", "hard quota: {hard_quota}");
     }
 }
 
@@ -807,8 +859,15 @@ fn native_reserve_refresh_and_credential_errors_keep_their_own_scopes() {
     assert!(!states.contains_key(&included));
 
     native_upsert_cooldown(&mut states, "a", "gpt-5.6-luna", 401, None, true, query_started);
-    assert_eq!(native_cooldown_wait(&states, "a", "gpt-reserve", false, query_started), Some(Duration::from_secs(1800)));
-    assert_eq!(native_cooldown_wait(&states, "a", "gpt-5.6-luna", false, query_started), Some(Duration::from_secs(1800)));
+    let credential_wait = Some(Duration::from_secs(60));
+    assert_eq!(
+        native_cooldown_waits(&states, "a", "gpt-reserve", false, query_started),
+        (Some(Duration::from_secs(90)), credential_wait)
+    );
+    assert_eq!(
+        native_cooldown_waits(&states, "a", "gpt-5.6-luna", false, query_started),
+        (None, credential_wait)
+    );
 }
 
 #[test]
@@ -870,7 +929,7 @@ fn native_server_failure_streak_spans_models_and_preserves_quota() {
         assert_eq!(states[&native_upstream_failure_key("a")].non_quota_failures, (attempt + 1) as u8);
         assert_eq!(
             native_cooldown_wait(&states, "a", "healthy-model", false, now),
-            (attempt == 2).then_some(Duration::from_secs(600)),
+            (attempt == 2).then_some(Duration::from_secs(15)),
         );
         assert!(native_cooldown_wait(&states, "b", model, false, now).is_none());
     }
@@ -879,8 +938,29 @@ fn native_server_failure_streak_spans_models_and_preserves_quota() {
     assert_eq!(states[&native_upstream_failure_key("a")].non_quota_failures, 0);
     assert_eq!(native_cooldown_wait(&states, "a", "m1", false, now), Some(Duration::from_secs(3600)));
     assert!(native_clear_quota_cooldowns(&mut states, "a", now + Duration::from_secs(1), true, false));
-    assert_eq!(native_cooldown_wait(&states, "a", "healthy-model", false, now), Some(Duration::from_secs(598)));
-    assert!(native_cooldown_wait(&states, "a", "healthy-model", false, now + Duration::from_secs(598)).is_none());
+    assert_eq!(native_cooldown_wait(&states, "a", "healthy-model", false, now), Some(Duration::from_secs(13)));
+    assert!(native_cooldown_wait(&states, "a", "healthy-model", false, now + Duration::from_secs(13)).is_none());
+}
+
+#[test]
+fn native_soft_cooldown_backoff_has_short_caps() {
+    let mut states = HashMap::new();
+    let now = Instant::now();
+    let key = native_cooldown_key("a", "model", false);
+    for (attempt, (status, seconds)) in [(408, 3), (500, 8), (503, 15), (504, 30), (502, 30)]
+        .into_iter()
+        .enumerate()
+    {
+        native_upsert_cooldown(&mut states, "a", "model", status, None, false, now);
+        assert_eq!(states[&key].until, now + Duration::from_secs(seconds));
+        assert_eq!(usize::from(states[&key].backoff_level), attempt + 1);
+    }
+    let mut now = now + Duration::from_secs(30);
+    for seconds in [5, 10, 20, 40, 80, 120, 120] {
+        native_upsert_challenge_cooldown(&mut states, "a", "model", now);
+        now += Duration::from_secs(seconds);
+        assert_eq!(states[&key].until, now);
+    }
 }
 
 #[tokio::test]
@@ -899,14 +979,32 @@ async fn native_failure_report_counts_each_dispatch_once_and_success_resets_it()
             ..Default::default()
         });
         host.record_failure_cooldown(&report);
-        assert_eq!(host.cooldowns.lock().unwrap()[&key].non_quota_failures, number);
+        let states = host.cooldowns.lock().unwrap();
+        assert_eq!(states[&key].non_quota_failures, number);
+        assert_eq!(
+            states[&native_cooldown_key("pool-a", "fixture-model", false)].backoff_level,
+            number
+        );
     }
-    assert!(host.cooldowns.lock().unwrap()[&key].until >= Instant::now() + Duration::from_secs(599));
+    assert!(host.cooldowns.lock().unwrap()[&key].until >= Instant::now() + Duration::from_secs(14));
+    let quota_key = native_cooldown_key("pool-a", "", true);
+    {
+        let mut states = host.cooldowns.lock().unwrap();
+        let now = Instant::now();
+        native_mark_quota_exhausted(&mut states, "pool-a", Some(Duration::from_secs(60)), now);
+        native_upsert_cooldown(&mut states, "pool-a", "other-model", 503, None, false, now);
+        native_upsert_cooldown(&mut states, "pool-b", "other-model", 503, None, false, now);
+    }
     let mut success = native_cooldown_report(200, "");
     success.success = true;
     success.upstream_model = "another-model".into();
     host.record_failure_cooldown(&success);
-    assert!(!host.cooldowns.lock().unwrap().contains_key(&key));
+    {
+        let states = host.cooldowns.lock().unwrap();
+        assert!(states[&quota_key].quota);
+        assert!(states.iter().all(|(key, state)| key.account != "pool-a" || state.quota));
+        assert!(states.contains_key(&native_cooldown_key("pool-b", "other-model", false)));
+    }
     host.record_failure_cooldown(&native_cooldown_report(503, "upstream_http_503"));
     assert_eq!(host.cooldowns.lock().unwrap()[&key].non_quota_failures, 1);
 }
@@ -937,43 +1035,48 @@ async fn native_suspended_pool_member_fails_over_with_legacy_settings_and_keeps_
     drop(route);
     let mut alias = request;
     alias.model = "exclusive-alias".into();
-    let error = native_select_route(&host, &caller, alias).await.err()
-        .expect("the healthy account cannot serve the alias");
-    assert_eq!((error.status, error.code), (503, "no_available_account"));
-    assert!(error.retry_after.unwrap() >= Duration::from_secs(598));
+    let route = native_select_route(&host, &caller, alias).await.unwrap();
+    assert_eq!(
+        (route.account_id.as_str(), route.model.as_str()),
+        ("pool-a", "exclusive-upstream")
+    );
 }
 
 #[tokio::test]
-async fn native_no_available_account_distinguishes_cooling_quota_reserve_and_model_mismatch() {
+async fn native_pool_fails_open_only_for_compatible_soft_cooled_accounts() {
     let mut host = native_test_routing_host();
     host.collection_override.as_mut().unwrap().max_retry_interval_ms = 0;
     let caller = native_test_caller(NATIVE_PRIMARY_CALLER);
     let request = native_test_route_request("cooling-vs-mismatch");
 
-    // 1. Compatible accounts all cooling -> 503 no_available_account with cooling message & retry seconds.
+    let now = Instant::now();
     {
         let mut states = host.cooldowns.lock().unwrap();
-        for id in ["pool-a", "pool-b"] {
-            native_upsert_cooldown(&mut states, id, &request.model, 503, None, false, Instant::now());
-        }
+        native_upsert_cooldown(&mut states, "pool-a", &request.model, 503, None, false, now);
     }
-    let cooling = native_select_route(&host, &caller, request.clone()).await.err().unwrap();
-    assert_eq!((cooling.status, cooling.code), (503, "no_available_account"));
-    assert!(cooling.message.contains("temporarily cooling"), "{}", cooling.message);
-    assert!(cooling.retry_after.is_some());
+    let healthy = native_select_route(&host, &caller, request.clone()).await.unwrap();
+    assert_eq!(healthy.account_id, "pool-b");
+    drop(healthy);
 
-    // 2. Mixed cooling + quota exhausted -> 503 no_available_account mentioning cooling or quota exhausted.
+    // With both accounts cooled, use the one that will recover first.
     {
         let mut states = host.cooldowns.lock().unwrap();
-        states.clear();
-        native_upsert_cooldown(&mut states, "pool-a", &request.model, 503, None, false, Instant::now());
-        native_mark_quota_exhausted(&mut states, "pool-b", Some(Duration::from_secs(120)), Instant::now());
+        native_upsert_cooldown(&mut states, "pool-b", &request.model, 404, None, false, now);
     }
-    let mixed = native_select_route(&host, &caller, request.clone()).await.err().unwrap();
-    assert_eq!((mixed.status, mixed.code), (503, "no_available_account"));
-    assert!(mixed.message.contains("cooling or quota exhausted"), "{}", mixed.message);
+    let fallback = native_select_route(&host, &caller, request.clone()).await.unwrap();
+    assert_eq!(fallback.account_id, "pool-a");
+    drop(fallback);
 
-    // 3. Truly incompatible model -> keeps exact incompatible-model message.
+    // A quota-exhausted account cannot replace a soft fallback.
+    {
+        let mut states = host.cooldowns.lock().unwrap();
+        native_mark_quota_exhausted(&mut states, "pool-a", Some(Duration::from_secs(120)), now);
+    }
+    let mixed = native_select_route(&host, &caller, request.clone()).await.unwrap();
+    assert_eq!(mixed.account_id, "pool-b");
+    drop(mixed);
+
+    // Truly incompatible models still fail before admission.
     host.cooldowns.lock().unwrap().clear();
     let mut incompatible_request = request.clone();
     incompatible_request.model = "nonexistent-model-for-pool".into();
@@ -981,7 +1084,7 @@ async fn native_no_available_account_distinguishes_cooling_quota_reserve_and_mod
     assert_eq!((incompatible.status, incompatible.code), (503, "no_available_account"));
     assert_eq!(incompatible.message, "No compatible account is available for this model");
 
-    // 4. Unpinned request whose only compatible account is protected by bound_oauth_quota_reserve -> 429 quota_reserved.
+    // The configured quota reserve still blocks admission.
     let mut reserved_host = native_test_routing_host();
     let mut collection = reserved_host.collection_override.take().unwrap();
     collection.account_ids = vec!["pool-a".into()];
@@ -1007,6 +1110,15 @@ async fn native_no_available_account_distinguishes_cooling_quota_reserve_and_mod
         reset_credits: vec![],
         reset_credits_next_expires_at: None,
     });
+    native_upsert_cooldown(
+        &mut reserved_host.cooldowns.lock().unwrap(),
+        "pool-a",
+        &request.model,
+        503,
+        None,
+        false,
+        Instant::now(),
+    );
     let reserved = native_select_route(&reserved_host, &caller, request).await.err().unwrap();
     assert_eq!((reserved.status, reserved.code), (429, "quota_reserved"));
 }

@@ -1,6 +1,6 @@
 use chrono::Utc;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 #[cfg(not(target_os = "macos"))]
 use std::ffi::OsString;
 use std::fs;
@@ -369,30 +369,7 @@ fn extract_user_data_dir(arguments: &[OsString]) -> Option<String> {
     None
 }
 
-fn extract_user_data_dir_from_command_line(command_line: &str) -> Option<String> {
-    for marker in ["--user-data-dir=", "--user-data-dir "] {
-        let Some(start) = command_line.find(marker) else {
-            continue;
-        };
-        let rest = command_line[start + marker.len()..].trim_start();
-        if rest.is_empty() {
-            return None;
-        }
-        let (value, _) =
-            if let Some(quote) = rest.chars().next().filter(|ch| *ch == '\'' || *ch == '"') {
-                let quoted = &rest[quote.len_utf8()..];
-                let end = quoted.find(quote).unwrap_or(quoted.len());
-                (&quoted[..end], true)
-            } else {
-                let end = rest.find(" --").unwrap_or(rest.len());
-                (&rest[..end], false)
-            };
-        let value = value.trim();
-        return (!value.is_empty()).then(|| value.to_string());
-    }
-    None
-}
-
+#[cfg(not(target_os = "macos"))]
 fn is_helper_command(command: &str) -> bool {
     let lower = command.to_ascii_lowercase();
     lower.contains("zcode helper")
@@ -423,6 +400,7 @@ fn is_main_process(process: &sysinfo::Process) -> bool {
         && !is_helper_command(&command)
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn parse_ps_process_line(line: &str) -> Option<(u32, u32, &str)> {
     let line = line.trim_start();
     let pid_end = line.find(char::is_whitespace)?;
@@ -433,42 +411,48 @@ fn parse_ps_process_line(line: &str) -> Option<(u32, u32, &str)> {
     Some((pid, parent_pid, rest[parent_end..].trim_start()))
 }
 
-fn collect_process_entries_from_ps(output: &str) -> Vec<(u32, Option<String>)> {
-    let mut main_pids = HashSet::new();
+#[cfg(any(target_os = "macos", test))]
+fn collect_process_entries_from_ps(
+    output: &str,
+    executable_for_pid: impl Fn(u32) -> Option<String>,
+) -> Vec<(u32, Option<String>)> {
+    let mut main_entries = HashMap::new();
     let mut user_data_by_parent = HashMap::new();
     for line in output.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Some((pid, parent_pid, command)) = parse_ps_process_line(line) else {
+        let Some((pid, parent_pid, command)) = parse_ps_process_line(line.trim_end()) else {
             continue;
         };
-        let lower = command.to_ascii_lowercase();
-        if !lower.contains("zcode") {
+        let Some(executable) = executable_for_pid(pid) else {
+            continue;
+        };
+        let lower = executable.to_ascii_lowercase();
+        let Some((bundle, name)) = lower.rsplit_once(".app/contents/macos/") else {
+            continue;
+        };
+        let helper = name == "zcode helper" || name.starts_with("zcode helper (");
+        if (name != "zcode" && !helper) || bundle.rsplit('/').next() != Some(name) {
             continue;
         }
-        if is_helper_command(command) {
-            if let Some(user_data_dir) = extract_user_data_dir_from_command_line(command) {
-                user_data_by_parent
-                    .entry(parent_pid)
-                    .or_insert(user_data_dir);
-            }
-            continue;
-        }
-        if lower == "zcode"
-            || lower.starts_with("zcode [")
-            || lower.contains("zcode.app/contents/macos/zcode")
+        let args = command.strip_prefix(&executable).unwrap_or(command);
+        let dir = modules::process::macos_user_data_dir_from_ps(args);
+        if helper
+            || args
+                .split_whitespace()
+                .any(|arg| arg == "--type" || arg.starts_with("--type="))
         {
-            main_pids.insert(pid);
+            if let Some(dir) = dir {
+                user_data_by_parent.entry(parent_pid).or_insert(dir);
+            }
+        } else {
+            main_entries.insert(pid, dir);
         }
     }
-
-    main_pids.extend(user_data_by_parent.keys().copied());
-    let mut entries: Vec<_> = main_pids
-        .into_iter()
-        .map(|pid| (pid, user_data_by_parent.remove(&pid)))
-        .collect();
+    for (pid, dir) in user_data_by_parent {
+        if let Some(entry) = main_entries.get_mut(&pid) {
+            entry.get_or_insert(dir);
+        }
+    }
+    let mut entries: Vec<_> = main_entries.into_iter().collect();
     entries.sort_by_key(|(pid, _)| *pid);
     entries
 }
@@ -477,11 +461,14 @@ pub fn collect_process_entries() -> Vec<(u32, Option<String>)> {
     #[cfg(target_os = "macos")]
     {
         return Command::new("ps")
-            .args(["-axo", "pid=,ppid=,command="])
+            .args(["-ww", "-axo", "pid=,ppid=,command="])
             .output()
             .ok()
             .filter(|output| output.status.success())
-            .map(|output| collect_process_entries_from_ps(&String::from_utf8_lossy(&output.stdout)))
+            .map(|output| collect_process_entries_from_ps(
+                &String::from_utf8_lossy(&output.stdout),
+                modules::process::macos_process_executable,
+            ))
             .unwrap_or_default();
     }
 
@@ -850,9 +837,18 @@ mod tests {
 37767 37764 /Applications/ZCode.app/Contents/Frameworks/ZCode Helper.app/Contents/MacOS/ZCode Helper --type=gpu-process --user-data-dir=/Users/test/.antigravity_cockpit/instances/zcode/managed/electron --shared-files
 41440     1 ZCode
 41443 41440 /Applications/ZCode.app/Contents/Frameworks/ZCode Helper.app/Contents/MacOS/ZCode Helper --type=gpu-process --user-data-dir=/Users/test/Library/Application Support/ZCode --shared-files
+41444     1 /usr/bin/git -C /Applications/ZCode.app/Contents/MacOS/ZCode status
+41445 41444 /Applications/ZCode.app/Contents/Frameworks/ZCode Helper.app/Contents/MacOS/ZCode Helper --type=gpu-process --user-data-dir=/tmp/zcode
 "#;
         assert_eq!(
-            collect_process_entries_from_ps(output),
+            collect_process_entries_from_ps(output, |pid| {
+                Some(match pid {
+                    37764 | 41440 => "/Applications/ZCode.app/Contents/MacOS/ZCode",
+                    37767 | 41443 | 41445 => "/Applications/ZCode.app/Contents/Frameworks/ZCode Helper.app/Contents/MacOS/ZCode Helper",
+                    41444 => "/usr/bin/git",
+                    _ => return None,
+                }.to_owned())
+            }),
             vec![
                 (
                     37764,

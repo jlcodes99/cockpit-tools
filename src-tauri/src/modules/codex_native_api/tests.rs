@@ -193,7 +193,7 @@ impl Host for TestHost {
                 websocket_endpoint: None,
                 default_service_tier: (self.chatgpt
                     || self.bridge_with_policy.load(Ordering::SeqCst))
-                .then(|| "priority".to_string()),
+                .then(|| super::contract::RouteServiceTier::Default("priority".into())),
                 permit,
             })
         })

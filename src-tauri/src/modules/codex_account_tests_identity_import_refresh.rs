@@ -3418,10 +3418,15 @@ fn formats_refresh_errors_with_actionable_reason() {
     assert!(reused.contains("refresh_token 已被其它客户端或实例使用过"));
     assert!(reused.contains("请重新登录"));
 
-    let unauthorized =
+    let invalid_grant = format_refresh_error_for_user(
+        "Token 刷新失败: status=401 Unauthorized, error_code=invalid_grant, body_len=42",
+    );
+    assert!(invalid_grant.contains("登录授权无效"));
+    assert!(invalid_grant.contains("请重新登录"));
+
+    let gateway_unauthorized =
         format_refresh_error_for_user("Token 刷新失败: status=401 Unauthorized, body_len=42");
-    assert!(unauthorized.contains("登录授权无效"));
-    assert!(unauthorized.contains("请重新登录"));
+    assert!(!gateway_unauthorized.contains("请重新登录"));
 
     let region = format_refresh_error_for_user(
         "Token 刷新失败: status=403 Forbidden, error_code=unsupported_country_region_territory",

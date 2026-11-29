@@ -293,6 +293,8 @@ async fn deepseek_child_history_replays_plaintext_without_forwarding_the_parent_
     let reasoning = json!({"type":"reasoning", "id":"provider-item",
         "summary":[], "encrypted_content":stub,
         "content":[{"type":"reasoning_text","text":"Synthetic parent reasoning."}]});
+    let portable = json!({"type":"reasoning","id":"provider-item","content":[],
+        "summary":[{"type":"summary_text","text":"Synthetic parent reasoning."}]});
     let parent_reasoning = reasoning.clone();
     let observed = Arc::new(Mutex::new(Vec::<Value>::new()));
     let upstream_bodies = observed.clone();
@@ -325,8 +327,8 @@ async fn deepseek_child_history_replays_plaintext_without_forwarding_the_parent_
         .header("x-codex-turn-metadata", json!({"session_id":"parent","thread_id":"parent"}).to_string())
         .json(&json!({"model":"deepseek-v4-flash","input":[user.clone()]})).send().await.unwrap();
     assert_eq!(parent.status(), 200);
-    assert_eq!(parent.json::<Value>().await.unwrap()["output"][0], reasoning);
-    let mut child = json!({"model":"deepseek-v4-flash","input":[user, reasoning.clone(),
+    assert_eq!(parent.json::<Value>().await.unwrap()["output"][0], portable);
+    let mut child = json!({"model":"deepseek-v4-flash","input":[user, portable,
         {"type":"function_call","name":"lookup","call_id":"call-1","arguments":"{}"},
         {"type":"function_call_output","call_id":"call-1","output":"fixture tool result"},
         {"type":"message","role":"user","content":"continue child"}
@@ -352,6 +354,7 @@ async fn deepseek_child_history_replays_plaintext_without_forwarding_the_parent_
 
     child["stream"] = json!(false);
     child["input"][1].as_object_mut().unwrap().remove("content");
+    child["input"][1].as_object_mut().unwrap().remove("summary");
     let response = client.post(&url).bearer_auth("key").header("x-codex-turn-metadata", &metadata)
         .json(&child).send().await.unwrap();
     assert_eq!(response.status(), 400);
@@ -371,6 +374,67 @@ async fn deepseek_child_history_replays_plaintext_without_forwarding_the_parent_
     assert_eq!(observed.lock().unwrap().last().unwrap()["input"][1]["encrypted_content"], stub);
     unrelated.shutdown(Duration::from_secs(2)).await.unwrap();
     upstream.abort();
+}
+
+#[tokio::test]
+async fn deepseek_response_history_is_projected_in_streams_without_rewriting_gpt() {
+    let deepseek_item = json!({
+        "type":"reasoning","id":"deepseek-reasoning","summary":[],
+        "content":[{"type":"reasoning_text","text":"Keep this full text."}],
+        "encrypted_content":"0c2ef6b0-b5f1-44ed-9b6f-8a9f2f96ed85-0"
+    });
+    let portable = json!({
+        "type":"reasoning","id":"deepseek-reasoning","content":[],
+        "summary":[{"type":"summary_text","text":"Keep this full text."}]
+    });
+    let gpt_item = json!({
+        "type":"reasoning","id":"rs_original","summary":[],"content":[],
+        "encrypted_content":native::codex_cpa_wire::synthetic_gpt_signature(1)
+    });
+
+    for (hostname, model, upstream_item, expected) in [
+        ("api.deepseek.com", "deepseek-flash", &deepseek_item, &portable),
+        ("api.openai.com", "deepseek-flash", &deepseek_item, &deepseek_item),
+        ("api.openai.com", "gpt-6.2-sol", &gpt_item, &gpt_item),
+    ] {
+        let item = upstream_item.clone();
+        let app = Router::new().route("/v1/responses", post(move || {
+            let item = item.clone();
+            async move {
+                let opening = json!({"id":"resp_history","object":"response","status":"in_progress","output":[]});
+                let events = [
+                    json!({"type":"response.created","response":opening}),
+                    json!({"type":"response.output_item.added","output_index":0,"item":item}),
+                    json!({"type":"response.output_item.done","output_index":0,"item":item}),
+                    json!({"type":"response.completed","response":{
+                        "id":"resp_history","object":"response","status":"completed","output":[item]
+                    }}),
+                ];
+                let body: String = events.iter().map(|event| format!("data: {event}\n\n")).collect();
+                ([("content-type", "text/event-stream")], body).into_response()
+            }
+        }));
+        let (mut gateway, _, upstream, _dir) = fixture_with_upstream_host(
+            app, WireApi::Responses, false, native::Options::default(), Some(hostname),
+        ).await;
+        let response = reqwest::Client::builder().no_proxy().build().unwrap()
+            .post(format!("http://{}/v1/responses", gateway.addr))
+            .bearer_auth("key")
+            .json(&json!({"model":model,"stream":true,"input":"Read a fixture"}))
+            .send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        let body = response.bytes().await.unwrap();
+        let mut decoder = native::events::SseDecoder::new(16 * 1024);
+        let events = decoder.push(&body).unwrap();
+        for kind in ["response.output_item.added", "response.output_item.done"] {
+            let event = events.iter().find(|event| event["type"] == kind).unwrap();
+            assert_eq!(&event["item"], expected, "{hostname} {kind}");
+        }
+        let final_event = events.iter().find(|event| event["type"] == "response.completed").unwrap();
+        assert_eq!(&final_event["response"]["output"][0], expected, "{hostname}");
+        gateway.shutdown(Duration::from_secs(2)).await.unwrap();
+        upstream.abort();
+    }
 }
 
 #[tokio::test]
@@ -417,7 +481,10 @@ async fn deepseek_expands_previous_response_before_sending_the_tool_result() {
             {"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}
         ]})).send().await.unwrap();
     assert_eq!(parent.status(), 200);
-    assert_eq!(parent.json::<Value>().await.unwrap()["output"][0], reasoning);
+    assert_eq!(parent.json::<Value>().await.unwrap()["output"][0], json!({
+        "type":"reasoning","id":"rs_parent","content":[],
+        "summary":[{"type":"summary_text","text":"Synthetic tool reasoning."}]
+    }));
     let result = json!({"type":"function_call_output","call_id":"call_parent","output":"fixture result"});
     let next = client.post(&url).bearer_auth("key").header("x-codex-turn-metadata", &metadata)
         .json(&json!({"model":"deepseek-flash","previous_response_id":"resp_parent","input":[result]}))

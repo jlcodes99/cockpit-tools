@@ -2122,10 +2122,15 @@ fn adopt_live_tokens_from_account_home(account: &mut GrokAccount) -> Result<bool
     adopt_best_live_credentials(account)
 }
 
-async fn refresh_credentials(account: &mut GrokAccount, force: bool) -> Result<(), String> {
-    refresh_credentials_with_exchange(account, force, |token, endpoint, client_id| {
-        Box::pin(grok_oauth::refresh_token(token, endpoint, client_id))
-    })
+async fn refresh_credentials_for_injection(account: &mut GrokAccount) -> Result<(), String> {
+    refresh_credentials_with_exchange(
+        account,
+        false,
+        ACCESS_REFRESH_LEAD_SECS,
+        |token, endpoint, client_id| {
+            Box::pin(grok_oauth::refresh_token(token, endpoint, client_id))
+        },
+    )
     .await
 }
 
@@ -2156,19 +2161,16 @@ fn persist_refreshed_credentials(
 async fn refresh_credentials_with_exchange(
     account: &mut GrokAccount,
     force: bool,
+    refresh_lead: i64,
     exchange: GrokTokenExchange,
 ) -> Result<(), String> {
     // 先在多源中找同账号「最新可用」凭据（官方 CLI / 受管 home / 库可能已轮换 RT）
     let _ = adopt_best_live_credentials(account);
     let now = now_ts();
-    // 已有仍可用的 access：查额度/注入优先直接用，避免与官方抢刷 RT
-    if !force && access_still_usable(account.expires_at, now) {
-        return Ok(());
-    }
     let should_refresh = force
         || account
             .expires_at
-            .map(|expires_at| expires_at <= now + ACCESS_REFRESH_LEAD_SECS)
+            .map(|expires_at| expires_at <= now + refresh_lead)
             .unwrap_or(true);
     if !should_refresh {
         return Ok(());
@@ -2177,48 +2179,72 @@ async fn refresh_credentials_with_exchange(
         .refresh_token
         .clone()
         .ok_or_else(|| "Grok refresh_token 为空，请重新授权".to_string())?;
-    match exchange(
+    let mut result = exchange(
         &refresh_token,
         account.token_endpoint.as_deref(),
         account.oidc_client_id.as_deref(),
     )
-    .await
-    {
+    .await;
+    let may_have_rotated = result.as_ref().is_err_and(|error| {
+        let normalized = error.to_ascii_lowercase();
+        normalized.contains("invalid_grant") || normalized.contains("401")
+    });
+    if may_have_rotated && adopt_best_live_credentials(account).unwrap_or(false) {
+        if !force && access_still_usable(account.expires_at, now_ts()) {
+            return Ok(());
+        }
+        if let Some(rotated) = account
+            .refresh_token
+            .as_ref()
+            .filter(|token| *token != &refresh_token)
+        {
+            result = exchange(
+                rotated,
+                account.token_endpoint.as_deref(),
+                account.oidc_client_id.as_deref(),
+            )
+            .await;
+        }
+    }
+
+    match result {
         Ok(token) => {
             apply_refreshed_token(account, token);
             Ok(())
         }
-        Err(error) => {
-            // invalid_grant：其它源可能已轮换 RT，再收割一次同账号最新凭据后重试
-            let normalized = error.to_ascii_lowercase();
-            if normalized.contains("invalid_grant") || normalized.contains("401") {
-                let previous_rt = refresh_token.clone();
-                if adopt_best_live_credentials(account).unwrap_or(false) {
-                    if let Some(rotated) = account.refresh_token.clone() {
-                        if rotated != previous_rt {
-                            // 若新 adopt 的 access 已可用，不必再 refresh
-                            if !force && access_still_usable(account.expires_at, now_ts()) {
-                                return Ok(());
-                            }
-                            let token = exchange(
-                                &rotated,
-                                account.token_endpoint.as_deref(),
-                                account.oidc_client_id.as_deref(),
-                            )
-                            .await?;
-                            apply_refreshed_token(account, token);
-                            return Ok(());
-                        }
-                    }
-                    // RT 未变但 access 已更新且可用
-                    if !force && access_still_usable(account.expires_at, now_ts()) {
-                        return Ok(());
-                    }
-                }
-            }
-            Err(error)
+        Err(error) if !force && can_reuse_grok_access_token(account, &error, now_ts()) => {
+            logger::log_warn(&format!(
+                "[Grok Account] 提前续期暂时失败，继续使用仍有效的 access_token: account_id={}, error={}",
+                account.id, error
+            ));
+            Ok(())
         }
+        Err(error) => Err(error),
     }
+}
+
+fn can_reuse_grok_access_token(account: &GrokAccount, error: &str, now: i64) -> bool {
+    account.status.as_deref() != Some("reauth_required")
+        && !account.access_token.trim().is_empty()
+        && account.expires_at.is_some_and(|expiry| expiry > now + 30)
+        && is_transient_grok_refresh_error(error)
+}
+
+fn is_transient_grok_refresh_error(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    if let Some(code) = lower.strip_prefix("刷新 grok token 失败: ") {
+        let code = code.split_whitespace().next().unwrap_or_default();
+        return matches!(
+            code,
+            "temporarily_unavailable" | "server_error" | "slow_down"
+        ) || code
+            .parse()
+            .ok()
+            .is_some_and(super::oauth::is_transient_http_status);
+    }
+    lower.starts_with("刷新 grok token 失败（")
+        || (lower.starts_with("读取 grok token 刷新响应失败:")
+            && super::oauth::is_transient_network_message(&lower))
 }
 
 fn apply_refreshed_token(account: &mut GrokAccount, token: grok_oauth::GrokTokenResponse) {
@@ -2437,6 +2463,18 @@ fn refresh_error_status(error: &str) -> &'static str {
     }
 }
 
+fn persist_refresh_failure(
+    account: &mut GrokAccount,
+    previous_access_token: &str,
+    error: &str,
+) -> Result<(), String> {
+    if !is_transient_grok_refresh_error(error) {
+        account.status = Some(refresh_error_status(error).to_string());
+        account.status_reason = Some(error.to_string());
+    }
+    save_refreshed_account(account, previous_access_token)
+}
+
 const MAX_QUOTA_AUTH_RETRIES: usize = 1;
 
 fn should_retry_quota_after_unauthorized(
@@ -2497,11 +2535,9 @@ async fn refresh_account_inner_with_io(
     }
     let mut previous_access_token = account.access_token.clone();
     if let Err(error) =
-        refresh_credentials_with_exchange(&mut account, force_credentials, exchange).await
+        refresh_credentials_with_exchange(&mut account, force_credentials, ACCESS_USABLE_LEAD_SECS, exchange).await
     {
-        account.status = Some(refresh_error_status(&error).to_string());
-        account.status_reason = Some(error.clone());
-        save_refreshed_account(&account, &previous_access_token)?;
+        persist_refresh_failure(&mut account, &previous_access_token, &error)?;
         return Err(error);
     }
     persist_refreshed_credentials(&account, &previous_access_token)?;
@@ -2515,16 +2551,14 @@ async fn refresh_account_inner_with_io(
         &quota_result,
     ) {
         quota_auth_retries += 1;
-        match refresh_credentials_with_exchange(&mut account, true, exchange).await {
+        match refresh_credentials_with_exchange(&mut account, true, ACCESS_USABLE_LEAD_SECS, exchange).await {
             Ok(()) => {
                 persist_refreshed_credentials(&account, &previous_access_token)?;
                 previous_access_token = account.access_token.clone();
                 quota_result = query(&mut account).await;
             }
             Err(error) => {
-                account.status = Some(refresh_error_status(&error).to_string());
-                account.status_reason = Some(error.clone());
-                save_refreshed_account(&account, &previous_access_token)?;
+                persist_refresh_failure(&mut account, &previous_access_token, &error)?;
                 return Err(error);
             }
         }
@@ -2557,10 +2591,8 @@ pub async fn prepare_account_for_injection(account_id: &str) -> Result<GrokAccou
         return Ok(account);
     }
     let previous_access_token = account.access_token.clone();
-    if let Err(error) = refresh_credentials(&mut account, false).await {
-        account.status = Some(refresh_error_status(&error).to_string());
-        account.status_reason = Some(error.clone());
-        save_refreshed_account(&account, &previous_access_token)?;
+    if let Err(error) = refresh_credentials_for_injection(&mut account).await {
+        persist_refresh_failure(&mut account, &previous_access_token, &error)?;
         return Err(error);
     }
     save_refreshed_account(&account, &previous_access_token)?;
@@ -2797,6 +2829,7 @@ pub fn run_quota_alert_if_needed() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::{can_reuse_grok_access_token, now_ts};
     use super::{
         access_still_usable, account_from_auth_object, accounts_match_for_upsert,
         acquire_secret_lock, apply_refreshed_token, auth_entry_matches_account,
@@ -2817,6 +2850,27 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use toml_edit::Document;
+
+    #[test]
+    fn grok_refresh_fallback_requires_transport_failure_and_expiry_margin() {
+        let mut account = sample_account();
+        let now = now_ts();
+        account.expires_at = Some(now + 31);
+        let timeout = "刷新 Grok token 失败（请求超时）: error sending request";
+        assert!(can_reuse_grok_access_token(&account, timeout, now));
+        assert!(can_reuse_grok_access_token(
+            &account,
+            "刷新 Grok token 失败: 429",
+            now
+        ));
+        assert!(!can_reuse_grok_access_token(
+            &account,
+            "刷新 Grok token 失败: invalid_grant",
+            now
+        ));
+        account.expires_at = Some(now + 30);
+        assert!(!can_reuse_grok_access_token(&account, timeout, now));
+    }
 
     #[test]
     fn quota_client_version_uses_supported_versions_and_rejects_obsolete_cli() {

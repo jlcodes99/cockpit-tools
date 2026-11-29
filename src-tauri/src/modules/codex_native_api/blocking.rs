@@ -61,7 +61,7 @@ where
 {
     static POOL: OnceLock<Arc<Semaphore>> = OnceLock::new();
     run_with_pool(
-        POOL.get_or_init(|| Arc::new(Semaphore::new(8))).clone(),
+        POOL.get_or_init(|| Arc::new(Semaphore::new(32))).clone(),
         stop,
         budget,
         operation,

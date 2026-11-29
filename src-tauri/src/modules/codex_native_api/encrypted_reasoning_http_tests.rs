@@ -228,3 +228,51 @@ async fn encrypted_reasoning_late_error_after_metadata_still_recovers() {
         run(mode, "late").await;
     }
 }
+
+#[tokio::test]
+async fn encrypted_reasoning_late_sse_item_id_mismatch_after_id_normalization_recovers() {
+    let prefix = Some(json!({
+        "type": "response.created",
+        "response": {"id": "rejected-normalized", "status": "in_progress", "output": []}
+    }));
+    let fixture = Fixture::new(
+        true,
+        vec![
+            Step::CipherReject {
+                http: false,
+                prefix,
+            },
+            Step::Complete("recovered-normalized", None),
+        ],
+        vec![],
+    )
+    .await;
+    fixture.host.oauth.store(true, Ordering::SeqCst);
+    let cipher = crate::modules::codex_native_api::codex_cpa_wire::synthetic_gpt_signature(33);
+    // Non-rs_ ID gets rewritten to "rs_unprefixed_bad" by sanitize_input_ids before reaching upstream.
+    let request = body(
+        vec![
+            message("user", "remember original"),
+            json!({
+                "type": "reasoning",
+                "id": "unprefixed_bad",
+                "encrypted_content": cipher,
+                "summary": [{"type": "summary_text", "text": "preserved summary"}]
+            }),
+            json!({"type": "function_call", "name": "write", "call_id": "once", "arguments": "{}"}),
+            json!({"type": "function_call_output", "call_id": "once", "output": "done"}),
+        ],
+        None,
+        true,
+    );
+    let response = fixture.post(&request, None).await;
+    assert_eq!(response.status(), 200);
+    let text = response.text().await.unwrap();
+    assert!(text.contains("recovered-normalized"), "{text}");
+    let sent = fixture.sent();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].body["input"][1]["id"], "rs_unprefixed_bad");
+    assert!(!sent[1].body["input"].to_string().contains(&cipher));
+    assert!(sent[1].body["input"].to_string().contains("preserved summary"));
+    fixture.finish().await;
+}

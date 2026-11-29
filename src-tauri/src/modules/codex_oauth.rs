@@ -184,7 +184,22 @@ fn extract_token_error_code(body: &str) -> Option<String> {
                 .and_then(|item| item.as_str())
         })
         .or_else(|| value.get("code").and_then(|item| item.as_str()))
-        .map(|item| item.to_string())
+        .filter(|code| {
+            !code.is_empty()
+                && code
+                    .bytes()
+                    .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'_')
+        })
+        .map(str::to_owned)
+}
+
+pub(crate) fn format_token_refresh_http_error(status: reqwest::StatusCode, body: &str) -> String {
+    let mut message = format!("Token 刷新失败: status={}", status);
+    if let Some(code) = extract_token_error_code(body) {
+        message.push_str(&format!(", error_code={}", code));
+    }
+    message.push_str(&format!(", body_len={}", body.len()));
+    message
 }
 
 fn load_pending_state_from_disk() -> Option<OAuthState> {
@@ -984,18 +999,19 @@ fn parse_windows_command_executable(command_line: &str) -> Option<std::path::Pat
         .map(std::path::PathBuf::from)
 }
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+const PRIVATE_BROWSER_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+
 #[cfg(target_os = "windows")]
 fn windows_default_browser_prog_id() -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    let output = std::process::Command::new("reg.exe")
-        .creation_flags(0x08000000)
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
-            "/v",
-            "ProgId",
-        ])
-        .output()
+    let mut command = std::process::Command::new("reg.exe");
+    command.args([
+        "query",
+        r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+        "/v",
+        "ProgId",
+    ]);
+    let output = super::process_timeout::output_with_timeout(&mut command, PRIVATE_BROWSER_PROBE_TIMEOUT)
         .ok()?;
     if !output.status.success() {
         return None;
@@ -1044,16 +1060,14 @@ fn expand_windows_env_vars(raw: &str) -> String {
 
 #[cfg(target_os = "windows")]
 fn windows_prog_id_executable(prog_id: &str) -> Option<std::path::PathBuf> {
-    use std::os::windows::process::CommandExt;
     let trimmed_id = prog_id.trim();
     if trimmed_id.is_empty() {
         return None;
     }
     let key = format!(r"HKCR\{trimmed_id}\shell\open\command");
-    let output = std::process::Command::new("reg.exe")
-        .creation_flags(0x08000000)
-        .args(["query", &key, "/ve"])
-        .output()
+    let mut command = std::process::Command::new("reg.exe");
+    command.args(["query", &key, "/ve"]);
+    let output = super::process_timeout::output_with_timeout(&mut command, PRIVATE_BROWSER_PROBE_TIMEOUT)
         .ok()?;
     if !output.status.success() {
         return None;
@@ -1217,43 +1231,14 @@ fn open_windows_private_browser(
             .or_else(|| candidates.into_iter().find(|(path, _)| path.is_file()))
     };
 
-    let (browser, kind) = selected.ok_or_else(|| {
-        "未找到支持无痕启动的系统浏览器，请手动复制授权链接并在无痕窗口中打开".to_string()
-    })?;
+    let (browser, kind) = selected.ok_or_else(|| "CODEX_PRIVATE_BROWSER_UNAVAILABLE".to_string())?;
 
     std::process::Command::new(&browser)
         .creation_flags(0x08000000)
         .args(kind.launch_args(auth_url))
         .spawn()
-        .map_err(|error| format!("启动系统无痕浏览器失败: {}", error))?;
+        .map_err(private_browser_launch_error)?;
     Ok((browser, kind))
-}
-
-#[cfg(target_os = "macos")]
-fn macos_default_browser_kind() -> Option<PrivateBrowserKind> {
-    let plist = dirs::home_dir()?.join(
-        "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist",
-    );
-    let output = std::process::Command::new("/usr/bin/plutil")
-        .args(["-extract", "LSHandlers", "json", "-o", "-"])
-        .arg(plist)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let handlers: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-    handlers.as_array()?.iter().find_map(|handler| {
-        let scheme = handler.get("LSHandlerURLScheme")?.as_str()?;
-        if !scheme.eq_ignore_ascii_case("https") {
-            return None;
-        }
-        handler
-            .get("LSHandlerRoleAll")
-            .or_else(|| handler.get("LSHandlerRoleViewer"))
-            .and_then(serde_json::Value::as_str)
-            .and_then(PrivateBrowserKind::from_system_identifier)
-    })
 }
 
 #[cfg(target_os = "macos")]
@@ -1266,14 +1251,6 @@ fn macos_browser_bundle(kind: PrivateBrowserKind) -> &'static str {
         PrivateBrowserKind::Opera => "com.operasoftware.Opera",
         PrivateBrowserKind::Firefox => "org.mozilla.firefox",
     }
-}
-
-#[cfg(target_os = "macos")]
-fn macos_browser_is_installed(kind: PrivateBrowserKind) -> bool {
-    std::process::Command::new("/usr/bin/open")
-        .args(["-Ra", "-b", macos_browser_bundle(kind)])
-        .status()
-        .is_ok_and(|status| status.success())
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -1289,45 +1266,72 @@ fn macos_open_private_args<'a>(
 
 #[cfg(target_os = "macos")]
 fn open_macos_private_browser(auth_url: &str) -> Result<(String, PrivateBrowserKind), String> {
-    let fallback_order = [
-        PrivateBrowserKind::Edge,
-        PrivateBrowserKind::Chrome,
-        PrivateBrowserKind::Brave,
-        PrivateBrowserKind::Vivaldi,
-        PrivateBrowserKind::Opera,
-        PrivateBrowserKind::Firefox,
-    ];
-    let default_kind = macos_default_browser_kind();
-    let kind = default_kind
-        .filter(|kind| macos_browser_is_installed(*kind))
-        .or_else(|| {
-            fallback_order
-                .into_iter()
-                .find(|kind| macos_browser_is_installed(*kind))
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSBundle, NSString, NSURL};
+
+    let (bundle, kind) = objc2::rc::autoreleasepool(|_| {
+        let workspace = NSWorkspace::sharedWorkspace();
+        let default = NSURL::URLWithString(&NSString::from_str(auth_url))
+            .and_then(|url| workspace.URLForApplicationToOpenURL(&url))
+            .and_then(|url| NSBundle::bundleWithURL(&url))
+            .and_then(|bundle| bundle.bundleIdentifier())
+            .map(|identifier| identifier.to_string())
+            .and_then(|identifier| {
+                PrivateBrowserKind::from_system_identifier(&identifier).map(|kind| (identifier, kind))
+            });
+        default.or_else(|| {
+            [
+                PrivateBrowserKind::Edge,
+                PrivateBrowserKind::Chrome,
+                PrivateBrowserKind::Brave,
+                PrivateBrowserKind::Vivaldi,
+                PrivateBrowserKind::Opera,
+                PrivateBrowserKind::Firefox,
+            ]
+            .into_iter()
+            .find_map(|kind| {
+                let bundle = macos_browser_bundle(kind);
+                workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle))
+                    .map(|_| (bundle.to_owned(), kind))
+            })
         })
-        .ok_or_else(|| {
-            "未找到支持无痕启动的系统浏览器，请手动复制授权链接并在无痕窗口中打开".to_string()
-        })?;
-    let bundle = macos_browser_bundle(kind);
-    let args = macos_open_private_args(bundle, kind, auth_url);
-    std::process::Command::new("/usr/bin/open")
-        .args(args)
-        .spawn()
-        .map_err(|error| format!("启动系统无痕浏览器失败: {}", error))?;
-    Ok((bundle.to_string(), kind))
+    })
+    .ok_or_else(|| "CODEX_PRIVATE_BROWSER_UNAVAILABLE".to_string())?;
+    let mut command = std::process::Command::new("/usr/bin/open");
+    command.args(macos_open_private_args(&bundle, kind, auth_url));
+    let output = super::process_timeout::output_with_timeout(&mut command, Duration::from_secs(5))
+        .map_err(private_browser_launch_error)?;
+    if !output.status.success() {
+        return Err(private_browser_launch_error(output.status));
+    }
+    Ok((bundle, kind))
 }
 
 #[cfg(target_os = "linux")]
-fn linux_default_browser_kind() -> Option<PrivateBrowserKind> {
-    let output = std::process::Command::new("xdg-settings")
-        .args(["get", "default-web-browser"])
-        .output()
+fn linux_default_browser() -> Option<String> {
+    let mut command = std::process::Command::new("xdg-settings");
+    command.args(["get", "default-web-browser"]);
+    let output = super::process_timeout::output_with_timeout(&mut command, PRIVATE_BROWSER_PROBE_TIMEOUT)
         .ok()?;
-    if !output.status.success() {
-        return None;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_browser_names(desktop_id: &str) -> &[&str] {
+    match desktop_id.strip_suffix(".desktop").unwrap_or(desktop_id) {
+        "chromium" | "chromium_chromium" | "org.chromium.Chromium" => &["chromium", "chromium-browser"],
+        "chromium-browser" => &["chromium-browser", "chromium"],
+        "google-chrome" | "com.google.Chrome" => &["google-chrome", "google-chrome-stable"],
+        "google-chrome-stable" => &["google-chrome-stable", "google-chrome"],
+        "microsoft-edge" | "com.microsoft.Edge" => &["microsoft-edge", "microsoft-edge-stable"],
+        "microsoft-edge-stable" => &["microsoft-edge-stable", "microsoft-edge"],
+        "brave-browser" | "com.brave.Browser" => &["brave-browser"],
+        "vivaldi" | "com.vivaldi.Vivaldi" => &["vivaldi", "vivaldi-stable"],
+        "vivaldi-stable" => &["vivaldi-stable", "vivaldi"],
+        "opera" | "com.opera.Opera" => &["opera"],
+        "firefox" | "org.mozilla.firefox" => &["firefox"],
+        _ => &[],
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    PrivateBrowserKind::from_system_identifier(stdout.trim())
 }
 
 #[cfg(target_os = "linux")]
@@ -1355,49 +1359,44 @@ fn open_linux_private_browser(
         ("opera", PrivateBrowserKind::Opera),
         ("firefox", PrivateBrowserKind::Firefox),
     ];
-    let default_kind = linux_default_browser_kind();
-    let selected = default_kind
-        .and_then(|kind| {
-            candidates
-                .iter()
-                .filter(|(_, candidate_kind)| *candidate_kind == kind)
-                .find_map(|(binary, candidate_kind)| {
-                    find_binary_in_path(binary).map(|path| (path, *candidate_kind))
-                })
+    let selected = linux_default_browser()
+        .and_then(|desktop_id| {
+            linux_browser_names(&desktop_id).iter().find_map(|binary| {
+                let kind = PrivateBrowserKind::from_system_identifier(binary)?;
+                find_binary_in_path(binary).map(|path| (path, kind))
+            })
         })
         .or_else(|| {
             candidates
                 .iter()
-                .find_map(|(binary, candidate_kind)| {
-                    find_binary_in_path(binary).map(|path| (path, *candidate_kind))
-                })
+                .find_map(|(binary, kind)| find_binary_in_path(binary).map(|path| (path, *kind)))
         })
-        .ok_or_else(|| {
-            "未找到支持无痕启动的系统浏览器，请手动复制授权链接并在无痕窗口中打开".to_string()
-        })?;
+        .ok_or_else(|| "CODEX_PRIVATE_BROWSER_UNAVAILABLE".to_string())?;
 
     std::process::Command::new(&selected.0)
         .args(selected.1.launch_args(auth_url))
         .spawn()
-        .map_err(|error| format!("启动系统无痕浏览器失败: {}", error))?;
+        .map_err(private_browser_launch_error)?;
     Ok(selected)
+}
+
+fn private_browser_launch_error(error: impl std::fmt::Display) -> String {
+    logger::log_warn(&format!("Codex private browser launch failed: {error}"));
+    "CODEX_PRIVATE_BROWSER_LAUNCH_FAILED".to_string()
 }
 
 pub fn open_incognito_oauth_browser(auth_url: &str) -> Result<(), String> {
     hydrate_oauth_state_if_missing();
-    let parsed = Url::parse(auth_url.trim())
-        .map_err(|error| format!("Codex OAuth 授权地址无效: {}", error))?;
+    const INVALID_SESSION: &str = "CODEX_PRIVATE_BROWSER_SESSION_INVALID";
+    let parsed = Url::parse(auth_url.trim()).map_err(|_| INVALID_SESSION.to_string())?;
     let pending = OAUTH_STATE
         .lock()
-        .map_err(|_| "获取 Codex OAuth 状态锁失败".to_string())?
+        .map_err(private_browser_launch_error)?
         .as_ref()
         .cloned()
-        .ok_or_else(|| "Codex OAuth 登录会话不存在或已结束".to_string())?;
-    if pending.expires_at <= now_timestamp() {
-        return Err("Codex OAuth 登录已超时，请重新发起授权".to_string());
-    }
-    if !authorize_url_matches_pending(&parsed, &pending) {
-        return Err("Codex OAuth 授权地址与当前登录会话不匹配".to_string());
+        .ok_or_else(|| INVALID_SESSION.to_string())?;
+    if pending.expires_at <= now_timestamp() || !authorize_url_matches_pending(&parsed, &pending) {
+        return Err(INVALID_SESSION.to_string());
     }
     if pending.proxy_required {
         return Err("PROXY_OAUTH_BROWSER_UNSUPPORTED".to_string());
@@ -1422,7 +1421,7 @@ pub fn open_incognito_oauth_browser(auth_url: &str) -> Result<(), String> {
     };
 
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    return Err("当前系统暂不支持启动系统浏览器无痕模式".to_string());
+    return Err("CODEX_PRIVATE_BROWSER_UNAVAILABLE".to_string());
 
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     {
@@ -2216,6 +2215,15 @@ pub fn is_token_expired(access_token: &str) -> bool {
     is_jwt_token_expired(token)
 }
 
+pub(crate) fn has_access_token_validity_margin(access_token: &str, now: i64) -> bool {
+    jwt_token_expiration_timestamp(access_token.trim()).is_some_and(|expiry| expiry > now + 30)
+}
+
+pub(crate) fn is_access_token_usable_for_client(access_token: &str) -> bool {
+    has_access_token_validity_margin(access_token, chrono::Utc::now().timestamp())
+        || (!is_token_expired(access_token) && access_token.trim().starts_with("at-"))
+}
+
 pub async fn refresh_access_token(refresh_token: &str) -> Result<CodexTokens, String> {
     refresh_access_token_with_fallback(refresh_token, None).await
 }
@@ -2296,13 +2304,13 @@ pub async fn refresh_access_token_with_account_proxy(
         }))
         .send()
         .await
-        .map_err(|e| format!("Token 刷新请求失败: {}", e))?;
+        .map_err(|e| super::oauth::format_refresh_transport_error("Token 刷新请求失败", e))?;
 
     let status = response.status();
     let body = response
         .text()
         .await
-        .map_err(|e| format!("读取响应失败: {}", e))?;
+        .map_err(|e| super::oauth::format_refresh_transport_error("读取响应失败", e))?;
 
     if !status.is_success() {
         if restrictions::explicit_message(&body) {
@@ -2331,12 +2339,7 @@ pub async fn refresh_access_token_with_account_proxy(
             error_code,
             body.len()
         ));
-        let mut message = format!("Token 刷新失败: status={}", status);
-        if let Some(code) = error_code {
-            message.push_str(&format!(", error_code={}", code));
-        }
-        message.push_str(&format!(", body_len={}", body.len()));
-        return Err(message);
+        return Err(format_token_refresh_http_error(status, &body));
     }
 
     logger::log_info("Codex Token 刷新成功");
@@ -2756,6 +2759,12 @@ mod tests {
             PrivateBrowserKind::Firefox.launch_args(url),
             vec!["-private-window", url]
         );
+    }
+
+    #[test]
+    fn linux_private_browser_keeps_chromium_distinct_from_chrome() {
+        assert_eq!(super::linux_browser_names("chromium-browser.desktop"), ["chromium-browser", "chromium"]);
+        assert_eq!(super::linux_browser_names("com.google.Chrome.desktop"), ["google-chrome", "google-chrome-stable"]);
     }
 
     #[test]

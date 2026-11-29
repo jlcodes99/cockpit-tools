@@ -25,6 +25,8 @@ mod identity_handoff;
 pub(crate) use identity_handoff::begin_handoff;
 #[path = "identity_automatic_history.rs"]
 mod automatic_history;
+#[path = "identity_chat_tool_signatures.rs"]
+pub(super) mod chat_tool_signatures;
 #[path = "identity_key_continuity.rs"]
 mod key_continuity;
 #[path = "identity_partial_history.rs"]
@@ -403,6 +405,7 @@ impl IdentityStore {
         ).map_err(|error| error.to_string())?;
         rebuild::initialize(&connection).map_err(|error| error.to_string())?;
         let connection = maintenance::migrate_and_slim_on_open(&path, connection)?;
+        chat_tool_signatures::initialize(&connection).map_err(|error| error.to_string())?;
         Ok(Self {
             connection: Mutex::new(connection),
             path,

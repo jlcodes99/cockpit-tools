@@ -2,6 +2,7 @@ import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
 import { useLocalHistory, type LocalHistoryRead } from '../hooks/useLocalHistory';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState'
 import { useAccountFormLoad } from '../hooks/useAccountFormLoad'
+import { isWindowsRuntime } from '../utils/windowsOperationError'
 import { previewDurableUiSetting, readDurableUiSetting, saveDurableUiSetting } from '../utils/durableUiSettings';
 import { loadSavedMfaRecords, subscribeMfaVault, upsertSavedMfaRecord } from '../services/mfaRecoveryService'
 import { useState, useEffect, useMemo, useRef, useCallback, Fragment, MouseEvent as ReactMouseEvent } from 'react'
@@ -50,9 +51,8 @@ import { useMfaCountdown } from '../hooks/useMfaCountdown'
 import { useEnterConfirm } from '../hooks/useEnterConfirm'
 import { AntigravityGcpTosBadge } from '../components/AntigravityGcpTosBadge'
 import { AntigravityQuotaSection } from '../components/AntigravityQuotaSection'
-import {
-  removeAccountIdsFromAllGroups,
-} from '../services/accountGroupService'
+import { useAntigravityRecycleJob } from '../hooks/useAntigravityRecycleJob'
+import { isAntigravityDeletionRefresh } from '../utils/accountSyncEvents'
 import {
   assignAccountsToPlatformGroup,
 } from '../services/platformGroupService'
@@ -196,7 +196,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     error: storeError,
     fetchAccounts,
     fetchCurrentAccount,
-    deleteAccounts,
     refreshQuota,
     refreshAllQuotas,
     startOAuthLogin,
@@ -456,14 +455,12 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const [tokenInput, setTokenInput] = useState('')
   const [deleteConfirm, setDeleteConfirm] = useState<{
     ids: string[]
-    message: string
   } | null>(null)
   const {
     message: deleteConfirmError,
     scrollKey: deleteConfirmErrorScrollKey,
     set: setDeleteConfirmError,
   } = useModalErrorState()
-  const [deleting, setDeleting] = useState(false)
   const [tagDeleteConfirm, setTagDeleteConfirm] = useState<{
     tag: string
     count: number
@@ -600,6 +597,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   // ─── 账号分组 ──────────────────────────────────────────
   const grouping = usePlatformAccountGroups('antigravity', () => setSelected(new Set()))
+  const reportRecycleJobError = useCallback((error: unknown) => {
+    setMessage({ text: t('common.recycleBin.moveFailed', { error: String(error) }), tone: 'error' })
+  }, [t])
+  const recycleJob = useAntigravityRecycleJob(grouping.reloadGroups, reportRecycleJobError)
+  const deleting = recycleJob.busy
   const [addTargetGroupId, setAddTargetGroupId] = useState<string | null>(null)
 
   const addTargetGroup = useMemo(() => {
@@ -1344,7 +1346,15 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
     let unlisten: UnlistenFn | undefined
 
-    listen<string>('accounts:refresh', async () => {
+    listen<string>('accounts:refresh', async ({ payload }) => {
+      if (isAntigravityDeletionRefresh(payload)) {
+        await grouping.reloadGroups()
+        return
+      }
+      if (payload === 'account_restored') {
+        await fetchAccounts({ background: true, fresh: true })
+        return
+      }
       await fetchAccounts()
       await fetchCurrentAccount(antigravityRuntimeTarget)
       const latestAccounts = useAccountStore.getState().accounts
@@ -1365,7 +1375,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     return () => {
       if (unlisten) unlisten()
     }
-  }, [fetchAccounts, fetchCurrentAccount, loadVerificationHistory, refreshQuota])
+  }, [fetchAccounts, fetchCurrentAccount, grouping.reloadGroups, loadVerificationHistory, refreshQuota])
 
   // Click outside to close color picker
   useEffect(() => {
@@ -1553,51 +1563,26 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const handleDelete = (accountId: string) => {
     setDeleteConfirmError(null)
-    setDeleteConfirm({
-      ids: [accountId],
-      message: t('messages.deleteConfirm')
-    })
+    setDeleteConfirm({ ids: [accountId] })
   }
 
   const handleBatchDelete = () => {
     if (selected.size === 0) return
     setDeleteConfirmError(null)
-    setDeleteConfirm({
-      ids: Array.from(selected),
-      message: t('messages.batchDeleteConfirm', { count: selected.size })
-    })
+    setDeleteConfirm({ ids: Array.from(selected) })
   }
 
   const confirmDelete = async () => {
     if (!deleteConfirm || deleting) return
-    setDeleting(true)
+    const ids = new Set(deleteConfirm.ids)
     setDeleteConfirmError(null)
     try {
-      await deleteAccounts(deleteConfirm.ids)
-      await removeAccountIdsFromAllGroups(deleteConfirm.ids)
-      await grouping.reloadGroups()
-      setCustomSortOrder((prev) =>
-        prev.filter((accountId) => !deleteConfirm.ids.includes(accountId)),
-      )
-      setSelected((prev) => {
-        if (prev.size === 0) return prev
-        const next = new Set(prev)
-        deleteConfirm.ids.forEach((id) => next.delete(id))
-        return next
-      })
+      if (!await recycleJob.start(deleteConfirm.ids)) return
+      setSelected((prev) => new Set([...prev].filter((id) => !ids.has(id))))
       setDeleteConfirm(null)
-      setDeleteConfirmError(null)
-      // 删除成功后清掉页顶红色报错（#1160）
-      setMessage(null)
+      setMessage({ text: t('common.recycleBin.moveStarted', { count: ids.size }) })
     } catch (error) {
-      setDeleteConfirmError(
-        t('messages.actionFailed', {
-          action: t('common.delete'),
-          error: String(error),
-        })
-      )
-    } finally {
-      setDeleting(false)
+      setDeleteConfirmError(t('common.recycleBin.moveFailed', { error: String(error) }))
     }
   }
 
@@ -2131,50 +2116,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }
 
   const extractRefreshTokens = (input: string) => {
-    const tokens: string[] = []
-    const trimmed = input.trim()
-    if (!trimmed) return tokens
-
-    try {
-      const parsed = JSON.parse(trimmed)
-      const pushToken = (value: unknown) => {
-        if (typeof value === 'string' && value.startsWith('1//')) {
-          tokens.push(value)
-        }
-      }
-
-      if (Array.isArray(parsed)) {
-        parsed.forEach((item) => {
-          if (typeof item === 'string') {
-            pushToken(item)
-            return
-          }
-          if (item && typeof item === 'object') {
-            const token =
-              (item as { refresh_token?: string; refreshToken?: string })
-                .refresh_token ||
-              (item as { refresh_token?: string; refreshToken?: string })
-                .refreshToken
-            pushToken(token)
-          }
-        })
-      } else if (parsed && typeof parsed === 'object') {
-        const token =
-          (parsed as { refresh_token?: string; refreshToken?: string })
-            .refresh_token ||
-          (parsed as { refresh_token?: string; refreshToken?: string })
-            .refreshToken
-        pushToken(token)
-      }
-    } catch {
-      // ignore JSON parse errors, fallback to regex
-    }
-
-    if (tokens.length === 0) {
-      const matches = trimmed.match(/1\/\/[a-zA-Z0-9_\-]+/g)
-      if (matches) tokens.push(...matches)
-    }
-
+    const tokens = input.split(/\r?\n/).flatMap((line) => {
+      const trimmed = line.trim()
+      if (!trimmed) return []
+      return /\s/.test(trimmed) ? trimmed.match(/1\/\/[a-zA-Z0-9_-]+/g) ?? [] : [trimmed]
+    })
     return Array.from(new Set(tokens))
   }
 
@@ -2234,52 +2180,57 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
     setImporting(true)
     setAddStatus('loading')
-    let success = 0
-    let fail = 0
-    const importedAccounts: Account[] = []
+    try {
+      let success = 0
+      let fail = 0
+      const importedAccounts: Account[] = []
 
-    for (let i = 0; i < tokens.length; i += 1) {
-      setAddMessage(
-        t('accounts.token.importProgress', {
-          current: i + 1,
-          total: tokens.length
-        })
-      )
-      try {
-        const account = await accountService.addAccountWithToken(tokens[i])
-        importedAccounts.push(account)
-        success += 1
-      } catch (e) {
-        console.error('Token 导入失败:', e)
-        fail += 1
+      for (let i = 0; i < tokens.length; i += 1) {
+        setAddMessage(
+          t('accounts.token.importProgress', {
+            current: i + 1,
+            total: tokens.length
+          })
+        )
+        try {
+          const account = await accountService.addAccountWithToken(tokens[i])
+          importedAccounts.push(account)
+          success += 1
+        } catch (e) {
+          console.error('Token 导入失败:', e)
+          fail += 1
+        }
+        await new Promise((resolve) => setTimeout(resolve, 120))
       }
-      await new Promise((resolve) => setTimeout(resolve, 120))
-    }
 
-    if (importedAccounts.length > 0) {
-      await Promise.allSettled(
-        importedAccounts.filter((acc) => !acc.pending_oauth).map((acc) => refreshQuota(acc.id, antigravityRuntimeTarget))
-      )
-      await fetchAccounts()
-      await assignAccountsToAddTargetGroup(importedAccounts)
-    }
+      if (importedAccounts.length > 0) {
+        await Promise.allSettled(
+          importedAccounts.filter((acc) => !acc.pending_oauth).map((acc) => refreshQuota(acc.id, antigravityRuntimeTarget))
+        )
+        await fetchAccounts()
+        await assignAccountsToAddTargetGroup(importedAccounts)
+      }
 
-    if (success === tokens.length) {
-      setAddStatus('success')
-      setAddMessage(t('accounts.token.importSuccess', { count: success }))
-      setTimeout(() => {
-        setShowAddModal(false)
-        resetAddModalState()
-      }, 1200)
-    } else if (success > 0) {
-      setAddStatus('success')
-      setAddMessage(t('accounts.token.importPartial', { success, fail }))
-    } else {
+      if (success === tokens.length) {
+        setAddStatus('success')
+        setAddMessage(t('accounts.token.importSuccess', { count: success }))
+        setTimeout(() => {
+          setShowAddModal(false)
+          resetAddModalState()
+        }, 1200)
+      } else if (success > 0) {
+        setAddStatus('success')
+        setAddMessage(t('accounts.token.importPartial', { success, fail }))
+      } else {
+        setAddStatus('error')
+        setAddMessage(t('accounts.token.importFailed'))
+      }
+    } catch (error) {
       setAddStatus('error')
-      setAddMessage(t('accounts.token.importFailed'))
+      setAddMessage(t('messages.importFailed', { error: String(error) }))
+    } finally {
+      setImporting(false)
     }
-
-    setImporting(false)
   }
 
   const handleCopyOauthUrl = async () => {
@@ -3047,7 +2998,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               <button
                 className="card-action-btn danger"
                 onClick={() => handleDelete(account.id)}
-                title={t('common.delete')}
+                title={t('common.recycleBin.move')}
               >
                 <Trash2 size={14} />
               </button>
@@ -3690,7 +3641,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               <button
                 className="action-btn danger"
                 onClick={() => handleDelete(account.id)}
-                title={t('common.delete')}
+                title={t('common.recycleBin.move')}
               >
                 <Trash2 size={16} />
               </button>
@@ -3942,6 +3893,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     switchHistoryError,
     switchHistoryMigrating,
     refreshSwitchHistory,
+    recycleJob,
     t,
     tagDeleteConfirm,
     tagDeleteConfirmError,
@@ -3978,6 +3930,13 @@ export function AccountsPage(props: AccountsPageProps) {
       onClose={closeLaunchDialog}
       onLaunch={(client, options) => confirmLaunchSwitch(client, true, options)}
       onSwitchOnly={(client) => confirmLaunchSwitch(client, false)}
+      onSyncStandaloneAcp={isWindowsRuntime() ? async () => {
+        await accountService.syncAntigravityStandaloneAcp(launchAccount.id)
+        controller.setMessage({ text: [
+          controller.t('messages.switched', { email: controller.maskAccountText(launchAccount.email) }),
+          controller.t('antigravityLaunch.standaloneAcpReconnect'),
+        ].join(' ') })
+      } : undefined}
       onPrepareCopy={() => confirmLaunchSwitch('cli', false)} />}
   </>;
 }

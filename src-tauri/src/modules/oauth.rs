@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 const CLIENT_ID: &str = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
 const CLIENT_SECRET: &str = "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";
-const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+pub(crate) const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v2/userinfo";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const DEFAULT_OAUTH_CLIENT_KEY: &str = "antigravity_enterprise";
@@ -81,7 +81,7 @@ fn resolve_oauth_client_key(preferred: Option<&str>) -> Result<String, String> {
     }
 }
 
-fn oauth_client_config(
+pub(crate) fn oauth_client_config(
     preferred: Option<&str>,
 ) -> Result<(&'static str, &'static str, String), String> {
     let key = resolve_oauth_client_key(preferred)?;
@@ -185,7 +185,16 @@ pub async fn refresh_access_token_with_client(
     refresh_token: &str,
     oauth_client_key: Option<&str>,
 ) -> Result<TokenResponse, String> {
-    let client = crate::utils::http::create_client(15);
+    refresh_access_token_with_client_and_proxy(refresh_token, oauth_client_key, None).await
+}
+
+/// 使用指定 OAuth client 与可选账号独立代理刷新 access_token。
+pub async fn refresh_access_token_with_client_and_proxy(
+    refresh_token: &str,
+    oauth_client_key: Option<&str>,
+    egress_proxy_url: Option<&str>,
+) -> Result<TokenResponse, String> {
+    let client = crate::utils::http::create_client_with_proxy(15, egress_proxy_url)?;
     refresh_access_token_at(&client, TOKEN_URL, refresh_token, oauth_client_key).await
 }
 
@@ -210,13 +219,13 @@ async fn refresh_access_token_at(
             .form(&params)
             .send()
             .await
-            .map_err(|e| format!("刷新请求失败: {}", e))?;
+            .map_err(|e| format_refresh_transport_error("刷新请求失败", e))?;
 
         if response.status().is_success() {
             let mut token_data = response
                 .json::<TokenResponse>()
                 .await
-                .map_err(|e| format!("刷新数据解析失败: {}", e))?;
+                .map_err(|e| format_refresh_transport_error("刷新数据解析失败", e))?;
             token_data.oauth_client_key = Some(client_key);
             if scope_lacks_aicode(token_data.scope.as_deref()) {
                 crate::modules::logger::log_warn(
@@ -226,23 +235,39 @@ async fn refresh_access_token_at(
             return Ok(token_data);
         }
 
+        let status = response.status();
         let error_text = response.text().await.unwrap_or_default();
-        let invalid_grant = serde_json::from_str::<serde_json::Value>(&error_text)
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("error")
-                    .and_then(|e| e.as_str())
-                    .map(str::to_owned)
-            })
-            .as_deref()
-            == Some("invalid_grant");
+        let error_payload = serde_json::from_str::<serde_json::Value>(&error_text).ok();
+        let error_code = error_payload
+            .as_ref()
+            .and_then(|value| value.get("error")?.as_str())
+            .filter(|code| {
+                !code.is_empty()
+                    && code
+                        .bytes()
+                        .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'_')
+            });
+        let invalid_grant = error_code == Some("invalid_grant");
         if attempt == 0 && invalid_grant {
             crate::modules::logger::log_warn("OAuth invalid_grant，短暂退避后再次确认");
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             continue;
         }
-        return Err(format!("刷新失败: {}", error_text));
+        let mut error = format!(
+            "刷新失败: status={}, error_code={}, body_len={}",
+            status,
+            error_code.unwrap_or("-"),
+            error_text.len()
+        );
+        if invalid_grant {
+            if let Some(description) = error_payload
+                .as_ref()
+                .and_then(|value| value.get("error_description")?.as_str())
+            {
+                error.push_str(&format!(", error_description={}", description));
+            }
+        }
+        return Err(error);
     }
     unreachable!("OAuth refresh attempts are bounded")
 }
@@ -273,6 +298,14 @@ pub async fn get_user_info(access_token: &str) -> Result<UserInfo, String> {
 pub async fn ensure_fresh_token(
     current_token: &crate::models::TokenData,
 ) -> Result<crate::models::TokenData, String> {
+    ensure_fresh_token_with_proxy(current_token, None).await
+}
+
+/// 检查并在需要时通过可选账号独立代理刷新 Token
+pub async fn ensure_fresh_token_with_proxy(
+    current_token: &crate::models::TokenData,
+    egress_proxy_url: Option<&str>,
+) -> Result<crate::models::TokenData, String> {
     let now = chrono::Local::now().timestamp();
 
     if !token_needs_refresh(current_token.expiry_timestamp, now) {
@@ -280,13 +313,87 @@ pub async fn ensure_fresh_token(
     }
 
     crate::modules::logger::log_info("Token 即将过期，正在刷新...");
-    let response = refresh_access_token_with_client(
+    match refresh_access_token_with_client_and_proxy(
         &current_token.refresh_token,
         current_token.oauth_client_key.as_deref(),
+        egress_proxy_url,
     )
-    .await?;
+    .await
+    {
+        Ok(response) => Ok(build_refreshed_token(current_token, response)),
+        Err(error)
+            if can_reuse_access_token(current_token, &error, chrono::Utc::now().timestamp()) =>
+        {
+            crate::modules::logger::log_warn(
+                "[OAuth] 提前续期暂时失败，继续使用仍有效的 access_token",
+            );
+            Ok(current_token.clone())
+        }
+        Err(error) => Err(error),
+    }
+}
 
-    Ok(build_refreshed_token(current_token, response))
+fn can_reuse_access_token(token: &crate::models::TokenData, error: &str, now: i64) -> bool {
+    !token.access_token.trim().is_empty()
+        && token.expiry_timestamp > now + 30
+        && (is_transient_refresh_transport_error(error)
+            || (is_transient_http_error(error)
+                && ![
+                    "invalid_grant",
+                    "invalid_client",
+                    "invalid_token",
+                    "access_denied",
+                ]
+                .iter()
+                .any(|code| error.contains(code))))
+}
+
+const REFRESH_TRANSPORT_ERROR_PREFIX: &str = "[transient_transport]";
+
+pub(crate) fn format_refresh_transport_error(context: &str, error: reqwest::Error) -> String {
+    if error.is_timeout() || error.is_connect() || error.is_body() || error.is_request() {
+        format!("{}: {} {}", context, REFRESH_TRANSPORT_ERROR_PREFIX, error)
+    } else {
+        format!("{}: {}", context, error)
+    }
+}
+
+pub(crate) fn is_transient_http_status(status: u16) -> bool {
+    matches!(status, 408 | 429 | 500..=599)
+}
+
+pub(crate) fn is_transient_http_error(error: &str) -> bool {
+    error.match_indices("status=").any(|(index, prefix)| {
+        error[index + prefix.len()..]
+            .split(|ch: char| !ch.is_ascii_digit())
+            .next()
+            .and_then(|code| code.parse().ok())
+            .is_some_and(is_transient_http_status)
+    })
+}
+
+pub(crate) fn is_transient_refresh_transport_error(error: &str) -> bool {
+    error
+        .split_once(": ")
+        .is_some_and(|(_, error)| error.starts_with(REFRESH_TRANSPORT_ERROR_PREFIX))
+}
+
+pub(crate) fn is_transient_network_message(error: &str) -> bool {
+    [
+        "error sending request",
+        "error decoding response body",
+        "timed out",
+        "timeout",
+        "connection reset",
+        "connection refused",
+        "connection closed",
+        "broken pipe",
+        "dns error",
+        "超时",
+        "连接重置",
+    ]
+    .iter()
+    .any(|marker| error.contains(marker))
 }
 
 fn build_refreshed_token(
@@ -330,3 +437,37 @@ mod tests;
 #[cfg(test)]
 #[path = "oauth_scope_tests.rs"]
 mod oauth_scope_tests;
+
+#[cfg(test)]
+mod proactive_refresh_tests {
+    use super::*;
+
+    #[test]
+    fn oauth_timeout_fallback_requires_more_than_thirty_seconds_of_validity() {
+        let mut token = crate::models::TokenData::new(
+            "fixture-access".into(),
+            "fixture-refresh".into(),
+            120,
+            None,
+            None,
+            None,
+        );
+        let now = 10_000;
+        token.expiry_timestamp = now + 31;
+        let timeout = "刷新请求失败: [transient_transport] operation timed out";
+        assert!(token_needs_refresh(token.expiry_timestamp, now));
+        assert!(can_reuse_access_token(&token, timeout, now));
+        assert!(can_reuse_access_token(
+            &token,
+            "刷新失败: status=503 Service Unavailable, error_code=-, body_len=0",
+            now,
+        ));
+        assert!(!can_reuse_access_token(
+            &token,
+            "刷新失败: status=400 Bad Request, error_code=invalid_grant, body_len=25",
+            now,
+        ));
+        token.expiry_timestamp = now + 30;
+        assert!(!can_reuse_access_token(&token, timeout, now));
+    }
+}

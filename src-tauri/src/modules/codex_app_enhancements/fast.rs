@@ -1,4 +1,4 @@
-//! Adapt incoming API-service quota data on Windows and macOS.
+//! Adapt incoming quota data for managed API routes on Windows and macOS.
 //! Other native enhancements use document preload or the guarded startup path.
 
 use futures_util::{SinkExt, StreamExt};
@@ -24,7 +24,7 @@ const PREDICTIONS_SCRIPT: &str = include_str!("predictions.js");
 const QUOTA_SCRIPT: &str = include_str!("quota.js");
 const QUOTA_STATE_SCRIPT: &str = include_str!("quota_state.js");
 const QUOTA_CURRENT_SCRIPT: &str = include_str!("quota_current.js");
-const QUOTA_START_SCRIPT: &str = ";if(window.__cockpitEnhancements?.apiService)window.__cockpitQuotaState.install().catch(()=>{const s=window.__cockpitEnhancements;if(s?.apiService&&s.nativeQuotaPatchState!=='active'){s.nativeQuotaPatchState='unsupported';s.nativeQuotaPatchReason='quota-data-unavailable';}});";
+const QUOTA_START_SCRIPT: &str = ";if(window.__cockpitQuotaState.enabled())window.__cockpitQuotaState.install().catch(()=>{const s=window.__cockpitEnhancements;if(window.__cockpitQuotaState.enabled()&&s.nativeQuotaPatchState!=='active'){s.nativeQuotaPatchState='unsupported';s.nativeQuotaPatchReason='quota-data-unavailable';}});";
 const STATE_SCRIPT: &str = r#";(() => {
   const previous = window.__cockpitEnhancements;
   const next = __COCKPIT_STATE_OPTIONS__;
@@ -47,11 +47,13 @@ const STATE_SCRIPT: &str = r#";(() => {
     && (previous.nativePatchMode !== 'prediction-only' || next.nativePredictions === true && next.nativeFast !== true
       && previous.nativeQuotaPatchState === 'unsupported')
     && previous.nativePatchRequestedFeatures === features
+    && Boolean(previous.managedApiQuota) === Boolean(next.managedApiQuota)
     && previous.nativePatchFeatures === installedFeatures;
   const sameOwnerAndConfig = previous?.owner === next.owner
     && previous.nativeFast === next.nativeFast
     && previous.nativePredictions === next.nativePredictions
     && previous.quotaCompat === next.quotaCompat
+    && Boolean(previous.managedApiQuota) === Boolean(next.managedApiQuota)
     && previous.apiKeyAuthVerified === next.apiKeyAuthVerified
     && previous.apiService === next.apiService;
   const preserveLoadingState = sameOwnerAndConfig
@@ -68,6 +70,9 @@ const STATE_SCRIPT: &str = r#";(() => {
     nativePredictionPatchState: next.nativePredictions ? (active || preserveLoadingState ? previous?.nativePredictionPatchState : 'pending') : 'disabled',
     nativePredictionPatchReason: next.nativePredictions && (active || preserveLoadingState) ? previous?.nativePredictionPatchReason : undefined,
   };
+  if ((previous?.apiService || previous?.managedApiQuota) && !next.apiService && !next.managedApiQuota) {
+    window.__cockpitQuotaState?.dispose?.();
+  }
 })();"#;
 const RUNTIME_PROBE_SCRIPT: &str = r#"(() => {
   const p = window.__cockpitNativeFast, s = window.__cockpitEnhancements;
@@ -114,6 +119,7 @@ pub(super) fn browser_preload_source(
     quota_compat: bool,
     api_key_auth_verified: bool,
     api_service: bool,
+    managed_api_quota: bool,
     owner: &str,
     speed_assets: Option<&Assets>,
 ) -> String {
@@ -126,6 +132,7 @@ pub(super) fn browser_preload_source(
                 quota_compat,
                 api_key_auth_verified,
                 api_service,
+                managed_api_quota,
                 owner,
                 speed_assets,
             )
@@ -134,10 +141,10 @@ pub(super) fn browser_preload_source(
     )
 }
 
-// A persisted API Service binding is enough to prepare its quota data view.
-// This small preload must not claim the native Fast/prediction installation.
-pub(super) fn quota_state_source(owner: &str) -> String {
-    format!(";window.__cockpitEnhancements ??= {{}};window.__cockpitEnhancements.apiService=true;window.__cockpitEnhancements.owner ??= {};\n{QUOTA_STATE_SCRIPT}\n{QUOTA_START_SCRIPT}", json!(owner))
+// This small preload leaves the native Fast/prediction installation to its own worker.
+pub(super) fn quota_state_source(owner: &str, api_service: bool) -> String {
+    let option = if api_service { "apiService" } else { "managedApiQuota" };
+    format!(";window.__cockpitEnhancements ??= {{}};window.__cockpitEnhancements.{option}=true;window.__cockpitEnhancements.owner ??= {};\n{QUOTA_STATE_SCRIPT}\n{QUOTA_START_SCRIPT}", json!(owner))
 }
 
 /// Shared by every target/worker of one explicit profile launch. Reconnection
@@ -515,7 +522,7 @@ async fn cleanup(
 ) {
     let _ = timeout(CLEANUP_TIMEOUT, async {
         if let Some(context) = session.context() {
-            let expression = format!("(()=>{{const s=window.__cockpitEnhancements;if(s?.owner==={}){{window.__cockpitQuotaState?.dispose?.();window.__cockpitNativeFast?.cancelHandoff?.({});s.nativeFast=false;s.nativePredictions=false;s.quotaCompat=false;s.apiService=false;window.__cockpitNativePredictions?.runtime?.dispose?.();window.__cockpitNativeFastDispose?.();}}return true;}})()", json!(owner), json!(nonce));
+            let expression = format!("(()=>{{const s=window.__cockpitEnhancements;if(s?.owner==={}){{s.apiService=false;s.managedApiQuota=false;window.__cockpitQuotaState?.dispose?.();window.__cockpitNativeFast?.cancelHandoff?.({});s.nativeFast=false;s.nativePredictions=false;s.quotaCompat=false;window.__cockpitNativePredictions?.runtime?.dispose?.();window.__cockpitNativeFastDispose?.();}}return true;}})()", json!(owner), json!(nonce));
             let _ = session.evaluate(expression, context, Duration::from_millis(500)).await;
         }
         if let Some(identifier) = script_id { session.registrations.insert(identifier); }
@@ -573,10 +580,11 @@ fn bootstrap(
     quota_compat: bool,
     api_key_auth_verified: bool,
     api_service: bool,
+    managed_api_quota: bool,
     owner: &str,
     speed_assets: Option<&Assets>,
 ) -> String {
-    let options = json!({"nativeFast":native_fast,"nativePredictions":native_predictions,"quotaCompat":quota_compat,"apiKeyAuthVerified":api_key_auth_verified,"apiService":api_service,"owner":owner,"rspackSpeedAssets":speed_assets});
+    let options = json!({"nativeFast":native_fast,"nativePredictions":native_predictions,"quotaCompat":quota_compat,"apiKeyAuthVerified":api_key_auth_verified,"apiService":api_service,"managedApiQuota":managed_api_quota,"owner":owner,"rspackSpeedAssets":speed_assets});
     let state = STATE_SCRIPT.replace("__COCKPIT_STATE_OPTIONS__", &options.to_string());
     format!("{state}\n{GUARD_SCRIPT}\n{SCRIPT}\n{PREDICTIONS_SCRIPT}\n{PREDICTIONS_RSPACK_SCRIPT}\n{SERVICE_RSPACK_SCRIPT}\n{QUOTA_SCRIPT}\n{QUOTA_CURRENT_SCRIPT}\n{QUOTA_STATE_SCRIPT}\n{QUOTA_START_SCRIPT}true;")
 }
@@ -1284,6 +1292,7 @@ pub(super) async fn run(
     quota_compat: bool,
     api_key_auth_verified: bool,
     api_service: bool,
+    managed_api_quota: bool,
     preload_first: bool,
     startup: Option<Arc<StartupReload>>,
     stop: watch::Receiver<bool>,
@@ -1295,7 +1304,7 @@ pub(super) async fn run(
     // The profile reader has already verified the API route for predictions.
     let verified_api_route =
         (native_fast && api_key_auth_verified) || native_predictions || quota_compat;
-    let startup = if api_service && (!verified_api_route || !native_fast && !native_predictions) {
+    let startup = if managed_api_quota || api_service && (!verified_api_route || !native_fast && !native_predictions) {
         None
     } else {
         startup
@@ -1303,7 +1312,7 @@ pub(super) async fn run(
     // Fresh launches install the complete validated module graph. Reattaching
     // to an existing page never creates permission to reload user work.
     let live_quota = cfg!(any(target_os = "windows", target_os = "macos"))
-        && api_service
+        && (api_service || managed_api_quota)
         && startup.is_none();
     let preload_first =
         preload_first || (cfg!(target_os = "windows") && verified_api_route && startup.is_some());
@@ -1315,6 +1324,7 @@ pub(super) async fn run(
         quota_compat,
         api_key_auth_verified,
         api_service,
+        managed_api_quota,
         preload_first,
         startup,
         stop,
@@ -1332,13 +1342,15 @@ async fn run_with_live_quota(
     quota_compat: bool,
     api_key_auth_verified: bool,
     api_service: bool,
+    managed_api_quota: bool,
     preload_first: bool,
     startup: Option<Arc<StartupReload>>,
     mut stop: watch::Receiver<bool>,
     live_quota: bool,
     speed_assets: Option<&Assets>,
 ) -> Result<(), String> {
-    if !native_fast && !native_predictions && !quota_compat && !api_service || *stop.borrow() {
+    if !(native_fast || native_predictions || quota_compat || api_service || managed_api_quota)
+        || *stop.borrow() {
         return Ok(());
     }
     if !local_websocket(&websocket_url) {
@@ -1370,13 +1382,14 @@ async fn run_with_live_quota(
         quota_compat,
         api_key_auth_verified,
         api_service,
+        managed_api_quota,
         &owner,
         speed_assets,
     );
     let startup_runtime = guard_document_install(&format!("{runtime}\n{PRELOAD_SCRIPT}"), "");
     let browser_snapshot = json!({"owner":format!("preload-{browser_port}"),
         "nativeFast":native_fast,"nativePredictions":native_predictions,"quotaCompat":quota_compat,
-        "apiKeyAuthVerified":api_key_auth_verified,"apiService":api_service});
+        "apiKeyAuthVerified":api_key_auth_verified,"apiService":api_service,"managedApiQuota":managed_api_quota});
     let runtime_probe = RUNTIME_PROBE_SCRIPT
         .replace(
             "__COCKPIT_BROWSER_SNAPSHOT__",

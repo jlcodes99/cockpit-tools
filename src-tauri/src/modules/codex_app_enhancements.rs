@@ -76,12 +76,13 @@ struct Profile {
     native_predictions: bool,
     api_key_auth_verified: bool,
     quota_compat: bool,
+    managed_api_quota: bool,
     speed_assets: Option<Arc<rspack_speed_assets::Assets>>,
 }
 
 impl Profile {
     fn active(&self) -> bool {
-        self.native_fast || self.quota_compat || self.native_predictions
+        self.native_fast || self.quota_compat || self.managed_api_quota || self.native_predictions
     }
 }
 
@@ -93,6 +94,7 @@ fn profile_from_values(
     doc: &toml_edit::Document,
     auth: &Value,
     cfg: &config::UserConfig,
+    managed_oauth_api: bool,
     verify_api_service: impl FnOnce(&str, &str, &str) -> bool,
 ) -> Profile {
     let selected = doc
@@ -151,15 +153,17 @@ fn profile_from_values(
                 && base.zip(bearer).is_some_and(|(base, bearer)| {
                     verify_api_service(provider_id, base, bearer)
                 }));
+    let mixed_api = oauth && custom_api;
     Profile {
         native_fast: api_key_auth_verified,
         native_predictions,
         api_key_auth_verified,
-        quota_compat: cfg.codex_app_api_quota_compat_enabled
+        quota_compat: mixed_api
+            && !managed_oauth_api
             && requires_auth == Some(true)
-            && oauth
-            && custom_api
-            && valid_api_base,
+            && valid_api_base
+            && cfg.codex_app_api_quota_compat_enabled,
+        managed_api_quota: mixed_api && managed_oauth_api,
         speed_assets: None,
     }
 }
@@ -173,9 +177,17 @@ fn read_profile(profile: &Path, api_service: bool) -> Result<Profile, ()> {
     let auth = codex_account::read_configured_codex_auth_value(profile)
         .map_err(|_| ())?
         .unwrap_or(Value::Null);
-    Ok(profile_from_values(&doc, &auth, &cfg, |provider, base, bearer| {
-        api_service && super::codex_local_access::bound_oauth_prediction_route_matches(provider, base, bearer)
-    }))
+    let managed_oauth_api = !api_service && codex_account::has_managed_oauth_api_projection(profile);
+    Ok(profile_from_values(
+        &doc,
+        &auth,
+        &cfg,
+        managed_oauth_api,
+        |provider, base, bearer| {
+            api_service
+                && super::codex_local_access::bound_oauth_prediction_route_matches(provider, base, bearer)
+        },
+    ))
 }
 
 pub(crate) fn native_fast_enabled_for_profile(profile: &Path) -> bool {
@@ -282,8 +294,8 @@ impl Child {
     }
 }
 
-// API Service quota adaptation uses the persisted instance binding. Optional
-// Fast/prediction features still wait for their verified profile snapshot.
+// API Service can prepare its quota view from the persisted instance binding.
+// The other features wait for the profile snapshot.
 fn profile_or_api_fallback(profile: Option<Profile>, api_service: bool) -> Option<Profile> {
     profile.or_else(|| api_service.then(Profile::default))
 }
@@ -294,8 +306,11 @@ fn trusted_preload_source(profile: Option<&Profile>, api_service: bool, port: u1
         Some(profile) if profile.native_fast || profile.native_predictions
             || profile.quota_compat && !api_service => Some(fast::browser_preload_source(
             profile.native_fast, profile.native_predictions, profile.quota_compat,
-            profile.api_key_auth_verified, api_service, &owner, profile.speed_assets.as_deref())),
-        _ if api_service => Some(fast::quota_state_source(&owner)),
+            profile.api_key_auth_verified, api_service, profile.managed_api_quota, &owner,
+            profile.speed_assets.as_deref())),
+        _ if api_service || profile.is_some_and(|profile| profile.managed_api_quota) => {
+            Some(fast::quota_state_source(&owner, api_service))
+        }
         _ => None,
     }
 }
@@ -475,6 +490,7 @@ async fn run_profile(
                     profile.quota_compat,
                     profile.api_key_auth_verified,
                     api_service,
+                    profile.managed_api_quota,
                     child_preload_first,
                     startup,
                     receiver,
@@ -531,49 +547,76 @@ mod tests {
         })).unwrap();
         let doc: toml_edit::Document = "model_provider='relay'\n[model_providers.relay]\nbase_url='http://127.0.0.1:8000/v1'\nexperimental_bearer_token='local-key'\nrequires_openai_auth=true\n".parse().unwrap();
         let oauth = json!({"tokens":{"id_token":"id", "access_token":"access"}});
-        let profile = profile_from_values(&doc, &oauth, &cfg, |_, _, _| false);
+        let profile = profile_from_values(&doc, &oauth, &cfg, false, |_, _, _| false);
         assert!(!profile.native_fast);
         assert!(!profile.api_key_auth_verified);
         assert!(profile.quota_compat);
         let api = json!({"auth_mode":"apikey","OPENAI_API_KEY":"api-key"});
-        let profile = profile_from_values(&doc, &api, &cfg, |_, _, _| false);
+        let profile = profile_from_values(&doc, &api, &cfg, false, |_, _, _| false);
         assert!(profile.native_fast);
         assert!(profile.api_key_auth_verified);
         assert!(!profile.quota_compat);
-        assert!(!profile_from_values(&toml_edit::Document::new(), &oauth, &cfg, |_, _, _| false).quota_compat);
+        assert!(!profile_from_values(&toml_edit::Document::new(), &oauth, &cfg, false, |_, _, _| false).quota_compat);
         let same_token: toml_edit::Document = doc
             .to_string()
             .replace("local-key", "access")
             .parse()
             .unwrap();
-        assert!(!profile_from_values(&same_token, &oauth, &cfg, |_, _, _| false).quota_compat);
+        assert!(!profile_from_values(&same_token, &oauth, &cfg, false, |_, _, _| false).quota_compat);
+    }
+
+    #[test]
+    fn managed_oauth_api_quota_is_automatic_for_the_written_provider() {
+        let mut cfg = config::UserConfig::default();
+        cfg.codex_app_api_quota_compat_enabled = false;
+        let oauth = json!({"tokens":{"id_token":"id", "access_token":"oauth-token"}});
+        let doc: toml_edit::Document = concat!(
+            "model_provider='relay'\n[model_providers.relay]\n",
+            "base_url='https://relay.example.test/v1'\nrequires_openai_auth=true\n",
+            "experimental_bearer_token='api-key'\n",
+        ).parse().unwrap();
+        let profile = profile_from_values(&doc, &oauth, &cfg, true, |_, _, _| false);
+        assert!(profile.managed_api_quota);
+        assert!(profile.active());
+        assert!(!profile.quota_compat);
+        let script = trusted_preload_source(Some(&profile), false, 9333).unwrap();
+        assert!(script.contains("__cockpitEnhancements.managedApiQuota=true"));
+        assert!(!script.contains("__cockpitStartupPreloadStarted"));
+
+        let manual = profile_from_values(&doc, &oauth, &cfg, false, |_, _, _| false);
+        assert!(!manual.active());
+        let deepseek = doc.to_string().replace("requires_openai_auth=true", "requires_openai_auth=false")
+            .parse().unwrap();
+        assert!(profile_from_values(&deepseek, &oauth, &cfg, true, |_, _, _| false).managed_api_quota);
+        let official = profile_from_values(&toml_edit::Document::new(), &oauth, &cfg, true, |_, _, _| false);
+        assert!(!official.active(), "a stale projection cannot enable an official provider");
     }
 
     #[test]
     fn pure_api_verification_uses_profile_evidence_and_oauth_takes_precedence() {
         let cfg = config::UserConfig::default();
         let blank = toml_edit::Document::new();
-        assert!(!profile_from_values(&blank, &Value::Null, &cfg, |_, _, _| false).api_key_auth_verified);
+        assert!(!profile_from_values(&blank, &Value::Null, &cfg, false, |_, _, _| false).api_key_auth_verified);
         assert!(
-            !profile_from_values(&blank, &json!({"OPENAI_API_KEY":"  "}), &cfg, |_, _, _| false)
+            !profile_from_values(&blank, &json!({"OPENAI_API_KEY":"  "}), &cfg, false, |_, _, _| false)
                 .api_key_auth_verified
         );
         assert!(
-            profile_from_values(&blank, &json!({"OPENAI_API_KEY":"api-key"}), &cfg, |_, _, _| false)
+            profile_from_values(&blank, &json!({"OPENAI_API_KEY":"api-key"}), &cfg, false, |_, _, _| false)
                 .api_key_auth_verified
         );
         let no_oauth: toml_edit::Document =
             "model_provider='local'\n[model_providers.local]\nrequires_openai_auth=false\n"
                 .parse()
                 .unwrap();
-        assert!(profile_from_values(&no_oauth, &Value::Null, &cfg, |_, _, _| false).api_key_auth_verified);
+        assert!(profile_from_values(&no_oauth, &Value::Null, &cfg, false, |_, _, _| false).api_key_auth_verified);
         let bearer: toml_edit::Document = "model_provider='relay'\n[model_providers.relay]\nexperimental_bearer_token='provider-key'\n".parse().unwrap();
-        let profile = profile_from_values(&bearer, &Value::Null, &cfg, |_, _, _| false);
+        let profile = profile_from_values(&bearer, &Value::Null, &cfg, false, |_, _, _| false);
         assert!(profile.api_key_auth_verified);
         assert!(profile.native_fast);
         let oauth =
             json!({"OPENAI_API_KEY":"api-key","tokens":{"id_token":"id","access_token":"access"}});
-        let profile = profile_from_values(&bearer, &oauth, &cfg, |_, _, _| false);
+        let profile = profile_from_values(&bearer, &oauth, &cfg, false, |_, _, _| false);
         assert!(!profile.api_key_auth_verified);
         assert!(!profile.native_fast);
     }
@@ -585,11 +628,11 @@ mod tests {
         cfg.codex_app_api_quota_compat_enabled = false;
         let doc: toml_edit::Document = "model_provider='relay'\n[model_providers.relay]\nbase_url='https://api.example.test/v1'\nrequires_openai_auth=false\n".parse().unwrap();
         let api = json!({"auth_mode":"apikey", "OPENAI_API_KEY":"synthetic-key"});
-        assert!(profile_from_values(&doc, &api, &cfg, |_, _, _| false).native_predictions);
+        assert!(profile_from_values(&doc, &api, &cfg, false, |_, _, _| false).native_predictions);
         cfg.codex_app_native_predictions_enabled = false;
-        assert!(!profile_from_values(&doc, &api, &cfg, |_, _, _| false).native_predictions);
+        assert!(!profile_from_values(&doc, &api, &cfg, false, |_, _, _| false).native_predictions);
         cfg.codex_app_native_predictions_enabled = true;
-        let profile = profile_from_values(&doc, &api, &cfg, |_, _, _| false);
+        let profile = profile_from_values(&doc, &api, &cfg, false, |_, _, _| false);
         assert!(profile.native_predictions);
         assert!(profile.active());
         assert!(profile.native_fast);
@@ -598,9 +641,9 @@ mod tests {
         assert!(script.contains("\"nativePredictions\":true"));
         assert!(script.contains("__cockpitNativePredictions"));
         let oauth = json!({"tokens":{"id_token":"synthetic-id", "access_token":"synthetic-access"}});
-        assert!(!profile_from_values(&doc, &oauth, &cfg, |_, _, _| false).native_predictions);
+        assert!(!profile_from_values(&doc, &oauth, &cfg, false, |_, _, _| false).native_predictions);
         let unsafe_base: toml_edit::Document = doc.to_string().replace("https://api.example.test/v1", "https://api.example.test/v1?key=secret").parse().unwrap();
-        assert!(!profile_from_values(&unsafe_base, &api, &cfg, |_, _, _| false).native_predictions);
+        assert!(!profile_from_values(&unsafe_base, &api, &cfg, false, |_, _, _| false).native_predictions);
     }
 
     #[test]
@@ -611,7 +654,7 @@ mod tests {
         let verified = |provider: &str, base: &str, key: &str| {
             (provider, base, key) == ("codex_local_access", "http://localhost:2566/v1", "service-key")
         };
-        let profile = profile_from_values(&doc, &oauth, &cfg, verified);
+        let profile = profile_from_values(&doc, &oauth, &cfg, false, verified);
         assert!(profile.native_predictions);
         assert!(!profile.api_key_auth_verified);
         assert!(!profile.native_fast);
@@ -622,7 +665,7 @@ mod tests {
             ("codex_local_access", "other_provider"),
         ] {
             let other = doc.to_string().replace(from, to).parse().unwrap();
-            assert!(!profile_from_values(&other, &oauth, &cfg, verified).native_predictions);
+            assert!(!profile_from_values(&other, &oauth, &cfg, false, verified).native_predictions);
         }
     }
 
@@ -649,7 +692,7 @@ mod tests {
             "file:///tmp/audio",
         ] {
             let doc: toml_edit::Document = format!("model_provider='relay'\n[model_providers.relay]\nbase_url='{base}'\nexperimental_bearer_token='api-key'\nrequires_openai_auth=true\n").parse().unwrap();
-            assert!(!profile_from_values(&doc, &auth, &cfg, |_, _, _| false).quota_compat);
+            assert!(!profile_from_values(&doc, &auth, &cfg, false, |_, _, _| false).quota_compat);
         }
     }
     #[test]

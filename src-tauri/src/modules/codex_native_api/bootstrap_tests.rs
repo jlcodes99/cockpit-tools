@@ -191,6 +191,7 @@ async fn run_delayed(
             credential_retries: limit,
             status_retries: u8::from(same_retry),
             status_retry_base_delay: Duration::from_millis(1),
+            retry_max_delay: Duration::from_millis(20),
             total_timeout: Duration::from_secs(3),
             ..Default::default()
         },
@@ -250,7 +251,7 @@ async fn run_delayed(
 async fn zero_tries_all_distinct_accounts_positive_limits_include_first_for_stream_and_json() {
     for stream in [true, false] {
         for (limit, expected_calls, expected_status) in
-            [(0, 3, 200), (1, 3, 503), (2, 4, 503), (3, 3, 200)]
+            [(0, 3, 200), (1, 4, 503), (2, 5, 503), (3, 3, 200)]
         {
             let (host, status, text) = run(limit, vec![created()], 2, false, stream).await;
             assert_eq!(status, expected_status, "limit {limit}: {text}");
@@ -289,11 +290,12 @@ async fn same_account_status_budget_recovers_without_rotating_ids() {
 }
 
 #[tokio::test]
-async fn unlimited_credential_count_stops_when_pool_is_exhausted() {
+async fn overload_recovery_rotates_again_after_exhausting_the_first_pool_round() {
     let (host, status, _) = run(0, vec![created()], 3, false, true).await;
     assert_eq!(status, 503);
-    assert_eq!(host.calls.iter().map(|calls| calls.load(Ordering::SeqCst)).collect::<Vec<_>>(),
-        vec![1, 1, 3], "try each distinct account, then spend only two same-account fallbacks");
+    let requests = host.requests.lock().unwrap();
+    let accounts = requests.iter().map(|request| request.0).collect::<Vec<_>>();
+    assert_eq!(accounts, [0, 1, 2, 0, 1, 0]);
 }
 
 #[tokio::test]

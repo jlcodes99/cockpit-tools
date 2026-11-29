@@ -68,12 +68,9 @@ pub(super) fn normalize_deepseek_reasoning_history(body: &mut Value) {
         {
             continue;
         }
-        let placeholder = item["encrypted_content"].as_str()
-            .and_then(|stub| stub.rsplit_once('-'))
-            .is_some_and(|(id, index)| {
-                id.len() == 36 && uuid::Uuid::parse_str(id).is_ok()
-                    && !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
-            });
+        let placeholder = item["encrypted_content"]
+            .as_str()
+            .is_some_and(super::deepseek_responses::is_reasoning_placeholder);
         if placeholder {
             item.as_object_mut().expect("reasoning item is an object").remove("encrypted_content");
         }

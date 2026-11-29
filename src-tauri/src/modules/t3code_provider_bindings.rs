@@ -19,7 +19,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use crate::models::t3code::{
-    T3CodeBindableAccountView, T3CodeProviderInstanceView, T3CodeProviderRuntimeView,
+    normalize_quota_timestamp, T3CodeBindableAccountView, T3CodeProviderInstanceView, T3CodeProviderRuntimeView,
     T3CodeProviderSwitchView, T3CodeProviderWorkspaceView, T3CodeQuotaRemaining, T3CodeQuotaWindowView,
 };
 use crate::modules::{
@@ -32,7 +32,7 @@ pub(super) mod live;
 #[path = "t3code_provider_extensions.rs"]
 pub(super) mod extensions;
 #[path = "t3code_antigravity_identity.rs"]
-mod antigravity_identity;
+pub(super) mod antigravity_identity;
 #[path = "t3code_provider_account_management.rs"]
 mod management;
 #[path = "t3code_provider_launch_paths.rs"]
@@ -133,9 +133,7 @@ fn resolve_t3_running_for_instance(resolved_t3_id: &str) -> bool {
                 .into_iter()
                 .find(|item| item.id == resolved_t3_id)
         })
-        .and_then(|profile| {
-            t3code_instance::resolve_pid(Some(Path::new(&profile.user_data_dir)), profile.last_pid)
-        })
+        .and_then(|profile| t3code_instance::resolve_managed_pid(&profile))
         .is_some()
 }
 
@@ -640,6 +638,7 @@ fn build_codex_bindable_accounts(
         auth_mode: "api_service".to_string(),
         is_api_service: true,
         workspace_id: None,
+        quota_updated_at: None,
         windows: Vec::new(),
         quota_summary_groups: None,
         provider_quota: None,
@@ -732,6 +731,7 @@ fn build_codex_bindable_accounts(
             },
             is_api_service: false,
             workspace_id: acc.account_id.clone(),
+            quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
             windows,
             quota_summary_groups: None,
             provider_quota: codex_provider_pool_quota::project(&acc, Utc::now().timestamp(), false),
@@ -794,6 +794,9 @@ fn build_antigravity_bindable_accounts() -> Vec<T3CodeBindableAccountView> {
             auth_mode: "oauth".to_string(),
             is_api_service: false,
             workspace_id: None,
+            quota_updated_at: normalize_quota_timestamp(
+                acc.usage_updated_at.or_else(|| acc.quota.as_ref().map(|quota| quota.last_updated)),
+            ),
             windows,
             quota_summary_groups: acc
                 .quota
@@ -871,6 +874,7 @@ fn build_claude_bindable_accounts() -> Vec<T3CodeBindableAccountView> {
             auth_mode: format!("{:?}", acc.auth_mode).to_ascii_lowercase(),
             is_api_service: false,
             workspace_id: None,
+            quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
             windows,
             quota_summary_groups: None,
             provider_quota: None,
@@ -1107,6 +1111,30 @@ pub(super) async fn refresh_bound_account_quota(
     }
 }
 
+fn uniquely_matched_runtime_account<'a>(
+    driver: &str,
+    runtime: Option<&T3CodeProviderRuntimeView>,
+    candidates: &'a [T3CodeBindableAccountView],
+) -> Option<&'a T3CodeBindableAccountView> {
+    let runtime = runtime?;
+    let email = runtime.account_email.as_deref()?.trim();
+    if email.is_empty() {
+        return None;
+    }
+    let mut matches = candidates.iter().filter(|account| {
+        account.driver == driver
+            && !account.is_api_service
+            && !(driver == DRIVER_CLAUDE && account.auth_mode == "apikey")
+            && account.email.trim().eq_ignore_ascii_case(email)
+            && match (&runtime.workspace_id, &account.workspace_id) {
+                (Some(runtime), Some(saved)) => runtime == saved,
+                _ => true,
+            }
+    });
+    let account = matches.next()?;
+    matches.next().is_none().then_some(account)
+}
+
 pub fn get_provider_workspace(
     t3_instance_id: Option<&str>,
 ) -> Result<T3CodeProviderWorkspaceView, String> {
@@ -1235,15 +1263,17 @@ pub fn get_provider_workspace(
                 .is_none_or(|mode| mode == "oauth-personal"))
         .then(|| read_antigravity_binding_email(&state_dir, &instance_id))
         .flatten();
+        let candidates = match driver.as_str() {
+            DRIVER_CODEX => codex_accounts.as_slice(),
+            DRIVER_ANTIGRAVITY => antigravity_accounts.as_slice(),
+            DRIVER_CLAUDE => claude_accounts.as_slice(),
+            _ => extra_accounts.get(&driver).map(Vec::as_slice).unwrap_or(&[]),
+        };
         let (bound, observed_email) = if is_builtin_default && !enabled
             && persisted.get(&instance_id).is_some_and(|item| item.unlinked)
         {
             (None, None)
         } else if extensions::is_extended_platform(&driver) {
-            let candidates = extra_accounts
-                .get(&driver)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
             extensions::detect_extended_bound_account(
                 &state_dir,
                 &instance_id,
@@ -1259,12 +1289,7 @@ pub fn get_provider_workspace(
                 antigravity_email.as_deref(),
                 config_obj,
                 &persisted,
-                match driver.as_str() {
-                    DRIVER_CODEX => &codex_accounts,
-                    DRIVER_ANTIGRAVITY => &antigravity_accounts,
-                    DRIVER_CLAUDE => &claude_accounts,
-                    _ => &[],
-                },
+                candidates,
             )
         };
 
@@ -1396,6 +1421,11 @@ pub fn get_provider_workspace(
         let model_refresh_pending = live::model_refresh_pending(&state_dir, &instance_id);
         let explicit_runtime_path = raw_instances.get(&instance_id)
             .is_some_and(|entry| launch_paths::t3_explicit_runtime_path(entry, &driver));
+        let matched_account = if bound.is_none() {
+            uniquely_matched_runtime_account(&driver, runtime.as_ref(), candidates)
+        } else {
+            None
+        };
         provider_instances.push(T3CodeProviderInstanceView {
             instance_id,
             driver,
@@ -1419,6 +1449,14 @@ pub fn get_provider_workspace(
             needs_repair,
             explicit_runtime_path,
             runtime,
+            quota_updated_at: bound
+                .as_ref()
+                .or(matched_account)
+                .and_then(|account| account.quota_updated_at),
+            matched_account_id: matched_account.map(|account| account.id.clone()),
+            matched_account_windows: matched_account
+                .map(|account| account.windows.clone())
+                .unwrap_or_default(),
             windows: bound
                 .as_ref()
                 .map(|b| b.windows.clone())
@@ -2095,10 +2133,23 @@ fn write_antigravity_account_to_t3_profile(
     instance_id: &str,
     ag_account: &crate::models::Account,
 ) -> Result<(), String> {
+    write_antigravity_acp_profile(
+        &antigravity_profile_dir(state_dir, instance_id),
+        ag_account,
+        ANTIGRAVITY_OAUTH_CLIENT_ID,
+        ANTIGRAVITY_OAUTH_CLIENT_SECRET,
+    )
+}
+
+pub(super) fn write_antigravity_acp_profile(
+    profile_dir: &Path,
+    ag_account: &crate::models::Account,
+    client_id: &str,
+    client_secret: &str,
+) -> Result<(), String> {
     if ag_account.pending_oauth || ag_account.token.refresh_token.trim().is_empty() {
         return Err("所选 Antigravity 账号尚未完成 OAuth 授权".to_string());
     }
-    let profile_dir = antigravity_profile_dir(state_dir, instance_id);
     let acp_dir = profile_dir.join("antigravity-acp");
     let tmp_dir = acp_dir.join("tmp");
     let profile_settings_path = acp_dir.join("settings.json");
@@ -2111,14 +2162,14 @@ fn write_antigravity_account_to_t3_profile(
         .as_object_mut()
         .ok_or_else(|| "Antigravity settings.json auth 格式错误".to_string())?;
     auth.insert("type".to_string(), json!("oauth-personal"));
-    for dir in [&profile_dir, &acp_dir, &tmp_dir] {
+    for dir in [profile_dir, acp_dir.as_path(), tmp_dir.as_path()] {
         fs::create_dir_all(dir).map_err(|e| format!("创建 T3 Antigravity 实例目录失败: {}", e))?;
         restrict_dir(dir);
     }
 
     let mut acp_token = json!({
-        "client_id": ANTIGRAVITY_OAUTH_CLIENT_ID,
-        "client_secret": ANTIGRAVITY_OAUTH_CLIENT_SECRET,
+        "client_id": client_id,
+        "client_secret": client_secret,
         "refresh_token": ag_account.token.refresh_token,
     });
     if let Some(project_id) = ag_account
@@ -3339,8 +3390,32 @@ mod tests {
         serde_json::from_value(json!({
             "id": id, "driver": driver, "email": email, "workspaceId": workspace,
             "authMode": "oauth", "planBadge": "PRO", "isApiService": false, "windows": [],
+            "quotaUpdatedAt": 1_790_000_000_i64,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn runtime_quota_match_requires_unique_email_and_compatible_workspace() {
+        let mut runtime: T3CodeProviderRuntimeView = serde_json::from_value(json!({
+            "instanceId": "provider", "accountEmail": "PERSON@example.test",
+            "workspaceId": "work", "modelCount": 0, "matchesGateway": false,
+        }))
+        .unwrap();
+        let accounts = [
+            oauth_account("personal", DRIVER_CODEX, "person@example.test", Some("personal")),
+            oauth_account("work", DRIVER_CODEX, "person@example.test", Some("work")),
+        ];
+        let matched = uniquely_matched_runtime_account(DRIVER_CODEX, Some(&runtime), &accounts)
+            .unwrap();
+        assert_eq!(matched.id, "work");
+        assert_eq!(matched.quota_updated_at, Some(1_790_000_000));
+        runtime.workspace_id = None;
+        assert!(uniquely_matched_runtime_account(DRIVER_CODEX, Some(&runtime), &accounts).is_none());
+
+        let mut api_key = oauth_account("key", DRIVER_CLAUDE, "person@example.test", None);
+        api_key.auth_mode = "apikey".to_owned();
+        assert!(uniquely_matched_runtime_account(DRIVER_CLAUDE, Some(&runtime), &[api_key]).is_none());
     }
 
     #[test]

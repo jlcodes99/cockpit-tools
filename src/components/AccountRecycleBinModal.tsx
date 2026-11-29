@@ -6,19 +6,21 @@ import { useTranslation } from 'react-i18next';
 import { ModalErrorMessage, useModalErrorState } from './ModalErrorMessage';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
-import * as service from '../services/codexRecycleBinService';
-import './CodexRecycleBinModal.css';
+import * as service from '../services/accountRecycleBinService';
+import { getAntigravityTierBadge } from '../utils/account';
+import './AccountRecycleBinModal.css';
 
 interface Props {
+  platform?: service.RecycleBinPlatform;
   onClose: () => void;
   onRestored: () => Promise<void>;
   maskAccountText: (value: string) => string;
 }
-type Confirmation = { kind: 'delete'; account: service.CodexRecycledAccount } | { kind: 'empty'; ids: string[] };
+type Confirmation = { kind: 'delete'; account: service.RecycledAccount } | { kind: 'empty'; ids: string[] };
 
-export function CodexRecycleBinModal({ onClose, onRestored, maskAccountText }: Props) {
+export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored, maskAccountText }: Props) {
   const { t } = useTranslation();
-  const [accounts, setAccounts] = useState<service.CodexRecycledAccount[]>([]);
+  const [accounts, setAccounts] = useState<service.RecycledAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [exported, setExported] = useState(false);
@@ -42,18 +44,18 @@ export function CodexRecycleBinModal({ onClose, onRestored, maskAccountText }: P
     setLoading(true);
     error.clear();
     try {
-      const result = await service.listCodexRecycledAccounts();
+      const result = await service.listRecycledAccounts(platform);
       if (mounted.current && sequence.current === request) setAccounts(result);
     } catch (cause) {
       if (mounted.current && sequence.current === request) error.report(
-        String(cause).includes('CODEX_RECYCLE_BIN_READ_TIMEOUT')
+        String(cause).includes('RECYCLE_BIN_READ_TIMEOUT')
           ? t('common.recycleBin.loadTimeout')
           : t('common.recycleBin.operationFailed', { error: String(cause) }),
       );
     } finally {
       if (mounted.current && sequence.current === request) setLoading(false);
     }
-  }, [error.clear, error.report, t]);
+  }, [error.clear, error.report, platform, t]);
   useEffect(() => { void reload(); }, [reload]);
 
   const execute = async (action: () => Promise<void | boolean>, removedIds: string[], restored = false) => {
@@ -84,7 +86,7 @@ export function CodexRecycleBinModal({ onClose, onRestored, maskAccountText }: P
     }
   };
   const save = async (ids: string[]) => {
-    const saved = await service.saveCodexRecycledAccounts(ids);
+    const saved = await service.saveRecycledAccounts(platform, ids);
     if (saved && mounted.current) setExported(true);
     return saved;
   };
@@ -99,63 +101,72 @@ export function CodexRecycleBinModal({ onClose, onRestored, maskAccountText }: P
     const ids = snapshot.kind === 'empty' ? snapshot.ids : [snapshot.account.id];
     void execute(async () => {
       if (exportFirst && !await save(ids)) return false;
-      if (snapshot.kind === 'empty') await service.emptyCodexRecycleBin(ids);
-      else await service.deleteCodexRecycledAccount(snapshot.account.id);
+      await service.deleteRecycledAccounts(platform, ids, snapshot.kind === 'empty');
     }, ids);
   };
-  const name = (account: service.CodexRecycledAccount) => maskAccountText(resolveCodexAccountDisplayName({ ...account, id: account.account_id }, t("common.apiKeyAccount")));
+  const name = (account: service.RecycledAccount) => maskAccountText(
+    platform === 'antigravity' ? account.email
+      : resolveCodexAccountDisplayName({ ...account, id: account.account_id }, t('common.apiKeyAccount')),
+  );
+  const plan = (account: service.RecycledAccount) => {
+    if (platform === 'antigravity') {
+      const tier = getAntigravityTierBadge({ subscription_tier: account.plan_type ?? undefined });
+      return <span className={`tier-badge ${tier.className}`} title={tier.rawTier || tier.label}>{tier.label}</span>;
+    }
+    return account.plan_type && <span className="account-recycle-bin-plan" title={account.plan_type}>{account.plan_type}</span>;
+  };
   return createPortal(
-    <div className="modal-overlay codex-recycle-bin-overlay">
-      <div ref={dialogRef} className="modal codex-recycle-bin-modal" role="dialog" aria-modal="true" aria-labelledby="codex-recycle-bin-title" aria-busy={busy || loading}>
+    <div className="modal-overlay account-recycle-bin-overlay">
+      <div ref={dialogRef} className="modal account-recycle-bin-modal" role="dialog" aria-modal="true" aria-labelledby="account-recycle-bin-title" aria-busy={busy || loading}>
         <div className="modal-header">
-          <div className="codex-recycle-bin-heading"><span className="codex-recycle-bin-icon"><Trash2 size={19} /></span><h2 id="codex-recycle-bin-title">{t('common.recycleBin.title')}</h2></div>
+          <div className="account-recycle-bin-heading"><span className="account-recycle-bin-icon"><Trash2 size={19} /></span><h2 id="account-recycle-bin-title">{t('common.recycleBin.title')}</h2></div>
           <button type="button" className="btn btn-secondary icon-only" onClick={onClose} aria-label={t('common.close')}><X size={18} /></button>
         </div>
         <div className="modal-body">
-          <p className="codex-recycle-bin-description">{t('common.recycleBin.description')}</p>
+          <p className="account-recycle-bin-description">{t(platform === 'antigravity' ? 'accounts.recycleBinDescription' : 'common.recycleBin.description')}</p>
           <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} />
-          {exported && <p className="codex-recycle-bin-notice" role="status"><CheckCircle2 size={15} />{t('common.recycleBin.exported')}</p>}
+          {exported && <p className="account-recycle-bin-notice" role="status"><CheckCircle2 size={15} />{t('common.recycleBin.exported')}</p>}
           {confirmation ? (
-            <div className="codex-recycle-bin-confirm" role="alert">
+            <div className="account-recycle-bin-confirm" role="alert">
               <ShieldAlert size={24} />
               <h3>{t('common.recycleBin.confirmTitle')}</h3>
               <p>{confirmation.kind === 'empty'
                 ? t('common.recycleBin.confirmEmpty', { count: confirmation.ids.length })
                 : t('common.recycleBin.confirmDelete', { name: name(confirmation.account) })}</p>
-              <p className="codex-recycle-bin-export-hint">{t('common.recycleBin.exportHint')}</p>
+              <p className="account-recycle-bin-export-hint">{t('common.recycleBin.exportHint')}</p>
             </div>
           ) : loading ? (
-            <p className="codex-recycle-bin-empty" role="status"><Loader2 size={18} className="spin" />{t('common.loading')}</p>
+            <p className="account-recycle-bin-empty" role="status"><Loader2 size={18} className="spin" />{t('common.loading')}</p>
           ) : accounts.length === 0 ? (
-            <div className="codex-recycle-bin-empty"><Trash2 size={30} strokeWidth={1.4} /><p>{t('common.recycleBin.empty')}</p></div>
+            <div className="account-recycle-bin-empty"><Trash2 size={30} strokeWidth={1.4} /><p>{t('common.recycleBin.empty')}</p></div>
           ) : (
             <>
-            <div className="codex-recycle-bin-toolbar">
+            <div className="account-recycle-bin-toolbar">
               <span>{t('common.recycleBin.count', { count: accounts.length })}</span>
               <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void execute(() => save(accounts.map((account) => account.id)), [])}><Download size={14} />{t('common.recycleBin.exportAll')}</button>
             </div>
-            <ul className="codex-recycle-bin-list">
+            <ul className="account-recycle-bin-list">
               {accounts.map((account) => (
-                <li key={account.id} className="codex-recycle-bin-row">
-                  <div className="codex-recycle-bin-account">
-                    <div className="codex-recycle-bin-identity"><strong>{name(account)}</strong>
-                    {account.plan_type && <span className="codex-recycle-bin-plan">{account.plan_type}</span>}</div>
+                <li key={account.id} className="account-recycle-bin-row">
+                  <div className="account-recycle-bin-account">
+                    <div className="account-recycle-bin-identity"><strong title={name(account)}>{name(account)}</strong>
+                    {plan(account)}</div>
                     <small>{t('common.recycleBin.deletedAt', { time: new Date(account.deleted_at * 1000).toLocaleString() })}</small>
                   </div>
-                  <div className="codex-recycle-bin-actions">
-                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void execute(() => service.restoreCodexRecycledAccount(account.id), [account.id], true)}><RotateCcw size={14} />{t('common.recycleBin.restore')}</button>
+                  <div className="account-recycle-bin-actions">
+                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void execute(() => service.restoreRecycledAccount(platform, account.id), [account.id], true)}><RotateCcw size={14} />{t('common.recycleBin.restore')}</button>
                     <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void execute(() => save([account.id]), [])}><Download size={14} />{t('common.recycleBin.export')}</button>
                     <button type="button" className="btn btn-danger" disabled={busy} onClick={() => requestConfirmation({ kind: 'delete', account })}><Trash2 size={14} />{t('common.recycleBin.deletePermanently')}</button>
                   </div>
                 </li>
               ))}
             </ul>
-            <p className="codex-recycle-bin-export-hint">{t('common.recycleBin.exportHint')}</p>
+            <p className="account-recycle-bin-export-hint">{t('common.recycleBin.exportHint')}</p>
             </>
           )}
         </div>
         <div className="modal-footer">
-          {busy && <span className="codex-recycle-bin-progress" role="status"><Loader2 size={14} className="spin" />{t('common.processing')}</span>}
+          {busy && <span className="account-recycle-bin-progress" role="status"><Loader2 size={14} className="spin" />{t('common.processing')}</span>}
           {confirmation ? <>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { error.clear(); setExported(false); setConfirmation(null); }}>{t('common.cancel')}</button>
             <button type="button" className="btn btn-danger" disabled={busy} onClick={() => confirm()}>{t(confirmation.kind === 'empty' ? 'common.recycleBin.emptyBin' : 'common.recycleBin.deletePermanently')}</button>

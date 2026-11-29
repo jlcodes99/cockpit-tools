@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "Synchronizovat samostatné ACP / doplněk IDE",
+    "standaloneAcpReconnect": "Znovu připojte samostatné ACP, aby nové relace používaly tento účet.",
+    "standaloneAcpFailed": "Účet se přepnul, ale synchronizace ACP selhala. {{error}}",
+    "standaloneAcpReauthorize": "Znovu autorizujte tento účet Google s oprávněními pro ACP.",
+    "standaloneAcpAccountChanged": "Aktivní účet se změnil. Vyberte znovu účet k synchronizaci.",
+    "standaloneAcpRelativeHome": "Nastavte GEMINI_HOME na absolutní cestu.",
     "desktopLanguage": "Jazyk rozhraní aplikace",
     "desktopLanguageEnglish": "Angličtina",
     "desktopLayout": "Rozložení",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "Výchozí",
     "desktopPermissionAuto": "Automaticky",
     "desktopPermissionTurbo": "Plně automaticky",
+    "desktopQuotaCapsule": "Ukazatel kvóty",
+    "restoreDesktopDefaults": "Obnovit výchozí nastavení klienta",
     "desktopSettingsHint": "Rozložení a místní oprávnění se použijí při spuštění Antigravity z Cockpit Tools.",
     "desktopLanguageChinese": "Zjednodušená čínština",
     "initializeTitle": "Antigravity IDE vyžaduje inicializaci",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "Odeslání tohoto velkého požadavku ({{size}}) do {{target}} vypršelo před obdržením odpovědi. Příliš velká historie nebo obrázky mohly překročit limit odesílání nebo upstreamu; zkomprimujte konverzaci nebo začněte novou a zkuste to znovu."
     },
     "codexUsage": {
+      "fiveHourRemaining": "Zbývá za 5 h",
+      "weeklyRemaining": "Zbývá za týden",
+      "sonnetWeeklyRemaining": "Sonnet: zbývá za týden",
+      "updatedAt": "Aktualizováno {{time}}",
+      "justNow": "Právě teď",
+      "resetsSoon": "Brzy se obnoví",
+      "apiServiceStopped": "Služba Codex API neběží",
+      "apiServiceSyncPending": "Čeká se na synchronizaci Codex API",
       "responseSpeed": "Rychlost odpovědi",
       "overallSpeedWithThinking": "Rychlost včetně uvažování",
       "streamingSpeed": "Rychlost streamování",
@@ -388,6 +404,18 @@
     "to": "do",
     "dragSortHint": "Přetažením úchytu vlevo změňte pořadí. Po uvolnění se automaticky uloží.",
     "dragSortFilteredHint": "Pro změnu pořadí vymažte vyhledávání.",
+    "recycleJob": {
+      "running": "Maže se",
+      "paused": "Pozastaveno",
+      "failed": "Částečné selhání",
+      "completed": "Mazání dokončeno",
+      "retryFailed": "Opakovat chyby",
+      "pause": "Pozastavit",
+      "resume": "Pokračovat",
+      "clear": "Vyčistit",
+      "summary": "Zpracováno {{completed}} / {{total}}, selhalo {{failed}}",
+      "actionFailed": "Akce hromadného mazání selhala: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "Čas pro načtení koše vypršel. Obnovte zobrazení a zkuste to znovu.",
       "refreshFailed": "Účet byl obnoven, ale seznam se nepodařilo aktualizovat. Načtěte seznam účtů znovu.",
@@ -1449,6 +1477,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "Sloučí místní relace a stav obnovení mezi účty CodeBuddy v tomto zařízení. Obsah se čte a zapisuje pouze místně a nikam se neodesílá.",
       "workbuddyShareSessionsOnSwitch": "Sdílet místní relace při přepnutí",
       "workbuddyShareSessionsOnSwitchDesc": "Sloučí místní relace a stav obnovení mezi účty WorkBuddy v tomto zařízení. Obsah se čte a zapisuje pouze místně a nikam se neodesílá.",
+      "workbuddyAiSettingsTitle": "Nastavení WorkBuddy AI",
+      "workbuddyAiShareSessionsOnSwitch": "Sdílet místní konverzace při změně účtu",
+      "workbuddyAiShareSessionsOnSwitchDesc": "Aktualizuje databázi konverzací WorkBuddy AI a jejich připnutí v tomto zařízení. Obsah konverzací se nikam neodesílá.",
       "codebuddyAppPath": "Spouštěcí cesta CodeBuddy",
       "codebuddyAppPathDesc": "Pro výchozí cestu ponechte prázdné",
       "codebuddyAppPathPlaceholder": "Výchozí cesta",
@@ -1643,7 +1674,7 @@
       "codexPreserveExternalBridgeDesc": "Při změně účtu OAuth zachová most Codex Web GPT ověřený místními záznamy integrace. Ve výchozím stavu vypnuto.",
       "codexEnhancements": {
         "quotaCompat": "Limity ve smíšeném režimu",
-        "quotaCompatDesc": "Instance služby API zobrazují klientovi dostupnou kvótu pro místní kontroly. Skutečné využití u poskytovatele ani limity obrázků se nemění. Tento přepínač platí jen pro ostatní kombinace OAuth a externího API.",
+        "quotaCompatDesc": "Odesílání textu je dostupné ve službě API i v instancích s klíčem API propojeným s OAuth, které přepnul Cockpit. Limity poskytovatele a obrázků nadále platí. Přepínač platí pro ručně nastavené kombinace OAuth a externího API.",
         "configFailed": "Nepodařilo se načíst nebo uložit nastavení: {{error}}",
         "nativePredictions": "Nativní návrhy dalšího kroku (Tab)",
         "nativePredictionsDesc": "Ve výchozím nastavení je zapnuto. Návrhy používají poskytovatele API a model z aktuální konverzace a zvyšují spotřebu API. Po změně nastavení restartujte dotčené instance Codexu a nechte Cockpit Tools spuštěné."
@@ -1781,6 +1812,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "Ostatní"
@@ -2048,6 +2080,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "Smazané účty zůstávají uložené místně a lze je obnovit nebo exportovat. Obnovení automaticky nepřepne aktivní účet ani nespustí klienta.",
+    "autoSwitch": {
+      "notificationTitle": "Účet Antigravity byl automaticky přepnut",
+      "notificationBody": "Účet se automaticky přepnul z {{from}} (zbývá {{fromQuota}}) na {{to}} (zbývá {{toQuota}}). Probíhající konverzace zůstávají u původního účtu. Změna se projeví po zahájení nové konverzace nebo restartu aplikace."
+    },
     "title": "Správa účtů",
     "subtitle": "Spravujte svůj seznam účtů Antigravity IDE.",
     "total": "Počet účtů: {{count}}",
@@ -2536,6 +2573,12 @@
     "historyClear": "Vymazat historii",
     "historyPromptLabel": "Výzva: {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "Pro použití ACP nainstalujte nebo aktualizujte Antigravity CLI.",
+      "acpAuthRequired": "Znovu autorizujte tento účet Antigravity pro ACP.",
+      "acpTimeout": "Vypršel časový limit probuzení přes ACP.",
+      "acpInteractive": "ACP při probuzení požádal o nástroj nebo vstup uživatele.",
+      "acpProcessFailed": "Antigravity CLI nedokázal dokončit požadavek ACP.",
+      "acpModelUnavailable": "Model není dostupný přes ACP: {{model}}.",
       "officialLanguageServerUnavailable": "Jazykový server pro probuzení nebyl nalezen. Nainstalujte desktopovou aplikaci Antigravity nebo verzi IDE, která jazykový server obsahuje. Zkontrolované složky: {{path}}.",
       "verificationRequiredTitle": "Vyžadováno ověření",
       "quotaTitle": "Limit kvóty",
@@ -2647,6 +2690,8 @@
       "modeQuotaReset": "🔄 Reset kvóty",
       "transportMode": "Způsob probuzení",
       "transportLanguageServer": "Jazykový server",
+      "transportAcp": "ACP přes CLI",
+      "acpTokenLimit": "ACP používá limit výstupu nástroje CLI.",
       "transportClientless": "Probuzení bez klienta",
       "modelSelect": "Výběr modelu",
       "modelHint": "V rámci stejné skupiny kvót vyberte jeden model. Více modelů se spouští postupně.",
@@ -2761,6 +2806,23 @@
     "other_group": "Ostatní modely"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "Čeká se na původní konverzaci…",
+      "started": "V původní konverzaci začalo nové kolo.",
+      "submitted": "Požadavek byl odeslán. Nové kolo zatím není potvrzené.",
+      "uncertain": "Doručení nelze potvrdit. Požadavek se znovu neodešle.",
+      "notReady": "Původní konverzace není připravena. Můžete to zkusit znovu.",
+      "missingThread": "Konverzaci k obnovení se nepodařilo najít.",
+      "missingAnchor": "Před přepnutím se nepodařilo ověřit konverzaci nebo její poslední kolo.",
+      "unavailableThread": "Tato instance nemohla otevřít původní konverzaci.",
+      "busy": "V původní konverzaci již probíhá práce.",
+      "approval": "Původní konverzace čeká na schválení nebo vstup.",
+      "changed": "Je tu novější kolo. Pokračování bylo přeskočeno.",
+      "rejected": "Codex odmítl požadavek na pokračování.",
+      "deduplicated": "Tento požadavek byl již vyřízen.",
+      "unavailable": "Nepodařilo se připojit ke konverzaci nebo ověřit pokračování.",
+      "retry": "Zkusit pokračovat znovu"
+    },
     "subagentDefaults": {
       "title": "Výchozí nastavení podagentů",
       "description": "Platí pro nové podagenty. Hodnoty vybrané při spuštění mají přednost. Prázdné pole použije výchozí hodnotu Codexu."
@@ -2794,9 +2856,6 @@
       "orSeparator": " nebo "
     },
     "overload": {
-      "setting": "Opakovat při přetížení",
-      "settingHint": "Platí pro nové požadavky místní služby API Codex. Požadavky, které lze bezpečně opakovat, počkají na dostupnost modelu.",
-      "retrying": "Model je vytížený, opakuji pokus ({{count}})",
       "count": "Přetížení: {{count}}",
       "countHint": "Počítá pokusy u poskytovatele včetně automatických opakování. Historie se uchovává až 7 dní.",
       "history": "Historie přetížení",
@@ -2984,7 +3043,7 @@
         "inheritHint": "Oficiální modely si zachovají svá pole schopností; vlastní modely použijí obecnou šablonu. Viditelné modely můžete přidávat nebo mazat.",
         "validation": {
           "required": "Ponechte alespoň jeden model.",
-          "modelId": "ID modelu smí obsahovat pouze písmena, číslice, tečky, pomlčky, podtržítka, lomítka a dvojtečky.",
+          "modelId": "ID modelu smí obsahovat pouze písmena, číslice, tečky, pomlčky, podtržítka, lomítka, dvojtečky, @ a +.",
           "displayName": "Zadejte zobrazovaný název o délce nejvýše 100 znaků.",
           "duplicate": "ID modelů musí být jedinečná.",
           "reasoningEffort": "Neplatná úroveň uvažování.",
@@ -3201,7 +3260,10 @@
         "title": "Vyberte režim přihlášení v prohlížeči",
         "warning": "Přihlášení mimo anonymní režim může způsobit, že OpenAI odhlásí dříve přihlášené účty. Doporučujeme anonymní režim.",
         "normal": "Běžný režim",
-        "incognito": "Anonymní režim"
+        "incognito": "Anonymní režim",
+        "unavailable": "Nebyl nalezen prohlížeč s anonymním režimem.",
+        "sessionInvalid": "Platnost přihlašovacího odkazu vypršela. Obnovte jej a zkuste to znovu.",
+        "launchFailed": "Prohlížeč se nepodařilo otevřít. Zkuste to znovu."
       }
     },
     "token": {
@@ -5227,6 +5289,8 @@
         "pricingStandard": "Běžný",
         "pricingStandardLong": "Standard (dlouhý)",
         "pricingPriority": "Priorita",
+        "pricingLongSpeed": "Sazby dlouhého kontextu pro Fast a Ultrafast",
+        "pricingLongSpeedHint": "USD za milion tokenů nad nastavenou hranicí. Prázdná sazba se vypočte automaticky.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "Vstup standard (dlouhý)",
         "pricingStandardLongCache": "Cache vstup standard (dlouhý)",
@@ -5319,7 +5383,11 @@
         "disableCooling": "Vypnout cooldown",
         "saveOptions": "Uložit volby",
         "accountQuotaFloor": "Minimální zbývající kvóta",
-        "accountQuotaFloorHint": "Jakmile zbývající kvóta v některém období klesne na tuto hodnotu, účet přestane přijímat nové požadavky. Prázdné pole nastavení vypne.",
+        "accountQuotaFloorHint": "Každé okno má vlastní hranici. Účet přestane přijímat nové požadavky, jakmile některé aktivní okno dosáhne hranice. Chcete-li rezervu vypnout, nechte pole prázdné.",
+        "memberSpeed": "Rychlost člena",
+        "memberSpeedInherit": "Zdědit výchozí",
+        "memberSpeedHint": "Zvolená rychlost má na místní trase OAuth přednost před rychlostí klienta. Zděděná volba zachová výchozí pravidla klienta a služby.",
+        "memberSpeedSaveFailed": "Rychlost člena se nepodařilo uložit.",
         "accountQuotaFloorInvalid": "Zadejte celé procento od 1 do 100.",
         "accountQuotaFloorSaveFailed": "Minimální kvótu se nepodařilo uložit.",
         "immediateSseResponse": "Okamžitá SSE 200",
@@ -5373,6 +5441,7 @@
         "serviceTierValue": "Úroveň {{tier}}",
         "requestedTier": "Požadavek: {{tier}}",
         "responseTier": "Odpověď: {{tier}}",
+        "billingTier": "Úroveň odhadu: {{tier}}",
         "legacyTier": "Staré: {{tier}}",
         "serviceTierHint": "Požadovaná úroveň je service_tier odeslaný serveru, nikoli potvrzení skutečné úrovně zpracování. U Codex OAuth odpověď default neprokazuje snížení rychlého režimu. Automaticky znamená, že nebyla požadována konkrétní úroveň (pole bylo vynecháno nebo nastaveno na auto).",
         "legacyTierHint": "Tento starý záznam směšuje úrovně požadavku a odpovědi. Jejich zdroj a skutečná úroveň zpracování nejsou známy.",
@@ -5606,19 +5675,9 @@
     },
     "batchDelete": {
       "title": "Hromadné mazání Codex",
-      "running": "Maže se",
-      "paused": "Pozastaveno",
-      "failed": "Částečné selhání",
-      "completed": "Mazání dokončeno",
       "preparing": "Příprava úlohy mazání...",
-      "retryFailed": "Opakovat chyby",
-      "pause": "Pozastavit",
-      "resume": "Pokračovat",
-      "clear": "Vyčistit",
-      "summary": "Zpracováno {{completed}} / {{total}}, selhalo {{failed}}",
       "started": "Spuštěno mazání {{count}} účtů Codex",
-      "pollFailed": "Nelze obnovit průběh hromadného mazání: {{error}}",
-      "actionFailed": "Akce hromadného mazání selhala: {{error}}"
+      "pollFailed": "Nelze obnovit průběh hromadného mazání: {{error}}"
     },
     "filters": {
       "allPlans": "Všechny ({{count}})",

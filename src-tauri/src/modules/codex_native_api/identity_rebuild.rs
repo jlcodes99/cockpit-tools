@@ -635,13 +635,46 @@ pub(super) fn merge_checkpoint(previous: Vec<Value>, incoming: &[Value]) -> Opti
         return Some(incoming.to_vec());
     }
     // Incremental input may only finish pending tools or append a fresh user turn.
-    // An assistant/tool-call prefix could be truncated full history, not a delta.
+    // Assistant/reasoning/tool-call items could be truncated or diverged full history, not a delta.
     if incoming.iter().any(|item| {
         item.get("role").and_then(Value::as_str) == Some("assistant")
             || matches!(
                 item.get("type").and_then(Value::as_str),
-                Some("function_call")
+                Some(
+                    "function_call"
+                        | "custom_tool_call"
+                        | "local_shell_call"
+                        | "reasoning"
+                        | "compaction"
+                        | "web_search_call"
+                        | "tool_search_call"
+                        | "mcp_call"
+                        | "computer_call"
+                        | "image_generation_call"
+                        | "code_interpreter_call"
+                )
             )
+    }) {
+        return None;
+    }
+    // Never concatenate a tool output whose call_id already has an output in the checkpoint.
+    let existing_outputs: HashSet<(&str, &str)> = previous
+        .iter()
+        .filter_map(|item| {
+            let kind = item.get("type").and_then(Value::as_str)?;
+            if !matches!(kind, "function_call_output" | "custom_tool_call_output") {
+                return None;
+            }
+            let call_id = item.get("call_id").and_then(Value::as_str)?;
+            Some((kind, call_id))
+        })
+        .collect();
+    if incoming.iter().any(|item| {
+        item.get("type")
+            .and_then(Value::as_str)
+            .filter(|kind| matches!(*kind, "function_call_output" | "custom_tool_call_output"))
+            .zip(item.get("call_id").and_then(Value::as_str))
+            .is_some_and(|pair| existing_outputs.contains(&pair))
     }) {
         return None;
     }

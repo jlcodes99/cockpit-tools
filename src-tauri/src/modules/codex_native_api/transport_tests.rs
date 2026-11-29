@@ -166,7 +166,7 @@ async fn shutdown(
 }
 
 #[tokio::test]
-async fn mixed_provider_responses_do_not_replay_ambiguous_dispatch() {
+async fn mixed_and_direct_provider_responses_recover_before_output() {
     for before_headers in [true, false] {
         for mixed in [true, false] {
             let posts = Arc::new(AtomicUsize::new(0));
@@ -213,18 +213,8 @@ async fn mixed_provider_responses_do_not_replay_ambiguous_dispatch() {
                 .text()
                 .await
                 .unwrap();
-            assert_eq!(posts.load(Ordering::SeqCst), if mixed { 1 } else { 2 }, "{text}");
-            assert_eq!(text.contains("response.completed"), !mixed, "{text}");
-            if mixed {
-                assert!(
-                    text.contains(if before_headers {
-                        "upstream_connect_timeout"
-                    } else {
-                        "incomplete_upstream_stream"
-                    }),
-                    "{text}"
-                );
-            }
+            assert_eq!(posts.load(Ordering::SeqCst), 2, "{text}");
+            assert!(text.contains("response.completed"), "{text}");
             shutdown(handle, task, path).await;
         }
     }

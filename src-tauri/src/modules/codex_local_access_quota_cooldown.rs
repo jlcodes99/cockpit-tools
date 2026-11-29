@@ -117,15 +117,28 @@ fn quota_has_usable_credits(quota: &CodexQuota) -> bool {
 }
 
 fn account_quota_cooldown(account: &CodexAccount, now: i64) -> Option<AccountQuotaCooldown> {
-    account_quota_cooldown_at_floor(account, now, 0)
+    account_quota_cooldown_at_floors(account, now, CodexLocalAccessQuotaFloors {
+        hourly_percent: Some(0), weekly_percent: Some(0),
+    })
 }
 
 fn prune_account_quota_floors(collection: &mut CodexLocalAccessCollection) -> bool {
     let len = collection.account_quota_floors.len();
-    collection.account_quota_floors.retain(|id, floor| {
-        collection.account_ids.contains(id) && (1..=100).contains(floor)
+    let mut changed = false;
+    collection.account_quota_floors.retain(|id, floors| {
+        let previous = *floors;
+        floors.hourly_percent = floors.hourly_percent.filter(|floor| (1..=100).contains(floor));
+        floors.weekly_percent = floors.weekly_percent.filter(|floor| (1..=100).contains(floor));
+        changed |= previous != *floors;
+        collection.account_ids.contains(id) && !floors.is_empty()
     });
-    len != collection.account_quota_floors.len()
+    changed || len != collection.account_quota_floors.len()
+}
+
+fn prune_account_speeds(collection: &mut CodexLocalAccessCollection) -> bool {
+    let len = collection.account_speeds.len();
+    collection.account_speeds.retain(|id, _| collection.account_ids.contains(id));
+    len != collection.account_speeds.len()
 }
 
 fn prune_account_concurrency_limits(collection: &mut CodexLocalAccessCollection) -> bool {
@@ -190,7 +203,7 @@ fn persist_account_concurrency_limit(
 fn persist_account_quota_floor(
     path: &Path,
     account_id: &str,
-    minimum_remaining_percent: Option<i32>,
+    floors: CodexLocalAccessQuotaFloors,
 ) -> Result<CodexLocalAccessCollection, String> {
     let mut published = None;
     update_string_atomic(path, |current| {
@@ -198,14 +211,14 @@ fn persist_account_quota_floor(
             current.ok_or("本地接入集合尚未创建")?,
         ).map_err(|error| error.to_string())?;
         if !collection.account_ids.iter().any(|id| id == account_id)
-            || (minimum_remaining_percent.is_some() && collection.official_account_bindings.contains_key(account_id))
+            || (!floors.is_empty() && collection.official_account_bindings.contains_key(account_id))
         {
             return Err("CODEX_LOCAL_ACCESS_QUOTA_FLOOR_ACCOUNT_UNAVAILABLE".into());
         }
-        if let Some(floor) = minimum_remaining_percent {
-            collection.account_quota_floors.insert(account_id.to_owned(), floor);
-        } else {
+        if floors.is_empty() {
             collection.account_quota_floors.remove(account_id);
+        } else {
+            collection.account_quota_floors.insert(account_id.to_owned(), floors);
         }
         collection.updated_at = collection.updated_at.max(now_ms());
         let content = serde_json::to_string_pretty(&collection).map_err(|error| error.to_string())?;
@@ -215,12 +228,38 @@ fn persist_account_quota_floor(
     published.ok_or_else(|| "CODEX_LOCAL_ACCESS_QUOTA_FLOOR_STORAGE".into())
 }
 
-fn configured_pool_quota_floor(
+fn persist_account_speed(
+    path: &Path,
+    account_id: &str,
+    speed: Option<CodexAppSpeed>,
+) -> Result<CodexLocalAccessCollection, String> {
+    let mut published = None;
+    update_string_atomic(path, |current| {
+        let mut collection: CodexLocalAccessCollection = serde_json::from_str(
+            current.ok_or("本地接入集合尚未创建")?,
+        ).map_err(|error| error.to_string())?;
+        if !collection.account_ids.iter().any(|id| id == account_id) {
+            return Err("CODEX_LOCAL_ACCESS_MEMBER_SPEED_ACCOUNT_UNAVAILABLE".into());
+        }
+        if let Some(speed) = speed {
+            collection.account_speeds.insert(account_id.to_owned(), speed);
+        } else {
+            collection.account_speeds.remove(account_id);
+        }
+        collection.updated_at = collection.updated_at.max(now_ms());
+        let content = serde_json::to_string_pretty(&collection).map_err(|error| error.to_string())?;
+        published = Some(collection);
+        Ok(content)
+    })?;
+    published.ok_or_else(|| "CODEX_LOCAL_ACCESS_MEMBER_SPEED_STORAGE".into())
+}
+
+fn configured_pool_quota_floors(
     collection: &CodexLocalAccessCollection,
     account: &CodexAccount,
-) -> Option<i32> {
+) -> Option<CodexLocalAccessQuotaFloors> {
     collection.account_quota_floors.get(&account.id).copied()
-        .filter(|floor| (1..=100).contains(floor))
+        .filter(|floors| !floors.is_empty())
         .filter(|_| !account.is_api_key_auth() && !account.is_agent_identity_auth() && !account.is_web_session_auth()
             && !collection.official_account_bindings.contains_key(&account.id))
 }
@@ -230,36 +269,35 @@ fn pool_account_quota_cooldown(
     account: &CodexAccount,
     now: i64,
 ) -> Option<AccountQuotaCooldown> {
-    if let Some(floor) = configured_pool_quota_floor(collection, account) {
-        account_quota_cooldown_at_floor(account, now, floor)
-    } else {
-        account_quota_cooldown(account, now)
-    }
+    let floors = configured_pool_quota_floors(collection, account).unwrap_or_default();
+    account_quota_cooldown_at_floors(account, now, CodexLocalAccessQuotaFloors {
+        hourly_percent: floors.hourly_percent.or(Some(0)),
+        weekly_percent: floors.weekly_percent.or(Some(0)),
+    })
 }
 
-fn account_quota_cooldown_at_floor(account: &CodexAccount, now: i64, floor: i32) -> Option<AccountQuotaCooldown> {
+fn account_quota_cooldown_at_floors(
+    account: &CodexAccount, now: i64, floors: CodexLocalAccessQuotaFloors,
+) -> Option<AccountQuotaCooldown> {
     if account.is_api_key_auth() {
         return None;
     }
     let quota = account.quota.as_ref()?;
     let updated_at_ms = account.usage_updated_at.unwrap_or_default().saturating_mul(1000);
-    if floor == 0 && quota_has_usable_credits(quota) {
-        return Some(AccountQuotaCooldown {
-            exhausted: false,
-            reset_at_ms: None,
-            updated_at_ms,
-        });
-    }
+    let can_use_credits = quota_has_usable_credits(quota);
     let has_presence_flags =
         quota.hourly_window_present.is_some() || quota.weekly_window_present.is_some();
     let windows = [
-        (quota.hourly_percentage, quota.hourly_window_present, quota.hourly_reset_time),
-        (quota.weekly_percentage, quota.weekly_window_present, quota.weekly_reset_time),
+        (quota.hourly_percentage, quota.hourly_window_present, quota.hourly_reset_time, floors.hourly_percent),
+        (quota.weekly_percentage, quota.weekly_window_present, quota.weekly_reset_time, floors.weekly_percent),
     ];
     let mut exhausted = false;
     let mut reset_at_ms = Some(0_i64);
-    for (remaining, present, reset_at) in windows {
-        if !(0..=floor).contains(&remaining) || (has_presence_flags && present != Some(true)) {
+    for (remaining, present, reset_at, floor) in windows {
+        let Some(floor) = floor else { continue; };
+        if (floor == 0 && can_use_credits)
+            || !(0..=floor).contains(&remaining)
+            || (has_presence_flags && present != Some(true)) {
             continue;
         }
         let reset = reset_at.filter(|value| *value > 0).map(|value| value.saturating_mul(1000));

@@ -59,8 +59,12 @@ fn wire_stream(failed: bool) -> String {
         json!({"type":"response.metadata","moderation_marker":true}),
         json!({"type":"response.created","sequence_number":7,"response":{"id":"resp_wire","created_at":123,"model":"m"}}),
     ];
-    events.push(if failed { json!({"type":"response.failed","sequence_number":8,"response":{"status":"failed","error":{"code":"server_error","message":"test failure"}}}) }
-        else {json!({"type":"response.completed","sequence_number":8,"response":{"id":"resp_wire","status":"completed","output":[]}})});
+    if failed {
+        events.push(json!({"type":"response.output_text.delta","sequence_number":8,"item_id":"msg_fixture","output_index":0,"content_index":0,"delta":"partial output"}));
+        events.push(json!({"type":"response.failed","sequence_number":9,"response":{"status":"failed","error":{"code":"server_error","message":"test failure"}}}));
+    } else {
+        events.push(json!({"type":"response.completed","sequence_number":8,"response":{"id":"resp_wire","status":"completed","output":[]}}));
+    }
     events
         .into_iter()
         .map(|event| {
@@ -110,7 +114,7 @@ async fn responses_public_wire_filters_private_events_and_completes_failure_obje
             let last = events.last().unwrap();
             if !failed || codex {
                 assert_eq!(last["response"]["created_at"], 123, "{text}");
-                assert_eq!(last["sequence_number"], 8);
+                assert_eq!(last["sequence_number"], if failed { 9 } else { 8 });
             }
             if failed && codex {
                 assert_eq!(last["response"]["id"], "resp_wire");
@@ -347,11 +351,20 @@ async fn opening_and_idle_disconnects_keep_client_socket_without_replaying_turns
         if idle {
             assert_eq!(ws_json(&mut socket).await["type"], "response.completed");
             release.notify_one();
+            // An idle upstream close must not push an unsolicited 502 error that
+            // would poison Codex's persistent socket and force HTTP fallback.
+            assert!(
+                tokio::time::timeout(Duration::from_millis(80), socket.next())
+                    .await
+                    .is_err(),
+                "idle upstream close should stay silent until the next turn"
+            );
+        } else {
+            assert_eq!(
+                ws_json(&mut socket).await["error"]["code"],
+                "upstream_websocket_lost"
+            );
         }
-        assert_eq!(
-            ws_json(&mut socket).await["error"]["code"],
-            "upstream_websocket_lost"
-        );
         assert_eq!(count.load(Ordering::SeqCst), 1);
         socket
             .send(ClientMessage::Text(create.to_string().into()))
@@ -359,6 +372,150 @@ async fn opening_and_idle_disconnects_keep_client_socket_without_replaying_turns
             .unwrap();
         assert_eq!(ws_json(&mut socket).await["response"]["id"], "reconnected");
         assert_eq!(count.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            host.selections
+                .lock()
+                .unwrap()
+                .last()
+                .unwrap()
+                .preferred_account_id
+                .as_deref(),
+            Some("account-a")
+        );
+        socket.close(None).await.unwrap();
+        handle.shutdown(Duration::from_secs(2)).await.unwrap();
+        task.abort();
+        let _ = std::fs::remove_dir_all(path);
+    }
+}
+
+#[tokio::test]
+async fn idle_and_stale_reused_disconnects_transparently_reconnect_incremental_turns() {
+    use std::sync::atomic::AtomicUsize;
+    for stale_on_send in [false, true] {
+        let connections = Arc::new(AtomicUsize::new(0));
+        let requests = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let release = Arc::new(tokio::sync::Notify::new());
+        let app = Router::new().route("/v1/responses", get({
+            let connections = connections.clone();
+            let requests = requests.clone();
+            let release = release.clone();
+            move |ws: WebSocketUpgrade| {
+                let index = connections.fetch_add(1, Ordering::SeqCst);
+                let requests = requests.clone();
+                let release = release.clone();
+                async move {
+                    ws.on_upgrade(move |mut socket| async move {
+                        let Some(Ok(Message::Text(first))) = socket.recv().await else { return; };
+                        requests.lock().unwrap().push(serde_json::from_str(&first).unwrap());
+                        if index == 0 {
+                            socket
+                                .send(Message::Text(
+                                    json!({
+                                        "type": "response.completed",
+                                        "response": {
+                                            "id": "turn-1",
+                                            "status": "completed",
+                                            "output": [{
+                                                "type": "message",
+                                                "role": "assistant",
+                                                "status": "completed",
+                                                "content": [{"type": "output_text", "text": "answer-1"}]
+                                            }]
+                                        }
+                                    })
+                                    .to_string()
+                                    .into(),
+                                ))
+                                .await
+                                .unwrap();
+                            if stale_on_send {
+                                // Simulate a stale reused socket that drops right as turn 2 arrives
+                                // without emitting any response event.
+                                let _ = socket.recv().await;
+                            } else {
+                                release.notified().await;
+                            }
+                        } else {
+                            socket
+                                .send(Message::Text(
+                                    json!({
+                                        "type": "response.completed",
+                                        "response": {
+                                            "id": "turn-2-reconnected",
+                                            "status": "completed",
+                                            "output": []
+                                        }
+                                    })
+                                    .to_string()
+                                    .into(),
+                                ))
+                                .await
+                                .unwrap();
+                            let _ = socket.recv().await;
+                        }
+                    })
+                }
+            }
+        }));
+        let (addr, task) = mock(app).await;
+        let (mut handle, host, path) = native(addr, false, false, Options::default()).await;
+        let mut request = format!("ws://{}/v1/responses", handle.addr)
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("authorization", "Bearer local-test-key".parse().unwrap());
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        socket
+            .send(ClientMessage::Text(
+                json!({
+                    "type": "response.create",
+                    "model": "test-model",
+                    "input": [{"type": "message", "role": "user", "content": "turn-1-input"}]
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(ws_json(&mut socket).await["response"]["id"], "turn-1");
+        if !stale_on_send {
+            release.notify_one();
+            assert!(
+                tokio::time::timeout(Duration::from_millis(80), socket.next())
+                    .await
+                    .is_err(),
+                "idle close must not emit an unsolicited error frame"
+            );
+        }
+        socket
+            .send(ClientMessage::Text(
+                json!({
+                    "type": "response.create",
+                    "model": "test-model",
+                    "previous_response_id": "turn-1",
+                    "input": [{"type": "message", "role": "user", "content": "turn-2-delta"}]
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        let reply = ws_json(&mut socket).await;
+        assert_eq!(reply["type"], "response.completed", "{reply}");
+        assert_eq!(reply["response"]["id"], "turn-2-reconnected");
+        assert_eq!(connections.load(Ordering::SeqCst), 2);
+        let captured = requests.lock().unwrap().clone();
+        let reconnected = captured.last().unwrap();
+        assert!(
+            reconnected.get("previous_response_id").is_none(),
+            "fresh upstream WS must receive expanded history: {reconnected}"
+        );
+        assert_eq!(reconnected["input"].as_array().unwrap().len(), 3);
+        assert_eq!(reconnected["input"][0]["content"], "turn-1-input");
+        assert_eq!(reconnected["input"][1]["role"], "assistant");
+        assert_eq!(reconnected["input"][2]["content"], "turn-2-delta");
         assert_eq!(
             host.selections
                 .lock()

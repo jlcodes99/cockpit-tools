@@ -1,6 +1,7 @@
 //! One logical request keeps the same owner, body and finite retry budget.
 use super::super::super::{overload as capacity, server::Handle};
 use super::*;
+use axum::response::IntoResponse;
 use futures_util::StreamExt;
 
 struct SingleHost {
@@ -11,6 +12,7 @@ struct SingleHost {
     alternates_after_refresh: bool,
     chatgpt_plan: bool,
     chatgpt: bool,
+    wire_api: WireApi,
     refreshes: AtomicUsize,
     rejected: tokio::sync::Notify,
     overload_attempts: Mutex<Vec<(String, u32)>>,
@@ -69,6 +71,7 @@ impl Host for SingleHost {
             } else if self.chatgpt {
                 route.chatgpt = true;
             }
+            route.wire_api = self.wire_api;
             Ok(route)
         })
     }
@@ -124,6 +127,8 @@ struct Scenario {
     alternates_after_refresh: bool,
     chatgpt_plan: bool,
     chatgpt: bool,
+    wire_api: WireApi,
+    retry_max_delay: Option<Duration>,
 }
 impl Default for Scenario {
     fn default() -> Self {
@@ -144,6 +149,8 @@ impl Default for Scenario {
             alternates_after_refresh: false,
             chatgpt_plan: false,
             chatgpt: false,
+            wire_api: WireApi::Responses,
+            retry_max_delay: None,
         }
     }
 }
@@ -164,6 +171,7 @@ async fn fixture(
                 continuous_overload_retry: case.continuous,
                 credential_retries: 0,
                 total_timeout: case.total_timeout,
+                retry_max_delay: case.retry_max_delay.unwrap_or_else(|| ExecutionPolicy::default().retry_max_delay),
                 ..Default::default()
             },
             failing: 0,
@@ -182,6 +190,7 @@ async fn fixture(
         alternates_after_refresh: case.alternates_after_refresh,
         chatgpt_plan: case.chatgpt_plan,
         chatgpt: case.chatgpt,
+        wire_api: case.wire_api,
         refreshes: AtomicUsize::new(0),
         rejected: tokio::sync::Notify::new(),
         overload_attempts: Mutex::new(Vec::new()),
@@ -205,8 +214,24 @@ async fn fixture(
                 let prefix = if attempt > 0 { retry_prefix.unwrap_or(prefix) } else { prefix };
                 h.inner.requests.lock().unwrap().push((index, headers, body));
                 if index == 0 && attempt < case.failures && case.http_status != 200 {
-                    return Response::builder().status(case.http_status).header("content-type", "application/json")
-                        .body(Body::from(failure.to_string())).unwrap();
+                    let (content_type, body) = match &failure {
+                        Value::String(text) => ("text/html", text.clone()),
+                        Value::Null => ("text/plain", String::new()),
+                        _ => ("application/json", failure.to_string()),
+                    };
+                    return Response::builder().status(case.http_status).header("content-type", content_type)
+                        .body(Body::from(body)).unwrap();
+                }
+                if case.wire_api != WireApi::Responses {
+                    let body = match case.wire_api {
+                        WireApi::Chat => json!({"id":"chat_fixture","object":"chat.completion","model":"model",
+                            "choices":[{"index":0,"message":{"role":"assistant","content":"recovered"},"finish_reason":"stop"}]}),
+                        WireApi::Anthropic => json!({"id":"msg_fixture","type":"message","role":"assistant",
+                            "model":"model","content":[{"type":"text","text":"recovered"}],"stop_reason":"end_turn",
+                            "usage":{"input_tokens":1,"output_tokens":1}}),
+                        WireApi::Responses => unreachable!(),
+                    };
+                    return axum::Json(body).into_response();
                 }
                 let (prefix, tail) = if index == 0 && attempt < case.failures {
                     (prefix, format!("data: {failure}\n\n"))
@@ -337,6 +362,7 @@ async fn single_account_capacity_recovers_before_and_after_metadata_visibility()
 async fn capacity_exhaustion_keeps_error_and_never_restarts_budget_after_metadata() {
     let (host, mut handle, task, _temp) = fixture(Scenario {
         failures: usize::MAX,
+        total_timeout: Duration::from_secs(12),
         ..Default::default()
     })
     .await;
@@ -443,6 +469,12 @@ fn capacity_aliases_are_explicit_and_input_faults_take_precedence() {
         "flex_unavailable",
         "queue_full",
         "service_unavailable_error",
+        "server_error",
+        "service_unavailable",
+        "temporarily_unavailable",
+        "bad_gateway",
+        "gateway_timeout",
+        "upstream_unavailable",
     ] {
         for wrapper in ["error", "response.failed", "response.error"] {
             let event = if wrapper == "response.failed" {
@@ -532,7 +564,7 @@ async fn continuous_capacity_hides_rejections_and_counts_every_upstream_attempt(
             http_status: status,
             error,
             delayed: false,
-            total_timeout: Duration::from_secs(12),
+            retry_max_delay: Some(Duration::from_millis(30)),
             ..Default::default()
         }).await;
         let response = client().post(format!("http://{}/v1/responses", handle.addr))
@@ -679,28 +711,43 @@ async fn continuous_capacity_recovers_chatgpt_plan_http_and_sse_overloads() {
         assert_eq!(*host.overload_outcomes.lock().unwrap(), ["recovered"]);
     }
 
-    // Without continuous_overload_retry, chatgpt_plan keeps its non-overload behavior.
-    let (host, mut handle, task, _temp) = fixture(Scenario {
-        continuous: false,
-        chatgpt_plan: true,
-        http_status: 503,
-        delayed: false,
-        failures: 2,
-        ..Default::default()
-    })
-    .await;
-    let response = client()
-        .post(format!("http://{}/v1/responses", handle.addr))
-        .bearer_auth("fixture")
-        .json(&input(true))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 503);
-    handle.shutdown(Duration::from_secs(2)).await.unwrap();
-    task.abort();
-    assert_eq!(host.inner.calls[0].load(Ordering::SeqCst), 1);
-    assert_eq!(host.official_failures.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn bounded_gateway_errors_recover_across_protocols_and_compact() {
+    for (http_status, error, wire_api, chatgpt_plan, endpoint) in [
+        (502, json!("<html>Bad Gateway</html>"), WireApi::Chat, false, "responses"),
+        (503, Value::Null, WireApi::Anthropic, false, "responses"),
+        (504, json!({"error":{"type":"server_error"}}), WireApi::Responses, false, "responses/compact"),
+        (503, Value::Null, WireApi::Responses, true, "responses"),
+        (200, overload(), WireApi::Responses, true, "responses"),
+    ] {
+        let (host, mut handle, task, _temp) = fixture(Scenario {
+            http_status,
+            error,
+            wire_api,
+            chatgpt_plan,
+            delayed: http_status == 200,
+            failures: 2,
+            retry_max_delay: Some(Duration::from_millis(20)),
+            ..Default::default()
+        })
+        .await;
+        let response = client()
+            .post(format!("http://{}/v1/{endpoint}", handle.addr))
+            .bearer_auth("fixture")
+            .json(&input(false))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = response.text().await.unwrap();
+        assert_eq!(status, 200, "{http_status} {wire_api:?} {endpoint}: {body}");
+        assert_eq!(host.inner.calls[0].load(Ordering::SeqCst), 3, "{body}");
+        assert!(host.official_failures.lock().unwrap().is_empty());
+        handle.shutdown(Duration::from_secs(2)).await.unwrap();
+        task.abort();
+    }
 }
 
 #[tokio::test]

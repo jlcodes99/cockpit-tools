@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use serde_json::{json, Map, Value};
 
-pub(super) const FORCE_PROFILE_TOKEN: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
+pub(crate) const FORCE_PROFILE_TOKEN: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 
 pub(super) fn isolate_personal_account(entry: &mut Map<String, Value>) -> bool {
     if entry.get("driver").and_then(Value::as_str) != Some("antigravity")
@@ -44,7 +44,7 @@ pub(super) fn isolate_personal_account(entry: &mut Map<String, Value>) -> bool {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Identity {
+pub(crate) struct Identity {
     pub email: String,
     pub uses_keyring: bool,
 }
@@ -86,7 +86,7 @@ struct LogIndex {
     identity: Option<Identity>,
 }
 
-pub(super) fn observed_identity(
+pub(crate) fn observed_identity(
     profile: &Path,
     since: Option<SystemTime>,
     pid: Option<u32>,

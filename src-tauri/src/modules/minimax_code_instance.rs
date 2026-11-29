@@ -508,31 +508,27 @@ pub fn resolve_minimax_code_auth_file_path(data_dir: &std::path::Path) -> PathBu
 /// 解析 data root 对应的 buildEnv/region（见 `resolve_minimax_code_auth_file_path`）。
 ///
 /// 解析顺序：
-/// 1. `auth-state.json` 里的 `buildEnv`/`region`（客户端自己写的，最权威）；
-/// 2. `auth.json` 记录键前缀 `com.minimax.mcode.oauth.<buildEnv>.<region>`；
+/// 1. `auth-state.json` 里的 `buildEnv`/`region`（客户端自己写的，最权威；多区域并存时优先匹配目标账号 region）；
+/// 2. `auth.json` 记录键前缀 `com.minimax.mcode.oauth.<buildEnv>.<region>`（多区域并存时优先匹配目标账号 region）；
 /// 3. 命名空间目录结构 `<data root>/auth/<buildEnv>/<region>/mcode-public`；
 /// 4. 账号自带的 `preferred_region`，否则 `prod`/`cn`。
 pub fn resolve_minimax_code_auth_scope(
     data_dir: &std::path::Path,
     preferred_region: Option<&str>,
 ) -> MinimaxCodeAuthScope {
-    if let Some(scope) = read_scope_from_auth_state(data_dir) {
-        return scope;
-    }
-    if let Some(scope) = read_scope_from_auth_file(data_dir) {
-        return scope;
-    }
-    let fallback_region = preferred_region
+    let normalized_preferred = preferred_region
         .map(str::trim)
-        .and_then(normalize_region)
-        .unwrap_or(MinimaxCodeAuthScope::DEFAULT_REGION);
-    if let Some(scope) = read_scope_from_namespace_dirs(data_dir) {
+        .and_then(normalize_region);
+    if let Some(scope) = read_scope_from_auth_state(data_dir, normalized_preferred) {
+        return scope;
+    }
+    if let Some(scope) = read_scope_from_auth_file(data_dir, normalized_preferred) {
+        return scope;
+    }
+    let fallback_region = normalized_preferred.unwrap_or(MinimaxCodeAuthScope::DEFAULT_REGION);
+    if let Some(scope) = read_scope_from_namespace_dirs(data_dir, normalized_preferred) {
         // 账号显式指定的 region 优先于从目录推断的结果。
-        if preferred_region
-            .map(str::trim)
-            .and_then(normalize_region)
-            .is_some_and(|value| value != scope.region)
-        {
+        if normalized_preferred.is_some_and(|value| value != scope.region) {
             return MinimaxCodeAuthScope {
                 build_env: scope.build_env,
                 region: fallback_region.to_string(),
@@ -546,54 +542,73 @@ pub fn resolve_minimax_code_auth_scope(
     }
 }
 
-/// 扫描 `<data root>/auth/*/*/<clientId>` 目录，取第一个合法的 buildEnv/region。
-fn read_scope_from_namespace_dirs(data_dir: &std::path::Path) -> Option<MinimaxCodeAuthScope> {
-    let auth_root = data_dir.join("auth");
-    let Ok(envs) = fs::read_dir(&auth_root) else {
-        return None;
+fn sorted_dir_paths(dir: &std::path::Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
     };
-    for env_entry in envs.flatten() {
-        let Ok(regions) = fs::read_dir(env_entry.path()) else {
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    paths.sort();
+    paths
+}
+
+/// 扫描 `<data root>/auth/<buildEnv>/<region>/<clientId>` 目录，多区域并存时优先匹配目标 region。
+fn read_scope_from_namespace_dirs(
+    data_dir: &std::path::Path,
+    preferred_region: Option<&str>,
+) -> Option<MinimaxCodeAuthScope> {
+    let auth_root = data_dir.join("auth");
+    let mut fallback: Option<MinimaxCodeAuthScope> = None;
+    for env_path in sorted_dir_paths(&auth_root) {
+        if !env_path.is_dir() {
+            continue;
+        }
+        let Some(build_env) = env_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(normalize_build_env)
+        else {
             continue;
         };
-        for region_entry in regions.flatten() {
-            let client_dir = region_entry.path();
-            if client_dir
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_none_or(|name| name != MINIMAX_CODE_OAUTH_CLIENT_ID)
+        for region_path in sorted_dir_paths(&env_path) {
+            if !region_path.is_dir()
+                || !region_path.join(MINIMAX_CODE_OAUTH_CLIENT_ID).is_dir()
             {
                 continue;
             }
-            let env_name = env_entry.file_name();
-            let region_name = region_entry.file_name();
-            let build_env = env_name.to_str();
-            let region = region_name.to_str();
-            if let (Some(build_env), Some(region)) = (build_env, region) {
-                if let (Some(build_env), Some(region)) =
-                    (normalize_build_env(build_env), normalize_region(region))
-                {
-                    return Some(MinimaxCodeAuthScope {
-                        build_env: build_env.to_string(),
-                        region: region.to_string(),
-                    });
-                }
+            let Some(region) = region_path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(normalize_region)
+            else {
+                continue;
+            };
+            let candidate = MinimaxCodeAuthScope {
+                build_env: build_env.to_string(),
+                region: region.to_string(),
+            };
+            if preferred_region == Some(region) {
+                return Some(candidate);
+            }
+            if fallback.is_none() {
+                fallback = Some(candidate);
             }
         }
     }
-    None
+    fallback
 }
 
-/// 从 data root 下任意命名空间的 `auth-state.json` 读取 buildEnv/region。
-fn read_scope_from_auth_state(data_dir: &std::path::Path) -> Option<MinimaxCodeAuthScope> {
+/// 从 data root 下命名空间的 `auth-state.json` 读取 buildEnv/region；多区域并存时优先匹配目标 region。
+fn read_scope_from_auth_state(
+    data_dir: &std::path::Path,
+    preferred_region: Option<&str>,
+) -> Option<MinimaxCodeAuthScope> {
     let auth_root = data_dir.join("auth");
     let mut stack = vec![auth_root];
+    let mut fallback: Option<MinimaxCodeAuthScope> = None;
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
+        let mut children = sorted_dir_paths(&dir);
+        children.reverse();
+        for path in children {
             if path.is_dir() {
                 stack.push(path);
                 continue;
@@ -616,24 +631,62 @@ fn read_scope_from_auth_state(data_dir: &std::path::Path) -> Option<MinimaxCodeA
                 .and_then(|value| value.as_str())
                 .and_then(normalize_region);
             // 客户端允许两者同时缺省（isOptionalAuthScope），此时用默认值。
-            if build_env.is_none() && region.is_none() {
-                return Some(MinimaxCodeAuthScope::default_scope());
-            }
-            if let (Some(build_env), Some(region)) = (build_env, region) {
-                return Some(MinimaxCodeAuthScope {
+            let candidate = if build_env.is_none() && region.is_none() {
+                MinimaxCodeAuthScope::default_scope()
+            } else if let (Some(build_env), Some(region)) = (build_env, region) {
+                MinimaxCodeAuthScope {
                     build_env: build_env.to_string(),
                     region: region.to_string(),
-                });
+                }
+            } else {
+                continue;
+            };
+            if preferred_region.is_none() || preferred_region == Some(candidate.region.as_str()) {
+                return Some(candidate);
+            }
+            if fallback.is_none() {
+                fallback = Some(candidate);
             }
         }
     }
-    None
+    fallback
 }
 
-/// 从 data root 下任意命名空间的 `auth.json` 记录键前缀读取 buildEnv/region。
-fn read_scope_from_auth_file(data_dir: &std::path::Path) -> Option<MinimaxCodeAuthScope> {
-    let auth_file = find_auth_file_under(data_dir)?;
-    let raw = fs::read_to_string(&auth_file).ok()?;
+/// 从 data root 下命名空间的 `auth.json` 记录键前缀读取 buildEnv/region；多区域并存时优先匹配目标 region。
+fn read_scope_from_auth_file(
+    data_dir: &std::path::Path,
+    preferred_region: Option<&str>,
+) -> Option<MinimaxCodeAuthScope> {
+    let auth_root = data_dir.join("auth");
+    let mut stack = vec![auth_root];
+    let mut fallback: Option<MinimaxCodeAuthScope> = None;
+    while let Some(dir) = stack.pop() {
+        let mut children = sorted_dir_paths(&dir);
+        children.reverse();
+        for path in children {
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.file_name().and_then(|name| name.to_str()) != Some("auth.json") {
+                continue;
+            }
+            let Some(candidate) = read_scope_from_single_auth_file(&path) else {
+                continue;
+            };
+            if preferred_region.is_none() || preferred_region == Some(candidate.region.as_str()) {
+                return Some(candidate);
+            }
+            if fallback.is_none() {
+                fallback = Some(candidate);
+            }
+        }
+    }
+    fallback
+}
+
+fn read_scope_from_single_auth_file(auth_file: &std::path::Path) -> Option<MinimaxCodeAuthScope> {
+    let raw = fs::read_to_string(auth_file).ok()?;
     let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
     let key = parsed.get("records")?.as_object()?.keys().next()?;
     let service = key.split('\u{0}').next()?;
@@ -1018,5 +1071,55 @@ mod minimax_code_instance_tests {
         assert!(second_auth.starts_with(&second));
         assert_ne!(first_auth, second_auth);
         assert!(first_auth.ends_with("auth.json"));
+    }
+
+    #[test]
+    fn namespace_dir_fallback_reads_three_level_layout() {
+        let data_dir = temp_data_dir("ns-dir-three-level");
+        let ns = data_dir
+            .join("auth")
+            .join("staging")
+            .join("en")
+            .join(MINIMAX_CODE_OAUTH_CLIENT_ID);
+        fs::create_dir_all(&ns).expect("create namespace dir");
+
+        let scope = resolve_minimax_code_auth_scope(&data_dir, None);
+        assert_eq!(scope.build_env, "staging");
+        assert_eq!(scope.region, "en");
+    }
+
+    #[test]
+    fn multi_region_auth_namespaces_prefer_target_account_region() {
+        let data_dir = temp_data_dir("multi-region-disambiguate");
+        for region in ["cn", "en"] {
+            let ns = data_dir
+                .join("auth")
+                .join("prod")
+                .join(region)
+                .join(MINIMAX_CODE_OAUTH_CLIENT_ID);
+            fs::create_dir_all(&ns).expect("create namespace dir");
+            fs::write(
+                ns.join("auth-state.json"),
+                format!(
+                    r#"{{"schemaVersion":2,"status":"authenticated","buildEnv":"prod","region":"{region}","generation":1}}"#
+                ),
+            )
+            .expect("write auth-state.json");
+            fs::write(
+                ns.join("auth.json"),
+                format!(
+                    r#"{{"schemaVersion":1,"records":{{"com.minimax.mcode.oauth.prod.{region}\u0000acct":{{}}}}}}"#
+                ),
+            )
+            .expect("write auth.json");
+        }
+
+        let en_scope = resolve_minimax_code_auth_scope(&data_dir, Some("en"));
+        assert_eq!(en_scope.build_env, "prod");
+        assert_eq!(en_scope.region, "en");
+
+        let cn_scope = resolve_minimax_code_auth_scope(&data_dir, Some("cn"));
+        assert_eq!(cn_scope.build_env, "prod");
+        assert_eq!(cn_scope.region, "cn");
     }
 }

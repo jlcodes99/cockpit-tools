@@ -71,6 +71,31 @@ fn native_gateway_default_first_runtime_load_migrates_every_old_mode_and_preserv
     }
 }
 
+#[tokio::test]
+async fn native_gateway_ignores_legacy_continuous_overload_retry() {
+    for legacy_setting in [None, Some(false), Some(true)] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("collection.json");
+        let mut original = old_collection(Some("native"));
+        original["nativeGatewayDefaultMigrated"] = json!(true);
+        if let Some(enabled) = legacy_setting {
+            original["continuousOverloadRetry"] = json!(enabled);
+        }
+        std::fs::write(&path, original.to_string()).unwrap();
+
+        let loaded = load_collection_for_runtime_from_path(&path).unwrap().unwrap();
+        let host = NativeHostBridge::for_collection(loaded.clone());
+        let policy = native_contract::Host::execution_policy(&host).await.unwrap();
+        assert!(!policy.continuous_overload_retry);
+
+        save_collection_to_path(&path, &loaded).unwrap();
+        let persisted: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(persisted.get("continuousOverloadRetry").is_none());
+        assert_eq!(persisted["accountIds"], original["accountIds"]);
+        assert_eq!(persisted["apiKey"], original["apiKey"]);
+    }
+}
+
 #[test]
 fn native_gateway_default_migrates_explicit_go_choice_after_stale_save_and_restart() {
     let root = tempfile::tempdir().unwrap();

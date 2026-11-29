@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "同步獨立 ACP / IDE 外掛",
+    "standaloneAcpReconnect": "重新連線獨立 ACP 後，新工作階段將使用這個帳號。",
+    "standaloneAcpFailed": "用戶端帳號已切換，但獨立 ACP 同步失敗。{{error}}",
+    "standaloneAcpReauthorize": "此帳號缺少 ACP 所需權限，請重新授權 Google 帳號。",
+    "standaloneAcpAccountChanged": "目前帳號已變更，請重新選擇要同步的帳號。",
+    "standaloneAcpRelativeHome": "請將 GEMINI_HOME 設為絕對路徑。",
     "desktopLanguage": "桌面介面語言",
     "desktopLanguageEnglish": "英文",
     "desktopLayout": "頁面配置",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "預設",
     "desktopPermissionAuto": "自動",
     "desktopPermissionTurbo": "全自動",
+    "desktopQuotaCapsule": "配額膠囊",
+    "restoreDesktopDefaults": "還原用戶端預設",
     "desktopSettingsHint": "從 Cockpit Tools 啟動 Antigravity 桌面版時，會套用版面配置和本機預設權限。",
     "desktopLanguageChinese": "簡體中文",
     "initializeTitle": "Antigravity IDE 尚未初始化",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "向 {{target}} 傳送較大請求（{{size}}）逾時，可能因歷史對話或圖片體積過大導致上傳或上游處理逾時，建議先壓縮會話或開啟新對話後重試。"
     },
     "codexUsage": {
+      "fiveHourRemaining": "5 小時剩餘配額",
+      "weeklyRemaining": "每週剩餘配額",
+      "sonnetWeeklyRemaining": "Sonnet 每週剩餘配額",
+      "updatedAt": "更新於 {{time}}",
+      "justNow": "剛剛",
+      "resetsSoon": "即將重設",
+      "apiServiceStopped": "Codex API 服務未執行",
+      "apiServiceSyncPending": "等待 Codex API 服務同步",
       "responseSpeed": "正文速度",
       "overallSpeedWithThinking": "含思考總速度",
       "streamingSpeed": "串流速度",
@@ -388,6 +404,18 @@
     "to": "至",
     "dragSortHint": "拖曳左側把手調整順序，放開後自動儲存。",
     "dragSortFilteredHint": "清除搜尋後可調整順序。",
+    "recycleJob": {
+      "running": "刪除中",
+      "paused": "已暫停",
+      "failed": "部分失敗",
+      "completed": "刪除完成",
+      "retryFailed": "重試失敗項",
+      "pause": "暫停",
+      "resume": "繼續",
+      "clear": "清理",
+      "summary": "已處理 {{completed}} / {{total}}，失敗 {{failed}}",
+      "actionFailed": "批量刪除操作失敗：{{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "讀取回收筒逾時，請重新整理再試。",
       "refreshFailed": "帳號已還原，但帳號清單重新整理失敗，請重新載入清單。",
@@ -1449,6 +1477,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "切換帳號時合併此裝置上 CodeBuddy 帳號的本機對話與恢復狀態；只會在本機讀寫檔案，不會上傳對話內容。",
       "workbuddyShareSessionsOnSwitch": "切換帳號時共享本機對話",
       "workbuddyShareSessionsOnSwitchDesc": "切換帳號時合併此裝置上 WorkBuddy 帳號的本機對話與恢復狀態；只會在本機讀寫檔案，不會上傳對話內容。",
+      "workbuddyAiSettingsTitle": "WorkBuddy AI 設定",
+      "workbuddyAiShareSessionsOnSwitch": "切換帳號時共用本機對話",
+      "workbuddyAiShareSessionsOnSwitchDesc": "切換帳號時更新本機 WorkBuddy AI 的對話資料庫及釘選狀態，不會上傳對話內容。",
       "codebuddyAppPath": "CodeBuddy 啟動路徑",
       "codebuddyAppPathDesc": "留空則使用預設路徑",
       "codebuddyAppPathPlaceholder": "預設路徑",
@@ -1643,7 +1674,7 @@
       "codexPreserveExternalBridgeDesc": "切換 OAuth 帳號時保留經本機紀錄驗證的 Codex Web GPT 橋接；預設關閉。",
       "codexEnhancements": {
         "quotaCompat": "混合模式額度相容",
-        "quotaCompatDesc": "API 服務執行個體使用可用額度檢視，僅調整用戶端顯示與本機判斷；實際上游用量及圖片額度不變。此開關僅適用於其他 OAuth＋外部 API 混合模式。",
+        "quotaCompatDesc": "API 服務和透過 Cockpit 切換的 OAuth 綁定 API Key 執行個體可隨時送出文字。上游實際額度與生圖限制仍然有效。此開關適用於手動設定的 OAuth 與外部 API 混合模式。",
         "configFailed": "設定讀取或儲存失敗：{{error}}",
         "nativePredictions": "原生下一步預測（Tab）",
         "nativePredictionsDesc": "預設開啟。使用目前對話的 API 供應商和模型產生下一則訊息建議，會增加 API 用量。變更後請重新啟動相關 Codex 執行個體，並讓 Cockpit Tools 保持執行。"
@@ -1781,6 +1812,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "其他"
@@ -2048,6 +2080,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "刪除的帳號保留在本機，可還原或匯出。還原帳號時不會自動切換帳號或啟動用戶端。",
+    "autoSwitch": {
+      "notificationTitle": "Antigravity 已自動切換帳號",
+      "notificationBody": "已從 {{from}}（剩餘 {{fromQuota}}）自動切換至 {{to}}（剩餘 {{toQuota}}）。進行中的對話仍與原帳號關聯，請開啟新對話或重新啟動用戶端以套用變更。"
+    },
     "title": "帳號管理",
     "subtitle": "管理您的 Antigravity IDE 帳號清單。",
     "total": "共 {{count}} 個帳號",
@@ -2536,6 +2573,12 @@
     "historyClear": "清空歷史",
     "historyPromptLabel": "喚醒詞：{{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "請安裝或更新 Antigravity CLI 後再使用 ACP。",
+      "acpAuthRequired": "請為此 Antigravity 帳號重新授權 ACP。",
+      "acpTimeout": "ACP 喚醒逾時。",
+      "acpInteractive": "ACP 喚醒時要求呼叫工具或使用者輸入。",
+      "acpProcessFailed": "Antigravity CLI 無法完成 ACP 請求。",
+      "acpModelUnavailable": "此模型無法透過 ACP 使用：{{model}}。",
       "officialLanguageServerUnavailable": "找不到喚醒所需的語言伺服器。請安裝 Antigravity 桌面版，或安裝內建語言伺服器的 IDE 版本。已檢查的資料夾：{{path}}。",
       "verificationRequiredTitle": "需要驗證",
       "quotaTitle": "配額限制",
@@ -2647,6 +2690,8 @@
       "modeQuotaReset": "🔄 配額重置",
       "transportMode": "喚醒方式",
       "transportLanguageServer": "語言伺服器",
+      "transportAcp": "ACP（CLI）",
+      "acpTokenLimit": "ACP 採用 CLI 的輸出限制。",
       "transportClientless": "無用戶端喚醒",
       "modelSelect": "模型選擇",
       "modelHint": "同一配額組建議只選一個模型，多模型會依序觸發。",
@@ -2761,6 +2806,23 @@
     "other_group": "其他模型"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "正在等待原工作階段就緒…",
+      "started": "原工作階段的新一輪已開始。",
+      "submitted": "已送出續跑請求，尚未確認新一輪已開始。",
+      "uncertain": "無法確認續跑請求是否送達，已停止重送。",
+      "notReady": "原工作階段尚未就緒，可以重試。",
+      "missingThread": "找不到要恢復的工作階段。",
+      "missingAnchor": "無法確認切換前的工作階段或最後一輪。",
+      "unavailableThread": "目前執行個體無法開啟原工作階段。",
+      "busy": "原工作階段已有工作執行中。",
+      "approval": "原工作階段正在等待核准或使用者輸入。",
+      "changed": "原工作階段已有較新的回合，已略過續跑。",
+      "rejected": "Codex 拒絕續跑請求。",
+      "deduplicated": "此續跑請求已處理。",
+      "unavailable": "無法連線到原工作階段或確認續跑狀態。",
+      "retry": "重試續跑"
+    },
     "subagentDefaults": {
       "title": "子代理預設設定",
       "description": "用於新啟動的子代理。派發時指定的值優先。留空則使用 Codex 預設值。"
@@ -2794,9 +2856,6 @@
       "orSeparator": "，或"
     },
     "overload": {
-      "setting": "滿載時持續重試",
-      "settingHint": "僅用於本機 Codex API 服務。開啟後，可安全重試的請求會持續等待模型恢復。設定對新請求生效。",
-      "retrying": "模型忙碌，正在重試（{{count}}）",
       "count": "上游滿載 {{count}} 次",
       "countHint": "按上游嘗試計數，含自動重試。記錄最多保留 7 天。",
       "history": "滿載明細",
@@ -2984,7 +3043,7 @@
         "inheritHint": "官方模型保留原有能力欄位；自訂模型使用通用能力範本。可見模型可直接新增或刪除。",
         "validation": {
           "required": "至少保留一個模型。",
-          "modelId": "模型 ID 只能包含字母、數字、句點、連字號、底線、斜線和冒號。",
+          "modelId": "模型 ID 只能包含字母、數字、句點、連字號、底線、斜線、冒號、@ 和 +。",
           "displayName": "請輸入不超過 100 個字元的顯示名稱。",
           "duplicate": "模型 ID 不可重複。",
           "reasoningEffort": "推理強度選項無效。",
@@ -3201,7 +3260,10 @@
         "title": "選擇瀏覽器登入模式",
         "warning": "非無痕模式登入會導致先前登入的帳號被 OpenAI 登出，建議採用無痕模式。",
         "normal": "非無痕模式",
-        "incognito": "無痕模式"
+        "incognito": "無痕模式",
+        "unavailable": "找不到支援無痕模式的瀏覽器。",
+        "sessionInvalid": "授權連結已失效，請重新整理後再試。",
+        "launchFailed": "無法開啟瀏覽器，請再試一次。"
       }
     },
     "token": {
@@ -5227,6 +5289,8 @@
         "pricingStandard": "標準",
         "pricingStandardLong": "標準（長上下文）",
         "pricingPriority": "快速",
+        "pricingLongSpeed": "Fast 和 Ultrafast 長上下文單價",
+        "pricingLongSpeedHint": "超過設定門檻時使用，單位為美元／百萬 Token。留空則自動計算。",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "標準（長上下文）輸入",
         "pricingStandardLongCache": "標準（長上下文）快取輸入",
@@ -5319,7 +5383,11 @@
         "disableCooling": "停用冷卻",
         "saveOptions": "儲存選項",
         "accountQuotaFloor": "最低剩餘額度",
-        "accountQuotaFloorHint": "任一方案額度週期的剩餘百分比達到或低於此值時，API 服務將暫停向此帳號分配新請求。留空可關閉。",
+        "accountQuotaFloorHint": "兩個額度視窗分開判斷。任一啟用視窗的剩餘額度達到門檻時，成員暫停接收新請求。留空可關閉對應預留。",
+        "memberSpeed": "成員速度",
+        "memberSpeedInherit": "沿用預設",
+        "memberSpeedHint": "本機 OAuth 路由使用成員選定的速度，覆蓋用戶端級別。沿用預設時，使用用戶端與服務的預設規則。",
+        "memberSpeedSaveFailed": "無法儲存成員速度。",
         "accountQuotaFloorInvalid": "請輸入 1 到 100 的整數百分比。",
         "accountQuotaFloorSaveFailed": "無法儲存最低剩餘額度。",
         "immediateSseResponse": "SSE 立即回傳 200",
@@ -5373,6 +5441,7 @@
         "serviceTierValue": "等級 {{tier}}",
         "requestedTier": "請求: {{tier}}",
         "responseTier": "回報: {{tier}}",
+        "billingTier": "估算級別：{{tier}}",
         "legacyTier": "舊檔位: {{tier}}",
         "serviceTierHint": "請求檔位是傳送至上游的 service_tier，不代表已確認上游實際處理檔位。Codex OAuth 回報 default 不能據此認定快速已降級。「自動」表示未指定具體檔位（省略欄位或使用 auto）。",
         "legacyTierHint": "舊記錄混合了請求與回應檔位，無法確認來源及實際處理檔位。",
@@ -5606,19 +5675,9 @@
     },
     "batchDelete": {
       "title": "Codex 批量刪除",
-      "running": "刪除中",
-      "paused": "已暫停",
-      "failed": "部分失敗",
-      "completed": "刪除完成",
       "preparing": "正在準備刪除任務...",
-      "retryFailed": "重試失敗項",
-      "pause": "暫停",
-      "resume": "繼續",
-      "clear": "清理",
-      "summary": "已處理 {{completed}} / {{total}}，失敗 {{failed}}",
       "started": "已開始刪除 {{count}} 個 Codex 帳號",
-      "pollFailed": "重新整理批量刪除進度失敗：{{error}}",
-      "actionFailed": "批量刪除操作失敗：{{error}}"
+      "pollFailed": "重新整理批量刪除進度失敗：{{error}}"
     },
     "filters": {
       "allPlans": "全部方案 ({{count}})",

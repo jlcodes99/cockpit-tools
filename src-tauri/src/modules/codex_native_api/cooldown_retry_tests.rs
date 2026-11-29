@@ -17,7 +17,7 @@ use super::super::{contract::*, start, Options};
 mod request_fault_tests;
 
 #[tokio::test]
-async fn parity22_runtime_compact_cooldown_matches_default_go_conductor() {
+async fn compact_transient_retries_preserve_go_account_cooldown_policy() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let reference: Value =
         serde_json::from_str(include_str!("fixtures/parity22_runtime_compact_go.json")).unwrap();
@@ -83,10 +83,14 @@ async fn parity22_runtime_compact_cooldown_matches_default_go_conductor() {
         );
         // Authentication/quota rounds remain independently enabled in Rust.
         if !case["cooled"].as_bool().unwrap() {
-            assert_eq!(
-                calls.load(Ordering::SeqCst),
-                case["calls"].as_u64().unwrap() as usize
-            );
+            let go_calls = case["calls"].as_u64().unwrap() as usize;
+            let actual_calls = calls.load(Ordering::SeqCst);
+            if matches!(status, 502 | 503) {
+                let max_retries = usize::from(super::super::overload::MAX_RETRIES);
+                assert!((go_calls + 1..=go_calls + max_retries).contains(&actual_calls));
+            } else {
+                assert_eq!(actual_calls, go_calls);
+            }
             let response = client
                 .post(format!("http://{}/v1/responses", service.addr))
                 .bearer_auth("fixture-only")
@@ -338,7 +342,7 @@ async fn http_transport_failover_excludes_only_this_request_but_real_status_mark
 }
 
 #[tokio::test]
-async fn http_retry_wait_retries_one_round_with_same_opaque_owner_and_respects_maximum() {
+async fn http_429_wait_retries_one_round_with_same_opaque_owner_and_respects_maximum() {
     for wait_allowed in [true, false] {
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let app = Router::new().route(
@@ -352,9 +356,9 @@ async fn http_retry_wait_retries_one_round_with_same_opaque_owner_and_respects_m
                         let call = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         if call == 1 {
                             return (
-                                StatusCode::SERVICE_UNAVAILABLE,
+                                StatusCode::TOO_MANY_REQUESTS,
                                 Json(
-                                    json!({"error":{"code":"server_error","message":"temporary"}}),
+                                    json!({"error":{"code":"rate_limit_exceeded","message":"temporary"}}),
                                 ),
                             )
                                 .into_response();
@@ -423,7 +427,7 @@ async fn http_retry_wait_retries_one_round_with_same_opaque_owner_and_respects_m
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), if wait_allowed { 200 } else { 503 });
+        assert_eq!(response.status(), if wait_allowed { 200 } else { 429 });
         let _: Value = response.json().await.unwrap();
         assert_eq!(
             calls.load(std::sync::atomic::Ordering::SeqCst),

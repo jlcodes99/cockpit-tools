@@ -531,6 +531,12 @@ pub fn close_minimax_code_instances(
     let entries = collect_minimax_code_process_entries();
     let target_pids = minimax_code_pids_for_user_data_dirs(&entries, &normalized);
     if target_pids.is_empty() {
+        if entries.is_empty() && !minimax_code_client_confirmed_stopped() {
+            crate::modules::logger::log_warn(
+                "[MiniMax Code Close] 精确路径未匹配到进程，但系统仍检测到 MiniMax Code 运行或进程探测不可信，拒绝静默跳过关闭",
+            );
+            return Err("检测到 MiniMax Code 仍在运行，但未能匹配其进程路径。请先完全退出 MiniMax Code（含托盘图标）或在设置中核对启动路径后再切号".to_string());
+        }
         crate::modules::logger::log_info(
             "[MiniMax Code Close] 未匹配到目标实例的 Electron userData 目录，无需关闭",
         );
@@ -721,7 +727,7 @@ pub fn close_pid(pid: u32, timeout_secs: u64) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn request_desktop_graceful_close(pid: u32, log_prefix: &str) -> bool {
+pub(crate) fn request_desktop_graceful_close(pid: u32, log_prefix: &str) -> bool {
     if pid == 0 {
         return true;
     }
@@ -2069,12 +2075,12 @@ fn try_collect_codex_process_entries_from_powershell(
         let (Some(pid), Some(parent_pid), Some(cmdline)) = (pid, parent_pid, cmdline) else {
             return Err("Windows 进程探测返回不完整的记录".into());
         };
-        let lower = cmdline.to_lowercase();
-        if lower.is_empty() {
+        let tokens = split_command_tokens(cmdline);
+        if tokens.is_empty() {
             return Err("Windows 进程探测返回空命令行".into());
         }
         let dir = extract_user_data_dir_from_command_line(cmdline);
-        if is_helper_command_line(&lower) || lower.contains("crashpad_handler") {
+        if is_windows_codex_helper(expected_exe_path, tokens.iter().skip(1).map(String::as_str)) {
             if let Some(dir) = dir {
                 child_user_data_by_parent.entry(parent_pid).or_insert(dir);
             }
@@ -2233,20 +2239,13 @@ fn collect_codex_process_snapshot_from_sysinfo(
             continue;
         }
 
-        let args_line = process
-            .cmd()
-            .iter()
-            .map(|arg| arg.to_string_lossy().to_lowercase())
-            .collect::<Vec<String>>()
-            .join(" ");
-        if args_line.trim().is_empty() {
+        let args = process.cmd();
+        if args.is_empty() {
             complete = false;
             continue;
         }
-        let dir = extract_user_data_dir(process.cmd());
-        if !args_line.is_empty()
-            && (is_helper_command_line(&args_line) || args_line.contains("crashpad_handler"))
-        {
+        let dir = extract_user_data_dir(args);
+        if is_windows_codex_helper(&resolved_exe, args.iter().skip(1).filter_map(|arg| arg.to_str())) {
             if let (Some(parent_pid), Some(dir)) = (process.parent(), dir) {
                 child_user_data_by_parent
                     .entry(parent_pid.as_u32())
@@ -2302,19 +2301,9 @@ fn collect_codex_main_process_entries_from_sysinfo_fast(
             continue;
         }
 
-        let args_line = process
-            .cmd()
-            .iter()
-            .map(|arg| arg.to_string_lossy().to_ascii_lowercase())
-            .collect::<Vec<String>>()
-            .join(" ");
-        if args_line.trim().is_empty() {
-            continue;
-        }
-        if !args_line.is_empty()
-            && (is_helper_command_line(&args_line)
-                || args_line.contains("crashpad_handler")
-                || is_codex_windows_resource_process_command_line(&args_line))
+        let args = process.cmd();
+        if args.is_empty()
+            || is_windows_codex_helper(&resolved_exe, args.iter().skip(1).filter_map(|arg| arg.to_str()))
         {
             continue;
         }

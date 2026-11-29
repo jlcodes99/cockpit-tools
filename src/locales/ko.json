@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "독립형 ACP / IDE 플러그인 동기화",
+    "standaloneAcpReconnect": "새 세션에서 이 계정을 사용하려면 독립형 ACP를 다시 연결하세요.",
+    "standaloneAcpFailed": "클라이언트 계정은 전환했지만 ACP 동기화에 실패했습니다. {{error}}",
+    "standaloneAcpReauthorize": "ACP 권한을 부여하려면 이 Google 계정을 다시 인증하세요.",
+    "standaloneAcpAccountChanged": "활성 계정이 변경되었습니다. 동기화할 계정을 다시 선택하세요.",
+    "standaloneAcpRelativeHome": "GEMINI_HOME을 절대 경로로 설정하세요.",
     "desktopLanguage": "데스크톱 표시 언어",
     "desktopLanguageEnglish": "영어",
     "desktopLayout": "화면 레이아웃",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "기본값",
     "desktopPermissionAuto": "자동",
     "desktopPermissionTurbo": "완전 자동",
+    "desktopQuotaCapsule": "할당량 표시",
+    "restoreDesktopDefaults": "클라이언트 기본값 복원",
     "desktopSettingsHint": "Cockpit Tools에서 Antigravity를 실행할 때 레이아웃과 기본 로컬 권한이 적용됩니다.",
     "desktopLanguageChinese": "중국어 간체",
     "initializeTitle": "Antigravity IDE가 아직 초기화되지 않았습니다",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "{{target}}로 큰 요청({{size}})을 보내는 중 응답 전에 시간 초과되었습니다. 대화 기록이나 이미지 용량이 너무 클 수 있으니 대화를 압축하거나 새 대화를 시작한 뒤 다시 시도하세요."
     },
     "codexUsage": {
+      "fiveHourRemaining": "5시간 한도 잔여량",
+      "weeklyRemaining": "주간 한도 잔여량",
+      "sonnetWeeklyRemaining": "Sonnet 주간 잔여량",
+      "updatedAt": "업데이트: {{time}}",
+      "justNow": "방금",
+      "resetsSoon": "곧 초기화",
+      "apiServiceStopped": "Codex API 서비스가 중지됨",
+      "apiServiceSyncPending": "Codex API 서비스 동기화 대기 중",
       "responseSpeed": "본문 생성 속도",
       "overallSpeedWithThinking": "추론 포함 속도",
       "streamingSpeed": "스트리밍 속도",
@@ -388,6 +404,18 @@
     "to": "~",
     "dragSortHint": "왼쪽 핸들을 드래그해 순서를 변경하세요. 놓으면 자동 저장됩니다.",
     "dragSortFilteredHint": "순서를 변경하려면 검색을 지우세요.",
+    "recycleJob": {
+      "running": "삭제 중",
+      "paused": "일시 중지됨",
+      "failed": "일부 실패",
+      "completed": "삭제 완료",
+      "retryFailed": "실패 항목 재시도",
+      "pause": "일시 중지",
+      "resume": "계속",
+      "clear": "정리",
+      "summary": "{{completed}} / {{total}} 처리됨, 실패 {{failed}}",
+      "actionFailed": "일괄 삭제 작업 실패: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "휴지통 읽기 시간이 초과되었습니다. 새로 고침 후 다시 시도하세요.",
       "refreshFailed": "계정은 복원되었으나 목록을 새로 고치지 못했습니다. 계정 목록을 다시 불러오세요.",
@@ -1453,6 +1481,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "이 기기의 CodeBuddy 계정 간에 로컬 대화와 복원 상태를 병합합니다. 대화 내용은 로컬에서만 읽고 쓰며 업로드하지 않습니다.",
       "workbuddyShareSessionsOnSwitch": "계정 전환 시 로컬 대화 공유",
       "workbuddyShareSessionsOnSwitchDesc": "이 기기의 WorkBuddy 계정 간에 로컬 대화와 복원 상태를 병합합니다. 대화 내용은 로컬에서만 읽고 쓰며 업로드하지 않습니다.",
+      "workbuddyAiSettingsTitle": "WorkBuddy AI 설정",
+      "workbuddyAiShareSessionsOnSwitch": "계정 전환 시 로컬 대화 공유",
+      "workbuddyAiShareSessionsOnSwitchDesc": "이 기기의 WorkBuddy AI 대화 데이터베이스와 고정 상태를 갱신합니다. 대화 내용은 업로드하지 않습니다.",
       "codebuddyAppPath": "CodeBuddy 실행 경로",
       "codebuddyAppPathDesc": "비워 두면 기본 경로를 사용합니다",
       "codebuddyAppPathPlaceholder": "기본 경로",
@@ -1643,7 +1674,7 @@
       "codexPreserveExternalBridgeDesc": "OAuth 계정 전환 시 로컬 기록으로 검증된 Codex Web GPT 브리지를 유지합니다. 기본값은 꺼짐입니다.",
       "codexEnhancements": {
         "quotaCompat": "혼합 모드 한도 호환",
-        "quotaCompatDesc": "API 서비스 인스턴스는 클라이언트 표시와 로컬 확인에 사용 가능한 할당량을 제공합니다. 실제 공급자 사용량과 이미지 한도는 변경되지 않습니다. 이 설정은 다른 OAuth 및 외부 API 혼합 구성에만 적용됩니다.",
+        "quotaCompatDesc": "API 서비스와 Cockpit에서 전환한 OAuth 연결 API 키 인스턴스에서는 텍스트를 계속 보낼 수 있습니다. 공급자 사용량 한도와 이미지 한도는 그대로 적용됩니다. 이 설정은 수동으로 구성한 OAuth 및 외부 API 조합에 적용됩니다.",
         "configFailed": "설정을 읽거나 저장하지 못했습니다: {{error}}",
         "nativePredictions": "네이티브 다음 단계 예측(Tab)",
         "nativePredictionsDesc": "기본적으로 켜져 있습니다. 제안은 현재 대화의 API 제공업체와 모델을 사용하며 API 사용량이 추가됩니다. 설정을 변경한 후 해당 Codex 인스턴스를 다시 시작하고 Cockpit Tools를 계속 실행하세요."
@@ -1781,6 +1812,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "기타"
@@ -2048,6 +2080,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "삭제된 계정은 로컬에 보관되며 복원하거나 내보낼 수 있습니다. 복원 시 활성 계정이 바뀌거나 클라이언트가 자동으로 실행되지 않습니다.",
+    "autoSwitch": {
+      "notificationTitle": "Antigravity 계정 자동 전환",
+      "notificationBody": "{{from}}(남은 할당량 {{fromQuota}})에서 {{to}}(남은 할당량 {{toQuota}})로 자동 전환했습니다. 진행 중인 대화는 이전 계정에 연결된 상태로 유지됩니다. 변경을 적용하려면 새 대화를 시작하거나 앱을 다시 실행하세요."
+    },
     "title": "계정 관리",
     "subtitle": "Antigravity IDE 계정 목록을 관리합니다.",
     "total": "총 {{count}}개 계정",
@@ -2536,6 +2573,12 @@
     "historyClear": "기록 삭제",
     "historyPromptLabel": "프롬프트: {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "ACP를 사용하려면 Antigravity CLI를 설치하거나 업데이트하세요.",
+      "acpAuthRequired": "이 Antigravity 계정을 ACP용으로 다시 인증하세요.",
+      "acpTimeout": "ACP 깨우기 시간이 초과되었습니다.",
+      "acpInteractive": "ACP가 깨우는 동안 도구나 사용자 입력을 요청했습니다.",
+      "acpProcessFailed": "Antigravity CLI가 ACP 요청을 완료하지 못했습니다.",
+      "acpModelUnavailable": "ACP에서 사용할 수 없는 모델입니다: {{model}}.",
       "officialLanguageServerUnavailable": "깨우기에 필요한 언어 서버를 찾을 수 없습니다. Antigravity 데스크톱 앱이나 언어 서버가 포함된 IDE 버전을 설치하세요. 확인한 폴더: {{path}}.",
       "verificationRequiredTitle": "인증 필요",
       "quotaTitle": "할당량 제한",
@@ -2647,6 +2690,8 @@
       "modeQuotaReset": "🔄 할당량 재설정",
       "transportMode": "깨우기 방식",
       "transportLanguageServer": "언어 서버",
+      "transportAcp": "ACP(CLI 사용)",
+      "acpTokenLimit": "ACP는 CLI의 출력 한도를 사용합니다.",
       "transportClientless": "클라이언트 없이",
       "modelSelect": "모델 선택",
       "modelHint": "같은 할당량 그룹에서는 하나의 모델을 추천합니다. 여러 모델은 순차 실행됩니다.",
@@ -2761,6 +2806,23 @@
     "other_group": "기타 모델"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "기존 대화가 준비되기를 기다리는 중…",
+      "started": "기존 대화에서 새 턴이 시작되었습니다.",
+      "submitted": "재개 요청을 보냈습니다. 새 턴의 시작은 아직 확인되지 않았습니다.",
+      "uncertain": "요청 전달을 확인할 수 없습니다. 다시 보내지 않습니다.",
+      "notReady": "기존 대화가 준비되지 않았습니다. 다시 시도할 수 있습니다.",
+      "missingThread": "재개할 대화를 찾지 못했습니다.",
+      "missingAnchor": "전환 전 대화 또는 마지막 턴을 확인하지 못했습니다.",
+      "unavailableThread": "이 인스턴스에서 기존 대화를 열 수 없습니다.",
+      "busy": "기존 대화에서 이미 작업이 실행 중입니다.",
+      "approval": "기존 대화가 승인 또는 입력을 기다리고 있습니다.",
+      "changed": "더 최신 턴이 있어 재개를 건너뛰었습니다.",
+      "rejected": "Codex가 재개 요청을 거부했습니다.",
+      "deduplicated": "이 재개 요청은 이미 처리했습니다.",
+      "unavailable": "기존 대화에 연결하거나 재개 여부를 확인할 수 없습니다.",
+      "retry": "재개 다시 시도"
+    },
     "subagentDefaults": {
       "title": "하위 에이전트 기본값",
       "description": "새 하위 에이전트에 적용됩니다. 시작할 때 지정한 값이 우선합니다. 비워 두면 Codex 기본값을 사용합니다."
@@ -2794,9 +2856,6 @@
       "orSeparator": " 또는 "
     },
     "overload": {
-      "setting": "과부하 시 계속 재시도",
-      "settingHint": "로컬 Codex API 서비스용입니다. 안전하게 재시도할 수 있는 요청은 모델이 복구될 때까지 기다립니다. 새 요청부터 적용됩니다.",
-      "retrying": "모델이 바빠 재시도 중 ({{count}})",
       "count": "상위 서버 과부하 {{count}}회",
       "countHint": "자동 재시도를 포함해 상위 서버의 응답을 집계합니다. 기록은 최대 7일간 보관됩니다.",
       "history": "과부하 기록",
@@ -2984,7 +3043,7 @@
         "inheritHint": "공식 모델은 기능 필드를 유지하고 사용자 지정 모델은 일반 템플릿을 사용합니다. 표시 모델을 추가하거나 삭제할 수 있습니다.",
         "validation": {
           "required": "모델을 하나 이상 유지하세요.",
-          "modelId": "모델 ID에는 문자, 숫자, 마침표, 하이픈, 밑줄, 슬래시, 콜론만 사용할 수 있습니다.",
+          "modelId": "모델 ID에는 문자, 숫자, 마침표, 하이픈, 밑줄, 슬래시, 콜론, @, +만 사용할 수 있습니다.",
           "displayName": "100자 이하의 표시 이름을 입력하세요.",
           "duplicate": "모델 ID는 중복될 수 없습니다.",
           "reasoningEffort": "잘못된 추론 강도 옵션입니다.",
@@ -3201,7 +3260,10 @@
         "title": "브라우저 로그인 모드 선택",
         "warning": "시크릿 모드가 아닌 일반 모드로 로그인하면 OpenAI에서 기존에 로그인된 계정을 로그아웃할 수 있습니다. 시크릿 모드를 권장합니다.",
         "normal": "일반 모드",
-        "incognito": "시크릿 모드"
+        "incognito": "시크릿 모드",
+        "unavailable": "시크릿 모드를 지원하는 브라우저가 없습니다.",
+        "sessionInvalid": "로그인 링크가 만료되었습니다. 새로고침 후 다시 시도하세요.",
+        "launchFailed": "브라우저를 열 수 없습니다. 다시 시도하세요."
       }
     },
     "token": {
@@ -5227,6 +5289,8 @@
         "pricingStandard": "표준",
         "pricingStandardLong": "표준(긴 컨텍스트)",
         "pricingPriority": "우선",
+        "pricingLongSpeed": "Fast 및 Ultrafast 긴 컨텍스트 단가",
+        "pricingLongSpeedHint": "설정한 기준을 초과할 때 적용되는 100만 토큰당 미국 달러입니다. 비워 두면 자동 계산 단가를 씁니다.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "표준(긴 컨텍스트) 입력",
         "pricingStandardLongCache": "표준(긴 컨텍스트) 캐시 입력",
@@ -5319,7 +5383,11 @@
         "disableCooling": "쿨다운 끄기",
         "saveOptions": "옵션 저장",
         "accountQuotaFloor": "최소 잔여 한도",
-        "accountQuotaFloorHint": "어느 기간이든 잔여 한도가 이 값에 도달하면 계정이 새 요청을 받지 않습니다. 비워 두면 사용하지 않습니다.",
+        "accountQuotaFloorHint": "각 할당량 창에 별도 기준을 설정합니다. 활성 창의 남은 할당량이 기준에 도달하면 계정이 새 요청을 받지 않습니다. 비워 두면 해당 예약을 끕니다.",
+        "memberSpeed": "계정 속도",
+        "memberSpeedInherit": "기본값 사용",
+        "memberSpeedHint": "로컬 OAuth 경로에서 선택한 속도가 클라이언트 등급보다 우선합니다. 기본값을 사용하면 기존 클라이언트와 서비스 설정을 따릅니다.",
+        "memberSpeedSaveFailed": "계정 속도를 저장하지 못했습니다.",
         "accountQuotaFloorInvalid": "1~100 사이의 정수 백분율을 입력하세요.",
         "accountQuotaFloorSaveFailed": "최소 잔여 한도를 저장하지 못했습니다.",
         "immediateSseResponse": "즉시 SSE 200",
@@ -5373,6 +5441,7 @@
         "serviceTierValue": "등급 {{tier}}",
         "requestedTier": "요청: {{tier}}",
         "responseTier": "보고: {{tier}}",
+        "billingTier": "추정 등급: {{tier}}",
         "legacyTier": "이전: {{tier}}",
         "serviceTierHint": "요청 등급은 업스트림으로 전송한 service_tier이며 실제 처리 등급을 확인하는 값은 아닙니다. Codex OAuth가 default를 보고해도 빠른 등급에서 강등되었다고 판단할 수 없습니다. 자동은 특정 등급을 지정하지 않았다는 뜻입니다(필드 생략 또는 auto 사용).",
         "legacyTierHint": "이전 기록에는 요청 및 응답 등급이 혼재되어 있어 출처와 실제 처리 등급을 알 수 없습니다.",
@@ -5606,19 +5675,9 @@
     },
     "batchDelete": {
       "title": "Codex 일괄 삭제",
-      "running": "삭제 중",
-      "paused": "일시 중지됨",
-      "failed": "일부 실패",
-      "completed": "삭제 완료",
       "preparing": "삭제 작업 준비 중...",
-      "retryFailed": "실패 항목 재시도",
-      "pause": "일시 중지",
-      "resume": "계속",
-      "clear": "정리",
-      "summary": "{{completed}} / {{total}} 처리됨, 실패 {{failed}}",
       "started": "Codex 계정 {{count}}개 삭제를 시작했습니다",
-      "pollFailed": "일괄 삭제 진행 상황을 새로 고치지 못했습니다: {{error}}",
-      "actionFailed": "일괄 삭제 작업 실패: {{error}}"
+      "pollFailed": "일괄 삭제 진행 상황을 새로 고치지 못했습니다: {{error}}"
     },
     "filters": {
       "allPlans": "전체 요금제 ({{count}})",

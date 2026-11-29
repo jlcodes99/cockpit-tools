@@ -312,15 +312,13 @@ async fn real_native_backup_capability_uses_final_mapped_model_and_respects_cool
         &mut host.cooldowns.lock().unwrap(),
         "c",
         "gpt-fixture",
-        503,
+        404,
         None,
         false,
         Instant::now(),
     );
-    assert_eq!(
-        select(&host, backup).await.err().unwrap().code,
-        "capability_fallback_no_compatible_account"
-    );
+    let route = select(&host, backup).await.unwrap();
+    assert_eq!((route.account_id.as_str(), route.model.as_str()), ("b", "Final-Model"));
 }
 
 struct TestData {

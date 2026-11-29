@@ -1,10 +1,10 @@
 #[test]
-fn account_concurrency_defaults_to_two_and_preserves_saved_limits() {
+fn account_concurrency_defaults_to_four_and_preserves_saved_limits() {
     let mut value = serde_json::to_value(test_local_access_collection(Vec::new())).unwrap();
     value.as_object_mut().unwrap().remove("maxAccountConcurrency");
     let collection: super::CodexLocalAccessCollection =
         serde_json::from_value(value.clone()).unwrap();
-    assert_eq!(collection.max_account_concurrency, 2);
+    assert_eq!(collection.max_account_concurrency, 4);
 
     for limit in [0, 2, 5] {
         value["maxAccountConcurrency"] = serde_json::json!(limit);
@@ -18,7 +18,7 @@ fn account_concurrency_defaults_to_two_and_preserves_saved_limits() {
     value.as_object_mut().unwrap().remove("accountConcurrencyDefaultMigrated");
     let mut collection: super::CodexLocalAccessCollection = serde_json::from_value(value).unwrap();
     super::sanitize_collection_structure(&mut collection).unwrap();
-    assert_eq!(collection.max_account_concurrency, 2);
+    assert_eq!(collection.max_account_concurrency, 4);
     assert!(collection.account_concurrency_default_migrated);
 }
 
@@ -47,14 +47,14 @@ fn legacy_account_concurrency_preserves_explicit_zero_and_other_saved_limits() {
 }
 
 #[test]
-fn new_collections_account_concurrency_defaults_to_two() {
+fn new_collections_account_concurrency_defaults_to_four() {
     assert_eq!(
         super::new_local_access_collection().unwrap().max_account_concurrency,
-        2
+        4
     );
     assert_eq!(
         super::new_empty_local_access_collection().unwrap().max_account_concurrency,
-        2
+        4
     );
 }
 

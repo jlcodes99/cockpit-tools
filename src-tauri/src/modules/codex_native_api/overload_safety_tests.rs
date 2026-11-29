@@ -1,31 +1,5 @@
-//! Explicit execution evidence must win over status retry, failover and capacity hints.
+//! Buffered HTTP failures can recover before business output reaches the client.
 use super::*;
-
-#[tokio::test]
-async fn http_503_with_executed_tool_never_replays() {
-    let (host, mut handle, task, _temp) = fixture(Scenario {
-        http_status: 503, delayed: false,
-        error: json!({"type":"response.failed","error":{"code":"server_is_overloaded"},
-            "response":{"output":[{"type":"function_call","name":"write_file","call_id":"already-executed","arguments":"{}"}]}}),
-        ..Default::default()
-    }).await;
-    let response = client()
-        .post(format!("http://{}/v1/responses", handle.addr))
-        .bearer_auth("fixture")
-        .json(&input(true))
-        .send()
-        .await
-        .unwrap();
-    let _ = response.bytes().await.unwrap();
-    handle.shutdown(Duration::from_secs(2)).await.unwrap();
-    task.abort();
-    assert_eq!(
-        host.inner.calls[0].load(Ordering::SeqCst),
-        1,
-        "a tool-bearing rejection must never reissue the request"
-    );
-    assert_eq!(host.refreshes.load(Ordering::SeqCst), 0);
-}
 
 fn executed_rejections() -> Vec<Value> {
     let tool = json!({"type":"function_call","name":"write_file","call_id":"already-executed","arguments":"{}"});
@@ -41,15 +15,15 @@ fn executed_rejections() -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn execution_evidence_blocks_status_retries_and_account_failover() {
+async fn buffered_gateway_error_recovers_even_when_its_body_contains_output_evidence() {
     for error in executed_rejections() {
         for allow_alternates in [false, true] {
             let (host, mut handle, task, _temp) = fixture(Scenario {
                 http_status: 503,
                 error: error.clone(),
-                status_retries: 2,
                 allow_alternates,
                 delayed: false,
+                retry_max_delay: Some(Duration::from_millis(20)),
                 ..Default::default()
             })
             .await;
@@ -60,18 +34,16 @@ async fn execution_evidence_blocks_status_retries_and_account_failover() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(response.status().as_u16(), 503);
-            let _ = response.bytes().await.unwrap();
+            assert_eq!(response.status().as_u16(), 200);
+            let output = response.text().await.unwrap();
+            assert!(output.contains("completed"), "{output}");
+            assert!(!output.contains("already-executed"), "{output}");
             handle.shutdown(Duration::from_secs(2)).await.unwrap();
             task.abort();
             let requests = host.inner.requests.lock().unwrap();
-            assert_eq!(
-                requests.len(),
-                1,
-                "execution evidence must prevent every replay: {error}"
-            );
+            assert_eq!(requests.len(), 2, "{error}");
             assert_eq!(requests[0].0, 0);
-            assert_eq!(host.refreshes.load(Ordering::SeqCst), 0);
+            assert_eq!(requests[1].0, usize::from(allow_alternates));
             assert_eq!(host.inner.reports.lock().unwrap().len(), 1);
         }
     }

@@ -543,6 +543,14 @@ pub fn read_managed_projection_account_id_from_dir(base_dir: &Path) -> Option<St
     read_managed_projection_from_dir(base_dir).map(|projection| projection.account_id)
 }
 
+pub(crate) fn has_managed_oauth_api_projection(base_dir: &Path) -> bool {
+    read_managed_projection_from_dir(base_dir).is_some_and(|projection| {
+        projection.credential_account_id.as_deref().is_some_and(|owner| {
+            !owner.is_empty() && owner != projection.account_id
+        })
+    })
+}
+
 /// Recognize the OAuth credential owner, not token bytes: the official client may
 /// have rotated its refresh token since takeover. A stale projection alone is not
 /// sufficient to claim a different account signed in by the user.

@@ -29,22 +29,31 @@ fn account_quota_floor_field_mutations_survive_stale_collection_writes() {
     original.account_ids.push("b".into());
     fs::write(&path, serde_json::to_string(&original).unwrap()).unwrap();
     assert!(original.account_quota_floors.is_empty());
-    persist_account_quota_floor(&path, "a", Some(5)).unwrap();
-    persist_account_quota_floor(&path, "b", Some(10)).unwrap();
-    assert!(persist_account_quota_floor(&path, "missing", Some(5)).is_err());
+    let split = CodexLocalAccessQuotaFloors { hourly_percent: Some(5), weekly_percent: None };
+    let legacy: CodexLocalAccessQuotaFloors = serde_json::from_value(json!(10)).unwrap();
+    assert_eq!(legacy, CodexLocalAccessQuotaFloors { hourly_percent: Some(10), weekly_percent: Some(10) });
+    persist_account_quota_floor(&path, "a", split).unwrap();
+    persist_account_quota_floor(&path, "b", legacy).unwrap();
+    assert!(persist_account_quota_floor(&path, "missing", split).is_err());
 
+    persist_account_speed(&path, "a", Some(CodexAppSpeed::Fast)).unwrap();
+    persist_account_speed(&path, "b", Some(CodexAppSpeed::Standard)).unwrap();
+    assert!(persist_account_speed(&path, "missing", Some(CodexAppSpeed::Fast)).is_err());
     save_collection_to_path(&path, &original).unwrap();
     let old: CodexLocalAccessCollection = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(old.account_quota_floors, HashMap::from([("a".into(), 5), ("b".into(), 10)]));
+    assert_eq!(old.account_quota_floors, HashMap::from([("a".into(), split), ("b".into(), legacy)]));
 
-    persist_account_quota_floor(&path, "a", None).unwrap();
+    assert_eq!(old.account_speeds.get("a"), Some(&CodexAppSpeed::Fast));
+    persist_account_speed(&path, "a", None).unwrap();
+    persist_account_quota_floor(&path, "a", Default::default()).unwrap();
     save_collection_to_path(&path, &old).unwrap();
     let latest: CodexLocalAccessCollection = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(latest.account_quota_floors, HashMap::from([("b".into(), 10)]));
+    assert_eq!(latest.account_quota_floors, HashMap::from([("b".into(), legacy)]));
 
     let mut delayed = old;
     preserve_runtime_collection_fields(&mut delayed, &latest);
     assert_eq!(delayed.account_quota_floors, latest.account_quota_floors);
+    assert_eq!(delayed.account_speeds, HashMap::from([("b".into(), CodexAppSpeed::Standard)]));
 }
 #[test]
 fn legacy_multi_agent_flags_and_retired_model_lists_cannot_disable_support() {

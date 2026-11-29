@@ -35,7 +35,7 @@ fn token(value: &str) -> TokenData {
 fn seed(id: &str) -> Account {
     let mut account = Account::new(id.into(), "legacy@example.com".into(), token("old"));
     account.notes = Some("keep notes".into());
-    save_account(&account).unwrap();
+    save_new_account(&account).unwrap();
     let mut index = load_account_index().unwrap();
     if !index.accounts.iter().any(|entry| entry.id == id) {
         index.accounts.push(AccountSummary {

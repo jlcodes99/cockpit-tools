@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "مزامنة ACP المستقل / إضافة IDE",
+    "standaloneAcpReconnect": "أعد توصيل ACP المستقل لاستخدام هذا الحساب في الجلسات الجديدة.",
+    "standaloneAcpFailed": "تم تبديل الحساب، لكن تعذرت مزامنة ACP المستقل. {{error}}",
+    "standaloneAcpReauthorize": "أعد تفويض حساب Google هذا لمنح أذونات ACP المطلوبة.",
+    "standaloneAcpAccountChanged": "تغير الحساب النشط. اختر الحساب المراد مزامنته مجددًا.",
+    "standaloneAcpRelativeHome": "اضبط GEMINI_HOME على مسار مطلق.",
     "desktopLanguage": "لغة واجهة سطح المكتب",
     "desktopLanguageEnglish": "الإنجليزية",
     "desktopLayout": "تخطيط الواجهة",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "افتراضي",
     "desktopPermissionAuto": "تلقائي",
     "desktopPermissionTurbo": "تلقائي بالكامل",
+    "desktopQuotaCapsule": "مؤشر الحصة",
+    "restoreDesktopDefaults": "استعادة إعدادات العميل",
     "desktopSettingsHint": "يُطبَّق التخطيط والأذونات المحلية عند تشغيل Antigravity من Cockpit Tools.",
     "desktopLanguageChinese": "الصينية المبسطة",
     "initializeTitle": "يحتاج Antigravity IDE إلى التهيئة",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "انتهت مهلة إرسال هذا الطلب الكبير ({{size}}) إلى {{target}} قبل استلام الاستجابة. قد يتجاوز السجل الكبير أو الصور مهلة الرفع أو الخادم المصدر؛ قم بضغط المحادثة أو بدء محادثة جديدة ثم أعد المحاولة."
     },
     "codexUsage": {
+      "fiveHourRemaining": "المتبقي لـ٥ ساعات",
+      "weeklyRemaining": "المتبقي للأسبوع",
+      "sonnetWeeklyRemaining": "المتبقي أسبوعيًا لـ Sonnet",
+      "updatedAt": "آخر تحديث {{time}}",
+      "justNow": "الآن",
+      "resetsSoon": "يُعاد الضبط قريبًا",
+      "apiServiceStopped": "خدمة Codex API متوقفة",
+      "apiServiceSyncPending": "بانتظار مزامنة خدمة Codex API",
       "responseSpeed": "سرعة الرد",
       "overallSpeedWithThinking": "السرعة مع التفكير",
       "streamingSpeed": "سرعة البث",
@@ -388,6 +404,18 @@
     "to": "إلى",
     "dragSortHint": "اسحب المقبض الأيسر لتغيير الترتيب. يُحفظ تلقائيًا عند الإفلات.",
     "dragSortFilteredHint": "امسح البحث لتغيير الترتيب.",
+    "recycleJob": {
+      "running": "جارٍ الحذف",
+      "paused": "متوقف مؤقتًا",
+      "failed": "فشل جزئي",
+      "completed": "اكتمل الحذف",
+      "retryFailed": "إعادة الفاشلة",
+      "pause": "إيقاف مؤقت",
+      "resume": "متابعة",
+      "clear": "مسح",
+      "summary": "تمت معالجة {{completed}} / {{total}}، فشل {{failed}}",
+      "actionFailed": "فشل إجراء الحذف الدفعي: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "انتهت مهلة قراءة السلة. حدّث للمحاولة مجددًا.",
       "refreshFailed": "تمت استعادة الحساب، لكن تعذر تحديث القائمة. أعد تحميل قائمة الحسابات.",
@@ -1496,6 +1524,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "يدمج الجلسات المحلية وحالة الاستعادة بين حسابات CodeBuddy على هذا الجهاز. تتم قراءة محتوى الجلسات وكتابته محليًا فقط ولا يتم رفعه.",
       "workbuddyShareSessionsOnSwitch": "مشاركة الجلسات المحلية عند التبديل",
       "workbuddyShareSessionsOnSwitchDesc": "يدمج الجلسات المحلية وحالة الاستعادة بين حسابات WorkBuddy على هذا الجهاز. تتم قراءة محتوى الجلسات وكتابته محليًا فقط ولا يتم رفعه.",
+      "workbuddyAiSettingsTitle": "إعدادات WorkBuddy AI",
+      "workbuddyAiShareSessionsOnSwitch": "مشاركة المحادثات المحلية عند تبديل الحساب",
+      "workbuddyAiShareSessionsOnSwitchDesc": "يحدّث قاعدة بيانات محادثات WorkBuddy AI وحالة تثبيتها على هذا الجهاز. لا يُرفع محتوى المحادثات.",
       "codebuddyAppPath": "مسار تشغيل CodeBuddy",
       "codebuddyAppPathDesc": "اتركه فارغًا لاستخدام المسار الافتراضي",
       "codebuddyAppPathPlaceholder": "المسار الافتراضي",
@@ -1690,7 +1721,7 @@
       "codexPreserveExternalBridgeDesc": "إبقاء جسر Codex Web GPT الذي تم التحقق منه بالسجلات المحلية عند تبديل حساب OAuth. معطل افتراضياً.",
       "codexEnhancements": {
         "quotaCompat": "حصص الوضع المختلط",
-        "quotaCompatDesc": "تعرض مثيلات خدمة API حصة متاحة للعميل وفحوصه المحلية فقط. لا يتغير الاستخدام الفعلي لدى المزوّد أو حدود الصور. يخص هذا المفتاح إعدادات OAuth مع واجهات API الخارجية الأخرى فقط.",
+        "quotaCompatDesc": "يظل إرسال النص متاحًا في مثيلات خدمة API ومثيلات مفتاح API المرتبط بـ OAuth التي يبدّلها Cockpit. تبقى حدود الاستخدام لدى المزوّد وحدود الصور سارية. يخص هذا المفتاح إعدادات OAuth مع API خارجية المضبوطة يدويًا.",
         "configFailed": "تعذرت قراءة الإعدادات أو حفظها: {{error}}",
         "nativePredictions": "توقعات الخطوة التالية الأصلية (Tab)",
         "nativePredictionsDesc": "مفعّل افتراضيًا. تستخدم الاقتراحات مزوّد API ونموذج المحادثة الحالية وتزيد استهلاك API. بعد تغيير الإعداد، أعد تشغيل مثيلات Codex المعنية وأبقِ Cockpit Tools قيد التشغيل."
@@ -1828,6 +1859,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "أخرى"
@@ -2095,6 +2127,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "تُحفظ الحسابات المحذوفة محليًا ويمكن استعادتها أو تصديرها. لا يؤدي الاسترداد إلى تبديل الحساب النشط أو تشغيل التطبيق تلقائيًا.",
+    "autoSwitch": {
+      "notificationTitle": "تم تبديل حساب Antigravity تلقائيًا",
+      "notificationBody": "تم التبديل تلقائيًا من {{from}} (المتبقي {{fromQuota}}) إلى {{to}} (المتبقي {{toQuota}}). تظل المحادثات النشطة مرتبطة بالحساب السابق. ابدأ محادثة جديدة أو أعد تشغيل التطبيق ليُطبّق التغيير."
+    },
     "title": "إدارة الحسابات",
     "subtitle": "إدارة قائمة حسابات Antigravity IDE الخاصة بك.",
     "total": "إجمالي {{count}} حسابات",
@@ -2583,6 +2620,12 @@
     "historyClear": "مسح السجل",
     "historyPromptLabel": "المحفز: {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "ثبّت Antigravity CLI أو حدّثه لاستخدام ACP.",
+      "acpAuthRequired": "أعد تفويض حساب Antigravity هذا لاستخدام ACP.",
+      "acpTimeout": "انتهت مهلة تنشيط ACP.",
+      "acpInteractive": "طلب ACP أداة أو إدخالاً من المستخدم أثناء التنشيط.",
+      "acpProcessFailed": "تعذّر على Antigravity CLI إكمال طلب ACP.",
+      "acpModelUnavailable": "النموذج غير متاح عبر ACP: {{model}}.",
       "officialLanguageServerUnavailable": "لم يُعثر على خادم اللغة اللازم للتنشيط. ثبّت تطبيق Antigravity لسطح المكتب أو إصدارًا من IDE يتضمن خادم اللغة. المجلدات التي تم فحصها: {{path}}.",
       "verificationRequiredTitle": "مطلوب التحقق",
       "quotaTitle": "حد الحصة",
@@ -2694,6 +2737,8 @@
       "modeQuotaReset": "🔄 إعادة تعيين الحصة",
       "transportMode": "طريقة التنشيط",
       "transportLanguageServer": "خادم اللغة",
+      "transportAcp": "ACP ‏(CLI)",
+      "acpTokenLimit": "يستخدم ACP حد الإخراج الخاص بواجهة الأوامر.",
       "transportClientless": "تنشيط دون عميل",
       "modelSelect": "اختيار النموذج",
       "modelHint": "ضمن نفس مجموعة الحصة يُنصح باختيار نموذج واحد. تعدد النماذج سيُشغَّل بالتتابع.",
@@ -2808,6 +2853,23 @@
     "other_group": "نماذج أخرى"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "جارٍ انتظار المحادثة الأصلية…",
+      "started": "بدأت جولة جديدة في المحادثة الأصلية.",
+      "submitted": "أُرسل طلب المتابعة، ولم يتأكد بدء جولة جديدة بعد.",
+      "uncertain": "لم يتأكد وصول الطلب. لن يُعاد إرساله.",
+      "notReady": "المحادثة الأصلية غير جاهزة. يمكنك إعادة المحاولة.",
+      "missingThread": "تعذر العثور على المحادثة المطلوب استئنافها.",
+      "missingAnchor": "تعذر تأكيد المحادثة أو جولتها الأخيرة قبل التبديل.",
+      "unavailableThread": "تعذر على هذه النسخة فتح المحادثة الأصلية.",
+      "busy": "هناك عمل جارٍ في المحادثة الأصلية بالفعل.",
+      "approval": "المحادثة الأصلية بانتظار الموافقة أو الإدخال.",
+      "changed": "توجد جولة أحدث. تم تخطي المتابعة.",
+      "rejected": "رفض Codex طلب المتابعة.",
+      "deduplicated": "تمت معالجة هذا الطلب مسبقًا.",
+      "unavailable": "تعذر الوصول إلى المحادثة الأصلية أو التحقق من المتابعة.",
+      "retry": "إعادة محاولة المتابعة"
+    },
     "subagentDefaults": {
       "title": "الإعدادات الافتراضية للوكلاء الفرعيين",
       "description": "تُطبّق على الوكلاء الفرعيين الجدد. تسود القيم المحددة عند الإطلاق. اترك الحقل فارغًا لاستخدام القيمة الافتراضية في Codex."
@@ -2841,9 +2903,6 @@
       "orSeparator": " أو "
     },
     "overload": {
-      "setting": "إعادة المحاولة عند الازدحام",
-      "settingHint": "للطلبات الجديدة في خدمة Codex API المحلية. تنتظر الطلبات القابلة لإعادة المحاولة بأمان حتى يتاح النموذج.",
-      "retrying": "النموذج مشغول، جارٍ إعادة المحاولة ({{count}})",
       "count": "حالات الازدحام: {{count}}",
       "countHint": "يحسب محاولات المزوّد بما فيها الإعادة التلقائية. يُحفظ السجل حتى 7 أيام.",
       "history": "سجل الازدحام",
@@ -3031,7 +3090,7 @@
         "inheritHint": "تحافظ النماذج الرسمية على حقول قدراتها، وتستخدم النماذج المخصصة قالب قدرات عام. يمكنك إضافة النماذج المرئية أو حذفها.",
         "validation": {
           "required": "احتفظ بنموذج واحد على الأقل.",
-          "modelId": "يمكن أن يحتوي معرّف النموذج على أحرف وأرقام ونقاط وشرطات وشرطات سفلية وشرطات مائلة ونقطتين فقط.",
+          "modelId": "يمكن أن يحتوي معرّف النموذج على أحرف وأرقام ونقاط وشرطات وشرطات سفلية وشرطات مائلة ونقطتين و@ و+ فقط.",
           "displayName": "أدخل اسم عرض لا يتجاوز 100 حرف.",
           "duplicate": "يجب ألا تتكرر معرّفات النماذج.",
           "reasoningEffort": "خيار جهد استدلال غير صالح.",
@@ -3248,7 +3307,10 @@
         "title": "اختر وضع تسجيل الدخول بالمتصفح",
         "warning": "قد يؤدي تسجيل الدخول في الوضع العادي إلى قيام OpenAI بتسجيل خروج الحسابات المسجلة مسبقًا. يُنصح باستخدام الوضع الخاص.",
         "normal": "الوضع العادي",
-        "incognito": "الوضع الخاص"
+        "incognito": "الوضع الخاص",
+        "unavailable": "لم يُعثر على متصفح يدعم التصفح الخاص.",
+        "sessionInvalid": "انتهت صلاحية رابط تسجيل الدخول. حدّثه وحاول مجددًا.",
+        "launchFailed": "تعذّر فتح المتصفح. حاول مجددًا."
       }
     },
     "token": {
@@ -5274,6 +5336,8 @@
         "pricingStandard": "قياسي",
         "pricingStandardLong": "قياسي (طويل)",
         "pricingPriority": "أولوية",
+        "pricingLongSpeed": "أسعار السياق الطويل لـ Fast وUltrafast",
+        "pricingLongSpeedHint": "بالدولار لكل مليون رمز فوق الحد المضبوط. اترك السعر فارغًا لاستخدام السعر المحسوب.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "إدخال قياسي (طويل)",
         "pricingStandardLongCache": "إدخال مخزّن قياسي (طويل)",
@@ -5366,7 +5430,11 @@
         "disableCooling": "تعطيل cooldown",
         "saveOptions": "حفظ الخيارات",
         "accountQuotaFloor": "الحد الأدنى للحصة المتبقية",
-        "accountQuotaFloorHint": "يوقف الحساب استقبال الطلبات الجديدة عندما تصل الحصة المتبقية في أي فترة إلى هذا الحد. اترك الحقل فارغًا للتعطيل.",
+        "accountQuotaFloorHint": "لكل فترة حدها المستقل. يتوقف الحساب عن تلقي طلبات جديدة عند بلوغ أي حد مفعّل. اترك الحقل فارغًا لتعطيل الحجز لتلك الفترة.",
+        "memberSpeed": "سرعة الحساب",
+        "memberSpeedInherit": "استخدام الافتراضي",
+        "memberSpeedHint": "تتجاوز السرعة المحددة فئة العميل على مسار OAuth المحلي. يرث الخيار الافتراضي قواعد العميل والخدمة الحالية.",
+        "memberSpeedSaveFailed": "تعذّر حفظ سرعة الحساب.",
         "accountQuotaFloorInvalid": "أدخل نسبة مئوية صحيحة من 1 إلى 100.",
         "accountQuotaFloorSaveFailed": "تعذر حفظ الحد الأدنى للحصة.",
         "immediateSseResponse": "SSE فوري 200",
@@ -5420,6 +5488,7 @@
         "serviceTierValue": "مستوى {{tier}}",
         "requestedTier": "الطلب: {{tier}}",
         "responseTier": "الرد: {{tier}}",
+        "billingTier": "فئة التقدير: {{tier}}",
         "legacyTier": "قديم: {{tier}}",
         "serviceTierHint": "المستوى المطلوب هو service_tier المرسل إلى الخادم، ولا يؤكد مستوى المعالجة الفعلي. في Codex OAuth، لا يثبت الرد default خفض الوضع السريع. تلقائي يعني عدم طلب مستوى محدد (تم حذف الحقل أو ضبطه على auto).",
         "legacyTierHint": "يمزج هذا السجل القديم بين مستوى الطلب والرد. مصدره ومستوى المعالجة الفعلي غير معروفين.",
@@ -5653,19 +5722,9 @@
     },
     "batchDelete": {
       "title": "حذف Codex دفعة واحدة",
-      "running": "جارٍ الحذف",
-      "paused": "متوقف مؤقتًا",
-      "failed": "فشل جزئي",
-      "completed": "اكتمل الحذف",
       "preparing": "جارٍ تجهيز مهمة الحذف...",
-      "retryFailed": "إعادة الفاشلة",
-      "pause": "إيقاف مؤقت",
-      "resume": "متابعة",
-      "clear": "مسح",
-      "summary": "تمت معالجة {{completed}} / {{total}}، فشل {{failed}}",
       "started": "بدأ حذف {{count}} حساب Codex",
-      "pollFailed": "فشل تحديث تقدم الحذف الدفعي: {{error}}",
-      "actionFailed": "فشل إجراء الحذف الدفعي: {{error}}"
+      "pollFailed": "فشل تحديث تقدم الحذف الدفعي: {{error}}"
     },
     "filters": {
       "allPlans": "كل الخطط ({{count}})",

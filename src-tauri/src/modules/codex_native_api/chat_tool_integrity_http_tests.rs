@@ -1,11 +1,81 @@
 //! Exercise tool sealing through real loopback HTTP and downstream WS delivery.
 use super::*;
+use axum::response::IntoResponse;
 
 #[derive(Clone, Copy, Debug)]
 enum Delivery {
     Json,
     Sse,
     WebSocket,
+}
+
+#[tokio::test]
+async fn gemini_thought_signature_restores_full_codex_replay_after_restart() {
+    for streamed in [false, true] {
+        let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let app = Router::new().route("/v1/chat/completions", post({
+            let captured = captured.clone();
+            move |axum::Json(body): axum::Json<Value>| {
+                let captured = captured.clone();
+                async move {
+                    let id = uuid::Uuid::now_v7().to_string();
+                    let tool = json!({"id":"call-search","type":"function",
+                        "function":{"name":"lookup","arguments":"{}"},
+                        "extra_content":{"google":{"thought_signature":"opaque-signed-call"}}});
+                    if body["messages"].as_array().unwrap().iter().any(|message| message["role"] == "tool") {
+                        captured.lock().unwrap().push(body);
+                        return axum::Json(json!({"id":id,"choices":[{
+                            "message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]})).into_response();
+                    }
+                    if body["stream"] == true {
+                        let mut tool = tool;
+                        tool["index"] = json!(0);
+                        let event = json!({"id":id,"choices":[{"index":0,
+                            "delta":{"tool_calls":[tool]},"finish_reason":"tool_calls"}]});
+                        ([("content-type","text/event-stream")], format!("data: {event}\n\ndata: [DONE]\n\n")).into_response()
+                    } else {
+                        axum::Json(json!({"id":id,"choices":[{
+                            "message":{"role":"assistant","tool_calls":[tool]},"finish_reason":"tool_calls"}]})).into_response()
+                    }
+                }
+            }
+        }));
+        let (mut handle, host, task, dir) = fixture(app, WireApi::Chat, false, native::Options::default()).await;
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let send_body = |addr, session, body: Value| client.post(format!("http://{addr}/v1/responses"))
+            .bearer_auth("key").header("session_id", session).json(&body).send();
+        let initial = json!({"model":"m","stream":streamed,"input":[{"role":"user","content":"look up"}],
+            "tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]});
+        let response = send_body(handle.addr, "signed-thread", initial.clone()).await.unwrap();
+        let response = response.error_for_status().unwrap();
+        let response = if streamed {
+            response.text().await.unwrap().lines().filter_map(|line| line.strip_prefix("data: "))
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .find(|event| event["type"] == "response.completed").unwrap()["response"].clone()
+        } else { response.json::<Value>().await.unwrap() };
+        let returned = &response["output"][0];
+        assert_eq!(returned["extra_content"]["google"]["thought_signature"], "opaque-signed-call");
+        // Match the fields serialized by the official Codex FunctionCall type.
+        let mut call = json!({"type":"function_call","call_id":returned["call_id"],
+            "name":returned["name"],"arguments":returned["arguments"]});
+        let result = json!({"type":"function_call_output","call_id":returned["call_id"],"output":"found"});
+        let mut replay = initial;
+        replay["stream"] = json!(false);
+        replay["input"].as_array_mut().unwrap().extend([call.clone(), result]);
+        handle.shutdown(Duration::from_secs(2)).await.unwrap();
+        let mut handle = native::start("127.0.0.1:0".parse().unwrap(), host, dir.path().join("identity.sqlite"), native::Options::default()).await.unwrap();
+        for session in ["signed-thread", "another-thread"] {
+            send_body(handle.addr, session, replay.clone()).await.unwrap().error_for_status().unwrap();
+        }
+        call["arguments"] = json!(r#"{"query":"changed"}"#);
+        replay["input"][1] = call;
+        send_body(handle.addr, "signed-thread", replay).await.unwrap().error_for_status().unwrap();
+        let signature = |body: &Value| body["messages"][1]["tool_calls"][0]["extra_content"]["google"]["thought_signature"].clone();
+        let result = captured.lock().unwrap().iter().map(signature).collect::<Vec<_>>();
+        assert_eq!(result, vec![json!("opaque-signed-call"), Value::Null, Value::Null]);
+        handle.shutdown(Duration::from_secs(2)).await.unwrap();
+        task.abort();
+    }
 }
 
 #[tokio::test]

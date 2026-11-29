@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "独立版 ACP / IDE プラグインに同期",
+    "standaloneAcpReconnect": "独立版 ACP に再接続すると、新しいセッションでこのアカウントを使えます。",
+    "standaloneAcpFailed": "クライアントのアカウントは切り替わりましたが、ACP の同期に失敗しました。{{error}}",
+    "standaloneAcpReauthorize": "この Google アカウントを再認証して、ACP に必要な権限を付与してください。",
+    "standaloneAcpAccountChanged": "現在のアカウントが変わりました。同期するアカウントを選び直してください。",
+    "standaloneAcpRelativeHome": "GEMINI_HOME に絶対パスを設定してください。",
     "desktopLanguage": "デスクトップの表示言語",
     "desktopLanguageEnglish": "英語",
     "desktopLayout": "画面レイアウト",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "既定",
     "desktopPermissionAuto": "自動",
     "desktopPermissionTurbo": "完全自動",
+    "desktopQuotaCapsule": "クォータ表示",
+    "restoreDesktopDefaults": "クライアントの初期設定に戻す",
     "desktopSettingsHint": "Cockpit Tools から Antigravity を起動すると、レイアウトとローカルの既定権限が適用されます。",
     "desktopLanguageChinese": "簡体字中国語",
     "initializeTitle": "Antigravity IDE は未初期化です",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "{{target}} へ大きなリクエスト（{{size}}）を送信中に応答待ちでタイムアウトしました。会話履歴や画像サイズが大きすぎる可能性があります。会話を圧縮するか新しい会話を開いて再試行してください。"
     },
     "codexUsage": {
+      "fiveHourRemaining": "5時間枠の残り",
+      "weeklyRemaining": "週間枠の残り",
+      "sonnetWeeklyRemaining": "Sonnet週間枠の残り",
+      "updatedAt": "更新：{{time}}",
+      "justNow": "たった今",
+      "resetsSoon": "まもなくリセット",
+      "apiServiceStopped": "Codex APIサービスは停止中",
+      "apiServiceSyncPending": "Codex APIサービスの同期を待機中",
       "responseSpeed": "本文の生成速度",
       "overallSpeedWithThinking": "思考込みの総速度",
       "streamingSpeed": "ストリーミング速度",
@@ -388,6 +404,18 @@
     "to": "〜",
     "dragSortHint": "左のハンドルをドラッグして並べ替えます。離すと自動保存されます。",
     "dragSortFilteredHint": "並べ替えるには検索をクリアしてください。",
+    "recycleJob": {
+      "running": "削除中",
+      "paused": "一時停止",
+      "failed": "一部失敗",
+      "completed": "削除完了",
+      "retryFailed": "失敗分を再試行",
+      "pause": "一時停止",
+      "resume": "再開",
+      "clear": "クリア",
+      "summary": "{{completed}} / {{total}} 件処理、失敗 {{failed}} 件",
+      "actionFailed": "一括削除操作に失敗しました: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "ごみ箱の読み込みがタイムアウトしました。更新して再試行してください。",
       "refreshFailed": "アカウントは復元されましたが、一覧を更新できませんでした。一覧を再読み込みしてください。",
@@ -1453,6 +1481,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "この端末の CodeBuddy アカウント間でローカル会話と復元状態を統合します。会話内容はローカルでのみ読み書きされ、アップロードされません。",
       "workbuddyShareSessionsOnSwitch": "切替時にローカル会話を共有",
       "workbuddyShareSessionsOnSwitchDesc": "この端末の WorkBuddy アカウント間でローカル会話と復元状態を統合します。会話内容はローカルでのみ読み書きされ、アップロードされません。",
+      "workbuddyAiSettingsTitle": "WorkBuddy AI 設定",
+      "workbuddyAiShareSessionsOnSwitch": "アカウント切り替え時にローカル会話を共有",
+      "workbuddyAiShareSessionsOnSwitchDesc": "この端末の WorkBuddy AI の会話データベースとピン留め情報を更新します。会話の内容はアップロードされません。",
       "codebuddyAppPath": "CodeBuddy 起動パス",
       "codebuddyAppPathDesc": "空欄の場合はデフォルトパスを使用します",
       "codebuddyAppPathPlaceholder": "デフォルトパス",
@@ -1643,7 +1674,7 @@
       "codexPreserveExternalBridgeDesc": "OAuth アカウント切替時、ローカル記録で検証済みの Codex Web GPT ブリッジを保持します。既定はオフです。",
       "codexEnhancements": {
         "quotaCompat": "併用時の上限互換",
-        "quotaCompatDesc": "API サービスのインスタンスでは、クライアントの表示とローカル判定に利用可能な枠を提供します。上流の実際の使用量や画像の利用枠は変わりません。この設定は、その他の OAuth と外部 API の併用にのみ適用されます。",
+        "quotaCompatDesc": "API サービスと、Cockpit で切り替えた OAuth 連携済み API キーのインスタンスでは、テキストを送信できます。接続先の利用上限と画像の利用枠は引き続き適用されます。この設定は、手動で設定した OAuth と外部 API の併用に適用されます。",
         "configFailed": "設定の読み込みまたは保存に失敗：{{error}}",
         "nativePredictions": "ネイティブの次のステップ予測（Tab）",
         "nativePredictionsDesc": "既定ではオンです。候補の生成には現在の会話の API プロバイダーとモデルが使用され、API 使用量が増えます。設定を変更したら、対象の Codex インスタンスを再起動し、Cockpit Tools は起動したままにしてください。"
@@ -1781,6 +1812,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "その他"
@@ -2048,6 +2080,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "削除したアカウントはローカルに保存され、復元やエクスポートができます。復元しても、アカウントの切り替えやクライアントの起動は自動で行われません。",
+    "autoSwitch": {
+      "notificationTitle": "Antigravity のアカウントを自動で切り替えました",
+      "notificationBody": "{{from}}（残り {{fromQuota}}）から {{to}}（残り {{toQuota}}）に自動で切り替えました。進行中の会話は元のアカウントに紐づいたままです。切り替えを反映するには、新しい会話を始めるか、アプリを再起動してください。"
+    },
     "title": "アカウント管理",
     "subtitle": "Antigravity IDE アカウントの一覧を管理します。",
     "total": "合計 {{count}} 個のアカウント",
@@ -2536,6 +2573,12 @@
     "historyClear": "履歴をクリア",
     "historyPromptLabel": "ウェイクアップ語：{{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "ACP を使うには Antigravity CLI をインストールまたは更新してください。",
+      "acpAuthRequired": "この Antigravity アカウントを ACP 用に再認証してください。",
+      "acpTimeout": "ACP による起動がタイムアウトしました。",
+      "acpInteractive": "ACP が起動時にツールの使用またはユーザー入力を要求しました。",
+      "acpProcessFailed": "Antigravity CLI が ACP リクエストを完了できませんでした。",
+      "acpModelUnavailable": "ACP で利用できないモデルです：{{model}}。",
       "officialLanguageServerUnavailable": "ウェイクアップに必要な言語サーバーが見つかりません。Antigravity デスクトップアプリか、言語サーバーを含む IDE をインストールしてください。確認したフォルダー：{{path}}。",
       "verificationRequiredTitle": "認証が必要です",
       "quotaTitle": "クォータ制限",
@@ -2647,6 +2690,8 @@
       "modeQuotaReset": "🔄 クォータリセット",
       "transportMode": "ウェイクアップ方式",
       "transportLanguageServer": "言語サーバー",
+      "transportAcp": "ACP（CLI 経由）",
+      "acpTokenLimit": "ACP には CLI の出力上限が適用されます。",
       "transportClientless": "クライアントなし",
       "modelSelect": "モデル選択",
       "modelHint": "同じクォータグループでは 1 つのモデルを推奨。複数選択すると順に実行されます。",
@@ -2761,6 +2806,23 @@
     "other_group": "その他のモデル"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "元の会話の準備を待っています…",
+      "started": "元の会話で新しいターンが始まりました。",
+      "submitted": "再開リクエストを送信しました。ターンの開始は未確認です。",
+      "uncertain": "リクエストの到着を確認できません。再送は行いません。",
+      "notReady": "元の会話の準備ができていません。再試行できます。",
+      "missingThread": "再開する会話が見つかりませんでした。",
+      "missingAnchor": "切り替え前の会話または最後のターンを確認できませんでした。",
+      "unavailableThread": "このインスタンスでは元の会話を開けませんでした。",
+      "busy": "元の会話では既にタスクが実行されています。",
+      "approval": "元の会話は承認または入力を待っています。",
+      "changed": "新しいターンがあるため、再開をスキップしました。",
+      "rejected": "Codex が再開リクエストを拒否しました。",
+      "deduplicated": "この再開リクエストは処理済みです。",
+      "unavailable": "元の会話への接続または再開の確認ができませんでした。",
+      "retry": "再開を再試行"
+    },
     "subagentDefaults": {
       "title": "サブエージェントの既定値",
       "description": "新しく起動するサブエージェントに適用されます。起動時の指定が優先されます。空欄の場合は Codex の既定値を使用します。"
@@ -2794,9 +2856,6 @@
       "orSeparator": "、または"
     },
     "overload": {
-      "setting": "混雑時に再試行を続ける",
-      "settingHint": "ローカルの Codex API サービス向け。安全に再試行できるリクエストはモデルの復旧を待ちます。新規リクエストに適用されます。",
-      "retrying": "モデル混雑中、再試行中（{{count}}）",
       "count": "上流の混雑 {{count}} 回",
       "countHint": "自動再試行を含む上流への試行を集計します。履歴は最大7日間保存されます。",
       "history": "混雑履歴",
@@ -2984,7 +3043,7 @@
         "inheritHint": "公式モデルは能力フィールドを維持し、カスタムモデルは汎用テンプレートを使用します。表示モデルは追加・削除できます。",
         "validation": {
           "required": "モデルを少なくとも 1 つ残してください。",
-          "modelId": "モデル ID には英字、数字、ピリオド、ハイフン、アンダースコア、スラッシュ、コロンのみ使用できます。",
+          "modelId": "モデル ID には英字、数字、ピリオド、ハイフン、アンダースコア、スラッシュ、コロン、@、+ のみ使用できます。",
           "displayName": "100 文字以内の表示名を入力してください。",
           "duplicate": "モデル ID は重複できません。",
           "reasoningEffort": "推論強度の選択が無効です。",
@@ -3201,7 +3260,10 @@
         "title": "ブラウザのログインモードを選択",
         "warning": "シークレットモード以外でログインすると、以前にログインしていたアカウントが OpenAI によってログアウトされる場合があります。シークレットモードの利用をおすすめします。",
         "normal": "通常モード",
-        "incognito": "シークレットモード"
+        "incognito": "シークレットモード",
+        "unavailable": "プライベートモードに対応するブラウザーが見つかりません。",
+        "sessionInvalid": "ログインリンクの有効期限が切れました。更新して再試行してください。",
+        "launchFailed": "ブラウザーを開けませんでした。もう一度お試しください。"
       }
     },
     "token": {
@@ -5227,6 +5289,8 @@
         "pricingStandard": "標準",
         "pricingStandardLong": "標準（長文脈）",
         "pricingPriority": "優先",
+        "pricingLongSpeed": "Fast・Ultrafast の長文コンテキスト単価",
+        "pricingLongSpeedHint": "設定したしきい値を超える場合の 100 万トークンあたりの米ドル単価です。空欄は自動計算されます。",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "標準（長文脈）入力",
         "pricingStandardLongCache": "標準（長文脈）キャッシュ入力",
@@ -5319,7 +5383,11 @@
         "disableCooling": "クールダウン無効",
         "saveOptions": "設定を保存",
         "accountQuotaFloor": "最低残りクォータ",
-        "accountQuotaFloorHint": "いずれかの期間の残りクォータがこの値に達すると、このアカウントへの新規リクエストは停止されます。空欄で無効になります。",
+        "accountQuotaFloorHint": "各利用枠に個別のしきい値があります。有効な枠の残量がしきい値に達すると、新規リクエストの受付が止まります。空欄にすると該当する予約を無効にできます。",
+        "memberSpeed": "アカウント速度",
+        "memberSpeedInherit": "既定値を継承",
+        "memberSpeedHint": "ローカル OAuth 経由では選択した速度がクライアントの設定より優先されます。継承時はクライアントとサービスの既存ルールに従います。",
+        "memberSpeedSaveFailed": "アカウントの速度を保存できませんでした。",
         "accountQuotaFloorInvalid": "1～100 の整数のパーセントを入力してください。",
         "accountQuotaFloorSaveFailed": "最低残りクォータを保存できませんでした。",
         "immediateSseResponse": "即時 SSE 200",
@@ -5373,6 +5441,7 @@
         "serviceTierValue": "階層 {{tier}}",
         "requestedTier": "要求: {{tier}}",
         "responseTier": "報告: {{tier}}",
+        "billingTier": "見積もりのティア：{{tier}}",
         "legacyTier": "旧値: {{tier}}",
         "serviceTierHint": "要求の値は上流に送信した service_tier であり、実際の処理階層の確認ではありません。Codex OAuth の報告値が default でも、高速から降格したとは判断できません。「自動」は具体的な階層を指定していないことを示します（フィールドの省略または auto の使用）。",
         "legacyTierHint": "旧記録では要求と応答の値が混在しており、出所と実際の処理階層は不明です。",
@@ -5606,19 +5675,9 @@
     },
     "batchDelete": {
       "title": "Codex 一括削除",
-      "running": "削除中",
-      "paused": "一時停止",
-      "failed": "一部失敗",
-      "completed": "削除完了",
       "preparing": "削除タスクを準備中...",
-      "retryFailed": "失敗分を再試行",
-      "pause": "一時停止",
-      "resume": "再開",
-      "clear": "クリア",
-      "summary": "{{completed}} / {{total}} 件処理、失敗 {{failed}} 件",
       "started": "{{count}} 件の Codex アカウント削除を開始しました",
-      "pollFailed": "一括削除の進行状況を更新できません: {{error}}",
-      "actionFailed": "一括削除操作に失敗しました: {{error}}"
+      "pollFailed": "一括削除の進行状況を更新できません: {{error}}"
     },
     "filters": {
       "allPlans": "全プラン ({{count}})",

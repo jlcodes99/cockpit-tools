@@ -161,6 +161,7 @@ async fn upstream_http(
     if state.http_failure.load(Ordering::SeqCst) {
         return (
             axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            [(axum::http::header::RETRY_AFTER, "60")],
             Json(json!({"error":{"code":"server_error","message":"synthetic recovery failure"}})),
         )
             .into_response();

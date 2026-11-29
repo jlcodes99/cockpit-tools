@@ -446,14 +446,53 @@ pub(crate) fn has_managed_voice_gateway_config(config_text: &str) -> bool {
 
 const LOCAL_ACCESS_CLIENT_RETRY_KEYS: [&str; 2] = ["request_max_retries", "stream_max_retries"];
 
-/// Cockpit owns pre-response recovery. A second client retry loop would replay
-/// the whole pool after our terminal 504/SSE error (Codex ignores retry hints).
-/// This also deliberately disables client reconnects after a partial stream.
-fn apply_local_access_client_retry_policy(provider: &mut toml_edit::Table) -> bool {
+fn managed_local_access_client_retry_value(key: &str, _supports_websockets: bool) -> i64 {
+    match key {
+        "stream_max_retries" => 2,
+        "request_max_retries" => 1,
+        _ => 0,
+    }
+}
+
+fn is_managed_local_access_client_retry_value(provider: &toml_edit::Table, key: &str) -> bool {
+    provider
+        .get(key)
+        .and_then(|item| item.as_integer())
+        .is_some_and(|current| is_any_managed_local_access_client_retry_value(key, current))
+}
+
+fn is_any_managed_local_access_client_retry_value(key: &str, current: i64) -> bool {
+    match key {
+        "stream_max_retries" => matches!(current, 0 | 1 | 2),
+        "request_max_retries" => matches!(current, 0 | 1),
+        _ => false,
+    }
+}
+
+fn apply_local_access_client_retry_policy(
+    provider: &mut toml_edit::Table,
+    supports_websockets: bool,
+) -> bool {
+    reconcile_local_access_client_retry_policy(provider, supports_websockets)
+}
+
+/// Allow bounded client recovery on either transport. Upgrade historical
+/// Cockpit values and fill missing entries while retaining user overrides.
+fn reconcile_local_access_client_retry_policy(
+    provider: &mut toml_edit::Table,
+    supports_websockets: bool,
+) -> bool {
     let mut changed = false;
     for key in LOCAL_ACCESS_CLIENT_RETRY_KEYS {
-        if provider.get(key).and_then(|item| item.as_integer()) != Some(0) {
-            provider[key] = value(0);
+        let target = managed_local_access_client_retry_value(key, supports_websockets);
+        let should_update = match provider.get(key) {
+            None => true,
+            Some(item) => item.as_integer().is_some_and(|current| {
+                current != target && is_any_managed_local_access_client_retry_value(key, current)
+            }),
+        };
+        if should_update {
+            provider[key] = value(target);
             changed = true;
         }
     }
@@ -507,7 +546,7 @@ fn remove_codex_local_access_config_with_realtime_ownership(
             // the temporary credential active after detaching the takeover.
             let _ = provider.remove("experimental_bearer_token");
             for key in LOCAL_ACCESS_CLIENT_RETRY_KEYS {
-                if provider.get(key).and_then(|item| item.as_integer()) == Some(0) {
+                if is_managed_local_access_client_retry_value(provider, key) {
                     let _ = provider.remove(key);
                 }
             }
@@ -643,12 +682,12 @@ fn restore_config_toml_from_takeover_backup_with_realtime_ownership(
         .is_some_and(is_cockpit_managed_model_catalog_name);
     if current_selected_local_access {
         // Restore only settings that still have our managed value. Preserve a
-        // user's later nonzero edit or deletion instead of replaying a backup.
+        // user's custom value or deletion instead of replaying a backup.
         let managed_retry_keys: Vec<_> = LOCAL_ACCESS_CLIENT_RETRY_KEYS.into_iter()
             .filter(|key| current_doc.get("model_providers")
                 .and_then(|providers| providers.get(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID))
-                .and_then(|provider| provider.get(*key))
-                .and_then(|item| item.as_integer()) == Some(0))
+                .and_then(|provider| provider.as_table())
+                .is_some_and(|provider| is_managed_local_access_client_retry_value(provider, key)))
             .collect();
         let restore_realtime_sideband = has_managed_realtime_sideband_override(&current_doc)
             || managed_realtime_sideband;
@@ -842,63 +881,100 @@ fn is_codex_oauth_auth_text(auth_text: &str) -> bool {
         .is_some_and(|token| !token.trim().is_empty())
 }
 
-fn load_takeover_backups() -> Result<CodexLocalAccessTakeoverBackups, String> {
-    let path = local_access_takeover_backups_path()?;
-    if !path.exists() {
-        return Ok(CodexLocalAccessTakeoverBackups {
-            version: CODEX_LOCAL_ACCESS_TAKEOVER_BACKUP_VERSION,
-            profiles: Vec::new(),
-        });
-    }
-
-    let content = std::fs::read_to_string(&path)
-        .map_err(|e| format!("读取 Codex API 服务接管备份失败: {}", e))?;
-    match serde_json::from_str::<CodexLocalAccessTakeoverBackups>(&content) {
-        Ok(mut backups) => {
-            backups.version = CODEX_LOCAL_ACCESS_TAKEOVER_BACKUP_VERSION;
-            Ok(backups)
-        }
-        Err(error) => {
-            match crate::modules::atomic_write::quarantine_file(&path, "invalid-json") {
-                Ok(Some(backup_path)) => logger::log_codex_api_warn(&format!(
-                    "Codex API 服务接管备份解析失败，已隔离: path={}, backup={}, error={}",
-                    path.display(),
-                    backup_path.display(),
-                    error
-                )),
-                Ok(None) => logger::log_codex_api_warn(&format!(
-                    "Codex API 服务接管备份解析失败，文件已不存在: path={}, error={}",
-                    path.display(),
-                    error
-                )),
-                Err(backup_error) => logger::log_codex_api_warn(&format!(
-                    "Codex API 服务接管备份解析失败且隔离失败: path={}, parse_error={}, backup_error={}",
-                    path.display(),
-                    error,
-                    backup_error
-                )),
-            }
-            Ok(CodexLocalAccessTakeoverBackups {
-                version: CODEX_LOCAL_ACCESS_TAKEOVER_BACKUP_VERSION,
-                profiles: Vec::new(),
-            })
-        }
+impl CodexLocalAccessTakeoverBackups {
+    fn profile_backup_is_uncertain(&self, profile_key: &str) -> bool {
+        self.unreadable_profiles.iter().any(|profile| {
+            profile
+                .get("profileDir")
+                .and_then(Value::as_str)
+                .map(|dir| normalize_profile_dir_key(Path::new(dir)))
+                .is_none_or(|dir| dir.is_empty() || dir == profile_key)
+        })
     }
 }
 
+fn read_takeover_backups(path: &Path) -> Result<CodexLocalAccessTakeoverBackups, String> {
+    let mut backups = CodexLocalAccessTakeoverBackups {
+        version: CODEX_LOCAL_ACCESS_TAKEOVER_BACKUP_VERSION,
+        ..Default::default()
+    };
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && std::fs::symlink_metadata(path)
+                    .is_err_and(|metadata_error| metadata_error.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(backups);
+        }
+        Err(error) => return Err(format!("读取 Codex API 服务接管备份失败: {error}")),
+    };
+    // Keep an unreadable file at its original path. A later retry must continue
+    // to distinguish unreadable backups from a file that never existed.
+    let mut file: Map<String, Value> = serde_json::from_str(&content).map_err(|error| {
+        format!(
+            "Codex API 服务接管备份无法读取，已保留原文件: path={}, line={}, column={}",
+            path.display(),
+            error.line(),
+            error.column()
+        )
+    })?;
+    let Some(Value::Array(profiles)) = file.remove("profiles") else {
+        return Err(format!(
+            "Codex API 服务接管备份缺少有效的 profiles 列表，已保留原文件: path={}",
+            path.display()
+        ));
+    };
+    for (index, profile) in profiles.into_iter().enumerate() {
+        match CodexLocalAccessProfileTakeoverBackup::deserialize(&profile) {
+            Ok(backup) if !normalize_profile_dir_key(Path::new(&backup.profile_dir)).is_empty() => {
+                backups.profiles.push(backup);
+            }
+            _ => {
+                logger::log_codex_api_warn(&format!(
+                    "Codex API 服务接管备份条目无法读取，已保留原条目: path={}, index={index}",
+                    path.display()
+                ));
+                backups.unreadable_profiles.push(profile);
+            }
+        }
+    }
+    Ok(backups)
+}
+
+fn load_takeover_backups() -> Result<CodexLocalAccessTakeoverBackups, String> {
+    read_takeover_backups(&local_access_takeover_backups_path()?)
+}
+
 fn save_takeover_backups(backups: &CodexLocalAccessTakeoverBackups) -> Result<(), String> {
-    let path = local_access_takeover_backups_path()?;
-    if backups.profiles.is_empty() {
+    write_takeover_backups(&local_access_takeover_backups_path()?, backups)
+}
+
+fn write_takeover_backups(
+    path: &Path,
+    backups: &CodexLocalAccessTakeoverBackups,
+) -> Result<(), String> {
+    if backups.profiles.is_empty() && backups.unreadable_profiles.is_empty() {
         if path.exists() {
-            std::fs::remove_file(&path)
+            std::fs::remove_file(path)
                 .map_err(|e| format!("删除 Codex API 服务接管备份失败: {}", e))?;
         }
         return Ok(());
     }
 
-    let content = serde_json::to_string_pretty(backups)
-        .map_err(|e| format!("序列化 Codex API 服务接管备份失败: {}", e))?;
-    write_string_atomic(&path, &content)
+    let mut profiles = backups
+        .profiles
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("序列化 Codex API 服务接管备份条目失败: {e}"))?;
+    profiles.extend(backups.unreadable_profiles.iter().cloned());
+    let content = serde_json::to_string_pretty(&serde_json::json!({
+        "version": backups.version,
+        "profiles": profiles,
+    }))
+    .map_err(|e| format!("序列化 Codex API 服务接管备份失败: {}", e))?;
+    write_string_atomic(path, &content)
         .map_err(|e| format!("写入 Codex API 服务接管备份失败: {}", e))
 }
 
@@ -910,6 +986,9 @@ fn save_profile_takeover_backup(profile_dir: &Path, api_key: &str) -> Result<(),
 
     let config_toml = read_optional_profile_file(&profile_config_path(profile_dir))?;
     let mut backups = load_takeover_backups()?;
+    if backups.profile_backup_is_uncertain(&profile_key) {
+        return Err("Codex API 服务接管备份条目无法读取，已保留现有凭据".to_string());
+    }
     let existing_backup = backups
         .profiles
         .iter_mut()
@@ -1066,6 +1145,18 @@ fn cleanup_profile_takeover_without_backup(
     api_key: &str,
     allow_rotated_managed_key: bool,
 ) -> Result<bool, String> {
+    let backups = load_takeover_backups()?;
+    if backups.profile_backup_is_uncertain(&normalize_profile_dir_key(profile_dir)) {
+        return Ok(false);
+    }
+    cleanup_profile_takeover_with_confirmed_no_backup(profile_dir, api_key, allow_rotated_managed_key)
+}
+
+fn cleanup_profile_takeover_with_confirmed_no_backup(
+    profile_dir: &Path,
+    api_key: &str,
+    allow_rotated_managed_key: bool,
+) -> Result<bool, String> {
     let config_path = profile_config_path(profile_dir);
     let auth_path = profile_auth_path(profile_dir);
     let mut changed = false;
@@ -1134,7 +1225,7 @@ fn restore_takeover_profiles_after_disable_with_projects(
     prepare_projects: bool,
 ) -> Result<bool, String> {
     check()?;
-    let backups = load_takeover_backups()?;
+    let mut backups = load_takeover_backups()?;
     let default_profile = codex_account::get_codex_home();
     let default_key = normalize_profile_dir_key(&default_profile);
     let protect_default_profile = account::is_dev_profile();
@@ -1161,10 +1252,11 @@ fn restore_takeover_profiles_after_disable_with_projects(
 
     let mut restored_count = 0usize;
     let mut project_state_deferred = false;
-    let mut restored_profiles = HashSet::new();
+    let mut profiles_with_backups = HashSet::new();
     let mut remaining_backups = Vec::new();
-    for backup in backups.profiles {
+    for backup in std::mem::take(&mut backups.profiles) {
         check()?;
+        profiles_with_backups.insert(backup.profile_dir.clone());
         if protect_default_profile && backup.profile_dir == default_key {
             remaining_backups.push(backup);
             continue;
@@ -1198,28 +1290,29 @@ fn restore_takeover_profiles_after_disable_with_projects(
                 }
             }
             restored_count += 1;
-            restored_profiles.insert(backup.profile_dir);
         } else {
             remaining_backups.push(backup);
         }
     }
 
     check()?;
-    save_takeover_backups(&CodexLocalAccessTakeoverBackups {
-        version: CODEX_LOCAL_ACCESS_TAKEOVER_BACKUP_VERSION,
-        profiles: remaining_backups,
-    })?;
+    backups.profiles = remaining_backups;
+    if restored_count > 0 {
+        save_takeover_backups(&backups)?;
+    }
 
     let mut cleaned_without_backup = 0usize;
     for (profile_key, profile_dir) in target_profiles {
         check()?;
-        if restored_profiles.contains(&profile_key) {
+        if profiles_with_backups.contains(&profile_key)
+            || backups.profile_backup_is_uncertain(&profile_key)
+        {
             continue;
         }
         if !profile_still_owned_for_collection(&profile_dir, collection)? {
             continue;
         }
-        if cleanup_profile_takeover_without_backup(&profile_dir, &collection.api_key, true)? {
+        if cleanup_profile_takeover_with_confirmed_no_backup(&profile_dir, &collection.api_key, true)? {
             cleaned_without_backup += 1;
         }
     }
@@ -1232,4 +1325,57 @@ fn restore_takeover_profiles_after_disable_with_projects(
     }
 
     Ok(project_state_deferred)
+}
+
+#[cfg(test)]
+mod takeover_backup_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn takeover_backup_keeps_readable_profiles_and_retains_bad_entries_on_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("takeover.json");
+        let damaged = json!({"profileDir": "damaged", "authJson": {"contents": "preserve"}});
+        let healthy = json!({
+            "profileDir": "healthy",
+            "authJson": "original auth",
+            "createdAt": 1,
+            "updatedAt": 2,
+        });
+        fs::write(&path, json!({"profiles": [damaged, healthy]}).to_string()).unwrap();
+
+        let mut backups = read_takeover_backups(&path).unwrap();
+        assert_eq!(backups.profiles.len(), 1);
+        assert_eq!(backups.profiles[0].auth_json.as_deref(), Some("original auth"));
+        assert!(backups.profile_backup_is_uncertain("damaged"));
+        assert!(!backups.profile_backup_is_uncertain("healthy"));
+        assert!(!backups.profile_backup_is_uncertain("unrelated"));
+
+        backups.profiles.clear();
+        write_takeover_backups(&path, &backups).unwrap();
+        let reread = read_takeover_backups(&path).unwrap();
+        assert!(reread.profiles.is_empty());
+        assert_eq!(reread.unreadable_profiles, [damaged]);
+    }
+
+    #[test]
+    fn takeover_backup_distinguishes_unreadable_file_from_missing_file_on_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("takeover.json");
+        let missing = read_takeover_backups(&path).unwrap();
+        assert!(missing.profiles.is_empty());
+        assert!(!missing.profile_backup_is_uncertain("any"));
+
+        for corrupt in [r#"{"profiles":["#, "[[]]", r#"{"profiles":null}"#, "{}"] {
+            fs::write(&path, corrupt).unwrap();
+            for _ in 0..2 {
+                assert!(read_takeover_backups(&path).is_err());
+                assert_eq!(fs::read_to_string(&path).unwrap(), corrupt);
+            }
+        }
+
+        fs::write(&path, r#"{"profiles":[null]}"#).unwrap();
+        let unmapped = read_takeover_backups(&path).unwrap();
+        assert!(unmapped.profile_backup_is_uncertain("any"));
+    }
 }

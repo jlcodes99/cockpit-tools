@@ -77,3 +77,21 @@ fn encrypted_reasoning_repair_supports_index_and_empty_summary_without_dropping_
         ])
     );
 }
+
+#[test]
+fn encrypted_reasoning_repair_handles_item_id_mismatch_reason() {
+    let original = body();
+    let mismatch_error = json!({
+        "type": "error",
+        "error": {
+            "code": "invalid_encrypted_content",
+            "message": "The encrypted content for item rs_bad could not be verified. Reason: Encrypted content item_id did not match the target item id."
+        }
+    });
+    let repair = Repair::rejected(&original, &mismatch_error).expect("item_id mismatch should match");
+    let mut wire = original.clone();
+    assert!(repair.apply(&mut wire));
+    assert_eq!(wire["input"][1]["type"], "message");
+    assert_eq!(wire["input"][1]["content"][0]["text"], "visible summary");
+    assert!(wire["input"][1].get("encrypted_content").is_none());
+}

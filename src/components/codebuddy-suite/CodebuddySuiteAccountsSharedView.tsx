@@ -89,7 +89,7 @@ export interface CodebuddySuiteAccountsPlatformConfig<
 > {
   pageClassName: string;
   accountPlatformKey?: string;
-  quickSettingsType?: "codebuddy_cn" | "workbuddy" | "zcode" | "t3code" | "grok" | "minimaxcode";
+  quickSettingsType?: "codebuddy_cn" | "workbuddy" | "workbuddy_ai" | "zcode" | "t3code" | "grok" | "minimaxcode";
   /** 签到按钮 tooltip 的 i18n key，默认沿用 workbuddy */
   checkinModalTitleKey?: string;
   checkinModalTitleDefault?: string;

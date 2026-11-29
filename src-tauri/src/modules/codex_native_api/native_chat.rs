@@ -133,7 +133,7 @@ async fn forward_with_policy(
         let mut source = canonical.bytes;
         let is_sse = canonical.is_sse;
         if streaming && is_sse && status.is_success() {
-            match super::http::prefetch(&state, source, &policy, deadline).await {
+            match super::http::prefetch(&state, source, &policy, deadline, None).await {
                 Ok(value) => source = value,
                 Err(error)
                     if bootstrap_attempts < policy.bootstrap_retries

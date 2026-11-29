@@ -1171,6 +1171,8 @@ fn model_pricing(
             .map(|price| price.output_usd_per_million),
         priority_long_cached_input_usd_per_million: priority_long
             .map(|price| price.cached_input_usd_per_million),
+        fast_long_override: None,
+        ultrafast_long_override: None,
     }
 }
 
@@ -1606,7 +1608,8 @@ fn compute_effective_unit_prices_at(
         _ => {}
     }
 
-    if should_apply_session_long_context(model_id, pricing, usage) {
+    let long_context = should_apply_session_long_context(model_id, pricing, usage);
+    if long_context {
         // Explicit Priority rates compose with the long-context multipliers.
         // Standard/Flex (and multiplier-based Priority) use the user's long prices.
         let derived = if is_grok_47_pricing_model(model_id) {
@@ -1631,11 +1634,29 @@ fn compute_effective_unit_prices_at(
         }
     }
 
+    let rate_override = if long_context {
+        match tier {
+            CodexBillingServiceTier::Priority => pricing.fast_long_override,
+            CodexBillingServiceTier::Ultrafast => pricing.ultrafast_long_override,
+            _ => None,
+        }.unwrap_or_default()
+    } else {
+        Default::default()
+    };
     CodexLocalAccessPrice {
-        input_usd_per_million: input_price * tier_multiplier,
-        cached_input_usd_per_million: cache_price * tier_multiplier,
-        output_usd_per_million: output_price * tier_multiplier,
+        input_usd_per_million: rate_override.input.unwrap_or(input_price * tier_multiplier),
+        cached_input_usd_per_million: rate_override.cached_input.unwrap_or(cache_price * tier_multiplier),
+        output_usd_per_million: rate_override.output.unwrap_or(output_price * tier_multiplier),
     }
+}
+
+fn normalize_long_override(value: Option<crate::models::codex_local_access::CodexLocalAccessPriceOverride>)
+    -> Option<crate::models::codex_local_access::CodexLocalAccessPriceOverride> {
+    let mut value = value?;
+    value.input = value.input.map(normalize_price_value);
+    value.cached_input = value.cached_input.map(normalize_price_value);
+    value.output = value.output.map(normalize_price_value);
+    (value.input.is_some() || value.cached_input.is_some() || value.output.is_some()).then_some(value)
 }
 
 fn default_model_pricing_presets() -> Vec<CodexLocalAccessModelPricing> {
@@ -1706,7 +1727,11 @@ fn normalize_model_pricings(
             continue;
         }
         let preset = resolve_base_model_pricing(None, &model_id);
+        let fast_long_override = normalize_long_override(pricing.fast_long_override);
+        let ultrafast_long_override = normalize_long_override(pricing.ultrafast_long_override);
         let has_custom_rates = pricing.standard_long_price_override
+            || fast_long_override.is_some()
+            || ultrafast_long_override.is_some()
             || pricing.long_context_threshold_tokens.is_some()
             || pricing.priority_input_usd_per_million.is_some()
             || pricing.priority_cached_input_usd_per_million.is_some()
@@ -1803,6 +1828,8 @@ fn normalize_model_pricings(
             priority_long_input_usd_per_million: None,
             priority_long_output_usd_per_million: None,
             priority_long_cached_input_usd_per_million: None,
+            fast_long_override,
+            ultrafast_long_override,
         });
     }
     normalized
@@ -1822,7 +1849,7 @@ fn optional_price_matches_legacy(value: Option<f64>, expected: f64) -> bool {
 /// Former built-in rates that should follow the new book going forward.
 /// Custom overrides that are not these snapshots are kept.
 fn is_superseded_default_56_pricing(pricing: &CodexLocalAccessModelPricing) -> bool {
-    if pricing.standard_long_price_override {
+    if pricing.standard_long_price_override || pricing.fast_long_override.is_some() || pricing.ultrafast_long_override.is_some() {
         return false;
     }
     let model_id = normalize_known_openai_codex_model(&pricing.model_id)
@@ -1913,6 +1940,8 @@ fn same_model_pricing_fields(
         && left.priority_long_output_usd_per_million == right.priority_long_output_usd_per_million
         && left.priority_long_cached_input_usd_per_million
             == right.priority_long_cached_input_usd_per_million
+        && left.fast_long_override == right.fast_long_override
+        && left.ultrafast_long_override == right.ultrafast_long_override
 }
 
 fn changed_model_pricing_ids(

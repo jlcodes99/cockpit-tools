@@ -37,6 +37,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         custom_routing_rules: Vec::new(),
         account_model_rules: Vec::new(),
         account_quota_floors: HashMap::new(),
+        account_speeds: HashMap::new(),
         account_concurrency_limits: HashMap::new(),
         model_aliases: Vec::new(),
         suppress_oauth_model_alias: false,
@@ -50,7 +51,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         responses_websockets_enabled: false,
         max_retry_credentials: 0,
         max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,
-        continuous_overload_retry: false,
+        availability_defaults_v1_migrated: true,
         timeouts: CodexLocalAccessTimeouts::default(),
         active_timeout_preset_id: BUILTIN_TIMEOUT_PRESET_LONG_WAIT_ID.to_string(),
         timeout_presets: Vec::new(),
@@ -504,28 +505,26 @@ pub async fn update_local_access_account_model_rules(
 
 pub async fn update_local_access_account_quota_floor(
     account_id: String,
-    minimum_remaining_percent: Option<i32>,
+    floors: CodexLocalAccessQuotaFloors,
 ) -> Result<CodexLocalAccessState, String> {
-    if minimum_remaining_percent.is_some_and(|floor| !(1..=100).contains(&floor)) {
+    if [floors.hourly_percent, floors.weekly_percent].into_iter().flatten().any(|floor| !(1..=100).contains(&floor)) {
         return Err("CODEX_LOCAL_ACCESS_INVALID_QUOTA_FLOOR".into());
     }
     ensure_runtime_loaded_without_start().await?;
     let _update = image_configuration_update_lock().lock().await;
-    {
-        let mut runtime = gateway_runtime().lock().await;
-        let collection = runtime.collection.as_ref().ok_or("本地接入集合尚未创建")?;
-        if !collection.account_ids.contains(&account_id) {
-            return Err("CODEX_LOCAL_ACCESS_QUOTA_FLOOR_ACCOUNT_UNAVAILABLE".into());
-        }
+    let path = local_access_file_path()?;
+    let (published, account) = tokio::task::spawn_blocking(move || {
         let account = codex_account::load_account(&account_id);
-        if minimum_remaining_percent.is_some() && account.as_ref().is_none_or(|account| {
+        if !floors.is_empty() && account.as_ref().is_none_or(|account| {
             account.is_api_key_auth() || account.is_agent_identity_auth() || account.is_web_session_auth()
         }) {
             return Err("CODEX_LOCAL_ACCESS_QUOTA_FLOOR_ACCOUNT_UNAVAILABLE".into());
         }
-        let published = persist_account_quota_floor(
-            &local_access_file_path()?, &account_id, minimum_remaining_percent,
-        )?;
+        let collection = persist_account_quota_floor(&path, &account_id, floors)?;
+        Ok::<_, String>((collection, account))
+    }).await.map_err(|error| error.to_string())??;
+    {
+        let mut runtime = gateway_runtime().lock().await;
         if let Some(collection) = &mut runtime.collection {
             collection.account_quota_floors = published.account_quota_floors;
             prune_account_quota_floors(collection);
@@ -533,6 +532,27 @@ pub async fn update_local_access_account_quota_floor(
         }
         if let Some(account) = account {
             sync_runtime_quota_cooldowns(&mut runtime, &[account], now_ms());
+        }
+    }
+    emit_local_access_state_updated();
+    snapshot_state_without_gateway_reload().await
+}
+
+pub async fn update_local_access_account_speed(
+    account_id: String,
+    speed: Option<CodexAppSpeed>,
+) -> Result<CodexLocalAccessState, String> {
+    ensure_runtime_loaded_without_start().await?;
+    let _update = image_configuration_update_lock().lock().await;
+    let path = local_access_file_path()?;
+    let published = tokio::task::spawn_blocking(move || persist_account_speed(&path, &account_id, speed))
+        .await.map_err(|error| error.to_string())??;
+    {
+        let mut runtime = gateway_runtime().lock().await;
+        if let Some(collection) = &mut runtime.collection {
+            collection.account_speeds = published.account_speeds;
+            prune_account_speeds(collection);
+            collection.updated_at = collection.updated_at.max(published.updated_at);
         }
     }
     emit_local_access_state_updated();

@@ -46,6 +46,7 @@ impl ContextUsage {
 #[serde(rename_all = "camelCase")]
 pub(super) struct ThreadUsage {
     pub native_thread_id: Option<String>,
+    pub activity_revision: Option<String>,
     pub total_input_tokens: Option<i64>,
     pub total_cached_tokens: Option<i64>,
     pub context: Option<ContextUsage>,
@@ -168,7 +169,34 @@ fn read_projection(
     let Some((provider_thread_id, native_id, context)) = current else {
         return Ok(ThreadUsage::default());
     };
-    let mut usage = ThreadUsage::default();
+    // Older projections can still provide context and native IDs without activity metadata.
+    let activity_revision = conn
+        .query_row(
+            "SELECT ordinal, completed_at, run_attempt_id FROM (
+                 SELECT ordinal, completed_at, run_attempt_id, status
+                 FROM orchestration_v2_projection_provider_turns
+                 WHERE provider_thread_id=?1 AND thread_id=?2
+                 ORDER BY ordinal DESC LIMIT 64
+             )
+             WHERE status='completed' AND completed_at IS NOT NULL
+             ORDER BY ordinal DESC LIMIT 1",
+            params![provider_thread_id, conversation.thread_id],
+            |row| {
+                let ordinal: i64 = row.get(0)?;
+                let completed_at: String = row.get(1)?;
+                let attempt: Option<String> = row.get(2)?;
+                Ok(format!(
+                    "{provider_thread_id}:{ordinal}:{completed_at}:{}",
+                    attempt.unwrap_or_default()
+                ))
+            },
+        )
+        .optional()
+        .unwrap_or_default();
+    let mut usage = ThreadUsage {
+        activity_revision,
+        ..ThreadUsage::default()
+    };
     if conversation.context_provider_thread_id.as_deref() == Some(provider_thread_id.as_str()) {
         usage.context = ContextUsage::from_payload(context.as_deref());
         if usage.context.is_none() {
@@ -479,15 +507,16 @@ mod tests {
                 driver TEXT, owner_node_id TEXT, updated_at TEXT, payload_json TEXT
             );
             CREATE TABLE orchestration_v2_projection_provider_turns (
-                provider_thread_id TEXT, thread_id TEXT, ordinal INTEGER, payload_json TEXT
+                provider_thread_id TEXT, thread_id TEXT, ordinal INTEGER, payload_json TEXT,
+                status TEXT, completed_at TEXT, run_attempt_id TEXT
             );
             INSERT INTO orchestration_v2_projection_provider_threads VALUES
                 ('active', 'chat', 'provider', 'codex', NULL, '2026-11-25T00:00:00Z', '{}'),
                 ('old', 'chat', 'provider', 'codex', NULL, '2026-11-25T01:00:00Z',
                     '{"contextUsage":{"usedTokens":90,"maxTokens":100}}');
             INSERT INTO orchestration_v2_projection_provider_turns VALUES
-                ('old', 'chat', 1, '{"tokenUsage":{"usedTokens":90,"maxTokens":100}}'),
-                ('active', 'chat', 2, '{"tokenUsage":{"usedTokens":40,"maxTokens":200}}');"#,
+                ('old', 'chat', 1, '{"tokenUsage":{"usedTokens":90,"maxTokens":100}}', 'completed', '1', 'old-run'),
+                ('active', 'chat', 2, '{"tokenUsage":{"usedTokens":40,"maxTokens":200}}', 'running', NULL, 'run');"#,
         )
         .unwrap();
         let mut conversation = Conversation {
@@ -497,11 +526,24 @@ mod tests {
             driver: "codex".into(),
             context_provider_thread_id: Some("active".into()),
         };
-        let context = read_projection(&conn, &conversation)
-            .unwrap()
-            .context
-            .unwrap();
+        let usage = read_projection(&conn, &conversation).unwrap();
+        assert!(usage.activity_revision.is_none());
+        let context = usage.context.unwrap();
         assert_eq!((context.used_tokens, context.max_tokens), (40, 200));
+
+        conn.execute(
+            "UPDATE orchestration_v2_projection_provider_turns
+             SET status='completed', completed_at='2' WHERE provider_thread_id='active'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            read_projection(&conn, &conversation)
+                .unwrap()
+                .activity_revision
+                .as_deref(),
+            Some("active:2:2:run")
+        );
 
         conversation.context_provider_thread_id = Some("missing".into());
         assert!(read_projection(&conn, &conversation)

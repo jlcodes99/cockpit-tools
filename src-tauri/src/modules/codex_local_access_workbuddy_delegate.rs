@@ -36,7 +36,7 @@ pub struct CodexWorkbuddyDelegateProfile {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct WorkbuddyDelegateProfileBackup {
     owner: String,
     profile: CodexWorkbuddyDelegateProfile,
@@ -449,8 +449,9 @@ fn workbuddy_delegate_profile_contents(
     provider["requires_openai_auth"] = toml_edit::value(false);
     provider["experimental_bearer_token"] = toml_edit::value(local_key);
     provider["supports_websockets"] = toml_edit::value(false);
-    provider["request_max_retries"] = toml_edit::value(0i64);
-    provider["stream_max_retries"] = toml_edit::value(0i64);
+    for key in LOCAL_ACCESS_CLIENT_RETRY_KEYS {
+        provider[key] = toml_edit::value(managed_local_access_client_retry_value(key, false));
+    }
     let auth = serde_json::to_string_pretty(&json!({"OPENAI_API_KEY":local_key}))
         .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_INVALID")?;
     Ok((doc.to_string(), auth))
@@ -795,6 +796,7 @@ pub async fn restore_workbuddy_delegate_profile(profile_id: String) -> Result<()
 #[cfg(test)]
 mod workbuddy_delegate_config_tests {
     use super::*;
+    use crate::models::codex_local_access::{CodexApiKeyBudget, CodexBudgetPeriod};
 
     fn config() -> CodexLocalAccessWorkbuddyDelegate {
         CodexLocalAccessWorkbuddyDelegate {
@@ -863,6 +865,34 @@ mod workbuddy_delegate_config_tests {
         );
         let roundtrip: CodexLocalAccessApiKey = serde_json::from_value(json).unwrap();
         assert_eq!(roundtrip.workbuddy_delegate, Some(config()));
+    }
+
+    #[test]
+    fn persisted_collection_loads_keys_with_unknown_delegate_and_budget_fields() {
+        let mut saved = collection();
+        let mut scoped_key = key();
+        let budget = CodexApiKeyBudget {
+            period: CodexBudgetPeriod::Monthly,
+            limit_microusd: Some(5_000_000),
+            daily_limit_microusd: Some(500_000),
+            max_concurrent: Some(2),
+            daily_image_limit: Some(10),
+        };
+        scoped_key.budget = budget.clone();
+        saved.api_keys = vec![scoped_key];
+
+        let mut json = serde_json::to_value(&saved).unwrap();
+        json["apiKeys"][0]["workbuddyDelegate"]["antigravityModels"] = json!(["gemini-4-carbon"]);
+        json["apiKeys"][0]["budget"]["experimentalWeeklyImageLimit"] = json!(50);
+
+        let restored: CodexLocalAccessCollection = serde_json::from_value(json).unwrap();
+        assert!(restored.enabled);
+        assert_eq!(restored.port, saved.port);
+        assert_eq!(restored.api_keys.len(), 1);
+        let restored_key = &restored.api_keys[0];
+        assert_eq!(restored_key.id, saved.api_keys[0].id);
+        assert_eq!(restored_key.workbuddy_delegate, Some(config()));
+        assert_eq!(restored_key.budget, budget);
     }
 
     #[test]
@@ -1129,6 +1159,11 @@ mod workbuddy_delegate_config_tests {
         let profile =
             workbuddy_delegate_write_profile(temp.path(), &selected, "synthetic-source", 12345)
                 .unwrap();
+        let marker = temp.path().join(&profile.id).join(WORKBUDDY_DELEGATE_PROFILE_MARKER);
+        let mut stored: Value = serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
+        stored["futureMetadata"] = json!({"version": 2});
+        stored["profile"]["futureField"] = json!("added");
+        fs::write(&marker, serde_json::to_vec(&stored).unwrap()).unwrap();
         let (dir, backup) = workbuddy_delegate_read_backup(temp.path(), &profile.id).unwrap();
         let text = fs::read_to_string(dir.join("config.toml")).unwrap();
         let config: toml_edit::Document = text.parse().unwrap();
@@ -1139,6 +1174,8 @@ mod workbuddy_delegate_config_tests {
         );
         let provider = &config["model_providers"][WORKBUDDY_DELEGATE_PROVIDER_ID];
         assert_eq!(provider["supports_websockets"].as_bool(), Some(false));
+        assert_eq!(provider["request_max_retries"].as_integer(), Some(1));
+        assert_eq!(provider["stream_max_retries"].as_integer(), Some(2));
         assert_eq!(provider["wire_api"].as_str(), Some("responses"));
         assert_eq!(
             provider["base_url"].as_str(),

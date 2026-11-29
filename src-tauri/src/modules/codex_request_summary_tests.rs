@@ -417,6 +417,11 @@ fn final_attempt_account_route_fallback_and_tier_evidence_match_api_service() {
     ] {
         assert!(!encoded.contains(forbidden));
     }
+    local["serviceTierAdaptation"] = json!({
+        "requestedTier":"priority","sentTier":"ultrafast","reason":"member_speed"});
+    detail(&conn, "live", THREAD, json!([local]));
+    refresh_request(&conn, "live").unwrap();
+    assert_eq!(summary(&conn, "live")["serviceTierAdaptation"]["sentTier"], "ultrafast");
     assert!(final_row["plan"].is_null());
     assert!(final_row["errorMessage"].is_null());
 }

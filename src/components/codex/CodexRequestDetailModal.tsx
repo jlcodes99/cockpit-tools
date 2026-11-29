@@ -107,9 +107,16 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
     const key = requestedServiceTierLabelKey(tier);
     return key ? t(key) : tier;
   };
-  const adaptation = recordedServiceTierAdaptation(event.serviceTierAdaptation);
+  const finalAttempt = detail?.attempts.filter((attempt) => attempt.authorizationRoute && attempt.transport !== 'preflight').pop();
+  const adaptation = recordedServiceTierAdaptation(event.serviceTierAdaptation ?? finalAttempt?.serviceTierAdaptation);
   const originalTier = adaptation?.requestedTier ?? event.requestedServiceTier?.trim() ?? '';
   const requestedTierLabel = tierLabel(originalTier);
+  const sentTier = adaptation?.sentTier ?? event.requestedServiceTier ?? '';
+  const hasRecordedRates = event.modelPricingVersion > 0 && (event.cachedInputUsdPerMillion != null
+    || event.inputUsdPerMillion > 0 || event.outputUsdPerMillion > 0);
+  const pricingTier = hasRecordedRates
+    ? tierLabel(event.serviceTier && event.serviceTier !== 'auto' ? event.serviceTier : 'standard') : '—';
+  const priceFormat = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 10 });
   return createPortal(<div className="modal-overlay codex-request-detail-overlay">
     <div className="modal codex-request-detail-modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="codex-request-detail-title" tabIndex={-1}>
       <div className="modal-header">
@@ -149,8 +156,23 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
         <section className="codex-request-detail-section" aria-labelledby="codex-request-tier-title">
           <h4 id="codex-request-tier-title"><Gauge size={16} aria-hidden="true" />{t('codex.apiService.logs.serviceTier')}</h4>
           <p>{t(adaptation ? 'codex.apiService.logs.originalTier' : 'codex.apiService.logs.requestedTier', { tier: requestedTierLabel || '—' })}</p>
-          {adaptation && <><p>{t('codex.apiService.logs.sentTier', { tier: t('codex.speed.standard') })}</p>
-            <p className="codex-request-diagnostics-hint">{t('codex.apiService.logs.officialDefaultSpeed')}</p></>}
+          <p>{t('codex.apiService.logs.sentTier', { tier: tierLabel(sentTier) || '—' })}</p>
+          <p>{t('codex.apiService.logs.responseTier', { tier: event.responseServiceTier?.trim() || '—' })}</p>
+          <p>{t('codex.apiService.logs.billingTier', { tier: pricingTier })}</p>
+          {adaptation?.reason === 'official_default_only' && <p className="codex-request-diagnostics-hint">{t('codex.apiService.logs.officialDefaultSpeed')}</p>}
+          {adaptation?.reason === 'member_speed' && <p className="codex-request-diagnostics-hint">{t('codex.apiService.routing.memberSpeedHint')}</p>}
+          {hasRecordedRates && <>
+            <div className="codex-request-detail-summary">
+              {([
+                ['pricingInput', event.inputUsdPerMillion],
+                ['pricingCache', event.cachedInputUsdPerMillion],
+                ['pricingOutput', event.outputUsdPerMillion],
+              ] as const).map(([key, price]) => <div className="codex-request-metric" key={key}>
+                <span>{t('codex.apiService.models.' + key)}</span><strong>{price == null ? '—' : priceFormat.format(price)}</strong>
+              </div>)}
+            </div>
+            <p className="codex-request-diagnostics-hint">{t('codex.apiService.models.pricingDesc')}</p>
+          </>}
         </section>
         {detail?.failurePhase && <div className="codex-request-detail-failure"><span>{t('codex.requestDiagnostics.failurePhase')}</span><strong>{t(requestDiagnosticPhaseKey(detail.failurePhase))}</strong></div>}
         {event.success === false && <section className="codex-request-detail-section codex-request-error-evidence" aria-labelledby="codex-request-error-title">
@@ -208,7 +230,7 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
                     </p>}
                   </>}
                   <CodexAuthorizationFallbackTrace trace={attempt.authorizationFallback} />
-                  {recordedServiceTierAdaptation(attempt.serviceTierAdaptation) && <div className="codex-request-diagnostics-hint">
+                  {recordedServiceTierAdaptation(attempt.serviceTierAdaptation)?.reason === 'official_default_only' && <div className="codex-request-diagnostics-hint">
                     <p>{t('codex.apiService.logs.speedAdjusted', { tier: tierLabel(attempt.serviceTierAdaptation!.requestedTier) })}</p>
                     <p>{t('codex.apiService.logs.officialDefaultSpeed')}</p>
                   </div>}

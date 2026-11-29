@@ -18,12 +18,13 @@ use crate::models::codex_local_access::{
     CodexLocalAccessModelStats, CodexLocalAccessPortCleanupResult,
     CodexLocalAccessProfileAttachment, CodexLocalAccessProviderGateway,
     CodexLocalAccessProviderGatewayModelCapability, CodexLocalAccessProxyRoute,
-    CodexLocalAccessQuotaReserve, CodexLocalAccessQuotaReserveStatus, CodexLocalAccessRequestKind, CodexLocalAccessRoutingStrategy, CodexLocalAccessScope,
+    CodexLocalAccessQuotaFloors, CodexLocalAccessQuotaReserve, CodexLocalAccessQuotaReserveStatus, CodexLocalAccessRequestKind, CodexLocalAccessRoutingStrategy, CodexLocalAccessScope,
     CodexLocalAccessState, CodexLocalAccessStats, CodexLocalAccessStatsWindow,
     CodexLocalAccessTestFailure, CodexLocalAccessTestResult, CodexLocalAccessTimeoutPreset,
     CodexLocalAccessTimeouts, CodexLocalAccessUsageEvent, CodexLocalAccessUsageEventPage,
     CodexLocalAccessUsageStats, CodexLocalAccessUsageTrendPoint, CodexTokenBreakdown,
     DEFAULT_CODEX_IMAGE_GENERATION_MODEL, DEFAULT_MAX_ACCOUNT_CONCURRENCY,
+    DEFAULT_MAX_RETRY_INTERVAL_MS,
 };
 use crate::models::{CodexInstanceApiRoute, CodexInstanceModelRouting};
 use crate::modules::atomic_write::{
@@ -339,7 +340,6 @@ const SESSION_AFFINITY_TTL_MAX_MS: i64 = 24 * 60 * 60 * 1000;
 const DEFAULT_SESSION_AFFINITY_TTL_MS: i64 = 60 * 60 * 1000;
 const MAX_RETRY_INTERVAL_MIN_MS: u64 = 0;
 const MAX_RETRY_INTERVAL_MAX_MS: u64 = 30 * 1000;
-const DEFAULT_MAX_RETRY_INTERVAL_MS: u64 = 3 * 1000;
 const MAX_CONCURRENT_IMAGE_REQUESTS_PER_ACCOUNT: u16 = 16;
 const MAX_ACCOUNT_CONCURRENCY_LIMIT: u16 = 64;
 const ACCOUNT_CONCURRENCY_WAIT_MIN_MS: u64 = 0;
@@ -729,6 +729,8 @@ struct CodexLocalAccessTakeoverBackups {
     version: u32,
     #[serde(default)]
     profiles: Vec<CodexLocalAccessProfileTakeoverBackup>,
+    #[serde(skip)]
+    unreadable_profiles: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1943,11 +1945,12 @@ fn preserve_runtime_collection_fields(
 ) {
     // Only the dedicated settings command changes this field after initial load.
     collection.request_payload_logging = current.request_payload_logging;
-    collection.continuous_overload_retry = current.continuous_overload_retry;
     collection.capability_fallback = current.capability_fallback.clone();
     collection.multi_agent = current.multi_agent.clone();
     collection.account_quota_floors = current.account_quota_floors.clone();
     prune_account_quota_floors(collection);
+    collection.account_speeds = current.account_speeds.clone();
+    prune_account_speeds(collection);
     collection.account_concurrency_limits = current.account_concurrency_limits.clone();
     prune_account_concurrency_limits(collection);
     prune_multi_agent_references(collection);

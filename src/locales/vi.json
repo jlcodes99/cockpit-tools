@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "Đồng bộ ACP độc lập / tiện ích IDE",
+    "standaloneAcpReconnect": "Kết nối lại ACP độc lập để dùng tài khoản này trong các phiên mới.",
+    "standaloneAcpFailed": "Đã đổi tài khoản nhưng không đồng bộ được ACP. {{error}}",
+    "standaloneAcpReauthorize": "Hãy cấp quyền lại cho tài khoản Google này với các quyền ACP cần.",
+    "standaloneAcpAccountChanged": "Tài khoản đang hoạt động đã thay đổi. Hãy chọn lại tài khoản cần đồng bộ.",
+    "standaloneAcpRelativeHome": "Hãy đặt GEMINI_HOME thành đường dẫn tuyệt đối.",
     "desktopLanguage": "Ngôn ngữ giao diện máy tính",
     "desktopLanguageEnglish": "Tiếng Anh",
     "desktopLayout": "Bố cục",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "Mặc định",
     "desktopPermissionAuto": "Tự động",
     "desktopPermissionTurbo": "Hoàn toàn tự động",
+    "desktopQuotaCapsule": "Chỉ báo hạn mức",
+    "restoreDesktopDefaults": "Khôi phục mặc định của ứng dụng",
     "desktopSettingsHint": "Bố cục và quyền cục bộ được áp dụng khi khởi chạy Antigravity từ Cockpit Tools.",
     "desktopLanguageChinese": "Tiếng Trung giản thể",
     "initializeTitle": "Antigravity IDE chưa được khởi tạo",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "Gửi yêu cầu lớn ({{size}}) tới {{target}} đã hết thời gian chờ trước khi nhận phản hồi. Lịch sử hoặc hình ảnh quá lớn có thể vượt quá thời gian tải lên hoặc xử lý upstream; hãy nén hội thoại hoặc tạo hội thoại mới rồi thử lại."
     },
     "codexUsage": {
+      "fiveHourRemaining": "Còn lại trong 5 giờ",
+      "weeklyRemaining": "Còn lại trong tuần",
+      "sonnetWeeklyRemaining": "Hạn mức tuần còn lại của Sonnet",
+      "updatedAt": "Cập nhật: {{time}}",
+      "justNow": "Vừa xong",
+      "resetsSoon": "Sắp đặt lại",
+      "apiServiceStopped": "Dịch vụ API Codex đã dừng",
+      "apiServiceSyncPending": "Đang chờ đồng bộ dịch vụ API Codex",
       "responseSpeed": "Tốc độ trả lời",
       "overallSpeedWithThinking": "Tốc độ gồm suy luận",
       "streamingSpeed": "Tốc độ truyền trực tuyến",
@@ -388,6 +404,18 @@
     "to": "đến",
     "dragSortHint": "Kéo tay nắm bên trái để đổi thứ tự. Thay đổi tự động lưu khi thả.",
     "dragSortFilteredHint": "Xóa nội dung tìm kiếm để đổi thứ tự.",
+    "recycleJob": {
+      "running": "Đang xóa",
+      "paused": "Đã tạm dừng",
+      "failed": "Lỗi một phần",
+      "completed": "Xóa xong",
+      "retryFailed": "Thử lại lỗi",
+      "pause": "Tạm dừng",
+      "resume": "Tiếp tục",
+      "clear": "Dọn",
+      "summary": "Đã xử lý {{completed}} / {{total}}, lỗi {{failed}}",
+      "actionFailed": "Thao tác xóa hàng loạt thất bại: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "Đọc thùng rác đã hết thời gian chờ. Hãy làm mới để thử lại.",
       "refreshFailed": "Đã khôi phục tài khoản nhưng không thể làm mới danh sách. Hãy tải lại danh sách tài khoản.",
@@ -1453,6 +1481,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "Hợp nhất phiên cục bộ và trạng thái khôi phục giữa các tài khoản CodeBuddy trên thiết bị này. Nội dung chỉ được đọc và ghi cục bộ, không được tải lên.",
       "workbuddyShareSessionsOnSwitch": "Chia sẻ phiên cục bộ khi chuyển tài khoản",
       "workbuddyShareSessionsOnSwitchDesc": "Hợp nhất phiên cục bộ và trạng thái khôi phục giữa các tài khoản WorkBuddy trên thiết bị này. Nội dung chỉ được đọc và ghi cục bộ, không được tải lên.",
+      "workbuddyAiSettingsTitle": "Cài đặt WorkBuddy AI",
+      "workbuddyAiShareSessionsOnSwitch": "Chia sẻ cuộc trò chuyện cục bộ khi đổi tài khoản",
+      "workbuddyAiShareSessionsOnSwitchDesc": "Cập nhật cơ sở dữ liệu và trạng thái ghim của các cuộc trò chuyện WorkBuddy AI trên thiết bị này. Nội dung trò chuyện không được tải lên.",
       "codebuddyAppPath": "Đường dẫn khởi động CodeBuddy",
       "codebuddyAppPathDesc": "Để trống để dùng đường dẫn mặc định",
       "codebuddyAppPathPlaceholder": "Đường dẫn mặc định",
@@ -1643,7 +1674,7 @@
       "codexPreserveExternalBridgeDesc": "Giữ cầu nối Codex Web GPT đã xác minh bằng bản ghi cục bộ khi đổi tài khoản OAuth. Mặc định tắt.",
       "codexEnhancements": {
         "quotaCompat": "Hạn mức chế độ kết hợp",
-        "quotaCompatDesc": "Các phiên bản dịch vụ API hiển thị hạn mức khả dụng cho giao diện và kiểm tra cục bộ của ứng dụng. Mức sử dụng thực tế tại nhà cung cấp và giới hạn hình ảnh không thay đổi. Tùy chọn này chỉ áp dụng cho các cấu hình OAuth kết hợp API bên ngoài khác.",
+        "quotaCompatDesc": "Vẫn có thể gửi văn bản trong dịch vụ API và các phiên bản dùng khóa API liên kết OAuth do Cockpit chuyển đổi. Hạn mức của nhà cung cấp và giới hạn hình ảnh vẫn áp dụng. Tùy chọn này áp dụng cho cấu hình OAuth kết hợp API bên ngoài được thiết lập thủ công.",
         "configFailed": "Không thể đọc hoặc lưu cài đặt: {{error}}",
         "nativePredictions": "Dự đoán bước tiếp theo gốc (Tab)",
         "nativePredictionsDesc": "Mặc định bật. Gợi ý sử dụng nhà cung cấp API và mô hình của cuộc trò chuyện hiện tại, làm tăng mức sử dụng API. Sau khi thay đổi cài đặt, hãy khởi động lại các phiên bản Codex bị ảnh hưởng và giữ Cockpit Tools chạy."
@@ -1781,6 +1812,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "Khác"
@@ -2048,6 +2080,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "Các tài khoản đã xóa được lưu cục bộ và có thể khôi phục hoặc xuất. Khi khôi phục, ứng dụng không tự chuyển tài khoản đang dùng hoặc khởi chạy trình khách.",
+    "autoSwitch": {
+      "notificationTitle": "Đã tự động đổi tài khoản Antigravity",
+      "notificationBody": "Đã tự động chuyển từ {{from}} (còn {{fromQuota}}) sang {{to}} (còn {{toQuota}}). Các cuộc trò chuyện đang mở vẫn gắn với tài khoản cũ. Hãy tạo cuộc trò chuyện mới hoặc khởi động lại ứng dụng để áp dụng thay đổi."
+    },
     "title": "Quản lý tài khoản",
     "subtitle": "Quản lý danh sách tài khoản Antigravity IDE của bạn.",
     "total": "Tổng cộng {{count}} tài khoản",
@@ -2536,6 +2573,12 @@
     "historyClear": "Xóa lịch sử",
     "historyPromptLabel": "Từ đánh thức: {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "Cài đặt hoặc cập nhật Antigravity CLI để dùng ACP.",
+      "acpAuthRequired": "Cấp lại quyền ACP cho tài khoản Antigravity này.",
+      "acpTimeout": "Đã hết thời gian đánh thức qua ACP.",
+      "acpInteractive": "ACP yêu cầu công cụ hoặc dữ liệu nhập khi đánh thức.",
+      "acpProcessFailed": "Antigravity CLI không thể hoàn thành yêu cầu ACP.",
+      "acpModelUnavailable": "Mô hình không khả dụng qua ACP: {{model}}.",
       "officialLanguageServerUnavailable": "Không tìm thấy máy chủ ngôn ngữ cần để đánh thức. Hãy cài ứng dụng Antigravity cho máy tính hoặc phiên bản IDE có máy chủ ngôn ngữ. Thư mục đã kiểm tra: {{path}}.",
       "verificationRequiredTitle": "Yêu cầu xác minh",
       "quotaTitle": "Giới hạn hạn ngạch",
@@ -2647,6 +2690,8 @@
       "modeQuotaReset": "🔄 Đặt lại hạn mức",
       "transportMode": "Cách đánh thức",
       "transportLanguageServer": "Máy chủ ngôn ngữ",
+      "transportAcp": "ACP qua CLI",
+      "acpTokenLimit": "ACP dùng giới hạn đầu ra của CLI.",
       "transportClientless": "Không cần ứng dụng",
       "modelSelect": "Chọn mô hình",
       "modelHint": "Đối với cùng một nhóm hạn mức, chỉ nên chọn một mô hình. Nhiều mô hình sẽ kích hoạt theo trình tự.",
@@ -2761,6 +2806,23 @@
     "other_group": "Mô hình khác"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "Đang chờ cuộc trò chuyện ban đầu…",
+      "started": "Một lượt mới đã bắt đầu trong cuộc trò chuyện ban đầu.",
+      "submitted": "Đã gửi yêu cầu. Chưa xác nhận lượt mới đã bắt đầu.",
+      "uncertain": "Không xác nhận được yêu cầu đã đến. Hệ thống sẽ không gửi lại.",
+      "notReady": "Cuộc trò chuyện ban đầu chưa sẵn sàng. Bạn có thể thử lại.",
+      "missingThread": "Không tìm thấy cuộc trò chuyện cần tiếp tục.",
+      "missingAnchor": "Không xác nhận được cuộc trò chuyện hoặc lượt cuối trước khi đổi tài khoản.",
+      "unavailableThread": "Phiên bản này không mở được cuộc trò chuyện ban đầu.",
+      "busy": "Cuộc trò chuyện ban đầu đã có một tác vụ đang chạy.",
+      "approval": "Cuộc trò chuyện ban đầu đang chờ phê duyệt hoặc dữ liệu nhập.",
+      "changed": "Đã có lượt mới hơn. Bỏ qua yêu cầu tiếp tục.",
+      "rejected": "Codex đã từ chối yêu cầu tiếp tục.",
+      "deduplicated": "Yêu cầu này đã được xử lý.",
+      "unavailable": "Không thể kết nối với cuộc trò chuyện ban đầu hoặc xác minh việc tiếp tục.",
+      "retry": "Thử tiếp tục lại"
+    },
     "subagentDefaults": {
       "title": "Mặc định của tác nhân phụ",
       "description": "Áp dụng cho tác nhân phụ mới. Giá trị chỉ định khi khởi chạy được ưu tiên. Để trống nếu muốn dùng mặc định của Codex."
@@ -2794,9 +2856,6 @@
       "orSeparator": " hoặc "
     },
     "overload": {
-      "setting": "Thử lại khi quá tải",
-      "settingHint": "Áp dụng cho yêu cầu mới của dịch vụ API Codex cục bộ. Yêu cầu có thể thử lại an toàn sẽ chờ mô hình hoạt động trở lại.",
-      "retrying": "Mô hình đang bận, đang thử lại ({{count}})",
       "count": "Quá tải: {{count}}",
       "countHint": "Đếm số lần thử tới nhà cung cấp, gồm cả lần thử tự động. Lịch sử lưu tối đa 7 ngày.",
       "history": "Lịch sử quá tải",
@@ -2984,7 +3043,7 @@
         "inheritHint": "Mô hình chính thức giữ nguyên khả năng; mô hình tùy chỉnh dùng mẫu khả năng chung. Bạn có thể thêm hoặc xóa mô hình hiển thị.",
         "validation": {
           "required": "Giữ lại ít nhất một mô hình.",
-          "modelId": "ID mô hình chỉ được chứa chữ cái, chữ số, dấu chấm, dấu gạch ngang, dấu gạch dưới, dấu gạch chéo và dấu hai chấm.",
+          "modelId": "ID mô hình chỉ được chứa chữ cái, chữ số, dấu chấm, dấu gạch ngang, dấu gạch dưới, dấu gạch chéo, dấu hai chấm, @ và +.",
           "displayName": "Nhập tên hiển thị không quá 100 ký tự.",
           "duplicate": "ID mô hình không được trùng lặp.",
           "reasoningEffort": "Tùy chọn mức suy luận không hợp lệ.",
@@ -3201,7 +3260,10 @@
         "title": "Chọn chế độ đăng nhập trình duyệt",
         "warning": "Đăng nhập không dùng chế độ ẩn danh có thể khiến OpenAI đăng xuất các tài khoản đã đăng nhập trước đó. Khuyên dùng chế độ ẩn danh.",
         "normal": "Chế độ thường",
-        "incognito": "Chế độ ẩn danh"
+        "incognito": "Chế độ ẩn danh",
+        "unavailable": "Không tìm thấy trình duyệt có chế độ riêng tư.",
+        "sessionInvalid": "Liên kết đăng nhập đã hết hạn. Hãy làm mới và thử lại.",
+        "launchFailed": "Không thể mở trình duyệt. Hãy thử lại."
       }
     },
     "token": {
@@ -5227,6 +5289,8 @@
         "pricingStandard": "Chuẩn",
         "pricingStandardLong": "Chuẩn (dài)",
         "pricingPriority": "Ưu tiên",
+        "pricingLongSpeed": "Đơn giá ngữ cảnh dài của Fast và Ultrafast",
+        "pricingLongSpeedHint": "USD mỗi triệu token vượt ngưỡng đã đặt. Để trống để dùng giá tính tự động.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "Input chuẩn (dài)",
         "pricingStandardLongCache": "Input cache chuẩn (dài)",
@@ -5319,7 +5383,11 @@
         "disableCooling": "Tắt cooldown",
         "saveOptions": "Lưu tùy chọn",
         "accountQuotaFloor": "Hạn mức còn lại tối thiểu",
-        "accountQuotaFloorHint": "Khi hạn mức còn lại của một kỳ chạm mức này, tài khoản ngừng nhận yêu cầu mới. Để trống để tắt.",
+        "accountQuotaFloorHint": "Mỗi khung hạn mức có ngưỡng riêng. Tài khoản ngừng nhận yêu cầu mới khi khung đang bật chạm ngưỡng. Để trống để tắt phần dự trữ đó.",
+        "memberSpeed": "Tốc độ tài khoản",
+        "memberSpeedInherit": "Dùng mặc định",
+        "memberSpeedHint": "Trên tuyến OAuth cục bộ, tốc độ đã chọn được ưu tiên hơn mức của ứng dụng khách. Kế thừa sẽ giữ các quy tắc của ứng dụng khách và dịch vụ.",
+        "memberSpeedSaveFailed": "Không lưu được tốc độ tài khoản.",
         "accountQuotaFloorInvalid": "Nhập phần trăm nguyên từ 1 đến 100.",
         "accountQuotaFloorSaveFailed": "Không thể lưu hạn mức còn lại tối thiểu.",
         "immediateSseResponse": "SSE trả 200 ngay",
@@ -5373,6 +5441,7 @@
         "serviceTierValue": "Hạng {{tier}}",
         "requestedTier": "Yêu cầu: {{tier}}",
         "responseTier": "Phản hồi: {{tier}}",
+        "billingTier": "Mức dùng để ước tính: {{tier}}",
         "legacyTier": "Cũ: {{tier}}",
         "serviceTierHint": "Mức yêu cầu là service_tier gửi tới máy chủ, không xác nhận mức xử lý thực tế. Với Codex OAuth, phản hồi default không chứng minh chế độ nhanh đã bị hạ cấp. Tự động nghĩa là không yêu cầu mức cụ thể (bỏ qua trường hoặc dùng auto).",
         "legacyTierHint": "Bản ghi cũ này trộn lẫn mức yêu cầu và phản hồi. Không xác định được nguồn và mức xử lý thực tế.",
@@ -5606,19 +5675,9 @@
     },
     "batchDelete": {
       "title": "Xóa hàng loạt Codex",
-      "running": "Đang xóa",
-      "paused": "Đã tạm dừng",
-      "failed": "Lỗi một phần",
-      "completed": "Xóa xong",
       "preparing": "Đang chuẩn bị tác vụ xóa...",
-      "retryFailed": "Thử lại lỗi",
-      "pause": "Tạm dừng",
-      "resume": "Tiếp tục",
-      "clear": "Dọn",
-      "summary": "Đã xử lý {{completed}} / {{total}}, lỗi {{failed}}",
       "started": "Đã bắt đầu xóa {{count}} tài khoản Codex",
-      "pollFailed": "Không thể làm mới tiến trình xóa hàng loạt: {{error}}",
-      "actionFailed": "Thao tác xóa hàng loạt thất bại: {{error}}"
+      "pollFailed": "Không thể làm mới tiến trình xóa hàng loạt: {{error}}"
     },
     "filters": {
       "allPlans": "Mọi gói ({{count}})",

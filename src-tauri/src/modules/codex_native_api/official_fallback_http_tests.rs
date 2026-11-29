@@ -296,7 +296,7 @@ impl Fixture {
                 let request_index={ let mut captures=seen.lock().unwrap(); captures.push((path.clone(), body)); captures.len() };
                 let response_id=format!("reply-{}-{request_index}",path.split('/').nth(1).unwrap_or("fixture"));
                 if path.starts_with("/official/") {
-                    if delayed.load(Ordering::SeqCst) { tokio::time::sleep(Duration::from_millis(180)).await; }
+                    if delayed.swap(false, Ordering::SeqCst) { tokio::time::sleep(Duration::from_millis(180)).await; }
                     if let Some(sse) = sse {
                         return Response::builder().header("content-type", "text/event-stream")
                             .header("x-request-id", "req-official").body(Body::from(sse.replace("\"id\":\"reply\"",&format!("\"id\":\"{response_id}\"")))).unwrap();
@@ -1071,22 +1071,13 @@ async fn official_fallback_http_never_replays_output_or_parameter_faults_or_opaq
 }
 
 #[tokio::test]
-async fn official_fallback_http_headers_timeout_never_replays_unknown_execution() {
-    let fixture = Fixture::new(
-        503,
-        json!({"error":{"code":"service_unavailable"}}),
-        None,
-        false,
-    )
-    .await;
-    fixture
-        .host
-        .official_header_delay
-        .store(true, Ordering::SeqCst);
+async fn official_fallback_http_recovers_from_a_lost_opening_on_the_same_plan() {
+    let fixture = Fixture::new(200, Value::Null, Some(COMPLETED), false).await;
+    fixture.host.official_header_delay.store(true, Ordering::SeqCst);
     let response = fixture.send(request()).await;
-    assert_eq!(response.status(), 504);
+    assert_eq!(response.status(), 200);
     let body: Value = response.json().await.unwrap();
-    assert_eq!(body["error"]["code"], "upstream_connect_timeout");
+    assert_eq!(body["status"], "completed", "{body}");
     assert_eq!(fixture.host.fallback_calls.load(Ordering::SeqCst), 0);
     assert_eq!(
         fixture
@@ -1094,12 +1085,12 @@ async fn official_fallback_http_headers_timeout_never_replays_unknown_execution(
             .lock()
             .unwrap()
             .iter()
-            .map(|v| v.0.clone())
+            .map(|v| v.0.as_str())
             .collect::<Vec<_>>(),
-        ["/official/responses"]
+        ["/official/responses", "/official/responses"]
     );
     let report = fixture.report().await;
-    assert_eq!(report.diagnostics.unwrap().attempts.len(), 1);
+    assert_eq!(report.diagnostics.unwrap().attempts.len(), 2);
     assert_eq!(fixture.host.reports.lock().unwrap().len(), 1);
     fixture.close().await;
 }

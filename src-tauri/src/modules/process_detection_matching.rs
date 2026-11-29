@@ -3294,23 +3294,21 @@ pub fn collect_minimax_code_process_entries() -> Vec<(u32, Option<String>)> {
         if let Ok(output) = output {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let expected_lower = expected_launch.to_lowercase();
+            let canonical_lower = std::fs::canonicalize(&expected_launch)
+                .ok()
+                .map(|path| path.to_string_lossy().to_lowercase())
+                .filter(|path| path != &expected_lower);
             for line in stdout.lines().skip(1) {
                 let line = line.trim();
-                if line.is_empty() {
-                    continue;
-                }
-                let mut parts = line.splitn(2, |ch: char| ch.is_whitespace());
-                let pid_str = parts.next().unwrap_or("").trim();
-                let cmdline = parts.next().unwrap_or("").trim();
-                let pid = match pid_str.parse::<u32>() {
-                    Ok(value) => value,
-                    Err(_) => continue,
-                };
+                let Some((pid_str, cmdline)) = line.split_once(char::is_whitespace) else { continue; };
+                let Ok(pid) = pid_str.trim().parse::<u32>() else { continue; };
+                let cmdline = cmdline.trim();
                 let lower = cmdline.to_lowercase();
                 if lower.contains("crashpad_handler") || is_helper_command_line(&lower) {
                     continue;
                 }
-                if lower != expected_lower && !lower.starts_with(&format!("{expected_lower} ")) {
+                let matched = |target: &str| lower == target || lower.starts_with(&format!("{target} "));
+                if !matched(&expected_lower) && !canonical_lower.as_deref().is_some_and(matched) {
                     continue;
                 }
                 let dir = extract_user_data_dir_from_command_line(cmdline).and_then(|value| {

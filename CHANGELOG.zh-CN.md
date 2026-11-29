@@ -10,9 +10,64 @@
 
 ## [Unreleased]
 
+## [1.5.5] - 2026-11-30
+
+### 新增
+
+- **Antigravity 唤醒任务**和立即测试默认使用 ACP，通过兼容的 Antigravity CLI 发起唤醒。
+
+- **Antigravity 账号**支持单个或批量移入回收站，并可恢复、导出、彻底删除或清空。
+
+- **Antigravity Windows** 切号时可选同步独立 ACP 服务。重连后，新会话即可使用所选账号。 [#3277](https://github.com/jlcodes99/cockpit-tools/issues/3277)
+
+- **Codex 授权**支持在 OAuth 和设备码登录时选择普通或无痕浏览器窗口。 [#3365](https://github.com/jlcodes99/cockpit-tools/pull/3365)
+- **WorkBuddy AI** 在通用设置和平台快捷设置中提供独立的「切号共享本地会话」开关，默认开启。
+- **LLMTR** 可作为 Codex、Claude Code 和 Claude Desktop 的模型供应商预设。 [#3356](https://github.com/jlcodes99/cockpit-tools/pull/3356)
+- **Antigravity 提前自动切号通知**在按账号配额或积分阈值完成自动切号后发送系统通知（含切换前后账号、剩余额度及新建对话或重启客户端生效提示，并对同向账号对做 10 分钟去重）。 [#3379](https://github.com/jlcodes99/cockpit-tools/issues/3379)
+- **Antigravity 桌面设置**可关闭额度胶囊，也可一键恢复客户端默认设置（英文、软件工程、请求审核、关闭额度胶囊）；四项均为默认原生态时启动客户端完全跳过本地调试端口与 CDP 注入，Cockpit 退出或关机时自动卸载已连接页面上的胶囊与汉化。 [#3354](https://github.com/jlcodes99/cockpit-tools/issues/3354)
+- **Antigravity 按账号选择代理节点**支持从共用的加密代理资源目录中为单个账号绑定订阅分组或节点（复用 Mihomo 内核，绑定状态与路由策略同 Codex 独立隔离），通过账号固定的本地回环入口承载桌面端、IDE、CLI、多开实例以及账户检测与唤醒流量，并在节点失效或内核不可用时拒绝直连回退。 [#3360](https://github.com/jlcodes99/cockpit-tools/pull/3360)
+- **Codex 账号管理**支持在卡片、列表与紧凑视图中直接展示并手动刷新关联 WorkBuddy 账号（`workbuddy_acp`）的个人或企业剩余积分，不暴露来源凭据且不新增额外后台轮询。 [#3358](https://github.com/jlcodes99/cockpit-tools/issues/3358)
+- **Codex API 服务定价**支持分别设置 Fast 和 Ultrafast 的长上下文单价，留空的单价自动推算。请求详情显示客户端请求、实际发出、上游回报和用于估算的档位，以及记录的单价。 [#3279](https://github.com/jlcodes99/cockpit-tools/issues/3279)
+- **Codex API 账号池**支持为本地 OAuth 成员单独设置速度，以及独立设置 5 小时和每周额度预留。新请求使用选中成员的速度，旧的额度预留会沿用到两个窗口。 [#3279](https://github.com/jlcodes99/cockpit-tools/issues/3279)
+
+### 变更
+
+- **T3 Code** 底部聊天输入框的额度与用量胶囊及弹框支持在 Cockpit 重启或重新开启注入开关后自动重连已运行的 T3 窗口；弹框将 `Five Hour Limit Remaining`、`Weekly Limit Remaining` 等窗口名称统一本地化，按当前语言与本地时区以「剩余倒计时 + 24 小时制时刻」展示重置时间（悬停显示完整本地时间与时区）并显示额度更新新鲜度；对话新回合完成后自动防抖刷新当前账号或网关额度，支持未显式绑定但唯一匹配同邮箱本地账号的手动与自动刷新，接入宿主断连心跳与刷新超时自愈，并与 Codex API 服务的启停、端口切换和用量入库实时联动展示。
+- **Antigravity** 额度胶囊详情使用剩余时间显示 5 小时和每周额度的重置时间。 [#3371](https://github.com/jlcodes99/cockpit-tools/issues/3371)
+- **Antigravity** 聊天输入框旁注入的状态胶囊默认显示流式速度（`tok/s`），缺失总输出 Token 时回退显示正文速度，点开详情仍保留全部三项速度指标。
+- **Codex API 服务**移除「满载时持续重试」开关。此前已开启的用户也会回到常规的有限重试。
+
 ### 修复
 
+- **实例设置**可以保存桌面端或 CLI 启动模式的修改。 [#3347](https://github.com/jlcodes99/cockpit-tools/pull/3347)
+- **账号分组页签**在窄窗口自动换行，保留所有分组和管理按钮。 [#3340](https://github.com/jlcodes99/cockpit-tools/pull/3340)
+- **Codex 桌面端**的会话因系统错误结束后，仍可自动切号。 [#3343](https://github.com/jlcodes99/cockpit-tools/pull/3343)
+- **配置与接管恢复**隔离异常文件时先保留原件再按内容去重并最多保留最近 5 份副本；配置枚举、SQLite 账号摘要索引与接管备份遇到未知字段或局部损坏条目时按字段/条目回退恢复，恢复失败时保留原受管 `auth.json`，且 Codex `config.toml` 修复仅移除损坏的单个项目段。
+- **账号鉴权与提前续期**不再将 Antigravity 唤醒的通用 `403` 或 Codex 刷新的无结构 `401` 误判为禁用或需重新登录；Antigravity、Codex 与 Grok 在提前续期窗口遇到临时故障时允许继续使用尚在有效期内的凭据完成切号与启动；Antigravity 配额查询在临时故障时保留上次确认的套餐与额度窗口，Trae 保活对超时、限流和 `5xx` 使用短退避重试。
+- **Codex API 服务与实例网关**在单供应商实例未设显式白名单时支持透传目录外新模型，模型识图能力未知时原样保留图片发往上游，无推理上限时将已知推理档位交由上游裁决，支持自定义模型 ID 使用 `@` 与 `+`，允许在测试流或历史估值重算期间停用或重启服务，并保留供应商 URL 路径大小写。
+- **客户端进程识别与实例并发**在 macOS 上按可执行文件路径匹配 T3 Code 与 ZCode、Windows Codex 排除辅助子进程与参数同名字串误判、Claude 切号仅等待默认实例；Qoder 在线续期期间不再阻塞其他实例停止或保存配置，并修复导入分组写入异常后按钮锁死及通用设置静默回读闪断问题。
+
+- **Codex API 服务**在 Native Rust 网关确认请求尚未发出时延长临时连接故障的恢复机会，并在请求诊断中记录恢复结果。 [#3361](https://github.com/jlcodes99/cockpit-tools/pull/3361)
+
+- **Codex 桌面端**自动切号后验证原会话是否开启新一轮，区分已提交与已启动，并支持在原会话尚未就绪时重试续跑。 [#3212](https://github.com/jlcodes99/cockpit-tools/issues/3212)
+
+- **WorkBuddy 5.12+** 在 Windows 切号时识别新版安装目录，开启切号共享会话后，活动工作空间会随会话一起迁移。 [#3373](https://github.com/jlcodes99/cockpit-tools/pull/3373) · [#3374](https://github.com/jlcodes99/cockpit-tools/pull/3374)
+- **Codex API 服务**的成员列表中，来源已不存在且邮箱相同的 Grok 旧绑定只显示一次。
+- **托盘设置**取消勾选 Zed、ZCode 后会保持隐藏，macOS 原生菜单补齐 MiniMax Code、ZCode、Qoder CN 和 T3 Code 的图标。 [#3367](https://github.com/jlcodes99/cockpit-tools/pull/3367)
+- **Codex API 服务**通过 Chat Completions 供应商续聊时保留 Gemini 工具调用签名，Codex 回放完整会话历史时也能恢复签名。 [#3362](https://github.com/jlcodes99/cockpit-tools/pull/3362)
 - **Codex 额度同步**在「平台布局」中禁用 Codex 后，不再于后台扫描或修复账号存储。 [#3355](https://github.com/jlcodes99/cockpit-tools/issues/3355)
+- **Codex API 服务**全面优化高可用与抗抖动容灾策略：单请求网络传输恢复上限提升至 12 次并在代理抖动时优先轮换备选账号；全协议路由（含普通对话、上下文压缩、Chat/Anthropic 转换与混合路由）遇到 `502/503/504` 时统一执行有界退避切号重试；非配额类瞬时错误改为短软冷却（`3–30s`、成功即清零）且在全池软冷却或原账号续聊时兜底放行（Fail-Open）不再本地拒单；开启会话亲和时若当前账号并发已满立即溢出分流至空闲账号，开启 HTTP/2 空闲探活清理半死连接，并将默认单号并发提升至 `4`、长等待流建立/空闲超时提升至 `120s` / `300s`。
+- **Codex API 服务**在上游 Responses HTTP 流仅处于控制元数据阶段（含首包预缓冲窗口内，或向 Codex 客户端发出控制事件后、尚未产生任何文本/推理/工具输出前）遇到网络或 TLS 断流时自动重开连接恢复（控制帧阶段最多重开两次，不再因携带 `web_search` 等工具声明、`x-codex-turn-state` 或 `previous_response_id` 拒绝恢复）；已开始产生实质输出时仍停止同流拼接并交由客户端重连兜底。 [#3291](https://github.com/jlcodes99/cockpit-tools/issues/3291)
+- **Codex 会话用量与会话管理**加快大量历史会话的全量重扫，以及展开项目分组时的 Token 统计（路径缓存未命中时优先查询 `state_5.sqlite` 并复用持久化检查点与有界并行读取，压缩会话也能受益）。用量趋势按天展示预估费用。 [#3345](https://github.com/jlcodes99/cockpit-tools/issues/3345) · [#3346](https://github.com/jlcodes99/cockpit-tools/pull/3346)
+- **Codex 桌面端**通过 Cockpit 切换到绑定 OAuth 的 API Key 后，登录账号额度耗尽时仍可发送文本。API 服务沿用同样的可发送行为，上游额度错误在提交请求后显示。 [#3111](https://github.com/jlcodes99/cockpit-tools/issues/3111)
+- **Codex 桌面端**使用 API 服务时，原生「使用情况」显示登录账号真实的 5 小时和每周额度。该账号剩余 0% 时仍可提交请求，由 API 服务判断能否执行。 [#3366](https://github.com/jlcodes99/cockpit-tools/issues/3366)
+- **Codex API 服务与实例网关**保存 DeepSeek 会话时保留完整的推理摘要，历史库一次性清洗同步移除非 GPT 推理签名并将结构化 `reasoning_text` 保留为摘要，且流式首包后返回 `invalid_encrypted_content` 时按归一化后的 wire 条目 ID 匹配修复，降低从 API 切回 ChatGPT 账号续聊时的校验失败。继续使用 DeepSeek 时仍能恢复工具续聊所需的推理正文。 [#3068](https://github.com/jlcodes99/cockpit-tools/issues/3068)
+- **Codex API 服务**修复上游 WebSocket 空闲断开或复用连接在首事件前断连时直接向客户端返回 `502 upstream_websocket_lost` 的问题：空闲断连改为在下一轮自动展开历史并重建上游连接，复用连接首事件前断连在网络恢复预算内自动重连一次；同时将 WebSocket 建连接入有界网络恢复上限，并将 HTTP 与 WebSocket 接管配置的默认 `stream_max_retries` 统一提升至 `2`、`request_max_retries` 设为 `1`，在维护与重新接管时平滑升级历史受管值并保留用户显式修改的重试配置。 [#3349](https://github.com/jlcodes99/cockpit-tools/issues/3349)
+- **Codex API 服务**加强历史检查点非前缀合并校验，拒绝将含工具调用/推理项的非增量片段或已存在 `call_id` 的重复工具结果直接拼接到历史中，避免续接生成重复工具历史。 [#3141](https://github.com/jlcodes99/cockpit-tools/issues/3141)
+- **Antigravity 账户检测与唤醒**修复独立版官方 Language Server 传入 `--subclient_type hub` 导致忽略 `JETSKI_OAUTH_TOKEN`、退回读取系统凭据中单一桌面端账号而引发跨账号串号及批量误判 TOS 违规的问题；同时为唤醒网关启动上下文增加请求级 `contextId` 绑定防队列错位、限制批量检测并发数、按单次会话隔离并自动清理独立版 `--gemini_dir` 目录，并接入 Antigravity 按账号独立出口代理配置。 [#3351](https://github.com/jlcodes99/cockpit-tools/issues/3351)
+- **Qoder 与 Qoder CN** 修复仅续期 Token 时误刷新额度更新时间、`.qoder-versions` 版本化目录进程漏检导致切号被覆盖、系统配额预警通知标题误显示为 `Antigravity IDE`、国内版从本机导入后未标记当前账号、`qoder_cn` 区域标记仅读取用户信息载荷以及批量刷新统计分母未按当前区域过滤的问题。 [#3352](https://github.com/jlcodes99/cockpit-tools/pull/3352)
+- **WorkBuddy AI** 在切号迁移本地会话、活动工作空间和置顶任务前校验本地备份。若后续保存新登录状态失败，错误信息会显示备份位置。 [#3233](https://github.com/jlcodes99/cockpit-tools/issues/3233) · [#3364](https://github.com/jlcodes99/cockpit-tools/pull/3364)
+- **MiniMax Code** 修复多区域命名空间并存时认证作用域解析忽略目标账号区域及目录回退路径层级错误的问题；同时在精确路径未匹配到进程但系统仍检测到 MiniMax Code 运行时拒绝静默跳过关闭，防止旧进程退出回写覆盖新登录态。 [#3199](https://github.com/jlcodes99/cockpit-tools/issues/3199)
 
 ## [1.5.3] - 2026-11-27
 

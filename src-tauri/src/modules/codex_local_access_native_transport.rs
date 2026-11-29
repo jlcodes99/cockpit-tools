@@ -575,11 +575,11 @@ fn native_http_client_builder(http1_only: bool) -> reqwest::ClientBuilder {
     // HTTP/2 PING checks that path even while waiting for response headers or
     // model output. Healthy PONGs do not impose a total generation deadline.
     let builder = Client::builder()
-        .http2_keep_alive_interval(Duration::from_secs(30))
+        .http2_keep_alive_interval(Duration::from_secs(20))
         .http2_keep_alive_timeout(Duration::from_secs(15))
-        .http2_keep_alive_while_idle(false)
+        .http2_keep_alive_while_idle(true)
         .tcp_keepalive(Duration::from_secs(30))
-        .pool_idle_timeout(Duration::from_secs(30));
+        .pool_idle_timeout(Duration::from_secs(20));
     // Upgrade uses HTTP/1.1 end-to-end, including TLS ALPN. Request.version
     // alone does not prevent the peer from negotiating h2.
     if http1_only {

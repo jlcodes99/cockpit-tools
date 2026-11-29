@@ -911,34 +911,37 @@ async fn native_free_agent_identity_keeps_pool_eligibility_without_bypassing_res
 }
 
 #[tokio::test]
-async fn native_new_sessions_use_free_accounts_but_bound_children_do_not_split() {
-    let host = native_test_routing_host();
+async fn native_bound_children_spill_to_an_idle_account_and_wait_across_a_busy_pool() {
+    let mut host = native_test_routing_host();
+    host.collection_override.as_mut().unwrap().account_concurrency_wait_ms = 1_000;
     let caller = native_test_caller(NATIVE_PRIMARY_CALLER);
     let first = native_select_route(&host, &caller, native_test_route_request("root-a"))
         .await
         .unwrap();
     assert_eq!(first.account_id, "pool-a");
-    let second = native_select_route(&host, &caller, native_test_route_request("root-b"))
-        .await
-        .unwrap();
-    assert_eq!(second.account_id, "pool-b");
-    drop(second);
 
     let mut child = native_test_route_request("child-a");
     child.parent_thread_id = Some("root-a".into());
-    let error = native_select_route(&host, &caller, child.clone())
-        .await
-        .err()
-        .unwrap();
-    assert_eq!((error.status, error.code), (429, "account_busy"));
-    assert!(!host
-        .bindings
-        .lock()
-        .await
-        .contains_key(&format!("{}\0child-a", caller.id)));
+    let spillover = tokio::time::timeout(
+        Duration::from_millis(300),
+        native_select_route(&host, &caller, child.clone()),
+    )
+    .await
+    .expect("idle backup must be used immediately")
+    .unwrap();
+    assert_eq!(spillover.account_id, "pool-b");
+
+    // When both accounts are occupied, freeing the parent account must wake
+    // the request even while the previously selected backup remains busy.
+    let mut queued = Box::pin(native_select_route(&host, &caller, child));
+    native_test_wait_for_account_queue(&host, &mut queued).await;
     drop(first);
-    let resumed = native_select_route(&host, &caller, child).await.unwrap();
+    let resumed = tokio::time::timeout(Duration::from_millis(300), queued)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(resumed.account_id, "pool-a");
+    drop((spillover, resumed));
 }
 
 #[tokio::test]
@@ -1701,6 +1704,8 @@ async fn native_context_rebuild_preserves_existing_retry_limits() {
 async fn go_limits_host_ignores_legacy_total_timeout_and_wait_queue_releases_on_drop() {
     let mut collection = native_test_collection();
     collection.timeouts.legacy_stream_total_timeout_ms = 300_000;
+    collection.timeouts.sidecar_stream_open_timeout_ms = 60_000;
+    collection.timeouts.sidecar_stream_idle_timeout_ms = 120_000;
     let host = NativeHostBridge::for_collection(collection);
     let policy = native_contract::Host::execution_policy(&host).await.unwrap();
     assert!(policy.total_timeout.is_zero());
@@ -1737,6 +1742,7 @@ async fn native_execution_policy_aligns_network_recovery_timeout_with_open_timeo
     let default_policy = native_contract::Host::execution_policy(&default_host).await.unwrap();
     assert_eq!(default_policy.open_timeout, Duration::from_secs(60));
     assert_eq!(default_policy.network_recovery_timeout, Duration::from_secs(120));
+    assert_eq!(default_policy.network_recovery_max_failures, 12);
 
     let mut large_open = native_test_collection();
     large_open.timeouts.sidecar_stream_open_timeout_ms = 240_000;

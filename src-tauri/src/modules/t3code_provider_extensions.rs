@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::models::codebuddy::CodebuddyAccount;
 use crate::models::grok::{GrokAccountView, GrokAuthMode};
 use crate::models::minimax_code::MinimaxCodeAccount;
+use crate::models::t3code::normalize_quota_timestamp;
 use crate::models::t3code::{T3CodeBindableAccountView, T3CodeQuotaRemaining, T3CodeQuotaWindowView};
 use crate::models::workbuddy::WorkbuddyAccount;
 use crate::modules::{
@@ -473,6 +474,7 @@ fn build_workbuddy_family_view(
         auth_mode: "oauth".to_string(),
         is_api_service: false,
         workspace_id: acc.enterprise_id,
+        quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
         windows,
         quota_summary_groups: None,
         provider_quota: None,
@@ -515,6 +517,7 @@ fn build_codebuddy_family_view(
         auth_mode: "oauth".to_string(),
         is_api_service: false,
         workspace_id: acc.enterprise_id,
+        quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
         windows,
         quota_summary_groups: None,
         provider_quota: None,
@@ -615,6 +618,7 @@ fn build_grok_view(acc: GrokAccountView) -> T3CodeBindableAccountView {
         },
         is_api_service: false,
         workspace_id: acc.team_id,
+        quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
         windows,
         quota_summary_groups: None,
         provider_quota: None,
@@ -691,6 +695,7 @@ fn build_minimaxcode_view(acc: MinimaxCodeAccount) -> Option<T3CodeBindableAccou
         auth_mode: "oauth".to_string(),
         is_api_service: false,
         workspace_id: None,
+        quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
         windows,
         quota_summary_groups: None,
         provider_quota: None,

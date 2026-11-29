@@ -296,7 +296,11 @@ async fn upstream_http(
     match step {
         Step::CipherReject { http, prefix } => encrypted_reasoning_tests::rejection(&request, http, prefix),
         Step::RawEvents(events) => sse(events),
-        Step::HttpOverload => (StatusCode::SERVICE_UNAVAILABLE,Json(json!({"error":{"type":"server_error","code":"server_error","message":"Synthetic overloaded"}}))).into_response(),
+        Step::HttpOverload => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(axum::http::header::RETRY_AFTER, "60")],
+            Json(json!({"error":{"type":"server_error","code":"server_error","message":"Synthetic overloaded"}})),
+        ).into_response(),
         Step::HttpRateLimit => (StatusCode::TOO_MANY_REQUESTS,Json(json!({"error":{"type":"usage_limit_reached","code":"usage_limit_reached","message":"Synthetic quota exhausted"}}))).into_response(),
         Step::HttpTokenRevoked => (StatusCode::UNAUTHORIZED,Json(json!({"error":{"type":"authentication_error","code":"token_revoked","message":"Synthetic token revoked"}}))).into_response(),
         Step::SseOverload => sse(vec![json!({"type":"error","status_code":503,"error":{"type":"service_unavailable_error","code":"server_is_overloaded","message":"Synthetic overloaded"}})]),

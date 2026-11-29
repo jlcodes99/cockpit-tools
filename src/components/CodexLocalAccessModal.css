@@ -3467,6 +3467,7 @@
 
 /* Split the existing identity slot cleanly; priority/image/plan columns keep their positions. */
 .codex-member-identity-slot { flex: 1 1 200px; width: auto; min-width: 140px; max-width: 300px; display: flex; align-items: center; gap: 10px; }
+.codex-member-identity-slot:has(.codex-member-access-mode) { min-width: 200px; }
 .codex-local-access-member-list .codex-member-identity-slot .group-account-email { flex: 1 1 0; min-width: 0; width: auto; max-width: none; }
 .codex-member-access-mode { flex: 0 0 98px; width: 98px; }
 .codex-member-access-mode .single-select-dropdown-trigger { min-height: 30px; padding: 5px 8px; font-size: 12px; }

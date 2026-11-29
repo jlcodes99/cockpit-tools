@@ -3,6 +3,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 use crate::models::qoder::QoderAccount;
+use crate::models::t3code::normalize_quota_timestamp;
 use crate::models::t3code::{
     T3CodeBindableAccountView, T3CodeQuotaRemaining, T3CodeQuotaWindowView,
 };
@@ -143,6 +144,7 @@ impl QoderProvider {
             auth_mode: "oauth".to_string(),
             is_api_service: false,
             workspace_id: None,
+            quota_updated_at: normalize_quota_timestamp(account.usage_updated_at),
             windows,
             quota_summary_groups: None,
             provider_quota: None,

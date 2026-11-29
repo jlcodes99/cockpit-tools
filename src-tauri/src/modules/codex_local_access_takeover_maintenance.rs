@@ -209,15 +209,24 @@ fn sync_owned_oauth_profile_websockets(
     } else {
         None
     };
-    let provider = &mut doc["model_providers"][CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID];
-    let config_changed = provider["supports_websockets"].as_bool() != Some(supports_websockets);
+    let provider = doc["model_providers"][CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID]
+        .as_table_mut()
+        .ok_or("Invalid API service provider table")?;
+    let ws_changed = provider
+        .get("supports_websockets")
+        .and_then(|item| item.as_bool())
+        != Some(supports_websockets);
+    let retry_changed = reconcile_local_access_client_retry_policy(provider, supports_websockets);
+    let config_changed = ws_changed || retry_changed;
     if !config_changed && catalog_update.is_none() {
         return Ok(());
     }
 
     invalidate_codex_model_cache(profile_dir)?;
     if config_changed {
-        provider["supports_websockets"] = value(supports_websockets);
+        if ws_changed {
+            provider["supports_websockets"] = value(supports_websockets);
+        }
         let updated = crate::modules::codex_config_format::codex_config_doc_to_string(&mut doc);
         crate::modules::codex_config_format::write_codex_config_toml_atomic(
             &config_path,
@@ -332,7 +341,7 @@ fn maintain_local_access_profile(
         .to_string();
     let next_base = build_collection_base_url(collection);
     let supports_websockets = profile_api_key_supports_websockets(collection, &collection.api_key);
-    apply_local_access_client_retry_policy(provider);
+    reconcile_local_access_client_retry_policy(provider, supports_websockets);
     // Preserve the existing migration for the historically mislabelled provider.
     if provider.get("name").and_then(|item| item.as_str()) == Some("OpenAI") {
         provider["name"] = value(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_NAME);

@@ -706,6 +706,22 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   const [formTagFilter, setFormTagFilter] = useState<string[]>([]);
   const [formGroupFilter, setFormGroupFilter] = useState<string[]>([]);
 
+  const [acpRuntimeStatus, setAcpRuntimeStatus] = useState<'checking' | 'ready' | 'unavailable'>('checking');
+  const testingWithAcp = (testTransportMode ?? defaultTransportMode) === 'acp';
+  const editingWithAcp = (formTransportMode ?? defaultTransportMode) === 'acp';
+  const checkAcpRuntime = (showTestModal && testingWithAcp) || (showModal && editingWithAcp);
+
+  useEffect(() => {
+    if (!checkAcpRuntime) return;
+    let active = true;
+    setAcpRuntimeStatus('checking');
+    void invoke('wakeup_ensure_runtime_ready', { transportMode: 'acp' }).then(
+      () => { if (active) setAcpRuntimeStatus('ready'); },
+      () => { if (active) setAcpRuntimeStatus('unavailable'); },
+    );
+    return () => { active = false; };
+  }, [checkAcpRuntime]);
+
   const tasksRef = useRef(tasks);
 
   useEffect(() => {
@@ -1416,7 +1432,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
             accountId: account.id,
             model,
             prompt: trimmedPrompt,
-            maxOutputTokens: resolvedMaxTokens,
+            maxOutputTokens: testingWithAcp ? 0 : resolvedMaxTokens,
             cancelScopeId,
             transportMode: testTransportMode,
           }),
@@ -2083,26 +2099,29 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   ) => (
     <div className="wakeup-form-group">
       <label>{t('wakeup.form.transportMode')}</label>
-      <div className="wakeup-toggle-group" role="group" aria-label={t('wakeup.form.transportMode')}>
-        <button
-          type="button"
-          className={`btn btn-secondary ${mode === 'language_server' ? 'is-active' : ''}`}
-          aria-pressed={mode === 'language_server'}
-          disabled={disabled}
-          onClick={() => setMode('language_server')}
-        >
-          {t('wakeup.form.transportLanguageServer')}
-        </button>
-        <button
-          type="button"
-          className={`btn btn-secondary ${mode === 'clientless' ? 'is-active' : ''}`}
-          aria-pressed={mode === 'clientless'}
-          disabled={disabled}
-          onClick={() => setMode('clientless')}
-        >
-          {t('wakeup.form.transportClientless')}
-        </button>
+      <div className="wakeup-toggle-group wakeup-transport-options" role="group" aria-label={t('wakeup.form.transportMode')}>
+        {([
+          ['acp', 'wakeup.form.transportAcp'],
+          ['language_server', 'wakeup.form.transportLanguageServer'],
+          ['clientless', 'wakeup.form.transportClientless'],
+        ] as const).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={`btn btn-secondary ${mode === value ? 'is-active' : ''}`}
+            aria-pressed={mode === value}
+            disabled={disabled}
+            onClick={() => setMode(value)}
+          >
+            {t(label)}
+          </button>
+        ))}
       </div>
+      {mode === 'acp' && acpRuntimeStatus !== 'ready' && (
+        <p className="wakeup-hint" role="status">
+          {t(acpRuntimeStatus === 'checking' ? 'common.loading' : 'wakeup.errorUi.acpCliUnavailable')}
+        </p>
+      )}
     </div>
   );
 
@@ -2502,17 +2521,21 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                 />
                 <p className="wakeup-hint">{t('wakeup.form.promptHint', { word: DEFAULT_PROMPT })}</p>
               </div>
-              <div className="wakeup-form-group">
-                <label>{t('wakeup.form.maxTokens')}</label>
-                <input
-                  className="wakeup-input wakeup-input-small"
-                  type="number"
-                  min={0}
-                  value={testMaxOutputTokens}
-                  onChange={(event) => setTestMaxOutputTokens(Number(event.target.value))}
-                />
-                <p className="wakeup-hint">{t('wakeup.form.maxTokensHint')}</p>
-              </div>
+              {testingWithAcp ? (
+                <p className="wakeup-hint">{t('wakeup.form.acpTokenLimit')}</p>
+              ) : (
+                <div className="wakeup-form-group">
+                  <label>{t('wakeup.form.maxTokens')}</label>
+                  <input
+                    className="wakeup-input wakeup-input-small"
+                    type="number"
+                    min={0}
+                    value={testMaxOutputTokens}
+                    onChange={(event) => setTestMaxOutputTokens(Number(event.target.value))}
+                  />
+                  <p className="wakeup-hint">{t('wakeup.form.maxTokensHint')}</p>
+                </div>
+              )}
               <ModalErrorMessage
                 message={testModalError}
                 position="bottom"
@@ -2853,17 +2876,21 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                 <p className="wakeup-hint">{t('wakeup.form.promptHint', { word: DEFAULT_PROMPT })}</p>
               </div>
 
-              <div className="wakeup-form-group">
-                <label>{t('wakeup.form.maxTokens')}</label>
-                <input
-                  className="wakeup-input wakeup-input-small"
-                  type="number"
-                  min={0}
-                  value={formMaxOutputTokens}
-                  onChange={(event) => setFormMaxOutputTokens(Number(event.target.value))}
-                />
-                <p className="wakeup-hint">{t('wakeup.form.maxTokensHint')}</p>
-              </div>
+              {editingWithAcp ? (
+                <p className="wakeup-hint">{t('wakeup.form.acpTokenLimit')}</p>
+              ) : (
+                <div className="wakeup-form-group">
+                  <label>{t('wakeup.form.maxTokens')}</label>
+                  <input
+                    className="wakeup-input wakeup-input-small"
+                    type="number"
+                    min={0}
+                    value={formMaxOutputTokens}
+                    onChange={(event) => setFormMaxOutputTokens(Number(event.target.value))}
+                  />
+                  <p className="wakeup-hint">{t('wakeup.form.maxTokensHint')}</p>
+                </div>
+              )}
 
               {formTriggerMode === 'scheduled' && (
                 <div className="wakeup-mode-panel">

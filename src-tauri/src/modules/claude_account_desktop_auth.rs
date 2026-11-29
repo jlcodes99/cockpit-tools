@@ -294,50 +294,76 @@ fn terminate_desktop_auth_helper(pid: Option<u32>) {
 }
 
 #[cfg(target_os = "macos")]
-fn is_claude_desktop_running() -> bool {
-    std::process::Command::new("pgrep")
-        .args(["-x", "Claude"])
+fn collect_claude_desktop_main_pids() -> Result<Vec<u32>, String> {
+    use crate::modules::process::macos_process_executable;
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+    let output = std::process::Command::new("ps")
+        .args(["-axo", "pid="])
         .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
-}
-
-#[cfg(target_os = "macos")]
-fn collect_claude_desktop_main_pids() -> Vec<u32> {
-    let output = std::process::Command::new("pgrep")
-        .args(["-x", "Claude"])
-        .output();
-    let mut pids = output
-        .ok()
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|stdout| {
-            stdout
-                .lines()
-                .filter_map(|line| line.trim().parse::<u32>().ok())
-                .filter(|pid| *pid != 0)
-                .collect::<Vec<_>>()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!("ps: {}", output.status));
+    }
+    let candidates: Vec<_> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse::<u32>().ok())
+        .filter(|pid| {
+            macos_process_executable(*pid)
+                .is_some_and(|exe| exe.to_ascii_lowercase().ends_with(".app/contents/macos/claude"))
         })
-        .unwrap_or_default();
-    pids.sort_unstable();
-    pids.dedup();
-    pids
-}
+        .map(Pid::from_u32)
+        .collect();
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
 
-#[cfg(target_os = "macos")]
-fn force_kill_claude_desktop_main_processes() {
-    let pids = collect_claude_desktop_main_pids();
-    if pids.is_empty() {
-        return;
+    let default_dir = get_default_claude_desktop_user_data_dir()?;
+    let default_dir = std::fs::canonicalize(&default_dir).unwrap_or(default_dir);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&candidates),
+        true,
+        ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
+    );
+
+    let mut pids = Vec::new();
+    for pid in candidates {
+        let Some(process) = system.process(pid) else {
+            continue;
+        };
+        let cmd = process.cmd();
+        if cmd.is_empty() {
+            return Err(format!("[Claude] unable to read arguments for PID {pid}"));
+        }
+        let mut args = cmd.iter().skip(1).map(|arg| arg.to_string_lossy());
+        let mut profile = None;
+        let mut helper = false;
+        while let Some(arg) = args.next() {
+            match arg.as_ref() {
+                "--" => break,
+                "--type" => helper = true,
+                "--user-data-dir" => profile = args.next().map(|dir| dir.into_owned()),
+                _ if arg.starts_with("--type=") => helper = true,
+                _ => {
+                    if let Some(dir) = arg.strip_prefix("--user-data-dir=") {
+                        profile = Some(dir.to_owned());
+                    }
+                }
+            }
+        }
+        if helper {
+            continue;
+        }
+        if let Some(dir) = profile.filter(|dir| !dir.is_empty()) {
+            let dir = std::path::PathBuf::from(dir);
+            if std::fs::canonicalize(&dir).unwrap_or(dir) != default_dir {
+                continue;
+            }
+        }
+        pids.push(pid.as_u32());
     }
-    logger::log_warn(&format!(
-        "[Claude] force killing main processes before profile write: {}",
-        crate::modules::process::summarize_pid_list_for_log(&pids)
-    ));
-    for pid in pids {
-        let _ = std::process::Command::new("kill")
-            .args(["-9", &pid.to_string()])
-            .output();
-    }
+    Ok(pids)
 }
 
 #[cfg(target_os = "windows")]
@@ -356,47 +382,43 @@ fn is_claude_desktop_running() -> bool {
 
 #[cfg(target_os = "macos")]
 fn quit_claude_desktop_for_profile_write() -> Result<(), String> {
-    if !is_claude_desktop_running() {
+    let pids = collect_claude_desktop_main_pids()?;
+    if pids.is_empty() {
         return Ok(());
     }
     logger::log_info("[Claude] closing Claude before profile write");
-    let _ = std::process::Command::new("osascript")
-        .args([
-            "-e",
-            &format!(
-                "tell application id \"{}\" to quit",
-                CLAUDE_DESKTOP_BUNDLE_ID_MACOS
-            ),
-        ])
-        .output();
+    for pid in pids {
+        if !crate::modules::process::request_desktop_graceful_close(pid, "Claude") {
+            let _ = std::process::Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .output();
+        }
+    }
     for _ in 0..40 {
-        if !is_claude_desktop_running() {
+        if collect_claude_desktop_main_pids()?.is_empty() {
             std::thread::sleep(std::time::Duration::from_millis(300));
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
 
-    if let Ok(target_dir) = get_default_claude_desktop_user_data_dir() {
-        let target_dir = target_dir.to_string_lossy().to_string();
-        if let Err(error) = crate::modules::claude_instance::close_claude(&[target_dir], 8) {
-            logger::log_warn(&format!(
-                "[Claude] managed close before profile write failed: {}",
-                error
-            ));
+    for pid in collect_claude_desktop_main_pids()? {
+        let _ = crate::modules::process::close_pid(pid, 8);
+    }
+    let remaining_pids = collect_claude_desktop_main_pids()?;
+    if !remaining_pids.is_empty() {
+        logger::log_warn(&format!(
+            "[Claude] force killing default main processes before profile write: {}",
+            crate::modules::process::summarize_pid_list_for_log(&remaining_pids)
+        ));
+        for pid in remaining_pids {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .output();
         }
     }
-    for _ in 0..24 {
-        if !is_claude_desktop_running() {
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-
-    force_kill_claude_desktop_main_processes();
     for _ in 0..20 {
-        if !is_claude_desktop_running() {
+        if collect_claude_desktop_main_pids()?.is_empty() {
             std::thread::sleep(std::time::Duration::from_millis(500));
             return Ok(());
         }

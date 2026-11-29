@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadHookModule } from '../../tests/helpers/reactHookHarness';
+import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 import { resolveOllamaLocalPlaceholderKey } from '../utils/codexProviderPresets';
 
 type Node = { type: unknown; props: Record<string, any> };
@@ -25,7 +25,7 @@ function loadDialog(window: EventTarget) {
     '../services/codexTempLoginService': { CODEX_TEMP_LOGIN_STEPS: [] },
     '../utils/codexProviderPresets': { resolveOllamaLocalPlaceholderKey },
     '../utils/codexAccountProxy': { canUseCodexOAuthAccountProxy: () => false },
-  }, { window, document: { body: {} }, Event });
+  }, { window, document: { body: {} }, Event, Error });
 }
 
 test('the existing add-account dialog no longer embeds official authorization', () => {
@@ -76,5 +76,37 @@ test('the browser authorization error offers device authorization when the proxy
   button.props.onClick();
   assert.equal(starts, 1);
   assert.equal(errorPanel(true).some((node) => node.props.children === 'common.shared.oauth.deviceAuth'), false);
+  hook.unmount();
+});
+
+test('a failed browser launch remains visible in the mode picker and can be retried', async () => {
+  const hook = loadDialog(new EventTarget());
+  const first = deferred<void>();
+  const attempts: [string, boolean][] = [];
+  const render = () => nodes(hook.render(() => hook.exports.CodexAddAccountDialog({
+    showAddModal: true, addTab: 'oauth', addStatus: 'idle', apiBaseUrlInput: '', apiKeyInput: '',
+    oauthMethod: 'browser', oauthUrl: 'https://auth.openai.com/example', oauthCompletingRef: { current: false },
+    oauthCallbackInput: '', t: (key: string) => key,
+    handleOpenAuthorizationBrowser: (target: string, incognito: boolean) => {
+      attempts.push([target, incognito]);
+      return attempts.length === 1 ? first.promise : Promise.resolve();
+    },
+  })));
+  const button = (tree: Node[], label: string) => tree.find((node) => node.type === 'button'
+    && [node.props.children].flat().includes(label))!;
+  const overlay = (tree: Node[]) => tree.find((node) => node.props.className === 'modal-overlay codex-browser-login-mode-overlay');
+  button(render(), 'common.shared.oauth.openBrowser').props.onClick();
+  assert.equal(overlay(render())?.props.onClick, undefined);
+  button(render(), 'codex.oauth.browserMode.incognito').props.onClick();
+  assert.equal(button(render(), 'codex.oauth.browserMode.normal').props.disabled, true);
+  first.reject(new Error('Browser unavailable'));
+  await settlePromises();
+  const failed = render();
+  assert.ok(overlay(failed));
+  assert.ok(failed.some((node) => node.type === 'ErrorMessage' && node.props.message === 'Browser unavailable'));
+  button(failed, 'codex.oauth.browserMode.normal').props.onClick();
+  await settlePromises();
+  assert.equal(overlay(render()), undefined);
+  assert.deepEqual(attempts, [['oauth', true], ['oauth', false]]);
   hook.unmount();
 });

@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { codexServiceRelatedEndpointIds, codexServiceMemberAccounts, projectCodexServiceAccountDisplays } from '../utils/chatgptPlanOverview';
-import { buildCodexServiceMemberView, filterCodexServiceMemberView, needsCodexServiceMemberAuthorizationChoice } from "../utils/codexServiceMemberView";
+import { buildCodexServiceMemberView, filterCodexServiceMemberView, getCodexServiceMemberName, needsCodexServiceMemberAuthorizationChoice } from "../utils/codexServiceMemberView";
 import { buildCodexAccountPresentation } from "../presentation/platformAccountPresentation";
 import { VALID_ACCOUNTS_FILTER_VALUE } from "../utils/accountValidityFilter";
 import { resolveCodexLocalAccessInitialAccountIds, resolveCodexMemberImagePolicy } from '../utils/codexLocalAccessAccounts';
@@ -176,8 +176,8 @@ test('the production picker rebuilds source filters instead of losing healthy of
   const serviceMemberView = buildCodexServiceMemberView({ accounts: localAccessAccounts, sourceAccounts: [source, endpoint],
     groups: [{ id: 'work', name: 'Work', accountIds: [source.id] } as any], memberIds: [endpoint.id] });
   const run = vm.runInNewContext(code, { memberView: { accounts: [], activeGroupId: 'work', compareAccounts: () => 0 },
-    serviceMemberView, filterCodexServiceMemberView, buildCodexAccountPresentation, t: (key: string) => key,
-    memberSearchQuery: '', memberFilterTypes: ['TEAM', VALID_ACCOUNTS_FILTER_VALUE], memberTagFilter: [], memberGroupFilter: ['work'] });
+    serviceMemberView, filterCodexServiceMemberView, buildCodexAccountPresentation, getCodexServiceMemberName, t: (key: string) => key,
+    memberSearchQuery: 'original account', memberFilterTypes: ['TEAM', VALID_ACCOUNTS_FILTER_VALUE], memberTagFilter: [], memberGroupFilter: ['work'] });
   const rows = run();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].account_name, 'Original account');
@@ -208,7 +208,6 @@ function productionAction(path: string, name: string, context: Record<string, un
 }
 
 test('production member selection unchecks both legacy channels without losing unrelated draft members', async () => {
-  const { codexServiceRelatedEndpointIds, toggleCodexServiceDisplaySelection } = await import('../utils/chatgptPlanOverview');
   const source = { id: 'source', email: 'a@example.com' } as CodexAccount;
   const official = { id: 'chatgpt_plan_grant', api_provider_id: 'cockpit_chatgpt_plan', auth_mode: 'apikey' } as CodexAccount;
   const grant = { id: 'grant', source_account_id: source.id, source_binding_valid: true } as ChatGptPlanAccount;
@@ -221,7 +220,8 @@ test('production member selection unchecks both legacy channels without losing u
     collection: { accountIds: [source.id, official.id] }, restrictFreeAccounts: false,
     isCodexLocalAccessEligibleAccount: () => true,
     isMemberRowSelected: (account: CodexAccount) => codexServiceRelatedEndpointIds(account, accounts).some((id) => context.selected.has(id)),
-    toggleCodexServiceDisplaySelection, needsCodexServiceMemberAuthorizationChoice, setMembersDraftDirty() {},
+    memberEndpointIds: (account: CodexAccount) => codexServiceRelatedEndpointIds(account, accounts),
+    needsCodexServiceMemberAuthorizationChoice, setMembersDraftDirty() {},
     addMemberRows: async (rows: CodexAccount[]) => rows.map((account) => account.id),
     setSelected: (update: (selected: Set<string>) => Set<string>) => { context.selected = update(context.selected); },
   };

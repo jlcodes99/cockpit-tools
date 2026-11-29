@@ -58,8 +58,144 @@ pub struct DiagnosticContext {
     pub proxy_route: Option<Value>,
     pub failure_phase: Option<String>,
     pub attempts: Vec<DiagnosticAttempt>,
+    /// Connection failures proven to precede HTTP dispatch. Never inference attempts.
+    /// Keep cold recovery state off every healthy request/report's inline layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_recovery: Option<Box<ConnectionRecoveryDiagnostic>>,
     pub payloads: Vec<DiagnosticPayload>,
     pub truncated: bool,
+}
+
+pub(crate) const MAX_UNSENT_CONNECTION_ATTEMPTS: usize = 32;
+
+/// Typed, bounded metadata only: no source strings, URLs, headers or credentials.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConnectFailureMetadata {
+    pub is_connect: bool,
+    pub is_timeout: bool,
+    pub is_builder: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub io_error_kind: Option<ConnectIoErrorKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_os_error: Option<i32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectIoErrorKind {
+    ConnectionRefused,
+    ConnectionReset,
+    ConnectionAborted,
+    NotConnected,
+    BrokenPipe,
+    TimedOut,
+    AddrNotAvailable,
+    PermissionDenied,
+    UnexpectedEof,
+    Other,
+}
+
+impl ConnectFailureMetadata {
+    pub(super) fn from_reqwest(source: &reqwest::Error) -> Self {
+        let (io_error_kind, raw_os_error) = Self::typed_io_metadata(source);
+        Self {
+            is_connect: source.is_connect(),
+            is_timeout: source.is_timeout(),
+            is_builder: source.is_builder(),
+            io_error_kind,
+            raw_os_error,
+        }
+    }
+
+    fn typed_io_metadata(source: &(dyn std::error::Error + 'static)) -> (Option<ConnectIoErrorKind>, Option<i32>) {
+        let mut selected: Option<(ConnectIoErrorKind, Option<i32>)> = None;
+        let mut current: Option<&(dyn std::error::Error + 'static)> = Some(source);
+        for _ in 0..32 {
+            let Some(error) = current else { break };
+            if let Some(io) = error.downcast_ref::<std::io::Error>() {
+                use std::io::ErrorKind;
+                let kind = match io.kind() {
+                    ErrorKind::ConnectionRefused => ConnectIoErrorKind::ConnectionRefused,
+                    ErrorKind::ConnectionReset => ConnectIoErrorKind::ConnectionReset,
+                    ErrorKind::ConnectionAborted => ConnectIoErrorKind::ConnectionAborted,
+                    ErrorKind::NotConnected => ConnectIoErrorKind::NotConnected,
+                    ErrorKind::BrokenPipe => ConnectIoErrorKind::BrokenPipe,
+                    ErrorKind::TimedOut => ConnectIoErrorKind::TimedOut,
+                    ErrorKind::AddrNotAvailable => ConnectIoErrorKind::AddrNotAvailable,
+                    ErrorKind::PermissionDenied => ConnectIoErrorKind::PermissionDenied,
+                    ErrorKind::UnexpectedEof => ConnectIoErrorKind::UnexpectedEof,
+                    _ => ConnectIoErrorKind::Other,
+                };
+                let code = io.raw_os_error();
+                // Prefer specific typed evidence, then an OS code. Equal-quality
+                // inner causes win; kind and code always belong to the same node.
+                let quality = (kind != ConnectIoErrorKind::Other, code.is_some());
+                if selected.as_ref().is_none_or(|(old_kind, old_code)| {
+                    quality >= (*old_kind != ConnectIoErrorKind::Other, old_code.is_some())
+                }) {
+                    selected = Some((kind, code));
+                }
+                current = io.get_ref().map(|inner| inner as &(dyn std::error::Error + 'static))
+                    .or_else(|| error.source());
+            } else {
+                current = error.source();
+            }
+        }
+        selected.map_or((None, None), |(kind, code)| (Some(kind), code))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionRecoveryStopReason {
+    Recovered,
+    FailureLimit,
+    RecoveryDeadline,
+    RequestDeadline,
+    ClientCancelled,
+    ServiceStopping,
+    NonRetryable,
+    RequestFailed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnsentConnectionAttempt {
+    pub sequence: u32,
+    pub started_at_ms: i64,
+    pub finished_at_ms: i64,
+    pub latency_ms: u64,
+    pub failure: ConnectFailureMetadata,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConnectionRecoveryDiagnostic {
+    pub attempts: Vec<UnsentConnectionAttempt>,
+    pub total_attempts: u32,
+    pub dropped_attempts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<ConnectionRecoveryStopReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at_ms: Option<i64>,
+}
+
+impl ConnectionRecoveryDiagnostic {
+    pub(crate) fn normalize(&mut self) {
+        self.attempts.sort_by_key(|attempt| attempt.sequence);
+        self.attempts.dedup_by_key(|attempt| attempt.sequence);
+        self.total_attempts = self.total_attempts.max(
+            self.attempts.iter().map(|attempt| attempt.sequence).max().unwrap_or(0),
+        );
+        self.attempts.truncate(MAX_UNSENT_CONNECTION_ATTEMPTS);
+        for attempt in &mut self.attempts {
+            attempt.started_at_ms = attempt.started_at_ms.max(0);
+            attempt.finished_at_ms = attempt.finished_at_ms.max(attempt.started_at_ms);
+        }
+        self.dropped_attempts = self.total_attempts.saturating_sub(self.attempts.len() as u32);
+        self.finished_at_ms = self.finished_at_ms.map(|value| value.max(0));
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -489,5 +625,125 @@ mod tests {
             true
         )
         .is_err());
+    }
+}
+
+#[cfg(test)]
+mod connection_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn connection_recovery_optional_context_is_pointer_sized_and_wire_compatible() {
+        assert_eq!(
+            std::mem::size_of::<Option<Box<ConnectionRecoveryDiagnostic>>>(),
+            std::mem::size_of::<usize>(),
+            "cold connection recovery metadata must not inflate every request tracker"
+        );
+        let recovery = ConnectionRecoveryDiagnostic {
+            attempts: vec![UnsentConnectionAttempt {
+                sequence: 1,
+                started_at_ms: 100,
+                finished_at_ms: 101,
+                latency_ms: 1,
+                failure: ConnectFailureMetadata {
+                    is_connect: true,
+                    io_error_kind: Some(ConnectIoErrorKind::ConnectionRefused),
+                    ..Default::default()
+                },
+            }],
+            total_attempts: 1,
+            stop_reason: Some(ConnectionRecoveryStopReason::Recovered),
+            finished_at_ms: Some(102),
+            ..Default::default()
+        };
+        let context = DiagnosticContext {
+            connection_recovery: Some(Box::new(recovery.clone())),
+            ..Default::default()
+        };
+        assert_eq!(
+            std::mem::size_of_val(&context.connection_recovery),
+            std::mem::size_of::<usize>(),
+            "the actual DiagnosticContext field must remain pointer sized"
+        );
+        eprintln!(
+            "connection diagnostic layout: optional={} context={} report={} tracker={} bytes",
+            std::mem::size_of_val(&context.connection_recovery),
+            std::mem::size_of::<DiagnosticContext>(),
+            std::mem::size_of::<super::super::contract::RequestReport>(),
+            std::mem::size_of::<super::super::lifecycle::RequestTracker>(),
+        );
+        let encoded = serde_json::to_value(&context).unwrap();
+        assert_eq!(encoded["connectionRecovery"], serde_json::to_value(&recovery).unwrap());
+        let decoded: DiagnosticContext = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded.connection_recovery.as_deref(), Some(&recovery));
+        let absent = serde_json::to_value(DiagnosticContext::default()).unwrap();
+        assert!(absent.get("connectionRecovery").is_none());
+        let legacy: DiagnosticContext = serde_json::from_value(absent).unwrap();
+        assert!(legacy.connection_recovery.is_none());
+    }
+
+    #[test]
+    fn connection_metadata_nested_other_preserves_connection_refused_and_os_code() {
+        let refused = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "synthetic-private-detail");
+        let outer = std::io::Error::other(std::io::Error::other(refused));
+        assert_eq!(ConnectFailureMetadata::typed_io_metadata(&outer),
+            (Some(ConnectIoErrorKind::ConnectionRefused), None));
+
+        #[cfg(windows)]
+        let code = 10061;
+        #[cfg(not(windows))]
+        let code = 111;
+        let inner = std::io::Error::from_raw_os_error(code);
+        let expected_kind = inner.kind();
+        let outer = std::io::Error::other(inner);
+        let (kind, stored_code) = ConnectFailureMetadata::typed_io_metadata(&outer);
+        assert_eq!(stored_code, Some(code));
+        if expected_kind == std::io::ErrorKind::ConnectionRefused {
+            assert_eq!(kind, Some(ConnectIoErrorKind::ConnectionRefused));
+        }
+    }
+
+    #[test]
+    fn connection_metadata_broken_pipe_is_not_downgraded_by_inner_other() {
+        let source = std::io::Error::new(std::io::ErrorKind::BrokenPipe,
+            std::io::Error::other("synthetic-private-detail"));
+        assert_eq!(ConnectFailureMetadata::typed_io_metadata(&source),
+            (Some(ConnectIoErrorKind::BrokenPipe), None));
+        assert_eq!(serde_json::to_string(&ConnectIoErrorKind::BrokenPipe).unwrap(), "\"broken_pipe\"");
+    }
+
+    #[tokio::test]
+    async fn connection_metadata_loopback_error_contains_only_typed_facts() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let error = reqwest::Client::builder().no_proxy().build().unwrap()
+            .get(format!("http://{address}/synthetic-private-path?token=synthetic-secret"))
+            .send().await.unwrap_err();
+        assert!(error.is_connect());
+        let metadata = ConnectFailureMetadata::from_reqwest(&error);
+        assert!(metadata.is_connect);
+        assert!(!metadata.is_builder);
+        assert_eq!(metadata.io_error_kind, Some(ConnectIoErrorKind::ConnectionRefused));
+        let encoded = serde_json::to_string(&metadata).unwrap();
+        assert!(!encoded.contains("synthetic-secret"));
+        assert!(!encoded.contains("synthetic-private-path"));
+        assert!(!encoded.contains(&address.to_string()));
+    }
+
+    #[test]
+    fn connection_metadata_builder_is_typed_and_untrusted_fields_are_rejected() {
+        let error = reqwest::Client::new().get("https://[invalid:synthetic-secret").build().unwrap_err();
+        let metadata = ConnectFailureMetadata::from_reqwest(&error);
+        assert!(metadata.is_builder);
+        assert!(!serde_json::to_string(&metadata).unwrap().contains("synthetic-secret"));
+        assert!(serde_json::from_value::<ConnectFailureMetadata>(serde_json::json!({
+            "isConnect": true, "isTimeout": false, "isBuilder": false,
+            "ioErrorKind": "http://synthetic:secret@example.invalid"
+        })).is_err());
+        assert!(serde_json::from_value::<ConnectFailureMetadata>(serde_json::json!({
+            "isConnect": true, "isTimeout": false, "isBuilder": false,
+            "source": "synthetic-secret"
+        })).is_err());
     }
 }

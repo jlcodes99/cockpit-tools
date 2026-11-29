@@ -6,6 +6,10 @@ import { FLOATING_CARD_PLATFORM_STORAGE_KEY, previewDurableUiSetting, readDurabl
 
 export const ACCOUNTS_CHANGED_EVENT = 'accounts:changed';
 export const CURRENT_ACCOUNT_CHANGED_EVENT = 'accounts:current-changed';
+
+export function isAntigravityDeletionRefresh(source: string): boolean {
+  return ['account_deleted', 'accounts_deleted', 'extension_delete_account'].includes(source);
+}
 /** 主窗口当前平台（侧栏/页面）变化：悬浮窗/菜单应跟随，而不是锁死 antigravity */
 export const ACTIVE_PLATFORM_FOCUS_EVENT = 'platform:active-focus';
 

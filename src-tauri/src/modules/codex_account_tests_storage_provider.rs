@@ -1659,6 +1659,7 @@ supports_websockets = false
         write_account_bundle_to_dir(&profile_dir, &api_key_account)
             .expect("write bound OAuth bundle");
 
+        assert!(super::has_managed_oauth_api_projection(&profile_dir));
         let projection =
             read_managed_projection_from_dir(&profile_dir).expect("read managed projection");
         assert_eq!(projection.version, CODEX_AUTH_PROJECTION_VERSION);
@@ -1671,6 +1672,9 @@ supports_websockets = false
             projection.credential_token_generation,
             Some(oauth_account.token_generation)
         );
+
+        write_account_bundle_to_dir(&profile_dir, &oauth_account).expect("switch back to OAuth");
+        assert!(!super::has_managed_oauth_api_projection(&profile_dir));
     }
 
     #[test]

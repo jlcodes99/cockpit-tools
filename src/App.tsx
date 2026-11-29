@@ -47,7 +47,7 @@ import { useCodexQuotaSync } from './hooks/useCodexQuotaSync';
 import { useEasterEggTrigger } from './hooks/useEasterEggTrigger';
 import { useGlobalModal } from './hooks/useGlobalModal';
 import { changeLanguage, getCurrentLanguage, normalizeLanguage, syncLanguage } from './i18n';
-import { useAccountStore } from './stores/useAccountStore';
+import { refreshAfterAntigravityDeletion, useAccountStore } from './stores/useAccountStore';
 import { useCodexAccountStore } from './stores/useCodexAccountStore';
 import { useClaudeAccountStore } from './stores/useClaudeAccountStore';
 import { useGitHubCopilotAccountStore } from './stores/useGitHubCopilotAccountStore';
@@ -130,7 +130,9 @@ import {
 import {
   ACCOUNTS_CHANGED_EVENT,
   type AccountSyncEventPayload,
+  emitAccountsChanged,
   emitActivePlatformFocus,
+  isAntigravityDeletionRefresh,
   resolvePlatformIdFromPage,
 } from './utils/accountSyncEvents';
 
@@ -3378,6 +3380,14 @@ function MainApp() {
       }
     };
   }, []);
+
+  useEffect(() => subscribeTauriEvent<string>('accounts:refresh', ({ payload }) => {
+    if (isAntigravityDeletionRefresh(payload)) {
+      void refreshAfterAntigravityDeletion().then(() =>
+        emitAccountsChanged({ platformId: 'antigravity', reason: 'delete' }),
+      );
+    }
+  }), []);
 
   useEffect(() => subscribeTauriEvent('cursor:index-recovered', () => {
     void useCursorAccountStore.getState().fetchAccounts();

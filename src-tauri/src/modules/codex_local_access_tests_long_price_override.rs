@@ -19,6 +19,32 @@ fn long_override_usage(input_tokens: u64) -> super::UsageCapture {
 }
 
 #[test]
+fn speed_long_prices_are_independent_absolute_overrides() {
+    use crate::models::codex_local_access::CodexLocalAccessPriceOverride;
+    let mut pricing = explicit_long_override();
+    pricing.fast_long_override = Some(CodexLocalAccessPriceOverride {
+        input: Some(11.0), cached_input: Some(0.0), output: None,
+    });
+    pricing.ultrafast_long_override = Some(CodexLocalAccessPriceOverride {
+        input: None, cached_input: None, output: Some(80.0),
+    });
+    let normalized = super::normalize_model_pricings(vec![pricing]);
+    let stored: super::CodexLocalAccessModelPricing =
+        serde_json::from_value(serde_json::to_value(&normalized[0]).unwrap()).unwrap();
+    for (tokens, tier, expected) in [
+        (272_000, "priority", (10.0, 1.0, 60.0)),
+        (272_001, "priority", (11.0, 0.0, 90.0)),
+        (272_001, "ultrafast", (42.0, 4.2, 80.0)),
+        (272_001, "default", (7.0, 0.7, 40.0)),
+    ] {
+        let rates = super::compute_effective_unit_prices(&stored, &stored.model_id, Some(&long_override_usage(tokens)), Some(tier));
+        assert!(super::prices_close(rates.input_usd_per_million, expected.0));
+        assert!(super::prices_close(rates.cached_input_usd_per_million, expected.1));
+        assert!(super::prices_close(rates.output_usd_per_million, expected.2));
+    }
+}
+
+#[test]
 fn long_price_override_standard_and_flex_ignore_other_tiers_priority_configuration() {
     let normalized = super::normalize_model_pricings(vec![explicit_long_override()]);
     let stored: super::CodexLocalAccessModelPricing =

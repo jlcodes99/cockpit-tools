@@ -475,7 +475,7 @@ export function CodexApiRequestLogs(props: Props) {
                         const adaptation = recordedServiceTierAdaptation(event.serviceTierAdaptation);
                         const originalTier = adaptation?.requestedTier ?? event.requestedServiceTier?.trim() ?? "";
                         const originalTierKey = requestedServiceTierLabelKey(originalTier);
-                        const requestedTier = originalTier.toLowerCase();
+                        const requestedTier = (adaptation?.sentTier ?? originalTier).toLowerCase();
                         const speed = ["priority", "fast"].includes(requestedTier) ? "fast"
                           : requestedTier === "ultrafast" ? "ultrafast"
                           : ["standard", "default"].includes(requestedTier) ? "standard" : null;
@@ -497,9 +497,9 @@ export function CodexApiRequestLogs(props: Props) {
                               <div className="codex-request-log-tags">
                                 <span className="codex-api-service-pill muted">{requestKindLabel(event.requestKind, t)}</span>
                                 {event.reasoningEffort && <span className="codex-api-service-pill muted" title={t("codex.apiService.logs.reasoningEffort", "思考强度")}>{event.reasoningEffort}</span>}
-                                {adaptation ? <span className="codex-request-log-speed standard adjusted" title={t("codex.apiService.logs.officialDefaultSpeed")}>
+                                {adaptation?.reason === 'official_default_only' ? <span className="codex-request-log-speed standard adjusted" title={t("codex.apiService.logs.officialDefaultSpeed")}>
                                   {t("codex.apiService.logs.speedAdjusted", { tier: originalTierKey ? t(originalTierKey) : originalTier })}
-                                </span> : speed && <span className={`codex-request-log-speed ${speed}`} title={t("codex.apiService.logs.requestedTier", { tier: t(`codex.speed.${speed}`) })}>
+                                </span> : speed && <span className={`codex-request-log-speed ${speed}`} title={t(adaptation ? "codex.apiService.logs.sentTier" : "codex.apiService.logs.requestedTier", { tier: t(`codex.speed.${speed}`) })}>
                                   {speed !== "standard" && <Zap size={12} aria-hidden="true" />}
                                   {t(`codex.speed.${speed}`)}
                                 </span>}

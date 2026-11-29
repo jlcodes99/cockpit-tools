@@ -11,34 +11,22 @@ enum CodexRefreshErrorKind {
 }
 
 fn classify_refresh_error(message: &str) -> CodexRefreshErrorKind {
-    let lower = message.to_ascii_lowercase();
-    if lower.contains("unsupported_country_region_territory") {
-        return CodexRefreshErrorKind::UnsupportedCountryRegion;
+    let code = message
+        .split_once("error_code=")
+        .map(|(_, code)| code.split([',', ' ']).next().unwrap_or_default())
+        .unwrap_or(message.trim());
+    match code {
+        "unsupported_country_region_territory" => CodexRefreshErrorKind::UnsupportedCountryRegion,
+        "refresh_token_reused" => CodexRefreshErrorKind::RefreshTokenReused,
+        "refresh_token_expired" => CodexRefreshErrorKind::RefreshTokenExpired,
+        "refresh_token_invalidated" | "token_invalidated" | "token_revoked" => {
+            CodexRefreshErrorKind::RefreshTokenInvalidated
+        }
+        "invalid_grant" | "invalid_refresh_token" | "invalid_client" => {
+            CodexRefreshErrorKind::InvalidGrant
+        }
+        _ => CodexRefreshErrorKind::Other,
     }
-    if lower.contains("refresh_token_reused") {
-        return CodexRefreshErrorKind::RefreshTokenReused;
-    }
-    if lower.contains("refresh_token_expired") {
-        return CodexRefreshErrorKind::RefreshTokenExpired;
-    }
-    if lower.contains("refresh_token_invalidated")
-        || lower.contains("token_invalidated")
-        || lower.contains("token_revoked")
-        || lower.contains("authentication token has been invalidated")
-        || lower.contains("服务端撤销")
-    {
-        return CodexRefreshErrorKind::RefreshTokenInvalidated;
-    }
-    if lower.contains("invalid_grant")
-        || lower.contains("invalid_refresh_token")
-        || lower.contains("invalid refresh token")
-    {
-        return CodexRefreshErrorKind::InvalidGrant;
-    }
-    if lower.contains("status=401") || lower.contains("401 unauthorized") {
-        return CodexRefreshErrorKind::InvalidGrant;
-    }
-    CodexRefreshErrorKind::Other
 }
 
 fn is_reauth_required_refresh_error(message: &str) -> bool {
@@ -54,7 +42,14 @@ pub(crate) fn is_refresh_token_reused_error(message: &str) -> bool {
     matches!(
         classify_refresh_error(message),
         CodexRefreshErrorKind::RefreshTokenReused
-    )
+    ) || message.contains("refresh_token 已被其它客户端或实例使用过")
+}
+
+fn can_reuse_codex_access_token(access_token: &str, error: &str, now: i64) -> bool {
+    classify_refresh_error(error) == CodexRefreshErrorKind::Other
+        && (super::oauth::is_transient_refresh_transport_error(error)
+            || super::oauth::is_transient_http_error(error))
+        && codex_oauth::has_access_token_validity_margin(access_token, now)
 }
 
 /// 清理旧版本留下的 refresh_token_reused 状态。
@@ -91,7 +86,10 @@ fn is_server_revoked_refresh_error(message: &str) -> bool {
     matches!(
         classify_refresh_error(message),
         CodexRefreshErrorKind::RefreshTokenInvalidated
-    )
+    ) || message.contains("服务端撤销")
+        || message
+            .to_ascii_lowercase()
+            .contains("authentication token has been invalidated")
 }
 
 fn is_refresh_grant_only_failure(reason: &str) -> bool {
@@ -155,6 +153,9 @@ fn switch_auth_reason_code(reason: &str) -> &'static str {
         CodexRefreshErrorKind::RefreshTokenInvalidated => "refresh_token_invalidated",
         CodexRefreshErrorKind::InvalidGrant => "invalid_grant",
         CodexRefreshErrorKind::UnsupportedCountryRegion => "unsupported_country_region",
+        CodexRefreshErrorKind::Other if is_server_revoked_refresh_error(reason) => {
+            "refresh_token_invalidated"
+        }
         CodexRefreshErrorKind::Other if reason.contains("id_token") => "id_token_unavailable",
         CodexRefreshErrorKind::Other if is_missing_refresh_token_reason(reason) => {
             "missing_refresh_token"
@@ -472,7 +473,7 @@ pub(crate) async fn prepare_account_for_quota_query_with_runtime_snapshot(
             .unwrap_or_else(|| "账号需要重新授权".to_string()));
     }
 
-    perform_managed_token_refresh(account, "额度查询前 access_token 已过期", false).await
+    perform_managed_token_refresh(account, "额度查询前 access_token 已过期", false, false).await
 }
 
 /// 客户端和后台请求均以 `access_token` 作为刷新依据；`id_token` 仅作为
@@ -994,3 +995,77 @@ fn persist_refreshed_account(
 #[cfg(test)]
 #[path = "codex_account_tests_token_persistence.rs"]
 mod token_refresh_persistence_tests;
+
+#[cfg(test)]
+mod codex_account_token_refresh_tests {
+    use super::*;
+
+    #[test]
+    fn gateway_unauthorized_does_not_require_reauth() {
+        let status = reqwest::StatusCode::UNAUTHORIZED;
+        for body in [
+            "",
+            "<html>invalid_grant</html>",
+            r#"{"message":"invalid_grant"}"#,
+        ] {
+            let error = codex_oauth::format_token_refresh_http_error(status, body);
+            assert_eq!(classify_refresh_error(&error), CodexRefreshErrorKind::Other);
+            assert!(!is_reauth_required_refresh_error(&error));
+        }
+        for (body, kind, requires_reauth) in [
+            (
+                r#"{"error":"invalid_grant"}"#,
+                CodexRefreshErrorKind::InvalidGrant,
+                true,
+            ),
+            (
+                r#"{"error":"invalid_client"}"#,
+                CodexRefreshErrorKind::InvalidGrant,
+                true,
+            ),
+            (
+                r#"{"error":{"code":"refresh_token_reused"}}"#,
+                CodexRefreshErrorKind::RefreshTokenReused,
+                false,
+            ),
+            (
+                r#"{"error":"refresh_token_expired"}"#,
+                CodexRefreshErrorKind::RefreshTokenExpired,
+                true,
+            ),
+            (
+                r#"{"code":"refresh_token_invalidated"}"#,
+                CodexRefreshErrorKind::RefreshTokenInvalidated,
+                true,
+            ),
+        ] {
+            let error = codex_oauth::format_token_refresh_http_error(status, body);
+            assert_eq!(classify_refresh_error(&error), kind);
+            assert_eq!(is_reauth_required_refresh_error(&error), requires_reauth);
+        }
+    }
+
+    #[test]
+    fn proactive_refresh_only_falls_back_for_transient_errors_with_expiry_margin() {
+        use base64::Engine;
+
+        let now = chrono::Utc::now().timestamp();
+        let jwt = |expiry| {
+            let payload = serde_json::json!({ "exp": expiry }).to_string();
+            let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload);
+            format!("header.{encoded}.signature")
+        };
+        let token = jwt(now + 120);
+        let timeout = "Token 刷新请求失败: [transient_transport] operation timed out";
+        assert!(codex_oauth::is_token_expired(&token));
+        assert!(can_reuse_codex_access_token(&token, timeout, now));
+        assert!(codex_oauth::is_access_token_usable_for_client(&token));
+        assert!(!can_reuse_codex_access_token(&jwt(now + 30), timeout, now));
+        assert!(!can_reuse_codex_access_token("at-opaque", timeout, now));
+        let revoked = codex_oauth::format_token_refresh_http_error(
+            reqwest::StatusCode::SERVICE_UNAVAILABLE,
+            r#"{"error":"invalid_grant"}"#,
+        );
+        assert!(!can_reuse_codex_access_token(&token, &revoked, now));
+    }
+}

@@ -1739,6 +1739,27 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.codex-pool-quota-windows > label,
+.codex-pool-member-speed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.codex-pool-member-speed {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.codex-pool-member-speed [role="alert"] {
+  flex-basis: 100%;
+  color: var(--text-negative);
 }
 
 .codex-pool-quota-floor input {
@@ -2258,6 +2279,59 @@
 
 .codex-api-service-pricing-rows {
   display: contents;
+}
+
+.codex-api-service-price-model {
+  display: contents;
+}
+
+.codex-long-context-rates {
+  margin: 0 var(--codex-api-service-pricing-x-padding);
+  padding: 8px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.codex-long-context-rates summary {
+  width: fit-content;
+  color: var(--text-info);
+  cursor: pointer;
+}
+
+.codex-long-context-rates p {
+  max-width: min(100%, 36rem);
+}
+
+.codex-long-context-rates fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 4px 0;
+  border: 0;
+}
+
+.codex-long-context-rates label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.codex-long-context-rates input {
+  width: 7em;
+  padding: 5px 8px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.codex-long-context-rates input:focus-visible,
+.codex-pool-quota-windows input:focus-visible {
+  outline: 2px solid var(--text-info);
+  outline-offset: 1px;
 }
 
 .codex-api-service-pricing-head > *,

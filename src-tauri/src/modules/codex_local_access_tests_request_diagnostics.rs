@@ -632,4 +632,182 @@ mod request_diagnostics_tests {
             .unwrap();
         assert_eq!(count, 0);
     }
+
+    fn connection_recovery_fixture(count: u32) -> crate::modules::codex_native_api::diagnostics::ConnectionRecoveryDiagnostic {
+        use crate::modules::codex_native_api::diagnostics::*;
+        ConnectionRecoveryDiagnostic {
+            total_attempts: count,
+            attempts: (1..=count).map(|sequence| UnsentConnectionAttempt {
+                sequence, started_at_ms: 100, finished_at_ms: 101, latency_ms: 1,
+                failure: ConnectFailureMetadata {
+                    is_connect: true, io_error_kind: Some(ConnectIoErrorKind::ConnectionRefused),
+                    raw_os_error: Some(10061), ..Default::default()
+                },
+            }).collect(),
+            stop_reason: Some(ConnectionRecoveryStopReason::RecoveryDeadline),
+            finished_at_ms: Some(102),
+            ..Default::default()
+        }
+    }
+
+    fn connection_rejection(id: &str, key: &str) -> CodexLocalAccessUsageEvent {
+        let mut detail = diagnostic(id, 100);
+        detail.client_identity_captured = true;
+        detail.client_session_id = Some("synthetic-session".into());
+        detail.client_thread_id = Some("synthetic-thread".into());
+        detail.connection_recovery = Some(connection_recovery_fixture(3));
+        CodexLocalAccessUsageEvent {
+            local_rejection: true,
+            rejection_diagnostics: Some(Box::new(detail)),
+            request_id: id.into(), timestamp: 100, api_key_id: key.into(),
+            http_status: Some(504), error_category: "network_recovery_exhausted".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn connection_recovery_metadata_is_bounded_and_rejection_has_no_payload() {
+        let conn = memory_logs();
+        ensure_request_connection_sources(&conn).unwrap();
+        let mut event = connection_rejection("bounded-connection", "key-a");
+        event.rejection_diagnostics.as_mut().unwrap().connection_recovery = Some(connection_recovery_fixture(40));
+        insert_live_local_access_usage_event(&conn, &event).unwrap();
+        insert_live_local_access_usage_event(&conn, &event).unwrap();
+        let stored = read_request_diagnostic(&conn, &event.request_id).unwrap().unwrap();
+        assert_eq!(stored.client_thread_id.as_deref(), Some("synthetic-thread"));
+        assert_eq!(stored.client_session_id.as_deref(), Some("synthetic-session"));
+        assert!(stored.attempts.is_empty());
+        assert!(stored.payloads.is_empty());
+        assert!(stored.first_response_ms.is_none());
+        assert!(stored.client_chatgpt_account_id.is_none());
+        let recovery = stored.connection_recovery.as_ref().unwrap();
+        assert_eq!((recovery.total_attempts, recovery.attempts.len(), recovery.dropped_attempts), (40, 32, 8));
+        assert!(stored.truncated);
+        let raw: String = conn.query_row("SELECT connection_recovery_json FROM request_diagnostics", [], |row|row.get(0)).unwrap();
+        assert!(!raw.contains("private user prompt"));
+        assert!(!raw.contains("refresh-secret"));
+        assert!(!raw.contains("account-a"));
+        for table in ["request_logs", "cockpit_key_hourly_v2"] {
+            let count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row|row.get(0)).unwrap();
+            assert_eq!(count, 0, "rejection must not enter usage/aggregate table {table}");
+        }
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM request_log_rejections", [], |row|row.get(0)).unwrap();
+        assert_eq!(count, 1, "duplicate queue delivery is idempotent");
+        let cte = request_logs_with_rejections_cte(&conn).unwrap();
+        let totals: (i64, i64, f64, String) = conn.query_row(
+            &format!("{cte} SELECT total_tokens,input_tokens,estimated_cost_usd,account_id FROM request_logs"), [],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))).unwrap();
+        assert_eq!(totals, (0, 0, 0.0, String::new()));
+    }
+
+    #[test]
+    fn connection_recovery_rejections_keep_key_scope_for_shared_thread() {
+        let conn = memory_logs();
+        ensure_request_connection_sources(&conn).unwrap();
+        for (id, key) in [("reject-a", "key-a"), ("reject-b", "key-b")] {
+            insert_live_local_access_usage_event(&conn, &connection_rejection(id,key)).unwrap();
+        }
+        for indexed in [false, true] {
+            let mut clauses = vec!["api_key_id = ?".into()];
+            let mut values = vec![SqlValue::Text("key-a".into())];
+            push_session_filter(&mut clauses, &mut values, Some("synthetic-thread".into()), indexed);
+            let cte = request_logs_with_rejections_cte(&conn).unwrap();
+            let sql = format!("{cte} SELECT request_id FROM request_logs WHERE {}", clauses.join(" AND "));
+            let rows = conn.prepare(&sql).unwrap().query_map(rusqlite::params_from_iter(values), |row|row.get::<_,String>(0))
+                .unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+            assert_eq!(rows, ["reject-a"]);
+        }
+        conn.execute("DELETE FROM request_diagnostics", []).unwrap();
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM request_session_lookup", [], |row|row.get::<_,i64>(0)).unwrap(),0);
+    }
+
+    #[test]
+    fn connection_recovery_legacy_schema_and_invalid_evidence_are_distinct() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE request_diagnostics (request_id TEXT PRIMARY KEY, captured_at_ms INTEGER NOT NULL, first_response_ms INTEGER, failure_phase TEXT, attempts_json TEXT NOT NULL DEFAULT '[]', payloads_json TEXT NOT NULL DEFAULT '[]', payload_bytes INTEGER NOT NULL DEFAULT 0, truncated INTEGER NOT NULL DEFAULT 0);
+            INSERT INTO request_diagnostics(request_id,captured_at_ms) VALUES ('legacy',1);").unwrap();
+        assert!(read_request_diagnostic(&conn,"legacy").unwrap().unwrap().connection_recovery.is_none());
+        create_request_diagnostics_table(&conn).unwrap();
+        assert!(read_request_diagnostic(&conn,"legacy").unwrap().unwrap().connection_recovery.is_none());
+        conn.execute("UPDATE request_diagnostics SET connection_recovery_json='not-json'",[]).unwrap();
+        assert!(read_request_diagnostic(&conn,"legacy").is_err());
+        conn.execute("UPDATE request_diagnostics SET connection_recovery_json=?1",["{\"attempts\":[],\"totalAttempts\":0,\"droppedAttempts\":0,\"stopReason\":\"unknown_future_reason\"}"]).unwrap();
+        assert!(read_request_diagnostic(&conn,"legacy").is_err());
+    }
+
+    #[test]
+    fn connection_recovery_stale_epoch_cannot_restore_rejections_or_metadata() {
+        let conn = memory_logs();
+        ensure_request_connection_sources(&conn).unwrap();
+        let event = connection_rejection("late-reject", "key-a");
+        let epoch = REQUEST_LOG_WRITE_EPOCH.load(Ordering::SeqCst);
+        let write = UsageLogWrite { bytes: usage_log_encoded_bytes(&event).unwrap(), event,
+            epoch: epoch.wrapping_sub(1), official: None };
+        assert_eq!(write_usage_log_batch(&conn, &[write], epoch).unwrap(),1);
+        for table in ["request_logs", "request_log_rejections", "request_diagnostics", "request_session_lookup", "cockpit_key_hourly_v2"] {
+            assert_eq!(conn.query_row(&format!("SELECT COUNT(*) FROM {table}"),[],|row|row.get::<_,i64>(0)).unwrap(),0, "{table}");
+        }
+    }
+
+    #[test]
+    fn connection_recovery_companion_failure_rolls_back_rejection() {
+        let conn = memory_logs();
+        ensure_request_connection_sources(&conn).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_diagnostic_write BEFORE INSERT ON request_diagnostics BEGIN SELECT RAISE(ABORT,'synthetic diagnostic write failure'); END;").unwrap();
+        assert!(insert_live_local_access_usage_event(&conn,&connection_rejection("atomic", "key-a")).is_err());
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM request_log_rejections",[],|row|row.get::<_,i64>(0)).unwrap(),0);
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM request_logs",[],|row|row.get::<_,i64>(0)).unwrap(),0);
+    }
+
+    #[test]
+    fn connection_recovery_terminal_merge_does_not_regress_to_older_snapshot() {
+        use crate::modules::codex_native_api::diagnostics::ConnectionRecoveryStopReason as StopReason;
+        let conn = memory_logs();
+        let mut detail = normalize_rejection_diagnostics(*connection_rejection("merge","key-a").rejection_diagnostics.unwrap());
+        detail.connection_recovery.as_mut().unwrap().stop_reason = Some(StopReason::Recovered);
+        detail.connection_recovery.as_mut().unwrap().finished_at_ms = Some(200);
+        insert_request_diagnostic(&conn,detail.clone()).unwrap();
+        detail.connection_recovery.as_mut().unwrap().stop_reason = Some(StopReason::RequestFailed);
+        detail.connection_recovery.as_mut().unwrap().finished_at_ms = Some(150);
+        insert_request_diagnostic(&conn,detail).unwrap();
+        let stored = read_request_diagnostic(&conn,"merge").unwrap().unwrap();
+        assert_eq!(stored.connection_recovery.unwrap().stop_reason,Some(StopReason::Recovered));
+        assert!(stored.attempts.is_empty());
+    }
+
+    #[test]
+    fn connection_recovery_queue_counts_skipped_companion_bytes_exactly() {
+        let mut event = connection_rejection("queue-size", "key-a");
+        let event_bytes = serde_json::to_vec(&event).unwrap().len();
+        let companion_bytes = serde_json::to_vec(event.rejection_diagnostics.as_ref().unwrap()).unwrap().len();
+        let combined = usage_log_encoded_bytes(&event).unwrap();
+        assert_eq!(combined, event_bytes + companion_bytes);
+        assert!(combined > event_bytes);
+        assert!(combined < USAGE_WRITER_ROW_BYTES);
+
+        event.rejection_diagnostics = None;
+        assert_eq!(serde_json::to_vec(&event).unwrap().len(), event_bytes,
+            "the internal companion remains excluded from the public event JSON");
+        assert_eq!(usage_log_encoded_bytes(&event).unwrap(), event_bytes);
+    }
+
+    #[test]
+    fn connection_recovery_queue_rejects_combined_bytes_when_event_alone_fits() {
+        let mut event = connection_rejection("queue-combined-limit", "key-a");
+        let base_bytes = serde_json::to_vec(&event).unwrap().len();
+        // ASCII adds exactly one JSON byte each. Leave the event itself one byte
+        // under the limit, with a small otherwise-valid diagnostic companion.
+        event.error_message = "x".repeat(USAGE_WRITER_ROW_BYTES - base_bytes - 1);
+        let event_bytes = serde_json::to_vec(&event).unwrap().len();
+        let companion_bytes = serde_json::to_vec(event.rejection_diagnostics.as_ref().unwrap()).unwrap().len();
+        assert_eq!(event_bytes, USAGE_WRITER_ROW_BYTES - 1);
+        assert!(companion_bytes < USAGE_WRITER_ROW_BYTES);
+        assert!(event_bytes + companion_bytes > USAGE_WRITER_ROW_BYTES);
+        assert!(usage_log_encoded_bytes(&event).is_err());
+
+        event.rejection_diagnostics = None;
+        assert_eq!(usage_log_encoded_bytes(&event).unwrap(), event_bytes,
+            "the companion, rather than the event alone, crosses the queue limit");
+    }
+
 }

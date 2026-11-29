@@ -31,6 +31,8 @@ mod compat;
 mod compat_http;
 mod compat_options;
 mod connection_error;
+#[cfg(test)]
+mod connect_recovery_http_tests;
 pub mod contract;
 pub mod continuity_bridge;
 pub mod diagnostics;
@@ -88,8 +90,14 @@ mod replay_wire;
 mod responses_custom_results;
 mod responses_host_results;
 mod responses_http_input;
+mod deepseek_responses;
 mod responses_tool_history;
 mod retry;
+mod stream_recovery;
+#[cfg(all(test, target_os = "windows"))]
+mod stream_recovery_cli_tests;
+#[cfg(test)]
+mod stream_recovery_http_tests;
 mod reasoning_policy;
 mod server;
 mod token_count;

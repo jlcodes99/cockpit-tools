@@ -11,7 +11,7 @@ use futures_util::{stream, StreamExt};
 use serde_json::Value;
 
 use super::{
-    contract::{ExecutionPolicy, ServiceError},
+    contract::{ExecutionPolicy, ServiceError, WireApi},
     diagnostics::transport_failure,
     events::{retry_after_headers, ResponseObservation, SseDecoder, SseFrame},
     lifecycle::{stopping_error, RequestTracker},
@@ -530,6 +530,7 @@ async fn forward_with_policy(
         let fence = super::bootstrap::Fence::new(
             !prepared.route.chatgpt_plan || policy.continuous_overload_retry,
         );
+        let stream_recovery = super::stream_recovery::Fence::new(tracker.stream_recovery.take());
         let stream_state = StreamingResponse {
             state,
             prepared,
@@ -542,6 +543,7 @@ async fn forward_with_policy(
             },
             tracker,
             fence,
+            stream_recovery,
             recovery_generation: 0,
             finished: false,
             sequence: 0,
@@ -604,26 +606,37 @@ async fn forward_with_policy(
                             Err(error) => Err(error),
                         }
                     }
-                    Ok(None) => { let generation=current.recovery_generation; match current.decoder.finish_frames() {
-                        Ok(frames) => match current.observe_frames(frames).await {
-                            Ok(bytes) if current.observation.terminal || generation!=current.recovery_generation => Ok(bytes),
-                            Ok(bytes) => {
-                                let error = ServiceError::new(
-                                    502,
-                                    "incomplete_upstream_stream",
-                                    "Upstream stream ended before a terminal response",
-                                );
-                                if bytes.is_empty() {
-                                    Err(error)
-                                } else {
-                                    current.pending_error = Some(error);
+                    Ok(None) => {
+                        let generation = current.recovery_generation;
+                        if !current.decoder.at_frame_boundary() {
+                            current.stream_recovery.discard();
+                        }
+                        match current.decoder.finish_frames() {
+                            Ok(frames) => match current.observe_frames(frames).await {
+                                Ok(bytes)
+                                    if current.observation.terminal
+                                        || generation != current.recovery_generation =>
+                                {
                                     Ok(bytes)
                                 }
-                            }
+                                Ok(bytes) => {
+                                    let error = ServiceError::new(
+                                        502,
+                                        "incomplete_upstream_stream",
+                                        "Upstream stream ended before a terminal response",
+                                    );
+                                    if bytes.is_empty() {
+                                        Err(error)
+                                    } else {
+                                        current.pending_error = Some(error);
+                                        Ok(bytes)
+                                    }
+                                }
+                                Err(error) => Err(error),
+                            },
                             Err(error) => Err(error),
-                        },
-                        Err(error) => Err(error),
-                    }},
+                        }
+                    }
                     Ok(Some(Err(error))) => Err(transport_failure(
                         502,
                         "upstream_stream_error",
@@ -654,7 +667,46 @@ async fn forward_with_policy(
                             return None;
                         }
                     }
-                    Err(error) => {
+                    Err(mut error) => {
+                        if let Some(candidate) = current.stream_recovery.take(
+                            &error,
+                            &current.decoder,
+                            current.recovery_generation,
+                        ) {
+                            // Drop the failed stream before refreshing/reacquiring the route permit.
+                            current.upstream = stream::empty().boxed();
+                            match Box::pin(candidate.reopen(
+                                &current.state,
+                                &mut current.prepared,
+                                &mut current.tracker,
+                                &error,
+                                &current.policy,
+                                current.deadline,
+                                current.recovery_generation,
+                            ))
+                            .await
+                            {
+                                Ok((opened, next_candidate)) => {
+                                    current.recovery_generation += 1;
+                                    current.stream_recovery =
+                                        super::stream_recovery::Fence::new(next_candidate);
+                                    current.upstream = opened.bytes;
+                                    current.decoder =
+                                        SseDecoder::new(current.state.options.max_event_bytes);
+                                    current.wire = super::response_wire::ResponseWire::default();
+                                    // A body reopen stays on its frozen route.
+                                    current.fence = super::bootstrap::Fence::new(false);
+                                    current.observation = ResponseObservation {
+                                        retry_after: retry_after_headers(&opened.headers),
+                                        ..Default::default()
+                                    };
+                                    current.idle_deadline =
+                                        tokio::time::Instant::now() + current.policy.idle_timeout;
+                                    continue;
+                                }
+                                Err(failure) => error = failure,
+                            }
+                        }
                         current.finished = true;
                         current.tracker.fail(&error).await;
                         let codex =
@@ -886,42 +938,61 @@ pub(super) async fn open_response_stream(
     if super::workbuddy_acp::is_route(&prepared.route) {
         return super::workbuddy_acp::open_text_stream(state, prepared, compact, deadline).await;
     }
-    let mut bootstrap_attempts = 0;
     loop {
         let response = super::retry::send(state, prepared, tracker, compact, policy).await?;
         let status = response.status();
         let headers = response.headers().clone();
         tracker.quota_headers(&headers);
         tracker.set_retry_after(retry_after_headers(&headers));
-        mapping::observe_headers(state, prepared, &headers).await?;
+        if !client_stream {
+            mapping::observe_headers(state, prepared, &headers).await?;
+        }
+        let raw_proof = (client_stream
+            && !compact
+            && prepared.multi_agent_context.is_active()
+            && prepared.route.wire_api == WireApi::Responses)
+            .then(super::stream_recovery::RawProof::new);
+        if let Some(candidate) = tracker.stream_recovery.as_mut() {
+            candidate.raw_proof = raw_proof.clone();
+        }
         let mut stop = state.stop.clone();
         let mut upstream = tokio::select! {
             _ = stop.wait() => Err(stopping_error()),
-            result = deadline::timeout_at(deadline, super::upstream::canonical_stream(state, response, &prepared.route, compact, prepared.grok_context.clone(), prepared.plan_tools_context.clone(), prepared.multi_agent_context.clone(), &prepared.body, super::anthropic_search_cache::scope(prepared), policy.idle_timeout)) => result.map_err(|_| super::retry::total_timeout()).and_then(|value| value),
+            result = deadline::timeout_at(deadline, super::upstream::canonical_stream(state, response, &prepared.route, compact, prepared.grok_context.clone(), prepared.plan_tools_context.clone(), prepared.multi_agent_context.clone(), &prepared.body, super::anthropic_search_cache::scope(prepared), policy.idle_timeout, raw_proof.clone())) => result.map_err(|_| super::retry::total_timeout()).and_then(|value| value),
         }?;
         if upstream.is_sse && status.is_success() && client_stream {
-            match prefetch(state, upstream.bytes, policy, deadline).await {
+            let can_retry = super::retry::stream_bootstrap_can_retry(tracker, policy);
+            let hold_metadata = can_retry
+                && tracker.stream_bootstrap_retries == 0
+                && !compact
+                && super::stream_recovery::replay_safe_after_metadata(prepared, &prepared.body);
+            match prefetch(
+                state,
+                upstream.bytes,
+                policy,
+                deadline,
+                hold_metadata.then_some((&mut tracker.stream_metadata_retry, raw_proof.as_ref())),
+            )
+            .await
+            {
                 Ok(bytes) => upstream.bytes = bytes,
                 Err(error)
-                    if bootstrap_attempts < policy.bootstrap_retries
+                    if can_retry
                         && !state.stop.stopped()
                         && tokio::time::Instant::now() < deadline =>
                 {
-                    tracker.attempt_error(&error);
-                    bootstrap_attempts += 1;
-                    super::retry::delay(
-                        state,
-                        policy.retry_base_delay,
-                        policy.retry_max_delay,
-                        deadline,
+                    super::retry::retry_stream_bootstrap(
+                        state, prepared, tracker, policy, deadline, &error,
                     )
                     .await?;
-                    super::retry::renew_transport_after_failure(state, prepared, tracker, &error).await?;
-                    prepared.execution = prepared.execution.renew_open();
                     continue;
                 }
                 Err(error) => return Err(error),
             }
+        }
+        if client_stream {
+            // Publish turn state only after selecting the stream to deliver.
+            mapping::observe_headers(state, prepared, &headers).await?;
         }
         return Ok(HttpResponseStream {
             status,
@@ -943,6 +1014,7 @@ struct StreamingResponse {
     tracker: RequestTracker,
     finished: bool,
     fence: super::bootstrap::Fence,
+    stream_recovery: super::stream_recovery::Fence,
     recovery_generation: u64,
     sequence: u64,
     pending_error: Option<ServiceError>,
@@ -957,6 +1029,8 @@ impl StreamingResponse {
     async fn observe_frames(&mut self, frames: Vec<SseFrame>) -> Result<Bytes, ServiceError> {
         let mut bytes = Vec::new();
         for mut frame in frames {
+            // Observe original SSE names and payload before public normalization.
+            self.stream_recovery.observe(&frame);
             if self.prepared.route.chatgpt_plan {
                 let mut normalized = false;
                 if let Some(event) = frame.value.as_mut() {
@@ -1088,7 +1162,7 @@ impl StreamingResponse {
     }
 }
 
-async fn read_bounded(
+pub(super) async fn read_bounded(
     state: &AppState,
     mut stream: super::upstream::ByteStream,
     tracker: &mut RequestTracker,
@@ -1325,38 +1399,88 @@ pub(super) async fn prefetch(
     mut bytes: super::upstream::ByteStream,
     policy: &ExecutionPolicy,
     deadline: Deadline,
+    metadata_retry: Option<(&mut bool, Option<&super::stream_recovery::RawProof>)>,
 ) -> Result<super::upstream::ByteStream, ServiceError> {
     let mut stop = state.stop.clone();
     let idle = tokio::time::Instant::now() + policy.idle_timeout;
+    // Keep response IDs private while a metadata-only attempt can still be replaced.
+    let mut metadata_deadline = idle;
+    let mut buffered = Vec::new();
+    let mut decoder = SseDecoder::without_output_repair(state.options.max_event_bytes);
+    let mut buffered_bytes: usize = 0;
+    let mut events = 0;
     loop {
         let next = tokio::select! {
             _ = stop.wait() => return Err(stopping_error()),
             _ = deadline::sleep_until(deadline) => return Err(super::retry::total_timeout()),
+            _ = deadline::sleep_until(metadata_deadline), if !buffered.is_empty() => break,
             _ = deadline::sleep_until(idle) => return Err(ServiceError::new(504, "upstream_idle_timeout", "Upstream stream stopped responding")),
             next = bytes.next() => next,
         };
         match next {
             Some(Ok(chunk)) if chunk.is_empty() => continue,
             Some(Ok(chunk)) => {
-                return Ok(stream::once(async move { Ok(chunk) }).chain(bytes).boxed())
+                if buffered.is_empty() {
+                    metadata_deadline = (tokio::time::Instant::now() + super::bootstrap::MAX_HOLD).min(idle);
+                }
+                buffered_bytes = buffered_bytes.saturating_add(chunk.len());
+                let pending_metadata = metadata_retry.is_some()
+                    && buffered_bytes < super::bootstrap::MAX_BYTES
+                    && decoder.push_frames(&chunk).is_ok_and(|frames| {
+                        events += frames.len();
+                        events < super::bootstrap::MAX_EVENTS
+                            && !decoder.done
+                            && frames.iter().all(super::stream_recovery::control_frame)
+                    });
+                buffered.push(Ok(chunk));
+                if !pending_metadata {
+                    break;
+                }
             }
             Some(Err(error)) => {
-                return Err(transport_failure(
+                let failure = transport_failure(
                     502,
                     "upstream_stream_error",
-                    "Upstream stream disconnected before its first event",
+                    "Upstream response stream disconnected",
                     &error,
-                ))
+                );
+                if buffered.is_empty() {
+                    return Err(failure);
+                }
+                if let Some((metadata_retry, _raw_proof)) =
+                    metadata_retry.filter(|(_, raw_proof)| {
+                    tokio::time::Instant::now() < metadata_deadline
+                        && decoder.at_frame_boundary()
+                        && failure.transport_failure_kind().is_some()
+                        && raw_proof.is_none_or(|proof| proof.permits(&failure))
+                }) {
+                    *metadata_retry = true;
+                    return Err(failure);
+                }
+                buffered.push(Err(error));
+                break;
             }
             None => {
-                return Err(ServiceError::new(
+                let failure = ServiceError::new(
                     502,
                     "incomplete_upstream_stream",
-                    "Upstream stream ended before its first event",
-                ))
+                    "Upstream stream ended before a terminal response",
+                );
+                if buffered.is_empty() {
+                    return Err(failure);
+                }
+                if let Some((metadata_retry, _)) = metadata_retry.filter(|(_, raw_proof)| {
+                    decoder.at_frame_boundary()
+                        && raw_proof.is_none_or(|proof| proof.permits(&failure))
+                }) {
+                    *metadata_retry = true;
+                    return Err(failure);
+                }
+                break;
             }
         }
     }
+    Ok(stream::iter(buffered).chain(bytes).boxed())
 }
 
 struct ImmediateResponse {

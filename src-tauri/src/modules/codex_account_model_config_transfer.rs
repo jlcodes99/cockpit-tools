@@ -555,6 +555,8 @@ fn prepare_model_config_api_import(
             ];
             if rates
                 .into_iter()
+                .chain([price.fast_long_override, price.ultrafast_long_override]
+                    .into_iter().flatten().flat_map(|rates| [rates.input, rates.cached_input, rates.output]))
                 .flatten()
                 .any(|value| !value.is_finite() || value < 0.0)
                 || price.long_context_threshold_tokens == Some(0)

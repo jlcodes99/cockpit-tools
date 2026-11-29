@@ -231,7 +231,13 @@ fn check_requested(maximum: Level, original: &Value) -> Result<(), ServiceError>
     let suffix = original
         .get("model")
         .and_then(Value::as_str)
-        .and_then(|model| super::gpt_thinking::parse_model(model).1);
+        .filter(|model| super::gpt_thinking::model_name(model) != *model)
+        .map(|model| {
+            super::gpt_thinking::parse_model(model)
+                .1
+                .ok_or_else(unverifiable)
+        })
+        .transpose()?;
     if let Some(value) = configuration_effort(original) {
         check_level(parse(value)?, maximum)?;
     } else if let Some(suffix) = suffix {
@@ -387,6 +393,34 @@ mod tests {
                 .unwrap_err()
                 .code,
             "reasoning_effort_exceeds_key_limit"
+        );
+    }
+
+    #[test]
+    fn reasoning_policy_rejects_unranked_effort_even_with_a_ranked_wire_value() {
+        let low = json!({"reasoning":{"effort":"low"}});
+        for original in [
+            json!({"model":"provider-model(custom)","reasoning":{"effort":"low"}}),
+            json!({"model":"provider-model","reasoning":{"effort":"custom"}}),
+        ] {
+            assert_eq!(
+                validate(Level::Max, &original, &low, WireApi::Responses, false)
+                    .unwrap_err()
+                    .code,
+                "reasoning_effort_unverifiable"
+            );
+        }
+    }
+
+    #[test]
+    fn reasoning_policy_keeps_catalog_validation_for_capped_keys() {
+        let request = json!({"model":"gpt-5.6-luna(minimal)"});
+        let wire = json!({"model":"gpt-5.6-luna","reasoning":{"effort":"minimal"}});
+        assert_eq!(
+            validate(Level::Max, &request, &wire, WireApi::Responses, false)
+                .unwrap_err()
+                .code,
+            "reasoning_effort_unverifiable"
         );
     }
 

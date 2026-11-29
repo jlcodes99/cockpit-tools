@@ -14,13 +14,14 @@ import { summarizeAccountPoolHealth } from "../components/codex/codexLocalAccess
 import { CodexServiceMemberAuthorization } from "../components/codex/CodexServiceMemberAuthorization";
 import { CodexPoolAccountConcurrency } from "../components/codex/CodexPoolAccountConcurrency";
 import { CodexPoolQuotaFloor } from "../components/codex/CodexPoolQuotaFloor";
+import { CodexLongContextRateInputs } from "../components/codex/CodexLongContextRateInputs";
+import { CodexPoolMemberSpeed } from "../components/codex/CodexPoolMemberSpeed";
 import { CodexServiceEmptyMembers } from "../components/codex/CodexServiceEmptyMembers";
 import { CodexApiRequestLogs } from "./CodexApiRequestLogs";
 import { CodexKeyReasoningLimitEditor } from "../components/codex/CodexKeyReasoningLimitEditor";
 import { CodexKeyModelAllowlistEditor } from "../components/codex/CodexKeyModelAllowlistEditor";
 import { useMemo, useState } from "react";
 import { CodexReceiveTimeoutField } from "../components/codex/CodexReceiveTimeoutField";
-import { CodexOverloadRetrySetting } from "../components/codex/CodexOverloadRetrySetting";
 import { CodexOverloadHistory, useCodexOverloadCounts } from "./CodexOverloadHistory";
 import { isCodexAgentIdentityAccount, isCodexApiKeyAccount, isCodexChatgptPlanAccount, isCodexWebSessionAccount } from "../types/codex";
 import { formatCodexGatewayModeError } from "../utils/codexGatewayError";
@@ -200,6 +201,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
     pricingError,
     pricingModalOpen,
     pricingRepriceActive,
+    manualRepriceRunning,
     pricingRepricePercent,
     pricingRepriceProgress,
     pricingRepriceStatusText,
@@ -426,13 +428,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
               type="button"
               className="btn btn-secondary"
               onClick={() => void handleRestartSidecar()}
-              disabled={
-                !collection ||
-                busy ||
-                activating ||
-                testDialogRunning ||
-                sidecarRestarting
-              }
+              disabled={!collection || busy || activating || sidecarRestarting}
               title={t("codex.localAccess.restartAction")}
             >
               <RefreshCw
@@ -483,7 +479,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
               type="button"
               className={`btn ${collection?.enabled ? "btn-danger" : "btn-secondary"}`}
               onClick={() => void handleToggleEnabled()}
-              disabled={!collection || busy || activating || testDialogRunning}
+              disabled={!collection || busy || activating || sidecarRestarting || (!collection.enabled && testDialogRunning)}
             >
               <Power size={14} />
               {collection?.enabled
@@ -573,15 +569,17 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
             )}
             {pricingRepriceActive && (
               <div className="codex-api-service-message codex-api-service-reprice-message">
-                <RefreshCw size={15} />
+                <RefreshCw size={15} className={manualRepriceRunning ? "loading-spinner" : ""} />
                 <div className="codex-api-service-reprice-status">
-                  <span>{pricingRepriceStatusText}</span>
-                  <div className="codex-api-service-reprice-track">
-                    <div
-                      className="codex-api-service-reprice-fill"
-                      style={{ width: `${pricingRepricePercent}%` }}
-                    />
-                  </div>
+                  <span>{manualRepriceRunning ? t("codex.apiService.models.pricingReprice") : pricingRepriceStatusText}</span>
+                  {!manualRepriceRunning && (
+                    <div className="codex-api-service-reprice-track">
+                      <div
+                        className="codex-api-service-reprice-fill"
+                        style={{ width: `${pricingRepricePercent}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1844,8 +1842,14 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                           && collection.accountIds.includes(account.id)
                           && !isCodexApiKeyAccount(account) && !isCodexAgentIdentityAccount(account)
                           && !isCodexWebSessionAccount(account) && !isCodexChatgptPlanAccount(account) && (
-                          <CodexPoolQuotaFloor disabled={busy} value={collection.accountQuotaFloors?.[account.id] ?? null}
+                          <CodexPoolQuotaFloor disabled={busy} value={collection.accountQuotaFloors?.[account.id]}
                             onSave={async (value) => setState(await codexLocalAccessService.updateCodexLocalAccessAccountQuotaFloor(account.id, value))} />
+                        )}
+                        {collection?.accountIds.includes(account.id)
+                          && !isCodexApiKeyAccount(account) && !isCodexAgentIdentityAccount(account)
+                          && !isCodexWebSessionAccount(account) && !isCodexChatgptPlanAccount(account) && (
+                          <CodexPoolMemberSpeed disabled={busy} value={collection.accountSpeeds?.[account.id]}
+                            onSave={async (value) => setState(await codexLocalAccessService.updateCodexLocalAccessAccountSpeed(account.id, value))} />
                         )}
                         {collection && collection.accountIds.includes(account.id) && (
                           <CodexPoolAccountConcurrency disabled={busy} value={collection.accountConcurrencyLimits?.[account.id] ?? null}
@@ -1883,7 +1887,6 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                   {t("codex.apiService.routing.saveOptions", "保存选项")}
                 </button>
               </div>
-              <CodexOverloadRetrySetting showProgress />
               <div className="codex-api-service-config-list codex-api-service-routing-form">
                 <label>
                   <span>{t("codex.localAccess.routingLabel", "调度策略")}</span>
@@ -2949,9 +2952,9 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => void handleRepriceRequestLogs()}
-                disabled={busy}
+                disabled={busy || pricingRepriceActive}
               >
-                <RefreshCw size={15} />
+                <RefreshCw size={15} className={pricingRepriceActive ? "loading-spinner" : ""} />
                 {t("codex.apiService.models.pricingReprice", "重算历史估值")}
               </button>
               <button
@@ -3458,10 +3461,8 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                 </div>
                 <div className="codex-api-service-pricing-rows">
                   {pricingDrafts.map((draft) => (
-                    <div
-                      key={draft.modelId}
-                      className="codex-api-service-pricing-row"
-                    >
+                    <div className="codex-api-service-price-model" key={draft.modelId}>
+                    <div className="codex-api-service-pricing-row">
                       <strong>{draft.modelId}</strong>
                       <div className="codex-api-service-pricing-inputs compact">
                         <input
@@ -3710,6 +3711,9 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                           {t("codex.apiService.models.pricingReset", "重置")}
                         </button>
                       </div>
+                    </div>
+                    <CodexLongContextRateInputs draft={draft}
+                      onChange={(field, value) => updatePricingDraft(draft.modelId, field, value)} />
                     </div>
                   ))}
                 </div>

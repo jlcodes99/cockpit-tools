@@ -12,6 +12,7 @@ import type {
   CodexLocalAccessAccountWindowStats,
   CodexLocalAccessModelPricing,
   CodexLocalAccessOAuthQuotaReserve,
+  CodexLocalAccessQuotaFloors,
   CodexLocalAccessPortCleanupResult,
   CodexLocalAccessRequestLogQuery,
   CodexLocalAccessRequestDetail,
@@ -282,9 +283,16 @@ export async function updateCodexLocalAccessAccountModelRules(
 
 export function updateCodexLocalAccessAccountQuotaFloor(
   accountId: string,
-  minimumRemainingPercent: number | null,
+  floors: CodexLocalAccessQuotaFloors,
 ): Promise<CodexLocalAccessState> {
-  return invoke("codex_local_access_update_account_quota_floor", { accountId, minimumRemainingPercent });
+  return invoke("codex_local_access_update_account_quota_floor", { accountId, floors });
+}
+
+export function updateCodexLocalAccessAccountSpeed(
+  accountId: string,
+  speed: 'standard' | 'fast' | 'ultrafast' | null,
+): Promise<CodexLocalAccessState> {
+  return invoke("codex_local_access_update_account_speed", { accountId, speed });
 }
 
 export function updateCodexLocalAccessAccountConcurrencyLimit(
@@ -592,14 +600,6 @@ export interface CodexOverloadAttempt {
   timestamp: number;
   outcome?: 'recovered' | 'cancelled' | 'failed';
   finalAccountId?: string;
-}
-
-export function getCodexOverloadStatus(): Promise<{ enabled: boolean; activeRequests: number }> {
-  return invoke('codex_local_access_get_overload_status');
-}
-
-export function updateCodexOverloadRetry(enabled: boolean): Promise<boolean> {
-  return invoke('codex_local_access_update_overload_retry', { enabled });
 }
 
 export function queryCodexOverloadCounts(startAt: number, endAt: number): Promise<Record<string, number>> {

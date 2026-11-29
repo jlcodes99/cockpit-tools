@@ -51,7 +51,10 @@ mod binding;
 
 #[path = "codex_app_injection_resume.rs"]
 mod resume;
-pub(crate) use resume::schedule_desktop_resume;
+pub(crate) use resume::{
+    capture_desktop_resume_anchor, clear_desktop_resume_retry, retry_desktop_resume,
+    run_desktop_resume, schedule_desktop_resume, DesktopResumeAnchor,
+};
 
 #[path = "codex_app_injection_activity.rs"]
 mod activity;
@@ -1095,7 +1098,7 @@ pub(super) async fn t3code_gateway_usage(
     model: Option<&str>,
     locale: &str,
 ) -> Option<Value> {
-    let (gateway, binding, api_count) = tokio::task::spawn_blocking({
+    let (mut gateway, binding, api_count) = tokio::task::spawn_blocking({
         let profile = profile.clone();
         move || {
             let binding = output_speed::binding_snapshot(&profile).ok()?;
@@ -1106,12 +1109,17 @@ pub(super) async fn t3code_gateway_usage(
             Some((gateway, binding, count))
         }
     }).await.ok()??;
+    // Report the live endpoint so the composer can detect when its client is still on the old port.
+    if let Some((base_url, api_key)) = codex_local_access::running_api_service_connection().await {
+        gateway.base_url = base_url;
+        gateway.api_key = api_key;
+    }
     let origin = reqwest::Url::parse(&gateway.base_url).ok()?.origin().ascii_serialization();
-    let quota = fetch_quota(client, Some(&gateway), false).await?;
+    let quota = fetch_quota(client, Some(&gateway), false).await;
     let kind = injection_badge_kind_for_model(model);
-    let (balance_lines, grok_lines) = match kind {
-        InjectionBadgeKind::DeepSeekBalance => (fetch_api_service_balance_lines(client).await, None),
-        InjectionBadgeKind::GrokQuota => (None, api_service_grok_quota_lines(locale).await),
+    let (balance_lines, grok_lines) = match (kind, quota.is_some()) {
+        (InjectionBadgeKind::DeepSeekBalance, true) => (fetch_api_service_balance_lines(client).await, None),
+        (InjectionBadgeKind::GrokQuota, true) => (None, api_service_grok_quota_lines(locale).await),
         _ => (None, None),
     };
     let current_binding = tokio::task::spawn_blocking(move || output_speed::binding_snapshot(&profile))
@@ -1119,10 +1127,25 @@ pub(super) async fn t3code_gateway_usage(
     if binding != current_binding {
         return None;
     }
+    let Some(quota) = quota else {
+        return Some(json!({
+            "origin": origin,
+            "binding": binding,
+            "badgeKind": kind.as_js_str(),
+            "serviceStopped": true,
+            "windows": [],
+            "plans": [],
+            "providerQuotas": [],
+            "balanceLines": [],
+            "grokLines": [],
+        }));
+    };
     Some(json!({
         "origin": origin,
         "binding": binding,
         "badgeKind": kind.as_js_str(),
+        "serviceStopped": false,
+        "quotaUpdatedAt": chrono::Utc::now().timestamp(),
         "accountCount": quota.account_count,
         "availableAccountCount": quota.available_account_count.or(quota.account_count),
         "abnormalAccountCount": quota.abnormal_account_count.unwrap_or(0),
@@ -1152,6 +1175,9 @@ pub(super) fn t3code_gateway_speed(
 }
 
 pub(super) async fn refresh_t3code_gateway_quota() -> bool {
+    if codex_local_access::running_api_service_connection().await.is_none() {
+        return false;
+    }
     let Some(app) = crate::get_app_handle() else { return false };
     matches!(
         timeout(Duration::from_secs(120), run_quota_refresh_singleflight(app)).await,

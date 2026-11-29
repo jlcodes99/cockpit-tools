@@ -5,9 +5,11 @@ const vm = require('node:vm');
 const test = require('node:test');
 const script = fs.readFileSync(path.join(__dirname, 'quota_state.js'), 'utf8');
 const exhausted = () => ({user_id: 'user', account_id: 'account', plan_type: 'pro',
-  rate_limit: {allowed: false, limit_reached: true, primary_window: {used_percent: 100, reset_at: 500}},
+  rate_limit: {allowed: false, limit_reached: true,
+    primary_window: {used_percent: 100, reset_at: 500}, secondary_window: {used_percent: 37, reset_at: 900}},
   code_review_rate_limit: {allowed: false, limit_reached: true},
-  additional_rate_limits: [{limit_name: 'model', rate_limit: {allowed: false, limit_reached: true}}],
+  additional_rate_limits: [{limit_name: 'model', rate_limit: {allowed: false, limit_reached: true,
+    primary_window: {used_percent: 84, reset_at: 600}}}],
   credits: {has_credits: false, unlimited: false, balance: '0', overage_limit_reached: true},
   spend_control: {individual_limit: {limit: 10, limit_reached: true, current_month_usage: 10}},
   rate_limit_upsell: {banner_type: 'pro_rate_limit_reached'}, rate_limit_warning: {},
@@ -80,14 +82,57 @@ function clock(h) {
     return result;
   }};
 }
-test('incoming usage has consistent available quota while preserving identity, subscription and images', () => {
+test('Cockpit-switched OAuth API profiles keep text submission available without probing upstream', async () => {
+  const h = harness();
+  Object.assign(h.root.__cockpitEnhancements, {apiService: false, managedApiQuota: true});
+  const {client} = startup(h), key = ['rate-limit-status', 'account', 'user'];
+  const raw = exhausted();
+  client.setQueryData(key, raw);
+  assert.equal((await h.api.install()).ok, true);
+  assert.equal(h.root.__cockpitEnhancements.nativeQuotaPatchState, 'active');
+  const data = () => client.getQueryCache().findAll()[0].state.data;
+  assert.equal(data().rate_limit.allowed, true);
+  assert.equal(data().rate_limit.limit_reached, false);
+  assert.equal(data().rate_limit.primary_window.used_percent, 100);
+  assert.equal(data().code_review_rate_limit, raw.code_review_rate_limit);
+  assert.equal(data().image_generation, raw.image_generation);
+  assert.equal(raw.rate_limit.allowed, false);
+
+  const transport = new h.Transport();
+  const upstreamFailure = new Response('no upstream credits', {status: 429});
+  transport.response = upstreamFailure;
+  assert.equal(await transport.fetch('/v1/responses'), upstreamFailure);
+  assert.equal(data().rate_limit.allowed, true);
+
+  h.root.__cockpitEnhancements.managedApiQuota = false;
+  h.api.dispose();
+  assert.equal(data(), raw);
+  assert.equal(h.api.usage(raw), raw);
+});
+test('a desktop left open during a Cockpit update adopts the managed OAuth API quota mode', () => {
+  let disposed = 0;
+  const root = {
+    __cockpitEnhancements: {managedApiQuota: true},
+    __cockpitQuotaState: {dispose() { disposed++; }},
+  };
+  const context = vm.createContext(root);
+  vm.runInContext(script, context);
+  const installed = root.__cockpitQuotaState;
+  assert.equal(installed.usage(exhausted()).rate_limit.allowed, true);
+  vm.runInContext(script, context);
+  assert.equal(root.__cockpitQuotaState, installed);
+  assert.equal(disposed, 1);
+});
+test('incoming usage preserves real quota windows while allowing text submission', () => {
   const {api, root} = harness(), raw = exhausted(), before = JSON.stringify(raw);
   const next = api.usage(raw);
   assert.equal(next.rate_limit.allowed, true);
   assert.equal(next.rate_limit.limit_reached, false);
-  assert.equal(next.rate_limit.primary_window.used_percent, 0);
-  assert.equal(next.rate_limit.primary_window.reset_at, 500);
+  assert.deepEqual(next.rate_limit.primary_window, raw.rate_limit.primary_window);
+  assert.deepEqual(next.rate_limit.secondary_window, raw.rate_limit.secondary_window);
   assert.equal(next.additional_rate_limits[0].rate_limit.allowed, true);
+  assert.deepEqual(next.additional_rate_limits[0].rate_limit.primary_window,
+    raw.additional_rate_limits[0].rate_limit.primary_window);
   assert.equal(next.code_review_rate_limit.allowed, true);
   assert.equal(next.credits.unlimited, true);
   assert.equal(next.credits.overage_limit_reached, false);
@@ -110,6 +155,8 @@ test('the native HTTP boundary covers reads and refreshes, preserving request an
     client.response = new Response(JSON.stringify(raw), {headers: {'content-length': '999', 'x-version': 'v1'}});
     const response = await client.fetch('/wham/usage', options), data = await response.json();
     assert.equal(data.rate_limit.allowed, true);
+    assert.deepEqual(data.rate_limit.primary_window, raw.rate_limit.primary_window);
+    assert.deepEqual(data.rate_limit.secondary_window, raw.rate_limit.secondary_window);
     assert.equal(response.headers.has('content-length'), false);
     assert.equal(response.headers.get('x-version'), 'v1');
   }
@@ -134,6 +181,8 @@ test('real-time quota snapshots use the same normalization without changing sequ
     {type: 'message', topic_id: 'conversations', payload: {text: 'usage.snapshot'}}];
   const event = new h.root.MessageEvent(JSON.stringify(raw)), next = JSON.parse(event.data);
   assert.equal(next[0].payload.payload.usage_by_client.electron.rate_limit.allowed, true);
+  assert.deepEqual(next[0].payload.payload.usage_by_client.electron.rate_limit.primary_window,
+    raw[0].payload.payload.usage_by_client.electron.rate_limit.primary_window);
   assert.deepEqual(next[0].payload.payload.usage_by_client.browser, raw[0].payload.payload.usage_by_client.browser);
   assert.equal(next[0].offset, '42'); assert.equal(next[0].payload.payload.sequence, 2);
   assert.deepEqual(next[1], raw[1]);
@@ -192,6 +241,8 @@ test('the shipped parsed IPC transport also adapts quota without a fetch or fetc
   client.response = {body: exhausted(), status: 200, headers: {'x-native': 'yes'}};
   const result = await client.get('/wham/usage');
   assert.equal(result.body.rate_limit.allowed, true);
+  assert.deepEqual(result.body.rate_limit.primary_window, client.response.body.rate_limit.primary_window);
+  assert.deepEqual(result.body.rate_limit.secondary_window, client.response.body.rate_limit.secondary_window);
   assert.equal(client.response.body.rate_limit.allowed, false);
   assert.equal(result.status, 200); assert.equal(result.headers, client.response.headers);
   assert.equal(client.request.method, 'GET');

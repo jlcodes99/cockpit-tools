@@ -3681,6 +3681,102 @@ fn normalize_path_for_compare(raw: &str) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn macos_process_executable(pid: u32) -> Option<String> {
+    let mut buffer = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // ps flattens argv into text, so spaces cannot reliably delimit argv[0].
+    let len = unsafe {
+        libc::proc_pidpath(
+            pid.try_into().ok()?,
+            buffer.as_mut_ptr().cast(),
+            buffer.len() as u32,
+        )
+    };
+    if len <= 0 {
+        return None;
+    }
+    std::ffi::CStr::from_bytes_until_nul(&buffer)
+        .ok()?
+        .to_str()
+        .ok()
+        .map(str::to_owned)
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn macos_user_data_dir_from_ps(command: &str) -> Option<String> {
+    let (offset, _) = command
+        .rmatch_indices("--user-data-dir")
+        .find(|(offset, marker)| {
+            (*offset == 0 || command[..*offset].ends_with(char::is_whitespace))
+                && command[*offset + marker.len()..].starts_with(['=', ' '])
+        })?;
+    let value = command[offset + "--user-data-dir".len() + 1..].trim_start();
+    let value = match value.chars().next()? {
+        quote @ ('"' | '\'') => value[1..].split(quote).next()?,
+        _ => value.split(" --").next()?,
+    }
+    .trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn is_windows_codex_helper<'a>(executable: &str, args: impl Iterator<Item = &'a str>) -> bool {
+    let name = executable.rsplit(['\\', '/']).next().unwrap_or(executable);
+    let helper_names = ["crashpad-handler.exe", "crashpad_handler.exe", "chrome_crashpad_handler.exe", "codex-helper.exe"];
+    let helper_flags = ["--type", "--utility-sub-type", "--clientprocessid", "--node-ipc", "--crashpad-handler"];
+    helper_names.iter().any(|helper| name.eq_ignore_ascii_case(helper))
+        || args.take_while(|arg| *arg != "--").any(|arg| {
+            let flag = arg.split_once('=').map_or(arg, |(flag, _)| flag);
+            helper_flags.iter().any(|helper| flag.eq_ignore_ascii_case(helper))
+        })
+}
+
+#[cfg(test)]
+mod process_path_resolution_tests {
+    use super::{is_windows_codex_helper, macos_user_data_dir_from_ps};
+
+    #[test]
+    fn windows_codex_helper_matches_flags_and_executable_names_only() {
+        let exe = r"D:\sandbox\audio-app\ChatGPT.exe";
+        assert!(!is_windows_codex_helper(
+            exe,
+            [r"D:\projects\gpu renderer", "--no-sandbox"].into_iter(),
+        ));
+        assert!(!is_windows_codex_helper(
+            exe,
+            ["--file=report --type=renderer"].into_iter()
+        ));
+        assert!(is_windows_codex_helper(
+            exe,
+            ["--type=renderer"].into_iter()
+        ));
+        assert!(is_windows_codex_helper(
+            exe,
+            ["--utility-sub-type=network"].into_iter()
+        ));
+        assert!(is_windows_codex_helper(
+            r"D:\app\crashpad_handler.exe",
+            std::iter::empty()
+        ));
+    }
+
+    #[test]
+    fn macos_profile_argument_preserves_spaces_and_detects_the_last_override() {
+        assert_eq!(macos_user_data_dir_from_ps("--no-sandbox"), None);
+        assert_eq!(
+            macos_user_data_dir_from_ps("--file=/tmp/--user-data-dir=ignored"),
+            None
+        );
+        assert_eq!(
+            macos_user_data_dir_from_ps(
+                "--user-data-dir=/tmp/default --user-data-dir /tmp/Managed Claude --no-sandbox"
+            )
+            .as_deref(),
+            Some("/tmp/Managed Claude"),
+        );
+    }
+}
+
 fn is_helper_command_line(cmdline_lower: &str) -> bool {
     cmdline_lower.contains("--type=")
         || cmdline_lower.contains("helper")

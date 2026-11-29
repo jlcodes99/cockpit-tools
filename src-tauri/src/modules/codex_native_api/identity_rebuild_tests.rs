@@ -1168,4 +1168,33 @@ fn conflicting_duplicate_output_index_cannot_replace_delivered_manifest() {
     }
 }
 
+#[test]
+fn merge_checkpoint_rejects_non_delta_tool_calls_reasoning_and_duplicate_tool_outputs() {
+    let previous = vec![
+        message("user", "start"),
+        json!({"type":"function_call","name":"read","call_id":"call_1","arguments":"{}"}),
+        json!({"type":"function_call_output","call_id":"call_1","output":"ok"}),
+        json!({"type":"custom_tool_call","name":"apply_patch","call_id":"call_2","input":"patch"}),
+    ];
+
+    // Valid delta completing the pending custom_tool_call is still merged cleanly.
+    let valid_delta = vec![json!({"type":"custom_tool_call_output","call_id":"call_2","output":"applied"})];
+    let merged = merge_checkpoint(previous.clone(), &valid_delta).expect("valid delta");
+    assert_eq!(merged.len(), previous.len() + 1);
+
+    // Diverged full-history slices carrying tool calls, reasoning, or compaction must not concatenate.
+    for rejected in [
+        vec![json!({"type":"custom_tool_call","name":"apply_patch","call_id":"call_3","input":"x"})],
+        vec![json!({"type":"reasoning","id":"rs_1","summary":[]})],
+        vec![json!({"type":"compaction","encrypted_content":"opaque"})],
+        vec![json!({"type":"local_shell_call","call_id":"call_4","action":{}})],
+        vec![json!({"type":"function_call_output","call_id":"call_1","output":"duplicate"})],
+    ] {
+        assert!(
+            merge_checkpoint(previous.clone(), &rejected).is_none(),
+            "should reject non-delta or duplicate output: {rejected:?}"
+        );
+    }
+}
+
 include!("identity_checkpoint_tests.rs");

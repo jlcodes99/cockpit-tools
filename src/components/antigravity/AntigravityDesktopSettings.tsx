@@ -8,13 +8,22 @@ export interface AntigravityDesktopSettings {
   antigravity_desktop_chinese_enabled: boolean;
   antigravity_desktop_layout: 'software_engineering' | 'knowledge_work';
   antigravity_desktop_permission: 'request_review' | 'default' | 'auto' | 'turbo';
+  antigravity_desktop_quota_capsule_enabled: boolean;
 }
+
+const clientDefaults: AntigravityDesktopSettings = {
+  antigravity_desktop_chinese_enabled: false,
+  antigravity_desktop_layout: 'software_engineering',
+  antigravity_desktop_permission: 'request_review',
+  antigravity_desktop_quota_capsule_enabled: false,
+};
 
 export function readAntigravityDesktopSettings(config?: Partial<AntigravityDesktopSettings>): AntigravityDesktopSettings {
   return {
     antigravity_desktop_chinese_enabled: config?.antigravity_desktop_chinese_enabled ?? false,
     antigravity_desktop_layout: config?.antigravity_desktop_layout ?? 'software_engineering',
     antigravity_desktop_permission: config?.antigravity_desktop_permission ?? 'auto',
+    antigravity_desktop_quota_capsule_enabled: config?.antigravity_desktop_quota_capsule_enabled ?? true,
   };
 }
 
@@ -60,6 +69,16 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
       ],
       set: (value: string) => onChange({ antigravity_desktop_permission: value as AntigravityDesktopSettings['antigravity_desktop_permission'] }),
     },
+    {
+      key: 'quotaCapsule',
+      label: t('antigravityLaunch.desktopQuotaCapsule'),
+      value: settings.antigravity_desktop_quota_capsule_enabled ? 'enabled' : 'disabled',
+      options: [
+        { value: 'enabled', label: t('common.enabled') },
+        { value: 'disabled', label: t('common.disabled') },
+      ],
+      set: (value: string) => onChange({ antigravity_desktop_quota_capsule_enabled: value === 'enabled' }),
+    },
   ];
   const classes = {
     overview: ['antigravity-common-setting', 'antigravity-common-setting-label', '', 'settings-dropdown antigravity-common-select'],
@@ -67,22 +86,38 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
     quick: ['qs-row', 'qs-row-label', 'qs-row-control', 'qs-dropdown'],
   }[variant];
   const [rowClass, labelClass, controlClass, dropdownClass] = classes;
+  const restoreLabel = t('antigravityLaunch.restoreDesktopDefaults');
 
-  return fields.map(field => (
-    <div className={rowClass} key={field.key}>
-      <span className={labelClass} title={field.label}>{field.label}</span>
-      <div className={controlClass || undefined}>
-        <SingleSelectDropdown
-          className={dropdownClass}
-          ariaLabel={field.label}
+  return (
+    <>
+      {fields.map(field => (
+        <div className={rowClass} key={field.key}>
+          <span className={labelClass} title={field.label}>{field.label}</span>
+          <div className={controlClass || undefined}>
+            <SingleSelectDropdown
+              className={dropdownClass}
+              ariaLabel={field.label}
+              disabled={disabled}
+              options={field.options}
+              value={field.value}
+              onChange={field.set}
+            />
+          </div>
+        </div>
+      ))}
+      <div className={variant === 'overview' ? 'antigravity-common-settings-action' : rowClass}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm antigravity-desktop-restore"
           disabled={disabled}
-          options={field.options}
-          value={field.value}
-          onChange={field.set}
-        />
+          onClick={() => onChange(clientDefaults)}
+          title={restoreLabel}
+        >
+          <span>{restoreLabel}</span>
+        </button>
       </div>
-    </div>
-  ));
+    </>
+  );
 }
 
 export function AntigravityCommonSettings() {

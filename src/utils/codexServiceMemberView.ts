@@ -1,14 +1,22 @@
-import type { CodexAccount } from '../types/codex';
+import { isCodexApiKeyAccount, type CodexAccount } from '../types/codex';
 import type { CodexAccountGroup } from '../services/codexAccountGroupService';
 import type { CodexLocalAccessAccountHealth } from '../types/codexLocalAccess';
 import {
-  codexServiceDisplayRows, codexServiceRelatedEndpointIds, getCodexServiceEndpoint,
+  codexServiceDisplayRows, codexServiceRelatedEndpointIds, getCodexServiceAccountDisplay, getCodexServiceEndpoint,
   getCodexServicePlanFilterKey, getCodexServiceSourceId,
 } from './chatgptPlanOverview';
 import {
   createCodexPlanFilterCounts, filterAndSortCodexOverviewAccounts, incrementCodexPlanFilterCount,
   isCodexOverviewAccountAbnormal, isCodexOverviewAccountSubscriptionExpired, isCodexOverviewAccountZeroQuota,
 } from './codexAccountOverview';
+import { getCodexAccountCustomName } from './codexAccountDisplayName';
+
+export function getCodexServiceMemberName(account: CodexAccount, unnamed: string): string {
+  const display = getCodexServiceAccountDisplay(account);
+  const email = display.email?.trim();
+  return getCodexAccountCustomName(display)
+    || (email && email !== 'unknown@grok.local' && (!isCodexApiKeyAccount(display) || email.includes('@')) ? email : unnamed);
+}
 
 /** Filter identity is the source; credentials and live health stay per endpoint. */
 export function buildCodexServiceMemberView(input: {

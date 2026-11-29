@@ -67,6 +67,40 @@
         assert_eq!(config.antigravity_app_path, "/Applications/Antigravity IDE.app");
     }
 
+    #[test]
+    fn antigravity_desktop_defaults_patch_keeps_existing_configuration_compatible() {
+        let mut previous = serde_json::to_value(UserConfig::default()).unwrap();
+        previous
+            .as_object_mut()
+            .unwrap()
+            .remove("antigravity_desktop_quota_capsule_enabled");
+        let mut config: UserConfig = serde_json::from_value(previous).unwrap();
+        assert!(config.antigravity_desktop_quota_capsule_enabled);
+
+        let custom = serde_json::json!({
+            "antigravity_desktop_chinese_enabled": true,
+            "antigravity_desktop_layout": "knowledge_work",
+            "antigravity_desktop_permission": "turbo",
+            "antigravity_legacy_app_path": "/Applications/Antigravity.app",
+        });
+        apply_general_config_updates(&mut config, custom.as_object().unwrap()).unwrap();
+
+        let restored = serde_json::json!({
+            "antigravity_desktop_chinese_enabled": false,
+            "antigravity_desktop_layout": "software_engineering",
+            "antigravity_desktop_permission": "request_review",
+            "antigravity_desktop_quota_capsule_enabled": false,
+        });
+        apply_general_config_updates(&mut config, restored.as_object().unwrap()).unwrap();
+        let saved = serde_json::to_value(&config).unwrap();
+        for (field, value) in restored.as_object().unwrap() {
+            assert_eq!(saved.get(field), Some(value));
+        }
+        assert_eq!(config.antigravity_legacy_app_path, "/Applications/Antigravity.app");
+        let reloaded: UserConfig = serde_json::from_value(saved).unwrap();
+        assert!(!reloaded.antigravity_desktop_quota_capsule_enabled);
+    }
+
     #[cfg(target_os = "windows")]
     #[test]
     fn workbuddy_general_settings_reject_new_node_paths_without_blocking_other_changes() {
@@ -522,6 +556,16 @@
     fn general_config_patch_persists_session_sharing_switches() {
         let mut config = UserConfig::default();
         assert!(!config.claude_share_code_sessions_on_switch);
+        assert!(config.workbuddy_ai_share_sessions_on_switch);
+        let mut old_config = serde_json::to_value(&config).unwrap();
+        old_config
+            .as_object_mut()
+            .unwrap()
+            .remove("workbuddy_ai_share_sessions_on_switch");
+        old_config["workbuddy_share_sessions_on_switch"] = serde_json::json!(false);
+        config = serde_json::from_value(old_config).unwrap();
+        assert!(!config.workbuddy_share_sessions_on_switch);
+        assert!(config.workbuddy_ai_share_sessions_on_switch);
         let updates = serde_json::json!({
             "claude_share_code_sessions_on_switch": true,
             "codebuddy_share_sessions_on_switch": true,
@@ -531,6 +575,7 @@
             "trae_cn_share_sessions_on_switch": true,
             "trae_solo_cn_share_sessions_on_switch": true,
             "workbuddy_share_sessions_on_switch": true,
+            "workbuddy_ai_share_sessions_on_switch": false,
         })
         .as_object()
         .expect("patch should be an object")
@@ -547,6 +592,7 @@
         assert!(config.trae_cn_share_sessions_on_switch);
         assert!(config.trae_solo_cn_share_sessions_on_switch);
         assert!(config.workbuddy_share_sessions_on_switch);
+        assert!(!config.workbuddy_ai_share_sessions_on_switch);
     }
 
     #[test]

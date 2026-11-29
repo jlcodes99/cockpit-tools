@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "Synchroniser ACP autonome / extension IDE",
+    "standaloneAcpReconnect": "Reconnectez ACP autonome pour utiliser ce compte dans les nouvelles sessions.",
+    "standaloneAcpFailed": "Le compte a été changé, mais la synchronisation ACP a échoué. {{error}}",
+    "standaloneAcpReauthorize": "Autorisez à nouveau ce compte Google avec les droits requis par ACP.",
+    "standaloneAcpAccountChanged": "Le compte actif a changé. Sélectionnez à nouveau le compte à synchroniser.",
+    "standaloneAcpRelativeHome": "Définissez un chemin absolu pour GEMINI_HOME.",
     "desktopLanguage": "Langue de l’interface",
     "desktopLanguageEnglish": "Anglais",
     "desktopLayout": "Disposition",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "Par défaut",
     "desktopPermissionAuto": "Automatique",
     "desktopPermissionTurbo": "Entièrement automatique",
+    "desktopQuotaCapsule": "Indicateur de quota",
+    "restoreDesktopDefaults": "Rétablir les réglages du client",
     "desktopSettingsHint": "La disposition et les autorisations locales s’appliquent au lancement d’Antigravity depuis Cockpit Tools.",
     "desktopLanguageChinese": "Chinois simplifié",
     "initializeTitle": "Antigravity IDE doit être initialisé",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "L'envoi de cette requête volumineuse ({{size}}) vers {{target}} a expiré avant de recevoir une réponse. Un historique ou des images trop volumineux ont peut-être dépassé le délai d'envoi ou du serveur ; compactez la conversation ou ouvrez-en une nouvelle puis réessayez."
     },
     "codexUsage": {
+      "fiveHourRemaining": "Solde sur 5 h",
+      "weeklyRemaining": "Solde hebdomadaire",
+      "sonnetWeeklyRemaining": "Solde hebdo. Sonnet",
+      "updatedAt": "Mis à jour {{time}}",
+      "justNow": "À l’instant",
+      "resetsSoon": "Réinitialisation imminente",
+      "apiServiceStopped": "Le service API Codex est à l’arrêt",
+      "apiServiceSyncPending": "Synchronisation du service API Codex en attente",
       "responseSpeed": "Débit de réponse",
       "overallSpeedWithThinking": "Débit avec réflexion",
       "streamingSpeed": "Débit en continu",
@@ -388,6 +404,18 @@
     "to": "à",
     "dragSortHint": "Faites glisser la poignée à gauche pour réordonner. L’ordre est enregistré au relâchement.",
     "dragSortFilteredHint": "Effacez la recherche pour réordonner.",
+    "recycleJob": {
+      "running": "Suppression",
+      "paused": "En pause",
+      "failed": "Échec partiel",
+      "completed": "Suppression terminée",
+      "retryFailed": "Réessayer les échecs",
+      "pause": "Suspendre",
+      "resume": "Reprendre",
+      "clear": "Effacer",
+      "summary": "{{completed}} / {{total}} traités, {{failed}} échec(s)",
+      "actionFailed": "Action de suppression par lot échouée: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "La lecture de la corbeille a expiré. Actualisez pour réessayer.",
       "refreshFailed": "Compte restauré, mais l’actualisation de la liste a échoué. Rechargez la liste des comptes.",
@@ -1449,6 +1477,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "Fusionne les sessions locales et l’état de restauration entre les comptes CodeBuddy de cet appareil. Le contenu reste lu et écrit localement et n’est pas téléversé.",
       "workbuddyShareSessionsOnSwitch": "Partager les sessions locales au changement",
       "workbuddyShareSessionsOnSwitchDesc": "Fusionne les sessions locales et l’état de restauration entre les comptes WorkBuddy de cet appareil. Le contenu reste lu et écrit localement et n’est pas téléversé.",
+      "workbuddyAiSettingsTitle": "Paramètres WorkBuddy AI",
+      "workbuddyAiShareSessionsOnSwitch": "Partager les chats locaux au changement de compte",
+      "workbuddyAiShareSessionsOnSwitchDesc": "Met à jour la base de données et les chats épinglés de WorkBuddy AI sur cet appareil. Le contenu des chats n’est pas envoyé.",
       "codebuddyAppPath": "Chemin de lancement de CodeBuddy",
       "codebuddyAppPathDesc": "Laisser vide pour utiliser le chemin par defaut",
       "codebuddyAppPathPlaceholder": "Chemin par defaut",
@@ -1643,7 +1674,7 @@
       "codexPreserveExternalBridgeDesc": "Conserver le pont Codex Web GPT validé par les données locales lors du changement de compte OAuth. Désactivé par défaut.",
       "codexEnhancements": {
         "quotaCompat": "Quotas en mode mixte",
-        "quotaCompatDesc": "Les instances du service API présentent un quota disponible pour l’affichage et les vérifications locales du client. L’utilisation réelle chez le fournisseur et les limites d’images restent inchangées. Ce réglage concerne uniquement les autres configurations OAuth avec API externe.",
+        "quotaCompatDesc": "L’envoi de texte reste disponible avec le service API et les instances à clé API liée à OAuth sélectionnées par Cockpit. Les limites du fournisseur et des images restent en vigueur. Ce réglage s’applique aux configurations manuelles associant OAuth à une API externe.",
         "configFailed": "Échec de lecture ou d’enregistrement des paramètres : {{error}}",
         "nativePredictions": "Prédictions natives de l’étape suivante (Tab)",
         "nativePredictionsDesc": "Activé par défaut. Les suggestions utilisent le fournisseur d’API et le modèle de la conversation en cours et entraînent une consommation supplémentaire de l’API. Après avoir modifié ce réglage, redémarrez les instances Codex concernées et laissez Cockpit Tools en cours d’exécution."
@@ -1781,6 +1812,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "Autres"
@@ -2048,6 +2080,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "Les comptes supprimés sont conservés localement et peuvent être restaurés ou exportés. La restauration ne change pas le compte actif et ne lance pas le client automatiquement.",
+    "autoSwitch": {
+      "notificationTitle": "Changement automatique de compte Antigravity",
+      "notificationBody": "Passage automatique de {{from}} ({{fromQuota}} restants) à {{to}} ({{toQuota}} restants). Les chats actifs restent associés au compte précédent. Lancez un nouveau chat ou redémarrez l’application pour appliquer le changement."
+    },
     "title": "Gestion des comptes",
     "subtitle": "Gérez votre liste de comptes Antigravity IDE.",
     "total": "{{count}} comptes",
@@ -2536,6 +2573,12 @@
     "historyClear": "Effacer l'historique",
     "historyPromptLabel": "Mot de réveil : {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "Installez ou mettez à jour Antigravity CLI pour utiliser ACP.",
+      "acpAuthRequired": "Autorisez à nouveau ce compte Antigravity pour ACP.",
+      "acpTimeout": "Le réveil par ACP a dépassé le délai.",
+      "acpInteractive": "ACP a demandé un outil ou une saisie pendant le réveil.",
+      "acpProcessFailed": "Antigravity CLI n’a pas pu terminer la requête ACP.",
+      "acpModelUnavailable": "Modèle indisponible via ACP : {{model}}.",
       "officialLanguageServerUnavailable": "Le serveur de langage requis pour le réveil est introuvable. Installez l’application de bureau Antigravity ou une version de l’IDE qui l’inclut. Dossiers vérifiés : {{path}}.",
       "verificationRequiredTitle": "Vérification requise",
       "quotaTitle": "Limite de quota",
@@ -2647,6 +2690,8 @@
       "modeQuotaReset": "🔄 Reset de quota",
       "transportMode": "Mode de réveil",
       "transportLanguageServer": "Serveur de langage",
+      "transportAcp": "ACP via CLI",
+      "acpTokenLimit": "ACP applique la limite de sortie de la CLI.",
       "transportClientless": "Sans client",
       "modelSelect": "Sélection de modèles",
       "modelHint": "Dans le même groupe de quota, choisissez un modèle. Plusieurs modèles se déclenchent en séquence.",
@@ -2761,6 +2806,23 @@
     "other_group": "Autres modèles"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "En attente de la conversation d’origine…",
+      "started": "Un nouveau tour a démarré dans la conversation d’origine.",
+      "submitted": "Demande de reprise envoyée. Le démarrage du tour reste à confirmer.",
+      "uncertain": "La réception est incertaine. La demande ne sera pas renvoyée.",
+      "notReady": "La conversation d’origine n’est pas prête. Vous pouvez réessayer.",
+      "missingThread": "Impossible de trouver la conversation à reprendre.",
+      "missingAnchor": "Impossible de confirmer la conversation ou son dernier tour avant le changement.",
+      "unavailableThread": "Cette instance n’a pas pu ouvrir la conversation d’origine.",
+      "busy": "Une tâche est déjà en cours dans la conversation d’origine.",
+      "approval": "La conversation d’origine attend une approbation ou une saisie.",
+      "changed": "Un tour plus récent existe déjà. La reprise a été ignorée.",
+      "rejected": "Codex a rejeté la demande de reprise.",
+      "deduplicated": "Cette demande de reprise a déjà été traitée.",
+      "unavailable": "Impossible de joindre la conversation d’origine ou de vérifier la reprise.",
+      "retry": "Réessayer la reprise"
+    },
     "subagentDefaults": {
       "title": "Valeurs par défaut des sous-agents",
       "description": "Ces valeurs s’appliquent aux nouveaux sous-agents. Celles définies au lancement sont prioritaires. Laissez le champ vide pour utiliser la valeur de Codex."
@@ -2794,9 +2856,6 @@
       "orSeparator": " ou "
     },
     "overload": {
-      "setting": "Réessayer en cas de saturation",
-      "settingHint": "Pour les nouvelles requêtes du service API Codex local. Les requêtes qui peuvent être relancées attendent le retour du modèle.",
-      "retrying": "Modèle saturé, nouvel essai ({{count}})",
       "count": "Saturations : {{count}}",
       "countHint": "Compte les tentatives auprès du fournisseur, y compris les relances automatiques. Historique de 7 jours maximum.",
       "history": "Historique de saturation",
@@ -2984,7 +3043,7 @@
         "inheritHint": "Les modèles officiels conservent leurs capacités ; les modèles personnalisés utilisent un modèle général. Vous pouvez ajouter ou supprimer des modèles visibles.",
         "validation": {
           "required": "Conservez au moins un modèle.",
-          "modelId": "L’ID du modèle ne peut contenir que des lettres, chiffres, points, tirets, traits de soulignement, barres obliques et deux-points.",
+          "modelId": "L’ID du modèle ne peut contenir que des lettres, chiffres, points, tirets, traits de soulignement, barres obliques, deux-points, @ et +.",
           "displayName": "Saisissez un nom affiché de 100 caractères maximum.",
           "duplicate": "Les ID de modèle doivent être uniques.",
           "reasoningEffort": "Option de raisonnement invalide.",
@@ -3201,7 +3260,10 @@
         "title": "Choisir le mode de connexion du navigateur",
         "warning": "La connexion sans navigation privée peut entraîner la déconnexion des comptes précédemment connectés par OpenAI. Le mode privé est recommandé.",
         "normal": "Mode normal",
-        "incognito": "Mode privé"
+        "incognito": "Mode privé",
+        "unavailable": "Aucun navigateur avec un mode privé n’a été trouvé.",
+        "sessionInvalid": "Le lien de connexion a expiré. Actualisez-le et réessayez.",
+        "launchFailed": "Impossible d’ouvrir le navigateur. Réessayez."
       }
     },
     "token": {
@@ -5227,6 +5289,8 @@
         "pricingStandard": "Normal",
         "pricingStandardLong": "Standard (long)",
         "pricingPriority": "Priorité",
+        "pricingLongSpeed": "Tarifs de contexte long pour Fast et Ultrafast",
+        "pricingLongSpeedHint": "USD par million de jetons au-delà du seuil configuré. Laissez un tarif vide pour utiliser le prix calculé.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "Entrée standard (long)",
         "pricingStandardLongCache": "Entrée cache standard (long)",
@@ -5319,7 +5383,11 @@
         "disableCooling": "Désactiver cooldown",
         "saveOptions": "Enregistrer",
         "accountQuotaFloor": "Quota restant minimal",
-        "accountQuotaFloorHint": "Lorsque le quota restant d’une période atteint cette valeur, le compte cesse de recevoir de nouvelles requêtes. Laissez le champ vide pour désactiver ce seuil.",
+        "accountQuotaFloorHint": "Chaque fenêtre a son propre seuil. Le compte cesse de recevoir de nouvelles requêtes dès qu’une fenêtre active atteint son seuil. Laissez un champ vide pour désactiver cette réserve.",
+        "memberSpeed": "Vitesse du compte",
+        "memberSpeedInherit": "Hériter du réglage",
+        "memberSpeedHint": "La vitesse choisie prend le pas sur le niveau du client sur la route OAuth locale. L’héritage conserve les règles du client et du service.",
+        "memberSpeedSaveFailed": "Impossible d’enregistrer la vitesse du compte.",
         "accountQuotaFloorInvalid": "Saisissez un pourcentage entier de 1 à 100.",
         "accountQuotaFloorSaveFailed": "Impossible d’enregistrer le quota minimal.",
         "immediateSseResponse": "SSE 200 immédiat",
@@ -5373,6 +5441,7 @@
         "serviceTierValue": "Niveau {{tier}}",
         "requestedTier": "Demande : {{tier}}",
         "responseTier": "Retour : {{tier}}",
+        "billingTier": "Niveau de l’estimation : {{tier}}",
         "legacyTier": "Ancien : {{tier}}",
         "serviceTierHint": "Le niveau demandé est le service_tier envoyé en amont ; il ne confirme pas le niveau de traitement réel. Avec Codex OAuth, un retour default ne prouve pas un déclassement du mode rapide. Automatique signifie qu’aucun niveau précis n’a été demandé (champ omis ou défini sur auto).",
         "legacyTierHint": "Cet ancien enregistrement mélange les niveaux de demande et de réponse. Leur source et le niveau de traitement réel sont inconnus.",
@@ -5606,19 +5675,9 @@
     },
     "batchDelete": {
       "title": "Suppression Codex par lot",
-      "running": "Suppression",
-      "paused": "En pause",
-      "failed": "Échec partiel",
-      "completed": "Suppression terminée",
       "preparing": "Préparation de la suppression...",
-      "retryFailed": "Réessayer les échecs",
-      "pause": "Suspendre",
-      "resume": "Reprendre",
-      "clear": "Effacer",
-      "summary": "{{completed}} / {{total}} traités, {{failed}} échec(s)",
       "started": "Suppression de {{count}} compte(s) Codex démarrée",
-      "pollFailed": "Impossible d’actualiser la progression de suppression: {{error}}",
-      "actionFailed": "Action de suppression par lot échouée: {{error}}"
+      "pollFailed": "Impossible d’actualiser la progression de suppression: {{error}}"
     },
     "filters": {
       "allPlans": "Tous plans ({{count}})",

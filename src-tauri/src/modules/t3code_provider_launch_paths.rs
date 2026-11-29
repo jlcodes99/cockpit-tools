@@ -16,7 +16,7 @@ use crate::modules::{codebuddy_cli, logger, t3code_app_injection};
 
 pub(super) const BORROWED_PATH: &str = "COCKPIT_T3_RUNTIME_PATH";
 
-fn managed_antigravity_runtime(state_dir: &Path) -> Option<PathBuf> {
+pub(crate) fn managed_antigravity_runtime(state_dir: &Path) -> Option<PathBuf> {
     let platform = match std::env::consts::OS {
         "macos" => "darwin",
         "windows" => "win32",

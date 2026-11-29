@@ -142,7 +142,7 @@ fn resolve_command(
 }
 
 /// CLI 启动代理：账号自定义出口优先，未配置时回落全局代理（修复 CLI 不吃全局代理的盲区）。
-fn antigravity_cli_proxy_pairs(egress_proxy_url: Option<&str>) -> Option<Vec<(String, String)>> {
+pub(crate) fn antigravity_cli_proxy_pairs(egress_proxy_url: Option<&str>) -> Option<Vec<(String, String)>> {
     let url = match egress_proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
         Some(url) => url.to_string(),
         None => {

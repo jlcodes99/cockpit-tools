@@ -322,6 +322,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
     setWorkbuddyQuotaAlertThreshold,
     setWorkbuddyQuotaAlertThresholdCustomMode,
     setWorkbuddyShareSessionsOnSwitch,
+    setWorkbuddyAiShareSessionsOnSwitch,
     setZcodeAppPath,
     setZcodeAutoRefresh,
     setZcodeAutoRefreshCustomMode,
@@ -398,6 +399,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
     workbuddyQuotaAlertThresholdCustomMode,
     workbuddyQuotaAlertThresholdIsPreset,
     workbuddyShareSessionsOnSwitch,
+    workbuddyAiShareSessionsOnSwitch,
     minimaxCodeAppPath,
     minimaxCodeAutoRefresh,
     minimaxCodeAutoRefreshCustomMode,
@@ -427,6 +429,43 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
   } = props;
 
   const { timeDisplayMode, setTimeDisplayMode } = useUiConfigStore();
+  const renderWorkbuddySessionSharing = (international: boolean) => {
+    const label = international
+      ? 'settings.general.workbuddyAiShareSessionsOnSwitch'
+      : 'settings.general.workbuddyShareSessionsOnSwitch';
+    const description = international
+      ? 'settings.general.workbuddyAiShareSessionsOnSwitchDesc'
+      : 'settings.general.workbuddyShareSessionsOnSwitchDesc';
+    const setEnabled = international
+      ? setWorkbuddyAiShareSessionsOnSwitch
+      : setWorkbuddyShareSessionsOnSwitch;
+    return (
+      <div className="settings-row">
+        <div className="row-label">
+          <div
+            className="row-title"
+            title={t(label)}
+            style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {t(label)}
+          </div>
+          <div className="row-desc">{t(description)}</div>
+        </div>
+        <div className="row-control">
+          <label className="switch">
+            <input
+              type="checkbox"
+              aria-label={t(label)}
+              checked={international ? workbuddyAiShareSessionsOnSwitch : workbuddyShareSessionsOnSwitch}
+              onChange={(event) => setEnabled(event.target.checked)}
+            />
+            <span className="slider" />
+          </label>
+        </div>
+      </div>
+    );
+  };
+
   return (
           <>
           {(generalLoadFailed || updateSettingsLoadFailed) && (
@@ -2882,7 +2921,6 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
               <PlatformSettingsSection platformId={'workbuddy'} order={platformSettingsOrder.workbuddy}>
                 <div className="group-title">{t('quickSettings.workbuddy.title', 'WorkBuddy 设置')}</div>
                 <div className="settings-group">
-                  <div className="settings-row"><LaunchPathSettingsButton app="workbuddy_ai" /></div>
                   <div className="settings-row">
                     <div className="row-label">
                       <div className="row-title">{t('settings.general.workbuddyAutoRefresh', 'WorkBuddy 自动刷新配额')}</div>
@@ -2933,28 +2971,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   {renderCurrentAccountRefreshRow('workbuddy')}
                   {renderAccountLevelRefreshConfig('workbuddy')}
 
-                  <div className="settings-row">
-                    <div className="row-label">
-                      <div className="row-title">
-                        {t('settings.general.workbuddyShareSessionsOnSwitch')}
-                      </div>
-                      <div className="row-desc">
-                        {t('settings.general.workbuddyShareSessionsOnSwitchDesc')}
-                      </div>
-                    </div>
-                    <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={workbuddyShareSessionsOnSwitch}
-                          onChange={(event) =>
-                            setWorkbuddyShareSessionsOnSwitch(event.target.checked)
-                          }
-                        />
-                        <span className="slider"></span>
-                      </label>
-                    </div>
-                  </div>
+                  {renderWorkbuddySessionSharing(false)}
 
                   <div className="settings-row">
                     <div className="row-label">
@@ -3053,6 +3070,14 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                       </div>
                     </div>
                   )}
+                </div>
+              </PlatformSettingsSection>
+
+              <PlatformSettingsSection platformId="workbuddy_ai" order={platformSettingsOrder.workbuddy_ai}>
+                <div className="group-title">{t('settings.general.workbuddyAiSettingsTitle')}</div>
+                <div className="settings-group">
+                  {renderWorkbuddySessionSharing(true)}
+                  <div className="settings-row"><LaunchPathSettingsButton app="workbuddy_ai" /></div>
                 </div>
               </PlatformSettingsSection>
 

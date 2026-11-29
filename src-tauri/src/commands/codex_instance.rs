@@ -62,7 +62,7 @@ fn clear_codex_instance_start_cancel(instance_id: &str) {
         .remove(instance_id);
 }
 
-fn codex_instance_start_cancelled(instance_id: &str) -> bool {
+pub(crate) fn codex_instance_start_cancelled(instance_id: &str) -> bool {
     CODEX_INSTANCE_START_CANCEL_REQUESTS
         .get_or_init(|| Mutex::new(HashSet::new()))
         .lock()
@@ -209,6 +209,51 @@ fn emit_codex_instance_launch_step(
             "details": details,
         }),
     );
+}
+
+async fn finish_desktop_launch(
+    app: &AppHandle,
+    emit_progress: bool,
+    target: &CodexInstanceStartTarget,
+    pid: u32,
+    port: Option<u16>,
+    settings: Option<modules::codex_session_resume::ResumeSettings>,
+    automatic_anchor: Option<Option<modules::codex_app_injection::DesktopResumeAnchor>>,
+) {
+    use modules::codex_app_injection as injection;
+    let outcome = match (settings, port) {
+        (Some(settings), Some(port)) if emit_progress => {
+            emit_codex_instance_launch_step(
+                app, true, target, "startClient", "running", 96,
+                serde_json::json!({ "pid": pid, "desktopResumeStatus": "waiting" }),
+            );
+            Some(injection::run_desktop_resume(&target.instance_id, pid, port, settings, automatic_anchor).await)
+        }
+        (Some(settings), Some(port)) => {
+            injection::schedule_desktop_resume(target.instance_id.clone(), pid, port, settings, automatic_anchor);
+            None
+        }
+        (Some(_), None) => Some("unavailable"),
+        (None, _) => None,
+    };
+    if outcome == Some("cancelled") {
+        return;
+    }
+    let mut details = serde_json::json!({ "pid": pid });
+    if let Some(outcome) = outcome {
+        details["desktopResumeStatus"] = serde_json::json!(outcome);
+    }
+    emit_codex_instance_launch_step(
+        app, emit_progress, target, "startClient",
+        if outcome.is_none_or(|status| matches!(status, "started" | "deduplicated")) { "completed" } else { "warning" },
+        96, details,
+    );
+}
+
+#[tauri::command]
+pub async fn codex_retry_desktop_resume(instance_id: String) -> Result<&'static str, String> {
+    let _guard = CodexInstanceStartGuard::acquire(&instance_id)?;
+    Ok(modules::codex_app_injection::retry_desktop_resume(&instance_id).await)
 }
 
 pub(crate) fn resolve_codex_instance_start_target(
@@ -2100,10 +2145,11 @@ async fn codex_start_instance_internal(
     launch_operation: Option<&str>,
     expected_prepared_binding: Option<&str>,
     runtime_state: StartRuntimeState,
-    previous_desktop_thread: Option<uuid::Uuid>,
+    automatic_desktop_thread: Option<(Option<uuid::Uuid>, Option<modules::codex_app_injection::DesktopResumeAnchor>)>,
 ) -> Result<CodexInstanceProfileView, String> {
     let _start_guard = CodexInstanceStartGuard::acquire(&instance_id)?;
     clear_codex_instance_start_cancel(&instance_id);
+    modules::codex_app_injection::clear_desktop_resume_retry(&instance_id);
     let mut launch_target = resolve_codex_instance_start_target(&instance_id)?;
     modules::codex_instance::verify_prepared_launch_binding(
         expected_prepared_binding, launch_target.bind_account_id.as_deref(),
@@ -2649,14 +2695,10 @@ async fn codex_start_instance_internal(
         let finalize_started = Instant::now();
         let updated = modules::codex_instance::update_default_pid(Some(pid))?;
         let running = modules::process::is_pid_running(pid);
-        if running {
-            if let (Some(settings), Some(port)) = (resume_settings, injection_plan.port) {
-                modules::codex_app_injection::schedule_desktop_resume(
-                    instance_id.clone(), pid, port, settings,
-                );
-            } else if let Some(thread) = previous_desktop_thread {
+        if running && resume_settings.is_none() {
+            if let Some((Some(thread), _)) = automatic_desktop_thread.as_ref() {
                 tauri::async_runtime::spawn(
-                    modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread),
+                    modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, *thread),
                 );
             }
         }
@@ -2665,15 +2707,13 @@ async fn codex_start_instance_internal(
             finalize_started.elapsed().as_millis(),
             flow_started.elapsed().as_millis()
         ));
-        emit_codex_instance_launch_step(
-            &app,
-            emit_launch_progress,
-            &launch_target,
-            "startClient",
-            "completed",
-            96,
-            serde_json::json!({ "pid": pid }),
-        );
+        // The runtime is registered. Waiting for its conversation should not block other profiles.
+        drop(_start_flow_guard);
+        finish_desktop_launch(
+            &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings,
+            automatic_desktop_thread.map(|(_, anchor)| anchor),
+        ).await;
+        ensure_codex_instance_start_not_cancelled(&instance_id)?;
         emit_codex_instance_launch_progress(
             &app,
             emit_launch_progress,
@@ -2980,13 +3020,6 @@ async fn codex_start_instance_internal(
     let finalize_started = Instant::now();
     let updated = modules::codex_instance::update_instance_after_start(&instance.id, pid)?;
     let running = modules::process::is_pid_running(pid);
-    if running {
-        if let (Some(settings), Some(port)) = (resume_settings, injection_plan.port) {
-            modules::codex_app_injection::schedule_desktop_resume(
-                instance_id.clone(), pid, port, settings,
-            );
-        }
-    }
     let initialized = is_profile_initialized(&updated.user_data_dir);
     modules::logger::log_info(&format!(
         "[Codex Start] instance finalize phase finished: instance_id={}, elapsed_ms={}, total_ms={}",
@@ -2994,15 +3027,11 @@ async fn codex_start_instance_internal(
         finalize_started.elapsed().as_millis(),
         flow_started.elapsed().as_millis()
     ));
-    emit_codex_instance_launch_step(
-        &app,
-        emit_launch_progress,
-        &launch_target,
-        "startClient",
-        "completed",
-        96,
-        serde_json::json!({ "pid": pid }),
-    );
+    drop(_start_flow_guard);
+    finish_desktop_launch(
+        &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings, None,
+    ).await;
+    ensure_codex_instance_start_not_cancelled(&instance_id)?;
     emit_codex_instance_launch_progress(
         &app,
         emit_launch_progress,
@@ -3079,7 +3108,7 @@ pub(crate) async fn codex_start_default_with_prepared_profile(
     launch_operation: Option<&str>,
     skip_failed_step: Option<&str>,
     expected_prepared_binding: Option<&str>,
-    previous_desktop_thread: Option<uuid::Uuid>,
+    automatic_desktop_thread: Option<(Option<uuid::Uuid>, Option<modules::codex_app_injection::DesktopResumeAnchor>)>,
 ) -> Result<CodexInstanceProfileView, String> {
     let mut launch_target = resolve_codex_instance_start_target(DEFAULT_INSTANCE_ID)?;
     launch_target.launch_operation = launch_operation.map(str::to_owned);
@@ -3093,7 +3122,7 @@ pub(crate) async fn codex_start_default_with_prepared_profile(
         launch_operation,
         expected_prepared_binding,
         StartRuntimeState::Stopped,
-        previous_desktop_thread,
+        automatic_desktop_thread,
     )
     .await;
     let result = match result {

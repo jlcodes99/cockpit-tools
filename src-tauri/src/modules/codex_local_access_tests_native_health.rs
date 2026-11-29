@@ -36,7 +36,7 @@ fn native_health_snapshot_uses_live_model_and_credential_cooldowns() {
     assert_eq!(a.cooldowns.len(), 1);
     assert_eq!(a.cooldowns[0].model_id, "fixture-model");
     assert_eq!(a.cooldowns[0].reason, "transient_upstream");
-    assert!((58_000..=60_000).contains(&a.cooldowns[0].remaining_ms));
+    assert!((2_000..=3_000).contains(&a.cooldowns[0].remaining_ms));
     assert_eq!(
         a.scheduler_next_retry_at,
         Some(a.cooldowns[0].next_retry_at)

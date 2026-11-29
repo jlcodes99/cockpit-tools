@@ -460,7 +460,11 @@ async fn immediate_sse_preserves_actual_upstream_json_plaintext_and_retry_after_
         (503,"proxy connection refused","upstream_http_error","proxy connection refused",None),
         (429,"{\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"retry after the quota window\"}}","rate_limit_exceeded","retry after the quota window",Some("17")),
     ] {
-        let policy=ExecutionPolicy{immediate_sse:true,..preparation_policy()};
+        let policy=ExecutionPolicy{
+            immediate_sse:true,
+            retry_max_delay:Duration::ZERO,
+            ..preparation_policy()
+        };
         let source=PreparationSource{status,error_body:Some(body),retry_after,..preparation_ok()};
         let (mut handle,host,source,task,_dir)=preparation_fixture(policy,vec![],Duration::ZERO,false,source).await;
         let response=preparation_request(&handle,true).await;

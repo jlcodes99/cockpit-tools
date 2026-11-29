@@ -380,7 +380,7 @@ async fn report_uses_validated_body_identity_and_ignores_conflicting_raw_headers
 }
 
 #[tokio::test]
-async fn hard_preferred_owner_overrides_soft_parent_and_never_broadens_when_busy_or_cooled() {
+async fn hard_preferred_owner_ignores_soft_cooldown_and_never_broadens() {
     let _env = crate::modules::test_support::env_lock()
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -393,6 +393,16 @@ async fn hard_preferred_owner_overrides_soft_parent_and_never_broadens_when_busy
     pinned.preferred_account_id = Some("a".into());
     assert_eq!(selected(&host, "caller-a", pinned.clone()).await, "a");
     cool(&host, "a");
+    assert_eq!(selected(&host, "caller-a", pinned.clone()).await, "a");
+    native_upsert_cooldown(
+        &mut host.cooldowns.lock().unwrap(),
+        "a",
+        "gpt-fixture",
+        429,
+        Some(Duration::from_secs(60)),
+        false,
+        Instant::now(),
+    );
     let error = native_contract::Host::route(&host, &caller("caller-a"), pinned.clone())
         .await
         .err()

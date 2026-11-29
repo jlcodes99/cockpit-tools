@@ -26,6 +26,42 @@ enum Mode {
     Chat,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FailurePhase {
+    BeforeFirstEvent,
+    AfterMetadata,
+    AfterMetadataWithRateLimits,
+    AfterMetadataDuringProbe,
+    AfterMetadataThenBeforeFirstEvent,
+    AfterPublishedMetadata,
+    AfterTwoPublishedMetadataDisconnects,
+    AfterPublishedMetadataWithPartialRawTool,
+    AfterTextOutput,
+    AfterToolOutput,
+}
+
+impl FailurePhase {
+    async fn wait(self, headers: &Notify, release: &Notify) {
+        match self {
+            Self::BeforeFirstEvent => headers.notified().await,
+            Self::AfterMetadataDuringProbe => tokio::time::sleep(Duration::from_millis(50)).await,
+            Self::AfterMetadata
+            | Self::AfterMetadataWithRateLimits
+            | Self::AfterMetadataThenBeforeFirstEvent => {
+                headers.notified().await;
+                // The gateway observes headers again after returning from the raw
+                // bootstrap probe. Drop the connection on that path's far side.
+                headers.notified().await;
+            }
+            Self::AfterPublishedMetadata
+            | Self::AfterTwoPublishedMetadataDisconnects
+            | Self::AfterPublishedMetadataWithPartialRawTool
+            | Self::AfterTextOutput
+            | Self::AfterToolOutput => release.notified().await,
+        }
+    }
+}
+
 struct Generation {
     number: usize,
     client: reqwest::Client,
@@ -48,6 +84,7 @@ struct TlsHost {
     headers_observed: Arc<Notify>,
     local_fallback: AtomicBool,
     fallback_refreshes: Mutex<Vec<bool>>,
+    optimize: AtomicBool,
 }
 
 fn trusted_client(root: &reqwest::Certificate, http2: bool) -> reqwest::Client {
@@ -191,6 +228,23 @@ impl Host for TlsHost {
     fn models<'a>(&'a self, _: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
         Box::pin(async { Ok(json!({"data":[]})) })
     }
+    fn multi_agent_policy<'a>(
+        &'a self,
+        _: &'a Caller,
+        _: Option<&'a Route>,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<MultiAgentPolicy, ServiceError>> {
+        let optimize = self.optimize.load(Ordering::SeqCst);
+        Box::pin(async move {
+            Ok(MultiAgentPolicy {
+                options: MultiAgentOptions {
+                    optimize,
+                    ..Default::default()
+                },
+                models: Vec::new(),
+            })
+        })
+    }
     fn record(&self, report: RequestReport) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             if report.success { self.healthy_finished.notify_one(); }
@@ -224,7 +278,7 @@ async fn read_request(reader: &mut (impl AsyncRead + Unpin)) -> (String, Value) 
     (head, serde_json::from_slice(&body).unwrap())
 }
 
-fn response_events(healthy: bool) -> String {
+fn response_events(healthy: bool, phase: FailurePhase) -> String {
     let id = if healthy {
         "resp_healthy"
     } else {
@@ -235,14 +289,24 @@ fn response_events(healthy: bool) -> String {
     ];
     if healthy {
         values.push(json!({"type":"response.completed","response":{"id":id,"object":"response","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}));
-    } else {
+    } else if matches!(
+        phase,
+        FailurePhase::AfterMetadataWithRateLimits
+            | FailurePhase::AfterPublishedMetadata
+            | FailurePhase::AfterTwoPublishedMetadataDisconnects
+    ) {
+        values.push(json!({"type":"codex.rate_limits","plan_type":"pro"}));
+        values.push(json!({"type":"keepalive"}));
+    } else if phase == FailurePhase::AfterTextOutput {
+        values.push(json!({"type":"response.output_text.delta","item_id":"msg_text","output_index":0,"content_index":0,"delta":"already visible"}));
+    } else if phase == FailurePhase::AfterToolOutput {
         let item = json!({"type":"function_call","id":"fc_action","call_id":"call_action","name":"fixture_read","arguments":"{}","status":"completed"});
         values.push(
             json!({"type":"response.output_item.added","output_index":0,"item":item.clone()}),
         );
         values.push(json!({"type":"response.output_item.done","output_index":0,"item":item}));
     }
-    values
+    let mut rendered: String = values
         .into_iter()
         .map(|event| {
             format!(
@@ -250,7 +314,13 @@ fn response_events(healthy: bool) -> String {
                 event["type"].as_str().unwrap()
             )
         })
-        .collect()
+        .collect();
+    if !healthy && phase == FailurePhase::AfterPublishedMetadataWithPartialRawTool {
+        rendered.push_str(
+            "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{",
+        );
+    }
+    rendered
 }
 
 fn chat_events(healthy: bool) -> String {
@@ -274,23 +344,30 @@ struct Fixture {
     server: tokio::task::JoinHandle<()>,
     release: Arc<Notify>,
     requests: Arc<AtomicUsize>,
+    bodies: Arc<Mutex<Vec<Value>>>,
     path: std::path::PathBuf,
 }
 
 impl Fixture {
-    async fn start(mode: Mode) -> Self {
-        Self::start_with_phase(mode, false).await
+    async fn start(mode: Mode, phase: FailurePhase, http2: bool, network: bool) -> Self {
+        Self::start_with_attempts(mode, phase, http2, network, 2).await
     }
 
-    async fn start_with_phase(mode: Mode, before_output: bool) -> Self {
-        Self::start_protocol(mode, before_output, false).await
-    }
-
-    async fn start_protocol(mode: Mode, before_output: bool, http2: bool) -> Self {
-        Self::start_failure(mode, before_output, http2, false).await
-    }
-
-    async fn start_failure(mode: Mode, before_output: bool, http2: bool, network: bool) -> Self {
+    async fn start_with_attempts(
+        mode: Mode,
+        phase: FailurePhase,
+        http2: bool,
+        network: bool,
+        expected_attempts: usize,
+    ) -> Self {
+        let single_permit = matches!(
+            phase,
+            FailurePhase::BeforeFirstEvent
+                | FailurePhase::AfterPublishedMetadata
+                | FailurePhase::AfterTwoPublishedMetadataDisconnects
+                | FailurePhase::AfterPublishedMetadataWithPartialRawTool
+        );
+        let before_output = phase == FailurePhase::BeforeFirstEvent;
         let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
         let root = reqwest::Certificate::from_der(certificate.cert.der()).unwrap();
         let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
@@ -310,6 +387,8 @@ impl Fixture {
         let address = listener.local_addr().unwrap();
         let release = Arc::new(Notify::new());
         let requests = Arc::new(AtomicUsize::new(0));
+        let bodies = Arc::new(Mutex::new(Vec::new()));
+        let server_bodies = bodies.clone();
         let retired = Arc::new(Notify::new());
         let server_retired = retired.clone();
         let healthy_finished = Arc::new(Notify::new());
@@ -321,7 +400,7 @@ impl Fixture {
         let server = tokio::spawn(async move {
             tokio::time::timeout(DEADLINE,async move {
                 let acceptor=tokio_rustls::TlsAcceptor::from(Arc::new(config));
-                for index in 0..2 {
+                for index in 0..expected_attempts {
                     let (socket,peer)=listener.accept().await.unwrap();
                     assert!(peer.ip().is_loopback());
                     if http2 {
@@ -340,23 +419,35 @@ impl Fixture {
                         while let Some(data) = request.body_mut().data().await {
                             body.extend_from_slice(&data.unwrap());
                         }
-                        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["model"], "fixture");
+                        let parsed: Value = serde_json::from_slice(&body).unwrap();
+                        assert_eq!(parsed["model"], "fixture");
+                        server_bodies.lock().unwrap().push(parsed);
                         server_requests.fetch_add(1, Ordering::SeqCst);
-                        let healthy = index == 1;
-                        let events = if matches!(mode,Mode::Chat) {chat_events(healthy)} else {response_events(healthy)};
+                        let healthy = match phase {
+                            FailurePhase::AfterTwoPublishedMetadataDisconnects => index == 2,
+                            FailurePhase::AfterMetadataThenBeforeFirstEvent => false,
+                            _ => index == 1,
+                        };
+                        let current_phase = if index == 1
+                            && phase == FailurePhase::AfterMetadataThenBeforeFirstEvent
+                        {
+                            FailurePhase::BeforeFirstEvent
+                        } else {
+                            phase
+                        };
+                        let events = if matches!(mode,Mode::Chat) {chat_events(healthy)} else {response_events(healthy, current_phase)};
                         let response = axum::http::Response::builder().status(200)
                             .header("content-type", "text/event-stream")
                             .header("x-codex-primary-used-percent", "1").body(()).unwrap();
                         let mut stream = send.send_response(response, false).unwrap();
-                        if healthy || !before_output {
+                        if healthy || current_phase != FailurePhase::BeforeFirstEvent {
                             stream.send_data(events.into(), healthy).unwrap();
                         }
                         if healthy {
                             server_healthy_finished.notified().await;
                             driver.abort();
                         } else {
-                            if before_output { server_headers_observed.notified().await; }
-                            else { server_release.notified().await; }
+                            current_phase.wait(&server_headers_observed, &server_release).await;
                             if network {
                                 injector.shutdown().await.unwrap();
                             } else {
@@ -376,12 +467,24 @@ impl Fixture {
                     let endpoint=if matches!(mode,Mode::Chat) {"/v1/chat/completions"} else {"/v1/responses"};
                     assert!(head.starts_with(&format!("POST {endpoint} HTTP/1.1")),"{head}");
                     assert_eq!(body["model"],"fixture");
+                    server_bodies.lock().unwrap().push(body);
                     server_requests.fetch_add(1,Ordering::SeqCst);
-                    let healthy=index==1;
-                    let events=if matches!(mode,Mode::Chat) {chat_events(healthy)} else {response_events(healthy)};
+                    let healthy = match phase {
+                        FailurePhase::AfterTwoPublishedMetadataDisconnects => index == 2,
+                        FailurePhase::AfterMetadataThenBeforeFirstEvent => false,
+                        _ => index == 1,
+                    };
+                    let current_phase = if index == 1
+                        && phase == FailurePhase::AfterMetadataThenBeforeFirstEvent
+                    {
+                        FailurePhase::BeforeFirstEvent
+                    } else {
+                        phase
+                    };
+                    let events=if matches!(mode,Mode::Chat) {chat_events(healthy)} else {response_events(healthy, current_phase)};
                     let header=b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nx-codex-primary-used-percent: 1\r\n\r\n";
                     tls.write_all(header).await.unwrap();
-                    if healthy || !before_output {
+                    if healthy || current_phase != FailurePhase::BeforeFirstEvent {
                         tls.write_all(format!("{:x}\r\n{events}\r\n",events.len()).as_bytes()).await.unwrap();
                     }
                     tls.flush().await.unwrap();
@@ -389,16 +492,7 @@ impl Fixture {
                         tls.write_all(b"0\r\n\r\n").await.unwrap();
                         tls.shutdown().await.unwrap();
                     } else {
-                        // Wait for the actual gateway/client to expose a tool
-                        // event, so bootstrap buffering cannot make this replayable.
-                        if before_output {
-                            // This hook runs after reqwest returned the actual
-                            // HTTP response. Corruption therefore reaches the
-                            // bootstrap body probe, not request.send().
-                            server_headers_observed.notified().await;
-                        } else {
-                            server_release.notified().await;
-                        }
+                        current_phase.wait(&server_headers_observed, &server_release).await;
                         // TLS 1.3 application-data record with a valid envelope
                         // and a deliberately invalid AEAD tag. This bypasses the
                         // server encoder only for this record, after real TLS.
@@ -430,10 +524,11 @@ impl Fixture {
             reports: Mutex::new(Vec::new()),
             recorded: Notify::new(),
             bootstrap_retries: if before_output { 1 } else { 2 },
-            permits: before_output.then(|| Arc::new(Semaphore::new(1))),
+            permits: single_permit.then(|| Arc::new(Semaphore::new(1))),
             headers_observed,
             local_fallback: AtomicBool::new(false),
             fallback_refreshes: Mutex::new(Vec::new()),
+            optimize: AtomicBool::new(false),
         });
         let path = std::env::temp_dir().join(format!(
             "native-tls-recovery-{}.sqlite",
@@ -453,6 +548,7 @@ impl Fixture {
             server,
             release,
             requests,
+            bodies,
             path,
         }
     }
@@ -492,7 +588,17 @@ async fn assert_tls_recovery(mode: Mode, http2: bool) {
 }
 
 async fn assert_transport_recovery(mode: Mode, http2: bool, network: bool) {
-    let fixture = Fixture::start_failure(mode, false, http2, network).await;
+    assert_transport_recovery_after_output(mode, http2, network, FailurePhase::AfterToolOutput, "call_action").await;
+}
+
+async fn assert_transport_recovery_after_output(
+    mode: Mode,
+    http2: bool,
+    network: bool,
+    phase: FailurePhase,
+    output: &str,
+) {
+    let fixture = Fixture::start(mode, phase, http2, network).await;
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(DEADLINE)
@@ -511,17 +617,17 @@ async fn assert_transport_recovery(mode: Mode, http2: bool, network: bool) {
     let mut stream = first.bytes_stream();
     let mut text = String::new();
     tokio::time::timeout(DEADLINE, async {
-        while !(text.contains("response.output_item.added") && text.contains("call_action")) {
+        while !text.contains(output) {
             let chunk = stream
                 .next()
                 .await
-                .expect("upstream must expose a tool item before corruption")
+                .expect("upstream must expose output before corruption")
                 .unwrap();
             text.push_str(&String::from_utf8_lossy(&chunk));
         }
     })
     .await
-    .expect("visible tool event deadline");
+    .expect("visible output deadline");
     assert_eq!(fixture.requests.load(Ordering::SeqCst), 1);
     assert!(fixture.host.invalidated.lock().unwrap().is_empty());
     fixture.release.notify_one();
@@ -535,7 +641,7 @@ async fn assert_transport_recovery(mode: Mode, http2: bool, network: bool) {
     fixture.reports(1).await;
     assert!(
         !text.contains("response.completed"),
-        "a partial tool stream must not be replayed: {text}"
+        "a partial response stream must not be replayed: {text}"
     );
     assert!(
         text.contains("upstream_stream_error"),
@@ -631,7 +737,7 @@ async fn assert_bootstrap_tls_recovery(local_fallback: bool, http2: bool) {
 }
 
 async fn assert_bootstrap_transport_recovery(local_fallback: bool, http2: bool, network: bool) {
-    let fixture = Fixture::start_failure(Mode::Codex, true, http2, network).await;
+    let fixture = Fixture::start(Mode::Codex, FailurePhase::BeforeFirstEvent, http2, network).await;
     fixture.host.local_fallback.store(local_fallback, Ordering::SeqCst);
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -733,8 +839,58 @@ async fn native_network_disconnect_after_tool_output_retires_pool_without_replay
 }
 
 #[tokio::test]
+async fn native_network_disconnect_after_text_retires_pool_without_replay() {
+    assert_transport_recovery_after_output(
+        Mode::Responses,
+        true,
+        true,
+        FailurePhase::AfterTextOutput,
+        "already visible",
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn native_network_disconnect_before_first_event_refreshes_the_same_account() {
     assert_bootstrap_transport_recovery(false, true, true).await;
+}
+
+#[tokio::test]
+async fn native_network_disconnect_after_only_metadata_retries_without_exposing_abandoned_id() {
+    assert_reset_after_metadata(FailurePhase::AfterMetadata).await;
+}
+
+#[tokio::test]
+async fn native_network_disconnect_after_only_metadata_surfaces_a_repeat_failure() {
+    assert_reset_after_metadata(FailurePhase::AfterMetadataThenBeforeFirstEvent).await;
+}
+
+async fn assert_reset_after_metadata(phase: FailurePhase) {
+    let fixture = Fixture::start(Mode::Codex, phase, true, true).await;
+    let client = reqwest::Client::builder().no_proxy().timeout(DEADLINE).build().unwrap();
+    let response = client
+        .post(format!("http://{}/v1/responses", fixture.handle.addr))
+        .bearer_auth("synthetic")
+        .json(&json!({"model":"fixture","stream":true,"input":[{"role":"user","content":"synthetic metadata reset"}]}))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let output = response.text().await.unwrap();
+    fixture.reports(1).await;
+    if phase == FailurePhase::AfterMetadataThenBeforeFirstEvent {
+        assert_eq!(status, 502);
+        assert!(output.contains("upstream_stream_error"), "{output}");
+        assert!(!output.contains("response.completed"), "{output}");
+        assert_eq!(fixture.host.invalidated.lock().unwrap().len(), 2);
+    } else {
+        assert_eq!(status, 200);
+        assert!(output.contains("response.completed"), "{output}");
+        assert!(!output.contains("resp_corrupt"), "{output}");
+        assert_eq!(*fixture.host.invalidated.lock().unwrap(), vec!["tls-generation-0"]);
+    }
+    assert_eq!(fixture.requests.load(Ordering::SeqCst), 2);
+    fixture.shutdown().await;
 }
 
 #[tokio::test]
@@ -745,4 +901,276 @@ async fn native_network_disconnect_through_chat_adapter_recovers_next_request() 
 #[tokio::test]
 async fn native_network_disconnect_keeps_the_official_fallback_owner() {
     assert_bootstrap_transport_recovery(true, true, true).await;
+}
+
+#[tokio::test]
+async fn metadata_with_rate_limits_and_tls_corruption_retries_privately_in_prefetch() {
+    let fixture = Fixture::start(
+        Mode::Codex,
+        FailurePhase::AfterMetadataWithRateLimits,
+        true,
+        false,
+    )
+    .await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(DEADLINE)
+        .build()
+        .unwrap();
+    let response = client
+        .post(format!("http://{}/v1/responses", fixture.handle.addr))
+        .bearer_auth("synthetic")
+        .json(&json!({
+            "model": "fixture",
+            "stream": true,
+            "input": [{"role": "user", "content": "synthetic tls rate_limits metadata reset"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let output = response.text().await.unwrap();
+    fixture.reports(1).await;
+    assert!(output.contains("response.completed"), "{output}");
+    assert!(
+        !output.contains("resp_corrupt"),
+        "sub-MAX_HOLD prefetch retry must keep abandoned metadata private: {output}"
+    );
+    assert_eq!(fixture.requests.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        *fixture.host.invalidated.lock().unwrap(),
+        vec!["tls-generation-0"]
+    );
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn published_metadata_disconnect_recovers_once_for_codex_clients_over_http1_and_http2() {
+    for http2 in [false, true] {
+        for network in [false, true] {
+            for optimize in [false, true] {
+                let fixture = Fixture::start(
+                    Mode::Codex,
+                    FailurePhase::AfterPublishedMetadata,
+                    http2,
+                    network,
+                )
+                .await;
+                fixture.host.optimize.store(optimize, Ordering::SeqCst);
+                let body = json!({
+                    "model": "fixture",
+                    "stream": true,
+                    "input": [{"role": "user", "content": "synthetic TLS metadata recovery"}],
+                    "tools": [{
+                        "type": "namespace",
+                        "name": "collaboration",
+                        "tools": [{
+                            "type": "function",
+                            "name": "spawn_agent",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {"message": {"type": "string"}}
+                            }
+                        }]
+                    }]
+                });
+                let response = reqwest::Client::builder()
+                    .no_proxy()
+                    .timeout(DEADLINE)
+                    .build()
+                    .unwrap()
+                    .post(format!("http://{}/v1/responses", fixture.handle.addr))
+                    .bearer_auth("synthetic")
+                    .header("user-agent", "codex_cli_rs/0.171.0")
+                    .json(&body)
+                    .send()
+                    .await
+                    .unwrap();
+                let mut bytes = response.bytes_stream();
+                let first = bytes.next().await.unwrap().unwrap();
+                let mut output = String::from_utf8_lossy(&first).into_owned();
+                assert!(output.contains("resp_corrupt"), "{output}");
+                fixture.release.notify_one();
+                while let Some(chunk) = bytes.next().await {
+                    output.push_str(&String::from_utf8_lossy(&chunk.unwrap()));
+                }
+                assert!(
+                    output.contains("response.completed"),
+                    "h2={http2} network={network} optimize={optimize}: {output}"
+                );
+                assert!(!output.contains("response.failed"), "{output}");
+                fixture.reports(1).await;
+                assert_eq!(fixture.requests.load(Ordering::SeqCst), 2);
+                {
+                    let bodies = fixture.bodies.lock().unwrap();
+                    assert_eq!(bodies.len(), 2);
+                    assert_eq!(bodies[0], bodies[1]);
+                }
+                assert_eq!(
+                    *fixture.host.invalidated.lock().unwrap(),
+                    vec!["tls-generation-0"]
+                );
+                assert!(fixture
+                    .host
+                    .routed
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .all(|(request, _)| !request.force_refresh
+                        && request.excluded_account_ids.is_empty()));
+                fixture.shutdown().await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn published_metadata_disconnect_checks_client_and_raw_frame_boundaries() {
+    // 1. Generic non-Codex SDK client must not receive duplicate `response.created` after MAX_HOLD.
+    let fixture = Fixture::start_with_attempts(
+        Mode::Codex,
+        FailurePhase::AfterPublishedMetadata,
+        true,
+        true,
+        1,
+    )
+    .await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(DEADLINE)
+        .build()
+        .unwrap();
+    let response = client
+        .post(format!("http://{}/v1/responses", fixture.handle.addr))
+        .bearer_auth("synthetic")
+        .json(&json!({
+            "model": "fixture",
+            "stream": true,
+            "input": [{"role": "user", "content": "generic sdk client"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let mut bytes = response.bytes_stream();
+    let first = bytes.next().await.unwrap().unwrap();
+    let mut output = String::from_utf8_lossy(&first).into_owned();
+    assert!(output.contains("resp_corrupt"), "{output}");
+    fixture.release.notify_one();
+    while let Some(chunk) = bytes.next().await {
+        output.push_str(&String::from_utf8_lossy(&chunk.unwrap()));
+    }
+    fixture.reports(1).await;
+    assert_eq!(fixture.requests.load(Ordering::SeqCst), 1);
+    assert!(output.contains("upstream_stream_error"), "{output}");
+    assert!(!output.contains("response.completed"), "{output}");
+    fixture.shutdown().await;
+
+    // Hosted tools can recover before the initial probe exposes metadata to SDK clients.
+    for mode in [Mode::Codex, Mode::Plan] {
+        let fixture = Fixture::start_with_attempts(
+            mode,
+            FailurePhase::AfterMetadataDuringProbe,
+            true,
+            true,
+            2,
+        )
+        .await;
+        let response = client
+            .post(format!("http://{}/v1/responses", fixture.handle.addr))
+            .bearer_auth("synthetic")
+            .header("user-agent", "standard-sdk/1.0")
+            .json(&json!({
+                "model": "fixture",
+                "stream": true,
+                "input": [{"role": "user", "content": "hosted tool turn"}],
+                "tools": [{"type": "web_search"}]
+            }))
+            .send()
+            .await
+            .unwrap_or_else(|error| panic!("{mode:?} failed to recover before output: {error}"));
+        let output = response.text().await.unwrap();
+        fixture.reports(1).await;
+        assert_eq!(fixture.requests.load(Ordering::SeqCst), 2, "{mode:?}: {output}");
+        assert!(output.contains("response.completed"), "{mode:?}: {output}");
+        assert!(!output.contains("resp_corrupt"), "{mode:?}: {output}");
+        fixture.shutdown().await;
+    }
+
+    // Partial raw tool frame hidden behind namespace conversion refuses replay via RawProof.
+    let fixture = Fixture::start_with_attempts(
+        Mode::Codex,
+        FailurePhase::AfterPublishedMetadataWithPartialRawTool,
+        true,
+        false,
+        1,
+    )
+    .await;
+    fixture.host.optimize.store(true, Ordering::SeqCst);
+    let response = client
+        .post(format!("http://{}/v1/responses", fixture.handle.addr))
+        .bearer_auth("synthetic")
+        .header("user-agent", "codex_cli_rs/0.171.0")
+        .json(&json!({
+            "model": "fixture",
+            "stream": true,
+            "input": [{"role": "user", "content": "partial raw frame"}],
+            "tools": [{
+                "type": "namespace",
+                "name": "collaboration",
+                "tools": [{"type": "function", "name": "spawn_agent"}]
+            }]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let mut bytes = response.bytes_stream();
+    let first = bytes.next().await.unwrap().unwrap();
+    let mut output = String::from_utf8_lossy(&first).into_owned();
+    assert!(output.contains("resp_corrupt"), "{output}");
+    fixture.release.notify_one();
+    while let Some(chunk) = bytes.next().await {
+        output.push_str(&String::from_utf8_lossy(&chunk.unwrap()));
+    }
+    fixture.reports(1).await;
+    assert_eq!(fixture.requests.load(Ordering::SeqCst), 1);
+    assert!(output.contains("upstream_stream_error"), "{output}");
+    fixture.shutdown().await;
+
+    // Both failed connection pools must be retired before the third dispatch.
+    let fixture = Fixture::start_with_attempts(
+        Mode::Codex,
+        FailurePhase::AfterTwoPublishedMetadataDisconnects,
+        true,
+        true,
+        3,
+    )
+    .await;
+    let response = client
+        .post(format!("http://{}/v1/responses", fixture.handle.addr))
+        .bearer_auth("synthetic")
+        .header("user-agent", "codex_cli_rs/0.171.0")
+        .json(&json!({
+            "model": "fixture",
+            "stream": true,
+            "input": [{"role": "user", "content": "second disconnect recovers"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let mut bytes = response.bytes_stream();
+    let mut output = String::new();
+    let mut released_attempts = 0;
+    while let Some(chunk) = bytes.next().await {
+        output.push_str(&String::from_utf8_lossy(&chunk.unwrap()));
+        let seen = output.matches("\"type\":\"response.created\"").count();
+        while released_attempts < seen && released_attempts < 2 {
+            released_attempts += 1;
+            fixture.release.notify_one();
+        }
+    }
+    fixture.reports(1).await;
+    assert_eq!(fixture.requests.load(Ordering::SeqCst), 3);
+    assert!(output.contains("response.completed"), "{output}");
+    assert_eq!(fixture.host.invalidated.lock().unwrap().len(), 2);
+    fixture.shutdown().await;
 }

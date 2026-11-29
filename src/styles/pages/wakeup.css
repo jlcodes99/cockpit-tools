@@ -400,6 +400,10 @@ select.wakeup-input::-ms-expand,
   gap: 8px;
 }
 
+.wakeup-transport-options {
+  flex-wrap: wrap;
+}
+
 .wakeup-toggle-group .btn.is-active {
   background: var(--gradient-primary);
   color: #fff;

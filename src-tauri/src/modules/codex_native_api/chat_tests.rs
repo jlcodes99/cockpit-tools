@@ -82,7 +82,7 @@ fn gemini_thought_signature_survives_nonstream_response_and_history_replay() {
 }
 
 #[test]
-fn gemini_parallel_tool_signatures_stay_on_their_original_calls() {
+fn gemini_thought_signature_parallel_calls_stay_separate() {
     let signature = json!({"google":{"thought_signature":"first-call-signature"}});
     let upstream = json!({
         "choices":[{"message":{"role":"assistant","tool_calls":[

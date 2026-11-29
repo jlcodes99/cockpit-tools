@@ -233,26 +233,122 @@
         window.id === (family === 'gemini' ? 'gemini-quota' : isGpt ? 'gpt-quota' : 'claude-quota')));
   }
 
+  function windowPeriod(window) {
+    const raw = window.label || '';
+    if (window.id === 'sonnet-weekly' || /^sonnet\b.*\b(7d|weekly)/i.test(raw)) return 'sonnet-weekly';
+    if (window.period === '5h' || window.windowDurationMins === 300 || /(?:^|-)5h$/i.test(window.id) ||
+        /^(?:5\s*h(?:our)?s?|five[\s-]*hour)(?:\s+limit)?(?:\s+remaining)?$/i.test(raw)) return '5h';
+    if (window.kind === 'weekly' || window.period === 'weekly' || /(?:^|-)(?:weekly|7d)$/i.test(window.id) ||
+        /^(?:7\s*d(?:ays?)?|weekly)(?:\s+limit)?(?:\s+remaining)?$/i.test(raw)) return 'weekly';
+    return null;
+  }
+
+  function detailWindowLabel(window, customLabels = labels) {
+    const raw = window.label || '';
+    if (window.id === 'credits') return customLabels.credits || raw;
+    switch (windowPeriod(window)) {
+      case 'sonnet-weekly': return customLabels.sonnetWeeklyRemaining || raw;
+      case '5h': return customLabels.fiveHourRemaining || customLabels.fiveHour || raw;
+      case 'weekly': return customLabels.weeklyRemaining || customLabels.weekly || raw;
+      default: return raw;
+    }
+  }
+
   function windowLabel(window) {
     if (window.id === 'credits') return labels.credits;
     const label = window.shortLabel || window.label;
-    if (window.kind === 'weekly' || /^(7d|weekly)$/i.test(label)) return labels.weekly;
-    if (window.windowDurationMins === 300) return '5h';
+    const period = windowPeriod(window);
+    if (period === 'weekly' || period === 'sonnet-weekly' || /^(7d|weekly)$/i.test(label)) return labels.weekly;
+    if (period === '5h') return '5h';
     if (/^[0-9]+[mhdw]$/i.test(label)) return label;
     if (Number.isFinite(window.remainingAmount)) return label;
     // Model-level records may report a percentage without specifying a quota period.
     return '';
   }
 
-  function remainingAmountText(window) {
-    return Number.isFinite(window.remainingAmount)
-      ? window.remainingAmount.toLocaleString(undefined, { maximumFractionDigits: 6 }) : null;
+  function resolveLocale(locale) {
+    if (typeof locale !== 'string' || !locale) return undefined;
+    try {
+      new Intl.DateTimeFormat(locale);
+      return locale;
+    } catch {
+      return undefined;
+    }
   }
 
-  function capsuleWindows(source) {
+  function timestampDate(value) {
+    const timestamp = typeof value === 'number' && Math.abs(value) < 1e11 ? value * 1000 : value;
+    const date = typeof timestamp === 'number' || typeof timestamp === 'string' ? new Date(timestamp) : null;
+    return date && Number.isFinite(date.getTime()) ? date : null;
+  }
+
+  const clockOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  const dateOptions = { month: '2-digit', day: '2-digit', ...clockOptions };
+  const fullDateOptions = { year: 'numeric', ...dateOptions, second: '2-digit', timeZoneName: 'short' };
+
+  function resetCountdown(diffMs, locale) {
+    const minutes = Math.ceil(diffMs / 60_000);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+    const [primary, secondary] = days ? [[days, 'day'], [hours % 24, 'hour']]
+      : hours ? [[hours, 'hour'], [minutes % 60, 'minute']] : [[minutes, 'minute']];
+    const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'narrow' });
+    if (!secondary?.[0]) return relative.format(...primary);
+
+    const phrase = relative.formatToParts(...secondary);
+    const index = phrase.findIndex(part => part.type === 'integer');
+    // Some locales express singular or dual units without a numeric part.
+    if (index < 0) return relative.format(...primary);
+    const [value, unit] = primary;
+    const leading = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'narrow' }).format(value);
+    const separator = /^(zh|ja)\b/.test(relative.resolvedOptions().locale) ? '' : ' ';
+    return phrase.map((part, position) =>
+      position === index ? leading + separator + part.value : part.value).join('');
+  }
+
+  function formatResetDisplay(value, locale, nowMs = Date.now(), customLabels = labels) {
+    const reset = timestampDate(value);
+    if (!reset) return { text: '', title: '' };
+    const resolvedLocale = resolveLocale(locale);
+    const now = new Date(nowMs);
+    const sameDay = reset.toDateString() === now.toDateString();
+    const sameYear = reset.getFullYear() === now.getFullYear();
+    const options = sameDay ? clockOptions : sameYear ? dateOptions : { year: 'numeric', ...dateOptions };
+    const clock = new Intl.DateTimeFormat(resolvedLocale, options).format(reset);
+    const diffMs = reset.getTime() - nowMs;
+    const countdown = diffMs > 60_000 ? resetCountdown(diffMs, resolvedLocale)
+      : diffMs >= -300_000 ? customLabels.resetsSoon || 'Resets soon' : '';
+    const title = new Intl.DateTimeFormat(resolvedLocale, fullDateOptions).format(reset);
+    return { text: countdown ? `${countdown} · ${clock}` : clock, title: [customLabels.resetsAt, title].filter(Boolean).join(' ') };
+  }
+
+  function formatUpdatedAgo(value, locale, nowMs = Date.now(), customLabels = labels) {
+    const updated = timestampDate(value);
+    if (!updated || updated.getTime() <= 0) return { text: '', title: '' };
+    const resolvedLocale = resolveLocale(locale);
+    const elapsed = Math.max(0, nowMs - updated.getTime());
+    let time;
+    if (elapsed < 60_000) {
+      time = customLabels.justNow || new Intl.RelativeTimeFormat(resolvedLocale, { numeric: 'auto' }).format(0, 'second');
+    } else if (elapsed < 86_400_000) {
+      const [duration, unit] = elapsed < 3_600_000 ? [60_000, 'minute'] : [3_600_000, 'hour'];
+      time = new Intl.RelativeTimeFormat(resolvedLocale, { numeric: 'auto', style: 'short' }).format(-Math.floor(elapsed / duration), unit);
+    } else {
+      time = new Intl.DateTimeFormat(resolvedLocale, dateOptions).format(updated);
+    }
+    const text = (customLabels.updatedAt || '{{time}}').replace(/\{\{\s*time\s*\}\}/g, () => time);
+    return { text, title: new Intl.DateTimeFormat(resolvedLocale, fullDateOptions).format(updated) };
+  }
+
+  function remainingAmountText(window, locale) {
+    return Number.isFinite(window.remainingAmount)
+      ? window.remainingAmount.toLocaleString(locale, { maximumFractionDigits: 6 }) : null;
+  }
+
+  function capsuleWindows(source, locale) {
     return source.windows.slice(0, 2).map(window => {
       const label = windowLabel(window);
-      const value = remainingAmountText(window) ?? `${Math.round(window.remainingPercent)}%`;
+      const value = remainingAmountText(window, locale) ?? `${Math.round(window.remainingPercent)}%`;
       return {
         label,
         value,
@@ -272,6 +368,7 @@
         label: window.label,
         modelIds: window.modelIds,
         kind: window.kind,
+        period: window.period,
         windowDurationMins: window.windowDurationMins,
         remainingPercent: Number.isFinite(window.usedPercent) ? 100 - window.usedPercent : null,
         resetTime: window.resetsAt,
@@ -351,18 +448,33 @@
       const endpointOrigin = normalizeLoopbackOrigin(auth?.endpoint);
       // A saved binding alone cannot show which source the active Codex server uses.
       if (!usageOrigin || !endpointOrigin || endpointOrigin !== usageOrigin) return native;
+      if (usage.serviceStopped === true) {
+        return {
+          account: labels.gatewayName, plan: '', windows: [], providerQuotas: [],
+          gateway: null, isApiService: true, apiServiceStopped: true, instance,
+        };
+      }
       return {
         account: labels.gatewayName,
         plan: '',
         windows: relevantWindows(usage.windows, selection),
         providerQuotas: usage.providerQuotas || [],
         gateway: usage,
+        quotaUpdatedAt: usage.quotaUpdatedAt ?? null,
         isApiService: true,
         instance,
       };
     }
 
-    if (!instance.boundAccountEmail && !instance.boundAccountId) return native;
+    if (!instance.boundAccountEmail && !instance.boundAccountId) {
+      if (!instance.matchedAccountId) return native;
+      return {
+        ...native,
+        windows: native.windows.length ? native.windows : relevantWindows(instance.matchedAccountWindows, selection),
+        refreshAccountId: instance.matchedAccountId,
+        quotaUpdatedAt: instance.quotaUpdatedAt ?? null,
+      };
+    }
     // A previously opened provider session may continue reporting the old account.
     const email = auth?.email || (selection.driver === 'antigravity' ? instance.runtime?.accountEmail : null);
     const sameAccount = Boolean(email && instance.boundAccountEmail &&
@@ -380,6 +492,7 @@
       account: instance.boundAccountEmail || native.account,
       refreshAccountId: selection.driver !== 'claudeAgent' || instance.boundAccountPlan !== 'API_KEY'
         ? instance.boundAccountId : null,
+      quotaUpdatedAt: instance.quotaUpdatedAt ?? null,
       plan: instance.boundAccountPlan ? displayPlan(selection.driver, instance.boundAccountPlan) : sameAccount ? native.plan : '',
       windows: windows.length ? windows : sameAccount ? native.windows : [],
       providerQuotas: instance.providerQuota ? [instance.providerQuota] : [],
@@ -415,5 +528,6 @@
     return position;
   }
 
-  return { readSelection, relevantWindows, quotaSource, capsuleWindows, remainingAmountText, centeredCapsulePosition, displayPlan, accountBadge, providerStatus };
+  return { readSelection, relevantWindows, quotaSource, capsuleWindows, detailWindowLabel, remainingAmountText,
+    resolveLocale, formatResetDisplay, formatUpdatedAgo, centeredCapsulePosition, displayPlan, accountBadge, providerStatus };
 })()

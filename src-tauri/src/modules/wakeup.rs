@@ -8,6 +8,9 @@ use tokio::sync::watch;
 
 use crate::modules;
 
+#[path = "antigravity_wakeup_acp.rs"]
+mod acp;
+
 const STREAM_PATH: &str = "/v1internal:streamGenerateContent?alt=sse";
 const FETCH_MODELS_PATH: &str = "/v1internal:fetchAvailableModels";
 const ANTIGRAVITY_SYSTEM_PROMPT: &str = "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding.You are pair programming with a USER to solve their coding task. The task may require creating a new codebase, modifying or debugging an existing codebase, or simply answering a question.**Absolute paths only****Proactiveness**";
@@ -429,7 +432,10 @@ async fn send_stream_request(
         client
             .post(url)
             .bearer_auth(&token.access_token)
-            .header(reqwest::header::USER_AGENT, modules::quota::build_cloud_code_user_agent())
+            .header(
+                reqwest::header::USER_AGENT,
+                modules::quota::build_cloud_code_user_agent(),
+            )
             .header(reqwest::header::ACCEPT_ENCODING, "gzip")
             .json(body)
             .send(),
@@ -440,14 +446,15 @@ async fn send_stream_request(
     if status == reqwest::StatusCode::UNAUTHORIZED {
         return Err("Authorization expired".to_string());
     }
-    if status == reqwest::StatusCode::FORBIDDEN {
-        return Err("Cloud Code access forbidden".to_string());
-    }
     // A response or transport failure can follow successful upstream generation.
     // Leave a retry to the caller rather than sending a second request here.
     let text = await_with_cancel(cancel_rx, response.text())
         .await?
         .map_err(|error| error.to_string())?;
+    if status == reqwest::StatusCode::FORBIDDEN {
+        return Err(encode_http_forbidden(&text, token.email.as_deref())
+            .unwrap_or_else(|| format!("Cloud Code access forbidden: {}", status)));
+    }
     if !status.is_success() {
         return Err(format!("{status} - {text}"));
     }
@@ -459,33 +466,38 @@ async fn send_stream_request(
 pub enum WakeupTransportMode {
     LanguageServer,
     Clientless,
+    Acp,
 }
 
 pub(crate) fn resolve_wakeup_transport_mode(mode: Option<WakeupTransportMode>) -> WakeupTransportMode {
-    mode.unwrap_or_else(|| {
-        match std::env::var("AG_WAKEUP_TRANSPORT_MODE")
-            .ok()
-            .unwrap_or_else(|| "client_gateway".to_string())
-            .trim()
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "client_gateway" | "client-gateway" | "gateway" => WakeupTransportMode::LanguageServer,
-            _ => WakeupTransportMode::Clientless,
-        }
+    mode.or_else(configured_wakeup_transport_mode)
+        .unwrap_or(WakeupTransportMode::Acp)
+}
+
+pub(super) fn configured_wakeup_transport_mode() -> Option<WakeupTransportMode> {
+    let configured = std::env::var("AG_WAKEUP_TRANSPORT_MODE").ok()?;
+    Some(match configured.trim().to_ascii_lowercase().as_str() {
+        "acp" => WakeupTransportMode::Acp,
+        "client_gateway" | "client-gateway" | "gateway" => WakeupTransportMode::LanguageServer,
+        _ => WakeupTransportMode::Clientless,
     })
 }
 
 pub async fn ensure_wakeup_runtime_ready(
     mode: Option<WakeupTransportMode>,
 ) -> Result<Option<String>, String> {
-    if resolve_wakeup_transport_mode(mode) == WakeupTransportMode::Clientless {
-        return Ok(None);
+    match resolve_wakeup_transport_mode(mode) {
+        WakeupTransportMode::Clientless => Ok(None),
+        WakeupTransportMode::Acp => acp::resolve_binary()
+            .await
+            .map(|path| Some(path.display().to_string())),
+        WakeupTransportMode::LanguageServer => {
+            tokio::task::spawn_blocking(crate::modules::wakeup_gateway::ensure_official_ls_binary_ready)
+                .await
+                .map_err(|error| error.to_string())?
+                .map(Some)
+        }
     }
-    tokio::task::spawn_blocking(crate::modules::wakeup_gateway::ensure_official_ls_binary_ready)
-        .await
-        .map_err(|error| error.to_string())?
-        .map(Some)
 }
 
 fn gateway_start_bind_lock() -> &'static tokio::sync::Mutex<()> {
@@ -598,14 +610,24 @@ async fn post_gateway_json(
     op_name: &str,
     cancel_rx: Option<&watch::Receiver<bool>>,
 ) -> Result<serde_json::Value, String> {
-    let resp = await_with_cancel(
-        cancel_rx,
-        client
-            .post(url)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .json(body)
-            .send(),
-    )
+    post_gateway_json_with_headers(client, url, body, &[], op_name, cancel_rx).await
+}
+
+async fn post_gateway_json_with_headers(
+    client: &reqwest::Client,
+    url: &str,
+    body: &serde_json::Value,
+    extra_headers: &[(&str, &str)],
+    op_name: &str,
+    cancel_rx: Option<&watch::Receiver<bool>>,
+) -> Result<serde_json::Value, String> {
+    let mut request = client
+        .post(url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json");
+    for (name, value) in extra_headers {
+        request = request.header(*name, *value);
+    }
+    let resp = await_with_cancel(cancel_rx, request.json(body).send())
     .await?
     .map_err(|e| {
         let kind = classify_gateway_transport_error(&e);
@@ -627,6 +649,11 @@ async fn post_gateway_json(
             summarize_body_len(&text),
             truncate_log_text(&text, 512)
         ));
+        if status == reqwest::StatusCode::FORBIDDEN {
+            if let Some(error) = encode_http_forbidden(&text, None) {
+                return Err(error);
+            }
+        }
         return Err(format!(
             "网关 {} 返回错误: status={}, body_len={}",
             op_name,
@@ -691,9 +718,27 @@ async fn resolve_requested_model_for_official_ls(
         }
     };
 
+    let egress_proxy_url = match await_with_cancel(
+        cancel_rx,
+        modules::antigravity_proxy::launch_url(&account.id),
+    )
+    .await?
+    {
+        Ok(url) => url,
+        Err(err) => {
+            return Err(format!(
+                "requestedModel 严格模式解析失败（解析代理入口失败）: account_id={}, err={}",
+                account_id, err
+            ));
+        }
+    };
+
     let token = match await_with_cancel(
         cancel_rx,
-        modules::oauth::ensure_fresh_token(&account.token),
+        modules::oauth::ensure_fresh_token_with_proxy(
+            &account.token,
+            egress_proxy_url.as_deref(),
+        ),
     )
     .await?
     {
@@ -717,7 +762,8 @@ async fn resolve_requested_model_for_official_ls(
         }
     };
 
-    let client = crate::utils::http::create_client(15);
+    let client =
+        crate::utils::http::create_client_with_proxy(15, egress_proxy_url.as_deref())?;
     let mut last_error: Option<String> = None;
 
     for attempt in 1..=DEFAULT_ATTEMPTS {
@@ -795,39 +841,9 @@ async fn resolve_requested_model_for_official_ls(
                     let retryable =
                         status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.as_u16() >= 500;
 
-                    // 对 403 尝试解析 TOS_VIOLATION / VALIDATION_REQUIRED 并编码为结构化错误
                     if status == reqwest::StatusCode::FORBIDDEN {
-                        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&text) {
-                            let details = parsed.get("error").and_then(|e| e.get("details"));
-                            let appeal_url = extract_appeal_url_from_error_details(details);
-                            let validation_url = extract_validation_url_from_error_details(details)
-                                .map(|u| {
-                                    crate::modules::quota::format_google_validation_url(
-                                        &u,
-                                        &account.email,
-                                    )
-                                });
-                            let message = parsed
-                                .get("error")
-                                .and_then(|e| e.get("message"))
-                                .and_then(|v| v.as_str())
-                                .unwrap_or_default()
-                                .to_string();
-
-                            let detail = GatewayTrajectoryErrorDetail {
-                                message: if message.is_empty() {
-                                    format!("获取模型列表失败: {}", status)
-                                } else {
-                                    message
-                                },
-                                error_code: Some(403),
-                                validation_url,
-                                appeal_url,
-                                trajectory_id: None,
-                                error_message_json: text.clone(),
-                                step_json: String::new(),
-                            };
-                            last_error = Some(encode_wakeup_ui_error_payload(&detail));
+                        if let Some(error) = encode_http_forbidden(&text, Some(&account.email)) {
+                            last_error = Some(error);
                             break;
                         }
                     }
@@ -1017,6 +1033,7 @@ fn step_case_value<'a>(
 struct GatewayTrajectoryErrorDetail {
     message: String,
     error_code: Option<i64>,
+    restriction_kind: Option<&'static str>,
     validation_url: Option<String>,
     appeal_url: Option<String>,
     trajectory_id: Option<String>,
@@ -1024,15 +1041,17 @@ struct GatewayTrajectoryErrorDetail {
     step_json: String,
 }
 
-fn classify_gateway_error_kind(
-    error_code: Option<i64>,
-    appeal_url: &Option<String>,
-) -> &'static str {
-    if error_code == Some(403) && appeal_url.is_some() {
+fn classify_gateway_error_kind(detail: &GatewayTrajectoryErrorDetail) -> &'static str {
+    if let Some(kind) = detail.restriction_kind {
+        return kind;
+    }
+    if detail.appeal_url.is_some() {
         return "tos_violation";
     }
-    match error_code {
-        Some(403) => "verification_required",
+    if detail.validation_url.is_some() {
+        return "verification_required";
+    }
+    match detail.error_code {
         Some(429) => "quota",
         // gRPC canonical codes: RESOURCE_EXHAUSTED=8, DEADLINE_EXCEEDED=4, INTERNAL=13, UNAVAILABLE=14
         // 同时覆盖 HTTP 侧常见的临时失败码。
@@ -1042,10 +1061,38 @@ fn classify_gateway_error_kind(
     }
 }
 
+pub(super) fn encode_http_forbidden(body: &str, email: Option<&str>) -> Option<String> {
+    let parsed: serde_json::Value = serde_json::from_str(body).ok()?;
+    let error = parsed.get("error").unwrap_or(&parsed);
+    let details = error.get("details");
+    let validation_url = extract_gateway_restriction_url(Some(error), "validation_url")
+        .or_else(|| extract_validation_url_from_error_details(details))
+        .map(|url| match email {
+            Some(email) => modules::quota::format_google_validation_url(&url, email),
+            None => url,
+        });
+    let detail = GatewayTrajectoryErrorDetail {
+        message: error
+            .get("message")
+            .and_then(|value| value.as_str())
+            .unwrap_or("403 Forbidden")
+            .to_string(),
+        error_code: Some(403),
+        restriction_kind: gateway_account_restriction_kind(error, details),
+        validation_url,
+        appeal_url: extract_appeal_url_from_error_details(details),
+        trajectory_id: None,
+        error_message_json: body.to_string(),
+        step_json: String::new(),
+    };
+    (classify_gateway_error_kind(&detail) != "generic")
+        .then(|| encode_wakeup_ui_error_payload(&detail))
+}
+
 fn encode_wakeup_ui_error_payload(detail: &GatewayTrajectoryErrorDetail) -> String {
     let payload = WakeupUiErrorPayload {
         version: 1,
-        kind: classify_gateway_error_kind(detail.error_code, &detail.appeal_url).to_string(),
+        kind: classify_gateway_error_kind(detail).to_string(),
         message: detail.message.clone(),
         error_code: detail.error_code,
         validation_url: detail.validation_url.clone(),
@@ -1183,6 +1230,7 @@ fn extract_gateway_error_from_trajectory(
         return Some(GatewayTrajectoryErrorDetail {
             message: msg,
             error_code,
+            restriction_kind: gateway_account_restriction_kind(error_obj, details_value),
             validation_url,
             appeal_url,
             trajectory_id: trajectory_id.clone(),
@@ -1194,81 +1242,64 @@ fn extract_gateway_error_from_trajectory(
     None
 }
 
+fn google_error_details(details: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
+    let parsed = match details {
+        Some(serde_json::Value::String(text)) => serde_json::from_str(text).ok(),
+        other => other.cloned(),
+    };
+    parsed
+        .and_then(|value| match value {
+            serde_json::Value::Array(details) => Some(details),
+            wrapper => wrapper
+                .pointer("/error/details")
+                .and_then(|value| value.as_array())
+                .cloned(),
+        })
+        .unwrap_or_default()
+}
+
+fn gateway_account_restriction_kind(
+    error: &serde_json::Value,
+    details: Option<&serde_json::Value>,
+) -> Option<&'static str> {
+    google_error_details(details)
+        .iter()
+        .chain(std::iter::once(error))
+        .find_map(
+            |item| match item.get("reason").and_then(|value| value.as_str()) {
+                Some("TOS_VIOLATION" | "TERMS_OF_SERVICE") => Some("tos_violation"),
+                Some("VALIDATION_REQUIRED" | "ACCOUNT_DISABLED") => Some("verification_required"),
+                _ => None,
+            },
+        )
+}
+
 fn extract_validation_url_from_error_details(
     details: Option<&serde_json::Value>,
 ) -> Option<String> {
-    let details = details?;
-    let parsed = match details {
-        serde_json::Value::String(text) => serde_json::from_str::<serde_json::Value>(text).ok()?,
-        other => other.clone(),
-    };
-
-    let error_details = parsed
-        .get("error")
-        .and_then(|v| v.get("details"))
-        .and_then(|v| v.as_array())?;
-
-    for item in error_details {
-        let ty = item
-            .get("@type")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        let reason = item
-            .get("reason")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        let url = item
-            .get("metadata")
-            .and_then(|v| v.get("validation_url"))
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty());
-        if ty == "type.googleapis.com/google.rpc.ErrorInfo" && reason == "VALIDATION_REQUIRED" {
-            if let Some(url) = url {
-                return Some(url.to_string());
-            }
-        }
-    }
-
-    None
+    extract_gateway_restriction_url(details, "validation_url")
 }
 
 fn extract_appeal_url_from_error_details(details: Option<&serde_json::Value>) -> Option<String> {
-    let details = details?;
-    let parsed = match details {
-        serde_json::Value::String(text) => serde_json::from_str::<serde_json::Value>(text).ok()?,
-        other => other.clone(),
-    };
+    extract_gateway_restriction_url(details, "appeal_url")
+}
 
-    let error_details = parsed
-        .get("error")
-        .and_then(|v| v.get("details"))
-        .and_then(|v| v.as_array())
-        .or_else(|| parsed.as_array())?;
-
-    for item in error_details {
-        let ty = item
-            .get("@type")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        let reason = item
-            .get("reason")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        if ty == "type.googleapis.com/google.rpc.ErrorInfo" && reason == "TOS_VIOLATION" {
-            let url = item
-                .get("metadata")
-                .and_then(|v| v.get("appeal_url"))
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty());
-            if let Some(url) = url {
-                return Some(url.to_string());
-            }
-        }
-    }
-
-    None
+fn extract_gateway_restriction_url(
+    details: Option<&serde_json::Value>,
+    field: &str,
+) -> Option<String> {
+    let direct_url = details.and_then(|item| item.get(field));
+    let parsed_details = google_error_details(details);
+    direct_url
+        .into_iter()
+        .chain(
+            parsed_details
+                .iter()
+                .filter_map(|item| item.get("metadata")?.get(field)),
+        )
+        .filter_map(|value| value.as_str().map(str::trim))
+        .find(|url| !url.is_empty())
+        .map(str::to_owned)
 }
 
 async fn resolve_client_gateway_base_url() -> Result<(String, bool), String> {
@@ -1320,6 +1351,7 @@ async fn trigger_wakeup_via_client_gateway_once(
         let _bind_guard = gateway_start_bind_lock().lock().await;
         queue_elapsed = queued_at.elapsed();
         let startup_started = std::time::Instant::now();
+        let start_context_id = uuid::Uuid::new_v4().to_string();
         let prepare_url = format!(
             "{}{}",
             base_url,
@@ -1333,6 +1365,7 @@ async fn trigger_wakeup_via_client_gateway_once(
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
                 .json(&json!({
                     "accountId": account_id,
+                    "contextId": start_context_id,
                     "model": model,
                     "maxOutputTokens": max_output_tokens,
                 }))
@@ -1356,10 +1389,14 @@ async fn trigger_wakeup_via_client_gateway_once(
             )
         })?;
 
-        let started = post_gateway_json(
+        let started = post_gateway_json_with_headers(
             &client,
             &format!("{}/StartCascade", service_base),
             &json!({}),
+            &[(
+                modules::wakeup_gateway::INTERNAL_START_CONTEXT_ID_HEADER,
+                start_context_id.as_str(),
+            )],
             "StartCascade",
             cancel_rx,
         )
@@ -1696,17 +1733,29 @@ pub(crate) async fn trigger_wakeup_direct(
         max_output_tokens,
         format_prompt_for_log(prompt)
     ));
+    let egress_proxy_url = await_with_cancel(
+        cancel_rx,
+        modules::antigravity_proxy::launch_url(&account.id),
+    )
+    .await??;
     let mut token = await_with_cancel(
         cancel_rx,
-        modules::oauth::ensure_fresh_token(&account.token),
+        modules::oauth::ensure_fresh_token_with_proxy(
+            &account.token,
+            egress_proxy_url.as_deref(),
+        ),
     )
     .await??;
 
     let (project_id, _, _) = await_with_cancel(
         cancel_rx,
-        modules::quota::fetch_project_id_for_token(&token, &account.email),
+        modules::quota::fetch_project_id_for_token_with_proxy(
+            &token,
+            &account.email,
+            egress_proxy_url.as_deref(),
+        ),
     )
-    .await?;
+    .await??;
     if token.project_id.is_none() && project_id.is_some() {
         token.project_id = project_id.clone();
     }
@@ -1719,7 +1768,7 @@ pub(crate) async fn trigger_wakeup_direct(
         let _ = modules::save_account(&account);
     }
 
-    let client = crate::utils::http::create_client(25);
+    let client = crate::utils::http::create_client_with_proxy(25, egress_proxy_url.as_deref())?;
     let context = modules::quota::QuotaCloudCodeContext::from_token(&token);
     let body = build_request_body(
         project_id.as_deref().or(context.preferred_project_id.as_deref()),
@@ -1767,8 +1816,10 @@ pub async fn trigger_wakeup(
     transport_mode: Option<WakeupTransportMode>,
 ) -> Result<WakeupResponse, String> {
     let mode = resolve_wakeup_transport_mode(transport_mode);
-    ensure_wakeup_runtime_ready(Some(mode)).await?;
     let cancel_rx = get_wakeup_cancel_receiver(cancel_scope_id)?;
+    if mode != WakeupTransportMode::Acp {
+        ensure_wakeup_runtime_ready(Some(mode)).await?;
+    }
 
     match mode {
         WakeupTransportMode::Clientless => {
@@ -1792,6 +1843,10 @@ pub async fn trigger_wakeup(
                 cancel_rx.as_ref(),
             )
             .await
+        }
+        WakeupTransportMode::Acp => {
+            crate::modules::logger::log_info("[Wakeup] 通道=acp");
+            acp::wake(account_id, model, prompt, cancel_rx.as_ref()).await
         }
     }
 }
@@ -1983,10 +2038,11 @@ fn build_local_fallback_models(accounts: &[crate::models::Account]) -> Vec<Avail
     result
 }
 
-async fn fetch_available_models_for_token(
+async fn fetch_available_models_for_token_with_proxy(
     token: &crate::models::token::TokenData,
+    egress_proxy_url: Option<&str>,
 ) -> Result<AvailableModelsResponse, String> {
-    let client = crate::utils::http::create_client(15);
+    let client = crate::utils::http::create_client_with_proxy(15, egress_proxy_url)?;
     let mut last_error: Option<String> = None;
 
     for attempt in 1..=DEFAULT_ATTEMPTS {
@@ -2076,7 +2132,22 @@ pub async fn fetch_available_models() -> Result<Vec<AvailableModel>, String> {
 
     let mut last_error: Option<String> = None;
     for account in normal_accounts {
-        let token = match modules::oauth::ensure_fresh_token(&account.token).await {
+        let egress_proxy_url = match modules::antigravity_proxy::launch_url(&account.id).await {
+            Ok(url) => url,
+            Err(err) => {
+                let message = format!("账号 {} 解析代理入口失败: {}", account.email, err);
+                crate::modules::logger::log_warn(&format!("[Wakeup] {}", message));
+                last_error = Some(message);
+                continue;
+            }
+        };
+
+        let token = match modules::oauth::ensure_fresh_token_with_proxy(
+            &account.token,
+            egress_proxy_url.as_deref(),
+        )
+        .await
+        {
             Ok(value) => {
                 if value.access_token != account.token.access_token
                     || value.refresh_token != account.token.refresh_token
@@ -2098,7 +2169,12 @@ pub async fn fetch_available_models() -> Result<Vec<AvailableModel>, String> {
             }
         };
 
-        match fetch_available_models_for_token(&token).await {
+        match fetch_available_models_for_token_with_proxy(
+            &token,
+            egress_proxy_url.as_deref(),
+        )
+        .await
+        {
             Ok(response) => {
                 let models = build_models_from_available_models_response(&response);
                 if !models.is_empty() {
@@ -2363,5 +2439,51 @@ mod tests {
                     .unwrap_or_else(|| json!({}))
             );
         }
+    }
+
+    #[test]
+    fn error_detail_extractors_handle_wrapped_and_direct_details_arrays() {
+        let validation_array = json!([{
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            "reason": "VALIDATION_REQUIRED",
+            "metadata": { "validation_url": "https://accounts.google.com/verify" }
+        }]);
+        let wrapped_validation = json!({ "error": { "details": validation_array.clone() } });
+        assert_eq!(
+            extract_validation_url_from_error_details(Some(&validation_array)).as_deref(),
+            Some("https://accounts.google.com/verify")
+        );
+        assert_eq!(
+            extract_validation_url_from_error_details(Some(&wrapped_validation)).as_deref(),
+            Some("https://accounts.google.com/verify")
+        );
+
+        let tos_array = json!([{
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            "reason": "TOS_VIOLATION",
+            "metadata": { "appeal_url": "https://support.google.com/appeal" }
+        }]);
+        assert_eq!(
+            extract_appeal_url_from_error_details(Some(&tos_array)).as_deref(),
+            Some("https://support.google.com/appeal")
+        );
+        assert_eq!(
+            extract_validation_url_from_error_details(Some(&tos_array)),
+            None
+        );
+    }
+
+    #[test]
+    fn http_client_with_proxy_accepts_valid_or_empty_and_rejects_invalid() {
+        assert!(crate::utils::http::create_client_with_proxy(5, None).is_ok());
+        assert!(crate::utils::http::create_client_with_proxy(5, Some("   ")).is_ok());
+        assert!(
+            crate::utils::http::create_client_with_proxy(5, Some("http://127.0.0.1:8080")).is_ok()
+        );
+        assert!(
+            crate::utils::http::create_client_with_proxy(5, Some("socks5h://127.0.0.1:1080"))
+                .is_ok()
+        );
+        assert!(crate::utils::http::create_client_with_proxy(5, Some("://invalid-proxy")).is_err());
     }
 }

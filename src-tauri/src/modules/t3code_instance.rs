@@ -1,5 +1,5 @@
 use chrono::Utc;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 #[cfg(not(target_os = "macos"))]
 use std::ffi::OsString;
 use std::fs;
@@ -554,34 +554,12 @@ fn extract_user_data_dir(arguments: &[OsString]) -> Option<String> {
     None
 }
 
-fn extract_user_data_dir_from_command_line(command_line: &str) -> Option<String> {
-    for marker in ["--user-data-dir=", "--user-data-dir "] {
-        let Some(start) = command_line.find(marker) else {
-            continue;
-        };
-        let rest = command_line[start + marker.len()..].trim_start();
-        if rest.is_empty() {
-            return None;
-        }
-        let (value, _) =
-            if let Some(quote) = rest.chars().next().filter(|ch| *ch == '\'' || *ch == '"') {
-                let quoted = &rest[quote.len_utf8()..];
-                let end = quoted.find(quote).unwrap_or(quoted.len());
-                (&quoted[..end], true)
-            } else {
-                let end = rest.find(" --").unwrap_or(rest.len());
-                (&rest[..end], false)
-            };
-        let value = value.trim();
-        return (!value.is_empty()).then(|| value.to_string());
-    }
-    None
-}
-
+#[cfg(not(target_os = "macos"))]
 fn is_t3code_command(lower: &str) -> bool {
     lower.contains("t3 code") || lower.contains("t3code")
 }
 
+#[cfg(not(target_os = "macos"))]
 fn is_helper_command(command: &str) -> bool {
     let lower = command.to_ascii_lowercase();
     lower.contains("helper")
@@ -611,6 +589,7 @@ fn is_main_process(process: &sysinfo::Process) -> bool {
         && !is_helper_command(&command)
 }
 
+#[cfg(target_os = "macos")]
 fn parse_ps_process_line(line: &str) -> Option<(u32, u32, &str)> {
     let line = line.trim_start();
     let pid_end = line.find(char::is_whitespace)?;
@@ -621,62 +600,109 @@ fn parse_ps_process_line(line: &str) -> Option<(u32, u32, &str)> {
     Some((pid, parent_pid, rest[parent_end..].trim_start()))
 }
 
-fn collect_process_entries_from_ps(output: &str) -> Vec<(u32, Option<String>)> {
-    let mut main_pids = HashSet::new();
-    let mut main_user_data = HashMap::new();
-    let mut user_data_by_parent = HashMap::new();
-    for line in output.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Some((pid, parent_pid, command)) = parse_ps_process_line(line) else {
+#[derive(Debug, PartialEq, Eq)]
+struct ProcessEntry {
+    pid: u32,
+    user_data_dir: Option<String>,
+    cdp_port: Option<u16>,
+}
+
+fn remote_debugging_port_from_args<'a>(mut args: impl Iterator<Item = &'a str>) -> Option<u16> {
+    const FLAG: &str = "--remote-debugging-port";
+    while let Some(arg) = args.next() {
+        let arg = arg.trim_matches(['"', '\'']);
+        let value = if arg == FLAG {
+            args.next()?
+        } else if let Some(value) = arg.strip_prefix("--remote-debugging-port=") {
+            value
+        } else {
             continue;
         };
-        let lower = command.to_ascii_lowercase();
-        if !is_t3code_command(&lower) {
+        return value
+            .trim_matches(['"', '\''])
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port > 0);
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn collect_process_entries_from_ps(
+    output: &str,
+    executable_for_pid: impl Fn(u32) -> Option<String>,
+) -> Vec<ProcessEntry> {
+    let mut main_entries = HashMap::new();
+    let mut user_data_by_parent = HashMap::new();
+    for line in output.lines() {
+        let Some((pid, parent_pid, command)) = parse_ps_process_line(line.trim_end()) else {
+            continue;
+        };
+        let Some(executable) = executable_for_pid(pid) else {
+            continue;
+        };
+        let lower = executable.to_ascii_lowercase();
+        let Some((bundle, name)) = lower.rsplit_once(".app/contents/macos/") else {
+            continue;
+        };
+        let product = name.split(" helper").next().unwrap_or(name);
+        if !matches!(
+            product,
+            "t3code" | "t3 code" | "t3 code (beta)" | "t3 code (nightly)" | "t3 code (alpha)"
+        ) || bundle.rsplit('/').next() != Some(name)
+        {
             continue;
         }
-        if is_helper_command(command) {
-            if let Some(user_data_dir) = extract_user_data_dir_from_command_line(command) {
-                user_data_by_parent
-                    .entry(parent_pid)
-                    .or_insert(user_data_dir);
+        let args = command.strip_prefix(&executable).unwrap_or(command);
+        let user_data_dir = modules::process::macos_user_data_dir_from_ps(args);
+        if name != product
+            || args.split_whitespace().any(|arg| {
+                arg == "--type"
+                    || arg.starts_with("--type=")
+                    || arg == "--bootstrap-fd"
+                    || arg.starts_with("--bootstrap-fd=")
+            })
+        {
+            if let Some(dir) = user_data_dir {
+                user_data_by_parent.entry(parent_pid).or_insert(dir);
             }
             continue;
         }
-        if lower.contains(".app/contents/macos/") || lower.starts_with("t3code") {
-            main_pids.insert(pid);
-            if let Some(user_data_dir) = extract_user_data_dir_from_command_line(command) {
-                main_user_data.insert(pid, user_data_dir);
-            }
-        }
+        main_entries.insert(
+            pid,
+            ProcessEntry {
+                pid,
+                user_data_dir,
+                cdp_port: remote_debugging_port_from_args(args.split_whitespace()),
+            },
+        );
     }
 
-    main_pids.extend(user_data_by_parent.keys().copied());
-    let mut entries: Vec<_> = main_pids
-        .into_iter()
-        .map(|pid| {
-            let user_data_dir = main_user_data
-                .remove(&pid)
-                .or_else(|| user_data_by_parent.remove(&pid));
-            (pid, user_data_dir)
-        })
-        .collect();
-    entries.sort_by_key(|(pid, _)| *pid);
+    // A helper can expose the data directory even when the main process omits it.
+    for (pid, user_data_dir) in user_data_by_parent {
+        if let Some(entry) = main_entries.get_mut(&pid) {
+            entry.user_data_dir.get_or_insert(user_data_dir);
+        }
+    }
+    let mut entries: Vec<_> = main_entries.into_values().collect();
+    entries.sort_by_key(|entry| entry.pid);
     entries
 }
 
-pub fn collect_process_entries() -> Vec<(u32, Option<String>)> {
+fn collect_process_entries() -> Result<Vec<ProcessEntry>, String> {
     #[cfg(target_os = "macos")]
     {
-        return Command::new("ps")
-            .args(["-axo", "pid=,ppid=,command="])
+        let output = Command::new("ps")
+            .args(["-ww", "-axo", "pid=,ppid=,command="])
             .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| collect_process_entries_from_ps(&String::from_utf8_lossy(&output.stdout)))
-            .unwrap_or_default();
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err(format!("ps exited with {}", output.status));
+        }
+        Ok(collect_process_entries_from_ps(
+            &String::from_utf8_lossy(&output.stdout),
+            modules::process::macos_process_executable,
+        ))
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -700,14 +726,13 @@ pub fn collect_process_entries() -> Vec<(u32, Option<String>)> {
             if !is_t3code_command(&name) && !is_t3code_command(&executable) {
                 continue;
             }
-            let command = process
+            let args: Vec<_> = process
                 .cmd()
                 .iter()
                 .map(|value| value.to_string_lossy())
-                .collect::<Vec<_>>()
-                .join(" ");
+                .collect();
             let user_data_dir = extract_user_data_dir(process.cmd());
-            if is_helper_command(&command) {
+            if is_helper_command(&args.join(" ")) {
                 if let (Some(parent), Some(user_data_dir)) = (process.parent(), user_data_dir) {
                     user_data_by_parent
                         .entry(parent.as_u32())
@@ -716,55 +741,122 @@ pub fn collect_process_entries() -> Vec<(u32, Option<String>)> {
                 continue;
             }
             if is_main_process(process) {
-                main_entries.push((pid.as_u32(), user_data_dir));
+                main_entries.push(ProcessEntry {
+                    pid: pid.as_u32(),
+                    user_data_dir,
+                    cdp_port: remote_debugging_port_from_args(args.iter().map(|arg| arg.as_ref())),
+                });
             }
         }
 
-        for (pid, user_data_dir) in &mut main_entries {
-            if user_data_dir.is_none() {
-                *user_data_dir = user_data_by_parent.remove(pid);
+        for entry in &mut main_entries {
+            if entry.user_data_dir.is_none() {
+                entry.user_data_dir = user_data_by_parent.remove(&entry.pid);
             }
         }
-        main_entries.sort_by_key(|(pid, _)| *pid);
-        main_entries
+        main_entries.sort_by_key(|entry| entry.pid);
+        Ok(main_entries)
     }
 }
 
-fn resolve_pid_from_entries(
+fn resolve_process_entry<'a>(
     instance_root: Option<&Path>,
     last_pid: Option<u32>,
     default_user_data_dir: &Path,
-    entries: &[(u32, Option<String>)],
-) -> Option<u32> {
+    entries: &'a [ProcessEntry],
+) -> Option<&'a ProcessEntry> {
     let target = instance_root
         .map(|root| root.join("electron"))
         .unwrap_or_else(|| default_user_data_dir.to_path_buf());
     let target = normalize_path_for_compare(&target);
-    let allow_missing_dir = instance_root.is_none();
-    let matches: Vec<u32> = entries
+    entries
         .iter()
-        .filter_map(|(pid, actual)| match actual {
-            Some(actual) if normalize_path_for_compare(Path::new(actual)) == target => Some(*pid),
-            None if allow_missing_dir => Some(*pid),
-            _ => None,
+        .filter(|entry| match entry.user_data_dir.as_deref() {
+            Some(actual) => normalize_path_for_compare(Path::new(actual)) == target,
+            None => instance_root.is_none(),
         })
-        .collect();
-    if let Some(pid) = last_pid {
-        if matches.contains(&pid) {
-            return Some(pid);
+        .min_by_key(|entry| (Some(entry.pid) != last_pid, entry.pid))
+}
+
+pub fn collect_running_instance_cdp_ports() -> Result<Vec<(String, PathBuf, u32, u16)>, String> {
+    let mut entries = collect_process_entries()?;
+    entries.retain(|entry| entry.cdp_port.is_some());
+    if entries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let default_user_data_dir = get_default_user_data_dir()?;
+    let store = load_instance_store()?;
+    let mut running = Vec::new();
+    if let Some(entry) = resolve_process_entry(
+        None,
+        store.default_settings.last_pid,
+        &default_user_data_dir,
+        &entries,
+    ) {
+        if let Some(port) = entry.cdp_port {
+            running.push((
+                "__default__".to_owned(),
+                modules::t3code_account::default_state_dir()?,
+                entry.pid,
+                port,
+            ));
         }
     }
-    matches.into_iter().min()
+    for profile in store.instances {
+        let root = Path::new(&profile.user_data_dir);
+        if let Some(entry) = resolve_process_entry(
+            Some(root),
+            profile.last_pid,
+            &default_user_data_dir,
+            &entries,
+        ) {
+            if let Some(port) = entry.cdp_port {
+                running.push((
+                    profile.id,
+                    modules::t3code_account::state_dir_for_instance_root(root),
+                    entry.pid,
+                    port,
+                ));
+            }
+        }
+    }
+    Ok(running)
 }
 
 pub fn resolve_pid(instance_root: Option<&Path>, last_pid: Option<u32>) -> Option<u32> {
-    let default_user_data_dir = get_default_user_data_dir().ok()?;
-    resolve_pid_from_entries(
+    resolve_pid_and_attach(
         instance_root,
         last_pid,
-        &default_user_data_dir,
-        &collect_process_entries(),
+        instance_root.is_none().then_some("__default__"),
     )
+}
+
+pub(super) fn resolve_managed_pid(profile: &InstanceProfile) -> Option<u32> {
+    resolve_pid_and_attach(
+        Some(Path::new(&profile.user_data_dir)),
+        profile.last_pid,
+        Some(&profile.id),
+    )
+}
+
+fn resolve_pid_and_attach(
+    instance_root: Option<&Path>,
+    last_pid: Option<u32>,
+    instance_id: Option<&str>,
+) -> Option<u32> {
+    let default_user_data_dir = get_default_user_data_dir().ok()?;
+    let entries = collect_process_entries().ok()?;
+    let entry = resolve_process_entry(instance_root, last_pid, &default_user_data_dir, &entries)?;
+    if let (Some(id), Some(port)) = (instance_id, entry.cdp_port) {
+        let state_dir = match instance_root {
+            Some(root) => Some(modules::t3code_account::state_dir_for_instance_root(root)),
+            None => modules::t3code_account::default_state_dir().ok(),
+        };
+        if let Some(state_dir) = state_dir {
+            modules::t3code_app_injection::ensure_running_instance_attached(id, &state_dir, port);
+        }
+    }
+    Some(entry.pid)
 }
 
 fn base_command(executable: &Path) -> Command {
@@ -969,24 +1061,52 @@ mod tests {
  54920 54913 /Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) --require /Applications/T3 Code (Beta).app/Contents/Resources/app.asar/apps/desktop/dist-electron/compileCache.cjs /Applications/T3 Code (Beta).app/Contents/Resources/app.asar/apps/server/dist/bin.mjs --bootstrap-fd 3
  54930 54920 /Applications/T3 Code (Beta).app/Contents/Resources/resource-monitor/t3-resource-monitor
  61200 60794 /Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) --user-data-dir=/Users/demo/.antigravity_cockpit/instances/t3code/inst-1/electron --remote-debugging-address=127.0.0.1 --remote-debugging-port=56900
+ 61201     1 /usr/local/bin/node /Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta)
+ 61202 61201 /Applications/T3 Code (Beta).app/Contents/Frameworks/T3 Code (Beta) Helper.app/Contents/MacOS/T3 Code (Beta) Helper --type=gpu-process --user-data-dir=/tmp/t3code
 ";
-        let entries = collect_process_entries_from_ps(ps);
+        let entries = collect_process_entries_from_ps(ps, |pid| {
+            Some(match pid {
+                54913 | 54920 | 61200 => "/Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta)",
+                54915 | 61202 => "/Applications/T3 Code (Beta).app/Contents/Frameworks/T3 Code (Beta) Helper.app/Contents/MacOS/T3 Code (Beta) Helper",
+                54930 => "/Applications/T3 Code (Beta).app/Contents/Resources/resource-monitor/t3-resource-monitor",
+                61201 => "/usr/local/bin/node",
+                _ => return None,
+            }.to_owned())
+        });
         assert_eq!(
             entries,
             vec![
-                (
-                    54913,
-                    Some("/Users/demo/Library/Application Support/t3code-v2".to_string())
-                ),
-                (
-                    61200,
-                    Some(
-                        "/Users/demo/.antigravity_cockpit/instances/t3code/inst-1/electron"
-                            .to_string()
-                    )
-                ),
+                ProcessEntry {
+                    pid: 54913,
+                    user_data_dir: Some("/Users/demo/Library/Application Support/t3code-v2".into()),
+                    cdp_port: Some(56857),
+                },
+                ProcessEntry {
+                    pid: 61200,
+                    user_data_dir: Some(
+                        "/Users/demo/.antigravity_cockpit/instances/t3code/inst-1/electron".into()
+                    ),
+                    cdp_port: Some(56900),
+                },
             ]
         );
+    }
+
+    #[test]
+    fn parses_both_debugging_port_forms_and_rejects_invalid_ports() {
+        for (args, expected) in [
+            ("T3 Code --remote-debugging-port=56857", Some(56857)),
+            ("T3 Code --remote-debugging-port \"56900\"", Some(56900)),
+            ("T3 Code --remote-debugging-port=0", None),
+            ("T3 Code --remote-debugging-port=65536", None),
+            ("T3 Code --remote-debugging-port", None),
+            ("T3 Code --remote-debugging-port-file=56857", None),
+        ] {
+            assert_eq!(
+                remote_debugging_port_from_args(args.split_whitespace()),
+                expected
+            );
+        }
     }
 
     #[test]
@@ -994,17 +1114,25 @@ mod tests {
         let sandbox = tempfile::tempdir().expect("create instance fixture");
         let default_dir = sandbox.path().join("T3 Code");
         let managed_root = sandbox.path().join("managed");
-        let managed_dir = managed_root.join("electron");
         let entries = vec![
-            (54913, Some(default_dir.to_string_lossy().into_owned())),
-            (61200, Some(managed_dir.to_string_lossy().into_owned())),
+            ProcessEntry {
+                pid: 54913,
+                user_data_dir: Some(default_dir.to_string_lossy().into_owned()),
+                cdp_port: Some(56857),
+            },
+            ProcessEntry {
+                pid: 61200,
+                user_data_dir: Some(managed_root.join("electron").to_string_lossy().into_owned()),
+                cdp_port: None,
+            },
         ];
         assert_eq!(
-            resolve_pid_from_entries(None, None, &default_dir, &entries),
+            resolve_process_entry(None, None, &default_dir, &entries).map(|entry| entry.pid),
             Some(54913)
         );
         assert_eq!(
-            resolve_pid_from_entries(Some(&managed_root), None, &default_dir, &entries),
+            resolve_process_entry(Some(&managed_root), None, &default_dir, &entries)
+                .map(|entry| entry.pid),
             Some(61200)
         );
     }

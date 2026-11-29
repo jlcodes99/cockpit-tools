@@ -69,8 +69,10 @@ fn inject_bound_account_for_instance_start_blocking(
     modules::minimax_code_account::record_client_switch(&account.id, &auth_file)?;
 
     modules::logger::log_info(&format!(
-        "[MiniMax Code Instance] 账号注入完成: email={}, user_data_dir={}",
-        account.email, user_data_dir
+        "[MiniMax Code Instance] 账号注入完成: email={}, user_data_dir={}, auth_file={}",
+        account.email,
+        user_data_dir,
+        auth_file.display()
     ));
 
     Ok(())

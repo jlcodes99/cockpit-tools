@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "Sync standalone ACP / IDE plugin",
+    "standaloneAcpReconnect": "Reconnect standalone ACP to use this account in new sessions.",
+    "standaloneAcpFailed": "Client account switched, but standalone ACP sync failed. {{error}}",
+    "standaloneAcpReauthorize": "Reauthorize this Google account to grant the permissions ACP needs.",
+    "standaloneAcpAccountChanged": "The active account changed. Select the account to sync again.",
+    "standaloneAcpRelativeHome": "Set GEMINI_HOME to an absolute path.",
     "desktopLanguage": "Desktop UI language",
     "desktopLanguageEnglish": "English",
     "desktopLayout": "Layout",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "Default",
     "desktopPermissionAuto": "Auto",
     "desktopPermissionTurbo": "Turbo",
+    "desktopQuotaCapsule": "Quota capsule",
+    "restoreDesktopDefaults": "Restore client defaults",
     "desktopSettingsHint": "Layout and default local permissions are applied when Antigravity is launched from Cockpit Tools.",
     "desktopLanguageChinese": "Simplified Chinese",
     "initializeTitle": "Antigravity IDE needs initialization",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "Sending this large request ({{size}}) to {{target}} timed out before receiving a response. Large conversation history or image payloads may have exceeded the upload or upstream timeout; compact the conversation or start a new one, then retry."
     },
     "codexUsage": {
+      "fiveHourRemaining": "5-hour remaining",
+      "weeklyRemaining": "Weekly remaining",
+      "sonnetWeeklyRemaining": "Sonnet weekly remaining",
+      "updatedAt": "Updated {{time}}",
+      "justNow": "Just now",
+      "resetsSoon": "Resets soon",
+      "apiServiceStopped": "Codex API service stopped",
+      "apiServiceSyncPending": "Waiting for Codex API sync",
       "responseSpeed": "Response speed",
       "overallSpeedWithThinking": "Speed incl. thinking",
       "streamingSpeed": "Streaming speed",
@@ -388,6 +404,18 @@
     "to": "to",
     "dragSortHint": "Drag the left handle to reorder. Changes save automatically on release.",
     "dragSortFilteredHint": "Clear the search to reorder.",
+    "recycleJob": {
+      "running": "Deleting",
+      "paused": "Paused",
+      "failed": "Partial failure",
+      "completed": "Delete complete",
+      "retryFailed": "Retry failed",
+      "pause": "Pause",
+      "resume": "Resume",
+      "clear": "Clear",
+      "summary": "Processed {{completed}} / {{total}}, failed {{failed}}",
+      "actionFailed": "Batch delete action failed: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "Reading the recycle bin timed out. Refresh to retry.",
       "refreshFailed": "Account restored, but the account list could not be refreshed. Reload the account list.",
@@ -1695,6 +1723,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "Merge local sessions and restore state between CodeBuddy accounts on this device. Session content is read and written locally and is not uploaded.",
       "workbuddyShareSessionsOnSwitch": "Share Local Sessions on Switch",
       "workbuddyShareSessionsOnSwitchDesc": "Merge local sessions and restore state between WorkBuddy accounts on this device. Session content is read and written locally and is not uploaded.",
+      "workbuddyAiSettingsTitle": "WorkBuddy AI Settings",
+      "workbuddyAiShareSessionsOnSwitch": "Share local chats on account switch",
+      "workbuddyAiShareSessionsOnSwitchDesc": "Updates the WorkBuddy AI chat database and pinned chats on this device. Chat contents are never uploaded by this feature.",
       "codebuddyAppPath": "CodeBuddy Launch Path",
       "codebuddyAppPathDesc": "Leave empty for default path",
       "codebuddyAppPathPlaceholder": "Default path",
@@ -1891,7 +1922,7 @@
       "codexPreserveExternalBridgeDesc": "Keep a Codex Web GPT bridge verified against local integration records when switching OAuth accounts. Off by default.",
       "codexEnhancements": {
         "quotaCompat": "Mixed-mode quota compatibility",
-        "quotaCompatDesc": "API Service instances use an available-quota view for client displays and local checks. Actual upstream usage and image limits stay unchanged. This switch applies only to other OAuth + external API setups.",
+        "quotaCompatDesc": "Text sending stays available in API Service and OAuth-linked API Key instances switched by Cockpit. Upstream usage and image limits remain in effect. This switch applies to manually configured OAuth + external API setups.",
         "configFailed": "Could not load or save settings: {{error}}",
         "nativePredictions": "Native next-step predictions (Tab)",
         "nativePredictionsDesc": "On by default. Suggestions use your current conversation’s API provider and model and incur additional API usage. After changing this setting, restart the affected Codex instances and keep Cockpit Tools running."
@@ -1984,6 +2015,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "Other"
@@ -2293,6 +2325,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "Deleted accounts are kept locally and can be restored or exported. Restoring an account does not automatically switch accounts or launch the client.",
+    "autoSwitch": {
+      "notificationTitle": "Antigravity Account Switched",
+      "notificationBody": "Automatically switched from {{from}} ({{fromQuota}} left) to {{to}} ({{toQuota}} left). Active chats stay on the previous account—start a new chat or restart the client to apply."
+    },
     "title": "Account",
     "subtitle": "Manage your Antigravity IDE account list.",
     "total": "{{count}} accounts",
@@ -2781,6 +2818,12 @@
     "historyClear": "Clear history",
     "historyPromptLabel": "Prompt: {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "Install or update Antigravity CLI to use ACP.",
+      "acpAuthRequired": "Reauthorize this Antigravity account for ACP.",
+      "acpTimeout": "ACP wakeup timed out.",
+      "acpInteractive": "ACP requested a tool or user input during wakeup.",
+      "acpProcessFailed": "Antigravity CLI could not complete the ACP request.",
+      "acpModelUnavailable": "Model unavailable via ACP: {{model}}.",
       "officialLanguageServerUnavailable": "No language server was found for wakeup. Install the Antigravity desktop app or an IDE version that includes a language server. Checked folders: {{path}}.",
       "verificationRequiredTitle": "Verification required",
       "quotaTitle": "Quota limit",
@@ -2892,6 +2935,8 @@
       "modeQuotaReset": "🔄 Quota reset",
       "transportMode": "Wakeup method",
       "transportLanguageServer": "Language server",
+      "transportAcp": "ACP (CLI)",
+      "acpTokenLimit": "ACP uses the CLI’s output limit.",
       "transportClientless": "Clientless wakeup",
       "modelSelect": "Model selection",
       "modelHint": "For the same quota group, choose one model. Multiple models trigger in sequence.",
@@ -3006,6 +3051,23 @@
     "other_group": "Other Models"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "Waiting for the original conversation…",
+      "started": "A new turn started in the original conversation.",
+      "submitted": "Continuation submitted. A new turn has yet to be confirmed.",
+      "uncertain": "Delivery is uncertain. Continuation will not be sent again.",
+      "notReady": "The original conversation is not ready. You can retry.",
+      "missingThread": "Couldn't find the conversation to resume.",
+      "missingAnchor": "Couldn't confirm the original conversation or its last turn before the switch.",
+      "unavailableThread": "This instance couldn't open the original conversation.",
+      "busy": "The original conversation is already running.",
+      "approval": "The original conversation is waiting for approval or input.",
+      "changed": "A newer turn is present. Continuation was skipped.",
+      "rejected": "Codex rejected the continuation request.",
+      "deduplicated": "This continuation request was already handled.",
+      "unavailable": "Couldn't reach the original conversation or verify continuation.",
+      "retry": "Retry continuation"
+    },
     "subagentDefaults": {
       "title": "Subagent defaults",
       "description": "These values apply to new subagents. A value specified when spawning takes precedence. Leave a field empty to use the Codex default."
@@ -3039,9 +3101,6 @@
       "orSeparator": " or "
     },
     "overload": {
-      "setting": "Keep retrying at capacity",
-      "settingHint": "For the local Codex API service. Safely retryable requests wait for the model to recover. Applies to new requests.",
-      "retrying": "Model busy, retrying ({{count}})",
       "count": "At capacity: {{count}}",
       "countHint": "Counts upstream attempts, including automatic retries. History is kept for up to 7 days.",
       "history": "Capacity history",
@@ -3229,7 +3288,7 @@
         "inheritHint": "Official models keep their capability fields; custom models use a general capability template. Visible models can be added or removed.",
         "validation": {
           "required": "Keep at least one model.",
-          "modelId": "Model IDs may contain only letters, numbers, dots, hyphens, underscores, slashes, and colons.",
+          "modelId": "Model IDs may contain only letters, numbers, dots, hyphens, underscores, slashes, colons, @, and +.",
           "displayName": "Enter a display name of no more than 100 characters.",
           "duplicate": "Model IDs must be unique.",
           "reasoningEffort": "Invalid reasoning effort option.",
@@ -3514,7 +3573,10 @@
         "title": "Select Browser Login Mode",
         "warning": "Signing in without incognito mode may cause OpenAI to sign out previously logged-in accounts. Incognito mode is recommended.",
         "normal": "Non-Incognito Mode",
-        "incognito": "Incognito Mode"
+        "incognito": "Incognito Mode",
+        "unavailable": "No browser with private mode was found.",
+        "sessionInvalid": "The sign-in link expired. Refresh it and try again.",
+        "launchFailed": "Could not open the browser. Try again."
       }
     },
     "token": {
@@ -5521,6 +5583,8 @@
         "pricingStandard": "Standard",
         "pricingStandardLong": "Standard (long)",
         "pricingPriority": "Priority",
+        "pricingLongSpeed": "Fast and Ultrafast long-context rates",
+        "pricingLongSpeedHint": "USD per million tokens above the configured threshold. Leave a rate blank to use the calculated price.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "Standard (long) input",
         "pricingStandardLongCache": "Standard (long) cached input",
@@ -5613,7 +5677,11 @@
         "disableCooling": "Disable Cooldown",
         "saveOptions": "Save Options",
         "accountQuotaFloor": "Minimum remaining quota",
-        "accountQuotaFloorHint": "When the remaining quota in any included window reaches this value, the account stops taking new API service requests. Leave blank to disable.",
+        "accountQuotaFloorHint": "Each quota window has its own threshold. The member stops taking new requests when an active window reaches its threshold. Leave a field blank to turn off that reserve.",
+        "memberSpeed": "Member speed",
+        "memberSpeedInherit": "Inherit default",
+        "memberSpeedHint": "A selected speed overrides the client tier on the local OAuth route. Inherit keeps the current client and service defaults.",
+        "memberSpeedSaveFailed": "Could not save member speed.",
         "accountQuotaFloorInvalid": "Enter a whole percentage from 1 to 100.",
         "accountQuotaFloorSaveFailed": "Could not save the minimum remaining quota.",
         "immediateSseResponse": "Immediate SSE 200",
@@ -5720,6 +5788,7 @@
         "serviceTierValue": "Tier {{tier}}",
         "requestedTier": "Request: {{tier}}",
         "responseTier": "Reported: {{tier}}",
+        "billingTier": "Estimate tier: {{tier}}",
         "legacyTier": "Legacy: {{tier}}",
         "serviceTierHint": "The requested tier is the service_tier sent upstream, not confirmation of the actual processing tier. For Codex OAuth, a reported default does not confirm a downgrade from Fast. Auto means no specific tier was requested (the field was omitted or set to auto).",
         "legacyTierHint": "This old record mixes request and response tiers. Its source and actual processing tier are unknown.",
@@ -5851,19 +5920,9 @@
     },
     "batchDelete": {
       "title": "Codex batch delete",
-      "running": "Deleting",
-      "paused": "Paused",
-      "failed": "Partial failure",
-      "completed": "Delete complete",
       "preparing": "Preparing delete task...",
-      "retryFailed": "Retry failed",
-      "pause": "Pause",
-      "resume": "Resume",
-      "clear": "Clear",
-      "summary": "Processed {{completed}} / {{total}}, failed {{failed}}",
       "started": "Started deleting {{count}} Codex account(s)",
-      "pollFailed": "Failed to refresh batch delete progress: {{error}}",
-      "actionFailed": "Batch delete action failed: {{error}}"
+      "pollFailed": "Failed to refresh batch delete progress: {{error}}"
     },
     "filters": {
       "allPlans": "All plans ({{count}})",

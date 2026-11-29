@@ -7,7 +7,7 @@ import { useEscCloseTopmost } from "../hooks/useEscClose";
 import { useCodexTagGroupLayout } from "../hooks/useCodexTagGroupLayout";
 import { useModalFocusTrap } from "../hooks/useModalFocusTrap";
 import "./CodexAccountDialogs.css";
-import { Plus, RefreshCw, Upload, Trash2, X, Globe, Power, Copy, Check, Play, Pause, RotateCw, CircleAlert, Info, Rows3, LayoutGrid, List, Search, ArrowDownWideNarrow, ArrowUp, ArrowDown, GripVertical, Clock, Tag, Eye, EyeOff, BookOpen, FileText, ExternalLink, FolderOpen, FolderPlus, LogOut, Terminal, ChevronDown } from "lucide-react";
+import { Plus, RefreshCw, Upload, Trash2, X, Globe, Power, Copy, Check, Play, RotateCw, CircleAlert, Info, Rows3, LayoutGrid, List, Search, ArrowDownWideNarrow, ArrowUp, ArrowDown, GripVertical, Clock, Tag, Eye, EyeOff, BookOpen, FileText, ExternalLink, FolderOpen, FolderPlus, LogOut, Terminal, ChevronDown } from "lucide-react";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { TagEditModal } from "../components/TagEditModal";
 import { ExportJsonModal } from "../components/ExportJsonModal";
@@ -30,7 +30,8 @@ import type { CodexExportFormat } from "../utils/codexExportFormats";
 import type { CodexAccountsViewProps } from "./CodexAccountsView";
 import { CodexAddAccountDialog } from "./CodexAddAccountDialog";
 import { useCodexPelicanStore } from "../stores/useCodexPelicanStore";
-import { CodexRecycleBinModal } from "../components/CodexRecycleBinModal";
+import { AccountRecycleJob } from "../components/AccountRecycleJob";
+import { AccountRecycleBinModal } from "../components/AccountRecycleBinModal";
 import { emitAccountsChanged } from "../utils/accountSyncEvents";
 import { PELICAN_GROUPS_CHANGED } from "../components/codex/pelican/PelicanResults";
 import { filterCodexSavedProviders } from "./codexAccountsControllerModel";
@@ -394,7 +395,7 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
   useModalScrollLock(Boolean(quickSwitchAccountId || resetCreditConfirmAccount));
   return (
         <>
-          {recycleBinOpen && <CodexRecycleBinModal
+          {recycleBinOpen && <AccountRecycleBinModal
             onClose={() => setRecycleBinOpen(false)}
             maskAccountText={maskAccountText}
             onRestored={async () => {
@@ -859,91 +860,14 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
           ) : (
             <>
               {batchDeleteJob && (
-                <div className="codex-batch-delete-job">
-                  <div className="codex-batch-delete-job__head">
-                    <div>
-                      <strong>{t("common.recycleBin.move")}</strong>
-                      <span>
-                        {t("codex.batchDelete.summary", {
-                          completed: batchDeleteJob.completed,
-                          total: batchDeleteJob.total,
-                          failed: batchDeleteJob.failed,
-                        })}
-                      </span>
-                    </div>
-                    <span
-                      className={`codex-batch-delete-job__status ${batchDeleteJob.status}`}
-                    >
-                      {t(`codex.batchDelete.${batchDeleteJob.status}`)}
-                    </span>
-                  </div>
-                  <div className="codex-batch-delete-job__progress">
-                    <span
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round(
-                            (batchDeleteJob.completed /
-                              Math.max(1, batchDeleteJob.total)) *
-                              100,
-                          ),
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                  {batchDeleteJob.errors.length > 0 && (
-                    <div className="codex-batch-delete-job__errors">
-                      {batchDeleteJob.errors.slice(0, 5).map((item) => (
-                        <span key={`${item.accountId}-${item.error}`}>
-                          {item.accountId}: {item.error}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="codex-batch-delete-job__actions">
-                    {batchDeleteJob.status === "running" && (
-                      <button
-                        className="btn btn-secondary"
-                        onClick={handlePauseBatchDelete}
-                        disabled={batchDeleteBusy}
-                      >
-                        <Pause size={14} />
-                        <span>{t("codex.batchDelete.pause")}</span>
-                      </button>
-                    )}
-                    {batchDeleteJob.status === "paused" && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={handleResumeBatchDelete}
-                        disabled={batchDeleteBusy}
-                      >
-                        <Play size={14} />
-                        <span>{t("codex.batchDelete.resume")}</span>
-                      </button>
-                    )}
-                    {batchDeleteJob.status === "failed" &&
-                      batchDeleteJob.failed > 0 && (
-                        <button
-                          className="btn btn-secondary"
-                          onClick={handleRetryFailedBatchDelete}
-                          disabled={batchDeleteBusy}
-                        >
-                          <RotateCw size={14} />
-                          <span>{t("codex.batchDelete.retryFailed")}</span>
-                        </button>
-                      )}
-                    {batchDeleteJob.status !== "running" && (
-                      <button
-                        className="btn btn-secondary"
-                        onClick={handleClearBatchDelete}
-                        disabled={batchDeleteBusy}
-                      >
-                        <X size={14} />
-                        <span>{t("codex.batchDelete.clear")}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
+                <AccountRecycleJob
+                  batchDeleteJob={batchDeleteJob}
+                  batchDeleteBusy={batchDeleteBusy}
+                  handlePauseBatchDelete={handlePauseBatchDelete}
+                  handleResumeBatchDelete={handleResumeBatchDelete}
+                  handleRetryFailedBatchDelete={handleRetryFailedBatchDelete}
+                  handleClearBatchDelete={handleClearBatchDelete}
+                />
               )}
               {batchImportSessionId &&
                 !batchImportOpen &&

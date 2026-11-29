@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "Bağımsız ACP / IDE eklentisini eşitle",
+    "standaloneAcpReconnect": "Yeni oturumlarda bu hesabı kullanmak için bağımsız ACP'yi yeniden bağlayın.",
+    "standaloneAcpFailed": "Hesap değişti ancak ACP eşitlenemedi. {{error}}",
+    "standaloneAcpReauthorize": "Gerekli ACP izinleriyle bu Google hesabını yeniden yetkilendirin.",
+    "standaloneAcpAccountChanged": "Etkin hesap değişti. Eşitlenecek hesabı yeniden seçin.",
+    "standaloneAcpRelativeHome": "GEMINI_HOME için mutlak bir yol ayarlayın.",
     "desktopLanguage": "Masaüstü arayüz dili",
     "desktopLanguageEnglish": "İngilizce",
     "desktopLayout": "Arayüz düzeni",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "Varsayılan",
     "desktopPermissionAuto": "Otomatik",
     "desktopPermissionTurbo": "Tam otomatik",
+    "desktopQuotaCapsule": "Kota göstergesi",
+    "restoreDesktopDefaults": "İstemci varsayılanlarını geri yükle",
     "desktopSettingsHint": "Düzen ve yerel izinler, Antigravity Cockpit Tools üzerinden başlatıldığında uygulanır.",
     "desktopLanguageChinese": "Basitleştirilmiş Çince",
     "initializeTitle": "Antigravity IDE henüz başlatılmadı",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "{{target}} hedefine bu büyük isteği ({{size}}) gönderirken yanıt alınmadan zaman aşımı oluştu. Büyük geçmiş veya görseller yükleme ya da upstream süresini aşmış olabilir; sohbeti sıkıştırın veya yeni bir sohbet başlatıp tekrar deneyin."
     },
     "codexUsage": {
+      "fiveHourRemaining": "5 saatlik kalan kota",
+      "weeklyRemaining": "Haftalık kalan kota",
+      "sonnetWeeklyRemaining": "Sonnet haftalık kalan kotası",
+      "updatedAt": "Güncellendi: {{time}}",
+      "justNow": "Az önce",
+      "resetsSoon": "Yakında sıfırlanır",
+      "apiServiceStopped": "Codex API hizmeti durdu",
+      "apiServiceSyncPending": "Codex API hizmetinin eşitlenmesi bekleniyor",
       "responseSpeed": "Yanıt hızı",
       "overallSpeedWithThinking": "Düşünme dahil hız",
       "streamingSpeed": "Akış hızı",
@@ -388,6 +404,18 @@
     "to": "ile",
     "dragSortHint": "Sıralamayı değiştirmek için soldaki tutamacı sürükleyin. Bıraktığınızda otomatik kaydedilir.",
     "dragSortFilteredHint": "Sıralamayı değiştirmek için aramayı temizleyin.",
+    "recycleJob": {
+      "running": "Siliniyor",
+      "paused": "Duraklatıldı",
+      "failed": "Kısmi hata",
+      "completed": "Silme tamamlandı",
+      "retryFailed": "Hatalıları dene",
+      "pause": "Duraklat",
+      "resume": "Sürdür",
+      "clear": "Temizle",
+      "summary": "{{completed}} / {{total}} işlendi, {{failed}} hata",
+      "actionFailed": "Toplu silme işlemi başarısız: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "Çöp kutusu okuma zaman aşımına uğradı. Yenileyip tekrar deneyin.",
       "refreshFailed": "Hesap geri yüklendi ancak liste yenilenemedi. Hesap listesini yeniden yükleyin.",
@@ -1453,6 +1481,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "Bu cihazdaki CodeBuddy hesapları arasında yerel oturumları ve geri yükleme durumunu birleştirir. Oturum içeriği yalnızca yerel olarak okunup yazılır ve yüklenmez.",
       "workbuddyShareSessionsOnSwitch": "Geçişte yerel oturumları paylaş",
       "workbuddyShareSessionsOnSwitchDesc": "Bu cihazdaki WorkBuddy hesapları arasında yerel oturumları ve geri yükleme durumunu birleştirir. Oturum içeriği yalnızca yerel olarak okunup yazılır ve yüklenmez.",
+      "workbuddyAiSettingsTitle": "WorkBuddy AI Ayarları",
+      "workbuddyAiShareSessionsOnSwitch": "Hesap değiştirirken yerel sohbetleri paylaş",
+      "workbuddyAiShareSessionsOnSwitchDesc": "Bu cihazdaki WorkBuddy AI sohbet veritabanını ve sabitlenen sohbetleri günceller. Sohbet içerikleri yüklenmez.",
       "codebuddyAppPath": "CodeBuddy Başlatma Yolu",
       "codebuddyAppPathDesc": "Varsayılan yol için boş bırakın",
       "codebuddyAppPathPlaceholder": "Varsayılan yol",
@@ -1643,7 +1674,7 @@
       "codexPreserveExternalBridgeDesc": "OAuth hesabı değiştirirken yerel kayıtlarla doğrulanan Codex Web GPT köprüsünü korur. Varsayılan olarak kapalıdır.",
       "codexEnhancements": {
         "quotaCompat": "Karma mod kota uyumu",
-        "quotaCompatDesc": "API hizmeti örnekleri istemci görünümü ve yerel kontroller için kullanılabilir kota gösterir. Sağlayıcıdaki gerçek kullanım ve görsel sınırları değişmez. Bu anahtar yalnızca diğer OAuth ve harici API birleşimleri için geçerlidir.",
+        "quotaCompatDesc": "API hizmetinde ve Cockpit ile geçiş yapılan OAuth bağlantılı API anahtarı örneklerinde metin gönderilebilir. Sağlayıcı ve görsel sınırları geçerliliğini korur. Bu anahtar, OAuth ile harici API'nin elle yapılandırıldığı kurulumlar için geçerlidir.",
         "configFailed": "Ayarlar okunamadı veya kaydedilemedi: {{error}}",
         "nativePredictions": "Yerel sonraki adım tahminleri (Tab)",
         "nativePredictionsDesc": "Varsayılan olarak açıktır. Öneriler mevcut konuşmanın API sağlayıcısını ve modelini kullanır ve API kullanımını artırır. Bu ayarı değiştirdikten sonra ilgili Codex örneklerini yeniden başlatın ve Cockpit Tools’u çalışır durumda tutun."
@@ -1781,6 +1812,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "Diğer"
@@ -2048,6 +2080,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "Silinen hesaplar yerel olarak saklanır ve geri yüklenebilir veya dışa aktarılabilir. Geri yükleme, etkin hesabı değiştirmez veya istemciyi otomatik olarak başlatmaz.",
+    "autoSwitch": {
+      "notificationTitle": "Antigravity hesabı otomatik değiştirildi",
+      "notificationBody": "{{from}} (kalan {{fromQuota}}) hesabından {{to}} (kalan {{toQuota}}) hesabına otomatik geçildi. Açık sohbetler önceki hesaba bağlı kalır. Değişikliğin uygulanması için yeni bir sohbet başlatın veya uygulamayı yeniden başlatın."
+    },
     "title": "Hesap Yönetimi",
     "subtitle": "Antigravity IDE hesap listenizi yönetin.",
     "total": "{{count}} hesap",
@@ -2536,6 +2573,12 @@
     "historyClear": "Geçmişi temizle",
     "historyPromptLabel": "İstem: {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "ACP için Antigravity CLI’ı yükleyin veya güncelleyin.",
+      "acpAuthRequired": "Bu Antigravity hesabını ACP için yeniden yetkilendirin.",
+      "acpTimeout": "ACP uyandırma isteği zaman aşımına uğradı.",
+      "acpInteractive": "ACP, uyandırma sırasında araç veya kullanıcı girdisi istedi.",
+      "acpProcessFailed": "Antigravity CLI, ACP isteğini tamamlayamadı.",
+      "acpModelUnavailable": "Model ACP üzerinden kullanılamıyor: {{model}}.",
       "officialLanguageServerUnavailable": "Uyandırma için gereken dil sunucusu bulunamadı. Antigravity masaüstü uygulamasını veya dil sunucusu içeren bir IDE sürümünü yükleyin. Kontrol edilen klasörler: {{path}}.",
       "verificationRequiredTitle": "Doğrulama gerekli",
       "quotaTitle": "Kota sınırı",
@@ -2647,6 +2690,8 @@
       "modeQuotaReset": "🔄 Kota sıfırlama",
       "transportMode": "Uyandırma yöntemi",
       "transportLanguageServer": "Dil sunucusu",
+      "transportAcp": "CLI ile ACP",
+      "acpTokenLimit": "ACP, CLI çıktı sınırını kullanır.",
       "transportClientless": "İstemcisiz uyandırma",
       "modelSelect": "Model seçimi",
       "modelHint": "Aynı kota grubu için tek bir model seçin. Birden fazla model sırayla tetiklenir.",
@@ -2761,6 +2806,23 @@
     "other_group": "Diğer modeller"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "Önceki sohbet bekleniyor…",
+      "started": "Önceki sohbette yeni bir tur başladı.",
+      "submitted": "İstek gönderildi. Yeni turun başladığı henüz doğrulanmadı.",
+      "uncertain": "İsteğin ulaştığı doğrulanamadı. Yeniden gönderilmeyecek.",
+      "notReady": "Önceki sohbet hazır değil. Yeniden deneyebilirsiniz.",
+      "missingThread": "Devam ettirilecek sohbet bulunamadı.",
+      "missingAnchor": "Hesap değişiminden önceki sohbet veya son tur doğrulanamadı.",
+      "unavailableThread": "Bu örnek önceki sohbeti açamadı.",
+      "busy": "Önceki sohbette zaten bir görev çalışıyor.",
+      "approval": "Önceki sohbet onay veya girdi bekliyor.",
+      "changed": "Daha yeni bir tur var. Devam işlemi atlandı.",
+      "rejected": "Codex devam isteğini reddetti.",
+      "deduplicated": "Bu istek zaten işlendi.",
+      "unavailable": "Önceki sohbete ulaşılamadı veya devam işlemi doğrulanamadı.",
+      "retry": "Devam etmeyi yeniden dene"
+    },
     "subagentDefaults": {
       "title": "Alt ajan varsayılanları",
       "description": "Bu değerler yeni alt ajanlara uygulanır. Başlatırken belirtilen değerler önceliklidir. Codex varsayılanı için alanı boş bırakın."
@@ -2794,9 +2856,6 @@
       "orSeparator": " veya "
     },
     "overload": {
-      "setting": "Yoğunlukta yeniden dene",
-      "settingHint": "Yerel Codex API hizmetindeki yeni istekler içindir. Güvenle yinelenebilen istekler modelin yeniden kullanılabilir olmasını bekler.",
-      "retrying": "Model meşgul, yeniden deneniyor ({{count}})",
       "count": "Yoğunluk: {{count}}",
       "countHint": "Otomatik denemeler dahil sağlayıcıya yapılan denemeleri sayar. Geçmiş en fazla 7 gün saklanır.",
       "history": "Yoğunluk geçmişi",
@@ -2984,7 +3043,7 @@
         "inheritHint": "Resmi modeller yetenek alanlarını korur; özel modeller genel bir şablon kullanır. Görünür modeller eklenebilir veya silinebilir.",
         "validation": {
           "required": "En az bir model bırakın.",
-          "modelId": "Model kimlikleri yalnızca harf, sayı, nokta, kısa çizgi, alt çizgi, eğik çizgi ve iki nokta içerebilir.",
+          "modelId": "Model kimlikleri yalnızca harf, sayı, nokta, kısa çizgi, alt çizgi, eğik çizgi, iki nokta, @ ve + içerebilir.",
           "displayName": "En fazla 100 karakterlik bir görünen ad girin.",
           "duplicate": "Model kimlikleri benzersiz olmalıdır.",
           "reasoningEffort": "Geçersiz akıl yürütme seçeneği.",
@@ -3201,7 +3260,10 @@
         "title": "Tarayıcı Giriş Modunu Seçin",
         "warning": "Gizli mod olmadan giriş yapmak, OpenAI'nin daha önce giriş yapılmış hesapların oturumunu kapatmasına neden olabilir. Gizli mod önerilir.",
         "normal": "Normal Mod",
-        "incognito": "Gizli Mod"
+        "incognito": "Gizli Mod",
+        "unavailable": "Gizli modu destekleyen tarayıcı bulunamadı.",
+        "sessionInvalid": "Oturum açma bağlantısının süresi doldu. Yenileyip tekrar deneyin.",
+        "launchFailed": "Tarayıcı açılamadı. Tekrar deneyin."
       }
     },
     "token": {
@@ -5227,6 +5289,8 @@
         "pricingStandard": "Standart",
         "pricingStandardLong": "Standart (uzun)",
         "pricingPriority": "Öncelik",
+        "pricingLongSpeed": "Fast ve Ultrafast uzun bağlam fiyatları",
+        "pricingLongSpeedHint": "Ayarlanan eşiğin üzerindeki her bir milyon belirteç için ABD doları. Hesaplanan fiyatı kullanmak için boş bırakın.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "Standart (uzun) girdi",
         "pricingStandardLongCache": "Standart (uzun) önbellek girdi",
@@ -5319,7 +5383,11 @@
         "disableCooling": "Cooldown kapat",
         "saveOptions": "Seçenekleri kaydet",
         "accountQuotaFloor": "Kalan kota alt sınırı",
-        "accountQuotaFloorHint": "Herhangi bir dönemin kalan kotası bu değere ulaştığında hesap yeni istek almaz. Devre dışı bırakmak için boş bırakın.",
+        "accountQuotaFloorHint": "Her kota penceresinin ayrı eşiği vardır. Etkin bir pencere eşiğine ulaştığında hesap yeni istek almaz. O pencerenin rezervini kapatmak için alanı boş bırakın.",
+        "memberSpeed": "Hesap hızı",
+        "memberSpeedInherit": "Varsayılanı devral",
+        "memberSpeedHint": "Yerel OAuth rotasında seçilen hız istemci düzeyinin önüne geçer. Devralma, mevcut istemci ve hizmet kurallarını korur.",
+        "memberSpeedSaveFailed": "Hesap hızı kaydedilemedi.",
         "accountQuotaFloorInvalid": "1 ile 100 arasında tam sayı bir yüzde girin.",
         "accountQuotaFloorSaveFailed": "Kalan kota alt sınırı kaydedilemedi.",
         "immediateSseResponse": "Anında SSE 200",
@@ -5373,6 +5441,7 @@
         "serviceTierValue": "Katman {{tier}}",
         "requestedTier": "İstek: {{tier}}",
         "responseTier": "Yanıt: {{tier}}",
+        "billingTier": "Tahmin düzeyi: {{tier}}",
         "legacyTier": "Eski: {{tier}}",
         "serviceTierHint": "İstenen düzey, üst sunucuya gönderilen service_tier değeridir; gerçek işleme düzeyini doğrulamaz. Codex OAuth için default yanıtı, hızlı modun düşürüldüğünü kanıtlamaz. Otomatik, belirli bir düzeyin istenmediği anlamına gelir (alan atlanmış veya auto olarak ayarlanmış).",
         "legacyTierHint": "Bu eski kayıt istek ve yanıt düzeylerini birleştirir. Kaynakları ve gerçek işleme düzeyi bilinmiyor.",
@@ -5606,19 +5675,9 @@
     },
     "batchDelete": {
       "title": "Codex toplu silme",
-      "running": "Siliniyor",
-      "paused": "Duraklatıldı",
-      "failed": "Kısmi hata",
-      "completed": "Silme tamamlandı",
       "preparing": "Silme görevi hazırlanıyor...",
-      "retryFailed": "Hatalıları dene",
-      "pause": "Duraklat",
-      "resume": "Sürdür",
-      "clear": "Temizle",
-      "summary": "{{completed}} / {{total}} işlendi, {{failed}} hata",
       "started": "{{count}} Codex hesabı için silme başlatıldı",
-      "pollFailed": "Toplu silme ilerlemesi yenilenemedi: {{error}}",
-      "actionFailed": "Toplu silme işlemi başarısız: {{error}}"
+      "pollFailed": "Toplu silme ilerlemesi yenilenemedi: {{error}}"
     },
     "filters": {
       "allPlans": "Tüm planlar ({{count}})",

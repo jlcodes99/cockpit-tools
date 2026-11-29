@@ -60,12 +60,47 @@ async fn refresh_managed_account_locked(
             Ok(account)
         }
         Err(err) => {
-            if is_reauth_required_refresh_error(&err) {
+            let error_code = err
+                .split_once("error_code=")
+                .map(|(_, code)| code.split([',', ' ']).next().unwrap_or_default());
+            if error_code.is_some_and(is_reauth_required_refresh_error)
+                || matches!(
+                    error_code,
+                    Some(
+                        "refresh_token_expired"
+                            | "invalid_client"
+                            | "invalid_refresh_token"
+                            | "token_revoked"
+                    )
+                )
+            {
                 let reason = format!("Codex refresh_token 已失效，请重新登录: {}", err);
                 let _ = mark_account_requires_reauth(&mut account, &reason);
                 return Err(reason);
             }
-            Err(format!("Token 已过期且刷新失败: {}", err))
+            let transient_http = err.split_once("status=").is_some_and(|(_, status)| {
+                status
+                    .split_whitespace()
+                    .next()
+                    .and_then(|code| code.trim_end_matches(',').parse::<u16>().ok())
+                    .is_some_and(|code| matches!(code, 408 | 429 | 500..=599))
+            });
+            if !force
+                && !account.requires_reauth
+                && (transient_http
+                    || err.starts_with("Token 刷新请求失败:")
+                    || err.starts_with("读取响应失败: error decoding response body"))
+                && decode_jwt_payload_value(account.tokens.access_token.trim())
+                    .and_then(|payload| payload.get("exp")?.as_i64())
+                    .is_some_and(|exp| exp > chrono::Utc::now().timestamp() + 30)
+            {
+                logger::log_warn(&format!(
+                    "Codex 提前续期暂时失败，继续使用仍有效的 access_token: account_id={}, reason={}",
+                    account.id, reason
+                ));
+                return Ok(account);
+            }
+            Err(err)
         }
     }
 }

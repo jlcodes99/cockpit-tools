@@ -48,3 +48,32 @@
 .antigravity-launch-initialization strong {
   font-weight: 600;
 }
+
+.antigravity-launch-acp-option {
+  min-width: 0;
+  margin-top: 12px;
+}
+
+.antigravity-launch-acp-option label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.antigravity-launch-acp-option input {
+  accent-color: var(--primary);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.antigravity-launch-acp-option input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.antigravity-launch-acp-option input:disabled {
+  cursor: not-allowed;
+}

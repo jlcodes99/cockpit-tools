@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -18,6 +18,12 @@ use crate::modules::quota::{summary_bucket_family, SummaryBucketFamily};
 #[path = "account_auto_switch_groups.rs"]
 mod account_auto_switch_groups;
 use account_auto_switch_groups::AutoSwitchGroups;
+
+#[path = "antigravity_auto_switch_notify.rs"]
+mod antigravity_auto_switch_notify;
+
+#[path = "antigravity_account_recycle_bin.rs"]
+pub(crate) mod recycle_bin;
 
 // The desktop and IDE entry points share the current-account index and may
 // target the same legacy client database.
@@ -52,6 +58,7 @@ static LIST_ACCOUNTS_CACHE: std::sync::LazyLock<Mutex<Option<ListAccountsCacheEn
     std::sync::LazyLock::new(|| Mutex::new(None));
 static LIST_ACCOUNTS_LOAD_LOCK: std::sync::LazyLock<Mutex<()>> =
     std::sync::LazyLock::new(|| Mutex::new(()));
+static LIST_ACCOUNTS_CACHE_VERSION: AtomicU64 = AtomicU64::new(0);
 
 const QUOTA_ALERT_COOLDOWN_SECONDS: i64 = 300;
 const LIST_ACCOUNTS_CACHE_TTL_MS: u64 = 800;
@@ -66,6 +73,7 @@ struct ListAccountsCacheEntry {
 
 fn invalidate_list_accounts_cache() {
     if let Ok(mut cache) = LIST_ACCOUNTS_CACHE.lock() {
+        LIST_ACCOUNTS_CACHE_VERSION.fetch_add(1, Ordering::Relaxed);
         *cache = None;
     }
 }
@@ -86,12 +94,14 @@ fn read_list_accounts_cache() -> Option<Vec<Account>> {
     Some(entry.accounts.clone())
 }
 
-fn write_list_accounts_cache(accounts: &[Account]) {
+fn write_list_accounts_cache(accounts: &[Account], version: u64) {
     if let Ok(mut cache) = LIST_ACCOUNTS_CACHE.lock() {
-        *cache = Some(ListAccountsCacheEntry {
-            cached_at: Instant::now(),
-            accounts: accounts.to_vec(),
-        });
+        if LIST_ACCOUNTS_CACHE_VERSION.load(Ordering::Relaxed) == version {
+            *cache = Some(ListAccountsCacheEntry {
+                cached_at: Instant::now(),
+                accounts: accounts.to_vec(),
+            });
+        }
     }
 }
 
@@ -437,8 +447,29 @@ pub fn save_account(account: &Account) -> Result<(), String> {
     let accounts_dir = get_accounts_dir()?;
     let account_path = accounts_dir.join(format!("{}.json", account.id));
 
-    crate::modules::secure_account_storage::write_account_preserving_switch_time(
-        &account_path, "antigravity", account)?;
+    modules::secure_account_storage::write_account_with_switch_time_check(
+        &account_path,
+        "antigravity",
+        account,
+        |current| {
+            let current = current.ok_or_else(|| format!("账号不存在: {}", account.id))?;
+            if current.get("storage_generation").and_then(serde_json::Value::as_str)
+                != account.storage_generation.as_deref()
+            {
+                return Err(QUOTA_REFRESH_ACCOUNT_REIMPORTED.to_string());
+            }
+            Ok(())
+        },
+    )?;
+    invalidate_list_accounts_cache();
+    Ok(())
+}
+
+fn save_new_account(account: &Account) -> Result<(), String> {
+    let path = get_accounts_dir()?.join(format!("{}.json", account.id));
+    modules::secure_account_storage::write_account_preserving_switch_time(
+        &path, "antigravity", account,
+    )?;
     invalidate_list_accounts_cache();
     Ok(())
 }
@@ -560,6 +591,7 @@ pub fn list_accounts() -> Result<Vec<Account>, String> {
     }
 
     modules::logger::log_info("开始列出账号...");
+    let version = LIST_ACCOUNTS_CACHE_VERSION.load(Ordering::Relaxed);
     let index = load_account_index()?;
     let mut accounts = Vec::new();
 
@@ -582,7 +614,7 @@ pub fn list_accounts() -> Result<Vec<Account>, String> {
         ));
     }
 
-    write_list_accounts_cache(&accounts);
+    write_list_accounts_cache(&accounts, version);
     Ok(accounts)
 }
 
@@ -726,6 +758,7 @@ pub(super) fn create_pending_oauth_account_with_tags(
         .map(|item| load_account_if_present(&item.id))
         .transpose()?
         .flatten();
+    let is_new = loaded.is_none();
     let mut account = match loaded {
         Some(mut account) => {
             account.email = email.clone();
@@ -752,7 +785,11 @@ pub(super) fn create_pending_oauth_account_with_tags(
     }
     account.update_last_used();
 
-    save_account(&account)?;
+    if is_new {
+        save_new_account(&account)?;
+    } else {
+        save_account(&account)?;
+    }
     if let Some(item) = index.accounts.iter_mut().find(|item| item.id == account.id) {
         item.email = account.email.clone();
         item.name = account.name.clone();
@@ -797,10 +834,12 @@ pub fn upsert_account(
 
     // Existing IDs are referenced by instances, wakeup tasks and groups. Reimport
     // updates credentials in place; deterministic IDs apply only to new accounts.
+    let mut is_new = false;
     let mut account = if let Some(account_id) = existing_account_id {
         let mut account = match load_account_if_present(&account_id)? {
             Some(account) => account,
             None => {
+                is_new = true;
                 let mut account = Account::new(account_id.clone(), email.clone(), token.clone());
                 if let Some(item) = index.accounts.iter().find(|item| item.id == account_id) {
                     account.name = item.name.clone();
@@ -836,13 +875,18 @@ pub fn upsert_account(
         account.update_last_used();
         account
     } else {
+        is_new = true;
         Account::new(build_account_storage_id(&email), email.clone(), token)
     };
     account.pending_oauth = false;
     if name.is_some() {
         account.name = name;
     }
-    save_account(&account)?;
+    if is_new {
+        save_new_account(&account)?;
+    } else {
+        save_account(&account)?;
+    }
     if let Some(summary) = index.accounts.iter_mut().find(|item| item.id == account.id) {
         summary.email = account.email.clone();
         summary.name = account.name.clone();
@@ -863,74 +907,21 @@ pub fn upsert_account(
     Ok(account)
 }
 
-/// 删除账号
+/// 删除账号，先将账号详情移入回收站。
 pub fn delete_account(account_id: &str) -> Result<(), String> {
-    let _lock = lock_account_index()?;
-    let mut index = load_account_index_locked()?;
-
-    let original_len = index.accounts.len();
-    index.accounts.retain(|s| s.id != account_id);
-
-    if index.accounts.len() == original_len {
-        return Err(format!("找不到账号 ID: {}", account_id));
-    }
-
-    if index.current_account_id.as_deref() == Some(account_id) {
-        index.current_account_id = None;
-    }
-
-    save_account_index_locked(&index)?;
-    modules::antigravity_proxy::account_deleted(account_id)?;
-
-    let accounts_dir = get_accounts_dir()?;
-    let account_path = accounts_dir.join(format!("{}.json", account_id));
-
-    if account_path.exists() {
-        crate::modules::atomic_write::remove_file_locked(&account_path)
-            .map_err(|e| format!("删除账号文件失败: {}", e))?;
-    }
-
-    Ok(())
+    recycle_bin::move_account(account_id, true)
 }
 
-/// 批量删除账号
+/// 批量移入回收站；每条记录独立提交，避免长时间占用账号索引。
 pub fn delete_accounts(account_ids: &[String]) -> Result<(), String> {
-    let _lock = lock_account_index()?;
-    let mut index = load_account_index_locked()?;
-
+    let mut first_error = None;
     for account_id in account_ids {
-        index.accounts.retain(|s| &s.id != account_id);
-
-        if index.current_account_id.as_deref() == Some(account_id) {
-            index.current_account_id = None;
-        }
-
-
-    }
-
-    save_account_index_locked(&index)?;
-    let accounts_dir = get_accounts_dir()?;
-    let mut cleanup_error = None;
-    for account_id in account_ids {
-        if let Err(error) = modules::antigravity_proxy::account_deleted(account_id) {
-            cleanup_error.get_or_insert(error);
-        }
-        let path = accounts_dir.join(format!("{account_id}.json"));
-        if let Err(error) = remove_deleted_account_file(&path) {
-            cleanup_error.get_or_insert(error);
+        if let Err(error) = recycle_bin::move_account(account_id, false) {
+            first_error.get_or_insert(error);
         }
     }
-    match cleanup_error {
-        Some(error) => Err(format!("账号索引已更新，清理账号文件失败: {error}")),
-        None => Ok(()),
-    }
+    first_error.map_or(Ok(()), Err)
 }
-
-fn remove_deleted_account_file(path: &std::path::Path) -> Result<(), String> {
-    crate::modules::atomic_write::remove_file_locked(path).map(|_| ())
-}
-
-
 
 /// 重新排序账号列表
 pub fn reorder_accounts(account_ids: &[String]) -> Result<(), String> {
@@ -1031,7 +1022,9 @@ const QUOTA_REFRESH_ACCOUNT_REIMPORTED: &str = "刷新期间账号已重新导�
 pub fn update_account_quota(queried: &Account, quota: QuotaData) -> Result<(), String> {
     let _lock = lock_account_index()?;
     let account = load_account(&queried.id)?;
-    if account.created_at != queried.created_at {
+    if account.created_at != queried.created_at
+        || account.storage_generation != queried.storage_generation
+    {
         return Err(QUOTA_REFRESH_ACCOUNT_REIMPORTED.to_string());
     }
     save_account_quota(account, quota)
@@ -1107,6 +1100,7 @@ fn save_quota_after_wakeup(queried: &Account, quota: QuotaData) -> Result<(), St
     let _lock = lock_account_index()?;
     let latest = load_account(&queried.id)?;
     if latest.created_at != queried.created_at
+        || latest.storage_generation != queried.storage_generation
         || !same_oauth_credentials(&latest.token, &queried.token)
         || latest.token.project_id != queried.token.project_id
         || latest.quota.as_ref().is_some_and(|stored| stored.last_updated > quota.last_updated)
@@ -1154,7 +1148,7 @@ mod quota_refresh_cache_tests {
             "cached-tier@example.invalid".into(),
             TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
         );
-        save_account(&account).unwrap();
+        save_new_account(&account).unwrap();
 
         for (tier, expected, percentage) in [
             (Some("UNKNOWN"), None, 75),
@@ -1197,7 +1191,7 @@ mod quota_refresh_cache_tests {
             "fixture@example.invalid".into(),
             TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
         );
-        save_account(&account).unwrap();
+        save_new_account(&account).unwrap();
         let snapshot = |last_updated, reset: &str| {
             let mut quota = QuotaData::new();
             quota.last_updated = last_updated;
@@ -1247,6 +1241,7 @@ mod quota_refresh_cache_tests {
         previous.quota_summary_updated_at = Some(previous.last_updated);
         previous.add_model("gemini-weekly".into(), None, 46, String::new());
         account.update_quota(previous);
+        save_new_account(&account).unwrap();
 
         let mut failed = QuotaData::new();
         failed.quota_summary_stale = true;
@@ -2281,8 +2276,8 @@ where
         return Ok(None);
     };
 
-    let mut candidates: Vec<Account> = accounts
-        .into_iter()
+    let mut candidates: Vec<&Account> = accounts
+        .iter()
         .filter(|a| monitored_account_ids.contains(&a.id))
         .filter(|a| {
             can_be_auto_switch_candidate(
@@ -2311,7 +2306,7 @@ where
 
     let reason_snapshot = build_auto_switch_reason(&trigger_context, candidates.len());
 
-    candidates.sort_by(compare_auto_switch_candidates);
+    candidates.sort_by(|a, b| compare_auto_switch_candidates(a, b));
 
     let target = &candidates[0];
     modules::logger::log_info(&format!(
@@ -2329,6 +2324,13 @@ where
 
     let switched = switch(target.id.clone(), reason_snapshot).await?;
     modules::websocket::broadcast_data_changed("auto_switch");
+    antigravity_auto_switch_notify::dispatch(
+        &cfg.language,
+        current,
+        &switched,
+        &monitored_groups,
+        &trigger_context,
+    );
     Ok(Some(switched))
 }
 
@@ -2535,7 +2537,9 @@ fn merge_quota_refresh_state_blocking(
 
     let _lock = lock_account_index().map_err(AppError::Account)?;
     let mut latest = load_account(&account.id).map_err(AppError::Account)?;
-    if latest.created_at != account.created_at {
+    if latest.created_at != account.created_at
+        || latest.storage_generation != account.storage_generation
+    {
         return Err(AppError::Account(QUOTA_REFRESH_ACCOUNT_REIMPORTED.to_string()));
     }
     if !same_oauth_credentials(&latest.token, expected_token) {
@@ -3246,6 +3250,9 @@ pub async fn prepare_account_for_injection(account_id: &str) -> Result<Account, 
     tokio::task::spawn_blocking(move || {
         let _lock = lock_account_index()?;
         let mut latest = load_account(&account_id)?;
+        if latest.storage_generation != account.storage_generation {
+            return Err(QUOTA_REFRESH_ACCOUNT_REIMPORTED.to_string());
+        }
         if token_changed && same_oauth_credentials(&latest.token, &original_token) {
             if refreshed {
                 latest.token.access_token = account.token.access_token;
@@ -3360,7 +3367,7 @@ mod note_tests {
         account.phone_number = Some("13800000000".to_string());
         account.mail_url = Some("https://mail.example.test/inbox".to_string());
         account.aux_email = Some("backup@example.test".to_string());
-        save_account(&account).expect("save encrypted account");
+        save_new_account(&account).expect("save encrypted account");
 
         let account_path = get_accounts_dir()
             .expect("account dir")

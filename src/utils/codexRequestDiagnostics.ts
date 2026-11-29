@@ -2,8 +2,10 @@ import type { CodexAuthorizationFallbackTrace, CodexLocalAccessRequestDetail, Co
 
 /** Only explicit gateway evidence establishes an adaptation, not response tier or route. */
 export function recordedServiceTierAdaptation(value?: CodexServiceTierAdaptation | null): CodexServiceTierAdaptation | null {
-  return value?.reason === 'official_default_only' && value.sentTier === 'default'
-    && Boolean(value.requestedTier?.trim()) ? value : null;
+  if (!value?.requestedTier?.trim()) return null;
+  if (value.reason === 'official_default_only') return value.sentTier === 'default' ? value : null;
+  return (value.reason === 'member_speed' || value.reason === 'gateway_default')
+    && ['default', 'priority', 'ultrafast'].includes(value.sentTier) ? value : null;
 }
 
 /** Display recorded provenance only, never guess a fallback from the final local route. */

@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "Sinkronkan ACP mandiri / plugin IDE",
+    "standaloneAcpReconnect": "Sambungkan kembali ACP mandiri untuk memakai akun ini pada sesi baru.",
+    "standaloneAcpFailed": "Akun sudah beralih, tetapi sinkronisasi ACP gagal. {{error}}",
+    "standaloneAcpReauthorize": "Otorisasi ulang akun Google ini dengan izin yang dibutuhkan ACP.",
+    "standaloneAcpAccountChanged": "Akun aktif berubah. Pilih lagi akun yang ingin disinkronkan.",
+    "standaloneAcpRelativeHome": "Atur GEMINI_HOME ke jalur absolut.",
     "desktopLanguage": "Bahasa antarmuka desktop",
     "desktopLanguageEnglish": "Inggris",
     "desktopLayout": "Tata letak",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "Bawaan",
     "desktopPermissionAuto": "Otomatis",
     "desktopPermissionTurbo": "Otomatis penuh",
+    "desktopQuotaCapsule": "Indikator kuota",
+    "restoreDesktopDefaults": "Pulihkan setelan bawaan klien",
     "desktopSettingsHint": "Tata letak dan izin lokal berlaku saat Antigravity dijalankan dari Cockpit Tools.",
     "desktopLanguageChinese": "Tionghoa Sederhana",
     "initializeTitle": "Antigravity IDE perlu diinisialisasi",
@@ -299,6 +307,14 @@
       "directLargeRequestTimeout": "Mengirim permintaan besar ({{size}}) ke {{target}} kehabisan waktu sebelum menerima respons. Riwayat atau gambar yang terlalu besar mungkin melebihi batas unggah atau upstream; padatkan percakapan atau mulai yang baru lalu coba lagi."
     },
     "codexUsage": {
+      "fiveHourRemaining": "Sisa kuota 5 jam",
+      "weeklyRemaining": "Sisa kuota mingguan",
+      "sonnetWeeklyRemaining": "Sisa kuota mingguan Sonnet",
+      "updatedAt": "Diperbarui {{time}}",
+      "justNow": "Baru saja",
+      "resetsSoon": "Segera direset",
+      "apiServiceStopped": "Layanan API Codex berhenti",
+      "apiServiceSyncPending": "Menunggu sinkronisasi layanan API Codex",
       "responseSpeed": "Kecepatan respons",
       "overallSpeedWithThinking": "Kecepatan dengan penalaran",
       "streamingSpeed": "Kecepatan streaming",
@@ -388,6 +404,18 @@
     "to": "sampai",
     "dragSortHint": "Seret pegangan kiri untuk mengubah urutan. Perubahan otomatis disimpan saat dilepas.",
     "dragSortFilteredHint": "Hapus pencarian untuk mengubah urutan.",
+    "recycleJob": {
+      "running": "Menghapus",
+      "paused": "Dijeda",
+      "failed": "Sebagian gagal",
+      "completed": "Penghapusan selesai",
+      "retryFailed": "Coba gagal",
+      "pause": "Jeda",
+      "resume": "Lanjut",
+      "clear": "Bersihkan",
+      "summary": "{{completed}} / {{total}} diproses, gagal {{failed}}",
+      "actionFailed": "Aksi hapus massal gagal: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "Waktu membaca sampah habis. Segarkan untuk mencoba lagi.",
       "refreshFailed": "Akun dipulihkan, tetapi daftar akun gagal disegarkan. Muat ulang daftar akun.",
@@ -1496,6 +1524,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "Menggabungkan sesi lokal dan status pemulihan antar akun CodeBuddy di perangkat ini. Konten hanya dibaca dan ditulis secara lokal dan tidak diunggah.",
       "workbuddyShareSessionsOnSwitch": "Bagikan sesi lokal saat beralih",
       "workbuddyShareSessionsOnSwitchDesc": "Menggabungkan sesi lokal dan status pemulihan antar akun WorkBuddy di perangkat ini. Konten hanya dibaca dan ditulis secara lokal dan tidak diunggah.",
+      "workbuddyAiSettingsTitle": "Pengaturan WorkBuddy AI",
+      "workbuddyAiShareSessionsOnSwitch": "Bagikan percakapan lokal saat berganti akun",
+      "workbuddyAiShareSessionsOnSwitchDesc": "Memperbarui basis data percakapan dan sematan WorkBuddy AI di perangkat ini. Isi percakapan tidak diunggah.",
       "codebuddyAppPath": "Jalur Peluncuran CodeBuddy",
       "codebuddyAppPathDesc": "Biarkan kosong untuk jalur bawaan",
       "codebuddyAppPathPlaceholder": "Jalur bawaan",
@@ -1690,7 +1721,7 @@
       "codexPreserveExternalBridgeDesc": "Pertahankan jembatan Codex Web GPT yang terverifikasi melalui catatan lokal saat berganti akun OAuth. Nonaktif secara bawaan.",
       "codexEnhancements": {
         "quotaCompat": "Kuota mode campuran",
-        "quotaCompatDesc": "Instans layanan API menampilkan kuota tersedia untuk tampilan dan pemeriksaan lokal klien. Penggunaan aktual di penyedia dan batas gambar tidak berubah. Sakelar ini hanya untuk kombinasi OAuth dan API eksternal lainnya.",
+        "quotaCompatDesc": "Pengiriman teks tetap tersedia di layanan API dan instans kunci API yang ditautkan ke OAuth setelah dialihkan oleh Cockpit. Batas penggunaan penyedia dan gambar tetap berlaku. Sakelar ini berlaku untuk konfigurasi manual OAuth dan API eksternal.",
         "configFailed": "Gagal membaca atau menyimpan pengaturan: {{error}}",
         "nativePredictions": "Prediksi langkah berikutnya bawaan (Tab)",
         "nativePredictionsDesc": "Aktif secara bawaan. Saran menggunakan penyedia API dan model percakapan saat ini serta menambah penggunaan API. Setelah mengubah pengaturan ini, mulai ulang instans Codex terkait dan biarkan Cockpit Tools tetap berjalan."
@@ -1828,6 +1859,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "Lainnya"
@@ -2095,6 +2127,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "Akun yang dihapus disimpan secara lokal dan dapat dipulihkan atau diekspor. Pemulihan tidak otomatis mengganti akun aktif atau menjalankan klien.",
+    "autoSwitch": {
+      "notificationTitle": "Akun Antigravity beralih otomatis",
+      "notificationBody": "Akun beralih otomatis dari {{from}} (tersisa {{fromQuota}}) ke {{to}} (tersisa {{toQuota}}). Percakapan aktif tetap terhubung ke akun lama. Mulai percakapan baru atau mulai ulang aplikasi untuk menerapkan perubahan."
+    },
     "title": "Akun",
     "subtitle": "Kelola daftar akun Antigravity IDE Anda.",
     "total": "{{count}} akun",
@@ -2583,6 +2620,12 @@
     "historyClear": "Hapus riwayat",
     "historyPromptLabel": "Frasa pemicu: {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "Instal atau perbarui Antigravity CLI untuk memakai ACP.",
+      "acpAuthRequired": "Otorisasi ulang akun Antigravity ini untuk ACP.",
+      "acpTimeout": "Pengaktifan lewat ACP melebihi batas waktu.",
+      "acpInteractive": "ACP meminta alat atau masukan pengguna saat pengaktifan.",
+      "acpProcessFailed": "Antigravity CLI tidak dapat menyelesaikan permintaan ACP.",
+      "acpModelUnavailable": "Model tidak tersedia lewat ACP: {{model}}.",
       "officialLanguageServerUnavailable": "Server bahasa untuk pengaktifan tidak ditemukan. Instal aplikasi desktop Antigravity atau versi IDE yang menyertakan server bahasa. Folder yang diperiksa: {{path}}.",
       "verificationRequiredTitle": "Verifikasi diperlukan",
       "quotaTitle": "Batas kuota",
@@ -2694,6 +2737,8 @@
       "modeQuotaReset": "Ã°Å¸â€â€ž Quota reset",
       "transportMode": "Metode pengaktifan",
       "transportLanguageServer": "Server bahasa",
+      "transportAcp": "ACP via CLI",
+      "acpTokenLimit": "ACP memakai batas output CLI.",
       "transportClientless": "Tanpa klien",
       "modelSelect": "Pilihan model",
       "modelHint": "Untuk grup kuota yang sama, pilih satu model. Beberapa model dipicu secara berurutan.",
@@ -2808,6 +2853,23 @@
     "other_group": "Model Lainnya"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "Menunggu percakapan awal…",
+      "started": "Giliran baru dimulai dalam percakapan awal.",
+      "submitted": "Permintaan dikirim. Giliran baru belum terkonfirmasi.",
+      "uncertain": "Pengiriman belum terkonfirmasi. Permintaan tidak akan dikirim ulang.",
+      "notReady": "Percakapan awal belum siap. Anda dapat mencoba lagi.",
+      "missingThread": "Percakapan yang akan dilanjutkan tidak ditemukan.",
+      "missingAnchor": "Percakapan atau giliran terakhir sebelum pergantian tidak dapat dikonfirmasi.",
+      "unavailableThread": "Instans ini tidak dapat membuka percakapan awal.",
+      "busy": "Sudah ada tugas berjalan dalam percakapan awal.",
+      "approval": "Percakapan awal menunggu persetujuan atau masukan.",
+      "changed": "Ada giliran yang lebih baru. Kelanjutan dilewati.",
+      "rejected": "Codex menolak permintaan untuk melanjutkan.",
+      "deduplicated": "Permintaan ini sudah ditangani.",
+      "unavailable": "Percakapan awal tidak dapat dijangkau atau kelanjutannya tidak dapat diperiksa.",
+      "retry": "Coba lanjutkan lagi"
+    },
     "subagentDefaults": {
       "title": "Setelan bawaan subagen",
       "description": "Nilai ini berlaku untuk subagen baru. Nilai yang dipilih saat menjalankan subagen lebih diutamakan. Kosongkan kolom untuk memakai nilai bawaan Codex."
@@ -2841,9 +2903,6 @@
       "orSeparator": " atau "
     },
     "overload": {
-      "setting": "Coba lagi saat penuh",
-      "settingHint": "Berlaku untuk permintaan baru di layanan API Codex lokal. Permintaan yang aman diulang akan menunggu hingga model tersedia.",
-      "retrying": "Model sibuk, mencoba lagi ({{count}})",
       "count": "Kapasitas penuh: {{count}}",
       "countHint": "Menghitung percobaan ke penyedia, termasuk percobaan otomatis. Riwayat disimpan hingga 7 hari.",
       "history": "Riwayat kapasitas",
@@ -3031,7 +3090,7 @@
         "inheritHint": "Model resmi mempertahankan bidang kemampuannya; model khusus menggunakan templat umum. Model yang terlihat dapat ditambah atau dihapus.",
         "validation": {
           "required": "Pertahankan setidaknya satu model.",
-          "modelId": "ID model hanya boleh berisi huruf, angka, titik, tanda hubung, garis bawah, garis miring, dan titik dua.",
+          "modelId": "ID model hanya boleh berisi huruf, angka, titik, tanda hubung, garis bawah, garis miring, titik dua, @, dan +.",
           "displayName": "Masukkan nama tampilan maksimal 100 karakter.",
           "duplicate": "ID model harus unik.",
           "reasoningEffort": "Opsi tingkat penalaran tidak valid.",
@@ -3251,7 +3310,10 @@
         "title": "Pilih Mode Login Browser",
         "warning": "Login tanpa mode penyamaran dapat menyebabkan OpenAI mengeluarkan akun yang sebelumnya sudah masuk. Mode penyamaran disarankan.",
         "normal": "Mode Biasa",
-        "incognito": "Mode Penyamaran"
+        "incognito": "Mode Penyamaran",
+        "unavailable": "Tidak ditemukan browser dengan mode privat.",
+        "sessionInvalid": "Tautan masuk kedaluwarsa. Perbarui tautan dan coba lagi.",
+        "launchFailed": "Browser tidak dapat dibuka. Coba lagi."
       }
     },
     "token": {
@@ -5274,6 +5336,8 @@
         "pricingStandard": "Standar",
         "pricingStandardLong": "Standar (panjang)",
         "pricingPriority": "Prioritas",
+        "pricingLongSpeed": "Tarif konteks panjang Fast dan Ultrafast",
+        "pricingLongSpeedHint": "USD per juta token di atas ambang yang ditetapkan. Kosongkan tarif untuk memakai harga hasil perhitungan.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "Input standar (panjang)",
         "pricingStandardLongCache": "Input cache standar (panjang)",
@@ -5366,7 +5430,11 @@
         "disableCooling": "Matikan cooldown",
         "saveOptions": "Simpan Opsi",
         "accountQuotaFloor": "Sisa kuota minimum",
-        "accountQuotaFloorHint": "Akun berhenti menerima permintaan baru saat sisa kuota pada salah satu periode mencapai nilai ini. Kosongkan untuk menonaktifkan.",
+        "accountQuotaFloorHint": "Setiap jendela punya ambang sendiri. Akun berhenti menerima permintaan baru saat salah satu jendela aktif mencapai ambangnya. Kosongkan kolom untuk menonaktifkan cadangan itu.",
+        "memberSpeed": "Kecepatan akun",
+        "memberSpeedInherit": "Ikuti bawaan",
+        "memberSpeedHint": "Kecepatan yang dipilih menggantikan tingkat klien pada rute OAuth lokal. Pilihan bawaan mempertahankan aturan klien dan layanan.",
+        "memberSpeedSaveFailed": "Kecepatan akun tidak dapat disimpan.",
         "accountQuotaFloorInvalid": "Masukkan persentase bulat dari 1 hingga 100.",
         "accountQuotaFloorSaveFailed": "Sisa kuota minimum gagal disimpan.",
         "immediateSseResponse": "SSE 200 langsung",
@@ -5420,6 +5488,7 @@
         "serviceTierValue": "Tingkat {{tier}}",
         "requestedTier": "Permintaan: {{tier}}",
         "responseTier": "Balasan: {{tier}}",
+        "billingTier": "Tingkat estimasi: {{tier}}",
         "legacyTier": "Lama: {{tier}}",
         "serviceTierHint": "Tingkat yang diminta adalah service_tier yang dikirim ke server, bukan konfirmasi tingkat pemrosesan sebenarnya. Untuk Codex OAuth, balasan default tidak membuktikan penurunan dari mode cepat. Otomatis berarti tidak ada tingkat tertentu yang diminta (kolom dihilangkan atau diatur ke auto).",
         "legacyTierHint": "Catatan lama ini mencampur tingkat permintaan dan balasan. Sumber dan tingkat pemrosesan sebenarnya tidak diketahui.",
@@ -5653,19 +5722,9 @@
     },
     "batchDelete": {
       "title": "Hapus massal Codex",
-      "running": "Menghapus",
-      "paused": "Dijeda",
-      "failed": "Sebagian gagal",
-      "completed": "Penghapusan selesai",
       "preparing": "Menyiapkan tugas hapus...",
-      "retryFailed": "Coba gagal",
-      "pause": "Jeda",
-      "resume": "Lanjut",
-      "clear": "Bersihkan",
-      "summary": "{{completed}} / {{total}} diproses, gagal {{failed}}",
       "started": "Mulai menghapus {{count}} akun Codex",
-      "pollFailed": "Gagal memuat ulang progres hapus massal: {{error}}",
-      "actionFailed": "Aksi hapus massal gagal: {{error}}"
+      "pollFailed": "Gagal memuat ulang progres hapus massal: {{error}}"
     },
     "filters": {
       "allPlans": "Semua ({{count}})",

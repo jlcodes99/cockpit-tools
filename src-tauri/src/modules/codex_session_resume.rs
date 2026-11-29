@@ -239,7 +239,7 @@ fn claim_in_db(
                 launch_key = excluded.launch_key, claimed_at = excluded.claimed_at,
                 outcome = excluded.outcome
              WHERE resume_attempts.launch_key <> excluded.launch_key
-                AND (resume_attempts.outcome NOT IN ('submitted', 'uncertain')
+                AND (resume_attempts.outcome NOT IN ('started', 'submitted', 'uncertain')
                      OR resume_attempts.claimed_at <= ?5)",
             params![
                 instance,
@@ -260,8 +260,24 @@ pub(crate) fn settle(
     launch: &str,
     outcome: &str,
 ) -> Result<(), String> {
-    open()?
-        .execute(
+    settle_in_db(&open()?, instance, thread, launch, outcome)
+}
+
+fn settle_in_db(
+    db: &Connection,
+    instance: &str,
+    thread: Uuid,
+    launch: &str,
+    outcome: &str,
+) -> Result<(), String> {
+    if outcome == "notReady" {
+        db.execute(
+            "DELETE FROM resume_attempts WHERE instance_id = ?1 AND thread_id = ?2 AND launch_key = ?3",
+            params![instance, thread.to_string(), launch],
+        ).map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+    db.execute(
             "UPDATE resume_attempts SET outcome = ?4
              WHERE instance_id = ?1 AND thread_id = ?2 AND launch_key = ?3",
             params![instance, thread.to_string(), launch, outcome],
@@ -368,6 +384,33 @@ mod tests {
         let mut later = Connection::open(path).unwrap();
         assert!(!claim_in_db(&mut later, "a", thread, winners[0], &settings, 101).unwrap());
         assert!(claim_in_db(&mut later, "a", thread, "new-start", &settings, 101).unwrap());
+    }
+
+    #[test]
+    fn only_a_definite_not_ready_result_releases_the_same_launch() {
+        let mut db = Connection::open_in_memory().unwrap();
+        initialize(&db).unwrap();
+        let settings = ResumeSettings {
+            enabled: true,
+            prompt: "Continue".into(),
+            ..Default::default()
+        };
+        db.execute(
+            "INSERT INTO resume_settings VALUES(?1, ?2)",
+            params!["a", serde_json::to_string(&settings).unwrap()],
+        ).unwrap();
+        let thread = Uuid::new_v4();
+        let launch = "launch";
+        assert!(claim_in_db(&mut db, "a", thread, launch, &settings, 100).unwrap());
+        settle_in_db(&db, "a", thread, "stale-launch", "notReady").unwrap();
+        assert!(!claim_in_db(&mut db, "a", thread, launch, &settings, 101).unwrap());
+        settle_in_db(&db, "a", thread, launch, "notReady").unwrap();
+        assert!(claim_in_db(&mut db, "a", thread, launch, &settings, 102).unwrap());
+        for outcome in ["submitted", "uncertain", "started"] {
+            settle_in_db(&db, "a", thread, launch, outcome).unwrap();
+            assert!(!claim_in_db(&mut db, "a", thread, launch, &settings, 103).unwrap());
+            assert!(!claim_in_db(&mut db, "a", thread, "another-launch", &settings, 103).unwrap());
+        }
     }
 
     #[test]

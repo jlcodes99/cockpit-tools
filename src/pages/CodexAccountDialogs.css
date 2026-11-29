@@ -141,4 +141,5 @@
   padding: 14px 22px;
   justify-content: flex-end;
   gap: 10px;
+  flex-wrap: wrap;
 }

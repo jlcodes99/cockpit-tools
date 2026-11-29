@@ -186,17 +186,7 @@ pub(crate) fn service_tier_adaptation(raw: &str) -> Option<CodexLocalAccessServi
         .filter(|attempt| attempt.authorization_route.is_some() && attempt.transport != "preflight")
         .last()?;
     let trace = attempt.service_tier_adaptation?;
-    (attempt.authorization_route.as_deref() == Some("official")
-        && trace.reason == "official_default_only"
-        && trace.sent_tier == "default"
-        && !trace.requested_tier.is_empty()
-        && trace.requested_tier.len() <= 64
-        && trace
-            .requested_tier
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-        && !matches!(trace.requested_tier.as_str(), "auto" | "default"))
-    .then_some(trace)
+    trace.is_valid_for_route(attempt.authorization_route.as_deref()).then_some(trace)
 }
 
 fn numeric(row: &rusqlite::Row<'_>, name: &str, positive: bool) -> rusqlite::Result<Option<i64>> {
@@ -243,9 +233,8 @@ pub(crate) fn display_row(row: &rusqlite::Row<'_>) -> Result<Value, String> {
         let route = actual
             .and_then(|attempt| authorization_route(attempt.authorization_route.clone()))
             .or(authorization_route(row.get("authorization_route")?));
-        let adaptation = (route.as_deref() == Some("official"))
-            .then(|| service_tier_adaptation(&raw))
-            .flatten();
+        let adaptation = service_tier_adaptation(&raw)
+            .filter(|trace| trace.is_valid_for_route(route.as_deref()));
         Ok(json!({
             "id": row.get::<_, i64>("id")?.to_string(),
             "requestId": text(row.get("request_id")?),

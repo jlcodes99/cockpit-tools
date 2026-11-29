@@ -37,7 +37,7 @@ function controller() {
     'handleSaveAccountModelRules', 'handleOpenPricingModal', 'updatePricingDraft', 'handleSaveModelPricings',
     'resetAccountModelMappingDrafts', 'handleOpenAccountModelMappings', 'updateAccountModelMappingDraft',
     'handleSaveAccountModelMappings',
-    'handleSaveRoutingOptions', 'updateTimeoutDraft', 'parseTimeoutDraftPayload', 'handleSaveTimeouts',
+    'handleSaveRoutingOptions', 'updateTimeoutDraft', 'parseTimeoutDraftPayload', 'handleSaveTimeouts', 'applyTimeoutPreset',
     'handleRefreshStatsDetails',
     'handleActivateService',
   ]);
@@ -385,6 +385,24 @@ test('price edits and validation errors survive refreshed model objects; save an
   assert.equal(p.read().pricingError, ''); p.h.unmount();
 });
 
+test('Fast and Ultrafast long rates save independently, including an explicit zero and a derived rate', async () => {
+  const p = controller(); await p.refresh(); p.read().handleOpenPricingModal();
+  p.read().updatePricingDraft('model', 'longContextThresholdTokens', '272000');
+  p.read().updatePricingDraft('model', 'fastLongCachedInput', '0');
+  p.read().updatePricingDraft('model', 'ultrafastLongOutput', '18');
+  await p.read().handleSaveModelPricings();
+  const saved = p.calls[p.calls.length - 1]?.args[0][0];
+  assert.deepEqual(structuredClone(saved.fastLongOverride), { input: null, cachedInput: 0, output: null });
+  assert.deepEqual(structuredClone(saved.ultrafastLongOverride), { input: null, cachedInput: null, output: 18 });
+  p.read().setPricingModalOpen(false); p.h.flush();
+  Object.assign(p.context.modelPricingRows[0], saved);
+  p.read().handleOpenPricingModal();
+  assert.equal(p.read().pricingDrafts[0].fastLongCachedInput, '0');
+  assert.equal(p.read().pricingDrafts[0].ultrafastLongOutput, '18');
+  assert.equal(p.read().pricingDrafts[0].ultrafastLongInput, '');
+  p.h.unmount();
+});
+
 test('timeout drafts and selected presets survive refresh and failed save; reopen hydrates latest timeouts', async () => {
   const p = controller(); await p.refresh(); p.read().openTimeoutSettings();
   p.read().updateTimeoutDraft('sidecarStreamOpenTimeoutMs', 'invalid'); await p.read().handleSaveTimeouts();
@@ -403,12 +421,37 @@ test('timeout drafts and selected presets survive refresh and failed save; reope
   assert.equal(p.read().selectedTimeoutPresetId, 'short_wait'); assert.equal(p.read().timeoutsError, ''); p.h.unmount();
 });
 
+test('built-in wait presets save the current long defaults and the original short values', async () => {
+  const p = controller();
+  await p.refresh();
+
+  const fields = [
+    'sidecarStreamOpenTimeoutMs', 'sidecarStreamIdleTimeoutMs',
+    'upstreamSendRetryAttempts', 'upstreamSendRetryBaseDelayMs', 'upstreamSendRetryMaxDelayMs',
+    'singleAccountStatusRetryAttempts', 'singleAccountStatusRetryBaseDelayMs',
+    'singleAccountStatusRetryMaxDelayMs', 'sidecarStreamingBootstrapRetries',
+  ];
+  for (const [preset, expected] of [
+    ['long_wait', [120000, 300000, 4, 500, 5000, 3, 1000, 5000, 2]],
+    ['short_wait', [10000, 60000, 3, 200, 1200, 2, 300, 1500, 1]],
+  ] as const) {
+    p.read().openTimeoutSettings();
+    p.read().applyTimeoutPreset(preset);
+    await p.read().handleSaveTimeouts();
+    const [saved, presetId] = p.calls[p.calls.length - 1].args;
+    assert.equal(presetId, preset);
+    assert.deepEqual(fields.map((field) => saved[field]), expected);
+  }
+
+  p.h.unmount();
+});
+
 test('image header timeout defaults to ten minutes and preserves a saved shorter wait', async () => {
   const p = controller();
   await p.refresh();
   p.read().openTimeoutSettings();
   assert.equal(p.read().timeoutDrafts.sidecarImageStreamOpenTimeoutMs, '600');
-  assert.equal(p.read().timeoutDrafts.sidecarStreamOpenTimeoutMs, '60');
+  assert.equal(p.read().timeoutDrafts.sidecarStreamOpenTimeoutMs, '120');
   await p.read().handleSaveTimeouts();
   assert.equal(p.calls[p.calls.length - 1].args[0].sidecarImageStreamOpenTimeoutMs, 600_000);
 

@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 
 struct Options {
     api_service: bool,
+    managed_api_quota: bool,
     native_fast: bool,
     native_predictions: bool,
     api_key_auth_verified: bool,
@@ -45,6 +46,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             api_service: false,
+            managed_api_quota: false,
             native_fast: true,
             native_predictions: false,
             api_key_auth_verified: true,
@@ -118,6 +120,7 @@ async fn start(options: Options) -> Running {
     let startup = options.startup.clone();
     let profile_dir = options.profile_dir.clone();
     let api_service = options.api_service;
+    let managed_api_quota = options.managed_api_quota;
     let native_fast = options.native_fast;
     let native_predictions = options.native_predictions;
     let api_key_auth_verified = options.api_key_auth_verified;
@@ -362,6 +365,7 @@ async fn start(options: Options) -> Running {
                 quota_compat,
                 api_key_auth_verified,
                 api_service,
+                managed_api_quota,
                 preload_first,
                 startup,
                 stop_rx,
@@ -377,6 +381,7 @@ async fn start(options: Options) -> Running {
                 quota_compat,
                 api_key_auth_verified,
                 api_service,
+                managed_api_quota,
                 preload_first,
                 startup,
                 stop_rx,
@@ -495,6 +500,26 @@ async fn api_service_without_credentials_adapts_data_without_automatic_reload() 
         ),
         0
     );
+    assert_safe_protocol(&calls);
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[tokio::test]
+async fn managed_oauth_api_quota_adapts_the_current_page_without_automatic_reload() {
+    let mut runtime = start(Options {
+        managed_api_quota: true,
+        native_fast: false,
+        api_key_auth_verified: false,
+        quota_compat: false,
+        public_entry: true,
+        live_rspack: true,
+        ..Options::default()
+    })
+    .await;
+    runtime.notice("activation", Some("quota-data-adapted")).await;
+    assert_eq!(runtime.navigations.load(Ordering::Acquire), 0);
+    let calls = runtime.finish(false).await;
+    assert_eq!(expressions(&calls, "window.__cockpitQuotaState.install()"), 1);
     assert_safe_protocol(&calls);
 }
 
@@ -1585,6 +1610,7 @@ async fn disabled_and_stopped_sessions_do_not_connect() {
         false,
         false,
         false,
+        false,
         None,
         receiver,
         None,
@@ -1599,6 +1625,7 @@ async fn disabled_and_stopped_sessions_do_not_connect() {
         false,
         true,
         true,
+        false,
         false,
         false,
         None,
@@ -1799,6 +1826,6 @@ async fn page_worker_waits_for_browser_completion_before_replacing_its_owner() {
 
 #[test]
 fn automatic_fast_does_not_supply_catalog_fallbacks() {
-    let runtime = bootstrap(true, false, false, true, false, "catalog-test", None);
+    let runtime = bootstrap(true, false, false, true, false, false, "catalog-test", None);
     assert!(!runtime.contains("serviceTierFallbacks"));
 }

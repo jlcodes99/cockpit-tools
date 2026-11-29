@@ -58,7 +58,7 @@ fn parser_batches_resume_without_replaying_history() {
     loop {
         let parsed =
             parse_codex_file_batch(&file, Some(PARENT_ID.into()), checkpoint, &mut reader).unwrap();
-        assert!(parsed.token_events.len() <= INSERT_BATCH_SIZE);
+        assert!(parsed.token_events.len() <= crate::modules::background_maintenance::BATCH_ROWS);
         events += parsed.token_events.len();
         batches += 1;
         if parsed.checkpoint.complete {

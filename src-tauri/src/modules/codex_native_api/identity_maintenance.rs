@@ -403,6 +403,7 @@ fn initialize_clean_schema(connection: &Connection) -> rusqlite::Result<()> {
     )?;
     super::rebuild::initialize(connection)?;
     super::partial_history::initialize(connection)?;
+    super::chat_tool_signatures::initialize(connection)?;
     Ok(())
 }
 
@@ -457,6 +458,11 @@ fn copy_live_state_to_slim_db(
                 "native_recovery_commits_v1",
                 "INSERT OR IGNORE INTO main.native_recovery_commits_v1(id,caller,thread,account,owner,completed_at)
                  SELECT id,caller,thread,account,owner,completed_at FROM legacy.native_recovery_commits_v1",
+            ),
+            (
+                "native_chat_tool_signatures_v1",
+                "INSERT OR IGNORE INTO main.native_chat_tool_signatures_v1(scope,tool,signature)
+                 SELECT scope,tool,signature FROM legacy.native_chat_tool_signatures_v1 ORDER BY rowid",
             ),
             (
                 "native_rebuild_active_v1",

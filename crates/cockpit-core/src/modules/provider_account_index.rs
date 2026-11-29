@@ -118,11 +118,25 @@ pub(crate) fn to_summary(row: &impl Serialize) -> Result<StoredSummary, String> 
 
 pub(crate) fn from_rows<T: serde::de::DeserializeOwned>(
     rows: Vec<StoredSummary>,
-) -> Result<Vec<T>, String> {
+) -> Vec<T> {
     rows.into_iter()
-        .map(|row| {
-            let payload = row.payload.ok_or("账号摘要数据缺失")?;
-            serde_json::from_str(&payload).map_err(|error| error.to_string())
+        .filter_map(|row| {
+            let Some(payload) = row.payload else {
+                super::logger::log_warn(&format!("账号摘要数据缺失，已跳过: id={}", row.id));
+                return None;
+            };
+            match serde_json::from_str(&payload) {
+                Ok(summary) => Some(summary),
+                Err(error) => {
+                    super::logger::log_warn(&format!(
+                        "账号摘要无法读取，已跳过: id={}, line={}, column={}",
+                        row.id,
+                        error.line(),
+                        error.column()
+                    ));
+                    None
+                }
+            }
         })
         .collect()
 }
@@ -144,7 +158,7 @@ macro_rules! provider_index {
             ) -> Result<Self, String> {
                 let mut index = Self::default();
                 index.version = state.version.ok_or("账号索引缺少版本")?;
-                index.accounts = crate::modules::provider_account_index::from_rows(rows)?;
+                index.accounts = crate::modules::provider_account_index::from_rows(rows);
                 $(index.$current = state.current_id;)?
                 $(crate::modules::provider_account_index::provider_index!(@decode index, state, $metadata);)?
                 index.storage_revision.set(state.revision);
@@ -293,6 +307,30 @@ mod tests {
                 "access_token": "fixture-credential"
             })).collect::<Vec<_>>()
         })
+    }
+
+    #[test]
+    fn provider_index_skips_only_unreadable_sqlite_payloads() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("zed_accounts.json");
+        fs::write(&path, serde_json::to_vec(&fixture(4)).unwrap()).unwrap();
+        let store = store::<ZedAccountIndex>(&path).unwrap();
+        assert!(store.migrate_batch().unwrap());
+        let db = rusqlite::Connection::open(store.database_path()).unwrap();
+        db.execute(
+            "UPDATE summaries SET payload = ?1 WHERE account_id = ?2",
+            [r#"{"id":42}"#, "account-1"],
+        )
+        .unwrap();
+        db.execute("UPDATE summaries SET payload = NULL WHERE account_id = 'account-2'", [])
+            .unwrap();
+
+        let IndexRead::Active(index) = store.load().unwrap() else {
+            panic!("expected active SQLite index");
+        };
+        let ids: Vec<_> = index.accounts.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["account-0", "account-3"]);
+        assert_eq!(index.current_account_id.as_deref(), Some("account-3"));
     }
 
     #[test]

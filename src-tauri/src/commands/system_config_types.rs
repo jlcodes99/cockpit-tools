@@ -256,6 +256,8 @@ pub struct GeneralConfig {
     pub minimax_code_region: String,
     /// 切换 WorkBuddy 账号时是否在本机账号间合并本地会话
     pub workbuddy_share_sessions_on_switch: bool,
+    /// 切换 WorkBuddy AI 账号时是否在本机账号间合并本地会话
+    pub workbuddy_ai_share_sessions_on_switch: bool,
     /// 切换 Codex 时是否自动重启 OpenCode
     pub opencode_sync_on_switch: bool,
     /// 切换 Codex 时是否覆盖 OpenCode 登录信息
@@ -279,6 +281,7 @@ pub struct GeneralConfig {
     pub antigravity_desktop_chinese_enabled: bool,
     pub antigravity_desktop_layout: config::AntigravityDesktopLayout,
     pub antigravity_desktop_permission: config::AntigravityDesktopPermission,
+    pub antigravity_desktop_quota_capsule_enabled: bool,
     /// 切换 Codex 时是否自动重启指定应用
     pub codex_restart_specified_app_on_switch: bool,
     /// 是否在 Codex 总览中显示 API 服务入口
@@ -1388,6 +1391,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "minimax_code_app_path"
             | "minimax_code_region"
             | "workbuddy_share_sessions_on_switch"
+            | "workbuddy_ai_share_sessions_on_switch"
             | "opencode_sync_on_switch"
             | "opencode_auth_overwrite_on_switch"
             | "ghcp_opencode_sync_on_switch"
@@ -1403,6 +1407,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "antigravity_desktop_chinese_enabled"
             | "antigravity_desktop_layout"
             | "antigravity_desktop_permission"
+            | "antigravity_desktop_quota_capsule_enabled"
             | "codex_restart_specified_app_on_switch"
             | "codex_local_access_entry_visible"
             | "codex_hide_relay_quota"

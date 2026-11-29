@@ -32,6 +32,8 @@ const CONTENT_SEARCH_CACHE_MAX_ENTRIES: usize = 512;
 
 static TOKEN_STATS_CACHE: LazyLock<Mutex<HashMap<PathBuf, TokenStatsCacheEntry>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+static SESSION_ROLLOUT_PATH_CACHE: LazyLock<Mutex<HashMap<String, CachedRolloutPath>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 static CONTENT_SEARCH_CACHE: LazyLock<Mutex<HashMap<ContentSearchCacheKey, bool>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -353,6 +355,12 @@ struct TokenStatsCacheEntry {
     stats: Option<(u64, u64, u64)>,
 }
 
+#[derive(Debug, Clone)]
+struct CachedRolloutPath {
+    path: PathBuf,
+    unique_in_listing: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ContentSearchCacheKey {
     rollout_path: PathBuf,
@@ -365,33 +373,11 @@ struct ContentSearchCacheKey {
 /// 返回 (input_tokens, output_tokens, total_tokens)
 fn read_token_stats_from_rollout(rollout_path: &Path) -> Option<(u64, u64, u64)> {
     let metadata = fs::metadata(rollout_path).ok()?;
-    let cache_key = rollout_path.to_path_buf();
-    let file_len = metadata.len();
-    let modified_at = metadata.modified().ok();
-
-    {
-        let cache = TOKEN_STATS_CACHE
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(entry) = cache.get(&cache_key) {
-            if entry.file_len == file_len && entry.modified_at == modified_at {
-                return entry.stats;
-            }
-        }
+    if let Some(stats) = token_stats::read_cached_token_stats_from_memory(rollout_path, &metadata) {
+        return stats;
     }
-
-    let stats = read_token_stats_from_rollout_uncached(rollout_path, file_len);
-    let mut cache = TOKEN_STATS_CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    cache.insert(
-        cache_key,
-        TokenStatsCacheEntry {
-            file_len,
-            modified_at,
-            stats,
-        },
-    );
+    let stats = read_token_stats_from_rollout_uncached(rollout_path, metadata.len());
+    token_stats::store_token_stats_in_memory(rollout_path, &metadata, stats);
     stats
 }
 
@@ -406,9 +392,14 @@ fn read_token_stats_from_rollout_uncached(
         let mut latest = None;
         // Token-count records are small. Discard the rest of oversized
         // conversation records without growing the line buffer.
-        const MAX_TOKEN_RECORD_BYTES: u64 = 1024 * 1024;
-        while reader.by_ref().take(MAX_TOKEN_RECORD_BYTES + 1).read_until(b'\n', &mut line).ok()? != 0 {
-            if line.len() as u64 > MAX_TOKEN_RECORD_BYTES {
+        while reader
+            .by_ref()
+            .take(rollout_reader::COMPRESSED_TOKEN_RECORD_LIMIT as u64 + 1)
+            .read_until(b'\n', &mut line)
+            .ok()?
+            != 0
+        {
+            if line.len() > rollout_reader::COMPRESSED_TOKEN_RECORD_LIMIT {
                 if line.last() != Some(&b'\n') {
                     reader.skip_until(b'\n').ok()?;
                 }
@@ -495,20 +486,7 @@ fn parse_token_stats_line(line: &[u8]) -> Option<(u64, u64, u64)> {
     if payload.get("type")?.as_str()? != "token_count" {
         return None;
     }
-    let usage = payload.get("info")?.get("total_token_usage")?;
-    let input = usage
-        .get("input_tokens")
-        .and_then(|value| value.as_u64())
-        .unwrap_or(0);
-    let output = usage
-        .get("output_tokens")
-        .and_then(|value| value.as_u64())
-        .unwrap_or(0);
-    let total = usage
-        .get("total_tokens")
-        .and_then(|value| value.as_u64())
-        .unwrap_or(0);
-    Some((input, output, total))
+    rollout_reader::token_totals(payload.get("info")?)
 }
 
 pub fn list_sessions_across_instances(
@@ -522,12 +500,17 @@ pub fn list_sessions_across_instances(
     let instances = collect_instances()?;
     let process_entries = modules::process::collect_codex_process_entries();
     let mut session_map = HashMap::<String, CodexSessionRecord>::new();
+    let mut unique_paths = HashMap::<String, Option<PathBuf>>::new();
     let has_search_filter = filter.title_query.is_some() || filter.content_query.is_some();
     let mut matched_session_ids = HashSet::<String>::new();
 
     for instance in &instances {
         let running = is_instance_running(instance, &process_entries);
         for snapshot in load_thread_snapshots(instance)? {
+            unique_paths
+                .entry(snapshot.id.clone())
+                .and_modify(|path| *path = None)
+                .or_insert_with(|| Some(snapshot.rollout_path.clone()));
             if !has_search_filter
                 || matched_session_ids.contains(&snapshot.id)
                 || matches_session_search_filter(&snapshot, &filter)?
@@ -569,6 +552,16 @@ pub fn list_sessions_across_instances(
             });
             entry.location_count = entry.locations.len();
         }
+    }
+
+    let unique_paths = unique_paths
+        .into_iter()
+        .filter_map(|(id, path)| {
+            path.map(|path| (id, CachedRolloutPath { path, unique_in_listing: true }))
+        })
+        .collect();
+    if let Ok(mut path_cache) = SESSION_ROLLOUT_PATH_CACHE.lock() {
+        *path_cache = unique_paths;
     }
 
     let mut sessions = session_map
@@ -737,55 +730,10 @@ fn ascii_case_insensitive_contains(value: &[u8], query: &[u8]) -> bool {
     })
 }
 
-pub fn get_session_token_stats_across_instances(
-    session_ids: Vec<String>,
-) -> Result<Vec<CodexSessionTokenStats>, String> {
-    let requested_ids = session_ids
-        .into_iter()
-        .map(|item| item.trim().to_string())
-        .filter(|item| !item.is_empty())
-        .collect::<HashSet<_>>();
-    if requested_ids.is_empty() {
-        return Ok(Vec::new());
-    }
+#[path = "codex_session_token_stats.rs"]
+mod token_stats;
 
-    let instances = collect_instances()?;
-    let mut pending_ids = requested_ids.clone();
-    let mut stats_by_session_id = HashMap::<String, CodexSessionTokenStats>::new();
-
-    for instance in &instances {
-        if pending_ids.is_empty() {
-            break;
-        }
-
-        for snapshot in load_thread_snapshots(instance)? {
-            if !pending_ids.contains(&snapshot.id) {
-                continue;
-            }
-
-            let Some((input_tokens, output_tokens, total_tokens)) =
-                read_token_stats_from_rollout(&snapshot.rollout_path)
-            else {
-                continue;
-            };
-
-            stats_by_session_id.insert(
-                snapshot.id.clone(),
-                CodexSessionTokenStats {
-                    session_id: snapshot.id.clone(),
-                    input_tokens,
-                    output_tokens,
-                    total_tokens,
-                },
-            );
-            pending_ids.remove(&snapshot.id);
-        }
-    }
-
-    let mut stats = stats_by_session_id.into_values().collect::<Vec<_>>();
-    stats.sort_by(|left, right| left.session_id.cmp(&right.session_id));
-    Ok(stats)
-}
+pub use token_stats::get_session_token_stats_across_instances;
 
 pub fn move_sessions_to_trash_across_instances(
     session_ids: Vec<String>,

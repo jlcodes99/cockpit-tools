@@ -23,7 +23,7 @@ pub(super) fn local_desktop_client() -> Option<Client> {
         .ok()
 }
 
-async fn default_app_ports() -> Option<Vec<Option<u16>>> {
+pub(super) async fn default_app_ports() -> Option<Vec<Option<u16>>> {
     tauri::async_runtime::spawn_blocking(|| {
         if codex_instance::load_default_settings()?.launch_mode != InstanceLaunchMode::App {
             return Ok::<_, String>(Vec::new());

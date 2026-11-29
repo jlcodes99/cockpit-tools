@@ -70,14 +70,20 @@ test('an identical error code does not turn unknown history or a successful tool
   success.unmount();
 });
 
-test('request details show the requested speed even when the upstream reports default', async () => {
-  const hook = harness({ requestedServiceTier: 'priority', responseServiceTier: 'default', serviceTier: 'standard' });
+test('request details distinguish client, outbound, reported and billing tiers with recorded unit rates', async () => {
+  const hook = harness({
+    requestedServiceTier: 'ultrafast', responseServiceTier: 'default', serviceTier: 'ultrafast',
+    serviceTierAdaptation: { requestedTier: 'priority', sentTier: 'ultrafast', reason: 'member_speed' },
+    modelPricingVersion: 9, inputUsdPerMillion: 6, cachedInputUsdPerMillion: 0, outputUsdPerMillion: 20,
+  });
   await settlePromises();
   const content = text(hook.flush());
-  assert.match(content, /requestedTier:codex.speed.fast/);
-  assert.doesNotMatch(content, /responseTier:|serviceTierHint/);
-  assert.equal(content.includes('codex.speed.standard'), false);
-  assert.equal(content.includes('legacyTier:'), false);
+  assert.match(content, /originalTier:codex.speed.fast/);
+  assert.match(content, /sentTier:codex.speed.ultrafast/);
+  assert.match(content, /responseTier:default/);
+  assert.match(content, /billingTier:codex.speed.ultrafast/);
+  assert.match(content, /pricingInput\$6.00.*pricingCache\$0.00.*pricingOutput\$20.00/);
+  assert.doesNotMatch(content, /officialDefaultSpeed/);
   hook.unmount();
 });
 
@@ -390,7 +396,8 @@ test('legacy request details leave the requested tier unspecified when only a mi
   await settlePromises();
   const content = text(hook.flush());
   assert.match(content, /requestedTier:—/);
-  assert.doesNotMatch(content, /responseTier:|legacyTier/);
+  assert.match(content, /sentTier:—.*responseTier:—.*billingTier:—/);
+  assert.doesNotMatch(content, /legacyTier/);
   assert.equal(content.includes('codex.speed.standard'), false);
   hook.unmount();
 });
@@ -421,7 +428,7 @@ test('official adjustment shows the original choice and the standard tier sent u
   const content = text(hook.flush());
   assert.match(content, /originalTier:codex.speed.fast/);
   assert.match(content, /sentTier:codex.speed.standard/);
-  assert.doesNotMatch(content, /responseTier:/);
+  assert.match(content, /responseTier:—/);
   assert.match(content, /officialDefaultSpeed/);
   assert.doesNotMatch(content, /authorizationFallback.title|requestLogFailed/);
   hook.unmount();
@@ -441,6 +448,7 @@ test('fallback to local retains the local tier and explains adjustment only on t
   assert.doesNotMatch(text(entries[1]), /officialDefaultSpeed|speedAdjusted/);
   const tierSection = nodes(tree, (node) => node.props?.['aria-labelledby'] === 'codex-request-tier-title')[0];
   assert.match(text(tierSection), /requestedTier:codex.speed.fast/);
-  assert.doesNotMatch(text(tierSection), /officialDefaultSpeed|sentTier/);
+  assert.match(text(tierSection), /sentTier:codex.speed.fast/);
+  assert.doesNotMatch(text(tierSection), /officialDefaultSpeed/);
   hook.unmount();
 });

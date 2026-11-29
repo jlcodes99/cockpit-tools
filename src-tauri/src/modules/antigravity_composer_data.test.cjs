@@ -4,10 +4,19 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const { runInNewContext, runInThisContext } = require('node:vm');
 
-const { quotaWindows, sessionMetrics } = runInThisContext(readFileSync(
+const { quotaWindows, sessionMetrics, formatQuotaReset } = runInThisContext(readFileSync(
   join(__dirname, 'antigravity_composer_data.js'), 'utf8',
 ));
 const formatContextUsage = runInThisContext(readFileSync(join(__dirname, 'composer_context_usage.js'), 'utf8'));
+
+test('quota reset is compact in the configured language and handles elapsed or missing values', () => {
+  const now = Date.parse('2026-11-29T10:00:00Z');
+  assert.equal(formatQuotaReset('2026-12-01T10:00:00Z', 'en', now), 'in 2 days');
+  assert.match(formatQuotaReset('2026-11-29T13:00:00Z', 'zh-CN', now), /3\s*小时/);
+  assert.equal(formatQuotaReset('2026-11-29T10:00:00Z', 'en', now), 'now');
+  assert.equal(formatQuotaReset('invalid', 'en', now), null);
+  assert.equal(formatQuotaReset(null, 'en', now), null);
+});
 
 function mountComposer(metadata = null, reportedSummary = null) {
   const focused = [];
@@ -71,19 +80,27 @@ function mountComposer(metadata = null, reportedSummary = null) {
   left.querySelectorAll = () => [picker];
   footer.append(left, createNode(620, 800));
   const body = createNode();
+  const head = createNode();
   const listeners = new Map();
-  const window = { addEventListener: (name, callback) => listeners.set(name, callback) };
+  const requestSignals = [];
+  const window = {
+    addEventListener(name, callback, { signal } = {}) {
+      listeners.set(name, callback);
+      signal?.addEventListener('abort', () => listeners.delete(name));
+    },
+  };
   window.top = window;
   const script = runInNewContext(readFileSync(join(__dirname, 'antigravity_composer_status.js'), 'utf8'), {
     window, location: { protocol: 'https:', hostname: '127.0.0.1' },
     document: {
-      body, head: createNode(), querySelector: () => footer,
+      body, head, querySelector: () => footer,
       querySelectorAll: selector => selector.includes('data-agent-composer-root') ? [footer] : body.querySelectorAll(selector),
       createElement: () => createNode(),
       getElementById: id => body.querySelector(`[id="${id}"]`),
     },
     localStorage: { getItem: () => metadata || reportedSummary ? 'fixture-token' : null },
-    fetch: async url => {
+    fetch: async (url, { signal }) => {
+      requestSignals.push(signal);
       const method = url.split('/').at(-1);
       const body = {
         RetrieveUserQuotaSummary: reportedSummary,
@@ -92,13 +109,14 @@ function mountComposer(metadata = null, reportedSummary = null) {
       }[method] ?? {};
       return { ok: true, json: async () => body };
     },
-    AbortSignal,
+    AbortController, AbortSignal,
     Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
     getComputedStyle: () => ({ visibility: 'visible' }),
     ResizeObserver: class { disconnect() {} observe() {} },
     MutationObserver: class {
       constructor(callback) { deliver = callback; }
       observe() {}
+      disconnect() { deliver = undefined; }
     },
     requestAnimationFrame: callback => callback(), innerWidth: 800, innerHeight: 750,
   });
@@ -113,17 +131,42 @@ function mountComposer(metadata = null, reportedSummary = null) {
   };
   const data = {
     quotaWindows: (response, status, model) => quotaWindows(reportedSummary ? response : summary, status, model),
+    formatQuotaReset,
     sessionMetrics,
   };
 
-  assert.equal(script(settings, data, [], formatContextUsage), true);
+  const mount = () => script(settings, data, [], formatContextUsage);
+  assert.equal(mount(), true);
   const [capsule, details] = body.children;
   return {
-    picker, capsule, details, listeners, focused, body, createNode,
-    changed: (...records) => deliver(records),
+    picker, capsule, details, listeners, focused, body, head, createNode, requestSignals, mount,
+    changed: (...records) => deliver?.(records),
     refresh: () => window.__cockpitAntigravityComposer.refresh(settings),
+    dispose: () => window.__cockpitAntigravityComposer.dispose(),
   };
 }
+
+test('disabling the quota capsule removes the open UI and cancels requests until it is remounted', () => {
+  const summary = { groups: [{ modelIds: ['Gemini 4 Hydrogen'],
+    buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.99 }] }] };
+  const { capsule, details, body, head, listeners, requestSignals, dispose, mount } =
+    mountComposer(null, summary);
+  capsule.listeners.get('click')();
+  assert.equal(details.hidden, false);
+  assert.ok(requestSignals.length > 0);
+
+  dispose();
+  assert.equal(body.children.length, 0);
+  assert.equal(head.children.length, 0);
+  assert.equal(listeners.size, 0);
+  assert.ok(requestSignals.every(signal => signal.aborted));
+
+  assert.equal(mount(), true);
+  assert.equal(body.children.length, 2);
+  assert.equal(head.children.length, 1);
+  assert.notEqual(body.children[0], capsule);
+  assert.equal(requestSignals.at(-1).aborted, false);
+});
 
 test('the Antigravity footer uses the visible model label and stays visible while the label is unavailable', () => {
   const { picker, capsule, details, refresh } = mountComposer();
@@ -329,13 +372,13 @@ test('composer speed ignores failed, partial, and other-model samples', () => {
   assert.deepEqual(sessionMetrics(rows, null, '4 Hydrogen High'), {
     context: { used: 124000, max: 200000 },
     speed: { rate: 48, overallRate: 184 / 3.25, streamingRate: 92,
-      first: 1.25, outputTokens: 156, elapsedSeconds: 3.25 },
+      first: 1.25, outputTokens: 156, elapsedSeconds: 3.25, totalTokens: 184, streamingSeconds: 2 },
     hasCompletedSample: true,
   });
   assert.deepEqual(sessionMetrics(rows, null, 'Gemini 4 Hydrogen Extra High'), {
     context: { used: 124000, max: 200000 },
     speed: { rate: 48, overallRate: 184 / 3.25, streamingRate: 92,
-      first: 1.25, outputTokens: 156, elapsedSeconds: 3.25 },
+      first: 1.25, outputTokens: 156, elapsedSeconds: 3.25, totalTokens: 184, streamingSeconds: 2 },
     hasCompletedSample: true,
   });
   assert.equal(sessionMetrics([{ chatModel: { ...chatModel, streamingDuration: undefined } }], null, '4 Hydrogen').speed, null);
@@ -393,12 +436,13 @@ test('composer derives three speeds from the same completed model request', () =
   assert.equal(fallbackFromToolOnlyStep.speed.rate.toFixed(1), '63.7');
 });
 
-test('the Antigravity capsule displays response speed and opens all three readings', async () => {
+test('the Antigravity capsule displays streaming speed by default and opens all three readings', async () => {
   const { capsule, details } = mountComposer([{ chatModel: measuredModel }]);
   await new Promise(resolve => setImmediate(resolve));
   const speeds = [63.7, 94.5, 502.1].map(rate => rate.toLocaleString() + ' tok/s');
   const metric = capsule.children.find(child => child.getAttribute('data-cockpit-metric-key') === 'speed');
-  assert.equal(metric.children.at(-1).textContent, speeds[0]);
+  assert.equal(metric.children.at(-1).textContent, speeds[2]);
+  assert.match(metric.title, /^Streaming speed\n328 Token \/ /);
   assert.equal(details.hidden, true);
 
   capsule.listeners.get('click')();
@@ -407,4 +451,19 @@ test('the Antigravity capsule displays response speed and opens all three readin
   const readings = Object.fromEntries(rows.flatMap((label, index) =>
     index % 2 === 0 ? [[label.textContent, rows[index + 1].textContent]] : []));
   assert.deepEqual([readings['Response speed'], readings['Speed incl. thinking'], readings['Streaming speed']], speeds);
+});
+
+test('the Antigravity capsule falls back to response speed when streaming speed is unavailable', async () => {
+  const responseOnly = { ...measuredModel, usage: { responseOutputTokens: '221' } };
+  const fallback = mountComposer([{ chatModel: responseOnly }]);
+  await new Promise(resolve => setImmediate(resolve));
+  const fallbackMetric = fallback.capsule.children.find(child => child.getAttribute('data-cockpit-metric-key') === 'speed');
+  assert.equal(fallbackMetric.children.at(-1).textContent, (63.7).toLocaleString() + ' tok/s');
+  assert.match(fallbackMetric.title, /^Response speed\n221 Token \/ /);
+
+  const empty = mountComposer([]);
+  await new Promise(resolve => setImmediate(resolve));
+  const emptyMetric = empty.capsule.children.find(child => child.getAttribute('data-cockpit-metric-key') === 'speed');
+  assert.equal(emptyMetric.children.at(-1).textContent, '— tok/s');
+  assert.equal(emptyMetric.title, 'Streaming speed · No data');
 });

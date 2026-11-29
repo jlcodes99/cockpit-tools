@@ -229,7 +229,6 @@ fn save_collection_to_path(
                             .map(str::to_owned),
                     )
                     .unwrap_or(None);
-                    next.continuous_overload_retry = current.get("continuousOverloadRetry").and_then(Value::as_bool).unwrap_or(false);
                     next.request_payload_logging = current
                         .get("requestPayloadLogging")
                         .and_then(Value::as_bool)
@@ -250,6 +249,10 @@ fn save_collection_to_path(
                         .map(serde_json::from_value).transpose().map_err(|error| error.to_string())?
                         .unwrap_or_default();
                     prune_account_quota_floors(&mut next);
+                    next.account_speeds = current.get("accountSpeeds").cloned()
+                        .map(serde_json::from_value).transpose().map_err(|error| error.to_string())?
+                        .unwrap_or_default();
+                    prune_account_speeds(&mut next);
                     next.account_concurrency_limits = current.get("accountConcurrencyLimits").cloned()
                         .map(serde_json::from_value).transpose().map_err(|error| error.to_string())?
                         .unwrap_or_default();
@@ -1674,6 +1677,57 @@ fn migrate_session_affinity_default_enabled(collection: &mut CodexLocalAccessCol
     true
 }
 
+fn migrate_availability_defaults(collection: &mut CodexLocalAccessCollection) -> bool {
+    if collection.availability_defaults_v1_migrated {
+        return false;
+    }
+
+    if collection.max_account_concurrency == 2 {
+        collection.max_account_concurrency = DEFAULT_MAX_ACCOUNT_CONCURRENCY;
+    }
+    if collection.max_retry_interval_ms == 3_000 {
+        collection.max_retry_interval_ms = DEFAULT_MAX_RETRY_INTERVAL_MS;
+    }
+    if collection.active_timeout_preset_id == BUILTIN_TIMEOUT_PRESET_LONG_WAIT_ID {
+        let defaults = CodexLocalAccessTimeouts::default();
+        let timeouts = &mut collection.timeouts;
+        if timeouts.sidecar_stream_open_timeout_ms == 60_000 {
+            timeouts.sidecar_stream_open_timeout_ms = defaults.sidecar_stream_open_timeout_ms;
+        }
+        if timeouts.sidecar_stream_idle_timeout_ms == 120_000 {
+            timeouts.sidecar_stream_idle_timeout_ms = defaults.sidecar_stream_idle_timeout_ms;
+        }
+        if timeouts.upstream_send_retry_attempts == 3 {
+            timeouts.upstream_send_retry_attempts = defaults.upstream_send_retry_attempts;
+        }
+        // Keep the old base when raising it would override a custom retry cap.
+        if timeouts.upstream_send_retry_max_delay_ms == 1_200 {
+            timeouts.upstream_send_retry_max_delay_ms = defaults.upstream_send_retry_max_delay_ms;
+        }
+        if timeouts.upstream_send_retry_base_delay_ms == 200
+            && timeouts.upstream_send_retry_max_delay_ms >= defaults.upstream_send_retry_base_delay_ms
+        {
+            timeouts.upstream_send_retry_base_delay_ms = defaults.upstream_send_retry_base_delay_ms;
+        }
+        if timeouts.single_account_status_retry_attempts == 2 {
+            timeouts.single_account_status_retry_attempts = defaults.single_account_status_retry_attempts;
+        }
+        if timeouts.single_account_status_retry_max_delay_ms == 1_500 {
+            timeouts.single_account_status_retry_max_delay_ms = defaults.single_account_status_retry_max_delay_ms;
+        }
+        if timeouts.single_account_status_retry_base_delay_ms == 300
+            && timeouts.single_account_status_retry_max_delay_ms >= defaults.single_account_status_retry_base_delay_ms
+        {
+            timeouts.single_account_status_retry_base_delay_ms = defaults.single_account_status_retry_base_delay_ms;
+        }
+        if timeouts.sidecar_streaming_bootstrap_retries == 1 {
+            timeouts.sidecar_streaming_bootstrap_retries = defaults.sidecar_streaming_bootstrap_retries;
+        }
+    }
+    collection.availability_defaults_v1_migrated = true;
+    true
+}
+
 fn sanitize_collection(
     collection: &mut CodexLocalAccessCollection,
 ) -> Result<(bool, HashSet<String>), String> {
@@ -1758,6 +1812,7 @@ fn sanitize_collection_structure(
     changed |= normalize_bound_oauth_quota_reserve(&mut collection.bound_oauth_quota_reserve, has_bound_oauth_account);
 
     changed |= prune_account_quota_floors(collection);
+    changed |= prune_account_speeds(collection);
     changed |= prune_account_concurrency_limits(collection);
 
     let original_custom_routing_rules = std::mem::take(&mut collection.custom_routing_rules);
@@ -1832,6 +1887,7 @@ fn sanitize_collection_structure(
         collection.max_retry_credentials = normalized_max_retry_credentials;
         changed = true;
     }
+    changed |= migrate_availability_defaults(collection);
     let normalized_max_retry_interval_ms = collection
         .max_retry_interval_ms
         .clamp(MAX_RETRY_INTERVAL_MIN_MS, MAX_RETRY_INTERVAL_MAX_MS);
@@ -2124,6 +2180,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 custom_routing_rules: Vec::new(),
                 account_model_rules: Vec::new(),
                 account_quota_floors: HashMap::new(),
+                account_speeds: HashMap::new(),
                 account_concurrency_limits: HashMap::new(),
                 model_aliases: Vec::new(),
                 suppress_oauth_model_alias: false,
@@ -2137,7 +2194,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 responses_websockets_enabled: false,
                 max_retry_credentials: 0,
                 max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,
-                continuous_overload_retry: false,
+                availability_defaults_v1_migrated: true,
                 timeouts: CodexLocalAccessTimeouts::default(),
                 active_timeout_preset_id: "long_wait".to_string(),
                 timeout_presets: Vec::new(),

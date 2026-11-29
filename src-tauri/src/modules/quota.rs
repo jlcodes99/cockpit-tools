@@ -909,6 +909,20 @@ pub async fn fetch_project_id_for_token(
     (meta.project_id, meta.subscription_tier, meta.credits)
 }
 
+/// 获取项目 ID、订阅类型和积分信息，并在配置账号独立代理时通过该代理请求。
+pub async fn fetch_project_id_for_token_with_proxy(
+    token: &TokenData,
+    email: &str,
+    egress_proxy_url: Option<&str>,
+) -> Result<(Option<String>, Option<String>, Vec<CreditInfo>), String> {
+    let client = crate::utils::http::create_client_with_proxy(15, egress_proxy_url)?;
+    let ctx = QuotaCloudCodeContext::from_token(token);
+    let meta =
+        fetch_project_metadata_with_context_and_client(&client, &token.access_token, email, &ctx)
+            .await;
+    Ok((meta.project_id, meta.subscription_tier, meta.credits))
+}
+
 pub async fn fetch_project_metadata_for_token(
     token: &TokenData,
     email: &str,
@@ -932,6 +946,15 @@ pub async fn fetch_project_metadata_with_context(
     ctx: &QuotaCloudCodeContext,
 ) -> ProjectMetadataResult {
     let client = create_client();
+    fetch_project_metadata_with_context_and_client(&client, access_token, email, ctx).await
+}
+
+async fn fetch_project_metadata_with_context_and_client(
+    client: &reqwest::Client,
+    access_token: &str,
+    email: &str,
+    ctx: &QuotaCloudCodeContext,
+) -> ProjectMetadataResult {
     let mut subscription_tier: Option<String> = None;
     let mut allowed_tiers: Vec<AllowedTier> = Vec::new();
     let mut last_error: Option<String> = None;
@@ -1499,19 +1522,37 @@ pub(super) fn summary_bucket_family(name: &str) -> Option<SummaryBucketFamily> {
     }
 }
 
-/// Merge only real quota windows from this account's last successful summary.
-/// Fresh model-level data remains fresh; no model name is interpreted as a window.
+/// Retain unconfirmed metadata and stale summary windows from the last compatible quota.
+/// Fresh model-level data remains fresh.
 pub(crate) fn preserve_failed_quota_summary(quota: &mut QuotaData, previous: Option<&QuotaData>) {
-    if !quota.quota_summary_stale || quota.is_forbidden {
+    if quota.is_forbidden {
         return;
     }
     let Some(previous) = previous else {
         return;
     };
     if previous.is_forbidden
-        || previous.project_id != quota.project_id
-        || previous.subscription_tier != quota.subscription_tier
+        || (quota.project_id.is_some() && previous.project_id != quota.project_id)
+        || (quota.subscription_tier.is_some()
+            && previous.subscription_tier != quota.subscription_tier)
+        || (quota.is_gcp_tos.is_some()
+            && previous.is_gcp_tos.is_some()
+            && previous.is_gcp_tos != quota.is_gcp_tos)
     {
+        return;
+    }
+    if quota.project_id.is_none() {
+        quota.project_id.clone_from(&previous.project_id);
+    }
+    if quota.subscription_tier.is_none() {
+        quota
+            .subscription_tier
+            .clone_from(&previous.subscription_tier);
+    }
+    if quota.is_gcp_tos.is_none() {
+        quota.is_gcp_tos = previous.is_gcp_tos;
+    }
+    if !quota.quota_summary_stale {
         return;
     }
     let previous_groups = previous
@@ -1549,7 +1590,10 @@ pub(crate) fn preserve_failed_quota_summary(quota: &mut QuotaData, previous: Opt
         .quota_summary_groups
         .as_ref()
         .is_some_and(|groups| !groups.is_empty())
-        || quota.models.iter().any(|model| is_summary_window(&model.name))
+        || quota
+            .models
+            .iter()
+            .any(|model| is_summary_window(&model.name))
     {
         quota.quota_summary_updated_at = previous
             .quota_summary_updated_at
@@ -1634,7 +1678,7 @@ async fn fetch_quota_with_project_metadata(
                         credits.clone(),
                         quota_summary,
                         is_gcp_tos,
-                        resolved_project_id.clone(),
+                        effective_project_id.clone(),
                     );
                     // A cache hit is not a new successful query.
                     quota_data.last_updated = record.updated_at / 1000;
@@ -1691,7 +1735,7 @@ async fn fetch_quota_with_project_metadata(
                         quota.subscription_tier = subscription_tier.clone();
                         quota.credits = credits.clone();
                         quota.is_gcp_tos = is_gcp_tos;
-                        quota.project_id = resolved_project_id.clone();
+                        quota.project_id = effective_project_id.clone();
                         return Ok(QuotaFetchResult { quota, error: Some(error) });
                     }
                     crate::modules::logger::log_warn(
@@ -1815,7 +1859,7 @@ async fn fetch_quota_with_project_metadata(
                     credits.clone(),
                     quota_summary_val,
                     is_gcp_tos,
-                    resolved_project_id.clone(),
+                    effective_project_id.clone(),
                 );
 
                 if models_error.is_some() {
@@ -1848,6 +1892,31 @@ async fn fetch_quota_with_project_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quota_summary_missing_metadata_preserves_last_known_tier_and_windows() {
+        let mut previous = QuotaData::new();
+        previous.project_id = Some("last-project".into());
+        previous.subscription_tier = Some("PRO".into());
+        previous.quota_summary_updated_at = Some(100);
+        previous.add_model("gemini-5h".into(), None, 25, "last-reset".into());
+
+        let mut quota = QuotaData::new();
+        quota.quota_summary_stale = true;
+        preserve_failed_quota_summary(&mut quota, Some(&previous));
+        assert_eq!(quota.project_id, previous.project_id);
+        assert_eq!(quota.subscription_tier, previous.subscription_tier);
+        assert_eq!(quota.quota_summary_updated_at, Some(100));
+        assert_eq!(quota.models[0].percentage, 25);
+        assert!(quota.quota_summary_stale);
+
+        let mut changed = QuotaData::new();
+        changed.quota_summary_stale = true;
+        changed.project_id = Some("new-project".into());
+        preserve_failed_quota_summary(&mut changed, Some(&previous));
+        assert!(changed.models.is_empty());
+        assert!(changed.subscription_tier.is_none());
+    }
 
     #[test]
     fn cloud_code_version_uses_installed_metadata_when_wakeup_metadata_is_missing() {

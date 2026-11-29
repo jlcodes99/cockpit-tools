@@ -356,8 +356,12 @@ mod tests {
             Outcome::Error { code, .. } if code == "unauthorized"));
         assert!(matches!(handle(request(VERSION + 1), true).await.outcome,
             Outcome::Error { code, .. } if code == "version_mismatch"));
+        let expected_platforms: Vec<_> = Platform::ALL
+            .iter()
+            .map(|platform| platform.as_str())
+            .collect();
         assert!(matches!(handle(request(VERSION), true).await.outcome,
-            Outcome::Ok { data } if data.as_array().is_some_and(|ids| ids.len() == 21)));
+            Outcome::Ok { data } if data == json!(expected_platforms)));
     }
 
     #[test]

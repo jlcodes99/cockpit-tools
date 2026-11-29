@@ -486,17 +486,39 @@ impl Drop for ClientWriteLock {
     }
 }
 
-fn write_client_session(path: &Path, session: &Value) -> Result<(), String> {
+fn extract_session_scope(session: &Value) -> Result<(String, Option<String>), String> {
+    let account = &session["account"];
+    let uid = account["uid"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or("WORKBUDDY_AI_MISSING_ACCOUNT_ID")?
+        .to_string();
+    let enterprise_id = account["enterpriseId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    Ok((uid, enterprise_id))
+}
+
+fn write_client_session_with_transfer(
+    path: &Path,
+    session: &Value,
+    share_sessions: Option<(&Path, &WorkbuddyAccount)>,
+) -> Result<super::workbuddy_session_transfer::WorkbuddySessionTransferReport, String> {
     let _client_lock = ClientWriteLock::acquire(path)?;
     let old = read_optional(path)?;
     let marker = workbuddy_account::workbuddy_logout_marker_path(path);
     let previous_marker = read_optional(&marker)?;
+    let mut previous_session: Option<Value> = None;
     let encrypt = if let Some(raw) = old.as_deref() {
         let previous: Value = serde_json::from_str(raw).map_err(|error| error.to_string())?;
         let encrypted = workbuddy_auth_crypto::contains_encrypted_wrapper(&previous);
         if encrypted {
             decode(raw, true)?;
         }
+        previous_session = Some(previous);
         encrypted
     } else {
         false
@@ -507,20 +529,52 @@ fn write_client_session(path: &Path, session: &Value) -> Result<(), String> {
         session.clone()
     };
     let content = serde_json::to_string_pretty(&written).map_err(|error| error.to_string())?;
-    if !atomic_write::replace_private_string_if_matches(path, old.as_deref(), Some(&content))? {
-        return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
-    }
-    let clear_marker =
-        atomic_write::replace_string_if_matches(&marker, previous_marker.as_deref(), None);
-    if !matches!(clear_marker, Ok(true)) {
-        atomic_write::replace_private_string_if_matches(path, Some(&content), old.as_deref())?;
-        clear_marker?;
-        return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
-    }
-    if read_optional(path)?.as_deref() != Some(content.as_str()) || marker.exists() {
-        return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
-    }
-    Ok(())
+
+    let report = if let Some((runtime_dir, account)) = share_sessions {
+        let source = if previous_marker.is_some() {
+            None
+        } else {
+            previous_session
+                .as_ref()
+                .map(extract_session_scope)
+                .transpose()?
+        };
+        super::workbuddy_session_transfer::prepare_ai_account_switch_with_enabled(
+            runtime_dir,
+            source.as_ref().map(|(uid, _)| uid.as_str()),
+            source.as_ref().and_then(|(_, enterprise_id)| enterprise_id.as_deref()),
+            account,
+            true,
+        )?
+    } else {
+        super::workbuddy_session_transfer::WorkbuddySessionTransferReport::default()
+    };
+
+    let write_and_verify = || -> Result<(), String> {
+        if !atomic_write::replace_private_string_if_matches(path, old.as_deref(), Some(&content))? {
+            return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
+        }
+        let clear_marker =
+            atomic_write::replace_string_if_matches(&marker, previous_marker.as_deref(), None);
+        if !matches!(clear_marker, Ok(true)) {
+            atomic_write::replace_private_string_if_matches(path, Some(&content), old.as_deref())?;
+            clear_marker?;
+            return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
+        }
+        if read_optional(path)?.as_deref() != Some(content.as_str()) || marker.exists() {
+            return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
+        }
+        Ok(())
+    };
+    write_and_verify().map_err(|error| {
+        super::workbuddy_session_transfer::with_backup_dir(error, report.backup_dir.as_deref())
+    })?;
+    Ok(report)
+}
+
+#[cfg(test)]
+fn write_client_session(path: &Path, session: &Value) -> Result<(), String> {
+    write_client_session_with_transfer(path, session, None).map(|_| ())
 }
 
 pub fn switch(id: &str) -> Result<(), String> {
@@ -539,7 +593,17 @@ pub fn switch(id: &str) -> Result<(), String> {
         .ok_or("WORKBUDDY_AI_MISSING_SESSION")?;
     let session = session.clone();
     drop(_guard);
-    write_client_session(&path, &session)?;
+    let share_enabled = super::config::get_user_config().workbuddy_ai_share_sessions_on_switch;
+    let runtime_dir = if share_enabled {
+        Some(super::workbuddy_session_transfer::get_default_workbuddy_ai_config_dir()?)
+    } else {
+        None
+    };
+    write_client_session_with_transfer(
+        &path,
+        &session,
+        runtime_dir.as_deref().map(|dir| (dir, &account)),
+    )?;
     let _guard = WRITE.lock().map_err(|error| error.to_string())?;
     if let Ok(mut account) = load(id) {
         account.last_switched_at = Some(chrono::Utc::now().timestamp());
@@ -651,5 +715,133 @@ mod tests {
         fs::write(&path, "broken fixture").unwrap();
         assert!(write_client_session(&path, &session("alice", None, "token")).is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "broken fixture");
+    }
+
+    #[test]
+    fn switching_with_session_sharing_merges_workbuddy_ai_db_and_pins_before_writing_auth() {
+        let _env_lock = crate::modules::test_support::env_lock()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let previous_data_dir = std::env::var_os("COCKPIT_TOOLS_DATA_DIR");
+        let directory = tempfile::tempdir().unwrap();
+        std::env::set_var("COCKPIT_TOOLS_DATA_DIR", directory.path().join("cockpit"));
+
+        workbuddy_auth_crypto::with_test_key(|| {
+            let auth_path = directory.path().join("workbuddy-desktop-ai.info");
+            let runtime_dir = directory.path().join(".workbuddy-ai");
+            fs::create_dir_all(&runtime_dir).unwrap();
+
+            let previous = session("alice", None, "old-token");
+            let target_session = session("bob", None, "new-token");
+            fs::write(
+                &auth_path,
+                workbuddy_auth_crypto::encode_for_edition(&previous, true)
+                    .unwrap()
+                    .to_string(),
+            )
+            .unwrap();
+
+            let db_path = runtime_dir.join("workbuddy.db");
+            rusqlite::Connection::open(&db_path)
+                .unwrap()
+                .execute_batch(
+                    "CREATE TABLE sessions (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        deleted_at INTEGER,
+                        transport TEXT NOT NULL DEFAULT 'local'
+                    );
+                    INSERT INTO sessions VALUES ('local-1', 'alice', NULL, 'local');
+                    INSERT INTO sessions VALUES ('deleted-1', 'alice', 123, 'local');
+                    INSERT INTO sessions VALUES ('cloud-1', 'alice', -1, 'cloud');",
+                )
+                .unwrap();
+
+            let source_pins = runtime_dir.join("storage/user-alice-personal/global/conversations.json");
+            fs::create_dir_all(source_pins.parent().unwrap()).unwrap();
+            fs::write(
+                &source_pins,
+                json!({"pinned":[{"id":"local-1","groupKey":"ws"},{"id":"cloud-1","groupKey":"cloud"}]})
+                    .to_string(),
+            )
+            .unwrap();
+
+            let target_account: WorkbuddyAccount = serde_json::from_value(json!({
+                "id": identity(&target_session).unwrap(),
+                "uid": "bob",
+                "email": "bob@example.invalid",
+                "access_token": "new-token",
+                "created_at": 0,
+                "last_used": 0
+            }))
+            .unwrap();
+
+            let report = write_client_session_with_transfer(
+                &auth_path,
+                &target_session,
+                Some((&runtime_dir, &target_account)),
+            )
+            .unwrap();
+            assert_eq!(report.updated_session_rows, 1);
+            assert_eq!(report.added_pins, 1);
+            let snapshot_path = report.backup_dir.unwrap().join("database/workbuddy.db");
+            let snapshot = rusqlite::Connection::open_with_flags(
+                snapshot_path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .unwrap();
+            let backed_up_owner: String = snapshot
+                .query_row("SELECT user_id FROM sessions WHERE id = 'local-1'", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(backed_up_owner, "alice");
+
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            let local_owner: String = conn
+                .query_row("SELECT user_id FROM sessions WHERE id = 'local-1'", [], |r| r.get(0))
+                .unwrap();
+            let deleted_owner: String = conn
+                .query_row("SELECT user_id FROM sessions WHERE id = 'deleted-1'", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(local_owner, "bob");
+            assert_eq!(deleted_owner, "alice");
+
+            let target_pins: Value = serde_json::from_str(
+                &fs::read_to_string(
+                    runtime_dir.join("storage/user-bob-personal/global/conversations.json"),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(target_pins["pinned"], json!([{"id":"local-1","groupKey":"ws"}]));
+
+            let written = fs::read_to_string(&auth_path).unwrap();
+            assert!(workbuddy_auth_crypto::contains_encrypted_wrapper(
+                &serde_json::from_str(&written).unwrap()
+            ));
+            assert_eq!(decode(&written, false).unwrap(), target_session);
+
+            // Corrupt auth file must fail before mutating workbuddy.db or overwriting auth file.
+            conn.execute("UPDATE sessions SET user_id = 'alice' WHERE id = 'local-1'", [])
+                .unwrap();
+            fs::write(&auth_path, r#"{"auth":{}}"#).unwrap();
+            assert!(write_client_session_with_transfer(
+                &auth_path,
+                &target_session,
+                Some((&runtime_dir, &target_account)),
+            )
+            .is_err());
+            let still_alice: String = conn
+                .query_row("SELECT user_id FROM sessions WHERE id = 'local-1'", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(still_alice, "alice");
+            assert_eq!(fs::read_to_string(&auth_path).unwrap(), r#"{"auth":{}}"#);
+        });
+
+        match previous_data_dir {
+            Some(value) => std::env::set_var("COCKPIT_TOOLS_DATA_DIR", value),
+            None => std::env::remove_var("COCKPIT_TOOLS_DATA_DIR"),
+        }
     }
 }

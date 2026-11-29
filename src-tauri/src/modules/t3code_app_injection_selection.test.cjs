@@ -112,7 +112,7 @@ test('pointer presses outside the quota dialog close it without moving focus', (
   assert.equal(queryCancelCount, 1);
 });
 
-function mountChatFooter(selection, state, source) {
+function mountChatFooter(selection, state, source, options = {}) {
   const frame = { left: 20, right: 820, top: 10, bottom: 48 };
   const toolbar = { querySelectorAll: () => [], getBoundingClientRect: () => frame };
   const picker = {
@@ -123,31 +123,45 @@ function mountChatFooter(selection, state, source) {
     style: {}, children: [{ getAttribute: () => null, textContent: '' }], setAttribute() {},
     querySelectorAll: () => [], getBoundingClientRect: () => frame,
   };
+  const closeButton = {}, refreshButton = {};
   const details = {
     dataset: {}, contains: () => false, querySelectorAll: () => [],
-    querySelector: selector => selector.includes('-close]') ? {} : null,
+    querySelector: selector => selector === '[data-cockpit-quota-close]' ? closeButton
+      : selector === '[data-cockpit-quota-refresh]' ? refreshButton : null,
   };
   const elements = new Map([
     ['[data-cockpit-t3-style]', {}],
     ['[data-cockpit-t3-capsule]', capsule],
     ['[data-cockpit-t3-details]', details],
   ]);
-  const root = {};
+  const root = options.root || {};
+  const timers = new Set(), clearedTimers = [];
+  const clientWindow = {
+    __cockpitT3CodeInjection: root, addEventListener() {},
+    setInterval(callback) { timers.add(callback); return callback; },
+    clearInterval(timer) { clearedTimers.push(timer); timers.delete(timer); },
+  };
+  let now = options.now ?? Date.now();
+  class Clock extends Date { static now() { return now; } }
   let rendered;
   const labels = {
     missing: '—', noData: 'No data', context: 'Context', speed: 'Output speed', token: 'Token',
     responseSpeed: 'Response speed', overallSpeed: 'Speed incl. thinking', streamingSpeed: 'Streaming speed',
+    ...options.labels,
   };
-  const usageLabels = { averageSpeed: 'Average speed', averageCache: 'Average cache', firstResponse: 'First response' };
+  const usageLabels = { averageSpeed: 'Average speed', averageCache: 'Average cache', firstResponse: 'First response',
+    refreshData: 'Refresh quota', refreshing: 'Refreshing…', hostUnavailable: 'Cockpit Tools disconnected',
+    refreshFailed: 'Quota refresh failed' };
   const dialog = vm.runInNewContext(
     fs.readFileSync(path.join(__dirname, 'codex_app_injection_dialog.js'), 'utf8'),
-    { document: {}, window: {}, usageLabels, accountCount: 0, plans: [], missingLabel: labels.missing,
+    { document: {}, window: {}, Date: Clock, usageLabels, accountCount: 0, plans: [], missingLabel: labels.missing,
       closeLabel: 'Close', quotaEmptyLabel: 'No quota' },
   );
   const runComposer = vm.runInNewContext(
     fs.readFileSync(path.join(__dirname, 't3code_app_injection_composer.js'), 'utf8'),
     {
-      window: { __cockpitT3CodeInjection: root, addEventListener() {} },
+      Date: Clock,
+      window: clientWindow,
       document: {
         querySelector: selector => elements.get(selector) ?? null,
         querySelectorAll: selector => selector.includes('provider-model-picker') ? [picker] : [],
@@ -158,7 +172,7 @@ function mountChatFooter(selection, state, source) {
       quotaSelection: {
         ...quotaSelection,
         readSelection: () => selection,
-        quotaSource: () => source,
+        quotaSource: () => source ?? quotaSource(state, selection),
         centeredCapsulePosition: () => ({ left: 400, top: 24 }),
       },
       createUsageDialog: () => ({
@@ -173,7 +187,12 @@ function mountChatFooter(selection, state, source) {
   );
   runComposer();
   return {
-    capsule, details,
+    capsule, details, root, timers, clearedTimers,
+    push: runComposer,
+    detach() { delete clientWindow.__cockpitT3CodeInjection; },
+    advance(ms) { now += ms; },
+    heartbeat() { timers.forEach(callback => callback()); },
+    refresh() { refreshButton.onclick(); return root.evaluation.refreshToken; },
     openDetails() {
       capsule.onclick();
       return rendered;
@@ -793,4 +812,182 @@ test('discards Relay results from the previous Clerk session', async () => {
   assert.equal(read(root, {}).tunnelsLimit, 3);
   window.Clerk.session = null;
   assert.equal(read(root, {}).signedIn, false);
+});
+
+const zhQuota = require('../../../src/locales/zh-CN.json').common.codexUsage;
+const deQuota = require('../../../src/locales/de.json').common.codexUsage;
+const enQuota = require('../../../src/locales/en-US.json').common.codexUsage;
+
+test('localizes standard quota window names without replacing custom model labels or lengthening the capsule', () => {
+  const { detailWindowLabel } = quotaSelection;
+  const windows = [
+    { ...window('short', 90), label: 'Five Hour Limit Remaining' },
+    { ...window('long', 80), label: 'Weekly Limit Remaining' },
+    { ...window('sonnet-limit', 70), label: 'Sonnet · 7d' },
+  ];
+  for (const locale of [zhQuota, deQuota]) {
+    assert.deepEqual(windows.map(row => detailWindowLabel(row, locale)), [
+      locale.fiveHourRemaining, locale.weeklyRemaining, locale.sonnetWeeklyRemaining,
+    ]);
+  }
+  assert.equal(detailWindowLabel(window('gpt-5.6', 50), zhQuota), 'gpt-5.6');
+  assert.equal(detailWindowLabel(windows[0], {}), 'Five Hour Limit Remaining');
+  assert.deepEqual(Array.from(capsuleWindows({ windows }), row => row.text), ['5h 90%', '周 80%']);
+});
+
+test('formats quota resets using the local calendar day, 24-hour clock and localized countdown', () => {
+  const { formatResetDisplay, resolveLocale } = quotaSelection;
+  const now = new Date(2026, 10, 29, 19, 52).getTime();
+  const sameDay = new Date(2026, 10, 29, 20, 24);
+  const nearMidnight = new Date(2026, 10, 30, 0, 1);
+  const labels = { ...zhQuota, resetsAt: '重置于' };
+  const same = formatResetDisplay(sameDay.toISOString(), 'zh-CN', now, labels);
+  assert.match(same.text, /^32分钟后 · 20:24$/);
+  const zone = new Intl.DateTimeFormat('zh-CN', { timeZoneName: 'short' }).formatToParts(sameDay)
+    .find(part => part.type === 'timeZoneName').value;
+  assert.ok(same.title.startsWith('重置于 '));
+  assert.ok(same.title.includes(zone));
+  assert.match(same.title, /20:24:00/);
+
+  const next = formatResetDisplay(nearMidnight.getTime() / 1000, 'en-US', now, enQuota);
+  assert.match(next.text, /^in 4h 9m · 11\/30.*00:01$/);
+  assert.match(formatResetDisplay(nearMidnight.getTime(), 'de', now, deQuota).text, /00:01$/);
+  const nextYear = new Date(2027, 0, 1, 1, 30).getTime();
+  assert.match(formatResetDisplay(nextYear, 'en-US', now, enQuota).text, /2027.*01:30$/);
+
+  assert.equal(formatResetDisplay(now + 60_000, 'zh-CN', now, labels).text, '即将重置 · 19:53');
+  assert.equal(formatResetDisplay(now - 300_000, 'zh-CN', now, labels).text, '即将重置 · 19:47');
+  assert.equal(formatResetDisplay(now - 301_000, 'zh-CN', now, labels).text, '19:46');
+  assert.deepEqual({ ...formatResetDisplay('invalid', 'zh-CN', now, labels) }, { text: '', title: '' });
+  assert.equal(resolveLocale('not_a_locale'), undefined);
+  assert.match(formatResetDisplay(now, 'not_a_locale', now, labels).text, /19:52$/);
+});
+
+test('formats freshness from seconds or milliseconds and shows the full timestamp in the dialog', () => {
+  const { formatUpdatedAgo } = quotaSelection;
+  const now = new Date(2026, 10, 29, 19, 52).getTime();
+  assert.equal(formatUpdatedAgo((now - 2_000) / 1000, 'zh-CN', now, zhQuota).text, '更新于 刚刚');
+  assert.match(formatUpdatedAgo(now - 120_000, 'de', now, deQuota).text, /vor 2 Min/);
+  assert.equal(formatUpdatedAgo(now - 7_200_000, 'en-US', now, enQuota).text, 'Updated 2 hr. ago');
+  const older = formatUpdatedAgo(now - 86_400_000, 'zh-CN', now, zhQuota);
+  assert.match(older.text, /11\/28.*19:52/);
+  assert.match(older.title, /2026.*19:52:00/);
+  assert.equal(formatUpdatedAgo(null, 'zh-CN', now, zhQuota).text, '');
+
+  const { details, openDetails } = mountChatFooter({ driver: 'codex', supportsQuota: true },
+    { locale: 'zh-CN' }, { account: 'me@example.test', plan: 'Plus', quotaUpdatedAt: now / 1000, providerQuotas: [],
+      windows: [{ ...window('5h', 80), label: 'Five Hour Limit Remaining', resetTime: now + 3_600_000 }] },
+    { now, labels: zhQuota });
+  openDetails();
+  assert.match(details.innerHTML, /class="direct-updated" title="[^"]*19:52:00[^"]*">更新于 刚刚</);
+  assert.match(details.innerHTML, /5 小时剩余额度/);
+  assert.match(details.innerHTML, /20:52:00/);
+});
+
+test('the API service capsule shows stopped and recovers only for the selected loopback endpoint', () => {
+  const endpoint = 'http://127.0.0.1:4500';
+  const now = new Date(2026, 10, 29, 19, 52).getTime();
+  const selection = { environmentId: 'local', instanceId: 'codex', driver: 'codex', model: 'gpt',
+    instanceEntries: [], supportsQuota: true, snapshot: { auth: { endpoint } } };
+  const instance = { instanceId: 'codex', driver: 'codex', boundIsApiService: true };
+  const usage = { origin: endpoint, binding: 'service', serviceStopped: true, windows: [], plans: [] };
+  const state = { environmentId: 'local', workspace: { providerInstances: [instance] },
+    gateways: [{ instanceId: 'codex', usage }] };
+  assert.equal(quotaSource(state, selection).apiServiceStopped, true);
+  const view = mountChatFooter(selection, state, null, {
+    now, labels: { ...enQuota, gatewayName: 'Codex API Service', disabled: 'Stopped' },
+  });
+  assert.match(view.capsule.innerHTML, /title="Codex API service stopped" data-cockpit-quota-tone="low"/);
+  assert.match(view.capsule.innerHTML, /Codex API Service · Stopped/);
+  assert.equal(view.openDetails().canRefresh, true);
+  assert.equal(view.root.evaluation.gatewayActive, true);
+  assert.match(view.details.innerHTML, /class="empty-state">Codex API service stopped</);
+  const token = view.refresh();
+  assert.ok(token);
+
+  Object.assign(usage, { serviceStopped: false, windows: [window('5h', 80)], quotaUpdatedAt: now / 1000 });
+  state.refresh = { token, success: false };
+  view.push();
+  assert.match(view.capsule.innerHTML, /80%/);
+  assert.match(view.details.innerHTML, /class="quota-updated"[^>]*>Updated Just now</);
+  assert.equal(view.root.refreshToken, null);
+  assert.equal(view.root.refreshError, 'refreshFailed');
+
+  selection.snapshot.auth.endpoint = 'http://127.0.0.1:4501';
+  usage.serviceStopped = true;
+  const unverified = quotaSource(state, selection);
+  assert.equal(unverified.apiServiceStopped, undefined);
+  assert.equal(unverified.gateway, undefined);
+  view.push();
+  assert.equal(view.root.evaluation.gatewayActive, false);
+  assert.match(view.details.innerHTML, /Waiting for Codex API sync/);
+  assert.doesNotMatch(view.details.innerHTML, /data-cockpit-quota-refresh/);
+});
+
+test('unbound same-email matches supply fallback quota and can refresh while native quota takes precedence', () => {
+  const selection = { environmentId: 'local', instanceId: 'codex', driver: 'codex', model: 'gpt',
+    instanceEntries: [], supportsQuota: true, snapshot: { auth: { email: 'me@example.test' } } };
+  const instance = { instanceId: 'codex', driver: 'codex', matchedAccountId: 'matched-account',
+    matchedAccountWindows: [window('5h', 80)], quotaUpdatedAt: 1_800_000_000 };
+  const state = { environmentId: 'local', workspace: { providerInstances: [instance] } };
+  const source = quotaSource(state, selection);
+  assert.deepEqual(rows(source.windows), [['5h', 80]]);
+  assert.equal(source.quotaUpdatedAt, instance.quotaUpdatedAt);
+  const view = mountChatFooter(selection, state, null);
+  assert.equal(view.openDetails().canRefresh, true);
+  assert.ok(view.refresh());
+  assert.equal(view.root.evaluation.refreshAccountId, 'matched-account');
+
+  selection.snapshot.usageLimits = { windows: [{ id: 'weekly', usedPercent: 1 }] };
+  assert.deepEqual(rows(quotaSource(state, selection).windows), [['weekly', 99]]);
+  assert.equal(quotaSource(state, { ...selection, environmentId: 'remote' }).refreshAccountId, undefined);
+});
+
+test('only host pushes restore the heartbeat and only the current refresh can complete', () => {
+  const previousTimer = { unref() {} };
+  const root = { version: 20, heartbeatTimer: previousTimer };
+  const selection = { environmentId: 'local', instanceId: 'codex', driver: 'codex',
+    instanceEntries: [], supportsQuota: true };
+  const state = { environmentId: 'local' };
+  const view = mountChatFooter(selection, state, { account: 'me@example.test', refreshAccountId: 'account',
+    windows: [], providerQuotas: [] }, { root, now: 100_000 });
+  assert.deepEqual(view.clearedTimers, [previousTimer]);
+  assert.equal(root.version, 21);
+  view.openDetails();
+  const first = view.refresh();
+  assert.ok(first);
+  assert.equal(root.refreshStartedAt, 100_000);
+  view.advance(8_501);
+  view.heartbeat();
+  assert.equal(root.hostAvailable, false);
+  assert.equal(root.refreshToken, null);
+  assert.equal(root.refreshStartedAt, 0);
+  root.render();
+  assert.equal(root.hostAvailable, false);
+  assert.match(view.details.innerHTML, /Cockpit Tools disconnected/);
+  assert.match(view.details.innerHTML, /data-cockpit-quota-refresh disabled/);
+  assert.equal(view.refresh(), null);
+
+  view.push();
+  assert.equal(root.hostAvailable, true);
+  assert.equal(view.timers.size, 1);
+  const second = view.refresh();
+  assert.ok(second && second !== first);
+  state.refresh = { token: first, success: true };
+  for (let i = 0; i < 4; i += 1) {
+    view.advance(7_001);
+    view.push();
+    assert.equal(root.refreshToken, second);
+    view.heartbeat();
+  }
+  assert.equal(root.hostAvailable, true);
+  assert.equal(root.refreshToken, null);
+  assert.equal(root.refreshError, 'refreshFailed');
+  assert.match(view.details.innerHTML, /Quota refresh failed/);
+  assert.doesNotMatch(view.details.innerHTML, /data-cockpit-quota-refresh disabled/);
+  assert.ok(view.refresh());
+  assert.equal(root.refreshError, null);
+  view.detach();
+  view.heartbeat();
+  assert.equal(view.timers.size, 0);
 });

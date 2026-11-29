@@ -3,13 +3,11 @@ use super::*;
 struct Fixture {
     root: tempfile::TempDir,
     previous: [Option<std::ffi::OsString>; 2],
-    _env: std::sync::MutexGuard<'static, ()>,
+    _proxy_cache: super::super::codex_unified_proxy::TestCacheGuard,
 }
 impl Fixture {
     fn new() -> Self {
-        let env = super::super::test_support::env_lock()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let proxy_cache = super::super::codex_unified_proxy::TestCacheGuard::new();
         let root = tempfile::tempdir().unwrap();
         let keys = ["COCKPIT_TOOLS_TEST_DATA_DIR", "COCKPIT_TOOLS_DATA_DIR"];
         let previous = keys.map(std::env::var_os);
@@ -19,7 +17,7 @@ impl Fixture {
         Self {
             root,
             previous,
-            _env: env,
+            _proxy_cache: proxy_cache,
         }
     }
     fn account(&self, name: &str) -> Account {
@@ -71,9 +69,9 @@ impl Fixture {
         .unwrap();
         raw
     }
-    fn catalog(&self, source: &str, item: &str, password: &str) {
+    fn catalog(&self, source: &str, item: &str, upstream_port: u16) {
         let mut parsed = super::super::codex_proxy_subscription_parser::parse(&format!(
-            "http://fixture-user:{password}@node.invalid:8080#Fixture"
+            "http://updated-node.invalid:{upstream_port}#Fixture"
         ))
         .unwrap();
         parsed.nodes[0].id = item.into();
@@ -204,7 +202,7 @@ async fn refresh_retains_saved_parameters_and_missing_item_marks_stale() {
     let a = fixture.account("refresh");
     let raw = fixture.saved(&a.id, "source");
     let item = binding::decode(&raw).unwrap().item_id;
-    fixture.catalog("source", &item, "CHANGED_PASSWORD");
+    fixture.catalog("source", &item, 18081);
     assert!(catalog::reference_exists("source", &item).await.unwrap());
     resync_source("source", false).await.unwrap();
     let store = read().unwrap();
@@ -215,10 +213,10 @@ async fn refresh_retains_saved_parameters_and_missing_item_marks_stale() {
         .snapshot
         .as_ref()
         .unwrap()
-        .contains("CHANGED_PASSWORD"));
+        .contains("updated-node.invalid"));
     let route = load_route(&a.id).await.unwrap();
     assert_eq!(route.egress_proxy_url.as_deref(), Some(raw.as_str()));
-    fixture.catalog("source", "replacement-item", "CHANGED_PASSWORD");
+    fixture.catalog("source", "replacement-item", 18082);
     resync_source("source", false).await.unwrap();
     assert_eq!(read().unwrap().targets[&a.id].error.as_deref(), Some(STALE));
     assert_eq!(launch_url(&a.id).await.unwrap_err(), STALE);
@@ -253,7 +251,9 @@ async fn account_deletion_removes_secret_and_rejects_orphan_detail_files() {
     assert!(!read().unwrap().targets.contains_key(&a.id));
     assert!(read().unwrap().targets.contains_key(&b.id));
     // Restoring a stale detail file is not enough: the active index owns membership.
-    account::save_account(&a).unwrap();
+    let stale = account::get_accounts_dir().unwrap().join(format!("{}.json", a.id));
+    let content = secure_account_storage::serialize_account_file("antigravity", &a).unwrap();
+    atomic_write::write_secret_string_atomic(&stale, &content).unwrap();
     assert!(get(a.id.clone()).await.is_err());
     assert!(launch_url(&a.id).await.is_err());
     assert!(load_route(&a.id).await.is_err());

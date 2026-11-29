@@ -5,6 +5,22 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 pub(super) const METADATA_LIMIT: u64 = 1024 * 1024;
+pub(super) const COMPRESSED_TOKEN_RECORD_LIMIT: usize = 1024 * 1024;
+
+pub(super) fn token_totals(info: &serde_json::Value) -> Option<(u64, u64, u64)> {
+    let usage = info.get("total_token_usage")?;
+    let count = |key: &str| {
+        usage
+            .get(key)
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0)
+    };
+    Some((
+        count("input_tokens"),
+        count("output_tokens"),
+        count("total_tokens"),
+    ))
+}
 
 // Detect the frame itself: restore/import staging files deliberately use .tmp.
 pub(in crate::modules) fn open(path: &Path) -> io::Result<Box<dyn Read>> {

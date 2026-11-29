@@ -1921,6 +1921,14 @@ fn switch_minimax_code_account_impl(
 
     write_minimax_code_auth_state(&namespace_home, &scope, generation, expires_at_ms)?;
 
+    logger::log_info(&format!(
+        "[MiniMax Code Switch] 已落盘登录态: auth_file={}, build_env={}, region={}, generation={}",
+        auth_file.display(),
+        scope.build_env,
+        scope.region,
+        generation
+    ));
+
     Ok(auth_file)
 }
 

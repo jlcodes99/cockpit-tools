@@ -1,10 +1,10 @@
-//! Replay-safe capacity recovery shared by all transports in a turn.
+//! Bounded capacity and transient upstream recovery shared by all transports.
 use std::time::Duration;
 
 use serde_json::Value;
 
 use super::{
-    contract::{ExecutionPolicy, ServiceError, WireApi},
+    contract::{ExecutionPolicy, ServiceError},
     deadline::{self, Deadline},
     lifecycle::{stopping_error, RequestTracker},
     mapping::{self, Prepared},
@@ -12,21 +12,8 @@ use super::{
     server::AppState,
 };
 
-pub(super) const MAX_RETRIES: u8 = 2;
-static ACTIVE_RECOVERIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-pub(crate) fn active_recoveries() -> usize {
-    ACTIVE_RECOVERIES.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-struct ActiveRecovery;
-
-impl Drop for ActiveRecovery {
-    fn drop(&mut self) {
-        ACTIVE_RECOVERIES.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-pub(super) const RECOVERY_WINDOW: Duration = Duration::from_secs(15);
+pub(super) const MAX_RETRIES: u8 = 3;
+pub(super) const RECOVERY_WINDOW: Duration = Duration::from_secs(25);
 
 pub(super) fn capacity_code(value: &str) -> bool {
     matches!(
@@ -38,13 +25,19 @@ pub(super) fn capacity_code(value: &str) -> bool {
             | "queue_full"
             | "model_at_capacity"
             | "model_is_at_capacity"
+            | "server_error"
+            | "service_unavailable"
+            | "temporarily_unavailable"
+            | "bad_gateway"
+            | "gateway_timeout"
+            | "upstream_unavailable"
     )
 }
 
-pub(super) fn event(event: &Value) -> bool {
+pub(super) fn excluded(event: &Value) -> bool {
     let error = super::diagnostics::error_object(event);
     // Explicit quota/auth failures outrank a contradictory generic busy type.
-    if [error.get("code"), error.get("type"), event.get("code")]
+    [error.get("code"), error.get("type"), event.get("code")]
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
@@ -64,10 +57,14 @@ pub(super) fn event(event: &Value) -> bool {
                     | "invalid_token"
             )
         })
-    {
+}
+
+pub(super) fn event(event: &Value) -> bool {
+    if excluded(event) || super::upstream_errors::request_fault(503, event) {
         return false;
     }
-    let capacity = [error.get("code"), error.get("type"), event.get("code")]
+    let error = super::diagnostics::error_object(event);
+    [error.get("code"), error.get("type"), event.get("code")]
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
@@ -76,35 +73,47 @@ pub(super) fn event(event: &Value) -> bool {
             .get("message")
             .and_then(Value::as_str)
             .is_some_and(|message| {
-                message
-                    .to_ascii_lowercase()
-                    .contains("model is at capacity")
-            });
-    capacity && !super::upstream_errors::request_fault(503, event)
+                let message = message.to_ascii_lowercase();
+                [
+                    "model is at capacity",
+                    "temporarily unavailable",
+                    "service unavailable",
+                    "bad gateway",
+                    "gateway timeout",
+                    "overloaded",
+                ]
+                .iter()
+                .any(|phrase| message.contains(phrase))
+            })
 }
 
 pub(super) fn failure(error: &ServiceError) -> bool {
-    capacity_code(error.code) || error.response_error.as_ref().is_some_and(event)
+    let capacity = capacity_code(error.code);
+    error.response_error.as_ref().map_or(capacity, |value| {
+        !excluded(value)
+            && !super::upstream_errors::request_fault(503, value)
+            && (capacity || event(value))
+    })
 }
 
 #[derive(Default)]
 pub(super) struct Budget {
     pub retries: u32,
-    active: Option<ActiveRecovery>,
+    active: bool,
     pub started: Option<tokio::time::Instant>,
 }
 
 impl Budget {
     pub(super) fn recovered(&mut self) {
-        self.active = None;
+        self.active = false;
     }
 
     pub(super) fn continuous(&self) -> bool {
-        self.active.is_some()
+        self.active
     }
 
     pub(super) fn deadline(&self, deadline: Deadline) -> Deadline {
-        if self.active.is_some() {
+        if self.active {
             return deadline;
         }
         self.started
@@ -118,7 +127,7 @@ pub(super) enum RetryRoute {
     Alternate,
 }
 
-/// Caller must prove an explicit rejection before any model/tool execution.
+/// Retries before business output has been published.
 pub(super) fn retry<'a>(
     state: &'a AppState,
     prepared: &'a mut Prepared,
@@ -129,35 +138,17 @@ pub(super) fn retry<'a>(
 ) -> futures_util::future::BoxFuture<'a, Result<Option<RetryRoute>, ServiceError>> {
     Box::pin(async move {
         let continuous = policy.continuous_overload_retry;
-        let maximum_wait = policy.retry_max_delay;
-        if (prepared.compact && !continuous)
-            || prepared.raw_chat.is_some()
-            || prepared.image_route_request.is_some()
-            || (prepared.route.chatgpt_plan && !continuous)
-            || prepared.route.wire_api != WireApi::Responses
-            || (prepared.request.capability_fallback_from.is_some() && !continuous)
-            || (!continuous && tracker.overload.retries >= u32::from(MAX_RETRIES))
-        {
-            let reason = if prepared.compact && !continuous {
-                "compact_without_continuous_overload"
-            } else if prepared.raw_chat.is_some() {
-                "raw_chat_unreplayable"
-            } else if prepared.image_route_request.is_some() {
-                "image_route_unreplayable"
-            } else if prepared.route.chatgpt_plan && !continuous {
-                "chatgpt_plan_overload_disabled"
-            } else if prepared.route.wire_api != WireApi::Responses {
-                "non_responses_wire_api"
-            } else if prepared.request.capability_fallback_from.is_some() && !continuous {
-                "capability_fallback_overload_disabled"
-            } else {
-                "overload_retry_budget_exhausted"
-            };
+        let mut maximum_wait = policy.retry_max_delay;
+        let mut base = Duration::from_millis(300);
+        if maximum_wait >= Duration::from_secs(1) {
+            base = Duration::from_secs(1);
+            maximum_wait = maximum_wait.max(Duration::from_secs(5));
+        }
+        if !continuous && tracker.overload.retries >= u32::from(MAX_RETRIES) {
             tracing::info!(
                 target: "codex_api",
-                "[NativeAPI][recovery] request_id={} status=503 early_exit_reason={}",
-                tracker.diagnostic_request_id(),
-                reason
+                "[NativeAPI][recovery] request_id={} status=503 early_exit_reason=overload_retry_budget_exhausted",
+                tracker.diagnostic_request_id()
             );
             return Ok(None);
         }
@@ -165,9 +156,8 @@ pub(super) fn retry<'a>(
             .overload
             .started
             .get_or_insert_with(tokio::time::Instant::now);
-        if continuous && !tracker.overload.continuous() {
-            ACTIVE_RECOVERIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            tracker.overload.active = Some(ActiveRecovery);
+        if continuous {
+            tracker.overload.active = true;
         }
         let deadline = tracker.overload.deadline(deadline);
         if !continuous && (maximum_wait.is_zero() || wait.is_some_and(|hint| hint > maximum_wait)) {
@@ -184,11 +174,9 @@ pub(super) fn retry<'a>(
             );
             return Ok(None);
         }
-        let maximum_wait = if continuous {
-            maximum_wait.max(Duration::from_millis(300))
-        } else {
-            maximum_wait
-        };
+        if maximum_wait.is_zero() {
+            maximum_wait = base;
+        }
         tracker.release_route();
         prepared.route.permit = None;
         let mut stop = state.stop.clone();
@@ -205,7 +193,7 @@ pub(super) fn retry<'a>(
             }
             result = deadline::timeout_at(deadline, async {
                 loop {
-                    let backoff = Duration::from_millis(300 * (1u64 << backoff_step.min(8)));
+                    let backoff = base.saturating_mul(1u32 << backoff_step.min(8));
                     let jitter = Duration::from_millis(u64::from(rand::random::<u8>()) % 151);
                     let delay = wait.unwrap_or_default().max((backoff + jitter).min(maximum_wait));
                     if deadline.instant().is_some_and(|end| delay >= end.saturating_duration_since(tokio::time::Instant::now())) {
@@ -219,21 +207,19 @@ pub(super) fn retry<'a>(
                     }
                     tokio::time::sleep(delay).await;
                     waited = waited.saturating_add(delay);
-                    if continuous {
-                        // Start a new pool round without reviving accounts with confirmed quota exhaustion.
+                    if credential_limit_allows(policy, 0) && can_switch_account(prepared) {
                         prepared.request.excluded_account_ids.retain(|id| tracker.quota_exhausted_accounts.contains(id));
-                        if credential_limit_allows(policy, 0) && can_switch_account(prepared) {
-                            match mapping::retry_other_account(state, prepared).await {
-                                Ok(()) => return Ok(Some(RetryRoute::Alternate)),
-                                Err(error) => tracing::debug!(target: "codex_api",
-                                    "[NativeAPI][recovery] request_id={} result=alternate_unavailable code={} status={}",
-                                    tracker.diagnostic_request_id(), error.code, error.status),
-                            }
+                        // Route preparation has a large future; keep it out of the timeout's poll frame.
+                        match Box::pin(mapping::retry_other_account(state, prepared)).await {
+                            Ok(()) => return Ok(Some(RetryRoute::Alternate)),
+                            Err(error) => tracing::debug!(target: "codex_api",
+                                "[NativeAPI][recovery] request_id={} result=alternate_unavailable code={} status={}",
+                                tracker.diagnostic_request_id(), error.code, error.status),
                         }
                     }
                     let refreshed = deadline::timeout_at(
                         deadline.cap(tokio::time::Instant::now() + state.options.request_timeout),
-                        mapping::refresh_transport(state, prepared),
+                        Box::pin(mapping::refresh_transport(state, prepared)),
                     ).await;
                     match refreshed {
                         Ok(Ok(())) => return Ok(Some(RetryRoute::Same)),

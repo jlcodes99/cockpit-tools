@@ -2,6 +2,8 @@
 //! history, ciphertext, routing grants, or upstream ownership.
 use serde_json::{json, Value};
 
+use crate::models::codex_local_access::CodexReasoningLevel as Level;
+
 use super::contract::ServiceError;
 
 pub(crate) fn model_name(model: &str) -> &str {
@@ -55,8 +57,8 @@ fn nearest(level: &str, supported: &[String]) -> Option<String> {
         .map(|(_, _, value)| value)
 }
 
-/// `None` describes an explicit user-defined provider model. For a registered
-/// GPT model, pass its actual supported levels; an empty list means no thinking.
+/// Catalog levels guide budget and auto/none translation. Explicit ranked
+/// efforts are sent as requested and checked against any key limit at dispatch.
 pub(crate) fn apply(
     body: &mut Value,
     requested_model: &str,
@@ -71,7 +73,10 @@ pub(crate) fn apply(
         return Ok(());
     };
     let raw = &requested_model[base.len() + 1..requested_model.len() - 1];
-    if let Some(levels) = supported_levels {
+    let numeric_budget = raw.parse::<i64>().is_ok();
+    let explicit_ranked_effort =
+        !numeric_budget && Level::parse(&effort).is_some_and(|level| level != Level::None);
+    if let Some(levels) = supported_levels.filter(|_| !explicit_ranked_effort) {
         if levels.is_empty() {
             if effort == "none" {
                 return Ok(());
@@ -94,19 +99,12 @@ pub(crate) fn apply(
                 .any(|level| level.eq_ignore_ascii_case("auto"))
         {
             effort = nearest("medium", levels).unwrap_or_else(|| levels[0].clone());
-        } else if !levels
-            .iter()
-            .any(|level| level.eq_ignore_ascii_case(&effort))
+        } else if numeric_budget
+            && !levels
+                .iter()
+                .any(|level| level.eq_ignore_ascii_case(&effort))
         {
-            if raw.parse::<i64>().is_ok() {
-                effort = nearest(&effort, levels).unwrap_or_else(|| levels[0].clone());
-            } else {
-                return Err(ServiceError::new(
-                    400,
-                    "unsupported_thinking_level",
-                    "The selected model does not support this thinking level",
-                ));
-            }
+            effort = nearest(&effort, levels).unwrap_or_else(|| levels[0].clone());
         }
     }
     let object = body.as_object_mut().ok_or_else(|| {
@@ -197,16 +195,26 @@ mod tests {
             assert_eq!(body["input"], original["input"]);
             assert_eq!(body["model"], original["model"]);
         }
-        assert!(apply(
-            &mut original.clone(),
-            "gpt-fixture(max)",
-            false,
-            Some(&levels)
-        )
-        .is_err());
         let mut chat = original.clone();
         apply(&mut chat, "vendor-model(max)", true, None).unwrap();
         assert_eq!(chat["reasoning_effort"], "max");
         assert_eq!(chat["input"], original["input"]);
+    }
+
+    #[test]
+    fn explicit_ranked_effort_passes_through_incomplete_or_empty_catalog_levels() {
+        for levels in [vec!["high".into()], vec![]] {
+            for chat in [false, true] {
+                let mut body = json!({"reasoning":{"summary":"detailed"}});
+                apply(&mut body, "gpt-fixture(max)", chat, Some(&levels)).unwrap();
+                let path = if chat {
+                    "/reasoning_effort"
+                } else {
+                    "/reasoning/effort"
+                };
+                assert_eq!(body.pointer(path).unwrap(), "max");
+                assert_eq!(body["reasoning"]["summary"], "detailed");
+            }
+        }
     }
 }

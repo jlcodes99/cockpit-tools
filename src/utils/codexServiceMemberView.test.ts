@@ -7,7 +7,7 @@ import type { ChatGptPlanAccount } from '../services/chatgptPlanService';
 import { codexServiceMemberAccounts, projectCodexServiceAccountDisplays, toggleCodexServiceDisplaySelection } from './chatgptPlanOverview';
 import { createCodexOverviewAccountComparator } from './codexAccountOverview';
 import { VALID_ACCOUNTS_FILTER_VALUE } from './accountValidityFilter';
-import { buildCodexServiceMemberView, filterCodexServiceMemberView, countCodexServiceSourceAccounts, needsCodexServiceMemberAuthorizationChoice } from './codexServiceMemberView';
+import { buildCodexServiceMemberView, filterCodexServiceMemberView, countCodexServiceSourceAccounts, getCodexServiceMemberName, needsCodexServiceMemberAuthorizationChoice } from './codexServiceMemberView';
 
 const source = { id: 'source', email: 'original@example.com', plan_type: 'Plus', auth_mode: 'oauth',
   tags: ['work'], tokens: { access_token: 'source-access', id_token: 'source-id' },
@@ -27,6 +27,17 @@ function model(accounts: CodexAccount[], memberIds: string[], accountHealth: Cod
     accounts: codexServiceMemberAccounts(accounts, grants, memberIds), sourceAccounts: accounts, groups: [group], memberIds, accountHealth,
   });
 }
+
+test('member display names use the account name or email', () => {
+  const grok = { ...source, auth_mode: 'apikey', upstream_grok_account_id: 'grok-source',
+    api_base_url: 'https://cli-chat-proxy.grok.com/v1' };
+  assert.equal(getCodexServiceMemberName(grok, 'Unknown'), source.email);
+  const provider = { ...source, auth_mode: 'apikey', api_provider_name: 'DeepSeek', email: 'api-key-a1b2c3d4' };
+  assert.equal(getCodexServiceMemberName({ ...provider, account_name: 'Research' }, 'Unknown'), 'Research');
+  assert.equal(getCodexServiceMemberName(provider, 'Unknown'), 'Unknown');
+  const [, official] = projectCodexServiceAccountDisplays([source, endpoint], [grant]);
+  assert.equal(getCodexServiceMemberName(official, 'Unknown'), source.email);
+});
 
 test('PLUS + valid + group filters retain healthy official access when source OAuth is invalid', () => {
   const failedSource = { ...source, requires_reauth: true, quota_error: { code: 'invalid_token', message: '401 invalid_token', timestamp: 1 } };

@@ -245,6 +245,20 @@ fn mark_attempt_failure_with_backoff(key: &str, backoff_seconds: i64) {
 }
 
 fn trae_refresh_failure_backoff_seconds(err: &str) -> i64 {
+    let lower = err.to_ascii_lowercase();
+    let transient_http = lower.match_indices("http ").any(|(index, prefix)| {
+        lower[index + prefix.len()..]
+            .split(|ch: char| !ch.is_ascii_digit())
+            .next()
+            .and_then(|code| code.parse().ok())
+            .is_some_and(super::oauth::is_transient_http_status)
+    });
+    if transient_http
+        || super::oauth::is_transient_http_error(&lower)
+        || super::oauth::is_transient_network_message(&lower)
+    {
+        return REFRESH_FAILURE_BACKOFF_SECONDS;
+    }
     if err.contains("会话已过期")
         || err.contains("未认证")
         || err.contains("设备密钥缺失")
@@ -998,4 +1012,29 @@ async fn refresh_due_trae_accounts() -> bool {
     }
 
     refreshed_any
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exchange_token_transport_failures_use_short_backoff() {
+        for error in [
+            "Trae ExchangeToken 失败: official=request timed out",
+            "Trae ExchangeToken 失败: official=HTTP 429 | legacy=HTTP 401",
+            "Trae ExchangeToken 失败: legacy=HTTP 503",
+            "Trae ExchangeToken 失败: official=status=400 | legacy=status=502",
+            "Trae ExchangeToken 失败: connection reset by peer",
+        ] {
+            assert_eq!(
+                trae_refresh_failure_backoff_seconds(error),
+                REFRESH_FAILURE_BACKOFF_SECONDS
+            );
+        }
+        assert_eq!(
+            trae_refresh_failure_backoff_seconds("Trae ExchangeToken 失败: HTTP 401"),
+            TRAE_SESSION_EXPIRED_BACKOFF_SECONDS,
+        );
+    }
 }
