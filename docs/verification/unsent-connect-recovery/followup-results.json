@@ -1,0 +1,57 @@
+{
+  "schema": "cockpit-connect-recovery-codeql-followup/1",
+  "baseCommit": "56c1588531b08dd3058819310bad09fd23d2c580",
+  "change": "One invalid URL test literal changes from http to https; build() only, no send(); no production behavior changes",
+  "priorCi": {
+    "head": "56c1588531b08dd3058819310bad09fd23d2c580",
+    "buildMatrix": "success",
+    "codeqlAnalysisJobs": "success",
+    "codeqlResultCheck": "failure",
+    "alert": 593,
+    "path": "src-tauri/src/modules/codex_native_api/diagnostics.rs",
+    "line": 736
+  },
+  "build": {
+    "exitCode": 0,
+    "sourceStable": true,
+    "sourceFingerprint": "59513AB0B829393BC8995A41BEF6E957780812E48E1C339A762C8C57AE12F0BE",
+    "fileCount": 3360,
+    "artifactSha256": "0DF0570FFF73A8A94713E43F0688729072A2235B0931D77D7176D73FDD9C8AD8",
+    "artifactBytes": 229306368
+  },
+  "tests": {
+    "filter": "modules::codex_native_api::diagnostics::connection_metadata_tests::",
+    "exitCode": 0,
+    "sourceStable": true,
+    "sourceFingerprint": "59513AB0B829393BC8995A41BEF6E957780812E48E1C339A762C8C57AE12F0BE",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "seconds": 2.06
+  },
+  "priorFullVerification": {
+    "uniqueTests": 198,
+    "artifactSha256": "532ED167FAB78A398B6D848AB13145CEBB425F1A12911CC5A119DE03C1D058D2",
+    "scope": "Build 8; not rerun as a full suite on Build 9"
+  },
+  "sourceDelta": {
+    "comparedBaseManifestFiles": 3353,
+    "unchangedFiles": 3352,
+    "changedPath": "src-tauri/src/modules/codex_native_api/diagnostics.rs",
+    "previous": {
+      "gitBlob": "6a6f09bd3abe0c8cd634afbb5d5117bfc525ff9d",
+      "sha256": "B88537A2723CABD9A56B0D8FC76C7507FB572F1E585CA1D5058CF94B375FB02D",
+      "length": 29864
+    },
+    "current": {
+      "gitBlob": "0adae71a42afe1149d32717aa80e93f95b3da8f9",
+      "sha256": "FD83FF31334F1E2E079428E673EF27D1C2AF0614AF063CA6A1F2E4BC4EFC8E3D",
+      "length": 29865
+    },
+    "newBuildSourceMatches": true,
+    "sourceStableDuringCapture": true,
+    "newBuildNormalizedFingerprint": "0B6F8FB952FAB79FF42C61EF17BCCCB0037BEA7FED7909774D71B13A83FA4814",
+    "addedFilesAtBuild": "Seven prior public verification documents; no additional production source"
+  },
+  "productionInstalled": false
+}

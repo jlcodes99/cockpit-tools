@@ -733,7 +733,7 @@ mod connection_metadata_tests {
 
     #[test]
     fn connection_metadata_builder_is_typed_and_untrusted_fields_are_rejected() {
-        let error = reqwest::Client::new().get("http://[invalid:synthetic-secret").build().unwrap_err();
+        let error = reqwest::Client::new().get("https://[invalid:synthetic-secret").build().unwrap_err();
         let metadata = ConnectFailureMetadata::from_reqwest(&error);
         assert!(metadata.is_builder);
         assert!(!serde_json::to_string(&metadata).unwrap().contains("synthetic-secret"));
