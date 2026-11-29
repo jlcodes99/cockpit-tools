@@ -464,8 +464,9 @@ fn resolve_configured_antigravity_root(path_str: &str) -> Option<std::path::Path
 #[cfg(test)]
 mod configured_antigravity_root_tests {
     use super::{
-        antigravity_extension_bin_dir, configure_official_ls_auth, resolve_configured_antigravity_root,
-        resolve_official_ls_runtime, standalone_ls_binary, Command,
+        antigravity_extension_bin_dir, configure_official_ls_auth, configure_official_ls_identity,
+        resolve_configured_antigravity_root, resolve_official_ls_runtime, standalone_ls_binary,
+        Command,
     };
     use std::path::{Path, PathBuf};
 
@@ -583,6 +584,32 @@ mod configured_antigravity_root_tests {
                 .and_then(|(_, value)| value);
             assert_eq!(child_token, standalone.then(|| std::ffi::OsStr::new(token)));
         }
+    }
+
+    #[test]
+    fn wakeup_standalone_identity_omits_hub_subclient_type() {
+        let mut command = Command::new("language_server");
+        configure_official_ls_auth(&mut command, true, "fixture-access-token");
+        configure_official_ls_identity(&mut command, Some("2.36.0"));
+
+        let args: Vec<&str> = command
+            .as_std()
+            .get_args()
+            .filter_map(|arg| arg.to_str())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "--standalone",
+                "--override_ide_name",
+                "antigravity",
+                "--override_ide_version",
+                "2.36.0",
+                "--override_user_agent_name",
+                "antigravity",
+            ]
+        );
+        assert!(!args.contains(&"--subclient_type"));
     }
 }
 
@@ -1700,6 +1727,23 @@ fn configure_official_ls_auth(cmd: &mut Command, standalone: bool, access_token:
     }
 }
 
+fn configure_official_ls_identity(cmd: &mut Command, standalone_version: Option<&str>) {
+    if let Some(version) = standalone_version {
+        // Keep the desktop client's IDE version/user-agent identity without
+        // passing `--subclient_type hub`: combining `--override_ide_name antigravity`
+        // with `--subclient_type hub` makes official LS switch to
+        // AntigravityHubAuthProvider (OS keyring) and ignore JETSKI_OAUTH_TOKEN.
+        cmd.args([
+            "--override_ide_name",
+            "antigravity",
+            "--override_ide_version",
+            version,
+            "--override_user_agent_name",
+            "antigravity",
+        ]);
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn configure_official_ls_proxy(cmd: &mut Command, cloud_code_endpoint: &str) {
     if std::env::var_os("HTTPS_PROXY").is_some_and(|value| !value.is_empty()) {
@@ -1740,20 +1784,7 @@ async fn start_official_ls_process(
 
     let mut cmd = Command::new(&runtime.binary);
     configure_official_ls_auth(&mut cmd, runtime.standalone, &token.access_token);
-    if let Some(version) = standalone_version.as_deref() {
-        // Match the installed desktop client's hub launch identity. The wakeup
-        // account token and isolated app data directory are managed separately.
-        cmd.args([
-            "--override_ide_name",
-            "antigravity",
-            "--subclient_type",
-            "hub",
-            "--override_ide_version",
-            version,
-            "--override_user_agent_name",
-            "antigravity",
-        ]);
-    }
+    configure_official_ls_identity(&mut cmd, standalone_version.as_deref());
     cmd.arg("--csrf_token")
         .arg(&ls_csrf)
         .arg("--extension_server_port")
