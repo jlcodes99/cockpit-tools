@@ -43,6 +43,7 @@ import { useMainWindowNavigation } from './hooks/useMainWindowNavigation';
 import type { Page } from './types/navigation';
 import type { TopRightAd } from './types/topRightAd';
 import { useAutoRefresh } from './hooks/useAutoRefresh';
+import { listenForCodebuddyRateLimitQueries } from './utils/workbuddyLogLimits';
 import { useCodexQuotaSync } from './hooks/useCodexQuotaSync';
 import { useEasterEggTrigger } from './hooks/useEasterEggTrigger';
 import { useGlobalModal } from './hooks/useGlobalModal';
@@ -1079,6 +1080,7 @@ function MainApp() {
   // 启用自动刷新 hook
   useAutoRefresh();
   useCodexQuotaSync();
+  useEffect(listenForCodebuddyRateLimitQueries, []);
 
   // 初始化唤醒通知监听器
   useEffect(() => {

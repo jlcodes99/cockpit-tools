@@ -29,6 +29,7 @@ const storage = new FakeStorage();
 };
 
 const store = await import('./workbuddyProbeStatus');
+const { codebuddyRateLimitEvidence, listenForCodebuddyRateLimitQueries } = await import('./workbuddyLogLimits');
 
 function limited(accountId: string, model: string, checkedAt: number) {
   return {
@@ -65,6 +66,58 @@ test('不同账号（不同后缀）互不影响', () => {
   store.setWorkbuddyProbeRecord(limited('workbuddy_aaaa', 'hy4free', 1));
   assert.equal(store.getWorkbuddyProbeRecords('workbuddy_bbbb').length, 0);
   assert.equal(store.getWorkbuddyProbeRecords('codebuddy_cn_bbbb').length, 0);
+});
+
+test('automation projects only known rate-limit evidence for the requested CodeBuddy accounts', () => {
+  storage.removeItem('agtools.workbuddy.probe_status.v1');
+  const record = limited('workbuddy_shared', 'model-a', 100);
+  store.setWorkbuddyProbeRecord(record);
+  store.setWorkbuddyProbeRecord({ ...record, model: 'other-error', status: 'error' });
+  store.setWorkbuddyProbeRecord(limited('workbuddy_other', 'private-model', 200));
+  assert.deepEqual(codebuddyRateLimitEvidence(['codebuddy_cn_shared', 'codebuddy_cn_empty']), {
+    codebuddy_cn_shared: [{ model: 'model-a', source: 'probe', resetAtMs: record.resetAt,
+      recoveredAtMs: null, observedAtMs: record.checkedAt }],
+    codebuddy_cn_empty: [],
+  });
+  store.markWorkbuddyProbeRecovered('codebuddy_cn_shared', 'model-a');
+  const [recovered] = codebuddyRateLimitEvidence(['codebuddy_cn_shared']).codebuddy_cn_shared;
+  assert.ok(recovered.recoveredAtMs);
+});
+
+test('automation query reads passive logs and returns an account-associated limit without a model', async () => {
+  const replyEvent = 'automation:codebuddy-rate-limits:52a99033-4bb0-44c7-95ab-1b4a97ba1656';
+  const observedAt = Date.now();
+  const resetAt = observedAt + 60_000;
+  const calls: { command: string; args: unknown }[] = [];
+  let callback!: (event: { payload: { accountIds: string[]; replyEvent: string } }) => Promise<void>;
+  const tauriWindow = window as unknown as Record<string, unknown>;
+  tauriWindow.__TAURI_INTERNALS__ = {
+    transformCallback: (handler: typeof callback) => { callback = handler; return 1; },
+    invoke: async (command: string, args: unknown) => {
+      calls.push({ command, args });
+      if (command === 'plugin:event|listen') return 1;
+      if (command === 'scan_workbuddy_log_limits') return [{ accountId: 'workbuddy_logs',
+        model: '', sessionId: 'fixture-session', resetAt, lastSeenAt: observedAt,
+        hitCount: 1, message: 'private log text' }];
+    },
+  };
+  tauriWindow.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+  const stop = listenForCodebuddyRateLimitQueries();
+  try {
+    await callback({ payload: { accountIds: ['codebuddy_cn_logs'], replyEvent } });
+    assert.deepEqual(calls.map(({ command }) => command), [
+      'plugin:event|listen', 'scan_workbuddy_log_limits', 'plugin:event|emit',
+    ]);
+    assert.deepEqual(calls[2].args, { event: replyEvent, payload: {
+      codebuddy_cn_logs: [{ model: null, source: 'client_log', resetAtMs: resetAt,
+        recoveredAtMs: null, observedAtMs: observedAt }],
+    } });
+  } finally {
+    stop();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    delete tauriWindow.__TAURI_INTERNALS__;
+    delete tauriWindow.__TAURI_EVENT_PLUGIN_INTERNALS__;
+  }
 });
 
 test('旧版平台本地记录在下次写入时迁移进共享键', () => {

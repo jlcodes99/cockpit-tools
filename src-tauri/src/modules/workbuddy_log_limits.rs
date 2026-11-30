@@ -136,7 +136,11 @@ fn scan_and_cache_blocking(force: bool) -> Result<Vec<WorkbuddyLogLimit>, String
 
     let roots = default_log_roots();
     let accounts = workbuddy_account::list_accounts();
-    let items = scan_workbuddy_log_limits_in_roots(&roots, &accounts, now_ms);
+    let mut account_ids_by_uid = build_uid_map(&accounts);
+    for account in crate::modules::codebuddy_cn_account::list_accounts() {
+        add_codebuddy_uid(&mut account_ids_by_uid, account.uid.as_deref(), &account.id);
+    }
+    let items = scan_log_limits_for_uids(&roots, &account_ids_by_uid, now_ms);
 
     let mut cache = LOG_LIMITS_CACHE
         .lock()
@@ -161,8 +165,15 @@ pub fn scan_workbuddy_log_limits_in_roots(
     accounts: &[WorkbuddyAccount],
     now_ms: i64,
 ) -> Vec<WorkbuddyLogLimit> {
-    let uid_to_account = build_uid_map(accounts);
-    if uid_to_account.is_empty() {
+    scan_log_limits_for_uids(roots, &build_uid_map(accounts), now_ms)
+}
+
+fn scan_log_limits_for_uids(
+    roots: &[PathBuf],
+    account_ids_by_uid: &HashMap<String, Vec<String>>,
+    now_ms: i64,
+) -> Vec<WorkbuddyLogLimit> {
+    if account_ids_by_uid.is_empty() {
         return Vec::new();
     }
 
@@ -219,12 +230,7 @@ pub fn scan_workbuddy_log_limits_in_roots(
                     .and_then(|meta| meta.modified().ok())
                     .and_then(system_time_to_ms)
                     .unwrap_or(now_ms);
-                parse_log_file(
-                    &file_path,
-                    file_mtime_ms,
-                    &uid_to_account,
-                    &mut raw_hits,
-                );
+                parse_log_file(&file_path, file_mtime_ms, account_ids_by_uid, &mut raw_hits);
             }
         }
     }
@@ -232,17 +238,40 @@ pub fn scan_workbuddy_log_limits_in_roots(
     aggregate_hits(raw_hits, now_ms)
 }
 
-fn build_uid_map(accounts: &[WorkbuddyAccount]) -> HashMap<String, String> {
+fn build_uid_map(accounts: &[WorkbuddyAccount]) -> HashMap<String, Vec<String>> {
     let mut map = HashMap::new();
     for account in accounts {
-        if let Some(uid) = account.uid.as_deref() {
-            let normalized = uid.trim().to_ascii_lowercase();
-            if !normalized.is_empty() {
-                map.entry(normalized).or_insert_with(|| account.id.clone());
-            }
+        if let Some(uid) = normalized_uid(account.uid.as_deref()) {
+            map.entry(uid).or_insert_with(|| vec![account.id.clone()]);
         }
     }
     map
+}
+
+fn normalized_uid(uid: Option<&str>) -> Option<String> {
+    uid.map(str::trim)
+        .filter(|uid| !uid.is_empty())
+        .map(str::to_ascii_lowercase)
+}
+
+fn add_codebuddy_uid(map: &mut HashMap<String, Vec<String>>, uid: Option<&str>, account_id: &str) {
+    let Some(uid) = normalized_uid(uid) else {
+        return;
+    };
+    let accounts = map.entry(uid).or_default();
+    // Modern account IDs already share a notification key across the two platforms.
+    // A legacy WorkBuddy ID with the same UID still needs an explicit CodeBuddy entry.
+    let key = log_identity_key(account_id);
+    if !accounts.iter().any(|id| log_identity_key(id) == key) {
+        accounts.push(account_id.to_owned());
+    }
+}
+
+fn log_identity_key(account_id: &str) -> &str {
+    account_id
+        .strip_prefix("codebuddy_cn_")
+        .or_else(|| account_id.strip_prefix("workbuddy_"))
+        .unwrap_or(account_id)
 }
 
 fn is_date_dir_name(name: &str) -> bool {
@@ -331,7 +360,7 @@ fn bytes_may_contain_rate_limit(bytes: &[u8]) -> bool {
 fn parse_log_file(
     path: &Path,
     file_mtime_ms: i64,
-    uid_to_account: &HashMap<String, String>,
+    account_ids_by_uid: &HashMap<String, Vec<String>>,
     out_hits: &mut Vec<RawLogLimitHit>,
 ) {
     let bytes = match fs::read(path) {
@@ -388,7 +417,7 @@ fn parse_log_file(
         let Some(ref uid) = current_uid else {
             continue;
         };
-        let Some(account_id) = uid_to_account.get(&uid.to_ascii_lowercase()) else {
+        let Some(account_ids) = account_ids_by_uid.get(&uid.to_ascii_lowercase()) else {
             continue;
         };
         let Some(reset_at) = parse_reset_at_ms(line) else {
@@ -408,15 +437,16 @@ fn parse_log_file(
                 .unwrap_or_default()
         };
 
-        out_hits.push(RawLogLimitHit {
+        let message = sanitize_message(line);
+        out_hits.extend(account_ids.iter().map(|account_id| RawLogLimitHit {
             account_id: account_id.clone(),
             uid: uid.clone(),
-            session_id,
-            model,
+            session_id: session_id.clone(),
+            model: model.clone(),
             reset_at,
             occurred_at,
-            message: sanitize_message(line),
-        });
+            message: message.clone(),
+        }));
     }
 }
 
@@ -866,6 +896,22 @@ mod tests {
         assert_eq!(results[0].reset_at, reset_ms);
         assert_eq!(results[0].hit_count, 1);
         assert_eq!(results[0].source, "client_log");
+
+        let uid = Some("UID-ALICE-123");
+        let mut account_ids_by_uid = build_uid_map(&accounts);
+        add_codebuddy_uid(&mut account_ids_by_uid, uid, "codebuddy_cn_alice");
+        assert_eq!(account_ids_by_uid["uid-alice-123"], ["workbuddy_alice"]);
+
+        let legacy = [mock_account("legacy-alice", uid)];
+        let mut account_ids_by_uid = build_uid_map(&legacy);
+        add_codebuddy_uid(&mut account_ids_by_uid, uid, "codebuddy_cn_alice");
+        let mut account_ids: Vec<_> =
+            scan_log_limits_for_uids(&[dir.path().to_path_buf()], &account_ids_by_uid, now_ms)
+                .into_iter()
+                .map(|limit| limit.account_id)
+                .collect();
+        account_ids.sort();
+        assert_eq!(account_ids, ["codebuddy_cn_alice", "legacy-alice"]);
     }
 
     #[test]

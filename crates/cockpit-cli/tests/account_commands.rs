@@ -180,14 +180,47 @@ async fn automation_cli_correlates_host_responses_and_preserves_remote_errors() 
             "ws_port": listener.local_addr().unwrap().port(),
             "auth_token": "fixture-session-token",
             "automation_version": 1,
+            "automation_switch_targets": ["codebuddy_cn_cli"],
+            "automation_query_targets": ["codebuddy_cn_cli"],
         }),
     );
 
     let host = tokio::spawn(async move {
+        let rate_limit = json!({"status":"rate_limited", "entries":[
+            {"model":"fixture-model", "source":"probe", "resetAtMs":1800000000000_i64}
+        ]});
+        let codebuddy_accounts = json!([{"id":"cli-account", "quota":{"data":{"remainingCredits":50}},
+            "rateLimit":rate_limit}]);
+        let codebuddy_quota = json!({"platform":"codebuddy_cn", "accountId":"cli-account",
+            "quota":{"data":{"hasExpiringCredits":true}}, "rateLimit":rate_limit});
         for (command, reply) in [
             (
                 json!({"operation":"list", "platform":"workbuddy_ai"}),
                 json!({"status":"ok", "data":[{"id":"fixture-account", "plan":"Pro"}]}),
+            ),
+            (
+                json!({"operation":"list", "platform":"codebuddy_cn"}),
+                json!({"status":"ok", "data":codebuddy_accounts}),
+            ),
+            (
+                json!({"operation":"list_codebuddy_cn_cli"}),
+                json!({"status":"ok", "data":codebuddy_accounts}),
+            ),
+            (
+                json!({"operation":"quota", "platform":"codebuddy_cn", "accountId":"cli-account", "refresh":true}),
+                json!({"status":"ok", "data":codebuddy_quota}),
+            ),
+            (
+                json!({"operation":"codebuddy_cn_cli_quota", "accountId":"cli-account", "refresh":true}),
+                json!({"status":"ok", "data":codebuddy_quota}),
+            ),
+            (
+                json!({"operation":"switch", "platform":"codebuddy_cn", "accountId":"desktop-account"}),
+                json!({"status":"ok", "data":{"platform":"codebuddy_cn", "effect":"client_credentials_applied"}}),
+            ),
+            (
+                json!({"operation":"launch_codebuddy_cn_cli", "accountId":"cli-account"}),
+                json!({"status":"ok", "data":{"platform":"codebuddy_cn_cli", "effect":"cli_launch_dispatched"}}),
             ),
             (
                 json!({"operation":"api_remove", "accountIds":["fixture-account"]}),
@@ -223,6 +256,46 @@ async fn automation_cli_correlates_host_responses_and_preserves_remote_errors() 
     let client = tokio::task::spawn_blocking(move || {
         let list = success_json(run(&root, &["account", "list", "workbuddy_ai", "--json"]));
         assert_eq!(list[0]["id"], "fixture-account");
+        let list_accounts =
+            |target| success_json(run(&root, &["account", "list", target, "--json"]));
+        let list = list_accounts("codebuddy_cn");
+        assert_eq!(list, list_accounts("codebuddy_cn_cli"));
+        assert_eq!(list[0]["id"], "cli-account");
+        assert_eq!(list[0]["quota"]["data"]["remainingCredits"], 50);
+        let account_quota = |target| {
+            success_json(run(
+                &root,
+                &[
+                    "account",
+                    "quota",
+                    target,
+                    "cli-account",
+                    "--refresh",
+                    "--json",
+                ],
+            ))
+        };
+        let quota = account_quota("codebuddy_cn");
+        assert_eq!(quota, account_quota("codebuddy_cn_cli"));
+        assert_eq!(quota["platform"], "codebuddy_cn");
+        assert_eq!(quota["quota"]["data"]["hasExpiringCredits"], true);
+        assert_eq!(quota["rateLimit"], list[0]["rateLimit"]);
+        assert_eq!(
+            quota["rateLimit"]["entries"][0]["resetAtMs"],
+            1_800_000_000_000_i64
+        );
+        for (target, id, effect) in [
+            (
+                "codebuddy_cn",
+                "desktop-account",
+                "client_credentials_applied",
+            ),
+            ("codebuddy_cn_cli", "cli-account", "cli_launch_dispatched"),
+        ] {
+            let result = success_json(run(&root, &["account", "switch", target, id, "--json"]));
+            assert_eq!(result["platform"], target);
+            assert_eq!(result["effect"], effect);
+        }
         let remove = run(
             &root,
             &["api-service", "remove", "fixture-account", "--json"],
@@ -237,7 +310,36 @@ async fn automation_cli_correlates_host_responses_and_preserves_remote_errors() 
         tokio::join!(host, client)
     })
     .await
-    .expect("CLI and mock host did not exchange both commands");
+    .expect("CLI and mock host did not exchange all commands");
     host.unwrap();
     client.unwrap();
+}
+
+#[test]
+fn codebuddy_cli_operations_require_a_host_that_supports_the_target() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write_json(
+        &root.join("data/server.json"),
+        json!({"ws_port": 0, "auth_token": "fixture-session-token", "automation_version": 1}),
+    );
+    let output = run(
+        root,
+        &["account", "switch", "codebuddy_cn_cli", "fixture", "--json"],
+    );
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("unsupported_switch_target (codebuddy_cn_cli)"));
+
+    write_json(
+        &root.join("data/server.json"),
+        json!({"ws_port": 0, "auth_token": "fixture-session-token", "automation_version": 1,
+            "automation_switch_targets": ["codebuddy_cn_cli"]}),
+    );
+    let output = run(root, &["account", "list", "codebuddy_cn_cli", "--json"]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("unsupported_query_target (codebuddy_cn_cli)"));
 }

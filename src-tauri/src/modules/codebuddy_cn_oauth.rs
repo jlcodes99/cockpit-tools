@@ -80,7 +80,7 @@ fn build_user_resource_request_body() -> Value {
     })
 }
 
-fn user_resource_items(body: &Value) -> Option<&Vec<Value>> {
+pub(super) fn user_resource_items(body: &Value) -> Option<&Vec<Value>> {
     [
         "/data/resources",
         "/data/data/resources",

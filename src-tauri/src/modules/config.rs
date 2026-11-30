@@ -73,6 +73,11 @@ pub struct ServerStatus {
     pub auth_token: String,
     #[serde(default)]
     pub automation_version: u32,
+    /// Switch targets beyond the account platforms supported by the base protocol.
+    #[serde(default)]
+    pub automation_switch_targets: Vec<String>,
+    #[serde(default)]
+    pub automation_query_targets: Vec<String>,
 }
 
 /// 用户配置（持久化存储）
@@ -2907,6 +2912,8 @@ pub fn init_server_status(actual_port: u16, auth_token: String) -> Result<(), St
         started_at: chrono::Utc::now().timestamp(),
         auth_token,
         automation_version: super::automation_protocol::VERSION,
+        automation_switch_targets: vec![super::automation_protocol::CODEBUDDY_CN_CLI_TARGET.into()],
+        automation_query_targets: vec![super::automation_protocol::CODEBUDDY_CN_CLI_TARGET.into()],
     };
 
     save_server_status(&status)?;

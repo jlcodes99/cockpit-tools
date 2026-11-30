@@ -1,6 +1,8 @@
 use super::automation_protocol::{
-    AccountPlatform as Platform, Operation, Outcome, Reply, Request, VERSION,
+    AccountPlatform as Platform, Operation, Outcome, Reply, Request, CODEBUDDY_CN_CLI_TARGET,
+    VERSION,
 };
+use super::codebuddy_cli::{AccountRef, LaunchTarget, Region};
 use super::{codex_local_access, config, i18n, logger};
 use crate::commands;
 use serde_json::{json, Value};
@@ -9,7 +11,9 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
 
 mod accounts;
+mod codebuddy_credits;
 mod quotas;
+mod rate_limits;
 
 // A second switch on the same client could overwrite its credentials before the
 // first client restart reads them. Both Antigravity targets can share credentials.
@@ -69,6 +73,22 @@ impl Failure {
             code: self.code,
             message: i18n::translate(&locale, self.key, &[]),
         }
+    }
+
+    fn codebuddy_cli(error: String) -> Self {
+        let key = match error.as_str() {
+            "accountMissing" => return Self::host("account_not_found".into()),
+            "accountUnreadable" => "codebuddyCli.errors.accountUnreadable",
+            "cliMissing" => "codebuddyCli.errors.cliMissing",
+            "credentialMissing" => "codebuddyCli.errors.credentialMissing",
+            "workingDirInvalid" => "codebuddyCli.errors.workingDirInvalid",
+            "storageError" => "codebuddyCli.errors.storageError",
+            "terminalUnsupported" => "codebuddyCli.errors.terminalUnsupported",
+            "terminalFailed" => "codebuddyCli.errors.terminalFailed",
+            "launchFailed" => "codebuddyCli.errors.launchFailed",
+            _ => return Self::host(error),
+        };
+        Self::new(&error, key)
     }
 }
 
@@ -131,27 +151,19 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
         Operation::Platforms => Ok(json!(Platform::ALL
             .iter()
             .map(|p| p.as_str())
+            .chain(std::iter::once(CODEBUDDY_CN_CLI_TARGET))
             .collect::<Vec<_>>())),
         Operation::List { platform } => Ok(json!(accounts::list(platform).await?)),
+        Operation::ListCodebuddyCnCli => Ok(json!(accounts::list(Platform::CodebuddyCn).await?)),
         Operation::Quota {
             platform,
             account_id,
             refresh,
-        } => {
-            check_id(&account_id)?;
-            if refresh {
-                accounts::lookup(platform, account_id.clone(), |_| ()).await?;
-                Box::pin(quotas::refresh(app()?, platform, account_id.clone())).await?;
-            }
-            let snapshot = accounts::lookup(platform, account_id.clone(), quotas::snapshot).await?;
-            if refresh && snapshot.refresh_failed() {
-                return Err(Failure::new(
-                    "quota_refresh_failed",
-                    "common.automation.quotaRefreshFailed",
-                ));
-            }
-            Ok(json!({ "platform": platform, "accountId": account_id, "quota": snapshot }))
-        }
+        } => account_quota(platform, &account_id, refresh).await,
+        Operation::CodebuddyCnCliQuota {
+            account_id,
+            refresh,
+        } => account_quota(Platform::CodebuddyCn, &account_id, refresh).await,
         Operation::Switch {
             platform,
             account_id,
@@ -173,6 +185,31 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
             Ok(json!({
                 "platform": platform, "accountId": account_id,
                 "effect": effect.kind, "warnings": effect.warnings
+            }))
+        }
+        Operation::LaunchCodebuddyCnCli { account_id } => {
+            check_id(&account_id)?;
+            let account = AccountRef {
+                region: Region::China,
+                account_id: account_id.clone(),
+            };
+            let working_dir = commands::codebuddy_cli::codebuddy_cli_working_dir(account.clone())
+                .await
+                .map_err(Failure::codebuddy_cli)?;
+            commands::codebuddy_cli::codebuddy_cli_launch(
+                LaunchTarget::Account {
+                    account,
+                    working_dir,
+                    remember_working_dir: false,
+                },
+                None,
+                None,
+            )
+            .await
+            .map_err(Failure::codebuddy_cli)?;
+            Ok(json!({
+                "platform": CODEBUDDY_CN_CLI_TARGET, "accountId": account_id,
+                "effect": "cli_launch_dispatched", "warnings": []
             }))
         }
         Operation::ApiMembers => Ok(json!(codex_local_access::configured_service_members()
@@ -207,6 +244,33 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
             Ok(json!({ "members": state.service_members, "removedAccountIds": removed_ids }))
         }
     }
+}
+
+async fn account_quota(
+    platform: Platform,
+    account_id: &str,
+    refresh: bool,
+) -> Result<Value, Failure> {
+    check_id(account_id)?;
+    if refresh {
+        accounts::lookup(platform, account_id.to_owned(), |_| ()).await?;
+        Box::pin(quotas::refresh(app()?, platform, account_id.to_owned())).await?;
+    }
+    let snapshot = accounts::lookup(platform, account_id.to_owned(), quotas::snapshot).await?;
+    if refresh && snapshot.refresh_failed() {
+        return Err(Failure::new(
+            "quota_refresh_failed",
+            "common.automation.quotaRefreshFailed",
+        ));
+    }
+    let mut reply = json!({ "platform": platform, "accountId": account_id, "quota": snapshot });
+    if platform == Platform::CodebuddyCn {
+        let evidence = rate_limits::read(&[account_id])
+            .await
+            .and_then(|mut by_account| by_account.remove(account_id));
+        reply["rateLimit"] = json!(rate_limits::summarize(evidence));
+    }
+    Ok(reply)
 }
 
 fn app() -> Result<AppHandle, Failure> {
@@ -359,6 +423,7 @@ mod tests {
         let expected_platforms: Vec<_> = Platform::ALL
             .iter()
             .map(|platform| platform.as_str())
+            .chain(std::iter::once(CODEBUDDY_CN_CLI_TARGET))
             .collect();
         assert!(matches!(handle(request(VERSION), true).await.outcome,
             Outcome::Ok { data } if data == json!(expected_platforms)));
