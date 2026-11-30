@@ -288,7 +288,7 @@
       "rustTests": [
         {
           "file": "src-tauri/src/modules/codex_native_api/cooldown_retry_tests.rs",
-          "name": "parity22_runtime_compact_cooldown_matches_default_go_conductor"
+          "name": "parity22_runtime_compact_transient_retries_preserve_go_account_cooldown_policy"
         }
       ]
     },
