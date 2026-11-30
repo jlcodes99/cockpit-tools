@@ -519,6 +519,14 @@
       "action": "查看详情"
     },
     "shared": {
+      "accountSync": {
+        "title": "同步到 {{destination}}",
+        "dialogTitle": "同步账号",
+        "source": "来源",
+        "destination": "目标",
+        "confirmMessage": "将同步来源中的全部账号，并更新目标列表中已有的同一账号。",
+        "confirm": "确认同步"
+      },
       "quotaCategories": {
         "other": "其他",
         "extra": "加量包",

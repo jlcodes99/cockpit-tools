@@ -519,6 +519,14 @@
       "action": "View details"
     },
     "shared": {
+      "accountSync": {
+        "title": "Sync to {{destination}}",
+        "dialogTitle": "Sync accounts",
+        "source": "Source",
+        "destination": "Destination",
+        "confirmMessage": "All accounts from the source will be synced. Matching accounts at the destination will be updated.",
+        "confirm": "Sync accounts"
+      },
       "quotaCategories": {
         "other": "Other",
         "extra": "Add-on pack",

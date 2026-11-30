@@ -512,6 +512,14 @@
       "workspaceDesc": "切換帳號時複製並合併此裝置上 {{platform}} 帳號的 workspace 對話索引與還原狀態；不會修改加密的 Builder/Agent 對話資料庫，也不會上傳內容。"
     },
     "shared": {
+      "accountSync": {
+        "title": "同步至 {{destination}}",
+        "dialogTitle": "同步帳號",
+        "source": "來源",
+        "destination": "目標",
+        "confirmMessage": "將同步來源中的全部帳號，並更新目標清單中已有的同一帳號。",
+        "confirm": "確認同步"
+      },
       "quotaCategories": {
         "other": "其他",
         "extra": "加量包",
