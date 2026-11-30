@@ -3080,51 +3080,96 @@ async fn perform_ide_switch(
     // credentials are injected. Never block_on an async engine from this worker.
     let egress_proxy_url = modules::antigravity_proxy::launch_url(account_id).await?;
     let initialization_proxy_url = egress_proxy_url.clone();
-    let (local_profile, initialization) = tokio::task::spawn_blocking(move || {
-        if crate::commands::system::antigravity_ide_uses_shared_credentials() {
-            return Ok((None, None));
-        }
-        let profile = modules::instance::get_default_user_data_dir()?;
-        let initialization = if launch {
-            let settings = modules::instance::load_default_settings()?;
-            modules::client_initialization::prepare(
-                "antigravity_ide", "__default__",
-                || modules::client_initialization::state_db_ready(&profile),
-                || {
-                    if modules::process::resolve_antigravity_pid(settings.last_pid, None).is_none() {
-                        let args = modules::process::parse_extra_args(&settings.extra_args);
-                        modules::process::start_antigravity_with_args_proxy(
-                            "", &args, initialization_proxy_url.as_deref(),
-                        )?;
-                    }
-                    Ok(())
-                },
-            )?
-        } else {
-            modules::instance::require_ide_switch_database(&profile, None)?;
-            None
-        };
-        Ok::<_, String>((Some(profile), initialization))
-    })
-    .await
-    .map_err(|error| error.to_string())??;
+    let (local_profile, initialization, pre_existing, validated_extra_args) =
+        tokio::task::spawn_blocking(move || {
+            if crate::commands::system::antigravity_ide_uses_shared_credentials() {
+                return Ok((None, None, None, Vec::new()));
+            }
+            let profile = modules::instance::get_default_user_data_dir()?;
+            let target = modules::antigravity_shared_switch::SwitchTarget::Ide;
+            let mut pre_existing = None;
+            let mut validated_args = Vec::new();
+            let initialization = if launch {
+                let settings = modules::instance::load_default_settings()?;
+                let profile_str = profile.to_string_lossy();
+                let args = modules::process::parse_extra_args(&settings.extra_args);
+                modules::process::resolve_antigravity_launch_profile(
+                    target,
+                    "",
+                    profile_str.as_ref(),
+                    &args,
+                    false,
+                    true,
+                )?;
+                pre_existing =
+                    modules::process::capture_antigravity_restart_target(target, "", None);
+                let init = modules::client_initialization::prepare(
+                    "antigravity_ide",
+                    "__default__",
+                    || modules::client_initialization::state_db_ready(&profile),
+                    || {
+                        if modules::process::resolve_antigravity_pid(
+                            settings.last_pid,
+                            Some(profile_str.as_ref()),
+                        )
+                        .is_none()
+                        {
+                            modules::process::start_antigravity_with_args_proxy(
+                                "",
+                                &args,
+                                initialization_proxy_url.as_deref(),
+                            )?;
+                        }
+                        Ok(())
+                    },
+                )?;
+                validated_args = args;
+                init
+            } else {
+                modules::instance::require_ide_switch_database(&profile, None)?;
+                None
+            };
+            Ok::<_, String>((Some(profile), initialization, pre_existing, validated_args))
+        })
+        .await
+        .map_err(|error| error.to_string())??;
     let account = tokio::time::timeout(
         std::time::Duration::from_secs(60),
         prepare_account_for_injection(account_id),
     )
     .await
     .map_err(|_| "ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT".to_string())??;
+    let rollback_egress_proxy_url: Result<Option<String>, String> = if local_profile.is_none()
+        && modules::antigravity_shared_switch::needs_rollback_egress_proxy(
+            modules::antigravity_shared_switch::SwitchTarget::Ide,
+            launch || dual_no_restart,
+        ) {
+        modules::antigravity_shared_switch::resolve_shared_rollback_egress_proxy_url(
+            modules::antigravity_shared_switch::SwitchTarget::Ide,
+            &account.id,
+            &egress_proxy_url,
+        )
+        .await
+    } else {
+        Ok(None)
+    };
 
     tokio::task::spawn_blocking(move || {
         let _initialization = initialization;
         let Some(default_dir) = local_profile else {
-            let (account, launch_error) = modules::antigravity_shared_switch::switch(
-                &account,
-                modules::antigravity_shared_switch::SwitchTarget::Ide,
-                launch || dual_no_restart,
-                true,
-                egress_proxy_url.as_deref(),
-            )?;
+            let rollback_proxy_ref = match rollback_egress_proxy_url.as_ref() {
+                Ok(url) => Ok(url.as_deref()),
+                Err(error) => Err(error.as_str()),
+            };
+            let (account, launch_error) =
+                modules::antigravity_shared_switch::switch_with_rollback_proxy(
+                    &account,
+                    modules::antigravity_shared_switch::SwitchTarget::Ide,
+                    launch || dual_no_restart,
+                    true,
+                    egress_proxy_url.as_deref(),
+                    rollback_proxy_ref,
+                )?;
             return Ok(IdeSwitchResult {
                 account,
                 launch_error,
@@ -3132,16 +3177,42 @@ async fn perform_ide_switch(
                 shared: true,
             });
         };
-        if launch {
-            modules::process::ensure_antigravity_launch_path_configured()?;
+        let prepared_ide = if launch {
             let default_dir_str = default_dir.to_string_lossy().into_owned();
+            let preserved = modules::process::snapshot_antigravity_restart_debug_args_for_target(
+                modules::antigravity_shared_switch::SwitchTarget::Ide,
+                "",
+                pre_existing,
+            );
+            let merged_args = modules::process::merge_preserved_debug_args_for_launch(
+                modules::antigravity_shared_switch::SwitchTarget::Ide,
+                "",
+                &validated_extra_args,
+                &preserved,
+                false,
+            );
+            let prepared = modules::process::prepare_antigravity_launch(
+                modules::antigravity_shared_switch::SwitchTarget::Ide,
+                "",
+                &merged_args,
+                egress_proxy_url.as_deref(),
+                false,
+            )?;
             modules::process::close_antigravity_instances(
                 &[default_dir_str],
                 20,
                 modules::process::AntigravityCloseMode::Restart,
             )?;
+            if let Some(target) = pre_existing {
+                if modules::process::is_antigravity_restart_target_running(target) {
+                    modules::process::close_pid(target.pid(), 20)?;
+                }
+            }
             let _ = modules::instance::update_default_pid(None);
-        }
+            Some(prepared)
+        } else {
+            None
+        };
         modules::instance::inject_account_to_profile_with_account(&default_dir, &account)?;
         for target_dir in modules::instance::get_all_antigravity_user_data_dirs() {
             if target_dir != default_dir {
@@ -3166,12 +3237,8 @@ async fn perform_ide_switch(
             modules::logger::log_warn(&format!("[Switch] 更新默认实例绑定账号失败: {error}"));
         }
 
-        let launch_error = if launch {
-            let result = modules::instance::load_default_settings().and_then(|settings| {
-                let args = modules::process::parse_extra_args(&settings.extra_args);
-                modules::process::start_antigravity_with_args_proxy("", &args, egress_proxy_url.as_deref())
-            });
-            match result {
+        let launch_error = if let Some(prepared) = prepared_ide.as_ref() {
+            match modules::process::start_antigravity_prepared(prepared) {
                 Ok(pid) => {
                     if let Err(error) = modules::instance::update_default_pid(Some(pid)) {
                         modules::logger::log_warn(&format!("[Switch] 更新 IDE PID 失败: {error}"));
@@ -3275,6 +3342,24 @@ pub async fn prepare_account_for_injection(account_id: &str) -> Result<Account, 
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+fn verify_prepared_account_with_loader(
+    prepared: &Account,
+    load: impl FnOnce(&str) -> Result<Account, String>,
+) -> Result<Account, String> {
+    let latest = load(&prepared.id)?;
+    if latest.storage_generation != prepared.storage_generation {
+        return Err(QUOTA_REFRESH_ACCOUNT_REIMPORTED.to_string());
+    }
+    Ok(latest)
+}
+
+/// Re-check that a previously prepared account is still active and has not been
+/// deleted or re-imported while waiting for initialization or client shutdown.
+pub fn verify_prepared_account_for_injection(prepared: &Account) -> Result<Account, String> {
+    let _lock = lock_account_index()?;
+    verify_prepared_account_with_loader(prepared, load_account)
 }
 
 fn apply_project_metadata(
@@ -3753,5 +3838,43 @@ mod quota_alert_label_tests {
         assert_eq!(quota_alert_platform_label("antigravity"), "Antigravity IDE");
         // Only the unknown case may fall back to the default platform.
         assert_eq!(quota_alert_platform_label("qoder-typo"), "Antigravity IDE");
+    }
+
+    #[test]
+    fn verify_prepared_account_rejects_deleted_or_reimported_accounts() {
+        let mut prepared = crate::models::Account::new(
+            "acc-1".into(),
+            "user@example.com".into(),
+            crate::models::TokenData::new(
+                "tok-old".into(),
+                "ref-old".into(),
+                3600,
+                Some("user@example.com".into()),
+                None,
+                None,
+            ),
+        );
+        prepared.storage_generation = Some("gen-1".into());
+
+        // Deleted during initialization wait.
+        assert!(super::verify_prepared_account_with_loader(&prepared, |_| {
+            Err("账号不存在".into())
+        })
+        .is_err());
+
+        // Re-imported with a new storage generation during wait.
+        let mut reimported = prepared.clone();
+        reimported.storage_generation = Some("gen-2".into());
+        assert_eq!(
+            super::verify_prepared_account_with_loader(&prepared, |_| Ok(reimported)).unwrap_err(),
+            super::QUOTA_REFRESH_ACCOUNT_REIMPORTED
+        );
+
+        // Active with matching generation returns the latest state.
+        let mut refreshed = prepared.clone();
+        refreshed.token.access_token = "tok-latest".into();
+        let verified =
+            super::verify_prepared_account_with_loader(&prepared, |_| Ok(refreshed)).unwrap();
+        assert_eq!(verified.token.access_token, "tok-latest");
     }
 }

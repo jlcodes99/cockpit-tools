@@ -23,7 +23,7 @@ const ANTIGRAVITY_APP_PATH: &str = "/Applications/Antigravity IDE.app/Contents/M
 #[cfg(target_os = "macos")]
 const ANTIGRAVITY_LEGACY_APP_PATH: &str =
     "/Applications/Antigravity.app/Contents/MacOS/Antigravity";
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 const ANTIGRAVITY_APP_CONTENTS_MARKER: &str = "antigravity ide.app/contents/";
 #[cfg(target_os = "macos")]
 const ANTIGRAVITY_LEGACY_APP_CONTENTS_MARKER: &str = "antigravity.app/contents/";
@@ -67,20 +67,46 @@ fn extract_macos_exe_from_cmdline(cmdline: &str) -> Option<String> {
     cmdline.split_whitespace().next().map(|s| s.to_string())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn macos_profiles_from_argv(args: &[std::ffi::OsString]) -> impl Iterator<Item = &str> {
-    args.iter()
+    let switch_end = args
+        .iter()
         .enumerate()
         .skip(1)
-        .take_while(|(_, arg)| *arg != "--")
-        .filter_map(|(index, arg)| {
+        .find_map(|(index, arg)| (*arg == "--").then_some(index))
+        .unwrap_or(args.len());
+    let switches = args.get(1..switch_end).unwrap_or(&[]);
+    switches
+        .iter()
+        .enumerate()
+        .filter_map(move |(index, arg)| {
             let arg = arg.to_str()?;
-            if arg == "--user-data-dir" {
-                return args.get(index + 1)?.to_str().filter(|path| !path.starts_with("--"));
+            if arg == "--user-data-dir" || arg == "-user-data-dir" {
+                return switches
+                    .get(index + 1)?
+                    .to_str()
+                    .filter(|path| !path.starts_with('-'));
             }
             arg.strip_prefix("--user-data-dir=")
+                .or_else(|| arg.strip_prefix("-user-data-dir="))
         })
         .filter(|path| !path.trim().is_empty())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn refine_macos_entries_with_argv<'a>(
+    entries: &mut Vec<(u32, Option<String>)>,
+    mut read_argv: impl FnMut(u32) -> Option<&'a [std::ffi::OsString]>,
+) {
+    entries.retain_mut(|(pid, dir)| {
+        let Some(cmd) = read_argv(*pid) else {
+            return false;
+        };
+        if !cmd.is_empty() {
+            *dir = macos_profiles_from_argv(cmd).last().map(str::to_owned);
+        }
+        true
+    });
 }
 
 #[cfg(target_os = "macos")]
@@ -215,24 +241,194 @@ fn quote_command_part(part: &str) -> String {
 
 fn format_command_preview(command: &Command) -> String {
     let program = quote_command_part(command.get_program().to_string_lossy().as_ref());
-    let args = command
+    let raw_args: Vec<String> = command
         .get_args()
-        .map(|arg| {
-            let arg = arg.to_string_lossy();
-            if let Some((key, _)) = arg.split_once('=') {
-                if key.eq_ignore_ascii_case("NO_PROXY") || key == "--proxy-bypass-list" {
-                    return format!("{key}=<redacted>");
-                }
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let mut args = Vec::with_capacity(raw_args.len());
+    let mut redact_next_bypass = false;
+    for arg in raw_args {
+        if redact_next_bypass {
+            redact_next_bypass = false;
+            if parse_chromium_switch(&arg).is_none() {
+                args.push("<redacted>".to_string());
+                continue;
             }
-            quote_command_part(&arg)
-        })
-        .collect::<Vec<String>>();
+        }
+        if let Some((key, _)) = arg.split_once('=') {
+            if key.eq_ignore_ascii_case("NO_PROXY")
+                || parse_chromium_switch(&arg)
+                    .is_some_and(|(name, _)| chromium_switch_eq(name, "proxy-bypass-list"))
+            {
+                args.push(format!("{key}=<redacted>"));
+                continue;
+            }
+        } else if parse_chromium_switch(&arg).is_some_and(|(name, inline)| {
+            inline.is_none() && chromium_switch_eq(name, "proxy-bypass-list")
+        }) {
+            redact_next_bypass = true;
+        }
+        args.push(quote_command_part(&arg));
+    }
     let preview = if args.is_empty() {
         program
     } else {
         format!("{} {}", program, args.join(" "))
     };
     summarize_text_for_process_log(&preview, 600)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn consume_windows_arg_value_end(bytes: &[u8], start: usize) -> usize {
+    let mut i = start;
+    let mut in_quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if matches!(b, b'\r' | b'\n') {
+            break;
+        }
+        match in_quote {
+            Some(q) => {
+                if b == q {
+                    in_quote = None;
+                }
+                i += 1;
+            }
+            None => {
+                if matches!(b, b' ' | b'\t') {
+                    break;
+                }
+                if matches!(b, b'"' | b'\'') {
+                    in_quote = Some(b);
+                }
+                i += 1;
+            }
+        }
+    }
+    i
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn unquote_windows_arg_for_switch_check(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_quote: Option<char> = None;
+    for ch in raw.chars() {
+        match in_quote {
+            Some(q) if ch == q => in_quote = None,
+            None if matches!(ch, '"' | '\'') => in_quote = Some(ch),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn redact_proxy_bypass_in_text(text: &str) -> String {
+    const FLAG: &[u8] = b"proxy-bypass-list";
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while cursor < bytes.len() {
+        let rest = &text[cursor..];
+        let prev_byte = cursor.checked_sub(1).and_then(|idx| bytes.get(idx).copied());
+        let boundary_ok = prev_byte.is_none_or(|b| {
+            matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'"' | b'\'' | b'|')
+        });
+        let outer_quote = prev_byte.filter(|b| matches!(b, b'"' | b'\''));
+        let mut matched_flag_end = None;
+        let mut matched_closing_quote = false;
+        if boundary_ok {
+            let prefix_len = if bytes[cursor..].starts_with(b"--") {
+                2
+            } else if matches!(bytes.get(cursor), Some(b'-' | b'/')) {
+                1
+            } else {
+                0
+            };
+            if prefix_len > 0 {
+                let flag_start = cursor + prefix_len;
+                let flag_end = flag_start + FLAG.len();
+                if flag_end <= bytes.len()
+                    && bytes[flag_start..flag_end].eq_ignore_ascii_case(FLAG)
+                {
+                    let next_byte = bytes.get(flag_end).copied();
+                    if matches!(next_byte, Some(b'=' | b' ' | b'\t')) {
+                        matched_flag_end = Some(flag_end);
+                    } else if outer_quote.is_some() && next_byte == outer_quote {
+                        // Separately quoted switch name, e.g. `"--proxy-bypass-list" "host"`.
+                        matched_flag_end = Some(flag_end);
+                        matched_closing_quote = true;
+                    }
+                }
+            }
+        }
+        let Some(flag_end) = matched_flag_end else {
+            let ch = rest.chars().next().unwrap();
+            out.push(ch);
+            cursor += ch.len_utf8();
+            continue;
+        };
+        out.push_str(&text[cursor..flag_end]);
+        cursor = flag_end;
+
+        if matched_closing_quote {
+            let quote_end = cursor + 1;
+            out.push_str(&text[cursor..quote_end]);
+            cursor = quote_end;
+        }
+
+        if bytes.get(cursor) == Some(&b'=') {
+            out.push('=');
+            out.push_str("<redacted>");
+            cursor += 1;
+            if let Some(quote) = outer_quote.filter(|_| !matched_closing_quote) {
+                while cursor < bytes.len()
+                    && bytes[cursor] != quote
+                    && !matches!(bytes[cursor], b'\r' | b'\n')
+                {
+                    cursor += 1;
+                }
+                if bytes.get(cursor) == Some(&quote) {
+                    let after_quote = cursor + 1;
+                    if bytes
+                        .get(after_quote)
+                        .is_some_and(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+                    {
+                        // Adjacent unquoted/quoted tail belongs to the same Windows arg
+                        // (e.g. `"--proxy-bypass-list=localhost";private.corp`).
+                        out.push(quote as char);
+                        cursor = consume_windows_arg_value_end(bytes, after_quote);
+                    }
+                }
+            } else {
+                cursor = consume_windows_arg_value_end(bytes, cursor);
+            }
+        } else {
+            let ws_start = cursor;
+            while cursor < bytes.len() && matches!(bytes[cursor], b' ' | b'\t') {
+                cursor += 1;
+            }
+            if cursor == ws_start {
+                continue;
+            }
+            out.push_str(&text[ws_start..cursor]);
+            if cursor >= bytes.len() || matches!(bytes[cursor], b'\r' | b'\n') {
+                continue;
+            }
+            let end = consume_windows_arg_value_end(bytes, cursor);
+            let token = unquote_windows_arg_for_switch_check(&text[cursor..end]);
+            if parse_chromium_switch_for_platform(&token, true).is_none() {
+                out.push_str("<redacted>");
+                cursor = end;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn format_remaining_antigravity_pid_detail_for_log(raw_line: &str) -> String {
+    summarize_text_for_process_log(&redact_proxy_bypass_in_text(raw_line.trim()), 240)
 }
 
 #[cfg(any(test, target_os = "windows"))]
@@ -293,7 +489,7 @@ Get-CimInstance Win32_Process -Filter ("Name='" + $processName + "'") |
     )
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 fn truncate_for_trace(text: &str, max_chars: usize) -> String {
     let mut iter = text.chars();
     let mut current = String::new();
@@ -310,14 +506,14 @@ fn truncate_for_trace(text: &str, max_chars: usize) -> String {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 fn output_bytes_for_trace(bytes: &[u8]) -> String {
     let value = String::from_utf8_lossy(bytes);
     let trimmed = value.trim();
     if trimmed.is_empty() {
         "<empty>".to_string()
     } else {
-        truncate_for_trace(trimmed, 400)
+        truncate_for_trace(&redact_proxy_bypass_in_text(trimmed), 400)
     }
 }
 
@@ -1868,18 +2064,22 @@ fn build_managed_proxy_env_pairs(
         return pairs;
     }
 
-    let no_proxy_seed = [inherited_lower, inherited_upper, configured_no_proxy]
-        .into_iter()
-        .filter(|value| !value.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join(",");
-    let no_proxy = crate::modules::codex_protocol::merge_local_no_proxy(&no_proxy_seed);
+    let no_proxy = merged_launch_no_proxy(configured_no_proxy, inherited_lower, inherited_upper);
     if !no_proxy.is_empty() {
         pairs.push(("no_proxy", no_proxy.clone()));
         pairs.push(("NO_PROXY", no_proxy));
     }
 
     pairs
+}
+
+fn merged_launch_no_proxy(configured: &str, current_lower: &str, current_upper: &str) -> String {
+    let seed = [current_lower, current_upper, configured]
+        .into_iter()
+        .filter(|value| !value.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(",");
+    crate::modules::codex_protocol::merge_local_no_proxy(&seed)
 }
 
 fn log_managed_proxy_injection(mode: &str, cmd: &Command, pairs: &[(&'static str, String)]) {
@@ -1938,35 +2138,2802 @@ pub fn apply_managed_proxy_env_to_command(cmd: &mut Command) {
 }
 
 /// Antigravity 启动代理注入：账号自定义出口优先，未配置时回落全局代理。
-pub fn antigravity_launch_proxy_pairs(egress_proxy_url: Option<&str>) -> Vec<(&'static str, String)> {
-    match egress_proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
+pub fn antigravity_launch_proxy_pairs(
+    egress_proxy_url: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    match egress_proxy_url
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
         Some(url) => account_proxy_env_pairs(url),
         None => managed_proxy_env_pairs(),
     }
 }
 
-/// Direct `Command` 注入，用于 Antigravity 桌面/受管实例启动（Windows/Linux 及 macOS 直启）。
-pub fn apply_antigravity_proxy_env_to_command(cmd: &mut Command, egress_proxy_url: Option<&str>) {
-    let pairs = antigravity_launch_proxy_pairs(egress_proxy_url);
-    if pairs.is_empty() {
-        return;
+fn valid_proxy_hostname(host: &str) -> bool {
+    let name = host.strip_suffix('.').unwrap_or(host);
+    name.len() <= 253
+        && name.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        })
+}
+
+/// Build a single Chromium endpoint. Never copy an unparsed URL into argv.
+fn antigravity_chromium_proxy(raw: &str) -> Option<String> {
+    if raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
     }
-    log_managed_proxy_injection("antigravity-env", cmd, &pairs);
-    for (key, value) in pairs {
-        cmd.env(key, value);
+    let (_, authority) = raw.split_once("://")?;
+    let authority = authority.strip_suffix('/').unwrap_or(authority);
+    if authority.is_empty()
+        || authority.contains(['/', '@', '\\', '?', '#'])
+        || authority.ends_with(':')
+    {
+        return None;
+    }
+    let url = url::Url::parse(raw).ok()?;
+    let scheme = match url.scheme() {
+        "socks5h" => "socks5",
+        scheme @ ("http" | "https" | "socks4" | "socks5") => scheme,
+        _ => return None,
+    };
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !matches!(url.path(), "" | "/")
+    {
+        return None;
+    }
+    let host = url.host()?;
+    if matches!(host, url::Host::Domain(name) if !valid_proxy_hostname(name)) {
+        return None;
+    }
+    let port = url.port_or_known_default().filter(|p| *p != 0)?;
+    Some(format!(
+        "{scheme}://{}:{port}",
+        host.to_string().to_ascii_lowercase()
+    ))
+}
+
+fn chromium_arg_for_platform(arg: &str, windows_rules: bool) -> &str {
+    if windows_rules {
+        arg.trim()
+    } else {
+        arg
     }
 }
 
-/// macOS `open --env` 注入：跟随 Antigravity 出口（账号代理优先，回落全局）。
-#[cfg(target_os = "macos")]
-pub fn append_antigravity_proxy_env_to_open_args(cmd: &mut Command, egress_proxy_url: Option<&str>) {
-    let pairs = antigravity_launch_proxy_pairs(egress_proxy_url);
-    if pairs.is_empty() {
-        return;
+pub(crate) fn chromium_switches(args: &[String]) -> &[String] {
+    chromium_switches_for_platform(args, cfg!(windows))
+}
+
+fn chromium_switches_for_platform(args: &[String], windows_rules: bool) -> &[String] {
+    &args[..args
+        .iter()
+        .position(|arg| chromium_arg_for_platform(arg, windows_rules) == "--")
+        .unwrap_or(args.len())]
+}
+
+fn parse_chromium_switch(arg: &str) -> Option<(&str, Option<&str>)> {
+    parse_chromium_switch_for_platform(arg, cfg!(windows))
+}
+
+fn parse_chromium_switch_for_platform(
+    arg: &str,
+    windows_rules: bool,
+) -> Option<(&str, Option<&str>)> {
+    let arg = chromium_arg_for_platform(arg, windows_rules);
+    if arg == "--" {
+        return None;
     }
-    log_managed_proxy_injection("antigravity-open-arg", cmd, &pairs);
-    for (key, value) in pairs {
-        cmd.arg("--env").arg(format!("{}={}", key, value));
+    let (switch, slash) = match arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) {
+        Some(switch) => (switch, false),
+        None if windows_rules => (arg.strip_prefix('/')?, true),
+        None => return None,
+    };
+    let (name, value) = switch
+        .split_once('=')
+        .map_or((switch, None), |(key, value)| (key, Some(value)));
+    if name.is_empty()
+        || (slash
+            && !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')))
+    {
+        return None;
+    }
+    Some((name, value))
+}
+
+fn chromium_switch_eq(actual: &str, expected: &str) -> bool {
+    chromium_switch_eq_for_platform(actual, expected, cfg!(windows))
+}
+
+fn chromium_switch_eq_for_platform(
+    actual: &str,
+    expected: &str,
+    case_insensitive_and_slash: bool,
+) -> bool {
+    if case_insensitive_and_slash {
+        actual.eq_ignore_ascii_case(expected)
+    } else {
+        actual == expected
+    }
+}
+
+fn antigravity_bypass_rule(value: &str, chromium: bool) -> Option<String> {
+    let value = value.trim_matches([' ', '\t']);
+    if value.is_empty() || value.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    if value == "*" {
+        return Some(value.to_owned());
+    }
+    let value = value.to_ascii_lowercase();
+    if chromium && matches!(value.as_str(), "<local>" | "<-loopback>") {
+        return Some(value);
+    }
+    // Keep a Chromium exception's scheme and port constraints intact.
+    let (prefix, authority) = if let Some((scheme, host)) = value.split_once("://") {
+        let mut bytes = scheme.bytes();
+        if !chromium
+            || !bytes.next().is_some_and(|c| c.is_ascii_alphabetic())
+            || !bytes.all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.'))
+        {
+            return None;
+        }
+        (&value[..scheme.len() + 3], host)
+    } else {
+        ("", value.as_str())
+    };
+    let (host, port) = split_antigravity_bypass_port(authority, chromium)?;
+    if !port.is_empty() && host.contains('/') {
+        return None;
+    }
+    let host = antigravity_bypass_host(host, chromium)?;
+    Some(format!("{prefix}{host}{port}"))
+}
+
+fn split_antigravity_bypass_port(authority: &str, allow_zero: bool) -> Option<(&str, &str)> {
+    match authority.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') || host.ends_with(']') => {
+            if !port.bytes().all(|c| c.is_ascii_digit())
+                || !port
+                    .parse::<u16>()
+                    .is_ok_and(|port| allow_zero || port != 0)
+            {
+                return None;
+            }
+            Some((host, &authority[host.len()..]))
+        }
+        _ => Some((authority, "")),
+    }
+}
+
+fn antigravity_bypass_host(value: &str, chromium: bool) -> Option<String> {
+    use std::net::IpAddr;
+    if let Ok(network) = value.parse::<ipnet::IpNet>() {
+        return Some(network.to_string());
+    }
+    let literal = value
+        .strip_prefix('[')
+        .and_then(|v| v.strip_suffix(']'))
+        .unwrap_or(value);
+    if let Ok(address) = literal.parse::<IpAddr>() {
+        return match address {
+            IpAddr::V4(_) if literal == value => Some(address.to_string()),
+            IpAddr::V6(_) => Some(format!("[{address}]")),
+            _ => None,
+        };
+    }
+    if chromium {
+        return (!value.is_empty()
+            && value.bytes().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'*' | b'?')
+            }))
+        .then(|| {
+            if value.starts_with('.') {
+                format!("*{value}")
+            } else {
+                value.to_owned()
+            }
+        });
+    }
+    let suffix = value.strip_prefix("*.").or_else(|| value.strip_prefix('.'));
+    let host = suffix.unwrap_or(value);
+    valid_proxy_hostname(host).then(|| {
+        let prefix = if suffix.is_some() { "*." } else { "" };
+        format!("{prefix}{}", host.to_ascii_lowercase())
+    })
+}
+
+fn push_antigravity_bypass_rules(bypass: &mut Vec<String>, raw: &str, chromium: bool) {
+    // Global/inherited NO_PROXY follows the comma-separated contract, while explicit
+    // Chromium `--proxy-bypass-list` flags also delimit rules with semicolons.
+    for value in raw.split(|c| c == ',' || (chromium && c == ';')) {
+        let Some(rule) = antigravity_bypass_rule(value, chromium) else {
+            continue;
+        };
+        if !chromium {
+            let (host, port) =
+                split_antigravity_bypass_port(value.trim(), false).unwrap_or_default();
+            let host = host.strip_prefix('.').unwrap_or(host);
+            if valid_proxy_hostname(host) && host.parse::<std::net::IpAddr>().is_err() {
+                let host = host.to_ascii_lowercase();
+                let exact = format!("{host}{port}");
+                if !bypass.contains(&exact) {
+                    bypass.push(exact);
+                }
+                if !matches!(host.as_str(), "localhost" | "localhost.") {
+                    let subdomains = format!("*.{host}{port}");
+                    if !bypass.contains(&subdomains) {
+                        bypass.push(subdomains);
+                    }
+                }
+                continue;
+            }
+        }
+        if !bypass.contains(&rule) {
+            bypass.push(rule);
+        }
+    }
+}
+
+fn is_unambiguous_antigravity_bypass_rule(rule: &str) -> bool {
+    if rule.is_empty() || rule.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let lower = rule.to_ascii_lowercase();
+    let (_, authority) = rule.split_once("://").unwrap_or(("", rule));
+    let ip = rule
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(rule);
+    matches!(lower.as_str(), "*" | "<local>" | "<-loopback>")
+        || rule.starts_with("*.")
+        || (rule.starts_with('.') && rule[1..].contains('.'))
+        || rule.contains("://")
+        || ip.parse::<std::net::IpAddr>().is_ok()
+        || rule.parse::<ipnet::IpNet>().is_ok()
+        || split_antigravity_bypass_port(authority, false).is_some_and(|(_, port)| !port.is_empty())
+}
+
+fn is_separate_antigravity_proxy_value(name: &str, value: &str) -> bool {
+    let value = value.trim();
+    if value.starts_with(['/', '\\', '-'])
+        || value.starts_with("./")
+        || value.starts_with("../")
+        || value.as_bytes().get(1) == Some(&b':')
+            && matches!(value.as_bytes().get(2), Some(b'/' | b'\\'))
+        || value.to_ascii_lowercase().ends_with(".code-workspace")
+    {
+        return false;
+    }
+    if chromium_switch_eq(name, "proxy-bypass-list") {
+        if value.is_empty() {
+            return false;
+        }
+        let parts: Vec<&str> = value.split([',', ';']).map(str::trim).collect();
+        return parts
+            .iter()
+            .all(|part| antigravity_bypass_rule(part, true).is_some())
+            && parts
+                .iter()
+                .any(|part| is_unambiguous_antigravity_bypass_rule(part));
+    }
+    if chromium_switch_eq(name, "proxy-pac-url") && value.contains("://") {
+        return url::Url::parse(value).is_ok_and(|url| url.has_host() || url.scheme() == "file");
+    }
+    value.split([',', ';']).all(|rule| {
+        let rule = rule.trim();
+        let endpoint = match rule.split_once('=') {
+            Some(("http" | "https" | "socks", endpoint)) => endpoint,
+            Some(_) => return false,
+            None => rule,
+        };
+        endpoint.eq_ignore_ascii_case("direct://")
+            || if endpoint.contains("://") {
+                url::Url::parse(endpoint)
+                    .is_ok_and(|url| url.has_host() && matches!(url.path(), "" | "/"))
+            } else {
+                endpoint.rsplit_once(':').is_some_and(|(host, port)| {
+                    (valid_proxy_hostname(host)
+                        || host
+                            .strip_prefix('[')
+                            .and_then(|host| host.strip_suffix(']'))
+                            .is_some_and(|host| host.parse::<std::net::Ipv6Addr>().is_ok()))
+                        && port.parse::<u16>().is_ok()
+                })
+            }
+    })
+}
+
+fn is_separate_antigravity_user_data_dir_value(value: &str) -> bool {
+    let trimmed = value.trim();
+    !trimmed.is_empty()
+        && parse_chromium_switch(value).is_none()
+        && !trimmed.to_ascii_lowercase().ends_with(".code-workspace")
+        && Path::new(trimmed).is_absolute()
+}
+
+#[cfg(test)]
+fn antigravity_proxy_args<'a>(
+    args: &'a [String],
+    account_url: Option<&str>,
+    global_enabled: bool,
+    global_url: &str,
+    global_no_proxy: &str,
+) -> (Vec<String>, &'a [String]) {
+    antigravity_proxy_args_with_profile_strip(
+        args,
+        account_url,
+        global_enabled,
+        global_url,
+        global_no_proxy,
+        false,
+    )
+}
+
+fn antigravity_chromium_proxy_for_electron(
+    url: &str,
+    account_is_cockpit_router: bool,
+) -> Option<String> {
+    let endpoint = antigravity_chromium_proxy(url)?;
+    if account_is_cockpit_router {
+        if let Some(port) = endpoint
+            .strip_prefix("http://127.0.0.1:")
+            .and_then(|raw| raw.parse::<u16>().ok())
+            .filter(|&port| port > 0)
+        {
+            // Cockpit's local per-account router accepts both SOCKS5 and HTTP CONNECT, but
+            // rejects plain absolute-URI HTTP proxy requests with 400. Point Electron's
+            // --proxy-server at the SOCKS5 ingress so both http:// and https:// targets work,
+            // while keeping http://127.0.0.1:<port> in proxy env vars for CLI/HTTP CONNECT tools.
+            return Some(format!("socks5://127.0.0.1:{port}"));
+        }
+    }
+    Some(endpoint)
+}
+
+#[cfg(test)]
+fn antigravity_proxy_args_with_profile_strip<'a>(
+    args: &'a [String],
+    account_url: Option<&str>,
+    global_enabled: bool,
+    global_url: &str,
+    global_no_proxy: &str,
+    strip_managed_user_data_dir: bool,
+) -> (Vec<String>, &'a [String]) {
+    antigravity_proxy_args_with_options(
+        args,
+        account_url,
+        false,
+        global_enabled,
+        global_url,
+        global_no_proxy,
+        strip_managed_user_data_dir,
+    )
+}
+
+fn antigravity_proxy_args_with_options<'a>(
+    args: &'a [String],
+    account_url: Option<&str>,
+    account_is_cockpit_router: bool,
+    global_enabled: bool,
+    global_url: &str,
+    global_no_proxy: &str,
+    strip_managed_user_data_dir: bool,
+) -> (Vec<String>, &'a [String]) {
+    let (raw_switches, positional) = args.split_at(chromium_switches(args).len());
+    let account = account_url.map(str::trim).filter(|url| !url.is_empty());
+    let endpoint = match account {
+        Some(url) => antigravity_chromium_proxy_for_electron(url, account_is_cockpit_router),
+        None => global_enabled
+            .then_some(global_url.trim())
+            .and_then(antigravity_chromium_proxy),
+    };
+    let preserve_blank_args = account.is_some() && endpoint.is_none();
+    let value_routes = ["proxy-server", "proxy-pac-url"];
+    let boolean_routes = ["no-proxy-server", "proxy-auto-detect"];
+    let bypass_name = "proxy-bypass-list";
+    let has_route = raw_switches.iter().any(|arg| {
+        parse_chromium_switch(arg).is_some_and(|(name, _)| {
+            value_routes
+                .iter()
+                .chain(&boolean_routes)
+                .any(|flag| chromium_switch_eq(name, flag))
+        })
+    });
+    let inject_endpoint =
+        endpoint.filter(|_| !preserve_blank_args && (account.is_some() || !has_route));
+
+    // Single pass over the original switches so stripping `--user-data-dir` and
+    // stripping conflicting proxy switches never make an unrelated positional
+    // argument appear adjacent to a different switch.
+    let mut bypass = vec!["localhost".to_owned(), "127.0.0.1".into(), "[::1]".into()];
+    let mut last_user_bypass: Option<String> = None;
+    let mut kept = Vec::with_capacity(raw_switches.len() + 2);
+    let mut iter = raw_switches.iter().peekable();
+    while let Some(arg) = iter.next() {
+        if !preserve_blank_args && arg.trim().is_empty() {
+            continue;
+        }
+        let Some((name, inline)) = parse_chromium_switch(arg) else {
+            kept.push(arg.clone());
+            continue;
+        };
+        if strip_managed_user_data_dir && chromium_switch_eq(name, "user-data-dir") {
+            if inline.is_none()
+                && iter
+                    .peek()
+                    .is_some_and(|next| is_separate_antigravity_user_data_dir_value(next))
+            {
+                iter.next();
+            }
+            continue;
+        }
+        if inject_endpoint.is_some() {
+            let is_bypass = chromium_switch_eq(name, bypass_name);
+            if is_bypass
+                || value_routes
+                    .iter()
+                    .any(|flag| chromium_switch_eq(name, flag))
+            {
+                let separate = if inline.is_none()
+                    && iter
+                        .peek()
+                        .is_some_and(|v| is_separate_antigravity_proxy_value(name, v))
+                {
+                    iter.next().map(String::as_str)
+                } else {
+                    None
+                };
+                if account.is_none() && is_bypass {
+                    // Chromium applies the last value for repeated switches.
+                    last_user_bypass = Some(inline.or(separate).unwrap_or("").to_owned());
+                }
+                continue;
+            }
+            if boolean_routes
+                .iter()
+                .any(|flag| chromium_switch_eq(name, flag))
+            {
+                continue;
+            }
+        }
+        kept.push(arg.clone());
+    }
+    if let Some(endpoint) = inject_endpoint {
+        if account.is_none() {
+            if let Some(raw) = last_user_bypass.as_deref() {
+                push_antigravity_bypass_rules(&mut bypass, raw, true);
+            }
+            push_antigravity_bypass_rules(&mut bypass, global_no_proxy, false);
+        }
+        kept.push(format!("--proxy-server={endpoint}"));
+        kept.push(format!("--{bypass_name}={}", bypass.join(";")));
+    }
+    (kept, positional)
+}
+
+const ANTIGRAVITY_PROXY_ENV_KEYS: [&str; 6] = [
+    "http_proxy",
+    "https_proxy",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "all_proxy",
+    "ALL_PROXY",
+];
+
+struct AntigravityLaunchProxyPlan<'a> {
+    switches: Vec<String>,
+    positional: &'a [String],
+    env_pairs: Vec<(&'static str, String)>,
+    env_overrides: Vec<(&'static str, Option<String>)>,
+}
+
+fn build_antigravity_proxy_env_overrides(
+    account_or_global_active: bool,
+    env_pairs: &[(&'static str, String)],
+    inherited_proxies: &[String],
+    inherited_lower: &str,
+    inherited_upper: &str,
+) -> Vec<(&'static str, Option<String>)> {
+    let mut overrides: Vec<(&'static str, Option<String>)> = Vec::with_capacity(8);
+    for (idx, key) in ANTIGRAVITY_PROXY_ENV_KEYS.iter().enumerate() {
+        let value = if account_or_global_active {
+            env_pairs
+                .iter()
+                .find_map(|(k, v)| (*k == *key).then(|| v.clone()))
+        } else {
+            inherited_proxies
+                .get(idx)
+                .map(|v| v.trim())
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        overrides.push((*key, value));
+    }
+    for (key, inherited) in [("no_proxy", inherited_lower), ("NO_PROXY", inherited_upper)] {
+        let value = env_pairs
+            .iter()
+            .find_map(|(k, v)| (*k == key).then(|| v.clone()))
+            .or_else(|| {
+                (!account_or_global_active)
+                    .then(|| inherited.trim())
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned)
+            });
+        overrides.push((key, value));
+    }
+    overrides
+}
+
+#[cfg(test)]
+fn plan_antigravity_launch_proxy_from_snapshot<'a>(
+    args: &'a [String],
+    account_url: Option<&str>,
+    global_enabled: bool,
+    global_url: &str,
+    global_no_proxy: &str,
+    inherited_proxies: &[String],
+    inherited_lower: &str,
+    inherited_upper: &str,
+    strip_managed_user_data_dir: bool,
+) -> AntigravityLaunchProxyPlan<'a> {
+    plan_antigravity_launch_proxy_from_snapshot_with_router(
+        args,
+        account_url,
+        false,
+        global_enabled,
+        global_url,
+        global_no_proxy,
+        inherited_proxies,
+        inherited_lower,
+        inherited_upper,
+        strip_managed_user_data_dir,
+    )
+}
+
+fn plan_antigravity_launch_proxy_from_snapshot_with_router<'a>(
+    args: &'a [String],
+    account_url: Option<&str>,
+    account_is_cockpit_router: bool,
+    global_enabled: bool,
+    global_url: &str,
+    global_no_proxy: &str,
+    inherited_proxies: &[String],
+    inherited_lower: &str,
+    inherited_upper: &str,
+    strip_managed_user_data_dir: bool,
+) -> AntigravityLaunchProxyPlan<'a> {
+    let account = account_url.map(str::trim).filter(|url| !url.is_empty());
+    let global_active = account.is_none() && global_enabled && !global_url.trim().is_empty();
+    // When an in-app global proxy is active, derive both CLI bypass rules and child
+    // env vars strictly from the committed config snapshot so a concurrent save
+    // before sync_global_proxy_env() cannot leak a stale process NO_PROXY value.
+    let (effective_inherited_lower, effective_inherited_upper) = if global_active {
+        ("", "")
+    } else {
+        (inherited_lower, inherited_upper)
+    };
+    let no_proxy = merged_launch_no_proxy(
+        global_no_proxy,
+        effective_inherited_lower,
+        effective_inherited_upper,
+    );
+    let (switches, positional) = antigravity_proxy_args_with_options(
+        args,
+        account,
+        account_is_cockpit_router,
+        global_enabled,
+        global_url,
+        &no_proxy,
+        strip_managed_user_data_dir,
+    );
+    let env_pairs = match account {
+        Some(url) => account_proxy_env_pairs(url),
+        None => build_managed_proxy_env_pairs(
+            global_enabled,
+            global_url,
+            global_no_proxy,
+            inherited_proxies,
+            effective_inherited_lower,
+            effective_inherited_upper,
+            false,
+        ),
+    };
+    let env_overrides = build_antigravity_proxy_env_overrides(
+        account.is_some() || global_active,
+        &env_pairs,
+        inherited_proxies,
+        effective_inherited_lower,
+        effective_inherited_upper,
+    );
+    AntigravityLaunchProxyPlan {
+        switches,
+        positional,
+        env_pairs,
+        env_overrides,
+    }
+}
+
+#[derive(Clone)]
+struct AntigravityProxyConfigSnapshot {
+    account_url: Option<String>,
+    account_is_cockpit_router: bool,
+    global_enabled: bool,
+    global_url: String,
+    global_no_proxy: String,
+    inherited_proxies: [String; 6],
+    inherited_lower: String,
+    inherited_upper: String,
+}
+
+fn is_cockpit_router_account_url(
+    account_url: Option<&str>,
+    owns_port: impl FnOnce(u16) -> bool,
+) -> bool {
+    let Some(url) = account_url.map(str::trim).filter(|url| !url.is_empty()) else {
+        return false;
+    };
+    let Some(endpoint) = antigravity_chromium_proxy(url) else {
+        return false;
+    };
+    endpoint
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|raw| raw.parse::<u16>().ok())
+        .is_some_and(owns_port)
+}
+
+fn snapshot_antigravity_proxy_config_from(
+    cfg: &config::UserConfig,
+    account_url: Option<&str>,
+    inherited_env: &[(&'static str, Option<String>)],
+) -> AntigravityProxyConfigSnapshot {
+    snapshot_antigravity_proxy_config_from_with_router(
+        cfg,
+        account_url,
+        inherited_env,
+        crate::modules::codex_proxy_desktop_router::owns_listening_port,
+    )
+}
+
+fn snapshot_antigravity_proxy_config_from_with_router(
+    cfg: &config::UserConfig,
+    account_url: Option<&str>,
+    inherited_env: &[(&'static str, Option<String>)],
+    owns_router_port: impl FnOnce(u16) -> bool,
+) -> AntigravityProxyConfigSnapshot {
+    let account_active = account_url.map(str::trim).is_some_and(|url| !url.is_empty());
+    let account_is_cockpit_router = is_cockpit_router_account_url(account_url, owns_router_port);
+    let global_active =
+        !account_active && cfg.global_proxy_enabled && !cfg.global_proxy_url.trim().is_empty();
+    if !account_active && cfg.global_proxy_enabled && cfg.global_proxy_url.trim().is_empty() {
+        crate::modules::logger::log_warn("[Proxy] 全局代理已启用，但代理地址为空，跳过注入");
+    }
+    let lookup = |target_key: &str| -> String {
+        inherited_env
+            .iter()
+            .find_map(|(k, v)| (*k == target_key).then(|| v.as_deref().unwrap_or_default()))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (inherited_proxies, inherited_lower, inherited_upper) = if account_active || global_active {
+        (Default::default(), String::new(), String::new())
+    } else {
+        (
+            ANTIGRAVITY_PROXY_ENV_KEYS.map(lookup),
+            lookup("no_proxy"),
+            lookup("NO_PROXY"),
+        )
+    };
+    AntigravityProxyConfigSnapshot {
+        account_url: account_url.map(str::to_owned),
+        account_is_cockpit_router,
+        global_enabled: cfg.global_proxy_enabled,
+        global_url: cfg.global_proxy_url.clone(),
+        global_no_proxy: cfg.global_proxy_no_proxy.clone(),
+        inherited_proxies,
+        inherited_lower,
+        inherited_upper,
+    }
+}
+
+fn snapshot_antigravity_proxy_config(account_url: Option<&str>) -> AntigravityProxyConfigSnapshot {
+    let cfg = config::get_user_config();
+    // Read Cockpit's startup-captured inherited proxy env rather than live process env so a
+    // concurrent global-proxy disable cannot freeze stale HTTP_PROXY/NO_PROXY before
+    // sync_global_proxy_env() restores the startup environment.
+    snapshot_antigravity_proxy_config_from(&cfg, account_url, config::inherited_proxy_env_snapshot())
+}
+
+fn plan_antigravity_launch_proxy_from_config_snapshot<'a>(
+    args: &'a [String],
+    snapshot: &AntigravityProxyConfigSnapshot,
+    strip_managed_user_data_dir: bool,
+) -> AntigravityLaunchProxyPlan<'a> {
+    plan_antigravity_launch_proxy_from_snapshot_with_router(
+        args,
+        snapshot.account_url.as_deref(),
+        snapshot.account_is_cockpit_router,
+        snapshot.global_enabled,
+        &snapshot.global_url,
+        &snapshot.global_no_proxy,
+        &snapshot.inherited_proxies,
+        &snapshot.inherited_lower,
+        &snapshot.inherited_upper,
+        strip_managed_user_data_dir,
+    )
+}
+
+#[cfg(test)]
+fn plan_antigravity_launch_proxy<'a>(
+    args: &'a [String],
+    account_url: Option<&str>,
+    strip_managed_user_data_dir: bool,
+) -> AntigravityLaunchProxyPlan<'a> {
+    let snapshot = snapshot_antigravity_proxy_config(account_url);
+    plan_antigravity_launch_proxy_from_config_snapshot(args, &snapshot, strip_managed_user_data_dir)
+}
+
+#[cfg(test)]
+fn antigravity_launch_args<'a>(
+    args: &'a [String],
+    account_url: Option<&str>,
+) -> (Vec<String>, &'a [String]) {
+    let plan = plan_antigravity_launch_proxy(args, account_url, false);
+    (plan.switches, plan.positional)
+}
+
+#[cfg(any(target_os = "windows", test))]
+const WINDOWS_MAX_COMMAND_LINE_UTF16: usize = 32_767;
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_quoted_arg_utf16_len(arg: &str, force_quotes: bool) -> usize {
+    let quote = force_quotes
+        || arg.is_empty()
+        || arg.contains(|ch: char| matches!(ch, ' ' | '\t' | '"'));
+    if !quote {
+        return arg.encode_utf16().count();
+    }
+    let mut len = 1; // opening '"'
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        match ch {
+            '\\' => {
+                backslashes += 1;
+                len += 1;
+            }
+            '"' => {
+                len += backslashes + 2;
+                backslashes = 0;
+            }
+            _ => {
+                backslashes = 0;
+                len += ch.len_utf16();
+            }
+        }
+    }
+    len + backslashes + 1
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_command_line_utf16_len(program: &Path, args: &[String]) -> usize {
+    let program = program.to_string_lossy();
+    let mut len = windows_quoted_arg_utf16_len(&program, true);
+    for arg in args {
+        len += 1 + windows_quoted_arg_utf16_len(arg, false);
+    }
+    len + 1
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn ensure_windows_command_line_within_limit(
+    program: &Path,
+    args: &[String],
+) -> Result<(), String> {
+    let total = windows_command_line_utf16_len(program, args);
+    if total > WINDOWS_MAX_COMMAND_LINE_UTF16 {
+        return Err(format!(
+            "Windows 启动命令行长度 ({total} UTF-16) 超过 CreateProcessW 上限 ({WINDOWS_MAX_COMMAND_LINE_UTF16})；请精简全局代理 NO_PROXY 绕过列表或启动附加参数后重试"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn build_windows_antigravity_ide_launch_args(
+    user_data_dir: &str,
+    switches: Vec<String>,
+    positional: &[String],
+) -> Vec<String> {
+    let user_data_dir = user_data_dir.trim();
+    let mut args = Vec::with_capacity(switches.len() + positional.len() + 3);
+    if !user_data_dir.is_empty() {
+        args.push("--user-data-dir".to_string());
+        args.push(user_data_dir.to_string());
+    }
+    args.push("--reuse-window".to_string());
+    args.extend(switches);
+    args.extend_from_slice(positional);
+    args
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn build_windows_antigravity_legacy_launch_args(
+    user_data_dir: &str,
+    switches: Vec<String>,
+    positional: &[String],
+) -> Vec<String> {
+    let user_data_dir = user_data_dir.trim();
+    let mut args = Vec::with_capacity(switches.len() + positional.len() + 1);
+    if user_data_dir.is_empty() {
+        args.push("--reuse-window".to_string());
+        args.extend(switches);
+    } else {
+        args.extend(switches);
+        args.push(format!("--user-data-dir={user_data_dir}"));
+    }
+    args.extend_from_slice(positional);
+    args
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn build_macos_managed_antigravity_launch_args(
+    user_data_dir: &str,
+    switches: Vec<String>,
+    positional: &[String],
+) -> Vec<String> {
+    let user_data_dir = user_data_dir.trim();
+    let mut args = Vec::with_capacity(switches.len() + positional.len() + 1);
+    args.extend(switches);
+    if !user_data_dir.is_empty() {
+        args.push(format!("--user-data-dir={user_data_dir}"));
+    }
+    args.extend_from_slice(positional);
+    args
+}
+
+fn resolve_non_overriding_launch_user_data_dir<'a>(
+    user_data_dir: &'a str,
+    extra_args: &'a [String],
+) -> (bool, Option<&'a str>) {
+    match last_extra_user_data_dir(extra_args) {
+        ExtraUserDataDir::Absolute(override_dir) => (true, Some(override_dir)),
+        ExtraUserDataDir::None => {
+            let trimmed = user_data_dir.trim();
+            (false, (!trimmed.is_empty()).then_some(trimmed))
+        }
+        ExtraUserDataDir::Unresolvable => (false, None),
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn resolve_unix_desktop_launch_user_data_dir<'a>(
+    user_data_dir: &'a str,
+    extra_args: &'a [String],
+) -> (bool, Option<&'a str>) {
+    resolve_non_overriding_launch_user_data_dir(user_data_dir, extra_args)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn build_unix_antigravity_launch_args(
+    user_data_dir: Option<&str>,
+    include_reuse_window: bool,
+    switches: Vec<String>,
+    positional: &[String],
+) -> Vec<String> {
+    let mut args = Vec::with_capacity(switches.len() + positional.len() + 3);
+    if let Some(dir) = user_data_dir.filter(|dir| !dir.is_empty()) {
+        args.push("--user-data-dir".to_string());
+        args.push(dir.to_string());
+    }
+    if include_reuse_window {
+        args.push("--reuse-window".to_string());
+    }
+    args.extend(switches);
+    args.extend_from_slice(positional);
+    args
+}
+
+#[cfg(any(target_os = "linux", test))]
+const LINUX_MAX_ARG_STRLEN_BYTES: usize = 131_072;
+
+#[cfg(any(target_os = "linux", test))]
+fn ensure_linux_launch_within_limit_with_caps(
+    program: &Path,
+    args: &[String],
+    env_overrides: &[(&'static str, Option<String>)],
+    composer_session: Option<&str>,
+    inherited_non_proxy_env_bytes: usize,
+    max_arg_strlen: usize,
+    max_total_bytes: usize,
+) -> Result<(), String> {
+    let ptr_size = std::mem::size_of::<usize>();
+    let program_bytes = program.as_os_str().len().saturating_add(1);
+    if program_bytes > max_arg_strlen {
+        return Err(format!(
+            "Linux 启动程序路径长度 ({program_bytes} 字节) 超过单参数上限 ({max_arg_strlen} 字节)"
+        ));
+    }
+    let mut total_bytes = inherited_non_proxy_env_bytes
+        .saturating_add(program_bytes)
+        .saturating_add(ptr_size.saturating_mul(3));
+    for arg in args {
+        let arg_bytes = arg.len().saturating_add(1);
+        if arg_bytes > max_arg_strlen {
+            if arg.starts_with("--proxy-bypass-list=") {
+                return Err(format!(
+                    "Linux 启动参数 --proxy-bypass-list 长度 ({arg_bytes} 字节) 超过单参数上限 ({max_arg_strlen} 字节)；请精简全局代理 NO_PROXY 绕过列表或启动附加参数后重试"
+                ));
+            }
+            return Err(format!(
+                "Linux 启动参数长度 ({arg_bytes} 字节) 超过单参数上限 ({max_arg_strlen} 字节)；请精简启动附加参数或代理配置后重试"
+            ));
+        }
+        total_bytes = total_bytes
+            .saturating_add(arg_bytes)
+            .saturating_add(ptr_size);
+    }
+    for (key, value) in env_overrides {
+        if let Some(val) = value {
+            let env_bytes = key.len().saturating_add(1).saturating_add(val.len()).saturating_add(1);
+            if env_bytes > max_arg_strlen {
+                return Err(format!(
+                    "Linux 代理环境变量 {key} 长度 ({env_bytes} 字节) 超过单参数上限 ({max_arg_strlen} 字节)；请精简全局代理配置后重试"
+                ));
+            }
+            total_bytes = total_bytes
+                .saturating_add(env_bytes)
+                .saturating_add(ptr_size);
+        }
+    }
+    if let Some(session) = composer_session {
+        let session_bytes = "COCKPIT_ANTIGRAVITY_COMPOSER_SESSION"
+            .len()
+            .saturating_add(1)
+            .saturating_add(session.len())
+            .saturating_add(1);
+        if session_bytes > max_arg_strlen {
+            return Err(format!(
+                "Linux 会话环境变量长度 ({session_bytes} 字节) 超过单参数上限 ({max_arg_strlen} 字节)"
+            ));
+        }
+        total_bytes = total_bytes
+            .saturating_add(session_bytes)
+            .saturating_add(ptr_size);
+    }
+    if total_bytes > max_total_bytes {
+        return Err(format!(
+            "Linux 启动参数与环境变量总长度 ({total_bytes} 字节) 超过上限 ({max_total_bytes} 字节)；请精简全局代理 NO_PROXY 绕过列表或启动附加参数后重试"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_exec_arg_limits() -> (usize, usize) {
+    let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    let max_arg_strlen = if page_size > 0 {
+        (page_size as usize).saturating_mul(32)
+    } else {
+        LINUX_MAX_ARG_STRLEN_BYTES
+    };
+    let mut rlimit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    let max_total = if unsafe { libc::getrlimit(libc::RLIMIT_STACK, &mut rlimit) } == 0 {
+        if rlimit.rlim_cur == libc::RLIM_INFINITY {
+            6 * 1024 * 1024
+        } else {
+            ((rlimit.rlim_cur / 4) as usize).clamp(max_arg_strlen, 6 * 1024 * 1024)
+        }
+    } else {
+        2 * 1024 * 1024
+    };
+    (max_arg_strlen, max_total)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_current_non_proxy_env_bytes() -> usize {
+    use std::os::unix::ffi::OsStrExt;
+    let ptr_size = std::mem::size_of::<usize>();
+    std::env::vars_os()
+        .filter(|(key, _)| {
+            let Some(name) = key.to_str() else {
+                return true;
+            };
+            !matches!(
+                name,
+                "http_proxy"
+                    | "https_proxy"
+                    | "HTTP_PROXY"
+                    | "HTTPS_PROXY"
+                    | "all_proxy"
+                    | "ALL_PROXY"
+                    | "no_proxy"
+                    | "NO_PROXY"
+                    | "COCKPIT_ANTIGRAVITY_COMPOSER_SESSION"
+            )
+        })
+        .map(|(k, v)| {
+            k.as_bytes()
+                .len()
+                .saturating_add(1)
+                .saturating_add(v.as_bytes().len())
+                .saturating_add(1)
+                .saturating_add(ptr_size)
+        })
+        .sum()
+}
+
+#[cfg(target_os = "linux")]
+fn ensure_linux_launch_within_limit(
+    program: &Path,
+    args: &[String],
+    env_overrides: &[(&'static str, Option<String>)],
+    composer_session: Option<&str>,
+) -> Result<(), String> {
+    let (max_arg_strlen, max_total_bytes) = linux_exec_arg_limits();
+    ensure_linux_launch_within_limit_with_caps(
+        program,
+        args,
+        env_overrides,
+        composer_session,
+        linux_current_non_proxy_env_bytes(),
+        max_arg_strlen,
+        max_total_bytes,
+    )
+}
+
+#[cfg(any(target_os = "macos", test))]
+const MACOS_MAX_EXEC_ARGS_BYTES: usize = 1_048_576;
+
+#[cfg(any(target_os = "macos", test))]
+fn build_macos_open_command_args(
+    app_root: &str,
+    args: &[String],
+    env_overrides: &[(&'static str, Option<String>)],
+) -> Vec<String> {
+    let mut open_args = Vec::with_capacity(env_overrides.len() * 2 + args.len() + 4);
+    for (key, value) in env_overrides {
+        if let Some(val) = value {
+            open_args.push("--env".to_string());
+            open_args.push(format!("{key}={val}"));
+        }
+    }
+    open_args.push("-n".to_string());
+    open_args.push("-a".to_string());
+    open_args.push(app_root.to_string());
+    if !args.is_empty() {
+        open_args.push("--args".to_string());
+        open_args.extend(args.iter().cloned());
+    }
+    open_args
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn ensure_macos_launch_within_limit_with_cap(
+    program: &Path,
+    open_app_root: Option<&str>,
+    require_client_pid: bool,
+    args: &[String],
+    env_overrides: &[(&'static str, Option<String>)],
+    composer_session: Option<&str>,
+    inherited_non_proxy_env_bytes: usize,
+    max_total_bytes: usize,
+) -> Result<(), String> {
+    let ptr_size = std::mem::size_of::<usize>();
+    let use_open = open_app_root.is_some()
+        && !macos_proxy_env_requires_direct_exec(require_client_pid, composer_session, env_overrides);
+    let (exec_program_bytes, exec_args, exec_env_overrides): (
+        usize,
+        std::borrow::Cow<'_, [String]>,
+        &[(&'static str, Option<String>)],
+    ) = if let Some(app_root) = open_app_root.filter(|_| use_open) {
+        (
+            "open".len(),
+            std::borrow::Cow::Owned(build_macos_open_command_args(app_root, args, env_overrides)),
+            &[],
+        )
+    } else {
+        (
+            program.as_os_str().len(),
+            std::borrow::Cow::Borrowed(args),
+            env_overrides,
+        )
+    };
+    let mut total_bytes = inherited_non_proxy_env_bytes
+        .saturating_add(exec_program_bytes)
+        .saturating_add(1)
+        .saturating_add(ptr_size.saturating_mul(3));
+    for arg in exec_args.iter() {
+        total_bytes = total_bytes
+            .saturating_add(arg.len())
+            .saturating_add(1)
+            .saturating_add(ptr_size);
+    }
+    for (key, value) in exec_env_overrides {
+        if let Some(val) = value {
+            let entry_bytes = key
+                .len()
+                .saturating_add(1)
+                .saturating_add(val.len())
+                .saturating_add(1)
+                .saturating_add(ptr_size);
+            total_bytes = total_bytes.saturating_add(entry_bytes);
+        }
+    }
+    if !use_open {
+        if let Some(session) = composer_session {
+            total_bytes = total_bytes
+                .saturating_add("COCKPIT_ANTIGRAVITY_COMPOSER_SESSION".len())
+                .saturating_add(1)
+                .saturating_add(session.len())
+                .saturating_add(1)
+                .saturating_add(ptr_size);
+        }
+    }
+    if total_bytes > max_total_bytes {
+        return Err(format!(
+            "macOS 启动参数与环境变量总长度 ({total_bytes} 字节) 超过 ARG_MAX 上限 ({max_total_bytes} 字节)；请精简全局代理 NO_PROXY 绕过列表或启动附加参数后重试"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_macos_launch_within_limit(
+    program: &Path,
+    open_app_root: Option<&str>,
+    require_client_pid: bool,
+    args: &[String],
+    env_overrides: &[(&'static str, Option<String>)],
+    composer_session: Option<&str>,
+) -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let ptr_size = std::mem::size_of::<usize>();
+    let host_arg_max = unsafe { libc::sysconf(libc::_SC_ARG_MAX) };
+    let max_total_bytes = if host_arg_max > 0 {
+        host_arg_max as usize
+    } else {
+        MACOS_MAX_EXEC_ARGS_BYTES
+    };
+    let inherited_bytes: usize = std::env::vars_os()
+        .filter(|(key, _)| {
+            let Some(name) = key.to_str() else {
+                return true;
+            };
+            !matches!(
+                name,
+                "http_proxy"
+                    | "https_proxy"
+                    | "HTTP_PROXY"
+                    | "HTTPS_PROXY"
+                    | "all_proxy"
+                    | "ALL_PROXY"
+                    | "no_proxy"
+                    | "NO_PROXY"
+                    | "COCKPIT_ANTIGRAVITY_COMPOSER_SESSION"
+            )
+        })
+        .map(|(k, v)| {
+            k.as_bytes()
+                .len()
+                .saturating_add(1)
+                .saturating_add(v.as_bytes().len())
+                .saturating_add(1)
+                .saturating_add(ptr_size)
+        })
+        .sum();
+    ensure_macos_launch_within_limit_with_cap(
+        program,
+        open_app_root,
+        require_client_pid,
+        args,
+        env_overrides,
+        composer_session,
+        inherited_bytes,
+        max_total_bytes,
+    )
+}
+
+fn apply_antigravity_proxy_env_overrides_to_command(
+    cmd: &mut Command,
+    overrides: &[(&'static str, Option<String>)],
+    pairs: &[(&'static str, String)],
+) {
+    log_managed_proxy_injection("antigravity-env", cmd, pairs);
+    for (key, value) in overrides {
+        match value {
+            Some(val) => {
+                cmd.env(key, val);
+            }
+            None => {
+                cmd.env_remove(key);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod antigravity_electron_proxy_tests {
+    use super::*;
+
+    #[test]
+    fn synced_global_proxy_replaces_startup_wildcard_for_both_clients() {
+        const CHILD: &str = "COCKPIT_TEST_SYNCED_GLOBAL_PROXY";
+        if let Some(result) = std::env::var_os(CHILD) {
+            assert_eq!(std::env::var("NO_PROXY").unwrap(), "*");
+            let config = config::UserConfig {
+                global_proxy_enabled: true,
+                global_proxy_url: "http://127.0.0.1:19009".into(),
+                global_proxy_no_proxy: String::new(),
+                codex_proxy_direct_hosts: vec!["direct.example".into()],
+                ..Default::default()
+            };
+            config::save_user_config(&config).unwrap();
+            let local = crate::modules::codex_protocol::merge_local_no_proxy("");
+            let codex_bypass = format!("{local},direct.example");
+            let mut codex = Command::new("codex");
+            apply_effective_proxy_env_to_command(&mut codex, &CodexLaunchProxy::Inherit);
+            for key in ["no_proxy", "NO_PROXY"] {
+                assert_eq!(std::env::var(key).unwrap(), local);
+            }
+            // Windows may collapse differently cased keys into one command override.
+            let overrides: Vec<_> = codex
+                .get_envs()
+                .filter(|(key, _)| key.eq_ignore_ascii_case(std::ffi::OsStr::new("NO_PROXY")))
+                .collect();
+            assert!(!overrides.is_empty());
+            for (_, value) in overrides {
+                assert_eq!(value.unwrap().to_str(), Some(codex_bypass.as_str()));
+            }
+            let (flags, _) = antigravity_launch_args(&[], None);
+            let bypass = flags
+                .iter()
+                .find_map(|flag| flag.strip_prefix("--proxy-bypass-list="))
+                .unwrap();
+            assert!(bypass
+                .split(';')
+                .all(|rule| rule != "*" && !rule.contains("direct.example")));
+            std::fs::write(result, "verified").unwrap();
+            return;
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let result = root.join("verified");
+        let test = concat!(
+            module_path!(),
+            "::synced_global_proxy_replaces_startup_wildcard_for_both_clients"
+        );
+        let (_, test) = test.split_once("::").unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .env_clear()
+            .env("HOME", root)
+            .env("USERPROFILE", root)
+            .env("COCKPIT_TOOLS_TEST_DATA_DIR", root.join("data"))
+            .env("NO_PROXY", "*")
+            .env("no_proxy", "*")
+            .env(CHILD, &result)
+            .args(["--exact", test])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(std::fs::read_to_string(result).unwrap(), "verified");
+    }
+
+    #[test]
+    fn no_proxy_port_constraints_survive_chromium_conversion() {
+        for domain in ["intranet.example:8443", ".intranet.example:8443"] {
+            let no_proxy = format!(
+                "{domain},10.0.0.1:65535,[::1]:1,intranet.example:0,10.0.0.1:65536,[::1]:+1"
+            );
+            let (args, _) = antigravity_proxy_args(&[], None, true, "http://proxy:80", &no_proxy);
+            assert_eq!(
+                args[1],
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];intranet.example:8443;*.intranet.example:8443;10.0.0.1:65535;[::1]:1"
+            );
+        }
+    }
+
+    #[test]
+    fn bare_bypass_switch_preserves_relative_files_in_both_proxy_modes() {
+        for account in [Some("http://account:80"), None] {
+            for file in [
+                "README.md",
+                "notes.txt",
+                ".env",
+                "docs/report,final.txt",
+                "docs/report;final.txt",
+                "notes, draft.txt",
+                "notes; draft.txt",
+                "report,final.txt",
+                "report;final.txt",
+            ] {
+                let args = ["--proxy-bypass-list", file].map(String::from);
+                let (flags, _) =
+                    antigravity_proxy_args(&args, account, true, "http://proxy:80", "");
+                assert_eq!(flags.len(), 3, "{file}");
+                assert_eq!(flags[0], file, "{file}");
+            }
+        }
+    }
+
+    #[test]
+    fn bare_bypass_switch_consumes_unambiguous_rules() {
+        for value in [
+            "*.one.example,two.example",
+            "127.0.0.0/8;two.example",
+            "*",
+            "<local>",
+            "<-loopback>",
+            "127.0.0.0/8",
+            "2001:db8::/32",
+            "10.0.0.1",
+            "::1",
+            "[::1]",
+            ".corp.example",
+            "*.corp.example",
+            "intranet.example:8443",
+            "[::1]:8443",
+            "https://intranet.example",
+        ] {
+            let args = ["--proxy-bypass-list", value].map(String::from);
+            let (flags, _) = antigravity_proxy_args(&args, None, true, "http://proxy:80", "");
+            assert_eq!(flags.len(), 2, "{value}");
+        }
+    }
+
+    #[test]
+    fn switch_tokens_and_case_are_platform_specific() {
+        for windows in [false, true] {
+            assert_eq!(parse_chromium_switch_for_platform("--", windows), None);
+            assert_eq!(
+                parse_chromium_switch_for_platform("-type=renderer", windows),
+                Some(("type", Some("renderer")))
+            );
+            assert_eq!(
+                parse_chromium_switch_for_platform("/No-Proxy-Server", windows),
+                windows.then_some(("No-Proxy-Server", None))
+            );
+            assert_eq!(
+                parse_chromium_switch_for_platform("/proxy-server=http://proxy:80", windows),
+                windows.then_some(("proxy-server", Some("http://proxy:80")))
+            );
+            for path in ["/", "/tmp/demo.code-workspace", r"/tmp\demo", "/\u{4e2d}"] {
+                assert_eq!(parse_chromium_switch_for_platform(path, windows), None);
+            }
+            assert_eq!(
+                chromium_switch_eq_for_platform("TYPE", "type", windows),
+                windows
+            );
+        }
+    }
+
+    #[test]
+    fn alternate_switch_prefixes_follow_platform_chromium_rules() {
+        for prefix in if cfg!(windows) {
+            &["-", "/"][..]
+        } else {
+            &["-"][..]
+        } {
+            for route in ["no-proxy-server", "proxy-server=http://old:8080"] {
+                let args = [
+                    format!("{prefix}{route}"),
+                    "-remote-debugging-port=9333".into(),
+                ];
+                assert_eq!(
+                    antigravity_proxy_args(&args, None, true, "http://global:80", "").0,
+                    args,
+                );
+                assert_eq!(
+                    antigravity_proxy_args(&args, Some("http://account:80"), true, "", "").0,
+                    [
+                        "-remote-debugging-port=9333",
+                        "--proxy-server=http://account:80",
+                        "--proxy-bypass-list=localhost;127.0.0.1;[::1]",
+                    ],
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn missing_proxy_values_leave_workspace_paths_intact() {
+        for path in [
+            "/tmp/demo.code-workspace",
+            r"C:\tmp\demo.txt",
+            r"\\server\share\demo.txt",
+            "./demo.txt",
+            "../demo.txt",
+            "demo.CODE-WORKSPACE",
+        ] {
+            for flag in ["--proxy-server", "--proxy-pac-url", "--proxy-bypass-list"] {
+                let args = [flag, path].map(String::from);
+                let (flags, _) =
+                    antigravity_proxy_args(&args, Some("http://account:80"), false, "", "");
+                assert_eq!(
+                    flags,
+                    [
+                        path,
+                        "--proxy-server=http://account:80",
+                        "--proxy-bypass-list=localhost;127.0.0.1;[::1]"
+                    ],
+                );
+            }
+        }
+        for (flag, value) in [
+            ("-proxy-server", "http=proxy:8080;https=secure:8443"),
+            ("-proxy-server", "direct://"),
+            ("-proxy-pac-url", "https://proxy.example/route.pac"),
+            ("-proxy-bypass-list", "127.0.0.0/8;*.example"),
+        ] {
+            let args = [flag, value, "workspace"].map(String::from);
+            let (flags, _) =
+                antigravity_proxy_args(&args, Some("http://account:80"), false, "", "");
+            assert_eq!(flags.len(), 3);
+            assert_eq!(flags[0], "workspace");
+        }
+    }
+
+    #[test]
+    fn no_proxy_domains_expand_and_inherited_rules_share_the_environment_source() {
+        let args = ["--proxy-bypass-list=exact.example;*.native.example"].map(String::from);
+        for configured in ["corp.example", ".corp.example"] {
+            let effective = merged_launch_no_proxy(configured, ".lower.example", "upper.example");
+            let env = build_managed_proxy_env_pairs(
+                true,
+                "http://proxy:80",
+                configured,
+                &[],
+                ".lower.example",
+                "upper.example",
+                false,
+            );
+            assert!(env
+                .iter()
+                .any(|(key, value)| *key == "NO_PROXY" && *value == effective));
+            let (flags, _) =
+                antigravity_proxy_args(&args, None, true, "http://proxy:80", &effective);
+            assert_eq!(
+                flags[1],
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];exact.example;*.native.example;lower.example;*.lower.example;upper.example;*.upper.example;corp.example;*.corp.example;127.0.0.0/8;::1/128",
+            );
+        }
+    }
+
+    #[test]
+    fn follow_preserves_trimmed_no_proxy_and_chromium_wildcards() {
+        let args = ["--proxy-bypass-list=*.corp.example"].map(String::from);
+        let (flags, _) = antigravity_proxy_args(
+            &args,
+            None,
+            true,
+            "http://proxy:80",
+            "localhost, intranet.example",
+        );
+        assert_eq!(
+            flags[1],
+            "--proxy-bypass-list=localhost;127.0.0.1;[::1];*.corp.example;intranet.example;*.intranet.example"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_proxy_switch_names_are_case_insensitive() {
+        for route in ["--PROXY-SERVER=http://Manual:8080", "--NO-PROXY-SERVER"] {
+            let args = [route, "--PROXY-BYPASS-LIST=*.Corp.Example"].map(String::from);
+            assert_eq!(
+                antigravity_proxy_args(&args, None, true, "http://proxy:80", "").0,
+                args
+            );
+            assert_eq!(
+                antigravity_proxy_args(&args, Some("http://account:80"), true, "", "*").0,
+                [
+                    "--proxy-server=http://account:80",
+                    "--proxy-bypass-list=localhost;127.0.0.1;[::1]"
+                ]
+            );
+        }
+        let args = ["--PROXY-BYPASS-LIST=*.Corp.Example"].map(String::from);
+        assert_eq!(
+            antigravity_proxy_args(&args, None, true, "http://proxy:80", "").0,
+            [
+                "--proxy-server=http://proxy:80",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];*.corp.example"
+            ]
+        );
+    }
+
+    #[test]
+    fn wildcard_bypasses_apply_only_when_following_the_global_proxy() {
+        for (raw_args, global_no_proxy) in [
+            (vec![], "*"),
+            (vec!["--proxy-bypass-list=*".to_owned()], ""),
+            (vec!["--proxy-bypass-list=*.corp.example;*".to_owned()], "*"),
+        ] {
+            let (flags, _) =
+                antigravity_proxy_args(&raw_args, None, true, "http://proxy:80", global_no_proxy);
+            assert_eq!(flags[1].split(';').filter(|rule| *rule == "*").count(), 1);
+            assert_eq!(
+                antigravity_proxy_args(
+                    &raw_args,
+                    Some("http://account:80"),
+                    true,
+                    "http://proxy:80",
+                    global_no_proxy
+                )
+                .0,
+                [
+                    "--proxy-server=http://account:80",
+                    "--proxy-bypass-list=localhost;127.0.0.1;[::1]"
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn only_converts_unambiguous_public_endpoints() {
+        for (raw, canonical) in [
+            ("http://127.0.0.1:7901", "http://127.0.0.1:7901"),
+            ("HTTPS://Proxy.Example/", "https://proxy.example:443"),
+            ("socks5h://[::1]:1080", "socks5://[::1]:1080"),
+            ("socks4://proxy:1080", "socks4://proxy:1080"),
+        ] {
+            assert_eq!(antigravity_chromium_proxy(raw).as_deref(), Some(canonical));
+        }
+        for raw in [
+            "",
+            " proxy",
+            "http://",
+            "http://proxy:",
+            "http://@proxy",
+            "http://user:pass@127.0.0.1:7897",
+            "http://user@proxy",
+            "http://proxy?q",
+            "http://proxy/#fragment",
+            "http://proxy/..",
+            "http://proxy/path",
+            "http://proxy:0",
+            "http://proxy:65536",
+            "http://pro\nxy",
+            "http://proxy ",
+            "file://proxy",
+            "socks5://proxy",
+            "socks5://a;b:1",
+        ] {
+            assert_eq!(antigravity_chromium_proxy(raw), None);
+        }
+    }
+
+    #[test]
+    fn binding_replaces_routing_and_preserves_positional_arguments() {
+        let args = [
+            " ",
+            "--no-proxy-server",
+            "workspace",
+            "--proxy-bypass-list=*",
+            "--proxy-server",
+            "http://old",
+            "--proxy-pac-url=old",
+            "--proxy-auto-detect",
+            "--",
+            "",
+            "--proxy-server=filename",
+            "path with spaces",
+        ]
+        .map(String::from);
+        let (flags, tail) =
+            antigravity_proxy_args(&args, Some("socks5h://proxy:1080"), false, "", "*");
+        assert_eq!(
+            flags,
+            [
+                "workspace",
+                "--proxy-server=socks5://proxy:1080",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1]"
+            ]
+        );
+        assert_eq!(tail, &args[8..]);
+    }
+
+    #[test]
+    fn follow_combines_valid_bypass_rules_with_no_proxy_domain_suffixes() {
+        let separate = [
+            "--proxy-bypass-list",
+            "a.test; *;*.all.test;[::1];https://proxy.test:443",
+            "--",
+            "--no-proxy-server",
+        ]
+        .map(String::from);
+        let (flags, tail) = antigravity_proxy_args(
+            &separate,
+            Some(" "),
+            true,
+            "http://127.0.0.1:7901",
+            "A.test,*.suffix.test,.corp,10.0.0.0/8,2001:db8::1,bad host,foo\nbar,\rback,tail\0",
+        );
+        assert_eq!(
+            flags,
+            [
+                "--proxy-server=http://127.0.0.1:7901",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];a.test;*;*.all.test;https://proxy.test:443;*.a.test;*.suffix.test;corp;*.corp;10.0.0.0/8;[2001:db8::1]"
+            ]
+        );
+        assert_eq!(tail, &separate[2..]);
+
+        let inline = [
+            "--proxy-bypass-list=B.test; <local>;\t<-loopback>;https://.corp.example:443;[::2]:80",
+            "--",
+            "--no-proxy-server",
+        ]
+        .map(String::from);
+        let (flags, tail) = antigravity_proxy_args(
+            &inline,
+            Some(" "),
+            true,
+            "http://127.0.0.1:7901",
+            "A.test",
+        );
+        assert_eq!(
+            flags,
+            [
+                "--proxy-server=http://127.0.0.1:7901",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];b.test;<local>;<-loopback>;https://*.corp.example:443;[::2]:80;a.test;*.a.test"
+            ]
+        );
+        assert_eq!(tail, &inline[1..]);
+    }
+
+    #[test]
+    fn repeated_bypass_switch_uses_last_value_per_chromium_precedence() {
+        let args = [
+            "--proxy-bypass-list=*",
+            "--proxy-bypass-list=corp.example",
+        ]
+        .map(String::from);
+        let (flags, _) = antigravity_proxy_args(&args, None, true, "http://127.0.0.1:7901", "");
+        assert_eq!(
+            flags,
+            [
+                "--proxy-server=http://127.0.0.1:7901",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];corp.example"
+            ]
+        );
+
+        let cleared = ["--proxy-bypass-list=*", "--proxy-bypass-list"].map(String::from);
+        let (flags, _) = antigravity_proxy_args(&cleared, None, true, "http://127.0.0.1:7901", "");
+        assert_eq!(
+            flags,
+            [
+                "--proxy-server=http://127.0.0.1:7901",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1]"
+            ]
+        );
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn proxy_bypass_domains_with_helper_substrings_stay_detected_as_main_process() {
+        let (flags, _) = antigravity_proxy_args(
+            &[],
+            None,
+            true,
+            "http://127.0.0.1:7901",
+            "gpu.example,helper.example,sandbox.example,renderer.example",
+        );
+        let joined = flags.join(" ");
+        assert!(joined.contains("gpu.example"));
+        #[cfg(target_os = "windows")]
+        let (name, exe) = (
+            "antigravity ide.exe",
+            r"c:\programs\antigravity ide\antigravity ide.exe",
+        );
+        #[cfg(not(target_os = "windows"))]
+        let (name, exe) = ("antigravity-ide", "/opt/antigravity-ide/antigravity-ide");
+        let main_cmd = format!(r#""{exe}" {joined}"#).to_lowercase();
+        assert!(is_antigravity_main_process(name, exe, Some(&main_cmd)));
+        let helper_cmd = format!(r#""{exe}" --type=gpu-process {joined}"#).to_lowercase();
+        assert!(!is_antigravity_main_process(name, exe, Some(&helper_cmd)));
+    }
+
+    #[test]
+    fn follow_respects_explicit_routes_and_unusable_urls_stay_in_env() {
+        for flag in [
+            "--proxy-server",
+            "--proxy-pac-url=x",
+            "--no-proxy-server",
+            "--proxy-auto-detect",
+        ] {
+            let args = [flag, "value", "--proxy-bypass-list=custom.test"].map(String::from);
+            assert_eq!(
+                antigravity_proxy_args(&args, None, true, "http://proxy:80", "").0,
+                args
+            );
+        }
+        let args = ["--proxy-bypass-list=*"].map(String::from);
+        for (account, enabled, global) in [
+            (None, false, "http://proxy:80"),
+            (None, true, ""),
+            (None, true, "http://user:pass@127.0.0.1:7897"),
+        ] {
+            assert_eq!(
+                antigravity_proxy_args(&args, account, enabled, global, "").0,
+                args
+            );
+        }
+        for account in ["http://user:pass@127.0.0.1:7897", "oops"] {
+            let args = [
+                "--proxy-server=http://old:8080",
+                "--proxy-pac-url",
+                "https://pac.example/config.pac",
+                "--proxy-bypass-list=*",
+                "--no-proxy-server",
+                "  ",
+            ]
+            .map(String::from);
+            assert_eq!(
+                antigravity_proxy_args(&args, Some(account), true, "http://valid:80", "*").0,
+                args,
+            );
+        }
+    }
+
+    #[test]
+    fn windows_chromium_whitespace_padding_recognizes_separator_and_switches() {
+        let padded = [
+            " --no-proxy-server ".to_owned(),
+            " my workspace ".to_owned(),
+            " -- ".to_owned(),
+            " trailing ".to_owned(),
+        ];
+        assert_eq!(chromium_switches_for_platform(&padded, true), &padded[..2]);
+        assert_eq!(chromium_switches_for_platform(&padded, false), &padded[..]);
+        assert_eq!(
+            parse_chromium_switch_for_platform(" --no-proxy-server ", true),
+            Some(("no-proxy-server", None))
+        );
+        assert_eq!(
+            parse_chromium_switch_for_platform(" --no-proxy-server ", false),
+            None
+        );
+
+        if cfg!(windows) {
+            let (switches, positional) =
+                antigravity_proxy_args(&padded, Some("http://127.0.0.1:7901"), false, "", "");
+            assert_eq!(
+                switches,
+                [
+                    " my workspace ",
+                    "--proxy-server=http://127.0.0.1:7901",
+                    "--proxy-bypass-list=localhost;127.0.0.1;[::1]"
+                ]
+            );
+            assert_eq!(positional, [" -- ", " trailing "]);
+
+            let (follow_switches, follow_positional) =
+                antigravity_proxy_args(&padded, None, true, "http://127.0.0.1:7901", "");
+            assert_eq!(follow_switches, [" --no-proxy-server ", " my workspace "]);
+            assert_eq!(follow_positional, [" -- ", " trailing "]);
+        }
+    }
+
+    #[test]
+    fn global_no_proxy_semicolon_does_not_promote_embedded_wildcard() {
+        let (flags, _) = antigravity_proxy_args(
+            &[],
+            None,
+            true,
+            "http://127.0.0.1:7901",
+            "example.test;*,corp.test",
+        );
+        assert_eq!(
+            flags,
+            [
+                "--proxy-server=http://127.0.0.1:7901",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];corp.test;*.corp.test"
+            ]
+        );
+        let (wildcard_flags, _) = antigravity_proxy_args(
+            &[],
+            None,
+            true,
+            "http://127.0.0.1:7901",
+            "corp.test, * ",
+        );
+        assert_eq!(
+            wildcard_flags,
+            [
+                "--proxy-server=http://127.0.0.1:7901",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];corp.test;*.corp.test;*"
+            ]
+        );
+        let (chromium_flags, _) = antigravity_proxy_args(
+            &["--proxy-bypass-list=example.test;*.corp.test".into()],
+            None,
+            true,
+            "http://127.0.0.1:7901",
+            "",
+        );
+        assert_eq!(
+            chromium_flags,
+            [
+                "--proxy-server=http://127.0.0.1:7901",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];example.test;*.corp.test"
+            ]
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_custom_desktop_launch_args_enforce_single_managed_profile() {
+        let profile_a = r"C:\Profiles\A";
+        let profile_b = r"C:\Profiles\B";
+        let same_extra = [
+            format!("--user-data-dir={profile_a}"),
+            "--disable-gpu".into(),
+            "--".into(),
+            "workspace".into(),
+        ];
+        let (switches, positional) =
+            antigravity_proxy_args_with_profile_strip(&same_extra, None, false, "", "", true);
+        let built_same =
+            build_windows_antigravity_legacy_launch_args(profile_a, switches, positional);
+        assert_eq!(
+            built_same,
+            [
+                "--disable-gpu",
+                r"--user-data-dir=C:\Profiles\A",
+                "--",
+                "workspace"
+            ]
+        );
+
+        let conflicting_extra = [
+            "--user-data-dir".into(),
+            profile_b.into(),
+            format!("--user-data-dir={profile_b}"),
+            "--remote-debugging-port=9222".into(),
+            "--".into(),
+            "--user-data-dir=C:\\KeepPositional".into(),
+        ];
+        let (switches, positional) =
+            antigravity_proxy_args_with_profile_strip(&conflicting_extra, None, false, "", "", true);
+        let built_conflict =
+            build_windows_antigravity_legacy_launch_args(profile_a, switches, positional);
+        assert_eq!(
+            built_conflict,
+            [
+                "--remote-debugging-port=9222",
+                r"--user-data-dir=C:\Profiles\A",
+                "--",
+                r"--user-data-dir=C:\KeepPositional"
+            ]
+        );
+
+        // Removing a proxy switch between a bare `--user-data-dir` and a positional file
+        // must not cause the positional file to be swallowed as a profile directory.
+        let adjacent_extra = [
+            "--user-data-dir".into(),
+            "--no-proxy-server".into(),
+            "notes.txt".into(),
+        ];
+        let (switches, positional) = antigravity_proxy_args_with_profile_strip(
+            &adjacent_extra,
+            Some("http://127.0.0.1:7901"),
+            false,
+            "",
+            "",
+            true,
+        );
+        let built_adjacent =
+            build_windows_antigravity_legacy_launch_args(profile_a, switches, positional);
+        assert_eq!(
+            built_adjacent,
+            [
+                "notes.txt",
+                "--proxy-server=http://127.0.0.1:7901",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1]",
+                r"--user-data-dir=C:\Profiles\A",
+            ]
+        );
+
+        // A workspace argument immediately following a bare `--user-data-dir` must
+        // survive on both Windows custom Desktop and macOS managed Desktop launches.
+        let workspace_extra = ["--user-data-dir".into(), "demo.code-workspace".into()];
+        let (switches, positional) = antigravity_proxy_args_with_profile_strip(
+            &workspace_extra,
+            None,
+            false,
+            "",
+            "",
+            true,
+        );
+        assert_eq!(
+            build_windows_antigravity_legacy_launch_args(profile_a, switches.clone(), positional),
+            ["demo.code-workspace", r"--user-data-dir=C:\Profiles\A"]
+        );
+        assert_eq!(
+            build_macos_managed_antigravity_launch_args("/Users/demo/ProfileA", switches, positional),
+            ["demo.code-workspace", "--user-data-dir=/Users/demo/ProfileA"]
+        );
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn posix_managed_desktop_launch_args_enforce_single_managed_profile() {
+        let profile_a = "/Users/demo/ProfileA";
+        let profile_b = "/Users/demo/ProfileB";
+        let conflicting_extra = [
+            "--user-data-dir".into(),
+            profile_b.into(),
+            format!("--user-data-dir={profile_b}"),
+            "--remote-debugging-port=9222".into(),
+            "--".into(),
+            "--user-data-dir=/Users/demo/KeepPositional".into(),
+        ];
+        let (switches, positional) =
+            antigravity_proxy_args_with_profile_strip(&conflicting_extra, None, false, "", "", true);
+        let built = build_macos_managed_antigravity_launch_args(profile_a, switches, positional);
+        assert_eq!(
+            built,
+            [
+                "--remote-debugging-port=9222",
+                "--user-data-dir=/Users/demo/ProfileA",
+                "--",
+                "--user-data-dir=/Users/demo/KeepPositional",
+            ]
+        );
+
+        let workspace_extra = ["--user-data-dir".into(), "demo.code-workspace".into()];
+        let (switches, positional) = antigravity_proxy_args_with_profile_strip(
+            &workspace_extra,
+            None,
+            false,
+            "",
+            "",
+            true,
+        );
+        assert_eq!(
+            build_macos_managed_antigravity_launch_args(profile_a, switches, positional),
+            ["demo.code-workspace", "--user-data-dir=/Users/demo/ProfileA"]
+        );
+    }
+
+    #[test]
+    fn managed_desktop_launch_args_strip_host_absolute_profile_override() {
+        let profile_a = std::env::temp_dir()
+            .join("cockpit-profile-a")
+            .to_string_lossy()
+            .into_owned();
+        let profile_b = std::env::temp_dir()
+            .join("cockpit-profile-b")
+            .to_string_lossy()
+            .into_owned();
+        let conflicting_extra = [
+            "--user-data-dir".into(),
+            profile_b.clone(),
+            format!("--user-data-dir={profile_b}"),
+            "--remote-debugging-port=9222".into(),
+            "--".into(),
+            "--user-data-dir=keep-positional".into(),
+        ];
+        let (switches, positional) =
+            antigravity_proxy_args_with_profile_strip(&conflicting_extra, None, false, "", "", true);
+        assert_eq!(
+            build_windows_antigravity_legacy_launch_args(&profile_a, switches.clone(), positional),
+            [
+                "--remote-debugging-port=9222",
+                &format!("--user-data-dir={profile_a}"),
+                "--",
+                "--user-data-dir=keep-positional",
+            ]
+        );
+        assert_eq!(
+            build_macos_managed_antigravity_launch_args(&profile_a, switches, positional),
+            [
+                "--remote-debugging-port=9222",
+                &format!("--user-data-dir={profile_a}"),
+                "--",
+                "--user-data-dir=keep-positional",
+            ]
+        );
+    }
+
+    #[test]
+    fn active_global_proxy_plan_ignores_stale_process_env_no_proxy() {
+        let plan = plan_antigravity_launch_proxy_from_snapshot(
+            &[],
+            None,
+            true,
+            "http://127.0.0.1:7890",
+            "corp.example",
+            &[],
+            "*",
+            "*",
+            false,
+        );
+        let bypass = plan
+            .switches
+            .iter()
+            .find_map(|flag| flag.strip_prefix("--proxy-bypass-list="))
+            .unwrap();
+        assert!(bypass.split(';').all(|rule| rule != "*"));
+        assert!(bypass.split(';').any(|rule| rule == "corp.example"));
+        assert!(bypass.split(';').any(|rule| rule == "*.corp.example"));
+        for key in ["no_proxy", "NO_PROXY"] {
+            let env_value = &plan.env_pairs.iter().find(|(k, _)| *k == key).unwrap().1;
+            assert!(env_value.split(',').all(|rule| rule.trim() != "*"));
+            assert!(env_value.split(',').any(|rule| rule.trim() == "corp.example"));
+        }
+
+        // Falling back to inherited proxy env when global proxy is disabled still
+        // preserves inherited NO_PROXY entries.
+        let inherited = plan_antigravity_launch_proxy_from_snapshot(
+            &[],
+            None,
+            false,
+            "",
+            "",
+            &["http://127.0.0.1:8080".into()],
+            "",
+            "env.example",
+            false,
+        );
+        assert!(inherited.switches.is_empty());
+        let env_value = &inherited
+            .env_pairs
+            .iter()
+            .find(|(k, _)| *k == "NO_PROXY")
+            .unwrap()
+            .1;
+        assert!(env_value.split(',').any(|rule| rule.trim() == "env.example"));
+    }
+
+    #[test]
+    fn oversized_global_no_proxy_exceeds_windows_command_line_limit() {
+        let domains: String = (0..1000)
+            .map(|i| format!("n{i:04}.example.test"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let plan = plan_antigravity_launch_proxy_from_snapshot(
+            &[],
+            None,
+            true,
+            "http://127.0.0.1:7890",
+            &domains,
+            &[],
+            "",
+            "",
+            false,
+        );
+        let bypass = plan
+            .switches
+            .iter()
+            .find_map(|flag| flag.strip_prefix("--proxy-bypass-list="))
+            .unwrap();
+        assert!(bypass.contains("n0000.example.test;*.n0000.example.test"));
+        assert!(bypass.contains("n0999.example.test;*.n0999.example.test"));
+
+        let program = Path::new(r"C:\Program Files\Antigravity\Antigravity.exe");
+        let ide_args = build_windows_antigravity_ide_launch_args(
+            "",
+            plan.switches.clone(),
+            plan.positional,
+        );
+        let desktop_args = build_windows_antigravity_legacy_launch_args(
+            "",
+            plan.switches,
+            plan.positional,
+        );
+        let ide_err = ensure_windows_command_line_within_limit(program, &ide_args).unwrap_err();
+        let desktop_err =
+            ensure_windows_command_line_within_limit(program, &desktop_args).unwrap_err();
+        assert!(ide_err.contains("NO_PROXY") && ide_err.contains("32767"));
+        assert!(desktop_err.contains("NO_PROXY") && desktop_err.contains("32767"));
+
+        // Exact boundary check at 32,767 UTF-16 units (including terminating NUL).
+        let base_len = windows_command_line_utf16_len(program, &[]);
+        let exact_fit = vec!["a".repeat(WINDOWS_MAX_COMMAND_LINE_UTF16 - base_len - 1)];
+        assert_eq!(
+            windows_command_line_utf16_len(program, &exact_fit),
+            WINDOWS_MAX_COMMAND_LINE_UTF16
+        );
+        assert!(ensure_windows_command_line_within_limit(program, &exact_fit).is_ok());
+
+        let one_over = vec!["a".repeat(WINDOWS_MAX_COMMAND_LINE_UTF16 - base_len)];
+        assert_eq!(
+            windows_command_line_utf16_len(program, &one_over),
+            WINDOWS_MAX_COMMAND_LINE_UTF16 + 1
+        );
+        assert!(ensure_windows_command_line_within_limit(program, &one_over).is_err());
+    }
+
+    #[test]
+    fn helper_command_line_keeps_crashpad_bypass_domain_and_filters_crashpad_binaries() {
+        assert!(!is_antigravity_helper_command_line(
+            "/Applications/Antigravity.app/Contents/MacOS/Antigravity --proxy-bypass-list=localhost;crashpad_handler.corp",
+        ));
+        assert!(!is_antigravity_helper_command_line(
+            "/Applications/Antigravity.app/Contents/MacOS/Antigravity --user-data-dir /Users/me/crashpad_handler",
+        ));
+        assert!(is_antigravity_helper_command_line(
+            "/Applications/Antigravity.app/Contents/MacOS/crashpad_handler --monitor-self",
+        ));
+        assert!(is_antigravity_helper_command_line(
+            "/Applications/Antigravity IDE.app/Contents/MacOS/chrome_crashpad_handler --no-rate-limit",
+        ));
+        assert!(is_antigravity_helper_command_line(
+            "/Applications/Antigravity.app/Contents/MacOS/Antigravity --crashpad-handler",
+        ));
+        assert!(is_antigravity_helper_command_line(
+            r#""C:\Program Files\Antigravity\chrome_crashpad_handler.exe" --no-rate-limit"#,
+        ));
+    }
+
+    #[test]
+    fn underscore_account_proxy_hostname_injects_electron_proxy_and_replaces_no_proxy() {
+        assert_eq!(
+            antigravity_chromium_proxy("http://corp_proxy:8080").as_deref(),
+            Some("http://corp_proxy:8080")
+        );
+        let (switches, _) = antigravity_proxy_args(
+            &["--no-proxy-server".into(), "workspace".into()],
+            Some("http://corp_proxy:8080"),
+            false,
+            "",
+            "",
+        );
+        assert_eq!(
+            switches,
+            [
+                "workspace",
+                "--proxy-server=http://corp_proxy:8080",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1]"
+            ]
+        );
+    }
+
+    #[test]
+    fn single_launch_proxy_snapshot_aligns_cli_and_env_pairs() {
+        let plan = plan_antigravity_launch_proxy_from_snapshot(
+            &[],
+            None,
+            true,
+            "http://127.0.0.1:8888",
+            "corp.internal",
+            &[],
+            "",
+            "",
+            false,
+        );
+        assert_eq!(
+            plan.switches,
+            [
+                "--proxy-server=http://127.0.0.1:8888",
+                "--proxy-bypass-list=localhost;127.0.0.1;[::1];corp.internal;*.corp.internal;127.0.0.0/8;::1/128"
+            ]
+        );
+        assert!(plan
+            .env_pairs
+            .iter()
+            .any(|(k, v)| *k == "HTTP_PROXY" && v == "http://127.0.0.1:8888"));
+        assert!(plan
+            .env_pairs
+            .iter()
+            .any(|(k, v)| *k == "NO_PROXY" && v.contains("corp.internal")));
+    }
+
+    #[test]
+    fn windows_diagnostic_logs_redact_proxy_bypass_list_values() {
+        let secret = "private-bypass.corp.internal";
+        let detail_line = format!(
+            r#"1234|567|"C:\Apps\Antigravity.exe" --proxy-bypass-list=localhost;{secret} --user-data-dir=C:\A"#
+        );
+        let detail_logged = format_remaining_antigravity_pid_detail_for_log(&detail_line);
+        assert!(!detail_logged.contains(secret), "{detail_logged}");
+        assert!(
+            detail_logged.contains("--proxy-bypass-list=<redacted>"),
+            "{detail_logged}"
+        );
+
+        let trace_stdout = format!(
+            r#"1234|"C:\Apps\Antigravity.exe" --proxy-bypass-list "{secret}" --reuse-window"#
+        );
+        let trace_logged = output_bytes_for_trace(trace_stdout.as_bytes());
+        assert!(!trace_logged.contains(secret), "{trace_logged}");
+        assert!(
+            trace_logged.contains("--proxy-bypass-list <redacted>"),
+            "{trace_logged}"
+        );
+
+        let quoted_inline = format!(
+            r#""C:\Apps\Antigravity.exe" "--proxy-bypass-list=localhost;{secret}" /PROXY-BYPASS-LIST="{secret}""#
+        );
+        let redacted = redact_proxy_bypass_in_text(&quoted_inline);
+        assert!(!redacted.contains(secret), "{redacted}");
+
+        // Start-of-string hit (flag_start == 0) must not underflow.
+        assert_eq!(
+            redact_proxy_bypass_in_text(&format!("--proxy-bypass-list=localhost;{secret}")),
+            "--proxy-bypass-list=<redacted>"
+        );
+
+        // Multi-byte UTF-8 unrelated flags must never panic on byte-offset checks.
+        let utf8_line = r#"1234|567|"C:\Apps\Antigravity.exe" --user-data-dir=/项目目录 --中文中文中文"#;
+        assert_eq!(redact_proxy_bypass_in_text(utf8_line), utf8_line);
+
+        // Separately quoted switch name must redact the following value in both log paths.
+        let quoted_switch = format!(
+            r#"1234|567|Antigravity.exe "--proxy-bypass-list" "{secret}" --reuse-window"#
+        );
+        let detail_quoted = format_remaining_antigravity_pid_detail_for_log(&quoted_switch);
+        assert!(!detail_quoted.contains(secret), "{detail_quoted}");
+        assert!(
+            detail_quoted.contains(r#""--proxy-bypass-list" <redacted>"#),
+            "{detail_quoted}"
+        );
+        let trace_quoted = output_bytes_for_trace(quoted_switch.as_bytes());
+        assert!(!trace_quoted.contains(secret), "{trace_quoted}");
+        assert!(
+            trace_quoted.contains(r#""--proxy-bypass-list" <redacted>"#),
+            "{trace_quoted}"
+        );
+
+        // Windows adjacent quoted + unquoted segments belong to one argument and must
+        // all be redacted together without leaking trailing unquoted hosts.
+        for mixed in [
+            format!(r#"Antigravity.exe --proxy-bypass-list="localhost";{secret} --reuse-window"#),
+            format!(r#"Antigravity.exe "--proxy-bypass-list=localhost";{secret} --reuse-window"#),
+            format!(r#"Antigravity.exe "--proxy-bypass-list"={secret} --reuse-window"#),
+            format!(r#"Antigravity.exe "--proxy-bypass-list"="a b";{secret} --reuse-window"#),
+            format!(r#"Antigravity.exe --proxy-bypass-list "localhost";{secret} --reuse-window"#),
+            format!(r#"Antigravity.exe --proxy-bypass-list=localhost;"a b";{secret} --reuse-window"#),
+        ] {
+            let mixed_detail = format_remaining_antigravity_pid_detail_for_log(&mixed);
+            assert!(!mixed_detail.contains(secret), "{mixed_detail}");
+            assert!(mixed_detail.contains("--reuse-window"), "{mixed_detail}");
+            let mixed_trace = output_bytes_for_trace(mixed.as_bytes());
+            assert!(!mixed_trace.contains(secret), "{mixed_trace}");
+            assert!(mixed_trace.contains("--reuse-window"), "{mixed_trace}");
+        }
+    }
+
+    #[test]
+    fn inherited_proxy_snapshot_produces_explicit_set_and_remove_overrides() {
+        let inherited_proxies = [
+            String::new(),
+            String::new(),
+            String::new(),
+            "http://127.0.0.1:1111".to_string(),
+            String::new(),
+            String::new(),
+        ];
+        let plan = plan_antigravity_launch_proxy_from_snapshot(
+            &[],
+            None,
+            false,
+            "",
+            "",
+            &inherited_proxies,
+            "",
+            "env.example",
+            false,
+        );
+        assert_eq!(plan.env_overrides.len(), 8);
+        assert!(plan
+            .env_overrides
+            .iter()
+            .any(|(k, v)| *k == "HTTPS_PROXY" && v.as_deref() == Some("http://127.0.0.1:1111")));
+        assert!(plan
+            .env_overrides
+            .iter()
+            .any(|(k, v)| *k == "HTTP_PROXY" && v.is_none()));
+        assert!(plan
+            .env_overrides
+            .iter()
+            .any(|(k, v)| *k == "NO_PROXY" && v.as_deref().is_some_and(|val| val.contains("env.example"))));
+    }
+
+    #[test]
+    fn macos_open_env_routes_credentialed_no_proxy_to_direct_exec() {
+        let safe_overrides = vec![
+            ("HTTP_PROXY", Some("http://127.0.0.1:7890".to_string())),
+            (
+                "NO_PROXY",
+                Some("localhost,127.0.0.1,[::1],*.corp.local,10.0.0.0/8".to_string()),
+            ),
+        ];
+        assert!(!macos_proxy_env_requires_direct_exec(
+            false,
+            None,
+            &safe_overrides
+        ));
+
+        for raw in [
+            "http://user:pass@proxy.example",
+            "user:pass@proxy.example",
+            "corp.example?token=secret",
+        ] {
+            let dirty_upper = vec![("NO_PROXY", Some(raw.to_string()))];
+            let dirty_lower = vec![("no_proxy", Some(raw.to_string()))];
+            assert!(
+                macos_proxy_env_requires_direct_exec(false, None, &dirty_upper),
+                "expected direct exec for NO_PROXY={raw}"
+            );
+            assert!(
+                macos_proxy_env_requires_direct_exec(false, None, &dirty_lower),
+                "expected direct exec for no_proxy={raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn macos_ide_native_argv_refinement_preserves_spaced_profile_and_stops_at_separator() {
+        let mut entries = vec![
+            (101, Some("/tmp/Work".to_string())),
+            (102, Some("/tmp/after".to_string())),
+            (103, Some("/tmp/exited".to_string())),
+        ];
+        let ide_spaced = [
+            "/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE",
+            "--user-data-dir=/tmp/Work Profile",
+            "--remote-debugging-port=9222",
+        ]
+        .map(std::ffi::OsString::from);
+        let after_sep = [
+            "/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE",
+            "--user-data-dir",
+            "--",
+            "--user-data-dir=/tmp/after",
+        ]
+        .map(std::ffi::OsString::from);
+        refine_macos_entries_with_argv(&mut entries, |pid| match pid {
+            101 => Some(&ide_spaced),
+            102 => Some(&after_sep),
+            _ => None,
+        });
+        assert_eq!(
+            entries,
+            vec![(101, Some("/tmp/Work Profile".to_string())), (102, None)]
+        );
+    }
+
+    #[test]
+    fn disabling_global_proxy_before_env_restore_does_not_freeze_disabled_proxy() {
+        const CHILD: &str = "COCKPIT_TEST_CONCURRENT_GLOBAL_PROXY_DISABLE";
+        if let Some(result) = std::env::var_os(CHILD) {
+            // Startup environment has no proxy; config::get_user_config() initializes
+            // INHERITED_PROXY_ENV before any global proxy mutation.
+            let initial = config::get_user_config();
+            assert!(!initial.global_proxy_enabled);
+            let enabled = config::UserConfig {
+                global_proxy_enabled: true,
+                global_proxy_url: "http://127.0.0.1:19888".into(),
+                global_proxy_no_proxy: "internal.example".into(),
+                ..Default::default()
+            };
+            config::save_user_config(&enabled).unwrap();
+            assert_eq!(std::env::var("HTTP_PROXY").unwrap(), "http://127.0.0.1:19888");
+
+            // Simulate the race window where user_config already has global_proxy_enabled=false
+            // while process env still holds the old proxy before sync_global_proxy_env() runs.
+            let disabled = config::UserConfig {
+                global_proxy_enabled: false,
+                global_proxy_url: "http://127.0.0.1:19888".into(),
+                global_proxy_no_proxy: "internal.example".into(),
+                ..Default::default()
+            };
+            let snapshot = snapshot_antigravity_proxy_config_from(
+                &disabled,
+                None,
+                config::inherited_proxy_env_snapshot(),
+            );
+            let plan = plan_antigravity_launch_proxy_from_config_snapshot(&[], &snapshot, false);
+            assert!(plan
+                .env_overrides
+                .iter()
+                .all(|(_, value)| value.is_none()));
+            assert!(plan.switches.is_empty());
+            std::fs::write(result, "verified").unwrap();
+            return;
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let result = root.join("verified");
+        let test = concat!(
+            module_path!(),
+            "::disabling_global_proxy_before_env_restore_does_not_freeze_disabled_proxy"
+        );
+        let (_, test) = test.split_once("::").unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .env_clear()
+            .env("HOME", root)
+            .env("USERPROFILE", root)
+            .env("COCKPIT_TOOLS_TEST_DATA_DIR", root.join("data"))
+            .env(CHILD, &result)
+            .args(["--exact", test])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(std::fs::read_to_string(result).unwrap(), "verified");
+    }
+
+    #[test]
+    fn unix_desktop_launch_emits_single_effective_user_data_dir_matching_composer() {
+        let (profile_a, profile_b) = if cfg!(windows) {
+            (r"C:\profiles\A", r"C:\profiles\B")
+        } else {
+            ("/profiles/A", "/profiles/B")
+        };
+        let extra = vec![
+            format!("--user-data-dir={profile_b}"),
+            "--remote-debugging-address=127.0.0.1".to_string(),
+            "--remote-debugging-port=54321".to_string(),
+        ];
+        let (strip, effective_dir) =
+            resolve_unix_desktop_launch_user_data_dir(profile_a, &extra);
+        assert!(strip);
+        assert_eq!(effective_dir, Some(profile_b));
+        let snapshot = AntigravityProxyConfigSnapshot {
+            account_url: None,
+            account_is_cockpit_router: false,
+            global_enabled: false,
+            global_url: String::new(),
+            global_no_proxy: String::new(),
+            inherited_proxies: Default::default(),
+            inherited_lower: String::new(),
+            inherited_upper: String::new(),
+        };
+        let plan = plan_antigravity_launch_proxy_from_config_snapshot(&extra, &snapshot, strip);
+        let args = build_unix_antigravity_launch_args(
+            effective_dir,
+            true,
+            plan.switches,
+            plan.positional,
+        );
+        assert_eq!(
+            args,
+            vec![
+                "--user-data-dir",
+                profile_b,
+                "--reuse-window",
+                "--remote-debugging-address=127.0.0.1",
+                "--remote-debugging-port=54321",
+            ]
+        );
+        // Only one --user-data-dir is emitted so Composer's strict profile probe accepts it.
+        assert_eq!(
+            args.iter()
+                .filter(|arg| *arg == "--user-data-dir" || arg.starts_with("--user-data-dir="))
+                .count(),
+            1
+        );
+        assert_eq!(
+            effective_antigravity_user_data_dir(profile_a, &extra, false),
+            Some(profile_b)
+        );
+    }
+
+    #[test]
+    fn linux_validation_rejects_expanded_proxy_bypass_arg_exceeding_max_arg_strlen() {
+        // 4,000 hosts fit inside a single 128 KiB NO_PROXY env var (~88 KB),
+        // but expanding each domain into host;*.host pushes --proxy-bypass-list past 128 KiB.
+        let raw_no_proxy: String = (0..4000)
+            .map(|i| format!("node{i:04}.example.test"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(
+            "NO_PROXY=".len() + raw_no_proxy.len() + 1 < LINUX_MAX_ARG_STRLEN_BYTES,
+            "raw NO_PROXY env value must fit under Linux 128 KiB single-arg limit"
+        );
+        let snapshot = AntigravityProxyConfigSnapshot {
+            account_url: None,
+            account_is_cockpit_router: false,
+            global_enabled: true,
+            global_url: "http://127.0.0.1:7890".into(),
+            global_no_proxy: raw_no_proxy,
+            inherited_proxies: Default::default(),
+            inherited_lower: String::new(),
+            inherited_upper: String::new(),
+        };
+        let plan = plan_antigravity_launch_proxy_from_config_snapshot(&[], &snapshot, false);
+        let args = build_unix_antigravity_launch_args(None, true, plan.switches, plan.positional);
+        let err = ensure_linux_launch_within_limit_with_caps(
+            Path::new("/opt/Antigravity/antigravity"),
+            &args,
+            &plan.env_overrides,
+            None,
+            4096,
+            LINUX_MAX_ARG_STRLEN_BYTES,
+            2 * 1024 * 1024,
+        )
+        .expect_err("expanded --proxy-bypass-list must be rejected before closing client");
+        assert!(err.contains("--proxy-bypass-list"), "unexpected err: {err}");
+        assert!(err.contains("NO_PROXY"), "unexpected err: {err}");
+
+        // Verify macOS LaunchServices `open --env ... -n -a ... --args ...` accounts for the
+        // extra `open` flags and rejects oversized NO_PROXY before closing running clients.
+        let app_root = "/Applications/Antigravity.app";
+        let open_args = build_macos_open_command_args(app_root, &args, &plan.env_overrides);
+        assert!(open_args.iter().any(|arg| arg == "--env"));
+        assert!(open_args.iter().any(|arg| arg == "--args"));
+        let exact_open_bytes: usize = "open".len()
+            + 1
+            + std::mem::size_of::<usize>() * 3
+            + open_args
+                .iter()
+                .map(|a| a.len() + 1 + std::mem::size_of::<usize>())
+                .sum::<usize>();
+        let macos_err = ensure_macos_launch_within_limit_with_cap(
+            Path::new("/Applications/Antigravity.app/Contents/MacOS/Antigravity"),
+            Some(app_root),
+            false,
+            &args,
+            &plan.env_overrides,
+            None,
+            0,
+            exact_open_bytes - 1,
+        )
+        .expect_err("oversized macOS open command must fail pre-close validation");
+        assert!(macos_err.contains("ARG_MAX"), "unexpected err: {macos_err}");
+        assert!(ensure_macos_launch_within_limit_with_cap(
+            Path::new("/Applications/Antigravity.app/Contents/MacOS/Antigravity"),
+            Some(app_root),
+            false,
+            &args,
+            &plan.env_overrides,
+            None,
+            0,
+            exact_open_bytes,
+        )
+        .is_ok());
+
+        // Linux helper token check must stop at `--` so a literal `--type=renderer`
+        // positional argument does not hide a real main IDE process from close.
+        let linux_main_with_positional_helper = [
+            "/opt/Antigravity IDE/antigravity-ide",
+            "--remote-debugging-port=9222",
+            "--",
+            "--type=renderer",
+        ]
+        .map(String::from);
+        assert!(!is_linux_chromium_helper_tokens(
+            &linux_main_with_positional_helper
+        ));
+        let linux_real_helper = [
+            "/opt/Antigravity IDE/antigravity-ide",
+            "--type=renderer",
+            "--",
+            "file.txt",
+        ]
+        .map(String::from);
+        assert!(is_linux_chromium_helper_tokens(&linux_real_helper));
+    }
+
+    #[test]
+    fn cockpit_router_account_proxy_uses_socks5_for_electron_and_http_for_env() {
+        let cfg = config::UserConfig::default();
+        let router_snapshot = snapshot_antigravity_proxy_config_from_with_router(
+            &cfg,
+            Some("http://127.0.0.1:45123"),
+            &[],
+            |port| port == 45123,
+        );
+        let router_plan =
+            plan_antigravity_launch_proxy_from_config_snapshot(&[], &router_snapshot, false);
+        assert!(router_plan
+            .switches
+            .contains(&"--proxy-server=socks5://127.0.0.1:45123".to_string()));
+        assert!(router_plan
+            .env_overrides
+            .iter()
+            .any(|(k, v)| *k == "HTTP_PROXY" && v.as_deref() == Some("http://127.0.0.1:45123")));
+        assert!(router_plan
+            .env_overrides
+            .iter()
+            .any(|(k, v)| *k == "HTTPS_PROXY" && v.as_deref() == Some("http://127.0.0.1:45123")));
+
+        // An external user HTTP proxy on localhost (not owned by Cockpit's router) keeps http://.
+        let external_snapshot = snapshot_antigravity_proxy_config_from_with_router(
+            &cfg,
+            Some("http://127.0.0.1:7890"),
+            &[],
+            |port| port == 45123,
+        );
+        let external_plan =
+            plan_antigravity_launch_proxy_from_config_snapshot(&[], &external_snapshot, false);
+        assert!(external_plan
+            .switches
+            .contains(&"--proxy-server=http://127.0.0.1:7890".to_string()));
+    }
+
+    #[test]
+    fn windows_command_line_profile_extraction_stops_at_separator_and_keeps_two_profiles_isolated() {
+        let default_with_positional =
+            r#""C:\Program Files\Antigravity\Antigravity.exe" -- --user-data-dir=C:\profiles\B"#;
+        let real_profile_b =
+            r#""C:\Program Files\Antigravity\Antigravity.exe" --user-data-dir=C:\profiles\B"#;
+        let entries = vec![
+            (
+                1001,
+                extract_antigravity_user_data_dir_from_command_line(default_with_positional),
+            ),
+            (
+                1002,
+                extract_antigravity_user_data_dir_from_command_line(real_profile_b),
+            ),
+        ];
+        assert_eq!(entries[0].1, None);
+        assert_eq!(entries[1].1.as_deref(), Some(r"C:\profiles\B"));
+
+        let target_b = normalize_profile_key_exact(r"C:\profiles\B").unwrap();
+        let matched = collect_matching_antigravity_pids_exact(&entries, &target_b, false);
+        assert_eq!(matched, vec![1002]);
+
+        // Windows Chromium slash/single-dash/case-insensitive switches work for Antigravity
+        // while keeping the shared Codex extractor's original first-match contract untouched.
+        let dual_dir_cmd =
+            r#""C:\Program Files\App\app.exe" --user-data-dir=C:\first --user-data-dir=C:\second"#;
+        assert_eq!(
+            extract_user_data_dir_from_command_line(dual_dir_cmd).as_deref(),
+            Some(r"C:\first")
+        );
+        assert_eq!(
+            extract_antigravity_user_data_dir_from_command_line(dual_dir_cmd).as_deref(),
+            Some(r"C:\second")
+        );
+        if cfg!(windows) {
+            let slash_cmd =
+                r#""C:\Program Files\Antigravity\Antigravity.exe" /user-data-dir=C:\profiles\B"#;
+            let single_dash_cmd =
+                r#""C:\Program Files\Antigravity\Antigravity.exe" -USER-DATA-DIR "C:\profiles\B""#;
+            assert_eq!(
+                extract_antigravity_user_data_dir_from_command_line(slash_cmd).as_deref(),
+                Some(r"C:\profiles\B")
+            );
+            assert_eq!(
+                extract_antigravity_user_data_dir_from_command_line(single_dash_cmd).as_deref(),
+                Some(r"C:\profiles\B")
+            );
+        }
+
+        // Exact profile matching keeps trailing-space POSIX profiles isolated during close.
+        let exact_entries = vec![
+            (201, Some("/tmp/profile".to_string())),
+            (202, Some("/tmp/profile ".to_string())),
+        ];
+        if !cfg!(windows) {
+            let spaced_target = normalize_profile_key_exact("/tmp/profile ").unwrap();
+            let clean_target = normalize_profile_key_exact("/tmp/profile").unwrap();
+            assert_ne!(spaced_target, clean_target);
+            let spaced_set = HashSet::from([spaced_target.clone()]);
+            assert_eq!(
+                select_antigravity_main_pids_by_target_dirs_exact(&exact_entries, &spaced_set, None),
+                vec![202]
+            );
+            assert_eq!(
+                collect_matching_antigravity_pids_exact(&exact_entries, &clean_target, false),
+                vec![201]
+            );
+        }
+    }
+
+    #[test]
+    fn windows_desktop_probe_supports_electron_exe_and_rejects_helpers() {
+        assert_eq!(
+            windows_antigravity_legacy_process_name_for_expected_exe(
+                r"C:\Apps\Antigravity\Electron.exe"
+            ),
+            "Electron.exe"
+        );
+        assert_eq!(
+            windows_antigravity_legacy_process_name_for_expected_exe(
+                r"C:\Apps\Antigravity\AntigravityDesktop.exe"
+            ),
+            "AntigravityDesktop.exe"
+        );
+        assert_eq!(
+            windows_antigravity_legacy_process_name_for_expected_exe(
+                r"C:\Program Files\Antigravity\Antigravity.exe"
+            ),
+            "Antigravity.exe"
+        );
+        assert_eq!(
+            parse_windows_antigravity_legacy_probe_line(
+                r#"4210|"C:\Apps\Antigravity\Electron.exe" --user-data-dir=C:\profiles\work"#,
+                "Electron.exe",
+            ),
+            Some((4210, Some(r"C:\profiles\work".to_string())))
+        );
+        assert_eq!(
+            parse_windows_antigravity_legacy_probe_line(
+                r#"4213|"C:\Program Files\Antigravity\Antigravity" --user-data-dir=C:\profiles\noext"#,
+                "Antigravity.exe",
+            ),
+            Some((4213, Some(r"C:\profiles\noext".to_string())))
+        );
+        assert_eq!(
+            parse_windows_antigravity_legacy_probe_line(
+                r#"4211|"C:\Apps\Antigravity\Electron.exe" --type=renderer --user-data-dir=C:\profiles\work"#,
+                "Electron.exe",
+            ),
+            None
+        );
+        assert_eq!(
+            parse_windows_antigravity_legacy_probe_line(
+                r#"4212|"C:\Program Files\Antigravity IDE\Antigravity IDE.exe" --user-data-dir=C:\profiles\ide"#,
+                "Antigravity.exe",
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn unix_single_dash_user_data_dir_isolates_custom_profile_from_default_close() {
+        let macos_argv = [
+            "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+            "-user-data-dir=/profiles/isolated",
+            "--remote-debugging-port=9222",
+        ]
+        .map(std::ffi::OsString::from);
+        assert_eq!(
+            macos_profiles_from_argv(&macos_argv).last(),
+            Some("/profiles/isolated")
+        );
+        let macos_split_argv = [
+            "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+            "-user-data-dir",
+            "/profiles/isolated-split",
+        ]
+        .map(std::ffi::OsString::from);
+        assert_eq!(
+            macos_profiles_from_argv(&macos_split_argv).last(),
+            Some("/profiles/isolated-split")
+        );
+
+        let linux_tokens = [
+            "/opt/antigravity/antigravity",
+            "-user-data-dir=/profiles/isolated",
+        ]
+        .map(String::from);
+        assert_eq!(
+            extract_user_data_dir_from_tokens(&linux_tokens).as_deref(),
+            Some("/profiles/isolated")
+        );
+        let linux_split_tokens = [
+            "/opt/antigravity/antigravity",
+            "-user-data-dir",
+            "/profiles/isolated-split",
+        ]
+        .map(String::from);
+        assert_eq!(
+            extract_user_data_dir_from_tokens(&linux_split_tokens).as_deref(),
+            Some("/profiles/isolated-split")
+        );
+
+        // When default instance is closed/resolved, a custom profile launched with
+        // single-dash `-user-data-dir` must NOT collapse to `None` and be treated as default.
+        let default_key = normalize_profile_key_exact("/profiles/default").unwrap();
+        let entries = vec![
+            (301, None),
+            (302, extract_user_data_dir_from_tokens(&linux_tokens)),
+        ];
+        assert_eq!(
+            collect_matching_antigravity_pids_exact(&entries, &default_key, true),
+            vec![301]
+        );
     }
 }
 

@@ -49,18 +49,107 @@ pub async fn get_instance_defaults() -> Result<modules::instance::InstanceDefaul
     modules::instance::get_instance_defaults()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ResolvedIdeInstanceDir {
+    match_dir: Option<String>,
+    effective_dir: String,
+}
+
+fn resolve_ide_instance_dir(
+    stored_dir: &str,
+    default_dir: &str,
+    raw_extra_args: &str,
+) -> ResolvedIdeInstanceDir {
+    let args = modules::process::parse_extra_args(raw_extra_args);
+    let stored_blank = stored_dir.trim().is_empty();
+    match modules::process::resolve_antigravity_launch_profile(
+        modules::antigravity_shared_switch::SwitchTarget::Ide,
+        stored_dir,
+        default_dir,
+        &args,
+        false,
+        false,
+    ) {
+        Ok(resolved) => {
+            let match_dir = if stored_blank && resolved.snapshot_profile.is_empty() {
+                None
+            } else {
+                Some(resolved.effective_dir.clone())
+            };
+            ResolvedIdeInstanceDir {
+                match_dir,
+                effective_dir: resolved.effective_dir,
+            }
+        }
+        Err(_) => {
+            let fallback = if stored_blank {
+                default_dir.to_owned()
+            } else {
+                stored_dir.to_owned()
+            };
+            ResolvedIdeInstanceDir {
+                match_dir: if stored_blank {
+                    None
+                } else {
+                    Some(fallback.clone())
+                },
+                effective_dir: fallback,
+            }
+        }
+    }
+}
+
+fn push_unique_ide_target_dir(
+    target_dirs: &mut Vec<String>,
+    seen: &mut std::collections::HashSet<String>,
+    dir: &str,
+) {
+    if dir.trim().is_empty() {
+        return;
+    }
+    let key = modules::process::normalize_profile_key_exact(dir).unwrap_or_else(|| dir.to_owned());
+    if seen.insert(key) {
+        target_dirs.push(dir.to_owned());
+    }
+}
+
+fn collect_ide_close_all_target_dirs(
+    default_dir: &str,
+    default_extra_args: &str,
+    instances: &[(&str, &str)],
+) -> Vec<String> {
+    let mut target_dirs = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let default_resolved = resolve_ide_instance_dir("", default_dir, default_extra_args);
+    push_unique_ide_target_dir(&mut target_dirs, &mut seen, default_dir);
+    push_unique_ide_target_dir(&mut target_dirs, &mut seen, &default_resolved.effective_dir);
+    for (stored_dir, extra_args) in instances {
+        let resolved = resolve_ide_instance_dir(stored_dir, default_dir, extra_args);
+        push_unique_ide_target_dir(&mut target_dirs, &mut seen, &resolved.effective_dir);
+        push_unique_ide_target_dir(&mut target_dirs, &mut seen, stored_dir);
+    }
+    target_dirs
+}
+
 #[tauri::command]
 pub async fn list_instances() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::instance::load_instance_store()?;
     let default_settings = store.default_settings.clone();
+    let default_dir = modules::instance::get_default_user_data_dir()?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
     let process_entries = modules::process::collect_antigravity_process_entries();
     let mut result: Vec<InstanceProfileView> = store
         .instances
         .into_iter()
         .map(|instance| {
+            let resolved_dir = resolve_ide_instance_dir(
+                &instance.user_data_dir,
+                &default_dir_str,
+                &instance.extra_args,
+            );
             let resolved_pid = modules::process::resolve_antigravity_pid_from_entries(
                 instance.last_pid,
-                Some(&instance.user_data_dir),
+                resolved_dir.match_dir.as_deref(),
                 &process_entries,
             );
             let running = resolved_pid.is_some();
@@ -71,11 +160,11 @@ pub async fn list_instances() -> Result<Vec<InstanceProfileView>, String> {
         })
         .collect();
 
-    let default_dir = modules::instance::get_default_user_data_dir()?;
-    let default_dir_str = default_dir.to_string_lossy().to_string();
+    let default_resolved_dir =
+        resolve_ide_instance_dir("", &default_dir_str, &default_settings.extra_args);
     let default_pid = modules::process::resolve_antigravity_pid_from_entries(
         default_settings.last_pid,
-        None,
+        default_resolved_dir.match_dir.as_deref(),
         &process_entries,
     );
     let default_running = default_pid.is_some();
@@ -208,31 +297,82 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
             Some(id) => modules::antigravity_proxy::launch_url(id).await?,
             None => None,
         };
-        let _initialization = if default_bind_account_id.is_some() && !super::system::antigravity_ide_uses_shared_credentials() {
-            prepare_ide_for_start(&instance_id, default_dir.clone(), None, default_settings.last_pid,
-                &default_settings.extra_args, egress_proxy_url.clone()).await?
-        } else { None };
-        if let Some(pid) =
-            modules::process::resolve_antigravity_pid(default_settings.last_pid, None)
-        {
+        let account = match default_bind_account_id.as_deref() {
+            Some(id) => Some(modules::prepare_account_for_injection(id).await?),
+            None => None,
+        };
+        let target = modules::antigravity_shared_switch::SwitchTarget::Ide;
+        let raw_extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
+        let uses_shared = super::system::antigravity_ide_uses_shared_credentials();
+        let resolved_profile = modules::process::resolve_antigravity_launch_profile(
+            target,
+            "",
+            &default_dir_str,
+            &raw_extra_args,
+            false,
+            default_bind_account_id.is_some() && !uses_shared,
+        )?;
+        let pre_init_prepared = modules::process::prepare_antigravity_launch(
+            target,
+            "",
+            &raw_extra_args,
+            egress_proxy_url.as_deref(),
+            false,
+        )?;
+        let pre_existing = modules::process::capture_antigravity_restart_target(
+            target,
+            &resolved_profile.snapshot_profile,
+            None,
+        );
+        let _initialization = if default_bind_account_id.is_some() && !uses_shared {
+            prepare_ide_for_start(
+                &instance_id,
+                default_dir.clone(),
+                None,
+                default_settings.last_pid,
+                &default_settings.extra_args,
+                egress_proxy_url.clone(),
+            )
+            .await?
+        } else {
+            None
+        };
+        let closing_pid = modules::process::resolve_antigravity_pid(
+            default_settings.last_pid,
+            Some(&resolved_profile.effective_dir),
+        );
+        let preserved = modules::process::snapshot_antigravity_restart_debug_args_for_target(
+            target,
+            &resolved_profile.snapshot_profile,
+            pre_existing,
+        );
+        let extra_args = modules::process::merge_preserved_debug_args_for_launch(
+            target,
+            &resolved_profile.snapshot_profile,
+            &raw_extra_args,
+            &preserved,
+            false,
+        );
+        let prepared = pre_init_prepared.with_extra_args(&extra_args)?;
+        if let Some(pid) = closing_pid {
             modules::process::close_pid(pid, 20)?;
             let _ = modules::instance::update_default_pid(None)?;
         }
         modules::process::close_antigravity_instances(
-            &[default_dir_str.clone()],
+            &[resolved_profile.effective_dir.clone()],
             20,
             modules::process::AntigravityCloseMode::Restart,
         )?;
-        let _ = modules::instance::update_default_pid(None)?;
-        if let Some(ref account_id) = default_bind_account_id {
-            inject_instance_account(default_dir.clone(), account_id).await?;
+        if let Some(target_proc) = pre_existing {
+            if modules::process::is_antigravity_restart_target_running(target_proc) {
+                modules::process::close_pid(target_proc.pid(), 20)?;
+            }
         }
-        let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
-        let pid = modules::process::start_antigravity_with_args_proxy(
-            "",
-            &extra_args,
-            egress_proxy_url.as_deref(),
-        )?;
+        let _ = modules::instance::update_default_pid(None)?;
+        if let Some(account) = account {
+            inject_instance_account(default_dir.clone(), account).await?;
+        }
+        let pid = modules::process::start_antigravity_prepared(&prepared)?;
         let _ = modules::instance::update_default_pid(Some(pid))?;
         let running = modules::process::is_pid_running(pid);
         return Ok(InstanceProfileView {
@@ -262,36 +402,87 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
         Some(id) => modules::antigravity_proxy::launch_url(id).await?,
         None => None,
     };
-    let _initialization = if instance.bind_account_id.is_some() && !super::system::antigravity_ide_uses_shared_credentials() {
-        prepare_ide_for_start(&instance_id, std::path::PathBuf::from(&instance.user_data_dir),
-            Some(modules::instance::get_default_user_data_dir()?), instance.last_pid,
-            &instance.extra_args, egress_proxy_url.clone()).await?
-    } else { None };
-
-    if let Some(pid) =
-        modules::process::resolve_antigravity_pid(instance.last_pid, Some(&instance.user_data_dir))
-    {
+    let account = match instance.bind_account_id.as_deref() {
+        Some(id) => Some(modules::prepare_account_for_injection(id).await?),
+        None => None,
+    };
+    let target = modules::antigravity_shared_switch::SwitchTarget::Ide;
+    let raw_extra_args = modules::process::parse_extra_args(&instance.extra_args);
+    let uses_shared = super::system::antigravity_ide_uses_shared_credentials();
+    let default_dir = modules::instance::get_default_user_data_dir()?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
+    let resolved_profile = modules::process::resolve_antigravity_launch_profile(
+        target,
+        &instance.user_data_dir,
+        &default_dir_str,
+        &raw_extra_args,
+        false,
+        instance.bind_account_id.is_some() && !uses_shared,
+    )?;
+    let pre_init_prepared = modules::process::prepare_antigravity_launch(
+        target,
+        &instance.user_data_dir,
+        &raw_extra_args,
+        egress_proxy_url.as_deref(),
+        false,
+    )?;
+    let pre_existing = modules::process::capture_antigravity_restart_target(
+        target,
+        &resolved_profile.snapshot_profile,
+        None,
+    );
+    let _initialization = if instance.bind_account_id.is_some() && !uses_shared {
+        prepare_ide_for_start(
+            &instance_id,
+            std::path::PathBuf::from(&instance.user_data_dir),
+            Some(default_dir),
+            instance.last_pid,
+            &instance.extra_args,
+            egress_proxy_url.clone(),
+        )
+        .await?
+    } else {
+        None
+    };
+    let closing_pid = modules::process::resolve_antigravity_pid(
+        instance.last_pid,
+        Some(&resolved_profile.effective_dir),
+    );
+    let preserved = modules::process::snapshot_antigravity_restart_debug_args_for_target(
+        target,
+        &resolved_profile.snapshot_profile,
+        pre_existing,
+    );
+    let extra_args = modules::process::merge_preserved_debug_args_for_launch(
+        target,
+        &resolved_profile.snapshot_profile,
+        &raw_extra_args,
+        &preserved,
+        false,
+    );
+    let prepared = pre_init_prepared.with_extra_args(&extra_args)?;
+    if let Some(pid) = closing_pid {
         modules::process::close_pid(pid, 20)?;
         let _ = modules::instance::update_instance_pid(&instance.id, None)?;
     }
     modules::process::close_antigravity_instances(
-        &[instance.user_data_dir.clone()],
+        &[resolved_profile.effective_dir.clone()],
         20,
         modules::process::AntigravityCloseMode::Restart,
     )?;
+    if let Some(target_proc) = pre_existing {
+        if modules::process::is_antigravity_restart_target_running(target_proc) {
+            modules::process::close_pid(target_proc.pid(), 20)?;
+        }
+    }
     let _ = modules::instance::update_instance_pid(&instance.id, None)?;
 
-    if let Some(ref account_id) = instance.bind_account_id {
-        inject_instance_account(std::path::PathBuf::from(&instance.user_data_dir), account_id)
+    if let Some(account) = account {
+        inject_instance_account(std::path::PathBuf::from(&instance.user_data_dir), account)
             .await?;
     }
 
-    let extra_args = modules::process::parse_extra_args(&instance.extra_args);
-    let pid = modules::process::start_antigravity_with_args_proxy(
-        &instance.user_data_dir,
-        &extra_args,
-        egress_proxy_url.as_deref(),
-    )?;
+    let pid = modules::process::start_antigravity_prepared(&prepared)?;
     let updated = modules::instance::update_instance_after_start(&instance.id, pid)?;
     let running = modules::process::is_pid_running(pid);
     let initialized = is_profile_initialized(&updated.user_data_dir);
@@ -332,10 +523,10 @@ async fn prepare_ide_for_start(
 
 async fn inject_instance_account(
     profile_dir: std::path::PathBuf,
-    account_id: &str,
+    account: crate::models::Account,
 ) -> Result<(), String> {
-    let account = modules::prepare_account_for_injection(account_id).await?;
     tokio::task::spawn_blocking(move || {
+        let account = modules::account::verify_prepared_account_for_injection(&account)?;
         if super::system::antigravity_ide_uses_shared_credentials() {
             modules::antigravity_credential::write_antigravity_system_credential(&account)
         } else {
@@ -352,13 +543,16 @@ pub async fn stop_instance(instance_id: String) -> Result<InstanceProfileView, S
         let default_dir = modules::instance::get_default_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::instance::load_default_settings()?;
-        if let Some(pid) =
-            modules::process::resolve_antigravity_pid(default_settings.last_pid, None)
-        {
+        let resolved_dir =
+            resolve_ide_instance_dir("", &default_dir_str, &default_settings.extra_args);
+        if let Some(pid) = modules::process::resolve_antigravity_pid(
+            default_settings.last_pid,
+            resolved_dir.match_dir.as_deref(),
+        ) {
             modules::process::close_pid(pid, 20)?;
         }
         modules::process::close_antigravity_instances(
-            &[default_dir_str.clone()],
+            &[resolved_dir.effective_dir],
             20,
             modules::process::AntigravityCloseMode::Stop,
         )?;
@@ -388,14 +582,22 @@ pub async fn stop_instance(instance_id: String) -> Result<InstanceProfileView, S
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let default_dir = modules::instance::get_default_user_data_dir()?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
+    let resolved_dir = resolve_ide_instance_dir(
+        &instance.user_data_dir,
+        &default_dir_str,
+        &instance.extra_args,
+    );
 
-    if let Some(pid) =
-        modules::process::resolve_antigravity_pid(instance.last_pid, Some(&instance.user_data_dir))
-    {
+    if let Some(pid) = modules::process::resolve_antigravity_pid(
+        instance.last_pid,
+        resolved_dir.match_dir.as_deref(),
+    ) {
         modules::process::close_pid(pid, 20)?;
     }
     modules::process::close_antigravity_instances(
-        &[instance.user_data_dir.clone()],
+        &[resolved_dir.effective_dir],
         20,
         modules::process::AntigravityCloseMode::Stop,
     )?;
@@ -412,14 +614,17 @@ pub async fn stop_instance(instance_id: String) -> Result<InstanceProfileView, S
 pub async fn close_all_instances() -> Result<(), String> {
     let store = modules::instance::load_instance_store()?;
     let default_dir = modules::instance::get_default_user_data_dir()?;
-    let mut target_dirs: Vec<String> = Vec::new();
-    target_dirs.push(default_dir.to_string_lossy().to_string());
-    for instance in &store.instances {
-        let dir = instance.user_data_dir.trim();
-        if !dir.is_empty() {
-            target_dirs.push(dir.to_string());
-        }
-    }
+    let default_dir_str = default_dir.to_string_lossy().to_string();
+    let instance_refs: Vec<(&str, &str)> = store
+        .instances
+        .iter()
+        .map(|item| (item.user_data_dir.as_str(), item.extra_args.as_str()))
+        .collect();
+    let target_dirs = collect_ide_close_all_target_dirs(
+        &default_dir_str,
+        &store.default_settings.extra_args,
+        &instance_refs,
+    );
 
     modules::process::close_antigravity_instances(
         &target_dirs,
@@ -432,10 +637,17 @@ pub async fn close_all_instances() -> Result<(), String> {
 
 #[tauri::command]
 pub async fn open_instance_window(instance_id: String) -> Result<(), String> {
+    let default_dir = modules::instance::get_default_user_data_dir()?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
     if instance_id == DEFAULT_INSTANCE_ID {
         let default_settings = modules::instance::load_default_settings()?;
-        modules::process::focus_antigravity_instance(default_settings.last_pid, None)
-            .map_err(|err| format!("定位 Antigravity IDE 默认实例窗口失败: {}", err))?;
+        let resolved_dir =
+            resolve_ide_instance_dir("", &default_dir_str, &default_settings.extra_args);
+        modules::process::focus_antigravity_instance(
+            default_settings.last_pid,
+            resolved_dir.match_dir.as_deref(),
+        )
+        .map_err(|err| format!("定位 Antigravity IDE 默认实例窗口失败: {}", err))?;
         return Ok(());
     }
 
@@ -445,13 +657,75 @@ pub async fn open_instance_window(instance_id: String) -> Result<(), String> {
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let resolved_dir = resolve_ide_instance_dir(
+        &instance.user_data_dir,
+        &default_dir_str,
+        &instance.extra_args,
+    );
 
-    modules::process::focus_antigravity_instance(instance.last_pid, Some(&instance.user_data_dir))
-        .map_err(|err| {
-            format!(
-                "定位 Antigravity IDE 实例窗口失败: instance_id={}, err={}",
-                instance.id, err
-            )
-        })?;
+    modules::process::focus_antigravity_instance(
+        instance.last_pid,
+        resolved_dir.match_dir.as_deref(),
+    )
+    .map_err(|err| {
+        format!(
+            "定位 Antigravity IDE 实例窗口失败: instance_id={}, err={}",
+            instance.id, err
+        )
+    })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ide_instance_lifecycle_dirs_follow_extra_args_override() {
+        let (default_dir, stored_dir, override_a, override_b) = if cfg!(windows) {
+            (
+                r"C:\profiles\default",
+                r"C:\profiles\named",
+                r"C:\profiles\override-a",
+                r"C:\profiles\override-b",
+            )
+        } else {
+            (
+                "/profiles/default",
+                "/profiles/named",
+                "/profiles/override-a",
+                "/profiles/override-b",
+            )
+        };
+
+        let default_plain = resolve_ide_instance_dir("", default_dir, "");
+        assert_eq!(default_plain.match_dir, None);
+        assert_eq!(default_plain.effective_dir, default_dir);
+
+        let default_override = resolve_ide_instance_dir(
+            "",
+            default_dir,
+            &format!("--user-data-dir={override_a}"),
+        );
+        assert_eq!(default_override.match_dir.as_deref(), Some(override_a));
+        assert_eq!(default_override.effective_dir, override_a);
+
+        let named_override = resolve_ide_instance_dir(
+            stored_dir,
+            default_dir,
+            &format!("--user-data-dir={override_b}"),
+        );
+        assert_eq!(named_override.match_dir.as_deref(), Some(override_b));
+        assert_eq!(named_override.effective_dir, override_b);
+
+        let close_all = collect_ide_close_all_target_dirs(
+            default_dir,
+            &format!("--user-data-dir={override_a}"),
+            &[(stored_dir, &format!("--user-data-dir={override_b}"))],
+        );
+        assert!(close_all.contains(&default_dir.to_string()));
+        assert!(close_all.contains(&override_a.to_string()));
+        assert!(close_all.contains(&override_b.to_string()));
+        assert!(close_all.contains(&stored_dir.to_string()));
+    }
 }

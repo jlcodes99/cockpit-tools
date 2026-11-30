@@ -42,6 +42,19 @@ pub(super) fn snapshot(account_id: &str) -> Option<Status> {
     Some(status)
 }
 
+pub(super) fn has_listening_port(port: u16) -> bool {
+    let entries: Vec<Arc<Entry>> = ENTRIES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .cloned()
+        .collect();
+    entries.into_iter().any(|entry| {
+        let status = entry.0.lock().unwrap_or_else(|e| e.into_inner());
+        status.state == "listening" && status.port == Some(port)
+    })
+}
+
 pub(super) fn listening(account_id: &str, port: u16) -> Listener {
     let entry = Arc::new(Entry(Mutex::new(Status::new("listening", Some(port)))));
     ENTRIES
@@ -166,6 +179,7 @@ mod tests {
         failed_to_listen(id);
         assert_eq!(snapshot(id).unwrap().state, "failed");
         let old = listening(id, 45001);
+        assert!(has_listening_port(45001));
         let initial = snapshot(id).unwrap();
         assert_eq!(initial.port, Some(45001));
         assert_eq!(initial.request_count, 0);
@@ -173,8 +187,11 @@ mod tests {
         let replacement = listening(id, 45002);
         drop(old);
         assert_eq!(snapshot(id).unwrap().state, "listening");
+        assert!(has_listening_port(45002));
+        assert!(!has_listening_port(45001));
         drop(replacement);
         assert_eq!(snapshot(id).unwrap().state, "stopped");
+        assert!(!has_listening_port(45002));
     }
 
     #[test]

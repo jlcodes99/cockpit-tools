@@ -1682,6 +1682,10 @@ fn inherited_proxy_env() -> &'static Vec<(&'static str, Option<String>)> {
     })
 }
 
+pub(crate) fn inherited_proxy_env_snapshot() -> &'static [(&'static str, Option<String>)] {
+    inherited_proxy_env().as_slice()
+}
+
 fn managed_proxy_env_pairs(config: &UserConfig) -> Vec<(&'static str, String)> {
     if !config.global_proxy_enabled {
         return Vec::new();

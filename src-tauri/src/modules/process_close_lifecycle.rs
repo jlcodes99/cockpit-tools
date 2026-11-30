@@ -15,8 +15,7 @@ pub fn close_antigravity_instances(
     let _ = timeout_secs;
     let default_dir = crate::modules::instance::get_default_user_data_dir()
         .ok()
-        .map(|value| normalize_path_for_compare(&value.to_string_lossy()))
-        .filter(|value| !value.is_empty());
+        .and_then(|value| normalize_profile_key_exact(&value.to_string_lossy()));
     crate::modules::logger::log_info(&format!(
         "[AG Close] default_dir={}",
         default_dir
@@ -29,7 +28,7 @@ pub fn close_antigravity_instances(
     let remaining_dirs = user_data_dirs.to_vec();
     let remaining_default_dir = default_dir.clone();
     let graceful = matches!(mode, AntigravityCloseMode::Stop);
-    close_managed_instances_common(
+    close_managed_instances_common_with_normalizer(
         "AG Close",
         "正在关闭受管 Antigravity IDE 实例...",
         "未提供可关闭的 Antigravity IDE 实例目录",
@@ -38,6 +37,7 @@ pub fn close_antigravity_instances(
         "无法关闭受管 Antigravity IDE 实例进程，请手动关闭后重试",
         user_data_dirs,
         timeout_secs,
+        normalize_profile_key_exact,
         close_pids,
         move || {
             collect_antigravity_process_entries_for_managed_dirs(
@@ -46,10 +46,14 @@ pub fn close_antigravity_instances(
             )
         },
         |entries, target_dirs| {
-            select_main_pids_by_target_dirs(entries, target_dirs, default_dir.as_deref())
+            select_antigravity_main_pids_by_target_dirs_exact(
+                entries,
+                target_dirs,
+                default_dir.as_deref(),
+            )
         },
         |target_dirs| {
-            filter_entries_by_target_dirs(
+            filter_antigravity_entries_by_target_dirs_exact(
                 collect_antigravity_process_entries_for_managed_dirs(
                     &remaining_dirs,
                     remaining_default_dir.as_deref(),
@@ -75,8 +79,7 @@ pub fn close_antigravity_legacy_instances(
 ) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let _ = timeout_secs;
-    let default_dir =
-        Some(normalize_path_for_compare(default_user_data_dir)).filter(|value| !value.is_empty());
+    let default_dir = normalize_profile_key_exact(default_user_data_dir);
     crate::modules::logger::log_info(&format!(
         "[AG Legacy Close] default_dir={}",
         default_dir
@@ -85,7 +88,7 @@ pub fn close_antigravity_legacy_instances(
             .unwrap_or_else(|| "-".to_string())
     ));
     let graceful = matches!(mode, AntigravityCloseMode::Stop);
-    close_managed_instances_common(
+    close_managed_instances_common_with_normalizer(
         "AG Legacy Close",
         "正在关闭受管 Antigravity 实例...",
         "未提供可关闭的 Antigravity 实例目录",
@@ -94,13 +97,18 @@ pub fn close_antigravity_legacy_instances(
         "无法关闭受管 Antigravity 实例进程，请手动关闭后重试",
         user_data_dirs,
         timeout_secs,
+        normalize_profile_key_exact,
         close_pids,
         collect_antigravity_legacy_process_entries,
         |entries, target_dirs| {
-            select_main_pids_by_target_dirs(entries, target_dirs, default_dir.as_deref())
+            select_antigravity_main_pids_by_target_dirs_exact(
+                entries,
+                target_dirs,
+                default_dir.as_deref(),
+            )
         },
         |target_dirs| {
-            filter_entries_by_target_dirs(
+            filter_antigravity_entries_by_target_dirs_exact(
                 collect_antigravity_legacy_process_entries(),
                 target_dirs,
                 default_dir.as_deref(),
@@ -112,7 +120,9 @@ pub fn close_antigravity_legacy_instances(
         Some(log_antigravity_process_details_for_pids as fn(&[u32])),
         #[cfg(not(target_os = "windows"))]
         None,
-    )
+    )?;
+    crate::modules::antigravity_composer_status::prune_exited_profiles(user_data_dirs);
+    Ok(())
 }
 
 fn close_user_data_dir_scoped_instances(
@@ -927,7 +937,7 @@ fn log_antigravity_process_details_for_pids(pids: &[u32]) {
                 for line in stdout.lines().filter(|line| !line.trim().is_empty()) {
                     crate::modules::logger::log_warn(&format!(
                         "[AG Close] remaining_pid_detail {}",
-                        summarize_text_for_process_log(line.trim(), 240)
+                        format_remaining_antigravity_pid_detail_for_log(line)
                     ));
                 }
             }
@@ -1315,53 +1325,444 @@ pub fn start_antigravity_with_args(
     start_antigravity_with_args_proxy(user_data_dir, extra_args, None)
 }
 
+#[derive(Clone)]
+pub struct PreparedAntigravityLaunch {
+    target: crate::modules::antigravity_shared_switch::SwitchTarget,
+    user_data_dir: String,
+    launch_path: std::path::PathBuf,
+    extra_args: Vec<String>,
+    proxy_snapshot: AntigravityProxyConfigSnapshot,
+    composer_attachment_enabled: bool,
+    managed_macos_direct: bool,
+}
+
+impl PreparedAntigravityLaunch {
+    pub fn with_extra_args(&self, extra_args: &[String]) -> Result<Self, String> {
+        let mut updated = self.clone();
+        updated.extra_args = extra_args.to_vec();
+        updated.validate_for_platform()?;
+        Ok(updated)
+    }
+
+    pub fn with_egress_proxy_url(&self, egress_proxy_url: Option<&str>) -> Result<Self, String> {
+        let mut updated = self.clone();
+        updated.proxy_snapshot = snapshot_antigravity_proxy_config(egress_proxy_url);
+        updated.validate_for_platform()?;
+        Ok(updated)
+    }
+
+    fn validate_for_platform(&self) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            let strip_managed_user_data_dir = antigravity_launch_profile_overrides_extra(
+                self.target,
+                &self.user_data_dir,
+                self.managed_macos_direct,
+            );
+            let composer_args = (self.target
+                == crate::modules::antigravity_shared_switch::SwitchTarget::Desktop
+                && crate::modules::antigravity_composer_status::will_attach_debug_args_with_enabled(
+                    &self.user_data_dir,
+                    &self.extra_args,
+                    self.composer_attachment_enabled,
+                    strip_managed_user_data_dir,
+                ))
+            .then(|| {
+                let mut merged = self.extra_args.clone();
+                let end = chromium_switches(&merged).len();
+                merged.splice(
+                    end..end,
+                    [
+                        "--remote-debugging-port=65535".to_string(),
+                        "--remote-debugging-address=127.0.0.1".to_string(),
+                    ],
+                );
+                merged
+            });
+            let effective_extra = composer_args.as_deref().unwrap_or(&self.extra_args);
+            let final_args = match self.target {
+                crate::modules::antigravity_shared_switch::SwitchTarget::Ide => {
+                    let (strip_ide_dir, effective_dir) = resolve_non_overriding_launch_user_data_dir(
+                        &self.user_data_dir,
+                        effective_extra,
+                    );
+                    let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+                        effective_extra,
+                        &self.proxy_snapshot,
+                        strip_ide_dir,
+                    );
+                    build_windows_antigravity_ide_launch_args(
+                        effective_dir.unwrap_or(""),
+                        plan.switches,
+                        plan.positional,
+                    )
+                }
+                crate::modules::antigravity_shared_switch::SwitchTarget::Desktop => {
+                    let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+                        effective_extra,
+                        &self.proxy_snapshot,
+                        strip_managed_user_data_dir,
+                    );
+                    build_windows_antigravity_legacy_launch_args(
+                        &self.user_data_dir,
+                        plan.switches,
+                        plan.positional,
+                    )
+                }
+                crate::modules::antigravity_shared_switch::SwitchTarget::Cli => return Ok(()),
+            };
+            ensure_windows_command_line_within_limit(&self.launch_path, &final_args)
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let strip_managed_user_data_dir = antigravity_launch_profile_overrides_extra(
+                self.target,
+                &self.user_data_dir,
+                self.managed_macos_direct,
+            );
+            let will_attach = self.target
+                == crate::modules::antigravity_shared_switch::SwitchTarget::Desktop
+                && crate::modules::antigravity_composer_status::will_attach_debug_args_with_enabled(
+                    &self.user_data_dir,
+                    &self.extra_args,
+                    self.composer_attachment_enabled,
+                    strip_managed_user_data_dir,
+                );
+            let composer_args = will_attach.then(|| {
+                let mut merged = self.extra_args.clone();
+                let end = chromium_switches(&merged).len();
+                merged.splice(
+                    end..end,
+                    [
+                        "--remote-debugging-address=127.0.0.1".to_string(),
+                        "--remote-debugging-port=65535".to_string(),
+                    ],
+                );
+                merged
+            });
+            let effective_extra = composer_args.as_deref().unwrap_or(&self.extra_args);
+            let (strip_dir, launch_dir) = match self.target {
+                crate::modules::antigravity_shared_switch::SwitchTarget::Desktop => {
+                    resolve_unix_desktop_launch_user_data_dir(&self.user_data_dir, effective_extra)
+                }
+                crate::modules::antigravity_shared_switch::SwitchTarget::Ide => {
+                    resolve_non_overriding_launch_user_data_dir(
+                        &self.user_data_dir,
+                        effective_extra,
+                    )
+                }
+                crate::modules::antigravity_shared_switch::SwitchTarget::Cli => return Ok(()),
+            };
+            let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+                effective_extra,
+                &self.proxy_snapshot,
+                strip_dir,
+            );
+            let final_args = build_unix_antigravity_launch_args(
+                launch_dir,
+                true,
+                plan.switches,
+                plan.positional,
+            );
+            let session_placeholder =
+                will_attach.then_some("00000000-0000-4000-8000-000000000000:65535");
+            ensure_linux_launch_within_limit(
+                &self.launch_path,
+                &final_args,
+                &plan.env_overrides,
+                session_placeholder,
+            )
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let strip_managed_user_data_dir = antigravity_launch_profile_overrides_extra(
+                self.target,
+                &self.user_data_dir,
+                self.managed_macos_direct,
+            );
+            let will_attach = self.target
+                == crate::modules::antigravity_shared_switch::SwitchTarget::Desktop
+                && crate::modules::antigravity_composer_status::will_attach_debug_args_with_enabled(
+                    &self.user_data_dir,
+                    &self.extra_args,
+                    self.composer_attachment_enabled,
+                    strip_managed_user_data_dir,
+                );
+            let composer_args = will_attach.then(|| {
+                let mut merged = self.extra_args.clone();
+                let end = chromium_switches(&merged).len();
+                merged.splice(
+                    end..end,
+                    [
+                        "--remote-debugging-address=127.0.0.1".to_string(),
+                        "--remote-debugging-port=65535".to_string(),
+                    ],
+                );
+                merged
+            });
+            let effective_extra = composer_args.as_deref().unwrap_or(&self.extra_args);
+            let (strip_dir, final_args) = match self.target {
+                crate::modules::antigravity_shared_switch::SwitchTarget::Desktop
+                    if self.managed_macos_direct =>
+                {
+                    let strip = !self.user_data_dir.trim().is_empty();
+                    let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+                        effective_extra,
+                        &self.proxy_snapshot,
+                        strip,
+                    );
+                    let args = build_macos_managed_antigravity_launch_args(
+                        &self.user_data_dir,
+                        plan.switches,
+                        plan.positional,
+                    );
+                    return ensure_macos_launch_within_limit(
+                        &self.launch_path,
+                        None,
+                        true,
+                        &args,
+                        &plan.env_overrides,
+                        will_attach.then_some("00000000-0000-4000-8000-000000000000:65535"),
+                    );
+                }
+                crate::modules::antigravity_shared_switch::SwitchTarget::Desktop => {
+                    let app_root = normalize_macos_app_root(&self.launch_path)
+                        .ok_or_else(|| app_path_missing_error("antigravity_legacy"))?;
+                    let (strip, launch_dir) = resolve_unix_desktop_launch_user_data_dir(
+                        &self.user_data_dir,
+                        effective_extra,
+                    );
+                    let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+                        effective_extra,
+                        &self.proxy_snapshot,
+                        strip,
+                    );
+                    let args = build_unix_antigravity_launch_args(
+                        launch_dir,
+                        false,
+                        plan.switches,
+                        plan.positional,
+                    );
+                    return ensure_macos_launch_within_limit(
+                        &self.launch_path,
+                        Some(&app_root),
+                        will_attach,
+                        &args,
+                        &plan.env_overrides,
+                        will_attach.then_some("00000000-0000-4000-8000-000000000000:65535"),
+                    );
+                }
+                crate::modules::antigravity_shared_switch::SwitchTarget::Ide => {
+                    resolve_non_overriding_launch_user_data_dir(
+                        &self.user_data_dir,
+                        effective_extra,
+                    )
+                }
+                crate::modules::antigravity_shared_switch::SwitchTarget::Cli => return Ok(()),
+            };
+            let app_root = normalize_macos_app_root(&self.launch_path)
+                .ok_or_else(|| app_path_missing_error("antigravity"))?;
+            let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+                effective_extra,
+                &self.proxy_snapshot,
+                strip_dir,
+            );
+            let args = build_unix_antigravity_launch_args(
+                final_args,
+                false,
+                plan.switches,
+                plan.positional,
+            );
+            ensure_macos_launch_within_limit(
+                &self.launch_path,
+                Some(&app_root),
+                false,
+                &args,
+                &plan.env_overrides,
+                None,
+            )
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        {
+            let _ = antigravity_launch_profile_overrides_extra(
+                self.target,
+                &self.user_data_dir,
+                self.managed_macos_direct,
+            );
+            Ok(())
+        }
+    }
+}
+
+fn prepare_antigravity_launch_with_resolver(
+    target: crate::modules::antigravity_shared_switch::SwitchTarget,
+    user_data_dir: &str,
+    extra_args: &[String],
+    proxy_snapshot: AntigravityProxyConfigSnapshot,
+    composer_attachment_enabled: bool,
+    managed_macos_direct: bool,
+    resolve_path: impl FnOnce(
+        crate::modules::antigravity_shared_switch::SwitchTarget,
+    ) -> Result<std::path::PathBuf, String>,
+) -> Result<PreparedAntigravityLaunch, String> {
+    let raw_launch_path = resolve_path(target)?;
+    #[cfg(target_os = "windows")]
+    let launch_path = normalize_actual_path_case(&raw_launch_path);
+    #[cfg(not(target_os = "windows"))]
+    let launch_path = raw_launch_path;
+    let prepared = PreparedAntigravityLaunch {
+        target,
+        user_data_dir: user_data_dir.to_string(),
+        launch_path,
+        extra_args: extra_args.to_vec(),
+        proxy_snapshot,
+        composer_attachment_enabled,
+        managed_macos_direct,
+    };
+    prepared.validate_for_platform()?;
+    Ok(prepared)
+}
+
+/// 关闭正在运行的客户端之前一次性解析启动路径、代理配置快照并校验 Windows 命令行长度。
+pub fn prepare_antigravity_launch(
+    target: crate::modules::antigravity_shared_switch::SwitchTarget,
+    user_data_dir: &str,
+    extra_args: &[String],
+    egress_proxy_url: Option<&str>,
+    managed_macos_direct: bool,
+) -> Result<PreparedAntigravityLaunch, String> {
+    let proxy_snapshot = snapshot_antigravity_proxy_config(egress_proxy_url);
+    let composer_attachment_enabled =
+        crate::modules::antigravity_composer_status::needs_cdp_attachment(
+            &config::get_user_config(),
+        );
+    prepare_antigravity_launch_with_resolver(
+        target,
+        user_data_dir,
+        extra_args,
+        proxy_snapshot,
+        composer_attachment_enabled,
+        managed_macos_direct,
+        |kind| match kind {
+            crate::modules::antigravity_shared_switch::SwitchTarget::Ide => {
+                resolve_antigravity_launch_path()
+            }
+            crate::modules::antigravity_shared_switch::SwitchTarget::Desktop => {
+                resolve_antigravity_legacy_launch_path()
+            }
+            crate::modules::antigravity_shared_switch::SwitchTarget::Cli => {
+                Err("不支持的启动目标".to_string())
+            }
+        },
+    )
+}
+
+/// 按关闭前校验并冻结的 `PreparedAntigravityLaunch` 启动客户端，避免关停后丢失运行期发现路径或配置漂移。
+pub fn start_antigravity_prepared(prepared: &PreparedAntigravityLaunch) -> Result<u32, String> {
+    match prepared.target {
+        crate::modules::antigravity_shared_switch::SwitchTarget::Ide => {
+            start_antigravity_ide_prepared(prepared)
+        }
+        crate::modules::antigravity_shared_switch::SwitchTarget::Desktop => {
+            let profile_overrides_extra = antigravity_launch_profile_overrides_extra(
+                prepared.target,
+                &prepared.user_data_dir,
+                prepared.managed_macos_direct,
+            );
+            crate::modules::antigravity_composer_status::launch_with_enabled(
+                &prepared.user_data_dir,
+                &prepared.extra_args,
+                prepared.composer_attachment_enabled,
+                profile_overrides_extra,
+                |args, composer_session| {
+                    #[cfg(target_os = "macos")]
+                    if prepared.managed_macos_direct {
+                        return start_managed_antigravity_process_prepared(
+                            prepared,
+                            args,
+                            composer_session,
+                        );
+                    }
+                    start_antigravity_legacy_process_prepared(prepared, args, composer_session)
+                },
+            )
+        }
+        crate::modules::antigravity_shared_switch::SwitchTarget::Cli => {
+            Err("不支持的启动目标".to_string())
+        }
+    }
+}
+
 /// 启动 Antigravity IDE，注入账号自定义出口代理（None = 回落全局代理）。
 pub fn start_antigravity_with_args_proxy(
     user_data_dir: &str,
     extra_args: &[String],
     egress_proxy_url: Option<&str>,
 ) -> Result<u32, String> {
+    let prepared = prepare_antigravity_launch(
+        crate::modules::antigravity_shared_switch::SwitchTarget::Ide,
+        user_data_dir,
+        extra_args,
+        egress_proxy_url,
+        false,
+    )?;
+    start_antigravity_prepared(&prepared)
+}
+
+fn start_antigravity_ide_prepared(prepared: &PreparedAntigravityLaunch) -> Result<u32, String> {
     crate::modules::logger::log_info("正在启动 Antigravity IDE...");
 
-    let launch_path = resolve_antigravity_launch_path()?;
+    let launch_path = &prepared.launch_path;
+    let user_data_dir = prepared.user_data_dir.as_str();
+    let (strip_ide_dir, effective_dir) =
+        resolve_non_overriding_launch_user_data_dir(user_data_dir, &prepared.extra_args);
+    let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+        &prepared.extra_args,
+        &prepared.proxy_snapshot,
+        strip_ide_dir,
+    );
 
     #[cfg(target_os = "macos")]
     {
-        let app_root = normalize_macos_app_root(&launch_path)
+        let app_root = normalize_macos_app_root(launch_path)
             .ok_or_else(|| app_path_missing_error("antigravity"))?;
 
-        let user_data_dir_trimmed = user_data_dir.trim();
-        let mut args: Vec<String> = Vec::new();
-        if !user_data_dir_trimmed.is_empty() {
-            args.push("--user-data-dir".to_string());
-            args.push(user_data_dir_trimmed.to_string());
-        }
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                args.push(arg.to_string());
-            }
-        }
-        let spawn_result = if egress_proxy_url.is_some() {
-            spawn_open_app_with_antigravity_proxy(&app_root, &args, true, egress_proxy_url)
-        } else {
-            spawn_open_app_with_options(&app_root, &args, true)
-        };
-        let pid = spawn_result
-            .map_err(|e| format!("启动 Antigravity IDE 失败: {}", e))?;
-        crate::modules::logger::log_info("Antigravity IDE 启动命令已发送（open -n -a）");
-        if !user_data_dir_trimmed.is_empty() {
+        let args = build_unix_antigravity_launch_args(
+            effective_dir,
+            false,
+            plan.switches,
+            plan.positional,
+        );
+        ensure_macos_launch_within_limit(
+            launch_path,
+            Some(&app_root),
+            false,
+            &args,
+            &plan.env_overrides,
+            None,
+        )?;
+        let spawn_result = spawn_open_app_with_antigravity_proxy(
+            &app_root,
+            launch_path,
+            &args,
+            &plan.env_pairs,
+            &plan.env_overrides,
+            false,
+            None,
+        );
+        let pid = spawn_result.map_err(|e| format!("启动 Antigravity IDE 失败: {}", e))?;
+        crate::modules::logger::log_info("Antigravity IDE 启动命令已发送");
+        if let Some(target_dir) = effective_dir {
             let probe_started = Instant::now();
             let timeout = Duration::from_secs(6);
             while probe_started.elapsed() < timeout {
-                if let Some(resolved_pid) =
-                    resolve_antigravity_pid(None, Some(user_data_dir_trimmed))
-                {
+                if let Some(resolved_pid) = resolve_antigravity_pid(None, Some(target_dir)) {
                     return Ok(resolved_pid);
                 }
                 thread::sleep(Duration::from_millis(200));
             }
             crate::modules::logger::log_warn(&format!(
-                "[AG Start] 启动后 6s 内未匹配到实例 PID，回退 open pid={}",
+                "[AG Start] 启动后 6s 内未匹配到实例 PID，回退启动进程 pid={}",
                 pid
             ));
         }
@@ -1372,12 +1773,21 @@ pub fn start_antigravity_with_args_proxy(
     {
         use std::os::windows::process::CommandExt;
 
-        let launch_path = normalize_actual_path_case(&launch_path);
-        let mut cmd = Command::new(&launch_path);
+        let final_args = build_windows_antigravity_ide_launch_args(
+            effective_dir.unwrap_or(""),
+            plan.switches,
+            plan.positional,
+        );
+        ensure_windows_command_line_within_limit(launch_path, &final_args)?;
+        let mut cmd = Command::new(launch_path);
         if let Some(parent) = launch_path.parent() {
             cmd.current_dir(parent);
         }
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_overrides_to_command(
+            &mut cmd,
+            &plan.env_overrides,
+            &plan.env_pairs,
+        );
         if should_detach_child() {
             cmd.creation_flags(0x08000000 | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS); // CREATE_NO_WINDOW | detached
             cmd.stdin(Stdio::null())
@@ -1386,16 +1796,7 @@ pub fn start_antigravity_with_args_proxy(
         } else {
             cmd.creation_flags(0x08000000);
         }
-        if !user_data_dir.trim().is_empty() {
-            cmd.arg("--user-data-dir");
-            cmd.arg(user_data_dir.trim());
-        }
-        cmd.arg("--reuse-window");
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                cmd.arg(arg);
-            }
-        }
+        cmd.args(&final_args);
         let child = spawn_command_with_trace(&mut cmd)
             .map_err(|e| format!("启动 Antigravity IDE 失败: {}", e))?;
         crate::modules::logger::log_info(&format!(
@@ -1407,23 +1808,25 @@ pub fn start_antigravity_with_args_proxy(
 
     #[cfg(target_os = "linux")]
     {
-        let mut cmd = Command::new(&launch_path);
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        let final_args = build_unix_antigravity_launch_args(
+            effective_dir,
+            true,
+            plan.switches,
+            plan.positional,
+        );
+        ensure_linux_launch_within_limit(launch_path, &final_args, &plan.env_overrides, None)?;
+        let mut cmd = Command::new(launch_path);
+        apply_antigravity_proxy_env_overrides_to_command(
+            &mut cmd,
+            &plan.env_overrides,
+            &plan.env_pairs,
+        );
         if should_detach_child() {
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
         }
-        if !user_data_dir.trim().is_empty() {
-            cmd.arg("--user-data-dir");
-            cmd.arg(user_data_dir.trim());
-        }
-        cmd.arg("--reuse-window");
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                cmd.arg(arg);
-            }
-        }
+        cmd.args(&final_args);
         let pid = spawn_detached_unix(&mut cmd)
             .map_err(|e| format!("启动 Antigravity IDE 失败: {}", e))?;
         crate::modules::logger::log_info(&format!(
@@ -1442,39 +1845,41 @@ pub(crate) fn start_managed_antigravity_on_macos(
     user_data_dir: &str,
     extra_args: &[String],
 ) -> Result<u32, String> {
-    start_managed_antigravity_on_macos_for_account(user_data_dir, extra_args, None)
-}
-
-/// 启动受管 Antigravity 实例，注入账号自定义出口代理（None = 回落全局代理）。
-#[cfg(target_os = "macos")]
-pub(crate) fn start_managed_antigravity_on_macos_for_account(
-    user_data_dir: &str,
-    extra_args: &[String],
-    egress_proxy_url: Option<&str>,
-) -> Result<u32, String> {
-    crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
-        start_managed_antigravity_process(user_data_dir, args, egress_proxy_url)
-    })
+    let prepared = prepare_antigravity_launch(
+        crate::modules::antigravity_shared_switch::SwitchTarget::Desktop,
+        user_data_dir,
+        extra_args,
+        None,
+        true,
+    )?;
+    start_antigravity_prepared(&prepared)
 }
 
 #[cfg(target_os = "macos")]
-fn start_managed_antigravity_process(
-    user_data_dir: &str,
+fn start_managed_antigravity_process_prepared(
+    prepared: &PreparedAntigravityLaunch,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    composer_session: Option<&str>,
 ) -> Result<u32, String> {
-    let executable = resolve_antigravity_legacy_launch_path()?;
-    let mut cmd = Command::new(executable);
+    let user_data_dir = prepared.user_data_dir.as_str();
+    let user_data_dir_trimmed = user_data_dir.trim();
+    let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+        extra_args,
+        &prepared.proxy_snapshot,
+        !user_data_dir_trimmed.is_empty(),
+    );
+    let mut cmd = Command::new(&prepared.launch_path);
     sanitize_macos_gui_launch_env(&mut cmd);
-    apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+    apply_antigravity_proxy_env_overrides_to_command(&mut cmd, &plan.env_overrides, &plan.env_pairs);
+    if let Some(token) = composer_session {
+        cmd.env("COCKPIT_ANTIGRAVITY_COMPOSER_SESSION", token);
+    }
     cmd.env_remove("JETSKI_OAUTH_TOKEN");
-    let positional_start = extra_args
-        .iter()
-        .position(|arg| arg == "--")
-        .unwrap_or(extra_args.len());
-    cmd.args(&extra_args[..positional_start]);
-    cmd.arg(format!("--user-data-dir={}", user_data_dir.trim()));
-    cmd.args(&extra_args[positional_start..]);
+    cmd.args(build_macos_managed_antigravity_launch_args(
+        user_data_dir,
+        plan.switches,
+        plan.positional,
+    ));
     spawn_detached_unix(&mut cmd)
 }
 
@@ -1491,58 +1896,94 @@ pub fn start_antigravity_legacy_with_args_proxy(
     extra_args: &[String],
     egress_proxy_url: Option<&str>,
 ) -> Result<u32, String> {
-    crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
-        start_antigravity_legacy_process(user_data_dir, args, egress_proxy_url)
-    })
+    let prepared = prepare_antigravity_launch(
+        crate::modules::antigravity_shared_switch::SwitchTarget::Desktop,
+        user_data_dir,
+        extra_args,
+        egress_proxy_url,
+        false,
+    )?;
+    start_antigravity_prepared(&prepared)
 }
 
-fn start_antigravity_legacy_process(
-    user_data_dir: &str,
+fn start_antigravity_legacy_process_prepared(
+    prepared: &PreparedAntigravityLaunch,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    composer_session: Option<&str>,
 ) -> Result<u32, String> {
     crate::modules::logger::log_info("正在启动 Antigravity...");
 
-    let launch_path = resolve_antigravity_legacy_launch_path()?;
+    let launch_path = &prepared.launch_path;
+    let user_data_dir = prepared.user_data_dir.as_str();
+    let strip_managed_user_data_dir = antigravity_launch_profile_overrides_extra(
+        crate::modules::antigravity_shared_switch::SwitchTarget::Desktop,
+        user_data_dir,
+        false,
+    );
+    let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+        extra_args,
+        &prepared.proxy_snapshot,
+        strip_managed_user_data_dir,
+    );
 
     #[cfg(target_os = "macos")]
     {
-        let app_root = normalize_macos_app_root(&launch_path)
+        let managed_debug = composer_session.is_some();
+        let app_root = normalize_macos_app_root(launch_path)
             .ok_or_else(|| app_path_missing_error("antigravity_legacy"))?;
-        let user_data_dir_trimmed = user_data_dir.trim();
-        let mut args: Vec<String> = Vec::new();
-        if !user_data_dir_trimmed.is_empty() {
-            args.push("--user-data-dir".to_string());
-            args.push(user_data_dir_trimmed.to_string());
-        }
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                args.push(arg.to_string());
-            }
-        }
-        let spawn_result = if egress_proxy_url.is_some() {
-            spawn_open_app_with_antigravity_proxy(&app_root, &args, true, egress_proxy_url)
+        let (strip_unix_dir, effective_dir) =
+            resolve_unix_desktop_launch_user_data_dir(user_data_dir, extra_args);
+        let unix_plan = if strip_unix_dir {
+            plan_antigravity_launch_proxy_from_config_snapshot(
+                extra_args,
+                &prepared.proxy_snapshot,
+                true,
+            )
         } else {
-            spawn_open_app_with_options(&app_root, &args, true)
+            plan
         };
-        let pid = spawn_result
-            .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
-        crate::modules::logger::log_info("Antigravity 启动命令已发送（open -n -a）");
-        if !user_data_dir_trimmed.is_empty() {
-            let probe_started = Instant::now();
-            let timeout = Duration::from_secs(6);
-            while probe_started.elapsed() < timeout {
-                if let Some(resolved_pid) =
-                    resolve_antigravity_legacy_pid(None, Some(user_data_dir_trimmed))
-                {
-                    return Ok(resolved_pid);
+        let args = build_unix_antigravity_launch_args(
+            effective_dir,
+            false,
+            unix_plan.switches,
+            unix_plan.positional,
+        );
+        ensure_macos_launch_within_limit(
+            launch_path,
+            Some(&app_root),
+            managed_debug,
+            &args,
+            &unix_plan.env_overrides,
+            composer_session,
+        )?;
+        let spawn_result = spawn_open_app_with_antigravity_proxy(
+            &app_root,
+            launch_path,
+            &args,
+            &unix_plan.env_pairs,
+            &unix_plan.env_overrides,
+            managed_debug,
+            composer_session,
+        );
+        let pid = spawn_result.map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
+        crate::modules::logger::log_info("Antigravity 启动命令已发送");
+        if !managed_debug {
+            if let Some(target_dir) = effective_dir {
+                let probe_started = Instant::now();
+                let timeout = Duration::from_secs(6);
+                while probe_started.elapsed() < timeout {
+                    if let Some(resolved_pid) =
+                        resolve_antigravity_legacy_pid(None, Some(target_dir))
+                    {
+                        return Ok(resolved_pid);
+                    }
+                    thread::sleep(Duration::from_millis(200));
                 }
-                thread::sleep(Duration::from_millis(200));
+                crate::modules::logger::log_warn(&format!(
+                    "[AG Legacy Start] 启动后 6s 内未匹配到实例 PID，回退启动进程 pid={}",
+                    pid
+                ));
             }
-            crate::modules::logger::log_warn(&format!(
-                "[AG Legacy Start] 启动后 6s 内未匹配到实例 PID，回退 open pid={}",
-                pid
-            ));
         }
         return Ok(pid);
     }
@@ -1551,12 +1992,24 @@ fn start_antigravity_legacy_process(
     {
         use std::os::windows::process::CommandExt;
 
-        let launch_path = normalize_actual_path_case(&launch_path);
-        let mut cmd = Command::new(&launch_path);
+        let final_args = build_windows_antigravity_legacy_launch_args(
+            user_data_dir,
+            plan.switches,
+            plan.positional,
+        );
+        ensure_windows_command_line_within_limit(launch_path, &final_args)?;
+        let mut cmd = Command::new(launch_path);
         if let Some(parent) = launch_path.parent() {
             cmd.current_dir(parent);
         }
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_overrides_to_command(
+            &mut cmd,
+            &plan.env_overrides,
+            &plan.env_pairs,
+        );
+        if let Some(token) = composer_session {
+            cmd.env("COCKPIT_ANTIGRAVITY_COMPOSER_SESSION", token);
+        }
         if should_detach_child() {
             cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
             cmd.stdin(Stdio::null())
@@ -1565,17 +2018,7 @@ fn start_antigravity_legacy_process(
         } else {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        if user_data_dir.trim().is_empty() {
-            cmd.arg("--reuse-window").args(extra_args);
-        } else {
-            let positional_start = extra_args
-                .iter()
-                .position(|arg| arg == "--")
-                .unwrap_or(extra_args.len());
-            cmd.args(&extra_args[..positional_start])
-                .arg(format!("--user-data-dir={}", user_data_dir.trim()))
-                .args(&extra_args[positional_start..]);
-        }
+        cmd.args(&final_args);
         let child = spawn_command_with_trace(&mut cmd)
             .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
         crate::modules::logger::log_info(&format!(
@@ -1587,23 +2030,44 @@ fn start_antigravity_legacy_process(
 
     #[cfg(target_os = "linux")]
     {
-        let mut cmd = Command::new(&launch_path);
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        let (strip_unix_dir, effective_dir) =
+            resolve_unix_desktop_launch_user_data_dir(user_data_dir, extra_args);
+        let unix_plan = if strip_unix_dir {
+            plan_antigravity_launch_proxy_from_config_snapshot(
+                extra_args,
+                &prepared.proxy_snapshot,
+                true,
+            )
+        } else {
+            plan
+        };
+        let final_args = build_unix_antigravity_launch_args(
+            effective_dir,
+            true,
+            unix_plan.switches,
+            unix_plan.positional,
+        );
+        ensure_linux_launch_within_limit(
+            launch_path,
+            &final_args,
+            &unix_plan.env_overrides,
+            composer_session,
+        )?;
+        let mut cmd = Command::new(launch_path);
+        apply_antigravity_proxy_env_overrides_to_command(
+            &mut cmd,
+            &unix_plan.env_overrides,
+            &unix_plan.env_pairs,
+        );
+        if let Some(token) = composer_session {
+            cmd.env("COCKPIT_ANTIGRAVITY_COMPOSER_SESSION", token);
+        }
         if should_detach_child() {
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
         }
-        if !user_data_dir.trim().is_empty() {
-            cmd.arg("--user-data-dir");
-            cmd.arg(user_data_dir.trim());
-        }
-        cmd.arg("--reuse-window");
-        for arg in extra_args {
-            if !arg.trim().is_empty() {
-                cmd.arg(arg);
-            }
-        }
+        cmd.args(&final_args);
         let pid =
             spawn_detached_unix(&mut cmd).map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
         crate::modules::logger::log_info(&format!(
@@ -1614,7 +2078,165 @@ fn start_antigravity_legacy_process(
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    Err("不支持的操作系统".to_string())
+    {
+        let _ = composer_session;
+        Err("不支持的操作系统".to_string())
+    }
+}
+
+#[cfg(test)]
+mod prepared_antigravity_launch_tests {
+    use super::*;
+
+    #[test]
+    fn prepared_launch_retains_pre_close_discovered_bundle_path_after_process_exits() {
+        let discovered = PathBuf::from("/Users/demo/Applications/Work Antigravity IDE.app/Contents/MacOS/Electron");
+        let snapshot = AntigravityProxyConfigSnapshot {
+            account_url: Some("http://127.0.0.1:7890".into()),
+            account_is_cockpit_router: false,
+            global_enabled: false,
+            global_url: String::new(),
+            global_no_proxy: String::new(),
+            inherited_proxies: Default::default(),
+            inherited_lower: String::new(),
+            inherited_upper: String::new(),
+        };
+        let mut running_probe_available = true;
+        let prepared = prepare_antigravity_launch_with_resolver(
+            crate::modules::antigravity_shared_switch::SwitchTarget::Ide,
+            "",
+            &["--disable-gpu".into()],
+            snapshot,
+            false,
+            false,
+            |_| {
+                if running_probe_available {
+                    Ok(discovered.clone())
+                } else {
+                    Err(app_path_missing_error("antigravity"))
+                }
+            },
+        )
+        .unwrap();
+
+        // Simulate the running client closing so any fresh path probe now returns empty.
+        running_probe_available = false;
+        assert!(!running_probe_available);
+        assert_eq!(prepared.launch_path, discovered);
+
+        let updated = prepared
+            .with_extra_args(&["--disable-gpu".into(), "--remote-debugging-port=9222".into()])
+            .unwrap();
+        assert_eq!(updated.launch_path, discovered);
+        assert_eq!(
+            updated.extra_args,
+            ["--disable-gpu", "--remote-debugging-port=9222"]
+        );
+    }
+
+    #[test]
+    fn prepared_launch_freezes_validated_proxy_snapshot_against_later_oversized_config() {
+        let ide_program = if cfg!(target_os = "macos") {
+            PathBuf::from("/Applications/Antigravity IDE.app/Contents/MacOS/Electron")
+        } else if cfg!(windows) {
+            PathBuf::from(r"C:\Program Files\Antigravity IDE\Antigravity IDE.exe")
+        } else {
+            PathBuf::from("/usr/bin/antigravity-ide")
+        };
+        let desktop_program = if cfg!(target_os = "macos") {
+            PathBuf::from("/Applications/Antigravity.app/Contents/MacOS/Electron")
+        } else if cfg!(windows) {
+            PathBuf::from(r"C:\Program Files\Antigravity\Antigravity.exe")
+        } else {
+            PathBuf::from("/usr/bin/antigravity")
+        };
+        let valid_snapshot = AntigravityProxyConfigSnapshot {
+            account_url: None,
+            account_is_cockpit_router: false,
+            global_enabled: true,
+            global_url: "http://127.0.0.1:7890".into(),
+            global_no_proxy: "corp.example".into(),
+            inherited_proxies: Default::default(),
+            inherited_lower: String::new(),
+            inherited_upper: String::new(),
+        };
+        let prepared = prepare_antigravity_launch_with_resolver(
+            crate::modules::antigravity_shared_switch::SwitchTarget::Ide,
+            "",
+            &["--remote-debugging-port=9222".into()],
+            valid_snapshot,
+            false,
+            false,
+            |_| Ok(ide_program.clone()),
+        )
+        .unwrap();
+
+        // Even if global NO_PROXY later expands past platform command-line limits before
+        // launch runs, the frozen PreparedAntigravityLaunch still produces the validated short command.
+        assert_eq!(prepared.proxy_snapshot.global_no_proxy, "corp.example");
+        let plan = plan_antigravity_launch_proxy_from_config_snapshot(
+            &prepared.extra_args,
+            &prepared.proxy_snapshot,
+            false,
+        );
+        let final_args = build_windows_antigravity_ide_launch_args(
+            &prepared.user_data_dir,
+            plan.switches,
+            plan.positional,
+        );
+        assert!(ensure_windows_command_line_within_limit(&prepared.launch_path, &final_args).is_ok());
+
+        let oversized_domains: String = (0..1000)
+            .map(|i| format!("n{i:04}.example.test"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let oversized_snapshot = AntigravityProxyConfigSnapshot {
+            account_url: None,
+            account_is_cockpit_router: false,
+            global_enabled: true,
+            global_url: "http://127.0.0.1:7890".into(),
+            global_no_proxy: oversized_domains,
+            inherited_proxies: Default::default(),
+            inherited_lower: String::new(),
+            inherited_upper: String::new(),
+        };
+        let fresh_result = prepare_antigravity_launch_with_resolver(
+            crate::modules::antigravity_shared_switch::SwitchTarget::Ide,
+            "",
+            &[],
+            oversized_snapshot,
+            false,
+            false,
+            |_| Ok(ide_program.clone()),
+        );
+        if cfg!(windows) {
+            assert!(fresh_result.is_err());
+        }
+
+        // Desktop PreparedAntigravityLaunch freezes composer_attachment_enabled so a
+        // later Composer toggle cannot push a near-limit command over platform limits.
+        let desktop_snapshot = AntigravityProxyConfigSnapshot {
+            account_url: None,
+            account_is_cockpit_router: false,
+            global_enabled: false,
+            global_url: String::new(),
+            global_no_proxy: String::new(),
+            inherited_proxies: Default::default(),
+            inherited_lower: String::new(),
+            inherited_upper: String::new(),
+        };
+        let desktop_prepared = prepare_antigravity_launch_with_resolver(
+            crate::modules::antigravity_shared_switch::SwitchTarget::Desktop,
+            "",
+            &[],
+            desktop_snapshot,
+            false,
+            false,
+            |_| Ok(desktop_program.clone()),
+        )
+        .unwrap();
+        assert!(!desktop_prepared.composer_attachment_enabled);
+    }
 }
 
 #[cfg(target_os = "macos")]

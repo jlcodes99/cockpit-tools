@@ -97,6 +97,10 @@ pub fn entry_status(account_id: &str) -> Option<EntryStatus> {
     entry::snapshot(account_id)
 }
 
+pub(crate) fn owns_listening_port(port: u16) -> bool {
+    entry::has_listening_port(port)
+}
+
 trait ProxyIo: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> ProxyIo for T {}
 type BoxIo = Box<dyn ProxyIo>;

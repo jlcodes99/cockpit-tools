@@ -144,7 +144,7 @@ fn is_antigravity_main_process(
     {
         return false;
     }
-    if !cmdline.is_empty() && is_helper_command_line(cmdline) {
+    if !cmdline.is_empty() && is_antigravity_helper_command_line(cmdline) {
         return false;
     }
 
@@ -658,7 +658,7 @@ fn collect_antigravity_process_entries_from_powershell(
         if !is_antigravity_main_process(&process_name.to_lowercase(), "", Some(&lower)) {
             continue;
         }
-        let dir = extract_user_data_dir_from_command_line(cmdline);
+        let dir = extract_antigravity_user_data_dir_from_command_line(cmdline);
         result.push((pid, dir));
     }
     result
@@ -984,13 +984,57 @@ fn resolve_expected_antigravity_legacy_launch_path_for_match() -> Option<String>
     Some(normalized)
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn windows_antigravity_legacy_process_name_for_expected_exe(expected_exe_path: &str) -> String {
+    expected_exe_path
+        .trim()
+        .trim_matches('"')
+        .rsplit(['\\', '/'])
+        .next()
+        .map(str::trim)
+        .filter(|name| {
+            !name.is_empty()
+                && name.to_ascii_lowercase().ends_with(".exe")
+                && !name.eq_ignore_ascii_case("Antigravity IDE.exe")
+        })
+        .unwrap_or("Antigravity.exe")
+        .to_string()
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_windows_antigravity_legacy_probe_line(
+    line: &str,
+    expected_process_name: &str,
+) -> Option<(u32, Option<String>)> {
+    let line = line.trim();
+    if line.is_empty() {
+        return None;
+    }
+    let mut parts = line.splitn(2, '|');
+    let pid_str = parts.next().unwrap_or("").trim();
+    let cmdline = parts.next().unwrap_or("").trim();
+    let pid = pid_str.parse::<u32>().ok()?;
+    let expected_lower = expected_process_name.to_ascii_lowercase();
+    let expected_stem = expected_lower.strip_suffix(".exe").unwrap_or(&expected_lower);
+    let lower = cmdline.to_lowercase();
+    if (!lower.contains(&expected_lower) && !lower.contains(expected_stem))
+        || lower.contains("antigravity ide.exe")
+        || is_antigravity_helper_command_line(cmdline)
+    {
+        return None;
+    }
+    let dir = extract_antigravity_user_data_dir_from_command_line(cmdline);
+    Some((pid, dir))
+}
+
 #[cfg(target_os = "windows")]
 fn collect_antigravity_legacy_process_entries_from_powershell(
     expected_exe_path: &str,
 ) -> Vec<(u32, Option<String>)> {
     let mut result = Vec::new();
+    let process_name = windows_antigravity_legacy_process_name_for_expected_exe(expected_exe_path);
     let script =
-        build_windows_path_filtered_process_probe_script("Antigravity.exe", expected_exe_path);
+        build_windows_path_filtered_process_probe_script(&process_name, expected_exe_path);
     let output = powershell_output_with_timeout(
         &["-NoProfile", "-Command", &script],
         WINDOWS_PROCESS_PROBE_TIMEOUT,
@@ -1010,26 +1054,9 @@ fn collect_antigravity_legacy_process_entries_from_powershell(
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     for line in stdout.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
+        if let Some(entry) = parse_windows_antigravity_legacy_probe_line(line, &process_name) {
+            result.push(entry);
         }
-        let mut parts = line.splitn(2, '|');
-        let pid_str = parts.next().unwrap_or("").trim();
-        let cmdline = parts.next().unwrap_or("").trim();
-        let pid = match pid_str.parse::<u32>() {
-            Ok(value) => value,
-            Err(_) => continue,
-        };
-        let lower = cmdline.to_lowercase();
-        if !lower.contains("antigravity.exe")
-            || lower.contains("antigravity ide.exe")
-            || lower.contains("--type=")
-        {
-            continue;
-        }
-        let dir = extract_user_data_dir_from_command_line(cmdline);
-        result.push((pid, dir));
     }
     result
 }
@@ -1177,24 +1204,65 @@ fn resolve_pid_from_entries_by_user_data_dir(
     pick_preferred_pid(matches)
 }
 
-fn get_default_antigravity_user_data_dir() -> Option<String> {
-    crate::modules::instance::get_default_user_data_dir()
-        .ok()
-        .map(|value| normalize_path_for_compare(&value.to_string_lossy()))
-        .filter(|value| !value.is_empty())
+fn build_antigravity_user_data_dir_match_target_exact(
+    user_data_dir: Option<&str>,
+    default_dir: Option<String>,
+    allow_default_fallback: bool,
+) -> Option<(String, bool)> {
+    let default_exact = default_dir
+        .as_deref()
+        .and_then(normalize_profile_key_exact);
+    let explicit = user_data_dir
+        .filter(|value| !value.trim().is_empty())
+        .and_then(normalize_profile_key_exact);
+    match explicit {
+        Some(target) => {
+            let allow_none = default_exact.as_deref() == Some(target.as_str());
+            Some((target, allow_none))
+        }
+        None => {
+            if !allow_default_fallback {
+                return None;
+            }
+            default_exact.map(|target| (target, true))
+        }
+    }
 }
 
-fn get_default_antigravity_legacy_user_data_dir() -> Option<String> {
+fn collect_matching_antigravity_pids_exact(
+    entries: &[(u32, Option<String>)],
+    target: &str,
+    allow_none_for_target: bool,
+) -> Vec<u32> {
+    let mut pids = Vec::new();
+    for (pid, dir) in entries {
+        match dir.as_deref().and_then(normalize_profile_key_exact) {
+            Some(normalized) if normalized == target => pids.push(*pid),
+            None if allow_none_for_target => pids.push(*pid),
+            _ => {}
+        }
+    }
+    pids.sort();
+    pids.dedup();
+    pids
+}
+
+fn get_default_antigravity_user_data_dir_exact() -> Option<String> {
+    crate::modules::instance::get_default_user_data_dir()
+        .ok()
+        .and_then(|value| normalize_profile_key_exact(&value.to_string_lossy()))
+}
+
+fn get_default_antigravity_legacy_user_data_dir_exact() -> Option<String> {
     crate::modules::antigravity_legacy_instance::get_default_user_data_dir()
         .ok()
-        .map(|value| normalize_path_for_compare(&value.to_string_lossy()))
-        .filter(|value| !value.is_empty())
+        .and_then(|value| normalize_profile_key_exact(&value.to_string_lossy()))
 }
 
 fn resolve_antigravity_target_and_fallback(user_data_dir: Option<&str>) -> Option<(String, bool)> {
-    build_user_data_dir_match_target(
+    build_antigravity_user_data_dir_match_target_exact(
         user_data_dir,
-        get_default_antigravity_user_data_dir(),
+        get_default_antigravity_user_data_dir_exact(),
         !strict_process_detect_enabled(),
     )
 }
@@ -1202,9 +1270,9 @@ fn resolve_antigravity_target_and_fallback(user_data_dir: Option<&str>) -> Optio
 fn resolve_antigravity_legacy_target_and_fallback(
     user_data_dir: Option<&str>,
 ) -> Option<(String, bool)> {
-    build_user_data_dir_match_target(
+    build_antigravity_user_data_dir_match_target_exact(
         user_data_dir,
-        get_default_antigravity_legacy_user_data_dir(),
+        get_default_antigravity_legacy_user_data_dir_exact(),
         !strict_process_detect_enabled(),
     )
 }
@@ -1595,7 +1663,7 @@ pub fn resolve_antigravity_pid_from_entries(
     entries: &[(u32, Option<String>)],
 ) -> Option<u32> {
     let (target, allow_none_for_target) = resolve_antigravity_target_and_fallback(user_data_dir)?;
-    let matches = collect_matching_pids_by_user_data_dir(entries, &target, allow_none_for_target);
+    let matches = collect_matching_antigravity_pids_exact(entries, &target, allow_none_for_target);
 
     if let Some(pid) = last_pid {
         if is_pid_running(pid) && matches.contains(&pid) {
@@ -1644,7 +1712,7 @@ pub fn resolve_antigravity_legacy_pid_from_entries(
 ) -> Option<u32> {
     let (target, allow_none_for_target) =
         resolve_antigravity_legacy_target_and_fallback(user_data_dir)?;
-    let matches = collect_matching_pids_by_user_data_dir(entries, &target, allow_none_for_target);
+    let matches = collect_matching_antigravity_pids_exact(entries, &target, allow_none_for_target);
 
     if let Some(pid) = last_pid {
         if is_pid_running(pid) && matches.contains(&pid) {
@@ -3796,6 +3864,51 @@ fn filter_entries_by_target_dirs(
         .collect()
 }
 
+fn resolve_antigravity_entry_dir_exact(
+    dir: Option<&String>,
+    default_dir: Option<&str>,
+) -> Option<String> {
+    dir.and_then(|value| normalize_profile_key_exact(value))
+        .or_else(|| default_dir.and_then(normalize_profile_key_exact))
+}
+
+fn antigravity_entry_matches_target_dirs_exact(
+    dir: Option<&String>,
+    target_dirs: &HashSet<String>,
+    default_dir: Option<&str>,
+) -> bool {
+    resolve_antigravity_entry_dir_exact(dir, default_dir)
+        .map(|value| target_dirs.contains(&value))
+        .unwrap_or(false)
+}
+
+fn select_antigravity_main_pids_by_target_dirs_exact(
+    entries: &[(u32, Option<String>)],
+    target_dirs: &HashSet<String>,
+    default_dir: Option<&str>,
+) -> Vec<u32> {
+    entries
+        .iter()
+        .filter_map(|(pid, dir)| {
+            antigravity_entry_matches_target_dirs_exact(dir.as_ref(), target_dirs, default_dir)
+                .then_some(*pid)
+        })
+        .collect()
+}
+
+fn filter_antigravity_entries_by_target_dirs_exact(
+    entries: Vec<(u32, Option<String>)>,
+    target_dirs: &HashSet<String>,
+    default_dir: Option<&str>,
+) -> Vec<(u32, Option<String>)> {
+    entries
+        .into_iter()
+        .filter(|(_, dir)| {
+            antigravity_entry_matches_target_dirs_exact(dir.as_ref(), target_dirs, default_dir)
+        })
+        .collect()
+}
+
 fn collect_antigravity_process_entries_for_managed_dirs(
     user_data_dirs: &[String],
     default_dir: Option<&str>,
@@ -3809,12 +3922,9 @@ fn collect_antigravity_process_entries_for_managed_dirs(
     {
         let targets: HashSet<String> = user_data_dirs
             .iter()
-            .map(|value| normalize_path_for_compare(value))
-            .filter(|value| !value.is_empty())
+            .filter_map(|value| normalize_profile_key_exact(value))
             .collect();
-        let default_target = default_dir
-            .map(normalize_path_for_compare)
-            .filter(|value| !value.is_empty());
+        let default_target = default_dir.and_then(normalize_profile_key_exact);
         let allow_missing_user_data_dir = default_target
             .as_ref()
             .is_some_and(|target| targets.contains(target));
@@ -3833,15 +3943,17 @@ fn collect_antigravity_process_entries_for_managed_dirs(
                 );
             }
             for instance in store.instances {
-                let instance_target = normalize_path_for_compare(&instance.user_data_dir);
-                if !instance_target.is_empty() && targets.contains(&instance_target) {
-                    append_persisted_linux_antigravity_pid(
-                        &mut entries,
-                        instance.last_pid,
-                        expected_launch.as_deref(),
-                        &targets,
-                        default_target.as_ref() == Some(&instance_target),
-                    );
+                if let Some(instance_target) = normalize_profile_key_exact(&instance.user_data_dir)
+                {
+                    if targets.contains(&instance_target) {
+                        append_persisted_linux_antigravity_pid(
+                            &mut entries,
+                            instance.last_pid,
+                            expected_launch.as_deref(),
+                            &targets,
+                            default_target.as_ref() == Some(&instance_target),
+                        );
+                    }
                 }
             }
         }
@@ -3877,12 +3989,58 @@ where
     SelectMainPids: Fn(&[(u32, Option<String>)], &HashSet<String>) -> Vec<u32>,
     CollectRemainingEntries: Fn(&HashSet<String>) -> Vec<(u32, Option<String>)>,
 {
+    close_managed_instances_common_with_normalizer(
+        log_prefix,
+        start_message,
+        empty_targets_message,
+        not_running_message,
+        process_display_name,
+        failure_message,
+        user_data_dirs,
+        timeout_secs,
+        normalize_non_empty_path_for_compare,
+        close_targets,
+        collect_entries,
+        select_main_pids,
+        collect_remaining_entries,
+        graceful_close,
+        graceful_wait_secs,
+        detail_logger,
+    )
+}
+
+fn close_managed_instances_common_with_normalizer<
+    CollectEntries,
+    SelectMainPids,
+    CollectRemainingEntries,
+>(
+    log_prefix: &str,
+    start_message: &str,
+    empty_targets_message: &str,
+    not_running_message: &str,
+    process_display_name: &str,
+    failure_message: &str,
+    user_data_dirs: &[String],
+    timeout_secs: u64,
+    normalize_target: fn(&str) -> Option<String>,
+    close_targets: impl Fn(&[u32], u64) -> Result<(), String>,
+    collect_entries: CollectEntries,
+    select_main_pids: SelectMainPids,
+    collect_remaining_entries: CollectRemainingEntries,
+    graceful_close: Option<fn(u32)>,
+    graceful_wait_secs: Option<u64>,
+    detail_logger: Option<fn(&[u32])>,
+) -> Result<(), String>
+where
+    CollectEntries: Fn() -> Vec<(u32, Option<String>)>,
+    SelectMainPids: Fn(&[(u32, Option<String>)], &HashSet<String>) -> Vec<u32>,
+    CollectRemainingEntries: Fn(&HashSet<String>) -> Vec<(u32, Option<String>)>,
+{
     crate::modules::logger::log_info(start_message);
 
     let target_dirs: HashSet<String> = user_data_dirs
         .iter()
-        .map(|value| normalize_path_for_compare(value))
-        .filter(|value| !value.is_empty())
+        .filter_map(|value| normalize_target(value))
         .collect();
     if target_dirs.is_empty() {
         crate::modules::logger::log_info(empty_targets_message);

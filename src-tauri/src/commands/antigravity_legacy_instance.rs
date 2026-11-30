@@ -83,18 +83,115 @@ pub async fn antigravity_legacy_get_instance_defaults(
     modules::antigravity_legacy_instance::get_instance_defaults()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ResolvedDesktopInstanceDir {
+    match_dir: Option<String>,
+    effective_dir: String,
+}
+
+fn resolve_desktop_instance_dir(
+    stored_dir: &str,
+    default_dir: &str,
+    raw_extra_args: &str,
+    managed_macos_direct: bool,
+) -> ResolvedDesktopInstanceDir {
+    let args = modules::process::parse_extra_args(raw_extra_args);
+    let stored_blank = stored_dir.trim().is_empty();
+    match modules::process::resolve_antigravity_launch_profile(
+        modules::antigravity_shared_switch::SwitchTarget::Desktop,
+        stored_dir,
+        default_dir,
+        &args,
+        managed_macos_direct,
+        false,
+    ) {
+        Ok(resolved) => {
+            let match_dir = if stored_blank && resolved.snapshot_profile.is_empty() {
+                None
+            } else {
+                Some(resolved.effective_dir.clone())
+            };
+            ResolvedDesktopInstanceDir {
+                match_dir,
+                effective_dir: resolved.effective_dir,
+            }
+        }
+        Err(_) => {
+            let fallback = if stored_blank {
+                default_dir.to_owned()
+            } else {
+                stored_dir.to_owned()
+            };
+            ResolvedDesktopInstanceDir {
+                match_dir: if stored_blank {
+                    None
+                } else {
+                    Some(fallback.clone())
+                },
+                effective_dir: fallback,
+            }
+        }
+    }
+}
+
+fn push_unique_desktop_target_dir(
+    target_dirs: &mut Vec<String>,
+    seen: &mut std::collections::HashSet<String>,
+    dir: &str,
+) {
+    if dir.trim().is_empty() {
+        return;
+    }
+    let key = modules::process::normalize_profile_key_exact(dir).unwrap_or_else(|| dir.to_owned());
+    if seen.insert(key) {
+        target_dirs.push(dir.to_owned());
+    }
+}
+
+fn collect_desktop_close_all_target_dirs(
+    default_dir: &str,
+    default_extra_args: &str,
+    instances: &[(&str, &str)],
+    managed_macos_direct: bool,
+) -> Vec<String> {
+    let mut target_dirs = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let default_resolved = resolve_desktop_instance_dir("", default_dir, default_extra_args, false);
+    push_unique_desktop_target_dir(&mut target_dirs, &mut seen, default_dir);
+    push_unique_desktop_target_dir(&mut target_dirs, &mut seen, &default_resolved.effective_dir);
+    for (stored_dir, extra_args) in instances {
+        let resolved = resolve_desktop_instance_dir(
+            stored_dir,
+            default_dir,
+            extra_args,
+            managed_macos_direct,
+        );
+        push_unique_desktop_target_dir(&mut target_dirs, &mut seen, &resolved.effective_dir);
+        push_unique_desktop_target_dir(&mut target_dirs, &mut seen, stored_dir);
+    }
+    target_dirs
+}
+
 #[tauri::command]
 pub async fn antigravity_legacy_list_instances() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::antigravity_legacy_instance::load_instance_store()?;
     let default_settings = store.default_settings.clone();
+    let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
     let process_entries = modules::process::collect_antigravity_legacy_process_entries();
     let mut result: Vec<InstanceProfileView> = store
         .instances
         .into_iter()
         .map(|instance| {
+            let resolved_dir = resolve_desktop_instance_dir(
+                &instance.user_data_dir,
+                &default_dir_str,
+                &instance.extra_args,
+                cfg!(target_os = "macos"),
+            );
             let resolved_pid = modules::process::resolve_antigravity_legacy_pid_from_entries(
                 instance.last_pid,
-                Some(&instance.user_data_dir),
+                resolved_dir.match_dir.as_deref(),
                 &process_entries,
             );
             let running = resolved_pid.is_some();
@@ -105,11 +202,11 @@ pub async fn antigravity_legacy_list_instances() -> Result<Vec<InstanceProfileVi
         })
         .collect();
 
-    let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
-    let default_dir_str = default_dir.to_string_lossy().to_string();
+    let default_resolved_dir =
+        resolve_desktop_instance_dir("", &default_dir_str, &default_settings.extra_args, false);
     let default_pid = modules::process::resolve_antigravity_legacy_pid_from_entries(
         default_settings.last_pid,
-        None,
+        default_resolved_dir.match_dir.as_deref(),
         &process_entries,
     );
     let default_running = default_pid.is_some();
@@ -245,14 +342,52 @@ pub async fn antigravity_legacy_start_instance(
             Some(id) => modules::antigravity_proxy::launch_url(id).await?,
             None => None,
         };
-        if let Some(pid) =
-            modules::process::resolve_antigravity_legacy_pid(default_settings.last_pid, None)
-        {
+        let uses_shared = matches!(
+            modules::antigravity_legacy_instance::resolve_auth_mode(),
+            modules::antigravity_legacy_instance::AntigravityDesktopAuthMode::SystemCredential
+        );
+        let raw_extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
+        let resolved_profile = modules::process::resolve_antigravity_launch_profile(
+            modules::antigravity_shared_switch::SwitchTarget::Desktop,
+            "",
+            &default_dir_str,
+            &raw_extra_args,
+            false,
+            default_bind_account_id.is_some() && !uses_shared,
+        )?;
+        let closing_pid = modules::process::resolve_antigravity_legacy_pid(
+            default_settings.last_pid,
+            Some(&resolved_profile.effective_dir),
+        );
+        let preserved = closing_pid
+            .map(|pid| {
+                modules::process::snapshot_antigravity_restart_debug_args(
+                    modules::antigravity_shared_switch::SwitchTarget::Desktop,
+                    &resolved_profile.snapshot_profile,
+                    pid,
+                )
+            })
+            .unwrap_or_default();
+        let extra_args = modules::process::merge_preserved_debug_args_for_launch(
+            modules::antigravity_shared_switch::SwitchTarget::Desktop,
+            &resolved_profile.snapshot_profile,
+            &raw_extra_args,
+            &preserved,
+            false,
+        );
+        let prepared = modules::process::prepare_antigravity_launch(
+            modules::antigravity_shared_switch::SwitchTarget::Desktop,
+            "",
+            &extra_args,
+            egress_proxy_url.as_deref(),
+            false,
+        )?;
+        if let Some(pid) = closing_pid {
             modules::process::close_pid(pid, 20)?;
             let _ = modules::antigravity_legacy_instance::update_default_pid(None)?;
         }
         modules::process::close_antigravity_legacy_instances(
-            &[default_dir_str.clone()],
+            &[resolved_profile.effective_dir.clone()],
             &default_dir_str,
             20,
             modules::process::AntigravityCloseMode::Restart,
@@ -265,12 +400,7 @@ pub async fn antigravity_legacy_start_instance(
                 account_id,
             )?;
         }
-        let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
-        let pid = modules::process::start_antigravity_legacy_with_args_proxy(
-            "",
-            &extra_args,
-            egress_proxy_url.as_deref(),
-        )?;
+        let pid = modules::process::start_antigravity_prepared(&prepared)?;
         let _ = modules::antigravity_legacy_instance::update_default_pid(Some(pid))?;
         let running = modules::process::is_pid_running(pid);
         return Ok(InstanceProfileView {
@@ -301,17 +431,54 @@ pub async fn antigravity_legacy_start_instance(
         Some(id) => modules::antigravity_proxy::launch_url(id).await?,
         None => None,
     };
-    if let Some(pid) = modules::process::resolve_antigravity_legacy_pid(
+    let uses_shared = matches!(
+        modules::antigravity_legacy_instance::resolve_auth_mode(),
+        modules::antigravity_legacy_instance::AntigravityDesktopAuthMode::SystemCredential
+    );
+    let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
+    let raw_extra_args = modules::process::parse_extra_args(&instance.extra_args);
+    let resolved_profile = modules::process::resolve_antigravity_launch_profile(
+        modules::antigravity_shared_switch::SwitchTarget::Desktop,
+        &instance.user_data_dir,
+        &default_dir_str,
+        &raw_extra_args,
+        cfg!(target_os = "macos"),
+        instance.bind_account_id.is_some() && !uses_shared,
+    )?;
+    let closing_pid = modules::process::resolve_antigravity_legacy_pid(
         instance.last_pid,
-        Some(&instance.user_data_dir),
-    ) {
+        Some(&resolved_profile.effective_dir),
+    );
+    let preserved = closing_pid
+        .map(|pid| {
+            modules::process::snapshot_antigravity_restart_debug_args(
+                modules::antigravity_shared_switch::SwitchTarget::Desktop,
+                &resolved_profile.snapshot_profile,
+                pid,
+            )
+        })
+        .unwrap_or_default();
+    let extra_args = modules::process::merge_preserved_debug_args_for_launch(
+        modules::antigravity_shared_switch::SwitchTarget::Desktop,
+        &resolved_profile.snapshot_profile,
+        &raw_extra_args,
+        &preserved,
+        cfg!(target_os = "macos"),
+    );
+    let prepared = modules::process::prepare_antigravity_launch(
+        modules::antigravity_shared_switch::SwitchTarget::Desktop,
+        &instance.user_data_dir,
+        &extra_args,
+        egress_proxy_url.as_deref(),
+        cfg!(target_os = "macos"),
+    )?;
+    if let Some(pid) = closing_pid {
         modules::process::close_pid(pid, 20)?;
         let _ = modules::antigravity_legacy_instance::update_instance_pid(&instance.id, None)?;
     }
-    let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
-    let default_dir_str = default_dir.to_string_lossy().to_string();
     modules::process::close_antigravity_legacy_instances(
-        &[instance.user_data_dir.clone()],
+        &[resolved_profile.effective_dir.clone()],
         &default_dir_str,
         20,
         modules::process::AntigravityCloseMode::Restart,
@@ -324,19 +491,7 @@ pub async fn antigravity_legacy_start_instance(
         modules::antigravity_legacy_instance::inject_account_to_profile(&profile_dir, account_id)?;
     }
 
-    let extra_args = modules::process::parse_extra_args(&instance.extra_args);
-    #[cfg(target_os = "macos")]
-    let pid = modules::process::start_managed_antigravity_on_macos_for_account(
-        &instance.user_data_dir,
-        &extra_args,
-        egress_proxy_url.as_deref(),
-    )?;
-    #[cfg(not(target_os = "macos"))]
-    let pid = modules::process::start_antigravity_legacy_with_args_proxy(
-        &instance.user_data_dir,
-        &extra_args,
-        egress_proxy_url.as_deref(),
-    )?;
+    let pid = modules::process::start_antigravity_prepared(&prepared)?;
     let updated =
         modules::antigravity_legacy_instance::update_instance_after_start(&instance.id, pid)?;
     let running = modules::process::is_pid_running(pid);
@@ -356,13 +511,16 @@ pub async fn antigravity_legacy_stop_instance(
         let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::antigravity_legacy_instance::load_default_settings()?;
-        if let Some(pid) =
-            modules::process::resolve_antigravity_legacy_pid(default_settings.last_pid, None)
-        {
+        let resolved_dir =
+            resolve_desktop_instance_dir("", &default_dir_str, &default_settings.extra_args, false);
+        if let Some(pid) = modules::process::resolve_antigravity_legacy_pid(
+            default_settings.last_pid,
+            resolved_dir.match_dir.as_deref(),
+        ) {
             modules::process::close_pid(pid, 20)?;
         }
         modules::process::close_antigravity_legacy_instances(
-            &[default_dir_str.clone()],
+            &[resolved_dir.effective_dir],
             &default_dir_str,
             20,
             modules::process::AntigravityCloseMode::Stop,
@@ -392,17 +550,23 @@ pub async fn antigravity_legacy_stop_instance(
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
+    let resolved_dir = resolve_desktop_instance_dir(
+        &instance.user_data_dir,
+        &default_dir_str,
+        &instance.extra_args,
+        cfg!(target_os = "macos"),
+    );
 
     if let Some(pid) = modules::process::resolve_antigravity_legacy_pid(
         instance.last_pid,
-        Some(&instance.user_data_dir),
+        resolved_dir.match_dir.as_deref(),
     ) {
         modules::process::close_pid(pid, 20)?;
     }
-    let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
-    let default_dir_str = default_dir.to_string_lossy().to_string();
     modules::process::close_antigravity_legacy_instances(
-        &[instance.user_data_dir.clone()],
+        &[resolved_dir.effective_dir],
         &default_dir_str,
         20,
         modules::process::AntigravityCloseMode::Stop,
@@ -421,14 +585,17 @@ pub async fn antigravity_legacy_close_all_instances() -> Result<(), String> {
     let store = modules::antigravity_legacy_instance::load_instance_store()?;
     let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();
-    let mut target_dirs: Vec<String> = Vec::new();
-    target_dirs.push(default_dir_str.clone());
-    for instance in &store.instances {
-        let dir = instance.user_data_dir.trim();
-        if !dir.is_empty() {
-            target_dirs.push(dir.to_string());
-        }
-    }
+    let instance_refs: Vec<(&str, &str)> = store
+        .instances
+        .iter()
+        .map(|item| (item.user_data_dir.as_str(), item.extra_args.as_str()))
+        .collect();
+    let target_dirs = collect_desktop_close_all_target_dirs(
+        &default_dir_str,
+        &store.default_settings.extra_args,
+        &instance_refs,
+        cfg!(target_os = "macos"),
+    );
 
     modules::process::close_antigravity_legacy_instances(
         &target_dirs,
@@ -442,10 +609,17 @@ pub async fn antigravity_legacy_close_all_instances() -> Result<(), String> {
 
 #[tauri::command]
 pub async fn antigravity_legacy_open_instance_window(instance_id: String) -> Result<(), String> {
+    let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
     if instance_id == DEFAULT_INSTANCE_ID {
         let default_settings = modules::antigravity_legacy_instance::load_default_settings()?;
-        modules::process::focus_antigravity_legacy_instance(default_settings.last_pid, None)
-            .map_err(|err| format!("定位 Antigravity 默认实例窗口失败: {}", err))?;
+        let resolved_dir =
+            resolve_desktop_instance_dir("", &default_dir_str, &default_settings.extra_args, false);
+        modules::process::focus_antigravity_legacy_instance(
+            default_settings.last_pid,
+            resolved_dir.match_dir.as_deref(),
+        )
+        .map_err(|err| format!("定位 Antigravity 默认实例窗口失败: {}", err))?;
         return Ok(());
     }
 
@@ -455,10 +629,16 @@ pub async fn antigravity_legacy_open_instance_window(instance_id: String) -> Res
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let resolved_dir = resolve_desktop_instance_dir(
+        &instance.user_data_dir,
+        &default_dir_str,
+        &instance.extra_args,
+        cfg!(target_os = "macos"),
+    );
 
     modules::process::focus_antigravity_legacy_instance(
         instance.last_pid,
-        Some(&instance.user_data_dir),
+        resolved_dir.match_dir.as_deref(),
     )
     .map_err(|err| {
         format!(
@@ -467,4 +647,68 @@ pub async fn antigravity_legacy_open_instance_window(instance_id: String) -> Res
         )
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_instance_lifecycle_dirs_follow_effective_profile_rules() {
+        let (default_dir, stored_dir, override_a, override_b) = if cfg!(windows) {
+            (
+                r"C:\desktop\default",
+                r"C:\desktop\named",
+                r"C:\desktop\override-a",
+                r"C:\desktop\override-b",
+            )
+        } else {
+            (
+                "/desktop/default",
+                "/desktop/named",
+                "/desktop/override-a",
+                "/desktop/override-b",
+            )
+        };
+
+        let default_plain = resolve_desktop_instance_dir("", default_dir, "", false);
+        assert_eq!(default_plain.match_dir, None);
+        assert_eq!(default_plain.effective_dir, default_dir);
+
+        let default_override = resolve_desktop_instance_dir(
+            "",
+            default_dir,
+            &format!("--user-data-dir={override_a}"),
+            false,
+        );
+        assert_eq!(default_override.match_dir.as_deref(), Some(override_a));
+        assert_eq!(default_override.effective_dir, override_a);
+
+        // On Windows or macOS managed direct launch, stored named Desktop profile overrides extra_args;
+        // on Linux, extra_args --user-data-dir overrides the stored named Desktop profile.
+        let named_override = resolve_desktop_instance_dir(
+            stored_dir,
+            default_dir,
+            &format!("--user-data-dir={override_b}"),
+            cfg!(target_os = "macos"),
+        );
+        let expected_named = if cfg!(any(target_os = "windows", target_os = "macos")) {
+            stored_dir
+        } else {
+            override_b
+        };
+        assert_eq!(named_override.match_dir.as_deref(), Some(expected_named));
+        assert_eq!(named_override.effective_dir, expected_named);
+
+        let close_all = collect_desktop_close_all_target_dirs(
+            default_dir,
+            &format!("--user-data-dir={override_a}"),
+            &[(stored_dir, &format!("--user-data-dir={override_b}"))],
+            cfg!(target_os = "macos"),
+        );
+        assert!(close_all.contains(&default_dir.to_string()));
+        assert!(close_all.contains(&override_a.to_string()));
+        assert!(close_all.contains(&expected_named.to_string()));
+        assert!(close_all.contains(&stored_dir.to_string()));
+    }
 }

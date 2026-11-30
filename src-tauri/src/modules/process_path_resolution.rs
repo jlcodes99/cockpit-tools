@@ -472,7 +472,15 @@ fn resolve_macos_antigravity_custom_path(path: &Path, desktop: bool) -> Option<P
     if is_desktop != desktop {
         return None;
     }
+    resolve_macos_antigravity_bundle_executable(bundle, metadata, desktop)
+}
 
+#[cfg(target_os = "macos")]
+fn resolve_macos_antigravity_bundle_executable(
+    bundle: &Path,
+    metadata: Option<&plist::Dictionary>,
+    desktop: bool,
+) -> Option<PathBuf> {
     let binaries = bundle.join("Contents/MacOS");
     let declared = metadata
         .and_then(|info| info.get("CFBundleExecutable"))
@@ -484,6 +492,103 @@ fn resolve_macos_antigravity_custom_path(path: &Path, desktop: bool) -> Option<P
         .chain(conventional.iter().copied())
         .map(|name| binaries.join(name))
         .find(|path| path.is_file())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_antigravity_ps_candidate(line: &str, owner: u32) -> Option<(u32, &str)> {
+    let (uid, tail) = line.trim().split_once(char::is_whitespace)?;
+    if uid.parse::<u32>().ok()? != owner {
+        return None;
+    }
+    let (pid, command) = tail.trim_start().split_once(char::is_whitespace)?;
+    let pid = pid.parse::<u32>().ok()?;
+    let command = command.trim_start();
+    let lower = command.to_ascii_lowercase();
+    if !lower.contains(ANTIGRAVITY_APP_CONTENTS_MARKER)
+        || !lower.contains(".app/contents/macos/")
+        || lower.contains("antigravity tools.app/contents/")
+        || is_antigravity_helper_command_line(command)
+    {
+        return None;
+    }
+    Some((pid, command))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_antigravity_running_executable(
+    executable: &Path,
+    command: &str,
+    desktop: bool,
+) -> Option<PathBuf> {
+    let lower_cmd = command.to_ascii_lowercase();
+    if lower_cmd.contains("antigravity tools.app/contents/")
+        || is_antigravity_helper_command_line(command)
+    {
+        return None;
+    }
+    if !executable.is_absolute() || !executable.is_file() {
+        return None;
+    }
+    let bundle = executable.ancestors().find(|ancestor| {
+        ancestor
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+    })?;
+    if executable.parent() != Some(bundle.join("Contents").join("MacOS").as_path()) {
+        return None;
+    }
+    let bundle_name = bundle.file_name()?.to_str()?.to_ascii_lowercase();
+    if bundle_name == "antigravity tools.app"
+        || (!desktop && !bundle_name.ends_with("antigravity ide.app"))
+        || (desktop && bundle_name != "antigravity.app")
+    {
+        return None;
+    }
+    let target = if desktop {
+        "antigravity"
+    } else {
+        "antigravity_ide"
+    };
+    let info = plist::Value::from_file(bundle.join("Contents").join("Info.plist")).ok();
+    let metadata = info.as_ref().and_then(plist::Value::as_dictionary);
+    if antigravity_macos_bundle_target(bundle, metadata) != Some(target) {
+        return None;
+    }
+    let resolved = resolve_macos_antigravity_bundle_executable(bundle, metadata, desktop)?;
+    (normalize_path_for_compare(&resolved.to_string_lossy())
+        == normalize_path_for_compare(&executable.to_string_lossy()))
+    .then_some(resolved)
+}
+
+#[cfg(target_os = "macos")]
+fn find_macos_antigravity_process_exe_from_ps(
+    lines: &str,
+    owner: u32,
+    desktop: bool,
+    mut resolve_pid: impl FnMut(u32) -> Option<String>,
+) -> Option<PathBuf> {
+    lines.lines().find_map(|line| {
+        let (pid, command) = parse_macos_antigravity_ps_candidate(line, owner)?;
+        let executable = resolve_pid(pid)?;
+        macos_antigravity_running_executable(Path::new(&executable), command, desktop)
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn find_macos_antigravity_process_exe(desktop: bool) -> Option<PathBuf> {
+    // Use ps filtered to the current UID to avoid sysinfo TCC dialogs and
+    // other login sessions, then verify the real path via proc_pidpath.
+    let output = Command::new("ps")
+        .args(["-axww", "-o", "uid=,pid=,command="])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let owner = unsafe { libc::geteuid() };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    find_macos_antigravity_process_exe_from_ps(&stdout, owner, desktop, macos_process_executable)
 }
 
 #[cfg(target_os = "macos")]
@@ -585,64 +690,95 @@ fn spawn_open_app_with_options_and_env_and_egress(
     Ok(pid)
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn macos_open_env_value_safe_for_argv(key: &str, value: &str) -> bool {
+    if matches!(
+        key,
+        "http_proxy"
+            | "https_proxy"
+            | "HTTP_PROXY"
+            | "HTTPS_PROXY"
+            | "all_proxy"
+            | "ALL_PROXY"
+    ) {
+        return antigravity_chromium_proxy(value).is_some();
+    }
+    if matches!(key, "no_proxy" | "NO_PROXY") {
+        // Keep any URL/credential-bearing or non-host NO_PROXY value out of `open --env` argv.
+        return !value.is_empty()
+            && !value.contains("://")
+            && value.chars().all(|ch| {
+                ch.is_ascii_alphanumeric()
+                    || matches!(
+                        ch,
+                        '.' | '-' | '_' | ':' | '[' | ']' | '/' | ',' | ';' | '*' | ' '
+                    )
+            });
+    }
+    false
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_proxy_env_requires_direct_exec(
+    require_client_pid: bool,
+    composer_session: Option<&str>,
+    env_overrides: &[(&'static str, Option<String>)],
+) -> bool {
+    require_client_pid
+        || composer_session.is_some()
+        || env_overrides.iter().any(|(key, value)| {
+            value
+                .as_deref()
+                .is_some_and(|val| !macos_open_env_value_safe_for_argv(key, val))
+        })
+}
+
 /// macOS `open -n -a` 启动 Antigravity，显式注入出口代理（账号代理优先，回落全局）。
 #[cfg(target_os = "macos")]
 pub(crate) fn spawn_open_app_with_antigravity_proxy(
     app_root: &str,
+    executable: &Path,
     args: &[String],
-    force_new_instance: bool,
-    egress_proxy_url: Option<&str>,
+    pairs: &[(&'static str, String)],
+    env_overrides: &[(&'static str, Option<String>)],
+    require_client_pid: bool,
+    composer_session: Option<&str>,
 ) -> Result<u32, String> {
-    let mut cmd = Command::new("open");
-    sanitize_macos_gui_launch_env(&mut cmd);
-    append_antigravity_proxy_env_to_open_args(&mut cmd, egress_proxy_url);
-    if force_new_instance {
-        cmd.arg("-n");
-    }
-    cmd.arg("-a").arg(app_root);
-    if !args.is_empty() {
-        cmd.arg("--args");
-        for arg in args {
-            if !arg.trim().is_empty() {
-                cmd.arg(arg);
-            }
+    // LaunchServices takes --env values on its command line. Keep private or
+    // unrecognized proxy/no_proxy values in the environment of the bundle executable.
+    // Composer ownership needs the client PID and session token env var.
+    let mut cmd = if macos_proxy_env_requires_direct_exec(
+        require_client_pid,
+        composer_session,
+        env_overrides,
+    ) {
+        let mut cmd = Command::new(executable);
+        sanitize_macos_gui_launch_env(&mut cmd);
+        apply_antigravity_proxy_env_overrides_to_command(&mut cmd, env_overrides, pairs);
+        if let Some(token) = composer_session {
+            cmd.env("COCKPIT_ANTIGRAVITY_COMPOSER_SESSION", token);
         }
-    }
+        cmd.args(args);
+        cmd
+    } else {
+        let mut cmd = Command::new("open");
+        sanitize_macos_gui_launch_env(&mut cmd);
+        log_managed_proxy_injection("antigravity-open-arg", &cmd, pairs);
+        // Strip managed proxy env vars from `open`'s own envp so LaunchServices receives
+        // them strictly via `--env KEY=VAL` without duplicating long values in both argv and envp.
+        for (key, _) in env_overrides {
+            cmd.env_remove(key);
+        }
+        cmd.args(build_macos_open_command_args(app_root, args, env_overrides));
+        cmd
+    };
     spawn_detached_unix(&mut cmd).map_err(|e| format!("启动失败: {}", e))
 }
 
 fn find_antigravity_process_exe() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     {
-        // Use ps to avoid sysinfo TCC dialogs on macOS
-        let output = Command::new("ps")
-            .args(["-axww", "-o", "pid=,command="])
-            .output()
-            .ok()?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        for line in stdout.lines() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            let mut parts = line.splitn(2, |ch: char| ch.is_whitespace());
-            let _pid_str = parts.next().unwrap_or("").trim();
-            let cmdline = parts.next().unwrap_or("").trim();
-            let lower = cmdline.to_lowercase();
-            if !lower.contains(ANTIGRAVITY_APP_CONTENTS_MARKER) {
-                continue;
-            }
-            if lower.contains("antigravity tools.app/contents/") {
-                continue;
-            }
-            if lower.contains("--type=") || lower.contains("crashpad_handler") {
-                continue;
-            }
-            if let Some(exe) = extract_macos_exe_from_cmdline(cmdline) {
-                return Some(std::path::PathBuf::from(exe));
-            }
-        }
-        return None;
+        find_macos_antigravity_process_exe(false)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -1095,7 +1231,7 @@ pub fn detect_antigravity_exec_path() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     {
         let path = std::path::PathBuf::from(ANTIGRAVITY_APP_PATH);
-        if path.exists() {
+        if let Some(path) = resolve_macos_antigravity_custom_path(&path, false) {
             return Some(path);
         }
     }
@@ -1152,14 +1288,10 @@ pub fn detect_antigravity_exec_path() -> Option<std::path::PathBuf> {
 pub fn detect_antigravity_legacy_exec_path() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     {
-        for candidate in [
-            ANTIGRAVITY_LEGACY_APP_PATH,
-            "/Applications/Antigravity.app/Contents/MacOS/Electron",
-        ] {
-            let path = std::path::PathBuf::from(candidate);
-            if path.exists() {
-                return Some(path);
-            }
+        if let Some(path) =
+            resolve_macos_antigravity_custom_path(Path::new(ANTIGRAVITY_LEGACY_APP_PATH), true)
+        {
+            return Some(path);
         }
     }
 
@@ -2732,6 +2864,14 @@ pub(crate) fn detect_preview_desktop_path(app: &str) -> Option<std::path::PathBu
 
 pub(crate) fn inspect_preview_desktop_path(app: &str) -> Option<DesktopLaunchPath> {
     let current = config::get_user_config();
+    inspect_preview_desktop_path_with_detection(app, &current, || detect_preview_desktop_path(app))
+}
+
+fn inspect_preview_desktop_path_with_detection(
+    app: &str,
+    current: &config::UserConfig,
+    detect: impl FnOnce() -> Option<PathBuf>,
+) -> Option<DesktopLaunchPath> {
     let configured_path = normalize_custom_path(Some(match app {
         "antigravity" | "antigravity_ide" => &current.antigravity_app_path,
         "antigravity_legacy" => &current.antigravity_legacy_app_path,
@@ -2745,12 +2885,142 @@ pub(crate) fn inspect_preview_desktop_path(app: &str) -> Option<DesktopLaunchPat
         _ => resolve_antigravity_configured_path(path, app == "antigravity_legacy"),
     });
     let uses_configured_path = configured_executable.is_some();
-    let resolved_path = configured_executable.or_else(|| detect_preview_desktop_path(app));
+    let resolved_path = configured_executable.or_else(detect);
     Some(DesktopLaunchPath {
         configured_path,
         resolved_path,
         uses_configured_path,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn macos_ps_candidate_filters_by_uid_and_excludes_helpers() {
+    assert_eq!(
+        parse_macos_antigravity_ps_candidate(
+            " 502 10 /Users/other/Antigravity IDE.app/Contents/MacOS/Electron",
+            501
+        ),
+        None
+    );
+    assert_eq!(
+        parse_macos_antigravity_ps_candidate(
+            " 501 11 /Applications/Antigravity Tools.app/Contents/MacOS/Antigravity Tools",
+            501
+        ),
+        None
+    );
+    assert_eq!(
+        parse_macos_antigravity_ps_candidate(
+            " 501 14 /Applications/Antigravity Preview.app/Contents/MacOS/Electron",
+            501
+        ),
+        None
+    );
+    assert_eq!(
+        parse_macos_antigravity_ps_candidate(
+            " 501 12 /Users/me/Work Antigravity IDE.app/Contents/MacOS/Antigravity App --type=renderer",
+            501
+        ),
+        None
+    );
+    assert_eq!(
+        parse_macos_antigravity_ps_candidate(
+            " 501 13 /Users/me/Work Antigravity IDE.app/Contents/MacOS/Antigravity App --proxy-bypass-list=localhost;gpu.example --reuse-window",
+            501
+        ),
+        Some((
+            13,
+            "/Users/me/Work Antigravity IDE.app/Contents/MacOS/Antigravity App --proxy-bypass-list=localhost;gpu.example --reuse-window"
+        ))
+    );
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn empty_antigravity_app_path_discovers_the_full_bundle_executable() {
+    let directory = tempfile::tempdir().unwrap();
+    let bundle = directory.path().join("Antigravity IDE.app");
+    let executable = bundle.join("Contents").join("MacOS").join("Antigravity App");
+    std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+    std::fs::write(&executable, "").unwrap();
+    std::fs::write(bundle.join("Contents").join("MacOS").join("Antigravity"), "").unwrap();
+    let mut metadata = plist::Dictionary::new();
+    metadata.insert("CFBundleExecutable".into(), "Antigravity App".into());
+    plist::Value::Dictionary(metadata)
+        .to_file_xml(bundle.join("Contents").join("Info.plist"))
+        .unwrap();
+
+    let config = config::UserConfig {
+        antigravity_app_path: String::new(),
+        ..Default::default()
+    };
+    let command = "/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity App --remote-debugging-port=9222";
+    let resolved = inspect_preview_desktop_path_with_detection("antigravity", &config, || {
+        macos_antigravity_running_executable(&executable, command, false)
+    })
+    .unwrap();
+    assert!(resolved.configured_path.is_none());
+    assert!(!resolved.uses_configured_path);
+    assert_eq!(resolved.resolved_path, Some(executable));
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn macos_ide_process_discovery_respects_uid_and_prefixed_bundle_id() {
+    let directory = tempfile::tempdir().unwrap();
+    let other_user_bundle = directory.path().join("Antigravity IDE.app");
+    let other_user_exe = other_user_bundle
+        .join("Contents")
+        .join("MacOS")
+        .join("Electron");
+    std::fs::create_dir_all(other_user_exe.parent().unwrap()).unwrap();
+    std::fs::write(&other_user_exe, "").unwrap();
+
+    let desktop_bundle = directory.path().join("Antigravity.app");
+    let desktop_exe = desktop_bundle
+        .join("Contents")
+        .join("MacOS")
+        .join("Antigravity");
+    std::fs::create_dir_all(desktop_exe.parent().unwrap()).unwrap();
+    std::fs::write(&desktop_exe, "").unwrap();
+    let mut desktop_meta = plist::Dictionary::new();
+    desktop_meta.insert("CFBundleIdentifier".into(), "com.google.antigravity".into());
+    desktop_meta.insert("CFBundleExecutable".into(), "Antigravity".into());
+    plist::Value::Dictionary(desktop_meta)
+        .to_file_xml(desktop_bundle.join("Contents").join("Info.plist"))
+        .unwrap();
+
+    let custom_ide_bundle = directory.path().join("Work Antigravity IDE.app");
+    let custom_ide_exe = custom_ide_bundle
+        .join("Contents")
+        .join("MacOS")
+        .join("Antigravity App");
+    std::fs::create_dir_all(custom_ide_exe.parent().unwrap()).unwrap();
+    std::fs::write(&custom_ide_exe, "").unwrap();
+    let mut ide_meta = plist::Dictionary::new();
+    ide_meta.insert(
+        "CFBundleIdentifier".into(),
+        "com.google.antigravity-ide".into(),
+    );
+    ide_meta.insert("CFBundleExecutable".into(), "Antigravity App".into());
+    plist::Value::Dictionary(ide_meta)
+        .to_file_xml(custom_ide_bundle.join("Contents").join("Info.plist"))
+        .unwrap();
+
+    let lines = concat!(
+        " 502 10 /Users/other/Antigravity IDE.app/Contents/MacOS/Electron\n",
+        " 501 11 /Applications/Antigravity.app/Contents/MacOS/Antigravity\n",
+        " 501 12 /Users/me/Work Antigravity IDE.app/Contents/MacOS/Antigravity App --type=renderer\n",
+        " 501 13 /Users/me/Work Antigravity IDE.app/Contents/MacOS/Antigravity App --reuse-window\n",
+    );
+    let resolved = find_macos_antigravity_process_exe_from_ps(lines, 501, false, |pid| match pid {
+        10 => Some(other_user_exe.to_string_lossy().into_owned()),
+        11 => Some(desktop_exe.to_string_lossy().into_owned()),
+        12 | 13 => Some(custom_ide_exe.to_string_lossy().into_owned()),
+        _ => None,
+    });
+    assert_eq!(resolved, Some(custom_ide_exe));
 }
 
 fn resolve_antigravity_configured_path(custom: &str, legacy: bool) -> Option<std::path::PathBuf> {
@@ -3525,6 +3795,35 @@ fn extract_user_data_dir_from_command_line(command_line: &str) -> Option<String>
     None
 }
 
+/// Antigravity-only Chromium `--user-data-dir` extractor matching Electron/Chromium
+/// switch semantics (stops at `--`, handles Windows `/user-data-dir`, `-user-data-dir`,
+/// case-insensitivity, takes the last effective value, and preserves POSIX trailing spaces).
+fn extract_antigravity_user_data_dir_from_command_line(command_line: &str) -> Option<String> {
+    let args = parse_extra_args(command_line);
+    let switches = chromium_switches(&args);
+    let mut matched: Option<String> = None;
+    let mut index = 0;
+    while index < switches.len() {
+        if let Some((name, inline)) = parse_chromium_switch(&switches[index]) {
+            if chromium_switch_eq(name, "user-data-dir") {
+                if let Some(val) = inline {
+                    if !val.trim().is_empty() {
+                        matched = Some(val.to_string());
+                    }
+                } else if let Some(next) = switches.get(index + 1) {
+                    if is_separate_antigravity_user_data_dir_value(next) && !next.trim().is_empty()
+                    {
+                        matched = Some(next.clone());
+                        index += 1;
+                    }
+                }
+            }
+        }
+        index += 1;
+    }
+    matched
+}
+
 #[cfg(target_os = "macos")]
 fn parse_env_value(raw: &str) -> Option<String> {
     let rest = raw.trim_start();
@@ -3653,7 +3952,7 @@ fn extract_env_value(command_line: &str, key: &str) -> Option<String> {
     parse_env_value(rest)
 }
 
-fn normalize_path_for_compare(raw: &str) -> String {
+pub(super) fn normalize_path_for_compare(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return String::new();
@@ -3777,6 +4076,48 @@ mod process_path_resolution_tests {
     }
 }
 
+fn is_antigravity_helper_command_line(cmdline: &str) -> bool {
+    let args = parse_extra_args(cmdline);
+    let helper_flags = [
+        "type",
+        "utility-sub-type",
+        "clientprocessid",
+        "node-ipc",
+        "crashpad-handler",
+        "ms-enable-electron-run-as-node",
+    ];
+    let mut seen_switch = false;
+    for arg in chromium_switches(&args) {
+        if let Some((name, _)) = parse_chromium_switch(arg) {
+            seen_switch = true;
+            if helper_flags
+                .iter()
+                .any(|flag| name.eq_ignore_ascii_case(flag))
+            {
+                return true;
+            }
+            continue;
+        }
+        let normalized = arg.replace('\\', "/").to_ascii_lowercase();
+        if normalized.contains("/resources/app/extensions/")
+            || normalized.contains(".app/contents/frameworks/")
+        {
+            return true;
+        }
+        if !seen_switch {
+            let basename = normalized.rsplit('/').next().unwrap_or("");
+            if basename == "crashpad_handler"
+                || basename == "crashpad_handler.exe"
+                || basename.ends_with("_crashpad_handler")
+                || basename.ends_with("_crashpad_handler.exe")
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn is_helper_command_line(cmdline_lower: &str) -> bool {
     cmdline_lower.contains("--type=")
         || cmdline_lower.contains("helper")
@@ -3796,6 +4137,9 @@ fn is_helper_command_line(cmdline_lower: &str) -> bool {
 #[cfg(any(target_os = "linux", test))]
 fn is_linux_chromium_helper_tokens(tokens: &[String]) -> bool {
     for token in tokens {
+        if token == "--" {
+            break;
+        }
         let token = token.to_ascii_lowercase();
         if token.starts_with("--type=")
             || token.starts_with("--utility-sub-type=")
@@ -3960,25 +4304,33 @@ fn is_linux_antigravity_process_candidate_from_tokens(
 
 #[cfg(any(target_os = "linux", test))]
 fn extract_user_data_dir_from_tokens(tokens: &[String]) -> Option<String> {
+    let end = tokens
+        .iter()
+        .position(|token| token == "--")
+        .unwrap_or(tokens.len());
+    let switches = &tokens[..end];
     let mut index = 0;
-    while index < tokens.len() {
-        let token = tokens[index].as_str();
-        if let Some(rest) = token.strip_prefix("--user-data-dir=") {
+    let mut last = None;
+    while index < switches.len() {
+        let token = switches[index].as_str();
+        if let Some(rest) = token
+            .strip_prefix("--user-data-dir=")
+            .or_else(|| token.strip_prefix("-user-data-dir="))
+        {
             if !rest.trim().is_empty() {
-                return Some(rest.to_string());
+                last = Some(rest.to_string());
             }
-        }
-        if token == "--user-data-dir" {
-            if let Some(value) = tokens.get(index + 1) {
-                if !value.trim().is_empty() {
-                    return Some(value.to_string());
+        } else if token == "--user-data-dir" || token == "-user-data-dir" {
+            if let Some(value) = switches.get(index + 1) {
+                if !value.trim().is_empty() && !value.starts_with('-') {
+                    last = Some(value.to_string());
+                    index += 1;
                 }
             }
-            return None;
         }
         index += 1;
     }
-    None
+    last
 }
 
 #[cfg(any(target_os = "linux", test))]
