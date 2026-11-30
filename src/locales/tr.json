@@ -684,7 +684,11 @@
         "timeoutRetry": "Yetkilendirme bağlantısını yenile",
         "waiting": "Yetkilendirme bekleniyor...",
         "manualCallbackLabel": "Geri çağrı URL'sini manuel gir",
-        "manualCallbackPlaceholder": "Tam geri çağrı URL'sini yapıştırın, örn: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "Tam geri çağrı URL'sini yapıştırın, örn: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "WeChat geliştirici hesabıyla giriş",
+        "devtoolsDesc": "Tıkladıktan sonra telefonunuzdaki WeChat'te oturum açmayı onaylayın; bu WeChat'e bağlı CodeBuddy hesabı hesap havuzuna eklenir.",
+        "method": "Yöntem {{n}}",
+        "currentMethod": "Geçerli yöntem: {{method}}"
       },
       "refreshAll": "Tümünü yenile",
       "refreshSuccess": "Yenilendi",

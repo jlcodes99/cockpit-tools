@@ -643,6 +643,8 @@ function normalizeQuotaAlertPlatform(platform: string | undefined): QuotaAlertPl
     case 'trae-solo-cn':
     case 'trae_solo_cn':
       return 'trae';
+    case 'workbuddy':
+      return 'workbuddy';
     case 'minimaxcode':
       return 'minimaxcode';
     case 'zed':
@@ -652,11 +654,17 @@ function normalizeQuotaAlertPlatform(platform: string | undefined): QuotaAlertPl
   }
 }
 
+function assertNeverQuotaAlertPlatform(platform: never): never {
+  throw new Error(`Unhandled quota alert platform: ${String(platform)}`);
+}
+
 function getQuotaAlertPlatformLabel(
   platform: QuotaAlertPlatform,
   t: (key: string, defaultValue: string) => string,
 ): string {
   switch (platform) {
+    case 'antigravity':
+      return t('nav.overview', 'Antigravity IDE');
     case 'codex':
       return t('nav.codex', 'Codex');
     case 'claude':
@@ -681,17 +689,21 @@ function getQuotaAlertPlatformLabel(
       return t('nav.qoderCn', 'Qoder CN');
     case 'trae':
       return t('nav.trae', 'Trae');
+    case 'workbuddy':
+      return 'WorkBuddy';
     case 'minimaxcode':
       return t('nav.minimaxcode', 'MiniMax Code');
     case 'zed':
       return t('nav.zed', 'Zed');
     default:
-      return t('nav.overview', 'Antigravity IDE');
+      return assertNeverQuotaAlertPlatform(platform);
   }
 }
 
 function getQuotaAlertTargetPage(platform: QuotaAlertPlatform): Page {
   switch (platform) {
+    case 'antigravity':
+      return 'overview';
     case 'codex':
       return 'codex';
     case 'claude':
@@ -723,7 +735,7 @@ function getQuotaAlertTargetPage(platform: QuotaAlertPlatform): Page {
     case 'zed':
       return 'zed';
     default:
-      return 'overview';
+      return assertNeverQuotaAlertPlatform(platform);
   }
 }
 
@@ -731,6 +743,8 @@ function getQuotaAlertQuickSettingsType(
   platform: QuotaAlertPlatform,
 ): QuickSettingsType {
   switch (platform) {
+    case 'antigravity':
+      return 'antigravity';
     case 'codex':
       return 'codex';
     case 'claude':
@@ -762,7 +776,7 @@ function getQuotaAlertQuickSettingsType(
     case 'zed':
       return 'zed';
     default:
-      return 'antigravity';
+      return assertNeverQuotaAlertPlatform(platform);
   }
 }
 
@@ -2212,10 +2226,9 @@ function MainApp() {
   }, []);
 
   const openQuickSettingsForPlatform = useCallback((platform: QuotaAlertPlatform) => {
-    const targetPage = getQuotaAlertTargetPage(platform);
     const targetType = getQuotaAlertQuickSettingsType(platform);
     closeModal();
-    setPage(targetPage);
+    setPage(getQuotaAlertTargetPage(platform));
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         window.dispatchEvent(new CustomEvent('quick-settings:open', { detail: { type: targetType } }));

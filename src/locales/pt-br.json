@@ -689,7 +689,11 @@
         "timeoutRetry": "Atualizar link de autorização",
         "waiting": "Aguardando autorização...",
         "manualCallbackLabel": "Inserir URL de callback manualmente",
-        "manualCallbackPlaceholder": "Cole a URL de callback completa, por exemplo: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "Cole a URL de callback completa, por exemplo: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "Entrar com conta de desenvolvedor WeChat",
+        "devtoolsDesc": "Após clicar, confirme o login no WeChat no celular para adicionar a conta CodeBuddy vinculada a esse WeChat ao pool de contas.",
+        "method": "Método {{n}}",
+        "currentMethod": "Método atual: {{method}}"
       },
       "refreshAll": "Atualizar tudo",
       "refreshSuccess": "Atualizado",

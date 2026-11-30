@@ -696,7 +696,11 @@
         "timeoutRetry": "刷新授权链接",
         "waiting": "等待授权完成...",
         "manualCallbackLabel": "手动输入回调地址",
-        "manualCallbackPlaceholder": "粘贴完整回调地址，例如：http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "粘贴完整回调地址，例如：http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "微信开发者账号授权登录",
+        "devtoolsDesc": "点击后在手机微信中确认登录微信开发者工具，即可把该微信对应的 CodeBuddy 账号添加到账号池。",
+        "method": "方式 {{n}}",
+        "currentMethod": "当前方式：{{method}}"
       },
       "refreshAll": "刷新全部",
       "refreshSuccess": "刷新成功",

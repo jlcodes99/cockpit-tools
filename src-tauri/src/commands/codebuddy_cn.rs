@@ -2,9 +2,59 @@ use std::time::Instant;
 
 use tauri::{AppHandle, Emitter};
 
-use crate::models::codebuddy::{CodebuddyAccount, CodebuddyOAuthStartResponse};
+use crate::models::codebuddy::{
+    CodebuddyAccount, CodebuddyOAuthCompletePayload, CodebuddyOAuthStartResponse,
+};
+use crate::models::wxide::{WxideOAuthCompletePayload, WxideOAuthStartResponse};
 use crate::modules::codebuddy_cn_oauth;
-use crate::modules::{codebuddy_cn_account, logger};
+use crate::modules::{codebuddy_cn_account, logger, wxide_oauth};
+
+/// 把 WXIDE（微信开发者工具 CodeBuddy 匿名号）登录结果映射为 CodeBuddy CN 账号 payload。
+///
+/// 两个账号体系共用 copilot.tencent.com 下的同一 Keycloak realm，字段一一对应；
+/// 唯一差异是 CodeBuddy CN 账号多出签到字段，匿名号没有签到概念，按默认值补齐。
+pub fn codebuddy_payload_from_wxide(
+    payload: WxideOAuthCompletePayload,
+) -> CodebuddyOAuthCompletePayload {
+    CodebuddyOAuthCompletePayload {
+        email: payload.email,
+        uid: payload.uid,
+        nickname: payload.nickname,
+        enterprise_id: payload.enterprise_id,
+        enterprise_name: payload.enterprise_name,
+        access_token: payload.access_token,
+        refresh_token: payload.refresh_token,
+        token_type: payload.token_type,
+        expires_at: payload.expires_at,
+        domain: payload.domain,
+        plan_type: payload.plan_type,
+        dosage_notify_code: payload.dosage_notify_code,
+        dosage_notify_zh: payload.dosage_notify_zh,
+        dosage_notify_en: payload.dosage_notify_en,
+        payment_type: payload.payment_type,
+        quota_raw: payload.quota_raw,
+        auth_raw: payload.auth_raw,
+        profile_raw: payload.profile_raw,
+        usage_raw: payload.usage_raw,
+        status: Some(payload.status.unwrap_or_else(|| "normal".to_string())),
+        status_reason: payload.status_reason,
+        last_checkin_time: None,
+        checkin_streak: 0,
+        checkin_rewards: None,
+    }
+}
+
+fn codebuddy_start_response_from_wxide(
+    start: WxideOAuthStartResponse,
+) -> CodebuddyOAuthStartResponse {
+    CodebuddyOAuthStartResponse {
+        login_id: start.login_id,
+        verification_uri: start.verification_uri,
+        verification_uri_complete: start.verification_uri_complete,
+        expires_in: start.expires_in,
+        interval_seconds: start.interval_seconds,
+    }
+}
 
 async fn refresh_codebuddy_cn_account_after_login(account: CodebuddyAccount) -> CodebuddyAccount {
     let account_id = account.id.clone();
@@ -250,6 +300,70 @@ pub fn codebuddy_cn_oauth_login_cancel(login_id: Option<String>) -> Result<(), S
 }
 
 #[tauri::command]
+pub async fn codebuddy_cn_wxide_login_start() -> Result<CodebuddyOAuthStartResponse, String> {
+    logger::log_info("CodeBuddy CN WXIDE OAuth start 命令触发");
+    let start = codebuddy_start_response_from_wxide(wxide_oauth::start_login().await?);
+    // 二维码 URL 内含 uuid，日志只记录 login_id。
+    logger::log_info(&format!(
+        "CodeBuddy CN WXIDE OAuth start 成功: login_id={}",
+        start.login_id
+    ));
+    Ok(start)
+}
+
+#[tauri::command]
+pub async fn codebuddy_cn_wxide_login_complete(
+    app: AppHandle,
+    login_id: String,
+) -> Result<CodebuddyAccount, String> {
+    logger::log_info(&format!(
+        "CodeBuddy CN WXIDE OAuth complete 命令触发: login_id={}",
+        login_id
+    ));
+
+    let result: Result<CodebuddyAccount, String> = async {
+        let wxide_payload = wxide_oauth::complete_login(&login_id).await?;
+        let payload = codebuddy_payload_from_wxide(wxide_payload);
+        let mut account = codebuddy_cn_account::upsert_account(payload)?;
+        account = refresh_codebuddy_cn_account_after_login(account).await;
+        Ok(account)
+    }
+    .await;
+
+    // 无论换取成功与否都清理 WXIDE pending 登录态，避免残留二维码状态。
+    if let Err(err) = wxide_oauth::cancel_login(Some(&login_id)) {
+        logger::log_warn(&format!(
+            "[CodeBuddy CN WXIDE OAuth] 清理待处理登录状态失败: login_id={}, error={}",
+            login_id, err
+        ));
+    }
+
+    let account = result?;
+    if let Err(err) = codebuddy_cn_account::run_quota_alert_if_needed() {
+        logger::log_warn(&format!(
+            "[QuotaAlert][CodeBuddy CN] WXIDE 登录后预警检查失败: {}",
+            err
+        ));
+    }
+    let _ = crate::modules::tray::update_tray_menu(&app);
+
+    logger::log_info(&format!(
+        "CodeBuddy CN WXIDE OAuth complete 成功: account_id={}, email={}",
+        account.id, account.email
+    ));
+    Ok(account)
+}
+
+#[tauri::command]
+pub fn codebuddy_cn_wxide_login_cancel(login_id: Option<String>) -> Result<(), String> {
+    logger::log_info(&format!(
+        "CodeBuddy CN WXIDE OAuth cancel 命令触发: login_id={}",
+        login_id.as_deref().unwrap_or("<none>")
+    ));
+    wxide_oauth::cancel_login(login_id.as_deref())
+}
+
+#[tauri::command]
 pub async fn add_codebuddy_cn_account_with_token(
     app: AppHandle,
     access_token: String,
@@ -381,4 +495,83 @@ pub async fn sync_codebuddy_cn_to_workbuddy(app: AppHandle) -> Result<i32, Strin
     ));
 
     Ok(synced_count as i32)
+}
+
+#[cfg(test)]
+mod wxide_mapping_tests {
+    use super::codebuddy_payload_from_wxide;
+    use crate::models::wxide::WxideOAuthCompletePayload;
+    use serde_json::json;
+
+    // 全部使用占位值，不引入真实账号数据。
+    fn sample_payload(status: Option<String>) -> WxideOAuthCompletePayload {
+        WxideOAuthCompletePayload {
+            email: "wxide-mapping-test@example.invalid".to_string(),
+            uid: Some("test-uid".to_string()),
+            nickname: Some("test-nickname".to_string()),
+            enterprise_id: Some("test-enterprise-id".to_string()),
+            enterprise_name: Some("test-enterprise-name".to_string()),
+            access_token: "test-access-token".to_string(),
+            refresh_token: Some("test-refresh-token".to_string()),
+            token_type: Some("Bearer".to_string()),
+            expires_at: Some(1_700_000_000_000),
+            domain: Some("copilot.tencent.com".to_string()),
+            plan_type: Some("enterprise".to_string()),
+            dosage_notify_code: Some("test-dosage-code".to_string()),
+            dosage_notify_zh: Some("test-dosage-zh".to_string()),
+            dosage_notify_en: Some("test-dosage-en".to_string()),
+            payment_type: Some("prepaid".to_string()),
+            quota_raw: Some(json!({ "quota": 1 })),
+            auth_raw: Some(json!({ "auth": 2 })),
+            profile_raw: Some(json!({ "profile": 3 })),
+            usage_raw: Some(json!({ "usage": 4 })),
+            status,
+            status_reason: Some("test-status-reason".to_string()),
+        }
+    }
+
+    #[test]
+    fn maps_every_wxide_field_to_codebuddy_payload() {
+        let payload = codebuddy_payload_from_wxide(sample_payload(Some("normal".to_string())));
+
+        assert_eq!(payload.email, "wxide-mapping-test@example.invalid");
+        assert_eq!(payload.uid.as_deref(), Some("test-uid"));
+        assert_eq!(payload.nickname.as_deref(), Some("test-nickname"));
+        assert_eq!(payload.enterprise_id.as_deref(), Some("test-enterprise-id"));
+        assert_eq!(
+            payload.enterprise_name.as_deref(),
+            Some("test-enterprise-name")
+        );
+        assert_eq!(payload.access_token, "test-access-token");
+        assert_eq!(payload.refresh_token.as_deref(), Some("test-refresh-token"));
+        assert_eq!(payload.token_type.as_deref(), Some("Bearer"));
+        assert_eq!(payload.expires_at, Some(1_700_000_000_000));
+        assert_eq!(payload.domain.as_deref(), Some("copilot.tencent.com"));
+        assert_eq!(payload.plan_type.as_deref(), Some("enterprise"));
+        assert_eq!(
+            payload.dosage_notify_code.as_deref(),
+            Some("test-dosage-code")
+        );
+        assert_eq!(payload.dosage_notify_zh.as_deref(), Some("test-dosage-zh"));
+        assert_eq!(payload.dosage_notify_en.as_deref(), Some("test-dosage-en"));
+        assert_eq!(payload.payment_type.as_deref(), Some("prepaid"));
+        assert_eq!(payload.quota_raw, Some(json!({ "quota": 1 })));
+        assert_eq!(payload.auth_raw, Some(json!({ "auth": 2 })));
+        assert_eq!(payload.profile_raw, Some(json!({ "profile": 3 })));
+        assert_eq!(payload.usage_raw, Some(json!({ "usage": 4 })));
+        assert_eq!(payload.status.as_deref(), Some("normal"));
+        assert_eq!(payload.status_reason.as_deref(), Some("test-status-reason"));
+
+        // 匿名号没有签到概念，映射时按默认值补齐。
+        assert!(payload.last_checkin_time.is_none());
+        assert_eq!(payload.checkin_streak, 0);
+        assert!(payload.checkin_rewards.is_none());
+    }
+
+    #[test]
+    fn status_none_falls_back_to_normal() {
+        let payload = codebuddy_payload_from_wxide(sample_payload(None));
+        assert_eq!(payload.status.as_deref(), Some("normal"));
+        assert_eq!(payload.status_reason.as_deref(), Some("test-status-reason"));
+    }
 }

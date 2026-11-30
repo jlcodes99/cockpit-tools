@@ -689,7 +689,11 @@
         "timeoutRetry": "認可リンクを更新",
         "waiting": "認可待ち...",
         "manualCallbackLabel": "手動でコールバックURLを入力",
-        "manualCallbackPlaceholder": "完全なコールバックURLを貼り付けてください。例: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "完全なコールバックURLを貼り付けてください。例: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "WeChat 開発者アカウントでログイン",
+        "devtoolsDesc": "クリック後、スマートフォンの WeChat でログインを確認すると、その WeChat に対応する CodeBuddy アカウントがアカウントプールに追加されます。",
+        "method": "方法 {{n}}",
+        "currentMethod": "現在の方法：{{method}}"
       },
       "refreshAll": "すべて更新",
       "refreshSuccess": "更新しました",

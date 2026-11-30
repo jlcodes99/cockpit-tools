@@ -102,7 +102,6 @@ import { CursorIcon } from '../components/icons/CursorIcon';
 import { ClaudeIcon } from '../components/icons/ClaudeIcon';
 import { CodebuddyIcon } from '../components/icons/CodebuddyIcon';
 import { ZcodeIcon } from '../components/icons/ZcodeIcon';
-import { WorkbuddyIcon } from '../components/icons/WorkbuddyIcon';
 import { MinimaxCodeIcon } from '../components/icons/MinimaxCodeIcon';
 import { isAccountPlatform, isPlatformAvailable, PlatformId, PLATFORM_PAGE_MAP } from '../types/platform';
 import { getPlatformLabel, renderPlatformIcon } from '../utils/platformMeta';
@@ -291,6 +290,8 @@ interface DashboardCardCollapseState {
   workbuddy_ai: boolean;
   minimaxcode: boolean;
 }
+
+type WorkbuddySuiteDashboardPlatformId = 'workbuddy' | 'workbuddy_ai';
 
 type DashboardEntryId = PlatformLayoutEntryId | ApiRelayLayoutEntryId;
 
@@ -1430,11 +1431,17 @@ export function DashboardPage({
     }
   };
 
-  const handleRefreshWorkbuddy = async (accountId: string, international = false) => {
+  const handleRefreshWorkbuddy = async (
+    accountId: string,
+    platformId: WorkbuddySuiteDashboardPlatformId = 'workbuddy',
+  ) => {
     if (refreshing.has(accountId)) return;
     setRefreshing((prev) => new Set(prev).add(accountId));
     try {
-      await (international ? useWorkbuddyAiAccountStore : useWorkbuddyAccountStore).getState().refreshToken(accountId);
+      const store = platformId === 'workbuddy_ai'
+        ? useWorkbuddyAiAccountStore
+        : useWorkbuddyAccountStore;
+      await store.getState().refreshToken(accountId);
     } catch (error) {
       console.error('Refresh failed:', error);
     } finally {
@@ -1556,7 +1563,7 @@ export function DashboardPage({
     }
   };
 
-  const handleRefreshWorkbuddyCard = async (platformId: 'workbuddy' | 'workbuddy_ai') => {
+  const handleRefreshWorkbuddyCard = async (platformId: WorkbuddySuiteDashboardPlatformId) => {
     if (cardRefreshing[platformId]) return;
     setCardRefreshing((prev) => ({ ...prev, [platformId]: true }));
     const international = platformId === 'workbuddy_ai';
@@ -1565,7 +1572,10 @@ export function DashboardPage({
     const idsToRefresh = Array.from(new Set([current?.id, recommended?.id].filter(Boolean))) as string[];
     try {
       for (const id of idsToRefresh) {
-        await (international ? useWorkbuddyAiAccountStore : useWorkbuddyAccountStore).getState().refreshToken(id);
+        const store = international
+          ? useWorkbuddyAiAccountStore
+          : useWorkbuddyAccountStore;
+        await store.getState().refreshToken(id);
       }
     } catch (error) {
       console.error('Card refresh failed:', error);
@@ -1687,11 +1697,16 @@ export function DashboardPage({
     }
   };
 
-  const handleSwitchWorkbuddy = async (accountId: string, international = false) => {
+  const handleSwitchWorkbuddy = async (
+    accountId: string,
+    platformId: WorkbuddySuiteDashboardPlatformId = 'workbuddy',
+  ) => {
     if (switching.has(accountId)) return;
     setSwitching((prev) => new Set(prev).add(accountId));
     try {
-      const switchAccount = international ? useWorkbuddyAiAccountStore.getState().switchAccount : switchWorkbuddyAccount;
+      const switchAccount = platformId === 'workbuddy_ai'
+        ? useWorkbuddyAiAccountStore.getState().switchAccount
+        : switchWorkbuddyAccount;
       await switchAccount(accountId);
     } catch (error) {
       console.error('Switch failed:', error);
@@ -2781,14 +2796,14 @@ export function DashboardPage({
     });
   };
 
-  const renderWorkbuddyAccountContent = (account: WorkbuddyAccount | null, platformId: 'workbuddy' | 'workbuddy_ai' = 'workbuddy') => {
+  const renderWorkbuddyAccountContent = (account: WorkbuddyAccount | null, platformId: WorkbuddySuiteDashboardPlatformId = 'workbuddy') => {
     if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
 
     const presentation = buildWorkbuddyAccountPresentation(account, t, false, platformId === 'workbuddy_ai');
     return renderUnifiedAccountCard({
       presentation,
-      onRefresh: () => handleRefreshWorkbuddy(account.id, platformId === 'workbuddy_ai'),
-      onSwitch: () => handleSwitchWorkbuddy(account.id, platformId === 'workbuddy_ai'),
+      onRefresh: () => handleRefreshWorkbuddy(account.id, platformId),
+      onSwitch: () => handleSwitchWorkbuddy(account.id, platformId),
       isRefreshing: refreshing.has(account.id),
       isSwitching: switching.has(account.id),
       onEditTags: () => setTagModalState({ accountId: account.id, platform: platformId, tags: account.tags || [] }),
@@ -3650,8 +3665,12 @@ export function DashboardPage({
 
     if (platformId === 'workbuddy' || platformId === 'workbuddy_ai') {
       const workbuddyCollapsed = dashboardCardCollapse[platformId];
-      const current = platformId === 'workbuddy_ai' ? workbuddyAiCurrent : workbuddyCurrent;
-      const recommended = platformId === 'workbuddy_ai' ? workbuddyAiRecommended : workbuddyRecommended;
+      const current = platformId === 'workbuddy_ai'
+        ? workbuddyAiCurrent
+        : workbuddyCurrent;
+      const recommended = platformId === 'workbuddy_ai'
+        ? workbuddyAiRecommended
+        : workbuddyRecommended;
       return (
         <div
           className={`main-card windsurf-card main-card-collapsible ${workbuddyCollapsed ? 'main-card-collapsed' : ''}`}
@@ -3659,7 +3678,7 @@ export function DashboardPage({
         >
           <div className="main-card-header">
             <div className="header-title">
-              <WorkbuddyIcon style={{ width: 18, height: 18 }} />
+              {renderPlatformIcon(platformId, 18)}
               <h3>{getPlatformLabel(platformId, t)}</h3>
             </div>
             <div className="header-action-group">

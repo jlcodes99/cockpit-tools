@@ -16,7 +16,8 @@ use crate::modules::{
     claude_account, codebuddy_account, codebuddy_cn_account, codebuddy_cn_oauth, codebuddy_oauth,
     codex_account, config, cursor_account, github_copilot_account, github_copilot_instance, import,
     kiro_account, kiro_oauth, logger, minimax_code_account, qoder_account, qoder_native,
-    trae_account, windsurf_account, windsurf_oauth, workbuddy_account, workbuddy_oauth, zed_account,
+    trae_account, windsurf_account, windsurf_oauth, workbuddy_account, workbuddy_oauth,
+    zed_account,
 };
 use serde::Serialize;
 

@@ -19,6 +19,7 @@ pub mod token;
 pub mod trae;
 pub mod windsurf;
 pub mod workbuddy;
+pub mod wxide;
 pub mod zcode;
 pub mod zed;
 

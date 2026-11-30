@@ -684,7 +684,11 @@
         "timeoutRetry": "Làm mới liên kết ủy quyền",
         "waiting": "Đang chờ ủy quyền...",
         "manualCallbackLabel": "Nhập URL callback thủ công",
-        "manualCallbackPlaceholder": "Dán đầy đủ URL callback, ví dụ: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "Dán đầy đủ URL callback, ví dụ: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "Đăng nhập bằng tài khoản nhà phát triển WeChat",
+        "devtoolsDesc": "Sau khi nhấp, xác nhận đăng nhập trong WeChat trên điện thoại để thêm tài khoản CodeBuddy tương ứng với WeChat đó vào kho tài khoản.",
+        "method": "Cách {{n}}",
+        "currentMethod": "Phương thức hiện tại: {{method}}"
       },
       "refreshAll": "Làm mới tất cả",
       "refreshSuccess": "Đã làm mới",

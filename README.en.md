@@ -217,6 +217,7 @@ Manage CodeBuddy instances with isolated profiles and lifecycle controls.
 ### 10. CodeBuddy CN Account Management
 
 - **Account Import**: supports OAuth, Token/JSON import, and local-client import
+- **WeChat DevTools authorization sign-in**: available when adding an account; scanning with WeChat puts the anonymous account directly into the CodeBuddy CN pool, reusing CN account switching, launch, CLI injection, and quota flows. See the [channel guide](docs/CODEBUDDY_CN_DEVTOOLS_LOGIN.md).
 - **Quota View**: shows plan and usage status, with a shortcut to open detailed quota information on the official web page
 - **Batch Operations**: supports tags and bulk actions
 - **Switch Injection**: supports writing local auth state back and launching CodeBuddy CN after account switch

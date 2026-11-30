@@ -689,7 +689,11 @@
         "timeoutRetry": "更新授權連結",
         "waiting": "等待授權中...",
         "manualCallbackLabel": "手動輸入回呼網址",
-        "manualCallbackPlaceholder": "貼上完整回呼網址，例如：http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "貼上完整回呼網址，例如：http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "微信開發者帳號授權登入",
+        "devtoolsDesc": "點擊後在手機微信中確認登入微信開發者工具，即可把該微信對應的 CodeBuddy 帳號新增到帳號池。",
+        "method": "方式 {{n}}",
+        "currentMethod": "目前方式：{{method}}"
       },
       "refreshAll": "全部刷新",
       "refreshSuccess": "重新整理成功",

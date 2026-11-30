@@ -44,6 +44,7 @@ import {
   ArrowRightLeft,
   CalendarCheck,
   ShieldCheck,
+  QrCode,
 } from "lucide-react";
 import { TagEditModal } from "../TagEditModal";
 import { ExportJsonModal } from "../ExportJsonModal";
@@ -136,6 +137,12 @@ export interface CodebuddySuiteAccountsPlatformConfig<
   oauthUrlInputPlaceholderDefault: string;
   oauthWaitingKey: string;
   oauthWaitingDefault: string;
+  /** 次级 OAuth 授权渠道按钮文案（页面配置了次级渠道时才展示） */
+  secondaryOauthLabelKey?: string;
+  secondaryOauthLabelDefault?: string;
+  /** 次级 OAuth 授权渠道的说明文案 */
+  secondaryOauthDescKey?: string;
+  secondaryOauthDescDefault?: string;
   oauthOpenButtonKey?: string;
   oauthOpenButtonDefault?: string;
   showOauthIncognitoOpenButton?: boolean;
@@ -356,6 +363,9 @@ export function CodebuddySuiteAccountsSharedView<
     oauthManualCallbackSubmitting,
     oauthManualCallbackError,
     oauthSupportsManualCallback,
+    hasSecondaryOauth,
+    activeOauthMethod,
+    startSecondaryOauth,
     handleSubmitOauthCallbackUrl,
     handleInjectToVSCode,
     handleOpenWebview,
@@ -1604,12 +1614,14 @@ export function CodebuddySuiteAccountsSharedView<
                         </strong>
                       </div>
                     )}
-                    <p className="section-desc">
-                      {t(
-                        platformConfig.oauthDescKey,
-                        platformConfig.oauthDescDefault,
-                      )}
-                    </p>
+                    {!hasSecondaryOauth && (
+                      <p className="section-desc">
+                        {t(
+                          platformConfig.oauthDescKey,
+                          platformConfig.oauthDescDefault,
+                        )}
+                      </p>
+                    )}
                     {oauthPrepareError ? (
                       <div className="add-status error">
                         <CircleAlert size={16} />
@@ -1623,6 +1635,21 @@ export function CodebuddySuiteAccountsSharedView<
                       </div>
                     ) : oauthUrl ? (
                       <div className="oauth-url-section">
+                        {activeOauthMethod && (
+                          <p className="oauth-hint">
+                            {t(
+                              "common.shared.oauth.currentMethod",
+                              "当前方式：{{method}}",
+                              {
+                                method: t(
+                                  "common.shared.oauth.method",
+                                  "方式 {{n}}",
+                                  { n: activeOauthMethod === "secondary" ? 2 : 1 },
+                                ),
+                              },
+                            )}
+                          </p>
+                        )}
                         <div className="oauth-url-box">
                           <input
                             type="text"
@@ -1679,6 +1706,9 @@ export function CodebuddySuiteAccountsSharedView<
                             }
                           >
                             <Globe size={16} />
+                            {hasSecondaryOauth
+                              ? `${t("common.shared.oauth.method", "方式 {{n}}", { n: 1 })} · `
+                              : ""}
                             {platformConfig.showOauthIncognitoOpenButton
                               ? t(
                                   "common.shared.oauth.normalWindow",
@@ -1710,6 +1740,41 @@ export function CodebuddySuiteAccountsSharedView<
                             </button>
                           )}
                         </div>
+                        {hasSecondaryOauth && (
+                          <p className="oauth-hint">
+                            {t(
+                              platformConfig.oauthDescKey,
+                              platformConfig.oauthDescDefault,
+                            )}
+                          </p>
+                        )}
+                        {hasSecondaryOauth &&
+                          platformConfig.secondaryOauthLabelKey && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-full"
+                                onClick={startSecondaryOauth}
+                              >
+                                <QrCode size={16} />
+                                {`${t("common.shared.oauth.method", "方式 {{n}}", { n: 2 })} · `}
+                                {t(
+                                  platformConfig.secondaryOauthLabelKey,
+                                  platformConfig.secondaryOauthLabelDefault ??
+                                    "微信扫码授权登录",
+                                )}
+                              </button>
+                              {platformConfig.secondaryOauthDescKey && (
+                                <p className="oauth-hint">
+                                  {t(
+                                    platformConfig.secondaryOauthDescKey,
+                                    platformConfig.secondaryOauthDescDefault ??
+                                      "",
+                                  )}
+                                </p>
+                              )}
+                            </>
+                          )}
                         {oauthPolling && (
                           <div className="add-status loading">
                             <RefreshCw size={16} className="loading-spinner" />

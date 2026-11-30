@@ -283,6 +283,7 @@ pub(crate) mod workbuddy_auth_crypto;
 pub mod workbuddy_auto_checkin;
 pub mod workbuddy_instance;
 pub mod workbuddy_oauth;
+pub mod wxide_oauth;
 pub mod workbuddy_log_limits;
 pub mod workbuddy_model_probe;
 pub mod workbuddy_session_transfer;

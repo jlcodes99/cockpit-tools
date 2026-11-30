@@ -28,6 +28,13 @@ import { subscribeWorkbuddyProbeStatus } from '../utils/workbuddyProbeStatus';
 
 const CB_FLOW_NOTICE_COLLAPSED_KEY = 'agtools.codebuddycn.flow_notice_collapsed';
 
+// 第二授权渠道：微信开发者工具授权登录，授权成功后账号直接写入 CodeBuddy CN 账号池。
+const codebuddyCnWxideOauthService = {
+  startLogin: codebuddyCnService.startCodebuddyCnWxideOAuthLogin,
+  completeLogin: codebuddyCnService.completeCodebuddyCnWxideOAuthLogin,
+  cancelLogin: codebuddyCnService.cancelCodebuddyCnWxideOAuthLogin,
+};
+
 function compareQuotaItems(a: CodebuddyOfficialQuotaResource, b: CodebuddyOfficialQuotaResource): number {
   const aAvailable = !!a.unlimited || a.remain > 0;
   const bAvailable = !!b.unlimited || b.remain > 0;
@@ -74,6 +81,10 @@ const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyA
   oauthUrlInputPlaceholderDefault: '可手动输入授权地址',
   oauthWaitingKey: 'codebuddy.oauthWaiting',
   oauthWaitingDefault: '等待授权完成...',
+  secondaryOauthLabelKey: 'common.shared.oauth.devtoolsLogin',
+  secondaryOauthLabelDefault: '微信开发者工具授权登录',
+  secondaryOauthDescKey: 'common.shared.oauth.devtoolsDesc',
+  secondaryOauthDescDefault: '点击后在手机微信中确认登录微信开发者工具，即可把该微信对应的 CodeBuddy 账号添加到账号池。',
   tokenDescKey: 'codebuddyCn.tokenDesc',
   tokenDescDefault: '粘贴 CodeBuddy CN 的 access token：',
   importLocalDescKey: 'codebuddyCn.import.localDesc',
@@ -142,6 +153,7 @@ export function CodebuddyCnAccountsPage() {
       completeLogin: codebuddyCnService.completeCodebuddyCnOAuthLogin,
       cancelLogin: codebuddyCnService.cancelCodebuddyCnOAuthLogin,
     },
+    secondaryOauth: codebuddyCnWxideOauthService,
     dataService: {
       importFromJson: codebuddyCnService.importCodebuddyCnFromJson,
       importFromLocal: codebuddyCnService.importCodebuddyCnFromLocal,

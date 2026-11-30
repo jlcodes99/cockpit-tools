@@ -684,7 +684,11 @@
         "timeoutRetry": "تحديث رابط التفويض",
         "waiting": "بانتظار التفويض...",
         "manualCallbackLabel": "إدخال رابط رد النداء يدويًا",
-        "manualCallbackPlaceholder": "الصق رابط رد النداء الكامل، مثل: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "الصق رابط رد النداء الكامل، مثل: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "تسجيل الدخول بحساب مطوّر WeChat",
+        "devtoolsDesc": "بعد النقر، أكّد تسجيل الدخول في WeChat على هاتفك لإضافة حساب CodeBuddy المرتبط بهذا WeChat إلى مجموعة الحسابات.",
+        "method": "الطريقة {{n}}",
+        "currentMethod": "الطريقة الحالية: {{method}}"
       },
       "refreshAll": "تحديث الكل",
       "refreshSuccess": "تم التحديث",

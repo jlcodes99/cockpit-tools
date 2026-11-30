@@ -3079,6 +3079,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                 </div>
               </PlatformSettingsSection>
 
+
               <PlatformSettingsSection platformId="workbuddy_ai" order={platformSettingsOrder.workbuddy_ai}>
                 <div className="group-title">{t('settings.general.workbuddyAiSettingsTitle')}</div>
                 <div className="settings-group">

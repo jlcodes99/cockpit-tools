@@ -684,7 +684,11 @@
         "timeoutRetry": "Obnovit autorizační odkaz",
         "waiting": "Čekání na autorizaci...",
         "manualCallbackLabel": "Ručně zadat callback URL",
-        "manualCallbackPlaceholder": "Vložte celý callback URL, např.: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "Vložte celý callback URL, např.: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "Přihlášení účtem vývojáře WeChat",
+        "devtoolsDesc": "Po kliknutí potvrďte přihlášení ve WeChat v telefonu a přidejte účet CodeBuddy spojený s tímto WeChat do fondu účtů.",
+        "method": "Způsob {{n}}",
+        "currentMethod": "Aktuální metoda: {{method}}"
       },
       "refreshAll": "Obnovit vše",
       "refreshSuccess": "Obnoveno",
