@@ -631,18 +631,20 @@ fn gateway_selection(
     workspace: &T3CodeProviderWorkspaceView,
     instance_id: &str,
 ) -> Option<GatewaySelection> {
-    let instance = workspace
-        .provider_instances
-        .iter()
-        .find(|instance| instance.instance_id == instance_id && instance.bound_is_api_service)?;
-    let home = instance
-        .home_path
-        .as_deref()
-        .or(instance.shadow_home_path.as_deref())?;
+    let instance = workspace.provider_instances.iter().find(|instance| {
+        instance.instance_id == instance_id
+            && instance.driver == t3code_provider_bindings::DRIVER_CODEX
+            && instance.bound_is_api_service
+    })?;
+    let account_id = instance.bound_account_id.clone()?;
+    let home = t3code_provider_bindings::effective_codex_home(
+        instance.home_path.as_deref(),
+        instance.shadow_home_path.as_deref(),
+    );
     Some(GatewaySelection {
         instance_id: instance_id.to_owned(),
-        home: PathBuf::from(home),
-        account_id: instance.bound_account_id.clone()?,
+        home,
+        account_id,
     })
 }
 
@@ -1258,6 +1260,81 @@ async fn wait_for_next_iteration(wakeup: &Notify) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gateway_workspace(home: Option<&str>, shadow: Option<&str>) -> T3CodeProviderWorkspaceView {
+        serde_json::from_value(json!({
+            "t3InstanceId": "__default__", "stateDir": "/unused", "t3Running": true,
+            "injectionConnected": true,
+            "providerInstances": [{
+                "instanceId": "codex", "driver": "codex", "displayName": "Codex",
+                "enabled": true, "isBuiltinDefault": true,
+                "homePath": home, "shadowHomePath": shadow,
+                "boundAccountId": "__api_service__", "boundIsApiService": true,
+                "windows": []
+            }],
+            "codexAccounts": [], "antigravityAccounts": [], "claudeAccounts": []
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn gateway_selection_inherits_the_default_codex_home() {
+        let _guard = crate::modules::test_support::env_lock()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        struct Restore(Option<std::ffi::OsString>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                match &self.0 {
+                    Some(value) => std::env::set_var("CODEX_HOME", value),
+                    None => std::env::remove_var("CODEX_HOME"),
+                }
+            }
+        }
+        let _restore = Restore(std::env::var_os("CODEX_HOME"));
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("default-codex-home");
+        std::env::set_var("CODEX_HOME", format!(" \"{}\" ", home.display()));
+        for workspace in [
+            gateway_workspace(None, None),
+            gateway_workspace(Some("  "), Some("")),
+        ] {
+            assert_eq!(
+                gateway_selection(&workspace, "codex"),
+                Some(GatewaySelection {
+                    instance_id: "codex".into(),
+                    home: home.clone(),
+                    account_id: "__api_service__".into(),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn gateway_selection_preserves_explicit_profile_precedence() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("isolated-home");
+        let shadow = root.path().join("shadow-home");
+        let padded_home = format!("  {}  ", home.display());
+        let workspace = gateway_workspace(Some(&padded_home), shadow.to_str());
+        assert_eq!(gateway_selection(&workspace, "codex").unwrap().home, home);
+        let workspace = gateway_workspace(Some("  "), shadow.to_str());
+        assert_eq!(gateway_selection(&workspace, "codex").unwrap().home, shadow);
+    }
+
+    #[test]
+    fn gateway_selection_requires_the_selected_codex_api_service_binding() {
+        let mut workspace = gateway_workspace(None, None);
+        assert!(gateway_selection(&workspace, "other-instance").is_none());
+        workspace.provider_instances[0].bound_is_api_service = false;
+        assert!(gateway_selection(&workspace, "codex").is_none());
+        workspace.provider_instances[0].bound_is_api_service = true;
+        workspace.provider_instances[0].driver = "antigravity".into();
+        assert!(gateway_selection(&workspace, "codex").is_none());
+        workspace.provider_instances[0].driver = "codex".into();
+        workspace.provider_instances[0].bound_account_id = None;
+        assert!(gateway_selection(&workspace, "codex").is_none());
+    }
 
     #[test]
     fn normalizes_composer_locales() {

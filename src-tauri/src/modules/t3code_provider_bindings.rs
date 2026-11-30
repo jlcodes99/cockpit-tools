@@ -165,6 +165,21 @@ fn normalize_loopback_origin(raw: &str) -> Option<String> {
     Some(format!("{scheme}://{normalized_host}:{port}"))
 }
 
+/// Keep binding detection and quota collection on the same Codex profile, including
+/// providers that inherit the default home instead of configuring an explicit one.
+pub(super) fn effective_codex_home(
+    home_path: Option<&str>,
+    shadow_home_path: Option<&str>,
+) -> PathBuf {
+    home_path
+        .into_iter()
+        .chain(shadow_home_path)
+        .map(str::trim)
+        .find(|path| !path.is_empty())
+        .map(expand_tilde_path)
+        .unwrap_or_else(codex_account::get_codex_home)
+}
+
 fn parse_provider_cache_value(
     value: &Value,
     instance_id: &str,
@@ -225,21 +240,14 @@ fn parse_provider_cache_value(
     };
 
     let matches_gateway = if driver == DRIVER_CODEX {
-        let dir = config_obj
-            .and_then(|c| c.get("homePath").or_else(|| c.get("shadowHomePath")))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|p| {
-                if let Some(rel) = p.strip_prefix("~/") {
-                    dirs::home_dir()
-                        .map(|h| h.join(rel))
-                        .unwrap_or_else(|| PathBuf::from(p))
-                } else {
-                    PathBuf::from(p)
-                }
-            })
-            .unwrap_or_else(codex_account::get_codex_home);
+        let dir = effective_codex_home(
+            config_obj
+                .and_then(|c| c.get("homePath"))
+                .and_then(Value::as_str),
+            config_obj
+                .and_then(|c| c.get("shadowHomePath"))
+                .and_then(Value::as_str),
+        );
         let is_managed = fs::read_to_string(dir.join("config.toml"))
             .is_ok_and(|cfg| codex_local_access::is_cockpit_managed_local_access_config(&cfg));
         if is_managed {
@@ -945,9 +953,14 @@ fn detect_bound_account_from_disk(
             (account, Some(email.to_owned()))
         }
         DRIVER_CODEX => {
-            let dir = config_path("homePath")
-                .or_else(|| config_path("shadowHomePath"))
-                .unwrap_or_else(codex_account::get_codex_home);
+            let dir = effective_codex_home(
+                config_obj
+                    .and_then(|c| c.get("homePath"))
+                    .and_then(Value::as_str),
+                config_obj
+                    .and_then(|c| c.get("shadowHomePath"))
+                    .and_then(Value::as_str),
+            );
             detect_codex_binding(&dir, saved, candidates)
         }
         DRIVER_CLAUDE => {
@@ -3290,6 +3303,122 @@ pub(crate) fn parse_t3code_reset_ts(reset_time: Option<&str>) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effective_codex_home_preserves_explicit_paths_and_expands_tilde() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("isolated-home");
+        let shadow = root.path().join("shadow-home");
+        let padded_home = format!("  {}  ", home.display());
+        assert_eq!(
+            effective_codex_home(Some(&padded_home), shadow.to_str()),
+            home
+        );
+        assert_eq!(effective_codex_home(None, shadow.to_str()), shadow);
+        assert_eq!(effective_codex_home(Some("  "), shadow.to_str()), shadow);
+        let _guard = crate::modules::test_support::env_lock()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        assert_eq!(
+            effective_codex_home(Some("  ~/codex-profile  "), shadow.to_str()),
+            dirs::home_dir().unwrap().join("codex-profile")
+        );
+    }
+
+    #[test]
+    fn codex_binding_and_runtime_share_effective_home() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(
+            root.path().join("config.toml"),
+            "model_provider = 'codex_local_access'\n\
+             [model_providers.codex_local_access]\n\
+             base_url = 'http://localhost:58554/v1'\n\
+             experimental_bearer_token = 'agt_codex_synthetic_fixture'\n",
+        )
+        .unwrap();
+        let config = json!({"homePath": "  ", "shadowHomePath": root.path()});
+        let config = config.as_object();
+        let (accounts, _, _) = build_codex_bindable_accounts(Vec::new());
+        let (bound, _) = detect_bound_account_from_disk(
+            "codex",
+            DRIVER_CODEX,
+            None,
+            config,
+            &HashMap::new(),
+            &accounts,
+        );
+        assert!(bound.unwrap().is_api_service);
+        let snapshot = json!({
+            "driver": "codex", "status": "ready", "models": [],
+            "auth": {"endpoint": "http://127.0.0.1:58554", "type": "chatgpt"}
+        });
+        assert!(
+            parse_provider_cache_value(&snapshot, "codex", DRIVER_CODEX, config, "cache")
+                .unwrap()
+                .matches_gateway
+        );
+
+        // The implicit provider must use this same profile for binding and runtime matching.
+        let _guard = crate::modules::test_support::env_lock()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        struct Restore(Option<std::ffi::OsString>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                match &self.0 {
+                    Some(value) => std::env::set_var("CODEX_HOME", value),
+                    None => std::env::remove_var("CODEX_HOME"),
+                }
+            }
+        }
+        let _restore = Restore(std::env::var_os("CODEX_HOME"));
+        std::env::set_var("CODEX_HOME", root.path());
+        let (bound, _) = detect_bound_account_from_disk(
+            "codex",
+            DRIVER_CODEX,
+            None,
+            None,
+            &HashMap::new(),
+            &accounts,
+        );
+        assert!(bound.unwrap().is_api_service);
+        assert!(
+            parse_provider_cache_value(&snapshot, "codex", DRIVER_CODEX, None, "cache")
+                .unwrap()
+                .matches_gateway
+        );
+        let mut wrong_endpoint = snapshot.clone();
+        wrong_endpoint["auth"]["endpoint"] = json!("http://localhost:58555");
+        assert!(
+            !parse_provider_cache_value(&wrong_endpoint, "codex", DRIVER_CODEX, None, "cache")
+                .unwrap()
+                .matches_gateway
+        );
+
+        // An explicit isolated home remains authoritative even without a config file.
+        let config =
+            json!({"homePath": root.path().join("missing"), "shadowHomePath": root.path()});
+        let (bound, _) = detect_bound_account_from_disk(
+            "codex",
+            DRIVER_CODEX,
+            None,
+            config.as_object(),
+            &HashMap::new(),
+            &accounts,
+        );
+        assert!(bound.is_none());
+        assert!(
+            !parse_provider_cache_value(
+                &snapshot,
+                "codex",
+                DRIVER_CODEX,
+                config.as_object(),
+                "cache",
+            )
+            .unwrap()
+            .matches_gateway
+        );
+    }
 
     #[test]
     fn qoder_clone_has_no_connection_to_the_source_instances_profiles() {
