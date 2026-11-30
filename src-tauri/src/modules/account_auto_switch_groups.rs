@@ -227,6 +227,50 @@ mod tests {
     }
 
     #[test]
+    fn other_summary_windows_must_exceed_the_single_threshold() {
+        let windows = Some(AutoSwitchWindowThresholds {
+            five_hour: 30,
+            weekly: 5,
+        });
+        for (threshold, remaining, expected) in [(0, 0, false), (20, 20, false), (20, 21, true)] {
+            let next = account(
+                "next",
+                json!([
+                    {"displayName":"Daily group","buckets":[
+                        {"bucketId":"custom-daily","window":"daily",
+                         "remainingFraction":remaining as f64 / 100.0}
+                    ]}
+                ]),
+            );
+            let groups = AutoSwitchGroups::resolve(
+                AUTO_SWITCH_SCOPE_ANY_GROUP,
+                default_auto_switch_groups(),
+                &next,
+            );
+            assert_eq!(
+                can_be_auto_switch_candidate(
+                    &next, "current", threshold, &groups, false, 0, windows,
+                ),
+                expected,
+                "daily quota {remaining}%, threshold {threshold}%"
+            );
+            assert_eq!(
+                evaluate_auto_switch_trigger(
+                    &next,
+                    threshold,
+                    AUTO_SWITCH_SCOPE_ANY_GROUP,
+                    &groups,
+                    false,
+                    0,
+                    windows,
+                )
+                .is_some(),
+                !expected,
+            );
+        }
+    }
+
+    #[test]
     fn independent_and_new_google_groups_use_their_reported_windows() {
         let current = account(
             "current",

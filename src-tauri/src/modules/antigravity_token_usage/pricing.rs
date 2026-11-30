@@ -17,8 +17,15 @@ pub struct ModelPricingRate {
 /// Resolves reference API pricing rates (USD per 1M tokens) by canonical `model_id`.
 ///
 /// Rates follow official Google Gemini, Anthropic Claude, and OpenAI reference pricing:
-/// - Cache reads use the 10% discounted prompt-caching rate.
+/// - Cache-read discounts depend on the model.
 /// - Thinking tokens are billed at the model's output token rate (combined with `output_tokens`).
+///
+/// Hydrogen and Neon use Gemini Developer API Standard rates, checked 2026-11-30:
+/// <https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen>
+/// <https://ai.google.dev/gemini-api/docs/pricing#gemini-4-neon>
+/// Both support implicit caching only. If local usage reports disjoint cache-write
+/// tokens, this estimator prices them as regular input; this is not a separate
+/// published cache-creation fee.
 pub fn resolve_model_pricing(model_id: &str) -> ModelPricingRate {
     let lower = model_id.trim().to_ascii_lowercase();
 
@@ -59,13 +66,21 @@ pub fn resolve_model_pricing(model_id: &str) -> ModelPricingRate {
             cache_read_usd_per_million: 0.125,
             cache_write_usd_per_million: 1.25,
         }
-    } else if lower.contains("hydrogen") || lower.contains("neon") {
-        // Gemini 4 Hydrogen / Neon reference API rate
+    } else if lower.contains("hydrogen") {
+        // Gemini 4 Hydrogen Standard reference API rate
         ModelPricingRate {
-            input_usd_per_million: 0.50,
-            output_usd_per_million: 3.00,
-            cache_read_usd_per_million: 0.05,
-            cache_write_usd_per_million: 0.50,
+            input_usd_per_million: 1.50,
+            output_usd_per_million: 7.50,
+            cache_read_usd_per_million: 0.075,
+            cache_write_usd_per_million: 1.50,
+        }
+    } else if lower.contains("neon") {
+        // Gemini 4 Neon Standard reference API rate
+        ModelPricingRate {
+            input_usd_per_million: 3.00,
+            output_usd_per_million: 15.00,
+            cache_read_usd_per_million: 0.15,
+            cache_write_usd_per_million: 3.00,
         }
     } else if lower.starts_with("gpt-") {
         ModelPricingRate {
@@ -119,7 +134,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn calculates_cost_and_cache_savings_without_double_counting_thinking() {
+    fn calculates_hydrogen_cost_and_cache_savings_without_double_counting_thinking() {
         let exact = ExactTokenTotals {
             input_tokens: 100_000,
             output_tokens: 20_000,
@@ -128,12 +143,73 @@ mod tests {
             cache_write_tokens: 0,
             total_tokens: 530_000,
         };
-        let (cost, savings) = estimate_exact_cost_usd("gemini-4-hydrogen-xhigh", &exact);
-        // input: 0.1 * 0.50 = 0.05
-        // output + thinking: 0.03 * 3.00 = 0.09
-        // cache_read: 0.4 * 0.05 = 0.02
-        // total = 0.16, savings = 0.4 * 0.45 = 0.18
-        assert_eq!(cost, 0.16);
-        assert_eq!(savings, 0.18);
+        // input: 0.1 * 1.50 = 0.15
+        // output + thinking: 0.03 * 7.50 = 0.225
+        // cache_read: 0.4 * 0.075 = 0.03
+        // total = 0.405, savings = 0.4 * 1.425 = 0.57
+        for model_id in [
+            "gemini-4-hydrogen",
+            "gemini-4-hydrogen-low",
+            "gemini-4-hydrogen-medium",
+            "gemini-4-hydrogen-high",
+            "gemini-4-hydrogen-xhigh",
+            "gemini-4-hydrogen-extra-high",
+            "gemini-4-hydrogen-tiered-high",
+            "gemini-4-hydrogen-tiered-xhigh",
+            "  GEMINI-4-HYDROGEN-XHIGH  ",
+        ] {
+            assert_eq!(
+                estimate_exact_cost_usd(model_id, &exact),
+                (0.405, 0.57),
+                "{model_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn calculates_neon_cost_and_cache_savings_at_its_own_standard_rates() {
+        let exact = ExactTokenTotals {
+            input_tokens: 100_000,
+            output_tokens: 20_000,
+            thinking_tokens: 10_000,
+            cache_read_tokens: 400_000,
+            cache_write_tokens: 0,
+            total_tokens: 530_000,
+        };
+        // input: 0.1 * 3.00 = 0.30
+        // output + thinking: 0.03 * 15.00 = 0.45
+        // cache_read: 0.4 * 0.15 = 0.06
+        // total = 0.81, savings = 0.4 * 2.85 = 1.14
+        for model_id in [
+            "gemini-4-neon",
+            "gemini-4-neon-medium",
+            "gemini-4-neon-high",
+            "  GEMINI-4-NEON-HIGH  ",
+        ] {
+            assert_eq!(
+                estimate_exact_cost_usd(model_id, &exact),
+                (0.81, 1.14),
+                "{model_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn prices_disjoint_gemini4_cache_writes_as_uncached_input() {
+        let exact = ExactTokenTotals {
+            input_tokens: 100_000,
+            cache_write_tokens: 200_000,
+            total_tokens: 300_000,
+            ..ExactTokenTotals::default()
+        };
+        // These token categories are disjoint. Cache writes use the regular input
+        // rate without a separate creation surcharge or a cache-hit discount.
+        for (model_id, expected_cost) in [("gemini-4-hydrogen", 0.45), ("gemini-4-neon", 0.90)] {
+            assert_eq!(
+                estimate_exact_cost_usd(model_id, &exact),
+                (expected_cost, 0.0),
+                "{model_id}"
+            );
+        }
     }
 }

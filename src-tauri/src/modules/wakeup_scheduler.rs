@@ -1629,7 +1629,7 @@ async fn run_task_with_models(
                 Ok(resp) => {
                     successful_accounts.insert(account.id.clone());
                     // 唤醒成功，账号可正常发起请求，解除所有类型的禁用
-                    if let Ok(mut acc) = modules::load_account(&account.id) {
+                    let _ = modules::account::update_account_fields(&account.id, |acc| {
                         if acc.disabled {
                             modules::logger::log_info(&format!(
                                 "[WakeupScheduler] 唤醒成功，自动解除禁用状态: {}",
@@ -1637,9 +1637,9 @@ async fn run_task_with_models(
                             ));
                             acc.clear_disabled();
                             acc.quota_error = None;
-                            let _ = modules::save_account(&acc);
                         }
-                    }
+                        Ok(())
+                    });
                     (true, Some(resp.reply))
                 }
                 Err(err) => (false, Some(err.to_string())),

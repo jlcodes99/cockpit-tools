@@ -824,7 +824,8 @@ pub fn aggregate_dashboard(
 
             let c_total_turns = c_exact_turns + c_est_turns;
             item.turn_count = c_total_turns;
-            item.step_count = c_total_turns;
+            // Step counts remain whole-conversation metadata: turn groups do not
+            // retain the non-turn steps needed to derive a filtered step count.
             item.exact_turn_count = c_exact_turns;
             item.estimated_turn_count = c_est_turns;
             item.exact = c_exact;
@@ -1304,8 +1305,7 @@ mod tests {
     };
     use std::path::PathBuf;
 
-    #[test]
-    fn supports_month_and_7d_presets_accurately() {
+    fn sample_scan() -> ScanResult {
         let exact = ExactTokenTotals {
             input_tokens: 100,
             output_tokens: 50,
@@ -1378,7 +1378,7 @@ mod tests {
 
         let mut index_by_id = HashMap::new();
         index_by_id.insert("c1".to_string(), 0);
-        let scan = ScanResult {
+        ScanResult {
             scan: ScanMetadata {
                 data_dir: "/tmp".to_string(),
                 data_dir_exists: true,
@@ -1397,7 +1397,12 @@ mod tests {
             dynamic_enum_map: HashMap::new(),
             conversations: vec![conv],
             index_by_id,
-        };
+        }
+    }
+
+    #[test]
+    fn supports_month_and_7d_presets_accurately() {
+        let scan = sample_scan();
 
         let now = DateTime::parse_from_rfc3339("2026-11-15T12:00:00Z")
             .unwrap()
@@ -1426,5 +1431,78 @@ mod tests {
         );
         assert_eq!(seven_d_bundle.summary.kpi.exact.total_tokens, 0);
         assert_eq!(seven_d_bundle.summary.time_series.len(), 7);
+    }
+
+    #[test]
+    fn filtered_turns_preserve_whole_conversation_step_counts() {
+        let mut scan = sample_scan();
+        let conv = &mut scan.conversations[0];
+        let other_ts = parse_timestamp_ms("2026-11-15T10:00:00.000Z").unwrap();
+        let other_exact = ExactTokenTotals {
+            input_tokens: 100,
+            output_tokens: 25,
+            total_tokens: 125,
+            ..Default::default()
+        };
+        conv.turn_groups.push(ResolvedTurnGroup {
+            minute_slot: Some(other_ts.div_euclid(60_000)),
+            max_ts_ms: Some(other_ts),
+            model_id: "gemini-3-flash".to_string(),
+            model_display_name: "Gemini 3 Flash".to_string(),
+            api_provider: "Google Gemini".to_string(),
+            exact_turn_count: 1,
+            estimated_turn_count: 0,
+            exact: other_exact,
+            estimated: TurnEstimatedTotals::default(),
+        });
+        conv.model_breakdown.push(ConversationModelSlice {
+            model_id: "gemini-3-flash".to_string(),
+            model_display_name: "Gemini 3 Flash".to_string(),
+            api_provider: "Google Gemini".to_string(),
+            turn_count: 1,
+            exact: other_exact,
+            estimated_total_tokens: 0,
+            estimated_cost_usd: 0.0,
+            cache_savings_usd: 0.0,
+        });
+        conv.last_modified_ms = Some(other_ts);
+        conv.summary.last_modified_time = "2026-11-15T10:00:00.000Z".to_string();
+        conv.summary.step_count = 8;
+        conv.summary.turn_count = 2;
+        conv.summary.exact_turn_count = 2;
+        conv.summary.exact.add_assign(&other_exact);
+        conv.summary.models.push("gemini-3-flash".to_string());
+        conv.summary
+            .model_display_names
+            .push("Gemini 3 Flash".to_string());
+
+        let now = DateTime::parse_from_rfc3339("2026-11-15T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let queries = [
+            DashboardQueryRequest {
+                preset: Some("custom".to_string()),
+                from: Some("2026-11-02".to_string()),
+                to: Some("2026-11-02".to_string()),
+                tz_offset_minutes: Some(0),
+                ..Default::default()
+            },
+            DashboardQueryRequest {
+                preset: Some("all".to_string()),
+                model: Some("gemini-4-carbon-high".to_string()),
+                tz_offset_minutes: Some(0),
+                ..Default::default()
+            },
+        ];
+
+        for query in queries {
+            let bundle = aggregate_dashboard(&scan, Some(&query), now);
+            assert_eq!(bundle.filtered_conversations.len(), 1);
+            assert_eq!(bundle.filtered_conversations[0].turn_count, 1);
+            assert_eq!(bundle.filtered_conversations[0].exact.total_tokens, 375);
+            assert_eq!(bundle.filtered_conversations[0].step_count, 8);
+            assert_eq!(bundle.summary.kpi.total_turns, 1);
+            assert_eq!(bundle.summary.kpi.total_steps, 8);
+        }
     }
 }

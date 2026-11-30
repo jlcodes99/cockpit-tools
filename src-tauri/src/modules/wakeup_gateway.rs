@@ -2193,22 +2193,14 @@ async fn ensure_wakeup_account_token(
     ),
     String,
 > {
-    let mut account = crate::modules::account::load_account(account_id)?;
+    let account = crate::modules::account::load_account(account_id)?;
     let egress_proxy_url = crate::modules::antigravity_proxy::launch_url(&account.id).await?;
     let token = crate::modules::oauth::ensure_fresh_token_with_proxy(
         &account.token,
         egress_proxy_url.as_deref(),
     )
     .await?;
-    if token.access_token != account.token.access_token
-        || token.refresh_token != account.token.refresh_token
-        || token.expiry_timestamp != account.token.expiry_timestamp
-        || token.project_id != account.token.project_id
-        || token.is_gcp_tos != account.token.is_gcp_tos
-    {
-        account.token = token.clone();
-        let _ = crate::modules::account::save_account(&account);
-    }
+    let token = crate::modules::account::save_refreshed_account_token(&account, token)?.token;
     Ok((egress_proxy_url, token))
 }
 

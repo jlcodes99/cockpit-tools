@@ -825,7 +825,6 @@ pub async fn update_antigravity_account_egress_proxy(
     account_id: String,
     egress_proxy_url: Option<String>,
 ) -> Result<models::Account, String> {
-    let mut account = modules::account::load_account(&account_id)?;
     let trimmed = egress_proxy_url.as_deref().map(str::trim).unwrap_or("");
     let value = if trimmed.is_empty() {
         None
@@ -839,9 +838,10 @@ pub async fn update_antigravity_account_egress_proxy(
         }
         Some(trimmed.to_string())
     };
-    account.egress_proxy_url = value;
-    modules::account::save_account(&account)?;
-    Ok(account)
+    modules::account::update_account_fields(&account_id, |account| {
+        account.egress_proxy_url = value;
+        Ok(())
+    })
 }
 
 /// 从本地客户端同步当前账号状态

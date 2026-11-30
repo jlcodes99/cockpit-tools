@@ -163,7 +163,7 @@ fn record_result(item: &WakeupVerificationStateItem) -> Result<(), String> {
     }
     match item.status.as_str() {
         STATUS_SUCCESS => {
-            if let Ok(mut account) = modules::load_account(&item.account_id) {
+            modules::account::update_account_fields(&item.account_id, |account| {
                 if account.disabled {
                     modules::logger::log_info(&format!(
                         "[WakeupVerification] 验证成功，自动解除禁用状态: {}",
@@ -171,17 +171,17 @@ fn record_result(item: &WakeupVerificationStateItem) -> Result<(), String> {
                     ));
                     account.clear_disabled();
                     account.quota_error = None;
-                    modules::save_account(&account)?;
                 }
-            }
+                Ok(())
+            })?;
         }
         reason @ (STATUS_VERIFICATION_REQUIRED | STATUS_TOS_VIOLATION) => {
-            if let Ok(mut account) = modules::load_account(&item.account_id) {
+            modules::account::update_account_fields(&item.account_id, |account| {
                 account.disabled = true;
                 account.disabled_reason = Some(reason.to_string());
                 account.disabled_at = Some(chrono::Utc::now().timestamp());
-                modules::save_account(&account)?;
-            }
+                Ok(())
+            })?;
         }
         _ => {}
     }

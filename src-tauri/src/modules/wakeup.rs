@@ -708,7 +708,7 @@ async fn resolve_requested_model_for_official_ls(
         return Ok(json!({ "model": num }));
     }
 
-    let mut account = match modules::load_account(account_id) {
+    let account = match modules::load_account(account_id) {
         Ok(v) => v,
         Err(err) => {
             return Err(format!(
@@ -742,18 +742,7 @@ async fn resolve_requested_model_for_official_ls(
     )
     .await?
     {
-        Ok(v) => {
-            if v.access_token != account.token.access_token
-                || v.refresh_token != account.token.refresh_token
-                || v.expiry_timestamp != account.token.expiry_timestamp
-                || v.project_id != account.token.project_id
-                || v.is_gcp_tos != account.token.is_gcp_tos
-            {
-                account.token = v.clone();
-                let _ = modules::save_account(&account);
-            }
-            v
-        }
+        Ok(token) => modules::account::save_refreshed_account_token(&account, token)?.token,
         Err(err) => {
             return Err(format!(
                 "requestedModel 严格模式解析失败（刷新 token 失败）: account_id={}, err={}",
@@ -1725,7 +1714,7 @@ pub(crate) async fn trigger_wakeup_direct(
     max_output_tokens: u32,
     cancel_rx: Option<&watch::Receiver<bool>>,
 ) -> Result<WakeupResponse, String> {
-    let mut account = modules::load_account(account_id)?;
+    let account = modules::load_account(account_id)?;
     crate::modules::logger::log_info(&format!(
         "[Wakeup] 开始唤醒: email={}, model={}, max_tokens={}, prompt={}",
         account.email,
@@ -1756,22 +1745,16 @@ pub(crate) async fn trigger_wakeup_direct(
         ),
     )
     .await??;
-    if token.project_id.is_none() && project_id.is_some() {
+    if project_id.is_some() {
         token.project_id = project_id.clone();
     }
 
-    if token.access_token != account.token.access_token
-        || token.expiry_timestamp != account.token.expiry_timestamp
-        || token.project_id != account.token.project_id
-    {
-        account.token = token.clone();
-        let _ = modules::save_account(&account);
-    }
+    let token = modules::account::save_refreshed_account_token(&account, token)?.token;
 
     let client = crate::utils::http::create_client_with_proxy(25, egress_proxy_url.as_deref())?;
     let context = modules::quota::QuotaCloudCodeContext::from_token(&token);
     let body = build_request_body(
-        project_id.as_deref().or(context.preferred_project_id.as_deref()),
+        context.preferred_project_id.as_deref(),
         model,
         prompt,
         max_output_tokens,
@@ -2147,20 +2130,12 @@ pub async fn fetch_available_models() -> Result<Vec<AvailableModel>, String> {
             egress_proxy_url.as_deref(),
         )
         .await
+        .and_then(|token| {
+            modules::account::save_refreshed_account_token(&account, token)
+                .map(|latest| latest.token)
+        })
         {
-            Ok(value) => {
-                if value.access_token != account.token.access_token
-                    || value.refresh_token != account.token.refresh_token
-                    || value.expiry_timestamp != account.token.expiry_timestamp
-                    || value.project_id != account.token.project_id
-                    || value.is_gcp_tos != account.token.is_gcp_tos
-                {
-                    let mut updated = account.clone();
-                    updated.token = value.clone();
-                    let _ = modules::save_account(&updated);
-                }
-                value
-            }
+            Ok(token) => token,
             Err(err) => {
                 let message = format!("账号 {} 刷新 token 失败: {}", account.email, err);
                 crate::modules::logger::log_warn(&format!("[Wakeup] {}", message));

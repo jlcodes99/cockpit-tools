@@ -474,6 +474,63 @@ fn save_new_account(account: &Account) -> Result<(), String> {
     Ok(())
 }
 
+/// Reload and edit one account while holding the same lock as imports and quota saves.
+/// The callback must not call another account mutation that acquires this lock.
+pub(crate) fn update_account_fields(
+    account_id: &str,
+    update: impl FnOnce(&mut Account) -> Result<(), String>,
+) -> Result<Account, String> {
+    let _lock = lock_account_index()?;
+    let mut latest = load_account(account_id)?;
+    update(&mut latest)?;
+    save_account(&latest)?;
+    Ok(latest)
+}
+
+/// Merge an OAuth result into the latest record without saving the pre-request snapshot.
+/// A newer login/refresh wins; callers must use the returned account's token.
+pub(crate) fn save_refreshed_account_token(
+    queried: &Account,
+    token: TokenData,
+) -> Result<Account, String> {
+    let _lock = lock_account_index()?;
+    let mut latest = load_account(&queried.id)?;
+    if latest.created_at != queried.created_at
+        || latest.storage_generation != queried.storage_generation
+    {
+        return Err(QUOTA_REFRESH_ACCOUNT_REIMPORTED.to_string());
+    }
+    if !same_oauth_credentials(&latest.token, &queried.token) {
+        return Ok(latest);
+    }
+    let changed = !same_oauth_credentials(&token, &queried.token)
+        || token.expires_in != queried.token.expires_in
+        || token.granted_scopes != queried.token.granted_scopes
+        || token.project_id != queried.token.project_id
+        || token.is_gcp_tos != queried.token.is_gcp_tos;
+    if !changed {
+        return Ok(latest);
+    }
+
+    latest.token.access_token = token.access_token;
+    latest.token.refresh_token = token.refresh_token;
+    latest.token.expires_in = token.expires_in;
+    latest.token.expiry_timestamp = token.expiry_timestamp;
+    latest.token.oauth_client_key = token.oauth_client_key;
+    latest.token.id_token = token.id_token;
+    if latest.token.granted_scopes == queried.token.granted_scopes {
+        latest.token.granted_scopes = token.granted_scopes;
+    }
+    if latest.token.project_id == queried.token.project_id {
+        latest.token.project_id = token.project_id;
+    }
+    if latest.token.is_gcp_tos == queried.token.is_gcp_tos {
+        latest.token.is_gcp_tos = token.is_gcp_tos;
+    }
+    save_account(&latest)?;
+    Ok(latest)
+}
+
 fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
     let mut result: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -501,11 +558,11 @@ fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
 
 /// 更新账号标签
 pub fn update_account_tags(account_id: &str, tags: Vec<String>) -> Result<Account, String> {
-    let mut account = load_account(account_id)?;
     let normalized = normalize_tags(tags)?;
-    account.tags = normalized;
-    save_account(&account)?;
-    Ok(account)
+    update_account_fields(account_id, |account| {
+        account.tags = normalized;
+        Ok(())
+    })
 }
 
 fn normalize_optional_note_value(value: String) -> Option<String> {
@@ -551,10 +608,10 @@ impl AccountNoteUpdate {
 }
 
 pub fn update_account_note(account_id: &str, update: AccountNoteUpdate) -> Result<Account, String> {
-    let mut account = load_account(account_id)?;
-    update.apply_to(&mut account);
-    save_account(&account)?;
-    Ok(account)
+    update_account_fields(account_id, |account| {
+        update.apply_to(account);
+        Ok(())
+    })
 }
 
 pub fn update_account_notes(account_id: &str, notes: String) -> Result<Account, String> {
@@ -572,9 +629,22 @@ pub fn apply_account_note_after_oauth(
     account: &mut Account,
     update: AccountNoteUpdate,
 ) -> Result<(), String> {
-    update.apply_to(account);
-    save_account(account)
+    let latest = update_account_fields(&account.id, |latest| {
+        if latest.created_at != account.created_at
+            || latest.storage_generation != account.storage_generation
+        {
+            return Err(QUOTA_REFRESH_ACCOUNT_REIMPORTED.to_string());
+        }
+        update.apply_to(latest);
+        Ok(())
+    })?;
+    *account = latest;
+    Ok(())
 }
+
+#[cfg(test)]
+#[path = "account_mutation_regression_tests.rs"]
+mod account_mutation_regression_tests;
 
 /// 列出所有账号
 pub fn list_accounts() -> Result<Vec<Account>, String> {
@@ -1055,6 +1125,7 @@ fn save_account_quota(mut account: Account, mut quota: QuotaData) -> Result<(), 
                 merged_quota.subscription_tier = quota.subscription_tier.clone();
                 merged_quota.is_forbidden = quota.is_forbidden;
                 merged_quota.last_updated = quota.last_updated;
+                merged_quota.quota_data_stale = true;
                 merged_quota.quota_summary_stale = true;
                 merged_quota.quota_summary_updated_at =
                     existing_quota.quota_summary_updated_at.or_else(|| {
@@ -1378,10 +1449,12 @@ fn group_is_switch_ready(
     threshold: i32,
     windows: Option<AutoSwitchWindowThresholds>,
 ) -> bool {
+    // A candidate must be outside the trigger range to avoid switching back
+    // and forth between accounts that sit exactly at the configured threshold.
     let Some(windows) = windows else {
-        return group.percentage > 0 && group.percentage >= threshold;
+        return group.percentage > 0 && group.percentage > threshold;
     };
-    let ready = |value: Option<i32>, limit: i32| value.map_or(true, |p| p > 0 && p >= limit);
+    let ready = |value: Option<i32>, limit: i32| value.map_or(true, |p| p > 0 && p > limit);
     ready(group.five_hour, windows.five_hour)
         && ready(group.weekly, windows.weekly)
         && ready(group.other_window, threshold)
@@ -1802,6 +1875,10 @@ fn evaluate_auto_switch_trigger(
         });
     }
 
+    if quota.quota_data_stale {
+        return None;
+    }
+
     let group_quotas = monitored_groups.collect_quotas(account);
     let hit_groups: Vec<modules::antigravity_switch_history::AntigravityAutoSwitchHitGroup> =
         group_quotas
@@ -1867,7 +1944,7 @@ fn can_be_auto_switch_candidate(
         return false;
     };
 
-    if quota.is_forbidden || quota.models.is_empty() {
+    if quota.is_forbidden || quota.quota_data_stale || quota.models.is_empty() {
         return false;
     }
 
@@ -1886,7 +1963,7 @@ fn can_be_auto_switch_candidate(
         let Some(remaining) = available_ai_credits(account) else {
             return false;
         };
-        if remaining < credits_threshold as f64 {
+        if remaining <= credits_threshold as f64 {
             return false;
         }
     }
@@ -2372,6 +2449,306 @@ where
 
     // Cancellation must release single-flight ownership as well as success/error.
     run_auto_switch_if_needed_inner(current_account_id, switch).await
+}
+
+#[cfg(test)]
+mod auto_switch_regression_tests {
+    use super::*;
+
+    fn account(id: &str, models: &[(&str, i32)], credits: Option<&str>) -> Account {
+        let mut account = Account::new(
+            id.into(),
+            "fixture@example.test".into(),
+            TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
+        );
+        let mut quota = QuotaData::new();
+        for (name, percentage) in models {
+            quota.add_model((*name).into(), None, *percentage, String::new());
+        }
+        if let Some(amount) = credits {
+            quota.credits.push(crate::models::quota::CreditInfo {
+                credit_type: "AI_CREDITS".into(),
+                credit_amount: Some(amount.into()),
+                minimum_credit_amount_for_usage: None,
+            });
+        }
+        account.quota = Some(quota);
+        account
+    }
+
+    fn flash_groups() -> AutoSwitchGroups {
+        AutoSwitchGroups::Legacy(
+            default_auto_switch_groups()
+                .into_iter()
+                .filter(|group| group.id == "g3_flash")
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn accounts_at_the_same_model_threshold_cannot_switch_back_and_forth() {
+        let groups = flash_groups();
+        for threshold in [0, 20, 100] {
+            let first = account("first", &[("gemini-3-flash", threshold)], None);
+            let second = account("second", &[("gemini-3-flash", threshold)], None);
+            for (current, next) in [(&first, &second), (&second, &first)] {
+                assert!(evaluate_auto_switch_trigger(
+                    current,
+                    threshold,
+                    AUTO_SWITCH_SCOPE_SELECTED_GROUPS,
+                    &groups,
+                    false,
+                    0,
+                    None,
+                )
+                .is_some());
+                assert!(
+                    !can_be_auto_switch_candidate(
+                        next,
+                        &current.id,
+                        threshold,
+                        &groups,
+                        false,
+                        0,
+                        None,
+                    ),
+                    "an account at {threshold}% must not be selected at the same threshold"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn model_quota_above_the_threshold_remains_a_candidate() {
+        let groups = flash_groups();
+        for (threshold, remaining) in [(0, 1), (20, 21), (99, 100)] {
+            let next = account("next", &[("gemini-3-flash", remaining)], None);
+            assert!(can_be_auto_switch_candidate(
+                &next, "current", threshold, &groups, false, 0, None,
+            ));
+            assert!(evaluate_auto_switch_trigger(
+                &next,
+                threshold,
+                AUTO_SWITCH_SCOPE_SELECTED_GROUPS,
+                &groups,
+                false,
+                0,
+                None,
+            )
+            .is_none());
+        }
+    }
+
+    #[test]
+    fn split_window_candidates_must_exceed_each_window_and_model_threshold() {
+        let groups = flash_groups();
+        let windows = Some(AutoSwitchWindowThresholds {
+            five_hour: 30,
+            weekly: 5,
+        });
+        for (models, expected) in [
+            (vec![("gemini-5h", 30), ("gemini-weekly", 90)], false),
+            (vec![("gemini-5h", 90), ("gemini-weekly", 5)], false),
+            (vec![("gemini-3-flash", 20)], false),
+            (vec![("gemini-5h", 31), ("gemini-weekly", 6)], true),
+            (vec![("gemini-3-flash", 21)], true),
+        ] {
+            let next = account("next", &models, None);
+            assert_eq!(
+                can_be_auto_switch_candidate(&next, "current", 20, &groups, false, 0, windows),
+                expected,
+                "candidate quotas: {models:?}"
+            );
+            assert_eq!(
+                evaluate_auto_switch_trigger(
+                    &next,
+                    20,
+                    AUTO_SWITCH_SCOPE_SELECTED_GROUPS,
+                    &groups,
+                    false,
+                    0,
+                    windows,
+                )
+                .is_some(),
+                !expected,
+                "trigger quotas: {models:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn split_window_candidates_reject_exhausted_windows_at_zero_threshold() {
+        let groups = flash_groups();
+        let windows = Some(AutoSwitchWindowThresholds {
+            five_hour: 0,
+            weekly: 0,
+        });
+        for models in [
+            vec![("gemini-5h", 0), ("gemini-weekly", 90)],
+            vec![("gemini-5h", 90), ("gemini-weekly", 0)],
+            vec![("gemini-3-flash", 0)],
+        ] {
+            let next = account("next", &models, None);
+            assert!(!can_be_auto_switch_candidate(
+                &next, "current", 0, &groups, false, 0, windows,
+            ));
+            assert!(evaluate_auto_switch_trigger(
+                &next,
+                0,
+                AUTO_SWITCH_SCOPE_SELECTED_GROUPS,
+                &groups,
+                false,
+                0,
+                windows,
+            )
+            .is_some());
+        }
+    }
+
+    #[test]
+    fn credit_candidates_must_exceed_the_trigger_including_zero() {
+        let groups = flash_groups();
+        for (threshold, remaining, expected) in [
+            (0, "0", false),
+            (0, "0.01", true),
+            (10, "10", false),
+            (10, "10.01", true),
+        ] {
+            let next = account("next", &[("gemini-3-flash", 90)], Some(remaining));
+            assert_eq!(
+                can_be_auto_switch_candidate(&next, "current", 20, &groups, true, threshold, None),
+                expected,
+                "credits {remaining}, threshold {threshold}"
+            );
+            let trigger = evaluate_auto_switch_trigger(
+                &next,
+                20,
+                AUTO_SWITCH_SCOPE_SELECTED_GROUPS,
+                &groups,
+                true,
+                threshold,
+                None,
+            );
+            assert_eq!(trigger.is_some(), !expected);
+            if let Some(trigger) = trigger {
+                assert!(trigger.credits_triggered);
+                assert!(trigger.hit_groups.is_empty());
+            }
+            assert!(can_be_auto_switch_candidate(
+                &next, "current", 20, &groups, false, threshold, None,
+            ));
+        }
+    }
+
+    #[test]
+    fn empty_refresh_cannot_route_using_retained_models_or_credits() {
+        let _lock = crate::modules::test_support::env_lock()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        const KEY: &str = "COCKPIT_TOOLS_TEST_DATA_DIR";
+        struct Restore(Option<std::ffi::OsString>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                match &self.0 {
+                    Some(value) => std::env::set_var(KEY, value),
+                    None => std::env::remove_var(KEY),
+                }
+            }
+        }
+        let _restore = Restore(std::env::var_os(KEY));
+        std::env::set_var(KEY, dir.path());
+        let groups = flash_groups();
+        for (id, percentage, credits) in [
+            ("stale-high-quota-fixture", 80, "90"),
+            ("stale-low-quota-fixture", 0, "0"),
+        ] {
+            let previous = account(id, &[("gemini-3-flash", percentage)], Some(credits));
+            save_new_account(&previous).unwrap();
+            let mut failed = QuotaData::new();
+            failed.quota_summary_stale = true;
+            save_account_quota(previous, failed).unwrap();
+            let cached = load_account(id).unwrap();
+            assert_eq!(
+                cached.quota.as_ref().unwrap().models[0].percentage,
+                percentage
+            );
+            assert!(!can_be_auto_switch_candidate(
+                &cached, "current", 20, &groups, true, 10, None,
+            ));
+            assert!(evaluate_auto_switch_trigger(
+                &cached,
+                20,
+                AUTO_SWITCH_SCOPE_SELECTED_GROUPS,
+                &groups,
+                true,
+                10,
+                None,
+            )
+            .is_none());
+
+            // Model-level data is usable again even if the summary endpoint fails.
+            let mut fresh = account(id, &[("gemini-3-flash", 80)], Some("90"))
+                .quota
+                .unwrap();
+            fresh.quota_summary_stale = true;
+            save_account_quota(cached, fresh).unwrap();
+            let recovered = load_account(id).unwrap();
+            assert!(can_be_auto_switch_candidate(
+                &recovered, "current", 20, &groups, true, 10, None,
+            ));
+        }
+    }
+
+    #[test]
+    fn retained_low_snapshot_cannot_trigger_a_quota_or_credit_switch() {
+        let groups = flash_groups();
+        let mut encoded =
+            serde_json::to_value(account("current", &[("gemini-3-flash", 0)], Some("0"))).unwrap();
+        encoded["quota"]["quota_data_stale"] = serde_json::json!(true);
+        let current: Account = serde_json::from_value(encoded).unwrap();
+        assert!(evaluate_auto_switch_trigger(
+            &current,
+            20,
+            AUTO_SWITCH_SCOPE_SELECTED_GROUPS,
+            &groups,
+            true,
+            10,
+            None,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn stale_snapshot_does_not_suppress_disabled_or_forbidden_switches() {
+        let groups = flash_groups();
+        for disabled in [false, true] {
+            let mut encoded =
+                serde_json::to_value(account("current", &[("gemini-3-flash", 80)], None)).unwrap();
+            encoded["quota"]["quota_data_stale"] = serde_json::json!(true);
+            let mut current: Account = serde_json::from_value(encoded).unwrap();
+            current.disabled = disabled;
+            current.quota.as_mut().unwrap().is_forbidden = !disabled;
+            let trigger = evaluate_auto_switch_trigger(
+                &current,
+                20,
+                AUTO_SWITCH_SCOPE_SELECTED_GROUPS,
+                &groups,
+                false,
+                0,
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                trigger.rule,
+                if disabled {
+                    AUTO_SWITCH_RULE_CURRENT_DISABLED
+                } else {
+                    AUTO_SWITCH_RULE_CURRENT_QUOTA_FORBIDDEN
+                }
+            );
+        }
+    }
 }
 
 #[cfg(test)]

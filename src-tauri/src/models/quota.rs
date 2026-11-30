@@ -32,6 +32,9 @@ pub struct CreditInfo {
 pub struct QuotaData {
     pub models: Vec<ModelQuota>,
     pub last_updated: i64,
+    /// Entire snapshot retained after an empty refresh, including models and credits.
+    #[serde(default)]
+    pub quota_data_stale: bool,
     /// Window summary failed; model-level data may still be current.
     #[serde(default)]
     pub quota_summary_stale: bool,
@@ -63,6 +66,7 @@ impl QuotaData {
         Self {
             models: Vec::new(),
             last_updated: chrono::Utc::now().timestamp(),
+            quota_data_stale: false,
             quota_summary_stale: false,
             quota_summary_updated_at: None,
             quota_summary_groups: None,
@@ -95,5 +99,38 @@ impl QuotaData {
 impl Default for QuotaData {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn retained_snapshot_staleness_survives_serialization() {
+        let quota: QuotaData = serde_json::from_value(json!({
+            "models": [],
+            "last_updated": 42,
+            "quota_data_stale": true
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(quota).unwrap()["quota_data_stale"],
+            true
+        );
+    }
+
+    #[test]
+    fn historical_snapshots_default_to_fresh_without_the_provenance_field() {
+        let quota: QuotaData = serde_json::from_value(json!({
+            "models": [],
+            "last_updated": 42
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(quota).unwrap()["quota_data_stale"],
+            false
+        );
     }
 }

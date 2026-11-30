@@ -419,15 +419,20 @@ fn normalize_single_workspace_uri(raw_uri: &str) -> (String, String) {
         return (String::new(), String::new());
     }
 
-    if uri.len() >= 7 && uri[..7].eq_ignore_ascii_case("file://") {
+    if uri
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://"))
+    {
         let after_scheme = &uri[7..];
         let without_qf = after_scheme.split(['?', '#']).next().unwrap_or("");
-        let path_part =
-            if without_qf.len() >= 10 && without_qf[..10].eq_ignore_ascii_case("localhost/") {
-                &without_qf[9..]
-            } else {
-                without_qf
-            };
+        let path_part = if without_qf
+            .get(..10)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("localhost/"))
+        {
+            &without_qf[9..]
+        } else {
+            without_qf
+        };
 
         if path_part.starts_with('/') {
             let decoded = percent_decode_utf8(path_part);
@@ -3562,6 +3567,29 @@ mod tests {
     use crate::modules::antigravity_token_usage::protobuf::{
         encode_bytes_field, encode_varint_field,
     };
+
+    #[test]
+    fn decodes_literal_unicode_workspace_paths() {
+        let workspace = decode_workspace_uris("/家/项目/");
+
+        assert_eq!(workspace.workspace_uri, "/家/项目/");
+        assert_eq!(workspace.workspace_path, "/家/项目");
+        assert_eq!(workspace.workspace_name, "项目");
+        assert_eq!(workspace.workspace_key, "/家/项目");
+    }
+
+    #[test]
+    fn decodes_file_uris_with_literal_unicode_paths() {
+        let workspace = decode_workspace_uris(r#"["file:///home/用户/project/?view=1#section"]"#);
+
+        assert_eq!(
+            workspace.workspace_uri,
+            "file:///home/用户/project/?view=1#section"
+        );
+        assert_eq!(workspace.workspace_path, "/home/用户/project");
+        assert_eq!(workspace.workspace_name, "project");
+        assert_eq!(workspace.workspace_key, "/home/用户/project");
+    }
 
     #[test]
     fn scans_sqlite_and_rpc_without_touching_antigravity_dir() {
