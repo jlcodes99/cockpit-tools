@@ -25,8 +25,8 @@ function handler(file: string, name: string, context: Record<string, unknown>) {
 }
 
 function harness(file: string, name: string, enabled: boolean, confirmResult = true) {
-  const calls: { enabled: boolean[]; activate: unknown[]; confirm: string[]; busy: boolean[] } = {
-    enabled: [], activate: [], confirm: [], busy: [],
+  const calls: { enabled: boolean[]; activate: unknown[]; confirm: string[]; busy: boolean[]; testChatResets: number } = {
+    enabled: [], activate: [], confirm: [], busy: [], testChatResets: 0,
   };
   const next = { collection: { enabled: !enabled } };
   const state: { value: unknown } = { value: null };
@@ -45,6 +45,7 @@ function harness(file: string, name: string, enabled: boolean, confirmResult = t
     setLocalAccessSaving: (value: boolean) => calls.busy.push(value),
     setLocalAccessStarting: (value: boolean) => calls.busy.push(value),
     setActivating: (value: boolean) => calls.busy.push(value),
+    resetTestChat: () => { calls.testChatResets++; },
     setLocalAccessLaunchCurrent() {}, setMessage() {}, setError() {}, setNotice() {},
     fetchCurrentAccount: async () => {}, refreshApiServiceCurrent: async () => {},
     runAction: async (action: () => Promise<void>) => { await action(); return true; },
@@ -63,6 +64,7 @@ for (const [file, toggleName, activateName] of [
       await h.action();
       assert.deepEqual(h.calls.enabled, [!enabled]);
       assert.deepEqual(h.calls.confirm, []);
+      assert.equal(h.calls.testChatResets, enabled && toggleName === 'handleToggleEnabled' ? 1 : 0);
       assert.equal(h.state.value, h.next);
     }
   });

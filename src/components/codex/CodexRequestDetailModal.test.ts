@@ -82,7 +82,10 @@ test('request details distinguish client, outbound, reported and billing tiers w
   assert.match(content, /sentTier:codex.speed.ultrafast/);
   assert.match(content, /responseTier:default/);
   assert.match(content, /billingTier:codex.speed.ultrafast/);
-  assert.match(content, /pricingInput\$6.00.*pricingCache\$0.00.*pricingOutput\$20.00/);
+  const usd = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
+  assert.ok(content.includes(`pricingInput${usd.format(6)}`));
+  assert.ok(content.includes(`pricingCache${usd.format(0)}`));
+  assert.ok(content.includes(`pricingOutput${usd.format(20)}`));
   assert.doesNotMatch(content, /officialDefaultSpeed/);
   hook.unmount();
 });
