@@ -512,6 +512,14 @@
       "workspaceDesc": "Copie et fusionne les index de sessions workspace et l’état de restauration entre les comptes {{platform}} de cet appareil. La base chiffrée des sessions Builder/Agent n’est pas modifiée et aucun contenu n’est téléversé."
     },
     "shared": {
+      "accountSync": {
+        "title": "Synchroniser vers {{destination}}",
+        "dialogTitle": "Synchroniser les comptes",
+        "source": "Source",
+        "destination": "Destination",
+        "confirmMessage": "Tous les comptes de la source seront synchronisés. Les comptes correspondants dans la destination seront mis à jour.",
+        "confirm": "Confirmer la synchronisation"
+      },
       "quotaCategories": {
         "other": "Autres",
         "extra": "Forfait complémentaire",

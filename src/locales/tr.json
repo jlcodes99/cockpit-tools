@@ -507,6 +507,14 @@
       "authorizationCancelled": "Windows yetkilendirmesi iptal edildi. İşlem devam etmedi."
     },
     "shared": {
+      "accountSync": {
+        "title": "{{destination}} ile eşitle",
+        "dialogTitle": "Hesapları eşitle",
+        "source": "Kaynak",
+        "destination": "Hedef",
+        "confirmMessage": "Kaynaktaki tüm hesaplar eşitlenecek. Hedefteki eşleşen hesaplar güncellenecek.",
+        "confirm": "Eşitlemeyi onayla"
+      },
       "quotaCategories": {
         "other": "Diğer",
         "extra": "Ek paket",

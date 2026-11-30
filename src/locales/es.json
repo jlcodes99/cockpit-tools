@@ -512,6 +512,14 @@
       "workspaceDesc": "Copia y combina los índices de sesiones del workspace y el estado de restauración entre cuentas de {{platform}} de este dispositivo. No modifica la base cifrada de sesiones Builder/Agent ni sube contenido."
     },
     "shared": {
+      "accountSync": {
+        "title": "Sincronizar con {{destination}}",
+        "dialogTitle": "Sincronizar cuentas",
+        "source": "Origen",
+        "destination": "Destino",
+        "confirmMessage": "Se sincronizarán todas las cuentas del origen. Las cuentas coincidentes en el destino se actualizarán.",
+        "confirm": "Confirmar sincronización"
+      },
       "quotaCategories": {
         "other": "Otros",
         "extra": "Paquete adicional",

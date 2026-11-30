@@ -507,6 +507,14 @@
       "authorizationCancelled": "تم إلغاء تفويض Windows ولم تتابع العملية."
     },
     "shared": {
+      "accountSync": {
+        "title": "المزامنة إلى {{destination}}",
+        "dialogTitle": "مزامنة الحسابات",
+        "source": "المصدر",
+        "destination": "الوجهة",
+        "confirmMessage": "ستتم مزامنة جميع الحسابات من المصدر وتحديث الحسابات المطابقة في الوجهة.",
+        "confirm": "تأكيد المزامنة"
+      },
       "quotaCategories": {
         "other": "أخرى",
         "extra": "حصة إضافية",

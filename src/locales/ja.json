@@ -512,6 +512,14 @@
       "workspaceDesc": "アカウント切替時に、この端末の {{platform}} アカウント間で workspace の会話インデックスと復元状態をコピーして統合します。暗号化された Builder/Agent 会話データベースは変更せず、内容もアップロードしません。"
     },
     "shared": {
+      "accountSync": {
+        "title": "{{destination}} に同期",
+        "dialogTitle": "アカウントの同期",
+        "source": "同期元",
+        "destination": "同期先",
+        "confirmMessage": "同期元のすべてのアカウントを同期します。同期先にある同じアカウントは更新されます。",
+        "confirm": "同期する"
+      },
       "quotaCategories": {
         "other": "その他",
         "extra": "追加パック",

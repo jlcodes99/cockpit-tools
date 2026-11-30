@@ -512,6 +512,14 @@
       "workspaceDesc": "Copia e mescla os índices de sessões do workspace e o estado de restauração entre contas {{platform}} neste dispositivo. O banco criptografado de sessões Builder/Agent não é alterado e nenhum conteúdo é enviado."
     },
     "shared": {
+      "accountSync": {
+        "title": "Sincronizar com {{destination}}",
+        "dialogTitle": "Sincronizar contas",
+        "source": "Origem",
+        "destination": "Destino",
+        "confirmMessage": "Todas as contas da origem serão sincronizadas. As contas correspondentes no destino serão atualizadas.",
+        "confirm": "Confirmar sincronização"
+      },
       "quotaCategories": {
         "other": "Outros",
         "extra": "Pacote adicional",

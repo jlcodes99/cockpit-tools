@@ -6,6 +6,8 @@ import {
   Fragment,
   useState,
   useEffect,
+  useId,
+  useRef,
   type ComponentType,
   type ReactNode,
 } from "react";
@@ -34,6 +36,7 @@ import {
   CircleAlert,
   ChevronDown,
   ChevronLeft,
+  ArrowRight,
   ArrowRightLeft,
   CalendarCheck,
   ShieldCheck,
@@ -46,9 +49,10 @@ import { QuickSettingsPopover } from "../QuickSettingsPopover";
 import { PaginationControls } from "../PaginationControls";
 import { AccountSelectionToolbar } from "../AccountSelectionToolbar";
 import { usePlatformAccountGroups } from "../../hooks/usePlatformAccountGroups";
-import { useEscClose } from "../../hooks/useEscClose";
+import { useEscClose, useEscCloseTopmost } from "../../hooks/useEscClose";
 import { useEnterConfirm } from "../../hooks/useEnterConfirm";
 import { useCodebuddySuitePage } from "../../hooks/useCodebuddySuitePage";
+import { useModalFocusTrap } from "../../hooks/useModalFocusTrap";
 import type { UseProviderAccountsPageReturn } from "../../hooks/useProviderAccountsPage";
 import {
   buildPaginatedGroups,
@@ -75,6 +79,7 @@ import {
   readAccountsOverviewFilterStringArray,
 } from "../../utils/accountsOverviewFilterPersistence";
 import { getAccountQuotaUpdatedAtMs } from "../../utils/codebuddy-suite/parser";
+import "./CodebuddySuiteAccountsSharedView.css";
 
 const FILTER_TYPES_FIELD = "filter_types";
 
@@ -155,16 +160,13 @@ export interface CodebuddySuiteAccountsPlatformConfig<
   importLocalDescDefault: string;
   importLocalClientKey: string;
   importLocalClientDefault: string;
-  syncButtonTitle?: (t: UseProviderAccountsPageReturn["t"]) => string;
-  syncSuccessMessage?: (
-    t: UseProviderAccountsPageReturn["t"],
-    count: number,
-  ) => string;
-  syncFailedMessage?: (
-    t: UseProviderAccountsPageReturn["t"],
-    error: string,
-  ) => string;
-  runSync?: () => Promise<number>;
+  accountSync?: {
+    source: string;
+    destination: string;
+    run: () => Promise<number>;
+    successMessage: (t: UseProviderAccountsPageReturn["t"], count: number) => string;
+    failedMessage: (t: UseProviderAccountsPageReturn["t"], error: string) => string;
+  };
   getDisplayEmail: (account: TAccount) => string;
   getPlanBadge: (account: TAccount) => string;
   getPlanBadgeTitle?: (account: TAccount) => string | null;
@@ -238,9 +240,15 @@ export function CodebuddySuiteAccountsSharedView<
       : [],
   );
   const [tokenInputVisible, setTokenInputVisible] = useState(false);
+  const [showSyncConfirm, setShowSyncConfirm] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [showCheckinModal, setShowCheckinModal] = useState(false);
+  const syncDialogRef = useRef<HTMLDivElement>(null);
+  const cancelSyncButtonRef = useRef<HTMLButtonElement>(null);
+  const syncDialogTitleId = useId();
+  const syncDialogDescriptionId = useId();
+  const { accountSync } = platformConfig;
 
   const timeDisplayMode = useUiConfigStore((s) => s.timeDisplayMode);
 
@@ -411,6 +419,12 @@ export function CodebuddySuiteAccountsSharedView<
     void confirmDeleteTag();
   });
   useEscClose(showCheckinModal, () => setShowCheckinModal(false));
+  useEscCloseTopmost(showSyncConfirm, () => setShowSyncConfirm(false), syncDialogRef);
+  useModalFocusTrap(syncDialogRef, showSyncConfirm);
+
+  useEffect(() => {
+    if (showSyncConfirm) cancelSyncButtonRef.current?.focus();
+  }, [showSyncConfirm]);
 
   const toggleFilterTypeValue = useCallback((value: string) => {
     setFilterTypes((prev) => {
@@ -425,22 +439,21 @@ export function CodebuddySuiteAccountsSharedView<
     setFilterTypes([]);
   }, []);
 
-  const handleSync = useCallback(async () => {
-    if (!platformConfig.runSync) return;
+  const confirmSync = useCallback(async () => {
+    if (!accountSync || !showSyncConfirm || syncing || accounts.length === 0) return;
+    setShowSyncConfirm(false);
     setSyncing(true);
     setSyncMessage(null);
     try {
-      const count = await platformConfig.runSync();
-      setSyncMessage(platformConfig.syncSuccessMessage?.(t, count) ?? null);
+      const count = await accountSync.run();
+      setSyncMessage(accountSync.successMessage(t, count));
       setTimeout(() => setSyncMessage(null), 3000);
     } catch (err) {
-      setSyncMessage(
-        platformConfig.syncFailedMessage?.(t, String(err)) ?? String(err),
-      );
+      setSyncMessage(accountSync.failedMessage(t, String(err)));
     } finally {
       setSyncing(false);
     }
-  }, [platformConfig, t]);
+  }, [accountSync, accounts.length, showSyncConfirm, syncing, t]);
 
   const isAbnormalAccount = useCallback(
     (account: TAccount) => !platformConfig.getUsage(account).isNormal,
@@ -1184,12 +1197,13 @@ export function CodebuddySuiteAccountsSharedView<
           >
             <Plus size={14} />
           </button>
-          {platformConfig.runSync && platformConfig.syncButtonTitle && (
+          {accountSync && (
             <button
               className="btn btn-secondary icon-only"
-              onClick={handleSync}
+              onClick={() => setShowSyncConfirm(true)}
               disabled={syncing || accounts.length === 0}
-              title={platformConfig.syncButtonTitle(t)}
+              aria-haspopup="dialog"
+              title={t("common.shared.accountSync.title", { destination: accountSync.destination })}
             >
               {syncing ? (
                 <RefreshCw size={14} className="loading-spinner" />
@@ -1997,6 +2011,67 @@ export function CodebuddySuiteAccountsSharedView<
           </div>,
           document.body,
         )}
+
+      {showSyncConfirm && accountSync && createPortal(
+        <div className="modal-overlay">
+          <div
+            ref={syncDialogRef}
+            className="modal confirm-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby={syncDialogTitleId}
+            aria-describedby={syncDialogDescriptionId}
+            tabIndex={-1}
+          >
+            <div className="modal-header">
+              <h2 id={syncDialogTitleId}>
+                {t("common.shared.accountSync.dialogTitle")}
+              </h2>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setShowSyncConfirm(false)}
+                aria-label={t("common.close", "关闭")}
+              >
+                <X />
+              </button>
+            </div>
+            <div className="modal-body" id={syncDialogDescriptionId}>
+              <div className="suite-account-sync-direction">
+                <div className="suite-account-sync-platform">
+                  <span>{t("common.shared.accountSync.source")}</span>
+                  <strong>{accountSync.source}</strong>
+                </div>
+                <ArrowRight size={24} aria-hidden="true" />
+                <div className="suite-account-sync-platform suite-account-sync-destination">
+                  <span>{t("common.shared.accountSync.destination")}</span>
+                  <strong>{accountSync.destination}</strong>
+                </div>
+              </div>
+              <p className="suite-account-sync-note">{t("common.shared.accountSync.confirmMessage")}</p>
+            </div>
+            <div className="modal-footer">
+              <button
+                ref={cancelSyncButtonRef}
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setShowSyncConfirm(false)}
+              >
+                {t("common.cancel", "取消")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void confirmSync()}
+                disabled={accounts.length === 0}
+              >
+                {t("common.shared.accountSync.confirm")}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
 
       {deleteConfirm && (
         <div className="modal-overlay">

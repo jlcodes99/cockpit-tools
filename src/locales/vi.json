@@ -507,6 +507,14 @@
       "authorizationCancelled": "Đã hủy cấp quyền Windows. Thao tác không tiếp tục."
     },
     "shared": {
+      "accountSync": {
+        "title": "Đồng bộ sang {{destination}}",
+        "dialogTitle": "Đồng bộ tài khoản",
+        "source": "Nguồn",
+        "destination": "Đích",
+        "confirmMessage": "Tất cả tài khoản từ nguồn sẽ được đồng bộ. Các tài khoản trùng khớp ở đích sẽ được cập nhật.",
+        "confirm": "Xác nhận đồng bộ"
+      },
       "quotaCategories": {
         "other": "Khác",
         "extra": "Gói bổ sung",

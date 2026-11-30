@@ -512,6 +512,14 @@
       "workspaceDesc": "Kopiert und vereint beim Kontowechsel Workspace-Sitzungsindizes und Wiederherstellungsstände zwischen {{platform}}-Konten auf diesem Gerät. Die verschlüsselte Builder/Agent-Sitzungsdatenbank bleibt unverändert und Inhalte werden nicht hochgeladen."
     },
     "shared": {
+      "accountSync": {
+        "title": "Mit {{destination}} synchronisieren",
+        "dialogTitle": "Konten synchronisieren",
+        "source": "Quelle",
+        "destination": "Ziel",
+        "confirmMessage": "Alle Konten aus der Quelle werden synchronisiert. Übereinstimmende Konten am Ziel werden aktualisiert.",
+        "confirm": "Synchronisierung bestätigen"
+      },
       "quotaCategories": {
         "other": "Sonstige",
         "extra": "Zusatzpaket",

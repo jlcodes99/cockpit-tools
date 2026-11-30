@@ -1,0 +1,39 @@
+.suite-account-sync-direction {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  color: var(--primary);
+}
+
+.suite-account-sync-direction:dir(rtl) > svg {
+  transform: rotate(180deg);
+}
+
+.suite-account-sync-platform {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.suite-account-sync-platform strong {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.suite-account-sync-destination {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border-light));
+  background: var(--primary-light);
+}
+
+.suite-account-sync-note {
+  margin: 14px 0 0;
+}

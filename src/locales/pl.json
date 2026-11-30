@@ -507,6 +507,14 @@
       "authorizationCancelled": "Autoryzacja Windows została anulowana. Operacja nie była kontynuowana."
     },
     "shared": {
+      "accountSync": {
+        "title": "Synchronizuj z {{destination}}",
+        "dialogTitle": "Synchronizuj konta",
+        "source": "Źródło",
+        "destination": "Cel",
+        "confirmMessage": "Wszystkie konta ze źródła zostaną zsynchronizowane. Pasujące konta w miejscu docelowym zostaną zaktualizowane.",
+        "confirm": "Potwierdź synchronizację"
+      },
       "quotaCategories": {
         "other": "Inne",
         "extra": "Pakiet dodatkowy",

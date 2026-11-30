@@ -507,6 +507,14 @@
       "authorizationCancelled": "Autorizace Windows byla zrušena. Operace nepokračovala."
     },
     "shared": {
+      "accountSync": {
+        "title": "Synchronizovat do {{destination}}",
+        "dialogTitle": "Synchronizace účtů",
+        "source": "Zdroj",
+        "destination": "Cíl",
+        "confirmMessage": "Synchronizují se všechny účty ze zdroje. Odpovídající účty v cíli se aktualizují.",
+        "confirm": "Potvrdit synchronizaci"
+      },
       "quotaCategories": {
         "other": "Ostatní",
         "extra": "Přídavný balíček",

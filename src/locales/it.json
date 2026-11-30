@@ -512,6 +512,14 @@
       "workspaceDesc": "Copia e unisce gli indici delle sessioni workspace e lo stato di ripristino tra gli account {{platform}} su questo dispositivo. Il database cifrato delle sessioni Builder/Agent non viene modificato e nessun contenuto viene caricato."
     },
     "shared": {
+      "accountSync": {
+        "title": "Sincronizza con {{destination}}",
+        "dialogTitle": "Sincronizza account",
+        "source": "Origine",
+        "destination": "Destinazione",
+        "confirmMessage": "Verranno sincronizzati tutti gli account di origine. Gli account corrispondenti nella destinazione verranno aggiornati.",
+        "confirm": "Conferma sincronizzazione"
+      },
       "quotaCategories": {
         "other": "Altro",
         "extra": "Pacchetto extra",

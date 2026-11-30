@@ -519,6 +519,14 @@
       "action": "Lihat detail"
     },
     "shared": {
+      "accountSync": {
+        "title": "Sinkronkan ke {{destination}}",
+        "dialogTitle": "Sinkronisasi akun",
+        "source": "Sumber",
+        "destination": "Tujuan",
+        "confirmMessage": "Semua akun dari sumber akan disinkronkan. Akun yang cocok di tujuan akan diperbarui.",
+        "confirm": "Konfirmasi sinkronisasi"
+      },
       "quotaCategories": {
         "other": "Lainnya",
         "extra": "Paket tambahan",

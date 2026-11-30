@@ -512,6 +512,14 @@
       "workspaceDesc": "계정 전환 시 이 기기의 {{platform}} 계정 간에 workspace 대화 인덱스와 복원 상태를 복사하고 병합합니다. 암호화된 Builder/Agent 대화 데이터베이스는 수정하지 않으며 내용을 업로드하지 않습니다."
     },
     "shared": {
+      "accountSync": {
+        "title": "{{destination}}에 동기화",
+        "dialogTitle": "계정 동기화",
+        "source": "원본",
+        "destination": "대상",
+        "confirmMessage": "원본의 모든 계정을 동기화합니다. 대상에서 일치하는 계정은 업데이트됩니다.",
+        "confirm": "동기화 확인"
+      },
       "quotaCategories": {
         "other": "기타",
         "extra": "추가 팩",
