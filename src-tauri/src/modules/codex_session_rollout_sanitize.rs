@@ -83,11 +83,13 @@ fn sanitize_rollout_signatures_with_grace(
     let mut summary = CodexRolloutSanitizeSummary::default();
     let backups = Vec::new();
     for path in candidates {
-        let Some((content, _metadata)) = read_rollout_if_relevant(&path)? else {
+        // 先做 64 KiB 分块扫描判断是否相关，避免为了筛文件就把整份日志读入内存。
+        if !rollout_contains_encrypted_content(&path)? {
             continue;
-        };
-        summary.files_scanned += 1;
+        }
+        // 仍在写入的会话先跳过，再做按行解析。
         if is_recently_modified(&path, active_file_grace_seconds) {
+            summary.files_scanned += 1;
             summary
                 .pending_files
                 .push(path.to_string_lossy().to_string());
@@ -96,7 +98,10 @@ fn sanitize_rollout_signatures_with_grace(
         // Even cold files may be referenced by SQLite byte cursors or a later
         // history_base. A size/mtime check cannot protect the replacement
         // window from external appenders. Keep the original bytes untouched.
-        let (_, incompatible) = sanitize_rollout_content(&content);
+        let Some(incompatible) = count_incompatible_rollout_signatures(&path)? else {
+            continue;
+        };
+        summary.files_scanned += 1;
         if incompatible > 0 {
             modules::logger::log_warn(&format!(
                 "[Codex Rollout Sanitize] 保留字节寻址历史，跳过日志签名改写: {}",
@@ -132,49 +137,85 @@ fn collect_rollout_files(dir: &Path, paths: &mut Vec<PathBuf>) {
     }
 }
 
-/// 先做一次子串扫描：不含 `encrypted_content` 的文件直接跳过，不解析 JSON。
-fn read_rollout_if_relevant(path: &Path) -> Result<Option<(String, fs::Metadata)>, String> {
+/// 分块扫描 `encrypted_content`：不含该字段的文件直接跳过，不解析 JSON，也不把整文件读入内存。
+/// 相邻分块交界处保留 needle 长度 - 1 的重叠，避免字段被 64 KiB 边界拆开后漏检。
+fn rollout_contains_encrypted_content(path: &Path) -> Result<bool, String> {
     let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(_) => return Ok(false),
+    };
+    let needle = ENCRYPTED_CONTENT_FIELD.as_bytes();
+    let overlap_len = needle.len().saturating_sub(1);
+    let mut buffer = vec![0u8; overlap_len + SCAN_CHUNK_BYTES];
+    let mut filled = 0;
+    loop {
+        let read = file
+            .read(&mut buffer[filled..])
+            .map_err(|error| format!("读取会话日志失败 ({}): {}", path.display(), error))?;
+        if read == 0 {
+            return Ok(false);
+        }
+        let end = filled + read;
+        if end >= needle.len()
+            && buffer[..end]
+                .windows(needle.len())
+                .any(|window| window == needle)
+        {
+            return Ok(true);
+        }
+        if end <= overlap_len {
+            filled = end;
+            continue;
+        }
+        buffer.copy_within(end - overlap_len..end, 0);
+        filled = overlap_len;
+    }
+}
+
+/// 按行流式统计不兼容签名，不把整份日志读成 `String`，也不申请与文件等长的输出缓冲。
+/// 非 UTF-8（例如压缩会话）返回 `None` 并保持原文件不动。
+fn count_incompatible_rollout_signatures(path: &Path) -> Result<Option<usize>, String> {
+    let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(_) => return Ok(None),
     };
-    let metadata = file
-        .metadata()
-        .map_err(|error| format!("读取会话日志状态失败 ({}): {}", path.display(), error))?;
-    let mut buffer = vec![0u8; SCAN_CHUNK_BYTES];
-    let mut matched = false;
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    let mut incompatible = 0;
     loop {
-        let read = file
-            .read(&mut buffer)
+        line.clear();
+        let read = reader
+            .read_until(b'\n', &mut line)
             .map_err(|error| format!("读取会话日志失败 ({}): {}", path.display(), error))?;
         if read == 0 {
-            break;
+            return Ok(Some(incompatible));
         }
-        if buffer[..read]
-            .windows(ENCRYPTED_CONTENT_FIELD.len())
-            .any(|window| window == ENCRYPTED_CONTENT_FIELD.as_bytes())
-        {
-            matched = true;
-            break;
+        let text = match std::str::from_utf8(&line) {
+            Ok(text) => text,
+            Err(error) => {
+                modules::logger::log_warn(&format!(
+                    "[Codex Rollout Sanitize] 跳过非 UTF-8 会话日志 ({}): {}",
+                    path.display(),
+                    error
+                ));
+                return Ok(None);
+            }
+        };
+        let (body, _) = split_line_ending(text);
+        if !body.contains(ENCRYPTED_CONTENT_FIELD) {
+            continue;
         }
+        incompatible += count_incompatible_rollout_line(body);
     }
-    if !matched {
-        return Ok(None);
-    }
+}
 
-    match fs::read_to_string(path) {
-        Ok(content) => Ok(Some((content, metadata))),
-        // 非 UTF-8（例如压缩会话）保持原样，避免破坏文件。
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-            modules::logger::log_warn(&format!(
-                "[Codex Rollout Sanitize] 跳过非 UTF-8 会话日志 ({}): {}",
-                path.display(),
-                error
-            ));
-            Ok(None)
-        }
-        Err(error) => Err(format!("读取会话日志失败 ({}): {}", path.display(), error)),
-    }
+fn count_incompatible_rollout_line(line: &str) -> usize {
+    let Ok(mut record) = serde_json::from_str::<Value>(line) else {
+        return 0;
+    };
+    let mut removed = 0;
+    strip_invalid_reasoning_signatures(&mut record, &mut removed);
+    removed
 }
 
 fn is_recently_modified(path: &Path, active_file_grace_seconds: u64) -> bool {
@@ -453,5 +494,91 @@ mod tests {
             sanitize_rollout_signatures_with_grace(&dir, &retry_files, 0).expect("retry");
         assert_eq!(retried.files_changed, 0);
         assert!(retried.pending_files.is_empty());
+    }
+
+    #[test]
+    fn files_without_encrypted_content_are_skipped_even_if_recent() {
+        let dir = make_temp_dir("codex-rollout-sanitize-irrelevant");
+        let session_dir = dir.join("sessions");
+        fs::create_dir_all(&session_dir).expect("create session dir");
+        let rollout = session_dir.join("rollout-clean.jsonl");
+        fs::write(
+            &rollout,
+            "{\"ordinal\":1,\"payload\":{\"type\":\"message\",\"text\":\"hello\"}}\n",
+        )
+        .expect("write rollout");
+
+        let (summary, _) =
+            sanitize_official_incompatible_rollout_signatures(&dir, &[]).expect("sanitize");
+
+        assert_eq!(summary.files_scanned, 0);
+        assert!(summary.pending_files.is_empty());
+    }
+
+    #[test]
+    fn count_incompatible_signatures_streams_and_leaves_bytes_untouched() {
+        let dir = make_temp_dir("codex-rollout-sanitize-count");
+        let session_dir = dir.join("sessions");
+        fs::create_dir_all(&session_dir).expect("create session dir");
+        let rollout = session_dir.join("rollout-count.jsonl");
+        let official = test_official_signature();
+        let original = format!(
+            "{{\"ordinal\":1,\"payload\":{{\"type\":\"reasoning\",\"id\":\"r1\",\"encrypted_content\":\"bf0ff0e2-ffac-4bf0-a39a-80b340896e1c-0\"}}}}\n\
+             {{\"ordinal\":2,\"payload\":{{\"type\":\"reasoning\",\"id\":\"r2\",\"encrypted_content\":\"{official}\"}}}}\n\
+             {{\"ordinal\":3,\"payload\":{{\"type\":\"agentMessage\",\"text\":\"encrypted_content is just text\"}}}}\n"
+        );
+        fs::write(&rollout, &original).expect("write rollout");
+
+        let counted = count_incompatible_rollout_signatures(&rollout)
+            .expect("count")
+            .expect("utf-8");
+        assert_eq!(counted, 1);
+        assert_eq!(fs::read_to_string(&rollout).expect("reread"), original);
+
+        let (summary, backups) =
+            sanitize_rollout_signatures_with_grace(&dir, &[], 0).expect("sanitize");
+        assert_eq!(summary.files_scanned, 1);
+        assert_eq!(summary.files_changed, 0);
+        assert_eq!(summary.removed_signatures, 0);
+        assert!(backups.is_empty());
+        assert_eq!(
+            fs::read_to_string(&rollout).expect("reread after scan"),
+            original
+        );
+    }
+
+    #[test]
+    fn encrypted_content_spanning_scan_chunk_boundary_is_detected() {
+        let dir = make_temp_dir("codex-rollout-sanitize-boundary");
+        let path = dir.join("boundary.jsonl");
+        let needle = ENCRYPTED_CONTENT_FIELD.as_bytes();
+        let mut bytes = vec![b'x'; SCAN_CHUNK_BYTES - 7];
+        bytes.extend_from_slice(needle);
+        bytes.extend_from_slice(b"\n");
+        fs::write(&path, &bytes).expect("write boundary file");
+
+        assert!(
+            rollout_contains_encrypted_content(&path).expect("scan"),
+            "needle split across the 64 KiB chunk boundary must still match"
+        );
+    }
+
+    #[test]
+    fn non_utf8_rollout_with_encrypted_content_is_left_untouched() {
+        let dir = make_temp_dir("codex-rollout-sanitize-binary");
+        let session_dir = dir.join("sessions");
+        fs::create_dir_all(&session_dir).expect("create session dir");
+        let rollout = session_dir.join("rollout-bin.jsonl");
+        let mut bytes = b"{\"encrypted_content\":\"x\"}\n".to_vec();
+        bytes.extend_from_slice(&[0xff, 0xfe, 0xfd]);
+        fs::write(&rollout, &bytes).expect("write binary rollout");
+
+        let (summary, backups) =
+            sanitize_rollout_signatures_with_grace(&dir, &[], 0).expect("sanitize");
+        assert_eq!(summary.files_scanned, 0);
+        assert_eq!(summary.files_changed, 0);
+        assert!(summary.pending_files.is_empty());
+        assert!(backups.is_empty());
+        assert_eq!(fs::read(&rollout).expect("reread"), bytes);
     }
 }
