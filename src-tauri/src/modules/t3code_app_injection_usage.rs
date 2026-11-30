@@ -61,32 +61,42 @@ struct AntigravitySpeed {
     streaming_rate: Option<f64>,
     output_tokens: u64,
     elapsed_seconds: f64,
-    first_response_ms: f64,
+    first_response_ms: Option<f64>,
 }
 
 impl AntigravitySpeed {
     fn from_metadata(metadata: &ParsedGenMetadataProto) -> Option<Self> {
         let usage = metadata.usage.as_ref()?;
         let output_tokens = usage.output_tokens;
-        let first_response = metadata.time_to_first_token?;
+        let first_response = metadata.time_to_first_token;
         let streaming = metadata.streaming_duration?;
-        if output_tokens < 100 || streaming < Duration::from_millis(100) {
+        if streaming < Duration::from_millis(50) {
             return None;
         }
-        let elapsed_seconds = first_response.checked_add(streaming)?.as_secs_f64();
+        let elapsed = match first_response {
+            Some(first_response) => first_response.checked_add(streaming)?,
+            None => streaming,
+        };
+        let elapsed_seconds = elapsed.as_secs_f64();
         let combined_output = usage.raw_combined_output.or_else(|| {
             if usage.thinking_tokens == 0 {
-                return None;
+                (output_tokens > 0).then_some(output_tokens)
+            } else {
+                output_tokens.checked_add(usage.thinking_tokens)
             }
-            output_tokens.checked_add(usage.thinking_tokens)
         });
+        let effective_output = if output_tokens > 0 {
+            output_tokens
+        } else {
+            combined_output.filter(|&tokens| tokens > 0)?
+        };
         Some(Self {
-            rate: output_tokens as f64 / elapsed_seconds,
+            rate: effective_output as f64 / elapsed_seconds,
             overall_rate: combined_output.map(|tokens| tokens as f64 / elapsed_seconds),
             streaming_rate: combined_output.map(|tokens| tokens as f64 / streaming.as_secs_f64()),
-            output_tokens,
+            output_tokens: effective_output,
             elapsed_seconds,
-            first_response_ms: first_response.as_secs_f64() * 1000.0,
+            first_response_ms: first_response.map(|duration| duration.as_secs_f64() * 1000.0),
         })
     }
 }
@@ -359,6 +369,7 @@ fn read_antigravity_speed(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::antigravity_token_usage::protobuf::parse_usage_proto;
 
     fn varint(mut value: u64) -> Vec<u8> {
         let mut encoded = Vec::new();
@@ -381,6 +392,16 @@ mod tests {
         data.extend(bytes);
     }
 
+    fn encode_model_usage(output: u64, thinking: u64, combined: Option<u64>) -> Vec<u8> {
+        let mut usage = Vec::new();
+        if let Some(combined) = combined {
+            write_varint(&mut usage, 3, combined);
+        }
+        write_varint(&mut usage, 9, thinking);
+        write_varint(&mut usage, 10, output);
+        usage
+    }
+
     fn insert_model_call(db: &Connection, index: u64, timestamp: u64, status: u64, nanos: u64) {
         let mut time = Vec::new();
         write_varint(&mut time, 1, timestamp);
@@ -392,10 +413,7 @@ mod tests {
         )
         .unwrap();
 
-        let mut usage = Vec::new();
-        write_varint(&mut usage, 3, 328);
-        write_varint(&mut usage, 9, 107);
-        write_varint(&mut usage, 10, 221);
+        let usage = encode_model_usage(221, 107, Some(328));
         let mut first_response = Vec::new();
         write_varint(&mut first_response, 1, 2);
         write_varint(&mut first_response, 2, 816_600_167);
@@ -466,7 +484,7 @@ mod tests {
         assert_eq!(format!("{:.1}", speed.overall_rate.unwrap()), "94.5");
         assert_eq!(format!("{:.1}", speed.streaming_rate.unwrap()), "502.1");
         assert!((speed.elapsed_seconds - 3.469_878_834).abs() < 1e-9);
-        assert!((speed.first_response_ms - 2_816.600_167).abs() < 1e-6);
+        assert!((speed.first_response_ms.unwrap() - 2_816.600_167).abs() < 1e-6);
         assert!(read(&conversation, "gemini-4-neon")
             .antigravity_speed
             .is_none());
@@ -496,6 +514,83 @@ mod tests {
         assert!(read(&conversation, "gemini-4-argon")
             .antigravity_speed
             .is_none());
+    }
+
+    #[test]
+    fn antigravity_speed_measures_short_replies() {
+        let metadata = ParsedGenMetadataProto {
+            usage: Some(parse_usage_proto(&encode_model_usage(37, 88, Some(125)))),
+            time_to_first_token: Some(Duration::from_millis(15_444)),
+            streaming_duration: Some(Duration::from_micros(454_700)),
+            ..Default::default()
+        };
+        let speed = AntigravitySpeed::from_metadata(&metadata).unwrap();
+        assert_eq!(speed.output_tokens, 37);
+        assert!((speed.elapsed_seconds - 15.8987).abs() < 1e-9);
+        assert!((speed.rate - 37.0 / 15.8987).abs() < 1e-9);
+        assert!((speed.overall_rate.unwrap() - 125.0 / 15.8987).abs() < 1e-9);
+        assert!((speed.streaming_rate.unwrap() - 125.0 / 0.4547).abs() < 1e-9);
+        assert!((speed.first_response_ms.unwrap() - 15_444.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn antigravity_speed_measures_streams_at_or_above_fifty_milliseconds() {
+        let mut metadata = ParsedGenMetadataProto {
+            usage: Some(parse_usage_proto(&encode_model_usage(1509, 0, None))),
+            time_to_first_token: Some(Duration::from_secs(1)),
+            ..Default::default()
+        };
+        for nanos in [97_300_000, 50_000_000] {
+            metadata.streaming_duration = Some(Duration::from_nanos(nanos));
+            let speed = AntigravitySpeed::from_metadata(&metadata).unwrap();
+            assert_eq!(speed.output_tokens, 1509);
+            assert_eq!(speed.overall_rate, Some(speed.rate));
+            let streaming_seconds = nanos as f64 / 1_000_000_000.0;
+            assert!((speed.streaming_rate.unwrap() - 1509.0 / streaming_seconds).abs() < 1e-9);
+        }
+        metadata.streaming_duration = Some(Duration::from_nanos(39_647_417));
+        assert!(AntigravitySpeed::from_metadata(&metadata).is_none());
+    }
+
+    #[test]
+    fn antigravity_speed_uses_combined_output_when_text_is_empty() {
+        let mut metadata = ParsedGenMetadataProto {
+            time_to_first_token: Some(Duration::from_millis(750)),
+            streaming_duration: Some(Duration::from_millis(250)),
+            ..Default::default()
+        };
+        for (thinking, combined) in [(0, Some(88)), (88, None)] {
+            metadata.usage = Some(parse_usage_proto(&encode_model_usage(
+                0, thinking, combined,
+            )));
+            let speed = AntigravitySpeed::from_metadata(&metadata).unwrap();
+            assert_eq!(speed.output_tokens, 88);
+            assert_eq!(speed.rate, 88.0);
+            assert_eq!(speed.overall_rate, Some(88.0));
+            assert_eq!(speed.streaming_rate, Some(352.0));
+        }
+        metadata.usage = Some(parse_usage_proto(&encode_model_usage(0, 0, Some(0))));
+        assert!(AntigravitySpeed::from_metadata(&metadata).is_none());
+    }
+
+    #[test]
+    fn antigravity_speed_without_first_response_uses_only_streaming_time() {
+        let metadata = ParsedGenMetadataProto {
+            usage: Some(parse_usage_proto(&encode_model_usage(20, 5, None))),
+            streaming_duration: Some(Duration::from_millis(250)),
+            ..Default::default()
+        };
+        let speed = AntigravitySpeed::from_metadata(&metadata).unwrap();
+        assert_eq!(speed.elapsed_seconds, 0.25);
+        assert_eq!(speed.output_tokens, 20);
+        assert_eq!(speed.rate, 80.0);
+        assert_eq!(speed.overall_rate, Some(100.0));
+        assert_eq!(speed.streaming_rate, Some(100.0));
+        assert_eq!(speed.first_response_ms, None);
+        assert_eq!(
+            serde_json::to_value(speed).unwrap().get("firstResponseMs"),
+            Some(&serde_json::Value::Null)
+        );
     }
 
     #[test]

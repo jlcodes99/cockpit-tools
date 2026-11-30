@@ -8,6 +8,9 @@ const quotaSelection = vm.runInNewContext(
   fs.readFileSync(path.join(__dirname, 't3code_app_injection_selection.js'), 'utf8'),
   { labels: { gatewayName: 'Codex API Service', credits: '积分', weekly: '周', unknownPlan: '未知', accountMismatch: '账号不一致', identityPending: '待确认' } },
 );
+const { quotaWindows: antigravityQuotaWindows } = vm.runInNewContext(
+  fs.readFileSync(path.join(__dirname, 'antigravity_composer_data.js'), 'utf8'),
+);
 const { readSelection, relevantWindows, quotaSource, capsuleWindows, centeredCapsulePosition, displayPlan, providerStatus } = quotaSelection;
 const window = (id, remainingPercent) => ({ id, label: id, remainingPercent });
 const rows = list => Array.from(list, item => [item.id, item.remainingPercent]);
@@ -298,6 +301,22 @@ test('the T3 Code capsule shows response speed and opens all three Antigravity r
   assert.ok(!details.innerHTML.includes('Average speed'));
 });
 
+test('the T3 Code popover shows Antigravity speed without first-response timing', () => {
+  const conversation = { environmentId: 'local', threadId: 'thread', providerInstanceId: 'ag',
+    contextProviderThreadId: 'provider-thread', driver: 'antigravity' };
+  const model = 'gemini-4-neon';
+  const { details, openDetails } = mountChatFooter(
+    { ...conversation, instanceId: conversation.providerInstanceId, model, instanceEntries: [], supportsQuota: true },
+    { environmentId: 'local', thread: { model, conversation, usage: { antigravitySpeed: {
+      rate: 80, overallRate: 100, streamingRate: 100, firstResponseMs: null,
+    } } } },
+    { windows: [], providerQuotas: [] },
+  );
+  assert.equal(openDetails().direct.firstResponseMs, null);
+  assert.match(details.innerHTML, /<dt>First response<\/dt><dd>—<\/dd>/);
+  assert.match(details.innerHTML, /<dt title="Response speed">Response speed<\/dt><dd>80<small/);
+});
+
 test('reads the selected provider instance and model from the same composer picker', () => {
   const model = 'claude-sonnet-5-5-high';
   const instanceEntries = [
@@ -582,6 +601,108 @@ test('retired Argon group yields to the shared Gemini pool instead of its stale 
   assert.equal(current[0].resetTime, '2026-11-24T13:00:00Z');
   // A retired group on its own is dropped entirely.
   assert.deepEqual(rows(groupFor('gemini-4-argon-high', [retired], windows.slice(0, 1))), []);
+});
+
+function orchestratorQuotaFixture() {
+  const sharedModels = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon'];
+  const windows = [
+    { ...window('gemini-5h', 71), period: '5h', resetTime: '2026-11-30T13:00:00Z', modelIds: sharedModels },
+    { ...window('gemini-weekly', 83), period: 'weekly', resetTime: '2026-12-02T08:00:00Z', modelIds: sharedModels },
+    { ...window('gemini-carbon-wtu-weekly', 30), period: 'weekly', modelIds: ['gemini-4-carbon'] },
+  ];
+  const group = (id, models, records) => ({ id, name: id, models,
+    windows: records.map(({ id, period, remainingPercent }) => ({ id, period, percentage: remainingPercent })),
+  });
+  const shared = group('gemini', ['Gemini 4 Neon'], windows.slice(0, 2));
+  const carbon = group('carbon', ['Gemini 4 Carbon'], windows.slice(2));
+  const pick = (model, modelLabel, groups = [shared, carbon], records = windows) =>
+    relevantWindows(records, { driver: 'antigravity', model, modelLabel }, groups);
+  return { windows, shared, carbon, pick };
+}
+
+test('Orchestrator Neon displays the shared Gemini windows and reset times in T3 Code', () => {
+  const { windows, shared } = orchestratorQuotaFixture();
+  const selection = {
+    environmentId: 'local', driver: 'antigravity', instanceId: 'ag', instanceEntries: [], supportsQuota: true,
+    model: 'gemini-pro-orchestrator-neon', modelLabel: 'Orchestrator (Neon)',
+    snapshot: { auth: { email: 'ag@example.test', status: 'authenticated' } },
+  };
+  const state = { environmentId: 'local', workspace: { providerInstances: [{
+    instanceId: 'ag', driver: 'antigravity', boundAccountId: 'account', boundAccountEmail: 'ag@example.test',
+    windows, quotaSummaryGroups: [shared],
+  }] } };
+  const { capsule, openDetails } = mountChatFooter(selection, state);
+  assert.match(capsule.innerHTML, /5h 71%<\/span>/);
+  assert.match(capsule.innerHTML, /83%<\/span>/);
+  const { direct } = openDetails();
+  assert.deepEqual(rows(direct.windows), [['gemini-5h', 71], ['gemini-weekly', 83]]);
+  assert.deepEqual(Array.from(direct.windows, item => item.resetTime),
+    ['2026-11-30T13:00:00Z', '2026-12-02T08:00:00Z']);
+});
+
+test('Orchestrator Carbon uses its independent pool or the reported shared Gemini pool', () => {
+  const { windows, shared, carbon, pick } = orchestratorQuotaFixture();
+  const sharedRows = [['gemini-5h', 71], ['gemini-weekly', 83]];
+  const historical = sharedRows.map(([id, remainingPercent]) => window(id, remainingPercent));
+  for (const model of ['gemini-pro-orchestrator', 'gemini-pro-orchestrator-carbon']) {
+    const label = 'Orchestrator (Carbon)';
+    assert.deepEqual(rows(pick(model, label, [{ ...shared, models: [] }, carbon])),
+      [['gemini-carbon-wtu-weekly', 30]]);
+    assert.deepEqual(rows(pick(model, label, [{ ...shared, models: ['Gemini 4 Neon', 'Gemini 4 Carbon'] }], windows)),
+      sharedRows);
+    assert.deepEqual(rows(pick(model, label, [], historical)), sharedRows);
+  }
+});
+
+test('Orchestrator Argon uses the shared Gemini pool even when its retired group lists the Orchestrator', () => {
+  const { shared, pick } = orchestratorQuotaFixture();
+  const retired = {
+    id: 'argon', name: 'Argon', models: ['Gemini 4 Argon', 'gemini-pro-orchestrator-argon'],
+    windows: [{ id: 'gemini-argon-wtu-weekly', period: 'weekly', percentage: 0 }],
+  };
+  for (const [model, label] of [
+    ['gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'], ['gemini-argon-orchestrator'],
+  ]) {
+    assert.deepEqual(rows(pick(model, label, [retired, shared])),
+      [['gemini-5h', 71], ['gemini-weekly', 83]]);
+  }
+});
+
+test('Orchestrator quotas reported in a group or individual window take precedence', () => {
+  const { windows, shared, carbon, pick } = orchestratorQuotaFixture();
+  const dedicated = { id: 'orchestrator', name: 'Orchestrator', models: ['gemini-pro-orchestrator-carbon'],
+    windows: [{ id: 'orchestrator-weekly', period: 'weekly', percentage: 27 }] };
+  assert.deepEqual(rows(pick('gemini-pro-orchestrator', 'Orchestrator (Carbon)', [shared, carbon, dedicated])),
+    [['orchestrator-weekly', 27]]);
+
+  for (const individual of [
+    window('gemini-pro-orchestrator-neon', 26),
+    { ...window('model-quota', 26), modelIds: ['orchestrator-neon'] },
+  ]) {
+    assert.deepEqual(rows(pick('gemini-pro-orchestrator-neon', 'Orchestrator (Neon)',
+      [shared, carbon], [...windows, individual])), [[individual.id, 26]]);
+  }
+});
+
+test('Orchestrator planner labels resolve quota the same way as the Antigravity composer', () => {
+  const { windows, shared, carbon, pick } = orchestratorQuotaFixture();
+  const groups = [{ ...shared, models: [] }, carbon];
+  const summary = { groups: groups.map(group => ({
+    modelIds: group.models,
+    buckets: group.windows.map(({ id, period, percentage }) => ({
+      bucketId: id, window: period, remainingFraction: percentage / 100,
+      resetTime: windows.find(record => record.id === id)?.resetTime,
+    })),
+  })) };
+  for (const label of [
+    'Orchestrator (Neon) · Extended', 'Orchestrator Gemini 4 Neon Medium',
+    'Orchestrator Default (Gemini Pro)', "Orchestrator The Orchestrator's own planner",
+  ]) {
+    const selected = pick('gemini-pro-orchestrator', label, groups);
+    const expected = antigravityQuotaWindows(summary, null, label);
+    assert.deepEqual(Array.from(selected, item => [item.period, item.remainingPercent, item.resetTime]),
+      Array.from(expected, item => [item.period, item.percent, item.reset]), label);
+  }
 });
 
 test('updates gateway quota only for the endpoint T3 Code actually reports', () => {
