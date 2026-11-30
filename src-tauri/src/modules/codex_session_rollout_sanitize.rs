@@ -83,20 +83,22 @@ fn sanitize_rollout_signatures_with_grace(
     let mut summary = CodexRolloutSanitizeSummary::default();
     let backups = Vec::new();
     for path in candidates {
-        let Some((content, _metadata)) = read_rollout_if_relevant(&path)? else {
-            continue;
-        };
-        summary.files_scanned += 1;
+        // 活跃文件先按 mtime 跳过，避免在判断"是否仍在写入"之前把超大日志读进内存。
         if is_recently_modified(&path, active_file_grace_seconds) {
             summary
                 .pending_files
                 .push(path.to_string_lossy().to_string());
             continue;
         }
+        if read_rollout_if_relevant(&path)?.is_none() {
+            continue;
+        }
+        summary.files_scanned += 1;
         // Even cold files may be referenced by SQLite byte cursors or a later
         // history_base. A size/mtime check cannot protect the replacement
         // window from external appenders. Keep the original bytes untouched.
-        let (_, incompatible) = sanitize_rollout_content(&content);
+        // 只需异常项计数，逐行流式处理，不把整份日志读入内存。
+        let incompatible = count_rollout_incompatible(&path)?;
         if incompatible > 0 {
             modules::logger::log_warn(&format!(
                 "[Codex Rollout Sanitize] 保留字节寻址历史，跳过日志签名改写: {}",
@@ -133,14 +135,12 @@ fn collect_rollout_files(dir: &Path, paths: &mut Vec<PathBuf>) {
 }
 
 /// 先做一次子串扫描：不含 `encrypted_content` 的文件直接跳过，不解析 JSON。
-fn read_rollout_if_relevant(path: &Path) -> Result<Option<(String, fs::Metadata)>, String> {
+/// 只返回"是否命中"，不返回文件内容。
+fn read_rollout_if_relevant(path: &Path) -> Result<Option<()>, String> {
     let mut file = match fs::File::open(path) {
         Ok(file) => file,
         Err(_) => return Ok(None),
     };
-    let metadata = file
-        .metadata()
-        .map_err(|error| format!("读取会话日志状态失败 ({}): {}", path.display(), error))?;
     let mut buffer = vec![0u8; SCAN_CHUNK_BYTES];
     let mut matched = false;
     loop {
@@ -162,19 +162,39 @@ fn read_rollout_if_relevant(path: &Path) -> Result<Option<(String, fs::Metadata)
         return Ok(None);
     }
 
-    match fs::read_to_string(path) {
-        Ok(content) => Ok(Some((content, metadata))),
-        // 非 UTF-8（例如压缩会话）保持原样，避免破坏文件。
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-            modules::logger::log_warn(&format!(
-                "[Codex Rollout Sanitize] 跳过非 UTF-8 会话日志 ({}): {}",
-                path.display(),
-                error
-            ));
-            Ok(None)
+    Ok(Some(()))
+}
+
+/// 逐行流式统计需要清洗的异常项数量，不把整份日志读入内存。
+/// 遇到非 UTF-8 行（例如压缩会话）保持原样跳过，避免破坏文件。
+fn count_rollout_incompatible(path: &Path) -> Result<usize, String> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(_) => return Ok(0),
+    };
+    let mut removed = 0;
+    for line in BufReader::new(file).lines() {
+        let line = match line {
+            Ok(line) => line,
+            // 非 UTF-8：剩余内容保持原样，停止解析。
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                modules::logger::log_warn(&format!(
+                    "[Codex Rollout Sanitize] 跳过非 UTF-8 会话日志 ({}): {}",
+                    path.display(),
+                    error
+                ));
+                break;
+            }
+            Err(error) => return Err(format!("读取会话日志失败 ({}): {}", path.display(), error)),
+        };
+        if !line.contains(ENCRYPTED_CONTENT_FIELD) {
+            continue;
         }
-        Err(error) => Err(format!("读取会话日志失败 ({}): {}", path.display(), error)),
+        if sanitize_rollout_line(&line).is_some() {
+            removed += 1;
+        }
     }
+    Ok(removed)
 }
 
 fn is_recently_modified(path: &Path, active_file_grace_seconds: u64) -> bool {
@@ -193,6 +213,7 @@ fn is_recently_modified(path: &Path, active_file_grace_seconds: u64) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(test)]
 fn sanitize_rollout_content(content: &str) -> (String, usize) {
     let mut removed = 0;
     let mut result = String::with_capacity(content.len());
@@ -217,6 +238,7 @@ fn sanitize_rollout_content(content: &str) -> (String, usize) {
     (result, removed)
 }
 
+#[cfg(test)]
 fn split_line_ending(line: &str) -> (&str, &str) {
     if let Some(body) = line.strip_suffix("\r\n") {
         return (body, "\r\n");
