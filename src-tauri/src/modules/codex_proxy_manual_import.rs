@@ -40,6 +40,7 @@ pub struct PreviewRow {
     pub error: Option<String>,
 }
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportPreview {
     pub native_profile: bool,
     pub pending_providers: usize,

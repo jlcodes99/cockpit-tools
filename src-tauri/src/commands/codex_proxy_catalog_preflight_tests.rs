@@ -13,6 +13,13 @@ async fn structured_preview_never_starts_engine_or_reads_resources() {
     ).await.unwrap();
     assert!(preview.native_profile);
     assert_eq!(preview.valid, 0);
+    // The frontend reads `nativeProfile`; a snake_case payload renders all-zero
+    // counts and permanently disables the import button (issue #3396).
+    let serialized = serde_json::to_value(&preview).unwrap();
+    assert!(
+        serialized.get("nativeProfile").is_some(),
+        "preview must serialize camelCase keys for the frontend"
+    );
     assert!(!dir.path.join("codex-proxy-assets").exists());
     assert_eq!(fs::read(dir.path.join("codex-proxy-sources.json")).unwrap(), b"must not decrypt");
 }
