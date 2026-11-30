@@ -11,13 +11,16 @@ import { codexLaunchErrorKey } from '../utils/codexLaunchProgress.ts';
 const source = ts.createSourceFile('modal.tsx', readFileSync(new URL('./CodexInstanceLaunchProgressModal.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let reducer = '';
 let factory = '';
+let desktopResumeWarning = '';
 ts.forEachChild(source, function visit(node) {
   if (ts.isFunctionDeclaration(node) && node.name?.text === 'createState') factory = node.getText(source);
+  if (ts.isFunctionDeclaration(node) && node.name?.text === 'isDesktopResumeWarning') desktopResumeWarning = node.getText(source);
   if (ts.isVariableDeclaration(node) && node.name.getText(source) === 'applyPayload') reducer = node.initializer!.getText(source);
   ts.forEachChild(node, visit);
 });
 assert.ok(reducer && factory);
-const compiled = ts.transpileModule(`${factory}\nglobalThis.applyPayload = ${reducer};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+assert.ok(desktopResumeWarning, 'Missing production desktop resume warning helper');
+const compiled = ts.transpileModule(`${desktopResumeWarning}\n${factory}\nglobalThis.applyPayload = ${reducer};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 
 function harness() {
   let state: any = null;
@@ -102,6 +105,34 @@ test('a committed switch retains its separate CLI resume warning', () => {
   assert.equal(h.state().status, 'completed');
   assert.equal(step.status, 'warning');
   assert.equal(step.details.cliResumeError, 'Profile already owns a CLI process');
+});
+
+test('desktop resume warnings survive later completion updates', () => {
+  const h = harness();
+  h.send({ type: 'start' });
+  h.send({
+    step: 'startClient', stepStatus: 'completed',
+    details: { desktopResumeStatus: 'unavailable' },
+  });
+  assert.equal(h.state().steps.find((step: any) => step.id === 'startClient').status, 'warning');
+  h.send({ step: 'startClient', stepStatus: 'completed', details: { error: null } });
+  h.send({ type: 'complete' });
+  const step = h.state().steps.find((item: any) => item.id === 'startClient');
+  assert.equal(h.state().status, 'completed');
+  assert.equal(step.status, 'warning');
+  assert.equal(step.details.desktopResumeStatus, 'unavailable');
+});
+
+test('successful, pending, and absent desktop resume outcomes do not create warnings', () => {
+  for (const desktopResumeStatus of ['started', 'deduplicated', 'waiting', undefined]) {
+    const h = harness();
+    h.send({ type: 'start' });
+    h.send({ step: 'startClient', stepStatus: 'completed', details: { desktopResumeStatus } });
+    assert.equal(h.state().steps.find((step: any) => step.id === 'startClient').status, 'completed');
+    h.send({ type: 'complete' });
+    assert.equal(h.state().status, 'completed');
+    assert.equal(h.state().steps.find((step: any) => step.id === 'startClient').status, 'completed');
+  }
 });
 
 test('the launch error retains the expected CLI binding for retry', () => {
