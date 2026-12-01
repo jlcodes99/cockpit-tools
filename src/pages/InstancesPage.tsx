@@ -19,6 +19,7 @@ import { useInstanceStore } from '../stores/useInstanceStore';
 import type { Account } from '../types/account';
 import { Page } from '../types/navigation';
 import { DisplayGroup, getDisplayGroups } from '../services/groupService';
+import type { DesktopAccountUsage } from '../services/antigravityLegacyInstanceService';
 import {
   buildAntigravityAccountPresentation,
   buildQuotaPreviewLines,
@@ -41,9 +42,12 @@ interface InstancesPageProps {
   onNavigate?: (page: Page) => void;
 }
 
-function ActiveDesktopAccounts({ accounts }: { accounts: Account[] }) {
+function ActiveDesktopAccounts({ accounts, usage, failed }: {
+  accounts: Account[];
+  usage: DesktopAccountUsage[] | undefined;
+  failed: boolean;
+}) {
   const { t } = useTranslation();
-  const { usage, failed } = useAntigravityDesktopUsage(true);
   const privacyEnabled = useDurableUiSetting('agtools.privacy_mode_enabled') === '1';
   const emailsById = useMemo(() => new Map(accounts.map((account) => [account.id, account.email])), [accounts]);
   const rows = usage?.slice().sort((left, right) => Number(right.isDefault) - Number(left.isDefault));
@@ -86,6 +90,12 @@ export function InstancesPage({ onNavigate }: InstancesPageProps) {
   const preferredTarget = useAntigravityRuntimeTarget();
   const [selectedTarget, setSelectedTarget] = useState<AntigravityRuntimeTarget>();
   const runtimeTarget = selectedTarget ?? preferredTarget;
+  const showDesktopUsage = runtimeTarget === 'antigravity' && isWindowsRuntime();
+  const { usage, failed } = useAntigravityDesktopUsage(showDesktopUsage);
+  const activeAccountIds = useMemo(
+    () => showDesktopUsage && usage ? new Set(usage.map(({ accountId }) => accountId)) : undefined,
+    [showDesktopUsage, usage],
+  );
   const [launchRequest, setLaunchRequest] = useState<{ target: AntigravityRuntimeTarget; instanceId: string }>();
   const legacyInstanceStore = useAntigravityLegacyInstanceStore();
   const ideInstanceStore = useInstanceStore();
@@ -127,10 +137,11 @@ export function InstancesPage({ onNavigate }: InstancesPageProps) {
         sortBy,
         sortDirection,
         displayGroups,
+        activeAccountIds,
         currentAccountId: currentAccount?.id ?? null,
         customSortOrderIndex,
       }),
-    [currentAccount?.id, customSortOrderIndex, displayGroups, sortBy, sortDirection],
+    [activeAccountIds, currentAccount?.id, customSortOrderIndex, displayGroups, sortBy, sortDirection],
   );
   const sortedAccountsForSelect = useMemo(
     () => [...accounts].sort(accountSortComparator),
@@ -180,6 +191,7 @@ export function InstancesPage({ onNavigate }: InstancesPageProps) {
         subtitle={t('instances.subtitle')}
       />
       <AntigravityClientTabs selected={runtimeTarget} onSelect={setSelectedTarget} />
+      {showDesktopUsage && <ActiveDesktopAccounts accounts={accounts} usage={usage} failed={failed} />}
       <InstancesManager
         key={runtimeTarget}
         instanceStore={instanceStore}
@@ -199,9 +211,6 @@ export function InstancesPage({ onNavigate }: InstancesPageProps) {
         appType={runtimeTarget}
         onLaunchRequest={(instance) => setLaunchRequest({ target: runtimeTarget, instanceId: instance.id })}
       />
-      {runtimeTarget === 'antigravity' && isWindowsRuntime() && (
-        <ActiveDesktopAccounts accounts={accounts} />
-      )}
       {launchRequest && <AntigravityInstanceLaunchDialog source={launchRequest} onClose={() => setLaunchRequest(undefined)} />}
     </div>
   );
