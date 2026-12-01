@@ -1461,6 +1461,8 @@ pub fn write_extended_account_binding(
             unlinked: false,
             verified_cache: None,
             live_generation: None,
+            proxy_environment: None,
+            proxy_environment_recovery: Vec::new(),
         },
     })
 }

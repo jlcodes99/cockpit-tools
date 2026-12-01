@@ -254,6 +254,58 @@ pub async fn list() -> Result<Vec<View>, String> {
     Ok(views)
 }
 
+/// Serializes the user-visible binding plus its T3 projection, separately from
+/// the shorter runtime route lock used inside bind/clear.
+pub(crate) async fn t3_configuration_guard(id: &str)
+    -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+    let id = normalize_id(id)?;
+    tokio::time::timeout(Duration::from_secs(10),
+        route_lock(&format!("__antigravity_t3_sync__:{id}")).lock_owned())
+        .await.map_err(|_| "CATALOG_BUSY".into())
+}
+
+pub(crate) struct T3BindingCheckpoint(Option<Setting>);
+
+pub(crate) async fn t3_binding_checkpoint(id: &str) -> Result<T3BindingCheckpoint, String> {
+    Ok(T3BindingCheckpoint(stored(id).await?.1))
+}
+
+/// Failed first-time T3 projection must not leave a newly-selected account proxy
+/// committed while that provider still has its old, unproxied environment.
+pub(crate) async fn restore_t3_binding(
+    id: &str, checkpoint: T3BindingCheckpoint,
+) -> Result<(), String> {
+    let _switch = account::try_begin_antigravity_switch(&account::ANTIGRAVITY_SWITCH_GATE)?;
+    let id = normalize_id(id)?;
+    let previous = checkpoint.0;
+    if let Some(setting) = &previous { check_reference(setting).await?; }
+    let runtime_id = route_id(&id);
+    let snapshot = previous.as_ref().and_then(|setting| setting.snapshot.clone());
+    let candidate = super::codex_proxy_runtime::prepare_client_binding(
+        &runtime_id, snapshot.as_deref(),
+    ).await?;
+    let guard = tokio::time::timeout(Duration::from_secs(10), route_lock(&runtime_id).lock_owned())
+        .await.map_err(|_| "CATALOG_BUSY")?;
+    let write_id = id.clone();
+    let guard = io(move || {
+        mutate(|store| {
+            checked_account(&write_id)?;
+            if let Some(mut setting) = previous {
+                setting.revision = store.targets.get(&write_id)
+                    .map_or(1, |saved| saved.revision.wrapping_add(1));
+                store.targets.insert(write_id, setting);
+            } else { store.targets.remove(&write_id); }
+            Ok(())
+        })?;
+        Ok(guard)
+    }).await?;
+    super::codex_proxy_runtime::publish_client_binding(
+        &runtime_id, snapshot.as_deref(), candidate,
+    ).await?;
+    drop(guard);
+    Ok(())
+}
+
 pub async fn bind(
     account_id: String,
     source_id: String,

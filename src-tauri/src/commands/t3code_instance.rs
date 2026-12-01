@@ -156,7 +156,7 @@ pub async fn t3code_start_instance(instance_id: String) -> Result<InstanceProfil
         .await
         .map_err(|error| error.to_string())??;
 
-    modules::t3code_provider_bindings::prepare_before_t3_launch(Some(&instance_id)).await;
+    modules::t3code_provider_bindings::prepare_before_t3_launch(Some(&instance_id)).await?;
 
     tokio::task::spawn_blocking(move || launch_after_prepare(&instance_id))
         .await

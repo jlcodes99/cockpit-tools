@@ -121,7 +121,7 @@ pub(crate) async fn switch_t3code(
     .await
     .map_err(|error| error.to_string())??;
 
-    t3code_provider_bindings::prepare_before_t3_launch(Some("__default__")).await;
+    t3code_provider_bindings::prepare_before_t3_launch(Some("__default__")).await?;
 
     let app_for_start = app.clone();
     tokio::task::spawn_blocking(move || -> Result<(), String> {
@@ -155,7 +155,7 @@ pub(crate) async fn switch_t3code(
 
 #[tauri::command]
 pub async fn t3code_launch_current() -> Result<(), String> {
-    t3code_provider_bindings::prepare_before_t3_launch(Some("__default__")).await;
+    t3code_provider_bindings::prepare_before_t3_launch(Some("__default__")).await?;
     tokio::task::spawn_blocking(|| {
         let settings = t3code_instance::load_default_settings()?;
         let args = process::parse_extra_args(&settings.extra_args);

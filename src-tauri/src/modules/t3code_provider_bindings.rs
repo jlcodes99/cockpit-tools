@@ -33,6 +33,12 @@ pub(super) mod live;
 pub(super) mod extensions;
 #[path = "t3code_antigravity_identity.rs"]
 pub(super) mod antigravity_identity;
+#[path = "t3code_antigravity_proxy_env.rs"]
+mod antigravity_proxy_env;
+#[path = "t3code_antigravity_proxy.rs"]
+mod antigravity_proxy;
+pub(crate) use antigravity_proxy::sync_account as sync_antigravity_account_proxy;
+pub(crate) use antigravity_proxy::sync_binding_or_rollback as finish_antigravity_proxy_binding;
 #[path = "t3code_provider_account_management.rs"]
 mod management;
 #[path = "t3code_provider_launch_paths.rs"]
@@ -74,6 +80,11 @@ pub(super) struct PersistedProviderBinding {
     pub verified_cache: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_generation: Option<String>,
+    /// Encrypted original proxy environment; never projected into T3 settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_environment: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proxy_environment_recovery: Vec<String>,
 }
 
 pub(super) type PersistedBindingsMap = HashMap<String, PersistedProviderBinding>;
@@ -1634,6 +1645,9 @@ pub async fn switch_provider_instance_account(
         && provider.bound_updated_at.is_some()
         && !provider.needs_repair
         && (!running || provider.binding_applied_live)
+        && (driver != DRIVER_ANTIGRAVITY || antigravity_proxy::is_current(
+            &state_dir, provider_instance_id, cockpit_account_id,
+        ).await?)
     {
         return Ok(provider_switch_result(workspace, enabled, running));
     }
@@ -1840,7 +1854,7 @@ async fn prepare_provider_binding_entry(
     if entry.get("config").is_some_and(|config| !config.is_object()) {
         return Err(live::message("switchTargetChanged"));
     }
-    let (routing, binding) = if extensions::is_extended_platform(driver) {
+    let (routing, binding, environment) = if extensions::is_extended_platform(driver) {
         if let Some(qoder) = extensions::QoderProvider::from_platform(driver) {
             if extensions::infer_platform_from_t3_entry(
                 instance_id, raw_driver, Some(entry), &PersistedBindingsMap::new(),
@@ -1858,7 +1872,7 @@ async fn prepare_provider_binding_entry(
         .map_err(|error| error.to_string())??;
         extensions::merge_managed_environment(entry, &outcome.environment, true);
         remove_provider_status_cache(state_dir, instance_id);
-        (outcome.config_patch, outcome.binding)
+        (outcome.config_patch, outcome.binding, None)
     } else {
         write_provider_account(
             state_dir, instance_id, driver, account_id, Some(entry), prepare_and_verify,
@@ -1867,6 +1881,12 @@ async fn prepare_provider_binding_entry(
     let config = entry.entry("config").or_insert_with(|| json!({}))
         .as_object_mut().ok_or_else(|| live::message("switchTargetChanged"))?;
     apply_provider_routing(config, driver, &routing);
+    if let Some(environment) = environment {
+        match environment {
+            Some(value) => { entry.insert("environment".into(), value); }
+            None => { entry.remove("environment"); }
+        }
+    }
     antigravity_identity::isolate_personal_account(entry);
     Ok(binding)
 }
@@ -1881,23 +1901,31 @@ fn persist_provider_entry(
     let instances = settings.as_object_mut().expect("validated settings")
         .entry("providerInstances").or_insert_with(|| json!({}))
         .as_object_mut().ok_or_else(|| live::message("switchTargetChanged"))?;
+    let original = instances.get(instance_id).and_then(Value::as_object)
+        .cloned().unwrap_or_default();
     instances.insert(instance_id.to_owned(), entry);
     let Some(binding) = binding else {
         return write_t3_settings_json(state_dir, &settings);
     };
-    let mut bindings = load_persisted_bindings(state_dir);
-    let previous = bindings.insert(instance_id.to_owned(), binding);
+    let is_antigravity = binding.driver == DRIVER_ANTIGRAVITY;
+    let staged = antigravity_proxy::stage_binding(state_dir, instance_id, &original, binding)?;
+    let mut bindings = if is_antigravity { antigravity_proxy::checked_bindings(state_dir)? }
+        else { load_persisted_bindings(state_dir) };
+    let previous = bindings.insert(instance_id.to_owned(), staged.clone());
+    // Write-ahead snapshots remain recoverable even if publication is interrupted.
     save_persisted_bindings(state_dir, &bindings)?;
     if let Err(error) = write_t3_settings_json(state_dir, &settings) {
-        if let Some(previous) = previous {
-            bindings.insert(instance_id.to_owned(), previous);
-        } else {
-            bindings.remove(instance_id);
-        }
+        if is_antigravity { return Err(error); }
+        if let Some(previous) = previous { bindings.insert(instance_id.to_owned(), previous); }
+        else { bindings.remove(instance_id); }
         return match save_persisted_bindings(state_dir, &bindings) {
             Ok(()) => Err(error),
             Err(restore_error) => Err(format!("{error}\n{restore_error}")),
         };
+    }
+    if is_antigravity {
+        bindings.insert(instance_id.to_owned(), antigravity_proxy::finish_binding(staged));
+        save_persisted_bindings(state_dir, &bindings)?;
     }
     Ok(())
 }
@@ -1939,7 +1967,9 @@ fn save_provider_binding(
     instance_id: &str,
     binding: PersistedProviderBinding,
 ) -> Result<(), String> {
-    let mut bindings = load_persisted_bindings(state_dir);
+    let mut bindings = if binding.driver == DRIVER_ANTIGRAVITY {
+        antigravity_proxy::checked_bindings(state_dir)?
+    } else { load_persisted_bindings(state_dir) };
     bindings.insert(instance_id.to_owned(), binding);
     save_persisted_bindings(state_dir, &bindings)
 }
@@ -1951,7 +1981,7 @@ async fn write_provider_account(
     account_id: &str,
     prepared_entry: Option<&Map<String, Value>>,
     prepare_and_verify: bool,
-) -> Result<(Map<String, Value>, PersistedProviderBinding), String> {
+) -> Result<(Map<String, Value>, PersistedProviderBinding, Option<Option<Value>>), String> {
     let instance_id = instance_id.to_owned();
     let driver = driver.to_owned();
     let account_id = account_id.to_owned();
@@ -1997,6 +2027,15 @@ async fn write_provider_account(
 
     let mut verified_cache = None;
     let mut routing = Map::new();
+    // Resolve before credential preparation/verification so proxy failures cannot
+    // become a new unproxied provider. Other drivers never enter this path.
+    let proxy = if driver == DRIVER_ANTIGRAVITY {
+        let fallback = json!({"driver": DRIVER_ANTIGRAVITY, "config": {"authMethod": "oauth-personal"}});
+        let entry = prepared_entry.unwrap_or_else(|| fallback.as_object().expect("fixture object"));
+        Some(antigravity_proxy::prepare(state_dir, &instance_id, &account_id, entry).await?)
+    } else {
+        None
+    };
 
     match driver.as_str() {
         DRIVER_CODEX => {
@@ -2074,6 +2113,7 @@ async fn write_provider_account(
                     ag_enabled,
                     ag_binary_path.as_deref(),
                     &ag_email,
+                    proxy.as_ref().and_then(|prepared| prepared.overrides.as_deref()),
                 )
                 .await?;
             } else {
@@ -2124,7 +2164,10 @@ async fn write_provider_account(
             unlinked: false,
             verified_cache,
             live_generation: None,
+            proxy_environment: proxy.as_ref().and_then(|prepared| prepared.sealed_state.clone()),
+            proxy_environment_recovery: Vec::new(),
         },
+        proxy.map(|prepared| prepared.environment),
     ))
 }
 
@@ -2496,6 +2539,7 @@ async fn verify_and_cache_antigravity_profile(
     enabled: bool,
     configured_binary: Option<&str>,
     account_email: &str,
+    proxy_overrides: Option<&[(String, String)]>,
 ) -> Result<Option<Value>, String> {
     let Some(agy_bin) = launch_paths::resolve_antigravity_for_probe(state_dir, configured_binary) else {
         remove_provider_status_cache(state_dir, instance_id);
@@ -2518,6 +2562,9 @@ async fn verify_and_cache_antigravity_profile(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
+    if let Some(overrides) = proxy_overrides {
+        cmd.envs(overrides.iter().map(|(key, value)| (key, value)));
+    }
     for key in [
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
@@ -2789,13 +2836,12 @@ async fn verify_and_cache_antigravity_profile(
 
 /// 在关闭旧 T3 Code 进程之后、拉起新 T3 Code 进程之前调用：
 /// 恢复 Antigravity 已验证模型缓存（防止旧进程退出前冲掉磁盘缓存），并自动修复任何旧格式凭据或遗留的 Codex shadow 目录。
-pub async fn prepare_before_t3_launch(t3_instance_id: Option<&str>) {
-    let Ok((resolved_t3_id, state_dir)) = resolve_state_dir_for_t3_instance(t3_instance_id) else {
-        return;
-    };
+pub async fn prepare_before_t3_launch(t3_instance_id: Option<&str>) -> Result<(), String> {
+    let (resolved_t3_id, state_dir) = resolve_state_dir_for_t3_instance(t3_instance_id)?;
     if let Err(error) = management::apply_pending_defaults_before_launch(&resolved_t3_id, &state_dir).await {
         crate::modules::logger::log_warn(&format!("[T3 Code] Could not apply saved default accounts before launch: {error}"));
     }
+    antigravity_proxy::before_launch(&resolved_t3_id, &state_dir).await?;
     let isolation = tokio::task::spawn_blocking({
         let state_dir = state_dir.clone();
         move || {
@@ -2829,7 +2875,7 @@ pub async fn prepare_before_t3_launch(t3_instance_id: Option<&str>) {
     .ok()
     .flatten()
     .ok_or(()) else {
-        return;
+        return Ok(());
     };
 
     let settings = read_t3_settings_json(&state_dir).unwrap_or_else(|_| json!({}));
@@ -2884,6 +2930,7 @@ pub async fn prepare_before_t3_launch(t3_instance_id: Option<&str>) {
         }
     }
     launch_paths::schedule_sync(Some(&resolved_t3_id));
+    Ok(())
 }
 
 pub async fn upsert_provider_instance(
@@ -2924,6 +2971,10 @@ pub async fn upsert_provider_instance(
             instance_id, raw, Some(object), &PersistedBindingsMap::new(),
         ))
     {
+        if existing_driver != driver && existing_driver == DRIVER_ANTIGRAVITY
+            && antigravity_proxy::has_owned_proxy(&state_dir, instance_id)? {
+            return Err(live::message("switchTargetChanged"));
+        }
         if existing_driver != driver && (
             extensions::QoderProvider::from_platform(driver).is_some()
                 || extensions::QoderProvider::from_platform(&existing_driver).is_some()
