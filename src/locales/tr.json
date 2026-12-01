@@ -6260,6 +6260,8 @@
         "nodes": "Düğümler",
         "noResults": "Eşleşen kaynak yok",
         "groupPolicyChoice": "Grup kuralı",
+        "advancedPolicies": "Gelişmiş kurallar ({{count}})",
+        "advancedPoliciesHint": "Aboneliğin kural grubu ayarlarını korur; genellikle değiştirmeniz gerekmez. Bu bölümü açmak seçili çıkışı değiştirmez.",
         "blockingMemberHint": "Bu üye istekleri engeller ve doğrudan bağlantıya geçmez.",
         "chooseMember": "Grup üyesi seçin",
         "chooseAccount": "Hesap seçin",

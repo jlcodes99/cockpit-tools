@@ -6260,6 +6260,8 @@
         "nodes": "節點",
         "noResults": "沒有符合的資源",
         "groupPolicyChoice": "依組策略",
+        "advancedPolicies": "進階策略（{{count}}）",
+        "advancedPoliciesHint": "保留訂閱中的策略群組設定，通常無需更改。展開不會改變目前出口。",
         "blockingMemberHint": "此成員會阻擋請求，不會退回直連。",
         "chooseMember": "選擇群組成員",
         "chooseAccount": "選擇帳號",

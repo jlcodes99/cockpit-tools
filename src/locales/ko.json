@@ -6260,6 +6260,8 @@
         "nodes": "노드",
         "noResults": "일치하는 리소스 없음",
         "groupPolicyChoice": "그룹 정책",
+        "advancedPolicies": "고급 정책({{count}})",
+        "advancedPoliciesHint": "구독의 정책 그룹 설정을 유지하며, 보통 변경할 필요가 없습니다. 이 섹션을 펼쳐도 선택한 출구는 바뀌지 않습니다.",
         "blockingMemberHint": "이 구성원은 요청을 차단하며 직접 연결로 전환하지 않습니다.",
         "chooseMember": "그룹 구성원 선택",
         "chooseAccount": "계정 선택",

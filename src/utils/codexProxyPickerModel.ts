@@ -1,4 +1,20 @@
-import type { ProxyCatalogSource, ProxyCatalogSelections } from '../services/codexProxyCatalogService';
+import type { ProxyCatalogGroup, ProxyCatalogSource, ProxyCatalogSelections } from '../services/codexProxyCatalogService';
+
+/** Promote only the last manual selector on the explicitly selected item path. */
+export function proxyPickerPrimarySelector(source: ProxyCatalogSource, itemId: string, selections: ProxyCatalogSelections): ProxyCatalogGroup | undefined {
+  const items = [...source.nodes, ...source.groups];
+  let item = items.find((entry) => entry.id === itemId);
+  let primary: ProxyCatalogGroup | undefined;
+  const visited = new Set<string>();
+  while (item && 'kind' in item && item.kind === 'select' && !visited.has(item.id)) {
+    visited.add(item.id);
+    primary = item;
+    const name = selections[item.id];
+    if (!item.members.includes(name)) break;
+    item = items.find((entry) => entry.name === name);
+  }
+  return primary;
+}
 
 /** Resolve explicit manual choices only. Automatic policies never invent a current node. */
 export function proxyPickerTarget(source: ProxyCatalogSource, itemId: string, selections: ProxyCatalogSelections) {

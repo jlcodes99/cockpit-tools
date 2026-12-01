@@ -6505,6 +6505,8 @@
         "nodes": "节点",
         "noResults": "没有匹配的资源",
         "groupPolicyChoice": "按组策略",
+        "advancedPolicies": "高级策略（{{count}}）",
+        "advancedPoliciesHint": "保留订阅中的策略组设置，通常无需更改。展开不会改变当前出口。",
         "blockingMemberHint": "此成员会阻断请求，不会回退到直连。",
         "chooseMember": "选择分组成员",
         "chooseAccount": "选择账号",

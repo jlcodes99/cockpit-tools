@@ -6260,6 +6260,8 @@
         "nodes": "Węzły",
         "noResults": "Brak pasujących zasobów",
         "groupPolicyChoice": "Reguła grupy",
+        "advancedPolicies": "Zaawansowane reguły ({{count}})",
+        "advancedPoliciesHint": "Zachowuje ustawienia grup reguł z subskrypcji; zwykle nie trzeba ich zmieniać. Rozwinięcie tej sekcji nie zmienia wybranego wyjścia.",
         "blockingMemberHint": "Ten element blokuje żądania bez przechodzenia na połączenie bezpośrednie.",
         "chooseMember": "Wybierz członka grupy",
         "chooseAccount": "Wybierz konto",

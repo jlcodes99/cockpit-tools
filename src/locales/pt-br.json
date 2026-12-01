@@ -6260,6 +6260,8 @@
         "nodes": "Nós",
         "noResults": "Nenhum recurso encontrado",
         "groupPolicyChoice": "Regra do grupo",
+        "advancedPolicies": "Regras avançadas ({{count}})",
+        "advancedPoliciesHint": "Mantém as configurações dos grupos de regras da assinatura; normalmente não é necessário alterá-las. Abrir esta seção não muda a saída selecionada.",
         "blockingMemberHint": "Este membro bloqueia solicitações sem recorrer a uma conexão direta.",
         "chooseMember": "Escolher membro do grupo",
         "chooseAccount": "Escolher conta",

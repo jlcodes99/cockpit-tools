@@ -6260,6 +6260,8 @@
         "nodes": "Nodi",
         "noResults": "Nessuna risorsa trovata",
         "groupPolicyChoice": "Regola gruppo",
+        "advancedPolicies": "Regole avanzate ({{count}})",
+        "advancedPoliciesHint": "Mantiene le impostazioni dei gruppi di regole dell’abbonamento, che di solito non vanno modificate. Aprire questa sezione non cambia l’uscita selezionata.",
         "blockingMemberHint": "Questo membro blocca le richieste senza passare a una connessione diretta.",
         "chooseMember": "Scegli membro del gruppo",
         "chooseAccount": "Scegli account",

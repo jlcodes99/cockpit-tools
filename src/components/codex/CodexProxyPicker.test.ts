@@ -223,6 +223,8 @@ test('choosing child groups and nodes never retests the browsing parent or its s
   assert.deepEqual(h.measured[2], { ids: ['us'], onlyStale: true, groupId: 'region' });
   h.manualSelect().props.onChange('REJECT');
   assert.deepEqual(h.measured[3], { ids: [], onlyStale: true, groupId: 'region' }, 'blocking members must not expand to their parent');
+  h.props.itemId = 'global'; h.props.selectedGroupId = 'global';
+  h.render(); assert.equal(h.measured.length, 4, 'restoring the parent policy must not schedule a probe');
   h.policySelect().props.onChange('');
   assert.deepEqual(h.measured[4], { ids: ['us2', 'us', 'jp'], onlyStale: true, groupId: 'global' }, 'only explicit group policy selection checks the parent');
   h.groupSelect().props.onChange('');
@@ -331,4 +333,118 @@ test('unmatched or stopped runtimes show the policy draft without inventing a cu
     assert.match(html, /The current node appears when this group is running/);
     assert.doesNotMatch(html, />Current node<\/span>|Fastest measured node|Actual engine node|700 ms|>1 ms<|>17 ms</);
   }
+});
+
+const fullProfile: ProxyCatalogSource = { ...source, nativeProfile: true,
+  nodes: [...source.nodes, { ...source.nodes[0], id: 'us2', name: 'US node 2' }],
+  groups: [group('global', 'GLOBAL', 'select', ['PROXY', 'Automatic']),
+    group('proxy', 'PROXY', 'select', ['Automatic', 'US node', 'US node 2', 'REJECT']),
+    group('auxiliary', 'Auxiliary', 'select', ['US node']),
+    group('auto', 'Automatic', 'url-test', ['US node', 'US node 2'])],
+};
+const fullSelections = { global: 'PROXY', proxy: 'US node', auxiliary: 'US node' };
+const topRows = (tree: any) => [tree.props.children].flat(Infinity).filter((entry: any) => entry?.props?.className === 'codex-picker-row');
+const advancedSection = (tree: any) => elements(tree).find((entry) => entry.type === 'details' && entry.props.className === 'codex-picker-advanced');
+
+function fullProfilePicker(itemId = 'global', selections: Record<string, string> = fullSelections) {
+  const h = pickerModule();
+  const events: unknown[] = [];
+  const props: Parameters<typeof CodexProxyPicker>[0] = { source: fullProfile, itemId, selectedGroupId: 'global', selections,
+    busy: false, latency: { ...latency, measure: (...args) => { events.push(['measure', ...args]); }, cancel: () => { events.push('cancel'); } },
+    choose: (...args) => { events.push(['choose', ...args]); }, chooseMember: (...args) => { events.push(['member', ...args]); },
+  };
+  return { ...h, props, events, render: () => h.render(() => h.exports.CodexProxyPicker(props)) };
+}
+
+test('full-profile nested selectors keep only group and final manual node row outside advanced policies', () => {
+  const h = fullProfilePicker(); const before = JSON.stringify(h.props); const tree = h.render();
+  assert.equal(topRows(tree).length, 2);
+  const primary = elements(topRows(tree)[1]).find((entry) => entry.type === CodexProxySelect);
+  assert.equal(primary.props.label, 'codex.proxy.catalog.nodes');
+  assert.equal(primary.props.value, 'US node');
+  const advanced = advancedSection(tree);
+  assert.ok(advanced);
+  assert.equal(!!advanced.props.open, false);
+  assert.deepEqual(elements(advanced).filter((entry) => entry.type === CodexProxySelect).map((entry) => entry.props.label), ['GLOBAL', 'Auxiliary']);
+  assert.ok(elements(advanced).some((entry) => entry.type === 'summary'));
+  h.render(); assert.deepEqual(h.events, []);
+  assert.equal(JSON.stringify(h.props), before);
+  primary.props.onChange('US node 2');
+  assert.deepEqual(h.events[h.events.length - 1], ['member', 'proxy', 'US node 2'], 'change only the explicitly selected terminal group');
+  h.unmount();
+});
+
+test('a fixed native-profile node restores every manual policy unchanged behind the disclosure', () => {
+  const h = fullProfilePicker('us'); const tree = h.render();
+  assert.equal(topRows(tree).length, 2);
+  const node = elements(topRows(tree)[1]).find((entry) => entry.type === CodexProxySelect);
+  assert.equal(node.props.value, 'us');
+  const advanced = advancedSection(tree);
+  assert.equal(!!advanced.props.open, false);
+  assert.deepEqual(elements(advanced).filter((entry) => entry.type === CodexProxySelect).map((entry) => entry.props.value), ['PROXY', 'US node', 'US node']);
+  assert.equal(advanced.props.onToggle, undefined, 'native disclosure has no selection or network side effects');
+  assert.deepEqual(h.events, []);
+  assert.deepEqual(h.props.selections, fullSelections);
+  h.unmount();
+});
+
+test('a selected nested manual policy has one node row, not a second child-policy row', () => {
+  const h = fullProfilePicker('proxy'); const tree = h.render();
+  assert.equal(topRows(tree).length, 2);
+  assert.equal(elements(topRows(tree)[1]).find((entry) => entry.type === CodexProxySelect).props.value, 'US node');
+  assert.equal(h.props.itemId, 'proxy'); assert.equal(h.props.selectedGroupId, 'global');
+  assert.deepEqual(h.events, []);
+  h.unmount();
+});
+
+test('automatic native-profile policies retain their identity and never invent a selected leaf', () => {
+  const h = fullProfilePicker('auto'); const tree = h.render();
+  assert.equal(topRows(tree).length, 2);
+  const policy = elements(topRows(tree)[1]).find((entry) => entry.type === CodexProxySelect);
+  assert.equal(policy.props.value, 'auto');
+  assert.equal(pickerModel.proxyPickerTarget(fullProfile, 'auto', fullSelections)?.id, 'auto');
+  assert.equal(!!advancedSection(tree).props.open, false);
+  assert.deepEqual(h.events, []);
+  h.unmount();
+});
+
+test('native empty draft displays submission defaults without rewriting the draft or probing', () => {
+  const requested: Record<string, string> = {};
+  const h = fullProfilePicker('global', requested); const before = JSON.stringify(h.props);
+  const tree = h.render();
+  assert.equal(topRows(tree).length, 2);
+  const primary = elements(topRows(tree)[1]).find((entry) => entry.type === CodexProxySelect);
+  assert.equal(primary.props.label, 'codex.proxy.catalog.nodes');
+  assert.equal(primary.props.value, 'Automatic', 'use the real first-member default, not an invented automatic leaf');
+  assert.equal(!!advancedSection(tree).props.open, false);
+  assert.equal(pickerModel.proxyPickerTarget(fullProfile, 'global', selectionUtils.defaultProxySelections(fullProfile, 'global', requested)!)?.id, 'auto');
+  h.render();
+  assert.equal(h.props.selections, requested);
+  assert.deepEqual(requested, {});
+  assert.equal(JSON.stringify(h.props), before);
+  assert.deepEqual(h.events, []);
+  h.unmount();
+});
+
+test('missing or invalid advanced choices are exposed without changing source or saved identity', () => {
+  for (const auxiliary of ['', 'Removed node', 'Auxiliary']) {
+    const h = fullProfilePicker('us', { ...fullSelections, auxiliary }); const before = JSON.stringify(h.props);
+    const tree = h.render(); assert.equal(advancedSection(tree).props.open, true);
+    assert.equal(topRows(tree).length, 2);
+    assert.equal(JSON.stringify(h.props), before); assert.deepEqual(h.events, []);
+    h.unmount();
+  }
+});
+
+test('primary manual selector follows only declared explicit edges, not automatic descendants or foreign selections', () => {
+  const before = JSON.stringify(fullProfile);
+  for (const [id, selections, expected] of [
+    ['global', fullSelections, 'proxy'], ['proxy', fullSelections, 'proxy'],
+    ['global', { ...fullSelections, proxy: 'Automatic' }, 'proxy'],
+    ['global', {}, 'global'], ['global', { global: 'Auxiliary' }, 'global'],
+    ['auto', fullSelections, undefined], ['us', fullSelections, undefined], ['removed', fullSelections, undefined],
+  ] as const) assert.equal(pickerModel.proxyPickerPrimarySelector(fullProfile, id, selections)?.id, expected);
+  const cyclic = { ...fullProfile, groups: [group('a', 'A', 'select', ['B']), group('b', 'B', 'select', ['A'])] };
+  assert.equal(pickerModel.proxyPickerPrimarySelector(cyclic, 'a', { a: 'B', b: 'A' })?.id, 'b');
+  assert.equal(JSON.stringify(fullProfile), before);
 });

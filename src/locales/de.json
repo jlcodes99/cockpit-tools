@@ -6260,6 +6260,8 @@
         "nodes": "Knoten",
         "noResults": "Keine passenden Ressourcen",
         "groupPolicyChoice": "Gruppenregel",
+        "advancedPolicies": "Erweiterte Regeln ({{count}})",
+        "advancedPoliciesHint": "Behält die Einstellungen der Regelgruppen des Abonnements bei. Änderungen sind meist nicht nötig. Das Öffnen ändert den gewählten Ausgang nicht.",
         "blockingMemberHint": "Dieses Mitglied blockiert Anfragen, ohne auf eine direkte Verbindung auszuweichen.",
         "chooseMember": "Gruppenmitglied wählen",
         "chooseAccount": "Konto wählen",

@@ -6505,6 +6505,8 @@
         "nodes": "Nodes",
         "noResults": "No matching resources",
         "groupPolicyChoice": "Group policy",
+        "advancedPolicies": "Advanced policies ({{count}})",
+        "advancedPoliciesHint": "Preserve the subscription's policy-group settings. Opening this section does not change the selected exit.",
         "blockingMemberHint": "This member blocks requests without falling back to a direct connection.",
         "chooseMember": "Choose a group member",
         "chooseAccount": "Choose an account",

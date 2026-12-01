@@ -6260,6 +6260,8 @@
         "nodes": "Nút",
         "noResults": "Không có tài nguyên phù hợp",
         "groupPolicyChoice": "Quy tắc nhóm",
+        "advancedPolicies": "Chính sách nâng cao ({{count}})",
+        "advancedPoliciesHint": "Giữ nguyên cài đặt nhóm chính sách của gói đăng ký; thường không cần thay đổi. Mở mục này không đổi lối ra đã chọn.",
         "blockingMemberHint": "Thành viên này chặn yêu cầu và không chuyển sang kết nối trực tiếp.",
         "chooseMember": "Chọn thành viên nhóm",
         "chooseAccount": "Chọn tài khoản",

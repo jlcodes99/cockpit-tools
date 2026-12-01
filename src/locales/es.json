@@ -6260,6 +6260,8 @@
         "nodes": "Nodos",
         "noResults": "No hay recursos coincidentes",
         "groupPolicyChoice": "Regla del grupo",
+        "advancedPolicies": "Reglas avanzadas ({{count}})",
+        "advancedPoliciesHint": "Conserva los ajustes de los grupos de reglas de la suscripción; normalmente no es necesario cambiarlos. Abrir esta sección no cambia la salida seleccionada.",
         "blockingMemberHint": "Este miembro bloquea las solicitudes sin recurrir a una conexión directa.",
         "chooseMember": "Elegir miembro del grupo",
         "chooseAccount": "Elegir cuenta",

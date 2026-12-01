@@ -6307,6 +6307,8 @@
         "nodes": "Simpul",
         "noResults": "Tidak ada sumber daya cocok",
         "groupPolicyChoice": "Aturan grup",
+        "advancedPolicies": "Aturan lanjutan ({{count}})",
+        "advancedPoliciesHint": "Pertahankan pengaturan grup aturan dari langganan; biasanya tidak perlu diubah. Membuka bagian ini tidak mengubah jalur keluar yang dipilih.",
         "blockingMemberHint": "Anggota ini memblokir permintaan tanpa beralih ke koneksi langsung.",
         "chooseMember": "Pilih anggota grup",
         "chooseAccount": "Pilih akun",

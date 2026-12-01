@@ -6260,6 +6260,8 @@
         "nodes": "Uzly",
         "noResults": "Žádné odpovídající zdroje",
         "groupPolicyChoice": "Pravidla skupiny",
+        "advancedPolicies": "Pokročilá pravidla ({{count}})",
+        "advancedPoliciesHint": "Zachovává nastavení skupin pravidel z předplatného; obvykle je není třeba měnit. Rozbalení nezmění vybraný výstup.",
         "blockingMemberHint": "Tento člen blokuje požadavky bez přechodu na přímé připojení.",
         "chooseMember": "Vyberte člena skupiny",
         "chooseAccount": "Vyberte účet",

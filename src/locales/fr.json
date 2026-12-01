@@ -6260,6 +6260,8 @@
         "nodes": "Nœuds",
         "noResults": "Aucune ressource trouvée",
         "groupPolicyChoice": "Règle du groupe",
+        "advancedPolicies": "Règles avancées ({{count}})",
+        "advancedPoliciesHint": "Conserve les réglages des groupes de règles de l’abonnement. Vous n’avez généralement pas à les modifier. Ouvrir cette section ne change pas la sortie sélectionnée.",
         "blockingMemberHint": "Ce membre bloque les requêtes sans basculer vers une connexion directe.",
         "chooseMember": "Choisir un membre",
         "chooseAccount": "Choisir un compte",

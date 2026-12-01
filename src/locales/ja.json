@@ -6260,6 +6260,8 @@
         "nodes": "ノード",
         "noResults": "該当する接続先がありません",
         "groupPolicyChoice": "グループ設定",
+        "advancedPolicies": "詳細ポリシー（{{count}}）",
+        "advancedPoliciesHint": "サブスクリプションのポリシーグループ設定を保持します。通常は変更不要です。展開しても選択中の出口は変わりません。",
         "blockingMemberHint": "このメンバーはリクエストを遮断し、直接接続に切り替えません。",
         "chooseMember": "グループの接続先を選択",
         "chooseAccount": "アカウントを選択",
