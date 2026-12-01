@@ -54,7 +54,8 @@
     "terminalFailed": "Could not prepare the terminal. {{error}}",
     "switchedTerminalFailed": "Account switched, but the terminal could not open. {{error}}",
     "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time.",
-    "selectInstance": "Select instance"
+    "selectInstance": "Select instance",
+    "namedSwitchOnlyHint": "Switch only saves the selected account for the next time this instance launches."
   },
   "pelican": {
     "caseKinds": {

@@ -54,7 +54,8 @@
     "terminalFailed": "터미널을 준비하지 못했습니다. {{error}}",
     "switchedTerminalFailed": "계정은 전환되었지만 터미널을 열지 못했습니다. {{error}}",
     "quickSwitchSetting": "Antigravity IDE 빠른 전환에 적용됩니다. 계정 대화 상자에서는 실행 여부를 매번 선택할 수 있습니다.",
-    "selectInstance": "인스턴스 선택"
+    "selectInstance": "인스턴스 선택",
+    "namedSwitchOnlyHint": "「계정 전환만」은 선택한 계정을 저장하며 다음에 이 인스턴스를 시작할 때 적용됩니다."
   },
   "pelican": {
     "caseKinds": {

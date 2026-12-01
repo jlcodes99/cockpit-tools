@@ -54,7 +54,8 @@
     "terminalFailed": "Das Terminal konnte nicht vorbereitet werden. {{error}}",
     "switchedTerminalFailed": "Das Konto wurde gewechselt, aber das Terminal konnte nicht geöffnet werden. {{error}}",
     "quickSwitchSetting": "Gilt für den Schnellwechsel in Antigravity IDE. Im Kontodialog kannst du jedes Mal über den Start entscheiden.",
-    "selectInstance": "Instanz auswählen"
+    "selectInstance": "Instanz auswählen",
+    "namedSwitchOnlyHint": "„Nur wechseln“ speichert das ausgewählte Konto für den nächsten Start dieser Instanz."
   },
   "pelican": {
     "caseKinds": {

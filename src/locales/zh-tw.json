@@ -54,7 +54,8 @@
     "terminalFailed": "無法準備終端機。{{error}}",
     "switchedTerminalFailed": "帳號已切換，但終端機未開啟。{{error}}",
     "quickSwitchSetting": "適用於 Antigravity IDE 快速切換帳號。在帳號對話框中，每次都可選擇是否啟動。",
-    "selectInstance": "選擇執行個體"
+    "selectInstance": "選擇執行個體",
+    "namedSwitchOnlyHint": "「僅切換帳號」會儲存所選帳號，下次啟動此執行個體時生效。"
   },
   "pelican": {
     "caseKinds": {

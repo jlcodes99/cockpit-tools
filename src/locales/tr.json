@@ -54,7 +54,8 @@
     "terminalFailed": "Terminal hazırlanamadı. {{error}}",
     "switchedTerminalFailed": "Hesap değiştirildi ancak terminal açılamadı. {{error}}",
     "quickSwitchSetting": "Antigravity IDE hızlı geçişi için geçerlidir. Hesap penceresinde istemciyi başlatıp başlatmamayı her seferinde seçebilirsiniz.",
-    "selectInstance": "Örnek seç"
+    "selectInstance": "Örnek seç",
+    "namedSwitchOnlyHint": "“Yalnızca değiştir”, seçilen hesabı bu örneğin bir sonraki başlatılışında kullanılmak üzere kaydeder."
   },
   "pelican": {
     "caseKinds": {

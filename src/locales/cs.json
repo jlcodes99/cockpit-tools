@@ -54,7 +54,8 @@
     "terminalFailed": "Terminál se nepodařilo připravit. {{error}}",
     "switchedTerminalFailed": "Účet byl přepnut, ale terminál se nepodařilo otevřít. {{error}}",
     "quickSwitchSetting": "Platí pro rychlé přepínání v Antigravity IDE. V dialogu účtu lze pokaždé zvolit, zda se má klient spustit.",
-    "selectInstance": "Vybrat instanci"
+    "selectInstance": "Vybrat instanci",
+    "namedSwitchOnlyHint": "„Pouze přepnout“ uloží vybraný účet pro příští spuštění této instance."
   },
   "pelican": {
     "caseKinds": {

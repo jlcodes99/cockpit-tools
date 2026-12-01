@@ -54,7 +54,8 @@
     "terminalFailed": "无法准备终端。{{error}}",
     "switchedTerminalFailed": "账号已切换，但终端未打开。{{error}}",
     "quickSwitchSetting": "适用于 Antigravity IDE 快捷切号。通过账号弹框切换时，每次可单独选择是否启动。",
-    "selectInstance": "选择实例"
+    "selectInstance": "选择实例",
+    "namedSwitchOnlyHint": "「仅切号」会保存所选账号，下次启动该实例时生效。"
   },
   "pelican": {
     "caseKinds": {

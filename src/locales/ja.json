@@ -54,7 +54,8 @@
     "terminalFailed": "ターミナルを準備できませんでした。{{error}}",
     "switchedTerminalFailed": "アカウントは切り替わりましたが、ターミナルを開けませんでした。{{error}}",
     "quickSwitchSetting": "Antigravity IDE のクイック切り替えに適用します。アカウントのダイアログでは毎回、起動するか選べます。",
-    "selectInstance": "インスタンスを選択"
+    "selectInstance": "インスタンスを選択",
+    "namedSwitchOnlyHint": "「切り替えのみ」は選択したアカウントを保存し、このインスタンスを次回起動したときに反映します。"
   },
   "pelican": {
     "caseKinds": {

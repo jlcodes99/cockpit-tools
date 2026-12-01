@@ -46,7 +46,7 @@ test('account picker lists every Desktop profile below client choices and explic
   inputs[2].onChange();
   assert.notEqual(state.mock.flush().key, previousKey, 'changing targets clears old path and ACP retry closures');
   const selectedDetails = state.props().renderClientDetails('antigravity', false);
-  assert.ok(findAll(selectedDetails, 'p').some((item) => item.children === 'instances.messages.accountAppliesOnLaunch'));
+  assert.ok(findAll(selectedDetails, 'p').some((item) => item.children === 'antigravityLaunch.namedSwitchOnlyHint'));
   await state.props().onLaunch('antigravity', { workingDir: '/ignored' });
   await state.props().onSwitchOnly('antigravity');
   assert.deepEqual(state.launched, [['antigravity', { workingDir: '/ignored' }, 'two']]);

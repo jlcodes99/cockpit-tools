@@ -54,7 +54,8 @@
     "terminalFailed": "Nie można przygotować terminala. {{error}}",
     "switchedTerminalFailed": "Konto zostało przełączone, ale nie udało się otworzyć terminala. {{error}}",
     "quickSwitchSetting": "Dotyczy szybkiego przełączania w Antigravity IDE. W oknie konta można za każdym razem wybrać, czy uruchomić klienta.",
-    "selectInstance": "Wybierz instancję"
+    "selectInstance": "Wybierz instancję",
+    "namedSwitchOnlyHint": "„Tylko przełącz” zapisuje wybrane konto do użycia przy następnym uruchomieniu tej instancji."
   },
   "pelican": {
     "caseKinds": {

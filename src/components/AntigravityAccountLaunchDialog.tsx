@@ -51,7 +51,7 @@ export function AntigravityAccountLaunchDialog({ onLaunch, onSwitchOnly, ...prop
           </span>
         </label>)}
         {selectedId !== '__default__' && onSwitchOnly && <p className="client-launch-hint">
-          {t('instances.messages.accountAppliesOnLaunch')}
+          {t('antigravityLaunch.namedSwitchOnlyHint')}
         </p>}
         {failure && <div role="alert"><p className="client-launch-hint">{failure}</p>
           <button type="button" className="btn btn-secondary" onClick={() => setRetry((value) => value + 1)}>{t('common.retry')}</button>

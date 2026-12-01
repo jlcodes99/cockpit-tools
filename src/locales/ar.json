@@ -54,7 +54,8 @@
     "terminalFailed": "تعذّر تجهيز الطرفية. {{error}}",
     "switchedTerminalFailed": "تم تبديل الحساب، لكن تعذّر فتح الطرفية. {{error}}",
     "quickSwitchSetting": "ينطبق على التبديل السريع في Antigravity IDE. يمكنك اختيار التشغيل في كل مرة من نافذة الحساب.",
-    "selectInstance": "اختيار نسخة"
+    "selectInstance": "اختيار نسخة",
+    "namedSwitchOnlyHint": "يحفظ خيار «التبديل فقط» الحساب المحدد لاستخدامه عند تشغيل هذه النسخة في المرة القادمة."
   },
   "pelican": {
     "caseKinds": {

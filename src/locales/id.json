@@ -54,7 +54,8 @@
     "terminalFailed": "Terminal tidak dapat disiapkan. {{error}}",
     "switchedTerminalFailed": "Akun sudah diganti, tetapi terminal tidak dapat dibuka. {{error}}",
     "quickSwitchSetting": "Berlaku untuk penggantian cepat di Antigravity IDE. Di dialog akun, Anda dapat memilih untuk menjalankan klien setiap kali mengganti akun.",
-    "selectInstance": "Pilih instans"
+    "selectInstance": "Pilih instans",
+    "namedSwitchOnlyHint": "「Hanya beralih」menyimpan akun yang dipilih untuk digunakan saat instans ini diluncurkan berikutnya."
   },
   "pelican": {
     "caseKinds": {

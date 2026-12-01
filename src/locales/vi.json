@@ -54,7 +54,8 @@
     "terminalFailed": "Không chuẩn bị được cửa sổ dòng lệnh. {{error}}",
     "switchedTerminalFailed": "Đã đổi tài khoản nhưng không mở được cửa sổ dòng lệnh. {{error}}",
     "quickSwitchSetting": "Áp dụng khi đổi nhanh tài khoản Antigravity IDE. Trong hộp thoại tài khoản, bạn có thể chọn có mở ứng dụng ở mỗi lần đổi.",
-    "selectInstance": "Chọn phiên bản"
+    "selectInstance": "Chọn phiên bản",
+    "namedSwitchOnlyHint": "«Chỉ chuyển tài khoản» lưu tài khoản đã chọn để áp dụng vào lần khởi động tiếp theo của phiên bản này."
   },
   "pelican": {
     "caseKinds": {

@@ -54,7 +54,8 @@
     "terminalFailed": "No se pudo preparar la terminal. {{error}}",
     "switchedTerminalFailed": "Se cambió la cuenta, pero no se pudo abrir la terminal. {{error}}",
     "quickSwitchSetting": "Se aplica al cambio rápido de Antigravity IDE. En el cuadro de diálogo de cuenta puedes elegir cada vez si quieres iniciar.",
-    "selectInstance": "Seleccionar instancia"
+    "selectInstance": "Seleccionar instancia",
+    "namedSwitchOnlyHint": "«Solo cambiar» guarda la cuenta seleccionada para la próxima vez que se inicie esta instancia."
   },
   "pelican": {
     "caseKinds": {

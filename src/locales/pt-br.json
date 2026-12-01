@@ -54,7 +54,8 @@
     "terminalFailed": "Não foi possível preparar o terminal. {{error}}",
     "switchedTerminalFailed": "A conta foi trocada, mas o terminal não pôde ser aberto. {{error}}",
     "quickSwitchSetting": "Aplica-se à troca rápida do Antigravity IDE. No diálogo da conta, você pode escolher se deseja iniciar a cada troca.",
-    "selectInstance": "Selecionar instância"
+    "selectInstance": "Selecionar instância",
+    "namedSwitchOnlyHint": "«Apenas alternar» salva a conta selecionada para a próxima vez que esta instância for iniciada."
   },
   "pelican": {
     "caseKinds": {
