@@ -53,7 +53,8 @@
     "cliMissing": "找不到 agy，請安裝官方 Antigravity CLI 後再試。",
     "terminalFailed": "無法準備終端機。{{error}}",
     "switchedTerminalFailed": "帳號已切換，但終端機未開啟。{{error}}",
-    "quickSwitchSetting": "適用於 Antigravity IDE 快速切換帳號。在帳號對話框中，每次都可選擇是否啟動。"
+    "quickSwitchSetting": "適用於 Antigravity IDE 快速切換帳號。在帳號對話框中，每次都可選擇是否啟動。",
+    "selectInstance": "選擇執行個體"
   },
   "pelican": {
     "caseKinds": {
@@ -1180,7 +1181,8 @@
       "syncThreadsNeedTwo": "至少需要兩個實例才能同步執行緒",
       "launchPrepared": "啟動指令已準備",
       "codexManagedStoreLaunchUnsafe": "Windows Store 無法可靠傳遞執行個體目錄，已阻止開啟預設帳號。請將此執行個體的啟動方式切換為 CLI 後重試。詳細資訊：{{detail}}",
-      "speedUpdated": "速度已更新"
+      "speedUpdated": "速度已更新",
+      "accountAppliesOnLaunch": "執行個體帳號已儲存，啟動或重新啟動此執行個體後生效。"
     },
     "accountLease": {
       "title": "啟動 Codex 執行個體",
@@ -2422,6 +2424,12 @@
       "claudeAndGptModels": "Claude 與 GPT 模型",
       "weeklyLimit": "每週限額",
       "fiveHourLimit": "5 小時限額"
+    },
+    "desktopInstanceUsage": {
+      "main": "桌面主執行個體使用中",
+      "named": "桌面次要執行個體使用中 · {{name}}",
+      "mainConflict": "主執行個體正在使用此帳號，請為次要執行個體選擇其他帳號。",
+      "namedConflict": "有執行中的次要執行個體正在使用此帳號，請為主執行個體選擇其他帳號。"
     }
   },
   "overview": {
@@ -7095,7 +7103,12 @@
       "scopeAnyGroup": "任一模型分組",
       "scopeSelectedGroups": "指定模型分組",
       "selectedGroups": "指定分組",
-      "selectedGroupsEmpty": "暫無可選分組"
+      "selectedGroupsEmpty": "暫無可選分組",
+      "claudeFamily": "監控 Claude 模型額度",
+      "antigravityFamily": "監控 Antigravity 模型額度（Gemini / Carbon）",
+      "familyThreshold": "獨立閾值（%）",
+      "familyThresholdInherit": "沿用原閾值",
+      "familyThresholdHint": "留空沿用上方統一閾值及 5h / 週閾值；填寫後，該類所有配額視窗使用獨立閾值。關閉的模型類別不參與觸發、候選篩選和排序，Credits 仍單獨偵測。"
     },
     "quotaAlert": {
       "title": "超額預警",
@@ -9861,7 +9874,10 @@
       "label": "資料目錄：",
       "customBadge": "自訂",
       "choose": "切換目錄",
-      "reset": "恢復預設"
+      "reset": "恢復預設",
+      "instanceDirs": "已納入 {{count}} 個次要執行個體資料目錄",
+      "instanceDirs_one": "已納入 {{count}} 個次要執行個體資料目錄",
+      "instanceDirs_other": "已納入 {{count}} 個次要執行個體資料目錄"
     },
     "actions": {
       "refresh": "重新整理",

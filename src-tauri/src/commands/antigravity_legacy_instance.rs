@@ -285,8 +285,13 @@ pub async fn antigravity_legacy_delete_instance(instance_id: String) -> Result<(
 #[tauri::command]
 pub async fn antigravity_legacy_start_instance(
     instance_id: String,
+    account_id: Option<String>,
+    launch: Option<bool>,
 ) -> Result<InstanceProfileView, String> {
     if instance_id == DEFAULT_INSTANCE_ID {
+        if account_id.is_some() || launch == Some(false) {
+            return Err("主实例切号请使用 switch_account".into());
+        }
         #[cfg(target_os = "windows")]
         let _permit = modules::account::try_begin_antigravity_switch(
             &modules::account::ANTIGRAVITY_SWITCH_GATE,
@@ -355,6 +360,8 @@ pub async fn antigravity_legacy_start_instance(
         instance_id,
         #[cfg(target_os = "windows")]
         None,
+        account_id,
+        launch.unwrap_or(true),
     )
     .await
 }
@@ -362,6 +369,8 @@ pub async fn antigravity_legacy_start_instance(
 async fn start_named_instance(
     instance_id: String,
     #[cfg(target_os = "windows")] automatic: Option<instance_accounts::AutomaticSwitch>,
+    account_id: Option<String>,
+    launch: bool,
 ) -> Result<InstanceProfileView, String> {
     #[cfg(target_os = "windows")]
     let _guard = MANAGED_LIFECYCLE.lock().await;
@@ -374,11 +383,32 @@ async fn start_named_instance(
         .iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let mut selected = instance.clone();
+    if let Some(account_id) = account_id.as_ref() {
+        selected.bind_account_id = Some(account_id.clone());
+    }
+    let instance = &selected;
 
     let bound_account_id = instance.bind_account_id.as_deref();
     #[cfg(target_os = "windows")]
     let bound_account_id =
         instance_accounts::validate_named_start(&store, instance, automatic.as_ref())?;
+
+    if !launch {
+        let updated = modules::antigravity_legacy_instance::update_instance(
+            modules::antigravity_legacy_instance::UpdateInstanceParams {
+                instance_id: instance.id.clone(), name: None, working_dir: None, extra_args: None,
+                bind_account_id: account_id.map(Some),
+            },
+        )?;
+        #[cfg(target_os = "windows")]
+        emit_usage_changed();
+        let running = modules::process::resolve_antigravity_legacy_pid(
+            updated.last_pid, Some(&updated.user_data_dir),
+        ).is_some();
+        let initialized = is_profile_initialized(&updated.user_data_dir);
+        return Ok(InstanceProfileView::from_profile(updated, running, initialized));
+    }
 
     let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();
@@ -495,9 +525,9 @@ async fn start_named_instance(
         &instance.id,
         pid,
         #[cfg(target_os = "windows")]
-        automatic.map(|request| request.account_id),
+        account_id.or_else(|| automatic.map(|request| request.account_id)),
         #[cfg(not(target_os = "windows"))]
-        None,
+        account_id,
     )?;
     #[cfg(target_os = "windows")]
     emit_usage_changed();
@@ -639,4 +669,21 @@ pub async fn antigravity_legacy_open_instance_window(instance_id: String) -> Res
         )
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod launch_picker_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn named_account_launch_arguments_cannot_mutate_the_main_instance() {
+        let error = antigravity_legacy_start_instance(
+            DEFAULT_INSTANCE_ID.into(), Some("named-account".into()), Some(true),
+        ).await.unwrap_err();
+        assert_eq!(error, "主实例切号请使用 switch_account");
+        let error = antigravity_legacy_start_instance(
+            DEFAULT_INSTANCE_ID.into(), None, Some(false),
+        ).await.unwrap_err();
+        assert_eq!(error, "主实例切号请使用 switch_account");
+    }
 }

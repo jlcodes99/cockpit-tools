@@ -53,7 +53,8 @@
     "cliMissing": "No se encontró agy. Instala Antigravity CLI oficial y vuelve a intentarlo.",
     "terminalFailed": "No se pudo preparar la terminal. {{error}}",
     "switchedTerminalFailed": "Se cambió la cuenta, pero no se pudo abrir la terminal. {{error}}",
-    "quickSwitchSetting": "Se aplica al cambio rápido de Antigravity IDE. En el cuadro de diálogo de cuenta puedes elegir cada vez si quieres iniciar."
+    "quickSwitchSetting": "Se aplica al cambio rápido de Antigravity IDE. En el cuadro de diálogo de cuenta puedes elegir cada vez si quieres iniciar.",
+    "selectInstance": "Seleccionar instancia"
   },
   "pelican": {
     "caseKinds": {
@@ -1180,7 +1181,8 @@
       "syncThreadsNeedTwo": "Se requieren al menos dos instancias para sincronizar hilos",
       "launchPrepared": "El comando de inicio está listo",
       "codexManagedStoreLaunchUnsafe": "Windows Store no puede transferir de forma fiable el directorio de la instancia, por lo que se bloqueó la apertura de la cuenta predeterminada. Cambia esta instancia al modo de inicio CLI e inténtalo de nuevo. Detalles: {{detail}}",
-      "speedUpdated": "Velocidad actualizada"
+      "speedUpdated": "Velocidad actualizada",
+      "accountAppliesOnLaunch": "Cuenta guardada. Inicie o reinicie esta instancia para aplicar el cambio."
     },
     "accountLease": {
       "title": "Iniciando instancia de Codex",
@@ -2422,6 +2424,12 @@
       "claudeAndGptModels": "Modelos Claude y GPT",
       "weeklyLimit": "Límite semanal",
       "fiveHourLimit": "Límite de 5 h"
+    },
+    "desktopInstanceUsage": {
+      "main": "En uso por la instancia principal de escritorio",
+      "named": "En uso por la instancia secundaria de escritorio · {{name}}",
+      "mainConflict": "La instancia principal de Antigravity usa esta cuenta. Seleccione otra cuenta para la instancia secundaria.",
+      "namedConflict": "Una instancia secundaria de Antigravity en ejecución usa esta cuenta. Seleccione otra cuenta para la instancia principal."
     }
   },
   "overview": {
@@ -7095,7 +7103,12 @@
       "scopeAnyGroup": "Cualquier grupo de modelos",
       "scopeSelectedGroups": "Grupos de modelos seleccionados",
       "selectedGroups": "Grupos seleccionados",
-      "selectedGroupsEmpty": "No hay grupos de modelos disponibles"
+      "selectedGroupsEmpty": "No hay grupos de modelos disponibles",
+      "claudeFamily": "Supervisar la cuota de los modelos Claude",
+      "antigravityFamily": "Supervisar la cuota de los modelos Antigravity (Gemini / Carbon)",
+      "familyThreshold": "Umbral independiente (%)",
+      "familyThresholdInherit": "Usar los umbrales existentes",
+      "familyThresholdHint": "Déjelo vacío para usar los umbrales compartidos y los de 5 h / semanales anteriores. Un umbral independiente se aplica a todos los períodos de cuota de esa familia. Las familias desactivadas se excluyen de los disparadores, la comprobación de candidatos y la clasificación; los créditos se siguen comprobando por separado."
     },
     "quotaAlert": {
       "title": "Alerta de cuota",
@@ -9861,7 +9874,10 @@
       "label": "Carpeta de datos:",
       "customBadge": "Personalizado",
       "choose": "Cambiar carpeta",
-      "reset": "Restablecer"
+      "reset": "Restablecer",
+      "instanceDirs": "Carpetas de datos secundarias incluidas: {{count}}",
+      "instanceDirs_one": "Carpetas de datos secundarias incluidas: {{count}}",
+      "instanceDirs_other": "Carpetas de datos secundarias incluidas: {{count}}"
     },
     "actions": {
       "refresh": "Actualizar",

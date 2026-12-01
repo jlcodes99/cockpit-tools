@@ -53,7 +53,8 @@
     "cliMissing": "Nie znaleziono agy. Zainstaluj oficjalny Antigravity CLI i spróbuj ponownie.",
     "terminalFailed": "Nie można przygotować terminala. {{error}}",
     "switchedTerminalFailed": "Konto zostało przełączone, ale nie udało się otworzyć terminala. {{error}}",
-    "quickSwitchSetting": "Dotyczy szybkiego przełączania w Antigravity IDE. W oknie konta można za każdym razem wybrać, czy uruchomić klienta."
+    "quickSwitchSetting": "Dotyczy szybkiego przełączania w Antigravity IDE. W oknie konta można za każdym razem wybrać, czy uruchomić klienta.",
+    "selectInstance": "Wybierz instancję"
   },
   "pelican": {
     "caseKinds": {
@@ -1180,7 +1181,8 @@
       "syncThreadsNeedTwo": "Do synchronizacji wątków wymagane są co najmniej dwie instancje",
       "launchPrepared": "Polecenie uruchomienia jest gotowe",
       "codexManagedStoreLaunchUnsafe": "Windows Store nie może niezawodnie przekazać katalogu instancji, dlatego zablokowano otwarcie konta domyślnego. Zmień tryb uruchamiania tej instancji na CLI i spróbuj ponownie. Szczegóły: {{detail}}",
-      "speedUpdated": "Szybkość zaktualizowana"
+      "speedUpdated": "Szybkość zaktualizowana",
+      "accountAppliesOnLaunch": "Konto zapisane. Uruchom lub uruchom ponownie tę instancję, aby zastosować zmianę."
     },
     "accountLease": {
       "title": "Uruchamianie instancji Codex",
@@ -2422,6 +2424,12 @@
       "claudeAndGptModels": "Modele Claude i GPT",
       "weeklyLimit": "Limit tygodniowy",
       "fiveHourLimit": "Limit 5 godz."
+    },
+    "desktopInstanceUsage": {
+      "main": "Używane przez główną instancję na komputerze",
+      "named": "Używane przez dodatkową instancję na komputerze · {{name}}",
+      "mainConflict": "Główna instancja Antigravity używa tego konta. Wybierz inne konto dla dodatkowej instancji.",
+      "namedConflict": "Uruchomiona dodatkowa instancja Antigravity używa tego konta. Wybierz inne konto dla głównej instancji."
     }
   },
   "overview": {
@@ -7095,7 +7103,12 @@
       "scopeAnyGroup": "Dowolna grupa modeli",
       "scopeSelectedGroups": "Wybrane grupy modeli",
       "selectedGroups": "Wybrane grupy",
-      "selectedGroupsEmpty": "Brak dostępnych grup modeli"
+      "selectedGroupsEmpty": "Brak dostępnych grup modeli",
+      "claudeFamily": "Monitoruj limit modeli Claude",
+      "antigravityFamily": "Monitoruj limit modeli Antigravity (Gemini / Carbon)",
+      "familyThreshold": "Osobny próg (%)",
+      "familyThresholdInherit": "Użyj istniejących progów",
+      "familyThresholdHint": "Pozostaw puste, aby użyć powyższych progów wspólnych oraz progów 5-godzinnych / tygodniowych. Osobny próg dotyczy wszystkich okresów limitu w tej rodzinie. Wyłączone rodziny są pomijane przy wyzwalaniu, sprawdzaniu kandydatów i ustalaniu kolejności; kredyty nadal są sprawdzane oddzielnie."
     },
     "quotaAlert": {
       "title": "Alert limitu",
@@ -9861,7 +9874,10 @@
       "label": "Folder danych:",
       "customBadge": "Własny",
       "choose": "Zmień folder",
-      "reset": "Przywróć domyślny"
+      "reset": "Przywróć domyślny",
+      "instanceDirs": "Uwzględnione foldery danych dodatkowych instancji: {{count}}",
+      "instanceDirs_one": "Uwzględnione foldery danych dodatkowych instancji: {{count}}",
+      "instanceDirs_other": "Uwzględnione foldery danych dodatkowych instancji: {{count}}"
     },
     "actions": {
       "refresh": "Odśwież",

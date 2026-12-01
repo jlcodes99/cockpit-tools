@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn quota_text_uses_lowest_monitored_group_and_falls_back_when_unknown() {
-        let groups = AutoSwitchGroups::Legacy(
+        let groups = AutoSwitchGroups::legacy(
             super::super::default_auto_switch_groups()
                 .into_iter()
                 .filter(|group| matches!(group.id.as_str(), "g4_carbon" | "claude_45"))

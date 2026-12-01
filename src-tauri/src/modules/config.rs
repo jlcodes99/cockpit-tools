@@ -550,6 +550,15 @@ pub struct UserConfig {
     /// 自动切号阈值（百分比），任意模型配额低于此值触发
     #[serde(default = "default_auto_switch_threshold")]
     pub auto_switch_threshold: i32,
+    /// Antigravity account model families; absent thresholds inherit legacy window rules.
+    #[serde(default = "default_auto_switch_family_enabled")]
+    pub auto_switch_claude_enabled: bool,
+    #[serde(default)]
+    pub auto_switch_claude_threshold: Option<i32>,
+    #[serde(default = "default_auto_switch_family_enabled")]
+    pub auto_switch_antigravity_enabled: bool,
+    #[serde(default)]
+    pub auto_switch_antigravity_threshold: Option<i32>,
     /// 是否启用 Credits 阈值自动切号
     #[serde(default = "default_auto_switch_credits_enabled")]
     pub auto_switch_credits_enabled: bool,
@@ -1254,6 +1263,9 @@ fn default_auto_switch_enabled() -> bool {
 fn default_auto_switch_threshold() -> i32 {
     5
 }
+fn default_auto_switch_family_enabled() -> bool {
+    true
+}
 fn default_auto_switch_credits_enabled() -> bool {
     false
 }
@@ -1577,6 +1589,10 @@ impl Default for UserConfig {
                 default_antigravity_dual_switch_no_restart_enabled(),
             auto_switch_enabled: default_auto_switch_enabled(),
             auto_switch_threshold: default_auto_switch_threshold(),
+            auto_switch_claude_enabled: true,
+            auto_switch_claude_threshold: None,
+            auto_switch_antigravity_enabled: true,
+            auto_switch_antigravity_threshold: None,
             auto_switch_credits_enabled: default_auto_switch_credits_enabled(),
             auto_switch_credits_threshold: default_auto_switch_credits_threshold(),
             auto_switch_window_thresholds_enabled: default_auto_switch_window_thresholds_enabled(),

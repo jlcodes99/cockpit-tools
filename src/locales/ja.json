@@ -53,7 +53,8 @@
     "cliMissing": "agy が見つかりません。公式の Antigravity CLI をインストールして再試行してください。",
     "terminalFailed": "ターミナルを準備できませんでした。{{error}}",
     "switchedTerminalFailed": "アカウントは切り替わりましたが、ターミナルを開けませんでした。{{error}}",
-    "quickSwitchSetting": "Antigravity IDE のクイック切り替えに適用します。アカウントのダイアログでは毎回、起動するか選べます。"
+    "quickSwitchSetting": "Antigravity IDE のクイック切り替えに適用します。アカウントのダイアログでは毎回、起動するか選べます。",
+    "selectInstance": "インスタンスを選択"
   },
   "pelican": {
     "caseKinds": {
@@ -1180,7 +1181,8 @@
       "syncThreadsNeedTwo": "スレッドを同期するには少なくとも2つのインスタンスが必要です",
       "launchPrepared": "起動コマンドの準備ができました",
       "codexManagedStoreLaunchUnsafe": "Windows Store ではインスタンスディレクトリを確実に引き継げないため、既定アカウントが開かれないよう起動を中止しました。このインスタンスの起動方式を CLI に変更して、もう一度お試しください。詳細: {{detail}}",
-      "speedUpdated": "速度を更新しました"
+      "speedUpdated": "速度を更新しました",
+      "accountAppliesOnLaunch": "アカウントを保存しました。このインスタンスを起動または再起動すると反映されます。"
     },
     "accountLease": {
       "title": "Codex インスタンスを起動中",
@@ -2422,6 +2424,12 @@
       "claudeAndGptModels": "Claude・GPT モデル",
       "weeklyLimit": "週間上限",
       "fiveHourLimit": "5時間上限"
+    },
+    "desktopInstanceUsage": {
+      "main": "デスクトップのメインインスタンスで使用中",
+      "named": "デスクトップのサブインスタンスで使用中 · {{name}}",
+      "mainConflict": "Antigravity のメインインスタンスがこのアカウントを使用中です。サブインスタンスには別のアカウントを選択してください。",
+      "namedConflict": "実行中の Antigravity サブインスタンスがこのアカウントを使用中です。メインインスタンスには別のアカウントを選択してください。"
     }
   },
   "overview": {
@@ -7095,7 +7103,12 @@
       "scopeAnyGroup": "任意のモデルグループ",
       "scopeSelectedGroups": "指定したモデルグループ",
       "selectedGroups": "指定グループ",
-      "selectedGroupsEmpty": "利用可能なモデルグループがありません"
+      "selectedGroupsEmpty": "利用可能なモデルグループがありません",
+      "claudeFamily": "Claude モデルのクォータを監視",
+      "antigravityFamily": "Antigravity モデルのクォータを監視（Gemini / Carbon）",
+      "familyThreshold": "個別のしきい値（%）",
+      "familyThresholdInherit": "既存のしきい値を使用",
+      "familyThresholdHint": "空欄の場合、上記の共通および5時間・週間のしきい値を使用します。個別に設定すると、そのモデル群のすべてのクォータ期間に適用されます。無効なモデル群は切り替えの判定、候補の絞り込み、順位付けから除外されます。Credits は引き続き個別に確認されます。"
     },
     "quotaAlert": {
       "title": "クォータ警告",
@@ -9861,7 +9874,10 @@
       "label": "データフォルダ：",
       "customBadge": "カスタム",
       "choose": "フォルダ変更",
-      "reset": "既定に戻す"
+      "reset": "既定に戻す",
+      "instanceDirs": "サブインスタンスのデータフォルダー {{count}} 個を対象に含めました",
+      "instanceDirs_one": "サブインスタンスのデータフォルダー {{count}} 個を対象に含めました",
+      "instanceDirs_other": "サブインスタンスのデータフォルダー {{count}} 個を対象に含めました"
     },
     "actions": {
       "refresh": "更新",

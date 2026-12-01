@@ -53,7 +53,8 @@
     "cliMissing": "agy tidak ditemukan. Instal Antigravity CLI resmi lalu coba lagi.",
     "terminalFailed": "Terminal tidak dapat disiapkan. {{error}}",
     "switchedTerminalFailed": "Akun sudah diganti, tetapi terminal tidak dapat dibuka. {{error}}",
-    "quickSwitchSetting": "Berlaku untuk penggantian cepat di Antigravity IDE. Di dialog akun, Anda dapat memilih untuk menjalankan klien setiap kali mengganti akun."
+    "quickSwitchSetting": "Berlaku untuk penggantian cepat di Antigravity IDE. Di dialog akun, Anda dapat memilih untuk menjalankan klien setiap kali mengganti akun.",
+    "selectInstance": "Pilih instans"
   },
   "pelican": {
     "caseKinds": {
@@ -1239,7 +1240,8 @@
       "syncThreadsNeedTwo": "Diperlukan setidaknya dua instansi untuk menyinkronkan thread",
       "launchPrepared": "Perintah peluncuran siap",
       "codexManagedStoreLaunchUnsafe": "Windows Store tidak dapat meneruskan direktori instans secara andal, sehingga pembukaan akun default diblokir. Ubah instans ini ke mode peluncuran CLI lalu coba lagi. Detail: {{detail}}",
-      "speedUpdated": "Kecepatan diperbarui"
+      "speedUpdated": "Kecepatan diperbarui",
+      "accountAppliesOnLaunch": "Akun disimpan. Mulai atau mulai ulang instans ini untuk menerapkan perubahan."
     },
     "accountLease": {
       "title": "Memulai instans Codex",
@@ -2469,6 +2471,12 @@
       "claudeAndGptModels": "Model Claude dan GPT",
       "weeklyLimit": "Batas mingguan",
       "fiveHourLimit": "Batas 5 jam"
+    },
+    "desktopInstanceUsage": {
+      "main": "Digunakan instans desktop utama",
+      "named": "Digunakan instans desktop sekunder · {{name}}",
+      "mainConflict": "Instans utama Antigravity menggunakan akun ini. Pilih akun lain untuk instans sekunder.",
+      "namedConflict": "Instans sekunder Antigravity yang sedang berjalan menggunakan akun ini. Pilih akun lain untuk instans utama."
     }
   },
   "overview": {
@@ -7267,7 +7275,12 @@
       "scopeSelectedGroups": "Selected model groups​",
       "selectedGroups": "Selected groups​",
       "selectedGroupsEmpty": "No model groups available​",
-      "hint": "Ganti otomatis saat grup model yang dipantau mencapai ambang; jika pemantauan kredit diaktifkan, ini juga akan terpicu saat kredit tersisa turun di bawah ambang."
+      "hint": "Ganti otomatis saat grup model yang dipantau mencapai ambang; jika pemantauan kredit diaktifkan, ini juga akan terpicu saat kredit tersisa turun di bawah ambang.",
+      "claudeFamily": "Pantau kuota model Claude",
+      "antigravityFamily": "Pantau kuota model Antigravity (Gemini / Carbon)",
+      "familyThreshold": "Ambang batas terpisah (%)",
+      "familyThresholdInherit": "Gunakan ambang batas yang ada",
+      "familyThresholdHint": "Kosongkan untuk menggunakan ambang batas bersama dan ambang 5 jam / mingguan di atas. Ambang batas terpisah berlaku untuk setiap periode kuota dalam kelompok tersebut. Kelompok yang dinonaktifkan tidak disertakan dalam pemicu, pemeriksaan kandidat, dan pemeringkatan; kredit tetap diperiksa secara terpisah."
     },
     "quotaAlert": {
       "title": "Peringatan Kuota",
@@ -9861,7 +9874,10 @@
       "label": "Folder Data:",
       "customBadge": "Kustom",
       "choose": "Ubah Folder",
-      "reset": "Atur Ulang Bawaan"
+      "reset": "Atur Ulang Bawaan",
+      "instanceDirs": "{{count}} folder data instans sekunder disertakan",
+      "instanceDirs_one": "{{count}} folder data instans sekunder disertakan",
+      "instanceDirs_other": "{{count}} folder data instans sekunder disertakan"
     },
     "actions": {
       "refresh": "Muat Ulang",

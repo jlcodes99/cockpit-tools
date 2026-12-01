@@ -95,6 +95,10 @@ export async function switchAccount(
     return await invoke('switch_account', { accountId, runtimeTarget, launch, inlinePathRecovery });
 }
 
+export async function switchAntigravityDesktopInstance(accountId: string, instanceId: string, launch: boolean): Promise<void> {
+    await invoke('antigravity_legacy_start_instance', { instanceId, accountId, launch });
+}
+
 export interface AntigravityCliLaunchOptions {
     workingDir?: string;
     terminal?: string;
@@ -146,6 +150,7 @@ export interface AntigravityAutoSwitchHitGroup {
   groupId: string;
   groupName: string;
   percentage: number;
+  threshold?: number | null;
 }
 
 export interface AntigravityAutoSwitchReason {

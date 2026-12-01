@@ -1,4 +1,5 @@
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
+import { formatAntigravityAutoSwitchQuotaReason } from '../utils/antigravitySwitchHistory';
 import { useLocalHistory, type LocalHistoryRead } from '../hooks/useLocalHistory';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState'
 import { useAccountFormLoad } from '../hooks/useAccountFormLoad'
@@ -29,7 +30,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AccountLastUsed } from '../components/AccountLastUsed'
-import { AntigravityLaunchDialog } from '../components/AntigravityLaunchDialog'
+import { AntigravityAccountLaunchDialog as AntigravityLaunchDialog } from '../components/AntigravityAccountLaunchDialog'
 import { AntigravityAccountProxyButton } from '../components/antigravity/AntigravityAccountProxyButton'
 import { AntigravityProxyAccountDialog } from '../components/antigravity/AntigravityProxyAccountDialog'
 import { useAntigravityProxyStore } from '../stores/useAntigravityProxyStore'
@@ -1862,16 +1863,19 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }
 
   const confirmLaunchSwitch = async (
-    client: AntigravityLaunchClient, launch: boolean, options?: accountService.AntigravityCliLaunchOptions,
+    client: AntigravityLaunchClient, launch: boolean, options?: accountService.AntigravityCliLaunchOptions, instanceId?: string,
   ) => {
     if (!launchAccountId) return
     setSwitching(launchAccountId)
     try {
-      const account = client === 'cli'
+      const namedDesktop = client === 'antigravity' && instanceId && instanceId !== '__default__'
+      if (namedDesktop) await accountService.switchAntigravityDesktopInstance(launchAccountId, instanceId, launch)
+      const account = namedDesktop ? accounts.find((item) => item.id === launchAccountId)! : client === 'cli'
         ? await accountService.switchAntigravityCli(launchAccountId, launch, options)
         : await switchAccount(launchAccountId, client, launch, true)
       if (client !== 'cli') setAntigravityRuntimeTarget(client)
-      setMessage({ text: t('messages.switched', { email: maskAccountText(account.email) }) })
+      setMessage({ text: namedDesktop && !launch ? t('instances.messages.accountAppliesOnLaunch')
+        : t('messages.switched', { email: maskAccountText(account.email) }) })
     } finally {
       void Promise.allSettled([
         fetchAccounts(), fetchCurrentAccount('antigravity'), fetchCurrentAccount('antigravity_ide'),
@@ -1984,9 +1988,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       }
       return value.toFixed(2).replace(/\.?0+$/, '')
     }
-    const hitGroupText = (reason.hitGroups || [])
-      .map((group) => `${group.groupName}=${group.percentage}%`)
-      .join('、')
+    const quotaReason = formatAntigravityAutoSwitchQuotaReason(reason)
     const selectedGroupText = (reason.selectedGroupNames || []).join('、')
     const creditsThresholdText =
       reason.creditsEnabled && typeof reason.creditsThreshold === 'number'
@@ -1997,11 +1999,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       : '-'
     return t('accounts.switchHistory.autoReason', {
       rule: formatSwitchHistoryAutoRule(reason.rule),
-      quotaThreshold: reason.threshold,
+      quotaThreshold: quotaReason.quotaThreshold,
       creditsThreshold: creditsThresholdText,
       scope: formatSwitchHistoryAutoScope(reason.scopeMode),
       selectedGroups: selectedGroupText || '-',
-      hitGroups: hitGroupText || '-',
+      hitGroups: quotaReason.hitGroups || '-',
       currentCredits: currentCreditsText,
       candidates: reason.candidateCount ?? 0,
       defaultValue:
@@ -3995,8 +3997,8 @@ export function AccountsPage(props: AccountsPageProps) {
       initialClient={controller.antigravityRuntimeTarget}
       primaryLabel={() => controller.t('antigravityLaunch.switchAndLaunch')}
       onClose={closeLaunchDialog}
-      onLaunch={(client, options) => confirmLaunchSwitch(client, true, options)}
-      onSwitchOnly={(client) => confirmLaunchSwitch(client, false)}
+      onLaunch={(client, options, instanceId) => confirmLaunchSwitch(client, true, options, instanceId)}
+      onSwitchOnly={(client, instanceId) => confirmLaunchSwitch(client, false, undefined, instanceId)}
       onSyncStandaloneAcp={isWindowsRuntime() ? async () => {
         await accountService.syncAntigravityStandaloneAcp(launchAccount.id)
         controller.setMessage({ text: [

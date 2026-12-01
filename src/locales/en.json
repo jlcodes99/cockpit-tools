@@ -53,7 +53,8 @@
     "cliMissing": "agy was not found. Install the official Antigravity CLI and try again.",
     "terminalFailed": "Could not prepare the terminal. {{error}}",
     "switchedTerminalFailed": "Account switched, but the terminal could not open. {{error}}",
-    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time."
+    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time.",
+    "selectInstance": "Select instance"
   },
   "pelican": {
     "caseKinds": {
@@ -7472,7 +7473,12 @@
       "scopeSelectedGroups": "Selected model groups",
       "selectedGroups": "Selected groups",
       "selectedGroupsEmpty": "No model groups available",
-      "hint": "Auto switch when monitored model groups hit the threshold; if credits monitoring is enabled, it also triggers when remaining credits fall below the threshold."
+      "hint": "Auto switch when monitored model groups hit the threshold; if credits monitoring is enabled, it also triggers when remaining credits fall below the threshold.",
+      "claudeFamily": "Monitor Claude model quota",
+      "antigravityFamily": "Monitor Antigravity model quota (Gemini / Carbon)",
+      "familyThreshold": "Separate threshold (%)",
+      "familyThresholdInherit": "Use existing thresholds",
+      "familyThresholdHint": "Leave blank to use the shared and 5h / weekly thresholds above. A separate threshold applies to every window in that family. Disabled families are excluded from triggers, candidate checks and ranking; Credits are still checked independently."
     },
     "quotaAlert": {
       "title": "Quota Alert",
@@ -10098,7 +10104,8 @@
       "label": "Data Dir:",
       "customBadge": "Custom",
       "choose": "Change Folder",
-      "reset": "Reset Default"
+      "reset": "Reset Default",
+      "instanceDirs": "{{count}} secondary data folders included"
     },
     "actions": {
       "refresh": "Refresh",

@@ -224,6 +224,8 @@ pub(crate) async fn run_named_auto_switches(
                         previous_account_id: current_id,
                         account_id,
                     }),
+                    None,
+                    true,
                 )
                 .await?;
                 Ok(account)

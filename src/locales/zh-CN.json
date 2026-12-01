@@ -53,7 +53,8 @@
     "cliMissing": "未找到 agy，请安装官方 Antigravity CLI 后重试。",
     "terminalFailed": "无法准备终端。{{error}}",
     "switchedTerminalFailed": "账号已切换，但终端未打开。{{error}}",
-    "quickSwitchSetting": "适用于 Antigravity IDE 快捷切号。通过账号弹框切换时，每次可单独选择是否启动。"
+    "quickSwitchSetting": "适用于 Antigravity IDE 快捷切号。通过账号弹框切换时，每次可单独选择是否启动。",
+    "selectInstance": "选择实例"
   },
   "pelican": {
     "caseKinds": {
@@ -7472,7 +7473,12 @@
       "scopeSelectedGroups": "指定模型分组",
       "selectedGroups": "指定分组",
       "selectedGroupsEmpty": "暂无可选分组",
-      "hint": "命中监控的模型分组阈值时会自动切号；启用 Credits 监控后，剩余 Credits 低于阈值时也会触发。"
+      "hint": "命中监控的模型分组阈值时会自动切号；启用 Credits 监控后，剩余 Credits 低于阈值时也会触发。",
+      "claudeFamily": "监控 Claude 模型额度",
+      "antigravityFamily": "监控 Antigravity 模型额度（Gemini / Carbon）",
+      "familyThreshold": "独立阈值（%）",
+      "familyThresholdInherit": "沿用原阈值",
+      "familyThresholdHint": "留空沿用上方统一阈值及 5h / 周阈值；填写后，该类所有配额窗口使用独立阈值。关闭的模型类别不参与触发、候选筛选和排序，Credits 仍单独检测。"
     },
     "quotaAlert": {
       "title": "超额预警",
@@ -10097,7 +10103,9 @@
       "label": "数据目录：",
       "customBadge": "自定义",
       "choose": "切换目录",
-      "reset": "恢复默认"
+      "reset": "恢复默认",
+      "instanceDirs_one": "已纳入 {{count}} 个副实例数据目录",
+      "instanceDirs_other": "已纳入 {{count}} 个副实例数据目录"
     },
     "actions": {
       "refresh": "刷新",

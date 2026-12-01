@@ -1356,23 +1356,24 @@ fn resolve_auto_switch_window_thresholds(
 }
 
 /// 返回命中阈值的最低百分比；未命中返回 None
-fn group_hit_percentage(
+fn group_threshold_hit(
     group: &AutoSwitchGroupQuota,
     threshold: i32,
     windows: Option<AutoSwitchWindowThresholds>,
-) -> Option<i32> {
+) -> Option<(i32, i32)> {
     let Some(windows) = windows else {
-        return (group.percentage <= threshold).then_some(group.percentage);
+        return (group.percentage <= threshold).then_some((group.percentage, threshold));
     };
     [
-        group.five_hour.filter(|p| *p <= windows.five_hour),
-        group.weekly.filter(|p| *p <= windows.weekly),
-        group.other_window.filter(|p| *p <= threshold),
-        group.model_average.filter(|p| *p <= threshold),
+        group.five_hour.map(|p| (p, windows.five_hour)),
+        group.weekly.map(|p| (p, windows.weekly)),
+        group.other_window.map(|p| (p, threshold)),
+        group.model_average.map(|p| (p, threshold)),
     ]
     .into_iter()
     .flatten()
-    .min()
+    .filter(|(percentage, limit)| percentage <= limit)
+    .min_by_key(|(percentage, _)| *percentage)
 }
 
 fn group_is_switch_ready(
@@ -1809,11 +1810,13 @@ fn evaluate_auto_switch_trigger(
         group_quotas
             .into_iter()
             .filter_map(|group| {
-                let percentage = group_hit_percentage(&group, threshold, windows)?;
+                let (threshold, windows) = monitored_groups.thresholds(&group.id, threshold, windows);
+                let (percentage, effective_threshold) = group_threshold_hit(&group, threshold, windows)?;
                 Some(modules::antigravity_switch_history::AntigravityAutoSwitchHitGroup {
                     group_id: group.id,
                     group_name: group.name,
                     percentage,
+                    threshold: Some(effective_threshold),
                 })
             })
             .collect();
@@ -1869,7 +1872,9 @@ fn can_be_auto_switch_candidate(
         return false;
     };
 
-    if quota.is_forbidden || quota.models.is_empty() {
+    if quota.is_forbidden
+        || (quota.models.is_empty() && !(credits_enabled && monitored_groups.allows_credits_only()))
+    {
         return false;
     }
 
@@ -1879,7 +1884,10 @@ fn can_be_auto_switch_candidate(
     }
     if !group_quotas
         .iter()
-        .all(|group| group_is_switch_ready(group, threshold, windows))
+        .all(|group| {
+            let (threshold, windows) = monitored_groups.candidate_thresholds(&group.id, threshold, windows);
+            group_is_switch_ready(group, threshold, windows)
+        })
     {
         return false;
     }
@@ -1923,9 +1931,9 @@ fn average_quota_percentage(account: &Account) -> f64 {
     sum as f64 / quota.models.len() as f64
 }
 
-fn compare_auto_switch_candidates(a: &Account, b: &Account) -> std::cmp::Ordering {
-    let avg_a = average_quota_percentage(a);
-    let avg_b = average_quota_percentage(b);
+fn compare_auto_switch_candidates(a: &Account, b: &Account, groups: &AutoSwitchGroups) -> std::cmp::Ordering {
+    let avg_a = groups.ranking_percentage(a);
+    let avg_b = groups.ranking_percentage(b);
     let credits_a = available_ai_credits(a).unwrap_or(-1.0);
     let credits_b = available_ai_credits(b).unwrap_or(-1.0);
 
@@ -2266,7 +2274,8 @@ where
         None => return Ok(None),
     };
 
-    let monitored_groups = AutoSwitchGroups::resolve(&scope_mode, monitored_groups, current);
+    let monitored_groups = AutoSwitchGroups::resolve(&scope_mode, monitored_groups, current)
+        .with_family_settings(&cfg);
 
     let Some(trigger_context) = evaluate_auto_switch_trigger(
         current,
@@ -2311,7 +2320,7 @@ where
 
     let reason_snapshot = build_auto_switch_reason(&trigger_context, candidates.len());
 
-    candidates.sort_by(|a, b| compare_auto_switch_candidates(a, b));
+    candidates.sort_by(|a, b| compare_auto_switch_candidates(a, b, &monitored_groups));
 
     let target = &candidates[0];
     modules::logger::log_info(&format!(
@@ -3644,7 +3653,7 @@ mod new_antigravity_model_tests {
         let current = account("current", &[("gemini:5h", 78), ("gemini-weekly", 0)], false);
         let reported = collect_group_quotas(&current, &groups);
         let groups = reported_auto_switch_groups(AUTO_SWITCH_SCOPE_ANY_GROUP, groups, &reported);
-        let groups = AutoSwitchGroups::Legacy(groups);
+        let groups = AutoSwitchGroups::legacy(groups);
         let trigger = evaluate_auto_switch_trigger(&current, 0, AUTO_SWITCH_SCOPE_ANY_GROUP, &groups, false, 0, None).unwrap();
         assert_eq!(trigger.hit_groups.len(), 2);
         assert!(trigger.hit_groups.iter().all(|group| group.percentage == 0));
@@ -3680,7 +3689,7 @@ mod new_antigravity_model_tests {
             account.quota = Some(quota);
             account
         };
-        let groups = AutoSwitchGroups::Legacy(default_auto_switch_groups()
+        let groups = AutoSwitchGroups::legacy(default_auto_switch_groups()
             .into_iter()
             .filter(|group| group.id == "g3_flash")
             .collect());
