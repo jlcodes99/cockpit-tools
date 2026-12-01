@@ -1503,8 +1503,9 @@ pub(crate) fn start_named_antigravity_legacy_windows(
     extra_args: &[String],
     egress_proxy_url: Option<&str>,
     isolated: Option<&crate::modules::antigravity_desktop_isolation::IsolatedDesktop>,
+    expected_email: Option<&str>,
 ) -> Result<u32, String> {
-    crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
+    crate::modules::antigravity_composer_status::launch_with_readiness(user_data_dir, extra_args, expected_email, |args| {
         spawn_antigravity_legacy_windows(
             launch_path,
             user_data_dir,
@@ -1627,6 +1628,8 @@ fn spawn_antigravity_legacy_windows(
     apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
     if let Some(isolated) = isolated {
         isolated.configure(&mut cmd);
+        // Chromium can stall loading the local Hub from a persistent secondary profile.
+        cmd.arg("--disable-http-cache");
     }
     if should_detach_child() {
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);

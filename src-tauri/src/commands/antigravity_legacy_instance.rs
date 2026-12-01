@@ -484,23 +484,33 @@ async fn start_named_instance(
 
     #[cfg(target_os = "windows")]
     let pid = {
-        if let Some(account) = account.as_ref() {
-            if let Some(isolation) = isolation.as_ref() {
-                isolation.write_account(account)?;
-            } else {
-                modules::antigravity_legacy_instance::inject_legacy_account_to_profile(
-                    Path::new(&instance.user_data_dir),
-                    account,
-                )?;
+        emit_usage_changed();
+        let user_data_dir = instance.user_data_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Some(account) = account.as_ref() {
+                if let Some(isolation) = isolation.as_ref() {
+                    isolation.write_account(account)?;
+                } else {
+                    modules::antigravity_legacy_instance::inject_legacy_account_to_profile(
+                        Path::new(&user_data_dir),
+                        account,
+                    )?;
+                }
             }
-        }
-        modules::process::start_named_antigravity_legacy_windows(
-            &executable,
-            &instance.user_data_dir,
-            &extra_args,
-            egress_proxy_url.as_deref(),
-            isolation.as_ref(),
-        )?
+            modules::process::start_named_antigravity_legacy_windows(
+                &executable,
+                &user_data_dir,
+                &extra_args,
+                egress_proxy_url.as_deref(),
+                isolation.as_ref(),
+                isolation
+                    .as_ref()
+                    .and(account.as_ref())
+                    .map(|account| account.email.as_str()),
+            )
+        })
+        .await
+        .map_err(|error| error.to_string())??
     };
     #[cfg(not(target_os = "windows"))]
     if let Some(account) = account.as_ref() {
