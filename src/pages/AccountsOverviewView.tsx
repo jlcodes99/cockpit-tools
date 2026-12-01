@@ -81,6 +81,8 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     deleting,
     deletingTag,
     displayGroups,
+    desktopUsage,
+    desktopUsageFailed,
     draggedCustomSortAccountId,
     editingAccountNoteId,
     retryAccountNoteRead,
@@ -200,6 +202,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     setTokenInput,
     showAddModal,
     showCustomSortModal,
+    showDesktopUsage,
     showErrorModal,
     showQuotaModal,
     showSwitchHistoryModal,
@@ -235,6 +238,9 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     wakeupRunning,
   } = props;
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
+  const activeDesktopInstances = desktopUsage?.slice().sort(
+    (left, right) => Number(right.isDefault) - Number(left.isDefault),
+  );
   const recycleBinButton = (
     <button type="button" className="btn btn-secondary" onClick={() => setRecycleBinOpen(true)}>
       <Trash2 size={14} /><span>{t('common.recycleBin.title')}</span>
@@ -261,6 +267,38 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
           onOpenManual={() => onNavigate?.('manual')}
           subtitle={t('overview.subtitle')}
         />
+
+        {showDesktopUsage && (
+          <section className="antigravity-active-accounts" aria-labelledby="antigravity-active-accounts-title">
+            <h2 id="antigravity-active-accounts-title">{t('instances.activeAccounts.title')}</h2>
+            {activeDesktopInstances?.length ? (
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('instances.columns.instance')}</th>
+                    <th scope="col">{t('instances.columns.email')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeDesktopInstances.map(({ instanceId, instanceName, isDefault, accountId }) => (
+                    <tr key={instanceId}>
+                      <th scope="row">{isDefault ? t('accounts.desktopInstanceUsage.main') : instanceName}</th>
+                      <td>{maskAccountText(accounts.find((account) => account.id === accountId)?.email) || t('common.unknown')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p role="status">
+                {desktopUsageFailed
+                  ? t('instances.activeAccounts.failed')
+                  : desktopUsage
+                    ? t('instances.activeAccounts.empty')
+                    : t('common.loading')}
+              </p>
+            )}
+          </section>
+        )}
 
         <AntigravityTokenUsageSummary
           onOpenDetail={() => onNavigate?.('antigravity-usage')}

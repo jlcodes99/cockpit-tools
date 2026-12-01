@@ -256,43 +256,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-.antigravity-active-accounts h2,
-.antigravity-active-accounts p {
-  margin: 0;
-  padding: 12px 16px;
-}
-
-.antigravity-active-accounts h2 {
-  font-size: 15px;
-}
-
-.antigravity-active-accounts p,
-.antigravity-active-accounts thead {
-  color: var(--text-secondary);
-}
-
-.antigravity-active-accounts table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.antigravity-active-accounts th,
-.antigravity-active-accounts td {
-  padding: 10px 16px;
-  border-top: 1px solid var(--border-light);
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-.antigravity-active-accounts th:first-child {
-  width: 40%;
-}
-
-.antigravity-active-accounts thead {
-  background: var(--bg-tertiary);
-}
-
 .instances-list-header {
   display: grid;
   grid-template-columns: 160px 90px minmax(300px, 1fr) 80px 204px;

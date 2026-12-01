@@ -209,14 +209,18 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   useEffect(() => { void useAntigravityProxyStore.getState().reload() }, [proxyAccountIds])
   const currentAccount = currentAccountsByTarget[antigravityRuntimeTarget] ?? null
   const showDesktopUsage = isWindowsRuntime()
-  const { usage: desktopUsage = [] } = useAntigravityDesktopUsage(showDesktopUsage)
+  const { usage: desktopUsage, failed: desktopUsageFailed } = useAntigravityDesktopUsage(showDesktopUsage)
+  const activeDesktopAccountIds = useMemo(
+    () => desktopUsage && new Set(desktopUsage.map(({ accountId }) => accountId)),
+    [desktopUsage],
+  )
 
   const desktopMain = antigravityRuntimeTarget === 'antigravity'
-    ? desktopUsage.find((usage) => usage.isDefault)
+    ? desktopUsage?.find((usage) => usage.isDefault)
     : undefined
   const overviewCurrentAccountId = desktopMain?.accountId ?? currentAccount?.id ?? null
-  const renderDesktopUsage = (accountId: string) => showDesktopUsage
-    ? desktopUsage.filter((usage) => usage.accountId === accountId).map((usage) => {
+  const renderDesktopUsage = (accountId: string) =>
+    desktopUsage?.filter((usage) => usage.accountId === accountId).map((usage) => {
       const label = usage.isDefault
         ? t('accounts.desktopInstanceUsage.main')
         : t('accounts.desktopInstanceUsage.named', { name: usage.instanceName })
@@ -229,8 +233,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           {label}
         </span>
       )
-    })
-    : []
+    }) ?? []
 
   // ─── 验证状态标记 ────────────────────────────────────────────────────
   // 优先读 disabled_reason（新版后端写入），没有则回退到验证历史（向后兼容）
@@ -1099,9 +1102,10 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         sortDirection,
         displayGroups,
         currentAccountId: overviewCurrentAccountId,
+        activeAccountIds: activeDesktopAccountIds,
         customSortOrderIndex,
       }),
-    [overviewCurrentAccountId, displayGroups, sortBy, sortDirection, customSortOrderIndex]
+    [overviewCurrentAccountId, activeDesktopAccountIds, displayGroups, sortBy, sortDirection, customSortOrderIndex]
   )
 
   const availableTags = useMemo(() => collectAvailableAccountTags(accounts), [accounts])
@@ -3743,6 +3747,9 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     accountNotePasswordVisible,
     accountNoteSecretVisible,
     accounts,
+    showDesktopUsage,
+    desktopUsage,
+    desktopUsageFailed,
     activeAccountNoteEmail,
     activeAccountNoteForm,
     activeGroup: grouping.activeGroup,
