@@ -1496,6 +1496,25 @@ pub fn start_antigravity_legacy_with_args_proxy(
     })
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn start_named_antigravity_legacy_windows(
+    launch_path: &std::path::Path,
+    user_data_dir: &str,
+    extra_args: &[String],
+    egress_proxy_url: Option<&str>,
+    isolated: Option<&crate::modules::antigravity_desktop_isolation::IsolatedDesktop>,
+) -> Result<u32, String> {
+    crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
+        spawn_antigravity_legacy_windows(
+            launch_path,
+            user_data_dir,
+            args,
+            egress_proxy_url,
+            isolated,
+        )
+    })
+}
+
 fn start_antigravity_legacy_process(
     user_data_dir: &str,
     extra_args: &[String],
@@ -1549,40 +1568,13 @@ fn start_antigravity_legacy_process(
 
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-
-        let launch_path = normalize_actual_path_case(&launch_path);
-        let mut cmd = Command::new(&launch_path);
-        if let Some(parent) = launch_path.parent() {
-            cmd.current_dir(parent);
-        }
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
-        if should_detach_child() {
-            cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
-            cmd.stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-        } else {
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-        if user_data_dir.trim().is_empty() {
-            cmd.arg("--reuse-window").args(extra_args);
-        } else {
-            let positional_start = extra_args
-                .iter()
-                .position(|arg| arg == "--")
-                .unwrap_or(extra_args.len());
-            cmd.args(&extra_args[..positional_start])
-                .arg(format!("--user-data-dir={}", user_data_dir.trim()))
-                .args(&extra_args[positional_start..]);
-        }
-        let child = spawn_command_with_trace(&mut cmd)
-            .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
-        crate::modules::logger::log_info(&format!(
-            "Antigravity 已启动: {}",
-            launch_path.to_string_lossy()
-        ));
-        return Ok(child.id());
+        return spawn_antigravity_legacy_windows(
+            &launch_path,
+            user_data_dir,
+            extra_args,
+            egress_proxy_url,
+            None,
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -1615,6 +1607,53 @@ fn start_antigravity_legacy_process(
 
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     Err("不支持的操作系统".to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_antigravity_legacy_windows(
+    launch_path: &std::path::Path,
+    user_data_dir: &str,
+    extra_args: &[String],
+    egress_proxy_url: Option<&str>,
+    isolated: Option<&crate::modules::antigravity_desktop_isolation::IsolatedDesktop>,
+) -> Result<u32, String> {
+    use std::os::windows::process::CommandExt;
+
+    let launch_path = normalize_actual_path_case(launch_path);
+    let mut cmd = Command::new(&launch_path);
+    if let Some(parent) = launch_path.parent() {
+        cmd.current_dir(parent);
+    }
+    apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+    if let Some(isolated) = isolated {
+        isolated.configure(&mut cmd);
+    }
+    if should_detach_child() {
+        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+    } else {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    if user_data_dir.trim().is_empty() {
+        cmd.arg("--reuse-window").args(extra_args);
+    } else {
+        let positional_start = extra_args
+            .iter()
+            .position(|arg| arg == "--")
+            .unwrap_or(extra_args.len());
+        cmd.args(&extra_args[..positional_start])
+            .arg(format!("--user-data-dir={}", user_data_dir.trim()))
+            .args(&extra_args[positional_start..]);
+    }
+    let child = spawn_command_with_trace(&mut cmd)
+        .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
+    crate::modules::logger::log_info(&format!(
+        "Antigravity 已启动: {}",
+        launch_path.to_string_lossy()
+    ));
+    Ok(child.id())
 }
 
 #[cfg(target_os = "macos")]

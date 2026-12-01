@@ -105,6 +105,18 @@ pub fn write_antigravity_system_credential(account: &Account) -> Result<(), Stri
     write_antigravity_credentials(account, CliSync::Skip)
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn write_antigravity_instance_credential(
+    gemini_dir: &std::path::Path,
+    account: &Account,
+) -> Result<(), String> {
+    let payload = build_antigravity_credential_payload(account)?;
+    crate::modules::atomic_write::write_secret_string_atomic(
+        &gemini_dir.join(DESKTOP_FALLBACK_FILE),
+        &payload,
+    )
+}
+
 pub fn write_antigravity_desktop_switch_credentials(account: &Account) -> Result<(), String> {
     write_antigravity_credentials(account, CliSync::IfInitialized)
 }

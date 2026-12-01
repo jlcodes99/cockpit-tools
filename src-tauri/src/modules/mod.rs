@@ -27,6 +27,8 @@ pub mod antigravity_credential;
 #[cfg(any(windows, test))]
 pub(crate) mod antigravity_standalone_acp;
 pub mod antigravity_legacy_instance;
+#[cfg(target_os = "windows")]
+pub(crate) mod antigravity_desktop_isolation;
 pub mod antigravity_paths;
 pub mod antigravity_proxy;
 pub(crate) mod antigravity_shared_switch;

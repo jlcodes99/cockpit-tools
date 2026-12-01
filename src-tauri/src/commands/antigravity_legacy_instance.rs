@@ -7,6 +7,8 @@ use crate::models::{DefaultInstanceSettings, InstanceProfileView};
 use crate::modules;
 
 const DEFAULT_INSTANCE_ID: &str = "__default__";
+#[cfg(target_os = "windows")]
+static MANAGED_LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn is_profile_initialized(user_data_dir: &str) -> bool {
     modules::antigravity_legacy_instance::is_profile_initialized(Path::new(user_data_dir))
@@ -227,6 +229,26 @@ pub async fn antigravity_legacy_delete_instance(instance_id: String) -> Result<(
     if instance_id == DEFAULT_INSTANCE_ID {
         return Err("默认实例不可删除".to_string());
     }
+    #[cfg(target_os = "windows")]
+    let _guard = MANAGED_LIFECYCLE.lock().await;
+    #[cfg(target_os = "windows")]
+    {
+        let store = modules::antigravity_legacy_instance::load_instance_store()?;
+        if let Some(instance) = store
+            .instances
+            .iter()
+            .find(|instance| instance.id == instance_id)
+        {
+            if modules::process::resolve_antigravity_legacy_pid(
+                instance.last_pid,
+                Some(&instance.user_data_dir),
+            )
+            .is_some()
+            {
+                return Err("请先停止 Antigravity 实例，再删除实例".into());
+            }
+        }
+    }
     modules::antigravity_legacy_instance::delete_instance(&instance_id)
 }
 
@@ -234,9 +256,8 @@ pub async fn antigravity_legacy_delete_instance(instance_id: String) -> Result<(
 pub async fn antigravity_legacy_start_instance(
     instance_id: String,
 ) -> Result<InstanceProfileView, String> {
-    modules::process::ensure_antigravity_legacy_launch_path_configured()?;
-
     if instance_id == DEFAULT_INSTANCE_ID {
+        modules::process::ensure_antigravity_legacy_launch_path_configured()?;
         let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::antigravity_legacy_instance::load_default_settings()?;
@@ -290,15 +311,61 @@ pub async fn antigravity_legacy_start_instance(
         });
     }
 
+    #[cfg(target_os = "windows")]
+    let _guard = MANAGED_LIFECYCLE.lock().await;
     let store = modules::antigravity_legacy_instance::load_instance_store()?;
     let instance = store
         .instances
-        .into_iter()
+        .iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
 
+    let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
+    let extra_args = modules::process::parse_extra_args(&instance.extra_args);
+    #[cfg(not(target_os = "windows"))]
+    modules::process::ensure_antigravity_legacy_launch_path_configured()?;
+    #[cfg(target_os = "windows")]
+    let (executable, isolation) = {
+        use modules::antigravity_desktop_isolation::{validate_profile_arguments, IsolatedDesktop};
+        use modules::antigravity_legacy_instance::{
+            auth_mode_for_launch_path, AntigravityDesktopAuthMode,
+        };
+
+        validate_profile_arguments(&extra_args)?;
+        let executable = modules::process::resolve_antigravity_legacy_launch_path()?;
+        let profile = std::path::PathBuf::from(&instance.user_data_dir);
+        let other_profiles: Vec<_> = std::iter::once(default_dir)
+            .chain(
+                store
+                    .instances
+                    .iter()
+                    .filter(|other| other.id != instance_id)
+                    .map(|other| std::path::PathBuf::from(&other.user_data_dir)),
+            )
+            .collect();
+        tokio::task::spawn_blocking(move || {
+            let executable = modules::process::normalize_actual_path_case(&executable);
+            let isolation = match auth_mode_for_launch_path(&executable) {
+                AntigravityDesktopAuthMode::SystemCredential => Some(IsolatedDesktop::prepare(
+                    &executable,
+                    &instance_id,
+                    &profile,
+                    other_profiles,
+                )?),
+                AntigravityDesktopAuthMode::LegacyStateDb => None,
+            };
+            Ok::<_, String>((executable, isolation))
+        })
+        .await
+        .map_err(|error| error.to_string())??
+    };
     let egress_proxy_url = match instance.bind_account_id.as_deref() {
         Some(id) => modules::antigravity_proxy::launch_url(id).await?,
+        None => None,
+    };
+    let account = match instance.bind_account_id.as_deref() {
+        Some(id) => Some(modules::prepare_account_for_injection(id).await?),
         None => None,
     };
     if let Some(pid) = modules::process::resolve_antigravity_legacy_pid(
@@ -308,8 +375,6 @@ pub async fn antigravity_legacy_start_instance(
         modules::process::close_pid(pid, 20)?;
         let _ = modules::antigravity_legacy_instance::update_instance_pid(&instance.id, None)?;
     }
-    let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
-    let default_dir_str = default_dir.to_string_lossy().to_string();
     modules::process::close_antigravity_legacy_instances(
         &[instance.user_data_dir.clone()],
         &default_dir_str,
@@ -318,20 +383,40 @@ pub async fn antigravity_legacy_start_instance(
     )?;
     let _ = modules::antigravity_legacy_instance::update_instance_pid(&instance.id, None)?;
 
-    if let Some(ref account_id) = instance.bind_account_id {
-        let _ = modules::prepare_account_for_injection(account_id).await?;
-        let profile_dir = std::path::PathBuf::from(&instance.user_data_dir);
-        modules::antigravity_legacy_instance::inject_account_to_profile(&profile_dir, account_id)?;
+    #[cfg(target_os = "windows")]
+    let pid = {
+        if let Some(account) = account.as_ref() {
+            if let Some(isolation) = isolation.as_ref() {
+                isolation.write_account(account)?;
+            } else {
+                modules::antigravity_legacy_instance::inject_legacy_account_to_profile(
+                    Path::new(&instance.user_data_dir),
+                    account,
+                )?;
+            }
+        }
+        modules::process::start_named_antigravity_legacy_windows(
+            &executable,
+            &instance.user_data_dir,
+            &extra_args,
+            egress_proxy_url.as_deref(),
+            isolation.as_ref(),
+        )?
+    };
+    #[cfg(not(target_os = "windows"))]
+    if let Some(account) = account.as_ref() {
+        modules::antigravity_legacy_instance::inject_account_to_profile(
+            Path::new(&instance.user_data_dir),
+            &account.id,
+        )?;
     }
-
-    let extra_args = modules::process::parse_extra_args(&instance.extra_args);
     #[cfg(target_os = "macos")]
     let pid = modules::process::start_managed_antigravity_on_macos_for_account(
         &instance.user_data_dir,
         &extra_args,
         egress_proxy_url.as_deref(),
     )?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let pid = modules::process::start_antigravity_legacy_with_args_proxy(
         &instance.user_data_dir,
         &extra_args,
@@ -386,6 +471,8 @@ pub async fn antigravity_legacy_stop_instance(
         });
     }
 
+    #[cfg(target_os = "windows")]
+    let _guard = MANAGED_LIFECYCLE.lock().await;
     let store = modules::antigravity_legacy_instance::load_instance_store()?;
     let instance = store
         .instances
@@ -418,6 +505,8 @@ pub async fn antigravity_legacy_stop_instance(
 
 #[tauri::command]
 pub async fn antigravity_legacy_close_all_instances() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let _guard = MANAGED_LIFECYCLE.lock().await;
     let store = modules::antigravity_legacy_instance::load_instance_store()?;
     let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();

@@ -1426,6 +1426,7 @@
       "emptyCreated": "Blank instance created. Start it once before binding an account.",
       "existingDirCreated": "Instance created using the selected directory.",
       "updated": "Instance updated",
+      "accountAppliesOnLaunch": "Account saved. Start or restart this instance to switch.",
       "deleted": "Instance deleted",
       "started": "Instance started",
       "launchPrepared": "Launch command is ready",

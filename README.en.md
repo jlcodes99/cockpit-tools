@@ -85,7 +85,9 @@ Manage App and IDE instances separately from the same page. Use an instance’s 
 
 Older IDE versions with separate SQLite sign-ins can run multiple instances under different accounts. Starting with IDE 2.6, instance directories separate projects and local settings while sharing sign-in credentials.
 
-- **Isolated Accounts**: Older IDE versions with separate sign-ins can bind a different account to each instance
+On Windows, Antigravity desktop builds with file-based sign-in support (verified on 2.36.0) can use a separate account in each named instance. In **Multi-Instance → Antigravity**, choose an account on the instance's row, then start or restart it. Existing named instances use the separate sign-in directory the next time Cockpit Tools starts them.
+
+- **Isolated Accounts**: Supported Windows desktop instances and older IDE builds with SQLite sign-in can bind a different account to each instance
 - **Parallel Projects**: Run multiple tasks/projects at the same time
 - **Argument Isolation**: Custom instance directory and launch arguments
 

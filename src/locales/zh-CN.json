@@ -1426,6 +1426,7 @@
       "emptyCreated": "空白实例已创建，请先启动一次后再绑定账号",
       "existingDirCreated": "已使用所选目录创建实例",
       "updated": "实例已更新",
+      "accountAppliesOnLaunch": "实例账号已保存，启动或重启此实例后生效。",
       "deleted": "实例已删除",
       "started": "实例已启动",
       "launchPrepared": "启动命令已准备",

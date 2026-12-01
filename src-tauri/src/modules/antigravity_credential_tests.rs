@@ -180,6 +180,37 @@ fn account_with_id_token(id_token: Option<&str>) -> crate::models::Account {
     )
 }
 
+#[cfg(target_os = "windows")]
+#[test]
+fn switching_an_instance_only_replaces_its_own_token_file() {
+    use super::{
+        parse_antigravity_system_credential, write_antigravity_instance_credential,
+        DESKTOP_FALLBACK_FILE,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let default = root.path().join("default");
+    let other = root.path().join("other");
+    let target = root.path().join("target");
+    let mut account = account_with_id_token(Some("before"));
+    for dir in [&default, &other, &target] {
+        write_antigravity_instance_credential(dir, &account).unwrap();
+    }
+
+    account.token.refresh_token = "fixture-replacement".into();
+    write_antigravity_instance_credential(&target, &account).unwrap();
+
+    for (dir, expected) in [
+        (&default, "fixture-refresh"),
+        (&other, "fixture-refresh"),
+        (&target, "fixture-replacement"),
+    ] {
+        let payload = std::fs::read_to_string(dir.join(DESKTOP_FALLBACK_FILE)).unwrap();
+        let token = parse_antigravity_system_credential(&payload).unwrap();
+        assert_eq!(token.refresh_token, expected);
+    }
+}
+
 #[test]
 fn standalone_payload_preserves_top_level_id_token_and_native_token_shape() {
     let payload =

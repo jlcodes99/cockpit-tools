@@ -181,10 +181,19 @@ pub fn resolve_auth_mode() -> AntigravityDesktopAuthMode {
         );
         return AntigravityDesktopAuthMode::SystemCredential;
     };
-    match compare_versions(&info.version, "2.0.0") {
+    auth_mode_for_version(Some(&info.version))
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn auth_mode_for_launch_path(executable: &Path) -> AntigravityDesktopAuthMode {
+    let version = crate::commands::system::antigravity_desktop_version_at(executable);
+    auth_mode_for_version(version.as_deref())
+}
+
+fn auth_mode_for_version(version: Option<&str>) -> AntigravityDesktopAuthMode {
+    match version.and_then(|version| compare_versions(version, "2.0.0")) {
         Some(std::cmp::Ordering::Less) => AntigravityDesktopAuthMode::LegacyStateDb,
-        Some(_) => AntigravityDesktopAuthMode::SystemCredential,
-        None => AntigravityDesktopAuthMode::SystemCredential,
+        _ => AntigravityDesktopAuthMode::SystemCredential,
     }
 }
 
@@ -195,10 +204,17 @@ pub fn inject_account_to_profile(profile_dir: &Path, account_id: &str) -> Result
             modules::antigravity_credential::write_antigravity_system_credential(&account)
         }
         AntigravityDesktopAuthMode::LegacyStateDb => {
-            let db_path = ensure_state_db_for_injection(profile_dir)?;
-            modules::db::inject_account_token_to_path(&db_path, &account).map(|_| ())
+            inject_legacy_account_to_profile(profile_dir, &account)
         }
     }
+}
+
+pub(crate) fn inject_legacy_account_to_profile(
+    profile_dir: &Path,
+    account: &crate::models::Account,
+) -> Result<(), String> {
+    let db_path = ensure_state_db_for_injection(profile_dir)?;
+    modules::db::inject_account_token_to_path(&db_path, account).map(|_| ())
 }
 
 fn is_ignored_entry_name(name: &str) -> bool {
@@ -380,6 +396,9 @@ pub fn delete_instance(instance_id: &str) -> Result<(), String> {
         let dir_path = PathBuf::from(&user_data_dir);
         crate::modules::instance::delete_instance_directory(&dir_path)?;
     }
+
+    #[cfg(target_os = "windows")]
+    modules::antigravity_desktop_isolation::delete_home(instance_id)?;
 
     store.instances.remove(index);
     save_instance_store(&store)?;
