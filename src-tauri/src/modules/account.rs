@@ -1864,7 +1864,20 @@ fn can_be_auto_switch_candidate(
     credits_threshold: i32,
     windows: Option<AutoSwitchWindowThresholds>,
 ) -> bool {
-    if account.id == current_id || account.disabled {
+    if account.id == current_id
+        || account.disabled
+        || account.pending_oauth
+        || matches!(
+            account.disabled_reason.as_deref(),
+            Some("verification_required" | "subscription_required" | "tos_violation")
+        )
+        || account.quota_error.as_ref().is_some_and(|error| {
+            modules::quota::is_explicit_quota_denial(
+                error.reason.as_deref(),
+                error.validation_url.as_deref(),
+            )
+        })
+    {
         return false;
     }
 
@@ -3660,7 +3673,16 @@ mod new_antigravity_model_tests {
 
         let ready = account("ready", &[("gemini-5h", 80), ("gemini:weekly", 57), ("3p-5h", 0)], false);
         assert!(can_be_auto_switch_candidate(&ready, "current", 0, &groups, false, 0, None));
+        let mut denied = ready.clone();
+        denied.quota_error = Some(QuotaErrorInfo {
+            code: Some(403),
+            reason: Some("SUBSCRIPTION_REQUIRED".into()),
+            message: "Subscription required".into(),
+            validation_url: None,
+            timestamp: 0,
+        });
         for rejected in [
+            denied,
             account("exhausted", &[("gemini-weekly", 0)], false),
             account("stale", &[("gemini-weekly", 90)], true),
             account("other-pool", &[("gemini-carbon-wtu-weekly", 90)], false),

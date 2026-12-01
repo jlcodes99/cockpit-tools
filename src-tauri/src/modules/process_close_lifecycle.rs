@@ -1639,6 +1639,8 @@ fn spawn_antigravity_legacy_windows(
     if user_data_dir.trim().is_empty() {
         cmd.arg("--reuse-window").args(extra_args);
     } else {
+        // Sidecars must resolve DevToolsActivePort from this instance's profile.
+        cmd.env("ANTIGRAVITY_USER_DATA_DIR", user_data_dir.trim());
         let positional_start = extra_args
             .iter()
             .position(|arg| arg == "--")
@@ -1647,13 +1649,65 @@ fn spawn_antigravity_legacy_windows(
             .arg(format!("--user-data-dir={}", user_data_dir.trim()))
             .args(&extra_args[positional_start..]);
     }
-    let child = spawn_command_with_trace(&mut cmd)
+    let mut child = spawn_command_with_trace(&mut cmd)
         .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
+    let pid = child.id();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|e| format!("检查 Antigravity 启动状态失败: {e}"))?
+        {
+            // A launcher can hand off to an existing window for this profile.
+            if status.success() {
+                let profile = (!user_data_dir.trim().is_empty()).then_some(user_data_dir.trim());
+                if let Some(existing_pid) = resolve_antigravity_legacy_pid(None, profile)
+                    .filter(|pid| antigravity_legacy_has_visible_window(*pid))
+                {
+                    return Ok(existing_pid);
+                }
+            }
+            return Err(format!("Antigravity 未打开窗口就退出了 ({status})"));
+        }
+        if antigravity_legacy_has_visible_window(pid) {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("Antigravity 已创建进程，但 15 秒内未打开窗口 (PID {pid})"));
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
     crate::modules::logger::log_info(&format!(
-        "Antigravity 已启动: {}",
+        "Antigravity 窗口已打开: pid={pid}, path={}",
         launch_path.to_string_lossy()
     ));
-    Ok(child.id())
+    Ok(pid)
+}
+
+#[cfg(target_os = "windows")]
+fn antigravity_legacy_has_visible_window(pid: u32) -> bool {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    struct WindowSearch {
+        pid: u32,
+        found: bool,
+    }
+
+    unsafe extern "system" fn visit(window: HWND, search: LPARAM) -> BOOL {
+        let search = unsafe { &mut *(search.0 as *mut WindowSearch) };
+        let mut owner_pid = 0;
+        unsafe { GetWindowThreadProcessId(window, Some(&mut owner_pid)) };
+        search.found = owner_pid == search.pid && unsafe { IsWindowVisible(window).as_bool() };
+        BOOL::from(!search.found)
+    }
+
+    let mut search = WindowSearch { pid, found: false };
+    // The callback intentionally stops enumeration as soon as it finds the window.
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut search as *mut WindowSearch as isize)) };
+    search.found
 }
 
 #[cfg(target_os = "macos")]
