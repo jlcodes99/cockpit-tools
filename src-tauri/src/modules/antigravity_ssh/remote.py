@@ -1,10 +1,13 @@
 """Switch the credential used by the Antigravity SSH server of this login user."""
 import contextlib
+import errno
+import grp
 import hashlib
 import http.client
 import json
 import os
 import platform
+import pwd
 import socket
 import stat
 import subprocess
@@ -88,6 +91,62 @@ def owned_directory(path):
         raise SwitchError("manualSignIn")
 
 
+def private_primary_group(gid):
+    try:
+        user = pwd.getpwuid(os.getuid())
+        group = grp.getgrgid(gid)
+        return (user.pw_gid == gid and group.gr_name == user.pw_name
+                and set(group.gr_mem) <= {user.pw_name}
+                and not any(member.pw_gid == gid and member.pw_uid != user.pw_uid
+                            for member in pwd.getpwall()))
+    except (KeyError, OSError):
+        return False
+
+
+def has_posix_acl(fd):
+    for name in ("system.posix_acl_access", "system.posix_acl_default"):
+        try:
+            os.getxattr(fd, name)
+        except OSError as error:
+            if error.errno in (errno.ENODATA, errno.ENOTSUP):
+                continue
+        return True
+    return False
+
+
+@contextlib.contextmanager
+def owned_profile_directory(path, *, parent_fd=None):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    except (NotADirectoryError, PermissionError):
+        raise SwitchError("manualSignIn") from None
+    try:
+        info = os.fstat(fd)
+        mode = stat.S_IMODE(info.st_mode)
+        if info.st_uid != os.getuid() or mode & stat.S_IWOTH:
+            raise SwitchError("manualSignIn")
+        if mode & stat.S_IWGRP and (not private_primary_group(info.st_gid) or has_posix_acl(fd)):
+            raise SwitchError("manualSignIn")
+        yield fd, mode
+    finally:
+        os.close(fd)
+
+
+def ensure_profile_directories(gemini, *, server=None):
+    with owned_profile_directory(gemini) as root:
+        with owned_profile_directory(APP_DATA, parent_fd=root[0]) as app_data:
+            writable = [(fd, mode) for fd, mode in (root, app_data) if mode & stat.S_IWGRP]
+            if not writable:
+                return
+            owned_directory(gemini.parent)
+            # A private user group can be writable by default. Remove only
+            # the group write bit on the selected, idle Host before writing.
+            if server is not None:
+                require_idle_server(server)
+                for fd, mode in writable:
+                    os.fchmod(fd, mode & ~stat.S_IWGRP)
+
+
 def process_start(pid):
     try:
         fields = (Path("/proc") / str(pid) / "stat").read_text().rsplit(") ", 1)[1].split()
@@ -122,9 +181,9 @@ def verify_server_process(install, discovery, pid):
 
 
 def running_server(gemini, install):
-    storage = gemini / APP_DATA
-    daemon = storage / "daemon"
-    for directory in (gemini, storage, daemon, install):
+    daemon = gemini / APP_DATA / "daemon"
+    ensure_profile_directories(gemini)
+    for directory in (daemon, install):
         owned_directory(directory)
     discovery = daemon / DISCOVERY_NAME
     found = json.loads(read_owned_file(discovery))
@@ -265,6 +324,7 @@ def main():
         if running_server(gemini, install) != server:
             raise SwitchError("changed")
         ensure_file_storage(server.pid, fallback)
+        ensure_profile_directories(gemini, server=server)
         apply_fallback(fallback, payload, lambda: stop_server(server))
     emit("written")
 
