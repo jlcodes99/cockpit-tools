@@ -20,6 +20,7 @@ APP_DATA = "antigravity"
 WORKSPACE = "agy-hub-ssh"
 DISCOVERY_NAME = "ls_" + hashlib.sha256(WORKSPACE.encode()).hexdigest()[:16] + ".json"
 FILE_LIMIT = 64 * 1024
+ACTIVITY_LIMIT = 1024 * 1024
 WIRE_PREFIX = "cockpit-antigravity-ssh "
 
 
@@ -75,7 +76,7 @@ def apply_fallback(path, payload, stop_server):
             if read_owned_file(path) != original:
                 raise SwitchError("interrupted")
             os.replace(temp_name, path)
-        except OSError:
+        except (OSError, SwitchError):
             raise SwitchError("interrupted") from None
     finally:
         Path(temp_name).unlink(missing_ok=True)
@@ -178,25 +179,60 @@ def install_lock(install):
         lock.rmdir()
 
 
-def stop_server(server):
-    pid, start, port, token = server
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=4)
-    try:
-        conn.request("POST", "/exa.language_server_pb.LanguageServerService/Exit", b"{}", {
+@contextlib.contextmanager
+def server_response(server, method, timeout):
+    with contextlib.closing(http.client.HTTPConnection("127.0.0.1", server.port, timeout=timeout)) as conn:
+        conn.request("POST", f"/exa.language_server_pb.LanguageServerService/{method}", b"{}", {
             "content-type": "application/json",
             "connect-protocol-version": "1",
-            "x-codeium-csrf-token": token,
+            "x-codeium-csrf-token": server.csrf,
         })
-        if conn.getresponse().status != 200:
-            raise SwitchError("stopFailed")
+        yield conn.getresponse()
+
+
+def read_activity(server, method):
+    try:
+        with server_response(server, method, timeout=3) as response:
+            if response.status != 200:
+                raise SwitchError("busy")
+            payload = response.read(ACTIVITY_LIMIT + 1)
+        if len(payload) <= ACTIVITY_LIMIT:
+            data = json.loads(payload)
+            if isinstance(data, dict):
+                return data
+    except (OSError, ValueError, http.client.HTTPException):
+        pass
+    raise SwitchError("busy")
+
+
+def idle_trajectory(summary):
+    return (isinstance(summary, dict) and summary.get("status") == "CASCADE_RUN_STATUS_IDLE"
+            and not any(summary.get(field) for field in ("notFullyIdle", "hasActivity", "backgroundTaskCount")))
+
+
+def require_idle_server(server):
+    # Proto JSON omits empty lists and maps. Unrecognized status is not evidence
+    # of an idle agent. An open terminal may still have a running job.
+    if read_activity(server, "ListTerminals").get("terminals", []) != []:
+        raise SwitchError("busy")
+    activity = read_activity(server, "GetAllCascadeTrajectories")
+    summaries = activity.get("trajectorySummaries", activity.get("trajectory_summaries", {}))
+    if not isinstance(summaries, dict) or not all(map(idle_trajectory, summaries.values())):
+        raise SwitchError("busy")
+
+
+def stop_server(server):
+    require_idle_server(server)
+    try:
+        with server_response(server, "Exit", timeout=4) as response:
+            if response.status != 200:
+                raise SwitchError("stopFailed")
     except (http.client.RemoteDisconnected, ConnectionResetError):
         # The service can exit before the response is sent.
         pass
-    finally:
-        conn.close()
 
     deadline = time.monotonic() + 6
-    while process_start(pid) == start:
+    while process_start(server.pid) == server.started_at:
         if time.monotonic() > deadline:
             raise SwitchError("stopFailed")
         time.sleep(0.1)
@@ -207,6 +243,8 @@ def emit(state, **fields):
 
 
 def main():
+    if sys.version_info < (3, 8):
+        raise SwitchError("manualSignIn")
     home = Path.home().resolve(strict=True)
     gemini = home / ".gemini"
     install = home / ".antigravity-hub-server"

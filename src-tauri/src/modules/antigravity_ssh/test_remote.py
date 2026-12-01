@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from remote import WIRE_PREFIX, Server, SwitchError, apply_fallback, main
+from remote import WIRE_PREFIX, Server, SwitchError, apply_fallback, main, stop_server
 
 
 def credential(account):
@@ -108,6 +108,46 @@ class FallbackSwitchTest(unittest.TestCase):
         stop.assert_called_once_with(server)
         self.assertEqual(self.read_credential(), credential("new"))
         self.assertFalse((install / "install.lock.d").exists())
+
+
+class ServerActivityTest(unittest.TestCase):
+    def test_open_terminal_or_running_agent_blocks_exit(self):
+        idle = {"trajectorySummaries": {"session": {"status": "CASCADE_RUN_STATUS_IDLE"}}}
+        running = {"trajectorySummaries": {"session": {"status": "CASCADE_RUN_STATUS_RUNNING"}}}
+        for terminals, trajectories in [({"terminals": [{}]}, idle), ({}, running)]:
+            with self.subTest(terminals=terminals, trajectories=trajectories):
+                self.assert_exit(terminals, trajectories, allow_exit=False)
+
+    def test_known_idle_sessions_allow_exit(self):
+        self.assert_exit({}, {"trajectorySummaries": {
+            "session": {"status": "CASCADE_RUN_STATUS_IDLE"},
+        }}, allow_exit=True)
+
+    def test_unrecognized_activity_or_background_work_blocks_exit(self):
+        for summary in [{}, {"status": "CASCADE_RUN_STATUS_IDLE", "backgroundTaskCount": 1}]:
+            with self.subTest(summary=summary):
+                self.assert_exit({}, {"trajectorySummaries": {"session": summary}}, allow_exit=False)
+
+    def assert_exit(self, terminals, trajectories, allow_exit):
+        requests = []
+
+        def request(_verb, route, *_args):
+            requests.append(route.rsplit("/", 1)[-1])
+
+        def response():
+            reply = {"ListTerminals": terminals, "GetAllCascadeTrajectories": trajectories}
+            return SimpleNamespace(status=200, read=lambda _limit: json.dumps(reply[requests[-1]]).encode())
+
+        server = Server(123, "start", 1234, "fixture-csrf")
+        with patch("remote.http.client.HTTPConnection") as connect, patch("remote.process_start", return_value=""):
+            connect.return_value.request.side_effect = request
+            connect.return_value.getresponse.side_effect = response
+            if allow_exit:
+                stop_server(server)
+            else:
+                with self.assertRaisesRegex(SwitchError, "busy"):
+                    stop_server(server)
+        self.assertEqual("Exit" in requests, allow_exit)
 
 
 if __name__ == "__main__":

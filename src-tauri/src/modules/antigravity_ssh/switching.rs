@@ -11,7 +11,7 @@ use windows::ActiveTarget;
 
 const REMOTE_HELPER: &str = include_str!("remote.py");
 const WIRE_PREFIX: &[u8] = b"cockpit-antigravity-ssh ";
-const SSH_TIMEOUT: Duration = Duration::from_secs(30);
+const SSH_TIMEOUT: Duration = Duration::from_secs(40);
 const RPC_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Deserialize)]
