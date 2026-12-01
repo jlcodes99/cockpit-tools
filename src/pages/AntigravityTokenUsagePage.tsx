@@ -609,6 +609,21 @@ export function AntigravityTokenUsagePage({
           </div>
         ) : null}
 
+        {summary?.scan.instanceDataDirs?.length ? (
+          <details className="ag-token-usage__instance-dirs">
+            <summary>
+              {t('antigravityTokenUsage.dataDir.instanceDirs', {
+                count: summary.scan.instanceDataDirs.length,
+              })}
+            </summary>
+            <ul>
+              {summary.scan.instanceDataDirs.map((dir) => (
+                <li key={dir}><code>{dir}</code></li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+
         {settings?.rehydrate ? (
           <div className="ag-rehydrate-bar">
             <div className="ag-rehydrate-bar__info">

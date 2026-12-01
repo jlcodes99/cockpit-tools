@@ -1,4 +1,15 @@
+import { invoke } from '@tauri-apps/api/core';
 import { createPlatformInstanceService } from './platform/createPlatformInstanceService';
+
+export interface DesktopAccountUsage {
+  instanceId: string;
+  instanceName: string;
+  accountId: string;
+  isDefault: boolean;
+}
+
+export const listActiveAccounts = () =>
+  invoke<DesktopAccountUsage[]>('antigravity_legacy_active_accounts');
 
 const service = createPlatformInstanceService('antigravity_legacy');
 

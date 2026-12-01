@@ -15,6 +15,32 @@ pub(crate) struct IsolatedDesktop {
     home: PathBuf,
 }
 
+pub(crate) fn instance_gemini_dir(instance_id: &str) -> Result<Option<PathBuf>, String> {
+    let home = instance_home(instance_id)?;
+    let gemini = home.join(".gemini");
+    for path in [home.parent().expect("instance home parent"), &home, &gemini] {
+        match fs::symlink_metadata(path) {
+            Ok(metadata)
+                if metadata.is_dir() && metadata.file_attributes() & WINDOWS_REPARSE_POINT == 0 => {
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            _ => return Err("无法读取 Antigravity 独立登录目录".into()),
+        }
+    }
+    Ok(Some(gemini))
+}
+
+pub(crate) fn read_instance_credential(
+    instance_id: &str,
+) -> Result<Option<super::antigravity_credential::AntigravitySystemCredential>, String> {
+    let Some(gemini) = instance_gemini_dir(instance_id)? else {
+        return Ok(None);
+    };
+    super::antigravity_credential::read_antigravity_credential_file(
+        &gemini.join(super::antigravity_credential::DESKTOP_FALLBACK_FILE),
+    )
+}
+
 impl IsolatedDesktop {
     pub(crate) fn prepare(
         executable: &Path,

@@ -2028,6 +2028,7 @@ pub fn run() {
             commands::instance::close_all_instances,
             commands::antigravity_legacy_instance::antigravity_legacy_get_instance_defaults,
             commands::antigravity_legacy_instance::antigravity_legacy_list_instances,
+            commands::antigravity_legacy_instance::antigravity_legacy_active_accounts,
             commands::antigravity_legacy_instance::antigravity_legacy_create_instance,
             commands::antigravity_legacy_instance::antigravity_legacy_update_instance,
             commands::antigravity_legacy_instance::antigravity_legacy_delete_instance,

@@ -1848,11 +1848,11 @@ pub fn build_conversation_detail(
         .copied()
         .ok_or_else(|| format!("Conversation not found: {conversation_id}"))?;
     let conv = &scan.conversations[idx];
-    let effective_root = if conv.summary.client_source == ClientSourceKind::Cli {
-        scan.cli_data_dir.as_deref().unwrap_or(&scan.data_dir)
-    } else {
-        scan.data_dir.as_path()
-    };
+    let effective_root = scan
+        .companion_data_dirs
+        .get(conversation_id)
+        .map(AsRef::as_ref)
+        .unwrap_or(&scan.data_dir);
 
     let db_path = effective_root
         .join("conversations")
@@ -2837,10 +2837,11 @@ impl AntigravityScanner {
                     rpc_cache_sessions_found: 0,
                     brain_dirs_found: 0,
                     cli_sessions_found: 0,
+                    instance_data_dirs: Vec::new(),
                     warnings: Vec::new(),
                 },
                 data_dir: self.data_dir.clone(),
-                cli_data_dir: None,
+                companion_data_dirs: HashMap::new(),
                 dynamic_enum_map: HashMap::new(),
                 conversations: Vec::new(),
                 index_by_id: HashMap::new(),
@@ -3545,10 +3546,11 @@ impl AntigravityScanner {
                 rpc_cache_sessions_found,
                 brain_dirs_found,
                 cli_sessions_found: 0,
+                instance_data_dirs: Vec::new(),
                 warnings,
             },
             data_dir: self.data_dir.clone(),
-            cli_data_dir: None,
+            companion_data_dirs: HashMap::new(),
             dynamic_enum_map: self.dynamic_enum_map.clone(),
             conversations,
             index_by_id,
@@ -3564,7 +3566,7 @@ mod tests {
     };
 
     #[test]
-    fn scans_sqlite_and_rpc_without_touching_antigravity_dir() {
+    fn scans_and_merges_instance_databases_without_touching_antigravity_dirs() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let data_dir = tmp.path().join("agy-data");
         let cache_dir = tmp.path().join("cockpit-cache");
@@ -3638,6 +3640,34 @@ mod tests {
         // Verify cache was written in `cache_dir` and NOT inside `data_dir`
         assert!(cache_dir.exists());
         assert!(!data_dir.join("scan-cache-v3.json").exists());
+
+        let secondary = tmp.path().join("secondary");
+        let secondary_dbs = secondary.join("conversations");
+        std::fs::create_dir_all(&secondary_dbs).unwrap();
+        std::fs::copy(&db_path, secondary_dbs.join("conv-1.db")).unwrap();
+        std::fs::copy(&db_path, secondary_dbs.join("conv-2.db")).unwrap();
+        let mut secondary_scanner = AntigravityScanner::new(
+            Some(secondary.clone()), tmp.path().join("secondary-cache"), true,
+        );
+        let mut aggregate = res2;
+        crate::modules::antigravity_token_usage::audit::merge_companion_scan(
+            &mut aggregate, secondary_scanner.scan(false), ClientSourceKind::Desktop,
+        );
+
+        assert_eq!(aggregate.conversations.len(), 2);
+        assert_eq!(aggregate.scan.instance_data_dirs, [secondary.to_string_lossy()]);
+        assert!(aggregate.companion_data_dirs.get("conv-1").is_none());
+        let query = super::super::types::DashboardQueryRequest {
+            preset: Some("all".into()),
+            ..Default::default()
+        };
+        let dashboard = super::super::aggregator::aggregate_dashboard(&aggregate, Some(&query), Utc::now());
+        assert_eq!(dashboard.summary.kpi.exact.total_tokens, 10_600);
+        assert_eq!(
+            build_conversation_detail(&aggregate, "conv-2").unwrap().turns[0].exact.total_tokens,
+            5300
+        );
+        assert!(!secondary.join("scan-cache-v3.json").exists());
     }
 
     #[test]

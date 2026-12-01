@@ -205,6 +205,22 @@
   line-height: 1.5;
 }
 
+.ag-token-usage__instance-dirs {
+  color: var(--text-secondary);
+  font-size: 12px;
+  padding: 0 4px;
+}
+
+.ag-token-usage__instance-dirs summary {
+  cursor: pointer;
+}
+
+.ag-token-usage__instance-dirs ul {
+  margin: 6px 0 0;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
+}
+
 .ag-token-usage__dir-bar {
   display: flex;
   flex-wrap: wrap;

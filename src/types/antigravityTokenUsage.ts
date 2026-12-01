@@ -216,6 +216,7 @@ export interface HeatmapDayPoint {
 }
 
 export interface ScanMetadata {
+  instanceDataDirs?: string[];
   dataDir: string;
   dataDirExists: boolean;
   scannedAt: string;

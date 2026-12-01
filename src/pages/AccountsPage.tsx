@@ -36,6 +36,7 @@ import { useAntigravityProxyStore } from '../stores/useAntigravityProxyStore'
 import { setAntigravityRuntimeTarget, type AntigravityLaunchClient, type AntigravityRuntimeTarget } from '../utils/antigravityRuntimeTarget'
 import { useAccountStore } from '../stores/useAccountStore'
 import * as accountService from '../services/accountService'
+import { listActiveAccounts, type DesktopAccountUsage } from '../services/antigravityLegacyInstanceService'
 import { Account } from '../types/account'
 import { Page } from '../types/navigation'
 import {
@@ -206,6 +207,69 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const proxyAccountIds = accounts.map((account) => account.id).sort().join(',')
   useEffect(() => { void useAntigravityProxyStore.getState().reload() }, [proxyAccountIds])
   const currentAccount = currentAccountsByTarget[antigravityRuntimeTarget] ?? null
+  const showDesktopUsage = isWindowsRuntime()
+  const [desktopUsage, setDesktopUsage] = useState<DesktopAccountUsage[]>([])
+  useEffect(() => {
+    if (!showDesktopUsage) return
+    let disposed = false
+    let pending = false
+    let again = false
+    let unsubscribe: UnlistenFn | undefined
+    const reload = async () => {
+      if (document.visibilityState !== 'visible') return
+      if (pending) {
+        again = true
+        return
+      }
+      pending = true
+      try {
+        const usage = await listActiveAccounts()
+        if (!disposed) setDesktopUsage(usage)
+      } catch {
+        if (!disposed) setDesktopUsage([])
+      } finally {
+        pending = false
+        if (!disposed && again) {
+          again = false
+          void reload()
+        }
+      }
+    }
+    void reload()
+    const timer = window.setInterval(reload, 15_000)
+    document.addEventListener('visibilitychange', reload)
+    void listen('antigravity:desktop-usage-changed', reload).then((unlisten) => {
+      if (disposed) unlisten()
+      else unsubscribe = unlisten
+    }).catch(() => { /* periodic refresh remains available */ })
+    return () => {
+      disposed = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', reload)
+      unsubscribe?.()
+    }
+  }, [showDesktopUsage])
+
+  const desktopMain = antigravityRuntimeTarget === 'antigravity'
+    ? desktopUsage.find((usage) => usage.isDefault)
+    : undefined
+  const overviewCurrentAccountId = desktopMain?.accountId ?? currentAccount?.id ?? null
+  const renderDesktopUsage = (accountId: string) => showDesktopUsage
+    ? desktopUsage.filter((usage) => usage.accountId === accountId).map((usage) => {
+      const label = usage.isDefault
+        ? t('accounts.desktopInstanceUsage.main')
+        : t('accounts.desktopInstanceUsage.named', { name: usage.instanceName })
+      return (
+        <span
+          key={usage.instanceId}
+          className={`antigravity-instance-usage ${usage.isDefault ? 'is-main' : ''}`}
+          title={label}
+        >
+          {label}
+        </span>
+      )
+    })
+    : []
 
   // ─── 验证状态标记 ────────────────────────────────────────────────────
   // 优先读 disabled_reason（新版后端写入），没有则回退到验证历史（向后兼容）
@@ -1073,10 +1137,10 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         sortBy,
         sortDirection,
         displayGroups,
-        currentAccountId: currentAccount?.id ?? null,
+        currentAccountId: overviewCurrentAccountId,
         customSortOrderIndex,
       }),
-    [currentAccount?.id, displayGroups, sortBy, sortDirection, customSortOrderIndex]
+    [overviewCurrentAccountId, displayGroups, sortBy, sortDirection, customSortOrderIndex]
   )
 
   const availableTags = useMemo(() => collectAvailableAccountTags(accounts), [accounts])
@@ -2714,7 +2778,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const renderGridCards = (items: Account[], groupKey?: string) =>
     items.map((account) => {
-      const isCurrent = currentAccount?.id === account.id
+      const isCurrent = overviewCurrentAccountId === account.id
       const tierBadge = getAntigravityTierBadge(account.quota)
       const accountTags = renderAccountTags(account)
       const availableCreditsDisplay = getAvailableAICreditsDisplay(account)
@@ -2771,7 +2835,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             <span className="account-email" title={maskAccountText(account.email)}>
               {maskAccountText(account.email)}
             </span>
-            {isCurrent && (
+            {isCurrent && !desktopMain && (
               <span className="current-tag">
                 {t('accounts.status.current')}
               </span>
@@ -2812,6 +2876,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           </div>
 
           <div className="account-sub-line antigravity-account-meta-inline">
+            {renderDesktopUsage(account.id)}
             {renderAccountNoteChip(account)}
             {isPendingAntigravityAccount(account) && (
               <button type="button" className="btn btn-sm btn-outline" onClick={() => openPendingOAuthAccount(account)}>
@@ -3075,7 +3140,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
     const renderCompactCards = (items: Account[]) =>
       items.map((account) => {
-        const isCurrent = currentAccount?.id === account.id
+        const isCurrent = overviewCurrentAccountId === account.id
         const tierBadge = getAntigravityTierBadge(account.quota)
         const credits = getAvailableAICreditsDisplay(account)
         const creditsText = credits === '' ? '' : `${t('common.shared.credits.availableAiCredits')}: ${credits}`
@@ -3221,6 +3286,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               <Play size={12} />
             </button>
             <div className={styles.antigravityAccountMeta}>
+              {renderDesktopUsage(account.id)}
               {creditsText && <span className={styles.antigravityCredits} title={creditsText}>{creditsText}</span>}
               <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
             </div>
@@ -3363,7 +3429,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const renderListRows = (items: Account[], groupKey?: string) =>
     items.map((account) => {
-      const isCurrent = currentAccount?.id === account.id
+      const isCurrent = overviewCurrentAccountId === account.id
       const tierBadge = getAntigravityTierBadge(account.quota)
       const accountTags = renderAccountTags(account)
       const accountNote = account.notes?.trim()
@@ -3411,7 +3477,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 <span className="account-email-text" title={maskAccountText(account.email)}>
                   {maskAccountText(account.email)}
                 </span>
-                {isCurrent && (
+                {isCurrent && !desktopMain && (
                   <span className="mini-tag current">
                     {t('accounts.status.current')}
                   </span>
@@ -3421,6 +3487,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 )}
               </div>
               <div className="account-sub-line antigravity-account-meta-inline">
+                {renderDesktopUsage(account.id)}
                 {renderAccountNoteChip(account)}
                 {isPendingAntigravityAccount(account) && (
                   <button type="button" className="btn btn-sm btn-outline" onClick={() => openPendingOAuthAccount(account)}>

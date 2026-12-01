@@ -405,7 +405,11 @@ pub fn delete_instance(instance_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn update_instance_after_start(instance_id: &str, pid: u32) -> Result<InstanceProfile, String> {
+pub fn update_instance_after_start(
+    instance_id: &str,
+    pid: u32,
+    switched_account_id: Option<String>,
+) -> Result<InstanceProfile, String> {
     let _lock = INSTANCE_STORE_LOCK.lock().map_err(|_| "无法获取实例锁")?;
     let mut store = load_instance_store()?;
     let mut updated = None;
@@ -413,6 +417,9 @@ pub fn update_instance_after_start(instance_id: &str, pid: u32) -> Result<Instan
         if instance.id == instance_id {
             instance.last_launched_at = Some(Utc::now().timestamp_millis());
             instance.last_pid = Some(pid);
+            if let Some(account_id) = switched_account_id {
+                instance.bind_account_id = Some(account_id);
+            }
             updated = Some(instance.clone());
             break;
         }

@@ -1,6 +1,6 @@
 use crate::models::Account;
 
-const DESKTOP_FALLBACK_FILE: &str = "jetski-standalone-oauth-token";
+pub(super) const DESKTOP_FALLBACK_FILE: &str = "jetski-standalone-oauth-token";
 
 #[derive(serde::Serialize)]
 struct AntigravityCredentialToken {
@@ -510,6 +510,12 @@ fn read_desktop_credential(
     if let Some(credential) = read_system()? {
         return Ok(Some(credential));
     }
+    read_antigravity_credential_file(fallback_path)
+}
+
+pub(super) fn read_antigravity_credential_file(
+    fallback_path: &std::path::Path,
+) -> Result<Option<AntigravitySystemCredential>, String> {
     match std::fs::read_to_string(fallback_path) {
         Ok(secret) => parse_antigravity_system_credential(&secret).map(Some),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),

@@ -87,6 +87,8 @@ Older IDE versions with separate SQLite sign-ins can run multiple instances unde
 
 On Windows, Antigravity desktop builds with file-based sign-in support (verified on 2.36.0) can use a separate account in each named instance. In **Multi-Instance → Antigravity**, choose an account on the instance's row, then start or restart it. Existing named instances use the separate sign-in directory the next time Cockpit Tools starts them.
 
+When Antigravity auto-switch is enabled, running desktop instances use its existing quota thresholds and account selection settings. A secondary instance skips accounts used by the main instance and other running secondary instances, then restarts itself to apply the switch. The desktop account overview shows which instances use each account. Token Usage also includes local data directories from secondary instances that have been started.
+
 - **Isolated Accounts**: Supported Windows desktop instances and older IDE builds with SQLite sign-in can bind a different account to each instance
 - **Parallel Projects**: Run multiple tasks/projects at the same time
 - **Argument Isolation**: Custom instance directory and launch arguments

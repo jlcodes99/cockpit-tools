@@ -2326,6 +2326,12 @@
     }
   },
   "accounts": {
+    "desktopInstanceUsage": {
+      "main": "桌面主实例使用中",
+      "named": "桌面副实例使用中 · {{name}}",
+      "mainConflict": "主实例正在使用此账号，请为副实例选择其他账号。",
+      "namedConflict": "有运行中的副实例在使用此账号，请为主实例选择其他账号。"
+    },
     "recycleBinDescription": "删除的账号保留在本地，可恢复或导出。恢复账号时不会自动切号或启动客户端。",
     "autoSwitch": {
       "notificationTitle": "Antigravity 已自动切号",
@@ -10087,6 +10093,7 @@
       "searchPlaceholder": "搜索标题、会话 ID、工作区、模型…"
     },
     "dataDir": {
+      "instanceDirs": "已纳入 {{count}} 个副实例数据目录",
       "label": "数据目录：",
       "customBadge": "自定义",
       "choose": "切换目录",

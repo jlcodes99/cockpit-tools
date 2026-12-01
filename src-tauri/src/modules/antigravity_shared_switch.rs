@@ -21,6 +21,8 @@ pub(crate) fn switch(
     ide_is_shared: bool,
     egress_proxy_url: Option<&str>,
 ) -> Result<(Account, Option<String>), String> {
+    #[cfg(target_os = "windows")]
+    crate::commands::antigravity_legacy_instance::check_main_account_available(&account.id)?;
     let desktop_is_shared = target == SwitchTarget::Desktop
         || matches!(
             antigravity_legacy_instance::resolve_auth_mode(),

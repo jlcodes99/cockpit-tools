@@ -2326,6 +2326,12 @@
     }
   },
   "accounts": {
+    "desktopInstanceUsage": {
+      "main": "Desktop main instance",
+      "named": "Desktop secondary · {{name}}",
+      "mainConflict": "The main Antigravity instance uses this account. Select another account for the secondary instance.",
+      "namedConflict": "A running secondary Antigravity instance uses this account. Select another account for the main instance."
+    },
     "recycleBinDescription": "Deleted accounts are kept locally and can be restored or exported. Restoring an account does not automatically switch accounts or launch the client.",
     "autoSwitch": {
       "notificationTitle": "Antigravity Account Switched",
@@ -10087,6 +10093,8 @@
       "searchPlaceholder": "Search title, session ID, workspace, model…"
     },
     "dataDir": {
+      "instanceDirs_one": "{{count}} secondary data folder included",
+      "instanceDirs_other": "{{count}} secondary data folders included",
       "label": "Data Dir:",
       "customBadge": "Custom",
       "choose": "Change Folder",

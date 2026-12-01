@@ -335,6 +335,8 @@ pub struct ScanMetadata {
     pub brain_dirs_found: usize,
     #[serde(default)]
     pub cli_sessions_found: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instance_data_dirs: Vec<String>,
     pub warnings: Vec<String>,
 }
 
@@ -538,7 +540,7 @@ pub struct ScannedConversation {
 pub struct ScanResult {
     pub scan: ScanMetadata,
     pub data_dir: std::path::PathBuf,
-    pub cli_data_dir: Option<std::path::PathBuf>,
+    pub companion_data_dirs: HashMap<String, std::sync::Arc<std::path::Path>>,
     pub dynamic_enum_map: HashMap<String, String>,
     pub conversations: Vec<ScannedConversation>,
     pub index_by_id: HashMap<String, usize>,

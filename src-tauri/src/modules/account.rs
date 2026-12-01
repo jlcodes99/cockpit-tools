@@ -1116,6 +1116,8 @@ pub struct RefreshStats {
     pub success: usize,
     pub failed: usize,
     pub details: Vec<String>,
+    #[serde(skip)]
+    pub(crate) refreshed_account_ids: HashSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2202,6 +2204,8 @@ pub fn run_quota_alert_if_needed() -> Result<Option<QuotaAlertPayload>, String> 
 
 async fn run_auto_switch_if_needed_inner<F, Fut>(
     current_account_id: Option<String>,
+    excluded_account_ids: &HashSet<String>,
+    notify_main_switch: bool,
     switch: F,
 ) -> Result<Option<Account>, String>
 where
@@ -2279,6 +2283,7 @@ where
     let mut candidates: Vec<&Account> = accounts
         .iter()
         .filter(|a| monitored_account_ids.contains(&a.id))
+        .filter(|a| !excluded_account_ids.contains(&a.id))
         .filter(|a| {
             can_be_auto_switch_candidate(
                 a,
@@ -2323,14 +2328,16 @@ where
     ));
 
     let switched = switch(target.id.clone(), reason_snapshot).await?;
-    modules::websocket::broadcast_data_changed("auto_switch");
-    antigravity_auto_switch_notify::dispatch(
-        &cfg.language,
-        current,
-        &switched,
-        &monitored_groups,
-        &trigger_context,
-    );
+    if notify_main_switch {
+        modules::websocket::broadcast_data_changed("auto_switch");
+        antigravity_auto_switch_notify::dispatch(
+            &cfg.language,
+            current,
+            &switched,
+            &monitored_groups,
+            &trigger_context,
+        );
+    }
     Ok(Some(switched))
 }
 
@@ -2359,6 +2366,7 @@ pub(crate) async fn execute_ide_auto_switch(
 
 pub(crate) async fn run_auto_switch_if_needed<F, Fut>(
     current_account_id: Option<String>,
+    excluded_account_ids: &HashSet<String>,
     switch: F,
 ) -> Result<Option<Account>, String>
 where
@@ -2371,7 +2379,21 @@ where
     };
 
     // Cancellation must release single-flight ownership as well as success/error.
-    run_auto_switch_if_needed_inner(current_account_id, switch).await
+    run_auto_switch_if_needed_inner(current_account_id, excluded_account_ids, true, switch).await
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) async fn run_named_instance_auto_switch<F, Fut>(
+    current_account_id: String,
+    excluded_account_ids: &HashSet<String>,
+    switch: F,
+) -> Result<Option<Account>, String>
+where
+    F: FnOnce(String, modules::antigravity_switch_history::AntigravityAutoSwitchReason) -> Fut,
+    Fut: std::future::Future<Output = Result<Account, String>>,
+{
+    run_auto_switch_if_needed_inner(Some(current_account_id), excluded_account_ids, false, switch)
+        .await
 }
 
 #[cfg(test)]
@@ -2461,7 +2483,7 @@ pub async fn refresh_all_quotas_logic(
                         } else if let Some(error) = unresolved_forbidden {
                             Err(format!("Account {}: Fetch quota failed - {}", email, error.message))
                         } else {
-                            Ok(())
+                            Ok(account.id)
                         }
                     }
                     Err(e) => {
@@ -2479,10 +2501,14 @@ pub async fn refresh_all_quotas_logic(
     let mut success = 0;
     let mut failed = 0;
     let mut details = Vec::new();
+    let mut refreshed_account_ids = HashSet::new();
 
     for result in results {
         match result {
-            Ok(()) => success += 1,
+            Ok(account_id) => {
+                success += 1;
+                refreshed_account_ids.insert(account_id);
+            }
             Err(msg) => {
                 failed += 1;
                 details.push(msg);
@@ -2503,6 +2529,7 @@ pub async fn refresh_all_quotas_logic(
         success,
         failed,
         details,
+        refreshed_account_ids,
     })
 }
 

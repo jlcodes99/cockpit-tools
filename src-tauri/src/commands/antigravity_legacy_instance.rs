@@ -6,6 +6,15 @@ use rusqlite::Connection;
 use crate::models::{DefaultInstanceSettings, InstanceProfileView};
 use crate::modules;
 
+#[cfg(target_os = "windows")]
+#[path = "antigravity_legacy_instance_accounts.rs"]
+mod instance_accounts;
+#[cfg(target_os = "windows")]
+pub(crate) use instance_accounts::{
+    check_main_account_available, emit_usage_changed, run_named_auto_switches,
+    running_named_account_ids,
+};
+
 const DEFAULT_INSTANCE_ID: &str = "__default__";
 #[cfg(target_os = "windows")]
 static MANAGED_LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -83,6 +92,25 @@ fn resolve_local_account_id_from_db() -> Option<String> {
 pub async fn antigravity_legacy_get_instance_defaults(
 ) -> Result<modules::antigravity_legacy_instance::InstanceDefaults, String> {
     modules::antigravity_legacy_instance::get_instance_defaults()
+}
+
+#[tauri::command]
+pub async fn antigravity_legacy_active_accounts() -> Result<Vec<DesktopAccountUsage>, String> {
+    #[cfg(target_os = "windows")]
+    return tokio::task::spawn_blocking(instance_accounts::active_accounts)
+        .await
+        .map_err(|error| error.to_string())?;
+    #[cfg(not(target_os = "windows"))]
+    Ok(Vec::new())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopAccountUsage {
+    instance_id: String,
+    instance_name: String,
+    account_id: String,
+    is_default: bool,
 }
 
 #[tauri::command]
@@ -202,6 +230,8 @@ pub async fn antigravity_legacy_update_instance(
         });
     }
 
+    #[cfg(target_os = "windows")]
+    let _guard = MANAGED_LIFECYCLE.lock().await;
     let instance = modules::antigravity_legacy_instance::update_instance(
         modules::antigravity_legacy_instance::UpdateInstanceParams {
             working_dir: None,
@@ -257,11 +287,19 @@ pub async fn antigravity_legacy_start_instance(
     instance_id: String,
 ) -> Result<InstanceProfileView, String> {
     if instance_id == DEFAULT_INSTANCE_ID {
+        #[cfg(target_os = "windows")]
+        let _permit = modules::account::try_begin_antigravity_switch(
+            &modules::account::ANTIGRAVITY_SWITCH_GATE,
+        )?;
         modules::process::ensure_antigravity_legacy_launch_path_configured()?;
         let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::antigravity_legacy_instance::load_default_settings()?;
         let default_bind_account_id = resolve_default_account_id(&default_settings);
+        #[cfg(target_os = "windows")]
+        if let Some(account_id) = default_bind_account_id.as_deref() {
+            check_main_account_available(account_id)?;
+        }
         let egress_proxy_url = match default_bind_account_id.as_deref() {
             Some(id) => modules::antigravity_proxy::launch_url(id).await?,
             None => None,
@@ -293,6 +331,8 @@ pub async fn antigravity_legacy_start_instance(
             egress_proxy_url.as_deref(),
         )?;
         let _ = modules::antigravity_legacy_instance::update_default_pid(Some(pid))?;
+        #[cfg(target_os = "windows")]
+        emit_usage_changed();
         let running = modules::process::is_pid_running(pid);
         return Ok(InstanceProfileView {
             id: DEFAULT_INSTANCE_ID.to_string(),
@@ -311,14 +351,34 @@ pub async fn antigravity_legacy_start_instance(
         });
     }
 
+    start_named_instance(
+        instance_id,
+        #[cfg(target_os = "windows")]
+        None,
+    )
+    .await
+}
+
+async fn start_named_instance(
+    instance_id: String,
+    #[cfg(target_os = "windows")] automatic: Option<instance_accounts::AutomaticSwitch>,
+) -> Result<InstanceProfileView, String> {
     #[cfg(target_os = "windows")]
     let _guard = MANAGED_LIFECYCLE.lock().await;
+    #[cfg(target_os = "windows")]
+    let _permit =
+        modules::account::try_begin_antigravity_switch(&modules::account::ANTIGRAVITY_SWITCH_GATE)?;
     let store = modules::antigravity_legacy_instance::load_instance_store()?;
     let instance = store
         .instances
         .iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+
+    let bound_account_id = instance.bind_account_id.as_deref();
+    #[cfg(target_os = "windows")]
+    let bound_account_id =
+        instance_accounts::validate_named_start(&store, instance, automatic.as_ref())?;
 
     let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();
@@ -360,18 +420,27 @@ pub async fn antigravity_legacy_start_instance(
         .await
         .map_err(|error| error.to_string())??
     };
-    let egress_proxy_url = match instance.bind_account_id.as_deref() {
+    let egress_proxy_url = match bound_account_id {
         Some(id) => modules::antigravity_proxy::launch_url(id).await?,
         None => None,
     };
-    let account = match instance.bind_account_id.as_deref() {
+    let account = match bound_account_id {
         Some(id) => Some(modules::prepare_account_for_injection(id).await?),
         None => None,
     };
-    if let Some(pid) = modules::process::resolve_antigravity_legacy_pid(
+    #[cfg(target_os = "windows")]
+    if automatic.is_some() && isolation.is_none() {
+        return Err("当前 Antigravity 版本未启用独立登录目录".into());
+    }
+    let running_pid = modules::process::resolve_antigravity_legacy_pid(
         instance.last_pid,
         Some(&instance.user_data_dir),
-    ) {
+    );
+    #[cfg(target_os = "windows")]
+    if automatic.is_some() && running_pid.is_none() {
+        return Err("Antigravity 副实例已停止，跳过自动切号".into());
+    }
+    if let Some(pid) = running_pid {
         modules::process::close_pid(pid, 20)?;
         let _ = modules::antigravity_legacy_instance::update_instance_pid(&instance.id, None)?;
     }
@@ -422,8 +491,16 @@ pub async fn antigravity_legacy_start_instance(
         &extra_args,
         egress_proxy_url.as_deref(),
     )?;
-    let updated =
-        modules::antigravity_legacy_instance::update_instance_after_start(&instance.id, pid)?;
+    let updated = modules::antigravity_legacy_instance::update_instance_after_start(
+        &instance.id,
+        pid,
+        #[cfg(target_os = "windows")]
+        automatic.map(|request| request.account_id),
+        #[cfg(not(target_os = "windows"))]
+        None,
+    )?;
+    #[cfg(target_os = "windows")]
+    emit_usage_changed();
     let running = modules::process::is_pid_running(pid);
     let initialized = is_profile_initialized(&updated.user_data_dir);
     Ok(InstanceProfileView::from_profile(
@@ -453,6 +530,8 @@ pub async fn antigravity_legacy_stop_instance(
             modules::process::AntigravityCloseMode::Stop,
         )?;
         let _ = modules::antigravity_legacy_instance::update_default_pid(None)?;
+        #[cfg(target_os = "windows")]
+        emit_usage_changed();
         let default_bind_account_id = resolve_default_account_id(&default_settings);
         return Ok(InstanceProfileView {
             id: DEFAULT_INSTANCE_ID.to_string(),
@@ -495,6 +574,8 @@ pub async fn antigravity_legacy_stop_instance(
         modules::process::AntigravityCloseMode::Stop,
     )?;
     let updated = modules::antigravity_legacy_instance::update_instance_pid(&instance.id, None)?;
+    #[cfg(target_os = "windows")]
+    emit_usage_changed();
     let initialized = is_profile_initialized(&updated.user_data_dir);
     Ok(InstanceProfileView::from_profile(
         updated,
@@ -526,6 +607,8 @@ pub async fn antigravity_legacy_close_all_instances() -> Result<(), String> {
         modules::process::AntigravityCloseMode::Stop,
     )?;
     let _ = modules::antigravity_legacy_instance::clear_all_pids();
+    #[cfg(target_os = "windows")]
+    emit_usage_changed();
     Ok(())
 }
 

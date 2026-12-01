@@ -114,6 +114,8 @@ pub(crate) async fn switch_account_desktop(
     .map_err(|error| format!("Antigravity 桌面切号任务失败: {}", error))??;
 
     modules::websocket::broadcast_account_switched(&account.id, &account.email);
+    #[cfg(target_os = "windows")]
+    super::antigravity_legacy_instance::emit_usage_changed();
     if let Some(error) = launch_error {
         if error.starts_with("APP_PATH_NOT_FOUND:") {
             return Err(error.replacen("APP_PATH_NOT_FOUND:", "APP_PATH_MISSING_AFTER_SWITCH:", 1));
