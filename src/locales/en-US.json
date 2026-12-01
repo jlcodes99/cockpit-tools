@@ -10049,6 +10049,30 @@
     "saved": "Saved. New requests use these settings."
   },
   "antigravityTokenUsage": {
+    "activity": {
+      "previous": "Previous page",
+      "next": "Next page",
+      "title": "Minute-by-minute usage",
+      "count": "{{formatted}} records",
+      "description": "Rows group turns by minute, conversation, model and provider. Open a conversation to see individual turns.",
+      "time": "Time",
+      "source": "Instance / source",
+      "allSources": "All sources",
+      "main": "Primary desktop",
+      "secondary": "Secondary desktop {{number}}",
+      "modelProvider": "Model / provider",
+      "newInput": "Uncached input",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write",
+      "cacheHit": "Cache hit rate",
+      "cacheFormula": "Cache read ÷ (uncached input + cache write + cache read), using reported tokens.",
+      "estimated": "Estimated tokens",
+      "loading": "Loading usage…",
+      "empty": "No usage in the selected filters.",
+      "page": "Page {{page}} / {{total}}",
+      "hourly": "Hourly usage",
+      "unknownTime": "Time not recorded"
+    },
     "context": {
       "requestContext": "Request context",
       "coverage": "{{reported}} reported · {{estimated}} estimated · {{missing}} unavailable",
