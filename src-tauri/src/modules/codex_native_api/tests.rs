@@ -26,6 +26,26 @@ use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message as Clien
 
 use super::{contract::*, start, Handle, Options};
 
+pub(super) fn created_with_zero_tool_usage() -> Value {
+    json!({
+        "type": "response.created",
+        "response": {
+            "id": "active", "object": "response", "status": "in_progress",
+            "output": [], "usage": null,
+            "image": {"context_compression": "disabled"},
+            "reasoning": {"effort": "xhigh", "summary": "detailed", "context": "all_turns", "mode": "standard"},
+            "tool_usage": {
+                "image_gen": {
+                    "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                    "input_tokens_details": {"text_tokens": 0, "image_tokens": 0},
+                    "output_tokens_details": {"text_tokens": 0, "image_tokens": 0}
+                },
+                "web_search": {"num_requests": 0}
+            }
+        }
+    })
+}
+
 #[path = "http_parity_tests.rs"]
 mod http_parity_tests;
 #[path = "audit_protocol_tests.rs"]

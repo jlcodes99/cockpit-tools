@@ -376,6 +376,40 @@ const EXECUTION_FIELDS: &[&str] = &[
     "tool_usage",
 ];
 
+// A zero token count cannot cancel out a nonzero search or an unknown tool result.
+fn known_zero_tool_usage(value: &Value) -> bool {
+    let Some(tools) = value.as_object() else {
+        return false;
+    };
+    tools.iter().all(|(name, usage)| {
+        let Some(counts) = usage.as_object() else {
+            return false;
+        };
+        match name.as_str() {
+            "web_search" => counts.len() == 1 && usage["num_requests"].as_u64() == Some(0),
+            "image_gen" => {
+                counts.contains_key("input_tokens")
+                    && counts.contains_key("output_tokens")
+                    && counts.iter().all(|(key, count)| match key.as_str() {
+                        "input_tokens" | "output_tokens" | "total_tokens" => {
+                            count.as_u64() == Some(0)
+                        }
+                        "input_tokens_details" | "output_tokens_details" => {
+                            count.as_object().is_some_and(|details| {
+                                details.iter().all(|(key, count)| {
+                                    matches!(key.as_str(), "text_tokens" | "image_tokens")
+                                        && count.as_u64() == Some(0)
+                                })
+                            })
+                        }
+                        _ => false,
+                    })
+            }
+            _ => false,
+        }
+    })
+}
+
 pub(super) fn pre_execution(event: &Value) -> bool {
     fn text_configuration(value: &Value) -> bool {
         let Some(fields) = value.as_object() else {
@@ -413,19 +447,64 @@ pub(super) fn pre_execution(event: &Value) -> bool {
         let Some(fields) = value.as_object() else {
             return value.is_null();
         };
-        // Response.text is output-format configuration; tool schema parameter
-        // names are declarations. Neither represents generated model content.
+        // Codex echoes image/reasoning options and hosted-tool counters before output starts.
+        let empty_response = response_envelope
+            && value
+                .get("output")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty);
         fields.iter().all(|(key, value)| {
-            !EXECUTION_FIELDS.contains(&key.as_str())
-                || value.is_null()
-                || response_envelope && key == "text" && text_configuration(value)
-                || response_envelope && key == "reasoning" && value.as_object().is_some_and(|fields| {
-                    fields.iter().all(|(key,value)| match key.as_str() {
-                        "effort" => value.is_null() || value.as_str().is_some_and(|v| matches!(v,"none"|"minimal"|"low"|"medium"|"high"|"xhigh"|"max"|"ultra")),
-                        "summary" | "generate_summary" => value.is_null() || value.as_str().is_some_and(|v| matches!(v,"none"|"auto"|"concise"|"detailed")),
+            if value.is_null() || !EXECUTION_FIELDS.contains(&key.as_str()) {
+                return true;
+            }
+            match key.as_str() {
+                "text" if response_envelope => text_configuration(value),
+                "reasoning" if response_envelope => value.as_object().is_some_and(|options| {
+                    options.iter().all(|(key, value)| match key.as_str() {
+                        "effort" => {
+                            value.is_null()
+                                || matches!(
+                                    value.as_str(),
+                                    Some(
+                                        "none"
+                                            | "minimal"
+                                            | "low"
+                                            | "medium"
+                                            | "high"
+                                            | "xhigh"
+                                            | "max"
+                                            | "ultra"
+                                    )
+                                )
+                        }
+                        "summary" | "generate_summary" => {
+                            value.is_null()
+                                || matches!(
+                                    value.as_str(),
+                                    Some("none" | "auto" | "concise" | "detailed")
+                                )
+                        }
+                        "context" if empty_response => {
+                            value.is_null()
+                                || matches!(value.as_str(), Some("all_turns" | "automatic"))
+                        }
+                        "mode" if empty_response => {
+                            value.is_null()
+                                || matches!(value.as_str(), Some("standard" | "adaptive"))
+                        }
                         _ => false,
                     })
-                })
+                }),
+                "image" if empty_response => value.as_object().is_some_and(|options| {
+                    options.len() == 1
+                        && matches!(
+                            value["context_compression"].as_str(),
+                            Some("enabled" | "disabled")
+                        )
+                }),
+                "tool_usage" if empty_response => known_zero_tool_usage(value),
+                _ => false,
+            }
         }) && empty_output(value)
             && value.get("usage").is_none_or(|usage| usage.is_null() || usage.as_object().is_some_and(|fields| {
                 ["output_tokens","completion_tokens","reasoning_tokens"].iter().all(|key| fields.get(*key).is_none_or(|n|n.is_null() || n.as_u64()==Some(0)))
@@ -460,6 +539,43 @@ pub(super) fn http_execution_observed(body: &Value) -> bool {
 #[cfg(test)]
 mod official_handshake_tests {
     use super::*;
+
+    #[test]
+    fn echoed_counters_and_options_require_an_empty_response_without_execution_evidence() {
+        let created = crate::modules::codex_native_api::tests::created_with_zero_tool_usage();
+        assert!(handshake(&created));
+        for (path, value) in [
+            (
+                "/response/output",
+                json!([{"type": "function_call", "arguments": "{}"}]),
+            ),
+            ("/response/output", Value::Null),
+            ("/response/usage", json!({"output_tokens": 1})),
+            ("/response/tool_usage/web_search/num_requests", json!(1)),
+            (
+                "/response/tool_usage/image_gen/input_tokens_details/image_tokens",
+                json!(1),
+            ),
+            ("/response/tool_usage/image_gen/output_tokens", json!("0")),
+            (
+                "/response/tool_usage",
+                json!({"unrecognized_tool": {"num_requests": 0}}),
+            ),
+            (
+                "/response/image",
+                json!({"context_compression": "disabled", "url": "generated"}),
+            ),
+            ("/response/reasoning/context", json!("generated")),
+            ("/response/reasoning/mode", json!({"content": "generated"})),
+        ] {
+            let mut event = created.clone();
+            *event.pointer_mut(path).unwrap() = value;
+            assert!(!handshake(&event), "{path}");
+        }
+        let mut event = created;
+        event["metadata"] = json!({"tool_usage": {"web_search": {"num_requests": 0}}});
+        assert!(!handshake(&event));
+    }
 
     #[test]
     fn response_metadata_and_execution_fields_fail_closed() {
