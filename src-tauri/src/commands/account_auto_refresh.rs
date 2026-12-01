@@ -208,14 +208,18 @@ pub(crate) async fn run(app: AppHandle) {
             )),
         }
         // A failed refresh may still update the account's status or error details.
-        let _ = app.emit(
-            "accounts:changed",
-            serde_json::json!({
-                "platformId": "antigravity",
-                "reason": "automatic-quota-refresh"
-            }),
-        );
+        emit_accounts_changed(&app);
     }
+}
+
+pub(crate) fn emit_accounts_changed(app: &AppHandle) {
+    let _ = app.emit(
+        "accounts:changed",
+        serde_json::json!({
+            "platformId": "antigravity",
+            "reason": "automatic-quota-refresh"
+        }),
+    );
 }
 
 #[cfg(test)]

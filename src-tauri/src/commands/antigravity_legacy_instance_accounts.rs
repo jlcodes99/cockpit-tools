@@ -1,12 +1,16 @@
 use std::collections::HashSet;
+use std::future::Future;
+use std::time::Duration;
 
-use tauri::Emitter;
+use tauri::{AppHandle, Emitter};
+use tokio::time::MissedTickBehavior;
 
 use super::{start_named_instance, DesktopAccountUsage, DEFAULT_INSTANCE_ID};
 use crate::models::{Account, InstanceProfile, InstanceStore};
 use crate::modules::{self, antigravity_credential, antigravity_desktop_isolation, process};
 
 static AUTO_SWITCH_BATCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+const NAMED_QUOTA_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 
 pub(super) struct AutomaticSwitch {
     previous_account_id: String,
@@ -50,8 +54,8 @@ fn main_account_ids(
 
 fn running_named(
     store: &InstanceStore,
-    accounts: &[Account],
     entries: &[(u32, Option<String>)],
+    account_id: impl Fn(&InstanceProfile) -> Option<String>,
 ) -> Vec<DesktopAccountUsage> {
     store
         .instances
@@ -65,7 +69,7 @@ fn running_named(
             Some(DesktopAccountUsage {
                 instance_id: instance.id.clone(),
                 instance_name: instance.name.clone(),
-                account_id: named_account_id(instance, accounts)?,
+                account_id: account_id(instance)?,
                 is_default: false,
             })
         })
@@ -79,7 +83,9 @@ pub(super) fn active_accounts() -> Result<Vec<DesktopAccountUsage>, String> {
         return Ok(Vec::new());
     }
     let accounts = modules::list_accounts()?;
-    let mut usage = running_named(&store, &accounts, &entries);
+    let mut usage = running_named(&store, &entries, |instance| {
+        named_account_id(instance, &accounts)
+    });
     let main_running = process::resolve_antigravity_legacy_pid_from_entries(
         store.default_settings.last_pid,
         None,
@@ -104,15 +110,25 @@ pub(super) fn active_accounts() -> Result<Vec<DesktopAccountUsage>, String> {
 }
 
 pub(crate) fn running_named_account_ids() -> Result<HashSet<String>, String> {
-    let store = modules::antigravity_legacy_instance::load_instance_store()?;
-    if store.instances.is_empty() {
-        return Ok(HashSet::new());
-    }
-    let entries = process::collect_antigravity_legacy_process_entries();
-    Ok(running_named(&store, &modules::list_accounts()?, &entries)
+    Ok(running_named_accounts()?
         .into_iter()
         .map(|usage| usage.account_id)
         .collect())
+}
+
+fn running_named_accounts() -> Result<Vec<DesktopAccountUsage>, String> {
+    let store = modules::antigravity_legacy_instance::load_instance_store()?;
+    if store.instances.is_empty() {
+        return Ok(Vec::new());
+    }
+    let entries = process::collect_antigravity_legacy_process_entries();
+    if entries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let accounts = modules::list_accounts()?;
+    Ok(running_named(&store, &entries, |instance| {
+        named_account_id(instance, &accounts)
+    }))
 }
 
 pub(crate) fn check_main_account_available(account_id: &str) -> Result<(), String> {
@@ -139,7 +155,9 @@ pub(super) fn validate_named_start<'a>(
     }
     if let Some(request) = automatic {
         let entries = process::collect_antigravity_legacy_process_entries();
-        let usage = running_named(store, &accounts, &entries);
+        let usage = running_named(store, &entries, |instance| {
+            named_account_id(instance, &accounts)
+        });
         if !automatic_target_still_available(
             &usage,
             &instance.id,
@@ -173,10 +191,74 @@ pub(crate) fn emit_usage_changed() {
     }
 }
 
-pub(crate) async fn run_named_auto_switches(
-    refreshed: Option<&HashSet<String>>,
-) -> Result<(), String> {
-    if !modules::config::get_user_config().auto_switch_enabled
+pub(crate) async fn run_named_quota_refresh(app: AppHandle) {
+    let mut tick = tokio::time::interval(NAMED_QUOTA_REFRESH_INTERVAL);
+    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    loop {
+        tick.tick().await;
+        if modules::config::get_user_config().auto_refresh_minutes <= 0
+            || !modules::tray_layout::is_platform_enabled("antigravity")
+        {
+            continue;
+        }
+        match refresh_running_named_quotas().await {
+            Ok(false) => {}
+            Ok(true) => super::super::account::auto_refresh::emit_accounts_changed(&app),
+            Err(error) => modules::logger::log_warn(&format!(
+                "[Antigravity Instance] 读取运行中的副实例失败: {error}"
+            )),
+        }
+    }
+}
+
+async fn refresh_running_named_quotas() -> Result<bool, String> {
+    let usage = tokio::task::spawn_blocking(running_named_accounts)
+        .await
+        .map_err(|error| error.to_string())??;
+    if usage.is_empty() {
+        return Ok(false);
+    }
+    let refreshed =
+        refresh_named_accounts(&usage, super::super::account::fetch_account_quota).await;
+    if let Err(error) = run_named_auto_switches(&refreshed).await {
+        modules::logger::log_warn(&format!("[AutoSwitch] 副实例自动切号检查失败: {error}"));
+    }
+    // Failed requests can also write quota errors that should appear in the overview.
+    Ok(true)
+}
+
+async fn refresh_named_accounts<F, Fut, T, E>(
+    usage: &[DesktopAccountUsage],
+    mut refresh: F,
+) -> HashSet<String>
+where
+    F: FnMut(String) -> Fut,
+    Fut: Future<Output = Result<T, E>>,
+    E: std::fmt::Display,
+{
+    let mut seen = HashSet::new();
+    let mut refreshed = HashSet::new();
+    // Use the same sequential request pacing as automatic full quota refresh.
+    for instance in usage {
+        if !seen.insert(&instance.account_id) {
+            continue;
+        }
+        match refresh(instance.account_id.clone()).await {
+            Ok(_) => {
+                refreshed.insert(instance.account_id.clone());
+            }
+            Err(error) => modules::logger::log_warn(&format!(
+                "[Antigravity Instance] 副实例额度刷新失败: {}: {error}",
+                instance.instance_id
+            )),
+        }
+    }
+    refreshed
+}
+
+pub(crate) async fn run_named_auto_switches(refreshed: &HashSet<String>) -> Result<(), String> {
+    if refreshed.is_empty()
+        || !modules::config::get_user_config().auto_switch_enabled
         || !modules::tray_layout::is_platform_enabled("antigravity")
     {
         return Ok(());
@@ -191,7 +273,9 @@ pub(crate) async fn run_named_auto_switches(
         }
         let accounts = modules::list_accounts()?;
         let entries = process::collect_antigravity_legacy_process_entries();
-        let usage = running_named(&store, &accounts, &entries);
+        let usage = running_named(&store, &entries, |instance| {
+            named_account_id(instance, &accounts)
+        });
         Ok::<_, String>((usage, main_account_ids(&store, &accounts)?))
     })
     .await
@@ -200,16 +284,7 @@ pub(crate) async fn run_named_auto_switches(
     for index in 0..usage.len() {
         let current_id = usage[index].account_id.clone();
         let instance_id = usage[index].instance_id.clone();
-        if let Some(refreshed) = refreshed {
-            if !refreshed.contains(&current_id) {
-                continue;
-            }
-        } else if let Err(error) =
-            super::super::account::fetch_account_quota(current_id.clone()).await
-        {
-            modules::logger::log_warn(&format!(
-                "[Antigravity Instance] 副实例额度刷新失败: {instance_id}: {error}"
-            ));
+        if !refreshed.contains(&current_id) {
             continue;
         }
         let excluded = occupied_accounts(&main_ids, &usage, &instance_id);
@@ -262,6 +337,67 @@ fn occupied_accounts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn named_quota_poll_refreshes_all_running_accounts_once_and_continues_after_error() {
+        let mut store = InstanceStore::new();
+        for (instance_id, binding) in [
+            ("one", "alpha"),
+            ("two", "beta"),
+            ("three", "gamma"),
+            ("duplicate", "alpha"),
+            ("stopped", "delta"),
+            ("unrecognized", "epsilon"),
+        ] {
+            store.instances.push(InstanceProfile {
+                id: instance_id.into(),
+                name: instance_id.into(),
+                user_data_dir: format!(r"C:\test\ag-poll\{instance_id}"),
+                working_dir: None,
+                extra_args: String::new(),
+                bind_account_id: Some(binding.into()),
+                model_routing: None,
+                launch_mode: Default::default(),
+                app_speed: Default::default(),
+                created_at: 0,
+                last_launched_at: None,
+                last_pid: None,
+            });
+        }
+        let entries = [
+            (1, None),
+            (2, Some(store.instances[0].user_data_dir.clone())),
+            (3, Some(store.instances[1].user_data_dir.clone())),
+            (4, Some(store.instances[2].user_data_dir.clone())),
+            (5, Some(store.instances[3].user_data_dir.clone())),
+            (6, Some(store.instances[5].user_data_dir.clone())),
+        ];
+        let usage = running_named(&store, &entries, |instance| {
+            let actual_account = match instance.id.as_str() {
+                "one" | "duplicate" => "alpha",
+                // The running account can differ from the staged binding.
+                "two" => "live-beta",
+                "three" => "gamma",
+                _ => return None,
+            };
+            Some(actual_account.into())
+        });
+        assert_eq!(usage.len(), 4);
+
+        let mut requested = Vec::new();
+        let refreshed = refresh_named_accounts(&usage, |account_id| {
+            let result = if account_id == "live-beta" {
+                Err("quota fetch failed")
+            } else {
+                Ok(())
+            };
+            requested.push(account_id);
+            std::future::ready(result)
+        })
+        .await;
+        assert_eq!(requested, ["alpha", "live-beta", "gamma"]);
+        assert_eq!(refreshed, HashSet::from(["alpha".into(), "gamma".into()]));
+    }
 
     #[test]
     fn named_auto_switch_requires_an_unchanged_running_instance_and_free_target() {

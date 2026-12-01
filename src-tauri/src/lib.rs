@@ -591,6 +591,10 @@ pub fn run() {
 
             tauri::async_runtime::spawn(modules::codex_proxy_catalog::auto_refresh_loop());
             tauri::async_runtime::spawn(commands::account::auto_refresh::run(app.handle().clone()));
+            #[cfg(target_os = "windows")]
+            tauri::async_runtime::spawn(commands::antigravity_legacy_instance::run_named_quota_refresh(
+                app.handle().clone(),
+            ));
             modules::codex_reset_automation::schedule_migration();
             tauri::async_runtime::spawn(modules::codex_subscription_refresh::run());
             tauri::async_runtime::spawn(modules::codex_proxy_desktop_router::restore_on_startup());

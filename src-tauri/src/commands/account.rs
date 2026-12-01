@@ -493,7 +493,7 @@ pub async fn refresh_all_quotas(
         }
         #[cfg(target_os = "windows")]
         if let Err(error) = super::antigravity_legacy_instance::run_named_auto_switches(
-            Some(&stats.refreshed_account_ids),
+            &stats.refreshed_account_ids,
         ).await {
             modules::logger::log_warn(&format!("[AutoSwitch] 副实例自动切号检查失败: {error}"));
         }
@@ -524,21 +524,7 @@ async fn refresh_current_quota_for_target(
     app: tauri::AppHandle,
     runtime_target: Option<String>,
 ) -> Result<bool, String> {
-    let result = refresh_primary_current_quota(app, runtime_target.as_deref()).await;
-    #[cfg(target_os = "windows")]
-    if normalize_antigravity_runtime_target(runtime_target.as_deref()) == AntigravityRuntimeTarget::Legacy {
-        if let Err(error) = super::antigravity_legacy_instance::run_named_auto_switches(None).await {
-            modules::logger::log_warn(&format!("[AutoSwitch] 副实例自动切号检查失败: {error}"));
-        }
-    }
-    result
-}
-
-async fn refresh_primary_current_quota(
-    app: tauri::AppHandle,
-    runtime_target: Option<&str>,
-) -> Result<bool, String> {
-    let Some(account) = get_current_account(runtime_target.map(str::to_owned)).await? else {
+    let Some(account) = get_current_account(runtime_target.clone()).await? else {
         return Ok(false);
     };
     let mut account = account;
@@ -548,7 +534,7 @@ async fn refresh_primary_current_quota(
     modules::update_account_quota(&account, quota)?;
 
     let mut switched = false;
-    match run_auto_switch_for_runtime_target(&app, runtime_target).await {
+    match run_auto_switch_for_runtime_target(&app, runtime_target.as_deref()).await {
         Ok(Some(account)) => {
             modules::logger::log_info(&format!(
                 "[AutoSwitch] 当前账号刷新后自动切号完成: {}",

@@ -12,7 +12,7 @@ mod instance_accounts;
 #[cfg(target_os = "windows")]
 pub(crate) use instance_accounts::{
     check_main_account_available, emit_usage_changed, run_named_auto_switches,
-    running_named_account_ids,
+    run_named_quota_refresh, running_named_account_ids,
 };
 
 const DEFAULT_INSTANCE_ID: &str = "__default__";
