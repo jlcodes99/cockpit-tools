@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
 import { useLaunchTerminalOptions } from '../hooks/useLaunchTerminalOptions';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
-import { getAntigravityCliLaunchCommand, type AntigravityCliLaunchOptions } from '../services/accountService';
+import { getAntigravityCliLaunchCommand, listAntigravitySshTargets, type AntigravityCliLaunchOptions, type AntigravitySshTarget } from '../services/accountService';
 import { formatAntigravitySwitchError } from '../utils/antigravitySwitchError';
 import { presentWindowsOperationError } from '../utils/windowsOperationDialog';
 import { ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY, previewDurableUiSetting } from '../utils/durableUiSettings';
@@ -34,16 +34,17 @@ interface Props {
   renderClientDetails?: (client: AntigravityLaunchClient, disabled: boolean) => ReactNode;
   primaryLabel?: (client: AntigravityLaunchClient) => string;
   canSubmit?: (client: AntigravityLaunchClient) => boolean;
+  allowSshSwitch?: boolean;
   onClose: () => void;
-  onLaunch: (client: AntigravityLaunchClient, options: AntigravityCliLaunchOptions) => Promise<void>;
-  onSwitchOnly?: (client: AntigravityLaunchClient) => Promise<void>;
+  onLaunch: (client: AntigravityLaunchClient, options: AntigravityCliLaunchOptions, sshTargets?: AntigravitySshTarget[]) => Promise<void>;
+  onSwitchOnly?: (client: AntigravityLaunchClient, sshTargets?: AntigravitySshTarget[]) => Promise<void>;
   onPrepareCopy?: () => Promise<void>;
   onSyncStandaloneAcp?: () => Promise<void>;
 }
 
 export function AntigravityLaunchDialog({
   initialClient, account, ideInstanceId, ideInstanceHasBoundAccount, renderClientDetails, primaryLabel, canSubmit,
-  onClose, onLaunch, onSwitchOnly, onPrepareCopy, onSyncStandaloneAcp,
+  allowSshSwitch, onClose, onLaunch, onSwitchOnly, onPrepareCopy, onSyncStandaloneAcp,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -51,6 +52,20 @@ export function AntigravityLaunchDialog({
   const [selectedClient, setSelectedClient] = useState<AntigravityLaunchClient>();
   const client = selectedClient ?? CLIENTS.find((target) => target === rememberedClient) ?? initialClient;
   const isCli = client === 'cli';
+  const showSshTargets = allowSshSwitch && !isCli;
+  const [sshTargets, setSshTargets] = useState<AntigravitySshTarget[]>([]);
+  const [checkedSshIds, setCheckedSshIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!showSshTargets) return;
+    let active = true;
+    void listAntigravitySshTargets().then((targets) => {
+      if (active) setSshTargets(targets);
+    }).catch(() => {
+      if (active) setSshTargets([]);
+    });
+    return () => { active = false; };
+  }, [showSshTargets]);
+  const selectedSshTargets = showSshTargets ? sshTargets.filter(({ id }) => checkedSshIds.includes(id)) : [];
   const initializationId = client === 'antigravity_ide' ? (ideInstanceId ?? (account ? '__default__' : undefined)) : undefined;
   const rememberedDirectory = useDurableUiSetting(LAST_DIRECTORY_KEY);
   const [directoryDraft, setDirectoryDraft] = useState<string>();
@@ -95,7 +110,7 @@ export function AntigravityLaunchDialog({
 
   const submit = async (
     action: Action,
-    run = () => onLaunch(client, options),
+    run = () => onLaunch(client, options, selectedSshTargets),
   ) => {
     if (pending.current || canSubmit?.(client) === false) return;
     pending.current = true;
@@ -132,7 +147,7 @@ export function AntigravityLaunchDialog({
       }
       if (standaloneAcpRetry !== action) {
         if (action === 'switch') {
-          await onSwitchOnly?.(client);
+          await onSwitchOnly?.(client, selectedSshTargets);
         } else {
           await run();
           if (isCli) previewDurableUiSetting(LAST_DIRECTORY_KEY, workingDir.trim());
@@ -224,6 +239,24 @@ export function AntigravityLaunchDialog({
           />
           {initializationId && <ClientInitializationStatus platform="antigravity_ide" targetId={initializationId} />}
           {pathRecovery?.switched && <p className="client-launch-hint">{t('appPath.missing.accountAlreadySwitched')}</p>}
+          {showSshTargets && sshTargets.length > 0 && (
+            <fieldset className="antigravity-launch-ssh-option antigravity-launch-acp-option" disabled={disabled || !!pathRecovery}>
+              <legend>{t('antigravityLaunch.sshTargets')}</legend>
+              {sshTargets.map(({ id, label }) => (
+                <label key={id}>
+                  <input type="checkbox" checked={checkedSshIds.includes(id)} onChange={(event) => {
+                    const checked = event.currentTarget.checked;
+                    setCheckedSshIds((current) => checked ? [...current, id] : current.filter((value) => value !== id));
+                    resetFeedback();
+                  }} />
+                  <span>{label}</span>
+                </label>
+              ))}
+              {selectedSshTargets.length > 0 && (
+                <p className="client-launch-hint">{t('antigravityLaunch.sshRestartHint')}</p>
+              )}
+            </fieldset>
+          )}
           {isCli && <div className="antigravity-launch-cli">
             <CliLaunchFields
               workingDir={{

@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "Trocar a conta também nos hosts SSH conectados",
+    "sshRestartHint": "O serviço Antigravity será reiniciado em cada host selecionado. Agentes e terminais em execução podem ser interrompidos.",
+    "sshFailed": "Não foi possível confirmar a troca de conta via SSH. Confira a janela SSH antes de tentar novamente.",
+    "sshOutcome": {
+      "verified": "{{host}} passou a usar a conta selecionada",
+      "reconnect": "Credenciais de {{host}} atualizadas. Reconecte pela janela SSH correspondente.",
+      "unverified": "Credenciais de {{host}} atualizadas. Confira a conta na janela SSH correspondente.",
+      "manualSignIn": "Entre na conta Google selecionada pela janela SSH de {{host}}.",
+      "busy": "O serviço Antigravity em {{host}} está ocupado. Tente novamente em instantes.",
+      "unavailable": "Não foi possível confirmar a conexão ativa com {{host}}. Confira a janela SSH e tente novamente.",
+      "failed": "Não foi possível confirmar a troca de conta em {{host}}. Confira a janela SSH antes de tentar novamente."
+    },
     "standaloneAcp": "Sincronizar ACP independente / plugin da IDE",
     "standaloneAcpReconnect": "Reconecte o ACP independente para usar esta conta em novas sessões.",
     "standaloneAcpFailed": "A conta foi trocada, mas a sincronização do ACP falhou. {{error}}",

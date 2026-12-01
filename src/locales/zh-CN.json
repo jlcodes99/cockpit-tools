@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "同时切换已连接的 SSH Host",
+    "sshRestartHint": "切换会重启所选 Host 上的 Antigravity 服务，可能中断该 Host 上正在运行的任务和终端。",
+    "sshFailed": "未能确认 SSH 切号结果，请先查看对应窗口再重试。",
+    "sshOutcome": {
+      "verified": "{{host}} 已切到所选账号",
+      "reconnect": "{{host}} 凭据已更新，请回到该 SSH 窗口重新连接。",
+      "unverified": "{{host}} 凭据已更新，请在该 SSH 窗口确认账号。",
+      "manualSignIn": "请在 {{host}} 的 SSH 窗口登录所选 Google 账号。",
+      "busy": "{{host}} 的 Antigravity 服务正忙，请稍后重试。",
+      "unavailable": "无法确认 {{host}} 的活动连接，请检查该 SSH 窗口后重试。",
+      "failed": "未能确认 {{host}} 的切号结果，请先查看该 SSH 窗口再重试。"
+    },
     "standaloneAcp": "同步独立 ACP / IDE 插件",
     "standaloneAcpReconnect": "重新连接独立 ACP 后，新会话将使用这个账号。",
     "standaloneAcpFailed": "客户端账号已切换，但独立 ACP 同步失败。{{error}}",

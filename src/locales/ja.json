@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "接続中の SSH ホストのアカウントも切り替える",
+    "sshRestartHint": "選択した各ホストで Antigravity サービスを再起動します。実行中のエージェントやターミナルが中断されることがあります。",
+    "sshFailed": "SSH のアカウント切り替えを確認できませんでした。再試行する前に SSH ウィンドウを確認してください。",
+    "sshOutcome": {
+      "verified": "{{host}} が選択したアカウントに切り替わりました",
+      "reconnect": "{{host}} の認証情報を更新しました。SSH ウィンドウから再接続してください。",
+      "unverified": "{{host}} の認証情報を更新しました。SSH ウィンドウでアカウントを確認してください。",
+      "manualSignIn": "{{host}} の SSH ウィンドウで選択した Google アカウントにログインしてください。",
+      "busy": "{{host}} の Antigravity サービスは処理中です。少し待ってから再試行してください。",
+      "unavailable": "{{host}} への接続を確認できませんでした。SSH ウィンドウを確認して再試行してください。",
+      "failed": "{{host}} のアカウント切り替えを確認できませんでした。再試行する前に SSH ウィンドウを確認してください。"
+    },
     "standaloneAcp": "独立版 ACP / IDE プラグインに同期",
     "standaloneAcpReconnect": "独立版 ACP に再接続すると、新しいセッションでこのアカウントを使えます。",
     "standaloneAcpFailed": "クライアントのアカウントは切り替わりましたが、ACP の同期に失敗しました。{{error}}",

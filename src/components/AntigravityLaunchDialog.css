@@ -77,3 +77,18 @@
 .antigravity-launch-acp-option input:disabled {
   cursor: not-allowed;
 }
+
+.antigravity-launch-ssh-option {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+.antigravity-launch-ssh-option label + label {
+  margin-top: 6px;
+}
+
+.antigravity-launch-ssh-option label span {
+  overflow-wrap: anywhere;
+}

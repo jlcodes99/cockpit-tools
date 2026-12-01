@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "Chuyển tài khoản cả trên máy chủ SSH đang kết nối",
+    "sshRestartHint": "Dịch vụ Antigravity sẽ khởi động lại trên từng máy chủ đã chọn. Tác nhân và thiết bị đầu cuối đang chạy có thể bị gián đoạn.",
+    "sshFailed": "Không thể xác nhận việc chuyển tài khoản qua SSH. Hãy kiểm tra cửa sổ SSH trước khi thử lại.",
+    "sshOutcome": {
+      "verified": "{{host}} đã chuyển sang tài khoản đã chọn",
+      "reconnect": "Đã cập nhật thông tin xác thực của {{host}}. Hãy kết nối lại trong cửa sổ SSH tương ứng.",
+      "unverified": "Đã cập nhật thông tin xác thực của {{host}}. Hãy kiểm tra tài khoản trong cửa sổ SSH tương ứng.",
+      "manualSignIn": "Hãy đăng nhập vào tài khoản Google đã chọn trong cửa sổ SSH của {{host}}.",
+      "busy": "Dịch vụ Antigravity trên {{host}} đang bận. Hãy thử lại sau giây lát.",
+      "unavailable": "Không thể xác nhận kết nối đang hoạt động với {{host}}. Hãy kiểm tra cửa sổ SSH và thử lại.",
+      "failed": "Không thể xác nhận việc chuyển tài khoản trên {{host}}. Hãy kiểm tra cửa sổ SSH trước khi thử lại."
+    },
     "standaloneAcp": "Đồng bộ ACP độc lập / tiện ích IDE",
     "standaloneAcpReconnect": "Kết nối lại ACP độc lập để dùng tài khoản này trong các phiên mới.",
     "standaloneAcpFailed": "Đã đổi tài khoản nhưng không đồng bộ được ACP. {{error}}",

@@ -24,6 +24,7 @@ pub mod apikey_fun_links;
 pub(crate) mod apikey_fun_vault;
 pub(crate) mod antigravity_composer_status;
 pub mod antigravity_credential;
+pub mod antigravity_ssh;
 #[cfg(any(windows, test))]
 pub(crate) mod antigravity_standalone_acp;
 pub mod antigravity_legacy_instance;

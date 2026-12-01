@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "Přepnout účet také na připojených hostitelích SSH",
+    "sshRestartHint": "Služba Antigravity se na každém vybraném hostiteli restartuje. Běžící agenti a terminály mohou být přerušeni.",
+    "sshFailed": "Přepnutí účtu přes SSH se nepodařilo ověřit. Před dalším pokusem zkontrolujte okno SSH.",
+    "sshOutcome": {
+      "verified": "{{host}} nyní používá vybraný účet",
+      "reconnect": "Přihlašovací údaje pro {{host}} byly aktualizovány. Připojte se znovu v jeho okně SSH.",
+      "unverified": "Přihlašovací údaje pro {{host}} byly aktualizovány. Zkontrolujte účet v jeho okně SSH.",
+      "manualSignIn": "Přihlaste se k vybranému účtu Google v okně SSH hostitele {{host}}.",
+      "busy": "Služba Antigravity na {{host}} je zaneprázdněna. Zkuste to za chvíli znovu.",
+      "unavailable": "Aktivní připojení k {{host}} se nepodařilo potvrdit. Zkontrolujte jeho okno SSH a zkuste to znovu.",
+      "failed": "Přepnutí účtu na {{host}} se nepodařilo ověřit. Před dalším pokusem zkontrolujte jeho okno SSH."
+    },
     "standaloneAcp": "Synchronizovat samostatné ACP / doplněk IDE",
     "standaloneAcpReconnect": "Znovu připojte samostatné ACP, aby nové relace používaly tento účet.",
     "standaloneAcpFailed": "Účet se přepnul, ale synchronizace ACP selhala. {{error}}",

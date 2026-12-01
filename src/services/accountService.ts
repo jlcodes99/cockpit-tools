@@ -12,6 +12,24 @@ export function syncAntigravityStandaloneAcp(accountId: string): Promise<void> {
     return invoke('sync_antigravity_standalone_acp', { accountId });
 }
 
+export interface AntigravitySshTarget {
+    id: string;
+    label: string;
+}
+
+type AntigravitySshOutcome = 'verified' | 'reconnect' | 'unverified' | 'manualSignIn' | 'busy' | 'unavailable' | 'failed';
+
+export function listAntigravitySshTargets(): Promise<AntigravitySshTarget[]> {
+    return invoke('list_antigravity_ssh_targets');
+}
+
+export function switchAntigravitySshTargets(
+    accountId: string,
+    targetIds: string[],
+): Promise<{ targetId: string; outcome: AntigravitySshOutcome }[]> {
+    return invoke('switch_antigravity_ssh_targets', { accountId, targetIds });
+}
+
 export async function addAccountWithToken(refreshToken: string): Promise<Account> {
     return await invoke('add_account', { refreshToken });
 }

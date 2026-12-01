@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "同時切換已連線的 SSH 主機",
+    "sshRestartHint": "切換會重新啟動所選主機上的 Antigravity 服務，可能中斷該主機上執行中的任務和終端機。",
+    "sshFailed": "無法確認 SSH 帳號切換結果，請先查看對應的視窗再重試。",
+    "sshOutcome": {
+      "verified": "{{host}} 已切換到所選帳號",
+      "reconnect": "{{host}} 的憑證已更新，請回到該 SSH 視窗重新連線。",
+      "unverified": "{{host}} 的憑證已更新，請在該 SSH 視窗確認帳號。",
+      "manualSignIn": "請在 {{host}} 的 SSH 視窗登入所選的 Google 帳號。",
+      "busy": "{{host}} 的 Antigravity 服務忙碌中，請稍後再試。",
+      "unavailable": "無法確認與 {{host}} 的連線，請檢查該 SSH 視窗後再試。",
+      "failed": "無法確認 {{host}} 的帳號切換結果，請先查看該 SSH 視窗再重試。"
+    },
     "standaloneAcp": "同步獨立 ACP / IDE 外掛",
     "standaloneAcpReconnect": "重新連線獨立 ACP 後，新工作階段將使用這個帳號。",
     "standaloneAcpFailed": "用戶端帳號已切換，但獨立 ACP 同步失敗。{{error}}",

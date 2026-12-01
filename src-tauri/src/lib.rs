@@ -956,6 +956,8 @@ pub fn run() {
             commands::account::refresh_all_quotas,
             commands::account::refresh_current_quota,
             commands::account::switch_account,
+            modules::antigravity_ssh::list_antigravity_ssh_targets,
+            modules::antigravity_ssh::switch_antigravity_ssh_targets,
             commands::account::antigravity_launch_current,
             commands::account::sync_antigravity_standalone_acp,
             commands::account::cli_launch::switch_antigravity_cli,

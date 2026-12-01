@@ -1799,6 +1799,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const confirmLaunchSwitch = async (
     client: AntigravityLaunchClient, launch: boolean, options?: accountService.AntigravityCliLaunchOptions,
+    sshTargets: accountService.AntigravitySshTarget[] = [],
   ) => {
     if (!launchAccountId) return
     setSwitching(launchAccountId)
@@ -1807,7 +1808,22 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         ? await accountService.switchAntigravityCli(launchAccountId, launch, options)
         : await switchAccount(launchAccountId, client, launch, true)
       if (client !== 'cli') setAntigravityRuntimeTarget(client)
-      setMessage({ text: t('messages.switched', { email: maskAccountText(account.email) }) })
+      const localResult = t('messages.switched', { email: maskAccountText(account.email) })
+      if (!sshTargets.length) {
+        setMessage({ text: localResult })
+        return
+      }
+      try {
+        const results = await accountService.switchAntigravitySshTargets(account.id, sshTargets.map(({ id }) => id))
+        const remoteResults = sshTargets.map(({ id, label }) => {
+          const outcome = results.find(({ targetId }) => targetId === id)?.outcome ?? 'failed'
+          return t(`antigravityLaunch.sshOutcome.${outcome}`, { host: label })
+        })
+        const incomplete = results.length !== sshTargets.length || results.some(({ outcome }) => outcome !== 'verified')
+        setMessage({ text: [localResult, ...remoteResults].join(' · '), tone: incomplete ? 'error' : undefined })
+      } catch {
+        setMessage({ text: [localResult, t('antigravityLaunch.sshFailed')].join(' · '), tone: 'error' })
+      }
     } finally {
       void Promise.allSettled([
         fetchAccounts(), fetchCurrentAccount('antigravity'), fetchCurrentAccount('antigravity_ide'),
@@ -3928,8 +3944,9 @@ export function AccountsPage(props: AccountsPageProps) {
       initialClient={controller.antigravityRuntimeTarget}
       primaryLabel={() => controller.t('antigravityLaunch.switchAndLaunch')}
       onClose={closeLaunchDialog}
-      onLaunch={(client, options) => confirmLaunchSwitch(client, true, options)}
-      onSwitchOnly={(client) => confirmLaunchSwitch(client, false)}
+      allowSshSwitch
+      onLaunch={(client, options, sshTargets) => confirmLaunchSwitch(client, true, options, sshTargets)}
+      onSwitchOnly={(client, sshTargets) => confirmLaunchSwitch(client, false, undefined, sshTargets)}
       onSyncStandaloneAcp={isWindowsRuntime() ? async () => {
         await accountService.syncAntigravityStandaloneAcp(launchAccount.id)
         controller.setMessage({ text: [

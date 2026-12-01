@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "Also switch connected SSH Hosts",
+    "sshRestartHint": "The Antigravity service on each selected Host will restart. Running agents and terminals there may be interrupted.",
+    "sshFailed": "SSH account switch could not be confirmed. Check the SSH window before retrying.",
+    "sshOutcome": {
+      "verified": "{{host}} switched to the selected account",
+      "reconnect": "{{host}} credentials updated. Reconnect in its SSH window.",
+      "unverified": "{{host}} credentials updated. Check the account in its SSH window.",
+      "manualSignIn": "Sign in to the selected Google account in the {{host}} SSH window.",
+      "busy": "The Antigravity service on {{host}} is busy. Try again shortly.",
+      "unavailable": "Could not confirm the active connection to {{host}}. Check its SSH window and try again.",
+      "failed": "Could not confirm the account switch on {{host}}. Check its SSH window before retrying."
+    },
     "standaloneAcp": "Sync standalone ACP / IDE plugin",
     "standaloneAcpReconnect": "Reconnect standalone ACP to use this account in new sessions.",
     "standaloneAcpFailed": "Client account switched, but standalone ACP sync failed. {{error}}",

@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "연결된 SSH 호스트의 계정도 전환",
+    "sshRestartHint": "선택한 각 호스트의 Antigravity 서비스가 다시 시작됩니다. 실행 중인 에이전트와 터미널이 중단될 수 있습니다.",
+    "sshFailed": "SSH 계정 전환을 확인하지 못했습니다. 다시 시도하기 전에 SSH 창을 확인하세요.",
+    "sshOutcome": {
+      "verified": "{{host}}에서 선택한 계정으로 전환했습니다",
+      "reconnect": "{{host}}의 인증 정보를 업데이트했습니다. SSH 창에서 다시 연결하세요.",
+      "unverified": "{{host}}의 인증 정보를 업데이트했습니다. SSH 창에서 계정을 확인하세요.",
+      "manualSignIn": "{{host}}의 SSH 창에서 선택한 Google 계정에 로그인하세요.",
+      "busy": "{{host}}의 Antigravity 서비스가 사용 중입니다. 잠시 후 다시 시도하세요.",
+      "unavailable": "{{host}}의 활성 연결을 확인하지 못했습니다. SSH 창을 확인하고 다시 시도하세요.",
+      "failed": "{{host}}의 계정 전환을 확인하지 못했습니다. 다시 시도하기 전에 SSH 창을 확인하세요."
+    },
     "standaloneAcp": "독립형 ACP / IDE 플러그인 동기화",
     "standaloneAcpReconnect": "새 세션에서 이 계정을 사용하려면 독립형 ACP를 다시 연결하세요.",
     "standaloneAcpFailed": "클라이언트 계정은 전환했지만 ACP 동기화에 실패했습니다. {{error}}",

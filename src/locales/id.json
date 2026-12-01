@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "Alihkan juga akun di host SSH yang terhubung",
+    "sshRestartHint": "Layanan Antigravity di setiap host yang dipilih akan dimulai ulang. Agen dan terminal yang sedang berjalan dapat terhenti.",
+    "sshFailed": "Peralihan akun melalui SSH tidak dapat dikonfirmasi. Periksa jendela SSH sebelum mencoba lagi.",
+    "sshOutcome": {
+      "verified": "{{host}} telah beralih ke akun yang dipilih",
+      "reconnect": "Kredensial {{host}} telah diperbarui. Hubungkan kembali dari jendela SSH terkait.",
+      "unverified": "Kredensial {{host}} telah diperbarui. Periksa akun di jendela SSH terkait.",
+      "manualSignIn": "Masuk ke akun Google yang dipilih dari jendela SSH {{host}}.",
+      "busy": "Layanan Antigravity di {{host}} sedang sibuk. Coba lagi sebentar.",
+      "unavailable": "Koneksi aktif ke {{host}} tidak dapat dikonfirmasi. Periksa jendela SSH dan coba lagi.",
+      "failed": "Peralihan akun di {{host}} tidak dapat dikonfirmasi. Periksa jendela SSH sebelum mencoba lagi."
+    },
     "standaloneAcp": "Sinkronkan ACP mandiri / plugin IDE",
     "standaloneAcpReconnect": "Sambungkan kembali ACP mandiri untuk memakai akun ini pada sesi baru.",
     "standaloneAcpFailed": "Akun sudah beralih, tetapi sinkronisasi ACP gagal. {{error}}",

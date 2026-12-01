@@ -1,5 +1,17 @@
 {
   "antigravityLaunch": {
+    "sshTargets": "Bağlı SSH ana makinelerinde de hesabı değiştir",
+    "sshRestartHint": "Seçili her ana makinede Antigravity hizmeti yeniden başlatılır. Çalışan ajanlar ve terminaller kesintiye uğrayabilir.",
+    "sshFailed": "SSH hesap değişikliği doğrulanamadı. Yeniden denemeden önce SSH penceresini kontrol edin.",
+    "sshOutcome": {
+      "verified": "{{host}} seçili hesaba geçti",
+      "reconnect": "{{host}} kimlik bilgileri güncellendi. SSH penceresinden yeniden bağlanın.",
+      "unverified": "{{host}} kimlik bilgileri güncellendi. SSH penceresinden hesabı kontrol edin.",
+      "manualSignIn": "{{host}} SSH penceresinde seçili Google hesabıyla oturum açın.",
+      "busy": "{{host}} üzerindeki Antigravity hizmeti meşgul. Biraz sonra tekrar deneyin.",
+      "unavailable": "{{host}} ile etkin bağlantı doğrulanamadı. SSH penceresini kontrol edip tekrar deneyin.",
+      "failed": "{{host}} üzerinde hesap değişikliği doğrulanamadı. Yeniden denemeden önce SSH penceresini kontrol edin."
+    },
     "standaloneAcp": "Bağımsız ACP / IDE eklentisini eşitle",
     "standaloneAcpReconnect": "Yeni oturumlarda bu hesabı kullanmak için bağımsız ACP'yi yeniden bağlayın.",
     "standaloneAcpFailed": "Hesap değişti ancak ACP eşitlenemedi. {{error}}",
