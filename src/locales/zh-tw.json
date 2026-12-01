@@ -956,6 +956,11 @@
     "showSensitive": "顯示電子郵件"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "使用中的帳號",
+      "empty": "目前沒有桌面執行個體使用受管理的帳號。",
+      "failed": "無法讀取使用中的帳號。"
+    },
     "title": "多實例管理",
     "subtitle": "為多個帳號分配獨立的環境配置，實現多開並行。",
     "defaultName": "默認實例",

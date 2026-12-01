@@ -1201,6 +1201,11 @@
     "showSensitive": "显示邮箱"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "在用账号",
+      "empty": "暂无桌面实例正在使用已管理的账号。",
+      "failed": "读取在用账号失败。"
+    },
     "title": "应用多开",
     "subtitle": "多实例独立配置，多账号并行运行。",
     "defaultName": "默认实例",

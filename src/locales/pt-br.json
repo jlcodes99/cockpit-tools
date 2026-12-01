@@ -956,6 +956,11 @@
     "showSensitive": "Mostrar e-mails"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Contas em uso",
+      "empty": "Nenhuma instância de desktop usa uma conta gerenciada.",
+      "failed": "Não foi possível carregar as contas em uso."
+    },
     "title": "Múltiplas Instâncias",
     "subtitle": "Perfis isolados para execução paralela de várias contas.",
     "defaultName": "Instância padrão",

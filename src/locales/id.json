@@ -1003,6 +1003,11 @@
     "showSensitive": "Tampilkan email"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Akun aktif",
+      "empty": "Tidak ada instans desktop yang menggunakan akun terkelola.",
+      "failed": "Akun aktif tidak dapat dimuat."
+    },
     "title": "Instansi",
     "subtitle": "Profil terisolasi untuk operasi multi-akun secara paralel.",
     "defaultName": "Instansi Bawaan",

@@ -956,6 +956,11 @@
     "showSensitive": "E-Mails anzeigen"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Aktive Konten",
+      "empty": "Keine Desktop-Instanz verwendet ein verwaltetes Konto.",
+      "failed": "Aktive Konten konnten nicht geladen werden."
+    },
     "title": "Instanzen",
     "subtitle": "Isolierte Profile für den parallelen Betrieb mehrerer Konten.",
     "defaultName": "Standardinstanz",

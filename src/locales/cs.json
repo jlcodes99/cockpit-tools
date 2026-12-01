@@ -956,6 +956,11 @@
     "showSensitive": "Zobrazit e-maily"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Používané účty",
+      "empty": "Žádná instance aplikace nepoužívá spravovaný účet.",
+      "failed": "Používané účty se nepodařilo načíst."
+    },
     "title": "Více instancí",
     "subtitle": "Izolované profily pro paralelní provoz více účtů.",
     "defaultName": "Výchozí instance",

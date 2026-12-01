@@ -1201,6 +1201,11 @@
     "showSensitive": "Show emails"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Active accounts",
+      "empty": "No desktop instances are using a managed account.",
+      "failed": "Could not load active accounts."
+    },
     "title": "Instances",
     "subtitle": "Isolated profiles for multi-account parallel runs.",
     "defaultName": "Default Instance",

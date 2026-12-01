@@ -956,6 +956,11 @@
     "showSensitive": "Afficher les e-mails"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Comptes utilisés",
+      "empty": "Aucune instance de bureau n’utilise de compte géré.",
+      "failed": "Impossible de charger les comptes utilisés."
+    },
     "title": "Instances Multiples",
     "subtitle": "Profils isolés pour l'exécution parallèle de plusieurs comptes.",
     "defaultName": "Instance par défaut",

@@ -956,6 +956,11 @@
     "showSensitive": "Pokaż e-maile"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Używane konta",
+      "empty": "Żadna instancja aplikacji nie używa zarządzanego konta.",
+      "failed": "Nie udało się wczytać używanych kont."
+    },
     "title": "Wiele instancji",
     "subtitle": "Izolowane profile do równoległej pracy wielu kont.",
     "defaultName": "Instancja domyślna",

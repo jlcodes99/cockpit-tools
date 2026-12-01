@@ -956,6 +956,11 @@
     "showSensitive": "Mostrar correos"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Cuentas en uso",
+      "empty": "Ninguna instancia de escritorio usa una cuenta gestionada.",
+      "failed": "No se pudieron cargar las cuentas en uso."
+    },
     "title": "Instancias Múltiples",
     "subtitle": "Perfiles aislados para la ejecución paralela de múltiples cuentas.",
     "defaultName": "Instancia predeterminada",

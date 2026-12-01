@@ -956,6 +956,11 @@
     "showSensitive": "Hiện email"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Tài khoản đang dùng",
+      "empty": "Không có phiên bản ứng dụng nào đang dùng tài khoản được quản lý.",
+      "failed": "Không thể tải các tài khoản đang dùng."
+    },
     "title": "Nhiều phiên bản",
     "subtitle": "Hồ sơ riêng biệt để chạy song song nhiều tài khoản.",
     "defaultName": "Phiên bản mặc định",

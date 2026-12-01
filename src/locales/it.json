@@ -956,6 +956,11 @@
     "showSensitive": "Mostra email"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Account in uso",
+      "empty": "Nessuna istanza desktop usa un account gestito.",
+      "failed": "Impossibile caricare gli account in uso."
+    },
     "title": "Istanze Multiple",
     "subtitle": "Profili isolati per l'esecuzione parallela di più account.",
     "defaultName": "Istanza predefinita",

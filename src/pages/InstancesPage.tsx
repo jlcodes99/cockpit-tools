@@ -5,8 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { InstancesManager } from '../components/InstancesManager';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { useAntigravityRuntimeTarget } from '../hooks/useAntigravityRuntimeTarget';
+import { useAntigravityDesktopUsage } from '../hooks/useAntigravityDesktopUsage';
 import { type AntigravityRuntimeTarget } from '../utils/antigravityRuntimeTarget';
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
+import { maskSensitiveValue } from '../utils/privacy';
+import { isWindowsRuntime } from '../utils/windowsOperationError';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
 import { readAccountsOverviewFilterField, readAccountsOverviewFilterPersistenceEnabled, resolveAccountSortMode } from '../utils/accountsOverviewFilterPersistence';
 import { subscribeUserMemory } from '../utils/userMemory';
@@ -36,6 +39,46 @@ import {
 
 interface InstancesPageProps {
   onNavigate?: (page: Page) => void;
+}
+
+function ActiveDesktopAccounts({ accounts }: { accounts: Account[] }) {
+  const { t } = useTranslation();
+  const { usage, failed } = useAntigravityDesktopUsage(true);
+  const privacyEnabled = useDurableUiSetting('agtools.privacy_mode_enabled') === '1';
+  const emailsById = useMemo(() => new Map(accounts.map((account) => [account.id, account.email])), [accounts]);
+  const rows = usage?.slice().sort((left, right) => Number(right.isDefault) - Number(left.isDefault));
+
+  return (
+    <section className="instances-list antigravity-active-accounts" aria-labelledby="antigravity-active-accounts-title">
+      <h2 id="antigravity-active-accounts-title">{t('instances.activeAccounts.title')}</h2>
+      {rows?.length ? (
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t('instances.columns.instance')}</th>
+              <th scope="col">{t('instances.columns.email')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ instanceId, instanceName, isDefault, accountId }) => (
+              <tr key={instanceId}>
+                <th scope="row">{isDefault ? t('instances.defaultName') : instanceName}</th>
+                <td>{maskSensitiveValue(emailsById.get(accountId), privacyEnabled) || t('common.unknown')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p role="status">
+          {failed
+            ? t('instances.activeAccounts.failed')
+            : usage
+              ? t('instances.activeAccounts.empty')
+              : t('common.loading')}
+        </p>
+      )}
+    </section>
+  );
 }
 
 export function InstancesPage({ onNavigate }: InstancesPageProps) {
@@ -156,6 +199,9 @@ export function InstancesPage({ onNavigate }: InstancesPageProps) {
         appType={runtimeTarget}
         onLaunchRequest={(instance) => setLaunchRequest({ target: runtimeTarget, instanceId: instance.id })}
       />
+      {runtimeTarget === 'antigravity' && isWindowsRuntime() && (
+        <ActiveDesktopAccounts accounts={accounts} />
+      )}
       {launchRequest && <AntigravityInstanceLaunchDialog source={launchRequest} onClose={() => setLaunchRequest(undefined)} />}
     </div>
   );

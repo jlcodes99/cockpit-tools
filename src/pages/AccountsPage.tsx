@@ -37,7 +37,7 @@ import { useAntigravityProxyStore } from '../stores/useAntigravityProxyStore'
 import { setAntigravityRuntimeTarget, type AntigravityLaunchClient, type AntigravityRuntimeTarget } from '../utils/antigravityRuntimeTarget'
 import { useAccountStore } from '../stores/useAccountStore'
 import * as accountService from '../services/accountService'
-import { listActiveAccounts, type DesktopAccountUsage } from '../services/antigravityLegacyInstanceService'
+import { useAntigravityDesktopUsage } from '../hooks/useAntigravityDesktopUsage'
 import { Account } from '../types/account'
 import { Page } from '../types/navigation'
 import {
@@ -209,47 +209,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   useEffect(() => { void useAntigravityProxyStore.getState().reload() }, [proxyAccountIds])
   const currentAccount = currentAccountsByTarget[antigravityRuntimeTarget] ?? null
   const showDesktopUsage = isWindowsRuntime()
-  const [desktopUsage, setDesktopUsage] = useState<DesktopAccountUsage[]>([])
-  useEffect(() => {
-    if (!showDesktopUsage) return
-    let disposed = false
-    let pending = false
-    let again = false
-    let unsubscribe: UnlistenFn | undefined
-    const reload = async () => {
-      if (document.visibilityState !== 'visible') return
-      if (pending) {
-        again = true
-        return
-      }
-      pending = true
-      try {
-        const usage = await listActiveAccounts()
-        if (!disposed) setDesktopUsage(usage)
-      } catch {
-        if (!disposed) setDesktopUsage([])
-      } finally {
-        pending = false
-        if (!disposed && again) {
-          again = false
-          void reload()
-        }
-      }
-    }
-    void reload()
-    const timer = window.setInterval(reload, 15_000)
-    document.addEventListener('visibilitychange', reload)
-    void listen('antigravity:desktop-usage-changed', reload).then((unlisten) => {
-      if (disposed) unlisten()
-      else unsubscribe = unlisten
-    }).catch(() => { /* periodic refresh remains available */ })
-    return () => {
-      disposed = true
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', reload)
-      unsubscribe?.()
-    }
-  }, [showDesktopUsage])
+  const { usage: desktopUsage = [] } = useAntigravityDesktopUsage(showDesktopUsage)
 
   const desktopMain = antigravityRuntimeTarget === 'antigravity'
     ? desktopUsage.find((usage) => usage.isDefault)

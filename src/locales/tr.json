@@ -956,6 +956,11 @@
     "showSensitive": "E-postaları göster"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Kullanımdaki hesaplar",
+      "empty": "Hiçbir masaüstü örneği yönetilen bir hesap kullanmıyor.",
+      "failed": "Kullanımdaki hesaplar yüklenemedi."
+    },
     "title": "Çoklu Oturum",
     "subtitle": "Birden fazla hesabın paralel çalışması için izole edilmiş profiller.",
     "defaultName": "Varsayılan oturum",
