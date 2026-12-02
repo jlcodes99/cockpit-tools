@@ -377,7 +377,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     setFilterTypes([])
   }, [])
 
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [selection, setSelected] = useState<Set<string>>(new Set())
   const [showAddModal, setShowAddModal] = useState(false)
   const [addTab, setAddTab] = useState<'oauth' | 'token' | 'import'>('oauth')
   const [refreshing, setRefreshing] = useState<Set<string>>(new Set())
@@ -1110,8 +1110,8 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     }
 
     // 搜索过滤
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase()
+    const query = searchQuery.trim().toLowerCase()
+    if (query) {
       result = result.filter((acc) => acc.email.toLowerCase().includes(query))
     }
 
@@ -1150,6 +1150,19 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     grouping.activeGroupId,
     grouping.filterAccountsByGroup,
   ])
+
+  const filteredIds = useMemo(
+    () => new Set(filteredAccounts.map((account) => account.id)),
+    [filteredAccounts]
+  )
+  const selected = useMemo(() => {
+    const matchingIds = [...selection].filter((id) => filteredIds.has(id))
+    return matchingIds.length === selection.size ? selection : new Set(matchingIds)
+  }, [filteredIds, selection])
+  // 筛选隐藏的账号立即取消勾选，清空筛选后也不会恢复。
+  if (selected !== selection) {
+    setSelected(selected)
+  }
 
   const groupedAccounts = useMemo(() => {
     if (!groupByTag) return [] as Array<[string, typeof filteredAccounts]>
@@ -1516,8 +1529,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     if (selected.size === 0 || wakeupRunning) return
     setWakeupRunning(true)
     setMessage(null)
-    const selectedIdSet = new Set(selected)
-    const selectedAccounts = accounts.filter((account) => selectedIdSet.has(account.id))
+    const selectedAccounts = accounts.filter((account) => selected.has(account.id))
     try {
       await invoke('wakeup_ensure_runtime_ready')
       const models = await invoke<Array<{ id: string }>>('fetch_available_models')
@@ -2259,20 +2271,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }
 
   const handleExport = async () => {
-    const visibleIdSet = new Set(filteredAccounts.map((account) => account.id))
-    const selectedVisibleIds = Array.from(selected).filter((id) => visibleIdSet.has(id))
-    const ids = selectedVisibleIds.length > 0 ? selectedVisibleIds : filteredAccounts.map((account) => account.id)
+    const ids = selected.size > 0 ? Array.from(selected) : Array.from(filteredIds)
     if (ids.length === 0) return
     exportAccountIdsRef.current = ids
     includeExportSensitiveNotesRef.current = false
     setIncludeExportSensitiveNotes(false)
     await exportModal.startExport(ids)
   }
-
-  const exportSelectionCount = filteredAccounts.reduce(
-    (count, account) => count + (selected.has(account.id) ? 1 : 0),
-    0,
-  )
 
   const toggleSelect = (id: string) => {
     const next = new Set(selected)
@@ -3754,7 +3759,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     exportAccountIdsRef,
     exporting,
     exportModal,
-    exportSelectionCount,
+    exportSelectionCount: selected.size,
     exportSensitiveRefreshSeqRef,
     fetchAccountNoteMailPreviewForUrl,
     fileCorruptedError,
