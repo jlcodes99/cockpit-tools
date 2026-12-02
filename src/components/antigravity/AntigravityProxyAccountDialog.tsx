@@ -31,6 +31,9 @@ export function AntigravityProxyAccountDialog({ account, onClose }: { account: A
   const accept = useAntigravityProxyStore((state) => state.accept);
   const [view, setView] = useState<AntigravityProxyView | null>(null);
   const [catalog, setCatalog] = useState<ProxyCatalog>({ sources: [] });
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState('');
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const [mode, setMode] = useState<'follow' | 'independent'>('follow');
@@ -53,7 +56,8 @@ export function AntigravityProxyAccountDialog({ account, onClose }: { account: A
   const bound = Boolean(view?.binding || view?.legacyBound || view?.error);
   const unchanged = Boolean(view?.binding) && !view?.error && sameExitChoice(restored, choice);
   const locked = loading || busy || pending;
-  const canSave = Boolean(view) && !locked && !latency.running && (mode === 'follow' ? bound : selections !== null && (!unchanged || draft !== null));
+  const canBind = !catalogLoading && !catalogError && selections !== null && (!unchanged || draft !== null);
+  const canSave = Boolean(view) && !locked && !latency.running && (mode === 'follow' ? bound : canBind);
 
   useEscCloseTopmost(true, () => { if (!operation.current && !pending) onClose(); }, dialog);
   useModalScrollLock(true);
@@ -68,15 +72,29 @@ export function AntigravityProxyAccountDialog({ account, onClose }: { account: A
   useEffect(() => {
     let current = true;
     setLoading(true); setError('');
-    void Promise.all([antigravityProxyApi.get(account.id), getProxyCatalog()]).then(([saved, next]) => {
+    setView(null);
+    void antigravityProxyApi.get(account.id).then((saved) => {
       if (!current) return;
-      setView(saved); accept(saved); setCatalog(next);
+      setView(saved); accept(saved);
       setMode(saved.binding || saved.legacyBound || saved.error ? 'independent' : 'follow');
       setDraft(null);
     }).catch((caught) => { if (current) setError(translate.current(catalogErrorKey(caught))); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [account.id, revision, accept]);
+  useEffect(() => {
+    let current = true;
+    setCatalogLoading(true);
+    setCatalogError('');
+    void getProxyCatalog().then((next) => {
+      if (current) setCatalog(next);
+    }).catch((caught) => {
+      if (current) setCatalogError(catalogErrorKey(caught));
+    }).finally(() => {
+      if (current) setCatalogLoading(false);
+    });
+    return () => { current = false; };
+  }, [revision, catalogRevision]);
 
   const select = (next: CodexProxyExitChoice) => {
     if (operation.current) return;
@@ -124,6 +142,11 @@ export function AntigravityProxyAccountDialog({ account, onClose }: { account: A
                     <small>{t(value === 'follow' ? 'antigravity.proxy.followHint' : 'antigravity.proxy.independentHint')}</small></span></button>)}
               </div>
               {mode === 'follow' ? <div className="codex-proxy-account-follow-preview"><ShieldCheck size={21} /><div><span>{t('settings.network.proxyTitle')}</span><strong>{t('antigravity.proxy.followHint')}</strong></div></div>
+                : catalogLoading ? <p role="status">{t('common.loading')}</p>
+                : catalogError ? <div className="codex-proxy-account-choice">
+                  <ModalErrorMessage message={t(catalogError)} />
+                  <button type="button" className="btn btn-secondary compact" onClick={() => setCatalogRevision((value) => value + 1)}>{t('common.retry')}</button>
+                </div>
                 : sources.length === 0 ? <div className="codex-proxy-account-guide"><Server size={24} /><p>{t('codex.proxy.unified.emptyCatalog')}</p>
                   <button type="button" className="btn btn-primary" onClick={() => setResources(true)}>{t('codex.proxy.manager.proxies')}</button></div>
                   : <div className="codex-proxy-account-choice"><label className="codex-proxy-field"><span>{t('codex.proxy.catalog.sources')}</span>

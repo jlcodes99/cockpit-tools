@@ -15,7 +15,12 @@ const catalog: ProxyCatalog = { sources: [{ id: 'source', name: 'Shared', kind: 
   groups: [], nodes: [{ id: 'node', name: 'Hong Kong', protocol: 'http', supported: true, error: null }] }] };
 const saved = (accountId = 'a'): AntigravityProxyView => ({ accountId, binding: null, error: null, legacyBound: false });
 
-function setup(options: { read?: Promise<AntigravityProxyView>; catalog?: ProxyCatalog; bind?: Promise<AntigravityProxyView> } = {}) {
+function setup(options: {
+  read?: Promise<AntigravityProxyView>;
+  catalog?: ProxyCatalog;
+  getCatalog?: () => Promise<ProxyCatalog>;
+  bind?: Promise<AntigravityProxyView>;
+} = {}) {
   const noop = () => {};
   const accepted: AntigravityProxyView[] = [];
   const accept = (view: AntigravityProxyView) => accepted.push(view);
@@ -31,7 +36,11 @@ function setup(options: { read?: Promise<AntigravityProxyView>; catalog?: ProxyC
       clear: (...args: unknown[]) => { writes.push(['clear', ...args]); return Promise.resolve(saved()); },
     } },
     '../../stores/useAntigravityProxyStore': { useAntigravityProxyStore: Object.assign((selector: any) => selector({ accept }), { getState: () => ({ reload: async () => {} }) }) },
-    '../../services/codexProxyCatalogService': { getProxyCatalog: async () => options.catalog ?? catalog, catalogErrorKey: () => 'safe-error', cancelProxyCatalog: async () => {} },
+    '../../services/codexProxyCatalogService': {
+      getProxyCatalog: options.getCatalog ?? (async () => options.catalog ?? catalog),
+      catalogErrorKey: () => 'safe-error',
+      cancelProxyCatalog: async () => {},
+    },
     '../../utils/codexProxyDraft': { restoreExitChoice, sameExitChoice },
     '../../utils/codexProxySelection': { defaultProxySelections, sourceDefaultDraft },
     '../../utils/codexProxyPickerModel': { proxySourceInspectable: () => true },
@@ -91,6 +100,61 @@ test('following Settings clears only the Antigravity account binding', async () 
   const d = setup({ read: Promise.resolve({ ...saved(), legacyBound: true }) }); await settlePromises(); d.h.flush();
   d.modes()[0].props.onClick(); d.save().props.onClick(); await settlePromises();
   assert.deepEqual(d.writes, [['clear', 'a']]); d.h.unmount();
+});
+
+test('following Settings can clear a binding while the catalog is loading', async () => {
+  const catalogRead = deferred<ProxyCatalog>();
+  const d = setup({
+    read: Promise.resolve({ ...saved(), legacyBound: true }),
+    getCatalog: () => catalogRead.promise,
+  });
+  await settlePromises();
+
+  const [follow] = d.modes();
+  assert.ok(follow);
+  assert.equal(follow.props.disabled, false);
+  assert.equal(d.save().props.disabled, true);
+  follow.props.onClick();
+  assert.equal(d.save().props.disabled, false);
+  d.save().props.onClick();
+  await settlePromises();
+  assert.deepEqual(d.writes, [['clear', 'a']]);
+  assert.equal(d.closed(), 1);
+  d.h.unmount();
+  catalogRead.resolve(catalog);
+  await settlePromises();
+});
+
+test('a failed catalog can be retried without reloading the account or disabling follow mode', async () => {
+  let catalogReads = 0;
+  const d = setup({
+    read: Promise.resolve({ ...saved(), legacyBound: true }),
+    getCatalog: async () => {
+      if (++catalogReads === 1) throw new Error('CATALOG_BUSY');
+      return catalog;
+    },
+  });
+  await settlePromises();
+
+  const [follow, independent] = d.modes();
+  assert.ok(follow && independent);
+  assert.equal(d.picker(), undefined);
+  assert.equal(d.save().props.disabled, true);
+  assert.ok(d.tree().some((node) => node.type === 'ModalErrorMessage' && node.props.message === 'safe-error'));
+  follow.props.onClick();
+  assert.equal(d.save().props.disabled, false);
+  independent.props.onClick();
+  const retry = d.tree().find((node) => node.type === 'button' && node.props.children === 'common.retry');
+  assert.ok(retry);
+  retry.props.onClick();
+  d.h.flush();
+  await settlePromises();
+
+  assert.equal(catalogReads, 2);
+  assert.equal(d.accepted.length, 1);
+  assert.ok(d.picker());
+  assert.deepEqual(d.writes, []);
+  d.h.unmount();
 });
 
 test('double Save submits once; failure preserves the selected draft and sanitizes errors', async () => {
