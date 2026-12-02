@@ -294,3 +294,53 @@ fn managed_and_direct_routes_remove_conflicting_dotenv_assignments_and_restore_o
         assert_eq!(restored.as_deref(), Some(original));
     }
 }
+
+#[test]
+fn revert_after_cancelled_launch_restores_the_original_dotenv() {
+    let _lock = super::super::test_support::env_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let root = std::env::temp_dir().join(format!("proxy-dotenv-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(root.join("home")).unwrap();
+    let previous = std::env::var_os("COCKPIT_TOOLS_TEST_DATA_DIR");
+    struct Cleanup(PathBuf, Option<std::ffi::OsString>);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            match &self.1 {
+                Some(v) => std::env::set_var("COCKPIT_TOOLS_TEST_DATA_DIR", v),
+                None => std::env::remove_var("COCKPIT_TOOLS_TEST_DATA_DIR"),
+            }
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(root.clone(), previous);
+    std::env::set_var("COCKPIT_TOOLS_TEST_DATA_DIR", root.join("app"));
+    let home = root.join("home");
+    let original = Some("KEEP=untouched\n".to_string());
+    fs::write(home.join(".env"), original.as_deref().unwrap()).unwrap();
+    apply_inner(&home, "a", &route(41001)).unwrap();
+    let projected = read_document(&home.join(".env")).unwrap().unwrap();
+    assert!(projected.contains("https_proxy='http://127.0.0.1:41001'"));
+
+    // A cancelled launch rolls the takeover back; the client never started.
+    revert(&home).unwrap();
+    assert_eq!(read_document(&home.join(".env")).unwrap(), original.clone());
+    let state = read_state(&state_path(&home).unwrap()).unwrap();
+    assert!(state.active.is_none());
+    assert!(state.pending.is_none());
+
+    // Without an active takeover, revert is a no-op.
+    fs::write(home.join(".env"), "USER=newer").unwrap();
+    revert(&home).unwrap();
+    assert_eq!(fs::read_to_string(home.join(".env")).unwrap(), "USER=newer");
+
+    // A crash left a pending projection: revert rolls the journal back.
+    let (pending, after) = transition(State::default(), original, "a", &route(41002)).unwrap();
+    write_state(&state_path(&home).unwrap(), &pending).unwrap();
+    fs::write(home.join(".env"), after.as_deref().unwrap()).unwrap();
+    revert(&home).unwrap();
+    assert_eq!(read_document(&home.join(".env")).unwrap(), original);
+    let state = read_state(&state_path(&home).unwrap()).unwrap();
+    assert!(state.active.is_none());
+    assert!(state.pending.is_none());
+}

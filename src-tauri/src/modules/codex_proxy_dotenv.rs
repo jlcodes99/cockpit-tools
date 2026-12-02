@@ -394,6 +394,74 @@ fn apply_inner(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<(
 #[path = "codex_proxy_dotenv_tests.rs"]
 mod tests;
 
+fn revert_transition(
+    mut state: State,
+    current: Option<String>,
+) -> Result<(State, Option<String>), String> {
+    let Some(active) = state.active.take() else {
+        // No takeover: a cancelled launch must not rewrite the client document.
+        return Ok((state, current));
+    };
+    let restored = unproject(current.as_deref(), &active)?;
+    state.pending = None;
+    Ok((state, restored))
+}
+
+/// Roll the managed proxy block back after a cancelled launch transaction.
+/// The client never started with this routing, so it must not survive in
+/// CODEX_HOME/.env: the assigned endpoint stops listening and the client
+/// would keep reconnecting to it even after a reboot.
+pub fn revert(home: &Path) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Ok(());
+    }
+    let _write = WRITES.lock().map_err(|_| ERROR)?;
+    let path = state_path(home)?;
+    if !path.exists() {
+        return Ok(());
+    }
+    let env = home.join(".env");
+    let mut current = read_document(&env)?;
+    let mut state = read_state(&path)?;
+    if let Some(pending) = state.pending.take() {
+        // Crash-recovery journal: roll the projection back, not forward.
+        if current != pending.before && current != pending.after {
+            return Err(CONFLICT.into());
+        }
+        if !atomic_write::replace_private_string_if_matches(
+            &env,
+            current.as_deref(),
+            pending.before.as_deref(),
+        )
+        .map_err(|_| ERROR)?
+        {
+            return Err(CONFLICT.into());
+        }
+        current = pending.before.clone();
+        write_state(&path, &state)?;
+    }
+    let (mut next, restored) = revert_transition(state, current.clone())?;
+    if next.active.is_some() || restored != current {
+        next.pending = Some(Pending {
+            before: current.clone(),
+            after: restored.clone(),
+        });
+        write_state(&path, &next)?;
+        if !atomic_write::replace_private_string_if_matches(
+            &env,
+            current.as_deref(),
+            restored.as_deref(),
+        )
+        .map_err(|_| ERROR)?
+        {
+            return Err(CONFLICT.into());
+        }
+        next.pending = None;
+        write_state(&path, &next)?;
+    }
+    Ok(())
+}
+
 pub fn verify(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<(), String> {
     if proxy.dotenv_overrides()?.is_empty()
         && !(matches!(proxy, CodexLaunchProxy::ClientDefaults)

@@ -78,6 +78,24 @@ fn ensure_codex_instance_start_not_cancelled(instance_id: &str) -> Result<(), St
     }
 }
 
+fn ensure_codex_instance_start_not_cancelled_or_revert_env(
+    instance_id: &str,
+    dotenv_home: &std::path::Path,
+) -> Result<(), String> {
+    match ensure_codex_instance_start_not_cancelled(instance_id) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            // The launch was abandoned after the managed proxy block was
+            // projected into CODEX_HOME/.env: roll it back so the client does
+            // not keep routing to an endpoint that will never listen.
+            if error == "CODEX_START_CANCELLED" {
+                let _ = modules::codex_proxy_dotenv::revert(dotenv_home);
+            }
+            Err(error)
+        }
+    }
+}
+
 fn should_skip_launch_step(skip_failed_step: Option<&str>, step: &str) -> bool {
     skip_failed_step.is_some_and(|value| value == step || value == "all")
 }
@@ -2658,7 +2676,7 @@ async fn codex_start_instance_internal(
             serde_json::json!({ "launchMode": "app" }),
         );
         let launch_started = Instant::now();
-        ensure_codex_instance_start_not_cancelled(&instance_id)?;
+        ensure_codex_instance_start_not_cancelled_or_revert_env(&instance_id, &default_dir)?;
         modules::codex_app_injection::start_for_launched_profile(
             app.clone(),
             DEFAULT_INSTANCE_ID.to_string(),
@@ -2684,6 +2702,7 @@ async fn codex_start_instance_internal(
         modules::codex_proxy_launch_guard::verify_or_stop(&default_dir, default_bind_account_id.as_deref().unwrap_or("__client__"), pid, &verify_proxy)?;
         if codex_instance_start_cancelled(&instance_id) {
             let _ = modules::process::close_pid(pid, 5);
+            let _ = modules::codex_proxy_dotenv::revert(&default_dir);
             return Err("CODEX_START_CANCELLED".to_string());
         }
         modules::logger::log_info(&format!(
@@ -2984,7 +3003,7 @@ async fn codex_start_instance_internal(
         serde_json::json!({ "launchMode": "app" }),
     );
     let launch_started = Instant::now();
-    ensure_codex_instance_start_not_cancelled(&instance_id)?;
+    ensure_codex_instance_start_not_cancelled_or_revert_env(&instance_id, instance_dir)?;
     modules::codex_app_injection::start_for_launched_profile(
         app.clone(),
         instance.id.clone(),
@@ -3008,6 +3027,7 @@ async fn codex_start_instance_internal(
     modules::codex_proxy_launch_guard::verify_or_stop(instance_dir, instance.bind_account_id.as_deref().unwrap_or("__client__"), pid, &verify_proxy)?;
     if codex_instance_start_cancelled(&instance_id) {
         let _ = modules::process::close_pid(pid, 5);
+        let _ = modules::codex_proxy_dotenv::revert(instance_dir);
         return Err("CODEX_START_CANCELLED".to_string());
     }
     modules::logger::log_info(&format!(
