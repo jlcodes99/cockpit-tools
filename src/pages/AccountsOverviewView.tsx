@@ -267,12 +267,13 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
         />
 
         {/* 工具栏 */}
-        <div className="toolbar">
+        <div className="toolbar antigravity-account-toolbar">
           <div className="toolbar-left">
             <div className="search-box">
               <Search size={16} className="search-icon" />
               <input
                 type="text"
+                aria-label={t('accounts.search')}
                 placeholder={t('accounts.search')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -283,6 +284,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
               <button
                 className={`view-btn ${viewMode === 'compact' ? 'active' : ''}`}
                 onClick={() => handleViewModeChange('compact')}
+                aria-pressed={viewMode === 'compact'}
                 title={t('accounts.view.compact')}
               >
                 <Rows3 size={16} />
@@ -290,6 +292,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
               <button
                 className={`view-btn ${viewMode === 'list' ? 'active' : ''}`}
                 onClick={() => handleViewModeChange('list')}
+                aria-pressed={viewMode === 'list'}
                 title={t('accounts.view.list')}
               >
                 <List size={16} />
@@ -297,6 +300,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
               <button
                 className={`view-btn ${viewMode === 'grid' ? 'active' : ''}`}
                 onClick={() => handleViewModeChange('grid')}
+                aria-pressed={viewMode === 'grid'}
                 title={t('accounts.view.grid')}
               >
                 <LayoutGrid size={16} />
@@ -324,82 +328,83 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
               groupByTag={groupByTag}
               onToggleGroupByTag={setGroupByTag}
             />
-            {/* 排序下拉菜单 */}
-            <SingleSelectFilterDropdown
-              value={sortBy}
-              options={[
-                {
-                  value: 'overall',
-                  label: t('accounts.sort.overall', '按综合配额'),
-                },
-                {
-                  value: 'created_at',
-                  label: t('accounts.sort.createdAt', '按创建时间'),
-                },
-                {
-                  value: 'last_switched_at',
-                  label: t('accounts.lastSwitchTime'),
-                },
-                ...displayGroups.map((group) => ({
-                  value: group.id,
-                  label: t('accounts.sort.byGroup', {
-                    group: group.name,
-                    defaultValue: `按 ${group.name} 配额`,
-                  }),
-                })),
-                ...displayGroups.map((group) => ({
-                  value: `${ANTIGRAVITY_RESET_SORT_PREFIX}${group.id}`,
-                  label: t('accounts.sort.byGroupReset', {
-                    group: group.name,
-                    defaultValue: `按 ${group.name} 重置时间`,
-                  }),
-                })),
-                {
-                  value: 'custom',
-                  label: t('common.shared.sort.custom'),
-                },
-              ]}
-              ariaLabel={t('accounts.sortLabel', '排序')}
-              icon={<ArrowDownWideNarrow size={14} />}
-              onChange={handleSortByChange}
-            />
+            <div className="antigravity-account-sort">
+              {/* 排序下拉菜单 */}
+              <SingleSelectFilterDropdown
+                value={sortBy}
+                options={[
+                  {
+                    value: 'overall',
+                    label: t('accounts.sort.overall', '按综合配额'),
+                  },
+                  {
+                    value: 'created_at',
+                    label: t('accounts.sort.createdAt', '按创建时间'),
+                  },
+                  {
+                    value: 'last_switched_at',
+                    label: t('accounts.lastSwitchTime'),
+                  },
+                  ...displayGroups.map((group) => ({
+                    value: group.id,
+                    label: t('accounts.sort.byGroup', {
+                      group: group.name,
+                      defaultValue: `按 ${group.name} 配额`,
+                    }),
+                  })),
+                  ...displayGroups.map((group) => ({
+                    value: `${ANTIGRAVITY_RESET_SORT_PREFIX}${group.id}`,
+                    label: t('accounts.sort.byGroupReset', {
+                      group: group.name,
+                      defaultValue: `按 ${group.name} 重置时间`,
+                    }),
+                  })),
+                  {
+                    value: 'custom',
+                    label: t('common.shared.sort.custom'),
+                  },
+                ]}
+                ariaLabel={t('accounts.sortLabel', '排序')}
+                icon={<ArrowDownWideNarrow size={14} />}
+                onChange={handleSortByChange}
+              />
 
-            {/* 排序方向切换按钮 / 自定义排序配置按钮 */}
-            {!isCustomSortActive ? (
-              <button
-                className="sort-direction-btn"
-                onClick={() =>
-                  setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))
-                }
-                title={
-                  sortDirection === 'desc'
-                    ? t('accounts.sort.descTooltip', '当前：降序，点击切换为升序')
-                    : t('accounts.sort.ascTooltip', '当前：升序，点击切换为降序')
-                }
-                aria-label={t('accounts.sort.toggleDirection', '切换排序方向')}
-              >
-                {sortDirection === 'desc' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-              </button>
-            ) : (
-              <button
-                className="sort-direction-btn"
-                onClick={() => setShowCustomSortModal(true)}
-                title={t('common.shared.sort.customSettingsTooltip')}
-                aria-label={t('common.shared.sort.customSettingsTooltip')}
-              >
-                <Wrench size={14} />
-              </button>
-            )}
+              {/* 排序方向切换按钮 / 自定义排序配置按钮 */}
+              {!isCustomSortActive ? (
+                <button
+                  className="sort-direction-btn"
+                  onClick={() =>
+                    setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+                  }
+                  title={
+                    sortDirection === 'desc'
+                      ? t('accounts.sort.descTooltip', '当前：降序，点击切换为升序')
+                      : t('accounts.sort.ascTooltip', '当前：升序，点击切换为降序')
+                  }
+                  aria-label={t('accounts.sort.toggleDirection', '切换排序方向')}
+                >
+                  {sortDirection === 'desc' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+                </button>
+              ) : (
+                <button
+                  className="sort-direction-btn"
+                  onClick={() => setShowCustomSortModal(true)}
+                  title={t('common.shared.sort.customSettingsTooltip')}
+                  aria-label={t('common.shared.sort.customSettingsTooltip')}
+                >
+                  <Wrench size={14} />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="toolbar-right">
             <button
-              className="btn btn-primary icon-only"
+              className="btn btn-primary"
               onClick={() => openAddModal('oauth')}
-              title={t('accounts.addAccount')}
-              aria-label={t('accounts.addAccount')}
             >
               <Plus size={14} />
+              <span>{t('accounts.addAccount')}</span>
             </button>
             <button
               className="btn btn-secondary icon-only"
@@ -582,7 +587,19 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
           <div className="empty-state">
             <h3>{t('accounts.noMatch.title')}</h3>
             <p>{t('accounts.noMatch.desc')}</p>
-            {recycleBinButton}
+            {(searchQuery || filterTypes.length > 0 || tagFilter.length > 0) && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setSearchQuery('');
+                  clearFilterTypes();
+                  clearTagFilter();
+                }}
+              >
+                {t('accounts.clearFilter')}
+              </button>
+            )}
           </div>
         ) : viewMode === 'grid' ? (
           renderGridView()

@@ -119,6 +119,22 @@
   flex-shrink: 0;
 }
 
+.antigravity-account-sort {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .antigravity-account-toolbar .toolbar-left {
+    gap: 8px;
+  }
+
+  .accounts-page .antigravity-account-toolbar .search-box {
+    width: 8rem;
+  }
+}
+
 .accounts-page .search-box input {
   background: var(--bg-tertiary);
   border: 1px solid var(--border);

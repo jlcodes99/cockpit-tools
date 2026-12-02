@@ -1,21 +1,47 @@
 .antigravity-common-settings {
+  color: var(--text-secondary);
+}
+
+.antigravity-common-settings summary {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
-  margin-block-end: 12px;
-  padding: 11px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-sm);
+  gap: 6px;
+  width: fit-content;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.antigravity-common-settings summary::-webkit-details-marker {
+  display: none;
+}
+
+.antigravity-common-settings summary:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.antigravity-common-settings summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.antigravity-common-settings details[open] .antigravity-common-settings-chevron {
+  transform: rotate(180deg);
 }
 
 .antigravity-common-settings-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  flex: 1 1 100%;
+  margin-top: 6px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
   min-width: 0;
   gap: 12px 14px;
 }

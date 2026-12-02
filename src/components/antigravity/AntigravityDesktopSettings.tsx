@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
 import { SingleSelectDropdown } from '../SingleSelectDropdown';
@@ -167,14 +168,21 @@ export function AntigravityCommonSettings() {
 
   return (
     <section className="antigravity-common-settings" aria-label={t('common.commonSettings')}>
-      <div className="antigravity-common-settings-controls">
-        <AntigravityDesktopSettingsFields
-          settings={settings ?? readAntigravityDesktopSettings()}
-          variant="overview"
-          disabled={!settings || saving}
-          onChange={updates => void save(updates)}
-        />
-      </div>
+      <details>
+        <summary>
+          <SlidersHorizontal size={14} />
+          {t('common.commonSettings')}
+          <ChevronDown size={14} className="antigravity-common-settings-chevron" />
+        </summary>
+        <div className="antigravity-common-settings-controls">
+          <AntigravityDesktopSettingsFields
+            settings={settings ?? readAntigravityDesktopSettings()}
+            variant="overview"
+            disabled={!settings || saving}
+            onChange={updates => void save(updates)}
+          />
+        </div>
+      </details>
       {error && <div className="antigravity-common-settings-error" role="alert">{error}</div>}
       {!settings && !error && <span className="antigravity-common-settings-hint" role="status">{t('common.loading')}</span>}
     </section>

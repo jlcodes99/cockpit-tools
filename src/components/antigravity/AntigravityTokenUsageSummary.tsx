@@ -1,18 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BarChart3, RefreshCw } from 'lucide-react';
+import { BarChart3, ChevronRight, RefreshCw } from 'lucide-react';
 import {
-  getSavedAntigravityUsageRange,
   hasRecentAntigravityTokenSync,
   peekCachedAntigravitySummaryByPreset,
   queryAntigravityTokenUsage,
   syncAntigravityTokenUsage,
   useAntigravityUsageRange,
 } from '../../services/antigravityTokenUsageService';
-import type {
-  AntigravityUsageRangePreset,
-  DashboardBundleResponse,
-} from '../../types/antigravityTokenUsage';
+import type { AntigravityUsageRangePreset } from '../../types/antigravityTokenUsage';
 import {
   SESSION_USAGE_SUMMARY_PENDING,
   formatSessionUsageCount,
@@ -35,83 +31,47 @@ export function AntigravityTokenUsageSummary({
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language || 'en';
   const [range, setRange] = useAntigravityUsageRange();
-  const [bundle, setBundle] = useState<DashboardBundleResponse | null>(() =>
-    peekCachedAntigravitySummaryByPreset(getSavedAntigravityUsageRange()),
-  );
+  const [snapshot, setSnapshot] = useState(() => ({
+    range,
+    bundle: peekCachedAntigravitySummaryByPreset(range),
+  }));
   const [syncing, setSyncing] = useState(false);
-  const [initialLoaded, setInitialLoaded] = useState<boolean>(
-    () => peekCachedAntigravitySummaryByPreset(getSavedAntigravityUsageRange()) !== null,
-  );
-  const reqSeqRef = useRef(0);
-  const didMountCheckRef = useRef(false);
+  const [error, setError] = useState('');
+  const requestId = useRef(0);
+  const firstLoad = useRef(true);
 
-  const loadForRange = useCallback(
-    async (targetRange: AntigravityUsageRangePreset, forceSync: boolean) => {
-      const seq = ++reqSeqRef.current;
-      const memHit = peekCachedAntigravitySummaryByPreset(targetRange);
-      if (memHit) {
-        setBundle(memHit);
-        setInitialLoaded(true);
+  const load = useCallback(async (refresh: boolean) => {
+    const id = ++requestId.current;
+    const query = { preset: range, pageSize: 1 };
+    setSyncing(refresh);
+    setError('');
+    try {
+      const result = refresh
+        ? await syncAntigravityTokenUsage(false, query)
+        : await queryAntigravityTokenUsage(query);
+      if (id === requestId.current) setSnapshot({ range, bundle: result });
+    } catch (cause) {
+      if (id === requestId.current) {
+        setError(t(refresh ? 'antigravityTokenUsage.errors.syncFailed' : 'antigravityTokenUsage.errors.loadFailed', {
+          error: String(cause),
+        }));
       }
-
-      if (forceSync) {
-        setSyncing(true);
-        try {
-          const synced = await syncAntigravityTokenUsage(false, {
-            preset: targetRange,
-            pageSize: 1,
-          });
-          if (seq === reqSeqRef.current) {
-            setBundle(synced);
-            setInitialLoaded(true);
-          }
-        } catch {
-          if (seq === reqSeqRef.current) {
-            setInitialLoaded(true);
-          }
-        } finally {
-          if (seq === reqSeqRef.current) {
-            setSyncing(false);
-          }
-        }
-        return;
-      }
-
-      try {
-        const fastResult = await queryAntigravityTokenUsage({
-          preset: targetRange,
-          pageSize: 1,
-        });
-        if (seq === reqSeqRef.current) {
-          setBundle(fastResult);
-          setInitialLoaded(true);
-        }
-      } catch {
-        if (seq === reqSeqRef.current) {
-          setInitialLoaded(true);
-        }
-      }
-    },
-    [],
-  );
+    } finally {
+      if (id === requestId.current) setSyncing(false);
+    }
+    return id;
+  }, [range, t]);
 
   useEffect(() => {
-    const isInitial = !didMountCheckRef.current;
-    didMountCheckRef.current = true;
-    const needsFreshSync = isInitial && !hasRecentAntigravityTokenSync(4_000);
-    if (needsFreshSync) {
-      // Render cached backend snapshot first (near-instant when warm), then refresh incrementally if stale.
-      void (async () => {
-        await loadForRange(range, false);
-        if (!hasRecentAntigravityTokenSync(4_000)) {
-          await loadForRange(range, true);
-        }
-      })();
-    } else {
-      void loadForRange(range, false);
-    }
-  }, [loadForRange, range]);
+    void load(false).then((id) => {
+      if (id !== requestId.current || !firstLoad.current) return;
+      firstLoad.current = false;
+      if (!hasRecentAntigravityTokenSync(4_000)) void load(true);
+    });
+    return () => { requestId.current++; };
+  }, [load]);
 
+  const bundle = snapshot.range === range ? snapshot.bundle : peekCachedAntigravitySummaryByPreset(range);
   const kpi = bundle?.summary.kpi;
   const exact = kpi?.exact;
   const cacheTotal =
@@ -121,6 +81,16 @@ export function AntigravityTokenUsageSummary({
   const metrics = useMemo(
     () => [
       {
+        key: 'total',
+        label: t('antigravityTokenUsage.summary.total', 'Total'),
+        value: ready
+          ? formatSessionUsageTokensShort(exact?.totalTokens ?? 0, lang, 2)
+          : SESSION_USAGE_SUMMARY_PENDING,
+        exactTitle: ready
+          ? formatSessionUsageCount(exact?.totalTokens ?? 0)
+          : undefined,
+      },
+      {
         key: 'input',
         label: t('antigravityTokenUsage.summary.input', 'Input'),
         value: ready
@@ -129,7 +99,6 @@ export function AntigravityTokenUsageSummary({
         exactTitle: ready
           ? formatSessionUsageCount(exact?.inputTokens ?? 0)
           : undefined,
-        className: '',
       },
       {
         key: 'thinking',
@@ -140,7 +109,6 @@ export function AntigravityTokenUsageSummary({
         exactTitle: ready
           ? formatSessionUsageCount(exact?.thinkingTokens ?? 0)
           : undefined,
-        className: 'is-thinking',
       },
       {
         key: 'output',
@@ -151,7 +119,6 @@ export function AntigravityTokenUsageSummary({
         exactTitle: ready
           ? formatSessionUsageCount(exact?.outputTokens ?? 0)
           : undefined,
-        className: '',
       },
       {
         key: 'cache',
@@ -160,18 +127,6 @@ export function AntigravityTokenUsageSummary({
           ? formatSessionUsageTokensShort(cacheTotal, lang)
           : SESSION_USAGE_SUMMARY_PENDING,
         exactTitle: ready ? formatSessionUsageCount(cacheTotal) : undefined,
-        className: '',
-      },
-      {
-        key: 'total',
-        label: t('antigravityTokenUsage.summary.total', 'Total'),
-        value: ready
-          ? formatSessionUsageTokensShort(exact?.totalTokens ?? 0, lang, 2)
-          : SESSION_USAGE_SUMMARY_PENDING,
-        exactTitle: ready
-          ? formatSessionUsageCount(exact?.totalTokens ?? 0)
-          : undefined,
-        className: 'is-total',
       },
       {
         key: 'turns',
@@ -182,7 +137,6 @@ export function AntigravityTokenUsageSummary({
         exactTitle: ready
           ? `${formatSessionUsageCount(kpi?.totalConversations ?? 0)} ${t('antigravityTokenUsage.summary.sessionsUnit', 'sessions')}`
           : undefined,
-        className: '',
       },
     ],
     [
@@ -197,12 +151,13 @@ export function AntigravityTokenUsageSummary({
   );
 
   return (
-    <div className="ag-token-summary">
-      <div className="ag-token-summary__leading">
-        <span className="ag-token-summary__badge">
-          <BarChart3 size={14} />
-          {t('antigravityTokenUsage.summary.badge', 'Local Tokens')}
-        </span>
+    <section className="ag-token-summary" aria-label={t('antigravityTokenUsage.tab')}>
+      <div className="ag-token-summary__header">
+        <button type="button" className="ag-token-summary__detail" onClick={onOpenDetail}>
+          <BarChart3 size={16} />
+          {t('antigravityTokenUsage.tab')}
+          <ChevronRight size={14} />
+        </button>
         <div
           className="ag-token-summary__ranges"
           role="group"
@@ -212,58 +167,41 @@ export function AntigravityTokenUsageSummary({
             <button
               key={preset}
               type="button"
-              className={`ag-token-summary__range-btn${range === preset ? ' is-active' : ''}`}
+              className="ag-token-summary__range-btn"
+              aria-pressed={range === preset}
               onClick={() => setRange(preset)}
             >
               {t(`antigravityTokenUsage.range.${preset}`, preset)}
             </button>
           ))}
         </div>
-        {!initialLoaded || syncing ? (
-          <span
-            className="ag-token-summary__status is-scanning"
-            role="status"
-          >
-            {!initialLoaded
-              ? t('antigravityTokenUsage.summary.scanning', 'Scanning…')
-              : t('antigravityTokenUsage.summary.updating', 'Updating…')}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="ag-token-summary__metrics">
-        {metrics.map((metric) => (
-          <span
-            key={metric.key}
-            className={`ag-token-summary__metric ${metric.className}`.trim()}
-            title={metric.exactTitle}
-          >
-            <em>{metric.label}</em>
-            <strong className={ready ? undefined : 'is-pending'}>
-              {metric.value}
-            </strong>
-          </span>
-        ))}
-      </div>
-
-      <div className="ag-token-summary__actions">
         <button
           type="button"
           className="ag-token-summary__icon-btn"
+          aria-label={t('antigravityTokenUsage.actions.refresh', 'Refresh')}
           title={t('antigravityTokenUsage.actions.refresh', 'Refresh')}
-          onClick={() => void loadForRange(range, true)}
+          onClick={() => void load(true)}
           disabled={syncing}
         >
-          <RefreshCw size={13} className={syncing ? 'spin' : undefined} />
+          <RefreshCw size={14} className={syncing ? 'spin' : undefined} />
         </button>
-        <button
-          type="button"
-          className="ag-token-summary__detail"
-          onClick={onOpenDetail}
-        >
-          {t('antigravityTokenUsage.summary.detail', 'Details')}
-        </button>
+        {(!ready || syncing) && !error && (
+          <span className="ag-token-summary__status" role="status">
+            {ready
+              ? t('antigravityTokenUsage.summary.updating', 'Updating…')
+              : t('antigravityTokenUsage.summary.scanning', 'Scanning…')}
+          </span>
+        )}
       </div>
-    </div>
+      <dl className="ag-token-summary__metrics">
+        {metrics.map((metric) => (
+          <div key={metric.key} title={metric.exactTitle}>
+            <dt>{metric.label}</dt>
+            <dd>{metric.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {error && <div className="ag-token-summary__error" role="status">{error}</div>}
+    </section>
   );
 }
