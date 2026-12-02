@@ -7,7 +7,10 @@ pub(crate) mod checkpoint_store;
 
 // Checkpoints keep reusable settings, but a prior turn's forced tool choice
 // must not force another call when the current request leaves the choice open.
-pub(super) fn inherited_parameter(key: &str, mut value: Value) -> Value {
+pub(in crate::modules::codex_native_api) fn inherited_parameter(
+    key: &str,
+    mut value: Value,
+) -> Value {
     if key != "tool_choice" {
         return value;
     }
@@ -21,6 +24,26 @@ pub(super) fn inherited_parameter(key: &str, mut value: Value) -> Value {
         return Value::String("auto".into());
     }
     value
+}
+
+pub(in crate::modules::codex_native_api) fn checkpoint_parameters(
+    body: &Value,
+) -> serde_json::Map<String, Value> {
+    [
+        "instructions",
+        "tools",
+        "tool_choice",
+        "parallel_tool_calls",
+        "text",
+        "reasoning",
+    ]
+    .into_iter()
+    .filter_map(|key| {
+        body.get(key)
+            .filter(|value| !value.is_null())
+            .map(|value| (key.to_owned(), value.clone()))
+    })
+    .collect()
 }
 
 const MAX_CHECKPOINT_BYTES: usize = 8 * 1024 * 1024;
@@ -1077,23 +1100,7 @@ impl IdentityStore {
         // validating a complete request that can already be sent upstream.
         context.rebuild_enabled = true;
         context.rebuild_input = Some(transcript.clone());
-        context.rebuild_parameters = Some(Value::Object(
-            [
-                "instructions",
-                "tools",
-                "tool_choice",
-                "parallel_tool_calls",
-                "text",
-                "reasoning",
-            ]
-            .into_iter()
-            .filter_map(|key| {
-                body.get(key)
-                    .filter(|value| !value.is_null())
-                    .map(|value| (key.to_owned(), value.clone()))
-            })
-            .collect(),
-        ));
+        context.rebuild_parameters = Some(Value::Object(checkpoint_parameters(body)));
         let connection = self.checkpoint_reader()?;
         let base_revision = active(
             &connection,

@@ -1196,15 +1196,38 @@ async fn run(
                                                 continuation::recover(&state, &mut prepared, &mut tracker, &event, turn_deadline, "reused_socket", full_replay_parent.as_deref())).await?
                                         }
                                     } else {
+                                        // Large histories may have no durable checkpoint. Only a
+                                        // confirmed pre-execution quota rejection may use this
+                                        // socket's complete, owner-checked transcript to fail over.
+                                        let check_socket_history = !upstream_http
+                                            && active && reused_turn && steering.ready()
+                                            && interrupt_pending.is_none()
+                                            && error.status == 429
+                                            && error.response_error.as_ref().and_then(super::quota_exhaustion::code).is_some()
+                                            && policy.account_switch_rebuild
+                                            && !prepared.transport_pinned
+                                            && !prepared.continuation_recovered
+                                            && prepared.request.target_account_id.is_none()
+                                            && prepared.request.capability_fallback_from.is_none()
+                                            && prepared.rebuild_plan.is_none();
                                         let recovery = Box::pin(async {
                                             if upstream_http {
                                                 super::retry::recover_before_output(&state, &mut prepared, &mut tracker, &event, error.status, wait, &policy, turn_deadline).await
                                             } else {
+                                                if check_socket_history {
+                                                    if let Some(body) = history.completed_quota_replay(&prepared)? {
+                                                        match mapping::websocket_checkpoint_plan(&state, &prepared, body).await {
+                                                            Ok(plan) => prepared.rebuild_plan = plan,
+                                                            Err(error) if state.stop.stopped() || tokio::time::Instant::now() >= turn_deadline => return Err(error),
+                                                            Err(_) => {}
+                                                        }
+                                                    }
+                                                }
                                                 retry_opening_failure(&state, &mut prepared, &mut tracker, &policy, turn_deadline,
                                                     &mut opening_retries, &error, OpeningFailure::Status, wait).await
                                             }
                                         });
-                                        if policy.continuous_overload_retry && super::overload::event(&event) {
+                                        if check_socket_history || (policy.continuous_overload_retry && super::overload::event(&event)) {
                                             while_split_connected(&state, &mut client_sink, &mut client_stream, &mut pending_messages, &mut heartbeat,
                                                 turn_deadline, response_id.as_deref(), recovery).await?
                                         } else {

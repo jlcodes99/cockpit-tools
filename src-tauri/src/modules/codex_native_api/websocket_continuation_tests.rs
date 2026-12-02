@@ -104,9 +104,10 @@ pub(super) async fn serve(
     }
 }
 
-async fn connect(
-    fixture: &Fixture,
-) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+type ClientSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect(fixture: &Fixture) -> ClientSocket {
     let mut request = format!("ws://{}/v1/responses", fixture.handle.addr)
         .into_client_request()
         .unwrap();
@@ -116,14 +117,14 @@ async fn connect(
     tokio_tungstenite::connect_async(request).await.unwrap().0
 }
 
-async fn terminal(
-    socket: &mut tokio_tungstenite::WebSocketStream<
-        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-    >,
-) -> Vec<Value> {
+async fn terminal(socket: &mut ClientSocket) -> Vec<Value> {
+    terminal_with_timeout(socket, Duration::from_secs(3)).await
+}
+
+async fn terminal_with_timeout(socket: &mut ClientSocket, timeout: Duration) -> Vec<Value> {
     let mut events = Vec::new();
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(3), socket.next())
+        let frame = tokio::time::timeout(timeout, socket.next())
             .await
             .unwrap()
             .unwrap()
@@ -219,6 +220,100 @@ async fn invalid_continuation_recovers_complete_history_on_new_and_reused_socket
             fixture.finish().await;
         }
     }
+}
+
+#[tokio::test]
+async fn websocket_quota_failover_uses_large_connection_checkpoint() {
+    use base64::Engine;
+    use rand::{RngCore, SeedableRng};
+
+    let error = json!({
+        "type": "error",
+        "status": 429,
+        "error": {
+            "type": "usage_limit_reached",
+            "message": "The usage limit has been reached",
+            "resets_in_seconds": 60
+        }
+    });
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error,
+            delayed: false,
+            business: None,
+            always: false,
+        },
+        ExecutionPolicy {
+            credential_retries: 0,
+            total_timeout: Duration::from_secs(15),
+            ..policy()
+        },
+        false,
+    )
+    .await;
+    let mut socket = connect(&fixture).await;
+    let mut initial = root();
+    // Keep the fixture above the durable checkpoint limit even after compression.
+    let mut bytes = vec![0; 9 * 1024 * 1024];
+    rand::rngs::StdRng::seed_from_u64(42).fill_bytes(&mut bytes);
+    initial["input"][0]["content"] = json!(base64::engine::general_purpose::STANDARD.encode(bytes));
+    socket
+        .send(ClientMessage::Text(initial.to_string().into()))
+        .await
+        .unwrap();
+    let timeout = Duration::from_secs(15);
+    let events = terminal_with_timeout(&mut socket, timeout).await;
+    assert_eq!(events.last().unwrap()["response"]["id"], "completed");
+    {
+        let db = rusqlite::Connection::open(fixture.path.join("identity.sqlite")).unwrap();
+        let durable: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM native_rebuild_checkpoints_v1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            durable, 0,
+            "fixture must exercise the connection-local checkpoint"
+        );
+    }
+    socket
+        .send(ClientMessage::Text(next().to_string().into()))
+        .await
+        .unwrap();
+    let events = terminal_with_timeout(&mut socket, timeout).await;
+    assert_eq!(
+        events.last().unwrap()["response"]["id"],
+        "completed-b",
+        "{events:?}"
+    );
+    assert_eq!(fixture.first.requests.lock().unwrap().len(), 2);
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.second.handshakes.lock().unwrap().len(), 1);
+    {
+        let a = fixture.first.requests.lock().unwrap();
+        let b = fixture.second.requests.lock().unwrap();
+        assert_eq!(a[1].1["previous_response_id"], "completed");
+        assert!(b[0].1.get("previous_response_id").is_none());
+        assert_eq!(b[0].1["input"].as_array().unwrap().len(), 3);
+        assert!(
+            b[0].1["input"][0]["content"] == initial["input"][0]["content"],
+            "the full original input must reach the replacement"
+        );
+        assert_eq!(b[0].1["input"][1]["role"], "assistant");
+        assert_eq!(b[0].1["input"][2]["content"], "next turn");
+        assert_eq!(b[0].1["instructions"], initial["instructions"]);
+        assert_eq!(b[0].1["tools"], initial["tools"]);
+        assert_ne!(a[0].0["session-id"], b[0].0["session-id"]);
+        assert_ne!(a[0].0["thread-id"], b[0].0["thread-id"]);
+    }
+    assert_eq!(
+        *fixture.host.failures.lock().unwrap(),
+        vec![("a".into(), 429, Some(Duration::from_secs(60)))]
+    );
+    let _ = socket.close(None).await;
+    fixture.finish().await;
 }
 
 #[tokio::test]
