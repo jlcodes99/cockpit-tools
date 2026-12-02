@@ -5,6 +5,7 @@ import { useAccountsOverviewFilterState } from "../hooks/useAccountsOverviewFilt
 import { useAccountFormLoad } from "../hooks/useAccountFormLoad";
 import { loadSavedMfaRecords, subscribeMfaVault, upsertSavedMfaRecord } from "../services/mfaRecoveryService";
 import { CODEX_RESET_CREDIT_DETAILS_REQUEST, getPendingCodexResetCreditDetails, clearPendingCodexResetCreditDetails } from '../utils/codexResetCreditNavigation';
+import { sortResetCreditsForDisplay } from '../utils/codexResetCreditExpiry';
 import { prepareCodexServiceJoins } from "../utils/codexServiceJoin";
 import { chatGptPlanErrorKey, listChatGptPlanAccounts } from "../services/chatgptPlanService";
 import { implicitCodexServiceAccountIds } from "../utils/chatgptPlanOverview";
@@ -1970,7 +1971,14 @@ export function useCodexAccountsBaseController() {
       (resetCreditConfirmAccount
         ? getResetCreditsAvailable(resetCreditConfirmAccount)
         : null);
-    const resetCreditConfirmCredits = resetCreditConfirmSnapshot?.credits ?? [];
+    const resetCreditConfirmCredits = useMemo(
+      () =>
+        sortResetCreditsForDisplay(
+          resetCreditConfirmSnapshot?.credits ?? [],
+          Math.floor(Date.now() / 1000),
+        ),
+      [resetCreditConfirmSnapshot],
+    );
     const resetCreditConfirmNextExpiresAt =
       resetCreditConfirmSnapshot?.next_expires_at ?? null;
     const isResetCreditConfirmSubmitting = resetCreditConfirmAccount

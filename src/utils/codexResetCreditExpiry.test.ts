@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getResetCreditExpiry, RESET_CREDIT_URGENT_SECONDS } from './codexResetCreditExpiry.ts';
+import {
+  getResetCreditExpiry,
+  RESET_CREDIT_URGENT_SECONDS,
+  sortResetCreditsForDisplay,
+} from './codexResetCreditExpiry.ts';
 
 const now = 1_800_000_000;
 test('strictly less than twelve hours triggers urgency', () => {
@@ -28,4 +32,21 @@ test('expired summary is explicitly expired, never an urgent available credit', 
   const result = getResetCreditExpiry({ credits: [], next_expires_at: now }, now);
   assert.equal(result?.expired, true);
   assert.equal(result?.urgent, false);
+});
+test('sortResetCreditsForDisplay orders available credits by earliest expiry ahead of non-expiring and used cards', () => {
+  const sorted = sortResetCreditsForDisplay(
+    [
+      { id: 'redeemed-1', status: 'redeemed', granted_at: now - 500, expires_at: now + 10 },
+      { id: 'late', status: 'available', granted_at: now - 400, expires_at: now + 300 },
+      { id: 'never', status: 'available', granted_at: now - 300 },
+      { id: 'tie-b', status: 'available', granted_at: now - 200, expires_at: now + 100 },
+      { id: 'expired-avail', status: 'available', granted_at: now - 150, expires_at: now },
+      { id: 'tie-a', status: 'available', granted_at: now - 50, expires_at: now + 100 },
+    ],
+    now,
+  );
+  assert.deepEqual(
+    sorted.map(credit => credit.id),
+    ['tie-a', 'tie-b', 'late', 'never', 'redeemed-1', 'expired-avail'],
+  );
 });

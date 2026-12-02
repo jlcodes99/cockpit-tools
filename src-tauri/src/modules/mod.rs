@@ -101,6 +101,8 @@ pub(crate) mod codex_model_catalog;
 mod codex_model_prices;
 pub mod codex_quota;
 pub(crate) mod codex_reset_automation;
+#[path = "../../../crates/cockpit-core/src/modules/codex_reset_credit_policy.rs"]
+pub(crate) mod codex_reset_credit_policy;
 pub(crate) mod codex_provider_pool_quota;
 pub(crate) mod codex_quota_recovery;
 pub(crate) mod codex_quota_sync;

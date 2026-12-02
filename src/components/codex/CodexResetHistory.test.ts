@@ -121,6 +121,14 @@ test('CodexResetHistory renders historical automatic records read-only alongside
         reason: 'manual',
         requestId: 'manual-1',
       },
+      {
+        id: 'manual-rejected-1',
+        at: 1_700_002_000_000,
+        kind: 'rejected',
+        reason: 'manual',
+        detail: 'HTTP 409 selected_credit_unavailable',
+        requestId: 'manual-rejected-1',
+      },
     ],
     [
       {
@@ -149,6 +157,7 @@ test('CodexResetHistory renders historical automatic records read-only alongside
 
   assert.match(renderedText, /codex\.resetHistory\.weekly/);
   assert.match(renderedText, /codex\.resetHistory\.manual/);
+  assert.match(renderedText, /codex\.resetHistory\.rejected/);
   assert.match(renderedText, /codex\.resetAutomation\.previewWeekly:\{"percent":10\}/);
   assert.match(renderedText, /codex\.resetHistory\.redeemedCardId · card-1/);
   assert.match(renderedText, /codex\.resetHistory\.before · codex\.quota\.resetCredits:\{"count":1\} · codex\.quota\.weekly 8%/);

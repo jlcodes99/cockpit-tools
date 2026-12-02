@@ -1,7 +1,9 @@
 use crate::models::codex::{CodexAccount, CodexQuota, CodexQuotaErrorInfo, CodexResetCredit};
 #[path = "codex_reset_credit_history.rs"]
 pub mod reset_history;
-use crate::modules::{codex_account, codex_agent_identity, logger};
+use crate::modules::{
+    codex_account, codex_agent_identity, codex_reset_credit_policy as reset_credit_policy, logger,
+};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, REFERER, USER_AGENT};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -223,6 +225,30 @@ pub struct CodexResetCreditsSnapshot {
     pub(crate) available_count: Option<i64>,
     pub(crate) credits: Vec<CodexResetCredit>,
     pub(crate) next_expires_at: Option<i64>,
+    // Never select using the lenient display parser: malformed timestamps and
+    // scalar IDs on available cards must not become spendable non-expiring cards.
+    #[serde(skip)]
+    pub(crate) selection: Result<Vec<reset_credit_policy::ResetCreditCandidate>, ()>,
+}
+
+pub(crate) fn select_reset_credit(
+    snapshot: &CodexResetCreditsSnapshot,
+    now: i64,
+) -> Result<String, String> {
+    use crate::modules::codex_reset_automation::message;
+    let candidates = snapshot
+        .selection
+        .as_ref()
+        .map_err(|_| message("selectionUnavailable"))?;
+    reset_credit_policy::select_earliest(candidates, now)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            message(if snapshot.available_count.is_some_and(|count| count > 0) {
+                "selectionUnavailable"
+            } else {
+                "noCredits"
+            })
+        })
 }
 
 fn normalize_remaining_percentage(window: &WindowInfo) -> Result<i32, String> {
@@ -300,19 +326,7 @@ fn now_timestamp() -> i64 {
 }
 
 fn parse_reset_credit_timestamp_value(value: Option<&serde_json::Value>) -> Option<i64> {
-    match value? {
-        serde_json::Value::Number(number) => {
-            let mut timestamp = number
-                .as_i64()
-                .or_else(|| number.as_u64().and_then(|raw| i64::try_from(raw).ok()))?;
-            if timestamp > 1_000_000_000_000 {
-                timestamp /= 1000;
-            }
-            Some(timestamp)
-        }
-        serde_json::Value::String(text) => parse_subscription_timestamp(text),
-        _ => None,
-    }
+    reset_credit_policy::parse_timestamp_value(value)
 }
 
 fn extract_reset_credit_timestamp(
@@ -443,6 +457,7 @@ fn parse_reset_credits_snapshot(payload: serde_json::Value) -> CodexResetCredits
         available_count,
         credits,
         next_expires_at,
+        selection: reset_credit_policy::parse_candidates(&payload),
     }
 }
 
@@ -1669,7 +1684,31 @@ pub(crate) async fn fetch_reset_credits(account: &CodexAccount) -> Result<CodexR
 pub async fn fetch_account_reset_credits(
     account_id: &str,
 ) -> Result<CodexResetCreditsSnapshot, String> {
+    fetch_account_reset_credits_checked(account_id, None).await
+}
+
+pub(crate) async fn fetch_account_reset_credits_for_identity(
+    account_id: &str,
+    expected_identity: &str,
+) -> Result<CodexResetCreditsSnapshot, String> {
+    fetch_account_reset_credits_checked(account_id, Some(expected_identity)).await
+}
+
+fn check_reset_identity(account: &CodexAccount, expected: Option<&str>) -> Result<(), String> {
+    if expected.is_some_and(|identity| {
+        crate::modules::codex_reset_automation::account_identity(account) != identity
+    }) {
+        return Err(crate::modules::codex_reset_automation::message("conflict"));
+    }
+    Ok(())
+}
+
+async fn fetch_account_reset_credits_checked(
+    account_id: &str,
+    expected_identity: Option<&str>,
+) -> Result<CodexResetCreditsSnapshot, String> {
     let mut account = codex_account::prepare_account_for_injection(account_id).await?;
+    check_reset_identity(&account, expected_identity)?;
     if account.is_api_key_auth() {
         return Err("API Key 账号不支持主动重置额度".to_string());
     }
@@ -1678,6 +1717,7 @@ pub async fn fetch_account_reset_credits(
         && crate::modules::codex_oauth::is_token_expired(&account.tokens.access_token)
     {
         refresh_account_tokens(&mut account, "查询主动重置记录前 Token 已过期").await?;
+        check_reset_identity(&account, expected_identity)?;
         sync_subscription_expiry_from_current_id_token(&mut account);
         codex_account::save_account_preserving_egress_proxy(&account)?;
     }
@@ -1686,6 +1726,7 @@ pub async fn fetch_account_reset_credits(
         Ok(snapshot) => Ok(snapshot),
         Err(error) if !account.is_agent_identity_auth() && is_unauthorized_error(&error) => {
             refresh_account_tokens(&mut account, "主动重置记录接口返回 401").await?;
+            check_reset_identity(&account, expected_identity)?;
             sync_subscription_expiry_from_current_id_token(&mut account);
             codex_account::save_account_preserving_egress_proxy(&account)?;
             fetch_reset_credits(&account).await
@@ -1728,6 +1769,34 @@ pub(crate) struct ResetCreditConsumeResponse {
     pub receipt: Option<ResetCreditReceipt>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ResetCreditConsumeError {
+    /// HTTP 401 Unauthorized: eligible for one token-refresh retry with the exact same pair.
+    Unauthorized(String),
+    /// Ambiguous transport/timeout/5xx/unknown-200/in-progress error: keep pending pair.
+    Ambiguous(String),
+    /// Server definitively rejected the request without redeeming: safe to clear pending.
+    DefinitiveRejection(String),
+}
+
+impl ResetCreditConsumeError {
+    pub(crate) fn as_message(&self) -> &str {
+        match self {
+            Self::Unauthorized(msg) | Self::Ambiguous(msg) | Self::DefinitiveRejection(msg) => msg,
+        }
+    }
+
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            Self::Unauthorized(msg) | Self::Ambiguous(msg) | Self::DefinitiveRejection(msg) => msg,
+        }
+    }
+
+    pub(crate) fn is_definitive_rejection(&self) -> bool {
+        matches!(self, Self::DefinitiveRejection(_))
+    }
+}
+
 fn parse_reset_credit_consume_response(body: &str) -> Result<ResetCreditConsumeResponse, String> {
     let unknown_outcome = || crate::modules::codex_reset_automation::message("unknownOutcome");
     let value: serde_json::Value = serde_json::from_str(body).map_err(|_| unknown_outcome())?;
@@ -1760,11 +1829,16 @@ async fn post_reset_credit_once(
     account: &CodexAccount,
     redeem_request_id: &str,
     expected_identity: &str,
-) -> Result<ResetCreditConsumeResponse, String> {
-    if crate::modules::codex_reset_automation::account_identity(account) != expected_identity {
-        return Err(crate::modules::codex_reset_automation::message("conflict"));
-    }
-    let request_body = json!({ "redeem_request_id": redeem_request_id });
+    credit_id: Option<&str>,
+) -> Result<ResetCreditConsumeResponse, ResetCreditConsumeError> {
+    check_reset_identity(account, Some(expected_identity))
+        .map_err(ResetCreditConsumeError::Ambiguous)?;
+    let request_body = reset_credit_policy::consume_body(redeem_request_id, credit_id)
+        .map_err(|_| {
+            ResetCreditConsumeError::Ambiguous(crate::modules::codex_reset_automation::message(
+                "selectionUnavailable",
+            ))
+        })?;
     let response = send_codex_api_request(
         account,
         Method::POST,
@@ -1772,7 +1846,7 @@ async fn post_reset_credit_once(
         Some(&request_body),
     )
     .await
-    .map_err(|error| format!("请求主动重置失败: {}", error))?;
+    .map_err(|error| ResetCreditConsumeError::Ambiguous(format!("请求主动重置失败: {}", error)))?;
     let status = response.status;
     let headers = response.headers;
     let body = response.body;
@@ -1788,17 +1862,32 @@ async fn post_reset_credit_once(
     ));
 
     if status.is_success() {
-        return parse_reset_credit_consume_response(&body);
+        return parse_reset_credit_consume_response(&body)
+            .map_err(ResetCreditConsumeError::Ambiguous);
     }
 
     let detail_code = extract_detail_code_from_body(&body);
+    let rejection_code = detail_code
+        .clone()
+        .or_else(|| reset_credit_policy::extract_consume_rejection_code(&body));
     let mut error_message = format!("主动重置接口返回错误 {}", status);
     if let Some(code) = detail_code {
         error_message.push_str(&format!(" [error_code:{}]", code));
     }
     error_message.push_str(&format!(" [body_len:{}]", body.len()));
     append_http_error_diagnostics(&mut error_message, &headers, &body);
-    Err(error_message)
+
+    if status == StatusCode::UNAUTHORIZED {
+        Err(ResetCreditConsumeError::Unauthorized(error_message))
+    } else if reset_credit_policy::is_definitive_consume_rejection(
+        status.as_u16(),
+        rejection_code.as_deref(),
+        credit_id.is_some(),
+    ) {
+        Err(ResetCreditConsumeError::DefinitiveRejection(error_message))
+    } else {
+        Err(ResetCreditConsumeError::Ambiguous(error_message))
+    }
 }
 
 fn is_unauthorized_error(message: &str) -> bool {
@@ -1813,10 +1902,23 @@ pub(crate) async fn consume_reset_credit_with_request_id(
     account_id: &str,
     redeem_request_id: &str,
     expected_identity: &str,
-) -> Result<ResetCreditConsumeResponse, String> {
-    let mut account = codex_account::prepare_account_for_injection(account_id).await?;
+    credit_id: Option<&str>,
+) -> Result<ResetCreditConsumeResponse, ResetCreditConsumeError> {
+    // Validate even in explicit mock mode, without weakening the saved shape.
+    reset_credit_policy::consume_body(redeem_request_id, credit_id).map_err(|_| {
+        ResetCreditConsumeError::Ambiguous(crate::modules::codex_reset_automation::message(
+            "selectionUnavailable",
+        ))
+    })?;
+    let mut account = codex_account::prepare_account_for_injection(account_id)
+        .await
+        .map_err(ResetCreditConsumeError::Ambiguous)?;
+    check_reset_identity(&account, Some(expected_identity))
+        .map_err(ResetCreditConsumeError::Ambiguous)?;
     if account.is_api_key_auth() {
-        return Err("API Key 账号不支持主动重置额度".to_string());
+        return Err(ResetCreditConsumeError::Ambiguous(
+            "API Key 账号不支持主动重置额度".to_string(),
+        ));
     }
     if mock_reset_credits_payload().is_some() {
         logger::log_info(&format!(
@@ -1832,18 +1934,28 @@ pub(crate) async fn consume_reset_credit_with_request_id(
     if !account.is_agent_identity_auth()
         && crate::modules::codex_oauth::is_token_expired(&account.tokens.access_token)
     {
-        refresh_account_tokens(&mut account, "主动重置前 Token 已过期").await?;
+        refresh_account_tokens(&mut account, "主动重置前 Token 已过期")
+            .await
+            .map_err(ResetCreditConsumeError::Ambiguous)?;
+        check_reset_identity(&account, Some(expected_identity))
+            .map_err(ResetCreditConsumeError::Ambiguous)?;
         sync_subscription_expiry_from_current_id_token(&mut account);
-        codex_account::save_account_preserving_egress_proxy(&account)?;
+        codex_account::save_account_preserving_egress_proxy(&account)
+            .map_err(ResetCreditConsumeError::Ambiguous)?;
     }
 
-    match post_reset_credit_once(&account, redeem_request_id, expected_identity).await {
+    match post_reset_credit_once(&account, redeem_request_id, expected_identity, credit_id).await {
         Ok(outcome) => Ok(outcome),
-        Err(error) if !account.is_agent_identity_auth() && is_unauthorized_error(&error) => {
-            refresh_account_tokens(&mut account, "主动重置接口返回 401").await?;
+        Err(ResetCreditConsumeError::Unauthorized(_)) if !account.is_agent_identity_auth() => {
+            refresh_account_tokens(&mut account, "主动重置接口返回 401")
+                .await
+                .map_err(ResetCreditConsumeError::Ambiguous)?;
+            check_reset_identity(&account, Some(expected_identity))
+                .map_err(ResetCreditConsumeError::Ambiguous)?;
             sync_subscription_expiry_from_current_id_token(&mut account);
-            codex_account::save_account_preserving_egress_proxy(&account)?;
-            post_reset_credit_once(&account, redeem_request_id, expected_identity).await
+            codex_account::save_account_preserving_egress_proxy(&account)
+                .map_err(ResetCreditConsumeError::Ambiguous)?;
+            post_reset_credit_once(&account, redeem_request_id, expected_identity, credit_id).await
         }
         Err(error) => Err(error),
     }
@@ -2860,6 +2972,43 @@ mod tests {
         assert_eq!(snapshot.available_count, Some(1));
         assert_eq!(snapshot.next_expires_at, Some(future));
         assert_eq!(snapshot.credits[1].status.as_deref(), Some("expired"));
+    }
+
+    #[test]
+    fn select_reset_credit_prefers_earliest_expiring_over_oldest_granted() {
+        let now = 1_800_000_000;
+        let snapshot = parse_reset_credits_snapshot(json!({
+            "available_count": 3,
+            "credits": [
+                {
+                    "id": "old-redeemed",
+                    "status": "redeemed",
+                    "expires_at": ""
+                },
+                {
+                    "id": "granted-earlier-expires-later",
+                    "status": "available",
+                    "granted_at": now - 86_400 * 10,
+                    "expires_at": now + 86_400 * 20
+                },
+                {
+                    "id": "no-expiry",
+                    "status": "available",
+                    "granted_at": now - 86_400 * 30,
+                    "expires_at": null
+                },
+                {
+                    "id": "granted-later-expires-sooner",
+                    "status": "available",
+                    "granted_at": now - 3_600,
+                    "expires_at": now + 86_400 * 2
+                }
+            ]
+        }));
+        assert_eq!(
+            super::select_reset_credit(&snapshot, now).as_deref(),
+            Ok("granted-later-expires-sooner")
+        );
     }
 
     #[test]

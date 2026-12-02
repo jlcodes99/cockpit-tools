@@ -18,6 +18,7 @@ pub mod codex_account;
 pub mod codex_instance;
 pub mod codex_oauth;
 pub mod codex_quota;
+pub(crate) mod codex_reset_credit_policy;
 // pub mod codex_session_manager;
 // pub mod codex_session_visibility;
 // pub mod codex_thread_sync;
