@@ -1175,6 +1175,29 @@ fn value_ref_to_usize(val: ValueRef<'_>) -> usize {
     }
 }
 
+/// True when `conversation_id` has its actual usage detail (`conversations/<id>.db`)
+/// in the companion client data directory (`antigravity` <-> `antigravity-cli`).
+fn is_companion_client_conversation(conversation_id: &str, data_dir: &Path) -> bool {
+    let Some(dir_name) = data_dir.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let companion = if dir_name.eq_ignore_ascii_case("antigravity") {
+        "antigravity-cli"
+    } else if dir_name.eq_ignore_ascii_case("antigravity-cli") {
+        "antigravity"
+    } else {
+        return false;
+    };
+    let Some(parent) = data_dir.parent() else {
+        return false;
+    };
+    parent
+        .join(companion)
+        .join("conversations")
+        .join(format!("{conversation_id}.db"))
+        .is_file()
+}
+
 fn read_conversation_summaries_db(db_path: &Path) -> Result<HashMap<String, SummaryDbRow>, String> {
     let conn = open_sqlite_readonly(db_path).map_err(|e| e.to_string())?;
     let mut out = HashMap::new();
@@ -3523,6 +3546,15 @@ impl AntigravityScanner {
                 .last_modified_time
                 .cmp(&a.summary.last_modified_time)
                 .then_with(|| a.summary.conversation_id.cmp(&b.summary.conversation_id))
+        });
+
+        // Exclude summary-only rows that actually belong to the companion client
+        // (e.g. a desktop session indexed by the CLI's `conversation_summaries.db`):
+        // their usage detail lives in the other data directory, so they would show up
+        // as `Unknown / 0` noise and inflate the session count of this source.
+        conversations.retain(|c| {
+            c.summary.data_source != DataSourceKind::SummaryOnly
+                || !is_companion_client_conversation(&c.summary.conversation_id, &self.data_dir)
         });
 
         let mut index_by_id = HashMap::with_capacity(conversations.len());

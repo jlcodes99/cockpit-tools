@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use super::models::resolve_model_context_limit;
 use super::scanner::{decode_workspace_uris, UNASSIGNED_WORKSPACE_KEY};
 use super::types::{
-    ChildConversationRef, ClientSourceKind, ConversationContextAudit, ConversationKind, ScanResult,
-    ToolCallSummary, TurnUsageRecord,
+    ChildConversationRef, ClientSourceKind, ConversationContextAudit, ConversationKind,
+    DataSourceKind, ScanResult, ToolCallSummary, TurnUsageRecord,
 };
 
 /// Resolves the companion `~/.gemini/antigravity-cli` directory when `data_dir` points
@@ -84,11 +84,36 @@ pub fn merge_cli_scan_into_primary(primary: &mut ScanResult, cli_scan: ScanResul
     }
 
     let mut added_cli = 0usize;
+    let mut adopted_cli_usage = 0usize;
     for mut conv in cli_scan.conversations {
-        if primary
-            .index_by_id
-            .contains_key(&conv.summary.conversation_id)
-        {
+        if let Some(&idx) = primary.index_by_id.get(&conv.summary.conversation_id) {
+            // Same ID on both sides: count the shared usage only once. But when the
+            // desktop entry carries nothing but a summary (zero actual usage) while the
+            // CLI side holds the real telemetry, adopt the CLI usage instead of
+            // dropping it behind an `Unknown / 0` row.
+            let existing_is_summary_only =
+                primary.conversations[idx].summary.data_source == DataSourceKind::SummaryOnly;
+            let cli_has_usage = conv.summary.data_source != DataSourceKind::SummaryOnly;
+            if existing_is_summary_only && cli_has_usage {
+                let cli_summary = conv.summary.clone();
+                let existing = &mut primary.conversations[idx].summary;
+                existing.data_source = cli_summary.data_source;
+                existing.primary_model_id = cli_summary.primary_model_id.clone();
+                existing.primary_model_display_name =
+                    cli_summary.primary_model_display_name.clone();
+                existing.models = cli_summary.models.clone();
+                existing.model_display_names = cli_summary.model_display_names.clone();
+                existing.turn_count = cli_summary.turn_count;
+                existing.step_count = cli_summary.step_count;
+                existing.exact_turn_count = cli_summary.exact_turn_count;
+                existing.estimated_turn_count = cli_summary.estimated_turn_count;
+                existing.exact = cli_summary.exact;
+                existing.estimated = cli_summary.estimated;
+                existing.estimated_cost_usd = cli_summary.estimated_cost_usd;
+                existing.cache_savings_usd = cli_summary.cache_savings_usd;
+                existing.client_source = ClientSourceKind::Cli;
+                adopted_cli_usage += 1;
+            }
             continue;
         }
         conv.summary.client_source = ClientSourceKind::Cli;
@@ -112,8 +137,8 @@ pub fn merge_cli_scan_into_primary(primary: &mut ScanResult, cli_scan: ScanResul
         primary.conversations.push(conv);
     }
 
-    if added_cli > 0 {
-        primary.scan.cli_sessions_found = added_cli;
+    if added_cli > 0 || adopted_cli_usage > 0 {
+        primary.scan.cli_sessions_found = added_cli + adopted_cli_usage;
         primary.scan.total_db_files = primary
             .scan
             .total_db_files
@@ -283,8 +308,7 @@ pub fn build_conversation_context_audit(
 
                                 if let Some(args) = tc.get("args").or_else(|| tc.get("arguments")) {
                                     for path_key in ["Path", "path", "TargetFile", "file_path"] {
-                                        if let Some(p) =
-                                            args.get(path_key).and_then(|v| v.as_str())
+                                        if let Some(p) = args.get(path_key).and_then(|v| v.as_str())
                                         {
                                             let clean = p.trim();
                                             if !clean.is_empty()
@@ -353,8 +377,135 @@ pub fn build_conversation_context_audit(
 mod tests {
     use super::*;
     use crate::modules::antigravity_token_usage::types::{
-        DataSourceKind, ExactTokenTotals, TurnEstimatedTotals,
+        DataSourceKind, EstimatedTokenTotals, ExactTokenTotals, ScanMetadata, ScannedConversation,
+        TurnEstimatedTotals,
     };
+    use std::path::PathBuf;
+
+    fn make_scan(dir: &str, convs: Vec<ScannedConversation>) -> ScanResult {
+        let mut index_by_id = HashMap::new();
+        for (idx, c) in convs.iter().enumerate() {
+            index_by_id.insert(c.summary.conversation_id.clone(), idx);
+        }
+        ScanResult {
+            scan: ScanMetadata {
+                data_dir: dir.to_string(),
+                data_dir_exists: true,
+                scanned_at: "2026-12-03T00:00:00.000Z".to_string(),
+                scan_duration_ms: 1,
+                total_db_files: convs.len(),
+                cache_hits: 0,
+                cache_misses: convs.len(),
+                rpc_cache_sessions_found: 0,
+                brain_dirs_found: 0,
+                cli_sessions_found: 0,
+                warnings: Vec::new(),
+            },
+            data_dir: PathBuf::from(dir),
+            cli_data_dir: None,
+            dynamic_enum_map: HashMap::new(),
+            conversations: convs,
+            index_by_id,
+        }
+    }
+
+    fn make_conv(id: &str, data_source: DataSourceKind, total_tokens: u64) -> ScannedConversation {
+        ScannedConversation {
+            summary: ConversationSummaryItem {
+                conversation_id: id.to_string(),
+                title: id.to_string(),
+                display_title: id.to_string(),
+                preview: String::new(),
+                kind: ConversationKind::Main,
+                client_source: ClientSourceKind::Desktop,
+                has_swarm_children: false,
+                agent_name: String::new(),
+                parent_conversation_id: String::new(),
+                parent_title: String::new(),
+                nesting_depth: 0,
+                workspace_uri: String::new(),
+                workspace_path: String::new(),
+                workspace_name: String::new(),
+                project_id: String::new(),
+                status: String::new(),
+                created_at: None,
+                last_modified_time: "2026-12-03T00:00:00.000Z".to_string(),
+                step_count: 3,
+                turn_count: 2,
+                exact_turn_count: 2,
+                estimated_turn_count: 0,
+                primary_model_id: "gemini-4-carbon-high".to_string(),
+                primary_model_display_name: "Gemini 4 Carbon (High)".to_string(),
+                models: vec!["gemini-4-carbon-high".to_string()],
+                model_display_names: vec!["Gemini 4 Carbon (High)".to_string()],
+                data_source,
+                exact: ExactTokenTotals {
+                    total_tokens,
+                    ..Default::default()
+                },
+                estimated: EstimatedTokenTotals::default(),
+                estimated_cost_usd: 0.0,
+                cache_savings_usd: 0.0,
+            },
+            last_modified_ms: None,
+            created_at_ms: None,
+            model_hint: None,
+            model_breakdown: Vec::new(),
+            turn_groups: Vec::new(),
+            children: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn merge_adopts_cli_usage_when_desktop_entry_is_summary_only() {
+        // Desktop only has a summary for c1 (zero usage); the CLI side holds the
+        // real telemetry for c1 plus an additional c2 session.
+        let mut primary = make_scan(
+            "/tmp/antigravity",
+            vec![make_conv("c1", DataSourceKind::SummaryOnly, 0)],
+        );
+        let cli_scan = make_scan(
+            "/tmp/antigravity-cli",
+            vec![
+                make_conv("c1", DataSourceKind::SqliteDb, 500),
+                make_conv("c2", DataSourceKind::SqliteDb, 42),
+            ],
+        );
+
+        merge_cli_scan_into_primary(&mut primary, cli_scan);
+
+        assert_eq!(primary.conversations.len(), 2);
+        let c1 = &primary.conversations[primary.index_by_id["c1"]].summary;
+        assert_eq!(c1.exact.total_tokens, 500);
+        assert_eq!(c1.data_source, DataSourceKind::SqliteDb);
+        assert_eq!(c1.client_source, ClientSourceKind::Cli);
+        assert_eq!(c1.turn_count, 2);
+        assert_eq!(c1.step_count, 3);
+        let c2 = &primary.conversations[primary.index_by_id["c2"]].summary;
+        assert_eq!(c2.exact.total_tokens, 42);
+        assert_eq!(c2.client_source, ClientSourceKind::Cli);
+        assert_eq!(primary.scan.cli_sessions_found, 2);
+    }
+
+    #[test]
+    fn merge_dedupes_when_both_sides_have_real_usage() {
+        let mut primary = make_scan(
+            "/tmp/antigravity",
+            vec![make_conv("c1", DataSourceKind::SqliteDb, 700)],
+        );
+        let cli_scan = make_scan(
+            "/tmp/antigravity-cli",
+            vec![make_conv("c1", DataSourceKind::SqliteDb, 700)],
+        );
+
+        merge_cli_scan_into_primary(&mut primary, cli_scan);
+
+        assert_eq!(primary.conversations.len(), 1);
+        let c1 = &primary.conversations[0].summary;
+        assert_eq!(c1.exact.total_tokens, 700);
+        assert_eq!(c1.client_source, ClientSourceKind::Desktop);
+        assert_eq!(primary.scan.cli_sessions_found, 0);
+    }
 
     #[test]
     fn audits_transcript_compaction_tools_and_peak_context() {
