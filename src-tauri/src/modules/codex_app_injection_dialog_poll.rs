@@ -30,7 +30,7 @@ pub(super) struct InjectionDialogPoller {
     jobs: HashMap<tokio::task::Id, InjectionDialogJob>,
     sequence: u64,
     reader: InjectionDialogReader,
-    last_warning: Instant,
+    next_warning_at: Instant,
 }
 
 impl InjectionDialogPoller {
@@ -50,7 +50,7 @@ impl InjectionDialogPoller {
             jobs: HashMap::new(),
             sequence: 0,
             reader,
-            last_warning: Instant::now() - Duration::from_secs(30),
+            next_warning_at: Instant::now(),
         }
     }
 
@@ -224,11 +224,11 @@ impl InjectionDialogPoller {
                 expired = true;
             }
         }
-        if expired && self.last_warning.elapsed() >= Duration::from_secs(30) {
+        if expired && now >= self.next_warning_at {
             logger::log_warn(
                 "[Codex Usage Dialog] 本地统计读取超时，已返回失败并保留未结束的后台任务槽位",
             );
-            self.last_warning = now;
+            self.next_warning_at = now + Duration::from_secs(30);
         }
     }
 
@@ -258,11 +258,11 @@ impl InjectionDialogPoller {
             entry.result = Some(match result {
                 Ok(value) => value,
                 Err(error) => {
-                    if self.last_warning.elapsed() >= Duration::from_secs(30) {
+                    if Instant::now() >= self.next_warning_at {
                         logger::log_warn(&format!(
                             "[Codex Usage Dialog] 本地统计读取失败: {error}"
                         ));
-                        self.last_warning = Instant::now();
+                        self.next_warning_at = Instant::now() + Duration::from_secs(30);
                     }
                     // Keep a failure distinct from an empty successful query.
                     // Retrying requires a new token, not another CDP poll.

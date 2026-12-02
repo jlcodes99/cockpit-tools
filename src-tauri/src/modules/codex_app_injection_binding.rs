@@ -16,8 +16,8 @@ pub(super) struct BindingPoller {
     selection: output_speed::OutputSpeedSelection,
     initialized: bool,
     verified: bool,
-    verified_at: Instant,
-    warned_at: Instant,
+    verified_until: Instant,
+    next_warning_at: Instant,
 }
 
 impl BindingPoller {
@@ -36,8 +36,8 @@ impl BindingPoller {
             selection: output_speed::OutputSpeedSelection::default(),
             initialized: false,
             verified: false,
-            verified_at: Instant::now() - Duration::from_secs(30),
-            warned_at: Instant::now() - Duration::from_secs(30),
+            verified_until: Instant::now(),
+            next_warning_at: Instant::now(),
         }
     }
 
@@ -58,7 +58,7 @@ impl BindingPoller {
                     self.binding = binding;
                     self.selection = selection;
                     self.verified = self.binding.is_some();
-                    self.verified_at = Instant::now();
+                    self.verified_until = Instant::now() + RETAIN_VERIFIED_FOR;
                 }
                 Ok((_, Err(_))) => self.read_failed("config_read"),
                 Err(_) => self.read_failed("worker_join"),
@@ -75,7 +75,7 @@ impl BindingPoller {
         }
         // Expire even while a physical read remains blocked; no further error
         // completion is needed to settle loading or invalidate old identity.
-        if !self.verified && self.verified_at.elapsed() >= RETAIN_VERIFIED_FOR {
+        if !self.verified && Instant::now() >= self.verified_until {
             self.binding = None;
             self.selection = output_speed::OutputSpeedSelection::default();
         }
@@ -101,9 +101,9 @@ impl BindingPoller {
 
     fn read_failed(&mut self, error: &str) {
         self.verified = false;
-        if self.warned_at.elapsed() >= Duration::from_secs(30) {
+        if Instant::now() >= self.next_warning_at {
             logger::log_warn(&format!("[Codex Usage] 服务绑定读取失败: {error}"));
-            self.warned_at = Instant::now();
+            self.next_warning_at = Instant::now() + Duration::from_secs(30);
         }
     }
 }
@@ -170,7 +170,7 @@ mod tests {
         assert_eq!(failed["binding"], "binding-a");
         assert_eq!(failed["available"], false);
         assert_eq!(failed["model"], "gpt-model");
-        poll.verified_at = Instant::now() - RETAIN_VERIFIED_FOR - Duration::from_millis(1);
+        poll.verified_until = Instant::now();
         let expired = poll.collect();
         assert!(expired["binding"].is_null());
         assert!(expired["model"].is_null());
@@ -191,7 +191,7 @@ mod tests {
         wait_state(&mut poll, |state| state["available"] == true).await;
         let state = wait_state(&mut poll, |state| state["error"] == true).await;
         assert!(state["binding"].is_null());
-        assert!(poll.verified_at.elapsed() < RETAIN_VERIFIED_FOR);
+        assert!(Instant::now() < poll.verified_until);
     }
 
     #[tokio::test]
@@ -225,7 +225,7 @@ mod tests {
         .unwrap();
         poll.binding = Some("verified-binding".into());
         poll.verified = true;
-        poll.verified_at = Instant::now();
+        poll.verified_until = Instant::now() + RETAIN_VERIFIED_FOR;
         poll.task_started = Some(Instant::now() - READ_TIMEOUT - Duration::from_millis(1));
         let timed_out = poll.collect();
         assert_eq!(timed_out["pending"], false);
@@ -236,7 +236,7 @@ mod tests {
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(poll.task.len(), 1);
-        poll.verified_at = Instant::now() - RETAIN_VERIFIED_FOR - Duration::from_millis(1);
+        poll.verified_until = Instant::now();
         assert!(poll.collect()["binding"].is_null());
         *gate.0.lock().unwrap() = true;
         gate.1.notify_all();

@@ -163,6 +163,9 @@ pub(crate) async fn run(app: AppHandle) {
     let mut schedule = Schedule::default();
     loop {
         tick.tick().await;
+        if !modules::process_memory::background_work_allowed() {
+            continue;
+        }
         let full_minutes = modules::config::get_user_config().auto_refresh_minutes;
         if full_minutes <= 0 {
             schedule = Schedule::default();

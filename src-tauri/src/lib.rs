@@ -1098,6 +1098,7 @@ pub fn run() {
             commands::system::diagnostics_frontend_stage,
             commands::system::diagnostics_frontend_ready,
             commands::system::diagnostics_capture_event,
+            commands::system::background_refresh_allowed,
             commands::system::get_general_config,
             commands::system::get_available_terminals,
             commands::system::patch_general_config,

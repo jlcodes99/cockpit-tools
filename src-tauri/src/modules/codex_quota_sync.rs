@@ -477,6 +477,9 @@ pub(crate) fn ensure_started() {
                     }
                 }
                 _ = tick.tick() => {
+                    if !crate::modules::process_memory::background_work_allowed() {
+                        continue;
+                    }
                     if Instant::now() >= discovery_due {
                         match discover().await {
                             Ok(mut next) => {

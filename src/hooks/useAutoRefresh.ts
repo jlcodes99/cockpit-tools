@@ -315,6 +315,9 @@ export function useAutoRefresh() {
 
       refreshingRef.current = true;
       try {
+        if (!(await invoke<boolean>('background_refresh_allowed'))) {
+          return;
+        }
         if (startMessage) {
           console.log(startMessage);
         }

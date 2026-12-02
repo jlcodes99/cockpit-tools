@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub(crate) fn local_service_id(created_at: i64) -> String {
@@ -101,7 +101,14 @@ pub struct Capabilities {
 #[derive(Clone)]
 struct Cached {
     value: Option<Connection>,
-    checked: std::time::Instant,
+    checked: Option<Instant>,
+}
+
+impl Cached {
+    fn checked_recently(&self, max_age: Duration) -> bool {
+        self.checked
+            .is_some_and(|checked| checked.elapsed() < max_age)
+    }
 }
 static CACHE: LazyLock<Mutex<HashMap<String, Cached>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -183,7 +190,7 @@ pub fn cached(base: &str, key: &str) -> Option<Connection> {
             id,
             Cached {
                 value: value.clone(),
-                checked: std::time::Instant::now() - Duration::from_secs(301),
+                checked: None,
             },
         );
     }
@@ -235,7 +242,7 @@ pub(crate) fn remember_test_connection(base: &str, key: &str, value: Connection)
         fingerprint(base, key),
         Cached {
             value: Some(value),
-            checked: std::time::Instant::now(),
+            checked: Some(Instant::now()),
         },
     );
 }
@@ -311,8 +318,7 @@ pub async fn discover(base: &str, key: &str, force: bool) -> Result<Option<Conne
             .get(&id)
             .cloned();
         if let Some(entry) = entry.filter(|entry| {
-            entry.checked.elapsed()
-                < Duration::from_secs(if entry.value.is_some() { 30 } else { 300 })
+            entry.checked_recently(Duration::from_secs(if entry.value.is_some() { 30 } else { 300 }))
         }) {
             return Ok(entry.value);
         }
@@ -338,13 +344,13 @@ pub async fn discover(base: &str, key: &str, force: bool) -> Result<Option<Conne
     {
         let mut cache = CACHE.lock().map_err(|_| "COCKPIT_REMOTE_BUSY")?;
         if cache.len() >= 1024 {
-            cache.retain(|_, entry| entry.checked.elapsed() < Duration::from_secs(300));
+            cache.retain(|_, entry| entry.checked_recently(Duration::from_secs(300)));
         }
         cache.insert(
             id.clone(),
             Cached {
                 value: value.clone(),
-                checked: std::time::Instant::now(),
+                checked: Some(Instant::now()),
             },
         );
     }
@@ -382,6 +388,19 @@ pub async fn usage(base: &str, key: &str, range: &str) -> Result<Value, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchecked_cache_entry_does_not_delay_discovery() {
+        let base = format!("https://{}.example.invalid", uuid::Uuid::new_v4());
+        assert!(cached(&base, "test-key").is_none());
+        let id = fingerprint(&base, "test-key");
+        let mut cache = CACHE.lock().unwrap();
+        let mut entry = cache.remove(&id).unwrap();
+        assert!(!entry.checked_recently(Duration::from_secs(300)));
+        entry.checked = Some(Instant::now());
+        assert!(entry.checked_recently(Duration::from_secs(300)));
+    }
+
     #[test]
     fn preserves_reverse_proxy_prefix_and_separates_credentials() {
         assert_eq!(

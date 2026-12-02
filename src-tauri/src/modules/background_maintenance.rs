@@ -72,6 +72,10 @@ pub(crate) fn schedule(key: String, batch: impl FnMut() -> Result<bool, String> 
                         queue.push_back(job);
                     }
                     std::thread::sleep(PAUSE);
+                    if !super::process_memory::background_work_allowed() {
+                        std::thread::sleep(Duration::from_secs(1));
+                        continue;
+                    }
                     let now = Instant::now();
                     let Some(index) = queue.iter().position(|job| job.retry_at <= now) else {
                         continue;

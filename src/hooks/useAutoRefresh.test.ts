@@ -36,6 +36,7 @@ test('TRAE refresh schedules use native identities without reading old WebView s
   const account = { id: 'global-current', email: 'global@example.test' };
   const paused = { id: 'solo-current', email: 'solo@example.test' };
   let globalCurrent = account;
+  let backgroundRefreshAllowed = true;
 
   const state = new Proxy({ accounts: [], currentAccountId: null, currentAccount: null }, {
     get(target, key) {
@@ -58,6 +59,7 @@ test('TRAE refresh schedules use native identities without reading old WebView s
   };
   const imports: Record<string, unknown> = {
     '@tauri-apps/api/core': { invoke: async (command: string, args?: { background?: boolean }) => {
+      if (command === 'background_refresh_allowed') return backgroundRefreshAllowed;
       if (command === 'refresh_current_codex_quota') {
         currentCodexRefreshes.push(args?.background);
         return;
@@ -146,6 +148,11 @@ test('TRAE refresh schedules use native identities without reading old WebView s
   const codex = tasks.find(task => task.key === 'full:codex');
   assert.ok(codex);
   assert.equal(codex.intervalMs, 60_000);
+  backgroundRefreshAllowed = false;
+  await codex.run();
+  assert.deepEqual(codexRefreshes, []);
+  assert.equal(codexReloads, 0);
+  backgroundRefreshAllowed = true;
   await codex.run();
   assert.deepEqual(codexRefreshes, [{ ids: ['codex-plus'], background: true }]);
   assert.equal(codexReloads, 1);

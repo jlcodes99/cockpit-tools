@@ -3408,9 +3408,9 @@ async fn run_injection_loop(
         .timeout(DEEPSEEK_BALANCE_QUERY_TIMEOUT)
         .build()
         .unwrap_or_else(|_| Client::new());
-    let mut last_quota_at = Instant::now() - QUOTA_REFRESH_INTERVAL;
-    let mut last_balance_at = Instant::now() - DEEPSEEK_BALANCE_REFRESH_INTERVAL;
-    let mut last_api_service_balance_at = Instant::now() - DEEPSEEK_BALANCE_REFRESH_INTERVAL;
+    let mut next_quota_at = Instant::now();
+    let mut next_balance_at = Instant::now();
+    let mut next_api_service_balance_at = Instant::now();
     let mut quota = QuotaResponse::default();
     let mut balance: Option<DeepSeekBalanceSnapshot> = None;
     let mut api_service_balance_lines: Vec<InjectionBalanceLine> = Vec::new();
@@ -3418,9 +3418,9 @@ async fn run_injection_loop(
     let mut handled_refresh_token: Option<String> = None;
     let mut handled_balance_token: Option<String> = None;
     let mut deepseek_account_cache: Option<CodexAccount> = None;
-    let mut deepseek_account_at = Instant::now() - DEEPSEEK_ACCOUNT_CACHE_TTL;
+    let mut next_deepseek_account_at = Instant::now();
     let mut observed_model = read_profile_selected_model(&profile_dir);
-    let mut last_model_resync_at = Instant::now() - MODEL_RESYNC_INTERVAL;
+    let mut next_model_resync_at = Instant::now();
     let mut refresh_tasks = JoinSet::new();
     let mut quota_fetch_tasks = JoinSet::new();
     let mut balance_fetch_tasks = JoinSet::new();
@@ -3551,8 +3551,8 @@ async fn run_injection_loop(
         let locale = config::get_user_config().language;
         // DeepSeek 绑定（网关列出 / CDP 注入 / 直连官方）统一在底部显示账号余额；
         // 只有 CDP 接入方式才需要额外的模型列表注入；官方 DeepSeek 仍额外注入余额。
-        if deepseek_account_at.elapsed() >= DEEPSEEK_ACCOUNT_CACHE_TTL {
-            deepseek_account_at = Instant::now();
+        if Instant::now() >= next_deepseek_account_at {
+            next_deepseek_account_at = Instant::now() + DEEPSEEK_ACCOUNT_CACHE_TTL;
             // 账号文件短暂读取失败时保留上一份快照，不因为一次读取失败就撤掉余额。
             if let Some(account) = bound_api_key_account(bind_account_id.as_deref()) {
                 deepseek_account_cache = Some(account);
@@ -3623,13 +3623,13 @@ async fn run_injection_loop(
                 }
             }
             if enabled_for_app() && remote_account.is_none() {
-                if last_balance_at.elapsed() >= DEEPSEEK_BALANCE_REFRESH_INTERVAL {
+                if Instant::now() >= next_balance_at {
                     if let Some(value) =
                         fetch_deepseek_balance(&balance_client, deepseek_account).await
                     {
                         balance = Some(value);
                     }
-                    last_balance_at = Instant::now();
+                    next_balance_at = Instant::now() + DEEPSEEK_BALANCE_REFRESH_INTERVAL;
                 }
                 let script = deepseek_balance_injection_script(
                     &locale,
@@ -3657,7 +3657,7 @@ async fn run_injection_loop(
                     {
                         balance = Some(value);
                     }
-                    last_balance_at = Instant::now();
+                    next_balance_at = Instant::now() + DEEPSEEK_BALANCE_REFRESH_INTERVAL;
                     // 立刻重绘一次，让刷新按钮结束 loading 状态。
                     let refreshed_script = deepseek_balance_injection_script(
                         &locale,
@@ -3688,11 +3688,9 @@ async fn run_injection_loop(
         if refreshed_empty_pool {
             quota = QuotaResponse::empty_pool();
         }
-        if (quota_fetch_due || last_quota_at.elapsed() >= QUOTA_REFRESH_INTERVAL)
-            && quota_fetch_tasks.is_empty()
-        {
+        if (quota_fetch_due || Instant::now() >= next_quota_at) && quota_fetch_tasks.is_empty() {
             quota_fetch_due = false;
-            last_quota_at = Instant::now();
+            next_quota_at = Instant::now() + QUOTA_REFRESH_INTERVAL;
             let client = client.clone();
             let profile = profile_dir.clone();
             let remote_account = remote_account.cloned();
@@ -3724,9 +3722,9 @@ async fn run_injection_loop(
             });
         }
         // Slow balance requests must never delay the usage status line or its heartbeat.
-        if remote_account.is_none() && (balance_fetch_due
-            || last_api_service_balance_at.elapsed() >= DEEPSEEK_BALANCE_REFRESH_INTERVAL
-        ) {
+        if remote_account.is_none()
+            && (balance_fetch_due || Instant::now() >= next_api_service_balance_at)
+        {
             if balance_fetch_tasks.is_empty() {
                 let client = balance_client.clone();
                 let locale = locale.clone();
@@ -3737,7 +3735,7 @@ async fn run_injection_loop(
                     )
                 });
                 balance_fetch_due = false;
-                last_api_service_balance_at = Instant::now();
+                next_api_service_balance_at = Instant::now() + DEEPSEEK_BALANCE_REFRESH_INTERVAL;
             }
         }
         let gateway = read_profile_gateway_config(&profile_dir);
@@ -3832,8 +3830,8 @@ async fn run_injection_loop(
         }
         // 页面读不到模型名（选择器展开、界面尚未渲染完）时，用实例 config.toml 的
         // 已选模型兜底刷新，避免底部徽章长期停在切换前的模型上。
-        if !model_reported && last_model_resync_at.elapsed() >= MODEL_RESYNC_INTERVAL {
-            last_model_resync_at = Instant::now();
+        if !model_reported && Instant::now() >= next_model_resync_at {
+            next_model_resync_at = Instant::now() + MODEL_RESYNC_INTERVAL;
             if let Some(model) = read_profile_selected_model(&profile_dir) {
                 observed_model = Some(model);
             }

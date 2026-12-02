@@ -17,7 +17,7 @@ struct InjectionUsagePoller {
         Result<Option<recent_account::RecentUsedAccount>, String>,
         output_speed::SpeedRead,
     )>,
-    last_warning: Instant,
+    next_warning_at: Instant,
 }
 
 impl InjectionUsagePoller {
@@ -35,7 +35,7 @@ impl InjectionUsagePoller {
             retry_after: HashMap::new(),
             next_index: 0,
             tasks: JoinSet::new(),
-            last_warning: Instant::now() - Duration::from_secs(30),
+            next_warning_at: Instant::now(),
         }
     }
 
@@ -79,9 +79,9 @@ impl InjectionUsagePoller {
                     self.retry_after.remove(&id);
                 }
                 if let Some(error) = failure {
-                    if self.last_warning.elapsed() >= Duration::from_secs(30) {
+                    if Instant::now() >= self.next_warning_at {
                         logger::log_warn(&format!("[Codex Usage] 本地用量读取失败: {}", error));
-                        self.last_warning = Instant::now();
+                        self.next_warning_at = Instant::now() + Duration::from_secs(30);
                     }
                 }
             }

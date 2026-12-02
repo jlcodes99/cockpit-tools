@@ -196,7 +196,8 @@ pub(crate) async fn run_named_quota_refresh(app: AppHandle) {
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
-        if modules::config::get_user_config().auto_refresh_minutes <= 0
+        if !modules::process_memory::background_work_allowed()
+            || modules::config::get_user_config().auto_refresh_minutes <= 0
             || !modules::tray_layout::is_platform_enabled("antigravity")
         {
             continue;

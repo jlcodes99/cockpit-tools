@@ -262,6 +262,11 @@ pub fn diagnostics_frontend_ready(stage: Option<String>) {
     modules::diagnostics::mark_frontend_ready(stage);
 }
 
+#[tauri::command]
+pub fn background_refresh_allowed() -> bool {
+    modules::process_memory::background_work_allowed()
+}
+
 /// 捕获前端诊断事件并异步上报
 #[tauri::command]
 pub fn diagnostics_capture_event(event: modules::diagnostics::DiagnosticsClientEvent) {
