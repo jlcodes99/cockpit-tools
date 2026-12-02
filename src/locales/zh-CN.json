@@ -3087,6 +3087,7 @@
       "nothingToReset": "当前没有需要重置的额度窗口。",
       "unknownOutcome": "无法确认重置结果，请重试。",
       "noCredits": "暂无重置卡",
+      "selectionUnavailable": "无法安全确定最早到期的可用重置卡，请刷新卡片明细后重试，不会自动改用其他卡。",
       "minutes": "分钟",
       "hours": "小时",
       "days": "天",

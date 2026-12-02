@@ -2842,6 +2842,7 @@
       "nothingToReset": "Hiện không có kỳ hạn mức nào cần đặt lại.",
       "unknownOutcome": "Không thể xác nhận kết quả đặt lại. Hãy thử lại.",
       "noCredits": "Không có thẻ",
+      "selectionUnavailable": "Không thể chọn an toàn thẻ đặt lại có ngày hết hạn sớm nhất. Hãy làm mới thông tin thẻ rồi thử lại; hệ thống sẽ không tự động dùng thẻ khác.",
       "minutes": "phút",
       "hours": "giờ",
       "days": "ngày",

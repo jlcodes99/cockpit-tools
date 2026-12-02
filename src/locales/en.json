@@ -3087,6 +3087,7 @@
       "nothingToReset": "No quota window needs a reset right now.",
       "unknownOutcome": "Could not confirm the reset result. Try again.",
       "noCredits": "No reset cards",
+      "selectionUnavailable": "Could not safely select the earliest-expiring reset card. Refresh the card details and try again; no other card will be used automatically.",
       "minutes": "min",
       "hours": "hours",
       "days": "days",

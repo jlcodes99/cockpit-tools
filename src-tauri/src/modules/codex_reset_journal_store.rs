@@ -253,7 +253,6 @@ fn trim_records(tx: &Transaction<'_>) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
 pub(super) fn read(
     path: &Path,
     account: Option<&str>,

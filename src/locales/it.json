@@ -2842,6 +2842,7 @@
       "nothingToReset": "Al momento non ci sono intervalli di quota da reimpostare.",
       "unknownOutcome": "Impossibile confermare il risultato. Riprova.",
       "noCredits": "Nessuna carta",
+      "selectionUnavailable": "Non è stato possibile selezionare in sicurezza la carta di ripristino con la scadenza più vicina. Aggiorna i dettagli delle carte e riprova; non verrà utilizzata automaticamente nessun'altra carta.",
       "minutes": "min",
       "hours": "ore",
       "days": "giorni",

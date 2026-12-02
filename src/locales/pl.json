@@ -2842,6 +2842,7 @@
       "nothingToReset": "Obecnie żaden okres limitu nie wymaga resetu.",
       "unknownOutcome": "Nie udało się potwierdzić wyniku resetu. Spróbuj ponownie.",
       "noCredits": "Brak kart",
+      "selectionUnavailable": "Nie udało się bezpiecznie wybrać karty resetu z najbliższym terminem ważności. Odśwież szczegóły kart i spróbuj ponownie; żadna inna karta nie zostanie użyta automatycznie.",
       "minutes": "min",
       "hours": "godz.",
       "days": "dni",

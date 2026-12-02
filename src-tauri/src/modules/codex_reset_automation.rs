@@ -59,6 +59,10 @@ pub struct Record {
 struct Pending {
     identity: String,
     request_id: String,
+    // Missing only for pre-upgrade pending requests, whose original POST shape
+    // must be replayed unchanged. New requests always save an explicit card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    credit_id: Option<String>,
     reason: String,
     evidence: Option<String>,
     #[serde(default)]
@@ -121,7 +125,6 @@ impl ResetObservation {
             }),
         }
     }
-
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -203,24 +206,38 @@ async fn blocking<T: Send + 'static>(
 pub(crate) fn account_identity(account: &crate::models::codex::CodexAccount) -> String {
     serde_json::json!([account.user_id, account.account_id, account.organization_id]).to_string()
 }
-fn begin_redemption(d: &mut Document, id: &str, identity: &str) -> Pending {
-    if let Some(pending) = d
-        .pending
-        .get(id)
-        .filter(|pending| pending.identity == identity)
-    {
-        // Reuse the saved request_id (and keep its original reason/context so
-        // legacy unconfirmed automatic attempts retain their source and context
-        // once resolved, e.g. AlreadyRedeemed, instead of being recorded as manual).
+fn begin_redemption(
+    d: &mut Document,
+    id: &str,
+    identity: &str,
+    selected_credit_id: Option<&str>,
+) -> Result<Pending, String> {
+    if let Some(pending) = d.pending.get(id) {
+        // Do not overwrite another identity's unresolved transaction or attach a
+        // freshly selected card to a request which may already have been sent.
+        if pending.identity != identity {
+            return Err(message("conflict"));
+        }
+        if pending
+            .credit_id
+            .as_deref()
+            .is_some_and(|card| card.is_empty() || card.trim() != card)
+        {
+            return Err(message("selectionUnavailable"));
+        }
         let pending = pending.clone();
         d.usage_updates.push(usage_history::UsageUpdate::new(
             id, &pending, "pending", None,
         ));
-        return pending;
+        return Ok(pending);
     }
+    let credit_id = selected_credit_id
+        .filter(|card| !card.is_empty() && card.trim() == *card)
+        .ok_or_else(|| message("selectionUnavailable"))?;
     let pending = Pending {
         identity: identity.into(),
         request_id: uuid::Uuid::new_v4().to_string(),
+        credit_id: Some(credit_id.into()),
         reason: "manual".into(),
         evidence: None,
         unconfirmed_reported: false,
@@ -230,7 +247,7 @@ fn begin_redemption(d: &mut Document, id: &str, identity: &str) -> Pending {
     d.usage_updates.push(usage_history::UsageUpdate::new(
         id, &pending, "pending", None,
     ));
-    pending
+    Ok(pending)
 }
 fn finish_redemption(
     d: &mut Document,
@@ -242,7 +259,11 @@ fn finish_redemption(
     let _current = d
         .pending
         .get(id)
-        .filter(|current| current.request_id == pending.request_id)
+        .filter(|current| {
+            current.request_id == pending.request_id
+                && current.identity == pending.identity
+                && current.credit_id == pending.credit_id
+        })
         .ok_or_else(|| message("conflict"))?;
     // A known no-op closes this attempt without marking the card used. An
     // ambiguous response or transport failure keeps the same idempotency key.
@@ -262,21 +283,60 @@ fn finish_redemption(
     }
     Ok(())
 }
-async fn redeem(id: &str) -> Result<(), String> {
+async fn prepare_redemption(id: &str) -> Result<Pending, String> {
     let account_id = id.to_string();
-    let pending = blocking(move || {
+    let (identity, pending) = blocking(move || {
         let account =
             codex_account::load_account(&account_id).ok_or_else(|| message("accountMissing"))?;
         let identity = account_identity(&account);
-        update(&account_id, |d| Ok(begin_redemption(d, &account_id, &identity)))
+        // Read saved work first. A retry must not depend on a still-visible,
+        // unexpired card or a working list endpoint, including legacy pending.
+        let document = journal::read(&path()?, Some(&account_id), false)?;
+        let pending = if document.pending.contains_key(&account_id) {
+            Some(update(&account_id, |d| {
+                begin_redemption(d, &account_id, &identity, None)
+            })?)
+        } else {
+            None
+        };
+        Ok((identity, pending))
     })
     .await?;
+    if let Some(pending) = pending {
+        return Ok(pending);
+    }
+
+    let snapshot = codex_quota::fetch_account_reset_credits_for_identity(id, &identity).await?;
+    let selected_credit_id =
+        codex_quota::select_reset_credit(&snapshot, chrono::Utc::now().timestamp())?;
+    let account_id = id.to_string();
+    blocking(move || {
+        // The account may have changed while awaiting the list response. Check
+        // again immediately before the short, synchronous journal transaction.
+        let account =
+            codex_account::load_account(&account_id).ok_or_else(|| message("accountMissing"))?;
+        if account_identity(&account) != identity {
+            return Err(message("conflict"));
+        }
+        update(&account_id, |d| {
+            // Return the actual durable pair if another process got here first.
+            begin_redemption(d, &account_id, &identity, Some(&selected_credit_id))
+        })
+    })
+    .await
+}
+
+async fn redeem(id: &str) -> Result<(), String> {
+    let pending = tokio::time::timeout(Duration::from_secs(60), prepare_redemption(id))
+        .await
+        .map_err(|_| message("timeout"))??;
     let result = tokio::time::timeout(
         Duration::from_secs(60),
         codex_quota::consume_reset_credit_with_request_id(
             id,
             &pending.request_id,
             &pending.identity,
+            pending.credit_id.as_deref(),
         ),
     )
     .await
@@ -325,6 +385,9 @@ pub(crate) fn schedule_migration() {
         }
     });
 }
+#[cfg(test)]
+#[path = "codex_reset_selection_tests.rs"]
+mod selection_tests;
 #[cfg(test)]
 #[path = "codex_reset_automation_tests.rs"]
 mod tests;

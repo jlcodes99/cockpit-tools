@@ -2842,6 +2842,7 @@
       "nothingToReset": "Žádný interval kvóty nyní nevyžaduje obnovení.",
       "unknownOutcome": "Výsledek obnovení nelze potvrdit. Zkuste to znovu.",
       "noCredits": "Žádné karty",
+      "selectionUnavailable": "Nepodařilo se bezpečně vybrat kartu pro obnovení s nejbližším datem vypršení platnosti. Obnovte podrobnosti o kartách a zkuste to znovu; žádná jiná karta se automaticky nepoužije.",
       "minutes": "min",
       "hours": "hod.",
       "days": "dny",

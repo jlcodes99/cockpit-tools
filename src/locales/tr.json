@@ -2842,6 +2842,7 @@
       "nothingToReset": "Şu anda sıfırlanması gereken kota dönemi yok.",
       "unknownOutcome": "Sıfırlama sonucu doğrulanamadı. Tekrar deneyin.",
       "noCredits": "Kart yok",
+      "selectionUnavailable": "Süresi en erken dolacak sıfırlama kartı güvenli bir şekilde seçilemedi. Kart ayrıntılarını yenileyip tekrar deneyin; başka bir kart otomatik olarak kullanılmayacak.",
       "minutes": "dk",
       "hours": "saat",
       "days": "gün",

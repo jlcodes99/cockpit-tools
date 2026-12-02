@@ -1,6 +1,8 @@
 use crate::models::codex::{CodexAccount, CodexQuota, CodexQuotaErrorInfo, CodexResetCredit};
 #[path = "codex_reset_credit_history.rs"]
 pub mod reset_history;
+#[path = "codex_reset_credit_policy.rs"]
+mod reset_credit_policy;
 use crate::modules::{codex_account, codex_agent_identity, logger};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, REFERER, USER_AGENT};
 use reqwest::{Method, StatusCode};
@@ -223,6 +225,30 @@ pub struct CodexResetCreditsSnapshot {
     pub(crate) available_count: Option<i64>,
     pub(crate) credits: Vec<CodexResetCredit>,
     pub(crate) next_expires_at: Option<i64>,
+    // Never select using the lenient display parser: malformed timestamps and
+    // scalar IDs must not become spendable non-expiring cards.
+    #[serde(skip)]
+    pub(crate) selection: Result<Vec<reset_credit_policy::ResetCreditCandidate>, ()>,
+}
+
+pub(crate) fn select_reset_credit(
+    snapshot: &CodexResetCreditsSnapshot,
+    now: i64,
+) -> Result<String, String> {
+    use crate::modules::codex_reset_automation::message;
+    let candidates = snapshot
+        .selection
+        .as_ref()
+        .map_err(|_| message("selectionUnavailable"))?;
+    reset_credit_policy::select_earliest(candidates, now)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            message(if snapshot.available_count.is_some_and(|count| count > 0) {
+                "selectionUnavailable"
+            } else {
+                "noCredits"
+            })
+        })
 }
 
 fn normalize_remaining_percentage(window: &WindowInfo) -> Result<i32, String> {
@@ -443,6 +469,7 @@ fn parse_reset_credits_snapshot(payload: serde_json::Value) -> CodexResetCredits
         available_count,
         credits,
         next_expires_at,
+        selection: reset_credit_policy::parse_candidates(&payload),
     }
 }
 
@@ -1669,7 +1696,31 @@ pub(crate) async fn fetch_reset_credits(account: &CodexAccount) -> Result<CodexR
 pub async fn fetch_account_reset_credits(
     account_id: &str,
 ) -> Result<CodexResetCreditsSnapshot, String> {
+    fetch_account_reset_credits_checked(account_id, None).await
+}
+
+pub(crate) async fn fetch_account_reset_credits_for_identity(
+    account_id: &str,
+    expected_identity: &str,
+) -> Result<CodexResetCreditsSnapshot, String> {
+    fetch_account_reset_credits_checked(account_id, Some(expected_identity)).await
+}
+
+fn check_reset_identity(account: &CodexAccount, expected: Option<&str>) -> Result<(), String> {
+    if expected.is_some_and(|identity| {
+        crate::modules::codex_reset_automation::account_identity(account) != identity
+    }) {
+        return Err(crate::modules::codex_reset_automation::message("conflict"));
+    }
+    Ok(())
+}
+
+async fn fetch_account_reset_credits_checked(
+    account_id: &str,
+    expected_identity: Option<&str>,
+) -> Result<CodexResetCreditsSnapshot, String> {
     let mut account = codex_account::prepare_account_for_injection(account_id).await?;
+    check_reset_identity(&account, expected_identity)?;
     if account.is_api_key_auth() {
         return Err("API Key 账号不支持主动重置额度".to_string());
     }
@@ -1678,6 +1729,7 @@ pub async fn fetch_account_reset_credits(
         && crate::modules::codex_oauth::is_token_expired(&account.tokens.access_token)
     {
         refresh_account_tokens(&mut account, "查询主动重置记录前 Token 已过期").await?;
+        check_reset_identity(&account, expected_identity)?;
         sync_subscription_expiry_from_current_id_token(&mut account);
         codex_account::save_account_preserving_egress_proxy(&account)?;
     }
@@ -1686,6 +1738,7 @@ pub async fn fetch_account_reset_credits(
         Ok(snapshot) => Ok(snapshot),
         Err(error) if !account.is_agent_identity_auth() && is_unauthorized_error(&error) => {
             refresh_account_tokens(&mut account, "主动重置记录接口返回 401").await?;
+            check_reset_identity(&account, expected_identity)?;
             sync_subscription_expiry_from_current_id_token(&mut account);
             codex_account::save_account_preserving_egress_proxy(&account)?;
             fetch_reset_credits(&account).await
@@ -1760,11 +1813,11 @@ async fn post_reset_credit_once(
     account: &CodexAccount,
     redeem_request_id: &str,
     expected_identity: &str,
+    credit_id: Option<&str>,
 ) -> Result<ResetCreditConsumeResponse, String> {
-    if crate::modules::codex_reset_automation::account_identity(account) != expected_identity {
-        return Err(crate::modules::codex_reset_automation::message("conflict"));
-    }
-    let request_body = json!({ "redeem_request_id": redeem_request_id });
+    check_reset_identity(account, Some(expected_identity))?;
+    let request_body = reset_credit_policy::consume_body(redeem_request_id, credit_id)
+        .map_err(|_| crate::modules::codex_reset_automation::message("selectionUnavailable"))?;
     let response = send_codex_api_request(
         account,
         Method::POST,
@@ -1813,8 +1866,13 @@ pub(crate) async fn consume_reset_credit_with_request_id(
     account_id: &str,
     redeem_request_id: &str,
     expected_identity: &str,
+    credit_id: Option<&str>,
 ) -> Result<ResetCreditConsumeResponse, String> {
+    // Validate even in explicit mock mode, without weakening the saved shape.
+    reset_credit_policy::consume_body(redeem_request_id, credit_id)
+        .map_err(|_| crate::modules::codex_reset_automation::message("selectionUnavailable"))?;
     let mut account = codex_account::prepare_account_for_injection(account_id).await?;
+    check_reset_identity(&account, Some(expected_identity))?;
     if account.is_api_key_auth() {
         return Err("API Key 账号不支持主动重置额度".to_string());
     }
@@ -1833,17 +1891,19 @@ pub(crate) async fn consume_reset_credit_with_request_id(
         && crate::modules::codex_oauth::is_token_expired(&account.tokens.access_token)
     {
         refresh_account_tokens(&mut account, "主动重置前 Token 已过期").await?;
+        check_reset_identity(&account, Some(expected_identity))?;
         sync_subscription_expiry_from_current_id_token(&mut account);
         codex_account::save_account_preserving_egress_proxy(&account)?;
     }
 
-    match post_reset_credit_once(&account, redeem_request_id, expected_identity).await {
+    match post_reset_credit_once(&account, redeem_request_id, expected_identity, credit_id).await {
         Ok(outcome) => Ok(outcome),
         Err(error) if !account.is_agent_identity_auth() && is_unauthorized_error(&error) => {
             refresh_account_tokens(&mut account, "主动重置接口返回 401").await?;
+            check_reset_identity(&account, Some(expected_identity))?;
             sync_subscription_expiry_from_current_id_token(&mut account);
             codex_account::save_account_preserving_egress_proxy(&account)?;
-            post_reset_credit_once(&account, redeem_request_id, expected_identity).await
+            post_reset_credit_once(&account, redeem_request_id, expected_identity, credit_id).await
         }
         Err(error) => Err(error),
     }
