@@ -34,6 +34,9 @@ pub struct CreditInfo {
 pub struct QuotaData {
     pub models: Vec<ModelQuota>,
     pub last_updated: i64,
+    /// Absent for previously saved quota and snapshots from the desktop client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queried_with_agy: Option<bool>,
     /// Entire snapshot retained after an empty refresh, including models and credits.
     #[serde(default)]
     pub quota_data_stale: bool,
@@ -68,6 +71,7 @@ impl QuotaData {
         Self {
             models: Vec::new(),
             last_updated: chrono::Utc::now().timestamp(),
+            queried_with_agy: None,
             quota_data_stale: false,
             quota_summary_stale: false,
             quota_summary_updated_at: None,

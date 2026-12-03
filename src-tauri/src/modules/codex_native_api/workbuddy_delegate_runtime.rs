@@ -1549,7 +1549,11 @@ fn prepare_process_with_cli(
                 "Unable to create a private WorkBuddy profile",
             )
         })?;
-    let root = profile.path().canonicalize().map_err(|_| expired())?;
+    let root = profile
+        .path()
+        .canonicalize()
+        .map(normalize_path)
+        .map_err(|_| expired())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1607,6 +1611,23 @@ fn prepare_process_with_cli(
     })
 }
 
+/// canonicalize() returns verbatim paths on Windows (\\?\C:\...). Some child
+/// processes (launcher shells) fail to resolve them and exit silently;
+/// convert back to a regular path before handing them out.
+fn normalize_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.as_os_str().to_string_lossy().into_owned();
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{}", rest));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
 fn discover_cli() -> Result<(PathBuf, PathBuf), ServiceError> {
     let configured = crate::modules::config::get_user_config().workbuddy_app_path;
     let mut candidates = Vec::new();
@@ -1653,8 +1674,13 @@ fn discover_cli() -> Result<(PathBuf, PathBuf), ServiceError> {
             let cli = parent.join(relative);
             if cli.is_file() {
                 return Ok((
-                    executable.canonicalize().map_err(|_| expired())?,
-                    cli.canonicalize().map_err(|_| expired())?,
+                    executable
+                        .canonicalize()
+                        .map(normalize_path)
+                        .map_err(|_| expired())?,
+                    cli.canonicalize()
+                        .map(normalize_path)
+                        .map_err(|_| expired())?,
                 ));
             }
         }

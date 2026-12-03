@@ -10402,9 +10402,6 @@
     }
   },
   "antigravity": {
-    "quota": {
-      "cliRequired": "Zum Aktualisieren des Kontingents Antigravity CLI installieren oder aktualisieren."
-    },
     "proxy": {
       "followHint": "Verwendet den globalen Proxy aus den Einstellungen; bei Deaktivierung wird das Standardnetzwerk genutzt.",
       "independentHint": "Gilt nur für dieses Konto und hat Vorrang vor dem globalen Proxy.",

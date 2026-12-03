@@ -62,38 +62,40 @@ export function CodeBuddyQuotaCategoryList({ groups, formatNumber, formatDateTim
     <div className="quota-category-list">
       {visibleGroups.map((group) => {
         const isExpanded = expandedKeys.has(group.key);
-        const hasDetails = group.items.length > 1 || (group.items.length === 1 && group.items[0].packageName);
+        const hasDetails = group.items.length > 1 || Boolean(group.items[0]?.packageName);
+        const Header = hasDetails ? 'button' : 'div';
 
         return (
           <div key={group.key} className={`quota-category-item ${getQuotaClass(group.remainPercent)}`}>
             {/* 分组头部 - 始终显示 */}
-            <div
+            <Header
               className="quota-category-header"
-              onClick={() => hasDetails && toggleExpand(group.key)}
-              style={{ cursor: hasDetails ? 'pointer' : 'default' }}
+              type={hasDetails ? 'button' : undefined}
+              aria-expanded={hasDetails ? isExpanded : undefined}
+              onClick={hasDetails ? () => toggleExpand(group.key) : undefined}
             >
-              <div className="quota-category-info">
-                <span className="quota-category-icon" style={{ color: CATEGORY_COLORS[group.key] }}>
+              <span className="quota-category-info">
+                <span className="quota-category-icon" style={{ color: CATEGORY_COLORS[group.key] }} aria-hidden="true">
                   {CATEGORY_ICONS[group.key]}
                 </span>
                 <span className="quota-category-label">{group.label}</span>
                 {hasDetails && (
                   <span className="quota-category-count">({group.items.length})</span>
                 )}
-              </div>
-              <div className="quota-category-stats">
+              </span>
+              <span className="quota-category-stats">
                 <span className="quota-category-value">
                   {group.unlimited
                     ? t('common.shared.quota.unlimited', '无限额度')
                     : `${formatNumber(group.used)} / ${formatNumber(group.total)}`}
                 </span>
                 {hasDetails && (
-                  <span className="quota-category-expand-icon">
+                  <span className="quota-category-expand-icon" aria-hidden="true">
                     {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                   </span>
                 )}
-              </div>
-            </div>
+              </span>
+            </Header>
 
             {/* 进度条 */}
             <div className="quota-category-progress">

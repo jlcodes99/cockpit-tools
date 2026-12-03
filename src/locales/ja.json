@@ -10402,9 +10402,6 @@
     }
   },
   "antigravity": {
-    "quota": {
-      "cliRequired": "使用枠の更新には Antigravity CLI のインストールまたは更新が必要です。"
-    },
     "proxy": {
       "followHint": "設定のグローバルプロキシを使用します。無効な場合は既定のネットワークを使用します。",
       "independentHint": "このアカウントのみに適用され、グローバルプロキシより優先されます。",

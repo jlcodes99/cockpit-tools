@@ -10402,9 +10402,6 @@
     }
   },
   "antigravity": {
-    "quota": {
-      "cliRequired": "Cài đặt hoặc cập nhật Antigravity CLI để làm mới hạn mức."
-    },
     "proxy": {
       "followHint": "Sử dụng proxy toàn cục trong Cài đặt; nếu tắt sẽ dùng mạng mặc định.",
       "independentHint": "Chỉ áp dụng cho tài khoản này và được ưu tiên hơn proxy toàn cục.",

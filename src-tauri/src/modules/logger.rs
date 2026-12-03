@@ -147,19 +147,20 @@ pub fn read_log_tail_lines(
     file: &mut File,
     file_len: u64,
     line_limit: usize,
+    minimum_offset: u64,
 ) -> Result<String, String> {
     let line_limit = line_limit.max(1);
-    if file_len == 0 {
+    if minimum_offset >= file_len {
         return Ok(String::new());
     }
 
     let mut pos = file_len;
     let mut newline_count = 0usize;
-    let mut start_offset = 0u64;
+    let mut start_offset = minimum_offset;
     let mut buffer = [0u8; LOG_TAIL_SCAN_CHUNK_BYTES];
 
-    'scan: while pos > 0 {
-        let read_size = usize::min(LOG_TAIL_SCAN_CHUNK_BYTES, pos as usize);
+    'scan: while pos > minimum_offset {
+        let read_size = (pos - minimum_offset).min(LOG_TAIL_SCAN_CHUNK_BYTES as u64) as usize;
         pos -= read_size as u64;
 
         file.seek(SeekFrom::Start(pos))

@@ -3,6 +3,9 @@ use crate::modules;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[path = "antigravity_legacy_quota.rs"]
+pub(super) mod legacy;
+
 const CLOUD_CODE_DAILY_BASE_URL: &str = "https://daily-cloudcode-pa.googleapis.com";
 const CLOUD_CODE_PROD_BASE_URL: &str = "https://cloudcode-pa.googleapis.com";
 const CLOUD_CODE_AUTOPUSH_SANDBOX_BASE_URL: &str =

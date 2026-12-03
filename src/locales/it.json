@@ -10402,9 +10402,6 @@
     }
   },
   "antigravity": {
-    "quota": {
-      "cliRequired": "Installa o aggiorna Antigravity CLI per aggiornare la quota."
-    },
     "proxy": {
       "followHint": "Usa il proxy globale dalle impostazioni; se disattivato viene usata la rete predefinita.",
       "independentHint": "Si applica solo a questo account e ha la precedenza sul proxy globale.",

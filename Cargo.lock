@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "cockpit-tools"
-version = "1.5.6"
+version = "1.5.7"
 dependencies = [
  "aes",
  "aes-gcm",

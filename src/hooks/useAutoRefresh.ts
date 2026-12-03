@@ -59,6 +59,7 @@ import {
 import {
   ACCOUNTS_CHANGED_EVENT,
   CURRENT_ACCOUNT_CHANGED_EVENT,
+  shouldSyncAntigravityAccountsOnChangedEvent,
   type AccountSyncEventPayload,
 } from '../utils/accountSyncEvents';
 import { getAntigravityRuntimeTarget } from '../utils/antigravityRuntimeTarget';
@@ -970,11 +971,11 @@ export function useAutoRefresh() {
   useEffect(() => {
     let disposed = false;
     const unsubscribe = subscribeTauriEvent<AccountSyncEventPayload>(ACCOUNTS_CHANGED_EVENT, async ({ payload }) => {
-      if (disposed || payload?.platformId !== 'antigravity' || payload.reason !== 'automatic-quota-refresh') {
+      if (disposed || !shouldSyncAntigravityAccountsOnChangedEvent(payload)) {
         return;
       }
       const store = useAccountStore.getState();
-      await store.fetchAccounts({ background: true });
+      await store.fetchAccounts({ background: true, fresh: true });
       if (disposed) return;
       const selected = getAntigravityRuntimeTarget();
       await store.fetchCurrentAccount(selected === 'antigravity' ? 'antigravity_ide' : 'antigravity');

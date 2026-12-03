@@ -40,9 +40,6 @@ const OFFICIAL_LS_CLOUD_CODE_DAILY: &str = "https://daily-cloudcode-pa.googleapi
 const OFFICIAL_LS_CLOUD_CODE_PROD: &str = "https://cloudcode-pa.googleapis.com";
 const OFFICIAL_LS_DEFAULT_APP_DATA_DIR: &str = "antigravity-ide";
 const STANDALONE_LS_APP_DATA_DIR: &str = "cockpit-antigravity-wakeup";
-#[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 static LOCAL_GATEWAY_BASE_URL: OnceLock<TokioMutex<Option<String>>> = OnceLock::new();
 static LOCAL_GATEWAY_START_LOCK: OnceLock<TokioMutex<()>> = OnceLock::new();
 
@@ -1716,13 +1713,14 @@ async fn start_official_ls_process(
     })
     .await
     .map_err(|error| error.to_string())??;
+    let mut cmd = super::antigravity_background::command(&runtime.binary)
+        .map_err(|error| format!("启动官方 Language Server 失败: {error}"))?;
     let isolated_gemini_dir = create_isolated_standalone_gemini_dir(runtime.standalone)?;
     let mut extension_server = start_official_ls_extension_server(token).await?;
     let ls_csrf = uuid::Uuid::new_v4().to_string();
     let cloud_code_endpoint = official_ls_cloud_code_endpoint(token);
     let app_data_dir = official_ls_app_data_dir_name(runtime.standalone);
 
-    let mut cmd = Command::new(&runtime.binary);
     configure_official_ls_auth(&mut cmd, runtime.standalone, &token.access_token);
     configure_standalone_ls_identity(&mut cmd, standalone_version.as_deref());
     cmd.arg("--csrf_token")
@@ -1743,10 +1741,6 @@ async fn start_official_ls_process(
         isolated_gemini_dir.as_ref().map(|dir| dir.path()),
     );
     configure_official_ls_proxy(&mut cmd, cloud_code_endpoint, egress_proxy_url)?;
-    #[cfg(target_os = "windows")]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
 
     let mut child = cmd
         .spawn()

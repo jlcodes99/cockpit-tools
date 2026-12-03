@@ -10402,9 +10402,6 @@
     }
   },
   "antigravity": {
-    "quota": {
-      "cliRequired": "Instala o actualiza Antigravity CLI para consultar la cuota."
-    },
     "proxy": {
       "followHint": "Usa el proxy global de Ajustes; si está desactivado, se usa la red predeterminada.",
       "independentHint": "Se aplica solo a esta cuenta y tiene prioridad sobre el proxy global.",

@@ -9,6 +9,11 @@ mod modules;
 mod utils;
 mod frontend_smoke;
 
+#[cfg(windows)]
+pub fn try_run_antigravity_background_worker() -> Option<i32> {
+    modules::antigravity_background::windows::try_run()
+}
+
 #[cfg(target_os = "windows")]
 pub fn try_run_codex_package_launcher() -> Option<i32> {
     modules::process::codex_package_launcher::try_run()

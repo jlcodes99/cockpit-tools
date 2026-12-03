@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
 
 use crate::models::t3code::{
     normalize_quota_timestamp, T3CodeBindableAccountView, T3CodeProviderInstanceView, T3CodeProviderRuntimeView,
@@ -2562,6 +2561,8 @@ async fn verify_and_cache_antigravity_profile(
         remove_provider_status_cache(state_dir, instance_id);
         return Ok(None);
     };
+    let mut cmd = super::antigravity_background::command_with_pid(&agy_bin)
+        .map_err(|error| format!("启动 Antigravity CLI 验证失败: {error}"))?;
 
     let profile_dir = antigravity_profile_dir(state_dir, instance_id);
     let acp_dir = profile_dir.join("antigravity-acp");
@@ -2570,14 +2571,12 @@ async fn verify_and_cache_antigravity_profile(
     let probe_cwd = std::env::temp_dir().join(format!("t3-ag-probe-{}", uuid::Uuid::new_v4()));
     let _ = fs::create_dir_all(&probe_cwd);
 
-    let mut cmd = Command::new(&agy_bin);
     cmd.arg("acp")
         .arg("--gemini-dir").arg(&profile_dir)
         .args(["--app-data-dir", "antigravity-acp"])
         .current_dir(&probe_cwd)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
     if let Some(overrides) = proxy_overrides {
         cmd.envs(overrides.iter().map(|(key, value)| (key, value)));
@@ -2603,15 +2602,13 @@ async fn verify_and_cache_antigravity_profile(
         .env("SSH_CONNECTION", "127.0.0.1 0 127.0.0.1 0")
         .env(antigravity_identity::FORCE_PROFILE_TOKEN, "1")
         .env("AGY_ACP_FORCE_FILE_STORAGE", "1")
-        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "1")
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .env("ELECTRON_RUN_AS_NODE", "1")
         .env("PYTHONUNBUFFERED", "1")
         .env("TMPDIR", &temp_root);
     #[cfg(target_os = "windows")]
     {
-        cmd.env("TEMP", &temp_root)
-            .env("TMP", &temp_root)
-            .creation_flags(0x08000000);
+        cmd.env("TEMP", &temp_root).env("TMP", &temp_root);
     }
 
     let mut child = match cmd.spawn() {
@@ -2621,7 +2618,6 @@ async fn verify_and_cache_antigravity_profile(
             return Err(format!("启动 Antigravity CLI 验证失败: {}", err));
         }
     };
-    let probe_pid = child.id();
     let mut stdin = match child.stdin.take() {
         Some(stdin) => stdin,
         None => {
@@ -2669,6 +2665,9 @@ async fn verify_and_cache_antigravity_profile(
     });
 
     let probe_fut = async {
+        let pid = super::antigravity_background::child_pid(&mut child)
+            .await
+            .map_err(|error| format!("启动 Antigravity CLI 验证失败: {error}"))?;
         send_jsonrpc_line(&mut stdin, &init_req).await?;
 
         let mut version: Option<String> = None;
@@ -2735,7 +2734,7 @@ async fn verify_and_cache_antigravity_profile(
             }
         }
 
-        Ok::<_, String>((version, auth_ok, session_result, auth_error))
+        Ok::<_, String>((version, auth_ok, session_result, auth_error, pid))
     };
 
     let outcome = tokio::time::timeout(Duration::from_secs(35), probe_fut).await;
@@ -2744,7 +2743,7 @@ async fn verify_and_cache_antigravity_profile(
     let _ = child.wait().await;
     let _ = fs::remove_dir_all(&probe_cwd);
 
-    let (version, auth_ok, session_result, auth_error) = match outcome {
+    let (version, auth_ok, session_result, auth_error, probe_pid) = match outcome {
         Ok(Ok(tuple)) => tuple,
         Ok(Err(err)) => {
             remove_provider_status_cache(state_dir, instance_id);
@@ -2769,7 +2768,7 @@ async fn verify_and_cache_antigravity_profile(
 
     let profile = profile_dir.clone();
     let observed = tokio::task::spawn_blocking(move || {
-        antigravity_identity::observed_identity(&profile, None, probe_pid)
+        antigravity_identity::observed_identity(&profile, None, Some(probe_pid))
     }).await.map_err(|error| error.to_string())?;
     let Some(identity) = observed.filter(|identity| {
         !identity.uses_keyring && identity.email.eq_ignore_ascii_case(account_email.trim())

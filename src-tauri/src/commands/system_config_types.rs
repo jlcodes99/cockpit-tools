@@ -1679,3 +1679,24 @@ fn apply_general_config_updates(
     *current = next;
     Ok(())
 }
+
+#[cfg(test)]
+mod antigravity_quota_query_tests {
+    use super::*;
+
+    #[test]
+    fn retired_agy_setting_is_ignored_on_load_and_cannot_be_updated() {
+        let key = "antigravity_quota_use_agy";
+        let mut saved = serde_json::to_value(UserConfig::default()).unwrap();
+        saved["auto_refresh_minutes"] = 9.into();
+        for enabled in [true, false] {
+            saved[key] = enabled.into();
+            let mut config: UserConfig = serde_json::from_value(saved.clone()).unwrap();
+            assert_eq!(config.auto_refresh_minutes, 9);
+            assert!(serde_json::to_value(&config).unwrap().get(key).is_none());
+
+            let updates = JsonMap::from_iter([(key.to_owned(), enabled.into())]);
+            assert!(apply_general_config_updates(&mut config, &updates).is_err());
+        }
+    }
+}
