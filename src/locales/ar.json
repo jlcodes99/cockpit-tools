@@ -1650,7 +1650,7 @@
       "claudeAutoRefresh": "تحديث حصة Claude تلقائيًا",
       "claudeAutoRefreshDesc": "يحدّث ذاكرة الحصة المؤقتة لحسابات Claude تلقائيًا في الخلفية.",
       "claudeShareCodeSessionsOnSwitch": "مزامنة جلسات Code عند تبديل الحساب",
-      "claudeShareCodeSessionsOnSwitchDesc": "مشاركة قائمة جلسات Code بين الحسابات المحلية عند تبديل ملف Claude Desktop الافتراضي على macOS.",
+      "claudeShareCodeSessionsOnSwitchDesc": "مشاركة قائمة جلسات Code بين الحسابات المحلية عند تبديل ملف Claude Desktop الافتراضي على macOS وWindows.",
       "claudeAppPath": "هدف تشغيل Claude Desktop",
       "claudeAppPathDesc": "يمكن للملف الافتراضي استخدام هدف Microsoft Store؛ أما الملفات متعددة المثيلات فتحتاج Claude.exe الحقيقي.",
       "tokenKeeper": "إبقاء التفويض",

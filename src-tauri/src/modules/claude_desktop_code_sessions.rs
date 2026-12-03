@@ -187,7 +187,7 @@ fn sync_lists(
     writes.and(state_saved)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn sync_before_launch(
     profile: &Path,
     account: &crate::models::claude::ClaudeAccount,

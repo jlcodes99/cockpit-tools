@@ -1853,7 +1853,7 @@
       "claudeAutoRefresh": "Claude quota auto refresh",
       "claudeAutoRefreshDesc": "Automatically refresh cached quota for Claude accounts in the background.",
       "claudeShareCodeSessionsOnSwitch": "Sync Code sessions on account switch",
-      "claudeShareCodeSessionsOnSwitchDesc": "Share the Code session list across local accounts when switching the default Claude Desktop profile on macOS.",
+      "claudeShareCodeSessionsOnSwitchDesc": "Share the Code session list across local accounts when switching the default Claude Desktop profile on macOS and Windows.",
       "claudeAppPath": "Claude Desktop launch target",
       "claudeAppPathDesc": "The default profile can use a Microsoft Store target; multi-instance profiles need the real Claude.exe.",
       "tokenKeeper": "Auth keep-alive",

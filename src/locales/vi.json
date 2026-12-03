@@ -1603,7 +1603,7 @@
       "claudeAutoRefresh": "Tự động làm mới hạn mức Claude",
       "claudeAutoRefreshDesc": "Tự động làm mới bộ nhớ đệm hạn mức cho tài khoản Claude trong nền.",
       "claudeShareCodeSessionsOnSwitch": "Đồng bộ phiên Code khi chuyển tài khoản",
-      "claudeShareCodeSessionsOnSwitchDesc": "Chia sẻ danh sách phiên Code giữa các tài khoản cục bộ khi chuyển hồ sơ Claude Desktop mặc định trên macOS.",
+      "claudeShareCodeSessionsOnSwitchDesc": "Chia sẻ danh sách phiên Code giữa các tài khoản cục bộ khi chuyển hồ sơ Claude Desktop mặc định trên macOS và Windows.",
       "claudeAppPath": "Mục tiêu khởi chạy Claude Desktop",
       "claudeAppPathDesc": "Hồ sơ mặc định có thể dùng mục tiêu Microsoft Store; hồ sơ đa phiên bản cần Claude.exe thật.",
       "tokenKeeper": "Giữ auth",
