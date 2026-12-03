@@ -2,6 +2,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 fn main() {
+    #[cfg(target_os = "windows")]
+    if let Some(code) = antigravity_cockpit_tools_lib::try_record_antigravity_ssh_host_key_proof() {
+        std::process::exit(code);
+    }
     if let Some(code) = antigravity_cockpit_tools_lib::try_run_codebuddy_cli() {
         std::process::exit(code);
     }

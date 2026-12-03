@@ -107,3 +107,6 @@ mod switching;
 
 #[cfg(target_os = "windows")]
 pub(crate) use switching::prepare_for_switch;
+
+#[cfg(target_os = "windows")]
+pub(crate) use windows::try_record_host_key_proof;

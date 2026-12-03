@@ -52,13 +52,18 @@ struct RemoteHelper {
     _child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
-    diagnostics: tempfile::TempDir,
+    proof: tempfile::TempPath,
 }
 
 impl RemoteHelper {
-    fn spawn(target: &ActiveTarget, apply: bool) -> Result<Self, Outcome> {
-        let diagnostics = tempfile::tempdir().map_err(|_| Outcome::Unavailable)?;
-        let mut command = target.command(&diagnostics.path().join("ssh.log"));
+    async fn spawn(target: &ActiveTarget, apply: bool) -> Result<Self, Outcome> {
+        let proof = tempfile::Builder::new()
+            .prefix(windows::PROOF_PREFIX)
+            .rand_bytes(windows::PROOF_NONCE_LEN)
+            .tempfile()
+            .map_err(|_| Outcome::Unavailable)?
+            .into_temp_path();
+        let mut command = target.command_with_host_proof(&proof).await?;
         let mode = if apply { "switch" } else { "status" };
         let mut child = command
             .arg(format!(
@@ -75,7 +80,7 @@ impl RemoteHelper {
             stdin: child.stdin.take().ok_or(Outcome::Unavailable)?,
             stdout: BufReader::new(child.stdout.take().ok_or(Outcome::Unavailable)?),
             _child: child,
-            diagnostics,
+            proof,
         })
     }
 
@@ -85,11 +90,12 @@ impl RemoteHelper {
         expected: Option<&str>,
     ) -> Result<(LanguageServer, String), Outcome> {
         let reply = self.reply().await;
-        let mut diagnostics = Vec::new();
-        if let Ok(file) = tokio::fs::File::open(self.diagnostics.path().join("ssh.log")).await {
-            let _ = file.take(128 * 1024).read_to_end(&mut diagnostics).await;
-        }
-        let identity = windows::connection_identity(&target.id, &diagnostics);
+        let identity = tokio::fs::read_to_string(&self.proof)
+            .await
+            .ok()
+            .filter(|value| {
+                value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+            });
         if let (Some(expected), Some(observed)) = (expected, &identity) {
             if expected != observed {
                 return Err(Outcome::IdentityChanged);
@@ -239,7 +245,7 @@ async fn write_credential(
     email: &str,
     account_id: &str,
 ) -> Result<bool, Outcome> {
-    let mut helper = RemoteHelper::spawn(target, true)?;
+    let mut helper = RemoteHelper::spawn(target, true).await?;
     let (server, _) = helper.bind(target, Some(&saved.identity)).await?;
     if server.is_account(email).await? {
         return Ok(false);
@@ -289,7 +295,7 @@ async fn verify_after_reconnect(target: &ActiveTarget, saved: &SshTarget, email:
     };
     let verified = timeout(Duration::from_secs(12), async {
         loop {
-            if let Ok(mut helper) = RemoteHelper::spawn(&reconnected, false) {
+            if let Ok(mut helper) = RemoteHelper::spawn(&reconnected, false).await {
                 match helper.bind(&reconnected, Some(&saved.identity)).await {
                     Ok((server, _)) => {
                         if matches!(server.is_account(email).await, Ok(true)) {
@@ -361,7 +367,7 @@ pub(super) async fn discover(
     )
     .map(|target| async move {
         let probe = async {
-            let mut helper = RemoteHelper::spawn(&target, false)?;
+            let mut helper = RemoteHelper::spawn(&target, false).await?;
             helper
                 .bind(&target, None)
                 .await

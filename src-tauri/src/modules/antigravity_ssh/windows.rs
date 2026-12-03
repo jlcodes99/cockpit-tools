@@ -1,10 +1,17 @@
+use super::Outcome;
 use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
+use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 use sysinfo::{Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+pub(super) const PROOF_PREFIX: &str = "cockpit-antigravity-ssh-";
+pub(super) const PROOF_NONCE_LEN: usize = 24;
+const PROOF_ARG: &str = "--antigravity-ssh-host-key-proof";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Destination {
@@ -147,16 +154,16 @@ pub(super) struct ActiveTarget {
 }
 
 impl ActiveTarget {
-    pub(super) fn command(&self, diagnostics: &Path) -> tokio::process::Command {
+    fn command(&self) -> tokio::process::Command {
         let mut command = tokio::process::Command::new(&self.ssh);
+        command.creation_flags(0x0800_0000).kill_on_drop(true);
         if let Some(config) = &self.route.config {
             command.arg("-F").arg(config);
         }
         if let Some(port) = self.route.destination.port {
             command.arg("-p").arg(port.to_string());
         }
-        // -E keeps local OpenSSH diagnostics apart from untrusted remote stderr.
-        command.arg("-T").arg("-v").arg("-E").arg(diagnostics);
+        command.arg("-T");
         for option in [
             "StrictHostKeyChecking=yes",
             "FingerprintHash=sha256",
@@ -175,10 +182,47 @@ impl ActiveTarget {
             command.arg("-o").arg(option);
         }
         command
+    }
+
+    pub(super) async fn command_with_host_proof(
+        &self,
+        proof: &Path,
+    ) -> Result<tokio::process::Command, Outcome> {
+        // A custom command could return a revocation. Don't replace one.
+        let effective = self
+            .command()
+            .arg("-G")
             .arg("--")
             .arg(&self.route.destination.target)
-            .creation_flags(0x0800_0000);
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .await
+            .map_err(|_| Outcome::Unavailable)?;
+        if !effective.status.success() {
+            return Err(Outcome::Unavailable);
+        }
+        if has_custom_known_hosts_command(&effective.stdout) {
+            return Err(Outcome::IdentityChanged);
+        }
+
+        let exe = std::env::current_exe().map_err(|_| Outcome::Unavailable)?;
+        let exe = exe.to_str().ok_or(Outcome::Unavailable)?.replace('\\', "/");
+        let name = proof
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| is_proof_filename(name))
+            .ok_or(Outcome::Unavailable)?;
+        let mut command = self.command();
         command
+            .arg("-o")
+            .arg(format!(
+                "KnownHostsCommand=\"{exe}\" {PROOF_ARG} {name} {} %I %h %p %r %k %f",
+                self.id
+            ))
+            .arg("--")
+            .arg(&self.route.destination.target);
+        Ok(command)
     }
 
     pub(super) fn reopen(&self) -> bool {
@@ -190,39 +234,87 @@ impl ActiveTarget {
     }
 }
 
-// Both records come from the same OpenSSH process that runs the remote helper.
-// Hostname/port/user are effective after config expansion. For host certificates
-// OpenSSH reports the leaf public key fingerprint, not just the issuing CA.
-pub(super) fn connection_identity(target_id: &str, diagnostics: &[u8]) -> Option<String> {
-    let log = String::from_utf8_lossy(diagnostics);
-    let mut lines = log.lines();
-    let destination = lines.find_map(|line| line.strip_prefix("debug1: Authenticating to "))?;
-    let (host_port, user) = destination.split_once(" as '")?;
-    let (host, port) = host_port.rsplit_once(':')?;
-    if host.is_empty() || port.parse::<u16>().ok()? == 0 || user.strip_suffix('\'')?.is_empty() {
-        return None;
-    }
-    let key = lines.find_map(|line| {
-        line.strip_prefix("debug1: Server host key: ")
-            .or_else(|| line.strip_prefix("debug1: Server host certificate: "))
-    })?;
-    let mut parts = key.split_ascii_whitespace();
-    let _algorithm = parts.next()?;
-    let fingerprint = parts
-        .next()?
-        .trim_end_matches(',')
-        .strip_prefix("SHA256:")?;
-    let fingerprint = STANDARD_NO_PAD.decode(fingerprint).ok()?;
-    if fingerprint.len() != 32 {
+fn has_custom_known_hosts_command(effective: &[u8]) -> bool {
+    String::from_utf8_lossy(effective).lines().any(|line| {
+        line.split_once(char::is_whitespace)
+            .is_some_and(|(key, value)| {
+                key.eq_ignore_ascii_case("knownhostscommand")
+                    && !value.trim().eq_ignore_ascii_case("none")
+            })
+    })
+}
+
+fn is_proof_filename(name: &str) -> bool {
+    name.strip_prefix(PROOF_PREFIX).is_some_and(|nonce| {
+        nonce.len() == PROOF_NONCE_LEN && nonce.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    })
+}
+
+fn connection_identity(
+    target_id: &str,
+    host: &str,
+    port: &str,
+    user: &str,
+    alias: &str,
+    fingerprint: &str,
+) -> Option<String> {
+    let fingerprint = STANDARD_NO_PAD
+        .decode(fingerprint.strip_prefix("SHA256:")?)
+        .ok()?;
+    let port = port.parse::<u16>().ok()?;
+    if fingerprint.len() != 32
+        || port == 0
+        || [host, user, alias].iter().any(|value| value.is_empty())
+        || target_id.len() != 64
+        || !target_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
         return None;
     }
     let mut digest = Sha256::new();
-    digest.update(target_id.as_bytes());
-    digest.update([0]);
-    digest.update(destination.as_bytes());
-    digest.update([0]);
+    for value in [target_id, host, user, alias] {
+        digest.update(value.as_bytes());
+        digest.update([0]);
+    }
+    digest.update(port.to_be_bytes());
     digest.update(fingerprint);
     Some(format!("{:x}", digest.finalize()))
+}
+
+// OpenSSH supplies these values during host-key verification, before it runs
+// the remote helper. The callback emits no known_hosts entries, so OpenSSH
+// still applies its normal trust and revocation checks.
+pub(crate) fn try_record_host_key_proof() -> Option<i32> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != PROOF_ARG {
+        return None;
+    }
+    let args: Vec<_> = args.collect();
+    let args: Option<Vec<_>> = args.iter().map(|arg| arg.to_str()).collect();
+    Some(if args.is_some_and(|args| record_host_key_proof(&args)) {
+        0
+    } else {
+        1
+    })
+}
+
+fn record_host_key_proof(args: &[&str]) -> bool {
+    let [name, id, invocation, host, port, user, alias, fingerprint] = args else {
+        return false;
+    };
+    match *invocation {
+        "ORDER" | "ADDRESS" => return true,
+        "HOSTNAME" if is_proof_filename(name) => {}
+        _ => return false,
+    }
+    let Some(identity) = connection_identity(id, host, port, user, alias, fingerprint) else {
+        return false;
+    };
+    std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(std::env::temp_dir().join(name))
+        .and_then(|mut file| file.write_all(identity.as_bytes()))
+        .is_ok()
 }
 
 fn target_id(route: &SshRoute, label: &str) -> String {
@@ -301,71 +393,100 @@ fn target_for_process(
 mod tests {
     use super::*;
 
-    fn session_log(host: &str, port: u16, user: &str, key: u8) -> String {
-        let fingerprint = STANDARD_NO_PAD.encode([key; 32]);
-        format!(
-            "debug1: Authenticating to {host}:{port} as '{user}'\r\n\
-             debug1: Server host key: ssh-ed25519 SHA256:{fingerprint}\r\n"
-        )
+    fn key(byte: u8) -> String {
+        format!("SHA256:{}", STANDARD_NO_PAD.encode([byte; 32]))
     }
 
     #[test]
-    fn persistent_identity_binds_effective_host_user_port_config_and_host_key() {
-        let config = Some(PathBuf::from("C:\\ssh\\config"));
+    fn persistent_identity_binds_effective_host_user_port_config_alias_and_key() {
         let route = SshRoute {
             destination: saved_destination("build-box").unwrap(),
-            config: config.clone(),
+            config: Some(PathBuf::from("C:\\ssh\\config")),
             socks_port: 4100,
         };
         let id = target_id(&route, "build-box");
-        let log = session_log("build.example", 2222, "dev", 1);
-        let identity = connection_identity(&id, log.as_bytes()).unwrap();
+        let identity = |id: &str, host: &str, port: &str, user: &str, alias: &str, key: &str| {
+            connection_identity(id, host, port, user, alias, key).unwrap()
+        };
+        let original = identity(&id, "build.example", "2222", "dev", "build-box", &key(1));
         let reconnected = SshRoute {
             socks_port: 5200,
             ..route
         };
         assert_eq!(
-            connection_identity(&target_id(&reconnected, "build-box"), log.as_bytes()),
-            Some(identity.clone()),
+            identity(
+                &target_id(&reconnected, "build-box"),
+                "build.example",
+                "2222",
+                "dev",
+                "build-box",
+                &key(1)
+            ),
+            original,
         );
-
         let different_route = SshRoute {
             config: None,
             ..reconnected
         };
-        assert_ne!(id, target_id(&different_route, "build-box"));
-        assert_ne!(
-            connection_identity(&target_id(&different_route, "build-box"), log.as_bytes()),
-            Some(identity.clone()),
-        );
         for changed in [
-            session_log("new.example", 2222, "dev", 1),
-            session_log("build.example", 22, "dev", 1),
-            session_log("build.example", 2222, "other", 1),
-            session_log("build.example", 2222, "dev", 2),
+            identity(
+                &target_id(&different_route, "build-box"),
+                "build.example",
+                "2222",
+                "dev",
+                "build-box",
+                &key(1),
+            ),
+            identity(&id, "new.example", "2222", "dev", "build-box", &key(1)),
+            identity(&id, "build.example", "22", "dev", "build-box", &key(1)),
+            identity(&id, "build.example", "2222", "other", "build-box", &key(1)),
+            identity(&id, "build.example", "2222", "dev", "other-alias", &key(1)),
+            identity(&id, "build.example", "2222", "dev", "build-box", &key(2)),
         ] {
-            assert_ne!(
-                connection_identity(&id, changed.as_bytes()),
-                Some(identity.clone())
-            );
+            assert_ne!(changed, original);
         }
     }
 
     #[test]
-    fn requires_the_negotiated_leaf_key_and_effective_destination() {
-        let key = STANDARD_NO_PAD.encode([3; 32]);
-        let cert = format!(
-            "debug1: Authenticating to box:22 as 'user'\n\
-             debug1: Server host certificate: ssh-ed25519-cert-v01@openssh.com SHA256:{key}, serial 1 ID test CA ssh-ed25519 SHA256:unused\n"
-        );
-        let plain = session_log("box", 22, "user", 3);
+    fn proof_requires_host_key_check_and_preserves_an_existing_trust_command() {
+        let file = tempfile::Builder::new()
+            .prefix(PROOF_PREFIX)
+            .rand_bytes(PROOF_NONCE_LEN)
+            .tempfile()
+            .unwrap()
+            .into_temp_path();
+        let name = file.file_name().unwrap().to_str().unwrap();
+        let id = "a".repeat(64);
+        let fingerprint = key(1);
+        let mut args = [
+            name,
+            &id,
+            "ORDER",
+            "host",
+            "22",
+            "dev",
+            "alias",
+            &fingerprint,
+        ];
+        assert!(record_host_key_proof(&args));
+        assert!(std::fs::read_to_string(&file).unwrap().is_empty());
+        args[2] = "HOSTNAME";
+        args[7] = "not-a-fingerprint";
+        assert!(!record_host_key_proof(&args));
+        args[7] = &fingerprint;
+        assert!(record_host_key_proof(&args));
         assert_eq!(
-            connection_identity("id", cert.as_bytes()),
-            connection_identity("id", plain.as_bytes())
+            std::fs::read_to_string(&file).unwrap(),
+            connection_identity(&id, "host", "22", "dev", "alias", &fingerprint).unwrap()
         );
-        assert!(connection_identity("id", plain.lines().last().unwrap().as_bytes()).is_none());
-        assert!(connection_identity("id", plain.lines().next().unwrap().as_bytes()).is_none());
-        assert!(connection_identity("id", plain.replace(&key, "invalid").as_bytes()).is_none());
+        args[0] = "../known_hosts";
+        assert!(!record_host_key_proof(&args));
+        assert!(has_custom_known_hosts_command(
+            b"hostname box\nknownhostscommand verify-host %h\n"
+        ));
+        assert!(!has_custom_known_hosts_command(
+            b"hostname box\nknownhostscommand none\n"
+        ));
     }
 
     #[test]
