@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Download, X, Globe, KeyRound, Database, Copy, Check, RotateCw, CircleAlert, Info, Star, Eye, EyeOff, FileUp, FileText, ExternalLink, FolderPlus, Monitor, Terminal, ShieldCheck, Search } from "lucide-react";
 import { ModalErrorMessage } from "../components/ModalErrorMessage";
+import { AuthorizationLinkField } from "../components/AuthorizationLinkField";
 import { scrollElementIntoView } from "../utils/reducedMotion";
 import { MfaQuickCodeSelect } from "../components/MfaQuickCodeSelect";
 import { SingleSelectDropdown } from "../components/SingleSelectDropdown";
@@ -701,13 +702,17 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                 {t("common.shared.oauth.waiting", "等待授权")}
                               </span>
                             </div>
+                            <AuthorizationLinkField
+                              key={deviceAuthInfo.loginId}
+                              url={deviceAuthInfo.verificationUrl}
+                            />
                             <label>
                               {t(
                                 "common.shared.oauth.deviceCode",
                                 "设备验证码",
                               )}
                             </label>
-                            <div className="oauth-url-box">
+                            <div className="oauth-url-box codex-device-user-code">
                               <input
                                 type="text"
                                 value={deviceAuthInfo.userCode}

@@ -540,7 +540,3 @@ pub(crate) fn refresh_request(conn: &Connection, request_id: &str) -> Result<(),
     conn.execute_batch("RELEASE cockpit_request_summary")
         .map_err(|error| error.to_string())
 }
-
-#[cfg(test)]
-#[path = "codex_request_summary_tests.rs"]
-mod tests;

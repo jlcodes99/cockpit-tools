@@ -328,6 +328,15 @@ export interface CodexResetCreditsSnapshot {
   next_expires_at?: number;
 }
 
+export interface CodexResetCreditConfirmation {
+  snapshot: CodexResetCreditsSnapshot | null;
+  credit_ids: string[];
+  retry: boolean;
+  confirmed_card: { expires_at: number | null } | null;
+}
+
+export type CodexResetRedemptionOutcome = 'redeemed' | 'creditUnavailable' | 'selectionChanged' | 'receiptMismatch';
+
 const COCKPIT_API_BASE_URL = "https://chongcodex.cn/v1";
 
 function normalizeCodexApiBaseUrlForMatch(rawValue?: string | null): string {

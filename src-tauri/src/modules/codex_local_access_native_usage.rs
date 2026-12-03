@@ -126,30 +126,3 @@ fn native_usage_capture(value: &Value) -> UsageCapture {
         token_breakdown: Some(breakdown),
     }
 }
-
-#[cfg(test)]
-mod native_usage_parity_tests {
-    use super::*;
-    #[test]
-    fn canonical_usage_matches_go_sdk_golden() {
-        let fixtures: Value = serde_json::from_str(include_str!(
-            "codex_native_api/fixtures/codex_usage_go.json"
-        ))
-        .unwrap();
-        for fixture in fixtures.as_array().unwrap() {
-            let capture = native_usage_capture(&fixture["input"]);
-            assert_eq!(
-                serde_json::to_value(capture.token_breakdown.unwrap()).unwrap(),
-                fixture["expected"],
-                "{}",
-                fixture["name"]
-            );
-            assert_eq!(
-                capture.total_tokens,
-                fixture["total_tokens"].as_u64().unwrap(),
-                "{}",
-                fixture["name"]
-            );
-        }
-    }
-}

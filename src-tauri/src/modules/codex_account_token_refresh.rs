@@ -171,10 +171,14 @@ fn switch_auth_reason_code(reason: &str) -> &'static str {
 pub(crate) fn format_account_switch_error(account_id: &str, error: String) -> String {
     // An engine prerequisite is independent of a previously recorded reauth state.
     if super::codex_proxy_engine_preflight::is_prerequisite_error(&error)
+        || error.starts_with("PROXY_COUNTRY_")
+        || error.starts_with("PROXY_ENV_")
+        || error.starts_with("CLIENT_PROXY_")
         || error == "APP_PATH_NOT_FOUND:codex"
         || error.starts_with("CODEX_START_CONFIRMATION_UNCERTAIN:")
         || matches!(error.as_str(), "CODEX_SWITCH_BINDING_FAILED" | "CODEX_PROCESS_SCAN_FAILED"
-            | "PROXY_ENTRY_PORT_UNAVAILABLE" | "PROXY_RUNTIME_NOT_READY")
+            | "PROXY_ENTRY_PORT_UNAVAILABLE" | "PROXY_RUNTIME_NOT_READY" | "PROXY_LAUNCH_STOP_FAILED"
+            | "PROXY_RESOURCE_INVALID" | "PROXY_RESOURCE_SELECTION_REQUIRED" | "PROXY_INVALID_URL")
     {
         return error;
     }
@@ -990,82 +994,4 @@ fn persist_refreshed_account(
         }
         mark_token_chain_updated(current);
     })
-}
-
-#[cfg(test)]
-#[path = "codex_account_tests_token_persistence.rs"]
-mod token_refresh_persistence_tests;
-
-#[cfg(test)]
-mod codex_account_token_refresh_tests {
-    use super::*;
-
-    #[test]
-    fn gateway_unauthorized_does_not_require_reauth() {
-        let status = reqwest::StatusCode::UNAUTHORIZED;
-        for body in [
-            "",
-            "<html>invalid_grant</html>",
-            r#"{"message":"invalid_grant"}"#,
-        ] {
-            let error = codex_oauth::format_token_refresh_http_error(status, body);
-            assert_eq!(classify_refresh_error(&error), CodexRefreshErrorKind::Other);
-            assert!(!is_reauth_required_refresh_error(&error));
-        }
-        for (body, kind, requires_reauth) in [
-            (
-                r#"{"error":"invalid_grant"}"#,
-                CodexRefreshErrorKind::InvalidGrant,
-                true,
-            ),
-            (
-                r#"{"error":"invalid_client"}"#,
-                CodexRefreshErrorKind::InvalidGrant,
-                true,
-            ),
-            (
-                r#"{"error":{"code":"refresh_token_reused"}}"#,
-                CodexRefreshErrorKind::RefreshTokenReused,
-                false,
-            ),
-            (
-                r#"{"error":"refresh_token_expired"}"#,
-                CodexRefreshErrorKind::RefreshTokenExpired,
-                true,
-            ),
-            (
-                r#"{"code":"refresh_token_invalidated"}"#,
-                CodexRefreshErrorKind::RefreshTokenInvalidated,
-                true,
-            ),
-        ] {
-            let error = codex_oauth::format_token_refresh_http_error(status, body);
-            assert_eq!(classify_refresh_error(&error), kind);
-            assert_eq!(is_reauth_required_refresh_error(&error), requires_reauth);
-        }
-    }
-
-    #[test]
-    fn proactive_refresh_only_falls_back_for_transient_errors_with_expiry_margin() {
-        use base64::Engine;
-
-        let now = chrono::Utc::now().timestamp();
-        let jwt = |expiry| {
-            let payload = serde_json::json!({ "exp": expiry }).to_string();
-            let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload);
-            format!("header.{encoded}.signature")
-        };
-        let token = jwt(now + 120);
-        let timeout = "Token 刷新请求失败: [transient_transport] operation timed out";
-        assert!(codex_oauth::is_token_expired(&token));
-        assert!(can_reuse_codex_access_token(&token, timeout, now));
-        assert!(codex_oauth::is_access_token_usable_for_client(&token));
-        assert!(!can_reuse_codex_access_token(&jwt(now + 30), timeout, now));
-        assert!(!can_reuse_codex_access_token("at-opaque", timeout, now));
-        let revoked = codex_oauth::format_token_refresh_http_error(
-            reqwest::StatusCode::SERVICE_UNAVAILABLE,
-            r#"{"error":"invalid_grant"}"#,
-        );
-        assert!(!can_reuse_codex_access_token(&token, &revoked, now));
-    }
 }

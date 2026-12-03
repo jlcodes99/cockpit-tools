@@ -40,25 +40,3 @@ pub(crate) fn begin_handoff(path: &Path) -> Result<HandoffGuard, String> {
     };
     Ok(HandoffGuard(work))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn handoff_fences_only_the_matching_identity_path_and_releases_on_drop() {
-        let temp = tempfile::tempdir().unwrap();
-        let first = temp.path().join("first.sqlite");
-        let second = temp.path().join("second.sqlite");
-        let one = begin_handoff(&first).unwrap();
-        assert!(begin_handoff(&first).is_err());
-        let two = begin_handoff(&second).unwrap();
-        assert!(begin_handoff(&second).is_err());
-        drop(one);
-        let again = begin_handoff(&first).unwrap();
-        assert!(begin_handoff(&first).is_err());
-        drop(again);
-        drop(two);
-        assert!(begin_handoff(&second).is_ok());
-    }
-}

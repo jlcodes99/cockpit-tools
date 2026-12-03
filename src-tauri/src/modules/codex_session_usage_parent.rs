@@ -145,20 +145,6 @@ enum ParentReplay {
     Matched(usize),
 }
 
-#[cfg(test)]
-#[cfg(test)]
-fn resolve_parent_replay(
-    conn: &Connection,
-    parent_id: &str,
-    cutoff: DateTime<Utc>,
-    index: &RolloutIndex,
-    child: &[ParsedTokenEvent],
-    checkpoint: &mut ParserCheckpoint,
-    cache: &mut UsageReaderCache,
-) -> Result<ParentReplay, String> {
-    resolve_parent_replay_with_mode(conn, parent_id, cutoff, index, child, checkpoint, cache, false)
-}
-
 fn resolve_parent_replay_complete(
     conn: &Connection,
     parent_id: &str,

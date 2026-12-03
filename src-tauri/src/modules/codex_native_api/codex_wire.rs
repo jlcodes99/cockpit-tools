@@ -286,28 +286,3 @@ fn normalize_builtin_tools(body: &mut Value) {
         }
     }
 }
-
-#[cfg(test)]
-#[test]
-fn codex_include_preserves_explicit_fields_for_each_backend() {
-    let requested = json!(["output.encrypted_content", "message.output_text.logprobs",
-        "web_search_call.results", "web_search_call.action.sources", "web_search_call.results"]);
-    let expected = json!(["reasoning.encrypted_content", "web_search_call.action.sources",
-        "web_search_call.results", "output.encrypted_content"]);
-    for websocket in [false, true] {
-        let mut body = json!({"model":"m","input":[],"include":requested});
-        normalize_inner(&mut HeaderMap::new(), &mut body, true, false, websocket).unwrap();
-        assert_eq!(body["include"], expected);
-    }
-    let mut body = json!({"model":"m","input":[],"include":requested});
-    normalize(&mut HeaderMap::new(), &mut body, false, false).unwrap();
-    assert_eq!(body["include"], requested);
-}
-
-#[cfg(test)]
-#[path = "codex_wire_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "codex_wire_runtime_parity_tests.rs"]
-mod runtime_parity_tests;

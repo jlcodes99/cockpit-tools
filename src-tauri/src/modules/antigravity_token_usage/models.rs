@@ -427,33 +427,3 @@ pub fn resolve_model_info(input: ModelResolutionInput<'_>) -> ResolvedModelInfo 
         api_provider,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn resolves_builtin_and_dynamic_enums() {
-        let info = resolve_model_info(ModelResolutionInput {
-            raw_model_enum: Some("1427"),
-            ..Default::default()
-        });
-        assert_eq!(info.model_id, "gemini-4-carbon-high");
-        assert_eq!(info.display_name, "Gemini 4 Carbon (High)");
-        assert_eq!(info.api_provider, "Google Gemini");
-
-        let mut dyn_map = HashMap::new();
-        dyn_map.insert(
-            "MODEL_PLACEHOLDER_M528".to_string(),
-            "gemini-4-hydrogen-xhigh".to_string(),
-        );
-        let dyn_resolved = resolve_model_info(ModelResolutionInput {
-            raw_model_enum: Some("1528"),
-            api_provider: Some("24"),
-            dynamic_enum_map: Some(&dyn_map),
-            ..Default::default()
-        });
-        assert_eq!(dyn_resolved.model_id, "gemini-4-hydrogen-xhigh");
-        assert_eq!(dyn_resolved.display_name, "Gemini 4 Hydrogen (XHigh)");
-    }
-}

@@ -15,12 +15,14 @@ import { useProviderAccountsPage } from '../hooks/useProviderAccountsPage';
 import { MinimaxCodeCheckinModal } from '../components/codebuddy-suite/CodebuddySuiteCheckinModal';
 import { CodebuddySuiteAccountsSharedView, type CodebuddySuiteAccountsPlatformConfig } from '../components/codebuddy-suite/CodebuddySuiteAccountsSharedView';
 import { compareCurrentAccountFirst } from '../utils/currentAccountSort';
+import { isInternationalMinimaxCodeAccount } from '../utils/proxyManagementNavigation';
 
 const MINIMAX_CODE_FLOW_NOTICE_COLLAPSED_KEY = 'agtools.minimaxcode.flow_notice_collapsed';
 
 const minimaxCodePlatformConfig: CodebuddySuiteAccountsPlatformConfig<MinimaxCodeAccount> = {
   pageClassName: 'minimax-code-accounts-page',
   quickSettingsType: 'minimaxcode',
+  canUseAccountProxy: isInternationalMinimaxCodeAccount,
   checkinModalTitleKey: 'minimaxCode.checkin.modalTitle',
   checkinModalTitleDefault: '每日签到',
   searchPlaceholderKey: 'minimaxCode.search',

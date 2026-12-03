@@ -343,7 +343,7 @@
   background: color-mix(in srgb, var(--primary) 10%, transparent);
 }
 
-.antigravity-account-note-modal {
+.modal.antigravity-account-note-modal {
   width: min(520px, calc(100vw - 32px));
 }
 
@@ -434,6 +434,29 @@
   align-items: center;
   gap: 8px;
   min-height: 24px;
+}
+
+.antigravity-account-meta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.antigravity-account-meta-actions .codex-account-note-chip,
+.antigravity-account-meta-actions .codex-account-note-chip span {
+  min-width: 0;
+}
+
+.antigravity-account-meta-actions .codex-account-note-chip svg {
+  flex-shrink: 0;
+}
+
+.antigravity-account-meta-actions .codex-account-note-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .antigravity-pending-oauth-draft {
@@ -1150,7 +1173,7 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 22px;
+  height: 24px;
   padding: 0 7px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -1164,10 +1187,6 @@
   flex-shrink: 0;
   cursor: pointer;
   transition: all 0.15s ease;
-}
-
-.accounts-page .card-actions .ag-account-proxy-btn {
-  height: 24px;
 }
 
 .accounts-page .ag-account-proxy-btn:hover:not(:disabled) {

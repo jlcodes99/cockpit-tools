@@ -236,8 +236,10 @@ pub(super) async fn start_workbuddy_instance_with_account(
             .await?;
 
         let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
-        let pid =
-            modules::process::start_workbuddy_default_with_args_with_new_window(&extra_args, true)?;
+        let pid = modules::platform_account_proxy::launch(
+            "workbuddy", bind_account_id.as_deref(),
+            || modules::process::start_workbuddy_default_with_args_with_new_window(&extra_args, true),
+        ).await?;
         let _ = modules::workbuddy_instance::update_default_pid(Some(pid))?;
         let running_pid = resolve_running_pid(Some(pid), None);
 
@@ -275,11 +277,14 @@ pub(super) async fn start_workbuddy_instance_with_account(
     .await?;
 
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
-    let pid = modules::process::start_workbuddy_with_args_with_new_window(
+    let pid = modules::platform_account_proxy::launch(
+        "workbuddy", instance.bind_account_id.as_deref(),
+        || modules::process::start_workbuddy_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    )?;
+    ),
+    ).await?;
 
     let updated = modules::workbuddy_instance::update_instance_after_start(&instance.id, pid)?;
     let running_pid = resolve_running_pid(Some(pid), Some(&updated.user_data_dir));

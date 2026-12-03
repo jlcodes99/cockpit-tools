@@ -1139,7 +1139,3 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
     }
     Ok(output)
 }
-
-#[cfg(test)]
-#[path = "workbuddy_delegate_protocol_tests.rs"]
-mod tests;

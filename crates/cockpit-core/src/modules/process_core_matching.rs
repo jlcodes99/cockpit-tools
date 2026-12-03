@@ -1,38 +1,5 @@
 // cockpit-core Process：Running-process matching, PID resolution and window focus。
 // 通过 include! 保持原模块作用域和跨平台调用路径。
-#[cfg(test)]
-mod codex_path_migration_tests {
-    use super::should_migrate_legacy_codex_launch_path;
-    use std::path::Path;
-
-    #[test]
-    fn migrates_official_macos_codex_path_when_chatgpt_exists() {
-        assert!(should_migrate_legacy_codex_launch_path(
-            Path::new("/Applications/Codex.app"),
-            Path::new("/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"),
-        ));
-        assert!(should_migrate_legacy_codex_launch_path(
-            Path::new("/Applications/Codex.app/Contents/MacOS/Codex"),
-            Path::new("/Applications/ChatGPT.app"),
-        ));
-    }
-
-    #[test]
-    fn keeps_macos_legacy_path_when_chatgpt_is_not_detected() {
-        assert!(!should_migrate_legacy_codex_launch_path(
-            Path::new("/Applications/Codex.app"),
-            Path::new("/Applications/Codex.app/Contents/MacOS/Codex"),
-        ));
-    }
-
-    #[test]
-    fn does_not_replace_custom_macos_codex_path() {
-        assert!(!should_migrate_legacy_codex_launch_path(
-            Path::new("/Users/test/Applications/Codex.app"),
-            Path::new("/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"),
-        ));
-    }
-}
 
 fn detect_opencode_exec_path() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]

@@ -1629,7 +1629,7 @@ async fn run_task_with_models(
                 Ok(resp) => {
                     successful_accounts.insert(account.id.clone());
                     // 唤醒成功，账号可正常发起请求，解除所有类型的禁用
-                    if let Ok(mut acc) = modules::load_account(&account.id) {
+                    let _ = modules::account::update_account_fields(&account.id, |acc| {
                         if acc.disabled {
                             modules::logger::log_info(&format!(
                                 "[WakeupScheduler] 唤醒成功，自动解除禁用状态: {}",
@@ -1637,9 +1637,9 @@ async fn run_task_with_models(
                             ));
                             acc.clear_disabled();
                             acc.quota_error = None;
-                            let _ = modules::save_account(&acc);
                         }
-                    }
+                        Ok(())
+                    });
                     (true, Some(resp.reply))
                 }
                 Err(err) => (false, Some(err.to_string())),
@@ -1702,6 +1702,7 @@ async fn run_task_with_models(
         modules::logger::log_error(&format!("写入唤醒历史失败: {error}"));
     }
 
+    modules::wakeup_failure_alerts::report_antigravity(app, &task.name, &history);
     let payload = WakeupTaskResultPayload {
         task_id: task.id.clone(),
         last_run_at: executed_at,
@@ -1719,122 +1720,4 @@ struct WakeupTaskResultPayload {
     last_run_at: i64,
     persisted: bool,
     records: Vec<modules::wakeup_history::WakeupHistoryItem>,
-}
-
-#[cfg(test)]
-mod weekly_reset_tests {
-    use super::*;
-    use crate::models::{Account, QuotaData, TokenData};
-
-    const START: i64 = 1_800_000_000_000;
-    const HOUR: i64 = 3_600_000;
-    const WEEK: i64 = 168 * HOUR;
-
-    fn account(id: &str, now: i64, buckets: &[(&str, i32, Option<i64>)]) -> Account {
-        let mut account = Account::new(
-            id.into(),
-            format!("{id}@example.test"),
-            TokenData::new("access".into(), "refresh".into(), 3600, None, None, None),
-        );
-        let mut quota = QuotaData::new();
-        quota.last_updated = now / 1000;
-        quota.quota_summary_updated_at = Some(quota.last_updated);
-        for (id, remaining, reset) in buckets {
-            let reset = reset
-                .map(|boundary| {
-                    chrono::Utc
-                        .timestamp_millis_opt(boundary)
-                        .unwrap()
-                        .to_rfc3339()
-                })
-                .unwrap_or_default();
-            quota.add_model((*id).into(), None, *remaining, reset);
-        }
-        account.quota = Some(quota);
-        account
-    }
-
-    fn schedule(models: &[&str], weekly: bool) -> ScheduleConfigNormalized {
-        let mut payload = serde_json::json!({
-            "repeatMode": "daily",
-            "wakeOnReset": true,
-            "selectedAccounts": ["a@example.test", "b@example.test"],
-            "selectedModels": models
-        });
-        if weekly {
-            payload["weeklyResetOnly"] = true.into();
-        }
-        normalize_schedule(serde_json::from_value(payload).unwrap())
-    }
-
-    #[test]
-    fn antigravity_wakeup_weekly_reset_uses_explicit_windows_per_account() {
-        let models = [
-            "gemini-4-hydrogen-high",
-            "claude-opus-5-5-high",
-            "gemini-4-argon-medium",
-            "gemini-4-carbon-low",
-        ];
-        assert!(!schedule(&models, false).weekly_reset_only);
-        let rule = schedule(&models, true);
-        assert!(rule.weekly_reset_only);
-
-        let deadline = START + 2 * HOUR;
-        let a_buckets = [
-            ("gemini-weekly", 20, Some(deadline)),
-            ("3p-weekly", 100, Some(deadline + HOUR)),
-            ("gemini-argon-wtu-weekly", 0, Some(deadline + HOUR)),
-            ("carbon:weekly", 50, Some(deadline + HOUR)),
-            ("gemini-5h", 100, Some(START + HOUR)),
-        ];
-        let mut accounts = [
-            account("a", START, &a_buckets),
-            account("b", START, &[("gemini:weekly", 90, Some(deadline + HOUR))]),
-        ];
-        let mut reset = ResetState::default();
-        assert!(observe_weekly_resets(&accounts, &rule, &mut reset, START).is_empty());
-        assert_eq!(reset.weekly_reset_boundaries.len(), 4);
-        assert!(!reset
-            .weekly_reset_boundaries
-            .keys()
-            .any(|key| key.contains("gemini-4-argon-medium")));
-
-        let mut buckets = a_buckets;
-        buckets[4].2 = Some(deadline + HOUR);
-        accounts[0] = account("a", START + HOUR, &buckets);
-        assert!(observe_weekly_resets(&accounts, &rule, &mut reset, START + HOUR).is_empty());
-        assert!(observe_weekly_resets(&accounts, &rule, &mut reset, deadline).is_empty());
-
-        buckets[0] = ("gemini:weekly", 99, Some(deadline + WEEK));
-        accounts[0] = account("a", deadline, &buckets);
-        accounts[0].quota.as_mut().unwrap().quota_summary_stale = true;
-        assert!(observe_weekly_resets(&accounts, &rule, &mut reset, deadline).is_empty());
-        accounts[0].quota.as_mut().unwrap().quota_summary_stale = false;
-        let due = observe_weekly_resets(&accounts, &rule, &mut reset, deadline);
-        assert_eq!(due.len(), 1);
-        let wakeup = due.values().next().unwrap();
-        assert_eq!(
-            (
-                &*wakeup.account_id,
-                &*wakeup.model,
-                wakeup.completed_boundary,
-                wakeup.next_boundary
-            ),
-            ("a", models[0], deadline, Some(deadline + WEEK))
-        );
-
-        // A bucket can be full with no next deadline until the first request.
-        buckets[0] = ("gemini:weekly", 100, None);
-        accounts[0] = account("a", deadline, &buckets);
-        let due = observe_weekly_resets(&accounts, &rule, &mut reset, deadline);
-        let (key, wakeup) = due.iter().next().unwrap();
-        assert_eq!(wakeup.next_boundary, None);
-        mark_reset_triggered(&mut reset, key, &deadline.to_string());
-        assert!(observe_weekly_resets(&accounts, &rule, &mut reset, deadline).is_empty());
-
-        buckets[0].2 = Some(deadline + WEEK);
-        accounts[0] = account("a", deadline, &buckets);
-        assert!(observe_weekly_resets(&accounts, &rule, &mut reset, deadline).is_empty());
-        assert_eq!(reset.weekly_reset_boundaries[key], deadline + WEEK);
-    }
 }

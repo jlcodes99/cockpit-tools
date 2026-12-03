@@ -23,6 +23,7 @@ import {
   type ZcodeAccount,
 } from '../types/zcode';
 import { compareCurrentAccountFirst } from '../utils/currentAccountSort';
+import { isInternationalZcodeAccount } from '../utils/proxyManagementNavigation';
 import { ZcodeInstancesContent } from './ZcodeInstancesPage';
 
 const FLOW_NOTICE_KEY = 'agtools.zcode.flow_notice_collapsed';
@@ -124,6 +125,7 @@ export function ZcodeAccountsPage() {
   const platformConfig: CodebuddySuiteAccountsPlatformConfig<ZcodeAccount> = {
     pageClassName: 'zcode-accounts-page',
     quickSettingsType: 'zcode',
+    canUseAccountProxy: isInternationalZcodeAccount,
     searchPlaceholderKey: 'zcode.search',
     searchPlaceholderDefault: '搜索 ZCode 账号...',
     flowNotice: {

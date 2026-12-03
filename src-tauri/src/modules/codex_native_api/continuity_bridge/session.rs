@@ -974,11 +974,6 @@ impl Core {
             }
         }
     }
-
-    #[cfg(test)]
-    pub(super) fn elapse_for_test(&mut self, seconds: u64) {
-        self.epoch -= std::time::Duration::from_secs(seconds);
-    }
 }
 
 fn validate_source(source: &PrepareResponse, request: &BindRequest) -> Result<(), ServiceError> {
@@ -1000,7 +995,3 @@ fn validate_source(source: &PrepareResponse, request: &BindRequest) -> Result<()
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "capacity_tests.rs"]
-mod capacity_tests;

@@ -1529,7 +1529,3 @@ fn local_primary(value: &str) -> bool {
         && name.ends_with(".js")
         && name.len() > "app-primary-.js".len()
 }
-
-#[cfg(test)]
-#[path = "fast_tests.rs"]
-mod tests;

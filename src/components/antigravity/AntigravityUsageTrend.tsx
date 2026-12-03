@@ -12,6 +12,7 @@ import {
   formatSessionUsageCount,
   formatSessionUsageTokensShort,
 } from '../../utils/codexSessionUsageFormat';
+import { buildMonotoneSvgPath } from '../usage/usageMonotoneMath';
 import '../codex/CodexUsageTrend.css';
 
 export type AntigravityTrendMetric =
@@ -64,24 +65,7 @@ function formatMetricValue(
 }
 
 function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
-  if (points.length === 0) return '';
-  if (points.length === 1) {
-    return `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
-  }
-  return points.slice(0, -1).reduce((path, current, index) => {
-    const next = points[index + 1];
-    const previous = points[Math.max(0, index - 1)];
-    const afterNext = points[Math.min(points.length - 1, index + 2)];
-    const controlOne = {
-      x: current.x + (next.x - previous.x) / 6,
-      y: current.y + (next.y - previous.y) / 6,
-    };
-    const controlTwo = {
-      x: next.x - (afterNext.x - current.x) / 6,
-      y: next.y - (afterNext.y - current.y) / 6,
-    };
-    return `${path} C ${controlOne.x.toFixed(2)} ${controlOne.y.toFixed(2)}, ${controlTwo.x.toFixed(2)} ${controlTwo.y.toFixed(2)}, ${next.x.toFixed(2)} ${next.y.toFixed(2)}`;
-  }, `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`);
+  return buildMonotoneSvgPath(points);
 }
 
 export function AntigravityUsageTrend({
@@ -303,13 +287,13 @@ export function AntigravityUsageTrend({
               >
                 <stop
                   offset="0%"
-                  stopColor="var(--primary)"
-                  stopOpacity="0.26"
+                  stopColor="var(--text-primary)"
+                  stopOpacity="0.11"
                 />
                 <stop
                   offset="100%"
-                  stopColor="var(--primary)"
-                  stopOpacity="0.02"
+                  stopColor="var(--text-primary)"
+                  stopOpacity="0"
                 />
               </linearGradient>
             </defs>

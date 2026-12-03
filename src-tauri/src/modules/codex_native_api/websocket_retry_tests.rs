@@ -1,6 +1,7 @@
 use super::*;
 use crate::modules::codex_native_api::{contract::*, identity::IdentityStore, Options};
 use axum::{
+    extract::ws::WebSocketUpgrade,
     http::{HeaderValue, StatusCode},
     response::IntoResponse,
     routing::get,
@@ -125,7 +126,8 @@ async fn endpoint(state: Arc<Upstream>, headers: HeaderMap, ws: WebSocketUpgrade
                 json!({"type":"error","error":{"code":"queue_full","message":"Synthetic capacity rejection"}})
             }
             Behavior::CreatedThenOverload | Behavior::OutputThenOverload => {
-                socket.send(Message::Text(json!({"type":"response.created","response":{"id":"active"}}).to_string().into())).await.unwrap();
+                let created = crate::modules::codex_native_api::bootstrap::created_with_zero_tool_usage();
+                socket.send(Message::Text(created.to_string().into())).await.unwrap();
                 if matches!(state.behavior, Behavior::OutputThenOverload) {
                     socket.send(Message::Text(json!({"type":"response.output_text.delta","delta":"hello"}).to_string().into())).await.unwrap();
                 }

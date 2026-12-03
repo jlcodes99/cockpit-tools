@@ -30,7 +30,6 @@ import {
 import { moveCodexProviderApiKey } from '../utils/codexModelProviderApiKeyMove';
 import { migrateCodexModelProviderVisionCapabilities } from '../utils/codexModelProviderVisionMigration';
 import { cloneCodexProviderModelConfig, type CodexProviderModelConfig } from '../utils/codexModelProviderKeyConfig';
-import type { CodexModelProviderReference } from '../utils/codexModelProviderAccountSync';
 
 export interface CodexModelProviderApiKey extends CodexProviderModelConfig {
   id: string;
@@ -467,21 +466,22 @@ function toValidProviderList(raw: unknown): CodexModelProvider[] {
   if (!Array.isArray(raw)) return [];
   const now = Date.now();
   const providers: CodexModelProvider[] = [];
-  const seenBaseUrls = new Set<string>();
+  const seenProviderIds = new Set<string>();
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
     const name = sanitizeName(String((item as { name?: unknown }).name ?? ''));
     const baseUrl = normalizeBaseUrlForStore(String((item as { baseUrl?: unknown }).baseUrl ?? ''));
     const normalizedBaseUrl = normalizeCodexModelProviderBaseUrl(baseUrl);
     if (!name || !baseUrl || !normalizedBaseUrl) continue;
-    if (seenBaseUrls.has(normalizedBaseUrl)) continue;
-    seenBaseUrls.add(normalizedBaseUrl);
+    const id = String((item as { id?: unknown }).id ?? createProviderId());
+    if (seenProviderIds.has(id)) continue;
+    seenProviderIds.add(id);
     const boundOauthAccountId = normalizeBoundOauthAccountId(
       (item as { boundOauthAccountId?: unknown }).boundOauthAccountId,
     );
     const wireApi = normalizeWireApi((item as { wireApi?: unknown }).wireApi);
     providers.push({
-      id: String((item as { id?: unknown }).id ?? createProviderId()),
+      id,
       name,
       baseUrl,
       sourceTag: sanitizeName(String((item as { sourceTag?: unknown }).sourceTag ?? '')) || undefined,
@@ -630,7 +630,14 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
   options?: { explicitImport?: boolean },
 ): Promise<CodexModelProvider[]> {
   const providers = await ensureProvidersLoaded();
-  const byEndpoint = new Map(providers.map(provider => [normalizeCodexModelProviderBaseUrl(provider.baseUrl), provider]));
+  const byId = new Map(providers.map(provider => [provider.id, provider]));
+  const byEndpoint = new Map<string | null, CodexModelProvider[]>();
+  for (const provider of providers) {
+    const endpoint = normalizeCodexModelProviderBaseUrl(provider.baseUrl);
+    const matches = byEndpoint.get(endpoint) ?? [];
+    matches.push(provider);
+    byEndpoint.set(endpoint, matches);
+  }
   let changed = false;
   const now = Date.now();
   for (const [index, account] of accounts.entries()) {
@@ -641,18 +648,18 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
     const baseUrl = normalizeBaseUrlForStore(resolveAccountUsageBaseUrl(account));
     const endpoint = normalizeCodexModelProviderBaseUrl(baseUrl);
     if (!apiKey || !endpoint) continue;
-    let provider = byEndpoint.get(endpoint);
-    if (provider?.deletedAt) {
-      if (!options?.explicitImport) continue;
-      providers.splice(providers.indexOf(provider), 1);
-      byEndpoint.delete(endpoint);
-      provider = undefined;
-    }
-    if (!provider) {
+    const candidates = byEndpoint.get(endpoint) ?? [];
+    const recordedId = account.api_provider_id?.trim() ?? '';
+    let provider = byId.get(recordedId) ?? (isManagedProviderId(recordedId)
+      ? undefined : findProviderInEndpoint(candidates, apiKey) ?? undefined);
+    if (!provider && !options?.explicitImport && (isManagedProviderId(recordedId) || candidates.some(item => item.deletedAt))) continue;
+    if (provider?.deletedAt && !options?.explicitImport) continue;
+    if (!provider || provider.deletedAt) {
+      const removed = provider;
       const preset = findCodexApiProviderPresetById(isOpenAIOfficialUsageUrl(baseUrl) ? "openai_official" : resolveCodexApiProviderPresetId(baseUrl));
       const wireApi = normalizeWireApi(account.api_wire_api) ?? resolveCodexProviderCapabilityProfile({ baseUrl }).wireApi;
       provider = {
-        id: createProviderId(),
+        id: removed?.id ?? (isManagedProviderId(recordedId) ? recordedId : createProviderId()),
         name: sanitizeName(account.api_provider_name ?? '') || preset?.name || deriveProviderNameFromBaseUrl(baseUrl),
         baseUrl, wireApi,
         authScheme: account.api_auth_scheme ?? 'x-api-key',
@@ -667,8 +674,16 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
         enableModePreference: 'auto', apiKeys: [], createdAt: now, updatedAt: now,
       };
       enforceDeepSeekProvider(provider);
-      providers.push(provider);
-      byEndpoint.set(endpoint, provider);
+      if (removed) {
+        providers.splice(providers.indexOf(removed), 1, provider);
+        const previousMatches = byEndpoint.get(normalizeCodexModelProviderBaseUrl(removed.baseUrl));
+        if (previousMatches) previousMatches.splice(previousMatches.indexOf(removed), 1);
+      } else {
+        providers.push(provider);
+      }
+      byId.set(provider.id, provider);
+      candidates.push(provider);
+      byEndpoint.set(endpoint, candidates);
       changed = true;
     }
     if (provider.apiKeys.some(item => sanitizeApiKey(item.apiKey) === apiKey)) continue;
@@ -709,14 +724,31 @@ export function findCodexModelProviderById(
 export function findCodexModelProviderByBaseUrl(
   providers: CodexModelProvider[],
   baseUrl: string,
+  apiKey?: string | null,
 ): CodexModelProvider | null {
   const normalized = normalizeCodexModelProviderBaseUrl(baseUrl);
   if (!normalized) return null;
-  return (
-    providers.find(
-      (provider) => normalizeCodexModelProviderBaseUrl(provider.baseUrl) === normalized,
-    ) ?? null
-  );
+  return findProviderInEndpoint(providers.filter(provider => normalizeCodexModelProviderBaseUrl(provider.baseUrl) === normalized), apiKey);
+}
+
+function isManagedProviderId(id: string): boolean {
+  return id.startsWith('cmp_') || id.startsWith('preset_');
+}
+
+function findProviderInEndpoint(providers: CodexModelProvider[], apiKey?: string | null): CodexModelProvider | null {
+  const key = apiKey?.trim();
+  const owners = key ? providers.filter(provider => provider.apiKeys.some(item => item.apiKey.trim() === key)) : [];
+  if (owners.length > 0) return owners.length === 1 ? owners[0] : null;
+  return providers.length === 1 ? providers[0] : null;
+}
+
+export function findCodexModelProviderForAccount(
+  providers: CodexModelProvider[], account: CodexAccount,
+): CodexModelProvider | null {
+  const id = account.api_provider_id?.trim() ?? '';
+  const direct = findCodexModelProviderById(providers, id);
+  if (direct || isManagedProviderId(id)) return direct;
+  return findCodexModelProviderByBaseUrl(providers, resolveAccountUsageBaseUrl(account), account.openai_api_key);
 }
 
 function ensureApiKeyOnProvider(
@@ -770,10 +802,7 @@ export const createCodexModelProvider = serializedProviderMutation(async functio
   const normalizedBaseUrl = normalizeCodexModelProviderBaseUrl(baseUrl);
   if (!name) throw new Error('PROVIDER_NAME_REQUIRED');
   if (!normalizedBaseUrl) throw new Error('PROVIDER_BASE_URL_INVALID');
-  const providers = (await ensureProvidersLoaded()).filter(item => !(item.deletedAt && normalizeCodexModelProviderBaseUrl(item.baseUrl) === normalizedBaseUrl));
-  if (providers.some((item) => normalizeCodexModelProviderBaseUrl(item.baseUrl) === normalizedBaseUrl)) {
-    throw new Error('PROVIDER_BASE_URL_EXISTS');
-  }
+  const providers = await ensureProvidersLoaded();
   const now = Date.now();
   const wireApi = normalizeWireApi(input.wireApi);
   const provider: CodexModelProvider = {
@@ -859,14 +888,6 @@ export const updateCodexModelProvider = serializedProviderMutation(async functio
   const normalizedBaseUrl = normalizeCodexModelProviderBaseUrl(nextBaseUrl);
   if (!nextName) throw new Error('PROVIDER_NAME_REQUIRED');
   if (!normalizedBaseUrl) throw new Error('PROVIDER_BASE_URL_INVALID');
-
-  const duplicated = providers.find(
-    (item) =>
-      !item.deletedAt &&
-      item.id !== providerId &&
-      normalizeCodexModelProviderBaseUrl(item.baseUrl) === normalizedBaseUrl,
-  );
-  if (duplicated) throw new Error('PROVIDER_BASE_URL_EXISTS');
 
   provider.name = nextName;
   provider.baseUrl = nextBaseUrl;
@@ -956,7 +977,7 @@ export const updateCodexModelProvider = serializedProviderMutation(async functio
     Object.assign(modelKey, normalizeApiKeyModelConfig(patch.keyModelConfig.config));
     modelKey.updatedAt = provider.updatedAt;
   }
-  await writeProviders(providers.filter(item => !item.deletedAt || normalizeCodexModelProviderBaseUrl(item.baseUrl) !== normalizedBaseUrl));
+  await writeProviders(providers);
   return { ...provider, apiKeys: provider.apiKeys.map((apiKey) => ({ ...apiKey })) };
 });
 
@@ -1224,16 +1245,17 @@ export const upsertCodexModelProviderFromCredential = serializedProviderMutation
     throw new Error('PROVIDER_CREDENTIAL_INVALID');
   }
   const providers = await ensureProvidersLoaded();
-  let provider = findCodexModelProviderById(providers, input.providerId);
-  if (!provider) {
-    provider = findCodexModelProviderByBaseUrl(providers, apiBaseUrl);
+  const requestedProviderId = input.providerId?.trim() ?? '';
+  let provider = findCodexModelProviderById(providers, requestedProviderId);
+  if (!provider && !isManagedProviderId(requestedProviderId)) {
+    provider = findCodexModelProviderByBaseUrl(providers, apiBaseUrl, apiKey);
   }
 
   if (!provider) {
     const now = Date.now();
     const wireApi = normalizeWireApi(input.wireApi);
     provider = {
-      id: createProviderId(),
+      id: isManagedProviderId(requestedProviderId) ? requestedProviderId : createProviderId(),
       name:
         sanitizeName(input.providerName ?? '') ||
         deriveProviderNameFromBaseUrl(apiBaseUrl),
@@ -1267,12 +1289,9 @@ export const upsertCodexModelProviderFromCredential = serializedProviderMutation
     provider.sourceTag = sanitizeName(input.sourceTag ?? '') || undefined;
   }
 
-  const moveResult = moveCodexProviderApiKey(
-    providers,
-    input.previousProviderId,
-    provider.id,
-    apiKey,
-  );
+  const previous = findCodexModelProviderById(providers, input.previousProviderId);
+  const sameEndpoint = previous && normalizeCodexModelProviderBaseUrl(previous.baseUrl) === normalizedBaseUrl;
+  const moveResult = sameEndpoint ? 'not_moved' : moveCodexProviderApiKey(providers, previous?.id, provider.id, apiKey);
   if (moveResult === 'not_moved' || moveResult === 'name_conflict') {
     ensureApiKeyOnProvider(provider, apiKey, input.apiKeyName);
   }
@@ -1312,23 +1331,14 @@ export const upsertCodexModelProviderFromCredential = serializedProviderMutation
 });
 
 export function findCodexModelProviderAccountIds(
-  providers: CodexModelProviderReference[],
+  providers: CodexModelProvider[],
   accounts: CodexAccount[],
+  allProviders = providers,
 ): string[] {
   const providerIds = new Set(providers.map(provider => provider.id.trim()).filter(Boolean));
-  const baseUrls = new Set(providers.map(provider => normalizeCodexModelProviderBaseUrl(provider.baseUrl))
-    .filter(url => url !== null));
   return accounts.filter(account => {
     if ((account.auth_mode ?? '').trim().toLowerCase() !== 'apikey') return false;
-    if (providerIds.has(account.api_provider_id?.trim() ?? '')) return true;
-    const baseUrl = normalizeCodexModelProviderBaseUrl(resolveAccountUsageBaseUrl(account));
-    return baseUrl !== null && baseUrls.has(baseUrl);
+    const provider = findCodexModelProviderForAccount(allProviders, account);
+    return provider !== null && providerIds.has(provider.id);
   }).map(account => account.id);
-}
-
-export function countCodexModelProviderReferences(
-  provider: CodexModelProvider,
-  accounts: CodexAccount[],
-): number {
-  return findCodexModelProviderAccountIds([provider], accounts).length;
 }

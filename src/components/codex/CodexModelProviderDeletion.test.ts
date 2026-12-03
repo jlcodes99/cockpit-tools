@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import type { CodexAccount } from '../../types/codex';
-import { findCodexAccountsForModelProviderDeletion } from '../../utils/codexModelProviderAccountSync';
+import { findCodexModelProviderAccountIds } from '../../services/codexModelProviderService';
 import { deferred } from '../../../tests/helpers/reactHookHarness';
 
 const source = readFileSync(new URL('./CodexModelProviderManager.tsx', import.meta.url), 'utf8');
@@ -30,7 +30,7 @@ function account(id: string, overrides: Partial<CodexAccount> = {}): CodexAccoun
 }
 
 function harness() {
-  const providers = [{ id: 'provider', name: 'Relay', baseUrl: 'https://relay.example/v1' }];
+  const providers = [{ id: 'provider', name: 'Relay', baseUrl: 'https://relay.example/v1', apiKeys: [{ apiKey: 'key' }] }];
   const accounts = [
     account('healthy', { openai_api_key: 'key' }),
     account('unhealthy', { requires_reauth: true, authorization_status: 'revoked' }),
@@ -46,7 +46,7 @@ function harness() {
   let gate: ReturnType<typeof deferred<void>> | null = null;
   const context: Record<string, any> = {
     useCallback: (fn: unknown) => fn,
-    accounts, providers, findCodexAccountsForModelProviderDeletion,
+    accounts, providers, findCodexModelProviderAccountIds,
     providerDeletionRef: { current: false },
     selectedProviderIds: new Set(['provider']), batchTestResultSelectedProviderIds: new Set(['provider']),
     batchTestDeleting: false, batchTestSession: { running: false },
@@ -93,6 +93,16 @@ test('providers without accounts remain deletable and cancel does not mutate any
   await cancelled.context.handleDeleteProvider(cancelled.providers[0]);
   assert.deepEqual(cancelled.calls, []);
   assert.equal(cancelled.accounts.length, 5);
+});
+
+test('deleting one provider at a shared address leaves the other provider and ambiguous legacy accounts alone', async () => {
+  const h = harness();
+  h.providers.push({ id: 'sibling', name: 'Other Relay', baseUrl: h.providers[0].baseUrl, apiKeys: [{ apiKey: 'key' }] });
+  h.accounts.push(account('sibling-account', { api_provider_id: 'sibling', openai_api_key: 'key', api_base_url: h.providers[0].baseUrl }));
+  await h.context.handleDeleteProvider(h.providers[0]);
+  assert.deepEqual(h.calls, ['accounts:healthy,unhealthy', 'provider:provider', 'reload']);
+  assert.ok(h.accounts.some(existing => existing.id === 'sibling-account'));
+  assert.ok(h.accounts.some(existing => existing.id === 'url-match'));
 });
 
 test('both batch deletion entries cascade through the same local deletion flow', async () => {

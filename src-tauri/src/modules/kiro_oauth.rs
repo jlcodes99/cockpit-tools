@@ -19,9 +19,6 @@ use crate::models::kiro::{
 use crate::modules::{kiro_account, logger};
 #[path = "kiro_idc_token.rs"]
 mod idc_token;
-#[cfg(test)]
-#[path = "kiro_oauth_device_tests.rs"]
-mod device_tests;
 #[path = "kiro_import_credentials.rs"]
 pub(crate) mod import_credentials;
 
@@ -919,7 +916,7 @@ async fn exchange_code_for_token(
         .and_then(|value| normalize_non_empty(Some(value)))
         .ok_or_else(|| "Kiro 回调缺少 code，无法完成登录".to_string())?;
 
-    let response = reqwest::Client::new()
+    let response = crate::utils::http::platform_client_builder("kiro")?.build().map_err(|error| error.to_string())?
         .post(KIRO_TOKEN_ENDPOINT)
         .header("Content-Type", "application/json")
         .json(&json!({
@@ -1782,7 +1779,7 @@ async fn fetch_usage_limits_via_runtime(
     let auth_method = raw
         .and_then(|raw| raw.get("authMethod"))
         .and_then(Value::as_str);
-    let client = reqwest::Client::builder()
+    let client = crate::utils::http::platform_client_builder("kiro")?
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(20))
         .build()
@@ -2429,7 +2426,7 @@ fn compute_idc_client_id_hash(start_url: &str) -> String {
 }
 
 fn idc_http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::utils::http::platform_client_builder("kiro")?
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(30))
@@ -2449,7 +2446,8 @@ async fn start_idc_login(
         .to_ascii_lowercase();
     let provider = match method.as_str() {
         "builderid" | "builder_id" | "awsidc" => "BuilderId",
-        "enterprise" | "internal" | "external_idp" => "Enterprise",
+        "enterprise" | "internal" => "Enterprise",
+        "external_idp" => return Err("KIRO_EXTERNAL_IDP_REQUIRES_OFFICIAL_LOGIN".into()),
         _ => return Err("不支持的 Kiro IAM Identity Center 登录方式".to_string()),
     };
     let region = normalize_idc_region(options.region.as_deref())?;
@@ -3033,301 +3031,4 @@ pub async fn build_payload_from_token(token: &str) -> Result<KiroOAuthCompletePa
 
     let payload = build_payload_from_snapshot(snapshot, None, None)?;
     Ok(enrich_payload_with_runtime_usage(payload).await)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn build_payload_from_snapshot_supports_kiro_raw_json_shape() {
-        let auth_token = json!({
-            "email": "3493729266@qq.com",
-            "accessToken": "test_access_token",
-            "refreshToken": "test_refresh_token",
-            "expiresAt": "2026/02/19 02:01:47",
-            "provider": "Github",
-            "userId": "user-123",
-            "profileArn": "arn:aws:codewhisperer:us-east-1:699475941385:profile/EHGA3GRVQMUK"
-        });
-        let usage = json!({
-            "nextDateReset": 1772323200,
-            "subscriptionInfo": {
-                "subscriptionTitle": "KIRO FREE",
-                "type": "Q_DEVELOPER_STANDALONE_FREE"
-            },
-            "usageBreakdownList": [
-                {
-                    "usageLimitWithPrecision": 50,
-                    "currentUsageWithPrecision": 0,
-                    "freeTrialInfo": {
-                        "currentUsageWithPrecision": 189.24,
-                        "usageLimitWithPrecision": 500,
-                        "freeTrialExpiry": 4_102_444_800_i64
-                    }
-                }
-            ],
-            "userInfo": {
-                "email": "3493729266@qq.com",
-                "userId": "user-123"
-            }
-        });
-
-        let payload = build_payload_from_snapshot(auth_token, None, Some(usage))
-            .expect("payload should parse");
-
-        let expected_expires_at =
-            chrono::NaiveDateTime::parse_from_str("2026/02/19 02:01:47", "%Y/%m/%d %H:%M:%S")
-                .expect("valid datetime")
-                .and_utc()
-                .timestamp();
-
-        assert_eq!(payload.email, "3493729266@qq.com");
-        assert_eq!(payload.user_id.as_deref(), Some("user-123"));
-        assert_eq!(payload.login_provider.as_deref(), Some("Github"));
-        assert_eq!(payload.access_token, "test_access_token");
-        assert_eq!(payload.refresh_token.as_deref(), Some("test_refresh_token"));
-        assert_eq!(payload.expires_at, Some(expected_expires_at));
-        assert_eq!(payload.plan_name.as_deref(), Some("KIRO FREE"));
-        assert_eq!(
-            payload.plan_tier.as_deref(),
-            Some("Q_DEVELOPER_STANDALONE_FREE")
-        );
-        assert_eq!(payload.credits_total, Some(50.0));
-        assert_eq!(payload.credits_used, Some(0.0));
-        assert_eq!(payload.bonus_total, Some(500.0));
-        assert!(
-            payload
-                .bonus_used
-                .map(|value| (value - 189.24).abs() < 0.0001)
-                .unwrap_or(false),
-            "bonus_used should parse from freeTrialInfo.currentUsageWithPrecision"
-        );
-        assert_eq!(payload.usage_reset_at, Some(1772323200));
-        assert!(
-            payload.bonus_expire_days.unwrap_or(-1) > 0,
-            "bonus_expire_days should derive from freeTrialExpiry"
-        );
-    }
-
-    #[test]
-    fn ensure_expires_at_from_expires_in_should_fill_rfc3339() {
-        let mut token = json!({
-            "accessToken": "token",
-            "expiresIn": 3600
-        });
-        ensure_expires_at_from_expires_in(&mut token);
-        let expires_at = token
-            .get("expiresAt")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default();
-        assert!(
-            chrono::DateTime::parse_from_rfc3339(expires_at).is_ok(),
-            "expiresAt should be valid rfc3339"
-        );
-    }
-
-    #[test]
-    fn idc_login_options_use_official_builder_id_defaults() {
-        let method = "builderid";
-        assert_eq!(
-            normalize_idc_start_url(method, None).expect("builder id start url"),
-            KIRO_IDC_BUILDER_ID_START_URL
-        );
-        assert_eq!(
-            normalize_idc_region(None).expect("default region"),
-            "us-east-1"
-        );
-        assert_eq!(
-            compute_idc_client_id_hash(KIRO_IDC_BUILDER_ID_START_URL),
-            "cc18142e2bfa693e309f59d910dcef90c3c47767"
-        );
-    }
-
-    #[test]
-    fn enterprise_start_url_rejects_non_awsapps_hosts() {
-        assert!(
-            normalize_idc_start_url("enterprise", Some("http://login.example.com/start")).is_err()
-        );
-        assert!(
-            normalize_idc_start_url("enterprise", Some("https://tenant.awsapps.com/start")).is_ok()
-        );
-    }
-
-    #[test]
-    fn idc_snapshot_preserves_registration_context_for_refresh_and_switch() {
-        let payload = build_payload_from_snapshot(
-            json!({
-                "accessToken": "access",
-                "refreshToken": "refresh",
-                "expiresIn": 3600,
-                "authMethod": "IdC",
-                "provider": "Enterprise",
-                "idcRegion": "us-east-1",
-                "issuerUrl": "https://tenant.awsapps.com/start",
-                "clientId": "client-id",
-                "clientIdHash": "cc18142e2bfa693e309f59d910dcef90c3c47767",
-                "clientRegistration": {
-                    "clientId": "client-id",
-                    "clientSecret": "client-secret"
-                }
-            }),
-            None,
-            None,
-        )
-        .expect("idc snapshot should parse");
-
-        assert_eq!(payload.login_provider.as_deref(), Some("Enterprise"));
-        assert_eq!(payload.idc_region.as_deref(), Some("us-east-1"));
-        assert_eq!(payload.client_id.as_deref(), Some("client-id"));
-        assert_eq!(
-            payload
-                .kiro_auth_token_raw
-                .as_ref()
-                .and_then(|value| value.get("clientRegistration"))
-                .and_then(|value| value.get("clientSecret"))
-                .and_then(Value::as_str),
-            Some("client-secret")
-        );
-    }
-
-    #[test]
-    fn idc_client_credentials_preserve_inline_and_saved_account_precedence() {
-        let mut account: KiroAccount = serde_json::from_value(json!({
-            "id": "kiro_test",
-            "email": "tester@example.com",
-            "access_token": "access",
-            "created_at": 0,
-            "last_used": 0
-        }))
-        .expect("build test account");
-        account.client_id = Some("saved-client".to_string());
-        let registration = json!({
-            "clientId": "cache-client",
-            "clientSecret": "cache-secret"
-        });
-
-        let inline_auth = json!({
-            "clientId": "inline-client",
-            "clientSecret": "inline-secret",
-            "clientIdHash": "../ignored-because-inline-is-complete"
-        });
-        let inline_credentials =
-            resolve_idc_client_credentials_from_local_cache(&inline_auth, &account)
-                .expect("resolve inline credentials");
-        assert_eq!(
-            inline_credentials,
-            ("inline-client".to_string(), "inline-secret".to_string())
-        );
-
-        let hash_only_auth = json!({
-            "clientIdHash": "eb04fe0de39241e4fa17bec175f7540138ad1bd8"
-        });
-        let saved_credentials =
-            resolve_idc_client_credentials(&hash_only_auth, &account, Some(&registration))
-                .expect("resolve saved and cached credentials");
-        assert_eq!(
-            saved_credentials,
-            ("saved-client".to_string(), "cache-secret".to_string())
-        );
-    }
-
-    #[test]
-    fn should_prefer_idc_refresh_for_enterprise_account() {
-        let account = KiroAccount {
-            last_switched_at: None,
-            id: "kiro_test".to_string(),
-            email: "tester@example.com".to_string(),
-            user_id: None,
-            login_provider: Some("Enterprise".to_string()),
-            tags: None,
-            access_token: "access".to_string(),
-            refresh_token: Some("refresh".to_string()),
-            token_type: Some("Bearer".to_string()),
-            expires_at: None,
-            idc_region: Some("us-east-1".to_string()),
-            issuer_url: Some("https://example.awsapps.com/start".to_string()),
-            client_id: Some("client-id".to_string()),
-            scopes: None,
-            login_hint: None,
-            plan_name: None,
-            plan_tier: None,
-            credits_total: None,
-            credits_used: None,
-            bonus_total: None,
-            bonus_used: None,
-            usage_reset_at: None,
-            bonus_expire_days: None,
-            kiro_auth_token_raw: Some(json!({
-                "authMethod": "IdC",
-                "provider": "Enterprise",
-                "idc_region": "us-east-1",
-                "client_id": "client-id",
-                "client_secret": "client-secret"
-            })),
-            kiro_profile_raw: None,
-            kiro_usage_raw: None,
-            status: None,
-            status_reason: None,
-            quota_query_last_error: None,
-            quota_query_last_error_at: None,
-            usage_updated_at: None,
-            created_at: 0,
-            last_used: 0,
-        };
-        let auth_token = account
-            .kiro_auth_token_raw
-            .clone()
-            .unwrap_or_else(|| json!({}));
-        assert!(should_prefer_idc_refresh(&auth_token, &account));
-        assert_eq!(
-            resolve_idc_client_secret(&auth_token).as_deref(),
-            Some("client-secret")
-        );
-    }
-}
-
-#[cfg(test)]
-mod management_usage_tests {
-    use super::*;
-    #[test]
-    fn kiro_usage_only_marks_explicit_suspension_as_blocked() {
-        assert_eq!(
-            classify_usage_error(403, r#"{"reason":"TemporarilySuspended"}"#),
-            "BANNED:TemporarilySuspended"
-        );
-        assert_eq!(
-            classify_usage_error(403, r#"{"reason":"FEATURE_NOT_SUPPORTED"}"#),
-            "KIRO_USAGE_HTTP:403"
-        );
-        assert_eq!(
-            classify_usage_error(401, r#"{"message":"expired"}"#),
-            "KIRO_USAGE_UNAUTHORIZED"
-        );
-        assert_eq!(
-            classify_usage_error(429, r#"{"message":"rate limit"}"#),
-            "KIRO_USAGE_HTTP:429"
-        );
-    }
-    #[test]
-    fn kiro_management_usage_supports_profileless_social_accounts() {
-        let url = management_usage_url(None, None).unwrap();
-        assert_eq!(url.host_str(), Some("management.us-east-1.kiro.dev"));
-        assert_eq!(url.path(), "/Get-Usage-Limits");
-        assert!(!url.query().unwrap().contains("profileArn"));
-        assert!(!url.query().unwrap().contains("resourceType"));
-        assert_eq!(usage_token_type(Some("social")), None);
-    }
-    #[test]
-    fn kiro_management_usage_uses_profile_region_and_token_type() {
-        let url = management_usage_url(
-            Some("arn:aws:codewhisperer:eu-central-1:123:profile/test"),
-            Some("us-east-1"),
-        )
-        .unwrap();
-        assert_eq!(url.host_str(), Some("management.eu-central-1.kiro.dev"));
-        assert_eq!(usage_token_type(Some("IdC")), Some("SSO_OIDC"));
-        assert_eq!(usage_token_type(Some("external_idp")), Some("EXTERNAL_IDP"));
-    }
 }

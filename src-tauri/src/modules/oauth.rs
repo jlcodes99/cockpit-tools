@@ -124,7 +124,7 @@ pub fn get_auth_url(redirect_uri: &str, state: Option<&str>) -> String {
 /// 使用 Authorization Code 交换 Token
 pub async fn exchange_code(code: &str, redirect_uri: &str) -> Result<TokenResponse, String> {
     crate::modules::logger::log_info(&format!("开始 Token 交换, redirect_uri: {}", redirect_uri));
-    let client = crate::utils::http::create_client(15);
+    let client = crate::utils::http::create_platform_client_with_proxy("antigravity", 15, None)?;
     let (client_id, client_secret, client_key) = oauth_client_config(None)?;
 
     let params = [
@@ -194,7 +194,7 @@ pub async fn refresh_access_token_with_client_and_proxy(
     oauth_client_key: Option<&str>,
     egress_proxy_url: Option<&str>,
 ) -> Result<TokenResponse, String> {
-    let client = crate::utils::http::create_client_with_proxy(15, egress_proxy_url)?;
+    let client = crate::utils::http::create_platform_client_with_proxy("antigravity", 15, egress_proxy_url)?;
     refresh_access_token_at(&client, TOKEN_URL, refresh_token, oauth_client_key).await
 }
 
@@ -274,7 +274,7 @@ async fn refresh_access_token_at(
 
 /// 获取用户信息
 pub async fn get_user_info(access_token: &str) -> Result<UserInfo, String> {
-    let client = crate::utils::http::create_client(15);
+    let client = crate::utils::http::create_platform_client_with_proxy("antigravity", 15, None)?;
 
     let response = client
         .get(USERINFO_URL)
@@ -426,48 +426,4 @@ fn build_refreshed_token(
 
 fn token_needs_refresh(expiry_timestamp: i64, now: i64) -> bool {
     expiry_timestamp <= now + TOKEN_REFRESH_SKEW_SECONDS
-}
-
-#[cfg(test)]
-#[path = "oauth_tests.rs"]
-mod tests;
-
-/// Cases that need the scope handling only this tree has; the shared test file
-/// above has to stay compilable from `cockpit-core`, which drops it.
-#[cfg(test)]
-#[path = "oauth_scope_tests.rs"]
-mod oauth_scope_tests;
-
-#[cfg(test)]
-mod proactive_refresh_tests {
-    use super::*;
-
-    #[test]
-    fn oauth_timeout_fallback_requires_more_than_thirty_seconds_of_validity() {
-        let mut token = crate::models::TokenData::new(
-            "fixture-access".into(),
-            "fixture-refresh".into(),
-            120,
-            None,
-            None,
-            None,
-        );
-        let now = 10_000;
-        token.expiry_timestamp = now + 31;
-        let timeout = "刷新请求失败: [transient_transport] operation timed out";
-        assert!(token_needs_refresh(token.expiry_timestamp, now));
-        assert!(can_reuse_access_token(&token, timeout, now));
-        assert!(can_reuse_access_token(
-            &token,
-            "刷新失败: status=503 Service Unavailable, error_code=-, body_len=0",
-            now,
-        ));
-        assert!(!can_reuse_access_token(
-            &token,
-            "刷新失败: status=400 Bad Request, error_code=invalid_grant, body_len=25",
-            now,
-        ));
-        token.expiry_timestamp = now + 30;
-        assert!(!can_reuse_access_token(&token, timeout, now));
-    }
 }

@@ -1,32 +1,27 @@
-.antigravity-common-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  margin-block-end: 12px;
+.antigravity-overview-settings {
+  min-width: 0;
   padding: 11px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-card);
-  box-shadow: var(--shadow-sm);
 }
 
 .antigravity-common-settings-controls {
+  --compact-select-height: 32px;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  flex: 1 1 100%;
+  gap: 10px 14px;
   min-width: 0;
-  gap: 12px 14px;
 }
 
 .antigravity-common-setting {
   display: flex;
-  flex-direction: column;
   flex: 1 1 8.5rem;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
   max-width: min(11rem, 100%);
-  gap: 4px;
   color: var(--text-secondary);
   font-size: 13px;
 }
@@ -39,22 +34,8 @@
   text-overflow: ellipsis;
 }
 
-.antigravity-common-settings .antigravity-common-select {
-  width: 100%;
-  min-width: 0;
-}
-
-.antigravity-common-settings .antigravity-common-select .single-select-dropdown-trigger {
-  min-width: 0;
-  min-height: 36px;
-  border-radius: var(--radius-md);
-}
-
-.antigravity-common-settings-action {
-  min-width: 0;
-  max-width: 100%;
-}
-
+.antigravity-common-setting-control,
+.antigravity-common-settings-action,
 .antigravity-desktop-restore.btn {
   min-width: 0;
   max-width: 100%;
@@ -65,14 +46,23 @@
   outline-offset: 2px;
 }
 
-.antigravity-common-settings .antigravity-desktop-restore {
-  min-height: 36px;
+.antigravity-common-settings-action .antigravity-desktop-restore.btn {
+  height: var(--compact-select-height);
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  box-shadow: none;
+}
+
+.antigravity-common-settings-action .antigravity-desktop-restore.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
 }
 
 .antigravity-common-settings-error,
 .antigravity-common-settings-hint {
-  flex-basis: 100%;
+  margin-block-start: 8px;
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .antigravity-common-settings-error {

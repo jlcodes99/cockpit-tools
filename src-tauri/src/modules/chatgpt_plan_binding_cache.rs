@@ -225,17 +225,3 @@ async fn run() {
         tokio::task::yield_now().await;
     }
 }
-
-#[cfg(test)]
-pub(super) async fn wait_for_idle() {
-    for _ in 0..300 {
-        if STATE
-            .lock()
-            .is_ok_and(|state| !state.running && state.pending.is_empty())
-        {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    panic!("binding metadata validation did not finish");
-}

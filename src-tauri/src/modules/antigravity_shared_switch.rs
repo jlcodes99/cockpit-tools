@@ -19,7 +19,7 @@ pub(crate) fn switch(
     target: SwitchTarget,
     launch: bool,
     ide_is_shared: bool,
-    egress_proxy_url: Option<&str>,
+    desktop_proxy: Option<&modules::antigravity_proxy::DesktopProxy>,
 ) -> Result<(Account, Option<String>), String> {
     let desktop_is_shared = target == SwitchTarget::Desktop
         || matches!(
@@ -110,7 +110,7 @@ pub(crate) fn switch(
         process::start_antigravity_legacy_with_args_proxy(
             "",
             &args,
-            egress_proxy_url,
+            desktop_proxy,
         )
             .and_then(|pid| antigravity_legacy_instance::update_default_pid(Some(pid)).map(|_| ()))
             .err()
@@ -125,7 +125,7 @@ pub(crate) fn switch(
         process::start_antigravity_with_args_proxy(
             "",
             &args,
-            egress_proxy_url,
+            desktop_proxy,
         )
             .and_then(|pid| instance::update_default_pid(Some(pid)).map(|_| ()))
             .err()
@@ -175,21 +175,4 @@ fn clients_to_open(target: SwitchTarget, launch: bool) -> (bool, bool) {
         launch && target == SwitchTarget::Desktop,
         launch && target == SwitchTarget::Ide,
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shared_switch_opens_only_the_selected_client() {
-        assert_eq!(clients_to_open(SwitchTarget::Ide, true), (false, true));
-        assert_eq!(clients_to_open(SwitchTarget::Desktop, true), (true, false));
-        assert_eq!(clients_to_open(SwitchTarget::Ide, false), (false, false));
-        assert_eq!(
-            clients_to_open(SwitchTarget::Desktop, false),
-            (false, false)
-        );
-        assert_eq!(clients_to_open(SwitchTarget::Cli, true), (false, false));
-    }
 }

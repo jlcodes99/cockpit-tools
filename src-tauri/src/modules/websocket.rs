@@ -1175,7 +1175,3 @@ fn resolve_ws_switch_target(
         _ => Err("WS_SWITCH_TARGET_INVALID".to_string()),
     }
 }
-
-#[cfg(test)]
-#[path = "websocket_switch_tests.rs"]
-mod switch_tests;

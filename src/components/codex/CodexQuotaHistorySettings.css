@@ -148,19 +148,6 @@
   color: var(--text-secondary);
 }
 
-.quota-history-storage__select .single-select-dropdown-trigger {
-  min-height: 36px;
-  gap: 7px;
-  padding-inline: 10px 7px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  box-shadow: none;
-}
-
-.quota-history-storage__select .single-select-dropdown-value {
-  font-size: 0.85rem;
-}
-
 .quota-history-storage__accounts {
   max-height: 10rem;
   overflow: auto;

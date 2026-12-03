@@ -319,6 +319,3 @@ fn validate_selection(plan: &Plan) -> Result<(), String> {
     }
     Ok(())
 }
-#[cfg(test)]
-#[path = "codex_history_projection_repair/tests.rs"]
-mod tests;

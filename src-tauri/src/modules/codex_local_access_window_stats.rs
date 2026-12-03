@@ -88,11 +88,6 @@ fn normalize_request_log_time_bound(value: i64) -> i64 {
 }
 
 // Team/workspace IDs can be shared; only local account IDs isolate members.
-#[cfg(test)]
-fn account_window_stat_identity_matches(row_account_id: &str, requested_account_id: &str) -> bool {
-    let requested = requested_account_id.trim();
-    !requested.is_empty() && row_account_id.trim() == requested
-}
 
 fn with_request_log_sql_budget<T>(
     conn: &Connection,
@@ -227,7 +222,3 @@ fn query_local_access_account_window_stats_from_conn(
         Ok(totals)
     })
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_window_stats_tests.rs"]
-mod account_window_query_tests;

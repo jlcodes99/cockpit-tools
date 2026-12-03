@@ -1,7 +1,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { Page } from '../types/navigation';
-import { ALL_PLATFORM_IDS, PLATFORM_PAGE_MAP, type PlatformId } from '../types/platform';
+import { ALL_PLATFORM_IDS, isPlatformAvailable, PLATFORM_PAGE_MAP, type PlatformId } from '../types/platform';
 import { FLOATING_CARD_PLATFORM_STORAGE_KEY, previewDurableUiSetting, readDurableUiSetting } from './durableUiSettings';
 
 export const ACCOUNTS_CHANGED_EVENT = 'accounts:changed';
@@ -29,6 +29,8 @@ export type ActivePlatformFocusPayload = {
 
 const PROVIDER_PAGE_PLATFORM_MAP: Record<string, PlatformId> = {
   antigravity: 'antigravity',
+  gemini_desktop: 'gemini_desktop',
+  geminidesktop: 'gemini_desktop',
   codex: 'codex',
   claude: 'claude_manager',
   zed: 'zed',
@@ -142,7 +144,8 @@ export function resolvePlatformIdFromPage(page: Page | string): PlatformId | nul
   if (ALL_PLATFORM_IDS.includes(normalized as PlatformId)) {
     return normalized as PlatformId;
   }
-  return normalizeProviderPagePlatformId(normalized);
+  const platformId = normalizeProviderPagePlatformId(normalized);
+  return platformId && isPlatformAvailable(platformId) ? platformId : null;
 }
 
 export function persistFloatingCardPlatform(platformId: PlatformId): void {

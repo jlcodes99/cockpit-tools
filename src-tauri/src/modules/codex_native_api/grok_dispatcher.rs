@@ -473,7 +473,3 @@ pub(super) fn restore(context: &mut Context, mut event: Value) -> Result<Vec<Val
     output.push(event);
     Ok(output)
 }
-
-#[cfg(test)]
-#[path = "grok_dispatcher_tests.rs"]
-mod tests;

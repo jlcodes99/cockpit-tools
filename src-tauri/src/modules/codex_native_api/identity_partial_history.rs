@@ -397,7 +397,3 @@ fn history_too_large() -> ServiceError {
         "Partial continuation exceeds the configured request size limit; existing history was preserved",
     )
 }
-
-#[cfg(test)]
-#[path = "identity_partial_history_tests.rs"]
-mod tests;

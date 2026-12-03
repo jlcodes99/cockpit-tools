@@ -226,7 +226,24 @@
     "providerEmpty": "Tidak ada penyedia yang cocok",
     "providerClear": "Hapus pilihan"
   },
+  "proxyManagement": {
+    "subtitle": "Kelola proksi bersama, rute bawaan, dan tautan akun.",
+    "defaultProxy": "Proksi bawaan",
+    "platformRules": "Aturan platform",
+    "scope": "Cakupan",
+    "all": "Seluruh aplikasi",
+    "selected": "Platform terpilih",
+    "scopeHint": "Mode ini berlaku untuk permintaan yang didukung dan klien yang diluncurkan Cockpit pada platform terpilih.",
+    "defaultHint": "Menetapkan rute bawaan untuk permintaan dan klien terkelola. Pengaturan akun diprioritaskan.",
+    "inheritsDefault": "Memakai proksi bawaan",
+    "platformProxy": "Proksi platform",
+    "platformProxyHint": "Berlaku untuk permintaan platform di Cockpit dan klien yang diluncurkannya. Proksi akun diprioritaskan.",
+    "inheritsPlatform": "Gunakan proksi platform",
+    "inheritsPlatformHint": "Menggunakan proksi platform jika aktif, atau pengaturan proksi bawaan jika tidak aktif."
+  },
   "common": {
+    "moreActions": "Tindakan lainnya",
+    "activeFilters": "Filter aktif · {{count}}",
     "commonSettings": "Pengaturan umum",
     "automation": {
       "invalidPlatform": "Platform akun tidak dikenal. Jalankan cockpit-cli account platforms untuk melihat ID yang didukung.",
@@ -532,6 +549,14 @@
       "action": "Lihat detail"
     },
     "shared": {
+      "accountSync": {
+        "title": "Sinkronkan ke {{destination}}",
+        "dialogTitle": "Sinkronisasi akun",
+        "source": "Sumber",
+        "destination": "Tujuan",
+        "confirmMessage": "Semua akun dari sumber akan disinkronkan. Akun yang cocok di tujuan akan diperbarui.",
+        "confirm": "Konfirmasi sinkronisasi"
+      },
       "quotaCategories": {
         "other": "Lainnya",
         "extra": "Paket tambahan",
@@ -663,6 +688,8 @@
         "title": "Tidak ada akun yang cocok"
       },
       "oauth": {
+        "reauthorizationRequired": "Perlu otorisasi ulang",
+        "reauthorizationAccountMismatch": "Otorisasi ulang akun semula.",
         "failed": "Otorisasi gagal",
         "deviceAuth": "Otorisasi perangkat",
         "deviceCode": "Kode perangkat",
@@ -900,7 +927,79 @@
       "dontAskAgain": "Jangan tanyakan lagi"
     }
   },
+  "geminiDesktop": {
+    "title": "Gemini untuk desktop",
+    "accountsLoadFailed": "Akun Gemini tidak dapat dimuat",
+    "detected": "Gemini terdeteksi",
+    "launchUnavailable": "Gemini untuk desktop tidak dapat dijalankan di perangkat ini",
+    "launchFailed": "Gemini tidak dapat dibuka.",
+    "nativeAccountManagementUnavailable": "Pergantian akun di aplikasi tidak tersedia pada perangkat ini.",
+    "openAccountPicker": "Pilih akun di Gemini",
+    "accountPickerHelp": "Membuka pemilih akun Gemini untuk masuk atau berganti akun.",
+    "launchOnSwitch": "Buka Gemini setelah beralih akun",
+    "manageAccounts": "Kelola akun Gemini",
+    "noCurrentAccount": "Tidak ada akun Gemini aktif",
+    "switchAndLaunch": "Ganti akun dan buka Gemini",
+    "switchSucceeded": "Akun Gemini telah diganti",
+    "switchFailed": "Tidak dapat mengganti akun Gemini",
+    "switchLaunchFailed": "Akun telah diganti, tetapi Gemini tidak dapat dibuka",
+    "sessionRejected": "Akun disimpan. Gemini gagal membuat sesi masuk.",
+    "sessionUnconfirmed": "Gemini terbuka. Proses masuk belum terkonfirmasi.",
+    "refreshSucceeded": "Penggunaan diperbarui untuk {{count}} akun",
+    "refreshFailed": "Penggunaan Gemini tidak dapat diperbarui",
+    "deleteFailed": "Akun Gemini tidak dapat dihapus",
+    "noteSaveFailed": "Catatan tidak dapat disimpan",
+    "tagsSaveFailed": "Tag tidak dapat disimpan",
+    "auxEmailLabel": "Email pemulihan",
+    "noteReadFailed": "Catatan tidak dapat dimuat.",
+    "fiveHour": "Penggunaan saat ini (5 jam)",
+    "weekly": "Batas mingguan",
+    "usedPercent": "{{percent}}% terpakai",
+    "resetTime": "Direset pada {{time}}",
+    "remainingUnits": "Tersisa {{remaining}} / {{cap}}",
+    "aiCredits": "Kredit AI",
+    "remainingCredits": "Sisa kredit: {{credits}}",
+    "creditsExpire": "Kedaluwarsa pada {{time}}",
+    "overageEnabled": "Gunakan kredit AI jika melampaui batas: {{status}}",
+    "staleUsage": "Menampilkan data penggunaan terakhir",
+    "usageUnavailable": "Data penggunaan tidak tersedia",
+    "usagePage": "Halaman resmi penggunaan",
+    "usageOpenFailed": "Halaman penggunaan tidak dapat dibuka",
+    "authorizationPending": "Menunggu otorisasi",
+    "authorizationRequired": "Otorisasi ulang diperlukan",
+    "authorize": "Beri izin",
+    "authSource": "Sumber otorisasi",
+    "authSources": {
+      "oauth": "Otorisasi OAuth Gemini",
+      "local_client": "Klien Gemini lokal",
+      "refresh_token": "Token penyegaran",
+      "antigravity_import": "Diimpor dari Antigravity"
+    },
+    "localAlias": "Alias akun lokal",
+    "oauthStartFailed": "Otorisasi Gemini tidak dapat dimulai",
+    "oauthCompleteFailed": "Otorisasi Gemini belum selesai. Mulai lagi.",
+    "oauthOpenFailed": "Tautan otorisasi tidak dapat dibuka",
+    "oauthWaiting": "Menunggu respons dari peramban",
+    "oauthCallbackFailed": "Respons tidak dapat dikirim. Periksa URL atau kode.",
+    "sessionCloud": "Percakapan utama disinkronkan melalui Gemini untuk akun Google yang aktif. Saat beralih akun, direktori lokal yang terkait dengan userAlias setiap akun tetap tersimpan.",
+    "sessionCodeMode": "Code Mode bawaan (agy) dan Antigravity mandiri berbagi direktori sesi dan MCP di ~/.gemini/antigravity*. Direktori ini tetap tersimpan saat beralih akun.",
+    "sessionSingleInstance": "Gemini saat ini mendukung instans bawaan. Konfigurasi, preferensi, dan akses Rantai Kunci digunakan bersama oleh klien asli.",
+    "flowNoticeTitle": "Panduan Pengelolaan Akun Gemini (klik untuk buka/tutup)",
+    "flowNoticeDesc": "Mendukung otorisasi akun Gemini di perangkat ini dan perpindahan akun terarah (termasuk info kuota resmi di macOS) dengan mengganti berkas sesi klien resmi.",
+    "flowNoticePermission": "Baca/tulis lokal & enkripsi: macOS membaca/menulis account_config dan kredensial Keychain; Windows menyimpan serta menukar profil sesi %APPDATA%\\Gemini secara atomik dan mendekripsi Cookie via DPAPI setelah masuk untuk mengenali akun.",
+    "flowNoticeNetwork": "Cakupan jaringan: OAuth, identifikasi akun, dan kueri penggunaan hanya terhubung langsung ke endpoint resmi Google / Gemini tanpa mengunggah kunci atau Cookie ke pihak ketiga.",
+    "sessionLoginRequired": "Beralih ke slot sesi terisolasi dan membuka Gemini. Masuk sekali di jendela; perpindahan berikutnya akan otomatis.",
+    "windowsLoginDesc": "Klik tombol di bawah untuk membuka halaman masuk Gemini desktop. Setelah masuk dengan Google, Cockpit Tools otomatis menyimpan sesi lokal untuk pindah akun sekali klik.",
+    "windowsLoginStart": "Masuk di Gemini",
+    "windowsLoginWaiting": "Menunggu proses masuk selesai di jendela Gemini...",
+    "windowsLoginHint": "Sesi akan disimpan otomatis setelah layar utama Gemini selesai dimuat. Jangan tutup jendela lebih awal.",
+    "windowsLoginWindowClosed": "Jendela Gemini ditutup sebelum proses masuk selesai. Silakan coba lagi.",
+    "windowsSessionAuthRequired": "Belum ada sesi masuk lokal untuk akun ini. Klik Otorisasi untuk masuk sekali di Gemini.",
+    "oauthAccountMismatch": "Akun yang masuk tidak cocok dengan akun target otorisasi ulang.",
+    "oauthIdentityExists": "Akun Google ini sudah terdaftar."
+  },
   "nav": {
+    "gemini": "Gemini",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Akun",
@@ -957,12 +1056,13 @@
   "platformLayout": {
     "customIconStorageFailed": "Ikon kustom tidak dapat disimpan. Penyimpanan lokal mungkin penuh. Hapus ikon yang tidak dipakai lalu coba lagi.",
     "title": "Tata Letak Platform",
-    "sidebarSelected": "Bilah sisi dipilih {{count}}/{{max}}",
+    "sidebarSelected": "Bilah samping · {{count}}/{{max}}",
     "sidebarSelectedUnlimited": "Bilah sisi dipilih {{count}}",
     "reset": "Atur ulang ke bawaan",
     "tip": "Seret untuk mengurutkan ulang. Maksimal tiga platform dapat ditampilkan di bilah sisi. Jika hanya satu yang dipilih, hanya satu yang ditampilkan.",
     "tipWithGroups": "Seret untuk mengurutkan. Maksimal {{max}} entri dapat ditampilkan di bilah sisi. Anak grup tidak memiliki sakelar bilah sisi/dasbor dan hanya digunakan untuk bilah menu serta pemilihan platform default.",
-    "tipWithSidebarShortcuts": "Seret untuk mengubah urutan. Bilah samping dapat menampilkan hingga {{max}} entri, termasuk platform individual dari grup.",
+    "tipWithSidebarShortcuts": "Seret entri untuk mengurutkan, menyematkan, atau melepasnya. Jika bilah sisi penuh, entri yang disematkan menggantikan entri terakhir.",
+    "classicSidebarDrop": "Lepas di sini untuk menyematkan",
     "tipWithGroupsUnlimited": "Seret untuk mengurutkan ulang. Jumlah entri di bilah sisi tidak dibatasi. Anak grup tidak memiliki toggle bilah sisi/dasbor dan hanya digunakan untuk visibilitas tray dan pengalihan platform bawaan.",
     "addGroup": "Tambah grup",
     "editGroup": "Edit​",
@@ -2585,6 +2685,9 @@
     "refreshFailed": "Gagal menyegarkan"
   },
   "wakeup": {
+    "failureAlert": {
+      "title": "Tugas aktivasi gagal"
+    },
     "title": "Tugas Bangun",
     "subtitle": "Kelola tugas bangun dengan kontrol per tugas dan sakelar global.",
     "verification": {
@@ -2899,9 +3002,12 @@
       "selectWorkingDir": "Pilih folder kerja Codex CLI"
     },
     "resetAutomation": {
+      "legacyPending": "Penukaran dari versi lama belum terkonfirmasi dan tidak memiliki ID kartu. Periksa riwayat reset resmi dahulu.",
+      "confirmationTimeout": "Waktu pemuatan kartu reset habis. Coba lagi.",
       "nothingToReset": "Tidak ada periode kuota yang perlu direset saat ini.",
       "unknownOutcome": "Hasil reset tidak dapat dipastikan. Coba lagi.",
       "noCredits": "Tidak ada kartu",
+      "selectionUnavailable": "Kartu reset yang paling cepat kedaluwarsa tidak dapat dipilih dengan aman. Muat ulang rincian kartu lalu coba lagi; kartu lain tidak akan digunakan secara otomatis.",
       "minutes": "menit",
       "hours": "jam",
       "days": "hari",
@@ -3017,6 +3123,7 @@
       "maintenanceDeferred": "Sebagian pemeliharaan belum selesai. Riwayat tetap terjaga; coba lagi melalui pengelolaan sesi."
     },
     "launchErrors": {
+      "guardianBudgetRepairFailed": "Codex tidak dapat memverifikasi perbaikan anggaran Guardian. Periksa pengaturan Guardian pada instans ini ({{path}}), lalu coba lagi.",
       "sessionRestoreFailed": "Perbaikan sesi gagal dan pemulihan cadangan belum selesai. Peluncuran dihentikan; periksa log dan cadangan sebelum mencoba lagi.",
       "bindingFailed": "Tidak dapat memastikan akun yang terhubung. Proses mulai dihentikan; coba beralih akun lagi.",
       "processScanFailed": "Tidak dapat memeriksa proses latar belakang sebelumnya. Proses mulai dihentikan; coba lagi.",
@@ -3986,6 +4093,13 @@
       "resetCredits": "Reset {{count}}",
       "resetCreditsTitle": "Sisa reset untuk jendela 5 jam: {{count}}",
       "resetCreditConfirm": "Konfirmasi?",
+      "resetCreditChooseCard": "Pilih kartu reset",
+      "resetCreditSelectedCard": "Dipilih",
+      "resetCreditConfirmUse": "Konfirmasi penggunaan",
+      "resetCreditNoExpiry": "Tidak kedaluwarsa",
+      "resetCreditRetryCard": "Penukaran sebelumnya belum terkonfirmasi. Anda dapat mencoba lagi dengan kartu yang sama.",
+      "resetCreditReselect": "Kartu yang dipilih tidak tersedia atau statusnya berubah. Pilih kartu dan konfirmasi lagi.",
+      "resetCreditReceiptMismatch": "Server melaporkan kartu lain telah ditukar. Periksa riwayat penukaran.",
       "resetCreditDialogTitle": "Reset penggunaan Anda?",
       "resetCreditDialogDesc": "Setel ulang batas laju agar Anda bisa terus bekerja tanpa gangguan. Reset tersedia: {{count}}.",
       "resetCreditDialogAction": "Reset penggunaan",
@@ -6320,6 +6434,8 @@
         "nodes": "Simpul",
         "noResults": "Tidak ada sumber daya cocok",
         "groupPolicyChoice": "Aturan grup",
+        "advancedPolicies": "Aturan lanjutan ({{count}})",
+        "advancedPoliciesHint": "Pertahankan pengaturan grup aturan dari langganan; biasanya tidak perlu diubah. Membuka bagian ini tidak mengubah jalur keluar yang dipilih.",
         "blockingMemberHint": "Anggota ini memblokir permintaan tanpa beralih ke koneksi langsung.",
         "chooseMember": "Pilih anggota grup",
         "chooseAccount": "Pilih akun",
@@ -6562,6 +6678,9 @@
         "routeUnknown": "Rute proxy klien tidak dapat ditentukan. Codex tidak diluncurkan; tinjau proxy klien dan .env.",
         "changed": "Pengaturan negara berubah selama pemeriksaan. Coba lagi untuk memeriksa pengaturan terbaru.",
         "storage": "Pengaturan pemeriksaan negara tidak dapat dibaca atau disimpan.",
+        "policyDamaged": "Setelan pemeriksaan negara keluar tidak dapat dibaca. Anda dapat mencadangkan dan menyetelnya ulang.",
+        "reset": "Cadangkan dan setel ulang",
+        "resetHint": "Berkas asli akan disimpan. Pemeriksaan akan dinonaktifkan untuk semua akun dan dapat diaktifkan kembali per akun.",
         "invalid": "Pilih negara atau wilayah yang valid.",
         "search": "Cari nama atau kode negara",
         "actual": "Negara atau wilayah terdeteksi",
@@ -7476,8 +7595,13 @@
       "batchFailureEntry": "{{email}}: {{error}}​",
       "batchFailureMore": "{{count}} lainnya gagal"
     },
-    "oauth": {
-      "desc": "Klik tombol di bawah ini dan selesaikan otorisasi Devin di peramban Anda."
+    "devinAuth": {
+      "desc": "Buka halaman otorisasi Devin, lalu tempel kode yang muncul setelah masuk.",
+      "codeLabel": "Kode otorisasi",
+      "openFailed": "Halaman otorisasi Devin tidak dapat dibuka. Coba lagi.",
+      "codeRejected": "Devin menolak kode tersebut. Dapatkan kode baru dan coba lagi.",
+      "requestFailed": "Tidak dapat terhubung ke layanan Devin. Coba lagi.",
+      "invalidResponse": "Devin memberikan respons yang tidak lengkap. Coba lagi."
     },
     "token": {
       "desc": "Tempel token akses Devin atau data JSON yang diekspor.",
@@ -7521,6 +7645,13 @@
     }
   },
   "kiro": {
+    "externalIdp": {
+      "label": "IdP eksternal",
+      "description": "Pilih identitas eksternal di aplikasi resmi Kiro. Masuk dengan email kantor atau URL organisasi, lalu impor sesi lokal.",
+      "open": "Buka Kiro",
+      "import": "Impor identitas eksternal",
+      "notFound": "Tidak ada sesi identitas eksternal yang aktif di Kiro. Masuk terlebih dahulu di aplikasi resmi."
+    },
     "account": {
       "signedInWithUnknown": "Penyedia masuk tidak diketahui",
       "signedInWithProvider": "Masuk dengan {{provider}}",
@@ -7596,6 +7727,7 @@
     "injectToVSCode": "Ganti ke Kiro"
   },
   "cursor": {
+    "deviceBoundLogin": "Login ini menggunakan kunci perangkat. Masuk di aplikasi resmi Cursor dan gunakan sesi di sana.",
     "subscription": "Subscription​",
     "injectToCursor": "Switch to Cursor​",
     "quota": {
@@ -8218,6 +8350,7 @@
       "statusNormal": "Status: Normal​",
       "statusSynced": "Status: tersinkron",
       "statusSyncedPending": "Status: sinkron, sisa menunggu",
+      "creditsLeft": "Sisa kredit: {{value}}",
       "fastAvailable": "Cepat sisa {{times}}",
       "fastTimes": "{{count}}×",
       "fastUnlimited": "Tak terbatas",
@@ -9202,6 +9335,15 @@
     }
   },
   "claude": {
+    "officialCliLogin": {
+      "tab": "Masuk ke Claude Code",
+      "description": "CLI resmi Claude Code membuka browser untuk masuk. Setelah itu, periksa status masuk di sini.",
+      "open": "Buka login Claude Code",
+      "check": "Periksa status masuk",
+      "signedIn": "CLI resmi sudah masuk.",
+      "signedOut": "CLI resmi belum masuk.",
+      "statusUnavailable": "Status masuk Claude Code tidak dapat dibaca."
+    },
     "import": {
       "localSuccess": "Mengimpor {{count}} sesi masuk Claude lokal",
       "localClient": "Impor Claude saat ini",
@@ -10197,15 +10339,97 @@
       "searchAccountsPlaceholder": "Cari akun {{platform}}...",
       "goAddSourceAccount": "Tambah di {{platform}}",
       "emptyPoolDesc": "Tambahkan akun di halaman {{platform}} terlebih dahulu sebelum mengalihkannya ke T3 Code."
+    },
+    "usageStats": {
+      "tab": "Pemakaian Token",
+      "title": "Pemakaian",
+      "instance": "Instans T3",
+      "provider": "Penyedia",
+      "allProviders": "Semua Penyedia",
+      "sourceScope": "Cakupan Sumber",
+      "scopeAll": "Semua Sumber",
+      "scopeT3Only": "Hanya Direktori T3",
+      "rangeLabel": "Rentang Waktu",
+      "metricLabel": "Metrik",
+      "range": {
+        "24h": "24 jam",
+        "7d": "7 hari",
+        "30d": "30 hari",
+        "90d": "90 hari"
+      },
+      "metric": {
+        "cost": "Biaya",
+        "tokens": "Jumlah token"
+      },
+      "offlineCachedNotice": "T3 Code sedang luring; menampilkan cuplikan sinkronisasi terakhir ({{time}}).",
+      "startT3": "Jalankan T3 Code",
+      "malformedNotice": "Melewati {{count}} catatan pemakaian yang rusak atau tidak konsisten; total mungkin belum lengkap.",
+      "accessRequestNotice": "Izin baca pemakaian belum aktif di T3 Code untuk: {{providers}}. Tekan Cmd+U atau buka pengaturan T3 Code.",
+      "openT3ForAuth": "Buka T3 Code",
+      "loadingTitle": "Memuat statistik pemakaian dari T3 Code…",
+      "emptyTitle": "Belum ada data pemakaian",
+      "emptyDesc": "Pastikan izin pembacaan pemakaian penyedia sudah aktif di T3 Code, lalu muat ulang.",
+      "notRunningTitle": "T3 Code sedang tidak berjalan",
+      "notRunningDesc": "Jalankan T3 Code untuk menyinkronkan token dan estimasi biaya API lintas platform dengan cache luring otomatis.",
+      "heroSub": "{{sessions}} sesi · Estimasi API",
+      "sessionsCount": "{{count}} sesi",
+      "shareLine": "Porsi {{share}} · {{secondary}}",
+      "chart": {
+        "hourlyCost": "Biaya per Jam",
+        "hourlyTokens": "Token per Jam",
+        "dailyCost": "Biaya Harian",
+        "dailyTokens": "Token Harian",
+        "empty": "Tidak ada catatan pada rentang waktu ini"
+      },
+      "totals": {
+        "title": "Total",
+        "processedTokens": "Token Diproses",
+        "cachedInput": "Input Cache",
+        "uncachedInput": "Input Tanpa Cache",
+        "output": "Keluaran",
+        "cacheSavings": "Hemat Cache"
+      },
+      "share": {
+        "costByType": "Biaya per Jenis",
+        "tokensByType": "Token per Jenis",
+        "costBySpeed": "Biaya per Kecepatan",
+        "input": "Masukan",
+        "cacheRead": "Baca Cache",
+        "cacheWrite": "Tulis Cache",
+        "output": "Keluaran",
+        "reasoning": "Penalaran",
+        "other": "Lainnya"
+      },
+      "speed": {
+        "standard": "Standar",
+        "fast": "Cepat",
+        "ultrafast": "Sangat Cepat",
+        "premium": "Tambahan {{amount}}"
+      },
+      "details": {
+        "title": "Rincian",
+        "byModel": "Model",
+        "byDay": "Hari",
+        "share": "Porsi"
+      }
     }
   },
   "antigravity": {
+    "quota": {
+      "cliRequired": "Pasang atau perbarui Antigravity CLI untuk menyegarkan kuota."
+    },
     "proxy": {
       "followHint": "Gunakan proxy global dari Pengaturan; jika nonaktif, jaringan bawaan yang digunakan.",
       "independentHint": "Hanya berlaku untuk akun ini dan menimpa proxy global.",
+      "quotaHint": "Setelah disimpan, penyegaran kuota berikutnya menggunakan proksi ini.",
       "invalidUrl": "URL proxy tidak didukung. Hanya http, https, socks5, dan socks5h yang didukung.",
       "restartHint": "Mulai ulang Antigravity setelah pengikatan pertama, menghapus ikatan, atau mengganti akun. Kegagalan proxy tidak pernah beralih ke koneksi langsung.",
       "hostHint": "Biarkan Cockpit tetap berjalan. Setelah memulai ulang Cockpit, jalankan kembali klien melalui Cockpit untuk memulihkan pintu masuk proxy."
     }
+  },
+  "usageEditorial": {
+    "tokensByType": "Token per jenis",
+    "uncachedInput": "Input tanpa cache",
+    "other": "Lainnya"
   }
 }

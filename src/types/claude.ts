@@ -104,13 +104,6 @@ export interface ClaudeDesktopLoginProgressPayload {
   totalBytes?: number | null;
 }
 
-export interface ClaudeOAuthStartResponse {
-  loginId: string;
-  verificationUri: string;
-  expiresIn: number;
-  intervalSeconds: number;
-}
-
 export interface ClaudeDesktopGatewayModel {
   id: string;
   displayName?: string | null;

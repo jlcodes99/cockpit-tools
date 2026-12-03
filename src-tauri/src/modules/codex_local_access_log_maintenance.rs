@@ -186,7 +186,3 @@ fn ensure_request_log_error_maintenance_started() {
         maintain_request_log_error_category_batch(&conn).map(|batch|batch.complete)
     });
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_log_maintenance_tests.rs"]
-mod log_category_maintenance_tests;

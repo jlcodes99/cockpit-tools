@@ -23,7 +23,7 @@ import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { ExportJsonPreview } from "../components/ExportJsonModal";
 import { useModalErrorState } from "../components/ModalErrorMessage";
 import { type CodexAccountGroup, assignAccountsToCodexGroup, getCodexAccountGroups, invalidateCodexGroupCache } from "../services/codexAccountGroupService";
-import { formatCodexResetTime, formatCodexResetTimeAbsolute, isCodexAgentIdentityAccount, isCodexApiKeyAccount, isCodexChatgptPlanAccount, isCodexOpaqueAccessTokenOnlyAccount, isCodexPendingOAuthAccount, isCodexWebSessionAccount, type CodexBatchDeleteJobStatus, type CodexResetCredit, type CodexResetCreditsSnapshot } from "../types/codex";
+import { formatCodexResetTime, formatCodexResetTimeAbsolute, isCodexAgentIdentityAccount, isCodexApiKeyAccount, isCodexChatgptPlanAccount, isCodexOpaqueAccessTokenOnlyAccount, isCodexPendingOAuthAccount, isCodexWebSessionAccount, type CodexBatchDeleteJobStatus, type CodexResetCredit, type CodexResetCreditConfirmation } from "../types/codex";
 import { buildCodexAccountPresentation } from "../presentation/platformAccountPresentation";
 import { readCodexImportSyncApiService, writeCodexImportSyncApiService } from "../utils/codexImportPreferences";
 import { CODEX_OPEN_ADD_ACCOUNT_EVENT, takePendingCodexOpenAddAccountRequest, type CodexOAuthBindingRetryDetail, type CodexOpenAddAccountDetail } from "../utils/codexAddAccountRequest";
@@ -151,7 +151,8 @@ export function useCodexAccountsBaseController() {
     const [resetCreditConfirmAccountId, setResetCreditConfirmAccountId] =
       useState<string | null>(null);
     const [resetCreditConfirmSnapshot, setResetCreditConfirmSnapshot] =
-      useState<CodexResetCreditsSnapshot | null>(null);
+      useState<CodexResetCreditConfirmation | null>(null);
+    const [resetCreditConfirmSelectedId, setResetCreditConfirmSelectedId] = useState("");
     const [resetCreditConfirmLoading, setResetCreditConfirmLoading] =
       useState(false);
     const resetCreditConfirmRequestSeqRef = useRef(0);
@@ -1966,33 +1967,27 @@ export function useCodexAccountsBaseController() {
     );
 
     const resetCreditConfirmAvailableCount =
-      resetCreditConfirmSnapshot?.available_count ??
+      resetCreditConfirmSnapshot?.snapshot?.available_count ??
       (resetCreditConfirmAccount
         ? getResetCreditsAvailable(resetCreditConfirmAccount)
         : null);
-    const resetCreditConfirmCredits = resetCreditConfirmSnapshot?.credits ?? [];
-    const resetCreditConfirmNextExpiresAt =
-      resetCreditConfirmSnapshot?.next_expires_at ?? null;
     const isResetCreditConfirmSubmitting = resetCreditConfirmAccount
       ? resettingResetCreditAccountId === resetCreditConfirmAccount.id
       : false;
 
     const loadResetCreditConfirmSnapshot = useCallback(
-      async (accountId: string) => {
+      async (accountId: string, selectDefault: boolean) => {
         const requestSeq = resetCreditConfirmRequestSeqRef.current + 1;
         resetCreditConfirmRequestSeqRef.current = requestSeq;
         setResetCreditConfirmLoading(true);
         setResetCreditConfirmSnapshot(null);
+        setResetCreditConfirmSelectedId("");
 
         try {
-          const count = useCodexAccountStore.getState().accounts.find(account => account.id === accountId)?.quota?.reset_credits_available ?? 0;
-          const snapshot = await codexResetCreditDetails.load(accountId, count, true);
+          const snapshot = await codexService.getCodexResetCreditConfirmation(accountId);
           if (resetCreditConfirmRequestSeqRef.current !== requestSeq) return;
-          setResetCreditConfirmSnapshot({
-            available_count: snapshot.available_count,
-            credits: Array.isArray(snapshot.credits) ? snapshot.credits : [],
-            next_expires_at: snapshot.next_expires_at,
-          });
+          setResetCreditConfirmSnapshot(snapshot);
+          if (selectDefault) setResetCreditConfirmSelectedId(snapshot.credit_ids[0] ?? "");
         } catch (error) {
           if (resetCreditConfirmRequestSeqRef.current !== requestSeq) return;
           setResetCreditConfirmError(
@@ -2015,7 +2010,7 @@ export function useCodexAccountsBaseController() {
         setResetCreditConfirmActionLocked(false);
         setResetCreditConfirmSnapshot(null);
         setResetCreditConfirmAccountId(account.id);
-        void loadResetCreditConfirmSnapshot(account.id);
+        void loadResetCreditConfirmSnapshot(account.id, true);
       },
       [loadResetCreditConfirmSnapshot, setResetCreditConfirmError],
     );
@@ -2039,30 +2034,45 @@ export function useCodexAccountsBaseController() {
       resetCreditConfirmRequestSeqRef.current += 1;
       setResetCreditConfirmAccountId(null);
       setResetCreditConfirmSnapshot(null);
+      setResetCreditConfirmSelectedId("");
       setResetCreditConfirmLoading(false);
       setResetCreditConfirmActionLocked(false);
       setResetCreditConfirmError(null);
     }, [resettingResetCreditAccountId, setResetCreditConfirmError]);
 
+    const changeResetCreditConfirmSelection = useCallback((creditId: string) => {
+      setResetCreditConfirmSelectedId(creditId);
+      setResetCreditConfirmError(null);
+    }, [setResetCreditConfirmError]);
+
+    const retryResetCreditConfirmLoad = useCallback(() => {
+      if (!resetCreditConfirmAccountId) return;
+      setResetCreditConfirmError(null);
+      void loadResetCreditConfirmSnapshot(resetCreditConfirmAccountId, false);
+    }, [loadResetCreditConfirmSnapshot, resetCreditConfirmAccountId, setResetCreditConfirmError]);
+
     const handleConfirmConsumeResetCredit = useCallback(async () => {
       const account = resetCreditConfirmAccount;
-      if (!account) return;
-
-      const availableCount = resetCreditConfirmAvailableCount;
-      if (availableCount == null || availableCount <= 0) {
-        setResetCreditConfirmError(
-          t("codex.quota.resetCreditNoCredits", "没有可用的主动重置次数"),
-        );
-        return;
-      }
+      const creditId = resetCreditConfirmSelectedId;
+      if (!account || isResetCreditConfirmSubmitting || resetCreditConfirmActionLocked ||
+          !resetCreditConfirmSnapshot?.credit_ids.includes(creditId)) return;
 
       setResetCreditConfirmError(null);
-      setResetCreditConfirmActionLocked(false);
       setResettingResetCreditAccountId(account.id);
 
       try {
-        await codexService.consumeCodexResetCredit(account.id);
+        const outcome = await codexService.consumeCodexResetCredit(account.id, creditId);
         codexResetCreditDetails.invalidate(account.id);
+        if (outcome === "creditUnavailable" || outcome === "selectionChanged") {
+          setResetCreditConfirmError(t("codex.quota.resetCreditReselect"));
+          void loadResetCreditConfirmSnapshot(account.id, false);
+          return;
+        }
+        if (outcome === "receiptMismatch") {
+          setResetCreditConfirmActionLocked(true);
+          setResetCreditConfirmError(t("codex.quota.resetCreditReceiptMismatch"));
+          return;
+        }
         try {
           await refreshQuota(account.id);
           setMessage({
@@ -2088,9 +2098,13 @@ export function useCodexAccountsBaseController() {
         setResettingResetCreditAccountId(null);
       }
     }, [
+      isResetCreditConfirmSubmitting,
+      loadResetCreditConfirmSnapshot,
       refreshQuota,
       resetCreditConfirmAccount,
-      resetCreditConfirmAvailableCount,
+      resetCreditConfirmActionLocked,
+      resetCreditConfirmSelectedId,
+      resetCreditConfirmSnapshot,
       setMessage,
       setResetCreditConfirmError,
       t,
@@ -2749,11 +2763,13 @@ export function useCodexAccountsBaseController() {
     resetCreditConfirmAccount,
     resetCreditConfirmActionLocked,
     resetCreditConfirmAvailableCount,
-    resetCreditConfirmCredits,
+    resetCreditConfirmSnapshot,
+    resetCreditConfirmSelectedId,
+    changeResetCreditConfirmSelection,
+    retryResetCreditConfirmLoad,
     resetCreditConfirmError,
     resetCreditConfirmErrorScrollKey,
     resetCreditConfirmLoading,
-    resetCreditConfirmNextExpiresAt,
     resettingResetCreditAccountId,
     resolveValidCodexGroupId,
     savedMfaRecords,

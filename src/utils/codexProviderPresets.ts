@@ -500,6 +500,20 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://llmtr.com/",
     apiKeyUrl: "https://llmtr.com/dashboard/keys",
   },
+  {
+    id: "morse",
+    name: "Morse",
+    baseUrls: ["https://inference.trymorse.ai/v1"],
+    modelCatalog: [
+      "deepseek/deepseek-v4.1-flash",
+      "z-ai/glm-5.3-uncensored",
+      "z-ai/glm-5.3",
+      "deepseek/deepseek-v4-pro-0813",
+      "qwen/qwen3-coder",
+    ],
+    website: "https://trymorse.ai/inference",
+    apiKeyUrl: "https://console.trymorse.ai",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {

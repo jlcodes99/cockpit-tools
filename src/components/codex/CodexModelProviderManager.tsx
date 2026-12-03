@@ -67,10 +67,10 @@ import {
 import {
   addApiKeyToCodexModelProvider,
   cancelCodexModelProviderChatTest,
-  countCodexModelProviderReferences,
   createCodexModelProvider,
   deleteCodexModelProvider,
   findCodexModelProviderAccountIds,
+  findCodexModelProviderForAccount,
   invalidateCodexModelProviderCache,
   listCodexModelProviders,
   mergeCodexModelProviderApiKeysFromAccounts,
@@ -141,7 +141,7 @@ import {
   shouldSyncCodexModelProviderAccountName,
 } from "../../utils/codexModelProviderAccountName";
 import { resolveCodexModelProviderForApiKey } from "../../utils/codexModelProviderKeyConfig";
-import { buildCodexModelProviderAccountSnapshot, findCodexAccountsReferencingModelProvider, resolveCodexModelProviderForAccount } from "../../utils/codexModelProviderAccountSync";
+import { buildCodexModelProviderAccountSnapshot, resolveCodexModelProviderForAccount } from "../../utils/codexModelProviderAccountSync";
 import { buildProviderModelVisionCapabilities } from "../../utils/codexModelProviderVision";
 import { isImageGenerationModelId, selectProviderBatchTestModelId } from "../../utils/codexTestModel";
 import { CodexModelProviderManagerView } from "./CodexModelProviderManagerView";
@@ -314,18 +314,15 @@ function getAccountUsageForProviderApiKey(
   provider: CodexModelProvider,
   apiKey: CodexModelProviderApiKey,
   accounts: CodexAccount[],
+  providers: CodexModelProvider[],
 ): ProviderUsageState | null {
-  const normalizedProviderBaseUrl = normalizeCodexModelProviderBaseUrl(
-    provider.baseUrl,
-  );
-  if (!normalizedProviderBaseUrl || !apiKey.apiKey.trim()) return null;
+  if (!apiKey.apiKey.trim()) return null;
 
   const matchedAccount = accounts.find(
     (account) =>
       isCodexApiKeyAccount(account) &&
       account.openai_api_key?.trim() === apiKey.apiKey.trim() &&
-      normalizeCodexModelProviderBaseUrl(resolveAccountUsageBaseUrl(account)) ===
-        normalizedProviderBaseUrl,
+      findCodexModelProviderForAccount(providers, account)?.id === provider.id,
   );
   if (!matchedAccount) return null;
 
@@ -1157,12 +1154,11 @@ export function useCodexModelProviderManagerController({
 
   const providerReferenceMap = useMemo(() => {
     const map = new Map<string, number>();
-    providers.forEach((provider) => {
-      map.set(
-        provider.id,
-        countCodexModelProviderReferences(provider, accounts),
-      );
-    });
+    for (const account of accounts) {
+      if (!isCodexApiKeyAccount(account)) continue;
+      const provider = findCodexModelProviderForAccount(providers, account);
+      if (provider) map.set(provider.id, (map.get(provider.id) ?? 0) + 1);
+    }
     return map;
   }, [accounts, providers]);
 
@@ -1239,6 +1235,7 @@ export function useCodexModelProviderManagerController({
           provider,
           apiKey,
           accounts,
+          providers,
         );
         if (!accountUsage) continue;
 
@@ -1666,11 +1663,13 @@ export function useCodexModelProviderManagerController({
     const selectedKey = modelKeyId !== undefined
       ? provider.apiKeys.find(key => key.id === modelKeyId)
       : provider.apiKeys.find(key => key.apiKey.trim() === account?.openai_api_key?.trim());
-    const modelConfig = selectedKey ? resolveCodexModelProviderForAccount(provider, selectedKey.apiKey, account) : account ? {
-      ...provider, modelCatalog: account.api_model_catalog, modelContextWindows: account.api_model_context_windows,
-      supportsVision: account.api_supports_vision === true,
-      modelCapabilities: Object.fromEntries(Object.entries(account.api_model_vision_support ?? {}).map(([model, supportsVision]) => [model, { supportsVision }])),
-      visionRoutingModel: account.api_vision_routing_model ?? undefined,
+    const linkedAccount = account && (!provider.id || findCodexModelProviderForAccount(providers, account)?.id === provider.id)
+      ? account : undefined;
+    const modelConfig = selectedKey ? resolveCodexModelProviderForAccount(provider, selectedKey.apiKey, linkedAccount) : linkedAccount ? {
+      ...provider, modelCatalog: linkedAccount.api_model_catalog, modelContextWindows: linkedAccount.api_model_context_windows,
+      supportsVision: linkedAccount.api_supports_vision === true,
+      modelCapabilities: Object.fromEntries(Object.entries(linkedAccount.api_model_vision_support ?? {}).map(([model, supportsVision]) => [model, { supportsVision }])),
+      visionRoutingModel: linkedAccount.api_vision_routing_model ?? undefined,
     } : provider;
     setAccountEditor(account ? { accountId: account.id, apiKeyId: selectedKey?.id ?? "__new__", syncModels: account.api_sync_model_catalog_to_codex === true } : null);
     setEditorModelKeyId(selectedKey?.id ?? (account ? "__new__" : null));
@@ -1708,7 +1707,7 @@ export function useCodexModelProviderManagerController({
     setSelectedPresetId(resolveCodexApiProviderPresetId(provider.baseUrl));
     setSelectedSponsorTemplateId(null);
     setShowModal(true);
-  }, []);
+  }, [providers]);
 
   useEffect(() => {
     if (!editingAccountId) { openedAccountEditorRef.current = null; return; }
@@ -1717,8 +1716,7 @@ export function useCodexModelProviderManagerController({
     if (!account) return;
     openedAccountEditorRef.current = editingAccountId;
     const baseUrl = resolveAccountUsageBaseUrl(account);
-    const endpoint = normalizeCodexModelProviderBaseUrl(baseUrl);
-    const provider = endpoint && providers.find(item => normalizeCodexModelProviderBaseUrl(item.baseUrl) === endpoint);
+    const provider = findCodexModelProviderForAccount(providers, account);
     if (provider) { openEditModal(provider, account); return; }
     // An account without a saved provider opens immediately from its local snapshot.
     openEditModal({
@@ -1737,14 +1735,16 @@ export function useCodexModelProviderManagerController({
     if (!currentEditingProvider) return;
     const key = currentEditingProvider.apiKeys.find(item => item.id === keyId);
     const account = accounts.find(item => item.id === accountEditor?.accountId);
-    const config = key ? resolveCodexModelProviderForAccount(currentEditingProvider, key.apiKey, account) : currentEditingProvider;
+    const linkedAccount = account && findCodexModelProviderForAccount(providers, account)?.id === currentEditingProvider.id
+      ? account : undefined;
+    const config = key ? resolveCodexModelProviderForAccount(currentEditingProvider, key.apiKey, linkedAccount) : currentEditingProvider;
     setEditorModelKeyId(key?.id ?? (keyId === "__new__" ? "__new__" : null));
     setFormError(null);
     setForm(current => ({ ...current, modelCatalogText: (config.modelCatalog ?? []).join("\n"),
       modelContextWindowsDraft: contextWindowDraftsFromRecord(config.modelContextWindows, config.modelCatalog ?? []),
       supportsVision: config.supportsVision === true, visionModelText: visionModelTextFromCapabilities(config.modelCapabilities),
       visionModelStates: visionModelStatesFromCapabilities(config.modelCapabilities), visionRoutingModel: config.visionRoutingModel ?? "" }));
-  }, [accountEditor?.accountId, accounts, currentEditingProvider]);
+  }, [accountEditor?.accountId, accounts, currentEditingProvider, providers]);
 
   const selectAccountEditorProvider = useCallback((providerId: string) => {
     const provider = providers.find(item => item.id === providerId);
@@ -1871,12 +1871,6 @@ export function useCodexModelProviderManagerController({
         return t(
           "codex.modelProviders.validation.baseUrlInvalid",
           "Base URL 格式无效",
-        );
-      }
-      if (raw.includes("PROVIDER_BASE_URL_EXISTS")) {
-        return t(
-          "codex.modelProviders.validation.baseUrlExists",
-          "该 Base URL 已存在",
         );
       }
       if (raw.includes("PROVIDER_NOT_FOUND")) {
@@ -2132,7 +2126,7 @@ export function useCodexModelProviderManagerController({
     if (providerIds.length === 0) return;
     const providerIdSet = new Set(providerIds);
     const targets = providers.filter(provider => providerIdSet.has(provider.id));
-    const linkedAccountIds = findCodexModelProviderAccountIds(targets, accounts);
+    const linkedAccountIds = findCodexModelProviderAccountIds(targets, accounts, providers);
     const confirmed = await confirmDialog(
       t("codex.modelProviders.batchTest.deleteConfirm", {
         defaultValue:
@@ -2248,9 +2242,7 @@ export function useCodexModelProviderManagerController({
       form.supportsVision,
     );
     const visionRoutingModel = form.visionRoutingModel.trim();
-    const providerToUpdate = currentEditingProvider ?? (accountEditor && normalizedBaseUrl
-      ? providers.find(provider => normalizeCodexModelProviderBaseUrl(provider.baseUrl) === normalizedBaseUrl)
-      : undefined);
+    const providerToUpdate = currentEditingProvider;
     const isCreate = !providerToUpdate;
     const existingKeyCount = providerToUpdate?.apiKeys.length ?? 0;
     const selectedAccountKey = providerToUpdate?.apiKeys.find(key => key.id === accountEditor?.apiKeyId);
@@ -2381,8 +2373,7 @@ export function useCodexModelProviderManagerController({
           snapshot.accountName, snapshot.apiModelContextWindows, savedProvider.authScheme ?? "x-api-key");
       }
       if (savedProvider && providerToUpdate) {
-        const linkedAccountIds = findCodexAccountsReferencingModelProvider(providerToUpdate, accounts);
-        const previousBaseUrl = normalizeCodexModelProviderBaseUrl(providerToUpdate.baseUrl);
+        const linkedAccountIds = findCodexModelProviderAccountIds([providerToUpdate], accounts, providers);
         if (linkedAccountIds.length > 0) {
           const presetId = resolveCodexApiProviderPresetId(savedProvider.baseUrl);
           const isOpenAIOfficial = presetId === "openai_official";
@@ -2391,11 +2382,7 @@ export function useCodexModelProviderManagerController({
           for (const accountId of linkedAccountIds) {
             if (accountId === accountEditor?.accountId) continue;
             const account = accounts.find((item) => item.id === accountId);
-            if (!account) continue;
-            if (account.api_provider_id?.trim() !== providerToUpdate.id.trim()) {
-              const accountBaseUrl = account.api_base_url?.trim() || resolveAccountUsageBaseUrl(account);
-              if (normalizeCodexModelProviderBaseUrl(accountBaseUrl) !== previousBaseUrl) continue;
-            }
+            if (!account?.openai_api_key?.trim()) continue;
             const key = savedProvider.apiKeys.find((item) => item.apiKey.trim() === account.openai_api_key?.trim());
             updatedAccountCount += await syncCodexApiKeyProviderAccounts({
               accountIds: [accountId],
@@ -2454,7 +2441,7 @@ export function useCodexModelProviderManagerController({
   const handleDeleteProvider = useCallback(
     async (provider: CodexModelProvider) => {
       if (providerDeletionRef.current) return;
-      const linkedAccountIds = findCodexModelProviderAccountIds([provider], accounts);
+      const linkedAccountIds = findCodexModelProviderAccountIds([provider], accounts, providers);
       const confirmed = await confirmDialog(
         t(linkedAccountIds.length > 0
           ? "codex.modelProviders.confirmDeleteWithAccounts"
@@ -2488,7 +2475,7 @@ export function useCodexModelProviderManagerController({
         });
       }
     },
-    [accounts, deleteProvidersAndAccounts, parseServiceError, t],
+    [accounts, deleteProvidersAndAccounts, parseServiceError, providers, t],
   );
 
   const handleDeleteApiKey = useCallback(
@@ -2533,22 +2520,16 @@ export function useCodexModelProviderManagerController({
         editingApiKey.name,
       );
       const previousApiKey = editingApiKey.originalApiKey.trim();
-      const normalizedProviderBaseUrl = normalizeCodexModelProviderBaseUrl(
-        savedProvider.baseUrl,
-      );
       const linkedAccounts = accounts.filter(
         (account) =>
           isCodexApiKeyAccount(account) &&
           account.openai_api_key?.trim() === previousApiKey &&
-          normalizeCodexModelProviderBaseUrl(resolveAccountUsageBaseUrl(account)) ===
-            normalizedProviderBaseUrl,
+          findCodexModelProviderForAccount(providers, account)?.id === provider.id,
       );
       const presetId = resolveCodexApiProviderPresetId(savedProvider.baseUrl);
       const isOpenAIOfficial = presetId === "openai_official";
       const wireApi = resolveProviderWireApi(savedProvider);
       const inferredApiProviderMode = isOpenAIOfficial ? "openai_builtin" : "custom";
-      const apiProviderId =
-        presetId === CODEX_API_PROVIDER_CUSTOM_ID ? savedProvider.id : presetId;
       for (const account of linkedAccounts) {
         const apiProviderMode = account.api_provider_mode ?? inferredApiProviderMode;
         await updateCodexApiKeyCredentials(
@@ -2556,7 +2537,7 @@ export function useCodexModelProviderManagerController({
           nextApiKey,
           savedProvider.baseUrl,
           apiProviderMode,
-          apiProviderId,
+          savedProvider.id,
           savedProvider.name,
           account.api_model_catalog,
           account.api_supports_vision === true,
@@ -2608,17 +2589,12 @@ export function useCodexModelProviderManagerController({
       try {
         const previousName = apiKey.name;
         await renameApiKeyOnCodexModelProvider(provider.id, apiKey.id, next);
-        const normalizedProviderBaseUrl = normalizeCodexModelProviderBaseUrl(
-          provider.baseUrl,
-        );
         const nextName = resolveCodexModelProviderAccountName(provider.name, next);
         const accountsToRename = accounts.filter(
           (account) =>
             isCodexApiKeyAccount(account) &&
             account.openai_api_key?.trim() === apiKey.apiKey.trim() &&
-            (account.api_provider_id === provider.id ||
-              normalizeCodexModelProviderBaseUrl(resolveAccountUsageBaseUrl(account)) ===
-                normalizedProviderBaseUrl) &&
+            findCodexModelProviderForAccount(providers, account)?.id === provider.id &&
             shouldSyncCodexModelProviderAccountName(
               account.account_name,
               provider.name,
@@ -2651,7 +2627,7 @@ export function useCodexModelProviderManagerController({
         });
       }
     },
-    [accounts, parseServiceError, reloadProviders, t],
+    [accounts, parseServiceError, providers, reloadProviders, t],
   );
 
   const handleBatchDeleteProviders = useCallback(async () => {
@@ -2659,7 +2635,7 @@ export function useCodexModelProviderManagerController({
     const ids = Array.from(selectedProviderIds);
     if (ids.length === 0) return;
     const targets = providers.filter(provider => selectedProviderIds.has(provider.id));
-    const linkedAccountIds = findCodexModelProviderAccountIds(targets, accounts);
+    const linkedAccountIds = findCodexModelProviderAccountIds(targets, accounts, providers);
     const confirmed = await confirmDialog(
       t("codex.modelProviders.batchTest.deleteConfirm", {
         providerCount: targets.length,
@@ -2962,9 +2938,8 @@ export function useCodexModelProviderManagerController({
       if (lastEnabledProviderId === `${targetInstanceId}:${provider.id}`) {
         return true;
       }
-      const normalizedProviderBaseUrl = normalizeCodexModelProviderBaseUrl(
-        provider.baseUrl,
-      );
+      const usesProvider = (account?: CodexAccount | null) => account?.auth_mode === "apikey" &&
+        findCodexModelProviderForAccount(providers, account)?.id === provider.id;
       const selectedBindAccountId = targetInstance?.bindAccountId ?? null;
       const providerGatewayAccountId =
         selectedBindAccountId?.startsWith(CODEX_PROVIDER_GATEWAY_BIND_PREFIX)
@@ -2979,28 +2954,17 @@ export function useCodexModelProviderManagerController({
           const boundGatewayAccount = accounts.find(
             (account) => account.id === providerGatewayAccountId,
           );
-          return (
-            boundGatewayAccount?.auth_mode === "apikey" &&
-            normalizeCodexModelProviderBaseUrl(
-              boundGatewayAccount.api_base_url ?? "",
-            ) === normalizedProviderBaseUrl
-          );
+          return usesProvider(boundGatewayAccount);
         }
         const boundAccount = accounts.find(
           (account) => account.id === selectedBindAccountId,
         );
-        return (
-          boundAccount?.auth_mode === "apikey" &&
-          normalizeCodexModelProviderBaseUrl(boundAccount.api_base_url ?? "") ===
-            normalizedProviderBaseUrl
-        );
+        return usesProvider(boundAccount);
       }
 
       const directActive =
         targetInstanceId === DEFAULT_INSTANCE_ID &&
-        currentAccount?.auth_mode === "apikey" &&
-        normalizeCodexModelProviderBaseUrl(currentAccount.api_base_url ?? "") ===
-          normalizedProviderBaseUrl;
+        usesProvider(currentAccount);
       if (directActive) return true;
 
       const gatewayAccountIds = new Set(
@@ -3013,20 +2977,14 @@ export function useCodexModelProviderManagerController({
       ) {
         return false;
       }
-      return accounts.some((account) => {
-        if (!gatewayAccountIds.has(account.id)) return false;
-        if (account.auth_mode !== "apikey") return false;
-        return (
-          normalizeCodexModelProviderBaseUrl(resolveAccountUsageBaseUrl(account)) ===
-          normalizedProviderBaseUrl
-        );
-      });
+      return accounts.some(account => gatewayAccountIds.has(account.id) && usesProvider(account));
     },
     [
       accounts,
       currentAccount,
       lastEnabledProviderId,
       localAccessState,
+      providers,
     ],
   );
 
@@ -3074,11 +3032,10 @@ export function useCodexModelProviderManagerController({
       setNotice(null);
       setEnablingProviderId(provider.id);
       try {
-        const endpoint = normalizeCodexModelProviderBaseUrl(provider.baseUrl);
-        const linkedAccount = endpoint ? accounts.find(account =>
+        const linkedAccount = accounts.find(account =>
           isCodexApiKeyAccount(account) && account.openai_api_key?.trim() === apiKey.apiKey.trim() &&
-          normalizeCodexModelProviderBaseUrl(account.api_base_url?.trim() || resolveAccountUsageBaseUrl(account)) === endpoint,
-        ) : undefined;
+          findCodexModelProviderForAccount(providers, account)?.id === provider.id,
+        );
         const effective = resolveCodexModelProviderForAccount(provider, apiKey.apiKey, linkedAccount);
         const presetId = resolveCodexApiProviderPresetId(provider.baseUrl);
         const isOpenAIOfficial = presetId === "openai_official";
@@ -3087,7 +3044,7 @@ export function useCodexModelProviderManagerController({
           apiKey.apiKey,
           provider.baseUrl,
           isOpenAIOfficial ? "openai_builtin" : "custom",
-          presetId === CODEX_API_PROVIDER_CUSTOM_ID ? provider.id : presetId,
+          provider.id,
           provider.name,
           effective.modelCatalog,
           effective.supportsVision === true,
@@ -3138,6 +3095,7 @@ export function useCodexModelProviderManagerController({
       enablingProviderId,
       fetchAccounts,
       parseServiceError,
+      providers,
       reloadCurrentAccount,
       reloadCodexInstances,
       reloadLocalAccessState,
@@ -3177,15 +3135,13 @@ export function useCodexModelProviderManagerController({
         const bindAccountId = resolveCodexProviderBindAccountId(account, fallbackBindId);
         let deferred = false;
         if (launchAfterSwitch) {
-          const updated = await updateCodexInstance({
+          await updateCodexInstance({
             instanceId: preview.instanceId,
             bindAccountId,
             followLocalAccount: false,
             deferBindAccountApplication: true,
           });
-          await startCodexInstance(preview.instanceId, updated.launchMode === "cli"
-            ? { expectedSwitchBinding: bindAccountId }
-            : undefined);
+          await startCodexInstance(preview.instanceId, { expectedSwitchBinding: bindAccountId });
         } else {
           deferred = await switchInstanceAccount(preview.instanceId, bindAccountId);
         }

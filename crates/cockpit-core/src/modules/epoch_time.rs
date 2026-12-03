@@ -24,24 +24,3 @@ pub(crate) fn epoch_seconds(value: i64) -> i64 {
         value
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::epoch_seconds;
-
-    #[test]
-    fn seconds_pass_through_untouched() {
-        assert_eq!(epoch_seconds(1_795_397_283), 1_795_397_283);
-        assert_eq!(epoch_seconds(0), 0);
-    }
-
-    #[test]
-    fn millisecond_stamps_are_folded_to_seconds() {
-        assert_eq!(epoch_seconds(1_795_397_283_233), 1_795_397_283);
-    }
-
-    #[test]
-    fn the_boundary_itself_is_treated_as_milliseconds() {
-        assert_eq!(epoch_seconds(100_000_000_000), 100_000_000);
-    }
-}

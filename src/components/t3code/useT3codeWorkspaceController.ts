@@ -309,6 +309,7 @@ export function useT3codeWorkspaceController() {
 
   const addProviderAccount = useCallback(
     async (driver: T3CodeDriverKind, accountId: string) => {
+      const spec = getT3codePlatformSpec(driver);
       const target = getDefaultProvider(activeWorkspace, driver);
       const hasAccounts = activeWorkspace?.providerInstances.some(
         (row) => row.driver === driver && (row.boundAccountId || row.boundAccountEmail || !row.isBuiltinDefault),
@@ -324,7 +325,7 @@ export function useT3codeWorkspaceController() {
           instanceId,
           driver,
           displayName: useDefault
-            ? target?.displayName ?? getT3codePlatformSpec(driver).label
+            ? target?.displayName ?? spec.label
             : suggestInstanceName(driver, account, gatewayName),
           bindAccountId: accountId,
         });

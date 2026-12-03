@@ -277,7 +277,3 @@ fn has_ref(schema: &Value) -> bool {
     });
     found
 }
-
-#[cfg(test)]
-#[path = "grok_request_compat_tests.rs"]
-mod tests;

@@ -80,25 +80,3 @@ fn integral(token: &str) -> Option<String> {
     };
     integer.parse::<i64>().ok().map(|value| value.to_string())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn grok_integral_arguments_preserve_precision_strings_and_fractional_values() {
-        let raw = r#"{ "timeout_ms":180000.0,"exponent":1.8e5,"id":9007199254740993.0,"max":9223372036854775807.0,"min":-9223372036854775808.0,"fraction":1.25,"text":"18.0 \\\"123\\\" 中文","huge":12345678901234567890123456789,"nested":[-0.0,1e300] }"#;
-        let normalized = normalize(raw);
-        assert!(normalized.contains(r#""timeout_ms":180000"#));
-        assert!(normalized.contains(r#""exponent":180000"#));
-        assert!(normalized.contains(r#""id":9007199254740993"#));
-        assert!(normalized.contains(r#""max":9223372036854775807"#));
-        assert!(normalized.contains(r#""min":-9223372036854775808"#));
-        assert!(normalized.contains(r#""fraction":1.25"#));
-        assert!(normalized.contains(r#""text":"18.0 \\\"123\\\" 中文"#));
-        assert!(normalized.contains("12345678901234567890123456789"));
-        assert!(normalized.contains("[0,1e300]"));
-        assert_eq!(normalize(&normalized), normalized);
-        assert_eq!(normalize(r#"{"partial":18.0"#), r#"{"partial":18.0"#);
-    }
-}

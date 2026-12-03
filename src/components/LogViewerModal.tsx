@@ -244,7 +244,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
             <div className="log-viewer-meta-item log-viewer-file-item">
               <FileText size={14} />
               {snapshot?.available_files?.length ? (
-                <SingleSelectDropdown className="log-viewer-dropdown" value={activeFileName}
+                <SingleSelectDropdown variant="compact" className="log-viewer-dropdown" value={activeFileName}
                   options={snapshot.available_files.map((file) => ({ value: file.log_file_name, label: file.log_file_name }))}
                   onChange={(value) => { setSelectedFileName(value); setError(''); }}
                   ariaLabel={t('logViewer.fileLabel')} />
@@ -265,7 +265,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
                 <span className="log-viewer-line-limit-label">
                   {t('logViewer.levelLabel', '级别')}
                 </span>
-                <SingleSelectDropdown className="log-viewer-dropdown" value={levelFilter} options={levelOptions}
+                <SingleSelectDropdown variant="compact" className="log-viewer-dropdown" value={levelFilter} options={levelOptions}
                   onChange={(value) => setLevelFilter(value as LogLevelFilter)}
                   ariaLabel={t('logViewer.levelLabel')} />
               </div>

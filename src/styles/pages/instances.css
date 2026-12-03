@@ -17,18 +17,6 @@
   width: 100%;
 }
 
-.instances-page .instances-toolbar .toolbar-right {
-  gap: 8px;
-}
-
-.instances-page .instances-toolbar .toolbar-right .btn.icon-only {
-  width: 32px;
-  min-height: 32px;
-  padding: 0;
-  justify-content: center;
-  border-radius: 10px;
-}
-
 .instances-page .instances-toolbar .toolbar-right .btn.icon-only svg {
   width: 14px;
   height: 14px;
@@ -1771,17 +1759,6 @@
   }
 
   .instances-toolbar {
-    width: 100%;
-  }
-
-  .instances-toolbar .toolbar-left,
-  .instances-toolbar .toolbar-right {
-    width: 100%;
-    justify-content: flex-start;
-    flex-wrap: wrap;
-  }
-
-  .instances-toolbar .search-box {
     width: 100%;
   }
 

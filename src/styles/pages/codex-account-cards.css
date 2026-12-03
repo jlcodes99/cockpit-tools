@@ -1218,23 +1218,6 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   white-space: nowrap;
 }
 
-.codex-reset-credit-confirm-expiry {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 6px 10px;
-  border-radius: 999px;
-  background: color-mix(in srgb, #f59e0b 10%, var(--bg-tertiary));
-  color: color-mix(in srgb, #b45309 82%, var(--text-primary));
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.codex-reset-credit-confirm-expiry svg {
-  flex-shrink: 0;
-}
-
 .codex-reset-credit-confirm-details {
   display: flex;
   flex-direction: column;
@@ -1333,6 +1316,7 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 .codex-reset-credit-confirm-footer {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 16px 28px 24px;
@@ -1435,12 +1419,6 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   background: #101827;
   color: #a5b4fc;
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.34);
-}
-
-[data-theme="dark"] .codex-reset-credit-confirm-expiry {
-  background: rgba(245, 158, 11, 0.1);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.2);
 }
 
 [data-theme="dark"] .codex-reset-credit-confirm-details {
@@ -1878,66 +1856,15 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   max-width: 100%;
 }
 
-/* Keep navigation scrolling within its tab rail, not the whole page. */
-.codex-accounts-page .codex-page-navigation.page-tabs-row-with-leading {
-  grid-template-columns: minmax(140px, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
-  justify-content: center;
-  min-width: 0;
-  gap: 12px;
-}
-
-.codex-accounts-page .codex-page-navigation .page-tabs {
-  min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  width: max-content;
-  justify-self: center;
-}
-
-.codex-accounts-page .codex-page-navigation .page-tabs-leading {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.codex-accounts-page .codex-page-navigation .page-tabs-leading .platform-group-switcher-trigger {
-  max-width: 100%;
-}
-
-.codex-accounts-page .codex-page-navigation .filter-tab {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
 .codex-accounts-page .toolbar-left {
   flex: 1 1 480px;
   flex-wrap: wrap;
   min-width: 0;
 }
 
-.codex-accounts-page .toolbar-left > .tag-filter {
+.codex-accounts-page .toolbar-left > .tag-filter,
+.codex-accounts-page .toolbar-left .responsive-disclosure-panel > .tag-filter {
   max-width: 100%;
-}
-
-@media (max-width: 900px) {
-  .codex-accounts-page .codex-page-navigation.page-tabs-row-with-leading {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .codex-accounts-page .codex-page-navigation .page-tabs-leading {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .codex-accounts-page .codex-page-navigation .page-tabs-trailing,
-  .codex-accounts-page .codex-page-navigation .page-tabs-trailing-placeholder {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .codex-accounts-page .codex-page-navigation .page-tabs {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
 }
 
 .codex-accounts-page .codex-compact-list {
@@ -2270,7 +2197,7 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   opacity: 1;
 }
 
-.codex-accounts-page .toolbar .btn.icon-only {
+.codex-accounts-page .toolbar:not(.account-overview-toolbar) .btn.icon-only {
   width: 32px;
   min-height: 32px;
   padding: 0;

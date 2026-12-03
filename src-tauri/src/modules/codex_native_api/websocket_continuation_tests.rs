@@ -104,9 +104,10 @@ pub(super) async fn serve(
     }
 }
 
-async fn connect(
-    fixture: &Fixture,
-) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+type ClientSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect(fixture: &Fixture) -> ClientSocket {
     let mut request = format!("ws://{}/v1/responses", fixture.handle.addr)
         .into_client_request()
         .unwrap();
@@ -116,14 +117,14 @@ async fn connect(
     tokio_tungstenite::connect_async(request).await.unwrap().0
 }
 
-async fn terminal(
-    socket: &mut tokio_tungstenite::WebSocketStream<
-        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-    >,
-) -> Vec<Value> {
+async fn terminal(socket: &mut ClientSocket) -> Vec<Value> {
+    terminal_with_timeout(socket, Duration::from_secs(3)).await
+}
+
+async fn terminal_with_timeout(socket: &mut ClientSocket, timeout: Duration) -> Vec<Value> {
     let mut events = Vec::new();
     loop {
-        let frame = tokio::time::timeout(Duration::from_secs(3), socket.next())
+        let frame = tokio::time::timeout(timeout, socket.next())
             .await
             .unwrap()
             .unwrap()
@@ -219,6 +220,317 @@ async fn invalid_continuation_recovers_complete_history_on_new_and_reused_socket
             fixture.finish().await;
         }
     }
+}
+
+fn exhausted(seconds: u64) -> Value {
+    json!({
+        "type": "error",
+        "status": 429,
+        "error": {
+            "type": "usage_limit_reached",
+            "message": "The usage limit has been reached",
+            "resets_in_seconds": seconds
+        }
+    })
+}
+
+async fn prime_large_connection(fixture: &Fixture) -> (ClientSocket, Value) {
+    prime_large_connection_with_input(fixture, Vec::new()).await
+}
+
+async fn prime_large_connection_with_input(
+    fixture: &Fixture,
+    additional_input: Vec<Value>,
+) -> (ClientSocket, Value) {
+    use base64::Engine;
+    use rand::{RngCore, SeedableRng};
+
+    let mut socket = connect(fixture).await;
+    let mut initial = root();
+    // Keep the fixture above the durable checkpoint limit even after compression.
+    let mut bytes = vec![0; 9 * 1024 * 1024];
+    rand::rngs::StdRng::seed_from_u64(42).fill_bytes(&mut bytes);
+    initial["input"][0]["content"] = json!(base64::engine::general_purpose::STANDARD.encode(bytes));
+    initial["input"].as_array_mut().unwrap().extend(additional_input);
+    socket
+        .send(ClientMessage::Text(initial.to_string().into()))
+        .await
+        .unwrap();
+    let events = terminal_with_timeout(&mut socket, Duration::from_secs(15)).await;
+    assert_eq!(events.last().unwrap()["response"]["id"], "completed");
+    {
+        let db = rusqlite::Connection::open(fixture.path.join("identity.sqlite")).unwrap();
+        let durable: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM native_rebuild_checkpoints_v1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            durable, 0,
+            "fixture must exercise the connection-local checkpoint"
+        );
+    }
+    (socket, initial)
+}
+
+#[tokio::test]
+async fn websocket_quota_failover_uses_large_connection_checkpoint() {
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error: exhausted(60),
+            delayed: false,
+            business: None,
+            always: false,
+        },
+        ExecutionPolicy {
+            credential_retries: 0,
+            total_timeout: Duration::from_secs(15),
+            ..policy()
+        },
+        false,
+    )
+    .await;
+    let (mut socket, initial) = prime_large_connection(&fixture).await;
+    socket
+        .send(ClientMessage::Text(next().to_string().into()))
+        .await
+        .unwrap();
+    let events = terminal_with_timeout(&mut socket, Duration::from_secs(15)).await;
+    assert_eq!(
+        events.last().unwrap()["response"]["id"],
+        "completed-b",
+        "{events:?}"
+    );
+    assert_eq!(fixture.first.requests.lock().unwrap().len(), 2);
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.second.handshakes.lock().unwrap().len(), 1);
+    {
+        let a = fixture.first.requests.lock().unwrap();
+        let b = fixture.second.requests.lock().unwrap();
+        assert_eq!(a[1].1["previous_response_id"], "completed");
+        assert!(b[0].1.get("previous_response_id").is_none());
+        assert_eq!(b[0].1["input"].as_array().unwrap().len(), 3);
+        assert!(
+            b[0].1["input"][0]["content"] == initial["input"][0]["content"],
+            "the full original input must reach the replacement"
+        );
+        assert_eq!(b[0].1["input"][1]["role"], "assistant");
+        assert_eq!(b[0].1["input"][2]["content"], "next turn");
+        assert_eq!(b[0].1["instructions"], initial["instructions"]);
+        assert_eq!(b[0].1["tools"], initial["tools"]);
+        assert_ne!(a[0].0["session-id"], b[0].0["session-id"]);
+        assert_ne!(a[0].0["thread-id"], b[0].0["thread-id"]);
+    }
+    assert_eq!(
+        *fixture.host.failures.lock().unwrap(),
+        vec![("a".into(), 429, Some(Duration::from_secs(60)))]
+    );
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}
+
+fn interleaved_exec_history() -> Vec<Value> {
+    vec![
+        json!({"type":"custom_tool_call","name":"exec","call_id":"exec-1","input":"synthetic work","status":"completed"}),
+        json!({"type":"custom_tool_call_output","call_id":"exec-1","output":"first result"}),
+        json!({"type":"agent_message","author":"subtask","recipient":"root","content":[{"type":"output_text","text":"subtask completed"}]}),
+        json!({"type":"function_call","name":"view_image","call_id":"image-1","arguments":"{}"}),
+        json!({"type":"function_call_output","call_id":"image-1","output":[{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo="}]}),
+        json!({"type":"custom_tool_call_output","name":"exec","call_id":"exec-1","id":"ctco_019b2a57-1800-7890-8000-000000000001","output":"late completion notice"}),
+    ]
+}
+
+fn assert_interleaved_exec_replay(replay: &Value) {
+    assert!(replay.get("previous_response_id").is_none());
+    let input = replay["input"].as_array().unwrap();
+    let start = input.iter().position(|item| item["call_id"] == "exec-1").unwrap();
+    let history = &input[start..];
+    assert_eq!(history[1]["output"], "first result");
+    assert_eq!(history[2]["type"], "agent_message");
+    assert_eq!(history[2]["content"][0]["text"], "subtask completed");
+    assert_eq!(history[4]["call_id"], "image-1");
+    assert_eq!(history[4]["output"][0]["image_url"], "data:image/png;base64,iVBORw0KGgo=");
+    assert_eq!(history.iter().filter(|item| item["output"] == "late completion notice").count(), 1);
+    assert!(history[5..history.len() - 1].iter().any(|item| item["output"] == "late completion notice"));
+    assert_eq!(input.last().unwrap()["content"], "next turn");
+}
+
+#[tokio::test]
+async fn websocket_quota_failover_preserves_interleaved_exec_notifications() {
+    for in_checkpoint in [false, true] {
+        let fixture = Fixture::start(
+            Behavior::Continuation {
+                error: exhausted(60),
+                delayed: false,
+                business: None,
+                always: false,
+            },
+            ExecutionPolicy {
+                total_timeout: Duration::from_secs(15),
+                ..policy()
+            },
+            false,
+        )
+        .await;
+        let history = interleaved_exec_history();
+        let (mut socket, _) = if in_checkpoint {
+            prime_large_connection_with_input(&fixture, history.clone()).await
+        } else {
+            prime_large_connection(&fixture).await
+        };
+        let mut body = next();
+        if !in_checkpoint {
+            body["input"].as_array_mut().unwrap().splice(0..0, history);
+        }
+        socket.send(ClientMessage::Text(body.to_string().into())).await.unwrap();
+        let events = terminal_with_timeout(&mut socket, Duration::from_secs(5)).await;
+        assert_eq!(events.last().unwrap()["response"]["id"], "completed-b", "{events:?}");
+        assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 1);
+        assert_interleaved_exec_replay(&fixture.second.requests.lock().unwrap()[0].1);
+        let _ = socket.close(None).await;
+        fixture.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn websocket_quota_failover_replays_late_exec_notice_across_a_durable_checkpoint() {
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error: exhausted(60),
+            delayed: false,
+            business: None,
+            always: false,
+        },
+        policy(),
+        false,
+    )
+    .await;
+    let mut history = interleaved_exec_history();
+    let notification = history.pop().unwrap();
+    let mut initial = root();
+    initial["input"].as_array_mut().unwrap().extend(history);
+    let mut socket = connect(&fixture).await;
+    socket.send(ClientMessage::Text(initial.to_string().into())).await.unwrap();
+    assert_eq!(terminal(&mut socket).await.last().unwrap()["response"]["id"], "completed");
+    let _ = socket.close(None).await;
+    {
+        let db = rusqlite::Connection::open(fixture.path.join("identity.sqlite")).unwrap();
+        let durable: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM native_rebuild_checkpoints_v1 WHERE response='completed')",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert!(durable, "the next socket must use the persistent checkpoint");
+    }
+    let mut socket = connect(&fixture).await;
+    let mut delta = next();
+    delta["instructions"] = initial["instructions"].clone();
+    delta["tools"] = initial["tools"].clone();
+    delta["input"].as_array_mut().unwrap().insert(0, notification);
+    socket.send(ClientMessage::Text(delta.to_string().into())).await.unwrap();
+    let events = terminal(&mut socket).await;
+    assert_eq!(events.last().unwrap()["response"]["id"], "completed-b", "{events:?}");
+    assert_interleaved_exec_replay(&fixture.second.requests.lock().unwrap()[0].1);
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn websocket_quota_failover_rejects_interleaved_duplicate_results() {
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error: exhausted(60),
+            delayed: false,
+            business: None,
+            always: false,
+        },
+        ExecutionPolicy {
+            total_timeout: Duration::from_secs(15),
+            ..policy()
+        },
+        false,
+    )
+    .await;
+    let (mut socket, _) = prime_large_connection(&fixture).await;
+    let mut history = interleaved_exec_history();
+    history.last_mut().unwrap().as_object_mut().unwrap().remove("name");
+    let mut body = next();
+    body["input"].as_array_mut().unwrap().splice(0..0, history);
+    socket.send(ClientMessage::Text(body.to_string().into())).await.unwrap();
+    let events = terminal_with_timeout(&mut socket, Duration::from_secs(5)).await;
+    assert_eq!(events.last().unwrap()["status"], 429, "{events:?}");
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn websocket_long_quota_all_candidates_exhausted_finishes_turn() {
+    let fixture = Fixture::start_with_second(
+        Behavior::Continuation {
+            error: exhausted(3600),
+            delayed: false,
+            business: None,
+            always: false,
+        },
+        Behavior::FirstError(exhausted(3600)),
+        ExecutionPolicy {
+            credential_retries: 0,
+            retry_max_delay: Duration::from_secs(3600),
+            total_timeout: Duration::ZERO,
+            ..policy()
+        },
+        false,
+    )
+    .await;
+    let (mut socket, _) = prime_large_connection(&fixture).await;
+    socket
+        .send(ClientMessage::Text(next().to_string().into()))
+        .await
+        .unwrap();
+    let events = terminal_with_timeout(&mut socket, Duration::from_secs(5)).await;
+    let error = events.last().unwrap();
+    assert_eq!(error["type"], "error", "{events:?}");
+    assert_eq!(error["error"]["resets_in_seconds"], 3600, "{events:?}");
+    assert_eq!(fixture.first.requests.lock().unwrap().len(), 2);
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 1);
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn websocket_long_quota_does_not_replay_after_tool_output() {
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error: exhausted(60),
+            delayed: false,
+            business: Some(json!({
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {"type": "function_call", "name": "test_tool", "call_id": "call_1", "arguments": "{}"}
+            })),
+            always: false,
+        },
+        ExecutionPolicy {
+            total_timeout: Duration::from_secs(15),
+            ..policy()
+        },
+        false,
+    )
+    .await;
+    let (mut socket, _) = prime_large_connection(&fixture).await;
+    socket
+        .send(ClientMessage::Text(next().to_string().into()))
+        .await
+        .unwrap();
+    let events = terminal_with_timeout(&mut socket, Duration::from_secs(5)).await;
+    assert!(events.iter().any(|event| event["type"] == "response.output_item.added"), "{events:?}");
+    assert_eq!(events.last().unwrap()["status"], 429, "{events:?}");
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
+    let _ = socket.close(None).await;
+    fixture.finish().await;
 }
 
 #[tokio::test]

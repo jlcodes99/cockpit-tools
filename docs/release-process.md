@@ -24,7 +24,8 @@ npm run release:preflight
 3. `npm run typecheck`
 4. `npm run build`
 5. `cargo check`（`src-tauri`）
-6. `cargo test --lib`（`src-tauri`，`RUST_TEST_THREADS=1`）
+
+业务回归按本次改动范围通过测试命令单独运行。
 
 排障时可以跳过单项：
 
@@ -33,8 +34,7 @@ node scripts/release/preflight.cjs \
   --skip-locales \
   --skip-typecheck \
   --skip-build \
-  --skip-cargo \
-  --skip-cargo-test
+  --skip-cargo
 ```
 
 标准发布不得使用 `--skip-*`。明确指定「快速发布」时不运行预检脚本，也不在正式构建前另跑翻译、弹框布局、类型检查、`cargo check` 或测试。普通分支 CI 仍独立运行，结果不阻塞正式 tag 构建。

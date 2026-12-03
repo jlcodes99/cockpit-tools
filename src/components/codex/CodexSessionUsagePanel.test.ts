@@ -41,6 +41,7 @@ function sessionUsageHarness(invoke: (
   return (now = new Date(2026, 10, 19, 10)) => loadHookModule(new URL('./CodexSessionUsagePanel.tsx', import.meta.url), {
     '@tauri-apps/api/event': { listen: async () => () => {} },
     './CodexAccountPlanBadge': { CodexAccountPlanBadge: 'plan-badge' },
+    '../usage/UsageShareBar': { UsageShareBar: 'usage-share-bar', usageGrayscaleTone: () => 'gray' },
     './CodexSessionUsageRequests': {
       CodexSessionUsageRequests: 'usage-requests',
       usageProjectLabel: (path: string) => path.split('/').pop(),
@@ -183,6 +184,7 @@ test('official lifetime usage follows the chosen OAuth account and distinguishes
   const h = loadHookModule(new URL('./CodexSessionUsagePanel.tsx', import.meta.url), {
     '@tauri-apps/api/event': { listen: async () => () => {} },
     './CodexAccountPlanBadge': { CodexAccountPlanBadge: 'plan-badge' },
+    '../usage/UsageShareBar': { UsageShareBar: 'usage-share-bar', usageGrayscaleTone: () => 'gray' },
     './CodexSessionUsageRequests': {
       CodexSessionUsageRequests: 'usage-requests',
       usageProjectLabel: (path: string) => path.split('/').pop(),

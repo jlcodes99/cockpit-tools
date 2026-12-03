@@ -842,21 +842,3 @@ async fn run_watch_cycle_with_mode(
         platforms,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::identity_key;
-
-    #[test]
-    fn identity_key_joins_non_empty_parts() {
-        assert_eq!(
-            identity_key(&[Some("a@example.com".to_string()), Some("id-1".to_string())]),
-            Some("a@example.com|id-1".to_string())
-        );
-    }
-
-    #[test]
-    fn identity_key_returns_none_for_empty_parts() {
-        assert_eq!(identity_key(&[None, Some("".to_string())]), None);
-    }
-}

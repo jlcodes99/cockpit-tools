@@ -7,6 +7,10 @@ export function setCodexProxyCountryPolicy(accountId: string, expectedCountry: s
   return invoke('set_codex_proxy_country_policy', { accountId, expectedCountry });
 }
 
+export function resetDamagedCodexProxyCountryPolicies(): Promise<void> {
+  return invoke('reset_damaged_codex_proxy_country_policies');
+}
+
 export interface CodexProxyEnv {
   document: string; source: string; revision: string; recognitionFailed: boolean;
 }

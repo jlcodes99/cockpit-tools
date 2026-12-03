@@ -296,14 +296,27 @@ pub(super) fn rejection(event: &Value) -> Option<(u16, Value)> {
 
 /// Return a synthetic HTTP rejection only before any non-handshake event.
 /// This feeds the same status retry/cooldown path as a real non-2xx response.
-pub(super) async fn probe(
+pub(super) async fn probe_images(
     state: &Arc<AppState>,
     response: reqwest::Response,
     policy: &ExecutionPolicy,
     deadline: Deadline,
+    managed_responses: bool,
 ) -> Result<reqwest::Response, ServiceError> {
     probe_inner(
-        state, response, policy, deadline, false, false, false, false,
+        state,
+        response,
+        policy,
+        deadline,
+        false,
+        false,
+        false,
+        false,
+        Some(if managed_responses {
+            ImageProbe::Responses
+        } else {
+            ImageProbe::Native
+        }),
     )
     .await
 }
@@ -314,7 +327,10 @@ pub(super) async fn probe_chat(
     policy: &ExecutionPolicy,
     deadline: Deadline,
 ) -> Result<reqwest::Response, ServiceError> {
-    probe_inner(state, response, policy, deadline, true, false, false, false).await
+    probe_inner(
+        state, response, policy, deadline, true, false, false, false, None,
+    )
+    .await
 }
 
 /// Official sharing can report quota only after its metadata handshake. Keep
@@ -336,6 +352,7 @@ pub(super) async fn probe_official(
         false,
         capability_fallback,
         true,
+        None,
     )
     .await
 }
@@ -376,6 +393,40 @@ const EXECUTION_FIELDS: &[&str] = &[
     "tool_usage",
 ];
 
+// A zero token count cannot cancel out a nonzero search or an unknown tool result.
+fn known_zero_tool_usage(value: &Value) -> bool {
+    let Some(tools) = value.as_object() else {
+        return false;
+    };
+    tools.iter().all(|(name, usage)| {
+        let Some(counts) = usage.as_object() else {
+            return false;
+        };
+        match name.as_str() {
+            "web_search" => counts.len() == 1 && usage["num_requests"].as_u64() == Some(0),
+            "image_gen" => {
+                counts.contains_key("input_tokens")
+                    && counts.contains_key("output_tokens")
+                    && counts.iter().all(|(key, count)| match key.as_str() {
+                        "input_tokens" | "output_tokens" | "total_tokens" => {
+                            count.as_u64() == Some(0)
+                        }
+                        "input_tokens_details" | "output_tokens_details" => {
+                            count.as_object().is_some_and(|details| {
+                                details.iter().all(|(key, count)| {
+                                    matches!(key.as_str(), "text_tokens" | "image_tokens")
+                                        && count.as_u64() == Some(0)
+                                })
+                            })
+                        }
+                        _ => false,
+                    })
+            }
+            _ => false,
+        }
+    })
+}
+
 pub(super) fn pre_execution(event: &Value) -> bool {
     fn text_configuration(value: &Value) -> bool {
         let Some(fields) = value.as_object() else {
@@ -413,19 +464,64 @@ pub(super) fn pre_execution(event: &Value) -> bool {
         let Some(fields) = value.as_object() else {
             return value.is_null();
         };
-        // Response.text is output-format configuration; tool schema parameter
-        // names are declarations. Neither represents generated model content.
+        // Codex echoes image/reasoning options and hosted-tool counters before output starts.
+        let empty_response = response_envelope
+            && value
+                .get("output")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty);
         fields.iter().all(|(key, value)| {
-            !EXECUTION_FIELDS.contains(&key.as_str())
-                || value.is_null()
-                || response_envelope && key == "text" && text_configuration(value)
-                || response_envelope && key == "reasoning" && value.as_object().is_some_and(|fields| {
-                    fields.iter().all(|(key,value)| match key.as_str() {
-                        "effort" => value.is_null() || value.as_str().is_some_and(|v| matches!(v,"none"|"minimal"|"low"|"medium"|"high"|"xhigh"|"max"|"ultra")),
-                        "summary" | "generate_summary" => value.is_null() || value.as_str().is_some_and(|v| matches!(v,"none"|"auto"|"concise"|"detailed")),
+            if value.is_null() || !EXECUTION_FIELDS.contains(&key.as_str()) {
+                return true;
+            }
+            match key.as_str() {
+                "text" if response_envelope => text_configuration(value),
+                "reasoning" if response_envelope => value.as_object().is_some_and(|options| {
+                    options.iter().all(|(key, value)| match key.as_str() {
+                        "effort" => {
+                            value.is_null()
+                                || matches!(
+                                    value.as_str(),
+                                    Some(
+                                        "none"
+                                            | "minimal"
+                                            | "low"
+                                            | "medium"
+                                            | "high"
+                                            | "xhigh"
+                                            | "max"
+                                            | "ultra"
+                                    )
+                                )
+                        }
+                        "summary" | "generate_summary" => {
+                            value.is_null()
+                                || matches!(
+                                    value.as_str(),
+                                    Some("none" | "auto" | "concise" | "detailed")
+                                )
+                        }
+                        "context" if empty_response => {
+                            value.is_null()
+                                || matches!(value.as_str(), Some("all_turns" | "automatic"))
+                        }
+                        "mode" if empty_response => {
+                            value.is_null()
+                                || matches!(value.as_str(), Some("standard" | "adaptive"))
+                        }
                         _ => false,
                     })
-                })
+                }),
+                "image" if empty_response => value.as_object().is_some_and(|options| {
+                    options.len() == 1
+                        && matches!(
+                            value["context_compression"].as_str(),
+                            Some("enabled" | "disabled")
+                        )
+                }),
+                "tool_usage" if empty_response => known_zero_tool_usage(value),
+                _ => false,
+            }
         }) && empty_output(value)
             && value.get("usage").is_none_or(|usage| usage.is_null() || usage.as_object().is_some_and(|fields| {
                 ["output_tokens","completion_tokens","reasoning_tokens"].iter().all(|key| fields.get(*key).is_none_or(|n|n.is_null() || n.as_u64()==Some(0)))
@@ -457,9 +553,105 @@ pub(super) fn http_execution_observed(body: &Value) -> bool {
         .any(|value| value.is_object() && !pre_execution(value))
 }
 
+pub(super) fn image_execution_observed(value: &Value) -> bool {
+    http_execution_observed(value) || image_output_observed(value)
+}
+
+fn image_output_observed(value: &Value) -> bool {
+    [
+        Some(value),
+        value.get("body"),
+        value.get("response"),
+        value.pointer("/body/response"),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|value| {
+        value
+            .get("data")
+            .is_some_and(|data| !data.is_null() && !data.as_array().is_some_and(Vec::is_empty))
+            || ["b64_json", "partial_image_b64", "url", "result"]
+                .iter()
+                .any(|key| value.get(*key).is_some_and(|field| !field.is_null()))
+            || value["type"].as_str().is_some_and(|kind| {
+                [
+                    "image_generation.",
+                    "image_edit.",
+                    "response.image_generation_call.",
+                ]
+                .iter()
+                .filter_map(|prefix| kind.strip_prefix(prefix))
+                .any(|stage| {
+                    matches!(
+                        stage,
+                        "in_progress" | "generating" | "partial_image" | "completed"
+                    )
+                })
+            })
+    })
+}
+
+#[cfg(test)]
+pub(super) fn created_with_zero_tool_usage() -> Value {
+    json!({
+        "type": "response.created",
+        "response": {
+            "id": "active", "object": "response", "status": "in_progress",
+            "output": [], "usage": null,
+            "image": {"context_compression": "disabled"},
+            "reasoning": {"effort": "xhigh", "summary": "detailed", "context": "all_turns", "mode": "standard"},
+            "tool_usage": {
+                "image_gen": {
+                    "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                    "input_tokens_details": {"text_tokens": 0, "image_tokens": 0},
+                    "output_tokens_details": {"text_tokens": 0, "image_tokens": 0}
+                },
+                "web_search": {"num_requests": 0}
+            }
+        }
+    })
+}
+
 #[cfg(test)]
 mod official_handshake_tests {
     use super::*;
+
+    #[test]
+    fn echoed_counters_and_options_require_an_empty_response_without_execution_evidence() {
+        let created = created_with_zero_tool_usage();
+        assert!(handshake(&created));
+        for (path, value) in [
+            (
+                "/response/output",
+                json!([{"type": "function_call", "arguments": "{}"}]),
+            ),
+            ("/response/output", Value::Null),
+            ("/response/usage", json!({"output_tokens": 1})),
+            ("/response/tool_usage/web_search/num_requests", json!(1)),
+            (
+                "/response/tool_usage/image_gen/input_tokens_details/image_tokens",
+                json!(1),
+            ),
+            ("/response/tool_usage/image_gen/output_tokens", json!("0")),
+            (
+                "/response/tool_usage",
+                json!({"unrecognized_tool": {"num_requests": 0}}),
+            ),
+            (
+                "/response/image",
+                json!({"context_compression": "disabled", "url": "generated"}),
+            ),
+            ("/response/reasoning/context", json!("generated")),
+            ("/response/reasoning/mode", json!({"content": "generated"})),
+        ] {
+            let mut event = created.clone();
+            *event.pointer_mut(path).unwrap() = value;
+            assert!(!handshake(&event), "{path}");
+        }
+        let mut event = created;
+        event["metadata"] = json!({"tool_usage": {"web_search": {"num_requests": 0}}});
+        assert!(!handshake(&event));
+    }
 
     #[test]
     fn response_metadata_and_execution_fields_fail_closed() {
@@ -527,80 +719,69 @@ mod official_handshake_tests {
     }
 }
 
-#[cfg(test)]
-fn trace_official_gate(event: &Value, started: tokio::time::Instant) {
-    if std::env::var_os("COCKPIT_NATIVE_POOL_LIVE_CONFIG").is_none() {
-        return;
-    }
-    fn label(value: Option<&str>) -> &str {
-        value
-            .filter(|value| {
-                value.len() <= 96
-                    && value
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-            })
-            .unwrap_or("unknown")
-    }
-    let code = super::official_fallback::code(event);
-    let count = event
-        .pointer("/response/output")
-        .or_else(|| event.get("output"))
-        .and_then(Value::as_array)
-        .map(Vec::len);
-    let output_tokens = event
-        .pointer("/response/usage/output_tokens")
-        .or_else(|| event.pointer("/usage/output_tokens"))
-        .and_then(Value::as_u64);
-    let keys = event
-        .as_object()
-        .map(|fields| {
-            fields
-                .keys()
-                .take(32)
-                .map(|key| label(Some(key)))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    let response_keys = event
-        .get("response")
-        .and_then(Value::as_object)
-        .map(|fields| {
-            fields
-                .keys()
-                .take(64)
-                .map(|key| label(Some(key)))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    let mut execution_fields = Vec::new();
-    for (position, value) in [
-        ("root", Some(event)),
-        ("response", event.get("response")),
-        ("metadata", event.get("metadata")),
-        ("response.metadata", event.pointer("/response/metadata")),
-    ] {
-        if let Some(fields) = value.and_then(Value::as_object) {
-            for field in EXECUTION_FIELDS {
-                if let Some(value) = fields.get(*field) {
-                    let kind = match value {
-                        Value::Null => "null",
-                        Value::Bool(_) => "bool",
-                        Value::Number(_) => "number",
-                        Value::String(_) => "string",
-                        Value::Array(_) => "array",
-                        Value::Object(_) => "object",
-                    };
-                    execution_fields.push(format!(
-                        "{position}.{field}:{kind}:null={}",
-                        value.is_null()
-                    ));
-                }
-            }
-        }
-    }
-    eprintln!("[official_pre_business_gate] elapsed_ms={} type={} code={} output_items={count:?} output_tokens={output_tokens:?} keys={keys:?} response_keys={response_keys:?} execution_fields={execution_fields:?}",
-        started.elapsed().as_millis(), label(event.get("type").and_then(Value::as_str)), label(code.as_deref()));
+/// A structured admission error can be retried before the image operation starts.
+/// Ambiguous server/transport errors do not prove that an image was never started.
+pub(super) fn image_admission_status(value: &Value) -> Option<u16> {
+    let error = super::diagnostics::error_object(value);
+    let matches_error = |kinds: &[&str]| {
+        ["code", "type"]
+            .iter()
+            .filter_map(|key| error[*key].as_str())
+            .any(|kind| kinds.contains(&kind))
+    };
+    let status = if super::transient_rate_limit::applies(value)
+        || matches_error(&["rate_limit_exceeded"])
+        || error["code"].is_null() && error["type"] == "rate_limit_error"
+    {
+        429
+    } else if matches_error(&[
+        "server_is_overloaded",
+        "server_overloaded",
+        "overloaded_error",
+        "queue_full",
+        "model_at_capacity",
+        "model_is_at_capacity",
+    ]) || error["message"].as_str().is_some_and(|message| {
+        let message = message.to_ascii_lowercase();
+        [
+            "model is at capacity",
+            "model is currently at capacity",
+            "model is currently overloaded",
+        ]
+        .iter()
+        .any(|phrase| message.contains(phrase))
+    }) {
+        503
+    } else {
+        return None;
+    };
+    (super::quota_exhaustion::code(value).is_none()
+        && !super::upstream_errors::request_fault(503, value)
+        && !matches_error(&[
+            "invalid_api_key",
+            "invalid_token",
+            "authentication_error",
+            "account_deactivated",
+            "account_disabled",
+            "account_suspended",
+            "organization_deactivated",
+        ]))
+    .then_some(status)
+}
+
+#[derive(Clone, Copy)]
+enum ImageProbe {
+    Responses,
+    Native,
+}
+
+fn image_rejection(value: &Value) -> Option<(u16, Value)> {
+    let status = if super::quota_exhaustion::code(value).is_some() {
+        429
+    } else {
+        image_admission_status(value)?
+    };
+    Some((status, value.clone()))
 }
 
 pub(super) async fn probe_provider(
@@ -620,6 +801,7 @@ pub(super) async fn probe_provider(
         grok,
         capability_fallback,
         false,
+        None,
     )
     .await
 }
@@ -634,9 +816,8 @@ async fn probe_inner(
     grok: bool,
     capability_fallback: bool,
     official: bool,
+    images: Option<ImageProbe>,
 ) -> Result<reqwest::Response, ServiceError> {
-    #[cfg(test)]
-    let gate_started = tokio::time::Instant::now();
     let status = response.status();
     let version = response.version();
     let mut headers = response.headers().clone();
@@ -651,7 +832,8 @@ async fn probe_inner(
     let mut count = 0;
     let mut decoder = SseDecoder::new(if chat { state.options.max_provider_event_bytes } else { state.options.max_event_bytes });
     let mut reject = None;
-    let mut hold_deadline = None;
+    let mut hold_deadline = (matches!(images, Some(ImageProbe::Native)) && source.is_sse)
+        .then(|| tokio::time::Instant::now() + MAX_HOLD);
     let mut json_prefix = Vec::new();
     let responses_json = !source.is_sse && !chat && headers.get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -687,6 +869,10 @@ async fn probe_inner(
                     buffered.push(Ok(bytes));
                     events
                 }
+                Some(Err(error)) if matches!(images, Some(ImageProbe::Native)) => {
+                    buffered.push(Err(error));
+                    break 'read;
+                }
                 Some(Err(error)) => {
                     return Err(super::diagnostics::transport_failure(
                         502,
@@ -702,7 +888,9 @@ async fn probe_inner(
                         vec![]
                     };
                     if events.is_empty() {
-                        if responses_json { break 'read; }
+                        if responses_json || matches!(images, Some(ImageProbe::Native)) {
+                            break 'read;
+                        }
                         return Err(ServiceError::new(
                             502,
                             "incomplete_upstream_stream",
@@ -726,10 +914,22 @@ async fn probe_inner(
                         if official {
                             super::official_fallback::normalize_sharing_quota_error(&mut value);
                         }
-                        if !http_execution_observed(&value) {
-                            if super::quota_exhaustion::code(&value).is_some() {
+                        let execution_observed = http_execution_observed(&value)
+                            || images.is_some() && image_output_observed(&value);
+                        if !execution_observed {
+                            if images.is_some() {
+                                reject = image_rejection(&value);
+                                if reject.is_some() || matches!(images, Some(ImageProbe::Native)) {
+                                    break 'read;
+                                }
+                            }
+                            if super::quota_exhaustion::code(&value).is_some()
+                                || super::transient_rate_limit::applies(&value)
+                            {
                                 reject = Some((429, value));
-                            } else if policy.continuous_overload_retry && super::overload::event(&value) {
+                            } else if policy.continuous_overload_retry
+                                && super::overload::event(&value)
+                            {
                                 reject = rejection(&value).or_else(|| Some((503, value)));
                             }
                         }
@@ -761,14 +961,23 @@ async fn probe_inner(
                 if official && matches!(super::events::response_terminal_kind(&event), Some("error" | "response.failed")) {
                     super::official_fallback::normalize_sharing_quota_error(&mut event);
                 }
-                #[cfg(test)]
-                if official {
-                    trace_official_gate(&event, gate_started);
-                }
                 // Positive/invalid output usage or a nonempty output is already
                 // execution evidence even if the frame claims to be metadata.
-                if !pre_execution(&event) && !empty_output_event(&event) {
+                if (!pre_execution(&event) && !empty_output_event(&event))
+                    || images.is_some() && image_output_observed(&event)
+                {
                     break 'read;
+                }
+                if images.is_some() {
+                    if matches!(
+                        super::events::response_terminal_kind(&event),
+                        Some("error" | "response.failed" | "response.incomplete")
+                    ) {
+                        if let Some(failure) = image_rejection(&event) {
+                            reject = Some(failure);
+                            break 'read;
+                        }
+                    }
                 }
                 // Only buffered pre-output events reach this point. Reuse the
                 // same strict schema-rejection gate as HTTP errors and sockets;
@@ -778,12 +987,15 @@ async fn probe_inner(
                     reject = Some((400, event));
                     break 'read;
                 }
-                if let Some(failure) = grok
-                    .then(|| super::grok_errors::rejection(&event))
-                    .flatten()
-                    .or_else(|| rejection(&event))
-                    .or_else(|| super::encrypted_reasoning::rejection(&event))
-                {
+                let failure = match images {
+                    Some(ImageProbe::Native) => None,
+                    _ => grok
+                        .then(|| super::grok_errors::rejection(&event))
+                        .flatten()
+                        .or_else(|| rejection(&event))
+                        .or_else(|| super::encrypted_reasoning::rejection(&event)),
+                };
+                if let Some(failure) = failure {
                     reject = Some(failure);
                     break 'read;
                 }

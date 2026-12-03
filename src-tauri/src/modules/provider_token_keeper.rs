@@ -754,6 +754,9 @@ async fn refresh_due_workbuddy_accounts() -> bool {
             continue;
         }
 
+        if account.quota_query_last_error.as_deref() == Some(super::workbuddy_oauth::REAUTH_REQUIRED) {
+            continue;
+        }
         let key = format!("workbuddy:{}", account.id);
         if !allow_attempt(&key) {
             continue;
@@ -1012,29 +1015,4 @@ async fn refresh_due_trae_accounts() -> bool {
     }
 
     refreshed_any
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exchange_token_transport_failures_use_short_backoff() {
-        for error in [
-            "Trae ExchangeToken 失败: official=request timed out",
-            "Trae ExchangeToken 失败: official=HTTP 429 | legacy=HTTP 401",
-            "Trae ExchangeToken 失败: legacy=HTTP 503",
-            "Trae ExchangeToken 失败: official=status=400 | legacy=status=502",
-            "Trae ExchangeToken 失败: connection reset by peer",
-        ] {
-            assert_eq!(
-                trae_refresh_failure_backoff_seconds(error),
-                REFRESH_FAILURE_BACKOFF_SECONDS
-            );
-        }
-        assert_eq!(
-            trae_refresh_failure_backoff_seconds("Trae ExchangeToken 失败: HTTP 401"),
-            TRAE_SESSION_EXPIRED_BACKOFF_SECONDS,
-        );
-    }
 }

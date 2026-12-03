@@ -625,10 +625,3 @@ fn convert_choice(choice: &Value, legacy: bool) -> Result<Value, ServiceError> {
         Err(invalid("tool_choice", "unsupported choice structure"))
     }
 }
-
-#[cfg(test)]
-#[path = "chat_tools_parity_tests.rs"]
-mod tools_parity_tests;
-#[cfg(test)]
-#[path = "chat_tools_roundtrip_tests.rs"]
-mod tools_roundtrip_tests;

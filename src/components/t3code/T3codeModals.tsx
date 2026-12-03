@@ -44,11 +44,11 @@ export function T3codeModals({
   const modalError = useModalErrorState();
   const dialogRef = useRef<HTMLFormElement>(null);
   const add = modal.kind === 'add';
-  const pickingAccount = add || modal.kind === 'switch';
   const runtimeSetup = modal.kind === 'runtime';
   const remove = modal.kind === 'remove';
   const driver = add ? modal.driver : modal.instance.driver;
   const spec = getT3codePlatformSpec(driver);
+  const pickingAccount = add || modal.kind === 'switch';
   const accounts = pickingAccount ? getAvailableProviderAccounts(workspace, driver) : [];
   const matches = accounts.filter((account) => {
     const query = search.trim().toLowerCase();
@@ -221,7 +221,7 @@ export function T3codeModals({
           <button className="btn btn-secondary" type="button" disabled={disabled} onClick={close}>
             {t(runtimeSetup ? 'common.close' : 'common.cancel')}
           </button>
-          {!runtimeSetup && <button className={`btn ${pickingAccount ? 'btn-primary' : 'btn-danger'} t3code-dialog-submit`}
+          {!runtimeSetup && <button className={`btn ${remove ? 'btn-danger' : 'btn-primary'} t3code-dialog-submit`}
             type="submit" aria-busy={busy} disabled={disabled || (pickingAccount && !selected)}>
             <span className="t3code-dialog-action-label" aria-hidden={busy}>{action}</span>
             <span className="t3code-dialog-action-label" aria-hidden={!busy}>

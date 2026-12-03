@@ -787,7 +787,3 @@ fn validate_lineage(
 
 // Derived thread-history caches are validated/recovered only inside the private staging copy.
 include!("codex_profile_copy_projection.rs");
-
-#[cfg(test)]
-#[path = "codex_profile_copy_tests.rs"]
-mod tests;

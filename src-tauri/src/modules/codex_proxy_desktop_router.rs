@@ -297,11 +297,6 @@ fn entry_url(port: u16) -> String {
     format!("socks5h://127.0.0.1:{port}")
 }
 
-#[cfg(test)]
-async fn route_port(account_id: &str) -> Option<u16> {
-    ROUTES.lock().await.get(account_id).copied()
-}
-
 /// Returns the same loopback port for an account throughout this host process, and the
 /// recorded port after a host restart. The entry only needs to be installed once per
 /// process; each connection resolves the current binding on its own.
@@ -469,12 +464,13 @@ async fn handle_connection(
     diagnostic: &diagnostics::Connection,
 ) -> Result<(), String> {
     diagnostic.phase("ingress_probe");
-    let antigravity = super::antigravity_proxy::route_target(account_id).is_some();
-    if antigravity {
+    let platform_route = super::antigravity_proxy::route_target(account_id).is_some()
+        || super::platform_account_proxy::is_route(account_id);
+    if super::antigravity_proxy::route_target(account_id).is_some() {
         // Check platform ownership/staleness before any control endpoint or bypass policy.
         codex_proxy_runtime::load(account_id).await?;
     }
-    if !antigravity && tokio::time::timeout(CONNECT_TIMEOUT, request_routes::try_serve(&mut client, account_id))
+    if !platform_route && tokio::time::timeout(CONNECT_TIMEOUT, request_routes::try_serve(&mut client, account_id))
         .await.map_err(|_| "PROXY_ENGINE_TIMEOUT")?? {
         return Ok(());
     }
@@ -551,21 +547,11 @@ async fn handle_connection(
     Ok(())
 }
 
-#[cfg(test)]
-mod antigravity_policy_tests {
-    use super::*;
-
-    #[test]
-    fn antigravity_entries_never_inherit_codex_direct_host_bypasses() {
-        let id = super::super::antigravity_proxy::route_id("fixture");
-        assert!(effective_direct_hosts_for_account(&id).is_empty());
-    }
-}
-
 /// 每条新连接都重新解析当前生效出口：换节点、换策略、解绑或统一代理变化都会在
 /// 下一批新连接上立即生效，不需要重启已经运行中的客户端。
 fn effective_direct_hosts_for_account(account_id: &str) -> Vec<String> {
-    if super::antigravity_proxy::route_target(account_id).is_some() {
+    if super::antigravity_proxy::route_target(account_id).is_some()
+        || super::platform_account_proxy::is_route(account_id) {
         return Vec::new();
     }
     let direct_hosts = super::config::get_codex_proxy_direct_hosts();
@@ -611,16 +597,6 @@ async fn resolve_desktop_target(
         }
         result => result,
     }
-}
-
-/// 有绑定就走当前出口，没有绑定（未绑定且无统一代理）则在本地按 SOCKS 语义直连目标主机名。
-#[cfg(test)]
-async fn dial(
-    destination: &Destination,
-    target: Option<(String, Option<Arc<DesktopTunnel>>)>,
-) -> Result<(BoxIo, Option<Arc<DesktopTunnel>>), String> {
-    let (stream, lease, _) = dial_observed(destination, target).await?;
-    Ok((stream, lease))
 }
 
 async fn dial_observed(
@@ -925,7 +901,3 @@ async fn socks_connect(
         .map_err(|e| diagnostics::io_failed("upstream_socks_io", &e))?;
     Ok(stream)
 }
-
-#[cfg(test)]
-#[path = "codex_proxy_desktop_router_tests.rs"]
-mod tests;

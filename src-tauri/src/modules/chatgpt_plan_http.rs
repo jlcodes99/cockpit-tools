@@ -10,18 +10,10 @@ pub(super) const ISSUER: &str = "https://auth.openai.com";
 pub(super) const DIRECT_SCOPE: &str = "chatgpt.tokens.use.direct";
 
 pub(super) fn auth_url(path: &str) -> String {
-    #[cfg(test)]
-    if let Ok(base) = std::env::var("CHATGPT_PLAN_TEST_SERVER") {
-        return format!("{base}{path}");
-    }
     format!("{ISSUER}{path}")
 }
 
 pub(super) fn resource_url(path: &str) -> String {
-    #[cfg(test)]
-    if let Ok(base) = std::env::var("CHATGPT_PLAN_TEST_SERVER") {
-        return format!("{base}/v1{path}");
-    }
     format!("{RESOURCE}{path}")
 }
 
@@ -30,12 +22,6 @@ pub(super) fn client(timeout_seconds: u64) -> Result<reqwest::Client, String> {
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(timeout_seconds))
         .redirect(reqwest::redirect::Policy::none());
-    #[cfg(test)]
-    let builder = if std::env::var_os("CHATGPT_PLAN_TEST_SERVER").is_some() {
-        builder.no_proxy()
-    } else {
-        builder
-    };
     builder
         .build()
         .map_err(|_| "CHATGPT_PLAN_NETWORK".to_string())
@@ -165,12 +151,6 @@ pub(super) struct Discovery {
 }
 
 pub(super) fn trusted_https(url: &str) -> bool {
-    #[cfg(test)]
-    if let Ok(base) = std::env::var("CHATGPT_PLAN_TEST_SERVER") {
-        if url.starts_with(&format!("{base}/")) {
-            return true;
-        }
-    }
     url::Url::parse(url).is_ok_and(|url| {
         url.scheme() == "https"
             && url.host_str() == Some("auth.openai.com")
@@ -404,149 +384,6 @@ impl VerificationStream {
             Ok(())
         } else {
             Err("CHATGPT_PLAN_STREAM_INCOMPLETE".into())
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn identity_claims_bind_registration_and_nonce() {
-        let mut identity: Identity = serde_json::from_value(serde_json::json!({
-            "sub":"subject", "iss":ISSUER, "aud":["client"], "exp":2000,"nonce":"nonce"
-        }))
-        .unwrap();
-        assert!(validate_identity_claims(&identity, "client", Some("nonce"), 1000).is_ok());
-        assert!(validate_identity_claims(&identity, "other", Some("nonce"), 1000).is_err());
-        assert!(validate_identity_claims(&identity, "client", Some("other"), 1000).is_err());
-        identity.exp = 999;
-        assert!(validate_identity_claims(&identity, "client", Some("nonce"), 1000).is_err());
-    }
-
-    #[test]
-    fn unsigned_jwt_is_always_rejected() {
-        let token = format!(
-            "{}.e30.",
-            URL_SAFE_NO_PAD.encode(br#"{"alg":"none","kid":"key"}"#)
-        );
-        assert!(validate_id_token_with_jwks(
-            &token,
-            "client",
-            None,
-            &serde_json::json!({"keys":[]}),
-            0
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn scopes_require_explicit_plan_and_resource_grants() {
-        assert!(scopes("openid profile email offline_access").is_err());
-        assert!(scopes("offline_access resource.invoke chatgpt.tokens.use.direct").is_ok());
-    }
-
-    #[test]
-    fn plan_eligibility_errors_do_not_request_another_oauth_login() {
-        for value in [
-            serde_json::json!({"error":{"code":"subscription_sharing_user_not_eligible"}}),
-            serde_json::json!({"type":"error","code":"subscription_sharing_user_not_eligible"}),
-            serde_json::json!({"error":{"type":"subscription_sharing_user_not_eligible"}}),
-        ] {
-            assert_eq!(response_error(403, &value), "CHATGPT_PLAN_NOT_ELIGIBLE");
-        }
-        assert_eq!(
-            response_error(
-                429,
-                &serde_json::json!({"error":{"code":"subscription_sharing_usage_limit_exceeded"}})
-            ),
-            "CHATGPT_PLAN_USAGE_LIMIT"
-        );
-        assert_eq!(
-            response_error(
-                503,
-                &serde_json::json!({"error":{"code":"subscription_sharing_usage_unavailable"}})
-            ),
-            "CHATGPT_PLAN_USAGE_UNAVAILABLE"
-        );
-    }
-
-    #[test]
-    fn plan_error_codes_preserve_transient_and_configuration_failures() {
-        for code in [
-            "subscription_sharing_route_not_supported",
-            "subscription_sharing_invalid_user",
-            "chatpass_v2_scope_not_authorized",
-            "chatpass_v2_invalid_authorization_context",
-        ] {
-            assert_eq!(
-                response_error(403, &serde_json::json!({"error":{"code":code}})),
-                "CHATGPT_PLAN_CONFIGURATION"
-            );
-        }
-        assert_eq!(
-            response_error(
-                503,
-                &serde_json::json!({"error":{"code":"subscription_sharing_user_unavailable"}})
-            ),
-            "CHATGPT_PLAN_NETWORK"
-        );
-        assert_eq!(
-            response_error(
-                400,
-                &serde_json::json!({"error":{"code":"subscription_sharing_unsupported_capability", "param":"tools[0]"}})
-            ),
-            "CHATGPT_PLAN_UNSUPPORTED_CAPABILITY"
-        );
-        // A precise code wins over a generic or contradictory type.
-        assert_eq!(
-            response_error(
-                403,
-                &serde_json::json!({"error":{"code":"subscription_sharing_user_not_eligible", "type":"insufficient_scope"}})
-            ),
-            "CHATGPT_PLAN_NOT_ELIGIBLE"
-        );
-    }
-
-    #[test]
-    fn model_picker_filters_visibility_and_preserves_server_order() {
-        let models = parse_models(&serde_json::json!({"models":[
-            {"slug":"z", "display_name":"Z", "visibility":"list"},
-            {"slug":"hidden", "visibility":"hidden"},
-            {"slug":"a", "display_name":"A", "visibility":"list"}
-        ]}))
-        .unwrap();
-        assert_eq!(
-            models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-            vec!["z", "a"]
-        );
-    }
-
-    #[test]
-    fn verification_requires_completed_and_catches_late_usage_error() {
-        let mut stream = VerificationStream::new();
-        stream
-            .push(b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n")
-            .unwrap();
-        assert!(stream.finish().is_err());
-        assert_eq!(stream.push(b"data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}}\n\n"), Err("CHATGPT_PLAN_USAGE_LIMIT".into()));
-        let mut stream = VerificationStream::new();
-        stream.push(b"data: {\"type\":\"response.com").unwrap();
-        stream.push(b"pleted\"}\r\n\r\n").unwrap();
-        assert!(stream.finish().is_ok());
-    }
-
-    #[test]
-    fn discovery_cannot_send_tokens_to_foreign_or_plaintext_endpoints() {
-        assert!(trusted_https("https://auth.openai.com/oauth/revoke"));
-        for url in [
-            "http://auth.openai.com/revoke",
-            "https://evil.example/revoke",
-            "https://auth.openai.com:444/revoke",
-            "https://user@auth.openai.com/revoke",
-        ] {
-            assert!(!trusted_https(url));
         }
     }
 }

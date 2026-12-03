@@ -10,6 +10,10 @@ pub(super) struct AccountSummary {
     name: Option<String>,
     plan: Option<String>,
     tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quota: Option<super::quotas::QuotaSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rate_limit: Option<super::rate_limits::Summary>,
 }
 
 pub(super) trait AccountProjection {
@@ -26,6 +30,8 @@ macro_rules! project {
                     name: $name,
                     plan: $plan,
                     tags: Option::<Vec<String>>::from($account.tags.clone()).unwrap_or_default(),
+                    quota: None,
+                    rate_limit: None,
                 }
             }
         }
@@ -158,8 +164,31 @@ pub(super) async fn list(platform: Platform) -> Result<Vec<AccountSummary>, Fail
             return blocking(|| commands::codebuddy::list_codebuddy_accounts().map(summaries)).await
         }
         CodebuddyCn => {
-            return blocking(|| commands::codebuddy_cn::list_codebuddy_cn_accounts().map(summaries))
-                .await
+            let mut accounts: Vec<AccountSummary> = blocking(|| {
+                let accounts = commands::codebuddy_cn::list_codebuddy_cn_accounts()?;
+                let now = chrono::Utc::now().timestamp_millis();
+                Ok(accounts
+                    .iter()
+                    .map(|account| {
+                        let mut summary = AccountProjection::summary(account);
+                        summary.quota = Some(super::quotas::codebuddy_cn(account, now, false));
+                        summary
+                    })
+                    .collect())
+            })
+            .await?;
+            if !accounts.is_empty() {
+                let account_ids: Vec<_> =
+                    accounts.iter().map(|account| account.id.as_str()).collect();
+                let mut evidence = super::rate_limits::read(&account_ids).await;
+                for account in &mut accounts {
+                    let records = evidence
+                        .as_mut()
+                        .and_then(|by_account| by_account.remove(&account.id));
+                    account.rate_limit = Some(super::rate_limits::summarize(records));
+                }
+            }
+            return Ok(accounts);
         }
         Qoder => return blocking(|| commands::qoder::list_qoder_accounts().map(summaries)).await,
         QoderCn => {
@@ -249,7 +278,7 @@ pub(super) async fn lookup<R: Send + 'static>(
             )?,
             CodebuddyCn => project_loaded(
                 modules::codebuddy_cn_account::load_account(&id),
-                StoredAccount::Codebuddy,
+                StoredAccount::CodebuddyCn,
             )?,
             Qoder => project_loaded(
                 modules::qoder_account::load_account(&id),
@@ -301,6 +330,7 @@ pub(super) enum StoredAccount {
     Cursor(models::cursor::CursorAccount),
     Grok(models::grok::GrokAccountView),
     Codebuddy(models::codebuddy::CodebuddyAccount),
+    CodebuddyCn(models::codebuddy::CodebuddyAccount),
     Qoder(models::qoder::QoderAccount),
     Zcode(models::zcode::ZcodeAccount),
     Trae(models::trae::TraeAccount),

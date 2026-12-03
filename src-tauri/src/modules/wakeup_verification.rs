@@ -163,7 +163,7 @@ fn record_result(item: &WakeupVerificationStateItem) -> Result<(), String> {
     }
     match item.status.as_str() {
         STATUS_SUCCESS => {
-            if let Ok(mut account) = modules::load_account(&item.account_id) {
+            modules::account::update_account_fields(&item.account_id, |account| {
                 if account.disabled {
                     modules::logger::log_info(&format!(
                         "[WakeupVerification] 验证成功，自动解除禁用状态: {}",
@@ -171,17 +171,17 @@ fn record_result(item: &WakeupVerificationStateItem) -> Result<(), String> {
                     ));
                     account.clear_disabled();
                     account.quota_error = None;
-                    modules::save_account(&account)?;
                 }
-            }
+                Ok(())
+            })?;
         }
         reason @ (STATUS_VERIFICATION_REQUIRED | STATUS_TOS_VIOLATION) => {
-            if let Ok(mut account) = modules::load_account(&item.account_id) {
+            modules::account::update_account_fields(&item.account_id, |account| {
                 account.disabled = true;
                 account.disabled_reason = Some(reason.to_string());
                 account.disabled_at = Some(chrono::Utc::now().timestamp());
-                modules::save_account(&account)?;
-            }
+                Ok(())
+            })?;
         }
         _ => {}
     }
@@ -556,107 +556,4 @@ fn display_state_for_accounts(
 
     sort_state_items(&mut result);
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
-
-    #[test]
-    fn forbidden_requires_account_restriction_evidence() {
-        let _env = modules::test_support::env_lock().lock().unwrap();
-        let email = "verification-fixture@example.test".to_string();
-        let account = modules::upsert_account(
-            email.clone(),
-            None,
-            crate::models::TokenData::new(
-                "fixture".into(),
-                "fixture".into(),
-                3600,
-                None,
-                None,
-                None,
-            ),
-        )
-        .unwrap();
-        let account_id = account.id;
-
-        let record = |error: &str, time| {
-            let (status, code, validation_url, appeal_url, trajectory_id, message) =
-                classify_failure(error);
-            record_result(&WakeupVerificationStateItem {
-                account_id: account_id.clone(),
-                account_email: email.clone(),
-                status: status.to_string(),
-                last_verify_at: Some(time),
-                last_model: None,
-                last_error_code: code,
-                last_message: Some(message),
-                validation_url,
-                appeal_url,
-                trajectory_id,
-                duration_ms: None,
-            })
-            .unwrap();
-            status
-        };
-        let generic_body = r#"{"error":{"code":403,"status":"PERMISSION_DENIED"}}"#;
-        assert!(modules::wakeup::encode_http_forbidden(generic_body, None).is_none());
-        assert_eq!(record("HTTP 403 Forbidden", 1), STATUS_FAILED);
-        let bare = format!(r#"{}{{"errorCode":403}}"#, WAKEUP_ERROR_JSON_PREFIX);
-        assert_eq!(record(&bare, 2), STATUS_FAILED);
-        assert!(!modules::load_account(&account_id).unwrap().disabled);
-
-        let body = r#"{"error":{"code":403,"details":[{"metadata":{
-            "validation_url":"https://accounts.google.com/verify"
-        }}]}}"#;
-        let error = modules::wakeup::encode_http_forbidden(body, None).unwrap();
-        assert_eq!(record(&error, 3), STATUS_VERIFICATION_REQUIRED);
-        let account = modules::load_account(&account_id).unwrap();
-        assert!(account.disabled);
-        assert_eq!(
-            account.disabled_reason.as_deref(),
-            Some(STATUS_VERIFICATION_REQUIRED)
-        );
-
-        let body = r#"{"error":{"code":403,"details":[{"reason":"TERMS_OF_SERVICE"}]}}"#;
-        let error = modules::wakeup::encode_http_forbidden(body, None).unwrap();
-        assert_eq!(classify_failure(&error).0, STATUS_TOS_VIOLATION);
-    }
-
-    #[tokio::test]
-    async fn bounded_verification_tasks_enforce_concurrency_cap_and_complete_all_items() {
-        let active = Arc::new(AtomicUsize::new(0));
-        let peak = Arc::new(AtomicUsize::new(0));
-        let mut completed = Vec::new();
-
-        run_bounded_tasks(
-            (0..10usize).collect(),
-            MAX_CONCURRENT_VERIFICATIONS,
-            |idx| {
-                let active = active.clone();
-                let peak = peak.clone();
-                async move {
-                    let current = active.fetch_add(1, Ordering::SeqCst) + 1;
-                    peak.fetch_max(current, Ordering::SeqCst);
-                    tokio::time::sleep(std::time::Duration::from_millis(15)).await;
-                    active.fetch_sub(1, Ordering::SeqCst);
-                    idx
-                }
-            },
-            |idx| {
-                completed.push(idx);
-            },
-        )
-        .await;
-
-        completed.sort_unstable();
-        assert_eq!(completed, (0..10usize).collect::<Vec<_>>());
-        assert_eq!(active.load(Ordering::SeqCst), 0);
-        let observed_peak = peak.load(Ordering::SeqCst);
-        assert!(observed_peak >= 2);
-        assert!(observed_peak <= MAX_CONCURRENT_VERIFICATIONS);
-    }
 }

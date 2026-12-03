@@ -184,10 +184,6 @@ fn numeric_bound_out_of_int64(raw: &str) -> bool {
         }
 }
 
-#[cfg(test)]
-#[path = "codex_wire_schema_parity_tests.rs"]
-mod parity_tests;
-
 fn simplify_union(property: &mut Value) {
     let Some(object) = property.as_object_mut() else {
         return;

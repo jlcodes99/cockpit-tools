@@ -48,3 +48,30 @@ test("LLMTR Claude Desktop preset maps the desktop roles locally", () => {
   );
   assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m === true));
 });
+
+test("Morse Claude Code preset maps every role to a Morse model", () => {
+  const preset = findClaudeApiProviderPresetById("morse");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://inference.trymorse.ai"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "deepseek/deepseek-v4.1-flash");
+  assert.equal(preset.extraEnv?.ANTHROPIC_DEFAULT_OPUS_MODEL, "deepseek/deepseek-v4-pro-0813");
+  assert.deepEqual(preset.modelCatalog, [
+    "deepseek/deepseek-v4.1-flash",
+    "z-ai/glm-5.3-uncensored",
+    "deepseek/deepseek-v4-pro-0813",
+    "z-ai/glm-5.3",
+  ]);
+});
+
+test("Morse Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("morse");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-pro-0813", "deepseek/deepseek-v4.1-flash"],
+  );
+  assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m === true));
+});

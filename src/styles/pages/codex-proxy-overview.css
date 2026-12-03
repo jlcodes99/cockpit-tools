@@ -193,6 +193,7 @@
 
 .codex-proxy-connections-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .codex-proxy-connections-toolbar .codex-proxy-search { flex: 1 1 220px; min-width: 0; }
+.codex-proxy-connections-toolbar > .single-select-dropdown { flex: 0 1 12rem; width: auto; }
 .codex-proxy-connections-count {
   margin-left: auto; color: var(--text-secondary); font-size: 11px;
   font-variant-numeric: tabular-nums; white-space: nowrap;

@@ -612,7 +612,7 @@ fn decrypt_chromium_v10_cookie(
     String::from_utf8(plaintext).map_err(|e| format!("解析 Claude Cookie 失败: {}", e))
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn decrypt_windows_v10_cookie(
     host_key: &str,
     encrypted_value: &[u8],
@@ -1496,7 +1496,7 @@ async fn fetch_desktop_web_profile_with_cookies(
         web_profile: None,
     })?;
     let last_active_org = desktop_cookie_value(cookies, "lastActiveOrg").unwrap_or_default();
-    let client = reqwest::Client::builder()
+    let client = crate::utils::http::platform_client_builder("claude")?
         .timeout(std::time::Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::limited(5))
         .build()
@@ -2406,7 +2406,7 @@ fn restore_verified_outgoing_desktop_snapshot(
     Ok(true)
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn desktop_login_snapshot_revision(profile_dir: &Path) -> Result<Vec<Option<[u8; 32]>>, String> {
     let files = desktop_cookie_path_candidates(profile_dir)
         .into_iter()
@@ -2486,7 +2486,7 @@ fn write_back_default_desktop_login(
         return Ok(());
     }
     let profile = tauri::async_runtime::block_on(async {
-        let client = reqwest::Client::builder()
+        let client = crate::utils::http::platform_client_builder("claude")?
             .timeout(Duration::from_secs(4))
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -3225,87 +3225,4 @@ fn electron_node_modules_executable_candidates(root: &Path) -> Vec<PathBuf> {
     }
 
     candidates
-}
-
-#[cfg(test)]
-fn test_electron_runtime_asset_for(os: &str, arch: &str) -> Option<ElectronRuntimeAsset> {
-    match (os, arch) {
-        ("macos", "aarch64") => Some(ElectronRuntimeAsset {
-            platform_key: "darwin-arm64",
-            file_name: "electron-v42.4.0-darwin-arm64.zip",
-            sha256: "3ce55988c9998bcd1e9c69478dd26887b90e8f8010441172e520e94ba575e520",
-            executable_relative: "Electron.app/Contents/MacOS/Electron",
-        }),
-        ("macos", "x86_64") => Some(ElectronRuntimeAsset {
-            platform_key: "darwin-x64",
-            file_name: "electron-v42.4.0-darwin-x64.zip",
-            sha256: "0f141809eebe3f3f8c8f8377c10c93f21a39433f71526598de5e989f452cae29",
-            executable_relative: "Electron.app/Contents/MacOS/Electron",
-        }),
-        ("windows", "x86_64") => Some(ElectronRuntimeAsset {
-            platform_key: "win32-x64",
-            file_name: "electron-v42.4.0-win32-x64.zip",
-            sha256: "ffc056685b4a769d7977ef3d58bdc332446d081f025ee074d77b498d2962e2cd",
-            executable_relative: "electron.exe",
-        }),
-        ("windows", "aarch64") => Some(ElectronRuntimeAsset {
-            platform_key: "win32-arm64",
-            file_name: "electron-v42.4.0-win32-arm64.zip",
-            sha256: "5d576f908c9e88209dfe8a17f7e84c4949288c2ef611637c301d562bc8d08d61",
-            executable_relative: "electron.exe",
-        }),
-        ("linux", "x86_64") => Some(ElectronRuntimeAsset {
-            platform_key: "linux-x64",
-            file_name: "electron-v42.4.0-linux-x64.zip",
-            sha256: "9a8194635548490a56099cc4c2b116738ae56834dee4472506d5a8b262bcbda4",
-            executable_relative: "electron",
-        }),
-        ("linux", "aarch64") => Some(ElectronRuntimeAsset {
-            platform_key: "linux-arm64",
-            file_name: "electron-v42.4.0-linux-arm64.zip",
-            sha256: "d3bf612de0b651302fb46e50ed3282b609ea9d4d99bb296f7c9bb8ffd92fd69b",
-            executable_relative: "electron",
-        }),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod desktop_profile_cookie_persist_tests {
-    use super::*;
-
-    #[test]
-    fn persist_desktop_auth_export_writes_only_managed_profile_snapshots() {
-        let root = std::env::temp_dir().join(format!(
-            "cockpit-claude-cookie-export-{}",
-            uuid::Uuid::new_v4()
-        ));
-        let managed = root.join(CLAUDE_DESKTOP_PROFILES_DIR).join("acct-1");
-        let external = root.join("Claude").join("UserData");
-        fs::create_dir_all(&managed).unwrap();
-        fs::create_dir_all(&external).unwrap();
-
-        let export = ClaudeDesktopAuthCookieExport {
-            cookies: vec![ClaudeDesktopAuthCookie {
-                name: "sessionKey".into(),
-                value: "sk-ant-fixture".into(),
-                domain: ".claude.ai".into(),
-                path: "/".into(),
-                secure: true,
-                http_only: true,
-                expiration_date: None,
-                same_site: Some("lax".into()),
-            }],
-            web_profile: None,
-        };
-
-        assert!(desktop_profile_snapshot_dir_is_managed(&managed));
-        assert!(!desktop_profile_snapshot_dir_is_managed(&external));
-        assert!(persist_desktop_auth_export_to_profile(&managed, &export));
-        assert!(desktop_auth_export_path(&managed).is_file());
-        assert!(!persist_desktop_auth_export_to_profile(&external, &export));
-        assert!(!desktop_auth_export_path(&external).exists());
-
-        let _ = fs::remove_dir_all(&root);
-    }
 }

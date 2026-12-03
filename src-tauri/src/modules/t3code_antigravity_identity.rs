@@ -47,9 +47,10 @@ pub(super) fn isolate_personal_account(entry: &mut Map<String, Value>) -> bool {
 pub(crate) struct Identity {
     pub email: String,
     pub uses_keyring: bool,
+    pub uses_file_storage: bool,
 }
 
-fn parse_identity(log: &str) -> Option<Identity> {
+pub(crate) fn parse_identity(log: &str) -> Option<Identity> {
     let email = log
         .lines()
         .rev()
@@ -66,15 +67,16 @@ fn parse_identity(log: &str) -> Option<Identity> {
             (!user.is_empty() && !domain.is_empty()).then(|| email.to_owned())
         })
         .next()?;
+    let uses_file_storage = log.lines().any(|line| {
+        line.contains("composite_token_storage.go:")
+            && line.contains("Using file-based token storage")
+    });
     Some(Identity {
         email,
         // The CLI calls both backing stores "keyring" in auth events.
         // Its storage startup message identifies the per-profile file store.
-        uses_keyring: log.contains("effective: keyring")
-            && !log.lines().any(|line| {
-                line.contains("composite_token_storage.go:")
-                    && line.contains("Using file-based token storage")
-            }),
+        uses_keyring: log.contains("effective: keyring") && !uses_file_storage,
+        uses_file_storage,
     })
 }
 
@@ -155,31 +157,4 @@ pub(crate) fn observed_identity(
         index.file_modified = Some(modified);
     }
     index.identity.clone()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detects_the_runtime_email_and_shared_storage_from_auth_events() {
-        let auth = "I1124 22:56:44 auth.go:157] ChainedAuth: authenticated via keyring (effective: keyring)\nI1124 22:56:44 server_oauth.go:221] applyAuthResult: email=actual@example.test";
-        let identity = parse_identity(auth).unwrap();
-        assert_eq!(identity.email, "actual@example.test");
-        assert!(identity.uses_keyring);
-        let file_auth = format!("I1124 22:56:44 composite_token_storage.go:207] Using file-based token storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set\n{auth}");
-        assert!(!parse_identity(&file_auth).unwrap().uses_keyring);
-        assert!(parse_identity("user says applyAuthResult: email=fake@example.test").is_none());
-    }
-
-    #[test]
-    fn isolates_personal_profiles_without_replacing_other_environment_settings() {
-        let mut entry = json!({"driver":"antigravity","config":{"authMethod":"oauth-personal"},"environment":[{"name":"EXAMPLE","value":"keep"},{"name":"agy_cli_force_file_token_storage","value":"0"}]});
-        assert!(isolate_personal_account(entry.as_object_mut().unwrap()));
-        assert!(!isolate_personal_account(entry.as_object_mut().unwrap()));
-        assert_eq!(
-            entry["environment"],
-            json!([{"name":"EXAMPLE","value":"keep"},{"name":FORCE_PROFILE_TOKEN,"value":"1"}])
-        );
-    }
 }

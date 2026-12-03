@@ -1,6 +1,14 @@
 .modal-content.platform-quota-history {
   width: min(780px, calc(100vw - 32px));
   max-width: none;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.platform-quota-history .modal-header {
+  padding: 16px 20px;
 }
 
 .platform-quota-history .modal-body {
@@ -8,23 +16,106 @@
   flex-direction: column;
   align-items: stretch;
   gap: 14px;
+  min-height: 0;
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+}
+
+.platform-quota-history .modal-body > :is(.platform-quota-history__filters, .platform-quota-history__chart, .platform-quota-history__table) {
+  flex-shrink: 0;
 }
 
 .platform-quota-history__filters {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
-.platform-quota-history__filters > :first-child {
-  flex: 1 1 180px;
-  min-width: 0;
+.platform-quota-history__filters > .platform-quota-history__account {
+  flex: 2 1 13rem;
 }
 
-.platform-quota-history__filters > span {
+.platform-quota-history__filters > .platform-quota-history__metric {
+  flex: 1 1 11rem;
+}
+
+.platform-quota-history__periods {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+}
+
+.platform-quota-history__period {
+  appearance: none;
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding-inline: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.platform-quota-history__period[aria-pressed='true'] {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.platform-quota-history__period:hover:not(:disabled, [aria-pressed='true']) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.platform-quota-history__period:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.platform-quota-history__period:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.platform-quota-history__date-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.platform-quota-history__date-nav > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-secondary);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.platform-quota-history__date-nav .btn.icon-only {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  box-shadow: none;
+}
+
+.platform-quota-history__date-nav .btn.icon-only:hover:not(:disabled) {
+  background: var(--bg-hover);
 }
 
 .platform-quota-history__chart {

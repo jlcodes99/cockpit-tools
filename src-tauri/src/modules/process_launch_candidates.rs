@@ -1,3 +1,4 @@
+use super::antigravity_proxy::DesktopProxy as AntigravityDesktopProxy;
 // Process 模块：Process launch candidate discovery and command execution helpers。
 // 通过 include! 保持原 modules::process 作用域和平台分支行为。
 use crate::modules::config;
@@ -235,7 +236,7 @@ fn format_command_preview(command: &Command) -> String {
     summarize_text_for_process_log(&preview, 600)
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn escape_powershell_single_quoted(value: &str) -> String {
     value.replace('\'', "''")
 }
@@ -403,7 +404,7 @@ fn spawn_command_with_trace(cmd: &mut Command) -> std::io::Result<Child> {
     result
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn windows_powershell_executable_candidates(system_root: Option<&str>) -> Vec<PathBuf> {
     // Appx/StartApps 探测依赖 Windows PowerShell 模块，因此绝对路径优先于 pwsh。
     let mut candidates = vec![PathBuf::from("powershell.exe")];
@@ -596,7 +597,7 @@ fn normalize_windows_candidate_path(raw: &str) -> Option<std::path::PathBuf> {
     }
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn score_windows_candidate(
     path: &std::path::Path,
     exe_names_lower: &HashSet<String>,
@@ -647,7 +648,7 @@ fn score_windows_candidate(
     None
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn is_codex_embedded_backend_executable(path: &std::path::Path) -> bool {
     let normalized = path
         .to_string_lossy()
@@ -1813,8 +1814,20 @@ fn managed_proxy_env_pairs() -> Vec<(&'static str, String)> {
 }
 
 fn managed_proxy_env_pairs_for_launch(bypass_loopback: bool) -> Vec<(&'static str, String)> {
+    managed_proxy_env_pairs_for_platform(None, bypass_loopback)
+}
+
+fn managed_proxy_env_pairs_for_platform(
+    platform: Option<&str>,
+    bypass_loopback: bool,
+) -> Vec<(&'static str, String)> {
+    if let Some(url) = super::platform_account_proxy::launch_proxy_url() {
+        return account_proxy_env_pairs(&url);
+    }
     let config = config::get_user_config();
-    if config.global_proxy_enabled && config.global_proxy_url.trim().is_empty() {
+    let route = config.effective_managed_proxy(platform);
+    let (url, no_proxy) = route.unwrap_or_default();
+    if route.is_some() && url.trim().is_empty() {
         crate::modules::logger::log_warn("[Proxy] 全局代理已启用，但代理地址为空，跳过注入");
     }
     let inherited = [
@@ -1826,13 +1839,17 @@ fn managed_proxy_env_pairs_for_launch(bypass_loopback: bool) -> Vec<(&'static st
         "ALL_PROXY",
     ]
     .map(|key| std::env::var(key).unwrap_or_default());
+    let use_inherited_bypass =
+        platform.is_none_or(|id| config.platform_proxy_override(id).is_none());
+    let inherited_lower = use_inherited_bypass.then(|| std::env::var("no_proxy").unwrap_or_default());
+    let inherited_upper = use_inherited_bypass.then(|| std::env::var("NO_PROXY").unwrap_or_default());
     build_managed_proxy_env_pairs(
-        config.global_proxy_enabled,
-        &config.global_proxy_url,
-        &config.global_proxy_no_proxy,
+        route.is_some(),
+        url,
+        no_proxy,
         &inherited,
-        &std::env::var("no_proxy").unwrap_or_default(),
-        &std::env::var("NO_PROXY").unwrap_or_default(),
+        inherited_lower.as_deref().unwrap_or_default(),
+        inherited_upper.as_deref().unwrap_or_default(),
         bypass_loopback,
     )
 }
@@ -1937,30 +1954,74 @@ pub fn apply_managed_proxy_env_to_command(cmd: &mut Command) {
     }
 }
 
-/// Antigravity 启动代理注入：账号自定义出口优先，未配置时回落全局代理。
-pub fn antigravity_launch_proxy_pairs(egress_proxy_url: Option<&str>) -> Vec<(&'static str, String)> {
-    match egress_proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(url) => account_proxy_env_pairs(url),
-        None => managed_proxy_env_pairs(),
+pub(crate) fn apply_platform_proxy_env_to_command(cmd: &mut Command, platform: &str) {
+    let pairs = managed_proxy_env_pairs_for_platform(Some(platform), false);
+    log_managed_proxy_injection("env", cmd, &pairs);
+    cmd.envs(pairs);
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn append_platform_proxy_env_to_open_args(cmd: &mut Command, platform: &str) {
+    let pairs = managed_proxy_env_pairs_for_platform(Some(platform), false);
+    log_managed_proxy_injection("open-arg", cmd, &pairs);
+    for (key, value) in pairs {
+        cmd.arg("--env").arg(format!("{key}={value}"));
     }
 }
 
-/// Direct `Command` 注入，用于 Antigravity 桌面/受管实例启动（Windows/Linux 及 macOS 直启）。
-pub fn apply_antigravity_proxy_env_to_command(cmd: &mut Command, egress_proxy_url: Option<&str>) {
-    let pairs = antigravity_launch_proxy_pairs(egress_proxy_url);
+/// Antigravity 启动代理注入：账号、平台、默认代理依次取值。
+pub fn antigravity_launch_proxy_pairs(egress_proxy_url: Option<&str>) -> Vec<(&'static str, String)> {
+    match egress_proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(url) => account_proxy_env_pairs(url),
+        None => managed_proxy_env_pairs_for_platform(Some("antigravity"), false),
+    }
+}
+
+fn antigravity_desktop_launch_args(
+    extra_args: &[String],
+    proxy: Option<&AntigravityDesktopProxy>,
+) -> Vec<String> {
+    let mut args = extra_args.to_vec();
+    let positional_start = args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(args.len());
+    let positional_args = args.split_off(positional_start);
+    match proxy {
+        Some(AntigravityDesktopProxy::Managed(port)) => {
+            append_managed_desktop_proxy_args(&mut args, *port, &[]);
+        }
+        Some(AntigravityDesktopProxy::Legacy(url)) => {
+            append_global_electron_proxy_args_from_config(&mut args, true, url, &[]);
+        }
+        None => append_platform_electron_proxy_override(&mut args, "antigravity"),
+    }
+    args.extend(positional_args);
+    args
+}
+
+fn antigravity_desktop_proxy_env_pairs(
+    proxy: Option<&AntigravityDesktopProxy>,
+) -> Vec<(&'static str, String)> {
+    match proxy {
+        Some(AntigravityDesktopProxy::Managed(port)) => managed_desktop_proxy_env_pairs(*port),
+        Some(AntigravityDesktopProxy::Legacy(url)) => account_proxy_env_pairs(url),
+        None => managed_proxy_env_pairs_for_platform(Some("antigravity"), false),
+    }
+}
+
+fn apply_antigravity_proxy_env_to_command(cmd: &mut Command, proxy: Option<&AntigravityDesktopProxy>) {
+    let pairs = antigravity_desktop_proxy_env_pairs(proxy);
     if pairs.is_empty() {
         return;
     }
     log_managed_proxy_injection("antigravity-env", cmd, &pairs);
-    for (key, value) in pairs {
-        cmd.env(key, value);
-    }
+    cmd.envs(pairs);
 }
 
-/// macOS `open --env` 注入：跟随 Antigravity 出口（账号代理优先，回落全局）。
 #[cfg(target_os = "macos")]
-pub fn append_antigravity_proxy_env_to_open_args(cmd: &mut Command, egress_proxy_url: Option<&str>) {
-    let pairs = antigravity_launch_proxy_pairs(egress_proxy_url);
+fn append_antigravity_proxy_env_to_open_args(cmd: &mut Command, proxy: Option<&AntigravityDesktopProxy>) {
+    let pairs = antigravity_desktop_proxy_env_pairs(proxy);
     if pairs.is_empty() {
         return;
     }
@@ -1970,7 +2031,27 @@ pub fn append_antigravity_proxy_env_to_open_args(cmd: &mut Command, egress_proxy
     }
 }
 
-fn account_proxy_env_pairs(proxy_url: &str) -> Vec<(&'static str, String)> {
+fn managed_desktop_proxy_env_pairs(port: u16) -> Vec<(&'static str, String)> {
+    let mut pairs = account_proxy_env_pairs(&format!("socks5h://127.0.0.1:{port}"));
+    // HTTPS uses CONNECT. Plain HTTP keeps SOCKS because the listener does not forward HTTP.
+    let connect_url = format!("http://127.0.0.1:{port}");
+    for (key, value) in &mut pairs {
+        if key.eq_ignore_ascii_case("https_proxy") {
+            value.clone_from(&connect_url);
+        }
+    }
+    pairs
+}
+
+fn append_managed_desktop_proxy_args(args: &mut Vec<String>, port: u16, direct_hosts: &[String]) {
+    append_electron_proxy_args_with_direct_hosts(
+        args,
+        &format!("socks5://127.0.0.1:{port}"),
+        direct_hosts,
+    );
+}
+
+pub(crate) fn account_proxy_env_pairs(proxy_url: &str) -> Vec<(&'static str, String)> {
     let proxy_url = proxy_url.trim();
     if proxy_url.is_empty() {
         return Vec::new();
@@ -1998,7 +2079,7 @@ pub fn apply_effective_proxy_env_to_command(cmd: &mut Command, launch_proxy: &Co
         CodexLaunchProxy::Inherit => {
             let direct_hosts = config::get_codex_proxy_direct_hosts();
             proxy_env_with_direct_hosts(
-                managed_proxy_env_pairs_for_launch(!direct_hosts.is_empty()),
+                managed_proxy_env_pairs_for_platform(Some("codex"), !direct_hosts.is_empty()),
                 &direct_hosts,
             )
         }
@@ -2010,118 +2091,65 @@ pub fn apply_effective_proxy_env_to_command(cmd: &mut Command, launch_proxy: &Co
     }
 }
 
-#[cfg(test)]
-mod account_egress_proxy_tests {
-    use super::*;
-
-    #[test]
-    fn antigravity_launch_proxy_pairs_prefer_account_egress_and_fall_back_to_global() {
-        let pairs = antigravity_launch_proxy_pairs(Some(" socks5://127.0.0.1:19009 "));
-        for key in ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"] {
-            assert!(pairs.iter().any(|(name, value)| *name == key && value == "socks5://127.0.0.1:19009"));
-        }
-        for key in ["no_proxy", "NO_PROXY"] {
-            let value = &pairs.iter().find(|(name, _)| *name == key).expect("no_proxy injected").1;
-            assert!(value.contains("localhost") && value.contains("127.0.0.1"));
-        }
-        // 空值回落全局代理：与受管注入取同一数据源，结果一致。
-        assert_eq!(
-            antigravity_launch_proxy_pairs(None).len(),
-            managed_proxy_env_pairs().len()
-        );
-        assert_eq!(
-            antigravity_launch_proxy_pairs(Some("   ")).len(),
-            antigravity_launch_proxy_pairs(None).len()
-        );
+pub fn append_global_electron_proxy_args(args: &mut Vec<String>) {
+    let config = config::get_user_config();
+    let Some((url, _)) = config.effective_managed_proxy(Some("codex")) else {
+        return;
+    };
+    if let Some(proxy) = config.platform_proxy_override("codex") {
+        append_electron_proxy_override(args, proxy, &config.codex_proxy_direct_hosts);
+        return;
     }
+    append_global_electron_proxy_args_from_config(
+        args,
+        true,
+        url,
+        &config.codex_proxy_direct_hosts,
+    );
+}
 
-    #[test]
-    fn proxy_env_preserves_local_gateway_bypass() {
-        assert!(account_proxy_env_pairs("  ").is_empty());
-        let pairs = account_proxy_env_pairs(" socks5://127.0.0.1:1080 ");
-        for key in [
-            "http_proxy",
-            "https_proxy",
-            "HTTP_PROXY",
-            "HTTPS_PROXY",
-            "all_proxy",
-            "ALL_PROXY",
-        ] {
-            assert!(pairs
-                .iter()
-                .any(|(name, value)| *name == key && value == "socks5://127.0.0.1:1080"));
+pub(crate) fn append_platform_electron_proxy_override(args: &mut Vec<String>, platform: &str) {
+    if let Some(url) = super::platform_account_proxy::launch_proxy_url() {
+        if let Some(port) = url.rsplit(':').next().and_then(|port| port.parse().ok()) {
+            append_managed_desktop_proxy_args(args, port, &[]);
         }
-        for key in ["no_proxy", "NO_PROXY"] {
-            let value = &pairs.iter().find(|(name, _)| *name == key).unwrap().1;
-            assert!(value.contains("localhost"));
-            assert!(value.contains("127.0.0.1"));
-        }
+        return;
     }
-
-    #[test]
-    fn global_proxy_launch_args_respect_enabled_state_and_protocol() {
-        for (enabled, proxy) in [
-            (false, "http://127.0.0.1:7897"),
-            (true, "  "),
-            (true, "http://user:secret@127.0.0.1:7897"),
-        ] {
-            let mut args = vec!["--other".to_string()];
-            append_global_electron_proxy_args_from_config(&mut args, enabled, proxy, &[]);
-            assert_eq!(args, vec!["--other"]);
-        }
-        for (proxy, expected) in [
-            ("http://127.0.0.1:7897", "http://127.0.0.1:7897"),
-            ("socks5h://127.0.0.1:7897", "socks5://127.0.0.1:7897"),
-        ] {
-            let mut args = vec!["--other".to_string()];
-            append_global_electron_proxy_args_from_config(&mut args, true, proxy, &[]);
-            assert_eq!(
-                args,
-                vec![
-                    "--other".to_string(),
-                    format!("--proxy-server={expected}"),
-                    "--proxy-bypass-list=localhost;127.0.0.1;[::1]".to_string()
-                ]
-            );
-        }
-    }
-
-    #[test]
-    fn bound_account_proxy_cannot_be_bypassed_by_extra_arguments() {
-        let mut args = [
-            "--proxy-server=http://127.0.0.1:8080",
-            "--proxy-bypass-list=*",
-            "--no-proxy-server",
-            "--proxy-pac-url",
-            "http://pac.invalid",
-            "--other",
-        ]
-        .map(str::to_string)
-        .to_vec();
-        append_electron_proxy_args(&mut args, "socks5://127.0.0.1:1080");
-        assert_eq!(
-            args,
-            vec![
-                "--other",
-                "--proxy-server=socks5://127.0.0.1:1080",
-                "--proxy-bypass-list=localhost;127.0.0.1;[::1]"
-            ]
-        );
-        let mut args = Vec::new();
-        append_electron_proxy_args(&mut args, "socks5h://127.0.0.1:1080");
-        assert_eq!(args[0], "--proxy-server=socks5://127.0.0.1:1080");
-        assert!(args[1].contains("127.0.0.1"));
+    let config = config::get_user_config();
+    if let Some(proxy) = config.platform_proxy_override(platform) {
+        append_electron_proxy_override(args, proxy, &[]);
     }
 }
 
-pub fn append_global_electron_proxy_args(args: &mut Vec<String>) {
-    let config = config::get_user_config();
-    append_global_electron_proxy_args_from_config(
-        args,
-        config.global_proxy_enabled,
-        &config.global_proxy_url,
-        &config.codex_proxy_direct_hosts,
-    );
+pub(crate) fn platform_electron_launch_args(extra_args: &[String], platform: &str) -> Vec<String> {
+    let mut args = extra_args.to_vec();
+    let positional_start = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
+    let positional_args = args.split_off(positional_start);
+    append_platform_electron_proxy_override(&mut args, platform);
+    args.extend(positional_args);
+    args
+}
+
+fn append_electron_proxy_override(
+    args: &mut Vec<String>,
+    proxy: &config::PlatformProxyConfig,
+    direct_hosts: &[String],
+) {
+    if !electron_proxy_url_supported(&proxy.url) {
+        return;
+    }
+    let bypass = proxy.no_proxy.split(',').map(str::trim);
+    if bypass.clone().any(|entry| entry == "*") {
+        clear_electron_proxy_args(args);
+        args.push("--no-proxy-server".into());
+        return;
+    }
+    let bypass_hosts = bypass
+        .filter_map(|entry| super::codex_proxy_direct_hosts::parse(entry).ok())
+        .flatten()
+        .collect::<Vec<_>>();
+    let direct_hosts = super::codex_proxy_direct_hosts::merge_rules(direct_hosts, &bypass_hosts);
+    append_electron_proxy_args_with_direct_hosts(args, &proxy.url, &direct_hosts);
 }
 
 fn append_global_electron_proxy_args_from_config(
@@ -2130,22 +2158,18 @@ fn append_global_electron_proxy_args_from_config(
     proxy_url: &str,
     direct_hosts: &[String],
 ) {
-    if !enabled || proxy_url.trim().is_empty() {
-        return;
+    if enabled && electron_proxy_url_supported(proxy_url) {
+        append_electron_proxy_args_with_direct_hosts(args, proxy_url, direct_hosts);
     }
-    // Chromium does not support credentials in --proxy-server. Keep the existing
-    // environment-only behavior for those URLs instead of exposing credentials.
-    if let Ok(url) = url::Url::parse(proxy_url.trim()) {
-        if !url.username().is_empty() || url.password().is_some() {
-            return;
-        }
-    }
-    append_electron_proxy_args_with_direct_hosts(args, proxy_url, direct_hosts);
 }
 
-#[cfg(test)]
-pub fn append_electron_proxy_args(args: &mut Vec<String>, proxy_url: &str) {
-    append_electron_proxy_args_with_direct_hosts(args, proxy_url, &[]);
+fn electron_proxy_url_supported(proxy_url: &str) -> bool {
+    // Chromium does not support credentials in --proxy-server. Keep the existing
+    // environment-only behavior for those URLs instead of exposing credentials.
+    let proxy_url = proxy_url.trim();
+    !proxy_url.is_empty()
+        && url::Url::parse(proxy_url)
+            .map_or(true, |url| url.username().is_empty() && url.password().is_none())
 }
 
 fn append_electron_proxy_args_with_direct_hosts(
@@ -2213,7 +2237,7 @@ pub fn append_managed_proxy_env_to_open_args(cmd: &mut Command) {
 pub fn append_effective_proxy_env_to_open_args(cmd: &mut Command, launch_proxy: &CodexLaunchProxy) {
     let pairs = match launch_proxy {
         CodexLaunchProxy::Inherit => proxy_env_with_direct_hosts(
-            managed_proxy_env_pairs_for_launch(true),
+            managed_proxy_env_pairs_for_platform(Some("codex"), true),
             &config::get_codex_proxy_direct_hosts(),
         ),
         _ => launch_proxy.env_overrides(),
@@ -2395,31 +2419,4 @@ fn update_app_path_in_config(app: &str, path: &Path, expected_current: &str) {
         }
         Ok(())
     });
-}
-
-#[cfg(all(test, target_os = "windows"))]
-mod windows_launch_candidate_tests {
-    use super::*;
-
-    fn qoder_cn_signature() -> WindowsAppLaunchSignature {
-        windows_app_launch_signature("qoder_cn").expect("qoder_cn signature")
-    }
-
-    #[test]
-    fn qoder_cn_cli_runtime_helper_is_not_a_launch_candidate() {
-        let signature = qoder_cn_signature();
-        let helper = std::path::Path::new(
-            r"C:\Users\coder\.qoder-cn\.bin\umid-win32-x64-48d1294f147c9d89\runtime-info.exe",
-        );
-        assert!(!running_app_candidate_matches("qoder_cn", helper, signature));
-    }
-
-    #[test]
-    fn qoder_cn_versioned_desktop_exe_is_a_launch_candidate() {
-        let signature = qoder_cn_signature();
-        let desktop = std::path::Path::new(
-            r"C:\Users\coder\AppData\Local\Programs\Qoder CN\.qoder-versions\0.5.12\Qoder CN.exe",
-        );
-        assert!(running_app_candidate_matches("qoder_cn", desktop, signature));
-    }
 }

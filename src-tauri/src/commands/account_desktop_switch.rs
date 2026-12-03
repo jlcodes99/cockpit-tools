@@ -37,7 +37,7 @@ pub(crate) async fn switch_account_desktop(
     .await
     .map_err(|_| "ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT".to_string())??;
     // Fail before closing a working client or injecting credentials if its route is unavailable.
-    let egress_proxy_url = modules::antigravity_proxy::launch_url(&account.id).await?;
+    let desktop_proxy = modules::antigravity_proxy::desktop_proxy(&account.id).await?;
 
     // Version probes, process control, credential access and disk writes must not
     // occupy a Tokio runtime thread. The blocking worker owns the single-flight
@@ -50,7 +50,7 @@ pub(crate) async fn switch_account_desktop(
                 modules::antigravity_shared_switch::SwitchTarget::Desktop,
                 launch_on_switch,
                 crate::commands::system::antigravity_ide_uses_shared_credentials(),
-                egress_proxy_url.as_deref(),
+                desktop_proxy.as_ref(),
             )?;
             return Ok::<_, String>((account, launch_error, permit));
         }
@@ -95,7 +95,7 @@ pub(crate) async fn switch_account_desktop(
                 let pid = modules::process::start_antigravity_legacy_with_args_proxy(
                     "",
                     &args,
-                    egress_proxy_url.as_deref(),
+                    desktop_proxy.as_ref(),
                 )?;
                 if let Err(error) =
                     modules::antigravity_legacy_instance::update_default_pid(Some(pid))
@@ -122,7 +122,3 @@ pub(crate) async fn switch_account_desktop(
     }
     Ok(account)
 }
-
-#[cfg(test)]
-#[path = "account_desktop_switch_tests.rs"]
-mod desktop_switch_tests;

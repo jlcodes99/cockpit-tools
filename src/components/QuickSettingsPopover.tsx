@@ -1,3 +1,5 @@
+import { GeminiDesktopSettingsPanel } from './gemini/GeminiDesktopSettingsPanel';
+import { isPlatformAvailable } from '../types/platform';
 import { QoderLaunchPathFields } from './QoderCnLaunchDialog';
 import { PlatformLaunchPathField } from './PlatformLaunchPathField';
 import { T3codeNativeSettingsPanel } from './t3code/T3codeNativeSettings';
@@ -8,6 +10,7 @@ import { CodexRequestPayloadSetting } from './codex/CodexRequestPayloadSetting';
 import { CodexQuotaRecoverySettings } from './codex/CodexQuotaRecoverySettings';
 import { CodexQuotaHistorySettings } from './codex/CodexQuotaHistorySettings';
 import { CodexProxyDirectHosts } from './codex/CodexProxyDirectHosts';
+import { getPlatformProxyId, PlatformProxySettings } from './PlatformProxySettings';
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import { AntigravityDesktopSettingsFields, readAntigravityDesktopSettings, type AntigravityDesktopSettings } from './antigravity/AntigravityDesktopSettings';
 import { MenuBarLeftClickSetting } from './MenuBarLeftClickSetting';
@@ -243,7 +246,9 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   zed_quota_alert_threshold: number;
 }
 
-export type QuickSettingsType =
+export type QuickSettingsType = StandardQuickSettingsType | 'gemini_desktop';
+
+type StandardQuickSettingsType =
   | 'antigravity'
   | 'codex'
   | 'claude'
@@ -402,7 +407,7 @@ const AUTO_SWITCH_SCOPE_ALL_ACCOUNTS: AutoSwitchAccountScopeMode = 'all_accounts
 const AUTO_SWITCH_SCOPE_SELECTED_ACCOUNTS: AutoSwitchAccountScopeMode = 'selected_accounts';
 const CURRENT_ACCOUNT_REFRESH_PRESETS = ['1', '2', '5', '10', '15'];
 const getCurrentAccountRefreshPlatformForType = (
-  platformType: QuickSettingsType,
+  platformType: StandardQuickSettingsType,
 ): CurrentAccountRefreshPlatform | null => {
   switch (platformType) {
     case 'antigravity':
@@ -459,10 +464,45 @@ const normalizeAutoSwitchAccountScopeMode = (
     ? AUTO_SWITCH_SCOPE_SELECTED_ACCOUNTS
     : AUTO_SWITCH_SCOPE_ALL_ACCOUNTS;
 
-export function QuickSettingsPopover({
+export function QuickSettingsPopover(props: QuickSettingsPopoverProps) {
+  if (props.type === 'gemini_desktop') return isPlatformAvailable('gemini_desktop') ? <GeminiQuickSettings /> : null;
+  return <StandardQuickSettingsPopover {...props} type={props.type} />;
+}
+
+function GeminiQuickSettings() {
+  const { t } = useTranslation();
+  const [isOpen, setIsOpen] = useState(false);
+  const close = useCallback(() => setIsOpen(false), []);
+  useEscClose(isOpen, close);
+  const title = `${t('nav.gemini')} ${t('nav.settings')}`;
+  return (
+    <div className="quick-settings-wrapper">
+      <button className="btn btn-secondary icon-only" type="button" onClick={() => setIsOpen(true)}
+        title={title} aria-label={title} aria-haspopup="dialog" aria-expanded={isOpen}>
+        <Settings size={14} />
+      </button>
+      {isOpen && createPortal(
+        <div className="qs-overlay">
+          <div className="qs-modal qs-modal--gemini_desktop" role="dialog" aria-modal="true" aria-label={title}>
+            <div className="qs-header">
+              <span className="qs-title">{title}</span>
+              <button className="qs-close" type="button" onClick={close} aria-label={t('common.close')}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="qs-body">
+              <GeminiDesktopSettingsPanel variant="quick" />
+            </div>
+          </div>
+        </div>, document.body)}
+    </div>
+  );
+}
+
+function StandardQuickSettingsPopover({
   type,
   antigravityRuntimeTarget = DEFAULT_ANTIGRAVITY_RUNTIME_TARGET,
-}: QuickSettingsPopoverProps) {
+}: Omit<QuickSettingsPopoverProps, 'type'> & { type: StandardQuickSettingsType }) {
   const { t } = useTranslation();
   const isWindows = usePlatformRuntimeSupport('windows-only');
   const isMacOS = usePlatformRuntimeSupport('macos-only');
@@ -1911,6 +1951,7 @@ export function QuickSettingsPopover({
     persistCodexPlanBadgeStyle(style);
   };
 
+  const proxyPlatform = getPlatformProxyId(type);
   const overlayContent = isOpen ? (
     <div className="qs-overlay">
       <div className={`qs-modal qs-modal--${type}`} ref={modalRef}>
@@ -1940,6 +1981,14 @@ export function QuickSettingsPopover({
 
         {config && (
           <div className="qs-body">
+            {proxyPlatform && (
+              <div className="qs-section">
+                <div className="qs-section-header">
+                  <span>{t('proxyManagement.platformProxy')}</span>
+                </div>
+                <PlatformProxySettings key={proxyPlatform} platform={proxyPlatform} />
+              </div>
+            )}
             {type === 'grok' && (
               <div className="qs-section">
                 <div className="qs-row">

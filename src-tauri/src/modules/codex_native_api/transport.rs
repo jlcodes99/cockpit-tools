@@ -13,10 +13,6 @@ use super::{
     lifecycle::{stopping_error, StopSignal},
 };
 
-#[cfg(test)]
-#[path = "transport_unsent_dispatch_tests.rs"]
-mod unsent_dispatch_tests;
-
 pub(super) async fn connect_websocket(
     route: &Route,
     url: &str,

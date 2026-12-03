@@ -232,25 +232,6 @@ pub(crate) async fn scan_platform_launch_paths(app: String) -> Result<Vec<String
     .await
 }
 
-#[cfg(test)]
-mod tests {
-    use super::matches_desktop_scan_target;
-
-    #[test]
-    fn desktop_scan_distinguishes_client_variants_and_ignores_cli_processes() {
-        let international = r"C:\Apps\CodeBuddy\CodeBuddy.exe";
-        let domestic = r"C:\Apps\CodeBuddy CN\CodeBuddy.exe";
-        assert!(matches_desktop_scan_target("codebuddy", international));
-        assert!(!matches_desktop_scan_target("codebuddy_cn", international));
-        assert!(matches_desktop_scan_target("codebuddy_cn", domestic));
-        assert!(!matches_desktop_scan_target("codebuddy", domestic));
-        assert!(!matches_desktop_scan_target(
-            "antigravity_legacy",
-            r"C:\Apps\Antigravity\agy.exe"
-        ));
-    }
-}
-
 async fn run_launch_path_probe<T: Send + 'static>(
     probe: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {

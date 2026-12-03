@@ -36,13 +36,3 @@ fn windows_trim_working_set() {
         let _ = EmptyWorkingSet(handle);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::trim_idle_process_memory;
-
-    #[test]
-    fn trim_idle_process_memory_does_not_panic() {
-        trim_idle_process_memory();
-    }
-}

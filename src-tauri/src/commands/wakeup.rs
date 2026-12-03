@@ -107,6 +107,11 @@ pub async fn wakeup_run_enabled_tasks(
 }
 
 #[tauri::command]
+pub fn wakeup_take_failure_alerts() -> Vec<modules::wakeup_failure_alerts::WakeupFailureAlert> {
+    modules::wakeup_failure_alerts::take_pending()
+}
+
+#[tauri::command]
 pub async fn wakeup_load_history(
     retry: Option<bool>,
 ) -> Result<

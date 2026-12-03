@@ -1,6 +1,6 @@
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, pointerWithin,
-  defaultDropAnimationSideEffects, useSensor, useSensors,
+  defaultDropAnimationSideEffects, useDroppable, useSensor, useSensors,
   type CollisionDetection, type Modifier,
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -36,13 +36,14 @@ function DragPreview({ source }: { source: HTMLElement }) {
 
 interface ListProps {
   items: string[];
+  dropTargets?: Readonly<Record<string, string>>;
   className?: string;
   children: ReactNode;
   onReorder: (activeId: string, overId: string) => void;
   onSortingChange: (sorting: boolean) => void;
 }
 
-export function SortableLayoutList({ items, className = '', children, onReorder, onSortingChange }: ListProps) {
+export function SortableLayoutList({ items, dropTargets, className = '', children, onReorder, onSortingChange }: ListProps) {
   const { t } = useTranslation();
   const list = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<HTMLElement | null>(null);
@@ -79,9 +80,10 @@ export function SortableLayoutList({ items, className = '', children, onReorder,
         screenReaderInstructions: { draggable: t('platformLayout.sortKeyboardInstructions') },
         announcements: {
           onDragStart: ({ active }) => announcePosition(active.id),
-          onDragOver: ({ over }) => over ? announcePosition(over.id) : undefined,
+          onDragOver: ({ over }) => over ? dropTargets?.[over.id] ?? announcePosition(over.id) : undefined,
           onDragEnd: ({ active, over }) => {
             const index = over ? items.indexOf(String(over.id)) : -1;
+            if (over && dropTargets?.[over.id]) return dropTargets[over.id];
             if (index < 0) return t('platformLayout.sortCancelled');
             return active.id === over?.id
               ? announcePosition(active.id)
@@ -107,7 +109,9 @@ export function SortableLayoutList({ items, className = '', children, onReorder,
         if (!over || active.id === over.id) return;
         const activeId = String(active.id);
         const overId = String(over.id);
-        if (items.includes(activeId) && items.includes(overId)) onReorder(activeId, overId);
+        if (items.includes(activeId) && (items.includes(overId) || dropTargets?.[overId])) {
+          onReorder(activeId, overId);
+        }
       }}
     >
       <SortableContext items={items} strategy={verticalListSortingStrategy}>
@@ -131,17 +135,27 @@ export function SortableLayoutList({ items, className = '', children, onReorder,
   );
 }
 
+export function SortableLayoutDropTarget({ id, className, children }: {
+  id: string;
+  className: string;
+  children: ReactNode;
+}) {
+  const { isOver, setNodeRef } = useDroppable({ id });
+  return <div ref={setNodeRef} className={`${className}${isOver ? ' is-drop-target' : ''}`}>{children}</div>;
+}
+
 interface HandleProps extends HTMLAttributes<HTMLButtonElement> {
   ref: (element: HTMLElement | null) => void;
 }
 
-export function SortableLayoutItem({ id, className, children }: {
+export function SortableLayoutItem({ id, className, disabled = false, children }: {
   id: string;
   className: string;
+  disabled?: boolean;
   children: (handle: HandleProps) => ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
-    id, transition: { duration: isReducedMotionEnabled() ? 0 : 180, easing: 'ease-out' },
+    id, disabled, transition: { duration: isReducedMotionEnabled() ? 0 : 180, easing: 'ease-out' },
   });
   return (
     <div

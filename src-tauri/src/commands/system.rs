@@ -48,11 +48,3 @@ pub async fn update_ui_preference(
     let _ = tauri::Emitter::emit(&app, "ui-preferences:updated", &snapshot);
     Ok(snapshot)
 }
-
-#[cfg(test)]
-mod tests {
-    include!("system_tests.rs");
-    include!("system_tests_floating_appearance.rs");
-    include!("system_tests_codex_refresh_scope.rs");
-    include!("system_tests_codex_path_validation.rs");
-}

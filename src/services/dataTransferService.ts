@@ -19,7 +19,7 @@ import {
   buildAccountTransferBundle,
   importAllAccountsFromTransferJson,
 } from './accountTransferService';
-import { ALL_PLATFORM_IDS, PlatformId } from '../types/platform';
+import { ALL_PLATFORM_IDS, isAccountPlatform, isPlatformAvailable, PlatformId } from '../types/platform';
 import * as claudeService from './claudeService';
 import { getGroupSettings, GroupSettings, saveGroupSettings } from './groupService';
 import {
@@ -61,6 +61,7 @@ import {
 } from '../utils/currentAccountRefresh';
 import * as accountService from './accountService';
 import * as codexService from './codexService';
+import * as geminiService from './geminiDesktopService';
 import * as zedService from './zedService';
 import * as githubCopilotService from './githubCopilotService';
 import * as windsurfService from './windsurfService';
@@ -309,6 +310,7 @@ const ACCOUNT_LOADERS: Record<PlatformId, AccountLoader> = {
   antigravity: async () => (await accountService.listAccounts()) as unknown as TransferAccountRecord[],
   antigravity_ide: async () =>
     (await accountService.listAccounts()) as unknown as TransferAccountRecord[],
+  gemini_desktop: async () => (await geminiService.listGeminiDesktopAccounts()) as unknown as TransferAccountRecord[],
   codex: async () => (await codexService.listCodexAccounts()) as unknown as TransferAccountRecord[],
   codex_api_service: async () => [],
   claude_manager: listClaudeManagerTransferAccounts,
@@ -339,6 +341,7 @@ const ACCOUNT_LOADERS: Record<PlatformId, AccountLoader> = {
 const LEGACY_IMPORTERS: Record<PlatformId, ((jsonContent: string) => Promise<unknown[]>) | undefined> = {
   antigravity: accountService.importFromJson,
   antigravity_ide: accountService.importFromJson,
+  gemini_desktop: undefined,
   codex: codexService.importCodexFromJson,
   codex_api_service: undefined,
   claude_manager: claudeService.importClaudeFromJson,
@@ -476,6 +479,17 @@ function buildAccountRef(platform: PlatformId, account: TransferAccountRecord): 
     case 'antigravity':
       ref.email = normalizeString(account.email) ?? undefined;
       break;
+    case 'gemini_desktop':
+      ref.accountId = account.id;
+      if (typeof account.gaia_id === 'string' && account.gaia_id) ref.userId = account.gaia_id;
+      if (typeof account.email === 'string' && account.email) ref.email = account.email;
+      if (typeof account.source_antigravity_account_id === 'string' && account.source_antigravity_account_id) {
+        ref.uid = account.source_antigravity_account_id;
+      }
+      if (account.has_local_snapshot && typeof account.user_alias === 'string' && account.user_alias) {
+        ref.authId = account.user_alias;
+      }
+      break;
     case 'codex':
       ref.email = normalizeString(account.email) ?? undefined;
       ref.userId = normalizeString(account.user_id) ?? undefined;
@@ -560,6 +574,15 @@ function scoreAccountRef(ref: DataTransferAccountRef, account: TransferAccountRe
 
   switch (ref.platform) {
     case 'antigravity':
+      addStringScore(ref.email, account.email, 10);
+      break;
+    case 'gemini_desktop':
+      if (ref.userId && account.gaia_id) return ref.userId === account.gaia_id ? 32 : 0;
+      if (ref.uid && account.source_antigravity_account_id) {
+        return ref.uid === account.source_antigravity_account_id ? 24 : 0;
+      }
+      if (ref.accountId === account.id) return 20;
+      if (ref.authId && account.has_local_snapshot && ref.authId === account.user_alias) return 16;
       addStringScore(ref.email, account.email, 10);
       break;
     case 'codex':
@@ -1073,7 +1096,7 @@ async function exportConfigBundle(registry: AccountRegistry): Promise<DataTransf
     (async () => {
       const entries: Array<[string, ExportedAccountGroup[]]> = [];
       for (const platform of ALL_PLATFORM_IDS) {
-        if (platform === 'antigravity' || platform === 'antigravity_ide' || platform === 'codex' || platform === 'codex_api_service') {
+        if (platform === 'antigravity' || platform === 'antigravity_ide' || platform === 'codex' || !isAccountPlatform(platform)) {
           continue;
         }
         const groups = await getPlatformGroups(platform);
@@ -1249,6 +1272,7 @@ async function importConfigBundle(bundle: DataTransferConfigBundle): Promise<Dat
 
   if (bundle.platform_account_groups) {
     for (const [platform, exportedGroups] of Object.entries(bundle.platform_account_groups)) {
+      if (platform === 'gemini_desktop' && !isPlatformAvailable(platform)) continue;
       if (!Array.isArray(exportedGroups)) continue;
       const restored = exportedGroups.map((group) => {
         const resolved = resolveAccountRefsToIds(group.accountRefs, registry);
@@ -1477,7 +1501,10 @@ export function getDataTransferFileNameBase(selection: DataTransferSelection): s
   return 'cockpit_config_backup';
 }
 
-export async function exportDataTransferBundle(selection: DataTransferSelection): Promise<DataTransferBundle> {
+export async function exportDataTransferBundle(
+  selection: DataTransferSelection,
+  purpose: 'transfer' | 'backup' = 'transfer',
+): Promise<DataTransferBundle> {
   ensureSelection(selection);
   const bundle: DataTransferBundle = {
     schema: DATA_TRANSFER_SCHEMA,
@@ -1490,7 +1517,7 @@ export async function exportDataTransferBundle(selection: DataTransferSelection)
   };
 
   if (selection.includeAccounts) {
-    bundle.accounts = await buildAccountTransferBundle();
+    bundle.accounts = await buildAccountTransferBundle(purpose);
   }
 
   if (selection.includeConfig) {

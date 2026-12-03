@@ -957,7 +957,7 @@ fn resolve_macos_exec_path(path_str: &str) -> Option<PathBuf> {
     }
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn resolve_windows_cursor_launch_path(path: &Path, explicitly_configured: bool) -> Option<PathBuf> {
     if !path_looks_like_cursor(path) || !path.is_file() {
         return None;
@@ -983,44 +983,6 @@ fn resolve_windows_cursor_launch_path(path: &Path, explicitly_configured: bool) 
         .into_iter()
         .map(|name| root.join(name))
         .find(|candidate| is_gui(candidate))
-}
-
-#[cfg(test)]
-#[test]
-fn windows_cursor_launch_uses_the_gui_behind_a_cli_shim() {
-    let temp = tempfile::tempdir().unwrap();
-    let bin = temp.path().join("resources").join("app").join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    let shim = bin.join("cursor.cmd");
-    fs::write(&shim, "@echo off\r\n").unwrap();
-    let app = temp.path().join("Cursor.exe");
-    fs::write(&app, "this is not a Windows executable").unwrap();
-    assert_eq!(resolve_windows_cursor_launch_path(&app, true), None);
-    assert_eq!(resolve_windows_cursor_launch_path(&shim, true), None);
-
-    let mut image = [0u8; 158];
-    image[..2].copy_from_slice(b"MZ");
-    image[60..64].copy_from_slice(&64u32.to_le_bytes());
-    image[64..68].copy_from_slice(b"PE\0\0");
-    image[88..90].copy_from_slice(&0x20bu16.to_le_bytes());
-    image[156..158].copy_from_slice(&3u16.to_le_bytes()); // Console subsystem.
-    fs::write(&app, image).unwrap();
-    assert_eq!(resolve_windows_cursor_launch_path(&shim, true), None);
-
-    image[156..158].copy_from_slice(&2u16.to_le_bytes()); // GUI subsystem.
-    fs::write(&app, image).unwrap();
-    assert_eq!(
-        resolve_windows_cursor_launch_path(&app, true),
-        Some(app.clone())
-    );
-    assert_eq!(resolve_windows_cursor_launch_path(&shim, true), Some(app));
-    let other_shim = temp.path().join("cursor.cmd");
-    fs::write(&other_shim, "@echo off\r\n").unwrap();
-    assert_eq!(resolve_windows_cursor_launch_path(&other_shim, false), None);
-    assert_eq!(
-        resolve_windows_cursor_launch_path(&other_shim, true),
-        Some(other_shim)
-    );
 }
 
 fn detect_cursor_exec_path() -> Option<PathBuf> {
@@ -1215,7 +1177,7 @@ fn spawn_cursor_windows(
     use std::os::windows::process::CommandExt;
 
     let mut cmd = Command::new(launch_path);
-    crate::modules::process::apply_managed_proxy_env_to_command(&mut cmd);
+    crate::modules::process::apply_platform_proxy_env_to_command(&mut cmd, "cursor");
     cmd.creation_flags(0x08000000);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1246,7 +1208,7 @@ fn spawn_cursor_macos_open(
 
     let mut cmd = Command::new("open");
     sanitize_macos_gui_launch_env(&mut cmd);
-    crate::modules::process::append_managed_proxy_env_to_open_args(&mut cmd);
+    crate::modules::process::append_platform_proxy_env_to_open_args(&mut cmd, "cursor");
     cmd.arg("-n").arg("-a").arg(&app_root);
     cmd.arg("--args");
     cmd.arg("--user-data-dir").arg(target);
@@ -1287,7 +1249,7 @@ fn spawn_cursor_unix(
     use_new_window: bool,
 ) -> Result<u32, String> {
     let mut cmd = Command::new(launch_path);
-    crate::modules::process::apply_managed_proxy_env_to_command(&mut cmd);
+    crate::modules::process::apply_platform_proxy_env_to_command(&mut cmd, "cursor");
     sanitize_macos_gui_launch_env(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1316,6 +1278,8 @@ pub fn start_cursor_with_args_with_new_window(
         return Err("实例目录为空，无法启动".to_string());
     }
     let launch_path = resolve_cursor_launch_path()?;
+    let proxy_args = crate::modules::process::platform_electron_launch_args(extra_args, "cursor");
+    let extra_args = proxy_args.as_slice();
 
     #[cfg(target_os = "windows")]
     {

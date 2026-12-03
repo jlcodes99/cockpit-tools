@@ -219,12 +219,15 @@ pub(super) async fn start_qoder_instance(
     switch_account_id: Option<String>,
 ) -> Result<InstanceProfileView, String> {
     let initial = prepare_qoder_start_target(&instance_id, switch_account_id.as_deref()).await?;
+    let account_id = switch_account_id.as_deref().filter(|_| initial.profile.is_none())
+        .or(initial.bind_account_id.as_deref());
+    let proxy = modules::platform_account_proxy::launch_url("qoder", account_id).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = QODER_LIFECYCLE
             .try_lock()
             .map_err(|_| "QODER_INSTANCE_BUSY")?;
         let current = initial.reload(&instance_id, switch_account_id)?;
-        current.start()
+        current.start(proxy)
     })
     .await
     .map_err(|error| format!("QODER_START_WORKER_FAILED: {error}"))?
@@ -358,7 +361,7 @@ impl QoderStartTarget {
         }
     }
 
-    fn start(self) -> Result<InstanceProfileView, String> {
+    fn start(self, proxy: Option<String>) -> Result<InstanceProfileView, String> {
         let args = modules::process::parse_extra_args(&self.extra_args);
         let root = Path::new(&self.user_data_dir);
         let match_dir = self.profile.as_ref().map(|_| self.user_data_dir.as_str());
@@ -381,8 +384,7 @@ impl QoderStartTarget {
         modules::process::close_qoder_instances(std::slice::from_ref(&self.user_data_dir), 20)?;
         self.write_bound_account()?;
 
-        let running_pid = self
-            .launch(&args)
+        let running_pid = modules::platform_account_proxy::with_launch_proxy(proxy, || self.launch(&args))
             .and_then(|pid| {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
                 loop {

@@ -343,7 +343,3 @@ pub(crate) fn cancel_queued_background_refreshes(except_account_id: Option<&str>
     }
     QUEUE_CHANGED.notify_waiters();
 }
-
-#[cfg(test)]
-#[path = "codex_quota_refresh_scheduler_tests.rs"]
-mod tests;

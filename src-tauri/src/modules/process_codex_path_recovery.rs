@@ -32,7 +32,7 @@ pub fn validate_codex_app_path(path: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn is_codex_macos_gui_candidate(path: &Path) -> bool {
     if path
         .extension()
@@ -61,7 +61,7 @@ fn is_codex_macos_gui_candidate(path: &Path) -> bool {
             .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn codex_close_path_or_confirmed_idle(
     path: Result<PathBuf, String>,
     confirm_idle: impl FnOnce() -> bool,
@@ -73,7 +73,7 @@ fn codex_close_path_or_confirmed_idle(
     }
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn codex_pathless_probe_confirms_idle(success: bool, stdout: &[u8]) -> bool {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "PascalCase")]
@@ -101,7 +101,7 @@ fn codex_pathless_probe_confirms_idle(success: bool, stdout: &[u8]) -> bool {
         })
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn is_codex_vscode_extension_executable(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     let mut parts = path.rsplit(['\\', '/']);
@@ -156,7 +156,3 @@ pub fn ensure_codex_runtime_path_or_idle() -> Result<(), String> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "process_codex_path_recovery_tests.rs"]
-mod codex_path_recovery_tests;

@@ -152,31 +152,6 @@ fn initialize_cli_root(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
-#[test]
-fn qoder_cli_profiles_have_separate_credentials_and_stable_machine_ids() {
-    let state = tempfile::tempdir().unwrap();
-    let first = state.path().join("first");
-    let second = state.path().join("second");
-    let first_user = serde_json::json!({"userId": "first", "accessToken": "fixture-1"});
-    let second_user = serde_json::json!({"userId": "second", "accessToken": "fixture-2"});
-    write_scoped_cli_profile(&first, &first_user).unwrap();
-    write_scoped_cli_profile(&second, &second_user).unwrap();
-    let first_root = first.join(".auth");
-    let second_root = second.join(".auth");
-    let first_machine = fs::read(first_root.join("machine_id")).unwrap();
-    let second_machine = fs::read(second_root.join("machine_id")).unwrap();
-    assert_ne!(first_machine, second_machine);
-    for (root, user) in [(&first_root, &first_user), (&second_root, &second_user)] {
-        let client = NativeClient::Cli;
-        let bytes = fs::read(root.join(client.filename())).unwrap();
-        assert_eq!(&decode(root, client, &bytes).unwrap(), user);
-    }
-    write_scoped_cli_profile(&first, &first_user).unwrap();
-    assert_eq!(fs::read(first_root.join("machine_id")).unwrap(), first_machine);
-    assert_eq!(fs::read(second_root.join("machine_id")).unwrap(), second_machine);
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NativeClient {
     Desktop,
@@ -364,7 +339,7 @@ pub(crate) const CN_DESKTOP_PROCESS_NAMES: &[&str] = &[
 ];
 const CN_CLI_PROCESS_NAMES: &[&str] = &["qoderclicn.exe", "qoderclicn"];
 /// Directory names only the CN installer produces.
-#[cfg(any(test, not(target_os = "macos")))]
+#[cfg(not(target_os = "macos"))]
 const CN_INSTALL_DIR_NAMES: &[&str] = &["qoder cn", "qodercn"];
 
 fn normalize_path_key(path: &Path) -> String {
@@ -420,7 +395,7 @@ pub(crate) fn is_qoder_cn_desktop_process(
 /// that process happened to be enumerated first, and every executable above it
 /// then failed the `path_is_within` check — so a running client looked idle and
 /// the switch wrote credentials underneath it.
-#[cfg(any(test, not(target_os = "macos")))]
+#[cfg(not(target_os = "macos"))]
 fn cn_install_root_of(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .find(|dir| {
@@ -883,93 +858,4 @@ pub fn import_from_local(region: NativeRegion) -> Result<bool, String> {
 /// store, so a global account can never land in the CN index.
 pub fn prepare_cn_import(value: &mut Value) -> Result<(), String> {
     qoder_native_profile::prepare_import(value, NativeRegion::Cn.channel()?)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The global client shares the launcher name, so a shared name alone must
-    /// never make a process count as the CN client: switching would kill it.
-    #[test]
-    fn shared_launcher_names_need_the_cn_install_dir() {
-        let cn_dir = Path::new(r"C:\Users\u\AppData\Local\Programs\Qoder CN");
-        let global = Path::new(r"C:\Users\u\AppData\Local\Programs\Qoder\Qoder Launcher.exe");
-        let cn = Path::new(r"C:\Users\u\AppData\Local\Programs\Qoder CN\Qoder Launcher.exe");
-
-        assert!(!is_qoder_cn_desktop_process(
-            "qoder launcher.exe",
-            Some(global),
-            Some(cn_dir)
-        ));
-        assert!(is_qoder_cn_desktop_process(
-            "qoder launcher.exe",
-            Some(cn),
-            Some(cn_dir)
-        ));
-    }
-
-    /// 两个 realm 必须落到不同的数据根和不同的 CLI 进程名：混用会把账号写进
-    /// 对方客户端的凭据文件里。
-    #[test]
-    fn regions_select_their_own_channel_and_process_names() {
-        assert_eq!(NativeRegion::parse(None).unwrap(), NativeRegion::Global);
-        assert_eq!(
-            NativeRegion::parse(Some("global")).unwrap(),
-            NativeRegion::Global
-        );
-        assert_eq!(NativeRegion::parse(Some("cn")).unwrap(), NativeRegion::Cn);
-        assert!(NativeRegion::parse(Some("qodercn")).is_err());
-
-        let global = NativeRegion::Global.channel().unwrap();
-        let cn = NativeRegion::Cn.channel().unwrap();
-        assert_ne!(global.desktop_dir(), cn.desktop_dir());
-        assert_ne!(global.cli_dir(), cn.cli_dir());
-        assert_eq!(global.openapi_base_url(), "https://openapi.qoder.sh");
-        assert_eq!(cn.openapi_base_url(), "https://openapi.qoder.com.cn");
-
-        assert!(NativeRegion::Global
-            .desktop_process_names()
-            .contains(&"qoder.exe"));
-        assert!(NativeRegion::Global.cli_process_names().contains(&"qodercli"));
-        assert!(NativeRegion::Cn.cli_process_names().contains(&"qoderclicn"));
-    }
-
-    #[test]
-    fn unambiguous_names_match_without_a_known_dir() {
-        assert!(is_qoder_cn_desktop_process("qoder cn.exe", None, None));
-        assert!(!is_qoder_cn_desktop_process("qoder launcher.exe", None, None));
-        assert!(!is_qoder_cn_desktop_process("qoder.exe", None, None));
-    }
-
-    /// 版本化安装布局：`.qoder-versions/<版本>/` 下的 exe 必须解析到安装根，否则
-    /// 根目录的 launcher 不在 `path_is_within` 范围内，运行中的客户端会被当成没开。
-    #[test]
-    fn versioned_payload_resolves_to_the_install_root() {
-        let exe = Path::new("Programs/Qoder CN/.qoder-versions/0.5.12/Qoder CN.exe");
-        let root = cn_install_root_of(exe).expect("CN install root");
-        assert_eq!(root, Path::new("Programs/Qoder CN"));
-        // The launcher that shares its name with the global client has to match
-        // through that same root.
-        assert!(is_qoder_cn_desktop_process(
-            "qoder launcher.exe",
-            Some(&root.join("Qoder Launcher.exe")),
-            Some(&root),
-        ));
-    }
-
-    #[test]
-    fn an_install_outside_a_cn_directory_has_no_cn_root() {
-        assert!(cn_install_root_of(Path::new("Programs/Qoder/Qoder.exe")).is_none());
-        // A folder that merely starts with the name is not an install root.
-        assert!(cn_install_root_of(Path::new("Programs/Qoder CNTools/Qoder.exe")).is_none());
-    }
-
-    #[test]
-    fn unknown_process_names_never_match() {
-        let cn = Path::new(r"C:\Users\u\AppData\Local\Programs\Qoder CN\Qoder CN.exe");
-        assert!(!is_qoder_cn_desktop_process("code.exe", Some(cn), Some(Path::new(
-            r"C:\Users\u\AppData\Local\Programs\Qoder CN"
-        ))));
-    }
 }

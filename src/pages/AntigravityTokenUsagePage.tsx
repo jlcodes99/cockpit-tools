@@ -38,6 +38,12 @@ import {
   formatUsdShort,
 } from '../components/antigravity/AntigravityActivityHeatmap';
 import {
+  UsageShareBar,
+  usageGrayscaleTone,
+  type UsageShareSegment,
+} from '../components/usage/UsageShareBar';
+import '../components/usage/usageEditorial.css';
+import {
   getAntigravityConversationTokenDetail,
   hasRecentAntigravityTokenSync,
   normalizeAntigravityUsageRange,
@@ -524,6 +530,66 @@ export function AntigravityTokenUsagePage({
   const hasAnyData =
     (kpi?.totalConversations ?? 0) > 0 || (kpi?.totalTurns ?? 0) > 0;
 
+  const tokenTypeShareSegments = useMemo<UsageShareSegment[]>(() => {
+    if (!exact) return [];
+    const items: Array<{ id: string; label: string; value: number }> = [
+      {
+        id: 'input',
+        label: t('antigravityTokenUsage.cards.input', 'Input Tokens'),
+        value: exact.inputTokens,
+      },
+      {
+        id: 'cache',
+        label: t('antigravityTokenUsage.cards.cache', 'Cache Tokens'),
+        value: exact.cacheReadTokens + exact.cacheWriteTokens,
+      },
+      {
+        id: 'thinking',
+        label: t('antigravityTokenUsage.cards.thinking', 'Thinking Tokens'),
+        value: exact.thinkingTokens,
+      },
+      {
+        id: 'output',
+        label: t('antigravityTokenUsage.cards.output', 'Output Tokens'),
+        value: exact.outputTokens,
+      },
+    ];
+    return items
+      .filter((item) => item.value > 0)
+      .map((item, idx) => ({
+        id: item.id,
+        label: item.label,
+        value: item.value,
+        color: usageGrayscaleTone(idx),
+      }));
+  }, [exact, t]);
+
+  const modelShareSegments = useMemo<UsageShareSegment[]>(() => {
+    const models = summary?.byModel ?? [];
+    if (models.length === 0) return [];
+    const top = models.slice(0, 4);
+    const restTokens = models
+      .slice(4)
+      .reduce((acc, row) => acc + row.exact.totalTokens, 0);
+    const segments: UsageShareSegment[] = top
+      .filter((row) => row.exact.totalTokens > 0)
+      .map((row, idx) => ({
+        id: row.modelId,
+        label: row.modelDisplayName,
+        value: row.exact.totalTokens,
+        color: usageGrayscaleTone(idx),
+      }));
+    if (restTokens > 0) {
+      segments.push({
+        id: '__other__',
+        label: t('usageEditorial.other', 'Other'),
+        value: restTokens,
+        color: usageGrayscaleTone(segments.length),
+      });
+    }
+    return segments;
+  }, [summary?.byModel, t]);
+
   const renderSortIcon = (field: ConversationSortField) => {
     if (sortField !== field) return null;
     return sortOrder === 'desc' ? (
@@ -668,7 +734,7 @@ export function AntigravityTokenUsagePage({
             <span>
               {t('antigravityTokenUsage.range.label', 'Time Range')}
             </span>
-            <SingleSelectDropdown
+            <SingleSelectDropdown variant="compact"
               value={range}
               options={rangeOptions}
               onChange={(val) => {
@@ -688,7 +754,7 @@ export function AntigravityTokenUsagePage({
             <span>
               {t('antigravityTokenUsage.granularity.label', 'Granularity')}
             </span>
-            <SingleSelectDropdown
+            <SingleSelectDropdown variant="compact"
               value={granularity}
               options={granularityOptions}
               onChange={(val) => {
@@ -709,7 +775,7 @@ export function AntigravityTokenUsagePage({
             <span>
               {t('antigravityTokenUsage.filters.kindLabel', 'Session Type')}
             </span>
-            <SingleSelectDropdown
+            <SingleSelectDropdown variant="compact"
               value={kindFilter}
               options={kindOptions}
               onChange={(val) => {
@@ -729,7 +795,7 @@ export function AntigravityTokenUsagePage({
             <span>
               {t('antigravityTokenUsage.filters.modelLabel', 'Model')}
             </span>
-            <SingleSelectDropdown
+            <SingleSelectDropdown variant="compact"
               value={modelFilter}
               options={modelOptions}
               onChange={(val) => {
@@ -752,7 +818,7 @@ export function AntigravityTokenUsagePage({
                 'Workspace',
               )}
             </span>
-            <SingleSelectDropdown
+            <SingleSelectDropdown variant="compact"
               value={workspaceFilter}
               options={workspaceOptions}
               onChange={(val) => {
@@ -1041,6 +1107,38 @@ export function AntigravityTokenUsagePage({
                 </div>
               ) : null}
             </section>
+
+            {tokenTypeShareSegments.length > 0 || modelShareSegments.length > 0 ? (
+              <div className="usage-editorial-shares">
+                {tokenTypeShareSegments.length > 0 ? (
+                  <UsageShareBar
+                    title={t('usageEditorial.tokensByType', 'Tokens by Type')}
+                    aside={
+                      (kpi?.cacheSavingsUsd ?? 0) > 0
+                        ? t('antigravityTokenUsage.cards.cacheSavingsHint', {
+                            savings: formatUsdShort(kpi?.cacheSavingsUsd),
+                            defaultValue: 'Prompt cache saved ≈ {{savings}}',
+                          })
+                        : undefined
+                    }
+                    segments={tokenTypeShareSegments}
+                    formatValue={(value) => formatSessionUsageTokensShort(value, lang, 1)}
+                  />
+                ) : null}
+                {modelShareSegments.length > 0 ? (
+                  <UsageShareBar
+                    title={t('antigravityTokenUsage.tables.byModel', 'By Model')}
+                    aside={
+                      (kpi?.estimatedCostUsd ?? 0) > 0
+                        ? `≈ ${formatUsdShort(kpi?.estimatedCostUsd)}`
+                        : undefined
+                    }
+                    segments={modelShareSegments}
+                    formatValue={(value) => formatSessionUsageTokensShort(value, lang, 1)}
+                  />
+                ) : null}
+              </div>
+            ) : null}
 
             <AntigravityUsageTrend series={summary?.timeSeries ?? []} />
 

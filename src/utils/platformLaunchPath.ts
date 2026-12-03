@@ -4,7 +4,7 @@ import { isCliPathApp, saveCliLaunchPath } from './cliLaunchPath';
 export const PLATFORM_LAUNCH_PATHS = {
   antigravity_legacy: { label: 'Antigravity', guide: 'https://antigravity.google/download' },
   antigravity: { label: 'Antigravity IDE', guide: 'https://antigravity.google/docs/install?tab=ide' },
-  antigravity_cli: { label: 'Antigravity CLI (agy)', guide: 'https://antigravity.google/docs/install?tab=cli' },
+  antigravity_cli: { label: 'Antigravity CLI (agy)', guide: 'https://antigravity.google/download#antigravity-cli' },
   codebuddy: { label: 'CodeBuddy', guide: 'https://www.codebuddy.ai/docs/ide/Getting-Started/Installation' },
   codebuddy_cn: { label: 'CodeBuddy CN', guide: 'https://www.codebuddy.cn/downloads/' },
   codebuddy_cli: { label: 'CodeBuddy CLI', guide: 'https://www.codebuddy.cn/docs/cli/installation' },

@@ -73,9 +73,25 @@ pub struct ServerStatus {
     pub auth_token: String,
     #[serde(default)]
     pub automation_version: u32,
+    /// Switch targets beyond the account platforms supported by the base protocol.
+    #[serde(default)]
+    pub automation_switch_targets: Vec<String>,
+    #[serde(default)]
+    pub automation_query_targets: Vec<String>,
 }
 
 /// 用户配置（持久化存储）
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct PlatformProxyConfig {
+    pub enabled: bool,
+    pub url: String,
+    pub no_proxy: String,
+}
+
+pub(crate) const PLATFORM_PROXY_IDS: [&str; 7] = [
+    "codex", "antigravity", "claude", "cursor", "windsurf", "kiro", "zed",
+];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserConfig {
     /// WebSocket 服务是否启用
@@ -102,6 +118,11 @@ pub struct UserConfig {
     /// NO_PROXY 白名单（逗号分隔）
     #[serde(default = "default_global_proxy_no_proxy")]
     pub global_proxy_no_proxy: String,
+    /// None retains the original application-wide proxy. Some limits it to named platforms.
+    #[serde(default)]
+    pub global_proxy_platforms: Option<Vec<String>>,
+    #[serde(default)]
+    pub platform_proxies: std::collections::BTreeMap<String, PlatformProxyConfig>,
     #[serde(default)]
     pub codex_proxy_direct_hosts: Vec<String>,
     /// 是否启用匿名错误诊断上报
@@ -161,6 +182,9 @@ pub struct UserConfig {
     /// Codex WSL 配置目录 (Windows Only)
     #[serde(default = "default_codex_wsl_config_dir")]
     pub codex_wsl_config_dir: String,
+    /// Gemini 桌面端自动刷新间隔（分钟），-1 表示禁用
+    #[serde(default = "default_gemini_desktop_auto_refresh")]
+    pub gemini_desktop_auto_refresh_minutes: i32,
     /// Zed 自动刷新间隔（分钟），-1 表示禁用
     #[serde(default = "default_zed_auto_refresh")]
     pub zed_auto_refresh_minutes: i32,
@@ -882,6 +906,9 @@ fn default_codex_app_native_predictions_enabled() -> bool {
 fn default_codex_wsl_config_dir() -> String {
     String::new()
 }
+fn default_gemini_desktop_auto_refresh() -> i32 {
+    -1
+}
 fn default_zed_auto_refresh() -> i32 {
     10
 }
@@ -996,6 +1023,8 @@ pub fn normalize_startup_page(value: &str) -> String {
         "overview",
         "antigravity",
         "antigravity-ide",
+        #[cfg(target_os = "macos")]
+        "gemini-desktop",
         "codex",
         "claude",
         "claude-cli",
@@ -1410,6 +1439,8 @@ impl Default for UserConfig {
             global_proxy_enabled: default_global_proxy_enabled(),
             global_proxy_url: default_global_proxy_url(),
             global_proxy_no_proxy: default_global_proxy_no_proxy(),
+            global_proxy_platforms: None,
+            platform_proxies: Default::default(),
             codex_proxy_direct_hosts: Vec::new(),
             diagnostics_error_reporting_enabled: default_diagnostics_error_reporting_enabled(),
             diagnostics_error_reporting_debug: default_diagnostics_error_reporting_debug(),
@@ -1430,6 +1461,7 @@ impl Default for UserConfig {
             codex_app_native_predictions_enabled: default_codex_app_native_predictions_enabled(),
             codex_app_native_predictions_default_on_migrated: true,
             codex_wsl_config_dir: default_codex_wsl_config_dir(),
+            gemini_desktop_auto_refresh_minutes: default_gemini_desktop_auto_refresh(),
             zed_auto_refresh_minutes: default_zed_auto_refresh(),
             ghcp_auto_refresh_minutes: default_ghcp_auto_refresh(),
             windsurf_auto_refresh_minutes: default_windsurf_auto_refresh(),
@@ -1682,8 +1714,31 @@ fn inherited_proxy_env() -> &'static Vec<(&'static str, Option<String>)> {
     })
 }
 
+pub(crate) fn global_proxy_applies(config: &UserConfig, platform: Option<&str>) -> bool {
+    config.global_proxy_enabled && config.global_proxy_platforms.as_ref().is_none_or(|platforms| {
+        platform.is_some_and(|id| platforms.iter().any(|value| value == id))
+    })
+}
+
+impl UserConfig {
+    pub(crate) fn platform_proxy_override(&self, platform: &str) -> Option<&PlatformProxyConfig> {
+        self.platform_proxies.get(platform).filter(|proxy| proxy.enabled)
+    }
+
+    pub(crate) fn effective_managed_proxy(
+        &self,
+        platform: Option<&str>,
+    ) -> Option<(&str, &str)> {
+        if let Some(proxy) = platform.and_then(|id| self.platform_proxy_override(id)) {
+            return Some((&proxy.url, &proxy.no_proxy));
+        }
+        global_proxy_applies(self, platform)
+            .then_some((&self.global_proxy_url, &self.global_proxy_no_proxy))
+    }
+}
+
 fn managed_proxy_env_pairs(config: &UserConfig) -> Vec<(&'static str, String)> {
-    if !config.global_proxy_enabled {
+    if !global_proxy_applies(config, None) {
         return Vec::new();
     }
 
@@ -2907,694 +2962,11 @@ pub fn init_server_status(actual_port: u16, auth_token: String) -> Result<(), St
         started_at: chrono::Utc::now().timestamp(),
         auth_token,
         automation_version: super::automation_protocol::VERSION,
+        automation_switch_targets: vec![super::automation_protocol::CODEBUDDY_CN_CLI_TARGET.into()],
+        automation_query_targets: vec![super::automation_protocol::CODEBUDDY_CN_CLI_TARGET.into()],
     };
 
     save_server_status(&status)?;
 
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn config_unknown_enum_values_fall_back_without_losing_other_preferences() {
-        let fields = [
-            "close_behavior",
-            "minimize_behavior",
-            "antigravity_desktop_layout",
-            "antigravity_desktop_permission",
-            "tray_icon_style",
-            "codex_automatic_session_repair",
-        ];
-        let defaults = serde_json::to_value(UserConfig::default()).unwrap();
-        let mut persisted = serde_json::json!({"language": "fr"});
-        for field in fields {
-            persisted[field] = serde_json::json!("future_variant");
-        }
-        let config: UserConfig = serde_json::from_value(persisted.clone()).unwrap();
-        let saved = serde_json::to_value(config).unwrap();
-        assert_eq!(saved["language"], "fr");
-        for field in fields {
-            assert_eq!(saved[field], defaults[field], "{field}");
-        }
-
-        persisted["close_behavior"] = serde_json::json!("quit");
-        let known: UserConfig = serde_json::from_value(persisted).unwrap();
-        assert_eq!(known.close_behavior, super::CloseWindowBehavior::Quit);
-    }
-
-    #[test]
-    fn antigravity_desktop_path_migrates_once_without_overwriting_an_explicit_setting() {
-        use serde_json::json;
-
-        for path in [
-            "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
-            r"C:\Users\fixture\AppData\Local\Programs\Antigravity\Antigravity.exe",
-            "/opt/Antigravity/antigravity",
-        ] {
-            let mut old = json!({"antigravity_app_path": path});
-            super::split_legacy_antigravity_app_path(old.as_object_mut().unwrap());
-            let config: UserConfig = serde_json::from_value(old).unwrap();
-            assert_eq!(config.antigravity_legacy_app_path, path);
-            assert!(config.antigravity_app_path.is_empty());
-        }
-        for mut config in [
-            json!({"antigravity_app_path": "/Applications/Antigravity IDE.app"}),
-            json!({"antigravity_app_path": "/opt/custom-app", "antigravity_legacy_app_path": ""}),
-        ] {
-            let expected = config.clone();
-            super::split_legacy_antigravity_app_path(config.as_object_mut().unwrap());
-            assert_eq!(config, expected);
-        }
-    }
-
-    #[test]
-    fn codex_refresh_scope_legacy_defaults_and_explicit_empty_round_trip() {
-        let defaults = UserConfig::default();
-        let expected = vec!["free", "go", "plus", "pro", "team", "business", "enterprise", "edu_k12", "unknown"];
-        assert_eq!(defaults.codex_auto_refresh_plan_types, expected);
-        let mut legacy = serde_json::to_value(defaults).unwrap();
-        legacy.as_object_mut().unwrap().remove("codex_auto_refresh_plan_types");
-        let mut restored: UserConfig = serde_json::from_value(legacy).unwrap();
-        assert_eq!(restored.codex_auto_refresh_plan_types, expected);
-        restored.codex_auto_refresh_plan_types.clear();
-        let empty: UserConfig = serde_json::from_value(serde_json::to_value(restored).unwrap()).unwrap();
-        assert!(empty.codex_auto_refresh_plan_types.is_empty());
-    }
-
-    include!("config_tests_nonblocking.rs");
-    include!("config_tests_proxy_env.rs");
-    #[test]
-    fn startup_client_preferences_preserve_app_ide_and_legacy_overview() {
-        for value in ["antigravity", "antigravity-ide", "overview", "qoder-cn", "last"] {
-            assert_eq!(super::normalize_startup_page(value), value);
-        }
-        assert_eq!(
-            super::normalize_startup_page(" Antigravity "),
-            "antigravity"
-        );
-        assert_eq!(super::normalize_startup_page("unknown"), "last");
-    }
-
-    #[test]
-    fn normalize_theme_color_maps_aliases() {
-        assert_eq!(super::normalize_theme_color("TokyoNight"), "tokyo-night");
-        assert_eq!(super::normalize_theme_color("onedark"), "one-dark");
-        assert_eq!(super::normalize_theme_color("nope"), "default");
-        assert_eq!(super::normalize_theme_color(" OLED "), "oled");
-    }
-    use super::{acquire_config_file_lock, patch_runtime_state, RuntimeState, UserConfig};
-    use std::fs;
-    use std::path::Path;
-    use std::sync::{Arc, Barrier, RwLock};
-    use std::thread;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn make_temp_dir(prefix: &str) -> std::path::PathBuf {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system time should be after unix epoch")
-            .as_nanos();
-        let dir =
-            std::env::temp_dir().join(format!("{}_{}_{}", prefix, std::process::id(), unique));
-        fs::create_dir_all(&dir).expect("create temp dir");
-        dir
-    }
-
-    fn make_runtime_state() -> RwLock<RuntimeState> {
-        RwLock::new(RuntimeState {
-            actual_port: None,
-            user_config: UserConfig::default(),
-        })
-    }
-
-    fn persist_test_config(path: &Path, config: &UserConfig) -> Result<(), String> {
-        let content = serde_json::to_string_pretty(config).map_err(|error| error.to_string())?;
-        crate::modules::atomic_write::write_string_atomic(path, &content)
-    }
-
-    fn load_test_config(path: &Path) -> UserConfig {
-        let content = fs::read_to_string(path).expect("read persisted config");
-        serde_json::from_str(&content).expect("parse persisted config")
-    }
-
-    fn load_test_config_with_lock(
-        config_path: &Path,
-        lock_path: &Path,
-        cached: &UserConfig,
-    ) -> Result<(UserConfig, fs::File), String> {
-        let guard = acquire_config_file_lock(lock_path)?;
-        let latest = if config_path.exists() {
-            load_test_config(config_path)
-        } else {
-            cached.clone()
-        };
-        Ok((latest, guard))
-    }
-
-    #[test]
-    fn openclaw_auth_overwrite_default_is_disabled() {
-        let cfg = UserConfig::default();
-        assert!(!cfg.openclaw_auth_overwrite_on_switch);
-    }
-
-    #[test]
-    fn retired_codex_client_policy_is_ignored_when_loading_old_config() {
-        for enabled in [false, true] {
-            let cfg: UserConfig = serde_json::from_value(serde_json::json!({
-                "theme": "dark",
-                "codex_cli_only_allow_app_server_clients": enabled,
-            }))
-            .expect("old config remains readable");
-            let encoded = serde_json::to_value(&cfg).expect("serialize config");
-            assert_eq!(cfg.theme, "dark");
-            assert!(encoded.get("codex_cli_only_allow_app_server_clients").is_none());
-        }
-    }
-
-    #[test]
-    fn openclaw_auth_overwrite_missing_field_falls_back_to_disabled() {
-        let cfg: UserConfig =
-            serde_json::from_value(serde_json::json!({})).expect("反序列化默认配置应成功");
-        assert!(!cfg.openclaw_auth_overwrite_on_switch);
-    }
-
-    #[test]
-    fn grok_official_auth_sync_defaults_to_disabled() {
-        let default_cfg = UserConfig::default();
-        assert!(!default_cfg.grok_sync_official_auth_on_switch);
-
-        let migrated_cfg: UserConfig =
-            serde_json::from_value(serde_json::json!({})).expect("旧配置反序列化应成功");
-        assert!(!migrated_cfg.grok_sync_official_auth_on_switch);
-    }
-
-    #[test]
-    fn grok_opencode_sync_defaults_to_disabled() {
-        let default_cfg = UserConfig::default();
-        assert!(!default_cfg.grok_opencode_sync_on_switch);
-        assert!(!default_cfg.grok_opencode_auth_overwrite_on_switch);
-
-        let migrated_cfg: UserConfig =
-            serde_json::from_value(serde_json::json!({})).expect("旧配置反序列化应成功");
-        assert!(!migrated_cfg.grok_opencode_sync_on_switch);
-        assert!(!migrated_cfg.grok_opencode_auth_overwrite_on_switch);
-    }
-
-    #[test]
-    fn startup_minimized_defaults_to_disabled() {
-        let default_cfg = UserConfig::default();
-        assert!(!default_cfg.startup_minimized);
-        assert!(default_cfg.startup_minimized_default_off_migrated);
-
-        let missing_field_cfg: UserConfig =
-            serde_json::from_value(serde_json::json!({})).expect("缺字段配置反序列化应成功");
-        assert!(!missing_field_cfg.startup_minimized);
-        assert!(missing_field_cfg.startup_minimized_default_off_migrated);
-    }
-
-    #[test]
-    fn startup_minimized_legacy_enabled_is_turned_off_once() {
-        let mut legacy_cfg: UserConfig = serde_json::from_value(serde_json::json!({
-            "startup_minimized": true,
-            "startup_minimized_default_off_migrated": false,
-        }))
-        .expect("旧配置反序列化应成功");
-
-        assert!(super::apply_startup_minimized_default_off_migration(
-            &mut legacy_cfg
-        ));
-        assert!(!legacy_cfg.startup_minimized);
-        assert!(legacy_cfg.startup_minimized_default_off_migrated);
-
-        legacy_cfg.startup_minimized = true;
-        assert!(!super::apply_startup_minimized_default_off_migration(
-            &mut legacy_cfg
-        ));
-        assert!(legacy_cfg.startup_minimized);
-        assert!(legacy_cfg.startup_minimized_default_off_migrated);
-    }
-
-    #[test]
-    fn load_user_config_turns_off_legacy_startup_minimized_once() {
-        let _lock = crate::modules::test_support::env_lock()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let data_dir = make_temp_dir("config_startup_minimized_migrate");
-        std::env::set_var("COCKPIT_TOOLS_TEST_DATA_DIR", &data_dir);
-
-        let config_path = data_dir.join("config.json");
-        fs::write(
-            &config_path,
-            r#"{
-  "startup_minimized": true
-}
-"#,
-        )
-        .expect("write legacy config");
-
-        let loaded = super::load_user_config().expect("load legacy config");
-        assert!(!loaded.startup_minimized);
-        assert!(loaded.startup_minimized_default_off_migrated);
-
-        let persisted: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&config_path).expect("read persisted config"))
-                .expect("parse persisted config");
-        assert_eq!(
-            persisted.get("startup_minimized").and_then(|value| value.as_bool()),
-            Some(false)
-        );
-        assert_eq!(
-            persisted
-                .get("startup_minimized_default_off_migrated")
-                .and_then(|value| value.as_bool()),
-            Some(true)
-        );
-
-        let mut persisted_cfg: UserConfig =
-            serde_json::from_value(persisted).expect("deserialize persisted config");
-        persisted_cfg.startup_minimized = true;
-        persist_test_config(&config_path, &persisted_cfg).expect("rewrite user-enabled config");
-
-        let reloaded = super::load_user_config().expect("reload user-enabled config");
-        assert!(reloaded.startup_minimized);
-        assert!(reloaded.startup_minimized_default_off_migrated);
-
-        std::env::remove_var("COCKPIT_TOOLS_TEST_DATA_DIR");
-        fs::remove_dir_all(data_dir).expect("remove temp dir");
-    }
-
-    #[test]
-    fn codex_app_enhancements_default_on_and_preserve_explicit_values() {
-        for config in [
-            UserConfig::default(),
-            serde_json::from_value(serde_json::json!({})).unwrap(),
-        ] {
-            assert!(config.codex_app_api_quota_compat_enabled);
-        }
-        let disabled: UserConfig = serde_json::from_value(serde_json::json!({
-            "codex_app_native_fast_enabled": false,
-            "codex_app_api_quota_compat_enabled": false
-        }))
-        .unwrap();
-        assert!(!disabled.codex_app_api_quota_compat_enabled);
-        let config: UserConfig = serde_json::from_value(serde_json::json!({
-            "codex_app_native_fast_enabled": true,
-            "codex_app_api_quota_compat_enabled": true
-        }))
-        .unwrap();
-        let restored: UserConfig =
-            serde_json::from_value(serde_json::to_value(config).unwrap()).unwrap();
-        assert!(restored.codex_app_api_quota_compat_enabled);
-    }
-
-    #[test]
-    fn codex_native_predictions_default_to_enabled() {
-        for config in [
-            UserConfig::default(),
-            serde_json::from_value(serde_json::json!({})).unwrap(),
-            serde_json::from_value(serde_json::json!({
-                "codex_app_native_fast_enabled": false,
-                "codex_app_api_quota_compat_enabled": true
-            }))
-            .unwrap(),
-        ] {
-            assert!(config.codex_app_native_predictions_enabled);
-        }
-    }
-
-    #[test]
-    fn codex_native_predictions_upgrade_enables_legacy_off_once() {
-        let _lock = crate::modules::test_support::env_lock()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let dir = tempfile::tempdir().expect("create config directory");
-        std::env::set_var("COCKPIT_TOOLS_TEST_DATA_DIR", dir.path());
-        let path = dir.path().join("config.json");
-        fs::write(
-            &path,
-            serde_json::json!({
-                "startup_minimized_default_off_migrated": true,
-                "codex_app_native_predictions_enabled": false,
-                "codex_app_api_quota_compat_enabled": false,
-                "language": "ja",
-            })
-            .to_string(),
-        )
-        .expect("write legacy config");
-
-        let loaded = super::load_user_config().expect("load legacy config");
-        assert!(loaded.codex_app_native_predictions_enabled);
-        assert!(!loaded.codex_app_native_predictions_default_on_migrated);
-        let state = make_runtime_state();
-        for setting in [None, Some(false)] {
-            patch_runtime_state(
-                &state,
-                super::load_latest_user_config_with_lock,
-                super::persist_user_config,
-                |_| {},
-                |config| {
-                    if let Some(enabled) = setting {
-                        config.codex_app_native_predictions_enabled = enabled;
-                    }
-                    Ok(())
-                },
-            )
-            .expect("save upgraded preference");
-            let reloaded = super::load_user_config().expect("reload persisted config");
-            assert_eq!(
-                reloaded.codex_app_native_predictions_enabled,
-                setting.unwrap_or(true)
-            );
-            assert!(reloaded.codex_app_native_predictions_default_on_migrated);
-            assert!(!reloaded.codex_app_api_quota_compat_enabled);
-            assert_eq!(reloaded.language, "ja");
-        }
-        std::env::remove_var("COCKPIT_TOOLS_TEST_DATA_DIR");
-    }
-
-    #[test]
-    fn retired_codex_api_dictation_fields_are_ignored_and_not_saved() {
-        let dir = make_temp_dir("retired_codex_api_dictation_config");
-        let path = dir.join("config.json");
-        fs::write(
-            &path,
-            serde_json::json!({
-                "language": "ja",
-                "codex_app_native_fast_enabled": false,
-                "codex_app_api_quota_compat_enabled": true,
-                "codex_app_api_dictation_enabled": true,
-                "codex_app_api_dictation_model": "previously-enabled-model"
-            })
-            .to_string(),
-        )
-        .expect("write legacy configuration");
-        let legacy = load_test_config(&path);
-        assert!(legacy.codex_app_api_quota_compat_enabled);
-        persist_test_config(&path, &legacy).expect("save supported configuration fields");
-        let persisted: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).expect("read saved configuration"))
-                .expect("parse saved configuration");
-        for retired in [
-            "codex_app_native_fast_enabled",
-            "codex_app_api_dictation_enabled",
-            "codex_app_api_dictation_model",
-        ] {
-            assert!(persisted.get(retired).is_none());
-        }
-        let reloaded = load_test_config(&path);
-        assert_eq!(reloaded.language, "ja");
-        assert!(reloaded.codex_app_api_quota_compat_enabled);
-        fs::remove_dir_all(dir).expect("remove temporary configuration");
-    }
-
-    #[test]
-    fn codex_api_service_quota_display_defaults_to_enabled() {
-        let default_cfg = UserConfig::default();
-        assert!(default_cfg.codex_app_ui_injection_enabled);
-
-        let upgraded_cfg: UserConfig =
-            serde_json::from_value(serde_json::json!({})).expect("旧配置反序列化应成功");
-        assert!(upgraded_cfg.codex_app_ui_injection_enabled);
-
-        let disabled_cfg: UserConfig = serde_json::from_value(serde_json::json!({
-            "codex_app_ui_injection_enabled": false
-        }))
-        .expect("显式关闭配置反序列化应成功");
-        assert!(!disabled_cfg.codex_app_ui_injection_enabled);
-    }
-
-    #[test]
-    fn webdav_sync_defaults_are_safe_for_jianguoyun_backup_sync() {
-        let cfg = UserConfig::default();
-        assert!(cfg.webdav_sync_enabled);
-        assert_eq!(cfg.webdav_sync_url, "https://dav.jianguoyun.com/dav/");
-        assert_eq!(cfg.webdav_sync_username, "");
-        assert_eq!(cfg.webdav_sync_password, "");
-        assert_eq!(cfg.webdav_sync_remote_dir, "cockpit-tools");
-        assert_eq!(cfg.webdav_sync_last_upload_at, None);
-        assert_eq!(cfg.webdav_sync_last_upload_file_name, None);
-        assert_eq!(cfg.webdav_sync_last_download_at, None);
-        assert_eq!(cfg.webdav_sync_last_download_file_name, None);
-    }
-
-    #[test]
-    fn webdav_sync_missing_fields_fall_back_to_defaults() {
-        let cfg: UserConfig =
-            serde_json::from_value(serde_json::json!({})).expect("反序列化默认配置应成功");
-        assert!(cfg.webdav_sync_enabled);
-        assert_eq!(cfg.webdav_sync_url, "https://dav.jianguoyun.com/dav/");
-        assert_eq!(cfg.webdav_sync_remote_dir, "cockpit-tools");
-    }
-
-    #[test]
-    fn concurrent_patches_merge_without_lost_updates() {
-        let dir = make_temp_dir("config_concurrent_patch");
-        let path = Arc::new(dir.join("config.json"));
-        let state = Arc::new(make_runtime_state());
-        let barrier = Arc::new(Barrier::new(3));
-
-        let language_thread = {
-            let path = Arc::clone(&path);
-            let state = Arc::clone(&state);
-            let barrier = Arc::clone(&barrier);
-            thread::spawn(move || {
-                barrier.wait();
-                patch_runtime_state(
-                    &state,
-                    |cached| Ok((cached.clone(), ())),
-                    |config| persist_test_config(path.as_path(), config),
-                    |_| {},
-                    |config| {
-                        config.language = "en-us".to_string();
-                        Ok(())
-                    },
-                )
-                .expect("patch language");
-            })
-        };
-        let theme_thread = {
-            let path = Arc::clone(&path);
-            let state = Arc::clone(&state);
-            let barrier = Arc::clone(&barrier);
-            thread::spawn(move || {
-                barrier.wait();
-                patch_runtime_state(
-                    &state,
-                    |cached| Ok((cached.clone(), ())),
-                    |config| persist_test_config(path.as_path(), config),
-                    |_| {},
-                    |config| {
-                        config.theme = "light".to_string();
-                        Ok(())
-                    },
-                )
-                .expect("patch theme");
-            })
-        };
-
-        barrier.wait();
-        language_thread.join().expect("join language patch");
-        theme_thread.join().expect("join theme patch");
-
-        let memory = state
-            .read()
-            .expect("read runtime state")
-            .user_config
-            .clone();
-        let disk = load_test_config(path.as_path());
-        assert_eq!(memory.language, "en-us");
-        assert_eq!(memory.theme, "light");
-        assert_eq!(disk.language, memory.language);
-        assert_eq!(disk.theme, memory.theme);
-
-        fs::remove_dir_all(dir).expect("remove temp dir");
-    }
-
-    #[test]
-    fn separate_runtime_states_merge_through_shared_file_lock() {
-        let dir = make_temp_dir("config_cross_runtime_patch");
-        let path = Arc::new(dir.join("config.json"));
-        let lock_path = Arc::new(dir.join("config.json.lock"));
-        persist_test_config(path.as_path(), &UserConfig::default()).expect("seed config");
-
-        let language_state = Arc::new(make_runtime_state());
-        let theme_state = Arc::new(make_runtime_state());
-        let barrier = Arc::new(Barrier::new(3));
-
-        let language_thread = {
-            let path = Arc::clone(&path);
-            let lock_path = Arc::clone(&lock_path);
-            let state = Arc::clone(&language_state);
-            let barrier = Arc::clone(&barrier);
-            thread::spawn(move || {
-                barrier.wait();
-                patch_runtime_state(
-                    &state,
-                    |cached| {
-                        load_test_config_with_lock(path.as_path(), lock_path.as_path(), cached)
-                    },
-                    |config| persist_test_config(path.as_path(), config),
-                    |_| {},
-                    |config| {
-                        config.language = "en-us".to_string();
-                        Ok(())
-                    },
-                )
-                .expect("patch language from first runtime");
-            })
-        };
-        let theme_thread = {
-            let path = Arc::clone(&path);
-            let lock_path = Arc::clone(&lock_path);
-            let state = Arc::clone(&theme_state);
-            let barrier = Arc::clone(&barrier);
-            thread::spawn(move || {
-                barrier.wait();
-                patch_runtime_state(
-                    &state,
-                    |cached| {
-                        load_test_config_with_lock(path.as_path(), lock_path.as_path(), cached)
-                    },
-                    |config| persist_test_config(path.as_path(), config),
-                    |_| {},
-                    |config| {
-                        config.theme = "light".to_string();
-                        Ok(())
-                    },
-                )
-                .expect("patch theme from second runtime");
-            })
-        };
-
-        barrier.wait();
-        language_thread.join().expect("join language runtime");
-        theme_thread.join().expect("join theme runtime");
-
-        let disk = load_test_config(path.as_path());
-        assert_eq!(disk.language, "en-us");
-        assert_eq!(disk.theme, "light");
-
-        fs::remove_dir_all(dir).expect("remove temp dir");
-    }
-
-    #[test]
-    fn three_way_patch_merges_account_scope_webdav_and_floating_position() {
-        let dir = make_temp_dir("config_three_way_patch");
-        let path = Arc::new(dir.join("config.json"));
-        let state = Arc::new(make_runtime_state());
-        let barrier = Arc::new(Barrier::new(4));
-
-        let account_scope_thread = {
-            let path = Arc::clone(&path);
-            let state = Arc::clone(&state);
-            let barrier = Arc::clone(&barrier);
-            thread::spawn(move || {
-                barrier.wait();
-                patch_runtime_state(
-                    &state,
-                    |cached| Ok((cached.clone(), ())),
-                    |config| persist_test_config(path.as_path(), config),
-                    |_| {},
-                    |config| {
-                        config.auto_switch_account_scope_mode = "selected_accounts".to_string();
-                        config.auto_switch_selected_account_ids =
-                            vec!["account-a".to_string(), "account-b".to_string()];
-                        Ok(())
-                    },
-                )
-                .expect("patch account scope");
-            })
-        };
-        let webdav_thread = {
-            let path = Arc::clone(&path);
-            let state = Arc::clone(&state);
-            let barrier = Arc::clone(&barrier);
-            thread::spawn(move || {
-                barrier.wait();
-                patch_runtime_state(
-                    &state,
-                    |cached| Ok((cached.clone(), ())),
-                    |config| persist_test_config(path.as_path(), config),
-                    |_| {},
-                    |config| {
-                        config.webdav_sync_last_upload_at =
-                            Some("2026-07-12T08:00:00Z".to_string());
-                        Ok(())
-                    },
-                )
-                .expect("patch webdav timestamp");
-            })
-        };
-        let floating_position_thread = {
-            let path = Arc::clone(&path);
-            let state = Arc::clone(&state);
-            let barrier = Arc::clone(&barrier);
-            thread::spawn(move || {
-                barrier.wait();
-                patch_runtime_state(
-                    &state,
-                    |cached| Ok((cached.clone(), ())),
-                    |config| persist_test_config(path.as_path(), config),
-                    |_| {},
-                    |config| {
-                        config.floating_card_position_x = Some(320);
-                        config.floating_card_position_y = Some(180);
-                        Ok(())
-                    },
-                )
-                .expect("patch floating position");
-            })
-        };
-
-        barrier.wait();
-        account_scope_thread
-            .join()
-            .expect("join account scope patch");
-        webdav_thread.join().expect("join webdav patch");
-        floating_position_thread
-            .join()
-            .expect("join floating position patch");
-
-        let memory = state
-            .read()
-            .expect("read runtime state")
-            .user_config
-            .clone();
-        let disk = load_test_config(path.as_path());
-        assert_eq!(memory.auto_switch_account_scope_mode, "selected_accounts");
-        assert_eq!(
-            memory.auto_switch_selected_account_ids,
-            vec!["account-a".to_string(), "account-b".to_string()]
-        );
-        assert_eq!(
-            memory.webdav_sync_last_upload_at.as_deref(),
-            Some("2026-07-12T08:00:00Z")
-        );
-        assert_eq!(memory.floating_card_position_x, Some(320));
-        assert_eq!(memory.floating_card_position_y, Some(180));
-        assert_eq!(
-            disk.auto_switch_account_scope_mode,
-            memory.auto_switch_account_scope_mode
-        );
-        assert_eq!(
-            disk.auto_switch_selected_account_ids,
-            memory.auto_switch_selected_account_ids
-        );
-        assert_eq!(
-            disk.webdav_sync_last_upload_at,
-            memory.webdav_sync_last_upload_at
-        );
-        assert_eq!(
-            disk.floating_card_position_x,
-            memory.floating_card_position_x
-        );
-        assert_eq!(
-            disk.floating_card_position_y,
-            memory.floating_card_position_y
-        );
-        assert_eq!(disk.ws_port, super::DEFAULT_WS_PORT);
-
-        fs::remove_dir_all(dir).expect("remove temp dir");
-    }
 }

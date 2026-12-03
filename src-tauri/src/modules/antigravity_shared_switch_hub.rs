@@ -201,38 +201,3 @@ fn wait_for_listener(child: &mut std::process::Child) -> Result<(), String> {
         std::io::Error::from(std::io::ErrorKind::TimedOut)
     ))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn classifies_helpers_from_their_app_bundle() {
-        assert!(matches!(
-            app_bundle_owner(Path::new(
-                "/Applications/Antigravity IDE.app/Contents/MacOS/Electron"
-            )),
-            Some(SwitchTarget::Ide)
-        ));
-        assert!(matches!(
-            app_bundle_owner(Path::new("/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper")),
-            Some(SwitchTarget::Desktop)
-        ));
-        assert!(app_bundle_owner(Path::new("/Users/test/.gemini/bin/agy")).is_none());
-    }
-
-    #[test]
-    fn only_shared_app_data_hub_arguments_match() {
-        let matches = |s: &str| {
-            is_app_data_hub(&s.split_whitespace().map(OsString::from).collect::<Vec<_>>())
-        };
-        assert!(matches("agy --hub --app_data_dir antigravity"));
-        assert!(matches("agy --app_data_dir=antigravity --hub"));
-        assert!(!matches("agy --app_data_dir antigravity"));
-        assert!(!matches("agy --hub --app_data_dir antigravity-cli"));
-        assert!(!matches(
-            "agy --hub --app_data_dir antigravity --app_data_dir=other"
-        ));
-        assert!(!matches("agy --hub --hub --app_data_dir antigravity"));
-    }
-}

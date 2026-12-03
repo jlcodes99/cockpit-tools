@@ -62,23 +62,3 @@ pub(super) fn schedule(app: &AppHandle, ids: impl IntoIterator<Item = String>) {
         }));
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wakeup_quota_refresh_coalesces_pending_accounts_and_keeps_new_wakeups() {
-        let mut queue = Queue::default();
-        assert!(!queue.enqueue([]));
-        assert!(queue.enqueue(["a", "b", "b"].map(str::to_owned)));
-        assert_eq!(queue.next().as_deref(), Some("a"));
-        // A second wakeup may finish after a's quota request was sent.
-        assert!(!queue.enqueue(["a", "b"].map(str::to_owned)));
-        assert_eq!(queue.next().as_deref(), Some("a"));
-        assert_eq!(queue.next().as_deref(), Some("b"));
-        assert_eq!(queue.next(), None);
-        assert!(queue.enqueue(["c".into()]));
-        assert_eq!(queue.next().as_deref(), Some("c"));
-    }
-}

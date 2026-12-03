@@ -846,6 +846,21 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       { supports1m: true },
     ),
   },
+  {
+    id: 'morse',
+    name: 'Morse',
+    baseUrls: ['https://inference.trymorse.ai'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://trymorse.ai/inference',
+    apiKeyUrl: 'https://console.trymorse.ai',
+    modelMappings: roleMappedRoutes(
+      'deepseek/deepseek-v4.1-flash',
+      'deepseek/deepseek-v4-pro-0813',
+      'deepseek/deepseek-v4.1-flash',
+      { supports1m: true },
+    ),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {

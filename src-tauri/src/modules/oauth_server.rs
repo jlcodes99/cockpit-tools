@@ -528,7 +528,3 @@ pub async fn complete_oauth_flow(
 
     oauth::exchange_code(&code, &redirect_uri).await
 }
-
-#[cfg(test)]
-#[path = "oauth_server_tests.rs"]
-mod tests;

@@ -1,13 +1,16 @@
+import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
+import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { requestCodexOfficialAuthorizationManagement } from "../utils/codexAccountServiceNavigation";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { CodexResetHistory } from '../components/codex/CodexResetHistory';
+import { CodexResetCreditPicker, CodexResetCreditTarget } from '../components/codex/CodexResetCreditPicker';
 import { createPortal } from "react-dom";
 import { useModalScrollLock } from "../hooks/useModalScrollLock";
 import { useEscCloseTopmost } from "../hooks/useEscClose";
 import { useCodexTagGroupLayout } from "../hooks/useCodexTagGroupLayout";
 import { useModalFocusTrap } from "../hooks/useModalFocusTrap";
 import "./CodexAccountDialogs.css";
-import { Plus, RefreshCw, Upload, Trash2, X, Globe, Power, Copy, Check, Play, RotateCw, CircleAlert, Info, Rows3, LayoutGrid, List, Search, ArrowDownWideNarrow, ArrowUp, ArrowDown, GripVertical, Clock, Tag, Eye, EyeOff, BookOpen, FileText, ExternalLink, FolderOpen, FolderPlus, LogOut, Terminal, ChevronDown } from "lucide-react";
+import { Plus, RefreshCw, Upload, Trash2, X, Globe, Power, Copy, Check, Play, RotateCw, CircleAlert, Info, Rows3, LayoutGrid, List, Search, ArrowDownWideNarrow, ArrowUp, ArrowDown, GripVertical, Tag, Eye, EyeOff, BookOpen, FileText, ExternalLink, FolderOpen, FolderPlus, LogOut, Terminal, ChevronDown, BarChart3 } from "lucide-react";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { TagEditModal } from "../components/TagEditModal";
 import { ExportJsonModal } from "../components/ExportJsonModal";
@@ -38,7 +41,9 @@ import { filterCodexSavedProviders } from "./codexAccountsControllerModel";
 
 
 /** 渲染 CodexAccountsView 的 activeTab === "overview" 业务面板。 */
-export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
+export function CodexAccountsOverviewPanel(
+  props: CodexAccountsViewProps & { onOpenSessionUsage: () => void },
+) {
   const { message: hideEntryError, scrollKey: hideEntryErrorScrollKey, set: setHideEntryError } =
     useModalErrorState();
   const {
@@ -253,11 +258,13 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
     resetCreditConfirmAccount,
     resetCreditConfirmActionLocked,
     resetCreditConfirmAvailableCount,
-    resetCreditConfirmCredits,
+    resetCreditConfirmSnapshot,
+    resetCreditConfirmSelectedId,
+    changeResetCreditConfirmSelection,
+    retryResetCreditConfirmLoad,
     resetCreditConfirmError,
     resetCreditConfirmErrorScrollKey,
     resetCreditConfirmLoading,
-    resetCreditConfirmNextExpiresAt,
     resetCustomSortOrder,
     resolveGroupLabel,
     resolvePresentation,
@@ -383,7 +390,7 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
   useModalFocusTrap(resetCreditDialogRef, Boolean(resetCreditConfirmAccount));
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
   const recycleBinButton = (
-    <button type="button" className="btn btn-secondary" onClick={() => setRecycleBinOpen(true)}>
+    <button type="button" className="btn btn-secondary account-overview-recycle" title={t("common.recycleBin.title")} aria-label={t("common.recycleBin.title")} onClick={() => setRecycleBinOpen(true)}>
       <Trash2 size={14} /><span>{t("common.recycleBin.title")}</span>
     </button>
   );
@@ -414,7 +421,7 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
             </div>
           )}
 
-          <div className="toolbar">
+          <AccountOverviewToolbar>
             <div className="toolbar-left">
               <div className="search-box">
                 <Search size={16} className="search-icon" />
@@ -448,150 +455,152 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
                   <LayoutGrid size={16} />
                 </button>
               </div>
-              <MultiSelectFilterDropdown
-                options={tierFilterOptions}
-                selectedValues={filterTypes}
-                allLabel={t("codex.filters.allPlans", {
-                  count: tierCounts.all,
-                  defaultValue: "全部套餐 ({{count}})",
-                })}
-                filterLabel={t("common.shared.filterLabel", "筛选")}
-                clearLabel={t("accounts.clearFilter", "清空筛选")}
-                emptyLabel={t("common.none", "暂无")}
-                ariaLabel={t("common.shared.filterLabel", "筛选")}
-                onToggleValue={toggleFilterTypeValue}
-                onClear={clearFilterTypes}
-              />
-              <div className="tag-filter" ref={tagFilterRef}>
-                <button
-                  type="button"
-                  className={`tag-filter-btn ${tagFilter.length > 0 ? "active" : ""}`}
-                  onClick={() => setShowTagFilter((prev) => !prev)}
-                  aria-label={t("accounts.filterTags", "标签筛选")}
-                >
-                  <Tag size={14} />
-                  {tagFilter.length > 0
-                    ? `${t("accounts.filterTagsCount", "标签")}(${tagFilter.length})`
-                    : t("accounts.filterTags", "标签筛选")}
-                </button>
-                {showTagFilter && (
-                  <div
-                    ref={page.tagFilterPanelRef}
-                    className={`tag-filter-panel ${page.tagFilterPanelPlacement === "top" ? "open-top" : ""}`}
+              <ResponsiveDisclosure variant="filters" label={(filterTypes.length + tagFilter.length) ? t('common.activeFilters', { count: filterTypes.length + tagFilter.length }) : t('accounts.filterLabel')} showLabel>
+                <MultiSelectFilterDropdown
+                  options={tierFilterOptions}
+                  selectedValues={filterTypes}
+                  allLabel={t("codex.filters.allPlans", {
+                    count: tierCounts.all,
+                    defaultValue: "全部套餐 ({{count}})",
+                  })}
+                  filterLabel={t("common.shared.filterLabel", "筛选")}
+                  clearLabel={t("accounts.clearFilter", "清空筛选")}
+                  emptyLabel={t("common.none", "暂无")}
+                  ariaLabel={t("common.shared.filterLabel", "筛选")}
+                  onToggleValue={toggleFilterTypeValue}
+                  onClear={clearFilterTypes}
+                />
+                <div className="tag-filter" ref={tagFilterRef}>
+                  <button
+                    type="button"
+                    className={`tag-filter-btn ${tagFilter.length > 0 ? "active" : ""}`}
+                    onClick={() => setShowTagFilter((prev) => !prev)}
+                    aria-label={t("accounts.filterTags", "标签筛选")}
                   >
-                    {availableTags.length === 0 ? (
-                      <div className="tag-filter-empty">
-                        {t("accounts.noAvailableTags", "暂无可用标签")}
-                      </div>
-                    ) : (
-                      <div
-                        className="tag-filter-options"
-                        style={page.tagFilterScrollContainerStyle}
-                      >
-                        {availableTags.map((tag) => (
-                          <label
-                            key={tag}
-                            className={`tag-filter-option ${tagFilter.includes(tag) ? "selected" : ""}`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={tagFilter.includes(tag)}
-                              onChange={() => toggleTagFilterValue(tag)}
-                            />
-                            <span className="tag-filter-name">{tag}</span>
+                    <Tag size={14} />
+                    {tagFilter.length > 0
+                      ? `${t("accounts.filterTagsCount", "标签")}(${tagFilter.length})`
+                      : t("accounts.filterTags", "标签筛选")}
+                  </button>
+                  {showTagFilter && (
+                    <div
+                      ref={page.tagFilterPanelRef}
+                      className={`tag-filter-panel ${page.tagFilterPanelPlacement === "top" ? "open-top" : ""}`}
+                    >
+                      {availableTags.length === 0 ? (
+                        <div className="tag-filter-empty">
+                          {t("accounts.noAvailableTags", "暂无可用标签")}
+                        </div>
+                      ) : (
+                        <div
+                          className="tag-filter-options"
+                          style={page.tagFilterScrollContainerStyle}
+                        >
+                          {availableTags.map((tag) => (
+                            <label
+                              key={tag}
+                              className={`tag-filter-option ${tagFilter.includes(tag) ? "selected" : ""}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={tagFilter.includes(tag)}
+                                onChange={() => toggleTagFilterValue(tag)}
+                              />
+                              <span className="tag-filter-name">{tag}</span>
+                              <button
+                                type="button"
+                                className="tag-filter-delete"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  requestDeleteTag(tag);
+                                }}
+                                aria-label={t("accounts.deleteTagAria", {
+                                  tag,
+                                  defaultValue: "删除标签 {{tag}}",
+                                })}
+                              >
+                                <X size={12} />
+                              </button>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      <div className="tag-filter-divider" />
+                      <label className="tag-filter-group-toggle">
+                        <input
+                          type="checkbox"
+                          checked={groupByTag}
+                          onChange={(e) => setGroupByTag(e.target.checked)}
+                        />
+                        <span>{t("accounts.groupByTag", "按标签分组展示")}</span>
+                      </label>
+                      {(availableTags.length > 0 || tagFilter.length > 0) && (
+                        <div className="tag-filter-actions">
+                          {availableTags.length > 0 && (
                             <button
                               type="button"
-                              className="tag-filter-delete"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                requestDeleteTag(tag);
+                              className="tag-filter-action-btn"
+                              disabled={availableTags.every((tag) => tagFilter.includes(tag))}
+                              onClick={() => {
+                                availableTags.forEach((tag) => {
+                                  if (!tagFilter.includes(tag)) toggleTagFilterValue(tag);
+                                });
                               }}
-                              aria-label={t("accounts.deleteTagAria", {
-                                tag,
-                                defaultValue: "删除标签 {{tag}}",
-                              })}
                             >
-                              <X size={12} />
+                              {t("common.selectAll", "全选")}
                             </button>
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                    <div className="tag-filter-divider" />
-                    <label className="tag-filter-group-toggle">
-                      <input
-                        type="checkbox"
-                        checked={groupByTag}
-                        onChange={(e) => setGroupByTag(e.target.checked)}
-                      />
-                      <span>{t("accounts.groupByTag", "按标签分组展示")}</span>
-                    </label>
-                    {(availableTags.length > 0 || tagFilter.length > 0) && (
-                      <div className="tag-filter-actions">
-                        {availableTags.length > 0 && (
-                          <button
-                            type="button"
-                            className="tag-filter-action-btn"
-                            disabled={availableTags.every((tag) => tagFilter.includes(tag))}
-                            onClick={() => {
-                              availableTags.forEach((tag) => {
-                                if (!tagFilter.includes(tag)) toggleTagFilterValue(tag);
-                              });
-                            }}
-                          >
-                            {t("common.selectAll", "全选")}
-                          </button>
-                        )}
-                        {tagFilter.length > 0 && (
-                          <button
-                            type="button"
-                            className="tag-filter-clear"
-                            onClick={clearTagFilter}
-                          >
-                            {t("accounts.clearFilter", "清空筛选")}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <SingleSelectFilterDropdown
-                value={sortBy}
-                options={codexAccountSortOptions}
-                ariaLabel={t("common.shared.sortLabel", "排序")}
-                icon={<ArrowDownWideNarrow size={14} />}
-                onChange={handleSortByChange}
-              />
-              {!isCustomSortActive && (
-                <button
-                  className="sort-direction-btn"
-                  onClick={() =>
-                    setSortDirection((prev) =>
-                      prev === "desc" ? "asc" : "desc",
-                    )
-                  }
-                  title={
-                    sortDirection === "desc"
-                      ? t(
-                          "common.shared.sort.descTooltip",
-                          "当前：降序，点击切换为升序",
-                        )
-                      : t(
-                          "common.shared.sort.ascTooltip",
-                          "当前：升序，点击切换为降序",
-                        )
-                  }
-                  aria-label={t(
-                    "common.shared.sort.toggleDirection",
-                    "切换排序方向",
+                          )}
+                          {tagFilter.length > 0 && (
+                            <button
+                              type="button"
+                              className="tag-filter-clear"
+                              onClick={clearTagFilter}
+                            >
+                              {t("accounts.clearFilter", "清空筛选")}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
-                >
-                  {sortDirection === "desc" ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-                </button>
-              )}
+                </div>
+
+                <SingleSelectFilterDropdown
+                  value={sortBy}
+                  options={codexAccountSortOptions}
+                  ariaLabel={t("common.shared.sortLabel", "排序")}
+                  icon={<ArrowDownWideNarrow size={14} />}
+                  onChange={handleSortByChange}
+                />
+                {!isCustomSortActive && (
+                  <button
+                    className="sort-direction-btn"
+                    onClick={() =>
+                      setSortDirection((prev) =>
+                        prev === "desc" ? "asc" : "desc",
+                      )
+                    }
+                    title={
+                      sortDirection === "desc"
+                        ? t(
+                            "common.shared.sort.descTooltip",
+                            "当前：降序，点击切换为升序",
+                          )
+                        : t(
+                            "common.shared.sort.ascTooltip",
+                            "当前：升序，点击切换为降序",
+                          )
+                    }
+                    aria-label={t(
+                      "common.shared.sort.toggleDirection",
+                      "切换排序方向",
+                    )}
+                  >
+                    {sortDirection === "desc" ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+                  </button>
+                )}
+              </ResponsiveDisclosure>
             </div>
             <div className="toolbar-right">
               <button
@@ -612,45 +621,56 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
                   className={refreshingAll ? "loading-spinner" : ""}
                 />
               </button>
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={togglePrivacyMode}
-                title={
-                  privacyModeEnabled
-                    ? t("privacy.showSensitive", "显示邮箱")
-                    : t("privacy.hideSensitive", "隐藏邮箱")
-                }
-              >
-                {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
-              </button>
-              <button
-                className="btn btn-secondary export-btn icon-only"
-                onClick={() => void handleExport(filteredIds)}
-                disabled={exporting || filteredIds.length === 0}
-                title={
-                  exportSelectionCount > 0
-                    ? `${t("common.shared.export.title", "导出")} (${exportSelectionCount})`
-                    : t("common.shared.export.title", "导出")
-                }
-              >
-                <Upload size={14} />
-              </button>
-              {!activeGroupId && (
+              <ResponsiveDisclosure>
                 <button
-                  className={`btn btn-secondary icon-only ${groupFilter.length > 0 ? "btn-filter-active" : ""}`}
-                  onClick={() => setShowCodexGroupModal(true)}
+                  type="button"
+                  className="btn btn-secondary icon-only"
+                  onClick={props.onOpenSessionUsage}
+                  title={t("codex.sessionUsage.title")}
+                  aria-label={t("codex.sessionUsage.title")}
+                >
+                  <BarChart3 size={14} aria-hidden="true" />
+                </button>
+                <button
+                  className="btn btn-secondary icon-only"
+                  onClick={togglePrivacyMode}
                   title={
-                    groupFilter.length > 0
-                      ? `${t("accounts.groups.manageTitle", "分组管理")} (${groupFilter.length})`
-                      : t("accounts.groups.manageTitle", "分组管理")
+                    privacyModeEnabled
+                      ? t("privacy.showSensitive", "显示邮箱")
+                      : t("privacy.hideSensitive", "隐藏邮箱")
                   }
                 >
-                  <FolderOpen size={14} />
+                  {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
-              )}
-              <QuickSettingsPopover type="codex" />
+                <button
+                  className="btn btn-secondary export-btn icon-only"
+                  onClick={() => void handleExport(filteredIds)}
+                  disabled={exporting || filteredIds.length === 0}
+                  title={
+                    exportSelectionCount > 0
+                      ? `${t("common.shared.export.title", "导出")} (${exportSelectionCount})`
+                      : t("common.shared.export.title", "导出")
+                  }
+                >
+                  <Upload size={14} />
+                </button>
+                {!activeGroupId && (
+                  <button
+                    className={`btn btn-secondary icon-only ${groupFilter.length > 0 ? "btn-filter-active" : ""}`}
+                    onClick={() => setShowCodexGroupModal(true)}
+                    title={
+                      groupFilter.length > 0
+                        ? `${t("accounts.groups.manageTitle", "分组管理")} (${groupFilter.length})`
+                        : t("accounts.groups.manageTitle", "分组管理")
+                    }
+                  >
+                    <FolderOpen size={14} />
+                  </button>
+                )}
+                <QuickSettingsPopover type="codex" />
+              </ResponsiveDisclosure>
             </div>
-          </div>
+          </AccountOverviewToolbar>
 
           {(overviewAccounts.length > 0 || codexGroups.length > 0) && (
             <div className="codex-overview-selection-bar account-selection-toolbar has-middle codex-overview-account-toolbar">
@@ -1914,46 +1934,48 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
                       "要重置你的使用量吗？",
                     )}
                   </h2>
-                  <p>
-                    {t("codex.quota.resetCreditDialogDesc", {
-                      count: resetCreditConfirmAvailableCount ?? 0,
-                      defaultValue:
-                        "重置速率限制后，继续不间断地工作。你还有 {{count}} 次重置可用。",
-                    })}
-                  </p>
+                  {resetCreditConfirmAvailableCount != null && (
+                    <p>{t("codex.quota.resetCreditDialogDesc", { count: resetCreditConfirmAvailableCount })}</p>
+                  )}
                   <div className="codex-reset-credit-confirm-account">
                     <span>{t("common.shared.columns.email", "账号")}</span>
-                    <strong>
+                    <strong title={maskAccountText(resolvePresentation(resetCreditConfirmAccount).displayName)}>
                       {maskAccountText(
                         resolvePresentation(resetCreditConfirmAccount)
                           .displayName,
                       )}
                     </strong>
                   </div>
-                  {resetCreditConfirmNextExpiresAt && (
-                    <div className="codex-reset-credit-confirm-expiry">
-                      <Clock size={14} />
-                      <span>
-                        {t("codex.quota.resetCreditNextExpiry", {
-                          time: formatResetCreditTime(
-                            resetCreditConfirmNextExpiresAt,
-                          ),
-                          defaultValue: "最近到期：{{time}}",
-                        })}
-                      </span>
+                  {resetCreditConfirmLoading ? (
+                    <div className="codex-reset-credit-confirm-empty" role="status">
+                      <RefreshCw size={14} className="loading-spinner" />
+                      <span>{t("common.loading", "加载中...")}</span>
                     </div>
+                  ) : resetCreditConfirmSnapshot ? (
+                    <CodexResetCreditPicker
+                      confirmation={resetCreditConfirmSnapshot}
+                      selectedId={resetCreditConfirmSelectedId}
+                      disabled={isResetCreditConfirmSubmitting || resetCreditConfirmActionLocked}
+                      formatTime={formatResetCreditAbsoluteTime}
+                      onSelect={changeResetCreditConfirmSelection}
+                    />
+                  ) : (
+                    <button type="button" className="btn btn-secondary" onClick={retryResetCreditConfirmLoad}>
+                      {t("common.retry")}
+                    </button>
                   )}
+                  <ModalErrorMessage
+                    message={resetCreditConfirmError}
+                    scrollKey={resetCreditConfirmErrorScrollKey}
+                    position="bottom"
+                  />
                   <CodexResetHistory key={resetCreditConfirmAccount.id} accountId={resetCreditConfirmAccount.id}>
-                    <div className="codex-reset-credit-confirm-details-title">
-                      {t("codex.quota.resetCreditDetailsTitle", "重置次数明细")}
-                    </div>
-                    {resetCreditConfirmLoading ? (
-                      <div className="codex-reset-credit-confirm-empty">
-                        <RefreshCw size={14} className="loading-spinner" />
-                        <span>{t("common.loading", "加载中...")}</span>
+                    {resetCreditConfirmSnapshot?.snapshot && (
+                      <div className="codex-reset-credit-confirm-details-title">
+                        {t("codex.quota.resetCreditDetailsTitle", "重置次数明细")}
                       </div>
-                    ) : resetCreditConfirmCredits.length > 0 ? (
-                      resetCreditConfirmCredits.map((credit, index) => (
+                    )}
+                    {resetCreditConfirmSnapshot?.snapshot?.credits.map((credit, index) => (
                         <div
                           className="codex-reset-credit-confirm-detail"
                           key={
@@ -1978,20 +2000,22 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
                             </strong>
                           </span>
                         </div>
-                      ))
-                    ) : (
+                    ))}
+                    {resetCreditConfirmSnapshot?.snapshot?.credits.length === 0 && (
                       <div className="codex-reset-credit-confirm-empty">
                         {t("codex.quota.resetCreditNoRecords", "暂无重置记录")}
                       </div>
                     )}
                   </CodexResetHistory>
-                  <ModalErrorMessage
-                    message={resetCreditConfirmError}
-                    scrollKey={resetCreditConfirmErrorScrollKey}
-                    position="bottom"
-                  />
                 </div>
                 <div className="modal-footer codex-reset-credit-confirm-footer">
+                  {resetCreditConfirmSnapshot && (
+                    <CodexResetCreditTarget
+                      confirmation={resetCreditConfirmSnapshot}
+                      selectedId={resetCreditConfirmSelectedId}
+                      formatTime={formatResetCreditAbsoluteTime}
+                    />
+                  )}
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -2008,8 +2032,7 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
                       isResetCreditConfirmSubmitting ||
                       resetCreditConfirmLoading ||
                       resetCreditConfirmActionLocked ||
-                      resetCreditConfirmAvailableCount == null ||
-                      resetCreditConfirmAvailableCount <= 0
+                      !resetCreditConfirmSelectedId
                     }
                   >
                     {isResetCreditConfirmSubmitting ? (
@@ -2018,7 +2041,7 @@ export function CodexAccountsOverviewPanel(props: CodexAccountsViewProps) {
                         {t("common.processing", "处理中...")}
                       </>
                     ) : (
-                      t("codex.quota.resetCreditDialogAction", "重置使用次数")
+                      t("codex.quota.resetCreditConfirmUse")
                     )}
                   </button>
                 </div>

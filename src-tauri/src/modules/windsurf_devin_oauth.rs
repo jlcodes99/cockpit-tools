@@ -27,7 +27,7 @@
 use base64::Engine;
 use reqwest::Client;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::time::Duration;
 
 use crate::modules::logger;
@@ -103,11 +103,163 @@ fn proto_get_first_string(data: &[u8], target_field: u32) -> Option<String> {
 // ========== HTTP client ==========
 
 fn build_client() -> Result<Client, String> {
-    Client::builder()
+    crate::utils::http::platform_client_builder("windsurf")?
         .user_agent(UA)
         .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| format!("构建 HTTP client 失败: {}", e))
+}
+
+fn desktop_client() -> Result<Client, String> {
+    crate::utils::http::platform_client_builder("windsurf")
+        .and_then(|builder| {
+            builder
+                .user_agent(UA)
+                .timeout(Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|error| error.to_string())
+        })
+        .map_err(|error| {
+            logger::log_warn(&format!("[Devin Desktop] HTTP client: {error}"));
+            "devin_desktop_request_failed".to_owned()
+        })
+}
+
+async fn desktop_rpc(
+    client: &Client,
+    api_server_url: &str,
+    method: &str,
+    body: Value,
+    session_token: Option<&str>,
+) -> Result<Value, String> {
+    let mut request = client
+        .post(format!(
+            "{api_server_url}/exa.seat_management_pb.SeatManagementService/{method}"
+        ))
+        .header("Connect-Protocol-Version", "1")
+        .json(&body);
+    if let Some(token) = session_token {
+        request = request.header("X-Auth-Token", token);
+    }
+    let response = request.send().await.map_err(|error| {
+        logger::log_warn(&format!("[Devin Desktop] {method}: {error}"));
+        "devin_desktop_request_failed".to_owned()
+    })?;
+    let status = response.status();
+    if !status.is_success() {
+        logger::log_warn(&format!("[Devin Desktop] {method}: HTTP {status}"));
+        return Err(
+            if method == "ExchangeDevinCode" && matches!(status.as_u16(), 400 | 401 | 403) {
+                "devin_desktop_code_rejected".to_owned()
+            } else {
+                "devin_desktop_request_failed".to_owned()
+            },
+        );
+    }
+    response.json::<Value>().await.map_err(|error| {
+        logger::log_warn(&format!("[Devin Desktop] {method} response: {error}"));
+        "devin_desktop_invalid_response".to_owned()
+    })
+}
+
+pub(super) struct DevinDesktopAuthorization {
+    pub session_token: String,
+    pub identity: Value,
+    pub account_id: Option<String>,
+    pub org_id: Option<String>,
+}
+
+async fn exchange_desktop_code_at(
+    client: &Client,
+    api_server_url: &str,
+    code: &str,
+) -> Result<DevinDesktopAuthorization, String> {
+    let code = code.trim();
+    if code.is_empty() {
+        return Err("devin_desktop_code_rejected".to_owned());
+    }
+    let exchange = desktop_rpc(
+        client,
+        api_server_url,
+        "ExchangeDevinCode",
+        json!({ "code": code }),
+        None,
+    )
+    .await?;
+    let session_token = exchange
+        .get("sessionToken")
+        .or_else(|| exchange.get("session_token"))
+        .and_then(Value::as_str)
+        .filter(|token| token.starts_with("devin-session-token$"))
+        .ok_or_else(|| "devin_desktop_invalid_response".to_owned())?;
+    let identity = desktop_rpc(
+        client,
+        api_server_url,
+        "GetCurrentUserName",
+        json!({}),
+        Some(session_token),
+    )
+    .await?;
+    if !identity["name"]
+        .as_str()
+        .is_some_and(|name| !name.trim().is_empty())
+    {
+        return Err("devin_desktop_invalid_response".to_owned());
+    }
+    let response_id = |json_key: &str, proto_key: &str| {
+        exchange
+            .get(json_key)
+            .or_else(|| exchange.get(proto_key))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    Ok(DevinDesktopAuthorization {
+        session_token: session_token.to_owned(),
+        identity,
+        account_id: response_id("accountId", "account_id"),
+        org_id: response_id("primaryOrgId", "primary_org_id"),
+    })
+}
+
+pub(super) async fn exchange_desktop_code(code: &str) -> Result<DevinDesktopAuthorization, String> {
+    exchange_desktop_code_at(
+        &desktop_client()?,
+        super::windsurf_oauth::WINDSURF_DEFAULT_API_SERVER_URL,
+        code,
+    )
+    .await
+}
+
+pub(super) async fn fetch_desktop_session_status(
+    session_token: &str,
+    body: Value,
+) -> Result<Value, String> {
+    let result = async {
+        let status = desktop_rpc(
+            &desktop_client()?,
+            super::windsurf_oauth::WINDSURF_DEFAULT_API_SERVER_URL,
+            "GetUserStatus",
+            body,
+            Some(session_token),
+        )
+        .await?;
+        if !status["userStatus"].is_object() && !status["planInfo"].is_object() {
+            return Err("devin_desktop_invalid_response".to_owned());
+        }
+        Ok(status)
+    }
+    .await;
+    result.map_err(|error| {
+        let language = super::config::get_user_config().language;
+        if error == "devin_desktop_invalid_response" {
+            super::i18n::translate(&language, "windsurf.devinAuth.invalidResponse", &[])
+        } else {
+            super::i18n::translate(&language, "windsurf.devinAuth.requestFailed", &[])
+        }
+    })
 }
 
 // ========== 1. 邮密登录: /_devin-auth/password/login ==========

@@ -1360,13 +1360,6 @@ fn prepare_gateway_request_with_default_service_tier(
     ))
 }
 
-#[cfg(test)]
-fn prepare_gateway_request(
-    request: ParsedRequest,
-) -> Result<(ParsedRequest, GatewayResponseAdapter), String> {
-    prepare_gateway_request_with_default_service_tier(request, None)
-}
-
 fn response_payload_root(value: &Value) -> &Value {
     value
         .get("response")

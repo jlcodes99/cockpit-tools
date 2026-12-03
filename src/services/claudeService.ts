@@ -7,19 +7,11 @@ import type {
   ClaudeDesktopGatewayModelMapping,
   ClaudeDesktopGatewayModelsResult,
   ClaudeDesktopLoginStartResponse,
-  ClaudeOAuthStartResponse,
 } from '../types/claude';
 
 type ClaudeDesktopLoginStartResponseRaw = Partial<ClaudeDesktopLoginStartResponse> & {
   login_id?: string;
   user_data_dir?: string;
-  expires_in?: number;
-  interval_seconds?: number;
-};
-
-type ClaudeOAuthStartResponseRaw = Partial<ClaudeOAuthStartResponse> & {
-  login_id?: string;
-  verification_uri?: string;
   expires_in?: number;
   interval_seconds?: number;
 };
@@ -48,24 +40,6 @@ function normalizeClaudeDesktopLoginStartResponse(
     userDataDir,
     expiresIn: Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 1800,
     intervalSeconds: Number.isFinite(intervalSeconds) && intervalSeconds > 0 ? intervalSeconds : 2,
-  };
-}
-
-function normalizeClaudeOAuthStartResponse(raw: ClaudeOAuthStartResponseRaw): ClaudeOAuthStartResponse {
-  const loginId = raw.loginId ?? raw.login_id ?? '';
-  const verificationUri = raw.verificationUri ?? raw.verification_uri ?? '';
-  const expiresIn = Number(raw.expiresIn ?? raw.expires_in ?? 0);
-  const intervalSeconds = Number(raw.intervalSeconds ?? raw.interval_seconds ?? 0);
-
-  if (!loginId || !verificationUri) {
-    throw new Error('Claude OAuth start 响应缺少关键字段');
-  }
-
-  return {
-    loginId,
-    verificationUri,
-    expiresIn: Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 600,
-    intervalSeconds: Number.isFinite(intervalSeconds) && intervalSeconds > 0 ? intervalSeconds : 1,
   };
 }
 
@@ -226,30 +200,12 @@ export async function claudeDesktopLoginCancel(loginId?: string): Promise<void> 
   return await invoke('claude_desktop_login_cancel', { loginId: loginId ?? null });
 }
 
-export async function claudeOauthLoginStart(): Promise<ClaudeOAuthStartResponse> {
-  const raw = await invoke<ClaudeOAuthStartResponseRaw>('claude_oauth_login_start');
-  return normalizeClaudeOAuthStartResponse(raw);
+export function openClaudeCliLogin(): Promise<void> {
+  return withCliLaunchPath('claude_cli', () => invoke('claude_cli_login_open'));
 }
 
-export async function claudeOauthLoginPrepare(): Promise<ClaudeOAuthStartResponse> {
-  const raw = await invoke<ClaudeOAuthStartResponseRaw>('claude_oauth_login_prepare');
-  return normalizeClaudeOAuthStartResponse(raw);
-}
-
-export async function claudeOauthLoginComplete(
-  loginId: string,
-  callbackOrCode: string,
-  emailHint?: string,
-): Promise<ClaudeAccount> {
-  return await invoke('claude_oauth_login_complete', {
-    loginId,
-    callbackOrCode,
-    emailHint: emailHint?.trim() || null,
-  });
-}
-
-export async function claudeOauthLoginCancel(loginId?: string): Promise<void> {
-  return await invoke('claude_oauth_login_cancel', { loginId: loginId ?? null });
+export function getClaudeCliLoginStatus(): Promise<boolean> {
+  return withCliLaunchPath('claude_cli', () => invoke('claude_cli_login_status'));
 }
 
 export async function exportClaudeAccounts(accountIds: string[]): Promise<string> {

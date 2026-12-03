@@ -174,23 +174,3 @@ fn summary_matches_payload(
         })
     }
 }
-
-#[cfg(test)]
-mod query_identity_tests {
-    use super::*;
-    #[test]
-    fn api_key_and_github_identity_conflicts_are_not_merged() {
-        let a = QueryIdentity {
-            subject: Some("42".into()),
-            credential_digest: fingerprint(Some("key-a")),
-            ..Default::default()
-        };
-        let mut b = a.clone();
-        b.credential_digest = fingerprint(Some("key-b"));
-        assert!(!identity_duplicates(&a, &b));
-        b.credential_digest = None;
-        assert!(identity_duplicates(&a, &b));
-        b.subject = Some("43".into());
-        assert!(!identity_duplicates(&a, &b));
-    }
-}

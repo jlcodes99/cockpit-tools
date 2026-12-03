@@ -328,7 +328,3 @@ pub fn export(ids: &[String], path: &str) -> Result<(), String> {
     let content = crate::modules::import::serialize_accounts_for_export(accounts)?;
     write_secret_string_atomic(&parent.join(filename), &content)
 }
-
-#[cfg(test)]
-#[path = "antigravity_account_recycle_bin_tests.rs"]
-mod tests;

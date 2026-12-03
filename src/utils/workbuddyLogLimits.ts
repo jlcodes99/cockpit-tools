@@ -1,3 +1,4 @@
+import { emit, listen } from '@tauri-apps/api/event';
 import {
   scanWorkbuddyLogLimits,
   type WorkbuddyLogLimitRecord,
@@ -30,6 +31,7 @@ export interface WorkbuddyMergedNotice {
 const CHANGE_EVENT = 'agtools:workbuddy-log-limits';
 const DISMISSED_STORAGE_KEY = 'agtools.workbuddy.log_limit_dismissed.v1';
 const CLIENT_THROTTLE_MS = 30_000;
+const RATE_LIMIT_QUERY_EVENT = 'automation:codebuddy-rate-limits';
 
 let logLimitsByIdentity: Record<string, WorkbuddyLogLimitRecord[]> = {};
 let lastFetchedAt = 0;
@@ -290,4 +292,36 @@ export function subscribeWorkbuddyLogLimits(listener: () => void): () => void {
     window.removeEventListener('storage', onStorage);
     window.removeEventListener(CHANGE_EVENT, listener);
   };
+}
+
+export function codebuddyRateLimitEvidence(accountIds: string[]) {
+  return Object.fromEntries(accountIds.map((accountId) => [accountId,
+    getMergedWorkbuddyNotices(accountId)
+      .filter((notice) => notice.status === 'rate_limited')
+      .map((notice) => ({
+        model: notice.model || null,
+        source: notice.source,
+        resetAtMs: notice.resetAt,
+        recoveredAtMs: notice.recoveredAt,
+        observedAtMs: notice.timestamp,
+      })),
+  ]));
+}
+
+export function listenForCodebuddyRateLimitQueries(): () => void {
+  const subscription = listen<{ accountIds: string[]; replyEvent: string }>(
+    RATE_LIMIT_QUERY_EVENT,
+    async ({ payload }) => {
+      if (!payload || !Array.isArray(payload.accountIds)
+        || !/^automation:codebuddy-rate-limits:[0-9a-f-]{36}$/.test(payload.replyEvent)) return;
+      try {
+        await refreshWorkbuddyLogLimits();
+        await emit(payload.replyEvent, codebuddyRateLimitEvidence(payload.accountIds));
+      } catch (error) {
+        console.warn('[CodeBuddy] Could not reply to the rate limit query:', error);
+      }
+    },
+  );
+  void subscription.catch((error) => console.warn('[CodeBuddy] Could not listen for rate limit queries:', error));
+  return () => { void subscription.then((unsubscribe) => unsubscribe()).catch(() => {}); };
 }

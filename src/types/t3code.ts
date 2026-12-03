@@ -68,6 +68,7 @@ export interface T3CodeBindableAccountView {
   driver: T3CodeDriverKind;
   email: string;
   displayName?: string;
+  region?: string;
   planBadge: string;
   planBadgeKind?: string;
   authMode: string;

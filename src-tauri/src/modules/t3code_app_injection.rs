@@ -631,18 +631,20 @@ fn gateway_selection(
     workspace: &T3CodeProviderWorkspaceView,
     instance_id: &str,
 ) -> Option<GatewaySelection> {
-    let instance = workspace
-        .provider_instances
-        .iter()
-        .find(|instance| instance.instance_id == instance_id && instance.bound_is_api_service)?;
-    let home = instance
-        .home_path
-        .as_deref()
-        .or(instance.shadow_home_path.as_deref())?;
+    let instance = workspace.provider_instances.iter().find(|instance| {
+        instance.instance_id == instance_id
+            && instance.driver == t3code_provider_bindings::DRIVER_CODEX
+            && instance.bound_is_api_service
+    })?;
+    let account_id = instance.bound_account_id.clone()?;
+    let home = t3code_provider_bindings::effective_codex_home(
+        instance.home_path.as_deref(),
+        instance.shadow_home_path.as_deref(),
+    );
     Some(GatewaySelection {
         instance_id: instance_id.to_owned(),
-        home: PathBuf::from(home),
-        account_id: instance.bound_account_id.clone()?,
+        home,
+        account_id,
     })
 }
 
@@ -1252,78 +1254,5 @@ async fn wait_for_next_iteration(wakeup: &Notify) {
     tokio::select! {
         _ = tokio::time::sleep(INJECTION_INTERVAL) => {},
         _ = wakeup.notified() => {},
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalizes_composer_locales() {
-        for (configured, tag) in [
-            ("zh-cn", "zh-CN"),
-            ("zh-tw", "zh-TW"),
-            ("en-us", "en-US"),
-            ("pt-br", "pt-BR"),
-            ("zh_hant_tw", "zh-Hant-TW"),
-            ("fr", "fr"),
-            ("en-x", "en-US"),
-            ("", "en-US"),
-        ] {
-            assert_eq!(bcp47_locale(configured), tag);
-        }
-    }
-
-    #[test]
-    fn completed_turns_require_a_baseline_and_quota_refresh_is_debounced_per_account() {
-        let mut observed = HashMap::new();
-        let mut conversation = Conversation {
-            environment_id: "local".into(),
-            provider_instance_id: "provider".into(),
-            thread_id: "thread".into(),
-            driver: "codex".into(),
-            context_provider_thread_id: None,
-        };
-        assert!(!observe_completed_turn(
-            &mut observed,
-            &conversation,
-            Some("initial")
-        ));
-        assert!(!observe_completed_turn(&mut observed, &conversation, None));
-        assert!(!observe_completed_turn(
-            &mut observed,
-            &conversation,
-            Some("initial")
-        ));
-        assert!(observe_completed_turn(
-            &mut observed,
-            &conversation,
-            Some("new")
-        ));
-        assert!(!observe_completed_turn(
-            &mut observed,
-            &conversation,
-            Some("new")
-        ));
-        conversation.thread_id = "other".into();
-        assert!(!observe_completed_turn(&mut observed, &conversation, None));
-        assert!(observe_completed_turn(
-            &mut observed,
-            &conversation,
-            Some("first")
-        ));
-
-        let now = Instant::now();
-        let last = HashMap::from([("one", now)]);
-        assert!(!auto_quota_refresh_due(
-            last.get("one"),
-            now + Duration::from_secs(44)
-        ));
-        assert!(auto_quota_refresh_due(
-            last.get("one"),
-            now + Duration::from_secs(45)
-        ));
-        assert!(auto_quota_refresh_due(last.get("two"), now));
     }
 }

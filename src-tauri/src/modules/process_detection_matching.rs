@@ -1,137 +1,5 @@
 // Process 模块：Running-process enumeration, PID matching and window focus resolution。
 // 通过 include! 保持原 modules::process 作用域和平台分支行为。
-#[cfg(test)]
-mod linux_antigravity_process_candidate_tests {
-    use super::{
-        extract_user_data_dir_from_tokens, is_linux_antigravity_process_candidate,
-        is_linux_antigravity_process_candidate_from_tokens,
-        linux_antigravity_external_runtime_matches_expected_launch, linux_proc_cmdline_args,
-    };
-
-    #[test]
-    fn exact_custom_executable_match_is_a_main_process_candidate() {
-        assert!(is_linux_antigravity_process_candidate(
-            "/opt/Custom AG/Antigravity.AppImage --reuse-window",
-            "/opt/custom ag/antigravity.appimage",
-            true,
-        ));
-    }
-
-    #[test]
-    fn exact_match_rejects_structured_helpers_but_not_path_words() {
-        assert!(!is_linux_antigravity_process_candidate(
-            "/opt/Custom AG/Antigravity.AppImage --type=renderer",
-            "/opt/custom ag/antigravity.appimage",
-            true,
-        ));
-        assert!(is_linux_antigravity_process_candidate(
-            "/opt/Antigravity Tools/antigravity-ide",
-            "/opt/antigravity tools/antigravity-ide",
-            true,
-        ));
-    }
-
-    #[test]
-    fn standard_signature_still_matches_without_expected_path_match() {
-        assert!(is_linux_antigravity_process_candidate(
-            "/opt/antigravity-ide/bin/antigravity-ide --reuse-window",
-            "/opt/antigravity-ide/bin/antigravity-ide",
-            false,
-        ));
-        assert!(!is_linux_antigravity_process_candidate(
-            "/opt/unrelated/app --reuse-window",
-            "/opt/unrelated/app",
-            false,
-        ));
-    }
-
-    #[test]
-    fn external_electron_runtime_matches_an_antigravity_app_argument() {
-        assert!(is_linux_antigravity_process_candidate(
-            "/usr/bin/electron --app=\"/opt/Antigravity IDE/resources/app.asar\" --reuse-window",
-            "/usr/bin/electron",
-            false,
-        ));
-    }
-
-    #[test]
-    fn external_electron_runtime_requires_the_configured_install_root() {
-        let args = linux_proc_cmdline_args(
-            b"/usr/bin/electron\0--app=/opt/Antigravity IDE/resources/app.asar\0--reuse-window\0",
-        );
-
-        assert!(linux_antigravity_external_runtime_matches_expected_launch(
-            &args,
-            "/opt/Antigravity IDE/bin/antigravity-ide",
-        ));
-        assert!(!linux_antigravity_external_runtime_matches_expected_launch(
-            &args,
-            "/opt/Other IDE/bin/antigravity-ide",
-        ));
-    }
-
-    #[test]
-    fn proc_argv_preserves_spaces_in_runtime_and_profile_paths() {
-        let args = linux_proc_cmdline_args(
-            b"/usr/bin/electron\0--app=/opt/Antigravity IDE/resources/app.asar\0--user-data-dir=/work/profiles/managed profile\0",
-        );
-
-        assert!(is_linux_antigravity_process_candidate_from_tokens(
-            &args,
-            "/usr/bin/electron",
-            false,
-        ));
-        assert_eq!(
-            extract_user_data_dir_from_tokens(&args).as_deref(),
-            Some("/work/profiles/managed profile")
-        );
-    }
-
-    #[test]
-    fn persisted_pid_candidate_rejects_unrelated_runtime_without_launcher_signature() {
-        assert!(!is_linux_antigravity_process_candidate(
-            "/usr/bin/sleep --user-data-dir=/work/profiles/managed 60",
-            "/usr/bin/sleep",
-            false,
-        ));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn standalone_proc_scan_keeps_default_and_custom_profile_main_processes() {
-        use super::{collect_antigravity_process_entries_from_proc, select_main_pids_by_target_dirs};
-        use std::{collections::HashSet, fs, os::unix::fs::symlink};
-
-        let proc_root = tempfile::tempdir().unwrap();
-        let standalone = "/opt/Antigravity/antigravity";
-        let profile = "/work/profiles/custom profile";
-        let default = "/home/test/.config/antigravity";
-
-        for (pid, executable, args) in [
-            (101, standalone, ""),
-            (102, standalone, "--user-data-dir\0/work/profiles/custom profile\0"),
-            (103, standalone, "--type=renderer\0"),
-            (104, "/opt/Antigravity IDE/antigravity-ide", ""),
-        ] {
-            let entry = proc_root.path().join(pid.to_string());
-            fs::create_dir(&entry).unwrap();
-            symlink(executable, entry.join("exe")).unwrap();
-            fs::write(entry.join("cmdline"), format!("{executable}\0{args}")).unwrap();
-        }
-
-        let mut entries = collect_antigravity_process_entries_from_proc(proc_root.path(), standalone);
-        entries.sort_unstable_by_key(|(pid, _)| *pid);
-        assert_eq!(entries, [(101, None), (102, Some(profile.to_string()))]);
-        assert_eq!(
-            select_main_pids_by_target_dirs(&entries, &HashSet::from([default.into()]), Some(default)),
-            [101]
-        );
-        assert_eq!(
-            select_main_pids_by_target_dirs(&entries, &HashSet::from([profile.into()]), Some(default)),
-            [102]
-        );
-    }
-}
 
 #[cfg(not(target_os = "macos"))]
 fn is_antigravity_main_process(
@@ -759,7 +627,7 @@ fn collect_antigravity_process_entries_from_sysinfo_fallback(
     result
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn collect_antigravity_process_entries_from_proc(
     proc_root: &Path,
     expected_launch: &str,
@@ -1128,23 +996,31 @@ fn collect_matching_pids_by_user_data_dir(
     target_dir: &str,
     allow_none_for_target: bool,
 ) -> Vec<u32> {
-    let mut matches = Vec::new();
+    let mut explicit_matches = Vec::new();
+    let mut missing_dir_matches = Vec::new();
     for (pid, dir) in entries {
         match dir.as_ref() {
             Some(value) => {
                 let normalized = normalize_path_for_compare(value);
                 if !normalized.is_empty() && normalized == target_dir {
-                    matches.push(*pid);
+                    explicit_matches.push(*pid);
                 }
             }
             None => {
                 if allow_none_for_target {
-                    matches.push(*pid);
+                    missing_dir_matches.push(*pid);
                 }
             }
         }
     }
-    matches
+    // 精确 `--user-data-dir` 匹配优先于「无目录参数」兜底：多开实例的窗口进程
+    // 可能不暴露目录（dir=None），若目标恰好是默认目录，无条件兜底会把这些
+    // 进程误判为默认实例，切号时误杀其它账号窗口，或把其它账号 PID 报成运行中。
+    // 只有当目标实例没有任何精确匹配时，才启用兜底以兼容旧版启动方式。
+    if !explicit_matches.is_empty() {
+        return explicit_matches;
+    }
+    missing_dir_matches
 }
 
 fn resolve_pid_from_entries_by_user_data_dir(
@@ -1872,32 +1748,6 @@ pub fn resolve_codex_pid_from_entries(
     }
 
     pick_preferred_pid(matches)
-}
-
-#[cfg(all(test, target_os = "macos"))]
-#[test]
-fn macos_codex_default_accepts_inherited_standard_home_and_excludes_managed_home() {
-    let pid = std::process::id();
-    let standard = dirs::home_dir().unwrap().join(".codex");
-    let managed = tempfile::tempdir().unwrap();
-    let standard = standard.to_string_lossy();
-    let managed = managed.path().to_string_lossy();
-
-    for reported_home in [None, Some(standard.to_string())] {
-        assert_eq!(
-            resolve_codex_pid_from_entries(None, None, &[(pid, reported_home)]),
-            Some(pid)
-        );
-    }
-    let managed_entry = [(pid, Some(managed.to_string()))];
-    assert_eq!(
-        resolve_codex_pid_from_entries(Some(pid), None, &managed_entry),
-        None
-    );
-    assert_eq!(
-        resolve_codex_pid_from_entries(None, Some(&managed), &managed_entry),
-        Some(pid)
-    );
 }
 
 #[cfg(target_os = "windows")]

@@ -122,7 +122,3 @@ fn remove(body: &mut Value, names: &[&str]) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "compat_options_tests.rs"]
-mod tests;

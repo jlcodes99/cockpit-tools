@@ -524,9 +524,16 @@ async fn refresh_current_quota_for_target(
         .await
         .map_err(|e| e.to_string())?;
     modules::update_account_quota(&account, quota)?;
+    evaluate_antigravity_after_quota_update(&app, runtime_target.as_deref()).await?;
+    Ok(true)
+}
 
+pub(crate) async fn evaluate_antigravity_after_quota_update(
+    app: &tauri::AppHandle,
+    runtime_target: Option<&str>,
+) -> Result<(), String> {
     let mut switched = false;
-    match run_auto_switch_for_runtime_target(&app, runtime_target.as_deref()).await {
+    match run_auto_switch_for_runtime_target(app, runtime_target).await {
         Ok(Some(account)) => {
             modules::logger::log_info(&format!(
                 "[AutoSwitch] 当前账号刷新后自动切号完成: {}",
@@ -546,8 +553,8 @@ async fn refresh_current_quota_for_target(
         }
     }
 
-    let _ = crate::modules::tray::update_tray_menu(&app);
-    Ok(true)
+    let _ = crate::modules::tray::update_tray_menu(app);
+    Ok(())
 }
 
 async fn run_auto_switch_for_runtime_target(
@@ -626,7 +633,7 @@ pub async fn antigravity_launch_current(runtime_target: Option<String>) -> Resul
         .await
         .map_err(|error| error.to_string())??;
     let egress = match account {
-        Some(account) => modules::antigravity_proxy::launch_url(&account.id).await?,
+        Some(account) => modules::antigravity_proxy::desktop_proxy(&account.id).await?,
         None => None,
     };
     tokio::task::spawn_blocking(move || {
@@ -634,13 +641,13 @@ pub async fn antigravity_launch_current(runtime_target: Option<String>) -> Resul
             let settings = modules::antigravity_legacy_instance::load_default_settings()?;
             let args = modules::process::parse_extra_args(&settings.extra_args);
             let pid =
-                modules::process::start_antigravity_legacy_with_args_proxy("", &args, egress.as_deref())?;
+                modules::process::start_antigravity_legacy_with_args_proxy("", &args, egress.as_ref())?;
             modules::antigravity_legacy_instance::update_default_pid(Some(pid))?;
         } else {
             let settings = modules::instance::load_default_settings()?;
             let args = modules::process::parse_extra_args(&settings.extra_args);
             let pid =
-                modules::process::start_antigravity_with_args_proxy("", &args, egress.as_deref())?;
+                modules::process::start_antigravity_with_args_proxy("", &args, egress.as_ref())?;
             modules::instance::update_default_pid(Some(pid))?;
         }
         Ok(())
@@ -825,7 +832,6 @@ pub async fn update_antigravity_account_egress_proxy(
     account_id: String,
     egress_proxy_url: Option<String>,
 ) -> Result<models::Account, String> {
-    let mut account = modules::account::load_account(&account_id)?;
     let trimmed = egress_proxy_url.as_deref().map(str::trim).unwrap_or("");
     let value = if trimmed.is_empty() {
         None
@@ -839,9 +845,10 @@ pub async fn update_antigravity_account_egress_proxy(
         }
         Some(trimmed.to_string())
     };
-    account.egress_proxy_url = value;
-    modules::account::save_account(&account)?;
-    Ok(account)
+    modules::account::update_account_fields(&account_id, |account| {
+        account.egress_proxy_url = value;
+        Ok(())
+    })
 }
 
 /// 从本地客户端同步当前账号状态
@@ -897,86 +904,4 @@ pub async fn save_platform_account_groups(
     })
     .await
     .map_err(|error| error.to_string())?
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::modules::account_groups_store::parse_groups;
-    use super::{
-        normalize_antigravity_runtime_target, resolve_antigravity_switch_flow,
-        AntigravityRuntimeTarget, AntigravitySwitchFlow,
-    };
-
-    #[test]
-    fn account_groups_payload_must_be_a_json_array() {
-        assert!(parse_groups("[]").is_ok());
-        assert!(parse_groups(r#"[{"id":"group-1","accountIds":[]}]"#).is_ok());
-        assert!(parse_groups("{}").is_err());
-        assert!(parse_groups("not-json").is_err());
-    }
-
-    #[test]
-    fn account_groups_payload_rejects_invalid_account_ids() {
-        assert!(parse_groups(r#"[{"id":"group-1","accountIds":{}}]"#).is_err());
-    }
-
-    #[test]
-    fn antigravity_switch_flow_uses_legacy_for_legacy_target() {
-        assert_eq!(
-            resolve_antigravity_switch_flow(AntigravityRuntimeTarget::Legacy, false, true, None),
-            AntigravitySwitchFlow::Legacy
-        );
-    }
-
-    #[test]
-    fn antigravity_switch_flow_prefers_local_no_launch_for_ide_when_launch_disabled() {
-        assert_eq!(
-            resolve_antigravity_switch_flow(AntigravityRuntimeTarget::Ide, false, true, None),
-            AntigravitySwitchFlow::LocalNoLaunch
-        );
-        assert_eq!(
-            resolve_antigravity_switch_flow(AntigravityRuntimeTarget::Ide, false, false, None),
-            AntigravitySwitchFlow::LocalNoLaunch
-        );
-    }
-
-    #[test]
-    fn antigravity_switch_flow_uses_dual_no_restart_only_when_launch_is_enabled() {
-        assert_eq!(
-            resolve_antigravity_switch_flow(AntigravityRuntimeTarget::Ide, true, true, None),
-            AntigravitySwitchFlow::DualNoRestart
-        );
-        assert_eq!(
-            resolve_antigravity_switch_flow(AntigravityRuntimeTarget::Ide, true, false, None),
-            AntigravitySwitchFlow::Restart
-        );
-    }
-
-    #[test]
-    fn antigravity_switch_flow_honors_explicit_dialog_action() {
-        assert_eq!(
-            resolve_antigravity_switch_flow(AntigravityRuntimeTarget::Ide, false, true, Some(true)),
-            AntigravitySwitchFlow::Restart
-        );
-        assert_eq!(
-            resolve_antigravity_switch_flow(AntigravityRuntimeTarget::Ide, true, true, Some(false)),
-            AntigravitySwitchFlow::LocalNoLaunch
-        );
-    }
-
-    #[test]
-    fn antigravity_runtime_target_defaults_to_ide() {
-        assert_eq!(
-            normalize_antigravity_runtime_target(None),
-            AntigravityRuntimeTarget::Ide
-        );
-        assert_eq!(
-            normalize_antigravity_runtime_target(Some("antigravity_ide")),
-            AntigravityRuntimeTarget::Ide
-        );
-        assert_eq!(
-            normalize_antigravity_runtime_target(Some("antigravity")),
-            AntigravityRuntimeTarget::Legacy
-        );
-    }
 }

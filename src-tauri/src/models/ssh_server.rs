@@ -1,9 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-#[cfg(test)]
-#[path = "ssh_server_tests.rs"]
-mod tests;
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(from = "SshServerStoreWire")]
 pub struct SshServerStore {

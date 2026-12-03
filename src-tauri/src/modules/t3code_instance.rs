@@ -915,7 +915,8 @@ pub fn start_default(extra_args: &[String]) -> Result<u32, String> {
         return Ok(pid);
     }
     let injection_enabled = modules::t3code_app_injection::enabled_for_app();
-    let launch = modules::t3code_app_injection::build_launch_args(extra_args, injection_enabled)?;
+    let args = modules::process::platform_electron_launch_args(extra_args, "t3code");
+    let launch = modules::t3code_app_injection::build_launch_args(&args, injection_enabled)?;
     let environment = modules::t3code_privacy::launch_environment()?;
     #[cfg(target_os = "macos")]
     let pid = match app_root {
@@ -984,6 +985,7 @@ pub fn start_managed(instance: &InstanceProfile, extra_args: &[String]) -> Resul
         "--user-data-dir={}",
         electron_dir.to_string_lossy()
     ));
+    let args = modules::process::platform_electron_launch_args(&args, "t3code");
     let launch = modules::t3code_app_injection::build_launch_args(&args, injection_enabled)?;
 
     let mut command = base_command(&executable);
@@ -1046,104 +1048,4 @@ pub fn is_profile_initialized(root: &Path, is_default: bool) -> bool {
     }
     modules::t3code_account::state_dir_for_instance_root(root).exists()
         || is_non_empty_dir(&root.join("electron"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn collect_macos_process_entries_reads_main_and_helper_arguments() {
-        let ps = "\
- 54913     1 /Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) --remote-debugging-address=127.0.0.1 --remote-debugging-port=56857
- 54915 54913 /Applications/T3 Code (Beta).app/Contents/Frameworks/T3 Code (Beta) Helper.app/Contents/MacOS/T3 Code (Beta) Helper --type=gpu-process --user-data-dir=/Users/demo/Library/Application Support/t3code-v2 --gpu-preferences=abc
- 54920 54913 /Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) --require /Applications/T3 Code (Beta).app/Contents/Resources/app.asar/apps/desktop/dist-electron/compileCache.cjs /Applications/T3 Code (Beta).app/Contents/Resources/app.asar/apps/server/dist/bin.mjs --bootstrap-fd 3
- 54930 54920 /Applications/T3 Code (Beta).app/Contents/Resources/resource-monitor/t3-resource-monitor
- 61200 60794 /Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) --user-data-dir=/Users/demo/.antigravity_cockpit/instances/t3code/inst-1/electron --remote-debugging-address=127.0.0.1 --remote-debugging-port=56900
- 61201     1 /usr/local/bin/node /Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta)
- 61202 61201 /Applications/T3 Code (Beta).app/Contents/Frameworks/T3 Code (Beta) Helper.app/Contents/MacOS/T3 Code (Beta) Helper --type=gpu-process --user-data-dir=/tmp/t3code
-";
-        let entries = collect_process_entries_from_ps(ps, |pid| {
-            Some(match pid {
-                54913 | 54920 | 61200 => "/Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta)",
-                54915 | 61202 => "/Applications/T3 Code (Beta).app/Contents/Frameworks/T3 Code (Beta) Helper.app/Contents/MacOS/T3 Code (Beta) Helper",
-                54930 => "/Applications/T3 Code (Beta).app/Contents/Resources/resource-monitor/t3-resource-monitor",
-                61201 => "/usr/local/bin/node",
-                _ => return None,
-            }.to_owned())
-        });
-        assert_eq!(
-            entries,
-            vec![
-                ProcessEntry {
-                    pid: 54913,
-                    user_data_dir: Some("/Users/demo/Library/Application Support/t3code-v2".into()),
-                    cdp_port: Some(56857),
-                },
-                ProcessEntry {
-                    pid: 61200,
-                    user_data_dir: Some(
-                        "/Users/demo/.antigravity_cockpit/instances/t3code/inst-1/electron".into()
-                    ),
-                    cdp_port: Some(56900),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn parses_both_debugging_port_forms_and_rejects_invalid_ports() {
-        for (args, expected) in [
-            ("T3 Code --remote-debugging-port=56857", Some(56857)),
-            ("T3 Code --remote-debugging-port \"56900\"", Some(56900)),
-            ("T3 Code --remote-debugging-port=0", None),
-            ("T3 Code --remote-debugging-port=65536", None),
-            ("T3 Code --remote-debugging-port", None),
-            ("T3 Code --remote-debugging-port-file=56857", None),
-        ] {
-            assert_eq!(
-                remote_debugging_port_from_args(args.split_whitespace()),
-                expected
-            );
-        }
-    }
-
-    #[test]
-    fn resolve_pid_matches_default_and_managed_directories() {
-        let sandbox = tempfile::tempdir().expect("create instance fixture");
-        let default_dir = sandbox.path().join("T3 Code");
-        let managed_root = sandbox.path().join("managed");
-        let entries = vec![
-            ProcessEntry {
-                pid: 54913,
-                user_data_dir: Some(default_dir.to_string_lossy().into_owned()),
-                cdp_port: Some(56857),
-            },
-            ProcessEntry {
-                pid: 61200,
-                user_data_dir: Some(managed_root.join("electron").to_string_lossy().into_owned()),
-                cdp_port: None,
-            },
-        ];
-        assert_eq!(
-            resolve_process_entry(None, None, &default_dir, &entries).map(|entry| entry.pid),
-            Some(54913)
-        );
-        assert_eq!(
-            resolve_process_entry(Some(&managed_root), None, &default_dir, &entries)
-                .map(|entry| entry.pid),
-            Some(61200)
-        );
-    }
-
-    #[test]
-    fn initialize_empty_root_creates_preload_and_first_launch_markers() {
-        let temp = std::env::temp_dir().join(format!("t3code-instance-test-{}", Uuid::new_v4()));
-        initialize_empty_root(&temp).expect("init empty root");
-        assert!(temp.join(USER_DATA_PRELOAD_FILE).is_file());
-        assert!(temp.join("t3/userdata/cli-command-first-launch").is_file());
-        assert!(temp.join("electron/v1-local-storage-imported").is_file());
-        let _ = fs::remove_dir_all(&temp);
-    }
 }

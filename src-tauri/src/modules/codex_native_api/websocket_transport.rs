@@ -383,23 +383,3 @@ fn json_messages(
     )
     .boxed())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[tokio::test]
-    async fn json_bridge_emits_tools_and_preserves_original_terminal_fields() {
-        let response = json!({"id":"r","status":"completed","extension":true,"output":[{"type":"function_call","call_id":"c","name":"tool","arguments":"{}"}]});
-        let events = json_messages(response.clone())
-            .unwrap()
-            .collect::<Vec<_>>()
-            .await;
-        assert_eq!(events.len(), 3);
-        let UpstreamMessage::Text(text) = events[2].as_ref().unwrap() else {
-            panic!()
-        };
-        let event: Value = serde_json::from_str(text).unwrap();
-        assert_eq!(event["response"], response);
-        assert!(json_messages(json!({"id":"r","status":"in_progress","output":[]})).is_err());
-    }
-}

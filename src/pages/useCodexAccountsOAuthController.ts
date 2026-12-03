@@ -24,7 +24,7 @@ import { type ApiKeyFunPrefillPayload } from "../utils/apiKeyFunPrefill";
 import { resolveCodexProviderCapabilityProfile } from "../utils/codexProviderGateway";
 import { contextWindowDraftsFromRecord } from "../utils/codexModelContextWindows";
 import { resolveCodexModelProviderForApiKey } from "../utils/codexModelProviderKeyConfig";
-import { findCodexModelProviderById, findCodexModelProviderByBaseUrl, listCodexModelProviders, mergeCodexModelProviderApiKeysFromAccounts, type CodexModelProvider } from "../services/codexModelProviderService";
+import { findCodexModelProviderById, findCodexModelProviderByBaseUrl, findCodexModelProviderForAccount, listCodexModelProviders, mergeCodexModelProviderApiKeysFromAccounts, type CodexModelProvider } from "../services/codexModelProviderService";
 import { readCodexApiKeyUsageCache, type CodexApiKeyUsageState } from "../services/codexApiKeyUsageRefreshService";
 import { parseMfaCredentialInput } from "../utils/mfaVault";
 import { upsertSavedMfaRecord } from "../services/mfaRecoveryService";
@@ -648,18 +648,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     const resolveManagedProviderIdForAccount = useCallback(
       (account: CodexAccount | null | undefined): string | null => {
         if (!account || !isCodexApiKeyAccount(account)) return null;
-        return (
-          (
-            findCodexModelProviderById(
-              managedProviders,
-              account.api_provider_id,
-            ) ??
-            findCodexModelProviderByBaseUrl(
-              managedProviders,
-              account.api_base_url ?? "",
-            )
-          )?.id ?? null
-        );
+        return findCodexModelProviderForAccount(managedProviders, account)?.id ?? null;
       },
       [managedProviders],
     );

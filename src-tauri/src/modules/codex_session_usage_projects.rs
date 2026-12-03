@@ -1,7 +1,6 @@
 const PROJECT_BACKFILL_CURSOR: &str = "usage_project_v1_cursor";
 const PROJECT_BACKFILL_END: &str = "usage_project_v1_high_water";
 const PROJECT_BACKFILL_COMPLETE: &str = "usage_project_v1_complete";
-#[cfg(not(test))]
 const USAGE_PROJECTS_UPDATED: &str = "codex-session-usage-projects-updated";
 
 fn ensure_usage_projects(conn: &Connection) -> Result<(), String> {
@@ -91,7 +90,6 @@ fn usage_projects_complete(conn: &Connection) -> bool {
     get_meta_i64(conn, PROJECT_BACKFILL_COMPLETE) == Some(1)
 }
 
-#[cfg(not(test))]
 fn schedule_usage_projects(path: PathBuf) {
     crate::modules::background_maintenance::schedule(
         format!("session-usage-projects:{}", path.display()),

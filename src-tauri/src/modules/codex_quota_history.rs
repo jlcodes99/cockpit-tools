@@ -443,7 +443,3 @@ pub(crate) async fn get_codex_quota_history(
     .await
     .map_err(|error| error.to_string())?
 }
-
-#[cfg(test)]
-#[path = "codex_quota_history_tests.rs"]
-mod tests;

@@ -123,7 +123,3 @@ async fn native_capability_fallback_decision(
         unsupported,
     })
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_native_capability_tests.rs"]
-mod native_capability_tests;

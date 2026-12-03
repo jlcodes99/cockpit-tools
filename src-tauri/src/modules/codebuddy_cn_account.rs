@@ -666,44 +666,46 @@ pub fn upsert_account(payload: CodebuddyOAuthCompletePayload) -> Result<Codebudd
 }
 
 async fn refresh_account_token_once(account_id: &str) -> Result<CodebuddyAccount, String> {
-    let started_at = Instant::now();
-    let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-    logger::log_info(&format!(
-        "[CodeBuddy Refresh] 开始刷新账号: id={}, email={}",
-        account.id, account.email
-    ));
+    crate::modules::platform_account_proxy::with_route("codebuddy_cn", account_id, async {
+        let started_at = Instant::now();
+        let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
+        logger::log_info(&format!(
+            "[CodeBuddy Refresh] 开始刷新账号: id={}, email={}",
+            account.id, account.email
+        ));
 
-    let (payload, quota_refresh_error) =
-        codebuddy_cn_oauth::refresh_payload_for_account(&account).await?;
-    let usage_refreshed = quota_refresh_error.is_none()
-        && (payload.quota_raw.is_some() || payload.usage_raw.is_some());
-    let tags = account.tags.clone();
-    let created_at = account.created_at;
-    apply_payload(&mut account, payload);
-    if let Some(err) = quota_refresh_error {
-        account.quota_query_last_error = Some(err);
-        account.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
-    } else {
-        account.quota_query_last_error = None;
-        account.quota_query_last_error_at = None;
-    }
-    account.tags = tags;
-    account.created_at = created_at;
-    let refreshed_at = now_ts();
-    if usage_refreshed {
-        account.usage_updated_at = Some(refreshed_at);
-    }
-    account.last_used = refreshed_at;
+        let (payload, quota_refresh_error) =
+            codebuddy_cn_oauth::refresh_payload_for_account(&account).await?;
+        let usage_refreshed = quota_refresh_error.is_none()
+            && (payload.quota_raw.is_some() || payload.usage_raw.is_some());
+        let tags = account.tags.clone();
+        let created_at = account.created_at;
+        apply_payload(&mut account, payload);
+        if let Some(err) = quota_refresh_error {
+            account.quota_query_last_error = Some(err);
+            account.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
+        } else {
+            account.quota_query_last_error = None;
+            account.quota_query_last_error_at = None;
+        }
+        account.tags = tags;
+        account.created_at = created_at;
+        let refreshed_at = now_ts();
+        if usage_refreshed {
+            account.usage_updated_at = Some(refreshed_at);
+        }
+        account.last_used = refreshed_at;
 
-    let updated = account.clone();
-    upsert_account_record(account)?;
-    logger::log_info(&format!(
-        "[CodeBuddy Refresh] 刷新完成: id={}, email={}, elapsed={}ms",
-        updated.id,
-        updated.email,
-        started_at.elapsed().as_millis()
-    ));
-    Ok(updated)
+        let updated = account.clone();
+        upsert_account_record(account)?;
+        logger::log_info(&format!(
+            "[CodeBuddy Refresh] 刷新完成: id={}, email={}, elapsed={}ms",
+            updated.id,
+            updated.email,
+            started_at.elapsed().as_millis()
+        ));
+        Ok(updated)
+    }).await
 }
 
 pub async fn refresh_account_token(account_id: &str) -> Result<CodebuddyAccount, String> {

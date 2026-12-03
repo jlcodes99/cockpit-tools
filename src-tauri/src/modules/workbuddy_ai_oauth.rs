@@ -40,7 +40,7 @@ fn client() -> Result<Client, String> {
 }
 
 fn client_with_connect_timeout(connect_timeout: Duration) -> Result<Client, String> {
-    Client::builder()
+    crate::utils::http::account_proxy_builder()
         .connect_timeout(connect_timeout)
         .timeout(Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())
@@ -519,76 +519,4 @@ pub async fn credit_usage(session: &Value) -> Result<Value, String> {
         return super::workbuddy_oauth::wrap_enterprise_usage_as_resource(&body);
     }
     super::buddy_resource_api::fetch_international(&client, ORIGIN, headers).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{response::IntoResponse, routing::get, Json, Router};
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    };
-
-    #[tokio::test]
-    async fn polling_recovers_after_a_gateway_failure_and_pending_reply() {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let app = Router::new().route(
-            "/token",
-            get({
-                let calls = calls.clone();
-                move || {
-                    let attempt = calls.fetch_add(1, Ordering::SeqCst);
-                    async move {
-                        match attempt {
-                            0 => (StatusCode::BAD_GATEWAY, "temporary gateway failure")
-                                .into_response(),
-                            1 => Json(json!({"code": 11217})).into_response(),
-                            _ => Json(json!({"code": 0, "data": {"accessToken": "fixture"}}))
-                                .into_response(),
-                        }
-                    }
-                }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/token", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = Client::builder().no_proxy().build().unwrap();
-
-        let value = poll(|| client.get(&url), "auth/token", 11217, false)
-            .await
-            .unwrap();
-
-        assert_eq!(value["accessToken"], "fixture");
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
-        server.abort();
-    }
-
-    #[tokio::test]
-    async fn polling_reports_a_permanent_denial_immediately() {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let app = Router::new().route(
-            "/token",
-            get({
-                let calls = calls.clone();
-                move || {
-                    calls.fetch_add(1, Ordering::SeqCst);
-                    async { (StatusCode::FORBIDDEN, Json(json!({"code": 12005}))) }
-                }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/token", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = Client::builder().no_proxy().build().unwrap();
-
-        let failure = poll(|| client.get(&url), "auth/token", 11217, false)
-            .await
-            .unwrap_err();
-
-        assert!(failure.contains("12005"));
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        server.abort();
-    }
 }

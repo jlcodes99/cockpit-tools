@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
-import { SingleSelectDropdown } from './SingleSelectDropdown';
+import { SingleSelectDropdown, type SingleSelectOption } from './SingleSelectDropdown';
 import { QUOTA_PLOT, quotaHistoryDateRange, quotaHistoryTicks, type QuotaHistoryPreset } from './codex/codexQuotaHistoryChart';
 import './PlatformQuotaHistory.css';
 
@@ -25,7 +25,7 @@ interface History {
 
 interface Props {
   platform: 'antigravity' | 'cursor';
-  accounts: { value: string; label: string; createdAt: number }[];
+  accounts: (SingleSelectOption & { createdAt: number })[];
 }
 
 function QuotaTrend({ points, period, label, lang }: {
@@ -94,6 +94,11 @@ function PlatformQuotaHistoryDialog({ platform, accounts, onClose }: Props & { o
   const title = t('codex.quotaHistory.title');
   const points = history?.points ?? [];
   const visible = points.slice(-shown).reverse();
+  const rangeLabel = period === 'today' ? date.format(from) : `${date.format(from)} – ${date.format(to - 1)}`;
+  const metricOptions = history?.series.map(({ key, label }) => ({
+    value: key,
+    label: platform === 'cursor' ? cursorLabels[key] ?? label : label,
+  })) ?? [];
 
   useEscCloseTopmost(true, onClose, dialogRef);
   useModalFocusTrap(dialogRef, true);
@@ -110,39 +115,48 @@ function PlatformQuotaHistoryDialog({ platform, accounts, onClose }: Props & { o
   }, [accountId, metric, platform, from, to, query]);
 
   return createPortal(
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay">
       <div ref={dialogRef} className="modal-content platform-quota-history" role="dialog" aria-modal="true"
-        aria-labelledby={titleId} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
+        aria-labelledby={titleId} tabIndex={-1}>
         <div className="modal-header">
           <h2 id={titleId}>{title}</h2>
           <button type="button" className="modal-close" onClick={onClose} aria-label={t('common.close')}><X size={20} /></button>
         </div>
         <div className="modal-body">
           <div className="platform-quota-history__filters">
-            <SingleSelectDropdown options={accounts} value={accountId ?? ''} ariaLabel={t('codex.quotaHistory.account')}
+            <SingleSelectDropdown variant="compact" className="platform-quota-history__account"
+              options={accounts} value={accountId ?? ''} ariaLabel={t('codex.quotaHistory.account')}
               onChange={(value) => { setAccountChoice(value); setMetric(null); }} />
-            <SingleSelectDropdown options={[
-              { value: 'today', label: t('codex.apiService.statsRange.today') },
-              { value: 'thisWeek', label: t('codex.apiService.statsRange.thisWeek') },
-              { value: 'thisMonth', label: t('codex.apiService.statsRange.thisMonth') },
-            ]} value={period} ariaLabel={t('codex.sessionUsage.range.label')}
-              onChange={(value) => { setPeriod(value as QuotaHistoryPreset); setOffset(0); }} />
-            <button type="button" className="btn btn-secondary icon-only" onClick={() => setOffset(offset - 1)}
-              aria-label={t('pagination.prev')}><ChevronLeft size={15} /></button>
-            <span>{date.format(from)}{period === 'today' ? '' : ` – ${date.format(to - 1)}`}</span>
-            <button type="button" className="btn btn-secondary icon-only" onClick={() => setOffset(offset + 1)}
-              aria-label={t('pagination.next')} disabled={offset === 0}><ChevronRight size={15} /></button>
-            <button type="button" className="btn btn-secondary icon-only" onClick={() => setRefresh(refresh + 1)}
-              aria-label={t('common.refresh')}><RefreshCw size={15} /></button>
+            <div className="platform-quota-history__periods" role="group" aria-label={t('codex.sessionUsage.range.label')}>
+              {([
+                { value: 'today', label: t('codex.apiService.statsRange.today') },
+                { value: 'thisWeek', label: t('codex.apiService.statsRange.thisWeek') },
+                { value: 'thisMonth', label: t('codex.apiService.statsRange.thisMonth') },
+              ] as const).map(({ value, label }) => (
+                <button key={value} type="button" className="platform-quota-history__period"
+                  aria-pressed={period === value} onClick={() => { setPeriod(value); setOffset(0); }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <SingleSelectDropdown variant="compact" className="platform-quota-history__metric"
+              value={history?.selected ?? ''} options={metricOptions} ariaLabel={t('common.codexUsage.model')}
+              placeholder={t('common.codexUsage.model')} disabled={metricOptions.length === 0} onChange={setMetric} />
+            <div className="platform-quota-history__date-nav">
+              <button type="button" className="btn btn-secondary icon-only" onClick={() => setOffset(offset - 1)}
+                aria-label={t('pagination.prev')}><ChevronLeft size={15} /></button>
+              <span title={rangeLabel}>{rangeLabel}</span>
+              <button type="button" className="btn btn-secondary icon-only" onClick={() => setOffset(offset + 1)}
+                aria-label={t('pagination.next')} disabled={offset === 0}><ChevronRight size={15} /></button>
+              <button type="button" className="btn btn-secondary icon-only" onClick={() => setRefresh(refresh + 1)}
+                aria-label={t('common.refresh')}><RefreshCw size={15} /></button>
+            </div>
           </div>
           {current && !history ? <p role="alert">{t('codex.quotaHistory.readFailed')}</p> : !accountId ? (
             <p role="status">{t('common.shared.empty.title')}</p>
           ) : !history ? <p role="status">{t('common.loading')}</p> : points.length === 0 ? (
             <p role="status">{t('codex.quotaHistory.empty')}</p>
           ) : <>
-            <SingleSelectDropdown value={history.selected ?? ''} ariaLabel={t('common.codexUsage.model')}
-              options={history.series.map(({ key, label }) => ({ value: key, label: platform === 'cursor' ? cursorLabels[key] ?? label : label }))}
-              onChange={setMetric} />
             <QuotaTrend points={points} period={period} label={t('codex.quotaHistory.chart')} lang={lang} />
             <div className="platform-quota-history__table">
               <table className="account-table">

@@ -298,7 +298,3 @@ fn reindex(frame: &mut CompatFrame, index: u64) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "compat_native_chat_tests.rs"]
-mod tests;

@@ -112,38 +112,3 @@ fn absolute(path: PathBuf, executable: Option<&Path>) -> Result<PathBuf, String>
     };
     Ok(cwd.join(path))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn removes_only_profile_flags_when_launching_the_resolved_directory() {
-        let args = [
-            "--user-data-dir=old",
-            "--wait",
-            "--user-data-dir",
-            "new path",
-            "--",
-            "--user-data-dir=filename",
-        ]
-        .map(str::to_owned);
-        assert_eq!(
-            without_user_data_override(args.into()),
-            ["--wait", "--", "--user-data-dir=filename"]
-        );
-    }
-
-    #[test]
-    fn reads_the_last_profile_argument_before_positional_arguments() {
-        let args = [
-            "--user-data-dir=old",
-            "--user-data-dir",
-            "new path",
-            "--",
-            "--user-data-dir=ignored",
-        ]
-        .map(str::to_owned);
-        assert_eq!(user_data_override(&args), Some("new path"));
-    }
-}

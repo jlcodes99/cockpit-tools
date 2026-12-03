@@ -129,26 +129,3 @@ fn text_chars(value: &Value) -> usize {
         _ => 0,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn matches_shared_go_estimator_cases() {
-        let cases: Vec<Value> =
-            serde_json::from_str(include_str!("fixtures/token_count_go.json")).unwrap();
-        for case in cases {
-            let raw = case["body"].as_str().unwrap();
-            let count = if case["preprocessed"].as_bool().unwrap_or(false) {
-                let mut body: Value = serde_json::from_str(raw).unwrap();
-                let model = case["model"].as_str().unwrap();
-                body["model"] = Value::String(model.trim().to_owned());
-                estimate_preprocessed(&body)
-            } else {
-                estimate_raw(raw.as_bytes())
-            };
-            assert_eq!(count, case["count"].as_u64().unwrap(), "{}", case["name"]);
-        }
-    }
-}

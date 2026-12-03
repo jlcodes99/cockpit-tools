@@ -103,6 +103,101 @@ fn persist_network_config(
     Ok(needs_restart)
 }
 
+#[derive(serde::Serialize)]
+pub struct GlobalProxyConfig {
+    enabled: bool,
+    url: String,
+    no_proxy: String,
+    platforms: Option<Vec<String>>,
+}
+
+#[tauri::command]
+pub fn get_global_proxy_config() -> GlobalProxyConfig {
+    let settings = config::get_user_config();
+    GlobalProxyConfig {
+        enabled: settings.global_proxy_enabled,
+        url: settings.global_proxy_url,
+        no_proxy: settings.global_proxy_no_proxy,
+        platforms: settings.global_proxy_platforms,
+    }
+}
+
+#[tauri::command]
+pub async fn save_global_proxy_config(
+    enabled: bool,
+    url: String,
+    no_proxy: String,
+    platforms: Option<Vec<String>>,
+) -> Result<(), String> {
+    let url = url.trim().to_owned();
+    if enabled {
+        if url.is_empty() {
+            return Err("PROXY_INVALID_URL".to_owned());
+        }
+        reqwest::Proxy::all(&url).map_err(|_| "PROXY_INVALID_URL".to_string())?;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        config::patch_user_config(move |current| {
+            current.global_proxy_enabled = enabled;
+            current.global_proxy_url = url;
+            current.global_proxy_no_proxy = no_proxy.trim().to_owned();
+            current.global_proxy_platforms = platforms;
+            Ok(())
+        })?;
+        Ok::<_, String>(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn get_platform_proxy_config(platform: &str) -> Result<config::PlatformProxyConfig, String> {
+    if !config::PLATFORM_PROXY_IDS.contains(&platform) {
+        return Err("PROXY_UNSUPPORTED_PLATFORM".into());
+    }
+    Ok(config::get_user_config()
+        .platform_proxies
+        .remove(platform)
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn get_platform_proxy_overrides() -> Vec<String> {
+    let settings = config::get_user_config();
+    config::PLATFORM_PROXY_IDS
+        .into_iter()
+        .filter(|platform| settings.platform_proxy_override(platform).is_some())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[tauri::command]
+pub async fn save_platform_proxy_config(
+    platform: String,
+    mut proxy: config::PlatformProxyConfig,
+) -> Result<config::PlatformProxyConfig, String> {
+    if !config::PLATFORM_PROXY_IDS.contains(&platform.as_str()) {
+        return Err("PROXY_UNSUPPORTED_PLATFORM".into());
+    }
+    proxy.url = proxy.url.trim().to_owned();
+    proxy.no_proxy = proxy.no_proxy.trim().to_owned();
+    if proxy.enabled {
+        if proxy.url.is_empty() {
+            return Err("PROXY_INVALID_URL".into());
+        }
+        reqwest::Proxy::all(&proxy.url).map_err(|_| "PROXY_INVALID_URL".to_owned())?;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        config::patch_user_config(|current| {
+            current.platform_proxies.insert(platform, proxy.clone());
+            Ok(())
+        })?;
+        Ok(proxy)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// 获取系统可用的终端列表
 #[tauri::command]
 pub async fn get_available_terminals() -> Result<Vec<String>, String> {
@@ -304,6 +399,7 @@ pub fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String
         codex_app_native_predictions_enabled: user_config.codex_app_native_predictions_enabled,
         codex_oauth_app_version: user_config.codex_oauth_app_version,
         codex_wsl_config_dir: user_config.codex_wsl_config_dir,
+        gemini_desktop_auto_refresh_minutes: user_config.gemini_desktop_auto_refresh_minutes,
         zed_auto_refresh_minutes: user_config.zed_auto_refresh_minutes,
         ghcp_auto_refresh_minutes: user_config.ghcp_auto_refresh_minutes,
         windsurf_auto_refresh_minutes: user_config.windsurf_auto_refresh_minutes,

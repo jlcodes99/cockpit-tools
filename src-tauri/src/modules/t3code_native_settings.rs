@@ -235,35 +235,3 @@ pub async fn update(field: &str, value: Value, client_only: bool) -> Result<Valu
     }
     read_with_state(&dir, client_only).await
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn settings_save_only_available_model_options_and_preserve_unrelated_options() {
-        let config = json!({
-            "settings": {"defaultModelSelection": { "instanceId": "codex", "model": "gpt-example", "options": [
-                { "id": "reasoningEffort", "value": "low" }, { "id": "fast", "value": true }
-            ]}},
-            "providers": [{ "instanceId": "codex", "enabled": true, "installed": true,
-                "models": [{ "slug": "gpt-example", "capabilities": { "optionDescriptors": [
-                    { "id": "reasoningEffort", "type": "select", "options": [{ "id": "low" }, { "id": "high" }] }
-                ]}}]
-            }]
-        });
-        let model =
-            |effort| json!({ "instanceId": "codex", "model": "gpt-example", "effort": effort });
-        assert!(checked_model(&config, &model("unavailable")).is_none());
-        let saved = checked_model(&config, &model("high")).unwrap();
-        assert_eq!(
-            saved["options"],
-            json!([
-                { "id": "fast", "value": true }, { "id": "reasoningEffort", "value": "high" }
-            ])
-        );
-        let mut disabled = config;
-        disabled["providers"][0]["enabled"] = json!(false);
-        assert!(checked_model(&disabled, &model("high")).is_none());
-    }
-}

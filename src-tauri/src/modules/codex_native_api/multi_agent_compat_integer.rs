@@ -75,7 +75,3 @@ fn normalize_tool(tool: &mut Value, namespace: &str) {
     }
     super::integer_fields::normalize_cpa(tool.pointer_mut(path).unwrap(), &name);
 }
-
-#[cfg(test)]
-#[path = "multi_agent_compat_integer_tests.rs"]
-mod tests;

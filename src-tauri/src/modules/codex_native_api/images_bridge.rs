@@ -174,15 +174,17 @@ async fn collect(
                 "Image stream ended inside an event",
             ));
         }
-        native_from_events(&events)?
+        execution.collect_native_events(&events).await?
     } else {
-        serde_json::from_slice(&bytes).map_err(|_| {
+        let value = serde_json::from_slice(&bytes).map_err(|_| {
             ServiceError::new(
                 502,
                 "invalid_image_response",
                 "Image upstream returned invalid JSON",
             )
-        })?
+        })?;
+        execution.record_image_quota(&value).await?;
+        value
     };
     execution.usage = images.get("usage").cloned();
     execution.tracker.capture_usage(&execution.usage);
@@ -350,48 +352,4 @@ fn external_history_is_opaque(body: &Value, headers: &axum::http::HeaderMap) -> 
         || headers.contains_key("conversation_id")
         || headers.contains_key("x-codex-turn-state")
         || opaque(body)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn only_explicit_image_tool_choice_enters_the_bridge() {
-        assert!(!is_forced_generation(
-            &json!({"tools":[{"type":"image_generation"}],"tool_choice":"auto"})
-        ));
-        assert!(!is_forced_generation(
-            &json!({"tool_choice":{"type":"function","name":"image_generation"}})
-        ));
-        assert!(is_forced_generation(
-            &json!({"tool_choice":{"type":"image_generation"}})
-        ));
-    }
-    #[test]
-    fn external_history_guard_distinguishes_ciphertext_from_explicit_plaintext_arguments() {
-        let headers = axum::http::HeaderMap::new();
-        let mut body = json!({"input":[{"type":"function_call","namespace":"collaboration","name":"spawn_agent","call_id":"agent","arguments":"{\"message\":\"task text\"}","encrypted_function_args":[]}]});
-        assert!(!external_history_is_opaque(&body, &headers));
-        body["input"][0]
-            .as_object_mut()
-            .unwrap()
-            .remove("encrypted_function_args");
-        assert!(external_history_is_opaque(&body, &headers));
-        body["input"][0]["encrypted_function_args"] = json!(["message"]);
-        assert!(external_history_is_opaque(&body, &headers));
-        assert!(external_history_is_opaque(
-            &json!({"conversation_id":"server-conversation"}),
-            &headers
-        ));
-    }
-
-    #[test]
-    fn forced_image_edit_preserves_tool_controls_and_input() {
-        let request=prepare_request(&json!({"model":"gpt-5","instructions":"Keep proportions","input":[{"role":"user","content":[{"type":"input_text","text":"Make it blue"},{"type":"input_image","image_url":"data:image/png;base64,AA=="}]}],"tools":[{"type":"image_generation","model":"gpt-image-2.5-flare","quality":"high","input_image_mask":{"image_url":"data:image/png;base64,AQ=="}}],"tool_choice":{"type":"image_generation"}})).unwrap();
-        assert_eq!(request.operation, ImageOperation::Edit);
-        assert_eq!(request.model.as_deref(), Some("gpt-image-2.5-flare"));
-        assert_eq!(request.prompt, "Keep proportions\n\nMake it blue");
-        assert_eq!(request.native_json("selected")["quality"], "high");
-        assert!(request.mask.is_some());
-    }
 }

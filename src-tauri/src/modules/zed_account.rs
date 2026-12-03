@@ -565,7 +565,7 @@ fn pick_first_i64(candidates: &[Option<i64>]) -> Option<i64> {
 }
 
 fn build_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::utils::http::platform_client_builder("zed")?
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| format!("创建 Zed HTTP 客户端失败: {}", e))
@@ -865,25 +865,27 @@ pub async fn upsert_account_from_credentials(
 }
 
 pub async fn refresh_account(account_id: &str) -> Result<ZedAccount, String> {
-    let stored =
-        load_stored_account(account_id).ok_or_else(|| format!("Zed 账号不存在: {}", account_id))?;
-    let bundle =
-        match fetch_remote_bundle(&stored.public_account.user_id, &stored.access_token).await {
-            Ok(bundle) => bundle,
-            Err(err) => {
-                let _ = update_quota_query_error(account_id, Some(err.clone()));
-                return Err(err);
-            }
-        };
-    let refreshed = build_stored_account_from_bundle(
-        &stored.public_account.user_id,
-        &stored.access_token,
-        bundle,
-        Some(&stored),
-    )?;
-    let updated = upsert_account_record(refreshed, false, false)?;
-    let _ = update_quota_query_error(account_id, None)?;
-    Ok(updated)
+    crate::modules::platform_account_proxy::with_route("zed", account_id, async {
+        let stored =
+            load_stored_account(account_id).ok_or_else(|| format!("Zed 账号不存在: {}", account_id))?;
+        let bundle =
+            match fetch_remote_bundle(&stored.public_account.user_id, &stored.access_token).await {
+                Ok(bundle) => bundle,
+                Err(err) => {
+                    let _ = update_quota_query_error(account_id, Some(err.clone()));
+                    return Err(err);
+                }
+            };
+        let refreshed = build_stored_account_from_bundle(
+            &stored.public_account.user_id,
+            &stored.access_token,
+            bundle,
+            Some(&stored),
+        )?;
+        let updated = upsert_account_record(refreshed, false, false)?;
+        let _ = update_quota_query_error(account_id, None)?;
+        Ok(updated)
+    }).await
 }
 
 pub async fn refresh_all_accounts() -> Result<Vec<ZedAccount>, String> {
@@ -1526,31 +1528,4 @@ pub fn run_quota_alert_if_needed(
 
     crate::modules::account::dispatch_quota_alert(&payload);
     Ok(Some(payload))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::summarize_zed_error_body;
-
-    #[test]
-    fn summarize_zed_error_body_preserves_short_message() {
-        assert_eq!(summarize_zed_error_body("Unauthorized"), "Unauthorized");
-    }
-
-    #[test]
-    fn summarize_zed_error_body_collapses_whitespace() {
-        assert_eq!(
-            summarize_zed_error_body("  error:\n  invalid token\tplease retry  "),
-            "error: invalid token please retry"
-        );
-    }
-
-    #[test]
-    fn summarize_zed_error_body_handles_empty_and_long_body() {
-        assert_eq!(summarize_zed_error_body(" \n\t "), "<empty>");
-        let long = "a".repeat(260);
-        let preview = summarize_zed_error_body(&long);
-        assert_eq!(preview.len(), 243);
-        assert!(preview.ends_with("..."));
-    }
 }

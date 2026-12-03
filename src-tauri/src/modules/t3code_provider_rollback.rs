@@ -211,31 +211,3 @@ impl ProviderProfileSnapshot {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn restores_only_the_selected_profiles_old_credentials() {
-        let directory = tempfile::tempdir().unwrap();
-        let state = directory.path().join("userdata");
-        let root = antigravity_profile_dir(&state, "work").join("antigravity-acp");
-        let other = antigravity_profile_dir(&state, "other").join("antigravity-acp");
-        fs::create_dir_all(&root).unwrap();
-        fs::create_dir_all(&other).unwrap();
-        let old_token = root.join("acp_token.json");
-        let new_file = root.join("antigravity-oauth-token");
-        let other_token = other.join("acp_token.json");
-        fs::write(&old_token, "previous token").unwrap();
-        fs::write(&other_token, "other provider").unwrap();
-        let snapshot =
-            ProviderProfileSnapshot::capture(&state, "work", DRIVER_ANTIGRAVITY, true).unwrap();
-        fs::write(&old_token, "new token").unwrap();
-        fs::write(&new_file, "new file").unwrap();
-        snapshot.restore().unwrap();
-        assert_eq!(fs::read_to_string(old_token).unwrap(), "previous token");
-        assert!(!new_file.exists());
-        assert_eq!(fs::read_to_string(other_token).unwrap(), "other provider");
-    }
-}

@@ -18,6 +18,7 @@ export type { AccountGroup };
 export function normalizePlatform(platform: string): string {
   const trimmed = platform.trim().toLowerCase();
   if (trimmed === 'gemini' || trimmed === 'antigravity_ide') return 'antigravity';
+  if (trimmed === 'gemini-desktop' || trimmed === 'geminidesktop') return 'gemini_desktop';
   if (trimmed === 'codex_api_service') return 'codex';
   if (trimmed === 'claude') return 'claude_manager';
   return trimmed;

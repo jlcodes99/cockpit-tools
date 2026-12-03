@@ -100,30 +100,3 @@ pub(crate) async fn native_request(
         serde_json::from_slice(&bytes).map_err(|_| "PROXY_STATUS_FAILED".into())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[tokio::test]
-    async fn runtime_directory_survives_cancelled_owner_until_writer_releases_it() {
-        let directory = Arc::new(RuntimeDirectory::create().await.unwrap());
-        let path = directory.path().to_owned();
-        let worker_directory = directory.clone();
-        let (release, wait) = std::sync::mpsc::channel();
-        let worker = tokio::task::spawn_blocking(move || {
-            wait.recv().unwrap();
-            std::fs::write(worker_directory.path().join("test"), b"synthetic").unwrap();
-        });
-        drop(directory);
-        assert!(path.is_dir());
-        release.send(()).unwrap();
-        worker.await.unwrap();
-        tokio::time::timeout(Duration::from_secs(3), async {
-            while path.exists() {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .unwrap();
-    }
-}

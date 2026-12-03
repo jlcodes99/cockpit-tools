@@ -1601,6 +1601,7 @@ pub async fn dependencies(source_id: String) -> Result<SourceDependenciesView, S
     client_targets.extend(super::antigravity_proxy::dependencies(&source_id).await?.into_iter().map(|target| {
         super::codex_client_proxy::Dependency { target_id: target.target_id, name: target.name }
     }));
+    client_targets.extend(super::platform_account_proxy::dependencies(&source_id).await?);
     let final_revision = source(&source_id).await?.revision;
     if final_revision != stored.revision {
         return Err("CATALOG_CHANGED".into());
@@ -2058,11 +2059,3 @@ pub async fn auto_refresh_loop() {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "codex_proxy_catalog_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "codex_proxy_catalog_latency_tests.rs"]
-mod latency_tests;

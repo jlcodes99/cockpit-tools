@@ -1,6 +1,24 @@
 import { invoke } from '@tauri-apps/api/core';
+import i18n from '../i18n';
 import type { WorkbuddyAccount } from '../types/workbuddy';
 import type { CheckinResponse, CheckinStatusResponse } from '../types/codebuddy';
+
+const REAUTH_REQUIRED = 'WORKBUDDY_REAUTH_REQUIRED';
+
+export function workbuddyNeedsReauthorization(account: WorkbuddyAccount): boolean {
+  return account.quota_query_last_error === REAUTH_REQUIRED;
+}
+
+export function workbuddyAuthError(error: unknown): never {
+  switch (String(error)) {
+    case REAUTH_REQUIRED:
+      throw new Error(i18n.t('common.shared.oauth.reauthorizationRequired'));
+    case 'WORKBUDDY_REAUTH_ACCOUNT_MISMATCH':
+      throw new Error(i18n.t('common.shared.oauth.reauthorizationAccountMismatch'));
+    default:
+      throw error;
+  }
+}
 
 export interface WorkbuddyOAuthLoginStartResponse {
   loginId: string;
@@ -75,7 +93,12 @@ export async function exportWorkbuddyAccounts(accountIds: string[]): Promise<str
 }
 
 export async function refreshWorkbuddyToken(accountId: string): Promise<WorkbuddyAccount> {
-  return await invoke('refresh_workbuddy_token', { accountId });
+  const account = await invoke<WorkbuddyAccount>('refresh_workbuddy_token', { accountId });
+  const quotaError = account.quota_query_last_error?.trim();
+  if (quotaError) {
+    throw new Error(quotaError);
+  }
+  return account;
 }
 
 export async function refreshAllWorkbuddyTokens(): Promise<number> {
@@ -86,8 +109,8 @@ export async function startWorkbuddyOAuthLogin(): Promise<WorkbuddyOAuthLoginSta
   return await invoke('workbuddy_oauth_login_start');
 }
 
-export async function completeWorkbuddyOAuthLogin(loginId: string): Promise<WorkbuddyAccount> {
-  return await invoke('workbuddy_oauth_login_complete', { loginId });
+export async function completeWorkbuddyOAuthLogin(loginId: string, reauthAccountId?: string): Promise<WorkbuddyAccount> {
+  return invoke<WorkbuddyAccount>('workbuddy_oauth_login_complete', { loginId, reauthAccountId }).catch(workbuddyAuthError);
 }
 
 export async function cancelWorkbuddyOAuthLogin(loginId?: string): Promise<void> {

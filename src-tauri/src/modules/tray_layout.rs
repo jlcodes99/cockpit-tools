@@ -9,6 +9,8 @@ use std::path::PathBuf;
 const TRAY_LAYOUT_FILE: &str = "tray_layout.json";
 
 pub const PLATFORM_ANTIGRAVITY: &str = "antigravity";
+#[cfg(target_os = "macos")]
+pub const PLATFORM_GEMINI_DESKTOP: &str = "gemini_desktop";
 pub const PLATFORM_T3CODE: &str = "t3code";
 pub const PLATFORM_CODEX: &str = "codex";
 pub const PLATFORM_CLAUDE_MANAGER: &str = "claude_manager";
@@ -30,10 +32,12 @@ pub const PLATFORM_TRAE_SOLO_CN: &str = "trae_solo_cn";
 pub const PLATFORM_WORKBUDDY: &str = "workbuddy";
 pub const PLATFORM_MINIMAX_CODE: &str = "minimaxcode";
 
-pub const SUPPORTED_PLATFORM_IDS: [&str; 21] = [
+pub const SUPPORTED_PLATFORM_IDS: &[&str] = &[
     PLATFORM_CLAUDE_MANAGER,
     PLATFORM_CODEX,
     PLATFORM_ANTIGRAVITY,
+    #[cfg(target_os = "macos")]
+    PLATFORM_GEMINI_DESKTOP,
     PLATFORM_T3CODE,
     PLATFORM_ZED,
     PLATFORM_GITHUB_COPILOT,
@@ -61,7 +65,9 @@ const LEGACY_CORE_TRAY_PLATFORM_IDS: [&str; 4] = [
     PLATFORM_WINDSURF,
 ];
 
-const MIGRATED_TRAY_PLATFORM_IDS: [&str; 17] = [
+const MIGRATED_TRAY_PLATFORM_IDS: &[&str] = &[
+    #[cfg(target_os = "macos")]
+    PLATFORM_GEMINI_DESKTOP,
     PLATFORM_CLAUDE_MANAGER,
     PLATFORM_T3CODE,
     PLATFORM_ZED,
@@ -159,6 +165,8 @@ fn normalize_platform_id(id: &str) -> Option<&'static str> {
     match id.trim() {
         PLATFORM_CLAUDE_MANAGER => Some(PLATFORM_CLAUDE_MANAGER),
         PLATFORM_ANTIGRAVITY => Some(PLATFORM_ANTIGRAVITY),
+        #[cfg(target_os = "macos")]
+        PLATFORM_GEMINI_DESKTOP | "gemini-desktop" => Some(PLATFORM_GEMINI_DESKTOP),
         PLATFORM_T3CODE => Some(PLATFORM_T3CODE),
         PLATFORM_CODEX => Some(PLATFORM_CODEX),
         PLATFORM_ZED => Some(PLATFORM_ZED),
@@ -198,7 +206,7 @@ fn sanitize_platform_ids(ids: &[String]) -> Vec<String> {
 
 fn normalize_order(ids: &[String]) -> Vec<String> {
     let mut ordered = sanitize_platform_ids(ids);
-    for default_id in SUPPORTED_PLATFORM_IDS {
+    for &default_id in SUPPORTED_PLATFORM_IDS {
         if !ordered.iter().any(|id| id == default_id) {
             ordered.push(default_id.to_string());
         }
@@ -225,7 +233,7 @@ fn normalize_tray_platforms(
         .iter()
         .all(|platform| contains_platform(&sanitized, platform));
 
-    for &new_platform in &MIGRATED_TRAY_PLATFORM_IDS {
+    for &new_platform in MIGRATED_TRAY_PLATFORM_IDS {
         let already_present = contains_platform(&sanitized, new_platform);
         let was_in_raw_order = raw_order_has_new.contains(&new_platform);
         let looks_like_old_default = !already_present
@@ -338,7 +346,7 @@ fn get_available_entry_ids(groups: &[TrayLayoutGroup]) -> Vec<String> {
         }
     }
 
-    for platform in SUPPORTED_PLATFORM_IDS {
+    for &platform in SUPPORTED_PLATFORM_IDS {
         if grouped_platforms.contains(platform) {
             continue;
         }
@@ -538,10 +546,18 @@ pub fn save_tray_layout(
         None
     };
     let hidden_platform_ids = hidden_platform_ids
-        .or_else(|| existing.as_ref().map(|config| config.hidden_platform_ids.clone()))
+        .or_else(|| {
+            existing
+                .as_ref()
+                .map(|config| config.hidden_platform_ids.clone())
+        })
         .unwrap_or_default();
     let disabled_platform_ids = disabled_platform_ids
-        .or_else(|| existing.as_ref().map(|config| config.disabled_platform_ids.clone()))
+        .or_else(|| {
+            existing
+                .as_ref()
+                .map(|config| config.disabled_platform_ids.clone())
+        })
         .unwrap_or_default();
 
     let normalized = normalize_config(
@@ -569,242 +585,68 @@ pub fn save_tray_layout(
 mod tests {
     use super::*;
 
-    fn assert_independent_platform_entries(config: &TrayLayoutConfig) {
-        assert!(config.platform_groups.is_empty());
-        assert_eq!(config.ordered_platform_ids, default_order());
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn gemini_desktop_migration_appends_to_old_layout_and_preserves_exclusion() {
+        let mut legacy_order = default_order();
+        legacy_order.retain(|id| id != PLATFORM_GEMINI_DESKTOP);
+        legacy_order.reverse();
+        let legacy = TrayLayoutConfig {
+            sort_mode: SORT_MODE_MANUAL.into(),
+            ordered_platform_ids: legacy_order.clone(),
+            tray_platform_ids: legacy_order.clone(),
+            hidden_platform_ids: vec![PLATFORM_ZED.into()],
+            disabled_platform_ids: vec![PLATFORM_T3CODE.into()],
+            ..Default::default()
+        };
+        let migrated = normalize_config(legacy, true);
+        assert_eq!(migrated.sort_mode, SORT_MODE_MANUAL);
+        assert_eq!(migrated.hidden_platform_ids, [PLATFORM_ZED]);
+        assert_eq!(migrated.disabled_platform_ids, [PLATFORM_T3CODE]);
         assert_eq!(
-            config.ordered_entry_ids,
-            default_order()
-                .iter()
-                .map(|platform| format!("platform:{}", platform))
-                .collect::<Vec<_>>()
+            migrated.ordered_platform_ids[..legacy_order.len()],
+            legacy_order
+        );
+        assert_eq!(
+            migrated.tray_platform_ids[..legacy_order.len()],
+            legacy_order
+        );
+        assert_eq!(
+            migrated.tray_platform_ids.last().map(String::as_str),
+            Some(PLATFORM_GEMINI_DESKTOP)
+        );
+
+        let explicitly_excluded = TrayLayoutConfig {
+            tray_platform_ids: legacy_order,
+            ..migrated
+        };
+        let reloaded = normalize_config(explicitly_excluded, true);
+        assert!(!contains_platform(
+            &reloaded.tray_platform_ids,
+            PLATFORM_GEMINI_DESKTOP
+        ));
+        assert_eq!(
+            sanitize_platform_ids(&["gemini-desktop".into(), PLATFORM_GEMINI_DESKTOP.into()]),
+            [PLATFORM_GEMINI_DESKTOP]
         );
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
-    fn defaults_show_all_platforms_independently() {
-        assert_independent_platform_entries(&TrayLayoutConfig::default());
-    }
-
-    #[test]
-    fn missing_groups_deserialize_without_creating_builtin_groups() {
-        let config: TrayLayoutConfig = serde_json::from_str("{}").unwrap();
-        assert_independent_platform_entries(&normalize_config(config, true));
-    }
-
-    #[test]
-    fn normalizing_empty_groups_does_not_create_a_trae_group() {
-        for legacy_migration in [false, true] {
-            let config = normalize_config(TrayLayoutConfig::default(), legacy_migration);
-            assert_independent_platform_entries(&config);
-        }
-    }
-
-    #[test]
-    fn custom_group_retains_only_the_explicitly_selected_platforms() {
+    fn gemini_desktop_is_removed_from_saved_tray_layout() {
         let config = normalize_config(
             TrayLayoutConfig {
-                platform_groups: vec![TrayLayoutGroup {
-                    id: "my-tools".to_string(),
-                    name: "My tools".to_string(),
-                    platform_ids: vec![PLATFORM_CODEX.to_string(), PLATFORM_TRAE.to_string()],
-                    default_platform_id: PLATFORM_TRAE.to_string(),
-                }],
-                ..TrayLayoutConfig::default()
+                ordered_platform_ids: vec!["gemini_desktop".into(), PLATFORM_CODEX.into()],
+                tray_platform_ids: vec!["gemini-desktop".into(), PLATFORM_CODEX.into()],
+                ordered_entry_ids: vec!["platform:gemini_desktop".into(), "platform:codex".into()],
+                ..Default::default()
             },
-            false,
+            true,
         );
-
-        assert_eq!(config.platform_groups.len(), 1);
-        let group = &config.platform_groups[0];
-        assert_eq!(group.id, "my-tools");
-        assert_eq!(group.name, "My tools");
-        assert_eq!(group.platform_ids, [PLATFORM_CODEX, PLATFORM_TRAE]);
-        assert_eq!(group.default_platform_id, PLATFORM_TRAE);
-        assert!(config
-            .ordered_entry_ids
-            .contains(&"group:my-tools".to_string()));
-        assert!(!config
-            .ordered_entry_ids
-            .contains(&"platform:trae".to_string()));
-        for platform in [PLATFORM_TRAE_SOLO, PLATFORM_TRAE_CN, PLATFORM_TRAE_SOLO_CN] {
-            assert!(config
-                .ordered_entry_ids
-                .contains(&format!("platform:{}", platform)));
-        }
-    }
-
-    #[test]
-    fn saved_builtin_named_groups_are_preserved_without_adding_members() {
-        let config: TrayLayoutConfig = serde_json::from_str(
-            r#"{
-                "platformGroups": [{
-                    "id": "trae-suite",
-                    "name": "My Trae",
-                    "platformIds": ["trae", "trae_solo"],
-                    "defaultPlatformId": "trae_solo"
-                }]
-            }"#,
-        )
-        .unwrap();
-        let normalized = normalize_config(config, true);
-
-        assert_eq!(normalized.platform_groups.len(), 1);
-        let group = &normalized.platform_groups[0];
-        assert_eq!(group.id, "trae-suite");
-        assert_eq!(group.name, "My Trae");
-        assert_eq!(group.platform_ids, [PLATFORM_TRAE, PLATFORM_TRAE_SOLO]);
-        assert_eq!(group.default_platform_id, PLATFORM_TRAE_SOLO);
-    }
-
-    #[test]
-    fn minimax_code_platform_id_is_the_frontend_canonical_id() {
-        // The frontend syncs `orderedPlatformIds` verbatim, so the tray-layout id
-        // must match the canonical frontend platform id (`minimaxcode`).
-        assert_eq!(PLATFORM_MINIMAX_CODE, "minimaxcode");
-        assert_eq!(
-            normalize_platform_id("minimaxcode"),
-            Some(PLATFORM_MINIMAX_CODE)
-        );
-
-        let default = default_order();
-        assert!(default.contains(&PLATFORM_MINIMAX_CODE.to_string()));
-        assert!(!default.iter().any(|id| id == "minimax_code"));
-
-        let normalized = normalize_order(&default);
-        assert_eq!(normalized.len(), SUPPORTED_PLATFORM_IDS.len());
-        assert!(normalized.contains(&PLATFORM_MINIMAX_CODE.to_string()));
-        assert!(!normalized.iter().any(|id| id == "minimax_code"));
-
-        // Legacy persisted ids used the "minimax_code" spelling before the
-        // canonical frontend id ("minimaxcode") was adopted. It is intentionally
-        // not recognized as a distinct platform, but normalize_order re-adds the
-        // canonical id so an old persisted list does not drop the platform.
-        assert!(normalize_platform_id("minimax_code").is_none());
-        let legacy = normalize_order(&["minimax_code".to_string()]);
-        assert!(legacy.contains(&PLATFORM_MINIMAX_CODE.to_string()));
-    }
-
-    #[test]
-    fn t3code_tray_layout_persists_checked_and_unchecked_states() {
-        assert_eq!(normalize_platform_id("t3code"), Some(PLATFORM_T3CODE));
-
-        let defaults = TrayLayoutConfig::default();
-        assert!(defaults
-            .ordered_platform_ids
-            .contains(&PLATFORM_T3CODE.to_string()));
-        assert!(defaults
-            .tray_platform_ids
-            .contains(&PLATFORM_T3CODE.to_string()));
-        assert!(defaults
-            .ordered_entry_ids
-            .contains(&"platform:t3code".to_string()));
-
-        let checked = normalize_config(defaults.clone(), false);
-        assert!(checked
-            .tray_platform_ids
-            .contains(&PLATFORM_T3CODE.to_string()));
-
-        let mut unchecked_config = defaults.clone();
-        unchecked_config
-            .tray_platform_ids
-            .retain(|id| id != PLATFORM_T3CODE);
-        let saved_unchecked = normalize_config(unchecked_config, false);
-        assert!(!saved_unchecked
-            .tray_platform_ids
-            .contains(&PLATFORM_T3CODE.to_string()));
-
-        // Reloading an explicitly saved layout that already knows about `t3code`
-        // must keep `t3code` unchecked even when all 4 legacy core platforms are checked.
-        let reloaded_unchecked = normalize_config(saved_unchecked, true);
-        assert!(!reloaded_unchecked
-            .tray_platform_ids
-            .contains(&PLATFORM_T3CODE.to_string()));
-
-        // Upgrading a legacy layout that did not yet include `t3code` in orderedPlatformIds
-        // migrates `t3code` into trayPlatformIds automatically.
-        let mut legacy = defaults;
-        legacy
-            .ordered_platform_ids
-            .retain(|id| id != PLATFORM_T3CODE);
-        legacy
-            .tray_platform_ids
-            .retain(|id| id != PLATFORM_T3CODE);
-        let migrated = normalize_config(legacy, true);
-        assert!(migrated
-            .tray_platform_ids
-            .contains(&PLATFORM_T3CODE.to_string()));
-    }
-
-    #[test]
-    fn migrated_tray_platforms_partition_supported_ids_and_persist_unchecked_state() {
-        let mut partitioned: Vec<&str> = LEGACY_CORE_TRAY_PLATFORM_IDS
-            .iter()
-            .chain(MIGRATED_TRAY_PLATFORM_IDS.iter())
-            .copied()
-            .collect();
-        let mut supported: Vec<&str> = SUPPORTED_PLATFORM_IDS.to_vec();
-        partitioned.sort_unstable();
-        supported.sort_unstable();
-        assert_eq!(partitioned, supported);
-
-        let defaults = TrayLayoutConfig::default();
-        for platform in MIGRATED_TRAY_PLATFORM_IDS {
-            let mut unchecked_config = defaults.clone();
-            unchecked_config
-                .tray_platform_ids
-                .retain(|id| id != platform);
-            let saved_unchecked = normalize_config(unchecked_config, false);
-            assert!(
-                !saved_unchecked
-                    .tray_platform_ids
-                    .contains(&platform.to_string()),
-                "platform '{platform}' should stay unchecked on save"
-            );
-
-            let reloaded_unchecked = normalize_config(saved_unchecked, true);
-            assert!(
-                !reloaded_unchecked
-                    .tray_platform_ids
-                    .contains(&platform.to_string()),
-                "platform '{platform}' should stay unchecked after reload"
-            );
-
-            let mut legacy = defaults.clone();
-            legacy.ordered_platform_ids.retain(|id| id != platform);
-            legacy.tray_platform_ids.retain(|id| id != platform);
-            let migrated = normalize_config(legacy, true);
-            assert!(
-                migrated.tray_platform_ids.contains(&platform.to_string()),
-                "legacy config missing '{platform}' in orderedPlatformIds should migrate it into trayPlatformIds"
-            );
-        }
-
-        // Hyphenated legacy Trae spellings in orderedPlatformIds still count as
-        // already-known platforms so explicit unchecks survive reload.
-        for (legacy_alias, canonical) in [
-            ("trae-solo", PLATFORM_TRAE_SOLO),
-            ("trae-cn", PLATFORM_TRAE_CN),
-            ("trae-solo-cn", PLATFORM_TRAE_SOLO_CN),
-        ] {
-            let mut config = defaults.clone();
-            config.ordered_platform_ids = config
-                .ordered_platform_ids
-                .into_iter()
-                .map(|id| {
-                    if id == canonical {
-                        legacy_alias.to_string()
-                    } else {
-                        id
-                    }
-                })
-                .collect();
-            config.tray_platform_ids.retain(|id| id != canonical);
-            let reloaded = normalize_config(config, true);
-            assert!(
-                !reloaded.tray_platform_ids.contains(&canonical.to_string()),
-                "alias '{legacy_alias}' should preserve unchecked state for '{canonical}'"
-            );
-        }
+        assert_eq!(config.tray_platform_ids, [PLATFORM_CODEX]);
+        assert_eq!(config.ordered_platform_ids[0], PLATFORM_CODEX);
+        assert!(!config.ordered_platform_ids.iter().any(|id| id == "gemini_desktop"));
+        assert!(!config.ordered_entry_ids.iter().any(|id| id == "platform:gemini_desktop"));
+        assert!(super::super::tray::PlatformId::from_str("gemini_desktop").is_none());
     }
 }

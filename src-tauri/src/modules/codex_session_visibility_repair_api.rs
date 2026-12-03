@@ -40,13 +40,6 @@ pub fn can_defer_launch_snapshot_error(error: &str) -> bool {
 }
 
 fn acquire_session_visibility_repair_lock() -> Result<MutexGuard<'static, ()>, String> {
-    #[cfg(test)]
-    {
-        return SESSION_VISIBILITY_REPAIR_LOCK
-            .lock()
-            .map_err(|_| "Codex 历史会话修复任务锁已损坏".to_string());
-    }
-    #[cfg(not(test))]
     SESSION_VISIBILITY_REPAIR_LOCK
         .try_lock()
         .map_err(|_| "已有 Codex 历史会话修复任务正在执行，请等待完成后重试".to_string())
@@ -479,22 +472,6 @@ pub fn repair_session_visibility_across_instances(
 pub fn repair_session_visibility_quick_across_instances(
 ) -> Result<CodexSessionVisibilityRepairSummary, String> {
     repair_session_visibility_auto_across_instances(CodexSessionVisibilityAutoRepairMode::Current)
-}
-
-/// Repairs the launch target only, using the same quick-repair plan as the
-/// automatic multi-instance repair. The caller supplies the already-resolved data
-/// directory so this path never discovers or mutates another configured instance.
-#[cfg(test)]
-pub(crate) fn repair_session_visibility_quick_for_instance(
-    instance_id: &str,
-    instance_name: &str,
-    data_dir: &Path,
-    launch_desktop: bool,
-) -> Result<CodexSessionVisibilityRepairSummary, String> {
-    repair_session_visibility_for_instance(
-        instance_id, instance_name, data_dir, launch_desktop,
-        modules::config::CodexAutomaticSessionRepair::Quick,
-    )
 }
 
 pub(crate) fn repair_session_visibility_for_instance(

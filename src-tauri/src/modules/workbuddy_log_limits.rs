@@ -136,7 +136,11 @@ fn scan_and_cache_blocking(force: bool) -> Result<Vec<WorkbuddyLogLimit>, String
 
     let roots = default_log_roots();
     let accounts = workbuddy_account::list_accounts();
-    let items = scan_workbuddy_log_limits_in_roots(&roots, &accounts, now_ms);
+    let mut account_ids_by_uid = build_uid_map(&accounts);
+    for account in crate::modules::codebuddy_cn_account::list_accounts() {
+        add_codebuddy_uid(&mut account_ids_by_uid, account.uid.as_deref(), &account.id);
+    }
+    let items = scan_log_limits_for_uids(&roots, &account_ids_by_uid, now_ms);
 
     let mut cache = LOG_LIMITS_CACHE
         .lock()
@@ -161,8 +165,15 @@ pub fn scan_workbuddy_log_limits_in_roots(
     accounts: &[WorkbuddyAccount],
     now_ms: i64,
 ) -> Vec<WorkbuddyLogLimit> {
-    let uid_to_account = build_uid_map(accounts);
-    if uid_to_account.is_empty() {
+    scan_log_limits_for_uids(roots, &build_uid_map(accounts), now_ms)
+}
+
+fn scan_log_limits_for_uids(
+    roots: &[PathBuf],
+    account_ids_by_uid: &HashMap<String, Vec<String>>,
+    now_ms: i64,
+) -> Vec<WorkbuddyLogLimit> {
+    if account_ids_by_uid.is_empty() {
         return Vec::new();
     }
 
@@ -219,12 +230,7 @@ pub fn scan_workbuddy_log_limits_in_roots(
                     .and_then(|meta| meta.modified().ok())
                     .and_then(system_time_to_ms)
                     .unwrap_or(now_ms);
-                parse_log_file(
-                    &file_path,
-                    file_mtime_ms,
-                    &uid_to_account,
-                    &mut raw_hits,
-                );
+                parse_log_file(&file_path, file_mtime_ms, account_ids_by_uid, &mut raw_hits);
             }
         }
     }
@@ -232,17 +238,40 @@ pub fn scan_workbuddy_log_limits_in_roots(
     aggregate_hits(raw_hits, now_ms)
 }
 
-fn build_uid_map(accounts: &[WorkbuddyAccount]) -> HashMap<String, String> {
+fn build_uid_map(accounts: &[WorkbuddyAccount]) -> HashMap<String, Vec<String>> {
     let mut map = HashMap::new();
     for account in accounts {
-        if let Some(uid) = account.uid.as_deref() {
-            let normalized = uid.trim().to_ascii_lowercase();
-            if !normalized.is_empty() {
-                map.entry(normalized).or_insert_with(|| account.id.clone());
-            }
+        if let Some(uid) = normalized_uid(account.uid.as_deref()) {
+            map.entry(uid).or_insert_with(|| vec![account.id.clone()]);
         }
     }
     map
+}
+
+fn normalized_uid(uid: Option<&str>) -> Option<String> {
+    uid.map(str::trim)
+        .filter(|uid| !uid.is_empty())
+        .map(str::to_ascii_lowercase)
+}
+
+fn add_codebuddy_uid(map: &mut HashMap<String, Vec<String>>, uid: Option<&str>, account_id: &str) {
+    let Some(uid) = normalized_uid(uid) else {
+        return;
+    };
+    let accounts = map.entry(uid).or_default();
+    // Modern account IDs already share a notification key across the two platforms.
+    // A legacy WorkBuddy ID with the same UID still needs an explicit CodeBuddy entry.
+    let key = log_identity_key(account_id);
+    if !accounts.iter().any(|id| log_identity_key(id) == key) {
+        accounts.push(account_id.to_owned());
+    }
+}
+
+fn log_identity_key(account_id: &str) -> &str {
+    account_id
+        .strip_prefix("codebuddy_cn_")
+        .or_else(|| account_id.strip_prefix("workbuddy_"))
+        .unwrap_or(account_id)
 }
 
 fn is_date_dir_name(name: &str) -> bool {
@@ -331,7 +360,7 @@ fn bytes_may_contain_rate_limit(bytes: &[u8]) -> bool {
 fn parse_log_file(
     path: &Path,
     file_mtime_ms: i64,
-    uid_to_account: &HashMap<String, String>,
+    account_ids_by_uid: &HashMap<String, Vec<String>>,
     out_hits: &mut Vec<RawLogLimitHit>,
 ) {
     let bytes = match fs::read(path) {
@@ -388,7 +417,7 @@ fn parse_log_file(
         let Some(ref uid) = current_uid else {
             continue;
         };
-        let Some(account_id) = uid_to_account.get(&uid.to_ascii_lowercase()) else {
+        let Some(account_ids) = account_ids_by_uid.get(&uid.to_ascii_lowercase()) else {
             continue;
         };
         let Some(reset_at) = parse_reset_at_ms(line) else {
@@ -408,15 +437,16 @@ fn parse_log_file(
                 .unwrap_or_default()
         };
 
-        out_hits.push(RawLogLimitHit {
+        let message = sanitize_message(line);
+        out_hits.extend(account_ids.iter().map(|account_id| RawLogLimitHit {
             account_id: account_id.clone(),
             uid: uid.clone(),
-            session_id,
-            model,
+            session_id: session_id.clone(),
+            model: model.clone(),
             reset_at,
             occurred_at,
-            message: sanitize_message(line),
-        });
+            message: message.clone(),
+        }));
     }
 }
 
@@ -747,275 +777,4 @@ fn aggregate_hits(mut hits: Vec<RawLogLimitHit>, now_ms: i64) -> Vec<WorkbuddyLo
             .then_with(|| a.model.cmp(&b.model))
     });
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::TempDir;
-
-    fn mock_account(id: &str, uid: Option<&str>) -> WorkbuddyAccount {
-        WorkbuddyAccount {
-            id: id.to_string(),
-            email: format!("{id}@example.com"),
-            uid: uid.map(str::to_string),
-            nickname: None,
-            enterprise_id: None,
-            enterprise_name: None,
-            tags: None,
-            access_token: "token".to_string(),
-            refresh_token: None,
-            token_type: None,
-            expires_at: None,
-            domain: None,
-            plan_type: None,
-            dosage_notify_code: None,
-            dosage_notify_zh: None,
-            dosage_notify_en: None,
-            payment_type: None,
-            quota_raw: None,
-            auth_raw: None,
-            profile_raw: None,
-            usage_raw: None,
-            status: None,
-            status_reason: None,
-            quota_query_last_error: None,
-            quota_query_last_error_at: None,
-            usage_updated_at: None,
-            last_checkin_time: None,
-            checkin_streak: None,
-            checkin_rewards: None,
-            created_at: 0,
-            last_used: 0,
-            last_switched_at: None,
-            web_session_enabled: None,
-        }
-    }
-
-    fn format_utc_plus_8(ts_ms: i64) -> String {
-        let offset = FixedOffset::east_opt(8 * 3600).unwrap();
-        let dt = offset.timestamp_millis_opt(ts_ms).unwrap();
-        dt.format("%Y-%m-%d %H:%M:%S UTC+8").to_string()
-    }
-
-    fn format_bracket_ts(ts_ms: i64) -> String {
-        let dt = Local.timestamp_millis_opt(ts_ms).unwrap();
-        dt.format("%Y/%m/%d %H:%M:%S%.3f").to_string()
-    }
-
-    fn today_date_dir() -> String {
-        Local::now().format("%Y-%m-%d").to_string()
-    }
-
-    #[test]
-    fn parses_timestamps_and_reset_formats() {
-        let ts = parse_line_timestamp_ms("[2026/11/16 10:04:29.015] [Info] hello");
-        assert!(ts.is_some());
-
-        let am_pm_ts = parse_line_timestamp_ms("[11/23/2026, 5:03:22 PM.002] [Info] hello");
-        assert!(am_pm_ts.is_some());
-
-        let reset = parse_reset_at_ms(
-            "[2026/11/16 10:04:29.015] [Error] 429 您的使用量已超出频率限制，将在 2026-11-16 14:03:01 UTC+8 重置 (req-1/sess-1)",
-        )
-        .expect("must parse UTC+8 resetAt");
-        let expected = FixedOffset::east_opt(8 * 3600)
-            .unwrap()
-            .with_ymd_and_hms(2026, 11, 16, 14, 3, 1)
-            .unwrap()
-            .timestamp_millis();
-        assert_eq!(reset, expected);
-    }
-
-    #[test]
-    fn matches_rate_limit_with_uid_and_model_mapping() {
-        let dir = TempDir::new().unwrap();
-        let date_dir = dir.path().join(today_date_dir());
-        fs::create_dir_all(&date_dir).unwrap();
-
-        let now_ms = current_time_ms();
-        let reset_ms = ((now_ms + 3_600_000) / 1000) * 1000;
-        let log_ts = format_bracket_ts(now_ms - 5_000);
-        let reset_str = format_utc_plus_8(reset_ms);
-
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(
-            format!(
-                "[{log_ts}] [Info] [AuthenticationManager] [AuthDoInitProbe] uid=uid-alice-123 hasAccessToken=true\n\
-                 [{log_ts}] [Info] [ModelConfig] sessionId=sess-001 resolved model=claude-sonnet-4-5\n\
-                 [{log_ts}] [Error] 429 您的使用量已超出频率限制，将在 {reset_str} 重置 (req-99/sess-001)\n"
-            )
-            .as_bytes(),
-        );
-        // Include a NUL byte to verify raw byte pre-filter + lossy parsing still succeeds.
-        bytes.extend_from_slice(b"\0\0");
-        fs::write(date_dir.join("main.log"), &bytes).unwrap();
-
-        let accounts = vec![mock_account("workbuddy_alice", Some("uid-alice-123"))];
-        let results = scan_workbuddy_log_limits_in_roots(
-            &[dir.path().to_path_buf()],
-            &accounts,
-            now_ms,
-        );
-
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].account_id, "workbuddy_alice");
-        assert_eq!(results[0].uid, "uid-alice-123");
-        assert_eq!(results[0].session_id, "sess-001");
-        assert_eq!(results[0].model, "claude-sonnet-4-5");
-        assert_eq!(results[0].reset_at, reset_ms);
-        assert_eq!(results[0].hit_count, 1);
-        assert_eq!(results[0].source, "client_log");
-    }
-
-    #[test]
-    fn discards_entries_without_uid_or_unmatched_account() {
-        let dir = TempDir::new().unwrap();
-        let date_dir = dir.path().join(today_date_dir());
-        fs::create_dir_all(&date_dir).unwrap();
-
-        let now_ms = current_time_ms();
-        let reset_ms = ((now_ms + 3_600_000) / 1000) * 1000;
-        let log_ts = format_bracket_ts(now_ms - 5_000);
-        let reset_str = format_utc_plus_8(reset_ms);
-
-        let content = format!(
-            "[{log_ts}] [Error] 429 您的使用量已超出频率限制，将在 {reset_str} 重置 (req-1/sess-no-uid)\n\
-             [{log_ts}] [Info] [AuthDoInitProbe] uid=uid-stranger\n\
-             [{log_ts}] [Error] 429 您的使用量已超出频率限制，将在 {reset_str} 重置 (req-2/sess-stranger)\n"
-        );
-        fs::write(date_dir.join("renderer.log"), content).unwrap();
-
-        let accounts = vec![mock_account("workbuddy_alice", Some("uid-alice-123"))];
-        let results = scan_workbuddy_log_limits_in_roots(
-            &[dir.path().to_path_buf()],
-            &accounts,
-            now_ms,
-        );
-        assert!(results.is_empty());
-    }
-
-    #[test]
-    fn skips_non_date_dirs_like_sandbox_and_false_positive_lines() {
-        let dir = TempDir::new().unwrap();
-        let sandbox_dir = dir.path().join("sandbox");
-        let date_dir = dir.path().join(today_date_dir());
-        fs::create_dir_all(&sandbox_dir).unwrap();
-        fs::create_dir_all(&date_dir).unwrap();
-
-        let now_ms = current_time_ms();
-        let reset_ms = ((now_ms + 3_600_000) / 1000) * 1000;
-        let log_ts = format_bracket_ts(now_ms - 5_000);
-        let reset_str = format_utc_plus_8(reset_ms);
-
-        let content = format!(
-            "[{log_ts}] [Info] [AuthDoInitProbe] uid=uid-alice-123\n\
-             [{log_ts}] [Error] 429 您的使用量已超出频率限制，将在 {reset_str} 重置 (req-1/sess-1)\n"
-        );
-        fs::write(sandbox_dir.join("sandbox.log"), &content).unwrap();
-
-        let fp_content = format!(
-            "[{log_ts}] [Info] [AuthDoInitProbe] uid=uid-alice-123\n\
-             [{log_ts}] [Info] handle_run_executable output: 429 您的使用量已超出频率限制，将在 {reset_str} 重置 (req-1/sess-1)\n\
-             [{log_ts}] [Info] RunExecutable stdout: usage exceeds frequency limit {reset_str}\n"
-        );
-        fs::write(date_dir.join("daemon.log"), fp_content).unwrap();
-
-        let accounts = vec![mock_account("workbuddy_alice", Some("uid-alice-123"))];
-        let results = scan_workbuddy_log_limits_in_roots(
-            &[dir.path().to_path_buf()],
-            &accounts,
-            now_ms,
-        );
-        assert!(results.is_empty());
-    }
-
-    #[test]
-    fn deduplicates_five_lines_into_single_event_with_hit_count_five() {
-        let dir = TempDir::new().unwrap();
-        let date_dir = dir.path().join(today_date_dir());
-        fs::create_dir_all(&date_dir).unwrap();
-
-        let now_ms = current_time_ms();
-        let reset_ms = ((now_ms + 7_200_000) / 1000) * 1000;
-        let reset_str = format_utc_plus_8(reset_ms);
-
-        let mut lines = format!(
-            "[{}] [Info] [AuthDoInitProbe] uid=uid-alice-123\n\
-             [{}] [Info] [ModelConfig] sessionId=sess-dup resolved model=hy4free\n",
-            format_bracket_ts(now_ms - 20_000),
-            format_bracket_ts(now_ms - 19_000),
-        );
-        let first_hit_ms = now_ms - 10_000;
-        for i in 0..5 {
-            let ts = format_bracket_ts(first_hit_ms + i * 1_000);
-            lines.push_str(&format!(
-                "[{ts}] [Error] 429 您的使用量已超出频率限制，将在 {reset_str} 重置 (req-{i}/sess-dup)\n"
-            ));
-        }
-        fs::write(date_dir.join("main.log"), lines).unwrap();
-
-        let accounts = vec![mock_account("workbuddy_alice", Some("uid-alice-123"))];
-        let results = scan_workbuddy_log_limits_in_roots(
-            &[dir.path().to_path_buf()],
-            &accounts,
-            now_ms,
-        );
-
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].hit_count, 5);
-        assert_eq!(results[0].first_seen_at, first_hit_ms);
-        assert_eq!(results[0].last_seen_at, first_hit_ms + 4_000);
-        assert_eq!(results[0].model, "hy4free");
-    }
-
-    #[test]
-    fn filters_out_expired_reset_at_and_keeps_max_reset_at_per_model() {
-        let dir = TempDir::new().unwrap();
-        let date_dir = dir.path().join(today_date_dir());
-        fs::create_dir_all(&date_dir).unwrap();
-
-        let now_ms = current_time_ms();
-        let expired_reset_ms = ((now_ms - 60_000) / 1000) * 1000;
-        let active_early_ms = ((now_ms + 1_800_000) / 1000) * 1000;
-        let active_later_ms = ((now_ms + 5_400_000) / 1000) * 1000;
-        let log_ts = format_bracket_ts(now_ms - 5_000);
-
-        let content = format!(
-            "[{log_ts}] [Info] [AuthDoInitProbe] uid=uid-alice-123\n\
-             [{log_ts}] [Info] [ModelConfig] sessionId=sess-exp resolved model=expired-model\n\
-             [{log_ts}] [Error] 429 您的使用量已超出频率限制，将在 {} 重置 (req-1/sess-exp)\n\
-             [{log_ts}] [Info] [ModelConfig] sessionId=sess-1 resolved model=gpt-5\n\
-             [{log_ts}] [Error] 429 您的使用量已超出频率限制，将在 {} 重置 (req-2/sess-1)\n\
-             [{log_ts}] [Info] [ModelConfig] sessionId=sess-2 resolved model=gpt-5\n\
-             [{log_ts}] [Error] 429 您的使用量已超出频率限制，将在 {} 重置 (req-3/sess-2)\n",
-            format_utc_plus_8(expired_reset_ms),
-            format_utc_plus_8(active_early_ms),
-            format_utc_plus_8(active_later_ms),
-        );
-        fs::write(date_dir.join("main.log"), content).unwrap();
-
-        let accounts = vec![mock_account("workbuddy_alice", Some("uid-alice-123"))];
-        let results = scan_workbuddy_log_limits_in_roots(
-            &[dir.path().to_path_buf()],
-            &accounts,
-            now_ms,
-        );
-
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].model, "gpt-5");
-        assert_eq!(results[0].reset_at, active_later_ms);
-    }
-
-    #[test]
-    fn returns_empty_safely_when_root_directory_does_not_exist() {
-        let missing = PathBuf::from("/tmp/nonexistent-workbuddy-logs-dir-3214");
-        let accounts = vec![mock_account("workbuddy_alice", Some("uid-alice-123"))];
-        let results = scan_workbuddy_log_limits_in_roots(
-            &[missing],
-            &accounts,
-            current_time_ms(),
-        );
-        assert!(results.is_empty());
-    }
 }

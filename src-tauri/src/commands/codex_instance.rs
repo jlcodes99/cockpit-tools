@@ -18,16 +18,11 @@ use crate::modules;
 #[path = "codex_instance_terminal.rs"]
 pub(super) mod terminal;
 use terminal::build_codex_terminal_launch_plan;
-
-#[cfg(test)]
-use super::codex_instance_app_exit::idle_codex_profile_dirs_for_app_exit;
 pub use super::codex_instance_app_exit::restore_mixed_model_profiles_for_app_exit;
 use super::codex_instance_model_catalog::{
     apply_pending_model_catalog, read_pending_model_catalog, restore_pending_model_catalog,
     save_pending_model_catalog,
 };
-#[cfg(test)]
-use super::codex_instance_model_catalog::PENDING_MODEL_CATALOG_FILE;
 use super::codex_instance_routing::{
     launch_mode_uses_desktop_runtime, model_routing_update_error,
     validate_instance_model_routing,
@@ -76,6 +71,31 @@ fn ensure_codex_instance_start_not_cancelled(instance_id: &str) -> Result<(), St
     } else {
         Ok(())
     }
+}
+
+async fn check_cancelled_desktop_launch(
+    instance_id: &str,
+    projection: &mut Option<modules::codex_proxy_dotenv::LaunchProjection>,
+    pid: Option<u32>,
+) -> Result<(), String> {
+    if !codex_instance_start_cancelled(instance_id) {
+        return Ok(());
+    }
+    let projection = projection.take();
+    if projection.is_some() || pid.is_some() {
+        tokio::task::spawn_blocking(move || {
+            if let Some(pid) = pid {
+                modules::process::close_pid(pid, 5)?;
+            }
+            if let Some(projection) = projection {
+                modules::codex_proxy_dotenv::revert_launch(projection)?;
+            }
+            Ok::<_, String>(())
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+    }
+    Err("CODEX_START_CANCELLED".to_string())
 }
 
 fn should_skip_launch_step(skip_failed_step: Option<&str>, step: &str) -> bool {
@@ -248,6 +268,32 @@ async fn finish_desktop_launch(
         if outcome.is_none_or(|status| matches!(status, "started" | "deduplicated")) { "completed" } else { "warning" },
         96, details,
     );
+}
+
+pub(crate) struct SwitchDesktopSelection {
+    pub(crate) thread: Option<uuid::Uuid>,
+    pub(crate) automatic_anchor: Option<Option<modules::codex_app_injection::DesktopResumeAnchor>>,
+}
+
+async fn repair_guardian_for_switched_desktop(
+    target: &CodexInstanceStartTarget,
+    switched_desktop: bool,
+    thread: Option<uuid::Uuid>,
+    launch_proxy: &modules::process::CodexLaunchProxy,
+) -> Result<Option<uuid::Uuid>, String> {
+    if !switched_desktop {
+        return Ok(None);
+    }
+    let profile = target.user_data_dir.clone();
+    let instance_id = target.instance_id.clone();
+    let launch_proxy = launch_proxy.clone();
+    let repaired = tauri::async_runtime::spawn_blocking(move || {
+        modules::codex_guardian_budget_repair::repair_before_launch(&profile, thread, &launch_proxy, || {
+            codex_instance_start_cancelled(&instance_id)
+        })
+    }).await.map_err(|error| error.to_string())??;
+    ensure_codex_instance_start_not_cancelled(&target.instance_id)?;
+    Ok(thread.filter(|_| repaired))
 }
 
 #[tauri::command]
@@ -566,15 +612,6 @@ async fn ensure_provider_gateway_for_bind_account(
             .await;
     }
     Ok(())
-}
-
-#[cfg(test)]
-async fn apply_launch_speed_after_auth(
-    profile_dir: &Path,
-    bind_account_id: Option<&str>,
-    speed: CodexAppSpeed,
-) -> Result<(), String> {
-    apply_launch_speed_and_catalog_after_auth(profile_dir, bind_account_id, speed, false).await
 }
 
 async fn apply_launch_speed_and_catalog_after_auth(
@@ -943,9 +980,6 @@ async fn repair_session_visibility_for_selected_instance(
     .map_err(|error| format!("等待 Codex 会话可见性修复任务失败: {}", error))?
 }
 
-#[cfg(test)]
-include!("codex_instance_tests.rs");
-
 #[cfg(not(target_os = "windows"))]
 fn posix_shell_quote(value: &str) -> String {
     if value.is_empty() {
@@ -1069,10 +1103,6 @@ fn build_launch_command_text(
 fn build_launch_command_preview(context: &CodexLaunchContext) -> Result<String, String> {
     build_launch_command_text(context, "codex", None, None)
 }
-
-#[cfg(all(test, unix))]
-#[path = "codex_instance_cli_command_tests.rs"]
-mod cli_command_tests;
 
 fn build_launch_command(
     context: &CodexLaunchContext,
@@ -2145,7 +2175,7 @@ async fn codex_start_instance_internal(
     launch_operation: Option<&str>,
     expected_prepared_binding: Option<&str>,
     runtime_state: StartRuntimeState,
-    automatic_desktop_thread: Option<(Option<uuid::Uuid>, Option<modules::codex_app_injection::DesktopResumeAnchor>)>,
+    switched_desktop_selection: Option<SwitchDesktopSelection>,
 ) -> Result<CodexInstanceProfileView, String> {
     let _start_guard = CodexInstanceStartGuard::acquire(&instance_id)?;
     clear_codex_instance_start_cancel(&instance_id);
@@ -2155,6 +2185,9 @@ async fn codex_start_instance_internal(
         expected_prepared_binding, launch_target.bind_account_id.as_deref(),
     )?;
     let configured_launch_mode = launch_target.launch_mode.clone();
+    let switched_desktop = configured_launch_mode == InstanceLaunchMode::App
+        && (launch_operation == Some("switch-and-start")
+            || (launch_operation.is_none() && expected_prepared_binding.is_some()));
     let resume_cli = should_resume_cli_after_start(
         runtime_state, expected_prepared_binding, skip_failed_step,
     );
@@ -2635,19 +2668,16 @@ async fn codex_start_instance_internal(
             ));
         }
 
-        let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
-        let cdp_enabled = resume_settings.is_some()
-            || modules::config::get_user_config().codex_auto_switch_enabled
-            || modules::codex_app_injection::should_enable_cdp(default_bind_account_id.as_deref());
-        let mut injection_plan =
-            modules::codex_app_injection::build_launch_args(&extra_args, cdp_enabled)?;
         let launch_proxy = modules::codex_instance::resolve_egress_proxy_for_bind_account(
             default_bind_account_id.as_deref(),
         ).await?;
-        modules::codex_proxy_dotenv::apply(&default_dir, default_bind_account_id.as_deref().unwrap_or("__client__"), &launch_proxy)?;
-        modules::codex_proxy_launch_guard::check_launch(&app, default_bind_account_id.as_deref(), &default_dir, Some(&launch_proxy)).await?;
-        modules::codex_proxy_launch_guard::verify_profile(&default_dir, default_bind_account_id.as_deref().unwrap_or("__client__"), &launch_proxy)?;
-        launch_proxy.append_electron_args(&mut injection_plan.args);
+        ensure_codex_instance_start_not_cancelled(&instance_id)?;
+        let proxy_account = default_bind_account_id.as_deref().unwrap_or("__client__");
+        let mut projection = modules::codex_proxy_dotenv::apply_for_launch(&default_dir, proxy_account, &launch_proxy).await?;
+        let preflight = modules::codex_proxy_launch_guard::check_launch(&app, default_bind_account_id.as_deref(), &default_dir, Some(&launch_proxy))
+            .await.and_then(|()| modules::codex_proxy_launch_guard::verify_profile(&default_dir, proxy_account, &launch_proxy));
+        check_cancelled_desktop_launch(&instance_id, &mut projection, None).await?;
+        preflight?;
         emit_codex_instance_launch_step(
             &app,
             emit_launch_progress,
@@ -2658,7 +2688,20 @@ async fn codex_start_instance_internal(
             serde_json::json!({ "launchMode": "app" }),
         );
         let launch_started = Instant::now();
-        ensure_codex_instance_start_not_cancelled(&instance_id)?;
+        let repaired_thread = repair_guardian_for_switched_desktop(
+            &launch_target, switched_desktop,
+            switched_desktop_selection.as_ref().and_then(|selection| selection.thread).or_else(|| selected.flatten()),
+            &launch_proxy,
+        ).await;
+        check_cancelled_desktop_launch(&instance_id, &mut projection, None).await?;
+        let repaired_thread = repaired_thread?;
+        let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
+        let cdp_enabled = repaired_thread.is_some()
+            || resume_settings.is_some()
+            || modules::config::get_user_config().codex_auto_switch_enabled
+            || modules::codex_app_injection::should_enable_cdp(default_bind_account_id.as_deref());
+        let mut injection_plan = modules::codex_app_injection::build_launch_args(&extra_args, cdp_enabled)?;
+        launch_proxy.append_electron_args(&mut injection_plan.args);
         modules::codex_app_injection::start_for_launched_profile(
             app.clone(),
             DEFAULT_INSTANCE_ID.to_string(),
@@ -2680,12 +2723,13 @@ async fn codex_start_instance_internal(
             )
         })
         .await
-        .map_err(|error| format!("Codex launch worker failed: {error}"))??;
-        modules::codex_proxy_launch_guard::verify_or_stop(&default_dir, default_bind_account_id.as_deref().unwrap_or("__client__"), pid, &verify_proxy)?;
-        if codex_instance_start_cancelled(&instance_id) {
-            let _ = modules::process::close_pid(pid, 5);
-            return Err("CODEX_START_CANCELLED".to_string());
-        }
+        .map_err(|error| format!("Codex launch worker failed: {error}"))
+        .and_then(|result| result);
+        check_cancelled_desktop_launch(&instance_id, &mut projection, pid.as_ref().ok().copied()).await?;
+        let pid = pid?;
+        let verified = modules::codex_proxy_launch_guard::verify_or_stop(&default_dir, proxy_account, pid, &verify_proxy);
+        check_cancelled_desktop_launch(&instance_id, &mut projection, Some(pid)).await?;
+        verified?;
         modules::logger::log_info(&format!(
             "[Codex Start] default launch phase finished, pid={}, elapsed_ms={}, total_ms={}",
             pid,
@@ -2695,10 +2739,13 @@ async fn codex_start_instance_internal(
         let finalize_started = Instant::now();
         let updated = modules::codex_instance::update_default_pid(Some(pid))?;
         let running = modules::process::is_pid_running(pid);
-        if running && resume_settings.is_none() {
-            if let Some((Some(thread), _)) = automatic_desktop_thread.as_ref() {
+        if running && resume_settings.is_none() && repaired_thread.is_none() {
+            if let Some(thread) = switched_desktop_selection.as_ref()
+                .filter(|selection| selection.automatic_anchor.is_some())
+                .and_then(|selection| selection.thread)
+            {
                 tauri::async_runtime::spawn(
-                    modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, *thread),
+                    modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread),
                 );
             }
         }
@@ -2711,9 +2758,12 @@ async fn codex_start_instance_internal(
         drop(_start_flow_guard);
         finish_desktop_launch(
             &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings,
-            automatic_desktop_thread.map(|(_, anchor)| anchor),
+            switched_desktop_selection.and_then(|selection| selection.automatic_anchor),
         ).await;
         ensure_codex_instance_start_not_cancelled(&instance_id)?;
+        if let Some(thread) = repaired_thread.filter(|_| running) {
+            tauri::async_runtime::spawn(modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread));
+        }
         emit_codex_instance_launch_progress(
             &app,
             emit_launch_progress,
@@ -2759,6 +2809,13 @@ async fn codex_start_instance_internal(
         modules::codex_app_injection::capture_before_desktop_stop(&instance_id).await
     } else {
         None
+    };
+    let switch_thread = if switched_desktop && selected.flatten().is_none() {
+        modules::codex_app_injection::capture_desktop_thread_for_guardian_repair(
+            &instance_id, instance_dir.to_path_buf(),
+        ).await
+    } else {
+        selected.flatten()
     };
     modules::codex_app_injection::stop_for_profile(instance_dir);
     let target_home = instance.user_data_dir.clone();
@@ -2962,18 +3019,16 @@ async fn codex_start_instance_internal(
 
     tauri::async_runtime::spawn_blocking(modules::process::ensure_codex_launch_path_configured)
         .await.map_err(|error| error.to_string())??;
-    let extra_args = modules::process::parse_extra_args(&instance.extra_args);
-    let cdp_enabled = resume_settings.is_some()
-        || modules::codex_app_injection::should_enable_cdp(instance.bind_account_id.as_deref());
-    let mut injection_plan =
-        modules::codex_app_injection::build_launch_args(&extra_args, cdp_enabled)?;
     let launch_proxy = modules::codex_instance::resolve_egress_proxy_for_bind_account(
         instance.bind_account_id.as_deref(),
     ).await?;
-    modules::codex_proxy_dotenv::apply(instance_dir, instance.bind_account_id.as_deref().unwrap_or("__client__"), &launch_proxy)?;
-    modules::codex_proxy_launch_guard::check_launch(&app, instance.bind_account_id.as_deref(), instance_dir, Some(&launch_proxy)).await?;
-    modules::codex_proxy_launch_guard::verify_profile(instance_dir, instance.bind_account_id.as_deref().unwrap_or("__client__"), &launch_proxy)?;
-    launch_proxy.append_electron_args(&mut injection_plan.args);
+    ensure_codex_instance_start_not_cancelled(&instance_id)?;
+    let proxy_account = instance.bind_account_id.as_deref().unwrap_or("__client__");
+    let mut projection = modules::codex_proxy_dotenv::apply_for_launch(instance_dir, proxy_account, &launch_proxy).await?;
+    let preflight = modules::codex_proxy_launch_guard::check_launch(&app, instance.bind_account_id.as_deref(), instance_dir, Some(&launch_proxy))
+        .await.and_then(|()| modules::codex_proxy_launch_guard::verify_profile(instance_dir, proxy_account, &launch_proxy));
+    check_cancelled_desktop_launch(&instance_id, &mut projection, None).await?;
+    preflight?;
     emit_codex_instance_launch_step(
         &app,
         emit_launch_progress,
@@ -2984,7 +3039,16 @@ async fn codex_start_instance_internal(
         serde_json::json!({ "launchMode": "app" }),
     );
     let launch_started = Instant::now();
-    ensure_codex_instance_start_not_cancelled(&instance_id)?;
+    let repaired_thread = repair_guardian_for_switched_desktop(
+        &launch_target, switched_desktop, switch_thread, &launch_proxy,
+    ).await;
+    check_cancelled_desktop_launch(&instance_id, &mut projection, None).await?;
+    let repaired_thread = repaired_thread?;
+    let extra_args = modules::process::parse_extra_args(&instance.extra_args);
+    let cdp_enabled = repaired_thread.is_some() || resume_settings.is_some()
+        || modules::codex_app_injection::should_enable_cdp(instance.bind_account_id.as_deref());
+    let mut injection_plan = modules::codex_app_injection::build_launch_args(&extra_args, cdp_enabled)?;
+    launch_proxy.append_electron_args(&mut injection_plan.args);
     modules::codex_app_injection::start_for_launched_profile(
         app.clone(),
         instance.id.clone(),
@@ -3004,12 +3068,13 @@ async fn codex_start_instance_internal(
         )
     })
     .await
-    .map_err(|error| format!("Codex launch worker failed: {error}"))??;
-    modules::codex_proxy_launch_guard::verify_or_stop(instance_dir, instance.bind_account_id.as_deref().unwrap_or("__client__"), pid, &verify_proxy)?;
-    if codex_instance_start_cancelled(&instance_id) {
-        let _ = modules::process::close_pid(pid, 5);
-        return Err("CODEX_START_CANCELLED".to_string());
-    }
+    .map_err(|error| format!("Codex launch worker failed: {error}"))
+    .and_then(|result| result);
+    check_cancelled_desktop_launch(&instance_id, &mut projection, pid.as_ref().ok().copied()).await?;
+    let pid = pid?;
+    let verified = modules::codex_proxy_launch_guard::verify_or_stop(instance_dir, proxy_account, pid, &verify_proxy);
+    check_cancelled_desktop_launch(&instance_id, &mut projection, Some(pid)).await?;
+    verified?;
     modules::logger::log_info(&format!(
         "[Codex Start] instance launch phase finished: instance_id={}, pid={}, elapsed_ms={}, total_ms={}",
         instance.id,
@@ -3032,6 +3097,9 @@ async fn codex_start_instance_internal(
         &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings, None,
     ).await;
     ensure_codex_instance_start_not_cancelled(&instance_id)?;
+    if let Some(thread) = repaired_thread.filter(|_| running) {
+        tauri::async_runtime::spawn(modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread));
+    }
     emit_codex_instance_launch_progress(
         &app,
         emit_launch_progress,
@@ -3108,7 +3176,7 @@ pub(crate) async fn codex_start_default_with_prepared_profile(
     launch_operation: Option<&str>,
     skip_failed_step: Option<&str>,
     expected_prepared_binding: Option<&str>,
-    automatic_desktop_thread: Option<(Option<uuid::Uuid>, Option<modules::codex_app_injection::DesktopResumeAnchor>)>,
+    switched_desktop_selection: Option<SwitchDesktopSelection>,
 ) -> Result<CodexInstanceProfileView, String> {
     let mut launch_target = resolve_codex_instance_start_target(DEFAULT_INSTANCE_ID)?;
     launch_target.launch_operation = launch_operation.map(str::to_owned);
@@ -3122,7 +3190,7 @@ pub(crate) async fn codex_start_default_with_prepared_profile(
         launch_operation,
         expected_prepared_binding,
         StartRuntimeState::Stopped,
-        automatic_desktop_thread,
+        switched_desktop_selection,
     )
     .await;
     let result = match result {
