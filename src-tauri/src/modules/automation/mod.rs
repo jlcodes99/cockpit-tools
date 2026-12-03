@@ -475,6 +475,7 @@ mod tests {
         let expected_platforms: Vec<_> = Platform::ALL
             .iter()
             .map(|platform| platform.as_str())
+            .chain(std::iter::once(CODEBUDDY_CN_CLI_TARGET))
             .collect();
         assert!(matches!(handle(request(VERSION), true).await.outcome,
             Outcome::Ok { data } if data == json!(expected_platforms)));
