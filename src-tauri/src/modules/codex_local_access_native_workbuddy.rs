@@ -54,7 +54,7 @@ pub(super) fn route(
         official_registration_id: None,
         official_fallback_registration_id: None,
         official_fallback_authorization_revision: None,
-        authorization_scope_fingerprint: None,
+        authorization_scope_fingerprint: account.workbuddy_model_catalog_scope.clone(),
         official_fallback_failure: None,
         base_url: base_url.to_string(),
         model,
@@ -71,6 +71,64 @@ pub(super) fn route(
         default_service_tier: None,
         permit,
     })
+}
+
+/// Only a managed single-provider instance inherits
+/// the saved directory. Mixed routes may encode an explicit selected_models
+/// subset, and dedicated DelegateTool keys have their own CLI catalog/grant.
+pub(super) fn managed_catalog_account_ids(
+    collection: &super::CodexLocalAccessCollection,
+) -> Vec<String> {
+    collection
+        .api_keys
+        .iter()
+        .filter_map(|key| {
+            let [id] = key.account_ids.as_slice() else {
+                return None;
+            };
+            let gateway = key.provider_gateway.as_ref()?;
+            (key.id == super::provider_gateway_api_key_id(id)
+                && key.workbuddy_delegate.is_none()
+                && key.model_routing.is_none()
+                && gateway.base_url == crate::modules::codex_account::WORKBUDDY_ACP_BASE_URL)
+                .then(|| id.clone())
+        })
+        .collect()
+}
+
+pub(super) fn project_managed_catalogs(
+    collection: &mut super::CodexLocalAccessCollection,
+    accounts: &[CodexAccount],
+) {
+    let ids = managed_catalog_account_ids(collection);
+    for key in &mut collection.api_keys {
+        let [id] = key.account_ids.as_slice() else {
+            continue;
+        };
+        if !ids.contains(id) || key.id != super::provider_gateway_api_key_id(id) {
+            continue;
+        }
+        let Some(account) = accounts
+            .iter()
+            .find(|account| &account.id == id && validate_reference(account).is_ok())
+        else {
+            continue;
+        };
+        let Some(gateway) = key.provider_gateway.as_mut().filter(|gateway| {
+            gateway.base_url == crate::modules::codex_account::WORKBUDDY_ACP_BASE_URL
+        }) else {
+            continue;
+        };
+        if key.workbuddy_delegate.is_some() || key.model_routing.is_some() {
+            continue;
+        }
+        gateway.upstream_models = account.api_model_catalog.clone();
+        gateway.upstream_model = gateway.upstream_models.first().cloned().unwrap_or_default();
+        // This route remains text-only, regardless of cloud model metadata.
+        gateway.model_capabilities.clear();
+        gateway.supports_vision = false;
+        gateway.vision_routing_model = None;
+    }
 }
 
 pub(super) fn credential_headers(source: &WorkbuddyAccount) -> Result<HeaderMap, String> {
@@ -98,6 +156,7 @@ pub(super) fn credential_headers(source: &WorkbuddyAccount) -> Result<HeaderMap,
 pub(super) fn bind_owner(account: &mut CodexAccount, source: &WorkbuddyAccount) {
     account.user_id = source.uid.clone();
     account.account_id = Some(source.id.clone());
+    account.workbuddy_model_catalog_scope = Some(crate::modules::codex_account::workbuddy_model_catalog_scope(source));
     account.openai_api_key = None;
 }
 

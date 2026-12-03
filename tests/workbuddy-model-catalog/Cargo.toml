@@ -1,0 +1,24 @@
+[package]
+name = "cockpit-workbuddy-model-catalog-harness"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
+futures-util = "0.3"
+urlencoding = "2.1"
+url = "2.5"
+chrono = "0.4"
+sha2 = "0.10"
+
+[dev-dependencies]
+axum = "0.8"
+
+[workspace]

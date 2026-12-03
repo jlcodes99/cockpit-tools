@@ -2781,16 +2781,23 @@ pub fn add_codex_account_from_grok(
 }
 
 #[tauri::command]
-pub fn add_codex_account_from_workbuddy(
+pub async fn add_codex_account_from_workbuddy(
     workbuddy_account_id: String,
     account_name: Option<String>,
 ) -> Result<CodexAccount, String> {
-    let account = codex_account::upsert_workbuddy_provider_account(
-        &workbuddy_account_id,
-        account_name,
-    )?;
-    codex_account::load_account(&account.id)
-        .ok_or_else(|| "账号保存后无法读取".to_string())
+    let account = tokio::task::spawn_blocking(move || {
+        codex_account::upsert_workbuddy_provider_account(&workbuddy_account_id, account_name)
+    })
+    .await
+    .map_err(|_| "WORKBUDDY_MODEL_CATALOG_ACCOUNT_UNAVAILABLE")??;
+    match crate::modules::codex_workbuddy_models::refresh_account(account.id.clone()).await {
+        Ok(refreshed) => Ok(refreshed),
+        Err(_) => {
+            // Linking remains available offline; never erase a previously fetched directory.
+            crate::modules::logger::log_warn("[WorkBuddy] Model directory unavailable; keeping the saved catalog. Retry with Refresh model data.");
+            Ok(account)
+        }
+    }
 }
 
 #[tauri::command]

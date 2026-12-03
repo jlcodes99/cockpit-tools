@@ -216,7 +216,9 @@ async fn probe_with_client(
                         // 服务端可能不推送 agent_message_chunk 文本块
                         //（usage.outputTokens 已证明模型执行、stopReason=end_turn）。
                         // prompt 正常结束即视为可用，回复文本有则带上。
-                        None if reply.has_prompt_result() || !reply.text.trim().is_empty() => Ok(reply.text),
+                        None if reply.has_prompt_result() || !reply.text.trim().is_empty() => {
+                            Ok(reply.text)
+                        }
                         None => Err("WORKBUDDY_PROBE_NO_REPLY".into()),
                     }
                 }
@@ -337,7 +339,6 @@ pub(crate) async fn read_conversation_reply(
     }
     Err("WORKBUDDY_PROBE_NO_REPLY".to_string())
 }
-
 
 pub(crate) async fn create_conversation(
     client: &reqwest::Client,
@@ -518,16 +519,23 @@ async fn fetch_cloud_models_for(
     base: &str,
     account: &ProbeAccount<'_>,
 ) -> Result<Vec<WorkbuddyCloudModel>, String> {
-    let scope = account
+    fetch_cloud_models_with_client(&build_client()?, base, account).await
+}
+
+async fn fetch_cloud_models_with_client(
+    client: &reqwest::Client,
+    base: &str,
+    account: &ProbeAccount<'_>,
+) -> Result<Vec<WorkbuddyCloudModel>, String> {
+    let enterprise_id = account
         .enterprise_id
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("personal")
-        .to_string();
-    let client = build_client()?;
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let scope = enterprise_id.unwrap_or("personal");
     let headers = billing_headers(
         account.access_token,
         account.uid,
-        account.enterprise_id,
+        enterprise_id,
         account.domain,
         "zh",
     )?;
@@ -535,7 +543,7 @@ async fn fetch_cloud_models_for(
     let response = client
         .get(format!(
             "{base}/console/enterprises/{}/models",
-            urlencoding::encode(&scope)
+            urlencoding::encode(scope)
         ))
         .headers(headers)
         .timeout(std::time::Duration::from_secs(15))
@@ -548,27 +556,47 @@ async fn fetch_cloud_models_for(
         .json()
         .await
         .map_err(|error| error.without_url().to_string())?;
+    parse_cloud_models(&parsed)
+}
+
+fn parse_cloud_models(parsed: &Value) -> Result<Vec<WorkbuddyCloudModel>, String> {
     if let Some(error) = parse_acp_post_error(&parsed.to_string()) {
         return Err(error);
     }
-    let payload = parsed
-        .get("data")
-        .filter(|data| data.is_object())
-        .unwrap_or(&parsed);
+    let payload = match parsed.get("data") {
+        Some(data) if data.is_object() => data,
+        Some(_) => return Err("WORKBUDDY_PROBE_INVALID_RESPONSE".into()),
+        None => parsed,
+    };
+    if let Some(error) = parse_acp_post_error(&payload.to_string()) {
+        return Err(error);
+    }
     let models = payload
         .get("models")
         .and_then(Value::as_array)
         .ok_or("WORKBUDDY_PROBE_INVALID_RESPONSE")?;
     let mut out: Vec<WorkbuddyCloudModel> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut default_index = None;
     for entry in models {
         let id = entry
             .get("id")
             .and_then(|v| v.as_str())
             .unwrap_or_default()
+            .trim()
             .to_string();
         if id.is_empty() || !seen.insert(id.clone()) {
             continue;
+        }
+        // Keep the first occurrence of an ID and only the first declared default.
+        // Promoting that default below must not reorder any other model.
+        let is_default = default_index.is_none()
+            && entry
+                .get("isDefault")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        if is_default {
+            default_index = Some(out.len());
         }
         out.push(WorkbuddyCloudModel {
             id,
@@ -589,11 +617,15 @@ async fn fetch_cloud_models_for(
                 .get("supportsImages")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
-            is_default: entry
-                .get("isDefault")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false),
+            is_default,
         });
+    }
+    if out.is_empty() {
+        return Err("WORKBUDDY_PROBE_INVALID_RESPONSE".into());
+    }
+    if let Some(index) = default_index {
+        let default = out.remove(index);
+        out.insert(0, default);
     }
     Ok(out)
 }

@@ -212,6 +212,9 @@ pub struct CodexAccount {
     pub api_provider_name: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub api_model_catalog: Vec<String>,
+    /// Non-secret identity/enterprise scope of the fetched WorkBuddy directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workbuddy_model_catalog_scope: Option<String>,
     /// Last applied Grok default catalog revision; prevents restoring user-deleted models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grok_model_catalog_version: Option<u32>,
@@ -684,6 +687,7 @@ impl CodexAccount {
             api_provider_id: None,
             api_provider_name: None,
             api_model_catalog: Vec::new(),
+            workbuddy_model_catalog_scope: None,
             grok_model_catalog_version: None,
             opencode_go_model_catalog_version: None,
             api_model_context_windows: HashMap::new(),

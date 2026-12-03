@@ -595,6 +595,11 @@ fn native_plan_account_model(
     plan: &NativeModelRoutePlan,
     account: &CodexAccount,
 ) -> Option<String> {
+    if codex_account::is_workbuddy_upstream_provider(account)
+        && plan.model == "workbuddy-default"
+    {
+        return codex_account::workbuddy_default_request_model(account);
+    }
     // Explicit provider routes do not broaden this grant's catalog. A cold
     // catalog uses only the pre-existing local Codex model allowlist.
     if native_is_chatgpt_plan_account(account) {
@@ -871,6 +876,9 @@ async fn native_account_credentials(
                 native_workbuddy::validate_reference(&account)?;
                 let source = codex_account::workbuddy_upstream_account(&account)
                     .ok_or_else(|| "WorkBuddy account is unavailable".to_string())?;
+                if !codex_account::workbuddy_model_catalog_scope_matches(&account, &source) {
+                    return Err("WORKBUDDY_MODEL_CATALOG_SCOPE_CHANGED".into());
+                }
                 if source.access_token.trim().is_empty()
                     || source
                         .expires_at
@@ -997,6 +1005,11 @@ fn native_credential_error(error: &str) -> native_contract::ServiceError {
             503,
             "chatgpt_plan_temporarily_unavailable",
             "ChatGPT plan credentials are temporarily unavailable; retry later",
+        ),
+        "WORKBUDDY_MODEL_CATALOG_SCOPE_CHANGED" => native_error(
+            409,
+            "workbuddy_model_catalog_scope_changed",
+            "WorkBuddy identity or enterprise changed; refresh model data before retrying",
         ),
         _ => native_error(
             401,

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { emitAccountsChanged } from "../utils/accountSyncEvents";
 import { CODEX_PATH_RECOVERY_CANCELLED, codexPathRecoveryKey, withCodexPathRecovery } from "../stores/useCodexPathRecoveryStore";
 import type {
   CodexLocalAccessChatMessage,
@@ -51,13 +52,18 @@ export async function getCodexLocalAccessState(): Promise<CodexLocalAccessState>
   return await invoke("codex_local_access_get_state");
 }
 
-export function refreshCodexModelData(): Promise<{
+export async function refreshCodexModelData(): Promise<{
   modelsUpdated: boolean;
   pricesUpdated: boolean;
   modelError: string | null;
   priceError: string | null;
+  workbuddyError?: string | null;
 }> {
-  return invoke("codex_local_access_refresh_model_data");
+  const result = await invoke<Awaited<ReturnType<typeof refreshCodexModelData>>>("codex_local_access_refresh_model_data");
+  // Some providers can succeed even when another fails. Reload the saved
+  // directories in either case instead of leaving the account editor stale.
+  await emitAccountsChanged({ platformId: "codex", reason: "model-catalog-refresh" });
+  return result;
 }
 
 export async function saveCodexLocalAccessAccounts(

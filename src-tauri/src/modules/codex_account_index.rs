@@ -953,6 +953,7 @@ fn load_account_from_dirs(
                 },
             );
         }
+        hide_stale_workbuddy_model_catalog(&mut account);
         return Ok(Some(account));
     }
 
@@ -984,6 +985,7 @@ fn load_account_from_dirs(
         },
     );
 
+    hide_stale_workbuddy_model_catalog(&mut account);
     Ok(Some(account))
 }
 
