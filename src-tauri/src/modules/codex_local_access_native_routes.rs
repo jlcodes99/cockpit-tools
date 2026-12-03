@@ -1289,6 +1289,8 @@ async fn native_select_route_once(
     let mut closest_cooldown = None;
     let mut all_candidates_usage_exhausted = !accounts.is_empty();
     let mut any_candidate_usage_exhausted = false;
+    let mut owner_usage_exhausted = false;
+    let mut owner_reset_at = None;
     let mut all_candidates_quota_reserved = !accounts.is_empty();
     let mut soft_candidates = Vec::new();
     let confirmed_quota_failover;
@@ -1307,12 +1309,15 @@ async fn native_select_route_once(
                 all_candidates_quota_reserved = false;
                 return None;
             };
-            let snapshot_exhausted = !native_is_reserve_model(upstream)
+            let snapshot_quota = (!native_is_reserve_model(upstream)
                 && !native_is_chatgpt_plan_account(&account)
-                && pool_account_quota_cooldown(&collection, &account, now_ms)
-                    .is_some_and(|quota| quota.active(now_ms));
+                ).then(|| pool_account_quota_cooldown(&collection, &account, now_ms)).flatten();
+            let snapshot_exhausted = snapshot_quota.as_ref().is_some_and(|quota| quota.active(now_ms));
             let confirmed_exhausted = native_confirmed_quota_active(&cooldowns, &account.id, upstream, now);
             let exhausted = snapshot_exhausted || confirmed_exhausted;
+            if request.preferred_account_id.as_ref() == Some(&account.id) {
+                owner_usage_exhausted = exhausted;
+            }
             all_candidates_usage_exhausted &= exhausted;
             any_candidate_usage_exhausted |= exhausted;
             all_candidates_quota_reserved &= *is_quota_reserved;
@@ -1322,6 +1327,9 @@ async fn native_select_route_once(
             );
             let is_owner = request.preferred_account_id.as_ref() == Some(&account.id);
             let hard_wait = quota_wait.max(memory_quota.unwrap_or_default());
+            if is_owner && snapshot_exhausted && memory_quota.is_none() {
+                owner_reset_at = snapshot_quota.and_then(|quota| quota.reset_at_ms).map(|reset| reset / 1000);
+            }
             if !hard_wait.is_zero()
                 && (is_owner || request.preferred_account_id.is_none())
             {
@@ -1337,6 +1345,12 @@ async fn native_select_route_once(
             }
             Some(account)
         }).collect();
+    }
+    // Without a verified rebuild, an exhausted owner is a usage limit rather
+    // than a temporary service outage. An unknown reset remains unknown; a
+    // verified rebuild still follows the existing account-switch path below.
+    if !rebuild_available && owner_usage_exhausted {
+        return Err(native_owner_usage_exhausted_error(closest_cooldown, owner_reset_at));
     }
     // A known continuation owner can be temporarily cooling even while another
     // account is ready. Keep its ownership pin, but expose a retryable failure
@@ -1519,7 +1533,7 @@ async fn native_select_route_once(
         // Another request can cool this account while its semaphore is queued.
         // Recheck the mapped model after admission, without holding the state
         // lock across a wait or charging an upstream attempt for a local skip.
-        let (quota_wait, defer_soft_wait, recovered) = {
+        let (quota_wait, defer_soft_wait, recovered, confirmed_quota) = {
             let states = host.cooldowns.lock().map_err(|_| {
                 native_error(503, "service_unavailable", "Account state is unavailable")
             })?;
@@ -1527,6 +1541,7 @@ async fn native_select_route_once(
             let (quota, soft) = native_route_cooldown_waits(
                 &states, account, &upstream_model, collection.disable_cooling, now,
             );
+            let confirmed = native_confirmed_quota_active(&states, &account.id, &upstream_model, now);
             if quota.is_none() && soft.is_some() && !soft_fallback
                 && request.preferred_account_id.is_none()
             {
@@ -1539,13 +1554,13 @@ async fn native_select_route_once(
                         })
                 };
                 if accounts.iter().any(healthy) {
-                    (quota, soft, None)
+                    (quota, soft, None, confirmed)
                 } else {
                     let recovered = soft_candidates.iter().position(|(_, candidate)| healthy(candidate));
-                    (quota, soft.filter(|_| recovered.is_some()), recovered)
+                    (quota, soft.filter(|_| recovered.is_some()), recovered, confirmed)
                 }
             } else {
-                (quota, None, None)
+                (quota, None, None, confirmed)
             }
         };
         let Some(wait) = quota_wait.or(defer_soft_wait) else {
@@ -1562,6 +1577,9 @@ async fn native_select_route_once(
             closest_cooldown = Some(closest_cooldown.map_or(wait, |current| current.min(wait)));
         }
         if request.preferred_account_id.is_some() {
+            if !rebuild_available && confirmed_quota {
+                return Err(native_owner_usage_exhausted_error(Some(wait), None));
+            }
             return Err(native_account_cooling_error(
                 wait,
                 collection.max_retry_interval_ms,
@@ -1757,6 +1775,21 @@ fn native_cooldown_error(
 
 fn native_usage_exhausted_error(wait: Option<Duration>) -> native_contract::ServiceError {
     let message = "All compatible accounts have exhausted their usage quota; wait for quota reset or select an account with available quota";
+    let reset_at = wait
+        .and_then(|delay| chrono::TimeDelta::from_std(delay).ok())
+        .and_then(|delay| chrono::Utc::now().checked_add_signed(delay))
+        .map(|reset| reset.timestamp());
+    native_terminal_usage_error(message, wait, reset_at)
+}
+
+fn native_owner_usage_exhausted_error(wait: Option<Duration>, reset_at: Option<i64>) -> native_contract::ServiceError {
+    let message = "The original account has exhausted its usage quota and this conversation cannot be safely continued on another account; wait for its quota reset or start a new conversation with an available account";
+    // Memory cooldowns can be synthetic backoff, including a minimum delay.
+    // Only an unshadowed quota snapshot proves an absolute owner reset time.
+    native_terminal_usage_error(message, wait.filter(|_| reset_at.is_some()), reset_at)
+}
+
+fn native_terminal_usage_error(message: &str, wait: Option<Duration>, reset_at: Option<i64>) -> native_contract::ServiceError {
     let mut details = json!({
         "code": "usage_limit_reached",
         "type": "usage_limit_reached",
@@ -1764,11 +1797,8 @@ fn native_usage_exhausted_error(wait: Option<Duration>) -> native_contract::Serv
     });
     // Codex treats this error type as terminal and shows the optional
     // absolute reset time instead of sleeping through the Retry-After.
-    if let Some(reset) = wait
-        .and_then(|delay| chrono::TimeDelta::from_std(delay).ok())
-        .and_then(|delay| chrono::Utc::now().checked_add_signed(delay))
-    {
-        details["resets_at"] = json!(reset.timestamp());
+    if let Some(reset) = reset_at {
+        details["resets_at"] = json!(reset);
     }
     native_error(429, "usage_limit_reached", message)
         .with_retry_after(wait)
@@ -2201,8 +2231,17 @@ async fn native_route_for_prepared_account(
                 "Installation identity worker is unavailable",
             )
         })?;
+    #[cfg(test)]
+    let fixture_identity_path = (host.collection_override.is_some()
+        && host.account_overrides.contains_key(&account.id))
+        .then(|| host.profile_dir.as_ref().map(|path| path.join("fixture-identity.sqlite")))
+        .flatten();
     let installation_profile = tokio::task::spawn_blocking(move || {
         let _permit = profile_permit;
+        #[cfg(test)]
+        if let Some(path) = fixture_identity_path {
+            return crate::modules::codex_api_identity::resolve_at(&path, &profile_account);
+        }
         crate::modules::codex_api_identity::resolve(&profile_account)
     })
     .await
@@ -2457,3 +2496,7 @@ fn native_append_image_models(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "codex_local_access_native_owner_quota_tests.rs"]
+mod native_owner_quota_tests;
