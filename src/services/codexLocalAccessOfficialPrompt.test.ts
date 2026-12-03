@@ -13,6 +13,7 @@ function harness(invoke: (command: string) => Promise<unknown>) {
   vm.runInNewContext(compiled, { exports, performance, console: { info() {} }, require(name: string) {
     if (name === '@tauri-apps/api/core') return { invoke };
     if (name === '../stores/useCodexPathRecoveryStore') return pathRecovery;
+    if (name === '../utils/accountSyncEvents') return { emitAccountsChanged: async () => assert.fail('startup and gateway lifecycle must not emit model refresh events') };
     if (name === '../utils/codexAccountServiceNavigation') return { requestCodexOfficialAuthorizationCheck: (value: unknown) => checks.push(value) };
     throw new Error(name);
   } });

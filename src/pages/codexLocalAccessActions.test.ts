@@ -30,7 +30,10 @@ function harness(file: string, name: string, enabled: boolean, confirmResult = t
   };
   const next = { collection: { enabled: !enabled } };
   const state: { value: unknown } = { value: null };
-  const context = {
+  const chat: { sessionRef: { current: string | null }; running: boolean; messages: unknown[]; error: string } = {
+    sessionRef: { current: 'fixture-session' }, running: true, messages: ['fixture-message'], error: 'fixture-error',
+  };
+  const context: Record<string, unknown> = {
     collection: { enabled }, localAccessCollection: { enabled },
     mountedRef: { current: true },
     t: (key: string) => key,
@@ -49,8 +52,15 @@ function harness(file: string, name: string, enabled: boolean, confirmResult = t
     fetchCurrentAccount: async () => {}, refreshApiServiceCurrent: async () => {},
     runAction: async (action: () => Promise<void>) => { await action(); return true; },
     presentWindowsOperationError: () => false,
+    testChatSessionRef: chat.sessionRef,
+    setTestDialogRunning: (value: boolean) => { chat.running = value; },
+    setTestChatMessages: (value: unknown[]) => { chat.messages = value; },
+    setTestDialogError: (value: string) => { chat.error = value; },
   };
-  return { action: handler(file, name, context), calls, state, next };
+  if (file === './CodexApiServicePage.tsx') {
+    context.resetTestChat = handler(file, 'resetTestChat', context);
+  }
+  return { action: handler(file, name, context), calls, state, next, chat };
 }
 
 for (const [file, toggleName, activateName] of [
@@ -64,6 +74,12 @@ for (const [file, toggleName, activateName] of [
       assert.deepEqual(h.calls.enabled, [!enabled]);
       assert.deepEqual(h.calls.confirm, []);
       assert.equal(h.state.value, h.next);
+      if (file === './CodexApiServicePage.tsx') {
+        assert.equal(h.chat.sessionRef.current, enabled ? null : 'fixture-session');
+        assert.equal(h.chat.running, !enabled);
+        assert.equal(h.chat.messages.length, enabled ? 0 : 1);
+        assert.equal(h.chat.error, enabled ? '' : 'fixture-error');
+      }
     }
   });
 

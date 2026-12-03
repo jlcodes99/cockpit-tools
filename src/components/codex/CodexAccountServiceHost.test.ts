@@ -263,6 +263,7 @@ test('starting or restarting the API service cannot request authorization', asyn
     vm.runInNewContext(compiled, { exports: service, performance, console: { info() {} }, require(name: string) {
       if (name === '@tauri-apps/api/core') return { invoke: async () => ({ running: true, collection: { enabled: true, accountIds: ['one'] } }) };
       if (name === '../stores/useCodexPathRecoveryStore') return pathRecovery;
+      if (name === '../utils/accountSyncEvents') return { emitAccountsChanged: async () => assert.fail('starting or restarting must not emit model refresh events') };
       throw new Error(name);
     } });
     await service.activateCodexLocalAccess('default');
