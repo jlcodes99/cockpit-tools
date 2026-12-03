@@ -10439,9 +10439,6 @@
         "cancelled": "{{host}} 的同步已取消。"
       }
     },
-    "quota": {
-      "cliRequired": "請安裝或更新 Antigravity CLI 後重新整理配額。"
-    },
     "proxy": {
       "followHint": "使用設定中的全域代理；未啟用時使用預設網路。",
       "independentHint": "只變更這個帳號，優先於全域代理。",

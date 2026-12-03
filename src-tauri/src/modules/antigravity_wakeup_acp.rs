@@ -13,7 +13,7 @@ use tokio::{
 
 use super::{await_with_cancel, WakeupResponse};
 use crate::modules::{
-    account, antigravity_proxy, oauth, t3code_account, t3code_instance,
+    account, antigravity_background, antigravity_proxy, oauth, t3code_account, t3code_instance,
     t3code_provider_bindings::{
         antigravity_identity::{observed_identity, FORCE_PROFILE_TOKEN},
         launch_paths::managed_antigravity_runtime,
@@ -30,20 +30,19 @@ const PROCESS_FAILED: &str = "WAKEUP_ACP_PROCESS_FAILED";
 const MAX_REPLY_BYTES: usize = 128 * 1024;
 static RUN_SLOTS: Semaphore = Semaphore::const_new(3);
 
-fn command(binary: &Path) -> Command {
-    let mut command = Command::new(binary);
+fn configure_acp_command(command: &mut Command) {
     command
         .arg("acp")
-        .stderr(Stdio::null())
         .kill_on_drop(true)
-        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "1");
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    command
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
 }
 
 async fn supports_acp(binary: &Path) -> bool {
-    let probe = command(binary)
+    let Ok(mut command) = antigravity_background::command(binary) else {
+        return false;
+    };
+    configure_acp_command(&mut command);
+    let probe = command
         .arg("--help")
         .stdin(Stdio::null())
         .stderr(Stdio::piped())
@@ -148,7 +147,9 @@ pub(super) async fn wake(
     let profile = temp.path().join("profile");
     let cwd = temp.path().join("workspace");
     let tmp = profile.join("antigravity-acp/tmp");
-    let mut command = command(&binary);
+    let mut command = antigravity_background::command_with_pid(&binary)
+        .map_err(|_| PROCESS_FAILED.to_string())?;
+    configure_acp_command(&mut command);
     command
         .arg("--gemini-dir")
         .arg(&profile)
@@ -192,10 +193,12 @@ pub(super) async fn wake(
     }
 
     let mut child = command.spawn().map_err(|_| PROCESS_FAILED.to_string())?;
-    let pid = child.id().ok_or(PROCESS_FAILED)?;
     let mut input = child.stdin.take().ok_or(PROCESS_FAILED)?;
     let mut output = BufReader::new(child.stdout.take().ok_or(PROCESS_FAILED)?).lines();
     let conversation = async {
+        let pid = antigravity_background::child_pid(&mut child)
+            .await
+            .map_err(|_| PROCESS_FAILED.to_string())?;
         request(&mut input, &mut output, 1, "initialize", json!({
             "protocolVersion": 1,
             "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },

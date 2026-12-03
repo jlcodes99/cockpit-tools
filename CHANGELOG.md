@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [1.5.7] - 2026-12-03
+
+### Fixed
+
+- **Antigravity quota refresh** uses the previous API again. Manual, batch, and automatic refreshes work without installing `agy` and no longer trigger CLI update downloads. [#3449](https://github.com/jlcodes99/cockpit-tools/issues/3449)
+- **Antigravity on Windows** keeps wakeups and T3 Code connection checks from flashing console windows. Starting the desktop app after an account switch also uses the corrected Windows launch flags.
+- **Claude and Grok on Windows** open the selected CLI terminal without flashing a separate Command Prompt window first.
+- **Antigravity wakeups and T3 Code connection checks** no longer trigger Antigravity CLI self-updates.
+- **Antigravity** updates displayed quota when the desktop syncs it or a local quota window resets, without needing to reopen the page. [#3448](https://github.com/jlcodes99/cockpit-tools/pull/3448)
+- **T3 Code usage** shows totals and model details for the selected instance and date range. Day based filters keep the correct dates across daylight saving changes. [#3444](https://github.com/jlcodes99/cockpit-tools/pull/3444) · [#3446](https://github.com/jlcodes99/cockpit-tools/pull/3446)
+- **Log Viewer** keeps cleared lines out of view as new log entries arrive. [#3451](https://github.com/jlcodes99/cockpit-tools/pull/3451)
+- **WorkBuddy on Windows** can read directories through the Codex tool bridge with versioned installations. [#3433](https://github.com/jlcodes99/cockpit-tools/pull/3433)
+- **Keyboard navigation** returns focus to the filter button after a selection and lets users expand CodeBuddy and Trae credit details. [#3443](https://github.com/jlcodes99/cockpit-tools/pull/3443) · [#3440](https://github.com/jlcodes99/cockpit-tools/pull/3440)
+
 ## [1.5.6] - 2026-12-03
 
 ### Added

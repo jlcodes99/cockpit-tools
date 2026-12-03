@@ -223,6 +223,9 @@ pub(crate) fn execute_claude_cli_command(
 
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
         let terminal_key = terminal.to_ascii_lowercase();
         let shell = if terminal_key == "pwsh" {
             super::codex_instance::terminal::windows_pwsh_executable()
@@ -240,6 +243,7 @@ pub(crate) fn execute_claude_cli_command(
         } else {
             let mut command_process = Command::new("cmd");
             command_process
+                .creation_flags(CREATE_NO_WINDOW.0)
                 .args(["/C", "start", ""])
                 .arg(&shell)
                 .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command]);

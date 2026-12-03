@@ -1,4 +1,4 @@
-import type { QuotaData, QuotaSummaryGroup, QuotaSummaryWindow } from '../types/account';
+import type { Account, QuotaData, QuotaSummaryGroup, QuotaSummaryWindow } from '../types/account';
 import {
   canonicalSummaryWindowKey,
   isRetiredArgonSummaryWindow,
@@ -294,5 +294,74 @@ export function resolveEffectiveAntigravityQuota(
     ...quota,
     models: nextModels,
     ...(nextSummaryGroups ? { quota_summary_groups: nextSummaryGroups } : {}),
+  };
+}
+
+const MAX_SETTIMEOUT_DELAY_MS = 2_147_483_647;
+const RESET_BOUNDARY_BUFFER_MS = 250;
+
+/**
+ * Finds the earliest upcoming `reset_time` timestamp (> `nowMs`) across active,
+ * non-forbidden, non-stale Antigravity accounts so UI views can schedule one wake-up
+ * at the next reset boundary without polling.
+ */
+export function getEarliestUpcomingAntigravityResetMs(
+  accounts: ReadonlyArray<Pick<Account, 'disabled' | 'quota'>>,
+  nowMs = Date.now(),
+): number | null {
+  let earliest: number | null = null;
+  const considerReset = (resetTime?: string | null) => {
+    const resetMs = parseResetTimeMs(resetTime);
+    if (resetMs === null || resetMs <= nowMs) {
+      return;
+    }
+    if (earliest === null || resetMs < earliest) {
+      earliest = resetMs;
+    }
+  };
+
+  for (const account of accounts) {
+    if (account.disabled || !account.quota || account.quota.is_forbidden || account.quota.quota_data_stale) {
+      continue;
+    }
+    for (const model of account.quota.models ?? []) {
+      if (isRetiredArgonSummaryWindow(model.name)) {
+        continue;
+      }
+      considerReset(model.reset_time);
+    }
+    for (const group of account.quota.quota_summary_groups ?? []) {
+      for (const win of group.windows ?? []) {
+        if (isRetiredArgonSummaryWindow(win.id)) {
+          continue;
+        }
+        considerReset(win.reset_time);
+      }
+    }
+  }
+
+  return earliest;
+}
+
+/**
+ * Schedules a single timeout just after the next upcoming Antigravity `reset_time`
+ * across `accounts`, returning a cleanup callback for `useEffect`.
+ */
+export function scheduleNextAntigravityQuotaReset(
+  accounts: ReadonlyArray<Pick<Account, 'disabled' | 'quota'>>,
+  onElapsed: () => void,
+  nowMs = Date.now(),
+): (() => void) | undefined {
+  const nextResetMs = getEarliestUpcomingAntigravityResetMs(accounts, nowMs);
+  if (nextResetMs === null) {
+    return undefined;
+  }
+  const delayMs = Math.min(
+    Math.max(nextResetMs - nowMs + RESET_BOUNDARY_BUFFER_MS, RESET_BOUNDARY_BUFFER_MS),
+    MAX_SETTIMEOUT_DELAY_MS,
+  );
+  const timer = globalThis.setTimeout(onElapsed, delayMs);
+  return () => {
+    globalThis.clearTimeout(timer);
   };
 }

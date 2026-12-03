@@ -8,6 +8,20 @@
 
 ---
 
+## [1.5.7] - 2026-12-03
+
+### 修复
+
+- **Antigravity 额度刷新**恢复使用旧版接口。手动、批量和自动刷新都无需安装 `agy`，也不会触发 CLI 更新下载。 [#3449](https://github.com/jlcodes99/cockpit-tools/issues/3449)
+- **Windows Antigravity** 执行唤醒和验证 T3 Code 连接时，后台命令不会闪现控制台窗口。切号后启动桌面客户端也使用正确的 Windows 启动标记。
+- **Windows Claude 和 Grok** 打开所选 CLI 终端时，不再额外闪现命令提示符窗口。
+- **Antigravity 唤醒和 T3 Code 连接检查**不再触发 Antigravity CLI 自更新。
+- **Antigravity** 在桌面端同步额度或本地额度窗口重置后即时更新显示，无需重新打开页面。 [#3448](https://github.com/jlcodes99/cockpit-tools/pull/3448)
+- **T3 Code 用量**的合计和模型明细跟随当前选择的实例和日期范围，按天筛选跨夏令时也能覆盖正确日期。 [#3444](https://github.com/jlcodes99/cockpit-tools/pull/3444) · [#3446](https://github.com/jlcodes99/cockpit-tools/pull/3446)
+- **日志查看器**清空后，新日志继续显示，已清空的旧内容不会再出现。 [#3451](https://github.com/jlcodes99/cockpit-tools/pull/3451)
+- **Windows WorkBuddy** 采用分版本安装时，Codex 工具桥可以读取目录。 [#3433](https://github.com/jlcodes99/cockpit-tools/pull/3433)
+- **键盘操作**在选择筛选项后将焦点还给下拉按钮，并支持展开 CodeBuddy 和 Trae 的积分明细。 [#3443](https://github.com/jlcodes99/cockpit-tools/pull/3443) · [#3440](https://github.com/jlcodes99/cockpit-tools/pull/3440)
+
 ## [1.5.6] - 2026-12-03
 
 ### 新增

@@ -10439,9 +10439,6 @@
         "cancelled": "Synchronizacja z {{host}} została anulowana."
       }
     },
-    "quota": {
-      "cliRequired": "Zainstaluj lub zaktualizuj Antigravity CLI, aby odświeżyć limit."
-    },
     "proxy": {
       "followHint": "Używa globalnego proxy z ustawień; gdy wyłączone, używa sieci domyślnej.",
       "independentHint": "Dotyczy tylko tego konta i ma pierwszeństwo przed globalnym proxy.",

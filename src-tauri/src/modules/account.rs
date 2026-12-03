@@ -2382,6 +2382,7 @@ pub async fn refresh_all_quotas_logic(
                 }
                 if let Some(ref q) = account.quota {
                     if q.is_forbidden
+                        && q.queried_with_agy != Some(true)
                         && account.quota_error.as_ref().is_some_and(|error| {
                             modules::quota::is_explicit_quota_denial(
                                 error.reason.as_deref(),
@@ -2509,83 +2510,18 @@ fn merge_quota_refresh_state_blocking(
     Ok(())
 }
 
-/// 查询官方 CLI 的账户额度，使用已保存的登录态。
+#[path = "account_legacy_quota.rs"]
+mod legacy_quota;
+
+/// 使用已保存的账号授权，通过旧版接口刷新 Antigravity 额度。
 pub async fn fetch_quota_with_fresh_token(
     account: &mut Account,
     skip_cache: bool,
 ) -> crate::error::AppResult<QuotaData> {
-    use crate::error::AppError;
-    use crate::modules::antigravity_cli_quota::{self, QuotaError};
-
-    let now = chrono::Utc::now().timestamp();
-    if !skip_cache && account.quota_error.is_none() {
-        if let Some(quota) = account.quota.as_ref().filter(|quota| {
-            (0..60).contains(&(now - quota.last_updated))
-                && !quota.quota_data_stale
-                && !quota.is_forbidden
-        }) {
-            return Ok(quota.clone());
-        }
-    }
-
     let egress_proxy_url = modules::antigravity_proxy::launch_url(&account.id)
         .await
-        .map_err(AppError::Account)?;
-    let expected_token = account.token.clone();
-    match antigravity_cli_quota::fetch(account, egress_proxy_url.as_deref()).await {
-        Ok(snapshot) => {
-            let mut quota = snapshot.quota;
-            if let Some(renewed) = snapshot.renewed_token {
-                account.token = renewed;
-            }
-            if account.is_invalid_grant_disabled()
-                || matches!(
-                    account.disabled_reason.as_deref(),
-                    Some("verification_required" | "subscription_required")
-                )
-            {
-                account.clear_disabled();
-            }
-            account.quota_error = None;
-            merge_quota_refresh_state(account, &expected_token).await?;
-            let credits = std::mem::take(&mut quota.credits);
-            merge_preserved_quota_metadata(&mut quota, account.quota.as_ref());
-            quota.credits = credits;
-            quota.project_id = account.token.project_id.clone().or(quota.project_id);
-            quota.is_gcp_tos = account.token.is_gcp_tos.or(quota.is_gcp_tos);
-            Ok(quota)
-        }
-        Err(error) => {
-            let code = error.code();
-            match error {
-                QuotaError::InvalidGrant => {
-                    account.disabled = true;
-                    account.disabled_at = Some(now);
-                    account.disabled_reason = Some(code.to_owned());
-                }
-                QuotaError::VerificationRequired => {
-                    account.disabled_reason = Some("verification_required".to_owned());
-                }
-                QuotaError::SubscriptionRequired => {
-                    account.disabled_reason = Some("subscription_required".to_owned());
-                }
-                _ => {}
-            }
-            account.quota_error = Some(QuotaErrorInfo {
-                code: None,
-                message: code.to_owned(),
-                reason: Some(code.to_owned()),
-                validation_url: None,
-                timestamp: now,
-            });
-            merge_quota_refresh_state(account, &expected_token).await?;
-            modules::logger::log_warn(&format!(
-                "Antigravity CLI quota refresh failed: account_id={}, reason={code}",
-                account.id
-            ));
-            Err(AppError::Account(code.to_owned()))
-        }
-    }
+        .map_err(crate::error::AppError::Account)?;
+    legacy_quota::fetch(account, skip_cache, egress_proxy_url.as_deref()).await
 }
 
 /// 内部切换账号函数（供 WebSocket 调用）

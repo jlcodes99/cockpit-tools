@@ -1402,7 +1402,7 @@ pub(crate) fn start_antigravity_with_args_proxy(
         }
         apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
         if should_detach_child() {
-            cmd.creation_flags(0x08000000 | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS); // CREATE_NO_WINDOW | detached
+            cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
@@ -1581,7 +1581,7 @@ fn start_antigravity_legacy_process(
         }
         apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
         if should_detach_child() {
-            cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
+            cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());

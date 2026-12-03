@@ -8,7 +8,7 @@ import {
 import { useWorkbuddyAiAccountStore } from '../stores/useWorkbuddyAiAccountStore';
 import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
 import { codexWakeupResultLabel, useCodexAccountWakeupResults } from '../hooks/useCodexAccountWakeupResults';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAccountStore } from '../stores/useAccountStore';
 import { useCodexAccountStore } from '../stores/useCodexAccountStore';
@@ -44,7 +44,10 @@ import { Page } from '../types/navigation';
 import { Users, CheckCircle2, Sparkles, RotateCw, Play, Tag, ChevronDown, EyeOff, X } from 'lucide-react';
 import { TagEditModal } from '../components/TagEditModal';
 import { Account } from '../types/account';
-import { resolveEffectiveAntigravityQuota } from '../utils/antigravityQuotaReset';
+import {
+  resolveEffectiveAntigravityQuota,
+  scheduleNextAntigravityQuotaReset,
+} from '../utils/antigravityQuotaReset';
 import {
   CodebuddyAccount,
   getCodebuddyQuotaCategoryGroups,
@@ -471,6 +474,11 @@ export function DashboardPage({
     fetchCurrentAccount: fetchAgCurrent
   } = useAccountStore();
   const agCurrent = agCurrentAccountsByTarget[antigravityRuntimeTarget] ?? null;
+  const [agQuotaResetTick, setAgQuotaResetTick] = useState(0);
+  useEffect(
+    () => scheduleNextAntigravityQuotaReset(agAccounts, () => setAgQuotaResetTick((tick) => tick + 1)),
+    [agAccounts, agQuotaResetTick],
+  );
 
   // Codex Data
   const {
@@ -1743,7 +1751,7 @@ export function DashboardPage({
 
       return getScore(curr) > getScore(prev) ? curr : prev;
     });
-  }, [agAccounts, agCurrentAccount?.id]);
+  }, [agAccounts, agCurrentAccount?.id, agQuotaResetTick]);
 
   // Codex Recommendation Logic
   const codexRecommended = useMemo(() => {

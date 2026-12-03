@@ -17,6 +17,7 @@ import { dismissBootSplash } from '../utils/bootSplash';
 import { useCodexQuotaSync } from '../hooks/useCodexQuotaSync';
 import { isCodexLaunchCancelled } from '../utils/codexLaunchCancellation';
 import { formatAntigravitySwitchError } from '../utils/antigravitySwitchError';
+import { scheduleNextAntigravityQuotaReset } from '../utils/antigravityQuotaReset';
 import { formatQoderError } from '../utils/qoderErrors';
 import { ClientInitializationStatus } from '../components/ClientInitializationStatus';
 import {
@@ -352,6 +353,15 @@ export function FloatingCardWindow() {
   const storedPlatform = useDurableUiSetting(FLOATING_CARD_PLATFORM_STORAGE_KEY) as PlatformId | null;
   const savedPlatform = storedPlatform && ALL_PLATFORM_IDS.includes(storedPlatform) ? storedPlatform : null;
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>(savedPlatform ?? 'antigravity');
+  const [agQuotaResetTick, setAgQuotaResetTick] = useState(0);
+  const agResetAccounts = useMemo(
+    () => (selectedPlatform === 'antigravity' || selectedPlatform === 'antigravity_ide' ? agAccounts : []),
+    [agAccounts, selectedPlatform],
+  );
+  useEffect(
+    () => scheduleNextAntigravityQuotaReset(agResetAccounts, () => setAgQuotaResetTick((tick) => tick + 1)),
+    [agQuotaResetTick, agResetAccounts],
+  );
   const [instanceContext, setInstanceContext] = useState<FloatingCardInstanceContext | null>(null);
   const [viewedAccountIds, setViewedAccountIds] = useState<Partial<Record<PlatformId, string | null>>>({});
   const [privacyModeEnabled, setPrivacyModeEnabled] = useState<boolean>(() =>
@@ -1249,6 +1259,7 @@ export function FloatingCardWindow() {
     zedAccounts,
     zcodeAccounts,
     t3codeAccounts,
+    agQuotaResetTick,
   ]);
 
   const geminiSwitchUnavailable = viewedGeminiAccount && (

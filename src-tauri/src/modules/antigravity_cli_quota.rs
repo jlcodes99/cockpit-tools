@@ -19,6 +19,15 @@ const MINIMUM_VERSION: (u32, u32, u32) = (1, 5, 22);
 const OUTPUT_LIMIT: u64 = 256 * 1024;
 static CLI_SLOTS: Semaphore = Semaphore::const_new(3);
 
+const CREDITS_ARGS: [&str; 6] = [
+    "-p",
+    "/credits",
+    "--output-format",
+    "json",
+    "--print-timeout",
+    "10s",
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum QuotaError {
     CliRequired,
@@ -262,8 +271,8 @@ fn read_renewed_token(path: &Path, stored: &TokenData) -> Option<TokenData> {
         .then_some(renewed)
 }
 
-fn command(binary: &Path, home: &Path) -> Command {
-    let mut command = Command::new(binary);
+fn command(binary: &Path, home: &Path) -> Result<Command, QuotaError> {
+    let mut command = super::antigravity_background::command(binary).map_err(|_| QuotaError::Io)?;
     command
         .current_dir(home)
         .env("HOME", home)
@@ -271,7 +280,7 @@ fn command(binary: &Path, home: &Path) -> Command {
         .env("GEMINI_HOME", home.join(".gemini"))
         .env(FORCE_PROFILE_TOKEN, "1")
         .env("AGY_CLI_NONINTERACTIVE_HEADLESS", "1")
-        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "1")
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .env_remove("GEMINI_API_KEY")
         .env_remove("GOOGLE_API_KEY")
         .env_remove("GOOGLE_APPLICATION_CREDENTIALS")
@@ -282,9 +291,7 @@ fn command(binary: &Path, home: &Path) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    command
+    Ok(command)
 }
 
 async fn read_output(pipe: impl AsyncRead + Unpin) -> std::io::Result<Vec<u8>> {
@@ -328,7 +335,7 @@ pub(super) async fn fetch(
         .map_err(|_| QuotaError::Io)?
         .map_err(|_| QuotaError::Io)?;
     let (status, version, _) = run(
-        command(&binary, home.path()).arg("--version"),
+        command(&binary, home.path())?.arg("--version"),
         Duration::from_secs(4),
     )
     .await?;
@@ -345,7 +352,7 @@ pub(super) async fn fetch(
         .map_err(|_| QuotaError::Io)??;
 
     let proxy = antigravity_cli_proxy_pairs(proxy_url);
-    let mut usage = command(&binary, home.path());
+    let mut usage = command(&binary, home.path())?;
     usage
         .args(["usage", "--json"])
         .envs(proxy.iter().flatten().cloned());
@@ -361,18 +368,9 @@ pub(super) async fn fetch(
     .await
     .map_err(|_| QuotaError::Io)??;
 
-    let mut credits = command(&binary, home.path());
-    credits
-        .args([
-            "-p",
-            "/credits",
-            "--output-format",
-            "json",
-            "--print-timeout",
-            "10s",
-        ])
-        .envs(proxy.into_iter().flatten());
     let balance = async {
+        let mut credits = command(&binary, home.path())?;
+        credits.args(CREDITS_ARGS).envs(proxy.into_iter().flatten());
         let (status, stdout, stderr) = run(&mut credits, Duration::from_secs(12)).await?;
         let balance = command_data::<CreditsData>(&stdout, &stderr, status.success(), "credits")?;
         let profile = cli_profile(home.path());
@@ -404,6 +402,17 @@ pub(super) async fn fetch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quota_command_disables_cli_auto_update() {
+        let command = command(Path::new("agy"), Path::new("quota-profile")).unwrap();
+        let value = command
+            .as_std()
+            .get_envs()
+            .find(|(key, _)| *key == "AGY_CLI_DISABLE_AUTO_UPDATE")
+            .and_then(|(_, value)| value);
+        assert_eq!(value, Some(std::ffi::OsStr::new("true")));
+    }
 
     #[test]
     fn parses_the_cli_command_and_ignores_unknown_or_disabled_buckets() {

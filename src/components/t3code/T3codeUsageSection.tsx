@@ -103,12 +103,17 @@ export function T3codeUsageSection({
   const [providerFilter, setProviderFilter] = useState<string>('all');
   const [sourceScope, setSourceScope] = useState<T3CodeUsageSourceScope>('all');
   const [detailTab, setDetailTab] = useState<'model' | 'day'>('model');
-  const [response, setResponse] = useState<T3CodeUsageResponse | null>(() =>
-    peekT3codeUsageCache(targetId, 30),
-  );
+  const [snapshot, setSnapshot] = useState(() => ({
+    instanceId: targetId,
+    rangeDays,
+    response: peekT3codeUsageCache(targetId, rangeDays),
+  }));
   const [loading, setLoading] = useState(false);
   const [openingWindow, setOpeningWindow] = useState(false);
   const reqSeqRef = useRef(0);
+  const response = snapshot.instanceId === targetId && snapshot.rangeDays === rangeDays
+    ? snapshot.response
+    : null;
 
   const loadUsage = useCallback(
     async (
@@ -117,24 +122,25 @@ export function T3codeUsageSection({
       options?: { forceLive?: boolean },
     ) => {
       const seq = ++reqSeqRef.current;
-      const mem = peekT3codeUsageCache(instanceId, days);
-      if (mem) {
-        setResponse(mem);
-      } else {
-        try {
-          const disk = await getT3codeUsageSummary(
-            buildT3codeUsageQuery(instanceId, days, { cacheOnly: true }),
-          );
-          if (seq === reqSeqRef.current) {
-            setResponse(disk);
-          }
-        } catch {
-          // Keep proceeding to live fetch if disk cache fails.
-        }
-      }
-
       setLoading(true);
+      let lastResponse = peekT3codeUsageCache(instanceId, days);
+      const showResponse = (next: T3CodeUsageResponse) => {
+        lastResponse = next;
+        setSnapshot({ instanceId, rangeDays: days, response: next });
+      };
       try {
+        if (!lastResponse) {
+          try {
+            lastResponse = await getT3codeUsageSummary(
+              buildT3codeUsageQuery(instanceId, days, { cacheOnly: true }),
+            );
+          } catch {
+            // A failed cache read still allows a live fetch for the current selection.
+          }
+        }
+        if (seq !== reqSeqRef.current) return;
+        if (lastResponse) showResponse(lastResponse);
+
         const live = await getT3codeUsageSummary(
           buildT3codeUsageQuery(instanceId, days, {
             provisional: !options?.forceLive,
@@ -142,7 +148,7 @@ export function T3codeUsageSection({
           }),
         );
         if (seq !== reqSeqRef.current) return;
-        setResponse(live);
+        showResponse(live);
 
         const stillRefreshing =
           !options?.forceLive &&
@@ -156,21 +162,21 @@ export function T3codeUsageSection({
             }),
           );
           if (seq === reqSeqRef.current) {
-            setResponse(settled);
+            showResponse(settled);
           }
         }
       } catch (error) {
         if (seq === reqSeqRef.current) {
-          setResponse((prev) => ({
+          showResponse({
             instanceId,
-            stateDir: prev?.stateDir ?? '',
+            stateDir: lastResponse?.stateDir ?? '',
             t3Running,
             liveConnected: false,
-            fromCache: Boolean(prev?.summary),
-            fetchedAt: prev?.fetchedAt ?? null,
-            summary: prev?.summary ?? null,
+            fromCache: Boolean(lastResponse?.summary),
+            fetchedAt: lastResponse?.fetchedAt ?? null,
+            summary: lastResponse?.summary ?? null,
             error: String(error),
-          }));
+          });
         }
       } finally {
         if (seq === reqSeqRef.current) {
@@ -183,6 +189,7 @@ export function T3codeUsageSection({
 
   useEffect(() => {
     void loadUsage(targetId, rangeDays, { forceLive: false });
+    return () => { ++reqSeqRef.current; };
   }, [targetId, rangeDays, loadUsage]);
 
   const hourly = rangeDays === 1;

@@ -68,7 +68,6 @@ import {
   updateGroupOrder
 } from '../services/groupService'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { PLATFORM_LAUNCH_PATHS } from '../utils/platformLaunchPath'
 import {
   getAntigravityModelQuotaDisplayItems,
   getAntigravityQuotaDisplayItems,
@@ -81,7 +80,10 @@ import {
   normalizeAntigravitySortBy,
   normalizeAntigravitySortDirection,
 } from '../utils/antigravityAccountSort'
-import { resolveEffectiveAntigravityQuota } from '../utils/antigravityQuotaReset'
+import {
+  resolveEffectiveAntigravityQuota,
+  scheduleNextAntigravityQuotaReset,
+} from '../utils/antigravityQuotaReset'
 import {
   mergeIdListsPreferExisting,
   subscribeUserMemory,
@@ -208,6 +210,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   } = useAccountStore()
   const proxyAccountIds = accounts.map((account) => account.id).sort().join(',')
   useEffect(() => { void useAntigravityProxyStore.getState().reload() }, [proxyAccountIds])
+  const [quotaResetTick, setQuotaResetTick] = useState(0)
+  useEffect(
+    () => scheduleNextAntigravityQuotaReset(accounts, () => setQuotaResetTick((tick) => tick + 1)),
+    [accounts, quotaResetTick],
+  )
   const currentAccount = currentAccountsByTarget[antigravityRuntimeTarget] ?? null
 
   // ─── 验证状态标记 ────────────────────────────────────────────────────
@@ -1101,6 +1108,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     isAbnormalAccount,
     grouping.activeGroupId,
     grouping.filterAccountsByGroup,
+    quotaResetTick,
   ])
 
   const selected = useMemo(() => {
@@ -2571,7 +2579,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const extractQuotaErrorMessage = (raw: string) => {
     if (raw.includes('ANTIGRAVITY_QUOTA_CLI_REQUIRED')) {
-      return t('antigravity.quota.cliRequired')
+      return t('common.shared.quota.queryFailed')
     }
     const trimmed = raw.trim()
     if (!trimmed) return raw
@@ -2672,22 +2680,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const renderQuotaRefreshError = (account: Account, hasQuotaError: boolean, isForbidden: boolean) => {
     const error = account.quota_error
-    if (error?.reason === 'ANTIGRAVITY_QUOTA_CLI_REQUIRED') {
-      const guideLabel = t('appPath.missing.installationGuide')
-      return (
-        <div className="quota-empty">
-          <div>{t('antigravity.quota.cliRequired')}</div>
-          <button type="button" className="btn btn-ghost" onClick={() => {
-            void openUrl(PLATFORM_LAUNCH_PATHS.antigravity_cli.guide).catch((cause) => {
-              setMessage({ tone: 'error', text: t('messages.actionFailed', { action: guideLabel, error: String(cause) }) })
-            })
-          }}>
-            <ExternalLink size={13} aria-hidden="true" />
-            {guideLabel}
-          </button>
-        </div>
-      )
-    }
+    if (error?.reason === 'ANTIGRAVITY_QUOTA_CLI_REQUIRED') return null
     if (isForbidden || !hasQuotaError || isAccountNeedsReauth(account, verificationStatusMap)) return null
     return (
       <div className="quota-empty" title={error?.message}>

@@ -9,6 +9,11 @@ mod modules;
 mod utils;
 mod frontend_smoke;
 
+#[cfg(windows)]
+pub fn try_run_antigravity_background_worker() -> Option<i32> {
+    modules::antigravity_background::windows::try_run()
+}
+
 #[cfg(target_os = "windows")]
 pub fn try_record_antigravity_ssh_host_key_proof() -> Option<i32> {
     modules::antigravity_ssh::try_record_host_key_proof()

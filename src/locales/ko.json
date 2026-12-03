@@ -10439,9 +10439,6 @@
         "cancelled": "{{host}} 동기화가 취소되었습니다."
       }
     },
-    "quota": {
-      "cliRequired": "할당량을 새로 고치려면 Antigravity CLI를 설치하거나 업데이트하세요."
-    },
     "proxy": {
       "followHint": "설정의 전역 프록시를 사용합니다. 비활성화된 경우 기본 네트워크를 사용합니다.",
       "independentHint": "이 계정에만 적용되며 전역 프록시보다 우선합니다.",

@@ -10439,9 +10439,6 @@
         "cancelled": "Sinkronisasi ke {{host}} dibatalkan."
       }
     },
-    "quota": {
-      "cliRequired": "Pasang atau perbarui Antigravity CLI untuk menyegarkan kuota."
-    },
     "proxy": {
       "followHint": "Gunakan proxy global dari Pengaturan; jika nonaktif, jaringan bawaan yang digunakan.",
       "independentHint": "Hanya berlaku untuk akun ini dan menimpa proxy global.",

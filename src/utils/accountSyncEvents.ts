@@ -7,6 +7,22 @@ import { FLOATING_CARD_PLATFORM_STORAGE_KEY, previewDurableUiSetting, readDurabl
 export const ACCOUNTS_CHANGED_EVENT = 'accounts:changed';
 export const CURRENT_ACCOUNT_CHANGED_EVENT = 'accounts:current-changed';
 
+const ANTIGRAVITY_BACKGROUND_SYNC_REASONS = new Set([
+  'automatic-quota-refresh',
+  'cdp-quota-sync',
+  'local-reset-elapsed',
+]);
+
+export function shouldSyncAntigravityAccountsOnChangedEvent(
+  payload?: Pick<AccountSyncEventPayload, 'platformId' | 'reason'> | null,
+): boolean {
+  return (
+    payload?.platformId === 'antigravity'
+    && Boolean(payload.reason)
+    && ANTIGRAVITY_BACKGROUND_SYNC_REASONS.has(payload.reason!)
+  );
+}
+
 export function isAntigravityDeletionRefresh(source: string): boolean {
   return ['account_deleted', 'accounts_deleted', 'extension_delete_account'].includes(source);
 }

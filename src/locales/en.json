@@ -10439,9 +10439,6 @@
         "cancelled": "Sync to {{host}} was cancelled."
       }
     },
-    "quota": {
-      "cliRequired": "Install or update Antigravity CLI to refresh quota."
-    },
     "proxy": {
       "followHint": "Use the global proxy from Settings; falls back to the default network when disabled.",
       "independentHint": "Applies to this account only and overrides the global proxy.",

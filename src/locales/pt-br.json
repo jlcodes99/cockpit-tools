@@ -10439,9 +10439,6 @@
         "cancelled": "A sincronização com {{host}} foi cancelada."
       }
     },
-    "quota": {
-      "cliRequired": "Instale ou atualize o Antigravity CLI para atualizar a cota."
-    },
     "proxy": {
       "followHint": "Usa o proxy global das Configurações; se desativado, usa a rede padrão.",
       "independentHint": "Aplica-se apenas a esta conta e tem precedência sobre o proxy global.",
