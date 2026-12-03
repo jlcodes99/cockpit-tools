@@ -273,19 +273,48 @@ fn attach_gateway_request_performance_from_conn(
         .map(|_| "?")
         .collect::<Vec<_>>()
         .join(",");
-    let sql = format!(
-        "SELECT client_thread_id, timestamp,
-                COALESCE(json_extract(data_json,'$.outputTokens'), 0),
-                json_extract(data_json,'$.firstResponseMs'),
-                json_extract(data_json,'$.outputGenerationMs')
-         FROM request_display_summaries
-         WHERE client_thread_id IN ({placeholders})
-           AND timestamp >= ? AND timestamp <= ?
-           AND dispatched = 1
-           AND json_valid(data_json)
-           AND COALESCE(json_extract(data_json,'$.success'), 0) = 1
-         ORDER BY timestamp DESC LIMIT 1024"
-    );
+    // request_session_lookup mirrors the thread-or-session identity used by the
+    // request log filters; summaries only carry client_thread_id, which stays
+    // empty when the client identity is not captured, so match through the
+    // lookup when it exists and fall back to the raw thread id otherwise.
+    let lookup_ready: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table'
+              AND name='request_session_lookup')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(false);
+    let sql = if lookup_ready {
+        format!(
+            "SELECT l.effective_session_id, s.timestamp,
+                    COALESCE(json_extract(s.data_json,'$.outputTokens'), 0),
+                    json_extract(s.data_json,'$.firstResponseMs'),
+                    json_extract(s.data_json,'$.outputGenerationMs')
+             FROM request_display_summaries s
+             JOIN request_session_lookup l ON l.request_id = s.request_id
+             WHERE l.effective_session_id COLLATE NOCASE IN ({placeholders})
+               AND s.timestamp >= ? AND s.timestamp <= ?
+               AND s.dispatched = 1
+               AND json_valid(s.data_json)
+               AND COALESCE(json_extract(s.data_json,'$.success'), 0) = 1
+             ORDER BY s.timestamp DESC LIMIT 1024"
+        )
+    } else {
+        format!(
+            "SELECT client_thread_id, timestamp,
+                    COALESCE(json_extract(data_json,'$.outputTokens'), 0),
+                    json_extract(data_json,'$.firstResponseMs'),
+                    json_extract(data_json,'$.outputGenerationMs')
+             FROM request_display_summaries
+             WHERE client_thread_id COLLATE NOCASE IN ({placeholders})
+               AND timestamp >= ? AND timestamp <= ?
+               AND dispatched = 1
+               AND json_valid(data_json)
+               AND COALESCE(json_extract(data_json,'$.success'), 0) = 1
+             ORDER BY timestamp DESC LIMIT 1024"
+        )
+    };
 
     let mut params: Vec<rusqlite::types::Value> = session_ids
         .iter()
