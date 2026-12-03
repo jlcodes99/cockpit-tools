@@ -208,3 +208,44 @@ export function removeAccountRefreshOverride(
     saveAccountRefreshOverrides(overrides);
   }
 }
+
+export interface CurrentAccountRefreshDescriptionResolution {
+  key:
+    | 'settings.general.currentAccountRefreshItemDesc'
+    | 'settings.general.currentAccountRefreshRequiresAutoRefresh'
+    | 'settings.general.currentAccountRefreshManagedByQuotaCapsule'
+    | 'settings.general.currentAccountRefreshQuotaCapsuleActiveDisabledFallback';
+  fallback?: string;
+  minutes?: number;
+}
+
+export function resolveCurrentAccountRefreshDescription({
+  platform,
+  autoRefreshAvailable,
+  quotaCapsuleSyncActive,
+  fallbackMinutes,
+}: {
+  platform: CurrentAccountRefreshPlatform;
+  autoRefreshAvailable: boolean;
+  quotaCapsuleSyncActive: boolean;
+  fallbackMinutes: unknown;
+}): CurrentAccountRefreshDescriptionResolution {
+  if (platform === 'antigravity' && quotaCapsuleSyncActive) {
+    if (autoRefreshAvailable) {
+      return {
+        key: 'settings.general.currentAccountRefreshManagedByQuotaCapsule',
+        minutes: sanitizeCurrentAccountRefreshMinutes(fallbackMinutes),
+      };
+    }
+    return {
+      key: 'settings.general.currentAccountRefreshQuotaCapsuleActiveDisabledFallback',
+    };
+  }
+  if (autoRefreshAvailable) {
+    return { key: 'settings.general.currentAccountRefreshItemDesc' };
+  }
+  return {
+    key: 'settings.general.currentAccountRefreshRequiresAutoRefresh',
+    fallback: '需先开启“配额自动刷新”后，才能设置当前账号刷新。',
+  };
+}

@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,7 @@ use super::{app_cdp, app_lifecycle, config, i18n, logger};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const CONNECTION_GRACE: Duration = Duration::from_secs(45);
+const QUOTA_SYNC_ACTIVE_TTL: Duration = Duration::from_secs(90);
 const SHUTDOWN_CLEANUP_TIMEOUT: Duration = Duration::from_millis(550);
 const DISPOSE_SCRIPT: &str = "window.__cockpitAntigravityComposer?.dispose?.(); \
     window.__cockpitAntigravityLocalization?.setEnabled?.(false); true";
@@ -26,12 +28,190 @@ const LOCALIZATION_SCRIPT: &str = concat!(
     ")"
 );
 
+pub(crate) const QUOTA_CAPSULE_SYNC_CHANGED_EVENT: &str = "antigravity:quota-capsule-sync-changed";
+
 struct Attachment {
     port: u16,
     task: tauri::async_runtime::JoinHandle<()>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LiveQuotaSyncEntry {
+    account_id: String,
+    last_synced_at: Instant,
+}
+
+struct LiveQuotaSyncGuard {
+    attachment_id: u64,
+}
+
+impl Drop for LiveQuotaSyncGuard {
+    fn drop(&mut self) {
+        clear_live_quota_sync(self.attachment_id);
+    }
+}
+
 static ATTACHMENTS: OnceLock<Mutex<HashMap<String, Attachment>>> = OnceLock::new();
+static NEXT_ATTACHMENT_ID: AtomicU64 = AtomicU64::new(1);
+static LIVE_QUOTA_SYNC: OnceLock<Mutex<HashMap<u64, LiveQuotaSyncEntry>>> = OnceLock::new();
+
+fn live_quota_sync_map() -> &'static Mutex<HashMap<u64, LiveQuotaSyncEntry>> {
+    LIVE_QUOTA_SYNC.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn emit_quota_capsule_sync_changed() {
+    if let Some(app) = crate::get_app_handle().cloned() {
+        let _ = app.emit(
+            QUOTA_CAPSULE_SYNC_CHANGED_EVENT,
+            json!({
+                "platformId": "antigravity"
+            }),
+        );
+    }
+}
+
+fn has_active_live_quota_sync_at(
+    enabled: bool,
+    entries: &HashMap<u64, LiveQuotaSyncEntry>,
+    account_id: &str,
+    now: Instant,
+    ttl: Duration,
+) -> bool {
+    if !enabled || account_id.trim().is_empty() {
+        return false;
+    }
+    entries.values().any(|entry| {
+        entry.account_id == account_id && now.saturating_duration_since(entry.last_synced_at) <= ttl
+    })
+}
+
+fn record_live_quota_sync_in(
+    entries: &mut HashMap<u64, LiveQuotaSyncEntry>,
+    attachment_id: u64,
+    account_id: String,
+    now: Instant,
+    ttl: Duration,
+) -> bool {
+    if account_id.trim().is_empty() {
+        return clear_live_quota_sync_in(entries, attachment_id, now, ttl);
+    }
+    let was_active_for_new = has_active_live_quota_sync_at(true, entries, &account_id, now, ttl);
+    let previous = entries.insert(
+        attachment_id,
+        LiveQuotaSyncEntry {
+            account_id: account_id.clone(),
+            last_synced_at: now,
+        },
+    );
+    let lost_previous_account = previous.as_ref().is_some_and(|prev| {
+        prev.account_id != account_id
+            && now.saturating_duration_since(prev.last_synced_at) <= ttl
+            && !has_active_live_quota_sync_at(true, entries, &prev.account_id, now, ttl)
+    });
+    !was_active_for_new || lost_previous_account
+}
+
+fn clear_live_quota_sync_in(
+    entries: &mut HashMap<u64, LiveQuotaSyncEntry>,
+    attachment_id: u64,
+    now: Instant,
+    ttl: Duration,
+) -> bool {
+    let Some(removed) = entries.remove(&attachment_id) else {
+        return false;
+    };
+    now.saturating_duration_since(removed.last_synced_at) <= ttl
+        && !has_active_live_quota_sync_at(true, entries, &removed.account_id, now, ttl)
+}
+
+fn prune_stale_live_quota_sync_in(
+    entries: &mut HashMap<u64, LiveQuotaSyncEntry>,
+    attachment_id: u64,
+    now: Instant,
+    ttl: Duration,
+) -> bool {
+    let is_stale = entries
+        .get(&attachment_id)
+        .is_some_and(|entry| now.saturating_duration_since(entry.last_synced_at) > ttl);
+    if !is_stale {
+        return false;
+    }
+    let Some(removed) = entries.remove(&attachment_id) else {
+        return false;
+    };
+    !has_active_live_quota_sync_at(true, entries, &removed.account_id, now, ttl)
+}
+
+fn record_live_quota_sync(attachment_id: u64, account_id: String) {
+    let changed = {
+        let mut entries = live_quota_sync_map()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        record_live_quota_sync_in(
+            &mut entries,
+            attachment_id,
+            account_id,
+            Instant::now(),
+            QUOTA_SYNC_ACTIVE_TTL,
+        )
+    };
+    if changed {
+        emit_quota_capsule_sync_changed();
+    }
+}
+
+fn clear_live_quota_sync(attachment_id: u64) {
+    let changed = {
+        let mut entries = live_quota_sync_map()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        clear_live_quota_sync_in(
+            &mut entries,
+            attachment_id,
+            Instant::now(),
+            QUOTA_SYNC_ACTIVE_TTL,
+        )
+    };
+    if changed {
+        emit_quota_capsule_sync_changed();
+    }
+}
+
+fn prune_stale_live_quota_sync(attachment_id: u64) {
+    let changed = {
+        let mut entries = live_quota_sync_map()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        prune_stale_live_quota_sync_in(
+            &mut entries,
+            attachment_id,
+            Instant::now(),
+            QUOTA_SYNC_ACTIVE_TTL,
+        )
+    };
+    if changed {
+        emit_quota_capsule_sync_changed();
+    }
+}
+
+/// Return true when Quota Capsule is enabled and has actively synced the given
+/// account from a Cockpit-launched Antigravity session recently.
+pub(crate) fn is_quota_capsule_sync_active_for_account(account_id: &str) -> bool {
+    let enabled = config::get_user_config().antigravity_desktop_quota_capsule_enabled;
+    if !enabled {
+        return false;
+    }
+    let entries = live_quota_sync_map()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    has_active_live_quota_sync_at(
+        enabled,
+        &entries,
+        account_id,
+        Instant::now(),
+        QUOTA_SYNC_ACTIVE_TTL,
+    )
+}
 
 pub(crate) fn needs_cdp_attachment(cfg: &config::UserConfig) -> bool {
     cfg.antigravity_desktop_chinese_enabled
@@ -111,6 +291,12 @@ fn start_attachment(profile: &str, port: u16) {
 }
 
 pub fn stop_all() {
+    if let Some(entries) = LIVE_QUOTA_SYNC.get() {
+        entries
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clear();
+    }
     let Some(attachments) = ATTACHMENTS.get() else {
         return;
     };
@@ -181,6 +367,7 @@ struct RawComposerQuotaSnapshot {
 }
 
 async fn process_cdp_quota_snapshot(
+    attachment_id: u64,
     raw: RawComposerQuotaSnapshot,
     attached_account_id: Option<String>,
     last_auto_switch_eval_ms: &mut i64,
@@ -218,7 +405,8 @@ async fn process_cdp_quota_snapshot(
 
     let now_ms = chrono::Utc::now().timestamp_millis();
     match outcome {
-        crate::modules::account::CdpQuotaSyncOutcome::Updated { .. } => {
+        crate::modules::account::CdpQuotaSyncOutcome::Updated { account_id } => {
+            record_live_quota_sync(attachment_id, account_id);
             *last_auto_switch_eval_ms = now_ms;
             if let Some(app) = crate::get_app_handle().cloned() {
                 let _ = app.emit(
@@ -245,7 +433,8 @@ async fn process_cdp_quota_snapshot(
                 });
             }
         }
-        crate::modules::account::CdpQuotaSyncOutcome::Unchanged { .. } => {
+        crate::modules::account::CdpQuotaSyncOutcome::Unchanged { account_id } => {
+            record_live_quota_sync(attachment_id, account_id);
             if config::get_user_config().auto_switch_enabled
                 && crate::modules::account::any_antigravity_candidate_reset_crossed(
                     *last_auto_switch_eval_ms,
@@ -278,7 +467,9 @@ async fn process_cdp_quota_snapshot(
             }
         }
         crate::modules::account::CdpQuotaSyncOutcome::NoActiveAccount
-        | crate::modules::account::CdpQuotaSyncOutcome::SkippedIdentityMismatch => {}
+        | crate::modules::account::CdpQuotaSyncOutcome::SkippedIdentityMismatch => {
+            clear_live_quota_sync(attachment_id);
+        }
     }
 }
 
@@ -286,6 +477,8 @@ async fn attach(port: u16, attached_account_id: Option<String>) {
     let Ok(client) = Client::builder().no_proxy().build() else {
         return;
     };
+    let attachment_id = NEXT_ATTACHMENT_ID.fetch_add(1, Ordering::Relaxed);
+    let _live_sync_guard = LiveQuotaSyncGuard { attachment_id };
     let mut last_connection = Instant::now();
     let mut attachment_ready = false;
     let mut preferences_pending = true;
@@ -299,6 +492,11 @@ async fn attach(port: u16, attached_account_id: Option<String>) {
         tick.tick().await;
         if app_lifecycle::is_shutdown_started() {
             continue;
+        }
+        if !config::get_user_config().antigravity_desktop_quota_capsule_enabled {
+            clear_live_quota_sync(attachment_id);
+        } else {
+            prune_stale_live_quota_sync(attachment_id);
         }
         let Some(targets) = app_cdp::query_targets(&client, port, is_chat_target).await else {
             if last_connection.elapsed() >= CONNECTION_GRACE {
@@ -419,6 +617,7 @@ async fn attach(port: u16, attached_account_id: Option<String>) {
             if snapshot.updated_at > last_quota_snapshot_at {
                 last_quota_snapshot_at = snapshot.updated_at;
                 process_cdp_quota_snapshot(
+                    attachment_id,
                     snapshot,
                     attached_account_id.clone(),
                     &mut last_auto_switch_eval_ms,
@@ -459,4 +658,88 @@ fn build_script(settings: &serde_json::Value) -> String {
     let data = include_str!("antigravity_composer_data.js");
     let context_usage = include_str!("composer_context_usage.js");
     format!("({script})({settings}, {data}, {styles}, {context_usage})")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_quota_sync_tracks_freshness_disable_and_replacement() {
+        let mut entries = HashMap::new();
+        let ttl = Duration::from_secs(90);
+        let t0 = Instant::now();
+
+        assert!(record_live_quota_sync_in(
+            &mut entries,
+            1,
+            "acc-a".to_string(),
+            t0,
+            ttl
+        ));
+        assert!(!record_live_quota_sync_in(
+            &mut entries,
+            1,
+            "acc-a".to_string(),
+            t0 + Duration::from_secs(30),
+            ttl
+        ));
+        assert!(has_active_live_quota_sync_at(
+            true,
+            &entries,
+            "acc-a",
+            t0 + Duration::from_secs(60),
+            ttl
+        ));
+        assert!(!has_active_live_quota_sync_at(
+            false,
+            &entries,
+            "acc-a",
+            t0 + Duration::from_secs(60),
+            ttl
+        ));
+
+        // Second attachment does not drop active state when first closes.
+        assert!(!record_live_quota_sync_in(
+            &mut entries,
+            2,
+            "acc-a".to_string(),
+            t0 + Duration::from_secs(40),
+            ttl
+        ));
+        assert!(!clear_live_quota_sync_in(
+            &mut entries,
+            1,
+            t0 + Duration::from_secs(50),
+            ttl
+        ));
+        assert!(has_active_live_quota_sync_at(
+            true,
+            &entries,
+            "acc-a",
+            t0 + Duration::from_secs(50),
+            ttl
+        ));
+
+        // Pruning expires stale entries past TTL.
+        assert!(!prune_stale_live_quota_sync_in(
+            &mut entries,
+            2,
+            t0 + Duration::from_secs(120),
+            ttl
+        ));
+        assert!(prune_stale_live_quota_sync_in(
+            &mut entries,
+            2,
+            t0 + Duration::from_secs(131),
+            ttl
+        ));
+        assert!(!has_active_live_quota_sync_at(
+            true,
+            &entries,
+            "acc-a",
+            t0 + Duration::from_secs(131),
+            ttl
+        ));
+    }
 }

@@ -10,6 +10,7 @@ const ENABLED_OPTION_SELECTOR = '[role="option"]:not(:disabled)';
 export interface SingleSelectOption {
   value: string;
   label: string;
+  title?: string;
   badge?: ReactNode;
   disabled?: boolean;
 }
@@ -248,6 +249,7 @@ export function SingleSelectDropdown({
                       type="button"
                       className={`single-select-dropdown-item${active ? " active" : ""}`}
                       disabled={option.disabled}
+                      title={option.title}
                       onClick={() => {
                         if (option.disabled) return;
                         onChange(option.value);
@@ -260,7 +262,7 @@ export function SingleSelectDropdown({
                     >
                       <span
                         className="single-select-dropdown-item-label"
-                        title={option.label}
+                        title={option.title ?? option.label}
                       >
                         {option.label}
                       </span>

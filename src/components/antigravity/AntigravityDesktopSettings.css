@@ -34,6 +34,56 @@
   text-overflow: ellipsis;
 }
 
+.antigravity-desktop-setting-label-with-badge {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.antigravity-common-setting-label.antigravity-desktop-setting-label-with-badge {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  overflow: visible;
+}
+
+.antigravity-desktop-setting-label-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.antigravity-quota-capsule-recommended-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid color-mix(in srgb, var(--warning, #f59e0b) 42%, var(--border));
+  background: color-mix(in srgb, var(--warning, #f59e0b) 12%, var(--bg-tertiary));
+  color: color-mix(in srgb, var(--warning, #f59e0b) 85%, #d97706);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.antigravity-common-setting-label .antigravity-quota-capsule-recommended-badge {
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+[data-theme="dark"] .antigravity-quota-capsule-recommended-badge {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.38);
+  background: color-mix(in srgb, #fbbf24 12%, var(--bg-tertiary));
+}
+
 .antigravity-common-setting-control,
 .antigravity-common-settings-action,
 .antigravity-desktop-restore.btn {

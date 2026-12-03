@@ -45,6 +45,18 @@ export async function getCurrentAccount(
     return await invoke('get_current_account', { runtimeTarget });
 }
 
+export interface AntigravityQuotaCapsuleSyncStatus {
+    enabled: boolean;
+    active: boolean;
+    accountId?: string | null;
+}
+
+export async function getAntigravityQuotaCapsuleSyncStatus(
+    runtimeTarget?: AntigravityRuntimeTarget,
+): Promise<AntigravityQuotaCapsuleSyncStatus> {
+    return await invoke('get_antigravity_quota_capsule_sync_status', { runtimeTarget });
+}
+
 export async function setCurrentAccount(
     accountId: string,
     runtimeTarget?: AntigravityRuntimeTarget,
