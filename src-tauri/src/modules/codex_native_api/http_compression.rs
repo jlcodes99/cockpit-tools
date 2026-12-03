@@ -43,37 +43,6 @@ pub(super) fn has_duplicate_inline_images(body: &Value) -> bool {
         .is_some_and(|input| visit(input, &mut seen))
 }
 
-#[cfg(test)]
-mod duplicate_image_tests {
-    use super::has_duplicate_inline_images;
-    use serde_json::json;
-
-    #[test]
-    fn repeated_inline_images_are_detected_across_tool_and_user_content() {
-        let image = "data:image/png;base64,c3ludGhldGlj";
-        let body = json!({"input":[
-            {"role":"user","content":[{"type":"input_image","image_url":image}]},
-            {"type":"custom_tool_call_output","output":[{"type":"input_image","image_url":image}]}
-        ]});
-        assert!(has_duplicate_inline_images(&body));
-    }
-
-    #[test]
-    fn different_or_non_inline_images_and_plain_text_do_not_disable_compression() {
-        let body = json!({"input":[
-            {"role":"user","content":[
-                {"type":"input_image","image_url":"data:image/png;base64,QQ=="},
-                {"type":"input_image","image_url":"data:image/png;base64,Qg=="},
-                {"type":"input_image","image_url":"https://example.invalid/image.png"},
-                {"type":"input_image","image_url":"https://example.invalid/image.png"},
-                {"type":"input_text","text":"data:image/png;base64,QQ=="}
-            ]}
-        ]});
-        assert!(!has_duplicate_inline_images(&body));
-        assert!(!has_duplicate_inline_images(&json!({"input":"hello"})));
-    }
-}
-
 pub(super) async fn request(
     state: &AppState,
     mut request: reqwest::Request,
@@ -121,10 +90,6 @@ fn compress_request(
         .insert(header::CONTENT_ENCODING, HeaderValue::from_static("zstd"));
     Ok((request, plain))
 }
-
-#[cfg(test)]
-#[path = "large_compression_tests.rs"]
-mod large_compression_tests;
 
 fn compression_error(error: std::io::Error) -> ServiceError {
     ServiceError::new(

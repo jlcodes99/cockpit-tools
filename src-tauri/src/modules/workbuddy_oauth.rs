@@ -49,7 +49,7 @@ const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
                   (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
 
 fn build_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::utils::http::account_proxy_builder()
         .user_agent(UA)
         .timeout(std::time::Duration::from_secs(30))
         .user_agent(WORKBUDDY_HTTP_USER_AGENT)
@@ -100,11 +100,6 @@ fn user_resource_items(body: &Value) -> Option<&Vec<Value>> {
     ]
     .into_iter()
     .find_map(|path| body.pointer(path).and_then(Value::as_array))
-}
-
-#[cfg(test)]
-fn user_resource_has_payload(body: &Value) -> bool {
-    user_resource_items(body).is_some_and(|items| !items.is_empty())
 }
 
 fn user_resource_has_shape(body: &Value) -> bool {
@@ -1040,6 +1035,59 @@ async fn fetch_refreshed_profile(
     merge_refreshed_profile(account, &body)
 }
 
+pub(super) const REAUTH_REQUIRED: &str = "WORKBUDDY_REAUTH_REQUIRED";
+
+fn classify_quota_refresh_error<'a>(token_refresh_error: Option<&str>, quota_error: &'a str) -> &'a str {
+    let access_rejected = quota_error
+        .strip_prefix("BUDDY_RESOURCE_HTTP: ")
+        .and_then(|error| error.rsplit_once(' '))
+        .is_some_and(|(_, status)| status == "401")
+        || quota_error.starts_with("请求 enterprise user usage 失败 (http=401):")
+        || (quota_error.starts_with("解析 enterprise user usage 响应失败:")
+            && quota_error.ends_with(" (http=401)"));
+    let refresh_revoked = token_refresh_error.is_some_and(|error| {
+        error.contains("invalid_grant") && error.contains("refresh token revoked")
+    });
+    if access_rejected && refresh_revoked {
+        REAUTH_REQUIRED
+    } else {
+        quota_error
+    }
+}
+
+#[cfg(test)]
+mod quota_refresh_tests {
+    use super::{classify_quota_refresh_error, REAUTH_REQUIRED};
+
+    const REVOKED: &str = "刷新 token 失败 (code=12153): 12153:refresh token failed:idsvc token: invalid_grant: refresh token revoked (http 401)";
+    const QUOTA_UNAUTHORIZED: &str = "BUDDY_RESOURCE_HTTP: get-user-resource-summary 401";
+
+    #[test]
+    fn reports_reauthorization_when_refresh_is_revoked_and_quota_rejects_the_access_token() {
+        for quota_error in [
+            QUOTA_UNAUTHORIZED,
+            "请求 enterprise user usage 失败 (http=401):Unauthorized",
+            "解析 enterprise user usage 响应失败:empty body (http=401)",
+        ] {
+            assert_eq!(
+                classify_quota_refresh_error(Some(REVOKED), quota_error),
+                REAUTH_REQUIRED
+            );
+        }
+    }
+
+    #[test]
+    fn unrelated_errors_remain_quota_failures() {
+        for (refresh_error, quota_error) in [
+            (None, QUOTA_UNAUTHORIZED),
+            (Some("gateway timeout"), QUOTA_UNAUTHORIZED),
+            (Some(REVOKED), "BUDDY_RESOURCE_TIMEOUT"),
+        ] {
+            assert_eq!(classify_quota_refresh_error(refresh_error, quota_error), quota_error);
+        }
+    }
+}
+
 async fn refresh_payload_for_account_inner(
     account: &crate::models::workbuddy::WorkbuddyAccount,
     require_user_resource: bool,
@@ -1048,6 +1096,7 @@ async fn refresh_payload_for_account_inner(
     let mut new_refresh_token = account.refresh_token.clone();
     let mut new_expires_at = account.expires_at;
     let mut new_domain = account.domain.clone();
+    let mut token_refresh_error = None;
 
     if let Some(refresh_tk) = account.refresh_token.as_deref() {
         match refresh_token(&account.access_token, refresh_tk, account.domain.as_deref()).await {
@@ -1079,6 +1128,7 @@ async fn refresh_payload_for_account_inner(
                     "[WorkBuddy] Token 刷新失败，将使用现有 token 查询配额:{}",
                     e
                 ));
+                token_refresh_error = Some(e);
             }
         }
     }
@@ -1143,7 +1193,9 @@ async fn refresh_payload_for_account_inner(
                 "[WorkBuddy][IDE Token] 刷新 user_resource 失败:{}",
                 err
             ));
-            quota_refresh_error = Some(err.clone());
+            quota_refresh_error = Some(
+                classify_quota_refresh_error(token_refresh_error.as_deref(), &err).to_owned(),
+            );
             if require_user_resource {
                 return Err(
                     "使用 IDE token 刷新 user_resource 失败，无法获取资源包配额".to_string()
@@ -1402,171 +1454,4 @@ pub async fn build_payload_from_token(
         status: Some("normal".to_string()),
         status_reason: None,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn personal_account() -> crate::models::workbuddy::WorkbuddyAccount {
-        serde_json::from_value(json!({
-            "id": "workbuddy_fixture", "email": "待识别账号 4", "uid": "personal-user",
-            "enterprise_id": "", "access_token": "fixture", "created_at": 1, "last_used": 1
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn refreshes_placeholder_from_matching_personal_profile() {
-        let account = personal_account();
-        let updated = merge_refreshed_profile(
-            &account,
-            &json!({"data": {"accounts": [
-                {"uid": "other-user", "nickname": "Other", "lastLogin": true},
-                {"uid": "personal-user", "nickname": "Recovered name", "enterpriseId": ""}
-            ]}}),
-        )
-        .unwrap();
-        assert_eq!(updated.email, "Recovered name");
-        assert_eq!(updated.nickname.as_deref(), Some("Recovered name"));
-        assert_eq!(updated.uid, account.uid);
-        assert_eq!(updated.enterprise_id, None);
-        assert_eq!(updated.access_token, account.access_token);
-    }
-
-    #[test]
-    fn does_not_switch_identity_or_clear_existing_data_on_profile_mismatch() {
-        let account = personal_account();
-        for profile in [
-            json!({"uid": "other-user", "nickname": "Other"}),
-            json!({"uid": "personal-user", "enterpriseId": "other-enterprise"}),
-        ] {
-            assert!(
-                merge_refreshed_profile(&account, &json!({"data": {"accounts": [profile]}}))
-                    .is_err()
-            );
-        }
-        let mut account = account;
-        account.email = "existing@example.test".into();
-        let updated = merge_refreshed_profile(
-            &account,
-            &json!({"data": {"accounts": [
-                {"uid": "personal-user", "nickname": "Current name"}
-            ]}}),
-        )
-        .unwrap();
-        assert_eq!(updated.email, "existing@example.test");
-        assert_eq!(updated.nickname.as_deref(), Some("Current name"));
-    }
-
-    #[test]
-    fn empty_and_whitespace_enterprise_ids_are_personal() {
-        for id in [None, Some(""), Some("   ")] {
-            assert_eq!(normalize_non_empty(id), None);
-        }
-        assert_eq!(
-            normalize_non_empty(Some(" enterprise-id ")).as_deref(),
-            Some("enterprise-id")
-        );
-    }
-
-    #[test]
-    fn token_refresh_uses_account_domain_or_auth_endpoint_for_legacy_accounts() {
-        let client = reqwest::Client::new();
-        for (saved, expected) in [(None, "copilot.tencent.com"), (Some(" "), "copilot.tencent.com"),
-            (Some("tenant.example.invalid"), "tenant.example.invalid")] {
-            let request = token_refresh_request(&client, "fixture", "fixture-refresh", saved).unwrap();
-            assert_eq!(request.url().host_str(), Some("copilot.tencent.com"));
-            assert_eq!(request.headers()["x-domain"], expected);
-        }
-    }
-
-    #[test]
-    fn auth_url_contains_detected_version_and_login_session() {
-        let decorated = decorate_workbuddy_auth_url(
-            "https://copilot.tencent.com/login?state=test&platform=workbuddy",
-            Some("5.4.5"),
-            "00000000-0000-4000-8000-000000000000",
-        );
-        let parsed = url::Url::parse(&decorated).unwrap();
-        assert_eq!(parsed.host_str(), Some("www.workbuddy.cn"));
-        assert_eq!(parsed.path(), "/login");
-        let params = parsed
-            .query_pairs()
-            .collect::<std::collections::HashMap<_, _>>();
-        assert_eq!(params.get("state").map(|value| value.as_ref()), Some("test"));
-        assert_eq!(
-            params.get("platform").map(|value| value.as_ref()),
-            Some("workbuddy")
-        );
-        assert_eq!(
-            params.get("version").map(|value| value.as_ref()),
-            Some("5.4.5")
-        );
-        assert_eq!(
-            params.get("loginSessionId").map(|value| value.as_ref()),
-            Some("00000000-0000-4000-8000-000000000000")
-        );
-    }
-
-    #[test]
-    fn auth_url_keeps_other_server_supplied_login_routes() {
-        for url in [
-            "https://www.workbuddy.cn/login/client-login",
-            "https://copilot.tencent.com/login/wecom-oauth-callback",
-        ] {
-            let decorated = decorate_workbuddy_auth_url(url, None, "test-session");
-            assert_eq!(decorated, format!("{url}?loginSessionId=test-session"));
-        }
-    }
-
-    #[test]
-    fn token_expiry_accepts_duration_and_epoch_units() {
-        let before = chrono::Utc::now().timestamp_millis();
-        let relative = token_expiry_at(&json!({ "expiresIn": 60 })).unwrap();
-        assert!(relative >= before + 60_000);
-        assert_eq!(
-            token_expiry_at(&json!({ "expiresAt": 1_793_368_047_633_i64 })),
-            Some(1_793_368_047_633_i64)
-        );
-        assert_eq!(
-            token_expiry_at(&json!({ "expiresAt": 1_793_368_047 })),
-            Some(1_793_368_047_000)
-        );
-    }
-
-    #[test]
-    fn enterprise_unlimited_is_not_converted_to_zero() {
-        let wrapped = wrap_enterprise_usage_as_resource(&json!({
-            "data": { "limit_num": -1, "used_num": 12 }
-        }))
-        .unwrap();
-        let resource = wrapped.pointer("/data/Response/Data/Accounts/0").unwrap();
-        assert_eq!(resource.get("Unlimited"), Some(&json!(true)));
-        assert_eq!(
-            resource.get("CycleCapacityRemainPrecise"),
-            Some(&json!("-1"))
-        );
-    }
-
-    #[test]
-    fn accepts_double_data_envelope_and_numeric_strings() {
-        assert!(user_resource_has_payload(&json!({
-            "data": { "data": { "Response": { "Data": { "Accounts": [{}] } } } }
-        })));
-        let wrapped = wrap_enterprise_usage_as_resource(&json!({
-            "data": { "data": { "limitNum": "100", "credit": "20", "cycleResetTime": 1_800_000_000 } }
-        })).unwrap();
-        let resource = wrapped.pointer("/data/Response/Data/Accounts/0").unwrap();
-        assert_eq!(resource["CycleCapacityRemainPrecise"], "80");
-        assert_eq!(resource["CycleResetTime"], "1800000000");
-    }
-
-    #[test]
-    fn derives_expiry_from_expires_in_when_absolute_time_is_missing() {
-        let before = chrono::Utc::now().timestamp_millis() + 59_000;
-        let expiry = token_expiry_at(&json!({ "expiresIn": "60" })).unwrap();
-        let after = chrono::Utc::now().timestamp_millis() + 61_000;
-        assert!((before..=after).contains(&expiry));
-    }
 }

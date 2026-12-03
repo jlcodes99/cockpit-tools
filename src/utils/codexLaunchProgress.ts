@@ -19,6 +19,10 @@ export function codexLaunchErrorKey(error: unknown): string | null {
   if (code === 'PROXY_ENTRY_PORT_UNAVAILABLE' || code === 'PROXY_RUNTIME_NOT_READY') {
     return 'codex.launchErrors.proxyEntryFailed';
   }
+  if (code === 'PROXY_RESOURCE_INVALID' || code === 'PROXY_RESOURCE_SELECTION_REQUIRED') {
+    return 'codex.proxy.sourceUnavailable';
+  }
+  if (code === 'PROXY_INVALID_URL') return 'codex.proxy.invalidUrl';
   const launchProxyErrors: Record<string, string> = {
     PROXY_ENV_INVALID: 'codex.proxy.env.invalid',
     PROXY_ENV_CHANGED: 'codex.proxy.launch.envChanged',
@@ -41,6 +45,19 @@ export function codexLaunchErrorKey(error: unknown): string | null {
     return `codex.proxy.${clientProxyErrors[code]}`;
   }
   return null;
+}
+
+export function codexLaunchCanEditProxy(error: unknown): boolean {
+  const key = codexLaunchErrorKey(error);
+  return Boolean(key && (
+    key.startsWith('codex.proxy.country.')
+    || key === 'codex.launchErrors.proxyEntryFailed'
+    || key === 'codex.proxy.invalidUrl'
+    || key === 'codex.proxy.sourceUnavailable'
+    || key === 'codex.proxy.boundAccountUnavailable'
+    || key === 'codex.proxy.boundProxyUnavailable'
+    || key === 'codex.proxy.runtimeReadFailed'
+  ));
 }
 
 export type CodexLaunchOperation = 'instance-launch' | 'switch-and-start';

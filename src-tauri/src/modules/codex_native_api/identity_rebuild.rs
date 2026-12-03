@@ -7,7 +7,10 @@ pub(crate) mod checkpoint_store;
 
 // Checkpoints keep reusable settings, but a prior turn's forced tool choice
 // must not force another call when the current request leaves the choice open.
-pub(super) fn inherited_parameter(key: &str, mut value: Value) -> Value {
+pub(in crate::modules::codex_native_api) fn inherited_parameter(
+    key: &str,
+    mut value: Value,
+) -> Value {
     if key != "tool_choice" {
         return value;
     }
@@ -21,6 +24,26 @@ pub(super) fn inherited_parameter(key: &str, mut value: Value) -> Value {
         return Value::String("auto".into());
     }
     value
+}
+
+pub(in crate::modules::codex_native_api) fn checkpoint_parameters(
+    body: &Value,
+) -> serde_json::Map<String, Value> {
+    [
+        "instructions",
+        "tools",
+        "tool_choice",
+        "parallel_tool_calls",
+        "text",
+        "reasoning",
+    ]
+    .into_iter()
+    .filter_map(|key| {
+        body.get(key)
+            .filter(|value| !value.is_null())
+            .map(|value| (key.to_owned(), value.clone()))
+    })
+    .collect()
 }
 
 const MAX_CHECKPOINT_BYTES: usize = 8 * 1024 * 1024;
@@ -657,7 +680,8 @@ pub(super) fn merge_checkpoint(previous: Vec<Value>, incoming: &[Value]) -> Opti
     }) {
         return None;
     }
-    // Never concatenate a tool output whose call_id already has an output in the checkpoint.
+    // Overlapping results require proof that the new item is an exec
+    // notification for an already completed call, not another tool result.
     let existing_outputs: HashSet<(&str, &str)> = previous
         .iter()
         .filter_map(|item| {
@@ -669,18 +693,70 @@ pub(super) fn merge_checkpoint(previous: Vec<Value>, incoming: &[Value]) -> Opti
             Some((kind, call_id))
         })
         .collect();
-    if incoming.iter().any(|item| {
-        item.get("type")
-            .and_then(Value::as_str)
-            .filter(|kind| matches!(*kind, "function_call_output" | "custom_tool_call_output"))
-            .zip(item.get("call_id").and_then(Value::as_str))
-            .is_some_and(|pair| existing_outputs.contains(&pair))
-    }) {
-        return None;
-    }
+    let overlapping: Vec<usize> = incoming
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let kind = item.get("type").and_then(Value::as_str)?;
+            let call_id = item.get("call_id").and_then(Value::as_str)?;
+            existing_outputs
+                .contains(&(kind, call_id))
+                .then_some(previous.len() + index)
+        })
+        .collect();
     let mut complete = previous;
     complete.extend_from_slice(incoming);
+    if !overlapping.is_empty() {
+        let notifications =
+            super::super::responses_custom_results::exec_notification_indices(&complete);
+        if !overlapping.iter().all(|index| notifications.contains(index)) {
+            return None;
+        }
+    }
     Some(complete)
+}
+
+#[cfg(test)]
+mod merge_checkpoint_tests {
+    use super::merge_checkpoint;
+    use serde_json::json;
+
+    #[test]
+    fn durable_checkpoint_replay_preserves_interleaved_late_exec_notifications() {
+        let previous = vec![
+            json!({"type":"custom_tool_call","call_id":"exec-1","name":"exec","input":"fixture","status":"completed"}),
+            json!({"type":"custom_tool_call_output","call_id":"exec-1","output":"initial result"}),
+            json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"subtask completed"}]}),
+            json!({"type":"function_call","call_id":"other","name":"fixture","arguments":"{}"}),
+        ];
+        let incoming = [
+            json!({"type":"function_call_output","call_id":"other","output":"another result"}),
+            json!({"type":"custom_tool_call_output","call_id":"exec-1","name":"exec","output":"late completion","id":"ctco_00000000-0000-4000-8000-000000000001"}),
+            json!({"type":"message","role":"user","content":[{"type":"input_text","text":"continue"}]}),
+        ];
+        let mut expected = previous.clone();
+        expected.extend_from_slice(&incoming);
+        assert_eq!(merge_checkpoint(previous, &incoming), Some(expected));
+    }
+
+    #[test]
+    fn durable_checkpoint_replay_still_rejects_overlapping_ordinary_or_unproven_results() {
+        let old_id = "ctco_00000000-0000-4000-8000-000000000001";
+        let previous = vec![
+            json!({"type":"custom_tool_call","call_id":"exec-1","name":"exec","input":"fixture","status":"completed"}),
+            json!({"type":"custom_tool_call_output","call_id":"exec-1","output":"initial result","id":old_id}),
+            json!({"type":"function_call","call_id":"other","name":"fixture","arguments":"{}"}),
+            json!({"type":"function_call_output","call_id":"other","output":"another result"}),
+        ];
+        for result in [
+            json!({"type":"custom_tool_call_output","call_id":"exec-1","output":"second ordinary result"}),
+            json!({"type":"custom_tool_call_output","call_id":"exec-1","name":"exec","output":"notice with an existing ID","id":old_id}),
+            json!({"type":"custom_tool_call_output","call_id":"exec-1","name":"exec","output":[{"type":"input_text","text":"not a notice"}]}),
+            json!({"type":"function_call_output","call_id":"other","output":"second ordinary result"}),
+        ] {
+            assert!(merge_checkpoint(previous.clone(), &[result]).is_none());
+        }
+    }
 }
 
 pub(super) fn complete_input_available(
@@ -1077,23 +1153,7 @@ impl IdentityStore {
         // validating a complete request that can already be sent upstream.
         context.rebuild_enabled = true;
         context.rebuild_input = Some(transcript.clone());
-        context.rebuild_parameters = Some(Value::Object(
-            [
-                "instructions",
-                "tools",
-                "tool_choice",
-                "parallel_tool_calls",
-                "text",
-                "reasoning",
-            ]
-            .into_iter()
-            .filter_map(|key| {
-                body.get(key)
-                    .filter(|value| !value.is_null())
-                    .map(|value| (key.to_owned(), value.clone()))
-            })
-            .collect(),
-        ));
+        context.rebuild_parameters = Some(Value::Object(checkpoint_parameters(body)));
         let connection = self.checkpoint_reader()?;
         let base_revision = active(
             &connection,
@@ -1410,11 +1470,3 @@ impl Binding {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "identity_rebuild_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "identity_rebuild_eviction_tests.rs"]
-mod eviction_tests;

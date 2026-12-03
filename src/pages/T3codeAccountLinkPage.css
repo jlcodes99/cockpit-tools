@@ -116,7 +116,7 @@
 }
 
 .t3code-overview-toolbar .t3code-toolbar-icon-btn,
-.t3code-overview-toolbar .toolbar-right > .btn.icon-only {
+.t3code-overview-toolbar .toolbar-right .btn.icon-only {
   width: 36px;
   height: 36px;
   min-height: 36px;
@@ -127,33 +127,12 @@
   justify-content: center;
 }
 
-/* Common settings bar card */
-.t3code-common-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  margin: 0;
-  padding: 11px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-sm);
-}
-
 .t3code-common-settings-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
   min-width: 0;
-}
-
-.t3code-common-settings-divider {
-  width: 1px;
-  height: 20px;
-  background: var(--border);
-  flex-shrink: 0;
 }
 
 .t3code-common-settings-language {
@@ -178,12 +157,12 @@
   text-overflow: ellipsis;
 }
 
-.t3code-common-settings .t3code-common-settings-select {
+.t3code-common-settings-controls .t3code-common-settings-select {
   width: min(9.5rem, 48vw);
   flex-shrink: 0;
 }
 
-.t3code-common-settings .t3code-common-settings-select .single-select-dropdown-trigger {
+.t3code-common-settings-controls .t3code-common-settings-select .single-select-dropdown-trigger {
   min-height: 36px;
   border-radius: var(--radius-md);
 }
@@ -960,7 +939,4 @@
     justify-content: space-between;
   }
 
-  .t3code-common-settings-divider {
-    display: none;
-  }
 }

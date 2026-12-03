@@ -135,6 +135,25 @@
     return slug(value).replace(/-(minimal|low|medium|high|xhigh|max|thinking)$/, '');
   }
 
+  function orchestratorSelection(model, modelLabel) {
+    const label = String(modelLabel ?? '').split(/\s*·\s*/, 1)[0].trim();
+    const orchestrator = /^orchestrator(?:\s+(.+))?$/i.exec(label);
+    const modelId = quotaModel(model);
+    const variantId = /^(?:gemini-pro-)?orchestrator(?:-(neon|carbon|argon))?$/.exec(modelId) ??
+      /^gemini-(neon|carbon|argon)-orchestrator$/.exec(modelId);
+    if (!orchestrator && !variantId) return null;
+
+    const planner = orchestrator?.[1];
+    const ids = [model, label];
+    if (/^(?:Default \(Gemini Pro\)|The Orchestrator's own planner)$/i.test(planner)) {
+      return { ids: [...ids, 'Orchestrator'], plannerLabel: null };
+    }
+    const variant = planner?.match(/^\((neon|carbon|argon)\)$/i)?.[1].toLowerCase() ?? variantId?.[1];
+    if (variant) ids.push(`Orchestrator (${variant})`, `orchestrator-${variant}`, `gemini-pro-orchestrator-${variant}`);
+    const variantPlanner = variant && `Gemini 4 ${variant[0].toUpperCase()}${variant.slice(1)}`;
+    return { ids, plannerLabel: planner && !planner.startsWith('(') ? planner : variantPlanner };
+  }
+
   function isRetiredArgonWindow(id) {
     const raw = String(id ?? '').trim().toLowerCase();
     return raw === 'argon:weekly' || raw === 'argon:5h' ||
@@ -149,7 +168,7 @@
   function reportedGroupWindows(groups, availableWindows, models, family) {
     const candidates = (groups ?? []).filter(item => !isRetiredArgonGroup(item.id));
     const group = candidates.find(item => item.models?.some(model => models.has(quotaModel(model)))) ??
-      candidates.find(item => !item.models?.length && antigravityFamily(item.id) === family) ??
+      candidates.find(item => family !== undefined && !item.models?.length && antigravityFamily(item.id) === family) ??
       (family === 'gemini' && (groups ?? []).some(item => isRetiredArgonGroup(item.id))
         ? candidates.find(item => antigravityFamily(item.id) === 'gemini')
         : undefined);
@@ -184,16 +203,35 @@
   }
 
   function relevantWindows(windows, selection, groups) {
-    const valid = (windows || []).filter(window =>
-      (Number.isFinite(window.remainingPercent) || Number.isFinite(window.remainingAmount)) &&
-      (!window.modelIds?.length || window.modelIds.includes(selection.model)));
+    const available = (windows || []).filter(window =>
+      Number.isFinite(window.remainingPercent) || Number.isFinite(window.remainingAmount));
+    let { model, modelLabel } = selection;
+    const orchestrator = selection.driver === 'antigravity' && orchestratorSelection(model, modelLabel);
+    if (orchestrator) {
+      const exactModels = new Set(orchestrator.ids.map(slug).filter(Boolean));
+      const models = new Set(orchestrator.ids.map(quotaModel).filter(Boolean));
+      const matchesModel = id => exactModels.has(slug(id));
+      const scoped = available.filter(window => !window.modelIds?.length || window.modelIds.some(matchesModel));
+      const reported = reportedGroupWindows(groups, scoped, models);
+      if (reported.length) return displayGroupWindows(reported);
+      const individual = scoped.filter(window => !isRetiredArgonWindow(window.id) &&
+        (matchesModel(window.id) || window.modelIds?.some(matchesModel)));
+      if (individual.length) return individual;
+      if (!orchestrator.plannerLabel) return [];
+
+      // Scope the original quota windows to the planner only after checking Orchestrator's own quota.
+      modelLabel = orchestrator.plannerLabel;
+      model = quotaModel(modelLabel);
+    }
+
+    const valid = available.filter(window => !window.modelIds?.length || window.modelIds.includes(model));
     if (selection.driver === 'claudeAgent') {
-      const sonnet = /^claude-sonnet(-|$)/.test(slug(selection.model));
+      const sonnet = /^claude-sonnet(-|$)/.test(slug(model));
       return valid.filter(window => window.id !== 'sonnet-weekly' || sonnet);
     }
     if (selection.driver !== 'antigravity') return valid;
 
-    const modelIds = [selection.model, selection.modelLabel];
+    const modelIds = [model, modelLabel];
     const family = modelIds.map(antigravityFamily).find(Boolean);
     const models = new Set(modelIds.map(quotaModel).filter(Boolean));
     const reported = reportedGroupWindows(groups, valid, models, family);
@@ -227,7 +265,7 @@
       if (effortWindows.length) return effortWindows;
     }
     return valid.filter(window => exactModels.has(slug(window.id)) ||
-      window.modelIds?.includes(selection.model) ||
+      window.modelIds?.includes(model) ||
       // Older upstream snapshots supply per-family reported limits without model IDs.
       (family !== 'carbon' &&
         window.id === (family === 'gemini' ? 'gemini-quota' : isGpt ? 'gpt-quota' : 'claude-quota')));

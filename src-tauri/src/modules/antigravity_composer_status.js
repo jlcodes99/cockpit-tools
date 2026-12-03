@@ -83,6 +83,7 @@
   const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
   const duration = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
   let quota = { summary: null, status: null };
+  let quotaUpdatedAt = 0;
   let token = null;
   let active = null;
   let quotaDue = 0;
@@ -102,8 +103,16 @@
       request('GetUserStatus', {}, currentToken),
     ]).then(([summary, status]) => {
       if (currentToken !== token) return;
-      if (summary.status === 'fulfilled') quota.summary = summary.value;
-      if (status.status === 'fulfilled') quota.status = status.value;
+      let updated = false;
+      if (summary.status === 'fulfilled') {
+        quota.summary = summary.value;
+        updated = true;
+      }
+      if (status.status === 'fulfilled') {
+        quota.status = status.value;
+        updated = true;
+      }
+      if (updated) quotaUpdatedAt = Date.now();
       if (!quota.summary) quotaDue = Date.now() + 5000;
       scheduleRender();
     }).finally(() => { quotaBusy = false; });
@@ -155,6 +164,7 @@
     if (currentToken !== token) {
       token = currentToken;
       quota = { summary: null, status: null };
+      quotaUpdatedAt = 0;
       quotaDue = 0;
       active = null;
     }
@@ -353,11 +363,18 @@
     lifecycle.abort();
     layout.disconnect();
     mutations.disconnect();
+    quota = { summary: null, status: null };
+    quotaUpdatedAt = 0;
     capsule.remove();
     details.remove();
     style.remove();
     delete window.__cockpitAntigravityComposer;
   };
+  root.quotaSnapshot = (since = 0) => (
+    quotaUpdatedAt > since && (quota.summary || quota.status)
+      ? { updatedAt: quotaUpdatedAt, summary: quota.summary, status: quota.status }
+      : null
+  );
   root.refresh = updatedSettings => {
     root.settings = updatedSettings;
     tick();

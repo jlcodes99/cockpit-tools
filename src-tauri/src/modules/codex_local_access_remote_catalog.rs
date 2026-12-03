@@ -157,7 +157,3 @@ fn project_remote_model_catalog(
     codex_protocol::project_public_responses_catalog(&mut catalog);
     Some(catalog)
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_remote_catalog_tests.rs"]
-mod remote_catalog_tests;

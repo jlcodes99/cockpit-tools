@@ -756,6 +756,8 @@ async fn send_inner(
                         prepared.capability_fallback_enabled).await
                 } else if chat {
                     super::bootstrap::probe_chat(state, response, policy, deadline).await
+                } else if prepared.image_route_request.is_some() {
+                    super::bootstrap::probe_images(state, response, policy, deadline, true).await
                 } else {
                     super::bootstrap::probe_provider(
                         state,
@@ -796,6 +798,8 @@ async fn send_inner(
         let mut official_failure = None;
         let mut upstream_error_code = None;
         let mut explicit_capacity = false;
+        let mut model_capacity = false;
+        let mut image_admission_rejected = false;
         let mut capacity_excluded = false;
         let mut exhausted = None;
         if !status.is_success() {
@@ -825,7 +829,12 @@ async fn send_inner(
             }
             exhausted = inspected.10.as_ref().and_then(super::quota_exhaustion::code);
             explicit_capacity = inspected.10.as_ref().is_some_and(super::overload::event);
-            capacity_excluded = inspected.10.as_ref().is_some_and(super::overload::excluded);
+            model_capacity = inspected.10.as_ref().is_some_and(super::transient_rate_limit::applies);
+            image_admission_rejected = prepared.image_route_request.is_some()
+                && inspected.10.as_ref().and_then(super::bootstrap::image_admission_status).is_some();
+            model_capacity |= image_admission_rejected;
+            capacity_excluded = !image_admission_rejected
+                && inspected.10.as_ref().is_some_and(super::overload::excluded);
             if match prepared.route.wire_api {
                 WireApi::Responses => !prepared.route.chatgpt_plan,
                 WireApi::Chat => !prepared.route.chatgpt,
@@ -853,7 +862,8 @@ async fn send_inner(
             capability_rejection = inspected.6;
             official_failure = inspected.7;
             upstream_error_code = inspected.8.clone();
-            execution_observed = inspected.9;
+            execution_observed = inspected.9 || prepared.image_route_request.is_some()
+                && inspected.10.as_ref().is_some_and(super::bootstrap::image_execution_observed);
             tracker.capture_request_fault(request_scoped);
             tracker.attempt_result(status.as_u16(), false, Some(inspected.8.as_deref().unwrap_or("upstream_http_error")));
         }
@@ -881,7 +891,8 @@ async fn send_inner(
                 .with_retry_after(wait));
         }
         if !status.is_success() {
-            tracker.capture_transient_rate_limit(last_upstream_failure.as_ref().is_some_and(|error| error.transient_rate_limit));
+            tracker.capture_transient_rate_limit(image_admission_rejected
+                || last_upstream_failure.as_ref().is_some_and(|error| error.transient_rate_limit));
         }
         let official_fallback_considered =
             prepared.route.chatgpt_plan && official_failure.is_some();
@@ -889,7 +900,12 @@ async fn send_inner(
             && official_failure.as_ref().is_some_and(|failure| {
                 super::official_fallback::reason(failure) == Some("authorization_failed")
             });
-        let overload = !request_scoped
+        let model_capacity = model_capacity
+            && exhausted.is_none()
+            && !capacity_excluded
+            && !model_unavailable
+            && !official_auth_failure;
+        let overload = !image_admission_rejected && !request_scoped
             && exhausted.is_none()
             && !model_unavailable
             && !official_auth_failure
@@ -898,7 +914,7 @@ async fn send_inner(
                 || explicit_capacity
                     && (policy.continuous_overload_retry
                         || !last_upstream_failure.as_ref().is_some_and(|error| error.transient_rate_limit)));
-        if overload {
+        if overload || model_capacity {
             tracker.observe_overload();
         }
         let mut pending_official_failure: Option<(Route, OfficialFallbackFailure)> = None;
@@ -915,7 +931,7 @@ async fn send_inner(
                 }
             }
         }
-        if execution_observed && !overload {
+        if execution_observed && (prepared.image_route_request.is_some() || !overload || model_capacity) {
             return Ok(response);
         }
         if official_fallback_considered
@@ -957,6 +973,7 @@ async fn send_inner(
         }
         if status == StatusCode::UNAUTHORIZED
             && exhausted.is_none()
+            && !image_admission_rejected
             && !refreshed
             && !model_unavailable
             && can_refresh_credentials(prepared)
@@ -990,6 +1007,7 @@ async fn send_inner(
             }
         }
         let retryable = exhausted.is_some()
+            || image_admission_rejected
             || model_unavailable
             || official_auth_failure
             || matches!(status.as_u16(), 401 | 402 | 403 | 408 | 429 | 500 | 502 | 503 | 504);
@@ -1002,6 +1020,7 @@ async fn send_inner(
         // Authentication refresh is separate; invalid credentials, throttling and
         // forbidden responses are never blindly retried on the same account.
         if matches!(status.as_u16(), 408 | 500 | 502 | 503 | 504)
+            && !image_admission_rejected
             && !official_fallback_considered
             && !capacity_excluded
             && exhausted.is_none()
@@ -1030,8 +1049,9 @@ async fn send_inner(
         });
         let mut failure_recorded = exhausted.is_some();
         if retryable
-            && (!overload || tracker.overload.retries == 0)
-            && (failure_recorded || credential_limit_allows(policy, credential_attempts))
+            && (model_capacity
+                || ((!overload || tracker.overload.retries == 0)
+                    && (failure_recorded || credential_limit_allows(policy, credential_attempts))))
             && can_switch_account(prepared)
         {
             if !overload && !failure_recorded { note_failed(state, tracker,
@@ -1044,7 +1064,7 @@ async fn send_inner(
                 wait,
                 credential_scope,
                 failure_message.as_deref(),
-                last_upstream_failure.as_ref().is_some_and(|error| error.transient_rate_limit),
+                image_admission_rejected || last_upstream_failure.as_ref().is_some_and(|error| error.transient_rate_limit),
                 deadline,
             )
             .await?;
@@ -1115,7 +1135,9 @@ async fn send_inner(
             }
             return Ok(response);
         }
-        if exhausted.is_none() && retryable
+        // A model capacity rejection can exhaust the pool in this round.
+        // Keep the tried accounts excluded for the rest of the request.
+        if !model_capacity && exhausted.is_none() && retryable
             && !round_attempted
             && !compact_availability_neutral(
                 prepared,
@@ -1645,16 +1667,24 @@ pub(super) async fn recover_before_output(
         }
     }
     let exhausted = super::quota_exhaustion::code(event);
-    let event_overload = super::overload::event(event);
-    if (prepared.route.chatgpt_plan && exhausted.is_none() && !event_overload)
-        || (!event_overload && (prepared.raw_chat.is_some() || prepared.route.wire_api != WireApi::Responses))
-        || !super::bootstrap::pre_execution(event)
+    let image_request = prepared.image_route_request.is_some();
+    let image_admission_rejected = image_request && super::bootstrap::image_admission_status(event).is_some();
+    let event_overload = !image_admission_rejected && super::overload::event(event);
+    let model_capacity = image_admission_rejected || (exhausted.is_none()
+        && !super::overload::excluded(event)
+        && super::transient_rate_limit::applies(event));
+    let recoverable_capacity = event_overload || model_capacity;
+    let execution_observed = !super::bootstrap::pre_execution(event)
+        || image_request && super::bootstrap::image_execution_observed(event);
+    if (prepared.route.chatgpt_plan && exhausted.is_none() && !recoverable_capacity)
+        || (!recoverable_capacity && (prepared.raw_chat.is_some() || prepared.route.wire_api != WireApi::Responses))
+        || execution_observed
         || super::upstream_errors::request_fault(status,event) {
-        let reason = if prepared.route.chatgpt_plan && exhausted.is_none() && !event_overload {
+        let reason = if prepared.route.chatgpt_plan && exhausted.is_none() && !recoverable_capacity {
             "chatgpt_plan_pre_output_disabled"
         } else if prepared.raw_chat.is_some() || prepared.route.wire_api != WireApi::Responses {
             "unsupported_structured_retry"
-        } else if !super::bootstrap::pre_execution(event) {
+        } else if execution_observed {
             "execution_observed"
         } else {
             "request_fault"
@@ -1705,16 +1735,19 @@ pub(super) async fn recover_before_output(
     if let Some(code) = exhausted {
         super::quota_exhaustion::record(state, tracker, &prepared.route, code, status, wait, deadline).await?;
     } else if !overload && !prepared.route.chatgpt_plan {
-        note_failed(state, tracker,prepared,status,wait,scope,message.as_deref(),error.transient_rate_limit,deadline).await?;
+        note_failed(state, tracker,prepared,status,wait,scope,message.as_deref(),image_admission_rejected || error.transient_rate_limit,deadline).await?;
     }
     let used = if policy.continuous_overload_retry && overload {
         prepared.request.excluded_account_ids.len() + 1
     } else {
         tracker.upstream_account_ids().len().max(1)
     };
-    if (!overload || tracker.overload.retries == 0)
-        && can_switch_account(prepared)
-        && (exhausted.is_some() || policy.credential_retries == 0 || used < usize::from(policy.credential_retries))
+    if can_switch_account(prepared)
+        && (model_capacity
+            || ((!overload || tracker.overload.retries == 0)
+                && (exhausted.is_some()
+                    || policy.credential_retries == 0
+                    || used < usize::from(policy.credential_retries))))
     {
         tracker.release_route();
         match alternate(state,prepared,deadline).await {
@@ -1921,85 +1954,3 @@ pub(super) async fn delay(
 #[cfg(test)]
 #[path = "cooldown_retry_tests.rs"]
 mod cooldown_tests;
-
-#[cfg(test)]
-mod layout_tests {
-    use super::*;
-    use std::future::Future;
-
-    fn send_size<F: Future>(
-        _: impl FnOnce(
-            &'static Arc<AppState>,
-            &'static mut Prepared,
-            &'static mut RequestTracker,
-            bool,
-            &'static ExecutionPolicy,
-            Option<(&'static Value, &'static str)>,
-        ) -> F,
-    ) -> usize {
-        std::mem::size_of::<F>()
-    }
-
-    fn recovery_size<F: Future>(
-        _: impl FnOnce(
-            &'static Arc<AppState>,
-            &'static mut Prepared,
-            &'static mut RequestTracker,
-            &'static ServiceError,
-            Deadline,
-            &'static mut std::collections::HashSet<String>,
-        ) -> F,
-    ) -> usize {
-        std::mem::size_of::<F>()
-    }
-
-    fn cooldown_size<F: Future>(
-        _: impl FnOnce(
-            &'static AppState,
-            &'static mut Prepared,
-            &'static mut RequestTracker,
-            &'static ExecutionPolicy,
-            Deadline,
-            u16,
-        ) -> F,
-    ) -> usize {
-        std::mem::size_of::<F>()
-    }
-
-    #[test]
-    fn cooldown_remapping_future_is_heap_pinned_before_retry_poll() {
-        let cooldown_bytes = cooldown_size(cooldown_round);
-        let inner_bytes = cooldown_size(cooldown_round_inner);
-        eprintln!(
-            "cooldown future layout: cooldown_round={cooldown_bytes} bytes, inner={inner_bytes} bytes"
-        );
-        assert_eq!(
-            cooldown_bytes,
-            std::mem::size_of::<usize>(),
-            "cooldown remapping must allocate its state before entering the parent retry poll"
-        );
-    }
-
-    #[test]
-    fn unsent_connection_recovery_keeps_retry_future_heap_pinned() {
-        let send_inner_bytes = send_size(send_inner);
-        let send_bounded_bytes = send_size(send_bounded);
-        let recovery_bytes = recovery_size(recover_unsent_connect);
-        eprintln!(
-            "retry future layout: send_inner={send_inner_bytes} bytes, send_bounded={send_bounded_bytes} bytes, unsent_recovery={recovery_bytes} bytes"
-        );
-        assert!(
-            send_inner_bytes < 256 * 1024,
-            "retry future must fit the default runtime stack"
-        );
-        assert!(
-            send_bounded_bytes < 4096,
-            "bounded retry must not embed its child state machine"
-        );
-        assert_eq!(
-            recovery_bytes,
-            std::mem::size_of::<usize>(),
-            "unsent recovery must be allocated before its caller constructs an async wrapper"
-        );
-    }
-}

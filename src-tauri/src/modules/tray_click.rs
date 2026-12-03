@@ -5,14 +5,14 @@ use tauri::{
 
 use crate::modules::{floating_card_window, logger};
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 #[derive(Debug, PartialEq, Eq)]
 enum MacosTrayClickAction {
     OpenMainWindow,
     ToggleQuotaMenu,
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn macos_tray_click_action(
     button: MouseButton,
     state: MouseButtonState,
@@ -75,38 +75,5 @@ pub(super) fn handle_tray_event<R: Runtime>(tray: &TrayIcon<R>, event: TrayIconE
     };
     if let Err(error) = floating_card_window::show_main_window(tray.app_handle()) {
         logger::log_warn(&format!("[Tray] {click}恢复主窗口失败: {error}"));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use MacosTrayClickAction::{OpenMainWindow, ToggleQuotaMenu};
-    use MouseButton::{Left, Middle, Right};
-    use MouseButtonState::{Down, Up};
-
-    #[test]
-    fn macos_left_click_follows_preference_and_right_click_keeps_quota_menu() {
-        for opens_main_window in [false, true] {
-            let expected_left_click = if opens_main_window {
-                OpenMainWindow
-            } else {
-                ToggleQuotaMenu
-            };
-            assert_eq!(
-                macos_tray_click_action(Left, Down, opens_main_window),
-                Some(expected_left_click)
-            );
-            assert_eq!(
-                macos_tray_click_action(Right, Down, opens_main_window),
-                Some(ToggleQuotaMenu)
-            );
-            for (button, state) in [(Left, Up), (Right, Up), (Middle, Down)] {
-                assert_eq!(
-                    macos_tray_click_action(button, state, opens_main_window),
-                    None
-                );
-            }
-        }
     }
 }

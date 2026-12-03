@@ -21,7 +21,7 @@ pub struct CountryCheck {
 struct RecordedCheck {
     result: CountryCheck,
     home: PathBuf,
-    signature: String,
+    route: Option<CheckedRoute>,
 }
 static CHECKS: LazyLock<Mutex<BTreeMap<String, Vec<RecordedCheck>>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
@@ -32,46 +32,89 @@ pub(crate) fn invalidate_report(account: &str) {
         }
     }
 }
-fn configuration_signature(account: &str, home: &Path) -> Result<String, String> {
-    let data = super::account::get_data_dir().map_err(|_| STORAGE)?;
-    let paths = vec![
-        home.join(".env"),
-        data.join("codex-proxy-env.json"),
-        data.join("codex-proxy-country.json"),
-        data.join("codex-proxy-sources.json"),
-        data.join("codex-client-proxies.json"),
-    ];
-    let mut digest = Sha256::new();
-    digest.update(
-        serde_json::to_vec(&super::config::get_codex_proxy_direct_hosts()).map_err(|_| STORAGE)?,
-    );
-    for path in paths {
-        digest.update(path.to_string_lossy().as_bytes());
-        match std::fs::symlink_metadata(&path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => digest.update([0]),
-            Ok(m) if m.is_file() && !m.file_type().is_symlink() && m.len() <= 4 * 1024 * 1024 => {
-                digest.update(std::fs::read(path).map_err(|_| STORAGE)?);
-            }
-            _ => return Err(STORAGE.into()),
-        }
-    }
-    if let Some(account) = super::codex_account::load_account(account) {
-        digest.update(
-            serde_json::to_vec(&(
-                account.egress_proxy_url,
-                account.egress_proxy_disabled,
-                account.egress_proxy_client_defaults,
-            ))
-            .map_err(|_| STORAGE)?,
-        );
-    }
-    Ok(format!("{:x}", digest.finalize()))
+#[derive(Clone)]
+struct CheckedRoute {
+    proxy: CodexLaunchProxy,
+    signature: String,
 }
+
+async fn current_route(
+    account: &str,
+    home: &Path,
+    proxy: &CodexLaunchProxy,
+    expected: Option<&str>,
+) -> Result<((Option<String>, Option<String>, &'static str), CheckedRoute), String> {
+    let local_account = account.to_owned();
+    let local_home = home.to_owned();
+    let local_proxy = proxy.clone();
+    let settings = tokio::task::spawn_blocking(move || {
+        route_for_check(&local_account, &local_home, &local_proxy)
+    })
+    .await
+    .map_err(|_| STORAGE)??;
+    let route = if account == "__client__" {
+        None
+    } else {
+        let stored = if super::codex_instance::is_api_service_bind_account_id(account) {
+            super::codex_client_proxy::load_route(account).await?
+        } else {
+            let stored = super::codex_proxy_runtime::load_stored(account).await?;
+            if stored.is_api_key_auth() {
+                super::codex_client_proxy::load_route(account).await?
+            } else {
+                stored
+            }
+        };
+        Some(
+            tokio::task::spawn_blocking(move || {
+                Ok::<_, String>((
+                    super::codex_account_proxy::configured_url(&stored)?
+                        .map(std::borrow::Cow::into_owned),
+                    stored.egress_proxy_disabled,
+                    stored.egress_proxy_client_defaults,
+                ))
+            })
+            .await
+            .map_err(|_| STORAGE)??,
+        )
+    };
+    // The local port stays fixed when a node changes, so include the effective
+    // account binding as well as the HTTP route actually sent to the probe.
+    let checked = CheckedRoute {
+        proxy: proxy.clone(),
+        signature: country_route_signature(
+            expected,
+            settings.0.as_deref(),
+            settings.1.as_deref(),
+            route.as_ref(),
+        )?,
+    };
+    Ok((settings, checked))
+}
+
+fn country_route_signature(
+    expected: Option<&str>,
+    endpoint: Option<&str>,
+    bypass: Option<&str>,
+    binding: Option<&(Option<String>, bool, bool)>,
+) -> Result<String, String> {
+    let material =
+        serde_json::to_vec(&(expected, endpoint, bypass, binding)).map_err(|_| STORAGE)?;
+    Ok(format!("{:x}", Sha256::digest(material)))
+}
+
+async fn read_policy(account: &str) -> Result<CountryPolicy, String> {
+    let account = account.to_owned();
+    tokio::task::spawn_blocking(move || policy(&account))
+        .await
+        .map_err(|_| STORAGE)?
+}
+
 fn record_check(
     app: Option<&tauri::AppHandle>,
     result: &CountryCheck,
     home: &Path,
-    signature: &str,
+    route: Option<&CheckedRoute>,
 ) {
     let account_hash = format!("{:x}", Sha256::digest(result.account_id.as_bytes()));
     let line = format!("[Codex Country Check] check_id={} account={} scope={} status={} source={} expected={} actual={} elapsed_ms={} reason={}",
@@ -95,13 +138,13 @@ fn record_check(
             *item = RecordedCheck {
                 result: result.clone(),
                 home: home.into(),
-                signature: signature.into(),
+                route: route.cloned(),
             };
         } else {
             records.push(RecordedCheck {
                 result: result.clone(),
                 home: home.into(),
-                signature: signature.into(),
+                route: route.cloned(),
             });
             if records.len() > 12 {
                 records.remove(0);
@@ -116,7 +159,7 @@ struct CountryCheckGuard {
     app: Option<tauri::AppHandle>,
     result: CountryCheck,
     home: PathBuf,
-    signature: String,
+    route: Option<CheckedRoute>,
     started: std::time::Instant,
     completed: bool,
 }
@@ -128,10 +171,15 @@ impl Drop for CountryCheckGuard {
         self.result.status = "blocked".into();
         self.result.reason = Some(UNKNOWN.into());
         self.result.elapsed_ms = self.started.elapsed().as_millis().min(u64::MAX as u128) as u64;
-        record_check(self.app.as_ref(), &self.result, &self.home, &self.signature);
+        record_check(
+            self.app.as_ref(),
+            &self.result,
+            &self.home,
+            self.route.as_ref(),
+        );
     }
 }
-pub fn recent_checks(account: &str) -> Result<Vec<CountryCheck>, String> {
+pub async fn recent_checks(account: &str) -> Result<Vec<CountryCheck>, String> {
     let key = policy_key(account)?;
     let items = CHECKS
         .lock()
@@ -139,16 +187,39 @@ pub fn recent_checks(account: &str) -> Result<Vec<CountryCheck>, String> {
         .get(&key)
         .cloned()
         .unwrap_or_default();
-    Ok(items
-        .into_iter()
-        .map(|item| {
-            let mut result = item.result;
-            result.stale = configuration_signature(&key, &item.home)
-                .map_or(true, |current| current != item.signature);
-            result
-        })
-        .collect())
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    let expected = read_policy(&key)
+        .await
+        .map(|policy| policy.expected_country);
+    let mut signatures: Vec<(PathBuf, CodexLaunchProxy, Option<String>)> = Vec::new();
+    let mut results = Vec::with_capacity(items.len());
+    for item in items {
+        let mut result = item.result;
+        if let (Ok(expected), Some(route)) = (&expected, item.route) {
+            let index = signatures
+                .iter()
+                .position(|(path, proxy, _)| path == &item.home && proxy == &route.proxy);
+            let index = if let Some(index) = index {
+                index
+            } else {
+                let signature = current_route(&key, &item.home, &route.proxy, expected.as_deref())
+                    .await
+                    .ok()
+                    .map(|(_, route)| route.signature);
+                signatures.push((item.home, route.proxy, signature));
+                signatures.len() - 1
+            };
+            result.stale = signatures[index].2.as_ref() != Some(&route.signature);
+        } else if expected.is_err() {
+            result.stale = true;
+        }
+        results.push(result);
+    }
+    Ok(results)
 }
+
 async fn run_check(
     app: Option<&tauri::AppHandle>,
     bound: Option<&str>,
@@ -160,12 +231,11 @@ async fn run_check(
         return Ok(None);
     }
     let account = policy_key(bound.unwrap_or("__client__"))?;
-    let expected = policy(&account)?.expected_country;
+    let expected = read_policy(&account).await?.expected_country;
     if expected.is_none() && scope == "launch" {
         super::logger::log_info("[Codex Country Check] status=skipped reason=disabled");
         return Ok(None);
     }
-    let signature = configuration_signature(&account, home)?;
     let started = std::time::Instant::now();
     let mut result = CountryCheck {
         check_id: uuid::Uuid::new_v4().to_string(),
@@ -180,12 +250,12 @@ async fn run_check(
         reason: None,
         stale: false,
     };
-    record_check(app, &result, home, &signature);
+    record_check(app, &result, home, None);
     let mut guard = CountryCheckGuard {
         app: app.cloned(),
         result: result.clone(),
         home: home.into(),
-        signature: signature.clone(),
+        route: None,
         started,
         completed: false,
     };
@@ -199,18 +269,21 @@ async fn run_check(
                 &resolved
             }
         };
-        let (route, bypass, source) = route_for_check(&account, home, proxy)?;
+        let ((route, bypass, source), checked) =
+            current_route(&account, home, proxy, expected.as_deref()).await?;
         result.source = source.into();
         guard.result = result.clone();
+        guard.route = Some(checked.clone());
         let client = probe_client(route.as_deref(), bypass.as_deref())?;
         let actual =
             tokio::time::timeout(Duration::from_secs(15), query_country(&client, ENDPOINT))
                 .await
                 .map_err(|_| UNKNOWN)??;
         result.actual_country = Some(actual.clone());
-        if policy(&account)?.expected_country != expected
-            || configuration_signature(&account, home)? != signature
-        {
+        let current_expected = read_policy(&account).await?.expected_country;
+        let (_, current) =
+            current_route(&account, home, proxy, current_expected.as_deref()).await?;
+        if current.signature != checked.signature {
             return Err("PROXY_COUNTRY_CHANGED".into());
         }
         if let Some(expected) = expected.as_deref() {
@@ -234,7 +307,7 @@ async fn run_check(
         }
     });
     guard.completed = true;
-    record_check(app, &result, home, &signature);
+    record_check(app, &result, home, guard.route.as_ref());
     checked.map(|_| Some(result))
 }
 pub async fn check_now(

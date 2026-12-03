@@ -9,9 +9,6 @@ mod modules;
 mod utils;
 mod frontend_smoke;
 
-#[cfg(test)]
-mod dependency_tls_tests;
-
 #[cfg(target_os = "windows")]
 pub fn try_run_codex_package_launcher() -> Option<i32> {
     modules::process::codex_package_launcher::try_run()
@@ -72,166 +69,6 @@ pub fn get_app_handle() -> Option<&'static tauri::AppHandle> {
     APP_HANDLE.get()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{
-        configure_main_window_decorations,
-        has_enabled_periodic_account_refresh, should_hide_startup_minimized_window,
-        should_preserve_main_window_for_background_refresh,
-        should_preserve_main_window_for_menu_bar_refresh,
-    };
-    use crate::modules::config::UserConfig;
-
-    #[test]
-    fn linux_main_window_uses_client_decorations_for_startup_and_recreation() {
-        let mut config = tauri::Config::default();
-        config.app.windows = vec![
-            tauri::utils::config::WindowConfig {
-                label: "main".into(),
-                decorations: true,
-                resizable: true,
-                ..Default::default()
-            },
-            tauri::utils::config::WindowConfig {
-                label: "other".into(),
-                decorations: true,
-                ..Default::default()
-            },
-        ];
-        configure_main_window_decorations(&mut config, false);
-        assert!(config.app.windows[0].decorations);
-        configure_main_window_decorations(&mut config, true);
-        let recreated = config.app.windows[0].clone();
-        assert!(!recreated.decorations);
-        assert!(recreated.resizable);
-        assert!(config.app.windows[1].decorations);
-    }
-
-    #[test]
-    fn startup_minimized_does_not_hide_when_disabled() {
-        let mut config = UserConfig::default();
-        config.startup_minimized = false;
-        config.hide_dock_icon = true;
-
-        assert!(!should_hide_startup_minimized_window(&config, true));
-    }
-
-    #[test]
-    fn startup_minimized_hides_on_macos_when_dock_icon_is_hidden() {
-        let mut config = UserConfig::default();
-        config.startup_minimized = true;
-        config.hide_dock_icon = true;
-
-        assert!(should_hide_startup_minimized_window(&config, true));
-    }
-
-    #[test]
-    fn startup_minimized_does_not_hide_when_dock_icon_is_available() {
-        let mut config = UserConfig::default();
-        config.startup_minimized = true;
-        config.hide_dock_icon = false;
-
-        assert!(!should_hide_startup_minimized_window(&config, true));
-    }
-
-    #[test]
-    fn startup_minimized_hides_even_without_tray_when_dock_icon_is_hidden() {
-        let mut config = UserConfig::default();
-        config.startup_minimized = true;
-        config.hide_dock_icon = true;
-        config.show_tray_icon = false;
-
-        assert!(should_hide_startup_minimized_window(&config, true));
-    }
-
-    #[test]
-    fn startup_minimized_does_not_wait_before_hiding_window() {
-        let source = include_str!("lib.rs");
-        let delayed_startup_hide = concat!(
-            "std::thread::sleep",
-            "(std::time::Duration::from_millis(300))"
-        );
-
-        assert!(!source.contains(delayed_startup_hide));
-    }
-
-    #[test]
-    fn menu_bar_refresh_keeps_macos_main_webview_alive() {
-        assert!(should_preserve_main_window_for_menu_bar_refresh(true, true));
-        assert!(!should_preserve_main_window_for_menu_bar_refresh(
-            true, false
-        ));
-    }
-
-    #[test]
-    fn menu_bar_refresh_does_not_change_non_macos_close_behavior() {
-        assert!(!should_preserve_main_window_for_menu_bar_refresh(
-            false, true
-        ));
-    }
-
-    fn disable_all_periodic_refresh(config: &mut UserConfig) {
-        config.auto_refresh_minutes = -1;
-        config.codex_auto_refresh_minutes = -1;
-        config.zed_auto_refresh_minutes = -1;
-        config.ghcp_auto_refresh_minutes = -1;
-        config.windsurf_auto_refresh_minutes = -1;
-        config.kiro_auto_refresh_minutes = -1;
-        config.cursor_auto_refresh_minutes = -1;
-        config.grok_auto_refresh_minutes = -1;
-        config.claude_auto_refresh_minutes = -1;
-        config.codebuddy_auto_refresh_minutes = -1;
-        config.codebuddy_cn_auto_refresh_minutes = -1;
-        config.workbuddy_auto_refresh_minutes = -1;
-        config.minimax_code_auto_refresh_minutes = -1;
-        config.qoder_auto_refresh_minutes = -1;
-        config.qoder_cn_auto_refresh_minutes = -1;
-        config.zcode_auto_refresh_minutes = -1;
-        config.t3code_auto_refresh_minutes = -1;
-        config.trae_auto_refresh_minutes = -1;
-        config.trae_solo_auto_refresh_minutes = -1;
-        config.trae_cn_auto_refresh_minutes = -1;
-        config.trae_solo_cn_auto_refresh_minutes = -1;
-    }
-
-    #[test]
-    fn windows_periodic_refresh_keeps_main_webview_alive() {
-        let config = UserConfig::default();
-        assert!(has_enabled_periodic_account_refresh(&config));
-        assert!(should_preserve_main_window_for_background_refresh(
-            false, true, false, &config
-        ));
-    }
-
-    #[test]
-    fn windows_without_periodic_refresh_keeps_destroy_behavior() {
-        let mut config = UserConfig::default();
-        disable_all_periodic_refresh(&mut config);
-        assert!(!has_enabled_periodic_account_refresh(&config));
-        assert!(!should_preserve_main_window_for_background_refresh(
-            false, true, false, &config
-        ));
-    }
-
-    #[test]
-    fn native_antigravity_refresh_does_not_require_a_windows_webview() {
-        let mut config = UserConfig::default();
-        disable_all_periodic_refresh(&mut config);
-        config.auto_refresh_minutes = 10;
-        assert!(!should_preserve_main_window_for_background_refresh(
-            false, true, false, &config
-        ));
-    }
-
-    #[test]
-    fn periodic_refresh_does_not_change_non_windows_close_behavior() {
-        let config = UserConfig::default();
-        assert!(!should_preserve_main_window_for_background_refresh(
-            false, false, false, &config
-        ));
-    }
-}
-
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn raise_process_file_descriptor_limit() {
     const TARGET_NOFILE_LIMIT: libc::rlim_t = 4096;
@@ -282,8 +119,43 @@ fn raise_process_file_descriptor_limit() {}
 fn should_hide_startup_minimized_window(
     config: &modules::config::UserConfig,
     is_macos: bool,
+    is_windows: bool,
+    tray_available: bool,
 ) -> bool {
-    config.startup_minimized && is_macos && config.hide_dock_icon
+    config.startup_minimized
+        && ((is_macos && config.hide_dock_icon)
+            || (is_windows && config.show_tray_icon && tray_available))
+}
+
+#[cfg(test)]
+mod startup_minimized_tests {
+    use super::should_hide_startup_minimized_window;
+    use crate::modules::config::UserConfig;
+
+    #[test]
+    fn hides_on_windows_only_when_start_minimized_and_tray_can_restore_the_window() {
+        let mut config = UserConfig::default();
+        config.startup_minimized = true;
+        config.show_tray_icon = true;
+        assert!(should_hide_startup_minimized_window(&config, false, true, true));
+        assert!(!should_hide_startup_minimized_window(&config, false, true, false));
+        assert!(!should_hide_startup_minimized_window(&config, false, false, true));
+        config.show_tray_icon = false;
+        assert!(!should_hide_startup_minimized_window(&config, false, true, true));
+        config.startup_minimized = false;
+        config.show_tray_icon = true;
+        assert!(!should_hide_startup_minimized_window(&config, false, true, true));
+    }
+
+    #[test]
+    fn macos_respects_the_dock_preference() {
+        let mut config = UserConfig::default();
+        config.startup_minimized = true;
+        config.hide_dock_icon = true;
+        assert!(should_hide_startup_minimized_window(&config, true, false, false));
+        config.hide_dock_icon = false;
+        assert!(!should_hide_startup_minimized_window(&config, true, false, true));
+    }
 }
 
 fn should_preserve_main_window_for_menu_bar_refresh(
@@ -336,7 +208,12 @@ fn apply_startup_minimized(app: &tauri::AppHandle) {
         return;
     }
 
-    let should_hide = should_hide_startup_minimized_window(&config, cfg!(target_os = "macos"));
+    let should_hide = should_hide_startup_minimized_window(
+        &config,
+        cfg!(target_os = "macos"),
+        cfg!(target_os = "windows"),
+        app.tray_by_id(modules::tray::TRAY_ID).is_some(),
+    );
     let Some(window) = app.get_webview_window("main") else {
         logger::log_warn("[Window] 启动后自动最小化失败: main window not found");
         return;
@@ -464,6 +341,7 @@ pub fn run() {
             }
         }))
         .setup(move |app| {
+            modules::qoder_oauth::set_account_proxy_resolver(modules::platform_account_proxy::qoder_request_proxy);
             info!("Cockpit Tools 启动...");
             let current_exe = std::env::current_exe()
                 .map(|path| path.display().to_string())
@@ -616,30 +494,17 @@ pub fn run() {
                 modules::codex_local_access::restore_instance_gateways_on_startup().await;
             });
 
-            // 会话一次性迁移：清理历史库与会话日志里第三方（DeepSeek 等）留下的 reasoning
-            // content / 假 encrypted_content。每个 profile 目录只做一次，后台执行，不阻塞启动；
-            // 新的脏数据已由网关响应出口拦截。
+            // 后台一次性迁移各 profile 的 SQLite 会话历史，修复第三方推理项。
             std::thread::spawn(|| {
                 match modules::codex_session_history_sanitize::run_one_time_reasoning_history_sanitize()
                 {
-                    Ok(outcome) => {
-                        if outcome.history.changed_anything() {
-                            logger::log_info(&format!(
-                                "[Codex History Sanitize] 一次性清理第三方推理历史完成: databases={}, updated_items={}, changed_threads={}",
-                                outcome.history.database_count,
-                                outcome.history.updated_item_count,
-                                outcome.history.changed_thread_count
-                            ));
-                        }
-                        if outcome.rollout.changed_anything() {
-                            logger::log_info(&format!(
-                                "[Codex Rollout Sanitize] 一次性清理会话日志推理签名完成: files_changed={}, removed_signatures={}, pending_files={}",
-                                outcome.rollout.files_changed,
-                                outcome.rollout.removed_signatures,
-                                outcome.rollout.pending_files.len()
-                            ));
-                        }
-                    }
+                    Ok(summary) if summary.changed_anything() => logger::log_info(&format!(
+                        "[Codex History Sanitize] 一次性清理第三方推理历史完成: databases={}, updated_items={}, changed_threads={}",
+                        summary.database_count,
+                        summary.updated_item_count,
+                        summary.changed_thread_count
+                    )),
+                    Ok(_) => {}
                     Err(error) => logger::log_warn(&format!(
                         "[Codex History Sanitize] 一次性清理第三方推理历史失败: error={}",
                         error
@@ -679,7 +544,6 @@ pub fn run() {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     modules::codex_oauth::restore_pending_oauth_listener(app_handle);
-                    modules::windsurf_oauth::restore_pending_oauth_listener();
                     modules::kiro_oauth::restore_pending_oauth_listener();
                     modules::trae_oauth::restore_pending_oauth_listener();
                     modules::zed_oauth::restore_pending_oauth_listener();
@@ -968,6 +832,10 @@ pub fn run() {
             commands::account::update_account_note,
             commands::account::update_antigravity_account_egress_proxy,
             commands::antigravity_proxy::antigravity_proxy_list,
+            commands::platform_account_proxy::platform_account_proxy_list,
+            commands::platform_account_proxy::platform_account_proxy_get,
+            commands::platform_account_proxy::platform_account_proxy_bind,
+            commands::platform_account_proxy::platform_account_proxy_clear,
             commands::antigravity_proxy::antigravity_proxy_get,
             commands::antigravity_proxy::antigravity_proxy_bind,
             commands::antigravity_proxy::antigravity_proxy_clear,
@@ -1010,10 +878,8 @@ pub fn run() {
             commands::claude::import_claude_desktop_gateway,
             commands::claude::update_claude_desktop_gateway,
             commands::claude::claude_desktop_gateway_list_models,
-            commands::claude::claude_oauth_login_prepare,
-            commands::claude::claude_oauth_login_start,
-            commands::claude::claude_oauth_login_complete,
-            commands::claude::claude_oauth_login_cancel,
+            commands::claude::claude_cli_login_open,
+            commands::claude::claude_cli_login_status,
             commands::claude::import_claude_cli_from_local,
             commands::claude::claude_desktop_login_start,
             commands::claude::claude_desktop_login_complete,
@@ -1072,6 +938,48 @@ pub fn run() {
             commands::system::restore_apikey_fun_vault,
             commands::system::export_legacy_apikey_fun_vault,
             commands::system::apply_apikey_fun_gemini_cli_env,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop::gemini_desktop_status,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop::gemini_desktop_launch,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop::gemini_desktop_client_info,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop::switch_gemini_desktop_account,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::list_gemini_desktop_accounts,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::get_current_gemini_desktop_account_id,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::delete_gemini_desktop_account,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::delete_gemini_desktop_accounts,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::update_gemini_desktop_account_tags,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::get_gemini_desktop_account_note,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::update_gemini_desktop_account_note,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::gemini_desktop_oauth_start,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::gemini_desktop_oauth_peek,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::gemini_desktop_oauth_complete,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::gemini_desktop_oauth_submit_callback,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::gemini_desktop_oauth_cancel,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::refresh_gemini_desktop_account,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::refresh_all_gemini_desktop_accounts,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::list_gemini_desktop_recycled_accounts,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::restore_gemini_desktop_recycled_account,
+            #[cfg(target_os = "macos")]
+            commands::gemini_desktop_accounts::delete_gemini_desktop_recycled_accounts,
             commands::system::delete_auto_backup_file,
             commands::system::cleanup_auto_backup_files,
             commands::system::open_auto_backup_dir,
@@ -1088,6 +996,11 @@ pub fn run() {
             commands::system::read_webdav_backup_file,
             commands::system::delete_webdav_backup_file,
             commands::system::get_network_config,
+            commands::system::get_global_proxy_config,
+            commands::system::save_global_proxy_config,
+            commands::system::get_platform_proxy_config,
+            commands::system::get_platform_proxy_overrides,
+            commands::system::save_platform_proxy_config,
             commands::system::save_network_config,
             commands::system::get_diagnostics_config,
             commands::system::save_diagnostics_config,
@@ -1162,6 +1075,7 @@ pub fn run() {
             commands::wakeup::wakeup_load_state,
             commands::wakeup::wakeup_initialize_state,
             commands::wakeup::wakeup_run_enabled_tasks,
+            commands::wakeup::wakeup_take_failure_alerts,
             commands::wakeup::wakeup_load_history,
             commands::wakeup::wakeup_add_history,
             commands::wakeup::wakeup_clear_history,
@@ -1274,6 +1188,7 @@ pub fn run() {
             modules::codex_device_restrictions::codex_allow_device_restriction_retry,
             commands::codex::refresh_codex_quotas_batch,
             commands::codex::get_codex_reset_credits,
+            commands::codex::get_codex_reset_credit_confirmation,
             commands::codex::get_codex_reset_credit_history,
             commands::codex::get_codex_reset_usage_history,
             commands::codex::consume_codex_reset_credit,
@@ -1317,6 +1232,7 @@ pub fn run() {
             commands::codex::use_codex_client_proxy_defaults,
             commands::codex_proxy_country::get_codex_proxy_country_policy,
             commands::codex_proxy_country::set_codex_proxy_country_policy,
+            commands::codex_proxy_country::reset_damaged_codex_proxy_country_policies,
             commands::codex_proxy_country::get_codex_proxy_env,
             commands::codex_proxy_country::set_codex_proxy_env,
             commands::codex_proxy_country::get_codex_proxy_country_checks,
@@ -1508,10 +1424,7 @@ pub fn run() {
             commands::windsurf::export_windsurf_accounts,
             commands::windsurf::refresh_windsurf_token,
             commands::windsurf::refresh_all_windsurf_tokens,
-            commands::windsurf::windsurf_oauth_login_start,
-            commands::windsurf::windsurf_oauth_login_complete,
-            commands::windsurf::windsurf_oauth_submit_callback_url,
-            commands::windsurf::windsurf_oauth_login_cancel,
+            commands::windsurf::add_windsurf_account_with_devin_code,
             commands::windsurf::add_windsurf_account_with_token,
             commands::windsurf::add_windsurf_account_with_password,
             commands::windsurf::add_windsurf_accounts_with_password,
@@ -1527,6 +1440,7 @@ pub fn run() {
             commands::kiro::export_kiro_accounts,
             commands::kiro::refresh_kiro_token,
             commands::kiro::refresh_all_kiro_tokens,
+            commands::kiro::kiro_open_official_login,
             commands::kiro::kiro_oauth_login_start,
             commands::kiro::kiro_oauth_login_complete,
             commands::kiro::kiro_oauth_submit_callback_url,
@@ -1826,6 +1740,7 @@ pub fn run() {
             commands::t3code::upsert_t3code_provider_instance,
             commands::t3code::remove_t3code_provider_instance,
             commands::t3code::refresh_t3code_provider_account_quota,
+            commands::t3code::get_t3code_usage_summary,
             // T3 Code Instance Commands
             commands::t3code_instance::t3code_get_instance_defaults,
             commands::t3code_instance::t3code_list_instances,

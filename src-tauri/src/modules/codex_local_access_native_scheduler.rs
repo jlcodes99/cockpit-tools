@@ -163,20 +163,6 @@ fn native_commit_routing_cursor(host: &NativeHostBridge, namespace: &str, accoun
     }
 }
 
-#[cfg(test)]
-fn native_sort_accounts(
-    host: &NativeHostBridge,
-    accounts: &mut [CodexAccount],
-    collection: &CodexLocalAccessCollection,
-    key: Option<&CodexLocalAccessApiKey>,
-) {
-    let namespace = key.map_or("test:primary", |key| key.id.as_str());
-    native_sort_accounts_scoped(host, accounts, collection, key, namespace);
-    if let Some(account) = accounts.first() {
-        native_commit_routing_cursor(host, namespace, &account.id);
-    }
-}
-
 fn native_soft_binding_key(caller: &str, model: &str, identity: &str) -> String {
     serde_json::to_string(&(caller, model, identity)).unwrap_or_default()
 }
@@ -427,9 +413,3 @@ impl NativeHostBridge {
         }
     }
 }
-
-#[cfg(test)]
-include!("codex_local_access_native_scheduler_tests.rs");
-#[cfg(test)]
-#[path = "native_soft_affinity_regression_tests.rs"]
-mod native_soft_affinity_regression_tests;

@@ -48,6 +48,7 @@ platforms! {
 pub const VERSION: u32 = 1;
 pub const REQUEST_TYPE: &str = "request.automation";
 pub const RESPONSE_TYPE: &str = "response.automation";
+pub const CODEBUDDY_CN_CLI_TARGET: &str = "codebuddy_cn_cli";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
@@ -60,14 +61,23 @@ pub enum Operation {
     List {
         platform: AccountPlatform,
     },
+    ListCodebuddyCnCli,
     Quota {
         platform: AccountPlatform,
         account_id: String,
         #[serde(default)]
         refresh: bool,
     },
+    CodebuddyCnCliQuota {
+        account_id: String,
+        #[serde(default)]
+        refresh: bool,
+    },
     Switch {
         platform: AccountPlatform,
+        account_id: String,
+    },
+    LaunchCodebuddyCnCli {
         account_id: String,
     },
     ApiMembers,

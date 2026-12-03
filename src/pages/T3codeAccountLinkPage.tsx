@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { AlertCircle, ChevronDown, CircleAlert, RefreshCw, RotateCw, X } from 'lucide-react';
+import { AlertCircle, BarChart3, ChevronDown, CircleAlert, RefreshCw, RotateCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { T3CodeIcon } from '../components/icons/T3CodeIcon';
 import { PlatformOverviewTabsHeader } from '../components/platform/PlatformOverviewTabsHeader';
 import { T3codeModals, type T3codeModalState } from '../components/t3code/T3codeModals';
 import { T3codeOverviewSection } from '../components/t3code/T3codeOverviewSection';
+import { T3codeUsageSection } from '../components/t3code/T3codeUsageSection';
 import { useT3codeWorkspaceController } from '../components/t3code/useT3codeWorkspaceController';
 import type { Page } from '../types/navigation';
 import './T3codeAccountLinkPage.css';
@@ -15,11 +17,44 @@ interface T3codeAccountLinkPageProps {
 export function T3codeAccountLinkPage({ onNavigate }: T3codeAccountLinkPageProps = {}) {
   const { t } = useTranslation();
   const controller = useT3codeWorkspaceController();
+  const [activeTab, setActiveTab] = useState<'overview' | 'usage'>('overview');
   const [modal, setModal] = useState<T3codeModalState | null>(null);
+
+  const instanceOptions = controller.instances.map((instance) => ({
+    value: instance.id,
+    label: instance.isDefault ? t('t3code.providerWorkspace.defaultInstance') : instance.name,
+  }));
 
   return (
     <div className="ghcp-accounts-page t3code-accounts-page">
-      <PlatformOverviewTabsHeader platform="t3code" active="overview" tabs={['overview']} />
+      <PlatformOverviewTabsHeader<'overview' | 'usage'>
+        platform="t3code"
+        active={activeTab}
+        onTabChange={setActiveTab}
+        tabs={['overview', 'usage']}
+        pageRegistry={[
+          {
+            id: 'overview',
+            label: t('overview.title', '账号总览'),
+            icon: <T3CodeIcon className="tab-icon" />,
+          },
+          {
+            id: 'usage',
+            label: t('t3code.usageStats.tab', 'Token 用量'),
+            icon: <BarChart3 className="tab-icon" />,
+          },
+        ]}
+      />
+      {activeTab === 'usage' ? (
+        <T3codeUsageSection
+          targetId={controller.targetId}
+          instanceOptions={instanceOptions}
+          onSelectTarget={controller.selectTarget}
+          t3Running={controller.t3Running}
+          onStartT3={controller.handleStartOrRestart}
+        />
+      ) : (
+      <>
       <div
         className={`ghcp-flow-notice ${controller.isFlowNoticeCollapsed ? 'collapsed' : ''}`}
         role="note"
@@ -110,10 +145,7 @@ export function T3codeAccountLinkPage({ onNavigate }: T3codeAccountLinkPageProps
 
       <T3codeOverviewSection
         workspace={controller.activeWorkspace}
-        instanceOptions={controller.instances.map((instance) => ({
-          value: instance.id,
-          label: instance.isDefault ? t('t3code.providerWorkspace.defaultInstance') : instance.name,
-        }))}
+        instanceOptions={instanceOptions}
         targetId={controller.targetId}
         onSelectTarget={controller.selectTarget}
         providers={controller.providers}
@@ -153,6 +185,8 @@ export function T3codeAccountLinkPage({ onNavigate }: T3codeAccountLinkPageProps
           onRemove={controller.removeProviderInstance}
           onNavigate={onNavigate}
         />
+      )}
+      </>
       )}
     </div>
   );

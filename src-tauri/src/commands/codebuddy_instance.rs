@@ -455,8 +455,10 @@ async fn codebuddy_start_instance_internal(
         if let Some(error) = launch_path_error.as_ref() {
             return Err(error.clone());
         }
-        let pid =
-            modules::process::start_codebuddy_default_with_args_with_new_window(&extra_args, true)?;
+        let pid = modules::platform_account_proxy::launch(
+            "codebuddy", default_settings.bind_account_id.as_deref(),
+            || modules::process::start_codebuddy_default_with_args_with_new_window(&extra_args, true),
+        ).await?;
         let _ = modules::codebuddy_instance::update_default_pid(Some(pid))?;
         let running = modules::process::resolve_codebuddy_pid(Some(pid), None).is_some();
         return Ok(InstanceProfileView {
@@ -519,11 +521,14 @@ async fn codebuddy_start_instance_internal(
     if let Some(error) = launch_path_error.as_ref() {
         return Err(error.clone());
     }
-    let pid = modules::process::start_codebuddy_with_args_with_new_window(
+    let pid = modules::platform_account_proxy::launch(
+        "codebuddy", instance.bind_account_id.as_deref(),
+        || modules::process::start_codebuddy_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    )?;
+    ),
+    ).await?;
 
     let updated = modules::codebuddy_instance::update_instance_after_start(&instance.id, pid)?;
     let running =

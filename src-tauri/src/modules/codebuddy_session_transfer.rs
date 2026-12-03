@@ -72,18 +72,14 @@ pub fn transfer_local_sessions(
         &operation_id,
     )?;
 
-    let mut report = transfer_codebuddy_history(
+    let report = transfer_codebuddy_history(
         &extension_data_dir,
         user_data_dir,
+        codebuddy_catalog_db_path().as_deref(),
         source_uid,
         target_uid,
         &backup_root,
     )?;
-
-    // CodeBuddy 5.0+ reads the session/space list from the Catalog DB, not from
-    // the legacy vscdb alone. Without this step the migrated history exists on
-    // disk but the new account's list stays empty.
-    report.updated_catalog_rows = remap_catalog_user_id(source_uid, target_uid, &backup_root)?;
 
     let _ = crate::modules::backup_storage::prune_behavior_backups(
         "codebuddy",
@@ -107,6 +103,7 @@ pub fn transfer_local_sessions(
 fn transfer_codebuddy_history(
     extension_data_dir: &Path,
     user_data_dir: &Path,
+    catalog_db_path: Option<&Path>,
     source_uid: &str,
     target_uid: &str,
     backup_root: &Path,
@@ -130,6 +127,17 @@ fn transfer_codebuddy_history(
         backup_root,
         selected,
     )?;
+    if let Some(db_path) = catalog_db_path {
+        match fs::symlink_metadata(db_path) {
+            Ok(_) => {
+                report.updated_catalog_rows = remap_catalog_database_user_id(
+                    db_path, source_uid, target_uid, backup_root, selected,
+                )?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("读取 CodeBuddy Catalog 文件失败: {error}")),
+        }
+    }
     Ok(report)
 }
 
@@ -935,38 +943,28 @@ fn codebuddy_catalog_db_path() -> Option<PathBuf> {
     dirs::home_dir().map(|home| home.join(".codebuddy").join("codebuddy.db"))
 }
 
-fn catalog_table_exists(connection: &Connection, name: &str) -> bool {
+fn catalog_table_exists(connection: &Connection, name: &str) -> Result<bool, String> {
     connection
         .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
             [name],
-            |_: &rusqlite::Row<'_>| Ok(()),
+            |row| row.get(0),
         )
-        .is_ok()
-}
-
-fn remap_catalog_user_id(
-    source_uid: &str,
-    target_uid: &str,
-    backup_root: &Path,
-) -> Result<usize, String> {
-    let Some(db_path) = codebuddy_catalog_db_path() else {
-        return Ok(0);
-    };
-    if !db_path.is_file() {
-        return Ok(0);
-    }
-    remap_catalog_database_user_id(&db_path, source_uid, target_uid, backup_root)
+        .map_err(|error| format!("读取 CodeBuddy Catalog 表失败: {error}"))
 }
 
 /// Remap active Catalog rows so the target account can actually see the
 /// migrated sessions/spaces. Deleted rows keep their original owner.
-pub(crate) fn remap_catalog_database_user_id(
+fn remap_catalog_database_user_id(
     db_path: &Path,
     source_uid: &str,
     target_uid: &str,
     backup_root: &Path,
+    selected: Option<&HashSet<String>>,
 ) -> Result<usize, String> {
+    if selected.is_some_and(HashSet::is_empty) {
+        return Ok(0);
+    }
     reject_symlink_if_exists(db_path)?;
     let mut connection = Connection::open(db_path).map_err(|error| {
         format!(
@@ -979,13 +977,13 @@ pub(crate) fn remap_catalog_database_user_id(
         .busy_timeout(Duration::from_secs(5))
         .map_err(|error| format!("设置 CodeBuddy Catalog 数据库超时失败: {}", error))?;
 
-    if !catalog_table_exists(&connection, "conversations") {
+    if !catalog_table_exists(&connection, "conversations")? {
         // Older clients do not have a Catalog yet; the legacy merge is enough.
         return Ok(0);
     }
-    let has_runtime_sources = catalog_table_exists(&connection, "conversation_runtime_sources");
-    let has_applied_events = catalog_table_exists(&connection, "catalog_applied_events");
-    let has_metadata = catalog_table_exists(&connection, "catalog_metadata");
+    let has_runtime_sources = catalog_table_exists(&connection, "conversation_runtime_sources")?;
+    let has_applied_events = catalog_table_exists(&connection, "catalog_applied_events")?;
+    let has_metadata = catalog_table_exists(&connection, "catalog_metadata")?;
 
     fs::create_dir_all(backup_root).map_err(|error| {
         format!(
@@ -1007,22 +1005,44 @@ pub(crate) fn remap_catalog_database_user_id(
     let transaction = connection
         .transaction()
         .map_err(|error| format!("开启 CodeBuddy Catalog 事务失败: {}", error))?;
+    let scope = if let Some(ids) = selected {
+        transaction
+            .execute_batch("CREATE TEMP TABLE selected_conversations (id TEXT PRIMARY KEY)")
+            .map_err(|error| format!("准备 CodeBuddy Catalog 会话范围失败: {error}"))?;
+        let mut insert = transaction
+            .prepare("INSERT INTO selected_conversations (id) VALUES (?1)")
+            .map_err(|error| format!("准备 CodeBuddy Catalog 会话范围失败: {error}"))?;
+        for id in ids {
+            insert
+                .execute([id])
+                .map_err(|error| format!("写入 CodeBuddy Catalog 会话范围失败: {error}"))?;
+        }
+        "AND id IN (SELECT id FROM selected_conversations)"
+    } else {
+        ""
+    };
     let updated = transaction
         .execute(
-            "UPDATE conversations SET user_id = ?1, revision = revision + 1
-             WHERE user_id = ?2 AND (deleted_at IS NULL OR deleted_at < 0)",
+            &format!(
+                "UPDATE conversations SET user_id = ?1, revision = revision + 1
+                 WHERE user_id = ?2 AND (deleted_at IS NULL OR deleted_at < 0) {scope}"
+            ),
             rusqlite::params![target_uid, source_uid],
         )
-        .map_err(|error| format!("更新 CodeBuddy Catalog 会话归属失败: {}", error))?;
+        .map_err(|error| format!("更新 CodeBuddy Catalog 会话归属失败: {error}"))?;
+    if updated == 0 {
+        return Ok(0);
+    }
 
     // These tables are keyed by the same user id. Leaving them on the source
     // account would make runtime/discovery events resolve against the wrong
-    // principal after the switch.
+    // principal after a full switch. These tables do not provide a verified
+    // mapping to every selected Catalog id during a partial transfer.
     for (table, present) in [
         ("conversation_runtime_sources", has_runtime_sources),
         ("catalog_applied_events", has_applied_events),
     ] {
-        if present {
+        if present && selected.is_none() {
             transaction
                 .execute(
                     &format!("UPDATE {table} SET user_id = ?1 WHERE user_id = ?2"),
@@ -1038,7 +1058,7 @@ pub(crate) fn remap_catalog_database_user_id(
         transaction
             .execute(
                 "UPDATE catalog_metadata SET head_revision = \
-                 MAX(head_revision, COALESCE((SELECT MAX(revision) FROM conversations), 0)) + 1 \
+                 MAX(head_revision + 2, COALESCE((SELECT MAX(revision) FROM conversations), 0) + 1) \
                  WHERE singleton = 1",
                 [],
             )
@@ -1478,11 +1498,26 @@ mod tests {
         }
         drop(conn);
 
-        let report = transfer_codebuddy_history(&extension, &temp.0, "source", "target", &backup).unwrap();
+        let catalog = temp.0.join("codebuddy.db");
+        let conn = Connection::open(&catalog).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE conversations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+             deleted_at INTEGER, revision INTEGER NOT NULL);
+             CREATE TABLE catalog_metadata (singleton INTEGER PRIMARY KEY, head_revision INTEGER);
+             INSERT INTO catalog_metadata VALUES (1, 15);
+             INSERT INTO conversations VALUES
+                ('original', 'source', NULL, 2), ('blocked', 'source', NULL, 3),
+                ('recovered', 'source', NULL, 4), ('healthy', 'source', NULL, 5),
+                ('existing', 'target', NULL, 15);",
+        ).unwrap();
+        drop(conn);
+
+        let report = transfer_codebuddy_history(&extension, &temp.0, Some(&catalog), "source", "target", &backup).unwrap();
         assert_eq!(report.scanned_workspaces, 4);
         assert_eq!(report.skipped_empty_index_workspaces, 2);
         assert_eq!(report.added_conversations, 2);
         assert_eq!(report.updated_session_rows, 2);
+        assert_eq!(report.updated_catalog_rows, 2);
         assert_eq!(fs::read(source.join("source-blank/index.json")).unwrap(), b"");
         assert_eq!(fs::read(target.join("target-with-history/index.json")).unwrap(), b"");
         assert_eq!(fs::read(source.join("source-blank/original/messages/message.json")).unwrap(), b"original-body");
@@ -1502,10 +1537,26 @@ mod tests {
             assert_eq!(serde_json::from_str::<Value>(&value).unwrap()["userId"], owner);
         }
         drop(conn);
-        let retry = transfer_codebuddy_history(&extension, &temp.0, "source", "target", &temp.0.join("retry-backup")).unwrap();
+        let conn = Connection::open(&catalog).unwrap();
+        for (id, owner) in [
+            ("original", "source"), ("blocked", "source"), ("recovered", "target"),
+            ("healthy", "target"), ("existing", "target"),
+        ] {
+            let actual: String = conn.query_row(
+                "SELECT user_id FROM conversations WHERE id = ?1", [id], |row| row.get(0),
+            ).unwrap();
+            assert_eq!(actual, owner);
+        }
+        let revision: i64 = conn.query_row(
+            "SELECT head_revision FROM catalog_metadata", [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(revision, 17);
+        drop(conn);
+        let retry = transfer_codebuddy_history(&extension, &temp.0, Some(&catalog), "source", "target", &temp.0.join("retry-backup")).unwrap();
         assert_eq!(retry.skipped_empty_index_workspaces, 2);
         assert_eq!(retry.added_conversations, 0);
         assert_eq!(retry.updated_session_rows, 0);
+        assert_eq!(retry.updated_catalog_rows, 0);
     }
 
     #[test]
@@ -1516,7 +1567,7 @@ mod tests {
         fs::create_dir_all(&workspace).unwrap();
         fs::write(workspace.join("index.json"), b"{").unwrap();
         let error = transfer_codebuddy_history(
-            &extension, &temp.0, "source", "target", &temp.0.join("backup"),
+            &extension, &temp.0, None, "source", "target", &temp.0.join("backup"),
         ).unwrap_err();
         assert!(error.contains("解析 CodeBuddy 工作区索引失败"));
         assert!(!extension.join("target").exists());
@@ -1608,7 +1659,7 @@ mod tests {
         drop(connection);
 
         let updated =
-            remap_catalog_database_user_id(&db_path, "source", "target", &temp.0.join("backup"))
+            remap_catalog_database_user_id(&db_path, "source", "target", &temp.0.join("backup"), None)
                 .unwrap();
         assert_eq!(updated, 1);
 
@@ -1681,7 +1732,7 @@ mod tests {
         drop(connection);
 
         let updated =
-            remap_catalog_database_user_id(&db_path, "source", "target", &temp.0.join("backup"))
+            remap_catalog_database_user_id(&db_path, "source", "target", &temp.0.join("backup"), None)
                 .unwrap();
         assert_eq!(updated, 0);
         assert!(!temp.0.join("backup/codebuddy-catalog.db").exists());

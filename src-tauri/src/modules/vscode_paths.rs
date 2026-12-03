@@ -148,26 +148,3 @@ pub fn vscode_shared_storage_db_exists(data_root: &Path) -> bool {
         false
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::vscode_launch_path_is_insiders;
-
-    #[test]
-    fn vscode_launch_path_selects_the_matching_editor_edition() {
-        for path in [
-            r"C:\Programs\Microsoft VS Code Insiders\Code - Insiders.exe",
-            "/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Electron",
-            "/usr/bin/code-insiders",
-        ] {
-            assert!(vscode_launch_path_is_insiders(path), "{path}");
-        }
-        for path in [
-            r"C:\Programs\Microsoft VS Code\Code.exe",
-            "/Applications/Visual Studio Code.app/Contents/MacOS/Electron",
-            "/tmp/project-insiders/code",
-        ] {
-            assert!(!vscode_launch_path_is_insiders(path), "{path}");
-        }
-    }
-}

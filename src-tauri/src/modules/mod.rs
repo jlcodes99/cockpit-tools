@@ -22,13 +22,15 @@ pub mod announcement;
 pub mod apikey_fun_gemini_cli;
 pub mod apikey_fun_links;
 pub(crate) mod apikey_fun_vault;
+mod antigravity_cli_quota;
 pub(crate) mod antigravity_composer_status;
 pub mod antigravity_credential;
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 pub(crate) mod antigravity_standalone_acp;
 pub mod antigravity_legacy_instance;
 pub mod antigravity_paths;
 pub mod antigravity_proxy;
+pub(crate) mod platform_account_proxy;
 pub(crate) mod antigravity_shared_switch;
 pub mod antigravity_switch_history;
 pub mod antigravity_token_usage;
@@ -81,6 +83,7 @@ pub(crate) mod codex_app_enhancements;
 pub(crate) mod codex_cli_daemon;
 pub mod codex_auth_diagnostic;
 pub mod codex_config_format;
+pub(crate) mod codex_guardian_budget_repair;
 pub mod codex_instance;
 pub mod codex_profile_copy;
 pub mod codex_local_access;
@@ -112,7 +115,6 @@ pub(crate) mod codex_session_display;
 pub mod codex_session_file_time;
 pub(crate) mod codex_session_import_paths;
 pub mod codex_session_history_sanitize;
-pub mod codex_session_rollout_sanitize;
 pub mod codex_session_manager;
 pub(crate) mod codex_session_resume;
 pub mod codex_session_usage;
@@ -141,6 +143,24 @@ pub mod deferred_account_rewrite;
 pub mod diagnostics;
 pub mod external_import;
 pub mod floating_card_window;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop_account;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop_client;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop_crypto;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop_notes;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop_oauth;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop_recycle_bin;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop_switch;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop_usage;
+#[cfg(all(target_os = "macos", test))]
+pub(crate) mod gemini_desktop_windows_web;
 pub mod github_copilot_account;
 pub mod github_copilot_instance;
 pub mod github_copilot_oauth;
@@ -219,14 +239,15 @@ pub mod t3code_native_settings;
 pub mod t3code_privacy;
 pub mod t3code_instance;
 pub mod t3code_provider_bindings;
-#[cfg(test)]
-pub mod test_support;
+pub mod t3code_usage;
 pub mod trae_account;
 pub mod trae_auto_checkin;
 pub mod trae_instance;
 pub mod trae_oauth;
 pub mod trae_session_transfer;
 pub mod tray;
+#[cfg(target_os = "macos")]
+mod tray_gemini_desktop;
 pub mod tray_layout;
 pub mod ui_preferences;
 pub mod update_checker;
@@ -234,6 +255,7 @@ pub mod user_memory;
 pub mod vscode_inject;
 pub mod vscode_paths;
 pub mod wakeup;
+pub mod wakeup_failure_alerts;
 pub mod wakeup_gateway;
 pub mod wakeup_history;
 pub(crate) mod wakeup_history_store;

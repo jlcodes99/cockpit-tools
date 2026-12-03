@@ -213,7 +213,24 @@
     "providerEmpty": "沒有符合的供應商",
     "providerClear": "清除選取"
   },
+  "proxyManagement": {
+    "subtitle": "管理共用的代理資源、預設出口和帳號綁定。",
+    "defaultProxy": "預設代理",
+    "platformRules": "平台規則",
+    "scope": "套用範圍",
+    "all": "應用程式全域",
+    "selected": "僅選定平台",
+    "scopeHint": "選定模式只套用於已勾選平台支援的請求及由 Cockpit 啟動的用戶端。",
+    "defaultHint": "為支援代理的請求和受管用戶端設定預設出口。獨立綁定優先。",
+    "inheritsDefault": "跟隨預設代理",
+    "platformProxy": "平台代理伺服器",
+    "platformProxyHint": "適用於 Cockpit 送出的平台請求及由 Cockpit 啟動的用戶端。已設定的帳號代理伺服器優先。",
+    "inheritsPlatform": "跟隨平台代理伺服器",
+    "inheritsPlatformHint": "啟用時使用平台代理伺服器，否則依照預設代理伺服器設定。"
+  },
   "common": {
+    "moreActions": "更多操作",
+    "activeFilters": "篩選 · {{count}}",
     "commonSettings": "常用設定",
     "automation": {
       "invalidPlatform": "未知的帳號平台。執行 cockpit-cli account platforms 可查看支援的平台 ID。",
@@ -512,6 +529,14 @@
       "workspaceDesc": "切換帳號時複製並合併此裝置上 {{platform}} 帳號的 workspace 對話索引與還原狀態；不會修改加密的 Builder/Agent 對話資料庫，也不會上傳內容。"
     },
     "shared": {
+      "accountSync": {
+        "title": "同步至 {{destination}}",
+        "dialogTitle": "同步帳號",
+        "source": "來源",
+        "destination": "目標",
+        "confirmMessage": "將同步來源中的全部帳號，並更新目標清單中已有的同一帳號。",
+        "confirm": "確認同步"
+      },
       "quotaCategories": {
         "other": "其他",
         "extra": "加量包",
@@ -643,6 +668,8 @@
         "title": "沒有匹配的帳號"
       },
       "oauth": {
+        "reauthorizationRequired": "需要重新授權",
+        "reauthorizationAccountMismatch": "請使用原帳號重新授權。",
         "failed": "授權失敗",
         "deviceAuth": "裝置授權",
         "deviceCode": "裝置驗證碼",
@@ -840,7 +867,79 @@
       "removed": "已移除的本機帳號"
     }
   },
+  "geminiDesktop": {
+    "title": "Gemini 桌面版",
+    "accountsLoadFailed": "無法載入 Gemini 帳號",
+    "detected": "已偵測到 Gemini",
+    "launchUnavailable": "此裝置無法啟動 Gemini 桌面版",
+    "launchFailed": "無法開啟 Gemini。",
+    "nativeAccountManagementUnavailable": "此裝置不支援在用戶端切換帳號。",
+    "openAccountPicker": "在 Gemini 中選擇帳號",
+    "accountPickerHelp": "開啟 Gemini 的帳號選擇器，可在用戶端登入或切換帳號。",
+    "launchOnSwitch": "切換帳號後開啟 Gemini",
+    "manageAccounts": "管理 Gemini 帳號",
+    "noCurrentAccount": "目前沒有使用中的 Gemini 帳號",
+    "switchAndLaunch": "切換並開啟 Gemini",
+    "switchSucceeded": "已切換 Gemini 帳號",
+    "switchFailed": "無法切換 Gemini 帳號",
+    "switchLaunchFailed": "已切換帳號，但無法開啟 Gemini",
+    "sessionRejected": "帳號已寫入。Gemini 登入工作階段建立失敗。",
+    "sessionUnconfirmed": "Gemini 已開啟，登入狀態待確認。",
+    "refreshSucceeded": "已更新 {{count}} 個帳號的用量",
+    "refreshFailed": "無法更新 Gemini 用量",
+    "deleteFailed": "無法刪除 Gemini 帳號",
+    "noteSaveFailed": "無法儲存備註",
+    "tagsSaveFailed": "無法儲存標籤",
+    "auxEmailLabel": "備援電子郵件",
+    "noteReadFailed": "無法讀取 Gemini 備註。",
+    "fiveHour": "目前用量（5 小時）",
+    "weekly": "每週上限",
+    "usedPercent": "已用 {{percent}}%",
+    "resetTime": "重設時間：{{time}}",
+    "remainingUnits": "剩餘 {{remaining}} / {{cap}}",
+    "aiCredits": "AI 點數",
+    "remainingCredits": "剩餘點數：{{credits}}",
+    "creditsExpire": "到期時間：{{time}}",
+    "overageEnabled": "超額時使用 AI 點數：{{status}}",
+    "staleUsage": "顯示上次成功取得的用量",
+    "usageUnavailable": "暫時無法取得用量",
+    "usagePage": "官方用量頁面",
+    "usageOpenFailed": "無法開啟用量頁面",
+    "authorizationPending": "等待授權",
+    "authorizationRequired": "需要重新授權",
+    "authorize": "授權",
+    "authSource": "授權來源",
+    "authSources": {
+      "oauth": "Gemini OAuth 授權",
+      "local_client": "本機 Gemini",
+      "refresh_token": "更新權杖",
+      "antigravity_import": "從 Antigravity 匯入"
+    },
+    "localAlias": "本機帳號別名",
+    "oauthStartFailed": "無法開始 Gemini 授權",
+    "oauthCompleteFailed": "尚未完成 Gemini 授權，請重新開始。",
+    "oauthOpenFailed": "無法開啟授權連結",
+    "oauthWaiting": "正在等待瀏覽器回呼",
+    "oauthCallbackFailed": "無法送出回呼，請檢查網址或授權碼。",
+    "sessionCloud": "主要聊天記錄會透過 Gemini 雲端與目前的 Google 帳號同步。切換帳號時，每個帳號都會保留各自的 userAlias 本機目錄。",
+    "sessionCodeMode": "內建的 Code Mode（agy）與獨立的 Antigravity 共用 ~/.gemini/antigravity* 下的工作階段和 MCP 目錄。切換帳號時會保留這些目錄。",
+    "sessionSingleInstance": "Gemini 目前支援預設執行個體。原生用戶端共用設定、偏好設定和鑰匙圈存取權限。",
+    "flowNoticeTitle": "Gemini 帳號管理說明（點擊展開/收合）",
+    "flowNoticeDesc": "支援在本機完成 Gemini 帳號授權登入與指定帳號切換（macOS 支援官方用量查詢），切號時依官方用戶端落盤規則替換設定並可自動啟動用戶端。",
+    "flowNoticePermission": "本機讀寫與加解密：macOS 讀寫官方用戶端 account_config 與登入鑰匙圈加密憑證；Windows 保存並原子替換 %APPDATA%\\Gemini 登入工作階段目錄，並在登入完成時透過本機 DPAPI 解密讀取驗證 Cookie 以識別帳號身分，不修改其他應用程式資料。",
+    "flowNoticeNetwork": "網路與上傳範圍：OAuth 授權、帳號身分識別與官方用量查詢僅直連 Google / Gemini 官方介面，不上傳本機金鑰、Cookie 或對話紀錄至任何第三方服務。",
+    "sessionLoginRequired": "已切換至該帳號的獨立工作階段槽位並開啟 Gemini，首次使用請在視窗中完成一次登入，後續切號將自動免登切換。",
+    "windowsLoginDesc": "點擊下方按鈕將開啟 Gemini 桌面端登入頁；完成一次 Google 登入後，Cockpit Tools 會自動保存該帳號的本機落盤工作階段，後續可一鍵免登切換。",
+    "windowsLoginStart": "開啟 Gemini 登入授權",
+    "windowsLoginWaiting": "等待在 Gemini 視窗中完成登入...",
+    "windowsLoginHint": "登入成功進入 Gemini 主畫面後將自動識別並保存，請勿提前關閉視窗。",
+    "windowsLoginWindowClosed": "Gemini 視窗已關閉，未偵測到登入狀態，請重新發起登入。",
+    "windowsSessionAuthRequired": "此帳號尚未在本機保存登入工作階段，請先點擊「去授權」於 Gemini 用戶端完成一次登入。",
+    "oauthAccountMismatch": "登入的帳號與目前重新授權目標帳號不一致，請使用原帳號重試。",
+    "oauthIdentityExists": "此 Google 帳號已存在，請勿重複綁定至其他帳號。"
+  },
   "nav": {
+    "gemini": "Gemini",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE",
     "accounts": "帳號管理",
@@ -897,7 +996,7 @@
   "platformLayout": {
     "customIconStorageFailed": "無法儲存自訂圖示，本機儲存空間可能已滿。請刪除不再使用的圖示後重試。",
     "title": "平台佈局",
-    "sidebarSelected": "側邊欄已選擇 {{count}}/{{max}}",
+    "sidebarSelected": "側邊欄 · {{count}}/{{max}}",
     "reset": "恢復預設",
     "tip": "拖曳可排序；側邊欄最多可顯示三個平台。若只選擇一個，側邊欄只顯示一個。",
     "sidebarToggle": "側邊欄顯示",
@@ -912,7 +1011,8 @@
     "sortPlaced": "已移到第 {{position}} 個位置。",
     "sortCancelled": "已取消排序。",
     "tipWithGroups": "拖曳可排序；最多選擇 {{max}} 個入口顯示在側邊欄。分組子級不參與側邊欄/儀表板開關，僅用於選單列與預設平台切換。",
-    "tipWithSidebarShortcuts": "拖曳可排序。側邊欄最多顯示 {{max}} 個入口，群組內的子平台也可以單獨顯示。",
+    "tipWithSidebarShortcuts": "拖曳可調整順序、釘選或取消釘選。側邊欄已滿時，拖入會取代最後一項。",
+    "classicSidebarDrop": "拖到這裡釘選",
     "addGroup": "新增分組",
     "editGroup": "編輯分組",
     "deleteGroup": "刪除分組",
@@ -2525,6 +2625,9 @@
     "refreshFailed": "重新整理失敗"
   },
   "wakeup": {
+    "failureAlert": {
+      "title": "喚醒任務失敗"
+    },
     "title": "喚醒任務",
     "subtitle": "管理多個自動喚醒任務，支援獨立啟停與統一開關。",
     "verification": {
@@ -2839,9 +2942,12 @@
       "selectWorkingDir": "選擇 Codex CLI 工作目錄"
     },
     "resetAutomation": {
+      "legacyPending": "上次舊版兌換的結果待確認，無法確定卡片。請先查看官方重置記錄。",
+      "confirmationTimeout": "載入重置卡逾時，請重試。",
       "nothingToReset": "目前沒有需要重置的額度視窗。",
       "unknownOutcome": "無法確認重置結果，請重試。",
       "noCredits": "暫無重設卡",
+      "selectionUnavailable": "無法安全確定最早到期的可用重設卡，請重新整理卡片明細後重試，不會自動改用其他卡。",
       "minutes": "分鐘",
       "hours": "小時",
       "days": "天",
@@ -2957,6 +3063,7 @@
       "maintenanceDeferred": "部分對話維護尚未完成，已保留歷史記錄，稍後可在對話管理中重試。"
     },
     "launchErrors": {
+      "guardianBudgetRepairFailed": "Codex 無法驗證 Guardian 預算修復。請檢查此執行個體實際使用的 Guardian 設定（{{path}}），然後再試一次。",
       "sessionRestoreFailed": "工作階段修復失敗，備份還原尚未完成，已停止啟動。請先檢查日誌與備份，再重試。",
       "bindingFailed": "無法確認帳號綁定，已停止啟動，請重試切換帳號。",
       "processScanFailed": "無法檢查舊背景程序，已停止啟動，請重試。",
@@ -3923,6 +4030,13 @@
       "resetCredits": "重置 {{count}}",
       "resetCreditsTitle": "可用於重置目前 5 小時視窗的剩餘次數：{{count}}",
       "resetCreditConfirm": "確認重置?",
+      "resetCreditChooseCard": "選擇重置卡",
+      "resetCreditSelectedCard": "本次使用",
+      "resetCreditConfirmUse": "確認使用",
+      "resetCreditNoExpiry": "無到期日",
+      "resetCreditRetryCard": "上次兌換結果待確認，可用同一張卡重試。",
+      "resetCreditReselect": "所選卡片已無法使用或狀態有變，請重新選擇並確認。",
+      "resetCreditReceiptMismatch": "伺服器回傳了另一張卡片的兌換記錄，請查看用卡歷史。",
       "resetCreditDialogTitle": "要重置你的使用量嗎？",
       "resetCreditDialogDesc": "重置速率限制後，可以繼續不中斷地工作。你還有 {{count}} 次重置可用。",
       "resetCreditDialogAction": "重置使用次數",
@@ -6260,6 +6374,8 @@
         "nodes": "節點",
         "noResults": "沒有符合的資源",
         "groupPolicyChoice": "依組策略",
+        "advancedPolicies": "進階策略（{{count}}）",
+        "advancedPoliciesHint": "保留訂閱中的策略群組設定，通常無需更改。展開不會改變目前出口。",
         "blockingMemberHint": "此成員會阻擋請求，不會退回直連。",
         "chooseMember": "選擇群組成員",
         "chooseAccount": "選擇帳號",
@@ -6502,6 +6618,9 @@
         "routeUnknown": "無法確定用戶端的代理出口，未啟動 Codex。請檢查用戶端代理與 .env 設定。",
         "changed": "檢查期間國家設定已變更，請重試以檢查目前設定。",
         "storage": "無法讀取或儲存國家檢查設定。",
+        "policyDamaged": "無法讀取出口國家檢查設定。可備份後重新設定。",
+        "reset": "備份並重設",
+        "resetHint": "將保留原始檔案，並關閉所有帳號的出口國家檢查。之後可按帳號重新啟用。",
         "invalid": "請選擇有效的國家或地區。",
         "search": "搜尋國家名稱或代碼",
         "actual": "實際國家或地區",
@@ -7291,8 +7410,13 @@
       "batchFailureEntry": "{{email}}：{{error}}",
       "batchFailureMore": "還有 {{count}} 項失敗"
     },
-    "oauth": {
-      "desc": "點擊下方按鈕，在瀏覽器中完成 Devin 授權。"
+    "devinAuth": {
+      "desc": "在瀏覽器中完成 Devin 授權，再貼上頁面顯示的授權碼。",
+      "codeLabel": "授權碼",
+      "openFailed": "無法開啟 Devin 授權頁面，請重試。",
+      "codeRejected": "Devin 拒絕了此授權碼，請取得新的授權碼後重試。",
+      "requestFailed": "無法連線至 Devin 服務，請重試。",
+      "invalidResponse": "Devin 傳回的資料不完整，請重試。"
     },
     "token": {
       "desc": "貼上 Devin 存取權杖或匯出的 JSON 資料。",
@@ -7336,6 +7460,13 @@
     }
   },
   "kiro": {
+    "externalIdp": {
+      "label": "外部身分",
+      "description": "在官方 Kiro 中選擇外部身分，以工作電子郵件或組織的登入網址完成登入，再匯入本機工作階段。",
+      "open": "開啟 Kiro",
+      "import": "匯入外部身分",
+      "notFound": "目前沒有外部身分工作階段。請先在官方 Kiro 完成登入。"
+    },
     "account": {
       "signedInWithUnknown": "登入管道未知",
       "signedInWithProvider": "透過 {{provider}} 登入",
@@ -7411,6 +7542,7 @@
     "injectToVSCode": "切換到基羅"
   },
   "cursor": {
+    "deviceBoundLogin": "這次登入綁定了裝置金鑰。請在官方 Cursor 中完成登入並使用該工作階段。",
     "subscription": "訂閱方案",
     "injectToCursor": "切換至 Cursor",
     "quota": {
@@ -8024,6 +8156,7 @@
       "statusNormal": "狀態：正常",
       "statusSynced": "狀態：已同步",
       "statusSyncedPending": "狀態：已同步，剩餘額待確認",
+      "creditsLeft": "剩餘 {{value}} 點數",
       "fastAvailable": "速通可用 {{times}}",
       "fastTimes": "{{count}} 次",
       "fastUnlimited": "無限次",
@@ -9189,6 +9322,15 @@
     }
   },
   "claude": {
+    "officialCliLogin": {
+      "tab": "Claude Code 登入",
+      "description": "官方 Claude Code 會從終端機開啟瀏覽器並完成登入。完成後可在此查看狀態。",
+      "open": "開啟 Claude Code 登入",
+      "check": "檢查登入狀態",
+      "signedIn": "官方 CLI 已登入。",
+      "signedOut": "官方 CLI 尚未登入。",
+      "statusUnavailable": "無法讀取 Claude Code 登入狀態。"
+    },
     "import": {
       "localSuccess": "已匯入本機 Claude 登入狀態：{{count}} 個",
       "localClient": "匯入目前 Claude",
@@ -10184,15 +10326,97 @@
       "searchAccountsPlaceholder": "搜尋 {{platform}} 帳號...",
       "goAddSourceAccount": "前往 {{platform}} 新增帳號",
       "emptyPoolDesc": "請先在 {{platform}} 頁面新增可用帳號，隨後即可一鍵切入 T3 Code。"
+    },
+    "usageStats": {
+      "tab": "Token 用量",
+      "title": "用量",
+      "instance": "T3 實例",
+      "provider": "提供方",
+      "allProviders": "所有提供方",
+      "sourceScope": "資料範圍",
+      "scopeAll": "全部來源",
+      "scopeT3Only": "僅 T3 目錄",
+      "rangeLabel": "時間範圍",
+      "metricLabel": "統計指標",
+      "range": {
+        "24h": "過去 24 小時",
+        "7d": "7 天",
+        "30d": "30 天",
+        "90d": "90 天"
+      },
+      "metric": {
+        "cost": "費用",
+        "tokens": "權杖"
+      },
+      "offlineCachedNotice": "T3 Code 未連線，目前顯示上次同步快照（{{time}}）。",
+      "startT3": "啟動 T3 Code",
+      "malformedNotice": "已略過 {{count}} 筆格式錯誤或不一致的用量記錄；用量可能不完整。",
+      "accessRequestNotice": "以下平台尚未在 T3 Code 授權讀取用量：{{providers}}。請在 T3 Code 按 Cmd+U 或於設定中開啟。",
+      "openT3ForAuth": "前往 T3 Code",
+      "loadingTitle": "正在從 T3 Code 讀取用量統計…",
+      "emptyTitle": "暫無可顯示的用量資料",
+      "emptyDesc": "請確認已在 T3 Code 中授權對應平台的用量讀取權限，再點擊重新整理。",
+      "notRunningTitle": "T3 Code 目前未執行",
+      "notRunningDesc": "啟動 T3 Code 後即可同步多平台 Token 與參考費用統計，同步成功後會自動快取以供離線檢視。",
+      "heroSub": "{{sessions}} 個工作階段 · API 估算",
+      "sessionsCount": "{{count}} 個工作階段",
+      "shareLine": "佔 {{share}} · {{secondary}}",
+      "chart": {
+        "hourlyCost": "每小時費用",
+        "hourlyTokens": "每小時 Token",
+        "dailyCost": "每日費用",
+        "dailyTokens": "每日 Token",
+        "empty": "目前時間範圍內尚無記錄"
+      },
+      "totals": {
+        "title": "總計",
+        "processedTokens": "處理的 Token",
+        "cachedInput": "快取的輸入",
+        "uncachedInput": "未快取的輸入",
+        "output": "輸出",
+        "cacheSavings": "快取節省"
+      },
+      "share": {
+        "costByType": "依類型統計的費用",
+        "tokensByType": "依類型統計的 Token",
+        "costBySpeed": "依速度統計的費用",
+        "input": "輸入",
+        "cacheRead": "快取讀取",
+        "cacheWrite": "快取寫入",
+        "output": "輸出",
+        "reasoning": "思考",
+        "other": "其他"
+      },
+      "speed": {
+        "standard": "標準",
+        "fast": "快速",
+        "ultrafast": "極速",
+        "premium": "溢價 {{amount}}"
+      },
+      "details": {
+        "title": "明細",
+        "byModel": "模型",
+        "byDay": "天",
+        "share": "佔比"
+      }
     }
   },
   "antigravity": {
+    "quota": {
+      "cliRequired": "請安裝或更新 Antigravity CLI 後重新整理配額。"
+    },
     "proxy": {
       "followHint": "使用設定中的全域代理；未啟用時使用預設網路。",
       "independentHint": "只變更這個帳號，優先於全域代理。",
+      "quotaHint": "儲存後，下次重新整理額度就會使用此代理。",
       "invalidUrl": "代理位址不支援，僅支援 http、https、socks5、socks5h 協定。",
       "restartHint": "首次綁定、清除綁定或切換帳號後，請重新啟動 Antigravity。代理失敗不會回退直連。",
       "hostHint": "請保持 Cockpit 執行。重新啟動 Cockpit 後，需透過 Cockpit 重新啟動用戶端以恢復代理入口。"
     }
+  },
+  "usageEditorial": {
+    "tokensByType": "依類型分布",
+    "uncachedInput": "未快取輸入",
+    "other": "其他"
   }
 }

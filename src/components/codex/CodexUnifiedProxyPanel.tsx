@@ -274,7 +274,7 @@ export function CodexUnifiedProxyPanel({ totalAccounts, catalog, view, onViewCha
             <button type="button" className="btn btn-primary" onClick={() => { closeEditor(); onGoResources(); }}>{t('codex.proxy.manager.proxies')}<ArrowRight size={15} /></button></div>
             : <div className="codex-proxy-account-choice">
               <label className="codex-proxy-field"><span>{t('codex.proxy.catalog.sources')}</span>
-                <SingleSelectDropdown value={sourceId} disabled={measuring} ariaLabel={t('codex.proxy.catalog.sources')}
+                <SingleSelectDropdown variant="compact" value={sourceId} disabled={measuring} ariaLabel={t('codex.proxy.catalog.sources')}
                   options={availableSources.map((entry) => ({ value: entry.id, label: entry.name }))} onChange={chooseSource} /></label>
               {source && <CodexProxyPicker key={source.id} source={source} itemId={itemId} selectedGroupId={groupId}
                 selections={selectedChoices} busy={testing} latency={latency} choose={chooseItem} chooseMember={chooseMember} onCatalogChange={onCatalogChange} onPendingChange={setCatalogPending} />}

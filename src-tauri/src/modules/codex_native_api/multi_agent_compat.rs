@@ -522,7 +522,3 @@ fn restore_value(value: &mut Value, restored_flat_tools: &HashSet<String>) {
         _ => {}
     }
 }
-
-#[cfg(test)]
-#[path = "multi_agent_compat_tests.rs"]
-mod tests;

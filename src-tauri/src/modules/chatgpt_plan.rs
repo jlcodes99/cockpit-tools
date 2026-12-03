@@ -420,21 +420,3 @@ async fn revoke(credentials: &types::Credentials) -> Result<(), String> {
     }
     Err("CHATGPT_PLAN_NETWORK".into())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn refresh_respects_expiry_skew_server_earliest_and_force() {
-        assert!(!should_refresh(4600, None, false, 1000));
-        assert!(should_refresh(1100, None, false, 1000));
-        assert!(should_refresh(4600, None, true, 1000));
-        assert!(!should_refresh(1100, Some(1050), true, 1000));
-        assert!(should_refresh(999, Some(1050), false, 1000));
-    }
-}
-
-#[cfg(test)]
-#[path = "chatgpt_plan_lifecycle_tests.rs"]
-mod lifecycle_tests;

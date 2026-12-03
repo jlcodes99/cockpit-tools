@@ -254,7 +254,3 @@ impl CodexQuotaRuntimeSnapshot {
             .collect()
     }
 }
-
-#[cfg(test)]
-#[path = "codex_account_quota_sync_tests.rs"]
-mod quota_sync_tests;

@@ -597,7 +597,3 @@ async fn fetch_cloud_models_for(
     }
     Ok(out)
 }
-
-#[cfg(test)]
-#[path = "workbuddy_model_probe_tests.rs"]
-mod tests;

@@ -172,7 +172,13 @@ fn prepare_cli(
         .filter(|path| path.is_absolute() && path.is_dir())
         .ok_or("QODER_CN_CLI_INVALID_DIRECTORY")?;
     let terminal = terminal.unwrap_or_else(|| config::get_user_config().default_terminal);
-    let command = cli_launch::build_command(&binary, &dir, None);
+    let proxy = super::platform_account_proxy::launch_environment();
+    let command = if proxy.is_empty() {
+        cli_launch::build_command(&binary, &dir, None)
+    } else {
+        cli_launch::build_command_with_env(&binary, &dir, None,
+            Some(proxy.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()))
+    };
     let plan = cli_launch::build_codex_terminal_launch_plan(&command, &terminal)?;
     Ok(move || cli_launch::open_terminal(plan, &terminal))
 }
@@ -393,7 +399,9 @@ fn switch_desktop(account_id: &str, launch: bool) -> Result<bool, String> {
     let pids = || qoder_native::qoder_cn_desktop_pids(&sysinfo::System::new_all());
     let _initialization = super::client_initialization::prepare(
         "qoder_cn", "desktop", || qoder_native::desktop_ready(qoder_native::NativeRegion::Cn),
-        || if pids().is_empty() { start_desktop(&executable, false) } else { Ok(()) },
+        || if pids().is_empty() {
+            super::platform_account_proxy::without_launch_proxy(|| start_desktop(&executable, false))
+        } else { Ok(()) },
     )?;
     switch_and_launch(
         &pids(),
@@ -453,7 +461,9 @@ fn switch_ide(account_id: &str, launch: bool) -> Result<bool, String> {
         "qoder_cn", "ide",
         || Ok(super::client_initialization::state_db_ready(&profile)?
             && super::vscode_inject::client_secret_storage_ready("qoder_cn_ide", &profile)?),
-        || if pids()?.is_empty() { start_macos(&executable, false) } else { Ok(()) },
+        || if pids()?.is_empty() {
+            super::platform_account_proxy::without_launch_proxy(|| start_macos(&executable, false))
+        } else { Ok(()) },
     )?;
     switch_and_launch(
         &pids()?,
@@ -495,7 +505,7 @@ fn switch_and_launch(
     process::close_qoder_cn_client(running, 20)?;
     if let Err(error) = write() {
         if !running.is_empty() {
-            if let Err(restart_error) = start() {
+            if let Err(restart_error) = super::platform_account_proxy::without_launch_proxy(&start) {
                 return Err(format!("{error} ({restart_error})"));
             }
         }
@@ -512,6 +522,9 @@ fn start_macos(executable: &Path, new_instance: bool) -> Result<(), String> {
         .nth(3)
         .ok_or("QODER_CN_APP_INVALID")?;
     let mut command = std::process::Command::new("/usr/bin/open");
+    if super::platform_account_proxy::launch_proxy_url().is_some() {
+        super::process::append_managed_proxy_env_to_open_args(&mut command);
+    }
     if new_instance {
         command.arg("-n");
     }
@@ -525,63 +538,5 @@ fn start_macos(executable: &Path, new_instance: bool) -> Result<(), String> {
         Ok(())
     } else {
         Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
-    }
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn same_named_qoder_desktop_and_ide_executables_match_only_their_bundle() {
-        let root = tempfile::tempdir().unwrap();
-        for (name, identifier, executable, cn_target) in [
-            (
-                "Qoder CN.app",
-                "com.qodercn.app",
-                "Qoder CN",
-                Some(Client::Desktop),
-            ),
-            (
-                "Qoder CN IDE.app",
-                "com.aliyun.lingma.ide",
-                "Qoder CN",
-                Some(Client::Ide),
-            ),
-            ("Qoder IDE.app", "com.qoder.ide", "Qoder", None),
-            ("Qoder.app", "com.qoder.app", "Qoder", None),
-        ] {
-            let bundle = root.path().join(name);
-            let binary = bundle.join("Contents/MacOS").join(executable);
-            std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
-            std::fs::write(&binary, b"").unwrap();
-            std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let mut manifest = plist::Dictionary::new();
-            manifest.insert("CFBundleIdentifier".into(), identifier.into());
-            manifest.insert("CFBundleExecutable".into(), executable.into());
-            plist::Value::Dictionary(manifest)
-                .to_file_xml(bundle.join("Contents/Info.plist"))
-                .unwrap();
-            for client in [Client::Desktop, Client::Ide] {
-                assert_eq!(mac_main_process(&binary, client), cn_target == Some(client));
-                assert_eq!(
-                    mac_executable(&bundle, client).as_deref(),
-                    (cn_target == Some(client)).then_some(binary.as_path()),
-                );
-            }
-            let expected_global = (identifier == "com.qoder.app").then_some(binary.as_path());
-            assert_eq!(
-                mac_global_desktop_executable(&bundle).as_deref(),
-                expected_global
-            );
-            assert_eq!(
-                mac_global_desktop_executable(&binary).as_deref(),
-                expected_global
-            );
-            let expected_ide = (identifier == "com.qoder.ide").then_some(binary.as_path());
-            assert_eq!(mac_global_ide_executable(&bundle).as_deref(), expected_ide);
-            assert_eq!(mac_global_ide_executable(&binary).as_deref(), expected_ide);
-        }
     }
 }

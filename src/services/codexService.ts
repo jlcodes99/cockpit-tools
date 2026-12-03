@@ -17,6 +17,8 @@ import {
   CodexReasoningEffort,
   CodexQuota,
   CodexResetCreditsSnapshot,
+  CodexResetCreditConfirmation,
+  CodexResetRedemptionOutcome,
   CodexWorkbuddyDelegateCatalog,
   CodexWorkbuddyDelegateProfile,
 } from '../types/codex';
@@ -590,8 +592,12 @@ export async function getCodexResetCredits(accountId: string): Promise<CodexRese
 }
 
 /** 消耗一次 Codex 主动重置次数 */
-export async function consumeCodexResetCredit(accountId: string): Promise<void> {
-  return await invoke('consume_codex_reset_credit', { accountId });
+export async function getCodexResetCreditConfirmation(accountId: string): Promise<CodexResetCreditConfirmation> {
+  return await invoke('get_codex_reset_credit_confirmation', { accountId });
+}
+
+export async function consumeCodexResetCredit(accountId: string, creditId: string): Promise<CodexResetRedemptionOutcome> {
+  return await invoke('consume_codex_reset_credit', { accountId, creditId });
 }
 
 /** 强制刷新单个账号的订阅信息 */

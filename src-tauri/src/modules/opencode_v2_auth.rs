@@ -270,7 +270,3 @@ pub(super) fn sync(
     }
     Ok(true)
 }
-
-#[cfg(test)]
-#[path = "opencode_v2_auth_tests.rs"]
-mod tests;

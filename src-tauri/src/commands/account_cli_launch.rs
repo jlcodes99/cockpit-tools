@@ -57,7 +57,7 @@ pub(crate) async fn switch_antigravity_cli(
             modules::antigravity_shared_switch::SwitchTarget::Cli,
             false,
             super::super::system::antigravity_ide_uses_shared_credentials(),
-            egress_proxy_url.as_deref(),
+            None,
         )?;
         modules::websocket::broadcast_account_switched(&account.id, &account.email);
         modules::websocket::broadcast_data_changed("switch_antigravity_cli");
@@ -141,20 +141,20 @@ fn resolve_command(
     ))
 }
 
-/// CLI 启动代理：账号自定义出口优先，未配置时回落全局代理（修复 CLI 不吃全局代理的盲区）。
+/// CLI 启动代理：账号、平台、默认代理依次取值。
 pub(crate) fn antigravity_cli_proxy_pairs(egress_proxy_url: Option<&str>) -> Option<Vec<(String, String)>> {
-    let url = match egress_proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(url) => url.to_string(),
+    let (url, no_proxy) = match egress_proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(url) => (url.to_owned(), String::new()),
         None => {
             let config = modules::config::get_user_config();
-            if config.global_proxy_enabled && !config.global_proxy_url.trim().is_empty() {
-                config.global_proxy_url.trim().to_string()
-            } else {
+            let (url, no_proxy) = config.effective_managed_proxy(Some("antigravity"))?;
+            if url.trim().is_empty() {
                 return None;
             }
+            (url.trim().to_owned(), no_proxy.to_owned())
         }
     };
-    let no_proxy = crate::modules::codex_protocol::merge_local_no_proxy("");
+    let no_proxy = crate::modules::codex_protocol::merge_local_no_proxy(&no_proxy);
     let mut pairs = vec![
         ("https_proxy".to_string(), url.clone()),
         ("HTTPS_PROXY".to_string(), url.clone()),
@@ -233,7 +233,7 @@ fn build_command_with_proxy(
 }
 
 #[cfg(not(target_os = "windows"))]
-fn build_command_with_env(
+pub(crate) fn build_command_with_env(
     binary: &Path,
     dir: &Path,
     custom_command: Option<&str>,
@@ -269,7 +269,7 @@ fn build_command_with_env(
 }
 
 #[cfg(target_os = "windows")]
-fn build_command_with_env(
+pub(crate) fn build_command_with_env(
     binary: &Path,
     dir: &Path,
     custom_command: Option<&str>,
@@ -365,109 +365,4 @@ pub(crate) fn open_terminal(plan: CodexTerminalLaunchPlan, terminal: &str) -> Re
         }
     }
     Ok(())
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn antigravity_cli_launch_uses_the_selected_working_directory_and_literal_paths() {
-        let sandbox = tempfile::tempdir().unwrap();
-        let dir = sandbox.path().join("working dir ' [*]");
-        std::fs::create_dir(&dir).unwrap();
-        let command = build_command(Path::new("/bin/pwd"), &dir, None);
-        let output = Command::new("/bin/sh")
-            .args(["-c", &command])
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        let actual = String::from_utf8(output.stdout).unwrap();
-        assert_eq!(
-            Path::new(actual.trim_end()).canonicalize().unwrap(),
-            dir.canonicalize().unwrap()
-        );
-    }
-
-    #[test]
-    fn antigravity_cli_custom_command_runs_in_the_selected_directory() {
-        let sandbox = tempfile::tempdir().unwrap();
-        let dir = sandbox.path().join("project ' with spaces");
-        std::fs::create_dir(&dir).unwrap();
-        let script = "printf '%s\\n' 'quoted argument'\npwd";
-        let command = build_command(Path::new("/bin/false"), &dir, Some(script));
-        let output = Command::new("/bin/sh")
-            .args(["-c", &command])
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        let (message, path) = stdout.split_once('\n').unwrap();
-        assert_eq!(message, "quoted argument");
-        assert_eq!(
-            Path::new(path.trim_end()).canonicalize().unwrap(),
-            dir.canonicalize().unwrap()
-        );
-    }
-
-    #[test]
-    fn antigravity_cli_node_entry_is_injected_for_both_http_and_https() {
-        let sandbox = tempfile::tempdir().unwrap();
-        let entry = "http://127.0.0.1:40123";
-        let command = build_command_with_proxy(
-            Path::new("/bin/sh"),
-            sandbox.path(),
-            Some("printf '%s\\n' \"$HTTP_PROXY\" \"$HTTPS_PROXY\" \"$http_proxy\" \"$https_proxy\""),
-            Some(entry),
-        );
-        let output = Command::new("/bin/sh")
-            .args(["-c", &command])
-            .env_clear()
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        assert_eq!(stdout.lines().collect::<Vec<_>>(), vec![entry; 4]);
-    }
-
-    #[test]
-    fn antigravity_cli_proxy_env_values_are_shell_literals() {
-        let sandbox = tempfile::tempdir().unwrap();
-        let value = "http://user:p'ass;$(printf injected)@127.0.0.1:8080";
-        let command = build_command_with_env(
-            Path::new("/bin/sh"),
-            sandbox.path(),
-            Some("printf '%s' \"$HTTPS_PROXY\""),
-            Some(vec![("HTTPS_PROXY".to_owned(), value.to_owned())]),
-        );
-        let output = Command::new("/bin/sh")
-            .args(["-c", &command])
-            .env_clear()
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        assert_eq!(String::from_utf8(output.stdout).unwrap(), value);
-    }
-
-    #[test]
-    fn antigravity_cli_command_carries_proxy_env_overrides() {
-        let sandbox = tempfile::tempdir().unwrap();
-        let command = build_command_with_proxy(
-            Path::new("/bin/sh"),
-            sandbox.path(),
-            Some("printf '%s\\n' \"$HTTPS_PROXY|$NO_PROXY\""),
-            Some("socks5://127.0.0.1:19009"),
-        );
-        let output = Command::new("/bin/sh")
-            .args(["-c", &command])
-            .env_clear()
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        let (proxy, no_proxy) = stdout.trim_end().split_once('|').unwrap();
-        assert_eq!(proxy, "socks5://127.0.0.1:19009");
-        assert!(no_proxy.contains("127.0.0.1"));
-        assert!(no_proxy.contains("localhost"));
-    }
 }

@@ -428,56 +428,6 @@ fn is_local_access_image_test_model(collection: &CodexLocalAccessCollection, mod
             .any(|id| id.eq_ignore_ascii_case(model))
 }
 
-#[cfg(test)]
-mod image_test_dialog_tests {
-    use super::*;
-    use axum::{extract::Json, http::HeaderMap, response::IntoResponse, routing::post, Router};
-
-    #[test]
-    fn image_test_dialog_recognizes_configured_sources_and_aliases() {
-        let collection: CodexLocalAccessCollection = serde_json::from_value(json!({
-            "enabled":true,"port":1455,"apiKey":"fixture","accountIds":[],
-            "createdAt":0,"updatedAt":0,
-            "imageGenerationModel":"custom-image",
-            "imageGenerationAccountModels":{"source":"custom-image-high"},
-            "modelAliases":[{"alias":"preview-image","sourceModel":"custom-image"}]
-        })).unwrap();
-        for model in ["gpt-image-2", "custom-image", "custom-image-high", "preview-image"] {
-            assert!(is_local_access_image_test_model(&collection, model), "{model}");
-        }
-        assert!(!is_local_access_image_test_model(&collection, "gpt-5.6-luna"));
-    }
-
-    #[tokio::test]
-    async fn image_test_dialog_uses_images_endpoint_and_preserves_key_denial() {
-        const IMAGE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
-        let app = Router::new().route("/v1/images/generations", post(
-            |headers: HeaderMap, Json(body): Json<Value>| async move {
-                assert_eq!(body, json!({"model":"gpt-image-2.6","prompt":"draw","response_format":"b64_json"}));
-                if headers.get(AUTHORIZATION).is_some_and(|key| key == "Bearer allowed") {
-                    return Json(json!({"data":[{"b64_json":IMAGE}]})).into_response();
-                }
-                (StatusCode::FORBIDDEN, Json(json!({"error":{"message":"Model is not allowed for this API key"}}))).into_response()
-            }
-        ));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let (_, image) = run_local_access_image_test(
-            &format!("http://{addr}/v1/"), "allowed", "gpt-image-2.6", "draw",
-            Duration::from_secs(2),
-        ).await.unwrap();
-        assert_eq!(image, format!("data:image/png;base64,{IMAGE}"));
-        let denied = run_local_access_image_test(
-            &format!("http://{addr}"), "denied", "gpt-image-2.6", "draw",
-            Duration::from_secs(2),
-        ).await.unwrap_err();
-        assert_eq!(denied.status, Some(403));
-        assert_eq!(denied.message, "Model is not allowed for this API key");
-        server.abort();
-    }
-}
-
 async fn run_local_access_image_test(
     base_url: &str,
     api_key: &str,

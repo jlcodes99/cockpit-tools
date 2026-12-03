@@ -414,8 +414,3 @@ async fn remember_committed_mode(id: &str, source: Option<&str>, mode: &str) -> 
     }
     Ok(())
 }
-
-#[cfg(test)]
-pub(crate) fn catalog_refresh_pending_for_test(id: &str) -> bool {
-    CATALOG_REFRESHES.lock().expect("catalog refresh registry").contains(id)
-}

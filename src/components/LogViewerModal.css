@@ -68,21 +68,16 @@
 
 .log-viewer-file-item .log-viewer-dropdown { flex: 1; width: 220px; min-width: 0; }
 .log-viewer-filter-wrap .log-viewer-dropdown { width: 112px; }
-.log-viewer-dropdown .single-select-dropdown-trigger {
-  min-height: 26px; height: 26px; padding: 0 6px; border-radius: 6px;
-  gap: 6px; background: var(--bg-card); box-shadow: none;
-}
-.log-viewer-dropdown .single-select-dropdown-value { font-size: 12px; font-weight: 500; }
-.log-viewer-dropdown .single-select-dropdown-arrow { width: 18px; height: 18px; }
+.log-viewer-dropdown { --compact-select-height: 30px; }
 
 .log-viewer-line-limit-input {
   appearance: none;
   font-family: inherit;
   width: 92px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background: var(--bg-card);
+  background: var(--bg-tertiary);
   color: var(--text-primary);
   padding: 0 8px;
   font-size: 12px;

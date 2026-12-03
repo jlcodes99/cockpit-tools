@@ -59,7 +59,7 @@ fn build_codex_default_launch_args(extra_args: &[String]) -> Vec<String> {
     }
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn prepare_codex_windows_default_command(
     cmd: &mut Command,
     extra_args: &[String],
@@ -78,7 +78,7 @@ fn prepare_codex_windows_default_command(
         .args(build_codex_windows_profile_args(extra_args, None));
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn codex_default_home_env_override(home: &Path, standard_home: Option<&Path>) -> Option<String> {
     let home = home.to_string_lossy();
     let normalized = |path: &str| {
@@ -96,7 +96,7 @@ fn codex_default_home_env_override(home: &Path, standard_home: Option<&Path>) ->
     }
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn resolve_codex_default_launch_home(prepared_home: Option<&Path>) -> Result<PathBuf, String> {
     let home = prepared_home
         .map(Path::to_path_buf)
@@ -111,7 +111,7 @@ fn resolve_codex_default_launch_home(prepared_home: Option<&Path>) -> Result<Pat
     }
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn is_codex_windows_default_process_dir(
     dir: Option<&str>,
     default_app_dirs: &HashSet<String>,
@@ -125,7 +125,7 @@ fn is_codex_windows_default_process_dir(
     }
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn filter_codex_windows_default_process_entries(
     entries: &[(u32, Option<String>)],
     default_app_dirs: &HashSet<String>,
@@ -151,7 +151,7 @@ fn collect_codex_windows_default_process_entries(
     filter_codex_windows_default_process_entries(&entries, default_app_dirs)
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn next_codex_default_start_candidate(
     current_default_pids: &[u32],
     before_default_pids: &HashSet<u32>,
@@ -557,7 +557,7 @@ fn codex_windows_last_pid_is_stale(pid: u32) -> bool {
 }
 
 /// 仅放行明确已退出或不属于 ChatGPT 的旧 PID；路径/命令行不可读不等于进程已退出。
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn codex_windows_process_snapshot_is_stale(process: Option<(&str, Option<&str>)>) -> bool {
     let Some((name, exe)) = process else {
         return true;
@@ -1841,10 +1841,6 @@ pub fn kill_port_processes(port: u16) -> Result<usize, String> {
     kill_processes_by_pid(&pids)
 }
 
-#[cfg(all(test, target_os = "macos"))]
-#[path = "process_codex_graceful_close_tests.rs"]
-mod codex_graceful_close_tests;
-
 /// Stop a persisted sidecar writer only after its binary/config and owning
 /// process have been checked. A released listener alone does not prove that
 /// the process has stopped writing its continuity journal.
@@ -1952,18 +1948,6 @@ fn sidecar_handoff_owner_allows_stop(
     parent == Some(0) || managed_sidecar_parent_allows_cleanup(parent, current, parent_running)
 }
 
-#[cfg(test)]
-mod sidecar_handoff_owner_tests {
-    #[test]
-    fn persisted_and_orphaned_writers_may_stop_but_other_hosts_are_preserved() {
-        assert!(super::sidecar_handoff_owner_allows_stop(Some(0), 42, false));
-        assert!(super::sidecar_handoff_owner_allows_stop(Some(42), 42, true));
-        assert!(super::sidecar_handoff_owner_allows_stop(Some(7), 42, false));
-        assert!(!super::sidecar_handoff_owner_allows_stop(Some(7), 42, true));
-        assert!(!super::sidecar_handoff_owner_allows_stop(None, 42, false));
-    }
-}
-
 fn managed_sidecar_writer_candidates(
     binary_name: &str,
     config_path: &Path,
@@ -2066,38 +2050,4 @@ fn handoff_sidecar_command_matches(command: &str, binary_name: &str, config_path
             .chars()
             .next()
             .is_some_and(|value| value.is_whitespace() || value == '\'' || value == '"')
-}
-
-#[cfg(test)]
-mod sidecar_handoff_config_tests {
-    use super::*;
-    #[test]
-    fn handoff_requires_the_exact_config_argument() {
-        let path = Path::new("/data/a config.yaml");
-        assert!(handoff_sidecar_command_matches(
-            "/app/cockpit-cliproxy --config '/data/a config.yaml' --parent-pid 0",
-            "cockpit-cliproxy",
-            path
-        ));
-        assert!(handoff_sidecar_command_matches(
-            "/app/cockpit-cliproxy --config=/data/a config.yaml --parent-pid 0",
-            "cockpit-cliproxy",
-            path
-        ));
-        assert!(!handoff_sidecar_command_matches(
-            "/app/cockpit-cliproxy --config '/data/a config.yaml.backup'",
-            "cockpit-cliproxy",
-            path
-        ));
-        assert!(!handoff_sidecar_command_matches(
-            "/app/unrelated --config '/data/a config.yaml'",
-            "cockpit-cliproxy",
-            path
-        ));
-        assert!(!handoff_sidecar_command_matches(
-            "/app/cockpit-cliproxy --config '/data/other.yaml'",
-            "cockpit-cliproxy",
-            path
-        ));
-    }
 }

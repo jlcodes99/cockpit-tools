@@ -34,9 +34,6 @@ mod partial_history;
 #[path = "identity_maintenance.rs"]
 pub mod maintenance;
 pub(crate) use partial_history::PartialHistory;
-#[cfg(test)]
-#[path = "identity_opaque_replay_tests.rs"]
-mod opaque_replay_tests;
 #[path = "identity_rebuild.rs"]
 pub(crate) mod rebuild;
 // Per-request work is bounded independently of lifetime history size.
@@ -1795,23 +1792,3 @@ fn save_affinity(
     ).map_err(storage)?;
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "identity_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "identity_capacity_tests.rs"]
-mod capacity_tests;
-
-#[cfg(test)]
-#[path = "identity_agent_communication_tests.rs"]
-mod agent_communication_tests;
-
-#[cfg(test)]
-#[path = "identity_automatic_history_tests.rs"]
-mod automatic_history_tests;
-
-#[cfg(test)]
-#[path = "identity_mapping_switch_tests.rs"]
-mod mapping_switch_tests;

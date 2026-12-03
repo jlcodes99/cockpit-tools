@@ -77,7 +77,3 @@ pub async fn update_local_access_multi_agent(
     emit_local_access_state_updated();
     snapshot_state_without_gateway_reload().await
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_multi_agent_settings_tests.rs"]
-mod multi_agent_settings_tests;

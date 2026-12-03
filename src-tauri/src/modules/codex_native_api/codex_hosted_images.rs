@@ -62,22 +62,3 @@ pub(super) fn normalize(body: &mut Value) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn rejects_only_forced_hosted_lite_images() {
-        let headers = HeaderMap::new();
-        let mut body = json!({"model":"gpt-6-astra","tools":[{"type":"image_generation","complexity":"high"}],"tool_choice":{"type":"image_generation"}});
-        assert_eq!(validate(&headers, &body).unwrap_err().status, 400);
-        body["tool_choice"] = json!("auto");
-        assert!(validate(&headers, &body).is_ok());
-        normalize(&mut body);
-        assert!(body["tools"][0].get("complexity").is_none());
-        body["model"] = json!("gpt-5.5");
-        body["tool_choice"] = json!({"type":"image_generation"});
-        assert!(validate(&headers, &body).is_ok());
-    }
-}

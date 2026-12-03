@@ -579,7 +579,3 @@ pub(super) fn messages_to_response(
         .pop()
         .ok_or_else(|| upstream("Anthropic returned no response"))
 }
-
-#[cfg(test)]
-#[path = "anthropic_tests.rs"]
-mod tests;

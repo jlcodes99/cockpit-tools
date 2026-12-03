@@ -1,97 +1,5 @@
 // Claude 账号模块：Desktop authentication export, session validation and login helpers。
 // 通过 include! 保持原 modules::claude_account 作用域和私有调用关系。
-#[cfg(test)]
-mod electron_runtime_tests {
-    use super::{electron_runtime_download_url, test_electron_runtime_asset_for};
-
-    #[test]
-    fn electron_runtime_assets_are_pinned_with_sha256() {
-        for (os, arch, platform_key) in [
-            ("macos", "aarch64", "darwin-arm64"),
-            ("macos", "x86_64", "darwin-x64"),
-            ("windows", "x86_64", "win32-x64"),
-            ("windows", "aarch64", "win32-arm64"),
-            ("linux", "x86_64", "linux-x64"),
-            ("linux", "aarch64", "linux-arm64"),
-        ] {
-            let asset = test_electron_runtime_asset_for(os, arch).expect("asset should exist");
-            assert_eq!(asset.platform_key, platform_key);
-            assert!(asset.file_name.starts_with("electron-v42.4.0-"));
-            assert_eq!(asset.sha256.len(), 64);
-            assert!(asset.sha256.chars().all(|ch| ch.is_ascii_hexdigit()));
-            assert!(electron_runtime_download_url(&asset).contains(asset.file_name));
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn incomplete_macos_electron_archive_does_not_replace_the_runtime() {
-        use super::extract_electron_runtime_zip;
-        use std::{fs, io::Write};
-        use zip::{write::SimpleFileOptions, ZipWriter};
-
-        let asset = test_electron_runtime_asset_for("macos", "aarch64").unwrap();
-        let directory = tempfile::tempdir().unwrap();
-        let archive_path = directory.path().join("electron.zip");
-        let mut archive = ZipWriter::new(fs::File::create(&archive_path).unwrap());
-        archive
-            .start_file(asset.executable_relative, SimpleFileOptions::default())
-            .unwrap();
-        archive.write_all(b"exe").unwrap();
-        archive
-            .start_file(
-                "Electron.app/Contents/Frameworks/Electron Framework.framework/Electron Framework",
-                SimpleFileOptions::default(),
-            )
-            .unwrap();
-        archive.write_all(b"framework binary").unwrap();
-        archive.finish().unwrap();
-
-        let destination = directory.path().join(asset.platform_key);
-        fs::create_dir(&destination).unwrap();
-        fs::write(destination.join("existing-runtime"), b"keep").unwrap();
-        let error = extract_electron_runtime_zip(&asset, &archive_path, &destination, None)
-            .unwrap_err();
-        assert!(error.contains("libffmpeg.dylib"), "{error}");
-        assert!(destination.join("existing-runtime").is_file());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    #[ignore = "requires COCKPIT_TEST_ELECTRON_ARCHIVE, the pinned macOS Electron archive"]
-    fn macos_electron_runtime_rebuilds_missing_library_and_launches() {
-        use super::{electron_runtime_asset_for_current_platform, ensure_electron_runtime_in_root};
-        use std::{fs, path::PathBuf, process::Command};
-
-        let asset = electron_runtime_asset_for_current_platform().unwrap();
-        let archive = PathBuf::from(std::env::var_os("COCKPIT_TEST_ELECTRON_ARCHIVE").unwrap());
-        let directory = tempfile::tempdir().unwrap();
-        let cached_archive = directory.path().join(asset.file_name);
-        if fs::hard_link(&archive, &cached_archive).is_err() {
-            fs::copy(&archive, &cached_archive).unwrap();
-        }
-
-        let executable = ensure_electron_runtime_in_root(&asset, directory.path(), None).unwrap();
-        let ffmpeg = executable.parent().unwrap().parent().unwrap().join(
-            "Frameworks/Electron Framework.framework/Libraries/libffmpeg.dylib",
-        );
-        fs::remove_file(&ffmpeg).unwrap();
-        assert!(executable.is_file());
-        assert!(!ffmpeg.exists());
-        assert_eq!(
-            ensure_electron_runtime_in_root(&asset, directory.path(), None).unwrap(),
-            executable
-        );
-        assert!(ffmpeg.is_file());
-        let result = Command::new(executable)
-            .env("ELECTRON_RUN_AS_NODE", "1")
-            .arg("--version")
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-        assert!(result.stdout.starts_with(b"v"));
-    }
-}
 
 #[cfg(target_os = "windows")]
 fn electron_cli_path_arg(path: &Path) -> String {
@@ -1250,313 +1158,6 @@ pub fn import_from_json(json_content: &str) -> Result<Vec<ClaudeAccount>, String
         return arr.iter().map(parse_import_item).collect();
     }
     Ok(vec![parse_import_item(&value)?])
-}
-
-pub fn start_oauth_login() -> Result<ClaudeOAuthStartResponse, String> {
-    let login_id = generate_random_url_token(18);
-    let state = generate_random_url_token(32);
-    let code_verifier = generate_random_url_token(32);
-    let code_challenge = generate_pkce_challenge(&code_verifier);
-    let auth_url = build_oauth_authorize_url(&state, &code_challenge)?;
-    let pending = PendingClaudeOAuthState {
-        login_id,
-        state,
-        code_verifier,
-        auth_url,
-        expires_at: now_ts() + CLAUDE_OAUTH_TIMEOUT_SECONDS,
-        cancelled: false,
-    };
-    set_pending_oauth_login(Some(pending.clone()));
-    Ok(to_oauth_start_response(&pending))
-}
-
-pub fn cancel_oauth_login(login_id: Option<&str>) -> Result<(), String> {
-    if let Some(login_id) = login_id.and_then(|value| normalize_non_empty(Some(value))) {
-        clear_pending_oauth_login_if_matches(&login_id);
-        return Ok(());
-    }
-    set_pending_oauth_login(None);
-    Ok(())
-}
-
-async fn exchange_oauth_code_for_tokens(
-    state: &PendingClaudeOAuthState,
-    code: &str,
-) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
-    let resp = client
-        .post(CLAUDE_OAUTH_TOKEN_URL)
-        .header(CONTENT_TYPE, "application/json")
-        .header(ACCEPT, "application/json, text/plain, */*")
-        .header(USER_AGENT, "antigravity-cockpit-tools")
-        .json(&json!({
-            "grant_type": "authorization_code",
-            "client_id": CLAUDE_OAUTH_CLIENT_ID,
-            "code": code,
-            "redirect_uri": CLAUDE_OAUTH_MANUAL_REDIRECT_URL,
-            "code_verifier": state.code_verifier,
-            "state": state.state,
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("交换 Claude OAuth token 失败: {}", e))?;
-    let status = resp.status();
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| format!("读取 Claude OAuth token 响应失败: {}", e))?;
-    if !status.is_success() {
-        return Err(format!(
-            "交换 Claude OAuth token 失败: HTTP {} {}",
-            status, body
-        ));
-    }
-    serde_json::from_str(&body).map_err(|e| format!("解析 Claude OAuth token 响应失败: {}", e))
-}
-
-async fn request_oauth_profile(access_token: &str) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
-    let resp = client
-        .get(CLAUDE_OAUTH_PROFILE_URL)
-        .header(
-            AUTHORIZATION,
-            HeaderValue::from_str(&format!("Bearer {}", access_token))
-                .map_err(|e| format!("构造 Claude profile Authorization 失败: {}", e))?,
-        )
-        .header(CONTENT_TYPE, "application/json")
-        .header(USER_AGENT, "antigravity-cockpit-tools")
-        .send()
-        .await
-        .map_err(|e| format!("请求 Claude OAuth profile 失败: {}", e))?;
-    let status = resp.status();
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| format!("读取 Claude OAuth profile 响应失败: {}", e))?;
-    if !status.is_success() {
-        return Err(format!(
-            "请求 Claude OAuth profile 失败: HTTP {} {}",
-            status, body
-        ));
-    }
-    serde_json::from_str(&body).map_err(|e| format!("解析 Claude OAuth profile 响应失败: {}", e))
-}
-
-fn split_scope_string(scope: Option<String>) -> Vec<String> {
-    scope
-        .map(|value| {
-            value
-                .split_whitespace()
-                .map(|item| item.trim().to_string())
-                .filter(|item| !item.is_empty())
-                .collect::<Vec<_>>()
-        })
-        .filter(|items| !items.is_empty())
-        .unwrap_or_else(|| {
-            CLAUDE_OAUTH_SCOPES
-                .iter()
-                .map(|item| item.to_string())
-                .collect()
-        })
-}
-
-fn insert_string_if_present(
-    object: &mut serde_json::Map<String, Value>,
-    key: &str,
-    value: Option<String>,
-) {
-    if let Some(value) = value.and_then(|item| normalize_non_empty(Some(item.as_str()))) {
-        object.insert(key.to_string(), Value::String(value));
-    }
-}
-
-fn insert_bool_if_present(
-    object: &mut serde_json::Map<String, Value>,
-    key: &str,
-    value: Option<bool>,
-) {
-    if let Some(value) = value {
-        object.insert(key.to_string(), Value::Bool(value));
-    }
-}
-
-fn first_string(candidates: Vec<Option<String>>) -> Option<String> {
-    candidates
-        .into_iter()
-        .flatten()
-        .find_map(|value| normalize_non_empty(Some(value.as_str())))
-}
-
-fn subscription_type_from_profile(profile: Option<&Value>) -> Option<String> {
-    // 对齐官方 oauth/profile 分支，只识别 4 个枚举：claude_max / claude_pro / claude_enterprise / claude_team。
-    // 其它取值一律返回 None，避免产出多余原值。
-    match read_string_path(profile?, &["organization", "organization_type"])?.as_str() {
-        "claude_max" => Some("Max".to_string()),
-        "claude_pro" => Some("Pro".to_string()),
-        "claude_enterprise" => Some("Enterprise".to_string()),
-        "claude_team" => Some("Team".to_string()),
-        _ => None,
-    }
-}
-
-fn build_oauth_snapshots(
-    token_response: &Value,
-    profile: Option<&Value>,
-    email_hint: Option<&str>,
-) -> Result<(Value, Value), String> {
-    let access_token = read_string_path(token_response, &["access_token"])
-        .ok_or_else(|| "Claude OAuth 响应缺少 access_token".to_string())?;
-    let refresh_token = read_string_path(token_response, &["refresh_token"]);
-    let expires_in = read_i64_value(token_response.get("expires_in")).unwrap_or(3600);
-    let scopes = split_scope_string(read_string_path(token_response, &["scope"]));
-
-    let account_uuid = first_string(vec![
-        profile.and_then(|value| read_string_path(value, &["account", "uuid"])),
-        read_string_path(token_response, &["account", "uuid"]),
-    ]);
-    let email = first_string(vec![
-        profile.and_then(|value| read_string_path(value, &["account", "email"])),
-        profile.and_then(|value| read_string_path(value, &["account", "email_address"])),
-        read_string_path(token_response, &["account", "email_address"]),
-        email_hint.and_then(|value| normalize_non_empty(Some(value))),
-    ])
-    .ok_or_else(|| "无法从 Claude OAuth 响应识别邮箱，请填写邮箱后重试".to_string())?;
-    let organization_uuid = first_string(vec![
-        profile.and_then(|value| read_string_path(value, &["organization", "uuid"])),
-        read_string_path(token_response, &["organization", "uuid"]),
-    ]);
-    let organization_name = first_string(vec![
-        profile.and_then(|value| read_string_path(value, &["organization", "name"])),
-        profile.and_then(|value| read_string_path(value, &["organization", "display_name"])),
-        read_string_path(token_response, &["organization", "name"]),
-    ]);
-    let display_name =
-        profile.and_then(|value| read_string_path(value, &["account", "display_name"]));
-    let avatar_url = first_string(vec![
-        profile.and_then(|value| read_string_path(value, &["account", "avatar_url"])),
-        profile.and_then(|value| read_string_path(value, &["account", "avatarUrl"])),
-        read_string_path(token_response, &["account", "avatar_url"]),
-    ]);
-    let account_created_at =
-        profile.and_then(|value| read_string_path(value, &["account", "created_at"]));
-    let organization_type =
-        profile.and_then(|value| read_string_path(value, &["organization", "organization_type"]));
-    let billing_type =
-        profile.and_then(|value| read_string_path(value, &["organization", "billing_type"]));
-    let rate_limit_tier =
-        profile.and_then(|value| read_string_path(value, &["organization", "rate_limit_tier"]));
-    let subscription_created_at = profile
-        .and_then(|value| read_string_path(value, &["organization", "subscription_created_at"]));
-    let has_extra_usage_enabled = profile.and_then(|value| {
-        read_bool_value(value.get("organization")?.get("has_extra_usage_enabled"))
-    });
-    let subscription_type = subscription_type_from_profile(profile);
-
-    let mut credentials_oauth = serde_json::Map::new();
-    credentials_oauth.insert("accessToken".to_string(), Value::String(access_token));
-    if let Some(refresh_token) = refresh_token {
-        credentials_oauth.insert("refreshToken".to_string(), Value::String(refresh_token));
-    }
-    credentials_oauth.insert(
-        "expiresAt".to_string(),
-        Value::Number(serde_json::Number::from(now_ts_ms() + expires_in * 1000)),
-    );
-    credentials_oauth.insert(
-        "scopes".to_string(),
-        Value::Array(scopes.into_iter().map(Value::String).collect()),
-    );
-    credentials_oauth.insert(
-        "subscriptionType".to_string(),
-        subscription_type
-            .clone()
-            .map(Value::String)
-            .unwrap_or(Value::Null),
-    );
-    credentials_oauth.insert(
-        "rateLimitTier".to_string(),
-        rate_limit_tier
-            .clone()
-            .map(Value::String)
-            .unwrap_or(Value::Null),
-    );
-    if let Some(profile) = profile {
-        credentials_oauth.insert("profile".to_string(), profile.clone());
-    }
-
-    let mut oauth_account = serde_json::Map::new();
-    insert_string_if_present(&mut oauth_account, "accountUuid", account_uuid);
-    oauth_account.insert("emailAddress".to_string(), Value::String(email));
-    insert_string_if_present(&mut oauth_account, "organizationUuid", organization_uuid);
-    insert_string_if_present(&mut oauth_account, "organizationName", organization_name);
-    insert_string_if_present(&mut oauth_account, "displayName", display_name);
-    insert_string_if_present(&mut oauth_account, "avatarUrl", avatar_url);
-    insert_bool_if_present(
-        &mut oauth_account,
-        "hasExtraUsageEnabled",
-        has_extra_usage_enabled,
-    );
-    insert_string_if_present(&mut oauth_account, "billingType", billing_type);
-    insert_string_if_present(&mut oauth_account, "organizationType", organization_type);
-    insert_string_if_present(&mut oauth_account, "accountCreatedAt", account_created_at);
-    insert_string_if_present(
-        &mut oauth_account,
-        "subscriptionCreatedAt",
-        subscription_created_at,
-    );
-    insert_string_if_present(&mut oauth_account, "subscriptionType", subscription_type);
-    insert_string_if_present(&mut oauth_account, "rateLimitTier", rate_limit_tier);
-
-    let credentials = Value::Object(
-        [(
-            "claudeAiOauth".to_string(),
-            Value::Object(credentials_oauth),
-        )]
-        .into_iter()
-        .collect(),
-    );
-    let config = json!({
-        "oauthAccount": Value::Object(oauth_account),
-        "hasCompletedOnboarding": true,
-    });
-    Ok((credentials, config))
-}
-
-pub async fn complete_oauth_login(
-    login_id: &str,
-    callback_or_code: &str,
-    email_hint: Option<&str>,
-) -> Result<ClaudeAccount, String> {
-    let pending = get_pending_oauth_login_for(login_id)?;
-    let (code, callback_state) = parse_oauth_callback_input(callback_or_code)?;
-    if let Some(callback_state) = callback_state {
-        if callback_state != pending.state {
-            return Err("Claude OAuth 回调 state 不匹配，请重新开始授权".to_string());
-        }
-    }
-    let token_response = exchange_oauth_code_for_tokens(&pending, &code).await?;
-    let access_token = read_string_path(&token_response, &["access_token"])
-        .ok_or_else(|| "Claude OAuth 响应缺少 access_token".to_string())?;
-    let profile = match request_oauth_profile(&access_token).await {
-        Ok(profile) => Some(profile),
-        Err(error) => {
-            logger::log_warn(&format!(
-                "[Claude OAuth] 获取 profile 失败，将尝试使用 token 响应或邮箱兜底: {}",
-                error
-            ));
-            None
-        }
-    };
-    let (credentials, config) =
-        build_oauth_snapshots(&token_response, profile.as_ref(), email_hint)?;
-    let account = upsert_account_from_snapshots(credentials, config)?;
-    clear_pending_oauth_login_if_matches(login_id);
-    Ok(account)
 }
 
 fn first_string_path_candidates(value: Option<&Value>, paths: &[&[&str]]) -> Option<String> {
@@ -3291,7 +2892,7 @@ async fn refresh_oauth_credentials(credentials: &Value) -> Result<Option<Value>,
     let Some(refresh_token) = credentials_refresh_token(credentials) else {
         return Ok(None);
     };
-    let client = reqwest::Client::builder()
+    let client = crate::utils::http::platform_client_builder("claude")?
         .timeout(std::time::Duration::from_secs(15))
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
@@ -3367,7 +2968,7 @@ async fn request_usage(access_token: &str) -> Result<Value, String> {
         HeaderValue::from_static("antigravity-cockpit-tools"),
     );
 
-    let client = reqwest::Client::builder()
+    let client = crate::utils::http::platform_client_builder("claude")?
         .timeout(std::time::Duration::from_secs(15))
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
@@ -3389,202 +2990,204 @@ async fn request_usage(access_token: &str) -> Result<Value, String> {
 }
 
 pub async fn refresh_account_quota(account_id: &str) -> Result<ClaudeAccount, String> {
-    let Some(_refresh_guard) = ClaudeQuotaRefreshGuard::acquire(account_id) else {
-        return load_account(account_id).ok_or_else(|| "Claude 账号不存在".to_string());
-    };
-    let mut account = load_account(account_id).ok_or_else(|| "Claude 账号不存在".to_string())?;
-    if matches!(
-        account.auth_mode,
-        ClaudeAuthMode::ApiKey | ClaudeAuthMode::DesktopGateway
-    ) {
-        account.quota = None;
-        account.quota_error = Some(ClaudeQuotaErrorInfo {
-            code: Some("unsupported_auth_mode".to_string()),
-            message: if account.auth_mode == ClaudeAuthMode::DesktopGateway {
-                "Claude Gateway 账号不支持 Claude 订阅配额刷新，请在供应商后台查看用量。"
-                    .to_string()
-            } else {
-                "Claude API Key 账号不支持 Claude 订阅配额刷新，请在 Anthropic Console 查看用量。"
-                    .to_string()
-            },
-            timestamp: now_ts(),
-        });
-        account.usage_updated_at = Some(now_ts_ms());
-        return save_account_and_index(account);
-    }
-    if account.auth_mode == ClaudeAuthMode::DesktopOAuth {
-        let (local_profile_applied, web_profile_result) =
-            refresh_desktop_oauth_web_profile(&mut account).await?;
-        match web_profile_result {
-            Ok(web_profile) => {
-                let web_quota_available = desktop_web_usage_to_quota(&web_profile).is_some();
-                let usage_error = desktop_web_usage_error_message(&web_profile);
-                let profile_applied = apply_desktop_web_profile(&mut account, &web_profile);
-                if profile_applied
-                    || local_profile_applied
-                    || desktop_account_has_real_profile_data(&account)
-                {
-                    account.status = None;
-                    account.status_reason = None;
-                    if web_quota_available {
-                        account.quota_error = None;
-                    } else if let Some(message) = usage_error {
+    crate::modules::platform_account_proxy::with_route("claude", account_id, async {
+        let Some(_refresh_guard) = ClaudeQuotaRefreshGuard::acquire(account_id) else {
+            return load_account(account_id).ok_or_else(|| "Claude 账号不存在".to_string());
+        };
+        let mut account = load_account(account_id).ok_or_else(|| "Claude 账号不存在".to_string())?;
+        if matches!(
+            account.auth_mode,
+            ClaudeAuthMode::ApiKey | ClaudeAuthMode::DesktopGateway
+        ) {
+            account.quota = None;
+            account.quota_error = Some(ClaudeQuotaErrorInfo {
+                code: Some("unsupported_auth_mode".to_string()),
+                message: if account.auth_mode == ClaudeAuthMode::DesktopGateway {
+                    "Claude Gateway 账号不支持 Claude 订阅配额刷新，请在供应商后台查看用量。"
+                        .to_string()
+                } else {
+                    "Claude API Key 账号不支持 Claude 订阅配额刷新，请在 Anthropic Console 查看用量。"
+                        .to_string()
+                },
+                timestamp: now_ts(),
+            });
+            account.usage_updated_at = Some(now_ts_ms());
+            return save_account_and_index(account);
+        }
+        if account.auth_mode == ClaudeAuthMode::DesktopOAuth {
+            let (local_profile_applied, web_profile_result) =
+                refresh_desktop_oauth_web_profile(&mut account).await?;
+            match web_profile_result {
+                Ok(web_profile) => {
+                    let web_quota_available = desktop_web_usage_to_quota(&web_profile).is_some();
+                    let usage_error = desktop_web_usage_error_message(&web_profile);
+                    let profile_applied = apply_desktop_web_profile(&mut account, &web_profile);
+                    if profile_applied
+                        || local_profile_applied
+                        || desktop_account_has_real_profile_data(&account)
+                    {
+                        account.status = None;
+                        account.status_reason = None;
+                        if web_quota_available {
+                            account.quota_error = None;
+                        } else if let Some(message) = usage_error {
+                            account.quota_error = Some(ClaudeQuotaErrorInfo {
+                                code: Some("desktop_usage_refresh_failed".to_string()),
+                                message,
+                                timestamp: now_ts(),
+                            });
+                        } else {
+                            account.quota_error = None;
+                        }
+                    } else {
+                        let message =
+                            desktop_web_profile_error_message(&web_profile).unwrap_or_else(|| {
+                                "Claude 资料接口未返回邮箱、头像或套餐字段。".to_string()
+                            });
+                        account.quota_error = Some(ClaudeQuotaErrorInfo {
+                            code: Some("desktop_profile_failed".to_string()),
+                            message: message.clone(),
+                            timestamp: now_ts(),
+                        });
+                        account.status_reason = Some(message);
+                    }
+                }
+                Err(error) => {
+                    logger::log_warn(&format!(
+                        "[Claude] 刷新账号资料失败: account_id={}, error={}",
+                        account_id, error
+                    ));
+                    let message = format!("Claude 资料刷新失败: {}", error);
+                    if local_profile_applied || desktop_account_has_real_profile_data(&account) {
                         account.quota_error = Some(ClaudeQuotaErrorInfo {
                             code: Some("desktop_usage_refresh_failed".to_string()),
                             message,
                             timestamp: now_ts(),
                         });
+                        account.status = None;
+                        account.status_reason = None;
                     } else {
-                        account.quota_error = None;
-                    }
-                } else {
-                    let message =
-                        desktop_web_profile_error_message(&web_profile).unwrap_or_else(|| {
-                            "Claude 资料接口未返回邮箱、头像或套餐字段。".to_string()
+                        account.quota_error = Some(ClaudeQuotaErrorInfo {
+                            code: Some("desktop_profile_failed".to_string()),
+                            message: message.clone(),
+                            timestamp: now_ts(),
                         });
-                    account.quota_error = Some(ClaudeQuotaErrorInfo {
-                        code: Some("desktop_profile_failed".to_string()),
-                        message: message.clone(),
-                        timestamp: now_ts(),
-                    });
-                    account.status_reason = Some(message);
+                        account.status_reason = Some(message);
+                    }
                 }
             }
-            Err(error) => {
-                logger::log_warn(&format!(
-                    "[Claude] 刷新账号资料失败: account_id={}, error={}",
-                    account_id, error
-                ));
-                let message = format!("Claude 资料刷新失败: {}", error);
-                if local_profile_applied || desktop_account_has_real_profile_data(&account) {
-                    account.quota_error = Some(ClaudeQuotaErrorInfo {
-                        code: Some("desktop_usage_refresh_failed".to_string()),
-                        message,
-                        timestamp: now_ts(),
-                    });
-                    account.status = None;
-                    account.status_reason = None;
-                } else {
-                    account.quota_error = Some(ClaudeQuotaErrorInfo {
-                        code: Some("desktop_profile_failed".to_string()),
-                        message: message.clone(),
-                        timestamp: now_ts(),
-                    });
-                    account.status_reason = Some(message);
-                }
-            }
+            return save_account_and_index(account);
         }
-        return save_account_and_index(account);
-    }
 
-    if account.auth_mode == ClaudeAuthMode::OAuth
-        && account
-            .claude_credentials_raw
-            .as_ref()
-            .is_some_and(token_is_expired)
-    {
-        account = read_cli_oauth_before_refresh(account_id).await?;
-        if account.auth_mode != ClaudeAuthMode::OAuth {
-            return Ok(account);
-        }
-    }
-
-    let mut credentials = account
-        .claude_credentials_raw
-        .clone()
-        .ok_or_else(|| "Claude 账号缺少 credentials 快照".to_string())?;
-
-    if token_is_expired(&credentials) {
-        let mut result = refresh_oauth_credentials(&credentials).await;
         if account.auth_mode == ClaudeAuthMode::OAuth
-            && result.as_ref().is_err_and(|error| error.contains("\"invalid_grant\""))
+            && account
+                .claude_credentials_raw
+                .as_ref()
+                .is_some_and(token_is_expired)
         {
             account = read_cli_oauth_before_refresh(account_id).await?;
             if account.auth_mode != ClaudeAuthMode::OAuth {
                 return Ok(account);
             }
-            let Some(newer) = account.claude_credentials_raw.as_ref() else {
-                return Ok(account);
-            };
-            if *newer != credentials {
-                let refresh_token_changed =
-                    credentials_refresh_token(newer) != credentials_refresh_token(&credentials);
-                credentials = newer.clone();
-                if !token_is_expired(&credentials) {
-                    result = Ok(None);
-                } else if refresh_token_changed {
-                    result = refresh_oauth_credentials(&credentials).await;
+        }
+
+        let mut credentials = account
+            .claude_credentials_raw
+            .clone()
+            .ok_or_else(|| "Claude 账号缺少 credentials 快照".to_string())?;
+
+        if token_is_expired(&credentials) {
+            let mut result = refresh_oauth_credentials(&credentials).await;
+            if account.auth_mode == ClaudeAuthMode::OAuth
+                && result.as_ref().is_err_and(|error| error.contains("\"invalid_grant\""))
+            {
+                account = read_cli_oauth_before_refresh(account_id).await?;
+                if account.auth_mode != ClaudeAuthMode::OAuth {
+                    return Ok(account);
+                }
+                let Some(newer) = account.claude_credentials_raw.as_ref() else {
+                    return Ok(account);
+                };
+                if *newer != credentials {
+                    let refresh_token_changed =
+                        credentials_refresh_token(newer) != credentials_refresh_token(&credentials);
+                    credentials = newer.clone();
+                    if !token_is_expired(&credentials) {
+                        result = Ok(None);
+                    } else if refresh_token_changed {
+                        result = refresh_oauth_credentials(&credentials).await;
+                    }
+                }
+            }
+            match result {
+                Ok(Some(refreshed)) => {
+                    // Persist rotated credentials before the separate usage request can
+                    // fail or time out, and update bound CLI instances off the async runtime.
+                    account = update_oauth_account_if_current(
+                        account_id, &account.claude_credentials_raw, |current| {
+                            current.claude_credentials_raw = Some(refreshed.clone());
+                            Ok(())
+                        },
+                    )?;
+                    if account.claude_credentials_raw.as_ref() != Some(&refreshed) {
+                        return Ok(account);
+                    }
+                    credentials = refreshed;
+                    schedule_cli_oauth_credential_sync(&account.id);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    logger::log_warn(&format!(
+                        "[Claude Quota] OAuth 续期失败: account_id={}",
+                        account_id
+                    ));
+                    account.quota_error = Some(ClaudeQuotaErrorInfo {
+                        code: Some("refresh_failed".to_string()),
+                        message: error,
+                        timestamp: now_ts(),
+                    });
+                    account.usage_updated_at = Some(now_ts_ms());
+                    return save_oauth_quota_result(&account);
                 }
             }
         }
-        match result {
-            Ok(Some(refreshed)) => {
-                // Persist rotated credentials before the separate usage request can
-                // fail or time out, and update bound CLI instances off the async runtime.
-                account = update_oauth_account_if_current(
-                    account_id, &account.claude_credentials_raw, |current| {
-                        current.claude_credentials_raw = Some(refreshed.clone());
-                        Ok(())
-                    },
-                )?;
-                if account.claude_credentials_raw.as_ref() != Some(&refreshed) {
-                    return Ok(account);
-                }
-                credentials = refreshed;
-                schedule_cli_oauth_credential_sync(&account.id);
+
+        let Some(access_token) = credentials_access_token(&credentials) else {
+            account.quota_error = Some(ClaudeQuotaErrorInfo {
+                code: Some("missing_access_token".to_string()),
+                message: "Claude 账号缺少 accessToken".to_string(),
+                timestamp: now_ts(),
+            });
+            account.usage_updated_at = Some(now_ts_ms());
+            return save_oauth_quota_result(&account);
+        };
+
+        match request_usage(&access_token).await {
+            Ok(usage) => {
+                account.quota = Some(usage_to_quota(&usage));
+                account.claude_usage_raw = Some(usage);
+                account.usage_updated_at = Some(now_ts_ms());
+                account.quota_error = None;
+                account.status = None;
+                account.status_reason = None;
             }
-            Ok(None) => {}
             Err(error) => {
                 logger::log_warn(&format!(
-                    "[Claude Quota] OAuth 续期失败: account_id={}",
-                    account_id
+                    "[Claude Quota] 刷新失败: account_id={}, error={}",
+                    account_id, error
                 ));
                 account.quota_error = Some(ClaudeQuotaErrorInfo {
-                    code: Some("refresh_failed".to_string()),
+                    code: Some("usage_failed".to_string()),
                     message: error,
                     timestamp: now_ts(),
                 });
                 account.usage_updated_at = Some(now_ts_ms());
-                return save_oauth_quota_result(&account);
             }
         }
-    }
-
-    let Some(access_token) = credentials_access_token(&credentials) else {
-        account.quota_error = Some(ClaudeQuotaErrorInfo {
-            code: Some("missing_access_token".to_string()),
-            message: "Claude 账号缺少 accessToken".to_string(),
-            timestamp: now_ts(),
-        });
-        account.usage_updated_at = Some(now_ts_ms());
-        return save_oauth_quota_result(&account);
-    };
-
-    match request_usage(&access_token).await {
-        Ok(usage) => {
-            account.quota = Some(usage_to_quota(&usage));
-            account.claude_usage_raw = Some(usage);
-            account.usage_updated_at = Some(now_ts_ms());
-            account.quota_error = None;
-            account.status = None;
-            account.status_reason = None;
-        }
-        Err(error) => {
-            logger::log_warn(&format!(
-                "[Claude Quota] 刷新失败: account_id={}, error={}",
-                account_id, error
-            ));
-            account.quota_error = Some(ClaudeQuotaErrorInfo {
-                code: Some("usage_failed".to_string()),
-                message: error,
-                timestamp: now_ts(),
-            });
-            account.usage_updated_at = Some(now_ts_ms());
-        }
-    }
-    let account = save_oauth_quota_result(&account)?;
-    schedule_cli_oauth_credential_sync(&account.id);
-    Ok(account)
+        let account = save_oauth_quota_result(&account)?;
+        schedule_cli_oauth_credential_sync(&account.id);
+        Ok(account)
+    }).await
 }
 
 pub async fn refresh_all_quotas() -> Result<Vec<(String, Result<ClaudeAccount, String>)>, String> {

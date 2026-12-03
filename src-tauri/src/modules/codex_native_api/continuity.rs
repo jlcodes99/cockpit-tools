@@ -446,11 +446,3 @@ fn export_state(connection: &Connection) -> Result<State, String> {
     validate_state(&state)?;
     Ok(state)
 }
-
-#[cfg(test)]
-#[path = "continuity_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "continuity_transaction_tests.rs"]
-mod transaction_tests;

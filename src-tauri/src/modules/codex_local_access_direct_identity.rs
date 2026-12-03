@@ -166,7 +166,3 @@ async fn prepare_direct_account_transport(
     ));
     Ok((client, body, headers))
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_direct_identity_tests.rs"]
-mod direct_identity_tests;

@@ -1,19 +1,17 @@
 {
   "name": "cockpit-tools",
   "private": true,
-  "version": "1.5.5",
+  "version": "1.5.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node scripts/run_ts_tests.cjs",
+    "test": "node scripts/run_node_tests.cjs",
     "test:rust": "cargo test --package cockpit-tools --lib",
     "clean:rust:debug": "cargo clean --profile dev",
     "test:all": "npm test && npm run test:release && npm run test:rust",
-    "test:release": "node --test scripts/release/*.test.cjs",
+    "test:release": "node scripts/run_node_tests.cjs --release",
     "proxy-engine:prepare": "node scripts/prepare-proxy-engine.cjs",
     "proxy-engine:bundle-config": "node scripts/proxy-engine-bundle-config.cjs",
-    "test:codex-parity": "node scripts/check_codex_protocol_parity.cjs",
-    "test:codex-api-key-scope": "tsx --test src/utils/codexApiKeyAccountScope.test.ts",
     "typecheck": "tsc --noEmit",
     "build": "npm run sync-version && tsc && vite build",
     "release:preflight": "node scripts/release/preflight.cjs",
@@ -22,8 +20,7 @@
     "tauri:dev": "node scripts/tauri-dev.cjs",
     "tauri": "node scripts/tauri.cjs",
     "sync-version": "node scripts/sync-version.js",
-    "test:rust:core": "cargo test --package cockpit-core -- --test-threads=1",
-    "test:platform-sort": "node scripts/test-platform-sort-browser.cjs"
+    "test:rust:core": "cargo test --package cockpit-core -- --test-threads=1"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",

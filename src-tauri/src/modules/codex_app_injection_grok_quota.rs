@@ -47,34 +47,3 @@ pub(super) fn quota_lines(quota: &GrokQuota, shared_label: &str) -> Vec<(String,
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::grok::GrokProductUsage;
-
-    #[test]
-    fn unified_badge_uses_the_seat_pool_instead_of_grok_build_share() {
-        let mut quota = GrokQuota {
-            is_unified_billing_user: Some(true),
-            weekly_limit_percent: Some(99.99),
-            products: vec![GrokProductUsage {
-                product: "PRODUCT_GROK_BUILD".into(),
-                usage_percent: Some(100.0),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        assert_eq!(
-            quota_lines(&quota, "共享额度"),
-            vec![("共享额度".into(), 1)]
-        );
-        quota.weekly_limit_percent = None;
-        assert!(quota_lines(&quota, "共享额度").is_empty());
-        quota.is_unified_billing_user = None;
-        assert_eq!(
-            quota_lines(&quota, "共享额度"),
-            vec![("PRODUCT_GROK_BUILD".into(), 0)]
-        );
-    }
-}

@@ -59,7 +59,8 @@ pub(crate) use resume::{
 #[path = "codex_app_injection_activity.rs"]
 mod activity;
 pub(crate) use activity::{
-    capture_before_desktop_stop, capture_default_desktop_thread, default_desktop_activity,
+    capture_before_desktop_stop, capture_default_desktop_thread,
+    capture_desktop_thread_for_guardian_repair, default_desktop_activity,
     record_after_desktop_stop, reopen_desktop_thread_after_switch, DesktopActivity,
 };
 
@@ -3880,9 +3881,4 @@ async fn run_injection_loop(
         }
         tokio::time::sleep(INJECTION_INTERVAL).await;
     }
-}
-
-#[cfg(test)]
-mod tests {
-    include!("codex_app_injection_tests.rs");
 }

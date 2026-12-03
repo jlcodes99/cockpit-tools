@@ -10,7 +10,10 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { type UnlistenFn } from "@tauri-apps/api/event";
 import { useAccountStore } from '../stores/useAccountStore';
+import { useGeminiAccountStore } from '../stores/useGeminiAccountStore';
+import { GEMINI_DEFAULT_REFRESH_MINUTES, refreshAllGeminiDesktopAccounts, type GeminiRefreshConfig } from '../services/geminiDesktopService';
 import { isPlatformDisabled } from '../stores/usePlatformLayoutStore';
+import { isPlatformAvailable } from '../types/platform';
 import { useCodexAccountStore } from '../stores/useCodexAccountStore';
 import { useClaudeAccountStore } from '../stores/useClaudeAccountStore';
 import { useGitHubCopilotAccountStore } from '../stores/useGitHubCopilotAccountStore';
@@ -68,7 +71,7 @@ import {
   resolveCodexGroupQuotaAutoRefreshMinutes,
 } from '../services/codexAccountGroupService';
 
-interface GeneralConfig {
+interface GeneralConfig extends GeminiRefreshConfig {
   language: string;
   theme: string;
   auto_refresh_minutes: number;
@@ -816,6 +819,23 @@ export function useAutoRefresh() {
             } else {
               console.log(`[AutoRefresh] ${descriptor.label} 当前账号刷新已禁用${descriptor.currentMinutes === -1 ? '（账号级覆盖禁用）' : '（配额自动刷新未开启）'}`);
             }
+          }
+
+          const geminiMinutes = config.gemini_desktop_auto_refresh_minutes ?? GEMINI_DEFAULT_REFRESH_MINUTES;
+          if (geminiMinutes > 0 && isPlatformAvailable('gemini_desktop')) {
+            tasks.push({
+              key: 'full:gemini_desktop',
+              label: 'Gemini',
+              intervalMs: minutesToMs(geminiMinutes),
+              shouldSkip: () => isPlatformDisabled('gemini_desktop'),
+              run: async () => {
+                try {
+                  await refreshAllGeminiDesktopAccounts();
+                } finally {
+                  await useGeminiAccountStore.getState().accountsChanged('auto-refresh');
+                }
+              },
+            });
           }
 
           // Codex 分组自定义间隔：独立调度（最高优先级，不依赖平台间隔是否开启）

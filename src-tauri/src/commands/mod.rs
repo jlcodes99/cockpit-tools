@@ -3,7 +3,12 @@ pub(crate) mod cli_launch_path;
 pub mod announcement;
 pub mod antigravity_legacy_instance;
 pub mod antigravity_proxy;
+pub mod platform_account_proxy;
 pub mod antigravity_token_usage;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop;
+#[cfg(target_os = "macos")]
+pub mod gemini_desktop_accounts;
 pub mod claude;
 pub mod claude_instance;
 pub mod codebuddy;

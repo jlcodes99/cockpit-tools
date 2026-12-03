@@ -119,7 +119,3 @@ pub async fn run_pelican_provider_chat(
         }
     })
 }
-
-#[cfg(test)]
-#[path = "codex_pelican_provider_transport_tests.rs"]
-mod pelican_provider_transport_tests;

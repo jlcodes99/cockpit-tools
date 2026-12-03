@@ -7,7 +7,7 @@ use crate::models::codex::{
 use crate::modules::{account, codex_oauth, logger};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION};
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(target_os = "macos")]
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -52,7 +52,7 @@ fn derived_auto_compact_token_limit(context_window: i64) -> i64 {
     }
     context_window.saturating_mul(CODEX_AUTO_COMPACT_RATIO_PERCENT) / 100
 }
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(target_os = "macos")]
 const CODEX_KEYCHAIN_SERVICE: &str = "Codex Auth";
 const CODEX_AUTO_SWITCH_ACCOUNT_SCOPE_ALL: &str = "all_accounts";
 const CODEX_AUTO_SWITCH_ACCOUNT_SCOPE_SELECTED: &str = "selected_accounts";
@@ -200,6 +200,10 @@ fn derive_api_provider_id(
         })
 }
 
+fn is_saved_codex_model_provider_id(id: &str) -> bool {
+    id.starts_with("cmp_") || id.starts_with("preset_")
+}
+
 fn resolve_api_provider_config(
     api_base_url: Option<&str>,
     api_provider_mode: Option<CodexApiProviderMode>,
@@ -216,12 +220,18 @@ fn resolve_api_provider_config(
     });
 
     match mode {
-        CodexApiProviderMode::OpenaiBuiltin => Ok(ApiProviderConfig {
-            mode,
-            base_url: normalized_base_url.filter(|base_url| !is_default_openai_base_url(base_url)),
-            provider_id: None,
-            provider_name: None,
-        }),
+        CodexApiProviderMode::OpenaiBuiltin => {
+            let provider_id = api_provider_id
+                .and_then(sanitize_api_provider_id)
+                .filter(|id| is_saved_codex_model_provider_id(id));
+            let provider_name = provider_id.as_ref().and_then(|_| normalize_api_provider_name(api_provider_name));
+            Ok(ApiProviderConfig {
+                mode,
+                base_url: normalized_base_url.filter(|base_url| !is_default_openai_base_url(base_url)),
+                provider_id,
+                provider_name,
+            })
+        }
         CodexApiProviderMode::Custom => {
             let base_url = normalized_base_url.ok_or("自定义供应商缺少 Base URL")?;
             let provider_name = normalize_api_provider_name(api_provider_name)
@@ -270,6 +280,14 @@ fn should_preserve_account_provider_identity(
     local_base_url: Option<&str>,
 ) -> bool {
     if config_provider.provider_id.as_deref() == Some(CODEX_RUNTIME_MODEL_PROVIDER_ID) {
+        return true;
+    }
+    if account_provider.mode == CodexApiProviderMode::OpenaiBuiltin
+        && config_provider.mode == CodexApiProviderMode::OpenaiBuiltin
+        && account_provider.provider_id.as_deref().is_some_and(is_saved_codex_model_provider_id)
+        && canonical_openai_base_url_for_match(local_base_url)
+            == canonical_openai_base_url_for_match(account_provider.base_url.as_deref())
+    {
         return true;
     }
     if config_provider.provider_id.is_some() {
@@ -895,10 +913,6 @@ fn write_api_key_provider_to_config_toml(
 
 /// 旧版数据目录（~/Library/Application Support/com.antigravity.cockpit-tools/）
 fn get_old_codex_data_dir() -> PathBuf {
-    #[cfg(test)]
-    if let Some(data_dir) = std::env::var_os("COCKPIT_TOOLS_DATA_DIR") {
-        return PathBuf::from(data_dir).join("legacy-codex-data");
-    }
 
     dirs::data_local_dir()
         .unwrap_or_else(|| dirs::home_dir().expect("无法获取用户目录"))
@@ -911,11 +925,6 @@ fn migrate_codex_data_if_needed(new_data_dir: &PathBuf) {
     if data_paths::environment_data_dir().is_none()
         && !matches!(data_paths::active_custom_data_dir(), Ok(None))
     {
-        return;
-    }
-    #[cfg(test)]
-    if std::env::var_os("COCKPIT_TOOLS_DATA_DIR").is_some() {
-        // Test guards use an explicit data root; never migrate the user's legacy files.
         return;
     }
 

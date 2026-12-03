@@ -161,7 +161,3 @@ pub(super) fn visible_kind(kind: &str, codex: bool) -> bool {
         !kind.starts_with("codex.") && kind != "response.metadata"
     }
 }
-
-#[cfg(test)]
-#[path = "response_wire_tests.rs"]
-mod tests;

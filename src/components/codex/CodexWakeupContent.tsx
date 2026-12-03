@@ -1,3 +1,4 @@
+import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory } from '../../hooks/useLocalHistory';
 import {
   type Dispatch,
@@ -2677,21 +2678,23 @@ export function CodexWakeupContent({
           <button className="btn btn-primary" onClick={() => void openNewTaskModal()}>
             <Plus size={16} /> {t('codex.wakeup.addTask')}
           </button>
-          <button className="btn btn-secondary" onClick={() => openPresetModal('page')}>
-            {t('codex.wakeup.managePresets')}
-          </button>
-          <button className="btn btn-secondary" onClick={() => void openTestModal()} disabled={oauthAccounts.length === 0}>
-            {t('codex.wakeup.testNow')}
-          </button>
-          <button className="btn btn-secondary" onClick={() => {
-            setHistoryClearError(null);
-            refreshHistory();
-            setShowHistoryModal(true);
-          }}>
-            {historyBatches.length > 0 && !historyMigrating && !historyReadError
-              ? `${t('codex.wakeup.historyTitle')} (${historyBatches.length})`
-              : t('codex.wakeup.historyTitle')}
-          </button>
+          <ResponsiveDisclosure>
+            <button className="btn btn-secondary" onClick={() => openPresetModal('page')}>
+              {t('codex.wakeup.managePresets')}
+            </button>
+            <button className="btn btn-secondary" onClick={() => void openTestModal()} disabled={oauthAccounts.length === 0}>
+              {t('codex.wakeup.testNow')}
+            </button>
+            <button className="btn btn-secondary" onClick={() => {
+              setHistoryClearError(null);
+              refreshHistory();
+              setShowHistoryModal(true);
+            }}>
+              {historyBatches.length > 0 && !historyMigrating && !historyReadError
+                ? `${t('codex.wakeup.historyTitle')} (${historyBatches.length})`
+                : t('codex.wakeup.historyTitle')}
+            </button>
+          </ResponsiveDisclosure>
         </div>
       </div>
 

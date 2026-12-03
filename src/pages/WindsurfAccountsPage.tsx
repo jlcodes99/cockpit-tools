@@ -1,3 +1,6 @@
+import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
+import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
+import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
 import { useState, useMemo, useCallback, useEffect, useRef, Fragment } from 'react';
 import {
@@ -10,7 +13,6 @@ import {
   Globe,
   KeyRound,
   Database,
-  Copy,
   Check,
   ArrowDown,
   ArrowUp,
@@ -34,6 +36,7 @@ import * as windsurfService from '../services/windsurfService';
 import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
 import { ModalErrorMessage } from '../components/ModalErrorMessage';
+import { DevinAuthorizationCodeForm } from '../components/DevinAuthorizationCodeForm';
 import { MfaQuickCodeSelect } from '../components/MfaQuickCodeSelect';
 import { PaginationControls } from '../components/PaginationControls';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
@@ -326,6 +329,7 @@ export function WindsurfAccountsPage() {
     flowNoticeCollapsedKey: WINDSURF_FLOW_NOTICE_COLLAPSED_KEY,
     exportFilePrefix: 'windsurf_accounts',
     defaultSortBy: 'recommended',
+    defaultAddTab: 'devin',
     store: {
       accounts: store.accounts,
       currentAccountId: store.currentAccountId,
@@ -338,12 +342,6 @@ export function WindsurfAccountsPage() {
       refreshAllTokens: store.refreshAllTokens,
       setCurrentAccountId: store.setCurrentAccountId,
       updateAccountTags: store.updateAccountTags,
-    },
-    oauthService: {
-      startLogin: windsurfService.startWindsurfOAuthLogin,
-      completeLogin: windsurfService.completeWindsurfOAuthLogin,
-      cancelLogin: windsurfService.cancelWindsurfOAuthLogin,
-      submitCallbackUrl: windsurfService.submitWindsurfOAuthCallbackUrl,
     },
     dataService: {
       importFromJson: windsurfService.importWindsurfFromJson,
@@ -377,17 +375,15 @@ export function WindsurfAccountsPage() {
     showAddModal, addTab, addStatus, addMessage, tokenInput, setTokenInput,
     importing, openAddModal, closeAddModal, setAddStatus, setAddMessage,
     handleTokenImport, handleImportJsonFile, handleImportFromLocal, handlePickImportFile, importFileInputRef,
-    oauthUrl, oauthUrlCopied, oauthUserCode, oauthUserCodeCopied, oauthMeta,
-    oauthPrepareError, oauthCompleteError, oauthPolling, oauthTimedOut,
-    oauthManualCallbackInput, setOauthManualCallbackInput,
-    oauthManualCallbackSubmitting, oauthManualCallbackError, oauthSupportsManualCallback,
-    handleCopyOauthUrl, handleCopyOauthUserCode, handleRetryOauth, handleOpenOauthUrl,
-    handleSubmitOauthCallbackUrl,
     handleInjectToVSCode,
     isFlowNoticeCollapsed, setIsFlowNoticeCollapsed,
     currentAccountId,
     formatDate, normalizeTag,
   } = page;
+
+  const handleDevinAuthorized = useCallback(() => {
+    void store.fetchAccounts().then(() => emitAccountsChanged({ platformId: 'windsurf', reason: 'oauth' }));
+  }, [store.fetchAccounts]);
 
   const grouping = usePlatformAccountGroups('windsurf', () => toggleSelectAll(Array.from(selected)));
 
@@ -1220,6 +1216,9 @@ export function WindsurfAccountsPage() {
             )}
             <span className={`tier-badge ${presentation.planClass}`}>{presentation.planLabel}</span>
           </div>
+          <div className="provider-account-proxy-row">
+            <ProviderAccountProxyButton platform={'windsurf'} accountId={account.id} />
+          </div>
           {accountTags.length > 0 && (
             <div className="card-tags">
               {visibleTags.map((tag, idx) => (<span key={`${account.id}-${tag}-${idx}`} className="tag-pill">{tag}</span>))}
@@ -1234,18 +1233,20 @@ export function WindsurfAccountsPage() {
               <button className="card-action-btn success" onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting} title={t('windsurf.injectToVSCode', '切换到 Windsurf')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
-              <button className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
               <button className="card-action-btn" onClick={() => handleRefresh(account.id)} disabled={refreshing === account.id} title={t('common.shared.refreshQuota', '刷新配额')}>
                 <RotateCw size={14} className={refreshing === account.id ? 'loading-spinner' : ''} />
               </button>
-              <button
-                className="card-action-btn export-btn"
-                onClick={() => handleExportByIds([account.id], resolveSingleExportBaseName(account))}
-                title={t('common.shared.export.title', '导出')}
-              >
-                <Upload size={14} />
-              </button>
-              <button className="card-action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
+              <ResponsiveDisclosure variant="card">
+                <button className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
+                <button
+                  className="card-action-btn export-btn"
+                  onClick={() => handleExportByIds([account.id], resolveSingleExportBaseName(account))}
+                  title={t('common.shared.export.title', '导出')}
+                >
+                  <Upload size={14} />
+                </button>
+                <button className="card-action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
+              </ResponsiveDisclosure>
             </div>
           </div>
         </div>
@@ -1301,18 +1302,20 @@ export function WindsurfAccountsPage() {
               <button className="action-btn success" onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting} title={t('windsurf.injectToVSCode', '切换到 Windsurf')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
-              <button className="action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
               <button className="action-btn" onClick={() => handleRefresh(account.id)} disabled={refreshing === account.id} title={t('common.shared.refreshQuota', '刷新配额')}>
                 <RotateCw size={14} className={refreshing === account.id ? 'loading-spinner' : ''} />
               </button>
-              <button
-                className="action-btn"
-                onClick={() => handleExportByIds([account.id], resolveSingleExportBaseName(account))}
-                title={t('common.shared.export.title', '导出')}
-              >
-                <Upload size={14} />
-              </button>
-              <button className="action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
+              <ResponsiveDisclosure variant="row">
+                <button className="action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
+                <button
+                  className="action-btn"
+                  onClick={() => handleExportByIds([account.id], resolveSingleExportBaseName(account))}
+                  title={t('common.shared.export.title', '导出')}
+                >
+                  <Upload size={14} />
+                </button>
+                <button className="action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
+              </ResponsiveDisclosure>
             </div>
           </td>
         </tr>
@@ -1347,104 +1350,108 @@ export function WindsurfAccountsPage() {
         </div>
       )}
 
-      <div className="toolbar">
+      <AccountOverviewToolbar>
         <div className="toolbar-left">
           <div className="search-box"><Search size={16} className="search-icon" /><input type="text" placeholder={t('common.shared.search', '搜索账号...')} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} /></div>
           <div className="view-switcher">
             <button className={`view-btn ${viewMode === 'list' ? 'active' : ''}`} onClick={() => setViewMode('list')} title={t('common.shared.view.list', '列表视图')}><List size={16} /></button>
             <button className={`view-btn ${viewMode === 'grid' ? 'active' : ''}`} onClick={() => setViewMode('grid')} title={t('common.shared.view.grid', '卡片视图')}><LayoutGrid size={16} /></button>
           </div>
-          <MultiSelectFilterDropdown
-            options={tierFilterOptions}
-            selectedValues={filterTypes}
-            allLabel={t('common.shared.filter.all', '全部 ({{count}})', { count: tierCounts.all })}
-            filterLabel={t('common.shared.filterLabel', '筛选')}
-            clearLabel={t('accounts.clearFilter', '清空筛选')}
-            emptyLabel={t('common.none', '暂无')}
-            ariaLabel={t('common.shared.filterLabel', '筛选')}
-            onToggleValue={toggleFilterTypeValue}
-            onClear={clearFilterTypes}
-          />
-          <div className="tag-filter" ref={tagFilterRef}>
-            <button type="button" className={`tag-filter-btn ${tagFilter.length > 0 ? 'active' : ''}`} onClick={() => setShowTagFilter((prev) => !prev)} aria-label={t('accounts.filterTags', '标签筛选')}>
-              <Tag size={14} />{tagFilter.length > 0 ? `${t('accounts.filterTagsCount', '标签')}(${tagFilter.length})` : t('accounts.filterTags', '标签筛选')}
-            </button>
-            {showTagFilter && (
-              <div
-                ref={page.tagFilterPanelRef}
-                className={`tag-filter-panel ${page.tagFilterPanelPlacement === 'top' ? 'open-top' : ''}`}
-              >
-                {availableTags.length === 0 ? (
-                  <div className="tag-filter-empty">{t('accounts.noAvailableTags', '暂无可用标签')}</div>
-                ) : (
-                  <div className="tag-filter-options" style={page.tagFilterScrollContainerStyle}>
-                    {availableTags.map((tag) => (
-                      <label key={tag} className={`tag-filter-option ${tagFilter.includes(tag) ? 'selected' : ''}`}>
-                        <input type="checkbox" checked={tagFilter.includes(tag)} onChange={() => toggleTagFilterValue(tag)} />
-                        <span className="tag-filter-name">{tag}</span>
-                        <button type="button" className="tag-filter-delete" onClick={(e) => { e.preventDefault(); e.stopPropagation(); requestDeleteTag(tag); }}
-                          aria-label={t('accounts.deleteTagAria', { tag, defaultValue: '删除标签 {{tag}}' })}><X size={12} /></button>
-                      </label>
-                    ))}
-                  </div>
-                )}
-                <div className="tag-filter-divider" />
-                <label className="tag-filter-group-toggle"><input type="checkbox" checked={groupByTag} onChange={(e) => setGroupByTag(e.target.checked)} /><span>{t('accounts.groupByTag', '按标签分组展示')}</span></label>
-                {(availableTags.length > 0 || tagFilter.length > 0) && (
-                  <div className="tag-filter-actions">
-                    {availableTags.length > 0 && (
-                      <button
-                        type="button"
-                        className="tag-filter-action-btn"
-                        disabled={availableTags.every((tag) => tagFilter.includes(tag))}
-                        onClick={() => availableTags.forEach((tag) => { if (!tagFilter.includes(tag)) toggleTagFilterValue(tag); })}
-                      >
-                        {t('common.selectAll', '全选')}
-                      </button>
-                    )}
-                    {tagFilter.length > 0 && (<button type="button" className="tag-filter-clear" onClick={clearTagFilter}>{t('accounts.clearFilter', '清空筛选')}</button>)}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-          <SingleSelectFilterDropdown
-            value={sortBy}
-            options={[
-              { value: 'recommended', label: t('common.shared.sort.recommended', '按推荐') },
-              { value: 'created_at', label: t('common.shared.sort.createdAt', '按创建时间') },
-              { value: 'credits', label: t('common.shared.sort.credits', '按剩余 Credits') },
-              { value: 'plan_end', label: t('common.shared.sort.planEnd', '按配额周期结束时间') },
-            ]}
-            ariaLabel={t('common.shared.sortLabel', '排序')}
-            icon={<ArrowDownWideNarrow size={14} />}
-            onChange={setSortBy}
-          />
-          <button className="sort-direction-btn" onClick={() => setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-            title={sortBy === 'recommended'
-              ? (sortDirection === 'desc'
-                ? t('common.shared.sort.recommendedDescTooltip', '按推荐度降序（最值得切去的在前）')
-                : t('common.shared.sort.recommendedAscTooltip', '按推荐度升序（最不值得切去的在前）'))
-              : (sortDirection === 'desc'
-                ? t('common.shared.sort.descTooltip', '当前：降序，点击切换为升序')
-                : t('common.shared.sort.ascTooltip', '当前：升序，点击切换为降序'))}
-            aria-label={t('common.shared.sort.toggleDirection', '切换排序方向')}>{sortDirection === 'desc' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}</button>
+          <ResponsiveDisclosure variant="filters" label={(filterTypes.length + tagFilter.length) ? t('common.activeFilters', { count: filterTypes.length + tagFilter.length }) : t('accounts.filterLabel')} showLabel>
+            <MultiSelectFilterDropdown
+              options={tierFilterOptions}
+              selectedValues={filterTypes}
+              allLabel={t('common.shared.filter.all', '全部 ({{count}})', { count: tierCounts.all })}
+              filterLabel={t('common.shared.filterLabel', '筛选')}
+              clearLabel={t('accounts.clearFilter', '清空筛选')}
+              emptyLabel={t('common.none', '暂无')}
+              ariaLabel={t('common.shared.filterLabel', '筛选')}
+              onToggleValue={toggleFilterTypeValue}
+              onClear={clearFilterTypes}
+            />
+            <div className="tag-filter" ref={tagFilterRef}>
+              <button type="button" className={`tag-filter-btn ${tagFilter.length > 0 ? 'active' : ''}`} onClick={() => setShowTagFilter((prev) => !prev)} aria-label={t('accounts.filterTags', '标签筛选')}>
+                <Tag size={14} />{tagFilter.length > 0 ? `${t('accounts.filterTagsCount', '标签')}(${tagFilter.length})` : t('accounts.filterTags', '标签筛选')}
+              </button>
+              {showTagFilter && (
+                <div
+                  ref={page.tagFilterPanelRef}
+                  className={`tag-filter-panel ${page.tagFilterPanelPlacement === 'top' ? 'open-top' : ''}`}
+                >
+                  {availableTags.length === 0 ? (
+                    <div className="tag-filter-empty">{t('accounts.noAvailableTags', '暂无可用标签')}</div>
+                  ) : (
+                    <div className="tag-filter-options" style={page.tagFilterScrollContainerStyle}>
+                      {availableTags.map((tag) => (
+                        <label key={tag} className={`tag-filter-option ${tagFilter.includes(tag) ? 'selected' : ''}`}>
+                          <input type="checkbox" checked={tagFilter.includes(tag)} onChange={() => toggleTagFilterValue(tag)} />
+                          <span className="tag-filter-name">{tag}</span>
+                          <button type="button" className="tag-filter-delete" onClick={(e) => { e.preventDefault(); e.stopPropagation(); requestDeleteTag(tag); }}
+                            aria-label={t('accounts.deleteTagAria', { tag, defaultValue: '删除标签 {{tag}}' })}><X size={12} /></button>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <div className="tag-filter-divider" />
+                  <label className="tag-filter-group-toggle"><input type="checkbox" checked={groupByTag} onChange={(e) => setGroupByTag(e.target.checked)} /><span>{t('accounts.groupByTag', '按标签分组展示')}</span></label>
+                  {(availableTags.length > 0 || tagFilter.length > 0) && (
+                    <div className="tag-filter-actions">
+                      {availableTags.length > 0 && (
+                        <button
+                          type="button"
+                          className="tag-filter-action-btn"
+                          disabled={availableTags.every((tag) => tagFilter.includes(tag))}
+                          onClick={() => availableTags.forEach((tag) => { if (!tagFilter.includes(tag)) toggleTagFilterValue(tag); })}
+                        >
+                          {t('common.selectAll', '全选')}
+                        </button>
+                      )}
+                      {tagFilter.length > 0 && (<button type="button" className="tag-filter-clear" onClick={clearTagFilter}>{t('accounts.clearFilter', '清空筛选')}</button>)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            <SingleSelectFilterDropdown
+              value={sortBy}
+              options={[
+                { value: 'recommended', label: t('common.shared.sort.recommended', '按推荐') },
+                { value: 'created_at', label: t('common.shared.sort.createdAt', '按创建时间') },
+                { value: 'credits', label: t('common.shared.sort.credits', '按剩余 Credits') },
+                { value: 'plan_end', label: t('common.shared.sort.planEnd', '按配额周期结束时间') },
+              ]}
+              ariaLabel={t('common.shared.sortLabel', '排序')}
+              icon={<ArrowDownWideNarrow size={14} />}
+              onChange={setSortBy}
+            />
+            <button className="sort-direction-btn" onClick={() => setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+              title={sortBy === 'recommended'
+                ? (sortDirection === 'desc'
+                  ? t('common.shared.sort.recommendedDescTooltip', '按推荐度降序（最值得切去的在前）')
+                  : t('common.shared.sort.recommendedAscTooltip', '按推荐度升序（最不值得切去的在前）'))
+                : (sortDirection === 'desc'
+                  ? t('common.shared.sort.descTooltip', '当前：降序，点击切换为升序')
+                  : t('common.shared.sort.ascTooltip', '当前：升序，点击切换为降序'))}
+              aria-label={t('common.shared.sort.toggleDirection', '切换排序方向')}>{sortDirection === 'desc' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}</button>
+          </ResponsiveDisclosure>
         </div>
         <div className="toolbar-right">
-          <button className="btn btn-primary icon-only" onClick={() => openAddModal('oauth')} title={t('common.shared.addAccount', '添加账号')}><Plus size={14} /></button>
+          <button className="btn btn-primary icon-only" onClick={() => openAddModal('devin')} title={t('common.shared.addAccount', '添加账号')}><Plus size={14} /></button>
           <button className="btn btn-secondary icon-only" onClick={handleRefreshAll} disabled={refreshingAll || accounts.length === 0} title={t('common.shared.refreshAll', '刷新全部')}>
             <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
           </button>
-          <button className="btn btn-secondary icon-only" onClick={togglePrivacyMode}
-            title={privacyModeEnabled ? t('privacy.showSensitive', '显示邮箱') : t('privacy.hideSensitive', '隐藏邮箱')}>
-            {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
-          </button>
-          <button className="btn btn-secondary icon-only" onClick={() => openAddModal('token')} disabled={importing} title={t('common.shared.import.label', '导入')}><Download size={14} /></button>
-          <button className="btn btn-secondary export-btn icon-only" onClick={() => void handleExport(filteredIds)} disabled={exporting || filteredIds.length === 0}
-            title={exportSelectionCount > 0 ? `${t('common.shared.export.title', '导出')} (${exportSelectionCount})` : t('common.shared.export.title', '导出')}><Upload size={14} /></button>
-          <QuickSettingsPopover type="windsurf" />
+          <ResponsiveDisclosure>
+            <button className="btn btn-secondary icon-only" onClick={togglePrivacyMode}
+              title={privacyModeEnabled ? t('privacy.showSensitive', '显示邮箱') : t('privacy.hideSensitive', '隐藏邮箱')}>
+              {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+            <button className="btn btn-secondary icon-only" onClick={() => openAddModal('token')} disabled={importing} title={t('common.shared.import.label', '导入')}><Download size={14} /></button>
+            <button className="btn btn-secondary export-btn icon-only" onClick={() => void handleExport(filteredIds)} disabled={exporting || filteredIds.length === 0}
+              title={exportSelectionCount > 0 ? `${t('common.shared.export.title', '导出')} (${exportSelectionCount})` : t('common.shared.export.title', '导出')}><Upload size={14} /></button>
+            <QuickSettingsPopover type="windsurf" />
+          </ResponsiveDisclosure>
         </div>
-      </div>
+      </AccountOverviewToolbar>
 
       {(accounts.length > 0 || grouping.groups.length > 0) && (
         <AccountSelectionToolbar
@@ -1477,7 +1484,7 @@ export function WindsurfAccountsPage() {
           <h3>{t('common.shared.empty.title', '暂无账号')}</h3>
           <p>{t('windsurf.empty.description', '点击"添加账号"开始管理您的 Windsurf 账号')}</p>
           <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '16px' }}>
-            <button className="btn btn-primary" onClick={() => openAddModal('oauth')}>
+            <button className="btn btn-primary" onClick={() => openAddModal('devin')}>
               <Plus size={16} />
               {t('common.shared.addAccount', '添加账号')}
             </button>
@@ -1536,61 +1543,14 @@ export function WindsurfAccountsPage() {
         <div className="modal-overlay"><div className="modal-content ghcp-add-modal platform-account-add-modal windsurf-add-modal" onClick={(e) => e.stopPropagation()}>
           <div className="modal-header"><h2>{t('windsurf.addModal.title', '添加 Windsurf 账号')}</h2><button className="modal-close" onClick={handleCloseAddModal} aria-label={t('common.close', '关闭')}><X /></button></div>
           <div className="modal-tabs">
-            <button className={`modal-tab ${addTab === 'oauth' ? 'active' : ''}`} onClick={() => openAddModal('oauth')}><Globe size={14} />{t('common.shared.addModal.oauth', 'OAuth Authorization')}</button>
+            <button className={`modal-tab ${addTab === 'devin' ? 'active' : ''}`} onClick={() => { if (addTab !== 'devin') openAddModal('devin'); }}><Globe size={14} />{t('common.shared.addModal.oauth', 'OAuth Authorization')}</button>
             <button className={`modal-tab ${addTab === 'token' ? 'active' : ''}`} onClick={() => openAddModal('token')}><KeyRound size={14} />{t('common.shared.addModal.token', 'Token / JSON')}</button>
             <button className={`modal-tab ${addTab === 'import' ? 'active' : ''}`} onClick={() => openAddModal('import')}><Database size={14} />{t('common.shared.addModal.import', '本地导入')}</button>
             <button className={`modal-tab ${addTab === 'password' ? 'active' : ''}`} onClick={() => openAddModal('password')}><Mail size={14} />{t('windsurf.addModal.password', '邮箱密码')}</button>
           </div>
           <div className="modal-body">
             <MfaQuickCodeSelect />
-            {addTab === 'oauth' && (
-              <div className="add-section">
-                <p className="section-desc">{t('windsurf.oauth.desc', '点击下方按钮，在浏览器中完成 Windsurf OAuth 授权。')}</p>
-                {oauthPrepareError ? (
-                  <div className="add-status error"><CircleAlert size={16} /><span>{oauthPrepareError}</span>
-                    <button className="btn btn-sm btn-outline" onClick={handleRetryOauth}>{t('common.shared.oauth.retry', '重新生成授权信息')}</button></div>
-                ) : oauthUrl ? (
-                  <div className="oauth-url-section">
-                    <div className="oauth-link">
-                      <label>{t('accounts.oauth.linkLabel', '授权链接')}</label>
-                      <div className="oauth-url-box"><input type="text" value={oauthUrl} readOnly /><button onClick={handleCopyOauthUrl}>{oauthUrlCopied ? <Check size={16} /> : <Copy size={16} />}</button></div>
-                    </div>
-                    {!oauthUrl.includes('user_code=') && oauthUserCode && (
-                      <div className="oauth-url-box"><input type="text" value={oauthUserCode} readOnly /><button onClick={handleCopyOauthUserCode}>{oauthUserCodeCopied ? <Check size={16} /> : <Copy size={16} />}</button></div>
-                    )}
-                    {oauthMeta && (<p className="oauth-hint">{t('common.shared.oauth.meta', '授权有效期：{{expires}}s；轮询间隔：{{interval}}s', { expires: oauthMeta.expiresIn, interval: oauthMeta.intervalSeconds })}</p>)}
-                    <button className="btn btn-primary btn-full" onClick={handleOpenOauthUrl}><Globe size={16} />{t('common.shared.oauth.openBrowser', '在浏览器中打开')}</button>
-                    {oauthSupportsManualCallback && (
-                      <div className="oauth-link">
-                        <label>{t('common.shared.oauth.manualCallbackLabel', '手动输入回调地址')}</label>
-                        <div className="oauth-url-box oauth-manual-input">
-                          <input
-                            type="text"
-                            value={oauthManualCallbackInput}
-                            onChange={(e) => setOauthManualCallbackInput(e.target.value)}
-                            placeholder={t('common.shared.oauth.manualCallbackPlaceholder', '粘贴完整回调地址，例如：http://localhost:1455/auth/callback?code=...&state=...')}
-                          />
-                          <button
-                            className="oauth-copy-button"
-                            onClick={() => void handleSubmitOauthCallbackUrl()}
-                            disabled={oauthManualCallbackSubmitting || !oauthManualCallbackInput.trim()}
-                          >
-                            {oauthManualCallbackSubmitting ? <RefreshCw size={16} className="loading-spinner" /> : <Check size={16} />}
-                            {t('accounts.oauth.continue', '我已授权，继续')}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    {oauthManualCallbackError && (
-                      <div className="add-status error"><CircleAlert size={16} /><span>{oauthManualCallbackError}</span></div>
-                    )}
-                    {oauthPolling && (<div className="add-status loading"><RefreshCw size={16} className="loading-spinner" /><span>{t('common.shared.oauth.waiting', '等待授权完成...')}</span></div>)}
-                    {oauthCompleteError && (<div className="add-status error"><CircleAlert size={16} /><span>{oauthCompleteError}</span>{oauthTimedOut && (<button className="btn btn-sm btn-outline" onClick={handleRetryOauth}>{t('common.shared.oauth.timeoutRetry', '刷新授权链接')}</button>)}</div>)}
-                    <p className="oauth-hint">{t('common.shared.oauth.hint', 'Once authorized, this window will update automatically')}</p>
-                  </div>
-                ) : (<div className="oauth-loading"><RefreshCw size={24} className="loading-spinner" /><span>{t('common.shared.oauth.preparing', '正在准备授权信息...')}</span></div>)}
-              </div>
-            )}
+            {addTab === 'devin' && <DevinAuthorizationCodeForm onAuthorized={handleDevinAuthorized} />}
             {addTab === 'token' && (
               <div className="add-section">
                 <p className="section-desc">{t('windsurf.token.desc', '粘贴您的 Windsurf API Key 或导出的 JSON 数据。')}</p>

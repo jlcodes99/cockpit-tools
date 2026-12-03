@@ -86,19 +86,19 @@ export function CodexProxyResourceForm({ busy, error, onSubmit, onClose, onCance
           onChange={(event) => { setInput(event.target.value); edit(); }} />{invalid && !value && <span className="codex-strategy-field-error" role="alert">{t('codex.proxy.catalog.invalidInput')}</span>}</label>
       <div className="codex-resource-import-controls">
         <button type="button" className="btn btn-secondary compact" disabled={busy} onClick={() => setRevealed(!revealed)}>{revealed ? <EyeOff size={15} /> : <Eye size={15} />}{t(revealed ? 'codex.proxy.hideCredentials' : 'codex.proxy.showCredentials')}</button>
-        <SingleSelectDropdown value={kind} disabled={busy} ariaLabel={t('codex.proxy.catalog.inputType')}
+        <SingleSelectDropdown variant="compact" value={kind} disabled={busy} ariaLabel={t('codex.proxy.catalog.inputType')}
           options={[{ value: 'auto', label: t('codex.proxy.catalog.autoDetect') }, { value: 'subscription', label: t('codex.proxy.catalog.input_subscription') }, { value: 'manual', label: t('codex.proxy.catalog.input_text') }]}
           onChange={(next) => { setKind(next); edit(); }} /></div>
       {!!value && <p className="codex-proxy-page-note">{t(resolvedKind === 'subscription' ? 'codex.proxy.catalog.detectedSubscription' : 'codex.proxy.catalog.detectedNodes')}</p>}
       {resolvedKind === 'manual' && <div className="codex-resource-import-controls">
-        <label className="codex-proxy-field"><span>{t('codex.proxy.catalog.defaultProtocol')}</span><SingleSelectDropdown value={protocol} disabled={busy} options={protocols.map((p) => ({ value: p, label: p.toUpperCase() }))} onChange={(next) => {
+        <label className="codex-proxy-field"><span>{t('codex.proxy.catalog.defaultProtocol')}</span><SingleSelectDropdown variant="compact" value={protocol} disabled={busy} options={protocols.map((p) => ({ value: p, label: p.toUpperCase() }))} onChange={(next) => {
           previewDurableUiSetting(PROXY_IMPORT_PROTOCOL_KEY, next); edit();
         }} /></label>
-        <label className="codex-proxy-field"><span>{t('codex.proxy.catalog.credentialFormat')}</span><SingleSelectDropdown value={format} disabled={busy}
+        <label className="codex-proxy-field"><span>{t('codex.proxy.catalog.credentialFormat')}</span><SingleSelectDropdown variant="compact" value={format} disabled={busy}
           options={[{ value: 'auto', label: t('codex.proxy.catalog.autoDetect') }, { value: 'host_auth', label: 'host:port:username:password' }, { value: 'auth_at_host', label: 'username:password@host:port' }, { value: 'host_at_auth', label: 'host:port@username:password' }]}
           onChange={(next) => { setFormat(next); edit(); }} /></label></div>}
     </> : <div className="codex-proxy-form">
-      <label className="codex-proxy-field"><span>{t('codex.proxy.protocol')}</span><SingleSelectDropdown value={form.protocol} disabled={busy} options={protocols.map((p) => ({ value: p, label: p.toUpperCase() }))} onChange={(next) => { setForm({ ...form, protocol: next }); edit(); }} /></label>
+      <label className="codex-proxy-field"><span>{t('codex.proxy.protocol')}</span><SingleSelectDropdown variant="compact" value={form.protocol} disabled={busy} options={protocols.map((p) => ({ value: p, label: p.toUpperCase() }))} onChange={(next) => { setForm({ ...form, protocol: next }); edit(); }} /></label>
       {(['host', 'port', 'username', 'password'] as const).map((field) => <label className={'codex-proxy-field field-' + field} key={field}><span>{t('codex.proxy.' + field)}</span><div className="codex-proxy-secret">
         <input value={form[field]} type={['username', 'password'].includes(field) && !revealed ? 'password' : 'text'} autoComplete="off" spellCheck={false} disabled={busy} maxLength={field === 'port' ? 5 : 2048} inputMode={field === 'port' ? 'numeric' : undefined}
           aria-invalid={invalid && !value && ['host', 'port'].includes(field)} onChange={(event) => { setForm({ ...form, [field]: event.target.value }); edit(); }} />

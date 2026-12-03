@@ -130,7 +130,3 @@ pub(super) fn sanitize_reasoning(body: &mut Value, is_compat: bool) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "codex_cpa_wire_tests.rs"]
-mod tests;

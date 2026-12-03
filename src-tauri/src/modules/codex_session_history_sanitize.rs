@@ -59,122 +59,55 @@ struct OneTimeSanitizeState {
     migration: String,
     #[serde(default)]
     sanitized_dirs: std::collections::BTreeMap<String, CodexSessionHistorySanitizeSummary>,
-    /// 会话日志（rollout）清洗状态：`pending_files` 为空表示该目录已处理完。
-    #[serde(default)]
-    rollout_dirs: std::collections::BTreeMap<String, CodexRolloutDirState>,
 }
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-struct CodexRolloutDirState {
-    #[serde(default)]
-    pending_files: Vec<String>,
-}
-
-/// 一次性迁移的汇总结果，用于启动日志。
-#[derive(Debug, Default, Clone)]
-pub struct OneTimeSanitizeOutcome {
-    pub history: CodexSessionHistorySanitizeSummary,
-    pub rollout: super::codex_session_rollout_sanitize::CodexRolloutSanitizeSummary,
-}
-
-/// 应用启动后在后台执行的一次性迁移：为每个 Codex profile 目录各清洗一次历史库与会话日志。
+/// 应用启动后在后台执行的一次性迁移：为每个 Codex profile 目录各清理一次 SQLite 历史库。
 ///
-/// 结果记录在应用数据目录的迁移状态文件里，记录过的目录会跳过，因此不会在每次切号或启动
-/// 时重复扫描。目录已在配置里但未记录（例如后来新增/导入的实例）时会补做一次；
-/// 上次因为仍被客户端写入而跳过的会话日志会在下次启动继续处理。
-pub fn run_one_time_reasoning_history_sanitize() -> Result<OneTimeSanitizeOutcome, String> {
+/// 迁移进度按目录保存在应用数据目录中。后来新增或导入的实例会在下次启动时补做迁移。
+pub fn run_one_time_reasoning_history_sanitize(
+) -> Result<CodexSessionHistorySanitizeSummary, String> {
     run_one_time_sanitize_with(&one_time_sanitize_state_path(), codex_profile_dirs())
 }
 
 fn run_one_time_sanitize_with(
     state_path: &Path,
     profile_dirs: Vec<PathBuf>,
-) -> Result<OneTimeSanitizeOutcome, String> {
+) -> Result<CodexSessionHistorySanitizeSummary, String> {
     let mut state = load_one_time_sanitize_state(state_path);
     if state.migration != ONE_TIME_MIGRATION_ID {
         state.migration = ONE_TIME_MIGRATION_ID.to_string();
         state.sanitized_dirs.clear();
-        state.rollout_dirs.clear();
     }
 
-    let mut outcome = OneTimeSanitizeOutcome::default();
+    let mut summary = CodexSessionHistorySanitizeSummary::default();
     let mut state_changed = false;
     for dir in profile_dirs {
         let key = dir.to_string_lossy().to_string();
-        if !dir.is_dir() {
+        if !dir.is_dir() || state.sanitized_dirs.contains_key(&key) {
             continue;
         }
 
-        let history_done = state.sanitized_dirs.contains_key(&key);
-        let rollout_pending = match state.rollout_dirs.get(&key) {
-            Some(existing) if existing.pending_files.is_empty() => None,
-            Some(existing) => Some(existing.pending_files.clone()),
-            // 首次遇到该目录：全量扫描会话日志。
-            None => Some(Vec::new()),
-        };
-        if history_done && rollout_pending.is_none() {
-            continue;
-        }
-
-        if !history_done {
-            match sanitize_official_incompatible_reasoning_history(&dir) {
-                Ok(result) => {
-                    outcome.history.database_count += result.database_count;
-                    outcome.history.updated_item_count += result.updated_item_count;
-                    outcome.history.changed_thread_count += result.changed_thread_count;
-                    state.sanitized_dirs.insert(key.clone(), result);
-                    state_changed = true;
-                }
-                // 单个目录失败不记录，下次启动会重试其它未迁移目录，不影响应用其它功能。
-                Err(error) => modules::logger::log_warn(&format!(
-                    "[Codex History Sanitize] 一次性清理第三方推理历史失败: data_dir={}, error={}",
-                    dir.display(),
-                    error
-                )),
+        match sanitize_official_incompatible_reasoning_history(&dir) {
+            Ok(result) => {
+                summary.database_count += result.database_count;
+                summary.updated_item_count += result.updated_item_count;
+                summary.changed_thread_count += result.changed_thread_count;
+                state.sanitized_dirs.insert(key, result);
+                state_changed = true;
             }
-        }
-
-        if let Some(pending) = rollout_pending {
-            let retry_files = pending.iter().map(PathBuf::from).collect::<Vec<_>>();
-            match super::codex_session_rollout_sanitize::sanitize_official_incompatible_rollout_signatures(
-                &dir,
-                &retry_files,
-            ) {
-                Ok((result, backups)) => {
-                    outcome.rollout.files_scanned += result.files_scanned;
-                    outcome.rollout.files_changed += result.files_changed;
-                    outcome.rollout.removed_signatures += result.removed_signatures;
-                    outcome.rollout.pending_files.extend(result.pending_files.clone());
-                    if !backups.is_empty() {
-                        if let Err(error) = write_rollout_signature_backup(&dir, &backups) {
-                            modules::logger::log_warn(&format!(
-                                "[Codex Rollout Sanitize] 记录签名回滚备份失败: data_dir={}, error={}",
-                                dir.display(),
-                                error
-                            ));
-                        }
-                    }
-                    state.rollout_dirs.insert(
-                        key.clone(),
-                        CodexRolloutDirState {
-                            pending_files: result.pending_files,
-                        },
-                    );
-                    state_changed = true;
-                }
-                Err(error) => modules::logger::log_warn(&format!(
-                    "[Codex Rollout Sanitize] 一次性清理会话日志签名失败: data_dir={}, error={}",
-                    dir.display(),
-                    error
-                )),
-            }
+            // 失败目录保留为未完成，下次启动再试。
+            Err(error) => modules::logger::log_warn(&format!(
+                "[Codex History Sanitize] 一次性清理第三方推理历史失败: data_dir={}, error={}",
+                dir.display(),
+                error
+            )),
         }
     }
 
     if state_changed {
         save_one_time_sanitize_state(state_path, &state)?;
     }
-    Ok(outcome)
+    Ok(summary)
 }
 
 /// 需要迁移的 Codex profile 目录：默认实例 CODEX_HOME 与所有多开实例目录。
@@ -207,44 +140,6 @@ fn load_one_time_sanitize_state(path: &Path) -> OneTimeSanitizeState {
         return OneTimeSanitizeState::default();
     };
     serde_json::from_str(&content).unwrap_or_default()
-}
-
-/// 会话日志签名清洗的回滚备份（被删除的假签名清单）。
-fn write_rollout_signature_backup(
-    data_dir: &Path,
-    backups: &[super::codex_session_rollout_sanitize::CodexRolloutSignatureBackup],
-) -> Result<(), String> {
-    let backup_root = data_dir.join(BACKUP_DIR_NAME);
-    fs::create_dir_all(&backup_root).map_err(|error| {
-        format!(
-            "创建会话日志备份目录失败 ({}): {}",
-            backup_root.display(),
-            error
-        )
-    })?;
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis())
-        .unwrap_or_default();
-    let backup_file = backup_root.join(format!("rollout-signatures-{timestamp}-{}.json", uuid::Uuid::new_v4()));
-    let serialized = serde_json::to_vec_pretty(backups)
-        .map_err(|error| format!("序列化会话日志签名备份失败: {}", error))?;
-    let temp_path = backup_file.with_extension("json.tmp");
-    fs::write(&temp_path, &serialized)
-        .map_err(|error| format!("写入会话日志签名备份失败 ({}): {}", temp_path.display(), error))?;
-    fs::rename(&temp_path, &backup_file).map_err(|error| {
-        format!(
-            "更新会话日志签名备份失败 ({}): {}",
-            backup_file.display(),
-            error
-        )
-    })?;
-    modules::logger::log_info(&format!(
-        "[Codex Rollout Sanitize] 已记录签名回滚备份: file={}, entries={}",
-        backup_file.display(),
-        backups.len()
-    ));
-    Ok(())
 }
 
 fn save_one_time_sanitize_state(path: &Path, state: &OneTimeSanitizeState) -> Result<(), String> {
@@ -759,527 +654,78 @@ fn table_has_column(connection: &Connection, table: &str, column: &str) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use serde_json::json;
 
-    #[test]
-    fn sanitize_compare_and_swap_preserves_reused_rowid_and_new_content() {
-        let dir = make_temp_dir("codex-history-sanitize-cas");
-        let path = create_history_db(&dir);
-        let connection = Connection::open(&path).unwrap();
-        let concurrent = Connection::open(&path).unwrap();
-        let original = r#"{"type":"reasoning","content":["old"]}"#;
-        let sanitized = r#"{"type":"reasoning","content":[]}"#;
-        insert_item(&connection, "thread-1", "item-1", original);
-        let rowid: i64 = connection.query_row("SELECT rowid FROM thread_items", [], |row| row.get(0)).unwrap();
-        concurrent.execute("DELETE FROM thread_items", []).unwrap();
-        insert_item(&concurrent, "new-thread", "new-item", original);
-        assert!(!update_history_item_if_unchanged(&connection, rowid, "thread-1", "turn-1", "item-1", original, sanitized).unwrap());
-        concurrent.execute("UPDATE thread_items SET thread_id='thread-1',item_id='item-1',item_json='new client content'", []).unwrap();
-        assert!(!update_history_item_if_unchanged(&connection, rowid, "thread-1", "turn-1", "item-1", original, sanitized).unwrap());
-        let actual: String = connection.query_row("SELECT item_json FROM thread_items", [], |row| row.get(0)).unwrap();
-        assert_eq!(actual, "new client content");
-        assert!(update_history_item_if_unchanged(&connection, rowid, "thread-1", "turn-1", "item-1", &actual, sanitized).unwrap());
-        drop(concurrent); drop(connection);
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    fn make_temp_dir(prefix: &str) -> PathBuf {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system time")
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("{}-{}-{}", prefix, std::process::id(), unique));
-        if dir.exists() {
-            fs::remove_dir_all(&dir).expect("cleanup");
-        }
-        fs::create_dir_all(&dir).expect("create temp dir");
-        dir
-    }
-
-    fn create_history_db(dir: &Path) -> PathBuf {
-        let path = dir.join("thread_history_1.sqlite");
-        let connection = Connection::open(&path).expect("open db");
+    fn history_fixture(profile: &Path) -> Connection {
+        fs::create_dir_all(profile).unwrap();
+        let connection = Connection::open(profile.join("thread_history.sqlite")).unwrap();
         connection
             .execute_batch(
                 "CREATE TABLE thread_items (
-                    thread_id TEXT NOT NULL,
-                    turn_id TEXT NOT NULL,
-                    item_id TEXT NOT NULL,
-                    rollout_ordinal INTEGER NOT NULL,
-                    created_at_ms INTEGER NOT NULL,
-                    item_json TEXT NOT NULL,
-                    item_type TEXT NOT NULL DEFAULT '',
-                    updated_at_ordinal INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (thread_id, turn_id, item_id)
+                    thread_id TEXT, turn_id TEXT, item_id TEXT, item_type TEXT, item_json TEXT
                 );",
             )
-            .expect("create table");
-        path
-    }
-
-    fn insert_item(connection: &Connection, thread: &str, item_id: &str, item_json: &str) {
-        insert_typed_item(connection, thread, item_id, item_json, "reasoning");
-    }
-
-    fn insert_typed_item(
-        connection: &Connection,
-        thread: &str,
-        item_id: &str,
-        item_json: &str,
-        item_type: &str,
-    ) {
+            .unwrap();
         connection
             .execute(
-                "INSERT INTO thread_items (thread_id, turn_id, item_id, rollout_ordinal, created_at_ms, item_json, item_type)
-                 VALUES (?1, 'turn-1', ?2, 0, 0, ?3, ?4)",
-                rusqlite::params![thread, item_id, item_json, item_type],
+                "INSERT INTO thread_items VALUES ('thread', 'turn', 'item', 'reasoning', ?1)",
+                [json!({"type":"reasoning", "content":[{"type":"reasoning_text", "text":"fixture"}]}).to_string()],
             )
-            .expect("insert item");
-    }
-
-    fn backup_files(dir: &Path) -> Vec<PathBuf> {
-        let mut files = fs::read_dir(dir.join(BACKUP_DIR_NAME))
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| path.is_file())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        files.sort();
-        files
-    }
-
-    #[test]
-    fn clears_third_party_reasoning_content_and_is_idempotent() {
-        let dir = make_temp_dir("codex-history-sanitize-test");
-        let backup_root = dir.join(BACKUP_DIR_NAME);
-        fs::create_dir_all(&backup_root).unwrap();
-        let previous = ["rollout-signatures-1.json", "sanitize-1.json", "sanitize-2.json"];
-        for name in previous {
-            fs::write(backup_root.join(name), name).unwrap();
-        }
-        let db = create_history_db(&dir);
-        let connection = Connection::open(&db).expect("open db");
-        insert_item(
-            &connection,
-            "thread-1",
-            "item-1",
-            r#"{"type":"reasoning","id":"r1","summary":[],"content":["thinking text"]}"#,
-        );
-        insert_item(
-            &connection,
-            "thread-1",
-            "item-2",
-            r#"{"type":"reasoning","id":"r2","summary":["done"],"content":[]}"#,
-        );
-        insert_item(
-            &connection,
-            "thread-2",
-            "item-3",
-            r#"{"type":"agentMessage","id":"m1","text":"hello"}"#,
-        );
-        drop(connection);
-
-        let first = sanitize_official_incompatible_reasoning_history(&dir).expect("sanitize");
-        assert_eq!(first.database_count, 1);
-        assert_eq!(first.updated_item_count, 1);
-        assert_eq!(first.changed_thread_count, 1);
-
-        let connection = Connection::open(&db).expect("reopen db");
-        let updated: String = connection
-            .query_row(
-                "SELECT item_json FROM thread_items WHERE item_id = 'item-1'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("read updated item");
-        assert_eq!(
-            updated,
-            r#"{"content":[],"id":"r1","summary":[],"type":"reasoning"}"#
-        );
-        let untouched: String = connection
-            .query_row(
-                "SELECT item_json FROM thread_items WHERE item_id = 'item-3'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("read untouched item");
-        assert!(untouched.contains("agentMessage"));
-        drop(connection);
-
-        let second = sanitize_official_incompatible_reasoning_history(&dir).expect("sanitize again");
-        assert_eq!(second.updated_item_count, 0);
-        assert!(!second.changed_anything());
-
-        let backups = backup_files(&dir);
-        assert_eq!(backups.len(), previous.len() + 1);
-        for name in previous {
-            assert_eq!(fs::read_to_string(backup_root.join(name)).unwrap(), name);
-        }
-        let fresh = backups.iter()
-            .find(|path| !previous.contains(&path.file_name().unwrap().to_str().unwrap()))
             .unwrap();
-        let payload: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(fresh).expect("read backup"))
-                .expect("parse backup");
-        write_rollout_signature_backup(&dir, &[]).unwrap();
-        assert_eq!(backup_files(&dir).len(), previous.len() + 2);
-        for name in previous {
-            assert_eq!(fs::read_to_string(backup_root.join(name)).unwrap(), name);
-        }
-        assert!(fresh.is_file());
-        assert_eq!(
-            payload["databases"][0]["rows"][0]["item_json"].as_str(),
-            Some(r#"{"type":"reasoning","id":"r1","summary":[],"content":["thinking text"]}"#),
-            "备份应保留被改动行的原始内容以便回滚"
-        );
-    }
-
-    #[test]
-    fn sanitizes_rows_spanning_multiple_batches() {
-        let dir = make_temp_dir("codex-history-sanitize-batches");
-        let db = create_history_db(&dir);
-        let connection = Connection::open(&db).expect("open db");
-        let total = HISTORY_SANITIZE_BATCH_ROWS + 25;
-        for index in 0..total {
-            let item_json = format!(
-                r#"{{"type":"reasoning","id":"r{index}","summary":[],"content":["thinking {index}"]}}"#
-            );
-            insert_item(
-                &connection,
-                "thread-1",
-                &format!("item-{index}"),
-                &item_json,
-            );
-        }
-        drop(connection);
-
-        let summary = sanitize_official_incompatible_reasoning_history(&dir).expect("sanitize");
-        assert_eq!(summary.updated_item_count, total, "跨批次分页不应漏行");
-        assert_eq!(summary.changed_thread_count, 1);
-
-        let connection = Connection::open(&db).expect("reopen db");
-        let lingering: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM thread_items WHERE item_json LIKE '%thinking %'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("count lingering reasoning content");
-        assert_eq!(lingering, 0);
-        let sanitized: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM thread_items WHERE item_json LIKE '%\"content\":[]%'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("count sanitized rows");
-        assert_eq!(sanitized, total as i64);
-        drop(connection);
-
-        let backups = backup_files(&dir);
-        assert_eq!(backups.len(), 1);
-        let payload: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&backups[0]).expect("read backup"))
-                .expect("parse backup");
-        let rows = payload["databases"][0]["rows"]
-            .as_array()
-            .expect("backup rows");
-        assert_eq!(rows.len(), total, "备份应完整记录所有被改动行");
-    }
-
-    #[test]
-    fn ignores_directories_without_history_databases() {
-        let dir = make_temp_dir("codex-history-sanitize-empty");
-        let summary = sanitize_official_incompatible_reasoning_history(&dir).expect("sanitize");
-        assert_eq!(summary.database_count, 0);
-        assert_eq!(summary.updated_item_count, 0);
-        assert!(backup_files(&dir).is_empty(), "无改动时不应生成备份");
-    }
-
-    #[test]
-    fn sanitizes_reasoning_rows_with_empty_item_type() {
-        let dir = make_temp_dir("codex-history-sanitize-empty-type");
-        let db = create_history_db(&dir);
-        let connection = Connection::open(&db).expect("open db");
-        insert_typed_item(
-            &connection,
-            "thread-1",
-            "item-1",
-            r#"{"type":"reasoning","id":"r1","summary":[],"content":["thinking text"]}"#,
-            "",
-        );
-        insert_item(
-            &connection,
-            "thread-1",
-            "item-2",
-            r#"{"type":"agentMessage","id":"m1","text":"keep me"}"#,
-        );
-        drop(connection);
-
-        let summary = sanitize_official_incompatible_reasoning_history(&dir).expect("sanitize");
-        assert_eq!(
-            summary.updated_item_count, 1,
-            "item_type 为空时仍应按 JSON 命中"
-        );
-    }
-
-    #[test]
-    fn one_time_migration_runs_once_per_profile_dir() {
-        let dir = make_temp_dir("codex-history-migration");
-        let state_path = dir.join("state").join(ONE_TIME_MIGRATION_STATE_FILE);
-        let default_dir = dir.join("default");
-        fs::create_dir_all(&default_dir).expect("create default dir");
-        let db = create_history_db(&default_dir);
-        let connection = Connection::open(&db).expect("open db");
-        insert_item(
-            &connection,
-            "thread-1",
-            "item-1",
-            r#"{"type":"reasoning","id":"r1","summary":[],"content":["thinking text"]}"#,
-        );
-        drop(connection);
-
-        let first = run_one_time_sanitize_with(&state_path, vec![default_dir.clone()])
-            .expect("first migration");
-        assert_eq!(first.history.updated_item_count, 1);
-
-        // 再次执行时该目录已记录，不再扫描历史库。
-        let second = run_one_time_sanitize_with(&state_path, vec![default_dir.clone()])
-            .expect("second migration");
-        assert_eq!(second.history.database_count, 0);
-        assert_eq!(second.history.updated_item_count, 0);
-
-        // 新增目录（例如后来导入的实例）会补做一次。
-        let instance_dir = dir.join("instance");
-        fs::create_dir_all(&instance_dir).expect("create instance dir");
-        create_history_db(&instance_dir);
-        let connection =
-            Connection::open(instance_dir.join("thread_history_1.sqlite")).expect("open db");
-        insert_item(
-            &connection,
-            "thread-2",
-            "item-2",
-            r#"{"type":"reasoning","id":"r2","summary":[],"content":["other thinking"]}"#,
-        );
-        drop(connection);
-        let third = run_one_time_sanitize_with(&state_path, vec![default_dir, instance_dir])
-            .expect("third migration");
-        assert_eq!(third.history.updated_item_count, 1);
-    }
-
-    #[test]
-    fn one_time_migration_state_resets_when_migration_id_changes() {
-        let dir = make_temp_dir("codex-history-migration-reset");
-        let state_path = dir.join(ONE_TIME_MIGRATION_STATE_FILE);
-        let profile_dir = dir.join("default");
-        fs::create_dir_all(&profile_dir).expect("create profile dir");
-        create_history_db(&profile_dir);
-        let connection =
-            Connection::open(profile_dir.join("thread_history_1.sqlite")).expect("open db");
-        insert_item(
-            &connection,
-            "thread-1",
-            "item-1",
-            r#"{"type":"reasoning","id":"r1","summary":[],"content":["thinking text"]}"#,
-        );
-        drop(connection);
-
-        run_one_time_sanitize_with(&state_path, vec![profile_dir.clone()])
-            .expect("first migration");
-        let mut state = load_one_time_sanitize_state(&state_path);
-        state.migration = "legacy".to_string();
-        save_one_time_sanitize_state(&state_path, &state).expect("save legacy state");
-
-        let rerun = run_one_time_sanitize_with(&state_path, vec![profile_dir])
-            .expect("migration after id change");
-        assert_eq!(rerun.history.database_count, 1);
-        assert_eq!(
-            rerun.history.updated_item_count, 0,
-            "历史已清洗，重复执行应幂等"
-        );
-    }
-
-    #[test]
-    fn one_time_migration_preserves_idle_and_active_rollout_bytes() {
-        let dir = make_temp_dir("codex-rollout-migration");
-        let state_path = dir.join(ONE_TIME_MIGRATION_STATE_FILE);
-        let profile_dir = dir.join("default");
-        let session_dir = profile_dir
-            .join("sessions")
-            .join("2026")
-            .join("09")
-            .join("14");
-        fs::create_dir_all(&session_dir).expect("create session dir");
-        let idle_rollout = session_dir.join("rollout-idle.jsonl");
-        fs::write(
-            &idle_rollout,
-            "{\"ordinal\":11,\"payload\":{\"type\":\"reasoning\",\"id\":\"r1\",\"encrypted_content\":\"bf0ff0e2-ffac-4bf0-a39a-80b340896e1c-0\"}}\n",
-        )
-        .expect("write rollout");
-        let active_rollout = session_dir.join("rollout-active.jsonl");
-        fs::write(
-            &active_rollout,
-            "{\"ordinal\":11,\"payload\":{\"type\":\"reasoning\",\"id\":\"r2\",\"encrypted_content\":\"73cbd22c-9f79-439f-b5a3-001d40bb4a80-0\"}}\n",
-        )
-        .expect("write rollout");
-        let idle_modified_at = std::time::SystemTime::now() - Duration::from_secs(3600);
-        crate::modules::codex_session_file_time::restore_modified_time(
-            &idle_rollout,
-            Some(idle_modified_at),
-        )
-        .expect("backdate idle rollout");
-
-        let outcome =
-            run_one_time_sanitize_with(&state_path, vec![profile_dir.clone()]).expect("migration");
-
-        assert_eq!(outcome.rollout.files_changed, 0);
-        assert_eq!(outcome.rollout.removed_signatures, 0);
-        assert_eq!(outcome.rollout.pending_files.len(), 1);
-        let cleaned = fs::read_to_string(&idle_rollout).expect("read cleaned rollout");
-        assert!(cleaned.contains("encrypted_content"));
-        let deferred = fs::read_to_string(&active_rollout).expect("read active rollout");
-        assert!(
-            deferred.contains("encrypted_content"),
-            "活跃会话日志应留到下次启动"
-        );
-
-        // 状态里记录待处理文件，且已清洗目录不会重复全量扫描。
-        let state = load_one_time_sanitize_state(&state_path);
-        let rollout_state = state
-            .rollout_dirs
-            .get(&profile_dir.to_string_lossy().to_string())
-            .expect("rollout state");
-        assert_eq!(rollout_state.pending_files.len(), 1);
-        let second = run_one_time_sanitize_with(&state_path, vec![profile_dir]).expect("second");
-        assert_eq!(second.rollout.files_scanned, 1, "只重试待处理文件");
-    }
-
-    #[test]
-    fn sanitizes_items_inside_sqlite_subdirectory() {
-        let dir = make_temp_dir("codex-history-sanitize-subdir");
-        let sqlite_dir = dir.join(SQLITE_DIR_NAME);
-        fs::create_dir_all(&sqlite_dir).expect("create sqlite dir");
-        let db = sqlite_dir.join("thread_history_2.sqlite");
-        let connection = Connection::open(&db).expect("open db");
         connection
-            .execute_batch(
-                "CREATE TABLE thread_items (
-                    thread_id TEXT NOT NULL,
-                    turn_id TEXT NOT NULL,
-                    item_id TEXT NOT NULL,
-                    rollout_ordinal INTEGER NOT NULL,
-                    created_at_ms INTEGER NOT NULL,
-                    item_json TEXT NOT NULL,
-                    item_type TEXT NOT NULL DEFAULT '',
-                    updated_at_ordinal INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (thread_id, turn_id, item_id)
-                );",
-            )
-            .expect("create table");
-        insert_item(
-            &connection,
-            "thread-9",
-            "item-9",
-            r#"{"type":"reasoning","id":"r9","summary":[],"content":[{"type":"reasoning_text","text":"x"}]}"#,
-        );
-        drop(connection);
+    }
 
-        let summary = sanitize_official_incompatible_reasoning_history(&dir).expect("sanitize");
-        assert_eq!(summary.updated_item_count, 1);
-        let connection = Connection::open(&db).expect("reopen");
-        let updated: String = connection
-            .query_row(
-                "SELECT item_json FROM thread_items WHERE item_id = 'item-9'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("read item");
-        assert!(updated.contains(r#""content":[]"#));
-        assert!(updated.contains(r#""summary_text""#));
+    fn history_content(connection: &Connection) -> Value {
+        let item: String = connection
+            .query_row("SELECT item_json FROM thread_items", [], |row| row.get(0))
+            .unwrap();
+        serde_json::from_str::<Value>(&item).unwrap()["content"].clone()
     }
 
     #[test]
-    fn strips_invalid_third_party_encrypted_content_while_keeping_valid_gpt_fernet_and_compaction() {
-        use base64::Engine;
+    fn legacy_rollout_state_does_not_repeat_or_delay_sqlite_migration() {
+        let temp = tempfile::tempdir().unwrap();
+        let completed = temp.path().join("completed");
+        let upcoming = temp.path().join("upcoming");
+        let completed_db = history_fixture(&completed);
+        let upcoming_db = history_fixture(&upcoming);
+        let initial_content = history_content(&completed_db);
+        let sessions = completed.join("sessions");
+        fs::create_dir(&sessions).unwrap();
+        let rollout = sessions.join("rollout-fixture.jsonl");
+        let rollout_bytes = b"{\"encrypted_content\":\"fixture\"}\n";
+        fs::write(&rollout, rollout_bytes).unwrap();
 
-        let mut fernet = vec![0x42u8; 73];
-        fernet[0] = 0x80;
-        fernet[1..9].fill(0);
-        let valid_gpt = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(fernet);
+        let key = completed.to_string_lossy().into_owned();
+        let state_path = temp.path().join(ONE_TIME_MIGRATION_STATE_FILE);
+        let legacy = json!({
+            "migration": "third_party_reasoning_content_v2",
+            "sanitized_dirs": {(key.clone()): {
+                "database_count": 1, "updated_item_count": 7, "changed_thread_count": 2
+            }},
+            "rollout_dirs": {(key.clone()): {"pending_files": [rollout]}}
+        })
+        .to_string();
+        fs::write(&state_path, &legacy).unwrap();
 
-        let dir = make_temp_dir("codex-history-sanitize-signatures");
-        let db = create_history_db(&dir);
-        let connection = Connection::open(&db).expect("open db");
-        insert_item(
-            &connection,
-            "thread-1",
-            "deepseek-placeholder",
-            r#"{"type":"reasoning","id":"rs_1","summary":[],"content":[],"encrypted_content":"bf0ff0e2-ffac-4bf0-a39a-80b340896e1c-0"}"#,
-        );
-        insert_item(
-            &connection,
-            "thread-1",
-            "claude-sig",
-            r#"{"type":"reasoning","id":"rs_2","summary":[],"content":[],"encrypted_content":"claude-redacted-thinking:opaque"}"#,
-        );
-        insert_item(
-            &connection,
-            "thread-1",
-            "valid-gpt",
-            &format!(
-                r#"{{"type":"reasoning","id":"rs_3","summary":[],"content":[],"encrypted_content":"{valid_gpt}"}}"#
-            ),
-        );
-        insert_typed_item(
-            &connection,
-            "thread-1",
-            "compaction-item",
-            r#"{"type":"compaction","id":"cmp_1","encrypted_content":"opaque-compaction"}"#,
-            "compaction",
-        );
-        drop(connection);
+        let already_done =
+            run_one_time_sanitize_with(&state_path, vec![completed.clone()]).unwrap();
+        assert_eq!(already_done, CodexSessionHistorySanitizeSummary::default());
+        assert_eq!(fs::read_to_string(&state_path).unwrap(), legacy);
 
-        let summary = sanitize_official_incompatible_reasoning_history(&dir).expect("sanitize");
-        assert_eq!(summary.updated_item_count, 2);
+        let summary =
+            run_one_time_sanitize_with(&state_path, vec![completed, upcoming.clone()]).unwrap();
+        assert_eq!(summary.updated_item_count, 1);
+        assert_eq!(history_content(&completed_db), initial_content);
+        assert_eq!(history_content(&upcoming_db), json!([]));
+        assert_eq!(fs::read(&rollout).unwrap(), rollout_bytes);
 
-        let connection = Connection::open(&db).expect("reopen");
-        for id in ["deepseek-placeholder", "claude-sig"] {
-            let item: Value = serde_json::from_str(
-                &connection
-                    .query_row(
-                        "SELECT item_json FROM thread_items WHERE item_id = ?1",
-                        [id],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .unwrap(),
-            )
-            .unwrap();
-            assert!(item.get("encrypted_content").is_none(), "{id} should strip foreign signature");
-        }
-        let gpt_item: Value = serde_json::from_str(
-            &connection
-                .query_row(
-                    "SELECT item_json FROM thread_items WHERE item_id = 'valid-gpt'",
-                    [],
-                    |row| row.get::<_, String>(0),
-                )
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(gpt_item["encrypted_content"], valid_gpt);
-        let compaction_item: Value = serde_json::from_str(
-            &connection
-                .query_row(
-                    "SELECT item_json FROM thread_items WHERE item_id = 'compaction-item'",
-                    [],
-                    |row| row.get::<_, String>(0),
-                )
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(compaction_item["encrypted_content"], "opaque-compaction");
+        let saved = load_one_time_sanitize_state(&state_path);
+        assert_eq!(saved.migration, "third_party_reasoning_content_v2");
+        assert_eq!(saved.sanitized_dirs[&key].updated_item_count, 7);
+        assert_eq!(
+            saved.sanitized_dirs[upcoming.to_string_lossy().as_ref()],
+            summary
+        );
     }
 }

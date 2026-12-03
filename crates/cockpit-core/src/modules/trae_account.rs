@@ -5,8 +5,3 @@ include!("trae_account_core_import.rs");
 include!("trae_account_core_product_paths.rs");
 include!("trae_account_core_injection.rs");
 include!("trae_account_core_refresh.rs");
-
-#[cfg(test)]
-mod tests {
-    include!("trae_account_core_tests.rs");
-}

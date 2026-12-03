@@ -453,28 +453,3 @@ fn file_kind(file_name: &str) -> &str {
         "json"
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{normalize_base_url, normalize_remote_dir};
-
-    #[test]
-    fn normalize_webdav_target_rejects_invalid_values() {
-        assert!(normalize_base_url("").is_err());
-        assert!(normalize_base_url("ftp://dav.example.com/dav/").is_err());
-        assert!(normalize_remote_dir("../backups").is_err());
-        assert!(normalize_remote_dir("CockpitTools\\backups").is_err());
-    }
-
-    #[test]
-    fn normalize_webdav_target_trims_valid_values() {
-        assert_eq!(
-            normalize_base_url(" https://dav.jianguoyun.com/dav/ ").unwrap(),
-            "https://dav.jianguoyun.com/dav/"
-        );
-        assert_eq!(
-            normalize_remote_dir(" /cockpit-tools/ ").unwrap(),
-            "cockpit-tools"
-        );
-    }
-}

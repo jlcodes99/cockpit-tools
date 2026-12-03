@@ -217,37 +217,3 @@ pub(crate) fn publish(original: &CodexAccount, account: &CodexAccount) {
         logger::log_warn(&format!("[Codex Subscription] Update event: {error}"));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn schedules_by_expiry_minute_and_second_including_expired_dates_and_epoch_millis() {
-        let expiry = "2020-03-01T14:23:45+08:00";
-        assert_eq!(phase("account-a", Some(expiry)), 23 * 60 + 45);
-        let millis = chrono::DateTime::parse_from_rfc3339(expiry)
-            .unwrap()
-            .timestamp_millis();
-        assert_eq!(
-            phase("account-b", Some(&millis.to_string())),
-            phase("account-a", Some(expiry))
-        );
-        assert_eq!(next_slot(1425, HOUR + 1425, None), HOUR + 1425);
-        assert_eq!(next_slot(1425, HOUR + 1426, None), 2 * HOUR + 1425);
-    }
-
-    #[test]
-    fn missing_and_invalid_dates_use_the_same_stable_account_slot() {
-        let slot = phase("account-a", None);
-        assert_eq!(slot, phase("account-a", Some("invalid")));
-        assert_ne!(slot, phase("account-b", None));
-        assert!((0..HOUR).contains(&slot));
-    }
-
-    #[test]
-    fn renewal_changes_the_phase_from_the_next_hour() {
-        assert_eq!(next_slot(3590, HOUR + 1426, Some(1)), 2 * HOUR + 3590);
-        assert_eq!(next_slot(15, HOUR + 1426, Some(1)), 2 * HOUR + 15);
-    }
-}

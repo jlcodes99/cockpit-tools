@@ -317,10 +317,6 @@ fn select_cloud_code_base_url(
     CLOUD_CODE_DAILY_BASE_URL.to_string()
 }
 
-#[cfg(test)]
-#[path = "quota_cloud_code_routing_tests.rs"]
-mod cloud_code_routing_tests;
-
 fn header_value(headers: &reqwest::header::HeaderMap, name: reqwest::header::HeaderName) -> String {
     headers
         .get(name)

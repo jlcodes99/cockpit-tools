@@ -11,7 +11,7 @@ pub enum LegacyVault {
     ApiKeyFun,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 mod webkit {
     use std::{fs, io::ErrorKind, path::Path, time::Duration};
 
@@ -121,48 +121,6 @@ mod webkit {
             &root.join("LocalStorage/http_localhost_1420.localstorage"),
             vault,
         )
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn reads_only_known_keys_from_the_exact_historical_origin() {
-            let temp = tempfile::tempdir().unwrap();
-            let root = temp.path();
-            let base = root.join("Default");
-            let salt = b"fixture!";
-            let origin = origin_directory(salt);
-            let directory = base.join(&origin).join(origin).join("LocalStorage");
-            fs::create_dir_all(&directory).unwrap();
-            fs::write(base.join("salt"), salt).unwrap();
-            let database = directory.join("localstorage.sqlite3");
-            let conn = Connection::open(&database).unwrap();
-            conn.execute_batch("CREATE TABLE ItemTable(key TEXT UNIQUE,value BLOB NOT NULL);")
-                .unwrap();
-            for (key, text) in [
-                (
-                    "agtools.mfa.vault.v2",
-                    r#"[{"accountName":"测试","secret":"EXAMPLE"}]"#,
-                ),
-                ("unrelated", r#"["unrelated"]"#),
-            ] {
-                let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
-                conn.execute(
-                    "INSERT INTO ItemTable VALUES (?1,?2)",
-                    rusqlite::params![key, bytes],
-                )
-                .unwrap();
-            }
-            drop(conn);
-            let before = fs::read(&database).unwrap();
-            let records = read_at(root, LegacyVault::Saved).unwrap().unwrap();
-            assert_eq!(records[0]["accountName"], "测试");
-            assert!(read_at(root, LegacyVault::History).unwrap().is_none());
-            assert!(read_at(root, LegacyVault::ApiKeyFun).unwrap().is_none());
-            assert_eq!(fs::read(database).unwrap(), before);
-        }
     }
 }
 

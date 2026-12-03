@@ -108,7 +108,7 @@ export function CodexProxyAccountDialog({ accountId, initialTab, initialMode, on
               className={`btn codex-proxy-account-mode-option${mode === value ? ' active' : ''}`} disabled={measuring} onClick={() => chooseMode(value)}>
               <span className="codex-proxy-account-mode-dot">{mode === value && <Check size={12} />}</span>
               <span><strong>{t(value === 'client' ? 'codex.proxy.modeClient' : value === 'disabled' ? 'codex.proxy.modeDisabled' : value === 'follow' ? 'codex.proxy.managerAccounts.following' : 'codex.proxy.modeIndependent')}</strong>
-                <small>{t(value === 'client' ? 'codex.proxy.clientHint' : value === 'disabled' ? 'codex.proxy.disabledHint' : value === 'follow' ? 'codex.proxy.managerAccounts.followHint' : 'codex.proxy.managerAccounts.independentHint')}</small></span>
+                <small>{t(value === 'client' ? 'codex.proxy.clientHint' : value === 'disabled' ? 'codex.proxy.disabledHint' : value === 'follow' ? activeUnified ? 'codex.proxy.managerAccounts.followHint' : 'proxyManagement.inheritsPlatformHint' : 'codex.proxy.managerAccounts.independentHint')}</small></span>
             </button>)}
           </div>
           {mode === 'client' ? <CodexProxyEnvEditor key={"env:" + accountId} accountId={accountId} disabled={measuring || !targetReady}
@@ -122,7 +122,7 @@ export function CodexProxyAccountDialog({ accountId, initialTab, initialMode, on
                 : availableSources.length === 0 ? <div className="codex-proxy-account-guide"><Server size={24} /><p>{t('codex.proxy.unified.emptyCatalog')}</p>
                   <button type="button" className="btn btn-primary" onClick={() => { onClose(); if (onResources) onResources(); else goSection('resources'); }}>{t('codex.proxy.manager.proxies')}</button></div>
                   : <><label className="codex-proxy-field"><span>{t('codex.proxy.catalog.sources')}</span>
-                    <SingleSelectDropdown value={editor.sourceId} disabled={measuring} ariaLabel={t('codex.proxy.catalog.sources')}
+                    <SingleSelectDropdown variant="compact" value={editor.sourceId} disabled={measuring} ariaLabel={t('codex.proxy.catalog.sources')}
                       options={availableSources.map((entry) => ({ value: entry.id, label: entry.name }))} onChange={chooseSource} /></label>
                     {editor.source && <CodexProxyPicker source={editor.source} itemId={editor.itemId} selectedGroupId={editor.groupId}
                       selections={editor.selections} busy={Boolean(editor.busy)} latency={latency} onCatalogChange={acceptCatalog} onPendingChange={setCatalogPending} runtimeStatus={runtime.status}

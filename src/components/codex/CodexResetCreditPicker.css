@@ -1,0 +1,92 @@
+.codex-reset-credit-picker {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: start;
+}
+
+.codex-reset-credit-picker legend {
+  max-width: 100%;
+  margin-block-end: 8px;
+  padding: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.codex-reset-credit-picker-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.codex-reset-credit-picker-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  cursor: pointer;
+}
+
+.codex-reset-credit-picker:not(:disabled) .codex-reset-credit-picker-option:hover,
+.codex-reset-credit-picker-option:has(input:checked) {
+  border-color: var(--primary);
+}
+
+.codex-reset-credit-picker:disabled .codex-reset-credit-picker-option {
+  cursor: default;
+}
+
+.codex-reset-credit-picker-option input {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--text-secondary);
+  border-radius: 50%;
+  background: var(--bg-surface);
+  cursor: inherit;
+}
+
+.codex-reset-credit-picker-option input:checked {
+  border: 4px solid var(--primary);
+}
+
+.codex-reset-credit-picker-option input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.codex-reset-credit-picker-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.codex-reset-credit-picker-info > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-reset-credit-picker-info strong {
+  color: var(--text-primary);
+}
+
+.codex-reset-credit-picker-target {
+  flex: 0 0 100%;
+  text-align: start;
+}

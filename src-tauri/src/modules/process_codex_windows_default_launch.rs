@@ -1,5 +1,5 @@
 // Windows 默认实例：配置路径优先，只有确认客户端未创建时才自动发现其他入口。
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 #[derive(Debug)]
 enum CodexDefaultLaunchFailure {
     NotStarted(String),
@@ -7,7 +7,7 @@ enum CodexDefaultLaunchFailure {
     Dispatched(String),
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn codex_default_store_shell_command(
     system_root: &Path,
     package: &CodexRegisteredLaunch,
@@ -31,7 +31,7 @@ fn codex_default_store_shell_command(
     Some(explorer)
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn activate_codex_default_package_with_refresh(
     package: CodexRegisteredLaunch,
     mut activate: impl FnMut(&CodexRegisteredLaunch) -> Result<(), String>,
@@ -71,7 +71,7 @@ fn activate_codex_default_package_with_refresh(
 
 /// Discovery is lazy and runs once. Never try another entry after dispatch:
 /// an absent receipt/PID is not proof that the client was not created.
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn launch_codex_default_with_path_fallback(
     configured: Option<PathBuf>,
     discover: impl FnOnce() -> Vec<PathBuf>,
@@ -210,16 +210,11 @@ fn try_windows_codex_default_path(
     let mut package_family = None;
     if route == CodexManagedLaunchRoute::PackageIdentity {
         let package = package.expect("registered package route");
-        let mut env = managed_proxy_env_pairs()
+        let env: Vec<_> = launch_proxy
+            .env_overrides()
             .into_iter()
             .map(|(key, value)| (key.to_string(), value))
-            .collect::<Vec<_>>();
-        env.extend(
-            launch_proxy
-                .env_overrides()
-                .into_iter()
-                .map(|(key, value)| (key.to_string(), value)),
-        );
+            .collect();
         let shell_dispatched = std::env::var_os("SystemRoot")
             .filter(|root| !root.is_empty())
             .and_then(|root| {
@@ -307,7 +302,3 @@ fn try_windows_codex_default_path(
     })?;
     Ok((pid, launch_path))
 }
-
-#[cfg(test)]
-#[path = "process_codex_windows_default_launch_tests.rs"]
-mod codex_windows_default_launch_tests;

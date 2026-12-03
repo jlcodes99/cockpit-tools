@@ -213,7 +213,24 @@
     "providerEmpty": "Žádní odpovídající poskytovatelé",
     "providerClear": "Zrušit výběr"
   },
+  "proxyManagement": {
+    "subtitle": "Spravujte sdílené proxy servery, výchozí trasu a vazby účtů.",
+    "defaultProxy": "Výchozí proxy",
+    "platformRules": "Pravidla platforem",
+    "scope": "Rozsah",
+    "all": "Celá aplikace",
+    "selected": "Vybrané platformy",
+    "scopeHint": "Platí pro podporované požadavky a klienty spuštěné z Cockpit pro vybrané platformy.",
+    "defaultHint": "Určuje výchozí trasu požadavků a spravovaných klientů. Nastavení účtu má přednost.",
+    "inheritsDefault": "Používá výchozí proxy",
+    "platformProxy": "Proxy platformy",
+    "platformProxyHint": "Používá se pro požadavky platformy v Cockpitu a při spuštění jejího klienta. Proxy účtu má přednost.",
+    "inheritsPlatform": "Podle proxy platformy",
+    "inheritsPlatformHint": "Použije se proxy platformy, pokud je zapnutá, jinak výchozí nastavení proxy."
+  },
   "common": {
+    "moreActions": "Další akce",
+    "activeFilters": "Filtry · {{count}}",
     "commonSettings": "Běžná nastavení",
     "automation": {
       "invalidPlatform": "Neznámá platforma účtu. Podporovaná ID zobrazíte příkazem cockpit-cli account platforms.",
@@ -507,6 +524,14 @@
       "authorizationCancelled": "Autorizace Windows byla zrušena. Operace nepokračovala."
     },
     "shared": {
+      "accountSync": {
+        "title": "Synchronizovat do {{destination}}",
+        "dialogTitle": "Synchronizace účtů",
+        "source": "Zdroj",
+        "destination": "Cíl",
+        "confirmMessage": "Synchronizují se všechny účty ze zdroje. Odpovídající účty v cíli se aktualizují.",
+        "confirm": "Potvrdit synchronizaci"
+      },
       "quotaCategories": {
         "other": "Ostatní",
         "extra": "Přídavný balíček",
@@ -638,6 +663,8 @@
         "title": "Žádné vyhovující účty"
       },
       "oauth": {
+        "reauthorizationRequired": "Je nutná nová autorizace",
+        "reauthorizationAccountMismatch": "Znovu autorizujte původní účet.",
         "failed": "Autorizace selhala",
         "deviceAuth": "Ověření zařízení",
         "deviceCode": "Kód zařízení",
@@ -840,7 +867,79 @@
       "removed": "Odstraněný místní účet"
     }
   },
+  "geminiDesktop": {
+    "title": "Gemini pro počítač",
+    "accountsLoadFailed": "Účty Gemini se nepodařilo načíst",
+    "detected": "Gemini nalezeno",
+    "launchUnavailable": "Aplikaci Gemini nelze na tomto zařízení spustit",
+    "launchFailed": "Aplikaci Gemini se nepodařilo otevřít.",
+    "nativeAccountManagementUnavailable": "Přepínání účtů v aplikaci není na tomto zařízení dostupné.",
+    "openAccountPicker": "Vybrat účet v Gemini",
+    "accountPickerHelp": "Otevře výběr účtu v Gemini pro přihlášení nebo přepnutí.",
+    "launchOnSwitch": "Otevřít Gemini po přepnutí účtu",
+    "manageAccounts": "Spravovat účty Gemini",
+    "noCurrentAccount": "Žádný aktivní účet Gemini",
+    "switchAndLaunch": "Přepnout účet a otevřít Gemini",
+    "switchSucceeded": "Účet Gemini byl přepnut",
+    "switchFailed": "Účet Gemini se nepodařilo přepnout",
+    "switchLaunchFailed": "Účet byl přepnut, ale Gemini se nepodařilo otevřít",
+    "sessionRejected": "Účet byl uložen. Gemini se nepodařilo vytvořit relaci.",
+    "sessionUnconfirmed": "Gemini se otevřel. Přihlášení zatím nebylo potvrzeno.",
+    "refreshSucceeded": "Využití aktualizováno u účtů: {{count}}",
+    "refreshFailed": "Využití Gemini se nepodařilo aktualizovat",
+    "deleteFailed": "Účty Gemini se nepodařilo odstranit",
+    "noteSaveFailed": "Poznámku se nepodařilo uložit",
+    "tagsSaveFailed": "Štítky se nepodařilo uložit",
+    "auxEmailLabel": "Záložní e-mail",
+    "noteReadFailed": "Poznámky se nepodařilo načíst.",
+    "fiveHour": "Aktuální využití (5 h)",
+    "weekly": "Týdenní limit",
+    "usedPercent": "Využito {{percent}} %",
+    "resetTime": "Obnovení limitu: {{time}}",
+    "remainingUnits": "Zbývá {{remaining}} z {{cap}}",
+    "aiCredits": "Kredity AI",
+    "remainingCredits": "Zbývající kredity: {{credits}}",
+    "creditsExpire": "Platí do: {{time}}",
+    "overageEnabled": "Po překročení limitu použít kredity AI: {{status}}",
+    "staleUsage": "Poslední dostupné údaje o využití",
+    "usageUnavailable": "Údaje o využití nejsou dostupné",
+    "usagePage": "Oficiální přehled využití",
+    "usageOpenFailed": "Přehled využití se nepodařilo otevřít",
+    "authorizationPending": "Čeká na autorizaci",
+    "authorizationRequired": "Je nutná nová autorizace",
+    "authorize": "Autorizovat",
+    "authSource": "Zdroj autorizace",
+    "authSources": {
+      "oauth": "Autorizace Gemini přes OAuth",
+      "local_client": "Místní klient Gemini",
+      "refresh_token": "Obnovovací token",
+      "antigravity_import": "Importováno z Antigravity"
+    },
+    "localAlias": "Místní alias účtu",
+    "oauthStartFailed": "Autorizaci Gemini se nepodařilo spustit",
+    "oauthCompleteFailed": "Autorizace Gemini nebyla dokončena. Spusťte ji znovu.",
+    "oauthOpenFailed": "Odkaz pro autorizaci se nepodařilo otevřít",
+    "oauthWaiting": "Čeká se na odpověď prohlížeče",
+    "oauthCallbackFailed": "Odpověď se nepodařilo odeslat. Zkontrolujte adresu URL nebo kód.",
+    "sessionCloud": "Hlavní chaty se synchronizují přes Gemini pro aktivní účet Google. Při přepnutí účtu se zachová místní adresář každého účtu přiřazený k jeho vlastnímu userAlias.",
+    "sessionCodeMode": "Vestavěný Code Mode (agy) a samostatná aplikace Antigravity sdílejí adresáře relací a MCP v ~/.gemini/antigravity*. Přepnutí účtu tyto adresáře zachová.",
+    "sessionSingleInstance": "Gemini nyní podporuje výchozí instanci. Konfiguraci, předvolby a přístup ke Klíčence sdílí nativní klient.",
+    "flowNoticeTitle": "Průvodce správou účtů Gemini (kliknutím rozbalíte/sbalíte)",
+    "flowNoticeDesc": "Podporuje místní autorizaci účtů Gemini a přímé přepínání účtů (včetně dotazů na využití na macOS) nahrazením souborů relace oficiálního klienta.",
+    "flowNoticePermission": "Místní čtení/zápis a šifrování: macOS čte/zapisuje account_config a údaje v Klíčence; Windows ukládá a atomicky přepíná profily %APPDATA%\\Gemini a po přihlášení dešifruje ověřovací Cookie pomocí DPAPI k rozpoznání účtu.",
+    "flowNoticeNetwork": "Rozsah sítě: OAuth, rozpoznání účtu a dotazy na využití se připojují výhradně k oficiálním koncovým bodům Google / Gemini bez odesílání dat třetím stranám.",
+    "sessionLoginRequired": "Přepnuto na izolovaný profil relace a otevřen Gemini. Jednou se přihlaste v okně; další přepnutí proběhnou automaticky.",
+    "windowsLoginDesc": "Kliknutím níže otevřete přihlášení v aplikaci Gemini. Po přihlášení účtem Google se místní relace automaticky uloží pro přepínání jedním kliknutím.",
+    "windowsLoginStart": "Přihlásit se v Gemini",
+    "windowsLoginWaiting": "Čekání na dokončení přihlášení v okně Gemini...",
+    "windowsLoginHint": "Relace se uloží automaticky po načtení hlavní obrazovky Gemini. Okno předčasně nezavírejte.",
+    "windowsLoginWindowClosed": "Okno Gemini bylo zavřeno před dokončením přihlášení. Zkuste to prosím znovu.",
+    "windowsSessionAuthRequired": "Pro tento účet zatím není uložena místní relace. Klikněte na Autorizovat a přihlaste se v Gemini.",
+    "oauthAccountMismatch": "Přihlášený účet neodpovídá cílovému účtu pro opětovnou autorizaci.",
+    "oauthIdentityExists": "Tento účet Google již existuje."
+  },
   "nav": {
+    "gemini": "Gemini",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Účty",
@@ -897,7 +996,7 @@
   "platformLayout": {
     "customIconStorageFailed": "Vlastní ikonu nelze uložit. Místní úložiště může být plné. Odstraňte nepoužívané ikony a zkuste to znovu.",
     "title": "Rozložení platforem",
-    "sidebarSelected": "Vybráno v postranním panelu {{count}}/{{max}}",
+    "sidebarSelected": "Postranní panel · {{count}}/{{max}}",
     "reset": "Obnovit výchozí",
     "tip": "Přetažením změňte pořadí. V postranním panelu lze zobrazit nejvýše tři platformy. Pokud je vybrána jen jedna, zobrazí se pouze jedna.",
     "sidebarToggle": "Zobrazit v postranním panelu",
@@ -912,7 +1011,8 @@
     "sortPlaced": "Přesunuto na pozici {{position}}.",
     "sortCancelled": "Řazení zrušeno.",
     "tipWithGroups": "Přetažením změníte pořadí. V postranním panelu může být nejvýše {{max}} položek. Podřízené položky skupin nemají přepínače postranního panelu ani přehledu a slouží jen pro zobrazení v nabídce a výběr výchozí platformy.",
-    "tipWithSidebarShortcuts": "Položky přetáhněte a změňte jejich pořadí. Postranní panel zobrazí až {{max}} položek včetně jednotlivých platforem ze skupin.",
+    "tipWithSidebarShortcuts": "Přetažením změníte pořadí a připnete nebo odeberete položky z postranního panelu. Je-li panel plný, přidaná položka nahradí poslední.",
+    "classicSidebarDrop": "Připněte přetažením sem",
     "addGroup": "Přidat skupinu",
     "editGroup": "Upravit skupinu",
     "deleteGroup": "Smazat skupinu",
@@ -2525,6 +2625,9 @@
     "refreshFailed": "Obnovení se nezdařilo"
   },
   "wakeup": {
+    "failureAlert": {
+      "title": "Úloha probuzení selhala"
+    },
     "title": "Úlohy probuzení",
     "subtitle": "Spravujte více automatických úloh probuzení s nezávislým ovládáním.",
     "verification": {
@@ -2839,9 +2942,12 @@
       "selectWorkingDir": "Vyberte pracovní složku Codex CLI"
     },
     "resetAutomation": {
+      "legacyPending": "Použití karty ve starší verzi nebylo potvrzeno a chybí její ID. Nejprve zkontrolujte oficiální historii.",
+      "confirmationTimeout": "Načítání karet vypršelo. Zkuste to znovu.",
       "nothingToReset": "Žádný interval kvóty nyní nevyžaduje obnovení.",
       "unknownOutcome": "Výsledek obnovení nelze potvrdit. Zkuste to znovu.",
       "noCredits": "Žádné karty",
+      "selectionUnavailable": "Nepodařilo se bezpečně vybrat kartu pro obnovení s nejbližším datem vypršení platnosti. Obnovte podrobnosti o kartách a zkuste to znovu; žádná jiná karta se automaticky nepoužije.",
       "minutes": "min",
       "hours": "hod.",
       "days": "dny",
@@ -2957,6 +3063,7 @@
       "maintenanceDeferred": "Část údržby není dokončena. Historie zůstala zachována; zkuste to později ve správě relací."
     },
     "launchErrors": {
+      "guardianBudgetRepairFailed": "Codex nemohl ověřit opravu rozpočtu Guardian. Zkontrolujte nastavení Guardian pro tuto instanci ({{path}}) a zkuste to znovu.",
       "sessionRestoreFailed": "Oprava relací selhala a obnova zálohy není dokončena. Spuštění bylo zastaveno; před dalším pokusem zkontrolujte protokoly a zálohy.",
       "bindingFailed": "Nelze potvrdit přiřazení účtu. Spuštění zastaveno. Zkuste účet přepnout znovu.",
       "processScanFailed": "Nelze zkontrolovat předchozí procesy na pozadí. Spuštění zastaveno. Zkuste to znovu.",
@@ -3791,6 +3898,13 @@
       "resetCredits": "Resety {{count}}",
       "resetCreditsTitle": "Zbývající resety pro 5hodinové okno: {{count}}",
       "resetCreditConfirm": "Potvrdit?",
+      "resetCreditChooseCard": "Vyberte kartu obnovení",
+      "resetCreditSelectedCard": "Vybraná karta",
+      "resetCreditConfirmUse": "Potvrdit použití",
+      "resetCreditNoExpiry": "Bez data vypršení",
+      "resetCreditRetryCard": "Výsledek předchozího použití není potvrzený. Zkuste to znovu se stejnou kartou.",
+      "resetCreditReselect": "Vybraná karta již není dostupná nebo se změnil její stav. Vyberte kartu a znovu ji potvrďte.",
+      "resetCreditReceiptMismatch": "Server nahlásil použití jiné karty. Zkontrolujte historii použití.",
       "resetCreditDialogTitle": "Resetovat využití?",
       "resetCreditDialogDesc": "Resetujte rychlostní limit a pokračujte bez přerušení. Dostupné resety: {{count}}.",
       "resetCreditDialogAction": "Resetovat využití",
@@ -6260,6 +6374,8 @@
         "nodes": "Uzly",
         "noResults": "Žádné odpovídající zdroje",
         "groupPolicyChoice": "Pravidla skupiny",
+        "advancedPolicies": "Pokročilá pravidla ({{count}})",
+        "advancedPoliciesHint": "Zachovává nastavení skupin pravidel z předplatného; obvykle je není třeba měnit. Rozbalení nezmění vybraný výstup.",
         "blockingMemberHint": "Tento člen blokuje požadavky bez přechodu na přímé připojení.",
         "chooseMember": "Vyberte člena skupiny",
         "chooseAccount": "Vyberte účet",
@@ -6502,6 +6618,9 @@
         "routeUnknown": "Nelze určit proxy trasu klienta. Codex nebyl spuštěn; ověřte proxy klienta a .env.",
         "changed": "Nastavení země se během ověřování změnilo. Opakujte kontrolu s aktuálním nastavením.",
         "storage": "Nastavení kontroly země nelze přečíst nebo uložit.",
+        "policyDamaged": "Nastavení kontroly země výstupu nelze načíst. Můžete je zálohovat a obnovit výchozí stav.",
+        "reset": "Zálohovat a obnovit",
+        "resetHint": "Původní soubor zůstane zachován. Kontrola se vypne u všech účtů a lze ji znovu zapnout pro každý účet zvlášť.",
         "invalid": "Vyberte platnou zemi nebo oblast.",
         "search": "Hledat zemi nebo kód",
         "actual": "Zjištěná země nebo oblast",
@@ -7291,8 +7410,13 @@
       "batchFailureEntry": "{{email}}: {{error}}​",
       "batchFailureMore": "Dalších {{count}} selhalo"
     },
-    "oauth": {
-      "desc": "Klikněte níže a dokončete autorizaci Devin v prohlížeči."
+    "devinAuth": {
+      "desc": "Otevřete autorizační stránku Devin a vložte kód zobrazený po přihlášení.",
+      "codeLabel": "Autorizační kód",
+      "openFailed": "Autorizační stránku Devin se nepodařilo otevřít. Zkuste to znovu.",
+      "codeRejected": "Devin kód odmítl. Vyžádejte si nový a zkuste to znovu.",
+      "requestFailed": "Ke službě Devin se nepodařilo připojit. Zkuste to znovu.",
+      "invalidResponse": "Devin vrátil neúplnou odpověď. Zkuste to znovu."
     },
     "token": {
       "desc": "Vložte access token Devin nebo exportovaná data JSON.",
@@ -7336,6 +7460,13 @@
     }
   },
   "kiro": {
+    "externalIdp": {
+      "label": "Externí IdP",
+      "description": "V oficiální aplikaci Kiro vyberte externí identitu. Přihlaste se pracovním e-mailem nebo přes adresu organizace a potom importujte místní relaci.",
+      "open": "Otevřít Kiro",
+      "import": "Importovat externí identitu",
+      "notFound": "Kiro nemá aktivní relaci s externí identitou. Nejprve se přihlaste v oficiální aplikaci."
+    },
     "account": {
       "signedInWithUnknown": "Neznámý poskytovatel přihlášení",
       "signedInWithProvider": "Přihlášení přes {{provider}}",
@@ -7411,6 +7542,7 @@
     "injectToVSCode": "Přepněte na Kiro"
   },
   "cursor": {
+    "deviceBoundLogin": "Toto přihlášení používá klíč zařízení. Přihlaste se v oficiální aplikaci Cursor a používejte relaci tam.",
     "subscription": "Předplatné",
     "injectToCursor": "Přepnout na Cursor",
     "quota": {
@@ -8024,6 +8156,7 @@
       "statusNormal": "Stav: normalni",
       "statusSynced": "Stav: sync",
       "statusSyncedPending": "Stav: sync, zbytek nejasný",
+      "creditsLeft": "Zbývající kredity: {{value}}",
       "fastAvailable": "Rychlé: {{times}}",
       "fastTimes": "{{count}}×",
       "fastUnlimited": "Neomezeně",
@@ -9189,6 +9322,15 @@
     }
   },
   "claude": {
+    "officialCliLogin": {
+      "tab": "Přihlášení ke Claude Code",
+      "description": "Oficiální CLI Claude Code otevře prohlížeč pro přihlášení. Poté zde ověřte stav přihlášení.",
+      "open": "Otevřít přihlášení Claude Code",
+      "check": "Ověřit přihlášení",
+      "signedIn": "Oficiální CLI je přihlášené.",
+      "signedOut": "Oficiální CLI je odhlášené.",
+      "statusUnavailable": "Stav přihlášení Claude Code se nepodařilo načíst."
+    },
     "import": {
       "localSuccess": "Importováno místních přihlášení Claude: {{count}}",
       "localClient": "Importovat aktuální Claude",
@@ -10184,15 +10326,97 @@
       "searchAccountsPlaceholder": "Hledat účty {{platform}}...",
       "goAddSourceAccount": "Přidat v {{platform}}",
       "emptyPoolDesc": "Nejprve přidejte účet na stránce {{platform}} a poté jej připojte do T3 Code."
+    },
+    "usageStats": {
+      "tab": "Spotřeba tokenů",
+      "title": "Spotřeba",
+      "instance": "Instance T3",
+      "provider": "Poskytovatel",
+      "allProviders": "Všichni poskytovatelé",
+      "sourceScope": "Rozsah zdrojů",
+      "scopeAll": "Všechny zdroje",
+      "scopeT3Only": "Pouze složka T3",
+      "rangeLabel": "Časové období",
+      "metricLabel": "Metrika",
+      "range": {
+        "24h": "24 h",
+        "7d": "7 dní",
+        "30d": "30 dní",
+        "90d": "90 dní"
+      },
+      "metric": {
+        "cost": "Náklady",
+        "tokens": "Tokeny"
+      },
+      "offlineCachedNotice": "T3 Code je offline; zobrazuje se poslední synchronizovaný snímek ({{time}}).",
+      "startT3": "Spustit T3 Code",
+      "malformedNotice": "Přeskočeno {{count}} poškozených nebo nekonzistentních záznamů spotřeby; součty mohou být neúplné.",
+      "accessRequestNotice": "Přístup ke spotřebě není v T3 Code povolen pro: {{providers}}. Stiskněte Cmd+U nebo otevřete nastavení T3 Code.",
+      "openT3ForAuth": "Otevřít T3 Code",
+      "loadingTitle": "Načítání statistik spotřeby z T3 Code…",
+      "emptyTitle": "Žádná data o spotřebě",
+      "emptyDesc": "Ověřte, že máte v T3 Code povolený přístup k údajům poskytovatelů, a poté obnovte.",
+      "notRunningTitle": "T3 Code neběží",
+      "notRunningDesc": "Spusťte T3 Code pro synchronizaci tokenů a odhadů API nákladů. Synchronizovaná data se ukládají pro offline zobrazení.",
+      "heroSub": "{{sessions}} relací · Odhad API",
+      "sessionsCount": "{{count}} relací",
+      "shareLine": "Podíl {{share}} · {{secondary}}",
+      "chart": {
+        "hourlyCost": "Hodinové náklady",
+        "hourlyTokens": "Hodinové tokeny",
+        "dailyCost": "Denní náklady",
+        "dailyTokens": "Denní tokeny",
+        "empty": "Ve zvoleném období nejsou žádné záznamy"
+      },
+      "totals": {
+        "title": "Celkem",
+        "processedTokens": "Zpracované tokeny",
+        "cachedInput": "Cachovaný vstup",
+        "uncachedInput": "Necachovaný vstup",
+        "output": "Výstup",
+        "cacheSavings": "Úspora z cache"
+      },
+      "share": {
+        "costByType": "Náklady podle typu",
+        "tokensByType": "Tokeny podle typu",
+        "costBySpeed": "Náklady podle rychlosti",
+        "input": "Vstup",
+        "cacheRead": "Čtení cache",
+        "cacheWrite": "Zápis cache",
+        "output": "Výstup",
+        "reasoning": "Uvažování",
+        "other": "Ostatní"
+      },
+      "speed": {
+        "standard": "Standardní",
+        "fast": "Rychlá",
+        "ultrafast": "Ultrarychlá",
+        "premium": "Příplatek {{amount}}"
+      },
+      "details": {
+        "title": "Rozpis",
+        "byModel": "Modely",
+        "byDay": "Dny",
+        "share": "Podíl"
+      }
     }
   },
   "antigravity": {
+    "quota": {
+      "cliRequired": "Pro aktualizaci kvóty nainstalujte nebo aktualizujte Antigravity CLI."
+    },
     "proxy": {
       "followHint": "Použije globální proxy z nastavení; při vypnutí se použije výchozí síť.",
       "independentHint": "Platí pouze pro tento účet a má přednost před globálním proxy.",
+      "quotaHint": "Po uložení použije další obnovení kvóty tento proxy server.",
       "invalidUrl": "Nepodporovaná adresa proxy. Podporovány jsou pouze protokoly http, https, socks5 a socks5h.",
       "restartHint": "Po prvním navázání, zrušení vazby nebo změně účtu restartujte Antigravity. Chyba proxy nikdy nepřejde na přímé připojení.",
       "hostHint": "Nechte Cockpit spuštěný. Po jeho restartu spusťte klienta znovu přes Cockpit, aby se obnovil vstup proxy."
     }
+  },
+  "usageEditorial": {
+    "tokensByType": "Tokeny podle typu",
+    "uncachedInput": "Necachovaný vstup",
+    "other": "Ostatní"
   }
 }

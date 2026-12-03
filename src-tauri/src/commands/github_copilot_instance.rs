@@ -244,7 +244,10 @@ pub async fn github_copilot_start_instance(
             &default_dir_str,
             default_settings.bind_account_id.as_deref(),
         )?;
-        let pid = modules::process::start_vscode_default_with_args(&extra_args)?;
+        let pid = modules::platform_account_proxy::launch(
+            "github-copilot", default_settings.bind_account_id.as_deref(),
+            || modules::process::start_vscode_default_with_args(&extra_args),
+        ).await?;
         modules::logger::log_info(&format!("GitHub Copilot 默认实例已启动: pid={}", pid));
         let _ = modules::github_copilot_instance::update_default_pid(Some(pid))?;
         let running = modules::process::is_pid_running(pid);
@@ -300,7 +303,10 @@ pub async fn github_copilot_start_instance(
         &instance.user_data_dir,
         instance.bind_account_id.as_deref(),
     )?;
-    let pid = modules::process::start_vscode_with_args(&instance.user_data_dir, &extra_args)?;
+    let pid = modules::platform_account_proxy::launch(
+        "github-copilot", instance.bind_account_id.as_deref(),
+        || modules::process::start_vscode_with_args(&instance.user_data_dir, &extra_args),
+    ).await?;
     modules::logger::log_info(&format!(
         "GitHub Copilot 实例已启动: instance_id={}, pid={}",
         instance.id, pid

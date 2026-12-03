@@ -535,7 +535,7 @@
   color: var(--text-primary);
 }
 
-.accounts-page .toolbar .btn {
+.accounts-page .toolbar:not(.account-overview-toolbar) .btn {
   min-height: 32px;
   padding: 0 10px;
   font-size: 12px;
@@ -547,7 +547,7 @@
   height: 14px;
 }
 
-.accounts-page .toolbar .btn.icon-only {
+.accounts-page .toolbar:not(.account-overview-toolbar) .btn.icon-only {
   width: 32px;
   padding: 0;
   justify-content: center;
@@ -567,6 +567,10 @@
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 20px;
   padding-bottom: 48px;
+}
+
+.accounts-page .antigravity-grid-view .accounts-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
 }
 
 .accounts-page .accounts-grid .account-card {
@@ -908,20 +912,26 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: start;
-  padding-top: 0;
-  border-top: 0;
-}
-
-.accounts-page .antigravity-card-footer {
-  justify-content: flex-end;
   padding-top: 6px;
   border-top: 1px solid var(--border-light);
 }
 
 .accounts-page .antigravity-card-footer > .card-actions {
+  justify-self: end;
   flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 4px;
   max-width: 100%;
+}
+
+.accounts-page .antigravity-card-footer > .card-actions > .card-action-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  padding: 0;
+  font: inherit;
 }
 
 .accounts-page .card-date {
@@ -1393,19 +1403,13 @@
   max-width: 100%;
 }
 
-@media (max-width: 768px) {
-  .account-selection-toolbar.has-middle .account-selection-toolbar-middle {
-    order: 3;
-    flex-basis: 100%;
-    max-width: 100%;
-  }
-}
-
 .account-group-tabs {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 4px;
   padding: 3px;
   background: color-mix(in srgb, var(--bg-tertiary, #f1f5f9) 80%, transparent);
@@ -1439,14 +1443,14 @@
 }
 
 .account-group-tab.active {
-  color: var(--primary, #2563eb);
-  background: var(--bg-card, #ffffff);
-  border-color: color-mix(in srgb, var(--primary, #2563eb) 25%, var(--border, #e2e8f0));
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--primary, #2563eb) 12%, transparent);
+  color: var(--primary);
+  background: var(--primary-light);
+  border-color: var(--primary);
   font-weight: 600;
 }
 
 .account-group-tab-name {
+  min-width: 0;
   max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1480,9 +1484,10 @@
   width: 26px;
   height: 26px;
   border-radius: 13px;
-  border: 1px dashed color-mix(in srgb, var(--border, #e2e8f0) 80%, transparent);
-  background: transparent;
-  color: var(--text-muted, #94a3b8);
+  appearance: none;
+  border: 1px dashed var(--border);
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
   cursor: pointer;
   transition: all 0.18s ease;
   flex-shrink: 0;

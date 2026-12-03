@@ -1,8 +1,8 @@
 /* Assignments occupy the entire workspace; optional editors mount separately. */
 .codex-proxy-accounts, .codex-proxy-rules { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .codex-proxy-accounts-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.codex-proxy-accounts-toolbar .codex-proxy-search { flex: 1 1 220px; max-width: 420px; }
-.codex-proxy-accounts-toolbar > .single-select-dropdown { width: 180px; }
+.codex-proxy-accounts-toolbar .codex-proxy-search { flex: 1 1 220px; min-width: min(12rem, 100%); max-width: 420px; }
+.codex-proxy-accounts-toolbar > .single-select-dropdown { flex: 0 1 180px; }
 .codex-proxy-accounts-count { margin-left: auto; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .codex-proxy-accounts-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--primary) 5%, var(--bg-card)); }
 .codex-proxy-accounts-selection strong { margin-right: auto; font-size: 12px; color: var(--primary); }
@@ -107,6 +107,19 @@
 .codex-proxy-account-follow-failures li { display: grid; gap: 5px; padding: 10px 0; font-size: 12px; overflow-wrap: anywhere; }
 .codex-proxy-account-follow-failures span { color: var(--danger); }
 .codex-proxy-follow-dialog .modal-body > p { margin-top: 0; font-size: 13px; line-height: 1.7; }
+
+/* Secondary policy controls span the picker grid without competing with the exit choice. */
+.codex-picker-advanced { grid-column: 1 / -1; min-width: 0; max-width: 100%; border-top: 1px solid var(--border); padding-top: 10px; color: var(--text-secondary); }
+.codex-picker-advanced > summary { box-sizing: border-box; width: fit-content; max-width: 100%; padding: 3px 2px; border-radius: 3px; color: var(--text-secondary); font-size: 12px; font-weight: 500; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.codex-picker-advanced > summary::marker { color: var(--text-muted); }
+.codex-picker-advanced > summary:hover { color: var(--text-primary); }
+.codex-picker-advanced > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.codex-picker-advanced > .codex-proxy-page-note { margin: 8px 0 10px; color: var(--text-secondary); line-height: 1.6; overflow-wrap: anywhere; }
+.codex-picker-advanced > .codex-picker-row + .codex-picker-row { margin-top: 10px; }
+@media (max-width: 560px) {
+  .codex-picker-advanced { padding-top: 8px; }
+  .codex-picker-advanced > summary { min-height: 32px; padding-top: 6px; padding-bottom: 6px; }
+}
 
 @media (max-width: 600px) {
   .codex-proxy-account-mode-options { grid-template-columns: minmax(0, 1fr); }

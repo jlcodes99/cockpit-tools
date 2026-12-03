@@ -1,3 +1,5 @@
+import { AccountOverviewToolbar } from './AccountOverviewToolbar';
+import { ResponsiveDisclosure } from './ResponsiveDisclosure';
 import { isLaunchPathApp, readInvalidWorkbuddyPath, readMissingLaunchPathApp } from '../utils/appLaunchPath';
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
 import { previewDurableUiSetting } from '../utils/durableUiSettings';
@@ -2557,7 +2559,7 @@ export function InstancesManager<TAccount extends AccountLike>({
         />
       )}
 
-      <div className="toolbar instances-toolbar">
+      <AccountOverviewToolbar className="instances-toolbar">
         <div className="toolbar-left">
           <div className="search-box">
             <Search size={16} className="search-icon" />
@@ -2568,46 +2570,48 @@ export function InstancesManager<TAccount extends AccountLike>({
               onChange={(event) => setSearchQuery(event.target.value)}
             />
           </div>
-          <SingleSelectFilterDropdown
-            value={sortField}
-            options={[
-              { value: "createdAt", label: t("instances.sort.createdAt", "按创建时间") },
-              { value: "lastLaunchedAt", label: t("instances.sort.lastLaunchedAt", "按启动时间") },
-            ]}
-            ariaLabel={t("instances.sort.label", "排序")}
-            icon={<ArrowDownWideNarrow size={14} />}
-            onChange={(value) => previewDurableUiSetting(sortKeys.sortField, value)}
-          />
-          <button
-            className="sort-direction-btn"
-            onClick={() =>
-              previewDurableUiSetting(sortKeys.sortDirection, sortDirection === "asc" ? "desc" : "asc")
-            }
-            title={
-              sortDirection === "asc"
-                ? t("instances.sort.ascTooltip", "当前：正序，点击切换为倒序")
-                : t("instances.sort.descTooltip", "当前：倒序，点击切换为正序")
-            }
-            aria-label={t("instances.sort.toggleDirection", "切换排序方向")}
-          >
-            {sortDirection === "asc" ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
-          </button>
-          <button
-            className="sort-direction-btn"
-            onClick={togglePrivacyMode}
-            title={
-              privacyModeEnabled
-                ? t("privacy.showSensitive", "显示邮箱")
-                : t("privacy.hideSensitive", "隐藏邮箱")
-            }
-            aria-label={
-              privacyModeEnabled
-                ? t("privacy.showSensitive", "显示邮箱")
-                : t("privacy.hideSensitive", "隐藏邮箱")
-            }
-          >
-            {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
-          </button>
+          <ResponsiveDisclosure variant="filters" label={t('instances.sort.label', '排序')} showLabel>
+            <SingleSelectFilterDropdown
+              value={sortField}
+              options={[
+                { value: "createdAt", label: t("instances.sort.createdAt", "按创建时间") },
+                { value: "lastLaunchedAt", label: t("instances.sort.lastLaunchedAt", "按启动时间") },
+              ]}
+              ariaLabel={t("instances.sort.label", "排序")}
+              icon={<ArrowDownWideNarrow size={14} />}
+              onChange={(value) => previewDurableUiSetting(sortKeys.sortField, value)}
+            />
+            <button
+              className="sort-direction-btn"
+              onClick={() =>
+                previewDurableUiSetting(sortKeys.sortDirection, sortDirection === "asc" ? "desc" : "asc")
+              }
+              title={
+                sortDirection === "asc"
+                  ? t("instances.sort.ascTooltip", "当前：正序，点击切换为倒序")
+                  : t("instances.sort.descTooltip", "当前：倒序，点击切换为正序")
+              }
+              aria-label={t("instances.sort.toggleDirection", "切换排序方向")}
+            >
+              {sortDirection === "asc" ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
+            </button>
+            <button
+              className="sort-direction-btn"
+              onClick={togglePrivacyMode}
+              title={
+                privacyModeEnabled
+                  ? t("privacy.showSensitive", "显示邮箱")
+                  : t("privacy.hideSensitive", "隐藏邮箱")
+              }
+              aria-label={
+                privacyModeEnabled
+                  ? t("privacy.showSensitive", "显示邮箱")
+                  : t("privacy.hideSensitive", "隐藏邮箱")
+              }
+            >
+              {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </ResponsiveDisclosure>
         </div>
         <div className="toolbar-right">
           <button
@@ -2618,28 +2622,6 @@ export function InstancesManager<TAccount extends AccountLike>({
           >
             <Plus size={16} />
           </button>
-          {!isGrokApp && (
-            <button
-              className="btn btn-secondary icon-only"
-              onClick={handleStartAll}
-              disabled={bulkActionLoading || restartingAll}
-              title={t("instances.actions.startAll", "全部启动")}
-              aria-label={t("instances.actions.startAll", "全部启动")}
-            >
-              <Play size={16} />
-            </button>
-          )}
-          {supportsStopControl && (
-            <button
-              className="btn btn-secondary icon-only"
-              onClick={handleCloseAll}
-              disabled={bulkActionLoading || restartingAll}
-              title={t("instances.actions.stopAll", "全部关闭")}
-              aria-label={t("instances.actions.stopAll", "全部关闭")}
-            >
-              <Square size={16} />
-            </button>
-          )}
           <button
             className="btn btn-secondary icon-only"
             onClick={handleRefresh}
@@ -2649,9 +2631,33 @@ export function InstancesManager<TAccount extends AccountLike>({
           >
             <RefreshCw size={16} className={refreshing ? "icon-spin" : ""} />
           </button>
-          {toolbarExtraActions}
+          <ResponsiveDisclosure>
+            {!isGrokApp && (
+              <button
+                className="btn btn-secondary icon-only"
+                onClick={handleStartAll}
+                disabled={bulkActionLoading || restartingAll}
+                title={t("instances.actions.startAll", "全部启动")}
+                aria-label={t("instances.actions.startAll", "全部启动")}
+              >
+                <Play size={16} />
+              </button>
+            )}
+            {supportsStopControl && (
+              <button
+                className="btn btn-secondary icon-only"
+                onClick={handleCloseAll}
+                disabled={bulkActionLoading || restartingAll}
+                title={t("instances.actions.stopAll", "全部关闭")}
+                aria-label={t("instances.actions.stopAll", "全部关闭")}
+              >
+                <Square size={16} />
+              </button>
+            )}
+            {toolbarExtraActions}
+          </ResponsiveDisclosure>
         </div>
-      </div>
+      </AccountOverviewToolbar>
 
       {message && (
         <div

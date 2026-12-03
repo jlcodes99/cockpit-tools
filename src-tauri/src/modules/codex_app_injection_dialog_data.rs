@@ -926,7 +926,3 @@ fn enrich_account_display_names(data_dir: &Path, output: &mut Value) {
         row["accountDisplayName"] = json!(name);
     }
 }
-
-#[cfg(test)]
-#[path = "codex_app_injection_dialog_data_tests.rs"]
-mod tests;

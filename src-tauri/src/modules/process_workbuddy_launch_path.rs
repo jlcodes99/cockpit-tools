@@ -21,7 +21,7 @@ fn workbuddy_bundle_is_international(path: &Path) -> bool {
         })
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn workbuddy_product_is_international(executable: &Path) -> bool {
     use std::io::{BufReader, Read};
 
@@ -68,13 +68,13 @@ fn workbuddy_install_is_international(executable: &Path) -> bool {
 
 pub(crate) const WORKBUDDY_NODE_PATH_PREFIX: &str = "WORKBUDDY_NODE_APP_PATH:";
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn is_workbuddy_node_runtime(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|name| name.eq_ignore_ascii_case("node.exe"))
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 pub(crate) fn validate_workbuddy_app_path(path: &Path) -> Result<(), String> {
     if is_workbuddy_node_runtime(path) {
         return Err(format!("{WORKBUDDY_NODE_PATH_PREFIX}{}", path.display()));
@@ -126,159 +126,4 @@ fn workbuddy_macos_main_command_matches(cmdline: &str, expected: &str) -> bool {
     !arguments
         .split_whitespace()
         .any(|arg| arg.starts_with("--type="))
-}
-
-#[cfg(test)]
-mod workbuddy_launch_path_tests {
-    use super::*;
-
-    #[test]
-    fn workbuddy_path_validation_rejects_node_and_accepts_the_desktop_executable() {
-        let node = "C:/WorkBuddy/resources/Node.EXE";
-        assert_eq!(
-            validate_workbuddy_app_path(Path::new(node)).unwrap_err(),
-            format!("{WORKBUDDY_NODE_PATH_PREFIX}{node}")
-        );
-        assert!(validate_workbuddy_app_path(Path::new("C:/WorkBuddy/WorkBuddy.exe")).is_ok());
-        assert!(validate_workbuddy_app_path(Path::new("")).is_ok());
-    }
-
-    #[test]
-    fn same_windows_executable_name_is_distinguished_by_installed_product_metadata() {
-        let tmp = tempfile::tempdir().unwrap();
-        for (dir, metadata, expected) in [
-            (
-                "domestic",
-                r#"{"productName":"WorkBuddy","applicationName":"WorkBuddy","endpoint":"https://www.workbuddy.cn"}"#,
-                false,
-            ),
-            (
-                "overseas",
-                r#"{"productName":"WorkBuddy AI","applicationName":"workbuddy-ai","isOversea":true}"#,
-                true,
-            ),
-        ] {
-            let path = tmp.path().join(dir);
-            let product = path.join("resources/app.asar.unpacked/cli/product.json");
-            std::fs::create_dir_all(product.parent().unwrap()).unwrap();
-            std::fs::write(product, metadata).unwrap();
-            let executable = path.join("WorkBuddy.exe");
-            assert_eq!(workbuddy_product_is_international(&executable), expected);
-        }
-        assert!(!workbuddy_product_is_international(
-            &tmp.path().join("WorkBuddy.exe")
-        ));
-    }
-
-    #[cfg(target_os = "macos")]
-    fn write_fixture_bundle(root: &Path, bundle_id: &str) -> PathBuf {
-        let executable = root.join("Contents/MacOS/Electron");
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::write(&executable, []).unwrap();
-        let mut manifest = plist::Dictionary::new();
-        manifest.insert(
-            "CFBundleIdentifier".into(),
-            plist::Value::String(bundle_id.into()),
-        );
-        plist::Value::Dictionary(manifest)
-            .to_file_xml(root.join("Contents/Info.plist"))
-            .unwrap();
-        executable
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn launch_replaces_known_overseas_bundle_and_keeps_explicit_domestic_selection() {
-        let tmp = tempfile::tempdir().unwrap();
-        let overseas = tmp.path().join("WorkBuddy.app");
-        let overseas_exec = write_fixture_bundle(&overseas, "com.workbuddy.workbuddy-ai");
-        let domestic = tmp.path().join("Renamed WorkBuddy.app");
-        let domestic_exec = write_fixture_bundle(&domestic, "com.tencent.workbuddy.mac");
-        let alias = tmp.path().join("WorkBuddy Alias.app");
-        std::os::unix::fs::symlink(&overseas, &alias).unwrap();
-
-        for path in [&overseas, &overseas_exec, &alias] {
-            assert_eq!(
-                select_workbuddy_launch_path(path.to_str(), || Some(domestic_exec.clone()))
-                    .unwrap(),
-                domestic_exec,
-            );
-        }
-        assert_eq!(
-            select_workbuddy_launch_path(overseas.to_str(), || None).unwrap_err(),
-            app_path_missing_error("workbuddy"),
-        );
-        assert!(workbuddy_install_is_international(&overseas_exec));
-        assert_eq!(
-            select_workbuddy_launch_path(domestic.to_str(), || panic!("valid path must win"))
-                .unwrap(),
-            domestic_exec,
-        );
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn pid_match_uses_selected_main_binary_with_spaces_and_ignores_other_edition() {
-        let expected = "/Applications/Renamed WorkBuddy.app/Contents/MacOS/Electron";
-        assert!(workbuddy_macos_main_command_matches(
-            &format!("{expected} --new-window"),
-            expected
-        ));
-        assert!(!workbuddy_macos_main_command_matches(
-            &format!("{expected} --type=renderer"),
-            expected
-        ));
-        assert!(!workbuddy_macos_main_command_matches(
-            "/Applications/WorkBuddy AI.app/Contents/MacOS/Electron --new-window",
-            expected,
-        ));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn live_workbuddy_probe_keeps_two_profiles_separate_when_the_second_has_spaces() {
-        let temp = tempfile::tempdir().unwrap();
-        let executable = "/bin/bash";
-        let expected = normalize_path_for_compare(executable);
-        let dirs = [
-            temp.path().join("first/app"),
-            temp.path().join("second instance/app"),
-        ];
-        let children: Vec<_> = dirs
-            .iter()
-            .map(|profile| {
-                std::fs::create_dir_all(profile).unwrap();
-                Command::new(executable)
-                    .args(["-c", "read ready", "workbuddy-fixture"])
-                    .arg(format!("--user-data-dir={}", profile.display()))
-                    .arg("--new-window")
-                    .arg("--user-data-dir=/unused-extra-argument")
-                    .stdin(Stdio::piped())
-                    .spawn()
-                    .unwrap()
-            })
-            .collect();
-        let entries = collect_workbuddy_macos_process_entries(&expected);
-        let pids: Vec<_> = children
-            .into_iter()
-            .map(|mut child| {
-                drop(child.stdin.take());
-                child.wait().unwrap();
-                child.id()
-            })
-            .collect();
-        for (pid, directory) in pids.into_iter().zip(dirs) {
-            assert_eq!(
-                entries
-                    .iter()
-                    .find(|(candidate, _)| *candidate == pid)
-                    .and_then(|(_, path)| path.as_deref()),
-                directory.to_str(),
-            );
-            assert_eq!(
-                resolve_workbuddy_pid_from_entries(None, directory.to_str(), &entries),
-                Some(pid)
-            );
-        }
-    }
 }

@@ -1,3 +1,4 @@
+import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory, type LocalHistoryRead } from '../hooks/useLocalHistory';
@@ -34,7 +35,12 @@ import {
   maskSensitiveValue,
   PRIVACY_MODE_CHANGED_EVENT,
 } from '../utils/privacy';
-import { formatWakeupRuntimeError } from '../utils/wakeupRuntimeError';
+import {
+  formatWakeupRuntimeError,
+  getWakeupErrorDisplayText,
+  parseWakeupStructuredError,
+  type WakeupStructuredErrorPayload,
+} from '../utils/wakeupRuntimeError';
 import { ModalErrorMessage, useModalErrorState } from '../components/ModalErrorMessage';
 import { useEscClose } from '../hooks/useEscClose';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
@@ -52,7 +58,6 @@ import {
 } from '../services/antigravityWakeupStateService';
 
 const MAX_HISTORY_ITEMS = 100;
-const WAKEUP_ERROR_JSON_PREFIX = 'AG_WAKEUP_ERROR_JSON:';
 const APP_PATH_NOT_FOUND_PREFIX = 'APP_PATH_NOT_FOUND:';
 const UNGROUPED_ACCOUNT_GROUP_FILTER_KEY = '__ungrouped__';
 
@@ -123,40 +128,6 @@ interface WakeupHistoryRecord {
   message?: string;
   duration?: number;
 }
-
-type WakeupStructuredErrorKind = 'verification_required' | 'quota' | 'temporary' | 'generic';
-
-interface WakeupStructuredErrorPayload {
-  version?: number;
-  kind?: WakeupStructuredErrorKind;
-  message?: string;
-  errorCode?: number | null;
-  validationUrl?: string | null;
-  trajectoryId?: string | null;
-  errorMessageJson?: string | null;
-  stepJson?: string | null;
-}
-
-const parseWakeupStructuredError = (message?: string | null): WakeupStructuredErrorPayload | null => {
-  if (!message || typeof message !== 'string') return null;
-  if (!message.startsWith(WAKEUP_ERROR_JSON_PREFIX)) return null;
-  const payloadText = message.slice(WAKEUP_ERROR_JSON_PREFIX.length).trim();
-  if (!payloadText) return null;
-  try {
-    const parsed = JSON.parse(payloadText) as WakeupStructuredErrorPayload;
-    if (!parsed || typeof parsed !== 'object') return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-};
-
-const getWakeupErrorDisplayText = (message?: string | null): string => {
-  if (!message) return '';
-  const payload = parseWakeupStructuredError(message);
-  if (!payload) return message;
-  return (payload.message || '').trim() || message;
-};
 
 interface WakeupInvokeResult {
   reply: string;
@@ -2241,22 +2212,24 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
           <button className="btn btn-primary" onClick={openCreateModal}>
             <Plus size={16} /> {t('wakeup.newTask')}
           </button>
-          <button
-            className="btn btn-secondary"
-            onClick={openTestModal}
-          >
-            {t('wakeup.runTest')}
-          </button>
-          <button className="btn btn-secondary" onClick={openHistoryModal}>
-            {historyRecords.length > 0 && !historyMigrating && !historyReadError
-              ? t('wakeup.historyCount', { count: historyRecords.length })
-              : t('wakeup.history')}
-          </button>
-          {accounts.length === 0 && (
-            <button className="btn btn-secondary" onClick={() => onNavigate?.('overview')}>
-              {t('wakeup.gotoAddAccount')}
+          <ResponsiveDisclosure>
+            <button
+              className="btn btn-secondary"
+              onClick={openTestModal}
+            >
+              {t('wakeup.runTest')}
             </button>
-          )}
+            <button className="btn btn-secondary" onClick={openHistoryModal}>
+              {historyRecords.length > 0 && !historyMigrating && !historyReadError
+                ? t('wakeup.historyCount', { count: historyRecords.length })
+                : t('wakeup.history')}
+            </button>
+            {accounts.length === 0 && (
+              <button className="btn btn-secondary" onClick={() => onNavigate?.('overview')}>
+                {t('wakeup.gotoAddAccount')}
+              </button>
+            )}
+          </ResponsiveDisclosure>
         </div>
       </div>
 

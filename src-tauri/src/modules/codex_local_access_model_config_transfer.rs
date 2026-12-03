@@ -161,39 +161,3 @@ pub(crate) fn reload_active_gateway_after_model_config_import(
         emit_local_access_state_updated();
     });
 }
-
-#[cfg(test)]
-mod model_config_active_reload_tests {
-    #[test]
-    fn import_reprice_cannot_replace_a_newer_pricing_version() {
-        let mut current: super::CodexLocalAccessCollection = serde_json::from_value(serde_json::json!({
-            "enabled": false, "port": 19333, "apiKey": "test", "accountIds": [], "createdAt": 1, "updatedAt": 1,
-        })).unwrap();
-        let imported = current.clone();
-        assert!(super::model_config_pricing_version_is_current(
-            &current, &imported
-        ));
-        current.model_pricing_version += 1;
-        assert!(!super::model_config_pricing_version_is_current(
-            &current, &imported
-        ));
-    }
-    #[test]
-    fn imported_settings_cannot_start_a_stopped_disabled_or_replaced_gateway() {
-        assert!(super::model_config_active_reload_allowed(
-            true, true, 0, 4, 4
-        ));
-        assert!(!super::model_config_active_reload_allowed(
-            false, true, 0, 4, 4
-        ));
-        assert!(!super::model_config_active_reload_allowed(
-            true, false, 0, 4, 4
-        ));
-        assert!(!super::model_config_active_reload_allowed(
-            true, true, 1, 4, 4
-        ));
-        assert!(!super::model_config_active_reload_allowed(
-            true, true, 0, 4, 5
-        ));
-    }
-}

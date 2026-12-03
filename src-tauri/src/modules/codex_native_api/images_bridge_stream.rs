@@ -152,6 +152,7 @@ impl BridgeStream {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             if kind == "error" {
+                self.execution.record_image_quota(&event).await?;
                 return Err(super::super::result::image_failure(&event));
             }
             if kind.ends_with(".partial_image") {

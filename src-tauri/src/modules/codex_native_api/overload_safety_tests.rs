@@ -57,6 +57,9 @@ async fn available_alternate_wins_before_capacity_fallback_for_http_and_sse() {
                 let (host, mut handle, task, _temp) = fixture(Scenario {
                     http_status,
                     delayed,
+                    prefix: vec![
+                        crate::modules::codex_native_api::bootstrap::created_with_zero_tool_usage(),
+                    ],
                     allow_alternates: true,
                     failures: usize::MAX,
                     ..Default::default()

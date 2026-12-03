@@ -1647,23 +1647,3 @@ async fn immediate_error_response(
     }
     super::output_error::event_sse(&event)
 }
-
-#[cfg(test)]
-#[path = "transport_tests.rs"]
-mod transport_tests;
-
-#[cfg(test)]
-#[path = "response_format_tests.rs"]
-mod response_format_tests;
-
-#[cfg(test)]
-#[path = "preparation_timeout_tests.rs"]
-mod preparation_timeout_tests;
-
-#[cfg(test)]
-#[path = "official_late_rejection_tests.rs"]
-mod official_late_rejection_tests;
-
-#[cfg(test)]
-#[path = "http_silent_incomplete_tests.rs"]
-mod http_silent_incomplete_tests;

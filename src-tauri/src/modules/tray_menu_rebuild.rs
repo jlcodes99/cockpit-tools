@@ -3,7 +3,7 @@
 static APPLIED_TRAY_MENU_SNAPSHOT: std::sync::Mutex<Option<TrayMenuSnapshot>> =
     std::sync::Mutex::new(None);
 
-#[cfg(any(test, target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn apply_changed_tray_menu(
     cache: &std::sync::Mutex<Option<TrayMenuSnapshot>>,
     snapshot: &TrayMenuSnapshot,

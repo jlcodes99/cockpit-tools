@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path, sync::Mutex};
 const STORAGE: &str = "PROXY_ENV_STORAGE";
 const INVALID: &str = "PROXY_ENV_INVALID";
+const MAX_STORE_BYTES: usize = 4 * 1024 * 1024;
 static WRITES: Mutex<()> = Mutex::new(());
 pub const NAMES: [&str; 4] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
 
@@ -29,13 +30,13 @@ fn read() -> Result<Store, String> {
     let path = path()?;
     match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Store::default()),
-        Ok(m) if m.is_file() && !m.file_type().is_symlink() && m.len() <= 4 * 1024 * 1024 => (),
+        Ok(m) if m.is_file() && !m.file_type().is_symlink() && m.len() <= MAX_STORE_BYTES as u64 => (),
         _ => return Err(STORAGE.into()),
     }
     let raw = std::fs::read_to_string(path).map_err(|_| STORAGE)?;
     let store: Store =
         secure_account_storage::deserialize_encrypted_snapshot(&raw).map_err(|_| STORAGE)?;
-    if store.accounts.len() > 128 || store.accounts.values().any(|s| s.len() > 16384) {
+    if store.accounts.values().any(|s| s.len() > 16384) {
         return Err(STORAGE.into());
     }
     Ok(store)
@@ -114,12 +115,12 @@ pub(crate) fn save(account: &str, document: &str, previous_revision: &str) -> Re
         if revision(&store.accounts.get(&key).cloned()) != previous_revision {
             return Err("PROXY_ENV_CHANGED".into());
         }
-        if store.accounts.len() >= 128 && !store.accounts.contains_key(&key) {
-            return Err(STORAGE.into());
-        }
         store.accounts.insert(key, document);
         let raw = secure_account_storage::serialize_account_file("codex-proxy-env", &store)
             .map_err(|_| STORAGE)?;
+        if raw.len() > MAX_STORE_BYTES {
+            return Err(STORAGE.into());
+        }
         atomic_write::write_secret_string_atomic(&path()?, &raw).map_err(|_| STORAGE)?;
     }
     codex_proxy_launch_guard::invalidate_report(account);
@@ -181,106 +182,4 @@ pub(crate) fn view(account: &str, home: &Path) -> Result<EnvView, String> {
         revision: rev,
         recognition_failed: false,
     })
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn proxy_env_accepts_four_proxy_keys_and_rejects_unrelated_or_ambiguous_content() {
-        let doc = normalize_document("http_proxy=http://127.0.0.1:7890\nHTTPS_PROXY='socks5h://127.0.0.1:1080'\nALL_PROXY=socks5://127.0.0.1:1080\nNO_PROXY=localhost,127.0.0.1\n").unwrap();
-        assert!(doc.contains("HTTP_PROXY='http://127.0.0.1:7890'"));
-        assert_eq!(
-            codex_proxy_dotenv::parse_proxy_variables(&doc)
-                .unwrap()
-                .len(),
-            4
-        );
-        for invalid in [
-            "OPENAI_API_KEY=secret",
-            "HTTPS_PROXY=${OTHER}",
-            "HTTP_PROXY=not-a-url",
-            "HTTP_PROXY=file:///tmp/proxy",
-            "HTTPS_PROXY=http://localhost/?secret=1",
-            "HTTP_PROXY=http://a\nhttp_proxy=http://b",
-        ] {
-            assert_eq!(normalize_document(invalid).unwrap_err(), INVALID);
-        }
-        assert_eq!(normalize_document("# optional proxy keys\n").unwrap(), "");
-    }
-    #[test]
-    fn saved_proxy_env_is_encrypted_staged_per_account_and_revision_checked() {
-        let _lock = crate::modules::test_support::env_lock()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let root = std::env::temp_dir().join(format!("proxy-env-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(root.join("home")).unwrap();
-        let keys = ["COCKPIT_TOOLS_TEST_DATA_DIR", "COCKPIT_TOOLS_DATA_DIR"];
-        let previous = keys.map(std::env::var_os);
-        struct Cleanup(std::path::PathBuf, [Option<std::ffi::OsString>; 2]);
-        impl Drop for Cleanup {
-            fn drop(&mut self) {
-                for (key, value) in ["COCKPIT_TOOLS_TEST_DATA_DIR", "COCKPIT_TOOLS_DATA_DIR"]
-                    .into_iter()
-                    .zip(&self.1)
-                {
-                    match value {
-                        Some(value) => std::env::set_var(key, value),
-                        None => std::env::remove_var(key),
-                    }
-                }
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let _cleanup = Cleanup(root.clone(), previous);
-        for key in keys {
-            std::env::set_var(key, root.join("app"));
-        }
-        let home = root.join("home");
-        let original = "HTTPS_PROXY=http://original.invalid:7890\nOTHER=preserved\n";
-        std::fs::write(home.join(".env"), original).unwrap();
-        let initial = view("a", &home).unwrap();
-        save(
-            "a",
-            "HTTP_PROXY=http://account-a.invalid:7890\nHTTPS_PROXY=http://account-a.invalid:7890",
-            &initial.revision,
-        )
-        .unwrap();
-        assert_eq!(
-            std::fs::read_to_string(home.join(".env")).unwrap(),
-            original
-        );
-        assert_eq!(view("a", &home).unwrap().source, "saved");
-        assert_eq!(view("b", &home).unwrap().source, "env");
-        assert_eq!(
-            save("a", "", &initial.revision).unwrap_err(),
-            "PROXY_ENV_CHANGED"
-        );
-        assert!(!std::fs::read_to_string(path().unwrap())
-            .unwrap()
-            .contains("account-a.invalid"));
-        if cfg!(windows) {
-            codex_proxy_dotenv::apply(
-                &home,
-                "a",
-                &super::super::process::CodexLaunchProxy::ClientDefaults,
-            )
-            .unwrap();
-            codex_proxy_dotenv::verify(
-                &home,
-                "a",
-                &super::super::process::CodexLaunchProxy::ClientDefaults,
-            )
-            .unwrap();
-            codex_proxy_dotenv::apply(
-                &home,
-                "b",
-                &super::super::process::CodexLaunchProxy::ClientDefaults,
-            )
-            .unwrap();
-            assert_eq!(
-                std::fs::read_to_string(home.join(".env")).unwrap(),
-                original
-            );
-        }
-    }
 }

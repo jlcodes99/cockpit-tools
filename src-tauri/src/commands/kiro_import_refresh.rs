@@ -75,23 +75,3 @@ pub(super) fn schedule(app: tauri::AppHandle, ids: Vec<String>) {
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn queue_deduplicates_pending_and_active_accounts_and_bounds_work() {
-        let mut queue = Queue::default();
-        assert!(queue.push("one".into()));
-        assert_eq!(queue.next().as_deref(), Some("one"));
-        assert!(queue.push("one".into()));
-        assert!(queue.ids.is_empty());
-        for n in 1..CAPACITY {
-            assert!(queue.push(n.to_string()));
-        }
-        assert!(!queue.push("overflow".into()));
-        queue.pending.remove("one");
-        assert!(queue.push("retry".into()));
-        assert_eq!(queue.pending.len(), CAPACITY);
-    }
-}

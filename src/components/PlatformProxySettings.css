@@ -1,0 +1,93 @@
+.platform-proxy-form {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.platform-proxy-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.platform-proxy-field {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.platform-proxy-field > .settings-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  text-align: start;
+  font-weight: 400;
+}
+
+.platform-proxy-field > .settings-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.platform-proxy-modes {
+  display: inline-flex;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 3px;
+  background: var(--bg-tertiary);
+  gap: 3px;
+}
+
+.platform-proxy-modes > .btn {
+  justify-content: center;
+  min-width: 0;
+  background: transparent;
+  border-color: transparent;
+  white-space: normal;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.platform-proxy-modes > .btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.platform-proxy-modes > .btn[aria-pressed='true'] {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.platform-proxy-modes > .btn[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--primary-light);
+}
+
+.platform-proxy-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.platform-proxy-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.settings-row.platform-proxy-general {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.platform-proxy-general .platform-proxy-form {
+  width: min(100%, 36rem);
+}

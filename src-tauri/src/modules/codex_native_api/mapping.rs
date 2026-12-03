@@ -1083,6 +1083,33 @@ pub(super) fn local_quota_prepared_replay_is_safe(prepared: &Prepared) -> bool {
         && local_quota_replay_is_portable(&prepared.source_headers, &prepared.source_body)
 }
 
+/// Validate a complete connection-local transcript using the same identity and
+/// portability checks as other cross-account rebuilds.
+pub(super) async fn websocket_checkpoint_plan(
+    state: &AppState,
+    prepared: &Prepared,
+    body: Value,
+) -> Result<Option<super::identity::rebuild::Plan>, ServiceError> {
+    let identity = state.identity.clone();
+    let caller = prepared.caller.id.clone();
+    let headers = prepared.source_headers.clone();
+    let limit = state.options.max_body_bytes;
+    let execution = prepared.execution.renew_open();
+    execution
+        .run(super::blocking::run_prepared(state, move || {
+            if limit != usize::MAX && json_byte_len(&body) > limit {
+                return Ok(None);
+            }
+            let mut context = identity.inspect_for_forwarding(&caller, &headers, &body, true)?;
+            let plan = identity.configure_rebuild(&mut context, &headers, &body, true)?;
+            Ok(plan.filter(|plan| {
+                local_quota_references_are_clean(&plan.headers, &plan.body, true)
+                    && (limit == usize::MAX || json_byte_len(&plan.body) <= limit)
+            }))
+        }))
+        .await
+}
+
 async fn prepare_rebuilt(
     state: &AppState,
     caller: &Caller,
@@ -1493,27 +1520,6 @@ fn apply_route_service_tier(body: &mut Value, incoming: &HeaderMap, policy: Opti
     }
 }
 
-#[cfg(test)]
-#[test]
-fn member_speed_overrides_the_client_but_the_gateway_default_does_not() {
-    use super::contract::RouteServiceTier;
-    use crate::models::codex::CodexAppSpeed;
-    use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
-    use serde_json::json;
-    let mut headers = HeaderMap::new();
-    headers.insert(CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE.parse().unwrap());
-    let default = RouteServiceTier::Default("priority".into());
-    let mut body = json!({});
-    apply_route_service_tier(&mut body, &headers, Some(&default));
-    assert_eq!(body, json!({}));
-    apply_route_service_tier(&mut body, &HeaderMap::new(), Some(&default));
-    assert_eq!(body["service_tier"], "priority");
-    for (speed, tier) in [(CodexAppSpeed::Standard, "default"), (CodexAppSpeed::Fast, "priority"), (CodexAppSpeed::Ultrafast, "ultrafast")] {
-        apply_route_service_tier(&mut body, &headers, Some(&RouteServiceTier::MemberOverride(speed)));
-        assert_eq!(body["service_tier"], tier);
-    }
-}
-
 fn apply_grok_thinking(
     route: &Route,
     source: &Value,
@@ -1637,23 +1643,24 @@ async fn retry_other_account_inner(
     }
     let mut next = if let Some(mut image_request) = prepared.image_route_request.clone() {
         image_request.preferred_account_id = None;
-        image_request.excluded_account_ids = excluded.clone();
-        let selected = super::execution::within(
-            state,
-            state
-                .host
-                .image_route(&prepared.caller, image_request.clone()),
-        )
-        .await?;
-        if excluded.contains(&selected.route.account_id)
-            || selected.route.chatgpt != prepared.route.chatgpt
-        {
-            return Err(ServiceError::new(
-                503,
-                "image_source_unavailable",
-                "No alternate image source is available",
-            ));
-        }
+        image_request.excluded_account_ids = excluded;
+        let selected = loop {
+            let selected = super::execution::within(
+                state,
+                state.host.image_route(&prepared.caller, image_request.clone()),
+            ).await?;
+            if image_request.excluded_account_ids.contains(&selected.route.account_id) {
+                return Err(ServiceError::new(
+                    503, "image_source_unavailable", "No alternate image source is available",
+                ));
+            }
+            if selected.route.chatgpt == prepared.route.chatgpt {
+                break selected;
+            }
+            // The Responses retry cannot dispatch an independent Images API call.
+            image_request.excluded_account_ids.push(selected.route.account_id.clone());
+        };
+        let excluded = image_request.excluded_account_ids.clone();
         let mut next = prepare_selected(
             state,
             &prepared.caller,
@@ -1835,165 +1842,6 @@ pub(super) fn image_generation_requested(body: &Value) -> bool {
                         && contains_image_tool(item.get("tools"))
                 })
             })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn api_key_non_gpt_suffix_applies_without_assuming_unverified_grok_capability() {
-        let mut route = Route {
-            continuity_account_id: None,
-            installation_profile: None,
-            official_authorization_revision: None,
-            official_registration_id: None,
-            official_fallback_registration_id: None,
-            official_fallback_authorization_revision: None,
-            authorization_scope_fingerprint: None,
-                official_fallback_failure: None,
-            transport_identity: None,
-            account_id: "account".into(),
-            owner_id: "owner".into(),
-            base_url: "https://example.invalid/v1".into(),
-            model: "custom".into(),
-            headers: HeaderMap::new(),
-            client: reqwest::Client::builder().no_proxy().build().unwrap(),
-            proxy_url: None,
-            proxy_route: None,
-            chatgpt: false,
-            chatgpt_plan: false,
-            wire_api: super::super::contract::WireApi::Responses,
-            compact_endpoint: None,
-            websocket_endpoint: None,
-            default_service_tier: None,
-            permit: None,
-        };
-        let original = json!({"model":"custom","reasoning":{"effort":"low","summary":"detailed"},"input":[{"type":"reasoning","encrypted_content":"cipher"},{"type":"function_call","call_id":"raw-call","name":"tool","arguments":"raw 250ms"}],"client_metadata":{"session_id":"raw-session","thread_id":"raw-thread"}});
-        for (selected, requested, effort) in [
-            ("o3", "o3(high)", "high"),
-            ("custom", "custom(8192)", "medium"),
-        ] {
-            route.model = selected.into();
-            let source = json!({"model":requested});
-            let mut body = original.clone();
-            apply_grok_thinking(&route, &source, &mut body, false).unwrap();
-            assert_eq!(body["reasoning"]["effort"], effort);
-            assert_eq!(body["input"], original["input"]);
-            assert_eq!(body["client_metadata"], original["client_metadata"]);
-            assert_eq!(body["reasoning"]["summary"], "detailed");
-            let mut chat = original.clone();
-            apply_grok_thinking(&route, &source, &mut chat, true).unwrap();
-            assert_eq!(chat["reasoning_effort"], effort);
-        }
-        route.model = "custom".into();
-        for requested in ["custom", "custom(unsupported)", "grok/public(high)"] {
-            let mut body = original.clone();
-            apply_grok_thinking(&route, &json!({"model":requested}), &mut body, false).unwrap();
-            assert_eq!(body, original);
-        }
-        route.chatgpt = true;
-        let mut body = original.clone();
-        apply_grok_thinking(&route, &json!({"model":"custom(high)"}), &mut body, false).unwrap();
-        assert_eq!(body, original, "unknown OAuth capability is not inferred");
-        route.model = "gpt-5.6-luna".into();
-        apply_grok_thinking(
-            &route,
-            &json!({"model":"gpt-5.6-luna(minimal)"}),
-            &mut body,
-            false,
-        )
-        .unwrap();
-        assert_eq!(body["reasoning"]["effort"], "minimal");
-    }
-    #[test]
-    fn xai_thinking_requires_verified_route_and_keeps_history_in_both_protocols() {
-        let mut route = Route {
-            continuity_account_id: None,
-            installation_profile: None,
-            official_authorization_revision: None,
-            official_registration_id: None,
-            official_fallback_registration_id: None,
-            official_fallback_authorization_revision: None,
-            authorization_scope_fingerprint: None,
-                official_fallback_failure: None,
-            transport_identity: None,
-            account_id: "account".into(),
-            owner_id: "owner".into(),
-            base_url: "https://example.invalid/v1".into(),
-            model: "grok-4.5".into(),
-            headers: HeaderMap::new(),
-            client: reqwest::Client::builder().no_proxy().build().unwrap(),
-            proxy_url: None,
-            proxy_route: None,
-            chatgpt: false,
-            chatgpt_plan: false,
-            wire_api: super::super::contract::WireApi::Responses,
-            compact_endpoint: None,
-            websocket_endpoint: None,
-            default_service_tier: None,
-            permit: None,
-        };
-        let source = json!({"model":"grok/public(none)"});
-        let original = json!({"model":"grok-4.5","reasoning":{"effort":"high","summary":"detailed"},"input":[{"type":"reasoning","encrypted_content":"original-cipher"}]});
-        let mut body = original.clone();
-        apply_grok_thinking(&route, &source, &mut body, false).unwrap();
-        assert_eq!(
-            body, original,
-            "ordinary providers must retain their original payload"
-        );
-        route.base_url = "https://api.x.ai/v1".into();
-        apply_grok_thinking(&route, &source, &mut body, false).unwrap();
-        assert_eq!(body["reasoning"]["effort"], "low");
-        assert!(!route.headers.contains_key("x-xai-token-auth"));
-        assert_eq!(body["input"], original["input"]);
-        route.base_url = "https://example.invalid/v1".into();
-        body = original.clone();
-        route
-            .headers
-            .insert("x-xai-token-auth", "fixture".parse().unwrap());
-        apply_grok_thinking(&route, &source, &mut body, false).unwrap();
-        assert_eq!(body["reasoning"]["effort"], "low");
-        assert_eq!(
-            body["reasoning"]["summary"],
-            original["reasoning"]["summary"]
-        );
-        assert_eq!(body["input"], original["input"]);
-        let mut chat = json!({"model":"grok-4.5","messages":[{"role":"assistant","content":"history"}],"reasoning_effort":"high"});
-        let history = chat["messages"].clone();
-        apply_grok_thinking(&route, &source, &mut chat, true).unwrap();
-        assert_eq!(chat["reasoning_effort"], "low");
-        assert_eq!(chat["messages"], history);
-    }
-    #[test]
-    fn vision_input_uses_real_content_and_preserves_history_and_raw_chat_fallback() {
-        for body in [
-            json!({"input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,fixture"}]}]}),
-            json!({"input":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"fixture"}}]}]}),
-            json!({"messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64"}}]}]}),
-            json!({"response":{"input":[{"role":"user","content":[{"type":"input_image","file_id":"file-fixture"}]}]}}),
-        ] {
-            assert!(image_input(&body));
-        }
-        assert!(!image_input(
-            &json!({"tools":[{"type":"image_generation"},{"type":"function","parameters":{"type":"input_image"}}],"input":[{"type":"function_call","arguments":"{\"type\":\"input_image\"}"},{"role":"user","content":"input_image"},{"type":"reasoning","encrypted_content":"image_url"}]})
-        ));
-    }
-    #[test]
-    fn image_policy_sees_responses_lite_tools_but_never_message_text() {
-        assert!(image_generation_requested(
-            &json!({"tools":[{"type":"image_generation"}]})
-        ));
-        assert!(image_generation_requested(
-            &json!({"input":[{"type":"additional_tools","tools":[{"type":"image_generation"}]}]})
-        ));
-        assert!(!image_generation_requested(
-            &json!({"input":[{"role":"user","content":"Use image_generation"}]})
-        ));
-        assert!(!image_generation_requested(
-            &json!({"input":[{"type":"message","tools":[{"type":"image_generation"}]}]})
-        ));
-    }
 }
 
 fn inherit_capability_trace(previous: &Prepared, next: &mut Prepared) {

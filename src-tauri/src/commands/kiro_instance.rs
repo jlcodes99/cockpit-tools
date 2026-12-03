@@ -220,10 +220,13 @@ pub async fn kiro_start_instance(instance_id: String) -> Result<InstanceProfileV
         )?;
 
         let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
-        let pid = modules::kiro_instance::start_kiro_default_with_args_with_new_window(
+        let pid = modules::platform_account_proxy::launch(
+            "kiro", default_settings.bind_account_id.as_deref(),
+            || modules::kiro_instance::start_kiro_default_with_args_with_new_window(
             &extra_args,
             true,
-        )?;
+        ),
+        ).await?;
         let _ = modules::kiro_instance::update_default_pid(Some(pid))?;
 
         let running = modules::kiro_instance::resolve_kiro_pid(Some(pid), None).is_some();
@@ -265,11 +268,14 @@ pub async fn kiro_start_instance(instance_id: String) -> Result<InstanceProfileV
     )?;
 
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
-    let pid = modules::kiro_instance::start_kiro_with_args_with_new_window(
+    let pid = modules::platform_account_proxy::launch(
+        "kiro", instance.bind_account_id.as_deref(),
+        || modules::kiro_instance::start_kiro_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    )?;
+    ),
+    ).await?;
     let updated = modules::kiro_instance::update_instance_after_start(&instance.id, pid)?;
 
     let running =

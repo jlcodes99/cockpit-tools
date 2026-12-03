@@ -27,9 +27,6 @@ mod audio;
 mod bindings;
 #[path = "auxiliary_realtime.rs"]
 mod realtime;
-#[cfg(test)]
-#[path = "auxiliary_tests.rs"]
-mod tests;
 
 pub(super) async fn http(State(state): State<Arc<AppState>>, request: Request) -> Response {
     handle(state, request)

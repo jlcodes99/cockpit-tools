@@ -1,3 +1,4 @@
+import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
 import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -231,7 +232,7 @@ function buildInitialTransferProgress(
   };
 }
 
-export function CodexSessionManager() {
+export function CodexSessionManager({ initialView = 'list' }: { initialView?: SessionManagerView }) {
   const { t, i18n } = useTranslation();
   const instances = useCodexInstanceStore((state) => state.instances);
   const refreshInstances = useCodexInstanceStore((state) => state.refreshInstances);
@@ -307,7 +308,7 @@ export function CodexSessionManager() {
   const [titleSearchInput, setTitleSearchInput] = useState('');
   const [appliedTitleSearch, setAppliedTitleSearch] = useState('');
   const [sessionKindFilter, setSessionKindFilter] = useState<CodexSessionKindFilter>('conversation');
-  const [sessionView, setSessionView] = useState<SessionManagerView>('list');
+  const [sessionView, setSessionView] = useState<SessionManagerView>(initialView);
   const [sessionLocationTarget, setSessionLocationTarget] = useState<{
     session: CodexSessionRecord;
     action: 'location' | 'rollout';
@@ -1713,56 +1714,58 @@ export function CodexSessionManager() {
         </div>
         <div className="codex-session-manager__actions">
           <div className="codex-session-manager__action-group is-maintenance">
-            <button
-              className="btn btn-secondary codex-session-manager__action-button"
-              type="button"
-              onClick={() => void handleSyncSessions()}
-              disabled={syncing || syncingToInstance || repairingVisibility || deleting || loading || instanceCount < 2}
-              title={
-                instanceCount < 2
-                  ? t('codex.sessionManager.messages.syncNeedTwo', '至少需要两个实例才能同步会话')
-                  : t('codex.sessionManager.actions.syncSessions', '同步会话')
-              }
-            >
-              <RefreshCw size={14} className={syncing ? 'icon-spin' : undefined} />
-              {t('codex.sessionManager.actions.syncSessions', '同步会话')}
-            </button>
-            <button
-              className="btn btn-secondary codex-session-manager__action-button"
-              type="button"
-              onClick={() => void handleOpenImportModal()}
-              disabled={loading || syncing || syncingToInstance || repairingVisibility || deleting || exporting || importing || loadingImportPreview}
-            >
-              <Upload size={14} className={loadingImportPreview ? 'icon-spin' : undefined} />
-              {t('codex.sessionManager.actions.importSessions', '导入会话')}
-            </button>
-            <button
-              className="btn btn-secondary codex-session-manager__action-button"
-              type="button"
-              onClick={() => handleOpenRepair('visibility')}
-              disabled={repairingVisibility || loading || deleting || syncing || syncingToInstance || exporting}
-            >
-              <Eye size={14} />
-              {t('codex.sessionManager.actions.repairVisibility', '修复可见性')}
-            </button>
-            <button
-              className="btn btn-secondary codex-session-manager__action-button"
-              type="button"
-              onClick={() => handleOpenRepair('history')}
-              disabled={repairingVisibility || loading || deleting || syncing || syncingToInstance || exporting}
-            >
-              <Wrench size={14} />
-              {t('codex.sessionManager.actions.repairIndex')}
-            </button>
-            <button
-              className="btn btn-secondary codex-session-manager__action-button"
-              type="button"
-              onClick={() => void handleOpenRestoreModal()}
-              disabled={loading || syncing || syncingToInstance || repairingVisibility || deleting || restoring || purgingTrash}
-            >
-              <Trash2 size={14} />
-              {t('codex.sessionManager.actions.trash', '废纸篓')}
-            </button>
+            <ResponsiveDisclosure>
+              <button
+                className="btn btn-secondary codex-session-manager__action-button"
+                type="button"
+                onClick={() => void handleSyncSessions()}
+                disabled={syncing || syncingToInstance || repairingVisibility || deleting || loading || instanceCount < 2}
+                title={
+                  instanceCount < 2
+                    ? t('codex.sessionManager.messages.syncNeedTwo', '至少需要两个实例才能同步会话')
+                    : t('codex.sessionManager.actions.syncSessions', '同步会话')
+                }
+              >
+                <RefreshCw size={14} className={syncing ? 'icon-spin' : undefined} />
+                {t('codex.sessionManager.actions.syncSessions', '同步会话')}
+              </button>
+              <button
+                className="btn btn-secondary codex-session-manager__action-button"
+                type="button"
+                onClick={() => void handleOpenImportModal()}
+                disabled={loading || syncing || syncingToInstance || repairingVisibility || deleting || exporting || importing || loadingImportPreview}
+              >
+                <Upload size={14} className={loadingImportPreview ? 'icon-spin' : undefined} />
+                {t('codex.sessionManager.actions.importSessions', '导入会话')}
+              </button>
+              <button
+                className="btn btn-secondary codex-session-manager__action-button"
+                type="button"
+                onClick={() => handleOpenRepair('visibility')}
+                disabled={repairingVisibility || loading || deleting || syncing || syncingToInstance || exporting}
+              >
+                <Eye size={14} />
+                {t('codex.sessionManager.actions.repairVisibility', '修复可见性')}
+              </button>
+              <button
+                className="btn btn-secondary codex-session-manager__action-button"
+                type="button"
+                onClick={() => handleOpenRepair('history')}
+                disabled={repairingVisibility || loading || deleting || syncing || syncingToInstance || exporting}
+              >
+                <Wrench size={14} />
+                {t('codex.sessionManager.actions.repairIndex')}
+              </button>
+              <button
+                className="btn btn-secondary codex-session-manager__action-button"
+                type="button"
+                onClick={() => void handleOpenRestoreModal()}
+                disabled={loading || syncing || syncingToInstance || repairingVisibility || deleting || restoring || purgingTrash}
+              >
+                <Trash2 size={14} />
+                {t('codex.sessionManager.actions.trash', '废纸篓')}
+              </button>
+            </ResponsiveDisclosure>
             <button
               className="btn btn-secondary codex-session-manager__action-button"
               type="button"
@@ -1801,42 +1804,44 @@ export function CodexSessionManager() {
                   </span>
                 </span>
               </button>
-              <button
-                className="btn btn-secondary codex-session-manager__action-button"
-                type="button"
-                onClick={() => void handleOpenSyncTargetModal()}
-                disabled={syncing || syncingToInstance || repairingVisibility || deleting || loading || exporting || selectedIds.length === 0}
-              >
-                <Copy size={14} className={syncingToInstance ? 'icon-spin' : undefined} />
-                {t('codex.sessionManager.actions.copyToInstance', '复制到实例')}
-                <span className="codex-session-manager__action-count" style={{ minWidth: `${String(allSessionIds.length).length + 2}ch` }}>
-                  ({selectedIds.length})
-                </span>
-              </button>
-              <button
-                className="btn btn-secondary codex-session-manager__action-button"
-                type="button"
-                onClick={() => void handleExportSessions()}
-                disabled={syncing || syncingToInstance || repairingVisibility || deleting || loading || loadingExportPreview || exporting || selectedIds.length === 0}
-              >
-                <Download size={14} className={loadingExportPreview || exporting ? 'icon-spin' : undefined} />
-                {t('codex.sessionManager.actions.exportSessions', '导出会话')}
-                <span className="codex-session-manager__action-count" style={{ minWidth: `${String(allSessionIds.length).length + 2}ch` }}>
-                  ({selectedIds.length})
-                </span>
-              </button>
-              <button
-                className="btn btn-danger codex-session-manager__action-button"
-                type="button"
-                onClick={() => void handleMoveToTrash()}
-                disabled={deleting || loading || syncing || syncingToInstance || repairingVisibility || selectedIds.length === 0}
-              >
-                <Trash2 size={14} />
-                {t('codex.sessionManager.actions.moveToTrash', '移到废纸篓')}
-                <span className="codex-session-manager__action-count" style={{ minWidth: `${String(allSessionIds.length).length + 2}ch` }}>
-                  ({selectedIds.length})
-                </span>
-              </button>
+              <ResponsiveDisclosure>
+                <button
+                  className="btn btn-secondary codex-session-manager__action-button"
+                  type="button"
+                  onClick={() => void handleOpenSyncTargetModal()}
+                  disabled={syncing || syncingToInstance || repairingVisibility || deleting || loading || exporting || selectedIds.length === 0}
+                >
+                  <Copy size={14} className={syncingToInstance ? 'icon-spin' : undefined} />
+                  {t('codex.sessionManager.actions.copyToInstance', '复制到实例')}
+                  <span className="codex-session-manager__action-count" style={{ minWidth: `${String(allSessionIds.length).length + 2}ch` }}>
+                    ({selectedIds.length})
+                  </span>
+                </button>
+                <button
+                  className="btn btn-secondary codex-session-manager__action-button"
+                  type="button"
+                  onClick={() => void handleExportSessions()}
+                  disabled={syncing || syncingToInstance || repairingVisibility || deleting || loading || loadingExportPreview || exporting || selectedIds.length === 0}
+                >
+                  <Download size={14} className={loadingExportPreview || exporting ? 'icon-spin' : undefined} />
+                  {t('codex.sessionManager.actions.exportSessions', '导出会话')}
+                  <span className="codex-session-manager__action-count" style={{ minWidth: `${String(allSessionIds.length).length + 2}ch` }}>
+                    ({selectedIds.length})
+                  </span>
+                </button>
+                <button
+                  className="btn btn-danger codex-session-manager__action-button"
+                  type="button"
+                  onClick={() => void handleMoveToTrash()}
+                  disabled={deleting || loading || syncing || syncingToInstance || repairingVisibility || selectedIds.length === 0}
+                >
+                  <Trash2 size={14} />
+                  {t('codex.sessionManager.actions.moveToTrash', '移到废纸篓')}
+                  <span className="codex-session-manager__action-count" style={{ minWidth: `${String(allSessionIds.length).length + 2}ch` }}>
+                    ({selectedIds.length})
+                  </span>
+                </button>
+              </ResponsiveDisclosure>
             </div>
           )}
         </div>

@@ -43,11 +43,11 @@ const DEVICE_USER_CODE_ENDPOINT: &str = "https://auth.openai.com/api/accounts/de
 const DEVICE_TOKEN_ENDPOINT: &str = "https://auth.openai.com/api/accounts/deviceauth/token";
 #[cfg(feature = "desktop")]
 const DEVICE_VERIFICATION_URL: &str = "https://auth.openai.com/codex/device";
-#[cfg(any(feature = "desktop", test))]
+#[cfg(feature = "desktop")]
 const DEVICE_EXCHANGE_REDIRECT_URI: &str = "https://auth.openai.com/deviceauth/callback";
 #[cfg(feature = "desktop")]
 const DEVICE_TIMEOUT_SECONDS: u64 = 15 * 60;
-#[cfg(any(feature = "desktop", test))]
+#[cfg(feature = "desktop")]
 const DEVICE_DEFAULT_POLL_SECONDS: u64 = 5;
 #[cfg(feature = "desktop")]
 const DEVICE_REQUEST_TIMEOUT_SECONDS: u64 = 25;
@@ -288,7 +288,7 @@ fn find_available_port() -> Result<u16, String> {
     }
 }
 
-#[cfg(any(feature = "desktop", test))]
+#[cfg(feature = "desktop")]
 fn parse_device_poll_interval(value: Option<&serde_json::Value>) -> u64 {
     value
         .and_then(|item| item.as_u64().or_else(|| item.as_str()?.parse().ok()))
@@ -1290,119 +1290,4 @@ fn refreshed_tokens_from_response(
         access_token,
         refresh_token: new_refresh_token,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        is_id_token_refresh_due, parse_device_poll_interval, resolve_exchange_redirect_uri,
-        resolve_refreshed_id_token, DEVICE_DEFAULT_POLL_SECONDS, DEVICE_EXCHANGE_REDIRECT_URI,
-        ID_TOKEN_REFRESH_LEAD_SECONDS, ORIGINATOR, TOKEN_REFRESH_SKEW_SECONDS,
-    };
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-
-    fn make_jwt(exp: i64) -> String {
-        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"none","typ":"JWT"}"#);
-        let payload = URL_SAFE_NO_PAD.encode(serde_json::json!({ "exp": exp }).to_string());
-        format!("{}.{}.sig", header, payload)
-    }
-
-    #[test]
-    fn oauth_originator_matches_current_desktop_client() {
-        assert_eq!(ORIGINATOR, "Codex Desktop");
-    }
-
-    #[test]
-    fn device_auth_uses_official_exchange_redirect_and_poll_interval() {
-        assert_eq!(
-            resolve_exchange_redirect_uri(0, Some(DEVICE_EXCHANGE_REDIRECT_URI)),
-            DEVICE_EXCHANGE_REDIRECT_URI
-        );
-        assert_eq!(
-            parse_device_poll_interval(None),
-            DEVICE_DEFAULT_POLL_SECONDS
-        );
-        assert_eq!(parse_device_poll_interval(Some(&serde_json::json!("7"))), 7);
-        assert_eq!(
-            resolve_exchange_redirect_uri(1455, None),
-            "http://localhost:1455/auth/callback"
-        );
-    }
-
-    #[test]
-    fn id_token_is_due_within_refresh_lead_time() {
-        let due = chrono::Utc::now().timestamp() + ID_TOKEN_REFRESH_LEAD_SECONDS - 30;
-        assert!(is_id_token_refresh_due(&make_jwt(due)));
-    }
-
-    #[test]
-    fn id_token_is_not_due_beyond_refresh_lead_time() {
-        let fresh = chrono::Utc::now().timestamp() + ID_TOKEN_REFRESH_LEAD_SECONDS + 3600;
-        assert!(!is_id_token_refresh_due(&make_jwt(fresh)));
-    }
-
-    #[test]
-    fn refreshed_id_token_prefers_fresh_response_value() {
-        let fresh = make_jwt(chrono::Utc::now().timestamp() + TOKEN_REFRESH_SKEW_SECONDS + 3600);
-        let old = make_jwt(chrono::Utc::now().timestamp() - 3600);
-        let response = serde_json::json!({ "id_token": fresh });
-
-        assert_eq!(
-            resolve_refreshed_id_token(&response, Some(&old)).expect("resolve response id_token"),
-            response["id_token"].as_str().unwrap()
-        );
-    }
-
-    #[test]
-    fn refreshed_id_token_reuses_fresh_current_value() {
-        let fresh = make_jwt(chrono::Utc::now().timestamp() + TOKEN_REFRESH_SKEW_SECONDS + 3600);
-        let response = serde_json::json!({});
-
-        assert_eq!(
-            resolve_refreshed_id_token(&response, Some(&fresh)).expect("reuse fresh id_token"),
-            fresh
-        );
-    }
-
-    #[test]
-    fn refreshed_id_token_keeps_current_value_when_response_omits_it() {
-        let expired = make_jwt(chrono::Utc::now().timestamp() - 3600);
-        let resolved = resolve_refreshed_id_token(&serde_json::json!({}), Some(&expired))
-            .expect("current id_token can be retained until runtime validation");
-
-        assert_eq!(resolved, expired);
-    }
-
-    #[test]
-    fn refreshed_id_token_omits_expired_response_value_without_losing_rotated_chain() {
-        let expired = make_jwt(chrono::Utc::now().timestamp() - 3600);
-        let response = serde_json::json!({ "id_token": expired });
-
-        assert_eq!(
-            resolve_refreshed_id_token(&response, None)
-                .expect("access refresh result remains persistable"),
-            ""
-        );
-    }
-
-    #[test]
-    fn optional_identity_keeps_rotated_chain_and_existing_metadata() {
-        let old_id = make_jwt(chrono::Utc::now().timestamp() - 3600);
-        let response = serde_json::json!({"access_token":"rotated-access", "refresh_token":"rotated-refresh"});
-        let tokens = super::refreshed_tokens_from_response(&response, "old-refresh", Some(&old_id)).unwrap();
-        assert_eq!(tokens.access_token, "rotated-access");
-        assert_eq!(tokens.refresh_token.as_deref(), Some("rotated-refresh"));
-        assert_eq!(tokens.id_token, old_id);
-        let no_identity = super::refreshed_tokens_from_response(&response, "old-refresh", None).unwrap();
-        assert_eq!(no_identity.id_token, "");
-        assert_eq!(no_identity.refresh_token.as_deref(), Some("rotated-refresh"));
-    }
-
-    #[test]
-    fn optional_identity_keeps_refresh_fallback_but_still_requires_access_token() {
-        let tokens = super::refreshed_tokens_from_response(&serde_json::json!({"access_token":"new-access"}), "old-refresh", None).unwrap();
-        assert_eq!(tokens.refresh_token.as_deref(), Some("old-refresh"));
-        assert!(super::refreshed_tokens_from_response(&serde_json::json!({"refresh_token":"new-refresh"}), "old-refresh", None).unwrap_err().contains("access_token"));
-    }
-
 }

@@ -27,7 +27,7 @@ export function T3codeLanguageSelect({
 }) {
   const { t } = useTranslation();
   return (
-    <SingleSelectDropdown
+    <SingleSelectDropdown variant="compact"
       className={className}
       menuWidth={224}
       ariaLabel={label}

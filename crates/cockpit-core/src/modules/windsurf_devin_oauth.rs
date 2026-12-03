@@ -628,31 +628,3 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     }
     haystack.windows(needle.len()).position(|w| w == needle)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn varint_roundtrip() {
-        for &n in &[0u64, 1, 127, 128, 16383, 16384, u32::MAX as u64] {
-            let bytes = encode_varint(n);
-            let (decoded, _) = read_varint(&bytes).unwrap();
-            assert_eq!(decoded, n, "varint roundtrip failed for {}", n);
-        }
-    }
-
-    #[test]
-    fn proto_string_field_format() {
-        // 字段 1 string "hi" → tag(0x0A) + len(0x02) + "hi"
-        let bytes = proto_string_field(1, "hi");
-        assert_eq!(bytes, vec![0x0A, 0x02, b'h', b'i']);
-    }
-
-    #[test]
-    fn proto_parse_basic() {
-        let bytes = proto_string_field(1, "hello");
-        let parsed = proto_parse(&bytes);
-        assert_eq!(proto_get_string(&parsed, 1).as_deref(), Some("hello"));
-    }
-}

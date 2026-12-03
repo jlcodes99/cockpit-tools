@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ALL_PLATFORM_IDS, type PlatformId } from '../types/platform';
+import { readClassicPlatformSections } from './sideNavPlatformEntries';
 import {
   CODEX_API_STATS_RANGE_STORAGE_KEY,
   CODEX_LOCAL_ACCESS_STATS_RANGE_STORAGE_KEY,
@@ -178,6 +179,10 @@ const settings = {
   },
   'agtools.side_nav.classic_collapsed.v1': {
     valid: bool, event: 'agtools:side-nav-preferences-changed',
+  },
+  'agtools.side_nav.classic_platform_sections.v1': {
+    valid: (value: string) => value === 'null' || readClassicPlatformSections(value) !== null,
+    event: 'agtools:side-nav-preferences-changed',
   },
   'agtools.side_nav.hide_classic_switch_prompt.v1': {
     valid: bool, event: 'agtools:side-nav-preferences-changed', portable: false,

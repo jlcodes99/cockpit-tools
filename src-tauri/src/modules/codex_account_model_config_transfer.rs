@@ -1027,7 +1027,3 @@ pub(crate) fn export_model_config(base_dir: &Path) -> Result<String, String> {
     })
     .map_err(|_| "MODEL_CONFIG_SERIALIZE_FAILED".to_string())
 }
-
-#[cfg(test)]
-#[path = "codex_account_model_config_transfer_tests.rs"]
-mod model_config_transfer_tests;

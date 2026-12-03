@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Globe } from 'lucide-react';
+import { Globe, Settings2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   getT3codeNativeLanguage,
   subscribeT3codeLanguage,
   updateT3codeNativeLanguage,
 } from '../../services/t3codeService';
+import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
 import { T3codeLanguageSelect } from './T3codeLanguageSelect';
 import { T3codePlatformOrderButton } from './T3codePlatformOrder';
 import { T3codePrivacySettingsButton } from './T3codePrivacySettings';
@@ -58,7 +59,7 @@ export function T3codeCommonSettings() {
   }
 
   return (
-    <section className="t3code-common-settings" aria-label={t('common.commonSettings')}>
+    <ResponsiveDisclosure variant="settings" label={t('common.commonSettings')} icon={<Settings2 size={16} />} showLabel>
       <div className="t3code-common-settings-controls">
         <div className="t3code-common-settings-language">
           <Globe size={14} className="t3code-common-settings-lang-icon" aria-hidden="true" />
@@ -72,7 +73,6 @@ export function T3codeCommonSettings() {
             onChange={(value) => void changeLanguage(value)}
           />
         </div>
-        <span className="t3code-common-settings-divider" aria-hidden="true" />
         <T3codePrivacySettingsButton />
         <T3codePlatformOrderButton />
       </div>
@@ -101,6 +101,6 @@ export function T3codeCommonSettings() {
           </p>
         )
       )}
-    </section>
+    </ResponsiveDisclosure>
   );
 }

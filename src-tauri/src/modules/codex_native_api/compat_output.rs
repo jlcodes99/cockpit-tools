@@ -317,17 +317,6 @@ pub fn models(value: &Value, flavor: CompatFlavor) -> Result<Value, ServiceError
         _ => json!({"models":result}),
     })
 }
-#[cfg(test)]
-pub fn count_tokens_response(value: &Value, flavor: CompatFlavor) -> Result<Value, ServiceError> {
-    let tokens = value["input_tokens"]
-        .as_u64()
-        .ok_or_else(|| upstream("Upstream token count is missing input_tokens"))?;
-    Ok(match flavor {
-        CompatFlavor::Claude => json!({"input_tokens":tokens}),
-        CompatFlavor::Gemini => json!({"totalTokens":tokens}),
-        CompatFlavor::Ollama => json!({"prompt_eval_count":tokens}),
-    })
-}
 pub fn ollama_show(model: &Value) -> Result<Value, ServiceError> {
     let id = model["id"]
         .as_str()

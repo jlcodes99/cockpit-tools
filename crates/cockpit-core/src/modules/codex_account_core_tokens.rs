@@ -387,9 +387,6 @@ pub fn extract_user_info(
 
 fn codex_index_store() -> Result<CodexIndexStore, String> {
     let data_dir = account::get_data_dir()?;
-    #[cfg(test)]
-    let old_dir = data_dir.join("legacy-codex-data");
-    #[cfg(not(test))]
     let old_dir = get_old_codex_data_dir();
     Ok(CodexIndexStore::new(data_dir).with_old_root(old_dir))
 }

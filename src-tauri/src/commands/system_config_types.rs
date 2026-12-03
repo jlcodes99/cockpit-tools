@@ -102,6 +102,8 @@ pub struct GeneralConfig {
     pub codex_app_native_predictions_enabled: bool,
     /// Codex WSL 配置目录 (Windows Only)
     pub codex_wsl_config_dir: String,
+    /// Gemini 桌面端自动刷新间隔（分钟），-1 表示禁用
+    pub gemini_desktop_auto_refresh_minutes: i32,
     /// Zed 自动刷新间隔（分钟），-1 表示禁用
     pub zed_auto_refresh_minutes: i32,
     /// GitHub Copilot 自动刷新间隔（分钟），-1 表示禁用
@@ -628,7 +630,7 @@ fn read_antigravity_product_json_metadata(root: &Path) -> Option<AntigravityInst
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) else {
             continue;
         };
-        #[cfg(any(target_os = "linux", test))]
+        #[cfg(target_os = "linux")]
         if antigravity_product_json_is_explicitly_unrelated(&value) {
             continue;
         }
@@ -650,7 +652,7 @@ fn read_antigravity_product_json_metadata(root: &Path) -> Option<AntigravityInst
     None
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn antigravity_product_json_is_explicitly_unrelated(value: &serde_json::Value) -> bool {
     if json_string_field(value, &["ideVersion"]).is_some() {
         return false;
@@ -1304,6 +1306,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "codex_app_api_quota_compat_enabled"
             | "codex_app_native_predictions_enabled"
             | "codex_wsl_config_dir"
+            | "gemini_desktop_auto_refresh_minutes"
             | "zed_auto_refresh_minutes"
             | "ghcp_auto_refresh_minutes"
             | "windsurf_auto_refresh_minutes"

@@ -57,7 +57,7 @@ export function CodexProxyAccountsSection() {
     <div className="codex-proxy-accounts-toolbar">
       <label className="codex-proxy-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)}
         placeholder={t('codex.proxy.search')} aria-label={t('codex.proxy.search')} /></label>
-      <SingleSelectDropdown value={filter} onChange={(next) => setFilter(next as CodexProxyExitFilter)} ariaLabel={t('codex.proxy.filter')}
+      <SingleSelectDropdown variant="compact" value={filter} onChange={(next) => setFilter(next as CodexProxyExitFilter)} ariaLabel={t('codex.proxy.filter')}
         options={(['all', 'bound', 'unbound', 'disabled'] as const).map((value) => ({ value, label: t(value === 'disabled' ? 'codex.proxy.modeDisabled' : value === 'all' ? 'codex.proxy.filter_all'
           : value === 'bound' ? 'codex.proxy.modeIndependent' : 'codex.proxy.managerAccounts.following') }))} />
       <span className="codex-proxy-accounts-count">{visible.length} / {eligible.length}</span>
@@ -79,7 +79,7 @@ export function CodexProxyAccountsSection() {
             className="btn btn-secondary compact codex-proxy-accounts-check" aria-label={t('common.selectAll')} disabled={visible.length === 0} onClick={toggleAll}>
             {allVisibleSelected ? <CheckSquare size={17} /> : <Square size={17} />}</button></th>
           <th>{t('codex.proxy.accountsTitle')}</th><th>{t('codex.proxy.managerAccounts.mode')}</th>
-          <th>{t('codex.proxy.managerAccounts.proxy')}</th><th><span className="codex-proxy-accounts-sr-only">{t('common.shared.columns.actions')}</span></th>
+          <th className="codex-proxy-accounts-proxy-column">{t('codex.proxy.managerAccounts.proxy')}</th><th><span className="codex-proxy-accounts-sr-only">{t('common.shared.columns.actions')}</span></th>
         </tr></thead>
         <tbody>{visible.map((entry) => {
           const binding = savedValue(entry);
@@ -93,7 +93,7 @@ export function CodexProxyAccountsSection() {
               <span className="codex-proxy-accounts-name" title={resolveName(entry)}>{resolveName(entry)}</span>
               <CodexAccountPlanBadge account={entry} /></div></th>
             <td><span className={`codex-proxy-accounts-mode is-${mode}`}>{t(entry.egress_proxy_client_defaults ? 'codex.proxy.modeClient' : entry.egress_proxy_disabled ? 'codex.proxy.modeDisabled' : binding || entry.egress_proxy_error || entry.egress_proxy_legacy_bound ? 'codex.proxy.modeIndependent' : 'codex.proxy.managerAccounts.following')}</span></td>
-            <td><div className="codex-proxy-accounts-proxy"><span title={proxy}>{proxy}</span>
+            <td className="codex-proxy-accounts-proxy-column"><div className="codex-proxy-accounts-proxy"><span title={proxy}>{proxy}</span>
               {mode === 'stale' && <small>{t('codex.proxy.modeStale')}</small>}</div></td>
             <td><div className="codex-proxy-accounts-row-actions">
               <button type="button" className="btn btn-secondary compact" onClick={() => open(entry.id, 'edit')}>{t('codex.proxy.managerAccounts.change')}</button>

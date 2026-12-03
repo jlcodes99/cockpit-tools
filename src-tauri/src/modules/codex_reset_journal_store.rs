@@ -153,22 +153,6 @@ fn snapshot(
         document.pending.clear();
     }
     if activities {
-        #[cfg(test)]
-        {
-            let mut records = read_records(conn, state.complete)?;
-            if !state.complete {
-                let mut ids: HashSet<_> = records.iter().map(|row| row.id.clone()).collect();
-                records.extend(
-                    document
-                        .records
-                        .into_iter()
-                        .filter(|row| ids.insert(row.id.clone())),
-                );
-                retain_activity_records(&mut records);
-            }
-            document.records = records;
-        }
-        #[cfg(not(test))]
         document.records.clear();
     } else {
         document.records.clear();
@@ -195,21 +179,6 @@ pub(super) fn retain_activity_records(records: &mut Vec<Record>) {
         *left -= 1;
         true
     });
-}
-
-#[cfg(test)]
-fn read_records(conn: &Connection, complete: bool) -> Result<Vec<Record>, String> {
-    let mut query = conn
-        .prepare(
-            "SELECT id,account_id,at,reason,status,detail FROM reset_records
-         WHERE legacy_order IS NULL OR ?1
-         ORDER BY legacy_order,sequence DESC LIMIT ?2",
-        )
-        .map_err(error)?;
-    let rows = query
-        .query_map(params![complete, HISTORY_LIMIT], read_record)
-        .map_err(error)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(error)
 }
 
 fn read_record(row: &Row<'_>) -> rusqlite::Result<Record> {
@@ -253,7 +222,6 @@ fn trim_records(tx: &Transaction<'_>) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
 pub(super) fn read(
     path: &Path,
     account: Option<&str>,

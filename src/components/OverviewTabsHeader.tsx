@@ -118,6 +118,9 @@ export function OverviewTabsHeader({
             <button
               key={tab.key}
               className={`filter-tab${active === tab.key ? ' active' : ''}`}
+              title={tab.label}
+              aria-label={tab.label}
+              aria-current={active === tab.key ? 'page' : undefined}
               onClick={() => onNavigate?.(tab.key)}
             >
               {tab.icon}

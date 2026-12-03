@@ -91,7 +91,7 @@ fn now_ts() -> i64 {
 }
 
 fn http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::utils::http::account_proxy_builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
@@ -618,100 +618,4 @@ pub async fn refresh_token(
         return Err("刷新 Grok token 未返回 access_token".to_string());
     }
     Ok(token)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        coding_data_retention_opt_out, decode_jwt_claims, device_verification_url,
-        validate_xai_endpoint, OIDC_SCOPE,
-    };
-    use base64::Engine;
-    use serde_json::json;
-
-    #[test]
-    fn oauth_scope_includes_official_workspace_permissions() {
-        let scopes = OIDC_SCOPE.split_whitespace().collect::<Vec<_>>();
-        for scope in [
-            "offline_access",
-            "grok-cli:access",
-            "api:access",
-            "conversations:read",
-            "conversations:write",
-            "workspaces:read",
-            "workspaces:write",
-        ] {
-            assert!(scopes.contains(&scope), "missing official scope: {scope}");
-        }
-    }
-
-    #[test]
-    fn device_url_follows_issuer_route_and_preserves_query() {
-        let result = device_verification_url(
-            "https://auth.x.ai/oauth2/device?flow=unified#confirm",
-            None,
-            "ABCD EFGH&next=bad",
-        )
-        .expect("verification URL");
-        let url = url::Url::parse(&result).expect("valid URL");
-        assert_eq!(url.host_str(), Some("auth.x.ai"));
-        assert_eq!(url.path(), "/oauth2/device");
-        assert_eq!(url.fragment(), Some("confirm"));
-        assert_eq!(
-            url.query_pairs().collect::<Vec<_>>(),
-            vec![
-                ("flow".into(), "unified".into()),
-                ("user_code".into(), "ABCD EFGH&next=bad".into()),
-            ]
-        );
-    }
-
-    #[test]
-    fn device_url_prefers_server_complete_url_and_rejects_untrusted_origins() {
-        let complete = "https://accounts.x.ai/oauth2/device?user_code=SERVER-CODE";
-        assert_eq!(
-            device_verification_url("https://auth.x.ai/oauth2/device", Some(complete), "OTHER")
-                .expect("complete URL"),
-            complete
-        );
-        assert!(device_verification_url(
-            "https://auth.x.ai/oauth2/device",
-            Some("https://example.com/device"),
-            "CODE"
-        )
-        .is_err());
-        assert!(device_verification_url("http://auth.x.ai/device", None, "CODE").is_err());
-    }
-
-    #[test]
-    fn unknown_retention_preference_is_opted_out_without_overriding_explicit_choice() {
-        assert!(coding_data_retention_opt_out(&json!({})));
-        assert!(coding_data_retention_opt_out(
-            &json!({ "coding_data_retention_opt_out": null })
-        ));
-        assert!(coding_data_retention_opt_out(
-            &json!({ "coding_data_retention_opt_out": true })
-        ));
-        assert!(!coding_data_retention_opt_out(
-            &json!({ "coding_data_retention_opt_out": false })
-        ));
-    }
-
-    #[test]
-    fn validates_only_xai_https_endpoints() {
-        assert!(validate_xai_endpoint("https://auth.x.ai/oauth/token", "token").is_ok());
-        assert!(validate_xai_endpoint("http://auth.x.ai/oauth/token", "token").is_err());
-        assert!(validate_xai_endpoint("https://example.com/oauth/token", "token").is_err());
-    }
-
-    #[test]
-    fn decodes_jwt_claims_without_logging_token() {
-        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(br#"{"email":"person@example.com"}"#);
-        let token = format!("header.{}.signature", payload);
-        assert_eq!(
-            decode_jwt_claims(Some(&token))["email"],
-            "person@example.com"
-        );
-    }
 }

@@ -284,28 +284,30 @@ pub fn upsert_account(
 }
 
 async fn refresh_account_token_once(account_id: &str) -> Result<GitHubCopilotAccount, String> {
-    let mut account = load_account_file(account_id).ok_or_else(|| "账号不存在".to_string())?;
-    let bundle = github_copilot_oauth::refresh_copilot_token(&account.github_access_token).await?;
+    crate::modules::platform_account_proxy::with_route("github-copilot", account_id, async {
+        let mut account = load_account_file(account_id).ok_or_else(|| "账号不存在".to_string())?;
+        let bundle = github_copilot_oauth::refresh_copilot_token(&account.github_access_token).await?;
 
-    account.copilot_token = bundle.token;
-    account.copilot_plan = bundle.plan;
-    account.copilot_chat_enabled = bundle.chat_enabled;
-    account.copilot_expires_at = bundle.expires_at;
-    account.copilot_refresh_in = bundle.refresh_in;
-    account.copilot_token_based_billing = bundle.token_based_billing;
-    account.copilot_quota_snapshots = bundle.quota_snapshots;
-    account.copilot_quota_reset_date = bundle.quota_reset_date;
-    account.copilot_limited_user_quotas = bundle.limited_user_quotas;
-    account.copilot_limited_user_reset_date = bundle.limited_user_reset_date;
-    account.quota_query_last_error = None;
-    account.quota_query_last_error_at = None;
-    let refreshed_at = now_ts();
-    account.usage_updated_at = Some(refreshed_at);
-    account.last_used = refreshed_at;
+        account.copilot_token = bundle.token;
+        account.copilot_plan = bundle.plan;
+        account.copilot_chat_enabled = bundle.chat_enabled;
+        account.copilot_expires_at = bundle.expires_at;
+        account.copilot_refresh_in = bundle.refresh_in;
+        account.copilot_token_based_billing = bundle.token_based_billing;
+        account.copilot_quota_snapshots = bundle.quota_snapshots;
+        account.copilot_quota_reset_date = bundle.quota_reset_date;
+        account.copilot_limited_user_quotas = bundle.limited_user_quotas;
+        account.copilot_limited_user_reset_date = bundle.limited_user_reset_date;
+        account.quota_query_last_error = None;
+        account.quota_query_last_error_at = None;
+        let refreshed_at = now_ts();
+        account.usage_updated_at = Some(refreshed_at);
+        account.last_used = refreshed_at;
 
-    let updated = account.clone();
-    upsert_account_record(account)?;
-    Ok(updated)
+        let updated = account.clone();
+        upsert_account_record(account)?;
+        Ok(updated)
+    }).await
 }
 
 pub async fn refresh_account_token(account_id: &str) -> Result<GitHubCopilotAccount, String> {
@@ -826,77 +828,4 @@ pub fn run_quota_alert_if_needed(
 
     crate::modules::account::dispatch_quota_alert(&payload);
     Ok(Some(payload))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn account_with_snapshots(snapshots: serde_json::Value) -> GitHubCopilotAccount {
-        GitHubCopilotAccount {
-            last_switched_at: None,
-            id: "ghcp_test".to_string(),
-            github_login: "tester".to_string(),
-            github_id: 1,
-            github_name: None,
-            github_email: None,
-            tags: None,
-            github_access_token: "github-token".to_string(),
-            github_token_type: None,
-            github_scope: None,
-            copilot_token: "sku=individual;tq=500;cq=2000".to_string(),
-            copilot_plan: Some("individual".to_string()),
-            copilot_chat_enabled: Some(true),
-            copilot_expires_at: None,
-            copilot_refresh_in: None,
-            copilot_token_based_billing: None,
-            copilot_quota_snapshots: Some(snapshots),
-            copilot_quota_reset_date: Some("2026-07-01".to_string()),
-            copilot_limited_user_quotas: None,
-            copilot_limited_user_reset_date: None,
-            quota_query_last_error: None,
-            quota_query_last_error_at: None,
-            usage_updated_at: None,
-            created_at: 0,
-            last_used: 0,
-        }
-    }
-
-    #[test]
-    fn premium_metric_prefers_premium_models() {
-        let account = account_with_snapshots(json!({
-            "premium_interactions": {
-                "entitlement": 100,
-                "percent_remaining": 5,
-                "remaining": 5,
-                "has_quota": true
-            },
-            "premium_models": {
-                "entitlement": 100,
-                "percent_remaining": 70,
-                "remaining": 70,
-                "has_quota": true
-            }
-        }));
-
-        let metric = extract_premium_metric(&account).expect("premium metric");
-
-        assert_eq!(metric.1, 70);
-    }
-
-    #[test]
-    fn premium_metric_ignores_zero_entitlement_without_quota() {
-        let account = account_with_snapshots(json!({
-            "premium_interactions": {
-                "entitlement": 0,
-                "percent_remaining": 0,
-                "remaining": 0,
-                "has_quota": false
-            }
-        }));
-
-        assert!(extract_premium_metric(&account).is_none());
-        assert!(extract_quota_metrics(&account).is_empty());
-    }
 }

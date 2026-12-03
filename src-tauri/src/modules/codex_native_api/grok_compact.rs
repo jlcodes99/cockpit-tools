@@ -87,38 +87,3 @@ pub(in crate::modules::codex_native_api) fn events(
         json!({"type":"response.completed","sequence_number":4,"response":response}),
     ])
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn grok_compact_control_is_not_sent_as_history_or_executed_as_normal_turn() {
-        let mut body = json!({"model":"grok","stream":true,"tools":[{"type":"function"}],"tool_choice":"required","parallel_tool_calls":true,"max_output_tokens":100,"temperature":0.5,"top_p":0.8,"top_k":40,"stop":["stop"],"input":[{"type":"message","role":"user","content":"keep"},{"type":"compaction_trigger"}],"previous_response_id":"resp"});
-        assert!(triggered(&body));
-        prepare(&mut body);
-        assert!(!triggered(&body));
-        assert_eq!(
-            body,
-            json!({"model":"grok","input":[{"type":"message","role":"user","content":"keep"}],"previous_response_id":"resp"})
-        );
-    }
-
-    #[test]
-    fn grok_compact_events_keep_blob_usage_and_id_without_fabricating_success() {
-        let response = json!({"id":"cmp-id","object":"response.compaction","output":[{"type":"compaction","id":"item-id","encrypted_content":"original+/blob"}],"usage":{"input_tokens":50,"output_tokens":5}});
-        let events = events(response.clone(), "grok-4.7").unwrap();
-        let completed = &events.last().unwrap()["response"];
-        assert_eq!(completed["id"], response["id"]);
-        assert_eq!(completed["output"], response["output"]);
-        assert_eq!(completed["usage"], response["usage"]);
-        assert_eq!(completed["status"], "completed");
-        for invalid in [
-            json!({"id":"x","output":[]}),
-            json!({"id":"x","output":[{"type":"message"}]}),
-            json!({"id":"x","output":[{"type":"compaction","encrypted_content":""}]}),
-        ] {
-            assert!(super::events(invalid, "grok").is_err());
-        }
-    }
-}

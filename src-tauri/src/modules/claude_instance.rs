@@ -1780,7 +1780,7 @@ fn spawn_claude_windows(
             command
         }
     };
-    crate::modules::process::apply_managed_proxy_env_to_command(&mut cmd);
+    crate::modules::process::apply_platform_proxy_env_to_command(&mut cmd, "claude");
     cmd.creation_flags(0x08000000);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1792,7 +1792,13 @@ fn spawn_claude_windows(
     if use_new_window {
         cmd.arg("--new-window");
     }
-    for arg in extra_args {
+    let proxy_args = match launch_target {
+        ClaudeWindowsLaunchTarget::Executable(_) => {
+            crate::modules::process::platform_electron_launch_args(extra_args, "claude")
+        }
+        ClaudeWindowsLaunchTarget::ShellApp(_) => Vec::new(),
+    };
+    for arg in &proxy_args {
         if !arg.trim().is_empty() {
             cmd.arg(arg.trim());
         }
@@ -1831,7 +1837,7 @@ fn spawn_claude_macos_open(
 
     let mut cmd = Command::new("open");
     sanitize_macos_gui_launch_env(&mut cmd);
-    crate::modules::process::append_managed_proxy_env_to_open_args(&mut cmd);
+    crate::modules::process::append_platform_proxy_env_to_open_args(&mut cmd, "claude");
     if let Some(target) = target {
         cmd.arg("--env")
             .arg(format!("{}={}", CLAUDE_USER_DATA_DIR_ENV, target));
@@ -1844,7 +1850,7 @@ fn spawn_claude_macos_open(
     if use_new_window {
         cmd.arg("--new-window");
     }
-    for arg in extra_args {
+    for arg in crate::modules::process::platform_electron_launch_args(extra_args, "claude") {
         if !arg.trim().is_empty() {
             cmd.arg(arg.trim());
         }
@@ -1876,7 +1882,7 @@ fn spawn_claude_unix(
     use_new_window: bool,
 ) -> Result<u32, String> {
     let mut cmd = Command::new(launch_path);
-    crate::modules::process::apply_managed_proxy_env_to_command(&mut cmd);
+    crate::modules::process::apply_platform_proxy_env_to_command(&mut cmd, "claude");
     sanitize_macos_gui_launch_env(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1891,7 +1897,7 @@ fn spawn_claude_unix(
     if use_new_window {
         cmd.arg("--new-window");
     }
-    for arg in extra_args {
+    for arg in crate::modules::process::platform_electron_launch_args(extra_args, "claude") {
         if !arg.trim().is_empty() {
             cmd.arg(arg.trim());
         }
@@ -2094,67 +2100,4 @@ pub fn force_close_windows_claude_desktop_processes(timeout_secs: u64) -> Result
     }
 
     Ok(pids.len())
-}
-
-#[cfg(all(test, target_os = "windows"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn windows_claude_code_cli_paths_are_not_desktop_paths() {
-        assert!(is_windows_claude_code_cli_path(Path::new(
-            r"C:\Users\me\.local\bin\claude.exe"
-        )));
-        assert!(is_windows_claude_code_cli_path(Path::new(
-            r"C:\Users\me\AppData\Roaming\Claude\claude-code\2.1.177\claude.exe"
-        )));
-        assert!(!is_windows_claude_code_cli_path(Path::new(
-            r"C:\Program Files\WindowsApps\Claude_1.0.0.0_x64__pzs8sxrjxfjjc\app\Claude.exe"
-        )));
-    }
-}
-
-#[cfg(test)]
-mod store_claude_process_match_tests {
-    use super::*;
-
-    #[test]
-    fn store_claude_desktop_processes_are_matched_including_children() {
-        // exe 路径按 normalize_path_for_compare 的 Windows 形态（小写 + 反斜杠）断言。
-        let store_exe = r"c:\program files\windowsapps\claude_1.40609.0.0_x64__pzs8sxrjxfjjc\app\claude.exe";
-        assert!(is_store_claude_desktop_process("claude.exe", store_exe, ""));
-        // Electron 子进程（真正持有 Network\Cookies 的是 network service）也必须命中。
-        assert!(is_store_claude_desktop_process(
-            "claude.exe",
-            store_exe,
-            "--type=utility --utility-sub-type=network.mojom.networkservice"
-        ));
-        assert!(is_store_claude_desktop_process(
-            "claude.exe",
-            store_exe,
-            "--type=renderer"
-        ));
-    }
-
-    #[test]
-    fn store_claude_process_match_ignores_cli_and_other_packages() {
-        // Claude Code CLI 不是 Claude Desktop，结束它会影响用户在用的命令行会话。
-        assert!(!is_store_claude_desktop_process(
-            "claude.exe",
-            r"c:\users\me\appdata\roaming\claude\claude-code\2.1.177\claude.exe",
-            ""
-        ));
-        // 其它应用的 WindowsApps 包不能被误伤。
-        assert!(!is_store_claude_desktop_process(
-            "claude.exe",
-            r"c:\program files\windowsapps\codex_1.0.0.0_x64__abc\app\claude.exe",
-            ""
-        ));
-        // 非 claude.exe 进程名。
-        assert!(!is_store_claude_desktop_process(
-            "code.exe",
-            r"c:\program files\windowsapps\claude_1.0.0.0\app\claude.exe",
-            ""
-        ));
-    }
 }

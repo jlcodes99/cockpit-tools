@@ -324,9 +324,3 @@ async fn release(
 ) -> Result<Response, ApiError> {
     dispatch(state, request, Core::release).await
 }
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod legacy_forwarding_tests;

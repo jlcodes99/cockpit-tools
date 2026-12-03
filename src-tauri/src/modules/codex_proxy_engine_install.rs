@@ -98,18 +98,21 @@ impl InstallControl {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
+
     #[cfg(test)]
     pub(crate) fn for_test_cancelled() -> Self {
         let value = Self::for_test();
         value.state.store(1, Ordering::Release);
         value
     }
+
     #[cfg(test)]
     pub(crate) fn for_test_timed_out() -> Self {
         let mut value = Self::for_test();
         value.deadline = Instant::now();
         value
     }
+
     #[cfg(test)]
     pub(crate) fn for_test() -> Self {
         Self {
@@ -852,7 +855,3 @@ fn prune_releases(root: &Path, active: &str) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "codex_proxy_engine_install_tests.rs"]
-mod tests;

@@ -542,13 +542,6 @@ struct RolloutProviderRewrite {
     providers: HashSet<String>,
 }
 
-#[cfg(test)]
-fn scan_rollout_session_meta_providers(content: &str) -> Result<RolloutProviderRewrite, String> {
-    scan_rollout_summary(content.as_bytes())
-        .map(|scan| scan.provider_facts())
-        .map_err(|error| error.to_string())
-}
-
 fn scan_rollout_first_session_meta_provider(path: &Path) -> Result<RolloutProviderRewrite, String> {
     let mut facts = RolloutProviderRewrite::default();
     if let Some((line, _)) = read_first_line(path)? {

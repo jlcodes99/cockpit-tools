@@ -1844,7 +1844,7 @@
   opacity: 1;
 }
 
-.ghcp-accounts-page .toolbar .btn.icon-only {
+.ghcp-accounts-page .toolbar:not(.account-overview-toolbar) .btn.icon-only {
   width: 32px;
   min-height: 32px;
   padding: 0;
@@ -2970,6 +2970,15 @@
   color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.2s;
+}
+
+.windsurf-add-modal .windsurf-devin-code-input input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.windsurf-add-modal .windsurf-devin-code-input input[aria-invalid='true'] {
+  border-color: var(--danger);
 }
 
 .ghcp-add-modal .oauth-url-box button.oauth-copy-button {

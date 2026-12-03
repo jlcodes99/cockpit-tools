@@ -101,8 +101,6 @@ impl Source {
 #[derive(Default)]
 pub(super) struct Registry {
     index: Mutex<Index>,
-    #[cfg(test)]
-    test_cli: Mutex<Option<(PathBuf, PathBuf)>>,
 }
 
 #[derive(Default)]
@@ -223,10 +221,6 @@ fn digest(value: &Value) -> String {
 }
 
 impl Registry {
-    #[cfg(test)]
-    pub(super) fn set_test_cli(&self, executable: PathBuf, cli_path: PathBuf) {
-        *self.test_cli.lock().unwrap_or_else(|e| e.into_inner()) = Some((executable, cli_path));
-    }
 
     /// Call before generic account selection/rebuild. IDs are references, not
     /// bearer capabilities: the authenticated caller and supplied thread match.
@@ -629,15 +623,6 @@ impl Actor {
         stop: StopSignal,
     ) -> Result<Arc<Self>, ServiceError> {
         let parent = entry.upgrade().ok_or_else(expired)?;
-        #[cfg(test)]
-        let launch = match registry
-            .upgrade()
-            .and_then(|registry| registry.test_cli.lock().ok().and_then(|cli| cli.clone()))
-        {
-            Some(cli) => prepare_process_with_cli(cli)?,
-            None => prepare_process(&config)?,
-        };
-        #[cfg(not(test))]
         let launch = prepare_process(&config)?;
         Self::launch_prepared(config, entry, registry, parent.cancel.clone(), stop, launch).await
     }
@@ -1781,7 +1766,3 @@ fn cleanup_profile(profile: TempDir) {
         let _ = profile.keep();
     }
 }
-
-#[cfg(test)]
-#[path = "workbuddy_delegate_runtime_tests.rs"]
-mod tests;

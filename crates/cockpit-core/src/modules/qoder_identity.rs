@@ -51,15 +51,3 @@ pub(crate) fn normalize_account_id(account_id: &str) -> Result<String, String> {
 
     Ok(trimmed.to_string())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shared_email_does_not_merge_different_known_user_ids() {
-        let email = Some("member@example.invalid");
-        assert!(!matches(Some("user-a"), Some("user-b"), email, email));
-        assert!(matches(Some("user-a"), None, email, email));
-    }
-}

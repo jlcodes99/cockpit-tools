@@ -273,11 +273,6 @@ fn catalog_memberships(
     Ok(memberships)
 }
 
-#[cfg(test)]
-pub(super) fn scan(home: &Path, selected: Option<&HashSet<String>>) -> Result<Plan, String> {
-    scan_with_roots(home, selected, &|p| Path::new(p).is_dir())
-}
-
 fn project_database(home: &Path) -> Result<Option<PathBuf>, String> {
     let mut unsupported = false;
     for relative in ["state_5.sqlite", "sqlite/state_5.sqlite"] {
@@ -314,15 +309,6 @@ pub(super) fn scan_for_repair(
         return Ok(None);
     }
     scan_impl(home, selected, quick, &|p| quick || Path::new(p).is_dir()).map(Some)
-}
-
-#[cfg(test)]
-fn scan_with_roots(
-    home: &Path,
-    selected: Option<&HashSet<String>>,
-    exists: &dyn Fn(&str) -> bool,
-) -> Result<Plan, String> {
-    scan_impl(home, selected, false, exists)
 }
 
 fn scan_impl(

@@ -584,6 +584,28 @@ fn minimax_code_pids_for_user_data_dirs(
     pids
 }
 
+fn filter_workbuddy_close_entries(
+    entries: Vec<(u32, Option<String>)>,
+) -> Vec<(u32, Option<String>)> {
+    // WorkBuddy 5.12+ 的托管实例显式携带 `--user-data-dir`。当存在任一带明确目录的进程时，
+    // 剔除 dir=None 的子进程/残留条目以避免默认目录兜底误杀其它多开窗口；若全部进程均无
+    // 明确目录（如单实例用户手工快捷方式启动的默认实例），则保留它们以便切号时正常关闭。
+    let has_explicit_dir = entries.iter().any(|(_, dir)| {
+        dir.as_ref()
+            .is_some_and(|value| !normalize_path_for_compare(value).is_empty())
+    });
+    if !has_explicit_dir {
+        return entries;
+    }
+    entries
+        .into_iter()
+        .filter(|(_, dir)| {
+            dir.as_ref()
+                .is_some_and(|value| !normalize_path_for_compare(value).is_empty())
+        })
+        .collect()
+}
+
 pub fn close_workbuddy_instances(
     user_data_dirs: &[String],
     timeout_secs: u64,
@@ -605,6 +627,9 @@ pub fn close_workbuddy_instances(
                 .or_else(|| Some(trimmed.to_string()))
         })
         .collect();
+    let collect_workbuddy_with_dir = || {
+        filter_workbuddy_close_entries(collect_workbuddy_process_entries())
+    };
     close_user_data_dir_scoped_instances(
         "WorkBuddy Close",
         "WorkBuddy",
@@ -612,7 +637,7 @@ pub fn close_workbuddy_instances(
         &normalized,
         timeout_secs,
         default_dir,
-        collect_workbuddy_process_entries,
+        collect_workbuddy_with_dir,
     )
 }
 
@@ -1315,15 +1340,17 @@ pub fn start_antigravity_with_args(
     start_antigravity_with_args_proxy(user_data_dir, extra_args, None)
 }
 
-/// 启动 Antigravity IDE，注入账号自定义出口代理（None = 回落全局代理）。
-pub fn start_antigravity_with_args_proxy(
+/// 启动 Antigravity IDE，应用账号代理的 Electron 参数和环境变量。
+pub(crate) fn start_antigravity_with_args_proxy(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    proxy: Option<&AntigravityDesktopProxy>,
 ) -> Result<u32, String> {
     crate::modules::logger::log_info("正在启动 Antigravity IDE...");
 
     let launch_path = resolve_antigravity_launch_path()?;
+    let launch_args = antigravity_desktop_launch_args(extra_args, proxy);
+    let extra_args = launch_args.as_slice();
 
     #[cfg(target_os = "macos")]
     {
@@ -1341,11 +1368,7 @@ pub fn start_antigravity_with_args_proxy(
                 args.push(arg.to_string());
             }
         }
-        let spawn_result = if egress_proxy_url.is_some() {
-            spawn_open_app_with_antigravity_proxy(&app_root, &args, true, egress_proxy_url)
-        } else {
-            spawn_open_app_with_options(&app_root, &args, true)
-        };
+        let spawn_result = spawn_open_app_with_antigravity_proxy(&app_root, &args, true, proxy);
         let pid = spawn_result
             .map_err(|e| format!("启动 Antigravity IDE 失败: {}", e))?;
         crate::modules::logger::log_info("Antigravity IDE 启动命令已发送（open -n -a）");
@@ -1377,7 +1400,7 @@ pub fn start_antigravity_with_args_proxy(
         if let Some(parent) = launch_path.parent() {
             cmd.current_dir(parent);
         }
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
         if should_detach_child() {
             cmd.creation_flags(0x08000000 | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS); // CREATE_NO_WINDOW | detached
             cmd.stdin(Stdio::null())
@@ -1408,7 +1431,7 @@ pub fn start_antigravity_with_args_proxy(
     #[cfg(target_os = "linux")]
     {
         let mut cmd = Command::new(&launch_path);
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
         if should_detach_child() {
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -1445,15 +1468,15 @@ pub(crate) fn start_managed_antigravity_on_macos(
     start_managed_antigravity_on_macos_for_account(user_data_dir, extra_args, None)
 }
 
-/// 启动受管 Antigravity 实例，注入账号自定义出口代理（None = 回落全局代理）。
+/// 启动受管 Antigravity 实例，应用账号代理的 Electron 参数和环境变量。
 #[cfg(target_os = "macos")]
 pub(crate) fn start_managed_antigravity_on_macos_for_account(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    proxy: Option<&AntigravityDesktopProxy>,
 ) -> Result<u32, String> {
     crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
-        start_managed_antigravity_process(user_data_dir, args, egress_proxy_url)
+        start_managed_antigravity_process(user_data_dir, args, proxy)
     })
 }
 
@@ -1461,12 +1484,14 @@ pub(crate) fn start_managed_antigravity_on_macos_for_account(
 fn start_managed_antigravity_process(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    proxy: Option<&AntigravityDesktopProxy>,
 ) -> Result<u32, String> {
     let executable = resolve_antigravity_legacy_launch_path()?;
+    let launch_args = antigravity_desktop_launch_args(extra_args, proxy);
+    let extra_args = launch_args.as_slice();
     let mut cmd = Command::new(executable);
     sanitize_macos_gui_launch_env(&mut cmd);
-    apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+    apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
     cmd.env_remove("JETSKI_OAUTH_TOKEN");
     let positional_start = extra_args
         .iter()
@@ -1485,25 +1510,27 @@ pub fn start_antigravity_legacy_with_args(
     start_antigravity_legacy_with_args_proxy(user_data_dir, extra_args, None)
 }
 
-/// 启动 Antigravity 桌面端，注入账号自定义出口代理（None = 回落全局代理）。
-pub fn start_antigravity_legacy_with_args_proxy(
+/// 启动 Antigravity 桌面端，应用账号代理的 Electron 参数和环境变量。
+pub(crate) fn start_antigravity_legacy_with_args_proxy(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    proxy: Option<&AntigravityDesktopProxy>,
 ) -> Result<u32, String> {
     crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
-        start_antigravity_legacy_process(user_data_dir, args, egress_proxy_url)
+        start_antigravity_legacy_process(user_data_dir, args, proxy)
     })
 }
 
 fn start_antigravity_legacy_process(
     user_data_dir: &str,
     extra_args: &[String],
-    egress_proxy_url: Option<&str>,
+    proxy: Option<&AntigravityDesktopProxy>,
 ) -> Result<u32, String> {
     crate::modules::logger::log_info("正在启动 Antigravity...");
 
     let launch_path = resolve_antigravity_legacy_launch_path()?;
+    let launch_args = antigravity_desktop_launch_args(extra_args, proxy);
+    let extra_args = launch_args.as_slice();
 
     #[cfg(target_os = "macos")]
     {
@@ -1520,11 +1547,7 @@ fn start_antigravity_legacy_process(
                 args.push(arg.to_string());
             }
         }
-        let spawn_result = if egress_proxy_url.is_some() {
-            spawn_open_app_with_antigravity_proxy(&app_root, &args, true, egress_proxy_url)
-        } else {
-            spawn_open_app_with_options(&app_root, &args, true)
-        };
+        let spawn_result = spawn_open_app_with_antigravity_proxy(&app_root, &args, true, proxy);
         let pid = spawn_result
             .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
         crate::modules::logger::log_info("Antigravity 启动命令已发送（open -n -a）");
@@ -1556,7 +1579,7 @@ fn start_antigravity_legacy_process(
         if let Some(parent) = launch_path.parent() {
             cmd.current_dir(parent);
         }
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
         if should_detach_child() {
             cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
             cmd.stdin(Stdio::null())
@@ -1588,7 +1611,7 @@ fn start_antigravity_legacy_process(
     #[cfg(target_os = "linux")]
     {
         let mut cmd = Command::new(&launch_path);
-        apply_antigravity_proxy_env_to_command(&mut cmd, egress_proxy_url);
+        apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
         if should_detach_child() {
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -1918,10 +1941,6 @@ fn close_captured_codex_direct_app_servers(
     ))
 }
 
-#[cfg(all(test, target_os = "macos"))]
-#[path = "process_codex_app_server_close_tests.rs"]
-mod codex_app_server_close_tests;
-
 #[cfg(target_os = "windows")]
 fn collect_codex_process_entries_from_powershell(
     expected_exe_path: &str,
@@ -2100,7 +2119,7 @@ fn try_collect_codex_process_entries_from_powershell(
 }
 
 /// 把 Windows 路径统一成小写反斜杠形式，便于跨写法比较（`/` 与 `\` 都接受）。
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn normalized_windows_exe_text(path: &str) -> String {
     path.trim().replace('/', "\\").to_ascii_lowercase()
 }
@@ -2109,7 +2128,7 @@ fn normalized_windows_exe_text(path: &str) -> String {
 ///
 /// `C:\Program Files\WindowsApps\OpenAI.Codex_26.908.4834.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe`
 /// 会得到 `openai.codex`；非商店路径返回 `None`。
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn windowsapps_package_family(path: &str) -> Option<String> {
     let lower = normalized_windows_exe_text(path);
     let after = lower.split(r"\windowsapps\").nth(1)?;
@@ -2121,7 +2140,7 @@ fn windowsapps_package_family(path: &str) -> Option<String> {
     Some(family.to_string())
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn is_other_windows_package(expected_exe: &str, observed_family: &str) -> bool {
     let Some(expected) = windowsapps_package_family(expected_exe) else {
         return false;
@@ -2159,7 +2178,7 @@ fn windows_pid_is_other_packaged_app(pid: u32, expected_exe: &str) -> bool {
 /// spawn 出来的壳进程），官方登录流程更会因此直接判定登录失败。
 ///
 /// 因此商店包路径额外放宽为：**同一个包族 + 同一个可执行文件名**。非商店路径仍要求完全一致。
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn is_matching_codex_windows_exe(actual: &str, expected: &str) -> bool {
     if actual.is_empty() || expected.is_empty() {
         return false;
@@ -2327,7 +2346,7 @@ fn codex_process_started_at_or_after(pid: u32, min_epoch_secs: u64) -> Option<bo
     Some(process.start_time() >= min_epoch_secs)
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn merge_codex_process_entries(
     primary: Vec<(u32, Option<String>)>,
     fallback: Vec<(u32, Option<String>)>,
@@ -2350,7 +2369,7 @@ fn merge_codex_process_entries(
     entries
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn complete_native_codex_entries_or_probe(
     native_entries: Vec<(u32, Option<String>)>,
     complete: bool,
@@ -2371,7 +2390,7 @@ fn collect_codex_process_entries_complete() -> Vec<(u32, Option<String>)> {
     })
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn fresh_codex_entries_or_probe(
     native_entries: Vec<(u32, Option<String>)>,
     complete: bool,

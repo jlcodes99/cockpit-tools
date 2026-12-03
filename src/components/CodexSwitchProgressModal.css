@@ -158,6 +158,8 @@
 
 .codex-switch-progress-footer {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-end;
   flex: 0 0 auto;
   padding: 14px 24px 20px;

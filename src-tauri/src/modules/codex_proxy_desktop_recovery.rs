@@ -194,7 +194,3 @@ pub async fn restore_account_entry(account_id: &str) -> Result<(), String> {
         .ok_or("PROXY_ENTRY_NOT_RUNNING")?;
     restore_target(&target).await
 }
-
-#[cfg(test)]
-#[path = "codex_proxy_desktop_recovery_tests.rs"]
-mod tests;

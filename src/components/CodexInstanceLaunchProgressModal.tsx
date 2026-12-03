@@ -37,11 +37,14 @@ import { presentWindowsOperationError } from "../utils/windowsOperationDialog";
 import { parseWindowsOperationError } from "../utils/windowsOperationError";
 import {
   mapCodexSwitchProgressToLaunch,
+  codexLaunchCanEditProxy,
   codexLaunchErrorKey,
   type CodexLaunchOperation,
   type CodexLaunchStepId,
   type CodexLaunchStepStatus,
 } from "../utils/codexLaunchProgress";
+import { CodexProxyCountryReset } from "./codex/CodexProxyCountryReset";
+import { openProxyManagement } from "../utils/proxyManagementNavigation";
 import "./CodexSwitchProgressModal.css";
 import "./CodexInstanceLaunchProgressModal.css";
 
@@ -96,6 +99,8 @@ interface LaunchProgressState {
   steps: LaunchStepState[];
   conflict?: CodexInstanceAccountConflict;
   error?: string;
+  canEditProxy?: boolean;
+  countryPolicyDamaged?: boolean;
   authFailure?: CodexSwitchAuthFailure | null;
   canRetry?: boolean;
   transferConflictingAccount?: boolean;
@@ -161,6 +166,8 @@ export function CodexInstanceLaunchProgressModal() {
     let unlistenSwitch: (() => void) | undefined;
     const applyPayload = (payload: LaunchProgressPayload) => {
       if (disposed || !payload.instanceId) return;
+      const canEditProxy = payload.type === "error" && codexLaunchCanEditProxy(payload.error);
+      const countryPolicyDamaged = codexCountryErrorKey(payload.error) === "codex.proxy.country.policyDamaged";
       if (payload.type === "error" && codexCountryErrorKey(payload.error)) {
         payload = { ...payload, step: "checkProxyCountry", stepStatus: "error",
           details: { ...payload.details, error: payload.error } };
@@ -273,6 +280,8 @@ export function CodexInstanceLaunchProgressModal() {
             steps: markedSteps,
             error: unconfirmed ? undefined : payload.error || t("common.failed", "失败"),
             authFailure,
+            canEditProxy: canEditProxy || (payload.error === undefined && base.canEditProxy),
+            countryPolicyDamaged,
             canRetry: payload.canRetry ?? base.canRetry,
             transferConflictingAccount:
               payload.transferConflictingAccount ??
@@ -691,7 +700,7 @@ export function CodexInstanceLaunchProgressModal() {
     }
   };
 
-  const failedStepId = state.source === "switch-service" || codexCountryErrorKey(state.error) !== null
+  const failedStepId = state.source === "switch-service" || state.canEditProxy
     || state.steps.some(step => step.id === "checkProxyCountry" && step.status === "error")
     ? undefined
     : state.steps.find((step) =>
@@ -991,6 +1000,7 @@ export function CodexInstanceLaunchProgressModal() {
                 state.error}
             </div>
           )}
+          {state.countryPolicyDamaged && state.status === "error" && <CodexProxyCountryReset />}
         </div>
 
         {state.status === "running" && (
@@ -1048,6 +1058,13 @@ export function CodexInstanceLaunchProgressModal() {
                 >
                   {t("common.close", "关闭")}
                 </button>
+                {state.canEditProxy && (
+                  <button type="button" className="btn btn-secondary" disabled={retryBusy !== null}
+                    onClick={() => {
+                      setState(null);
+                      openProxyManagement({ section: "accounts", platform: "codex", accountId: state.accountId });
+                    }}>{t("codex.more.proxyManagement")}</button>
+                )}
                 {state.canRetry !== false && (
                   <button
                     type="button"

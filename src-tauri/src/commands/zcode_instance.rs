@@ -157,7 +157,10 @@ pub async fn zcode_start_instance(instance_id: String) -> Result<InstanceProfile
         }
         inject_bound_account(None, settings.bind_account_id.as_deref())?;
         let args = modules::process::parse_extra_args(&settings.extra_args);
-        let pid = modules::zcode_instance::start_default(&args)?;
+        let pid = modules::platform_account_proxy::launch(
+            "zcode", settings.bind_account_id.as_deref(),
+            || modules::zcode_instance::start_default(&args),
+        ).await?;
         modules::zcode_instance::mark_started(None, pid)?;
         return default_view();
     }
@@ -179,7 +182,10 @@ pub async fn zcode_start_instance(instance_id: String) -> Result<InstanceProfile
         profile.bind_account_id.as_deref(),
     )?;
     let args = modules::process::parse_extra_args(&profile.extra_args);
-    let pid = modules::zcode_instance::start_managed(&profile, &args)?;
+    let pid = modules::platform_account_proxy::launch(
+        "zcode", profile.bind_account_id.as_deref(),
+        || modules::zcode_instance::start_managed(&profile, &args),
+    ).await?;
     modules::zcode_instance::mark_started(Some(&profile.id), pid)?;
     let updated = modules::zcode_instance::load_instance_store()?
         .instances

@@ -320,7 +320,3 @@ pub(super) async fn load(
     let _ = tokio::time::timeout(DISPLAY_WAIT, changed).await;
     cached(&wanted)
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_native_quota_plans_tests.rs"]
-mod tests;

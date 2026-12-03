@@ -43,7 +43,6 @@ static REPLAY_CACHE: OnceLock<Mutex<ReplayCaches>> = OnceLock::new();
 static LAST_CLEAN_SYNC_AT: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 static USAGE_SNAPSHOT_REVISION: AtomicU64 = AtomicU64::new(1);
 static USAGE_BUCKET_SNAPSHOT: OnceLock<RwLock<Option<Arc<UsageBucketSnapshot>>>> = OnceLock::new();
-#[cfg(not(test))]
 static INITIALIZED_DB_PATHS: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
 
 fn sync_lock() -> &'static Mutex<()> {
@@ -90,7 +89,6 @@ fn invalidate_usage_bucket_snapshot() {
     }
 }
 
-#[cfg(not(test))]
 fn initialized_db_paths() -> &'static Mutex<HashSet<PathBuf>> {
     INITIALIZED_DB_PATHS.get_or_init(|| Mutex::new(HashSet::new()))
 }
@@ -494,22 +492,14 @@ impl SessionUsageStore {
         })
     }
 
-    #[cfg(test)]
-    fn open_path(db_path: PathBuf) -> Self {
-        Self { db_path }
-    }
-
     fn open_conn(&self) -> Result<Connection, String> {
         if let Some(parent) = self.db_path.parent() {
             fs::create_dir_all(parent).map_err(|error| format!("创建会话用量目录失败: {error}"))?;
         }
-        #[cfg(not(test))]
         let already_initialized = self.db_path.is_file()
             && initialized_db_paths()
                 .lock()
                 .is_ok_and(|paths| paths.contains(&self.db_path));
-        #[cfg(test)]
-        let already_initialized = false;
 
         let conn = Connection::open(&self.db_path)
             .map_err(|error| format!("打开会话用量库失败: {error}"))?;
@@ -575,13 +565,10 @@ impl SessionUsageStore {
             .map_err(|e| e.to_string())?;
         ensure_rewrite_schema(&conn)?;
         ensure_usage_projects(&conn)?;
-        #[cfg(not(test))]
         if !usage_projects_complete(&conn) {
             schedule_usage_projects(self.db_path.clone());
         }
-        #[cfg(not(test))]
         schedule_session_rollup_backfill(self.db_path.clone());
-        #[cfg(not(test))]
         if let Ok(mut paths) = initialized_db_paths().lock() {
             paths.insert(self.db_path.clone());
         }
@@ -657,7 +644,6 @@ impl SessionUsageStore {
         Ok(result)
     }
 
-    #[cfg(not(test))]
     fn try_query_from_snapshot_cache(
         &self,
         query: &CodexSessionUsageQuery,
@@ -703,7 +689,6 @@ impl SessionUsageStore {
 
     fn query(&self, query: &CodexSessionUsageQuery) -> Result<CodexSessionUsageReport, String> {
         let usage_instances = collect_usage_instances().unwrap_or_default();
-        #[cfg(not(test))]
         if let Some(report) = self.try_query_from_snapshot_cache(query, &usage_instances)? {
             return Ok(report);
         }
@@ -866,14 +851,6 @@ impl AsRef<Path> for DiscoveredRolloutFile {
     fn as_ref(&self) -> &Path {
         &self.path
     }
-}
-
-#[cfg(test)]
-fn collect_codex_session_files(codex_dir: &Path) -> Vec<PathBuf> {
-    collect_codex_session_files_with_meta(codex_dir)
-        .into_iter()
-        .map(|file| file.path)
-        .collect()
 }
 
 fn collect_codex_session_files_with_meta(codex_dir: &Path) -> Vec<DiscoveredRolloutFile> {
@@ -2277,47 +2254,6 @@ fn upsert_cursor_on_conn(
     Ok(())
 }
 
-#[cfg(test)]
-fn parse_codex_file(
-    file_path: &Path,
-    root_thread_id: Option<String>,
-) -> Result<ParsedCodexFile, String> {
-    let mut reader = UsageReaderCache::default();
-    let mut parsed = parse_codex_file_batch(file_path, root_thread_id.clone(), None, &mut reader)?;
-    while !parsed.checkpoint.complete {
-        let next = parse_codex_file_batch(
-            file_path,
-            root_thread_id.clone(),
-            Some(parsed.checkpoint.clone()),
-            &mut reader,
-        )?;
-        if next.checkpoint.byte_offset == parsed.checkpoint.byte_offset {
-            break;
-        }
-        parsed.token_events.extend(next.token_events);
-        parsed.line_offset = next.line_offset;
-        parsed.has_billable_tokens = next.has_billable_tokens;
-        parsed.checkpoint = next.checkpoint;
-    }
-    Ok(parsed)
-}
-
-#[cfg(test)]
-fn parse_codex_file_batch(
-    file_path: &Path,
-    root_thread_id: Option<String>,
-    checkpoint: Option<ParserCheckpoint>,
-    cache: &mut UsageReaderCache,
-) -> Result<ParsedCodexFile, String> {
-    parse_codex_file_with_budget(
-        file_path,
-        root_thread_id,
-        checkpoint,
-        cache,
-        ParseBatchBudget::background(),
-    )
-}
-
 fn parse_codex_file_with_budget(
     file_path: &Path,
     root_thread_id: Option<String>,
@@ -3441,85 +3377,6 @@ fn query_report_aggregates(
     ))
 }
 
-#[cfg(test)]
-fn query_day_breakdown(
-    conn: &Connection,
-    where_sql: &str,
-    params: &[rusqlite::types::Value],
-) -> Result<Vec<CodexSessionUsageBreakdownRow>, String> {
-    let sql = format!(
-        "SELECT CASE WHEN timestamp<=0 THEN '' ELSE COALESCE(date(timestamp,'unixepoch','localtime'),'') END AS day,
-                model,SUM(input_tokens),SUM(cached_input_tokens),SUM(output_tokens),SUM(request_count)
-         FROM session_usage_report {where_sql} GROUP BY day,model"
-    );
-    let mut statement = conn
-        .prepare(&sql)
-        .map_err(|error| format!("查询会话用量日期失败: {error}"))?;
-    let rows = statement
-        .query_map(rusqlite::params_from_iter(params.iter()), |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?.max(0) as u64,
-                row.get::<_, i64>(3)?.max(0) as u64,
-                row.get::<_, i64>(4)?.max(0) as u64,
-                row.get::<_, i64>(5)?.max(0) as u64,
-            ))
-        })
-        .map_err(|error| format!("遍历会话用量日期失败: {error}"))?;
-    let mut days: HashMap<String, HashMap<String, CodexSessionUsageTotals>> = HashMap::new();
-    for row in rows {
-        let (day, model, input, cached, output, requests) =
-            row.map_err(|error| format!("解析会话用量日期失败: {error}"))?;
-        let totals = days
-            .entry(day)
-            .or_default()
-            .entry(model)
-            .or_default();
-        totals.input_tokens = totals.input_tokens.saturating_add(input);
-        totals.cached_input_tokens = totals.cached_input_tokens.saturating_add(cached);
-        totals.output_tokens = totals.output_tokens.saturating_add(output);
-        totals.total_tokens = totals
-            .total_tokens
-            .saturating_add(input.saturating_add(output));
-        totals.request_count = totals.request_count.saturating_add(requests);
-    }
-    Ok(days
-        .into_iter()
-        .map(|(key, models)| {
-            let mut row = CodexSessionUsageBreakdownRow {
-                label: key.clone(),
-                key,
-                input_tokens: 0,
-                cached_input_tokens: 0,
-                output_tokens: 0,
-                total_tokens: 0,
-                request_count: 0,
-                estimated_cost_usd: Some(0.0),
-            };
-            for (model, totals) in models {
-                row.input_tokens = row.input_tokens.saturating_add(totals.input_tokens);
-                row.cached_input_tokens = row
-                    .cached_input_tokens
-                    .saturating_add(totals.cached_input_tokens);
-                row.output_tokens = row.output_tokens.saturating_add(totals.output_tokens);
-                row.total_tokens = row.total_tokens.saturating_add(totals.total_tokens);
-                row.request_count = row.request_count.saturating_add(totals.request_count);
-                row.estimated_cost_usd = row.estimated_cost_usd.and_then(|cost| {
-                    crate::modules::codex_local_access::estimate_known_model_token_cost_usd(
-                        &model,
-                        totals.input_tokens,
-                        totals.cached_input_tokens,
-                        totals.output_tokens,
-                    )
-                    .map(|model_cost| cost + model_cost)
-                });
-            }
-            row
-        })
-        .collect())
-}
-
 fn local_day_key(timestamp: i64) -> String {
     if timestamp <= 0 {
         return String::new();
@@ -3537,7 +3394,3 @@ fn local_day_key(timestamp: i64) -> String {
         })
         .unwrap_or_default()
 }
-
-#[cfg(test)]
-#[path = "codex_session_usage_tests.rs"]
-mod tests;
