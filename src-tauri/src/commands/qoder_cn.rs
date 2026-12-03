@@ -131,10 +131,14 @@ pub async fn inject_qoder_cn_native(
     let target = qoder_cn_clients::Client::parse(&client)?;
     let launch = launch.unwrap_or(cfg!(windows) && target == qoder_cn_clients::Client::Desktop);
     qoder_oauth::prepare_cn_account_for_switch(&account_id).await?;
+    let proxy = if launch {
+        crate::modules::platform_account_proxy::launch_url("qoder_cn", Some(&account_id)).await?
+    } else { None };
     let id = account_id.clone();
     let started_at = Instant::now();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        qoder_cn_clients::switch(&id, target, launch, working_dir, terminal)
+        crate::modules::platform_account_proxy::with_launch_proxy(proxy,
+            || qoder_cn_clients::switch(&id, target, launch, working_dir, terminal))
     })
     .await
     .map_err(|_| "QODER_NATIVE_WORKER_FAILED".to_string())?;
@@ -161,14 +165,18 @@ pub async fn inject_qoder_cn_native(
 pub async fn inject_qoder_cn_account(app: AppHandle, account_id: String) -> Result<String, String> {
     qoder_oauth::prepare_cn_account_for_switch(&account_id).await?;
     let id = account_id.clone();
+    let launch = cfg!(windows) && crate::modules::process::resolve_qoder_cn_launch_path().is_ok();
+    let proxy = if launch {
+        crate::modules::platform_account_proxy::launch_url("qoder_cn", Some(&id)).await?
+    } else { None };
     tauri::async_runtime::spawn_blocking(move || {
         let client = if cfg!(windows) {
             qoder_cn_clients::Client::Desktop
         } else {
             qoder_cn_clients::Client::Cli
         };
-        let launch = cfg!(windows) && crate::modules::process::resolve_qoder_cn_launch_path().is_ok();
-        qoder_cn_clients::switch(&id, client, launch, None, None).map(|_| ())
+        crate::modules::platform_account_proxy::with_launch_proxy(proxy,
+            || qoder_cn_clients::switch(&id, client, launch, None, None)).map(|_| ())
     })
         .await
         .map_err(|_| "QODER_NATIVE_WORKER_FAILED".to_string())??;

@@ -41,11 +41,10 @@ import { CODEX_API_SERVICE_BIND_ID, type InstanceProfile } from "../types/instan
 import { findCodexWebSessionImports, splitCodexImportPayloads } from "../utils/codexJsonImportProgress";
 import { emitAccountsChanged } from "../utils/accountSyncEvents";
 import { resolveCodexProviderCapabilityProfile } from "../utils/codexProviderGateway";
-import { resolveCodexModelProviderAccountName } from "../utils/codexModelProviderAccountName";
 import { CODEX_API_PROVIDER_CUSTOM_ID, findCodexApiProviderPresetById, resolveCodexApiProviderPresetId, resolveOllamaLocalPlaceholderKey } from "../utils/codexProviderPresets";
 import { APIKEY_FUN_PROVIDER_BASE_URL } from "../utils/apikeyFunLinks";
 import { APIKEY_FUN_PREFILL_EVENT, consumeApiKeyFunPrefill, type ApiKeyFunPrefillPayload } from "../utils/apiKeyFunPrefill";
-import { OPENAI_USAGE_CONFIG_CHANGED_EVENT, findCodexModelProviderById, findCodexModelProviderByBaseUrl, queryCodexModelProviderUsage, saveCodexModelProviderDetectedIntegrationType, type CodexModelProvider, mergeCodexModelProviderApiKeysFromAccounts, upsertCodexModelProviderFromCredential } from "../services/codexModelProviderService";
+import { OPENAI_USAGE_CONFIG_CHANGED_EVENT, findCodexModelProviderForAccount, queryCodexModelProviderUsage, saveCodexModelProviderDetectedIntegrationType, type CodexModelProvider, mergeCodexModelProviderApiKeysFromAccounts, upsertCodexModelProviderFromCredential } from "../services/codexModelProviderService";
 import { customProviderUsageBinding, customProviderUsageForRequest } from "../utils/codexCustomProviderUsage";
 import { resolveCodexModelProviderForApiKey } from "../utils/codexModelProviderKeyConfig";
 import { buildCodexModelProviderAccountSnapshot, mergeCodexModelProviderCredentialInput } from "../utils/codexModelProviderAccountSync";
@@ -745,14 +744,10 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
             appSpeed: launchAccount.app_speed ?? "standard",
             deferBindAccountApplication: true,
           });
-          if (updated.launchMode === "cli") {
-            await codexInstanceService.startInstance(updated.id, {
-              expectedSwitchBinding: bindAccountId,
-            });
-            await codexInstanceStore.fetchInstances();
-          } else {
-            await codexInstanceStore.startInstance(launchPreviewInstanceId);
-          }
+          await codexInstanceService.startInstance(updated.id, {
+            expectedSwitchBinding: bindAccountId,
+          });
+          await codexInstanceStore.fetchInstances();
           return true;
         }
         setLaunchPreviewAccount(null);
@@ -2352,20 +2347,16 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     const openQuickSwitchProviderModal = useCallback(
       (account: CodexAccount) => {
         if (!isCodexApiKeyAccount(account)) return;
-        const baseUrl = (account.api_base_url || "").trim();
         const apiKey = (account.openai_api_key || "").trim();
-        const matchedProvider =
-          findCodexModelProviderById(managedProviders, account.api_provider_id) ??
-          findCodexModelProviderByBaseUrl(managedProviders, baseUrl);
-        const fallbackProvider = matchedProvider ?? managedProviders[0] ?? null;
+        const matchedProvider = findCodexModelProviderForAccount(managedProviders, account);
         const matchedApiKey = matchedProvider?.apiKeys.find(
           (item) => item.apiKey.trim() === apiKey,
         );
         const fallbackApiKey =
-          matchedApiKey ?? fallbackProvider?.apiKeys[0] ?? null;
+          matchedApiKey ?? matchedProvider?.apiKeys[0] ?? null;
 
         setQuickSwitchAccountId(account.id);
-        setQuickSwitchProviderId(fallbackProvider?.id ?? "");
+        setQuickSwitchProviderId(matchedProvider?.id ?? "");
         setQuickSwitchApiKeyId(fallbackApiKey?.id ?? "");
         setQuickSwitchError(null);
       },
@@ -2405,34 +2396,26 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
       setQuickSwitchSubmitting(true);
       setQuickSwitchError(null);
       try {
-        const effective = resolveCodexModelProviderForApiKey(selectedQuickSwitchProvider, selectedQuickSwitchApiKey.apiKey);
+        const snapshot = buildCodexModelProviderAccountSnapshot(
+          selectedQuickSwitchProvider, selectedQuickSwitchApiKey.name, selectedQuickSwitchApiKey.apiKey,
+        );
         await updateApiKeyCredentials(
           quickSwitchAccount.id,
           selectedQuickSwitchApiKey.apiKey,
-          selectedQuickSwitchProvider.baseUrl,
-          "custom",
-          selectedQuickSwitchProvider.id,
-          selectedQuickSwitchProvider.name,
-          effective.modelCatalog,
-          effective.supportsVision,
-          Object.fromEntries(
-            Object.entries(
-              effective.modelCapabilities ?? {},
-            ).map(([model, capability]) => [
-              model,
-              capability.supportsVision === true,
-            ]),
-          ),
-          effective.visionRoutingModel,
-          selectedQuickSwitchProvider.wireApi ?? undefined,
-          selectedQuickSwitchProvider.supportsWebsockets,
+          snapshot.apiBaseUrl,
+          snapshot.apiProviderMode,
+          snapshot.apiProviderId,
+          snapshot.apiProviderName,
+          snapshot.apiModelCatalog,
+          snapshot.apiSupportsVision,
+          snapshot.apiModelVisionSupport,
+          snapshot.apiVisionRoutingModel,
+          snapshot.apiWireApi,
+          snapshot.apiSupportsWebsockets,
           quickSwitchAccount.api_sync_model_catalog_to_codex === true,
-          resolveCodexModelProviderAccountName(
-            selectedQuickSwitchProvider.name,
-            selectedQuickSwitchApiKey.name,
-          ),
-          effective.modelContextWindows,
-          effective.authScheme ?? "x-api-key",
+          snapshot.accountName,
+          snapshot.apiModelContextWindows,
+          snapshot.apiAuthScheme ?? "x-api-key",
         );
         setMessage({
           text: t("codex.quickSwitch.success", {
@@ -2983,10 +2966,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           return account.api_provider_name.trim();
         }
         const baseUrl = (account.api_base_url || "").trim();
-        const matchedProvider = findCodexModelProviderByBaseUrl(
-          managedProviders,
-          baseUrl,
-        );
+        const matchedProvider = findCodexModelProviderForAccount(managedProviders, account);
         if (matchedProvider) return matchedProvider.name;
         const preset = findCodexApiProviderPresetById(
           resolveCodexApiProviderPresetId(baseUrl),
@@ -3003,13 +2983,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         if (!isCodexApiKeyAccount(account) || isCodexNewApiAccount(account)) {
           return null;
         }
-        const provider =
-          findCodexModelProviderById(managedProviders, account.api_provider_id) ??
-          findCodexModelProviderByBaseUrl(
-            managedProviders,
-            resolveAccountUsageBaseUrl(account),
-          );
-        return provider ?? null;
+        return findCodexModelProviderForAccount(managedProviders, account);
       },
       [managedProviders],
     );

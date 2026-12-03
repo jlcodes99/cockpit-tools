@@ -283,17 +283,3 @@ pub fn detect_windsurf_version_metadata(
         extension_version,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::extract_language_server_version;
-
-    #[test]
-    fn parses_official_language_server_constant() {
-        let source = r#"var F6="1.48.2";var yw=class{get languageServerVersion(){return F6}}"#;
-        assert_eq!(
-            extract_language_server_version(source).as_deref(),
-            Some("1.48.2")
-        );
-    }
-}

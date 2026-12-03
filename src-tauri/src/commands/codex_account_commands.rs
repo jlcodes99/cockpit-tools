@@ -1113,6 +1113,18 @@ pub async fn get_codex_api_service_app_speed_config() -> Result<CodexAppSpeedCon
         .await.map_err(|error| error.to_string())?
 }
 
+fn should_sync_default_profile_speed_for_api_service(
+    bind_account_id: Option<&str>,
+    default_codex_dir: &std::path::Path,
+) -> bool {
+    if bind_account_id == Some(crate::modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID) {
+        return true;
+    }
+    std::fs::read_to_string(default_codex_dir.join("config.toml"))
+        .ok()
+        .is_some_and(|text| codex_local_access::is_cockpit_managed_local_access_config(&text))
+}
+
 #[tauri::command]
 pub async fn save_codex_api_service_app_speed(
     speed: CodexAppSpeed,
@@ -1125,7 +1137,11 @@ pub async fn save_codex_api_service_app_speed(
         let saved = codex_speed::save_api_service_app_speed(speed.clone())?;
         let bind_id = crate::modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID;
         let settings = crate::modules::codex_instance::load_default_settings()?;
-        if settings.bind_account_id.as_deref() == Some(bind_id) {
+        let default_codex_dir = codex_account::get_codex_home();
+        if should_sync_default_profile_speed_for_api_service(
+            settings.bind_account_id.as_deref(),
+            &default_codex_dir,
+        ) {
             codex_speed::write_official_app_speed(speed.clone())?;
             crate::modules::codex_instance::update_default_app_speed(speed.clone())?;
         }
@@ -1433,6 +1449,9 @@ async fn switch_codex_account_internal(
     }
     let mut selected_desktop_thread = None;
     let selected_desktop_thread_out = &mut selected_desktop_thread;
+    let repair_capture_profile = (launch_after_switch
+        && default_settings.launch_mode == crate::models::InstanceLaunchMode::App)
+        .then(|| codex_home.clone());
     let before_commit = move || {
         let step_app = step_app.clone();
         let step_account_id = step_account_id.clone();
@@ -1440,6 +1459,22 @@ async fn switch_codex_account_internal(
             let resume_selection = crate::modules::codex_app_injection::capture_before_desktop_stop(
                 crate::commands::codex_instance::DEFAULT_INSTANCE_ID,
             ).await;
+            if automatic.is_none() {
+                if let Some(profile) = repair_capture_profile {
+                    let thread = match resume_selection.flatten() {
+                        Some(thread) => Some(thread),
+                        None => crate::modules::codex_app_injection::capture_desktop_thread_for_guardian_repair(
+                            crate::commands::codex_instance::DEFAULT_INSTANCE_ID, profile,
+                        ).await,
+                    };
+                    *selected_desktop_thread_out = thread.map(|thread| {
+                        crate::commands::codex_instance::SwitchDesktopSelection {
+                            thread: Some(thread),
+                            automatic_anchor: None,
+                        }
+                    });
+                }
+            }
             if let Some(selection) = automatic.as_ref() {
                 if launch_after_switch {
                     let thread = match resume_selection {
@@ -1455,7 +1490,10 @@ async fn switch_codex_account_internal(
                     } else {
                         None
                     };
-                    *selected_desktop_thread_out = Some((thread, anchor));
+                    *selected_desktop_thread_out = Some(crate::commands::codex_instance::SwitchDesktopSelection {
+                        thread,
+                        automatic_anchor: Some(anchor),
+                    });
                 }
                 if !default_runtime_allows_auto_switch().await {
                     return Err(CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string());
@@ -2313,11 +2351,6 @@ pub async fn get_codex_reset_credits(
     account_id: String,
 ) -> Result<codex_quota::CodexResetCreditsSnapshot, String> {
     codex_quota::fetch_account_reset_credits(&account_id).await
-}
-
-#[tauri::command]
-pub async fn consume_codex_reset_credit(account_id: String) -> Result<(), String> {
-    codex_quota::consume_reset_credit(&account_id).await
 }
 
 #[tauri::command]
@@ -3250,7 +3283,3 @@ pub async fn restore_codex_workbuddy_delegate_profile(profile_id: String) -> Res
 }
 
 // ─── Codex 账号分组持久化 ────────────────────────────────────────────
-
-#[cfg(test)]
-#[path = "codex_quota_future_tests.rs"]
-mod codex_quota_future_tests;

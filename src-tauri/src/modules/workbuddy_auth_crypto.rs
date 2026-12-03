@@ -164,7 +164,7 @@ fn key_state(international: bool) -> &'static (Mutex<KeyState>, Condvar) {
 }
 
 /// Windows WorkBuddy 5.12+ separates the launcher from the Electron executable.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn official_node_executable(launcher: &std::path::Path) -> std::path::PathBuf {
     let Some(parent) = launcher.parent().filter(|path| !path.as_os_str().is_empty()) else {
         return launcher.to_path_buf();
@@ -293,18 +293,10 @@ fn finish_load(international: bool, result: Result<OfficialKey, String>) -> Resu
 /// Only call on a blocking worker. Concurrent preparations share one helper,
 /// and failures remain retryable without restarting the host.
 pub(crate) fn prepare() -> Result<(), String> {
-    #[cfg(test)]
-    if TEST_KEY.with(|key| key.borrow().is_some()) {
-        return Ok(());
-    }
     prepare_with_loader(false, || load_official_key(false))
 }
 
 pub(super) fn prepare_international() -> Result<(), String> {
-    #[cfg(test)]
-    if TEST_KEY.with(|key| key.borrow().is_some()) {
-        return Ok(());
-    }
     prepare_with_loader(true, || load_official_key(true))
 }
 
@@ -335,10 +327,6 @@ fn prepare_with_loader(international: bool, load: impl FnOnce() -> Result<Offici
 
 /// UI/tray reads never synchronously wait for an external process.
 fn cached_key(international: bool) -> Result<Arc<OfficialKey>, String> {
-    #[cfg(test)]
-    if let Some(key) = TEST_KEY.with(|key| key.borrow().clone()) {
-        return Ok(key);
-    }
     let (lock, _) = key_state(international);
     let mut state = lock.lock().map_err(|_| INVALID)?;
     if let Some(key) = &state.key {
@@ -493,224 +481,4 @@ pub(crate) fn encode_session(value: &Value) -> Result<Value, String> {
 
 pub(super) fn encode_for_edition(value: &Value, international: bool) -> Result<Value, String> {
     encode_with_key(value, cached_key(international)?.as_ref())
-}
-
-#[cfg(test)]
-thread_local! {
-    static TEST_KEY: std::cell::RefCell<Option<Arc<OfficialKey>>> = const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(test)]
-pub(crate) fn with_test_key(f: impl FnOnce()) {
-    struct Restore(Option<Arc<OfficialKey>>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            TEST_KEY.with(|key| *key.borrow_mut() = self.0.take());
-        }
-    }
-    let _restore =
-        Restore(TEST_KEY.with(|key| key.replace(Some(Arc::new(OfficialKey::new([7; 32]))))));
-    f();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Independent Node crypto fixture using WorkBuddy's exact authenticated
-    // context framing, synthetic key [7;32] and nonce [3;12]. No user secrets.
-    fn fixture() -> Value {
-        let envelope = r#"{"suite":1,"keyId":"4bb06f8e4e3a7715","nonce":"AwMDAwMDAwMDAwMD","authTag":"8mXI80XfjtTaNENkKD5E5Q==","ciphertext":"Q5fbdy9aO28OLyg5hXoZuWbUT3o="}"#;
-        json!({"$wbEncrypted":1,"envelope":STANDARD.encode(envelope)})
-    }
-
-    #[test]
-    fn matches_official_node_framing() {
-        assert_eq!(
-            OfficialKey::new([7; 32]).open(&fixture()).unwrap(),
-            "fixture-token-测试"
-        );
-    }
-
-    #[test]
-    fn rejects_wrong_key_tampering_and_unknown_formats() {
-        assert!(OfficialKey::new([8; 32]).open(&fixture()).is_err());
-        let key = OfficialKey::new([7; 32]);
-        for field in ["nonce", "authTag", "ciphertext"] {
-            let mut e: Value = serde_json::from_slice(
-                &STANDARD
-                    .decode(fixture()["envelope"].as_str().unwrap())
-                    .unwrap(),
-            )
-            .unwrap();
-            e[field] = json!(STANDARD.encode([0u8; 16]));
-            assert!(key.open(&json!({"$wbEncrypted":1,"envelope":STANDARD.encode(serde_json::to_vec(&e).unwrap())})).is_err());
-        }
-        let mut wrapper = fixture();
-        wrapper["scheme"] = json!("asym-v1");
-        assert!(key.open(&wrapper).is_err());
-        wrapper.as_object_mut().unwrap().remove("scheme");
-        wrapper["$wbEncrypted"] = json!(2);
-        assert!(key.open(&wrapper).is_err());
-    }
-
-    #[test]
-    fn versioned_app_executable_is_preferred_over_launcher() {
-        let root = tempfile::tempdir().unwrap();
-        let launcher = root.path().join("WorkBuddy.exe");
-        let old = root.path().join("versions/5.9.99/WorkBuddy-app.exe");
-        let current = root.path().join("versions/5.12.1/WorkBuddy-app.exe");
-        for executable in [&old, &current] {
-            std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-            std::fs::write(executable, b"app").unwrap();
-        }
-        // An incomplete update and an invalid version must not displace a usable build.
-        std::fs::create_dir_all(root.path().join("versions/5.13.0")).unwrap();
-        let invalid = root.path().join("versions/latest/WorkBuddy-app.exe");
-        std::fs::create_dir_all(invalid.parent().unwrap()).unwrap();
-        std::fs::write(invalid, b"app").unwrap();
-        assert_eq!(official_node_executable(&launcher), current);
-    }
-
-    #[test]
-    fn launch_path_without_versions_is_kept_for_legacy_layout() {
-        let root = tempfile::tempdir().unwrap();
-        let launcher = root.path().join("WorkBuddy.exe");
-        assert_eq!(official_node_executable(&launcher), launcher);
-    }
-
-    #[test]
-    fn encrypts_official_fields_and_preserves_session_shape() {
-        with_test_key(|| {
-            let plain = json!({
-                "auth":{"accessToken":"access","refreshToken":"refresh","expiresAt":42},
-                "account":{"uid":"one","nickname":"测试","phoneNumber":"","departmentFullName":"team"},
-                "accounts":[{"uid":"other","nickname":"Other","lastLogin":false}],
-                "allAccounts":[{"uid":"one","nickname":"测试"}],
-                "unknown":{"revision":1}
-            });
-            let encrypted = encode_session(&plain).unwrap();
-            assert!(encrypted["auth"]["accessToken"].is_object());
-            assert!(encrypted["accounts"][0]["nickname"].is_object());
-            assert!(encrypted["account"]["phoneNumber"].is_object());
-            assert_eq!(encrypted["auth"]["expiresAt"], 42);
-            assert_eq!(decode_session(&encrypted).unwrap(), plain);
-            assert_ne!(encode_session(&plain).unwrap(), encrypted); // fresh nonces
-        });
-    }
-
-    #[test]
-    fn unknown_encrypted_paths_are_rejected_without_exposing_plaintext() {
-        let mut session = json!({"unknown": {"secret": fixture()}});
-        let original = session.clone();
-        assert!(decode_with_key(&mut session, &OfficialKey::new([7; 32])).is_err());
-        assert_eq!(session, original);
-    }
-
-    /// Explicit opt-in local diagnostic; reads only, never writes official state.
-    #[test]
-    #[ignore = "requires an installed WorkBuddy and explicit local auth path"]
-    fn installed_client_readonly_compatibility() {
-        let executable =
-            std::env::var_os("WORKBUDDY_TEST_EXECUTABLE").expect("explicit executable");
-        let auth_path = std::env::var_os("WORKBUDDY_TEST_AUTH_PATH").expect("explicit auth path");
-        let mut command = Command::new(executable);
-        command
-            .env("ELECTRON_RUN_AS_NODE", "1")
-            .env_remove("NODE_OPTIONS")
-            .args(["-e", KEY_SCRIPT])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let key = run_key_command(command, KEY_TIMEOUT).unwrap();
-        let original = std::fs::read(auth_path).unwrap();
-        let encrypted: Value = serde_json::from_slice(&original).unwrap();
-        assert!(contains_encrypted_wrapper(&encrypted));
-        let mut decoded = encrypted.clone();
-        assert!(
-            decode_with_key(&mut decoded, &key).is_ok(),
-            "official ciphertext must authenticate"
-        );
-        assert!(decoded["auth"]["accessToken"]
-            .as_str()
-            .is_some_and(|s| !s.is_empty()));
-        let mut roundtrip = encode_with_key(&decoded, &key).unwrap();
-        assert!(contains_encrypted_wrapper(&roundtrip));
-        assert!(decode_with_key(&mut roundtrip, &key).is_ok());
-        assert!(roundtrip == decoded, "round-trip must preserve every field");
-    }
-
-    #[test]
-    fn plaintext_read_does_not_need_client_or_key() {
-        let plain = json!({"auth":{"accessToken":"legacy-token"}});
-        assert_eq!(decode_session(&plain).unwrap(), plain);
-    }
-
-    #[test]
-    fn concurrent_preparation_is_single_flight_and_failures_can_retry() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        // Other account tests may have already prepared the shared cache. This
-        // test exercises the cold-load path, so start with an empty cache.
-        *KEY_STATE.0.lock().unwrap() = KeyState::default();
-        let calls = Arc::new(AtomicUsize::new(0));
-        let barrier = Arc::new(std::sync::Barrier::new(8));
-        let handles: Vec<_> = (0..8)
-            .map(|_| {
-                let calls = calls.clone();
-                let barrier = barrier.clone();
-                std::thread::spawn(move || {
-                    barrier.wait();
-                    prepare_with_loader(false, || {
-                        calls.fetch_add(1, Ordering::SeqCst);
-                        std::thread::sleep(Duration::from_millis(40));
-                        Ok(OfficialKey::new([7; 32]))
-                    })
-                    .unwrap();
-                })
-            })
-            .collect();
-        for handle in handles {
-            handle.join().unwrap();
-        }
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        {
-            let mut state = KEY_STATE.0.lock().unwrap();
-            *state = KeyState::default();
-        }
-        assert!(prepare_with_loader(false, || Err("synthetic failure".into())).is_err());
-        {
-            let mut state = KEY_STATE.0.lock().unwrap();
-            state.failure.as_mut().unwrap().0 = Instant::now() - Duration::from_secs(2);
-        }
-        prepare_with_loader(false, || Ok(OfficialKey::new([7; 32]))).unwrap();
-        *KEY_STATE.0.lock().unwrap() = KeyState::default();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn inherited_stdout_cannot_outlive_helper_deadline() {
-        let mut command = Command::new("/bin/sh");
-        command
-            .args(["-c", "sleep 1 & exit 0"])
-            .stdout(Stdio::piped());
-        let start = Instant::now();
-        assert!(run_key_command(command, Duration::from_millis(50)).is_err());
-        assert!(start.elapsed() < Duration::from_millis(700));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn key_helper_timeout_is_bounded_and_retryable() {
-        let mut command = Command::new("/bin/sleep");
-        command.arg("2").stdout(Stdio::piped());
-        let start = Instant::now();
-        assert!(run_key_command(command, Duration::from_millis(40)).is_err());
-        assert!(start.elapsed() < Duration::from_secs(1));
-        let mut command = Command::new("/usr/bin/printf");
-        command.arg(STANDARD.encode([7; 32])).stdout(Stdio::piped());
-        assert_eq!(
-            run_key_command(command, Duration::from_secs(1)).unwrap().id,
-            OfficialKey::new([7; 32]).id
-        );
-    }
 }

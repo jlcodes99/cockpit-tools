@@ -5,7 +5,7 @@ use super::{atomic_write, process::CodexLaunchProxy, secure_account_storage};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -16,6 +16,7 @@ const CONFLICT: &str = "PROXY_ENV_CHANGED";
 const BEGIN: &str = "# >>> Cockpit account proxy (managed)";
 const END: &str = "# <<< Cockpit account proxy (managed)";
 const MAX_DOCUMENT: usize = 128 * 1024;
+const MAX_STATE_BYTES: usize = 32 * 1024 * 1024;
 static WRITES: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -27,7 +28,7 @@ struct State {
     active: Option<Owned>,
     pending: Option<Pending>,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Owned {
     account: String,
     original: Option<String>,
@@ -39,6 +40,14 @@ struct Owned {
 struct Pending {
     before: Option<String>,
     after: Option<String>,
+    #[serde(default)]
+    previous: Option<PreviousOwnership>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct PreviousOwnership {
+    account: Option<String>,
+    active: Option<Owned>,
 }
 
 fn read_document(path: &Path) -> Result<Option<String>, String> {
@@ -82,10 +91,13 @@ fn parts(document: &str) -> Result<Vec<(&str, bool)>, String> {
             start = offset;
             is_proxy = key(line).is_some();
         }
-        let value = if fresh {
-            line.trim_start()
+        let line_start = line.trim_start_matches('\u{feff}').trim_start();
+        let value = if fresh && line_start.starts_with('#') {
+            ""
+        } else if fresh {
+            line_start
                 .strip_prefix("export ")
-                .unwrap_or(line.trim_start())
+                .unwrap_or(line_start)
                 .split_once('=')
                 .map(|(_, value)| value)
                 .unwrap_or("")
@@ -93,7 +105,7 @@ fn parts(document: &str) -> Result<Vec<(&str, bool)>, String> {
             line
         };
         if fresh && !value.trim_start().starts_with(['\'', '"']) {
-            if value.trim_end().ends_with('\\') {
+            if is_proxy && value.trim_end().ends_with('\\') {
                 return Err("PROXY_ENV_UNSUPPORTED".into());
             }
             offset += line.len();
@@ -125,6 +137,20 @@ fn parts(document: &str) -> Result<Vec<(&str, bool)>, String> {
         return Err("PROXY_ENV_UNSUPPORTED".into());
     }
     Ok(result)
+}
+
+// Account defaults only restore proxy assignments. The profile's current
+// document and active ownership record preserve the other entries.
+fn account_defaults(document: Option<&str>) -> Result<Option<String>, String> {
+    document
+        .map(|text| {
+            Ok(parts(text)?
+                .into_iter()
+                .filter(|(_, is_proxy)| *is_proxy)
+                .map(|(entry, _)| entry)
+                .collect())
+        })
+        .transpose()
 }
 
 fn merge_defaults(current: Option<&str>, saved: Option<&str>) -> Result<Option<String>, String> {
@@ -166,39 +192,136 @@ fn merge_defaults(current: Option<&str>, saved: Option<&str>) -> Result<Option<S
     })
 }
 
-fn unproject(current: Option<&str>, active: &Owned) -> Result<Option<String>, String> {
-    let current = current.ok_or(CONFLICT)?;
-    if current.matches(active.block.as_str()).count() != 1 {
-        return Err(CONFLICT.into());
-    }
-    let text = current.replacen(active.block.as_str(), "", 1);
-    if text.contains(BEGIN) || text.contains(END) {
-        return Err(CONFLICT.into());
-    }
-    if active.replace_proxy {
-        let stripped = merge_defaults(active.original.as_deref(), Some(""))?;
-        if text == stripped.as_deref().unwrap_or("") {
-            return Ok(active.original.clone());
+fn strip_managed_proxy(document: &str, active: Option<&Owned>) -> Result<(String, bool), String> {
+    let entries = parts(document)?;
+    let mut text = String::with_capacity(document.len());
+    let mut begin = None;
+    let mut offset = 0;
+    let mut removed_block = false;
+    for (index, &(entry, _)) in entries.iter().enumerate() {
+        let end = offset + entry.len();
+        match entry.trim() {
+            BEGIN => begin = Some((index, offset, text.len())),
+            END => {
+                if let Some((start_index, start, prefix_len)) = begin.take() {
+                    let exact = active.is_some_and(|active| {
+                        start
+                            .checked_sub(1)
+                            .and_then(|start| document.get(start..end))
+                            == Some(active.block.as_str())
+                    });
+                    // The generated block includes its leading newline. Preserve
+                    // the original EOF when removing an intact block.
+                    let prefix = &text[..prefix_len];
+                    let prefix_len = if let Some(original) = prefix.strip_suffix('\n') {
+                        if exact
+                            && (end == document.len()
+                                || original.is_empty()
+                                || original.ends_with('\n'))
+                        {
+                            original.len()
+                        } else {
+                            prefix_len
+                        }
+                    } else {
+                        prefix_len
+                    };
+                    text.truncate(prefix_len);
+                    for &(entry, _) in entries[start_index + 1..index]
+                        .iter()
+                        .filter(|(_, is_proxy)| !is_proxy)
+                    {
+                        text.push_str(entry);
+                    }
+                    removed_block = true;
+                }
+            }
+            _ => text.push_str(entry),
         }
-        return merge_defaults(Some(&text), active.original.as_deref());
+        offset = end;
     }
-    // Preserve absent versus empty, plus edits to unrelated settings made while managed.
-    Ok(if text.is_empty() && active.original.is_none() {
+    Ok((text, removed_block))
+}
+
+fn client_document(
+    current: Option<&str>,
+    active: Option<&Owned>,
+    original: Option<&str>,
+) -> Result<Option<String>, String> {
+    let Some(current) = current else {
+        return Ok(None);
+    };
+    let (mut text, removed_block) = strip_managed_proxy(current, active)?;
+    if !removed_block {
+        let Some(active) = active else {
+            return Ok(Some(text));
+        };
+        // An editor can remove the marker comments while leaving every generated
+        // assignment behind. Only reclaim unmarked entries when all of them match.
+        let generated = proxy_assignments(Some(&active.block))?;
+        if generated.is_empty() || proxy_assignments(Some(&text))? != generated {
+            return Ok(Some(text));
+        }
+        text = merge_defaults(Some(&text), Some(""))?.unwrap_or_default();
+    }
+    if active.is_some_and(|active| active.replace_proxy) || (active.is_none() && original.is_some())
+    {
+        let stripped_original = merge_defaults(original, Some(""))?;
+        if text == stripped_original.as_deref().unwrap_or("") {
+            return Ok(original.map(str::to_owned));
+        }
+
+        // Proxy assignments outside the managed block are new client edits.
+        // Restore hidden original assignments only for keys the user did not edit.
+        let mut existing = BTreeSet::new();
+        let mut proxy = String::new();
+        for (entry, _) in parts(&text)?.into_iter().filter(|(_, is_proxy)| *is_proxy) {
+            existing.insert(key(entry).ok_or(ERROR)?.to_ascii_lowercase());
+            proxy.push_str(entry);
+        }
+        for (entry, _) in parts(original.unwrap_or(""))?
+            .into_iter()
+            .filter(|(_, is_proxy)| *is_proxy)
+        {
+            if !existing.contains(&key(entry).ok_or(ERROR)?.to_ascii_lowercase()) {
+                if !proxy.is_empty() && !proxy.ends_with('\n') {
+                    proxy.push('\n');
+                }
+                proxy.push_str(entry);
+            }
+        }
+        let saved = (original.is_some() || !proxy.is_empty()).then_some(proxy.as_str());
+        return merge_defaults(Some(&text), saved);
+    }
+    Ok(if text.is_empty() && original.is_none() {
         None
     } else {
         Some(text)
     })
 }
 
-#[cfg(test)]
-fn transition(
-    state: State,
-    current: Option<String>,
-    account: &str,
-    proxy: &CodexLaunchProxy,
-) -> Result<(State, Option<String>), String> {
-    transition_with_env(state, current, account, proxy, None)
+fn recover_pending(state: &mut State, current: Option<String>) -> Result<Option<String>, String> {
+    let Some(pending) = state.pending.take() else {
+        return Ok(current);
+    };
+    if current == pending.before {
+        return Ok(pending.after);
+    }
+    if current != pending.after {
+        if let Some(previous) = pending.previous {
+            // The journal was saved first. Unless the assignments we intended
+            // to write are already present, attribute edits to the old owner.
+            if proxy_assignments(current.as_deref())?
+                != proxy_assignments(pending.after.as_deref())?
+            {
+                state.last_account = previous.account;
+                state.active = previous.active;
+            }
+        }
+    }
+    Ok(current)
 }
+
 fn account_transition(
     state: State,
     current: Option<String>,
@@ -219,21 +342,24 @@ fn transition_with_env(
     proxy: &CodexLaunchProxy,
     saved: Option<&str>,
 ) -> Result<(State, Option<String>), String> {
-    let original = if let Some(active) = state.active.take() {
-        let original = unproject(current.as_deref(), &active)?;
-        state.defaults.insert(active.account, original.clone());
-        original
-    } else {
-        if current
-            .as_deref()
-            .is_some_and(|s| s.contains(BEGIN) || s.contains(END))
-        {
-            return Err(CONFLICT.into());
-        }
-        current.clone()
+    let active = state.active.take();
+    let stored_original = match &active {
+        Some(active) => active.original.as_deref(),
+        None => state
+            .last_account
+            .as_ref()
+            .and_then(|account| state.defaults.get(account).and_then(Option::as_deref)),
     };
+    let original = client_document(current.as_deref(), active.as_ref(), stored_original)?;
+    if let Some(active) = active {
+        state
+            .defaults
+            .insert(active.account, account_defaults(original.as_deref())?);
+    }
     if let Some(previous) = state.last_account.as_ref() {
-        state.defaults.insert(previous.clone(), original.clone());
+        state
+            .defaults
+            .insert(previous.clone(), account_defaults(original.as_deref())?);
     }
     let original = if state.last_account.as_deref() == Some(account) {
         original
@@ -242,11 +368,9 @@ fn transition_with_env(
     } else {
         original
     };
-    parts(original.as_deref().unwrap_or(""))?;
-    if state.defaults.len() >= 128 && !state.defaults.contains_key(account) {
-        return Err(ERROR.into());
-    }
-    state.defaults.insert(account.to_owned(), original.clone());
+    state
+        .defaults
+        .insert(account.to_owned(), account_defaults(original.as_deref())?);
     let manual = matches!(proxy, CodexLaunchProxy::ClientDefaults) && saved.is_some();
     let pairs: Vec<(String, String)> = if manual {
         super::codex_proxy_env::normalize_document(saved.unwrap_or_default())?;
@@ -299,10 +423,6 @@ fn transition_with_env(
     };
     state.last_account = Some(account.to_owned());
     state.version = 1;
-    state.pending = Some(Pending {
-        before: current,
-        after: after.clone(),
-    });
     Ok((state, after))
 }
 
@@ -316,12 +436,12 @@ fn state_path(home: &Path) -> Result<PathBuf, String> {
         .join(format!("{hash}.json")))
 }
 fn read_state(path: &Path) -> Result<State, String> {
-    let Some(raw) = read_document_with_limit(path, 32 * 1024 * 1024)? else {
+    let Some(raw) = read_document_with_limit(path, MAX_STATE_BYTES as u64)? else {
         return Ok(State::default());
     };
     let state: State =
         secure_account_storage::deserialize_encrypted_snapshot(&raw).map_err(|_| ERROR)?;
-    if state.version != 1 || state.defaults.len() > 128 {
+    if state.version != 1 {
         return Err(ERROR.into());
     }
     Ok(state)
@@ -337,62 +457,215 @@ fn read_document_with_limit(path: &Path, limit: u64) -> Result<Option<String>, S
 fn write_state(path: &Path, state: &State) -> Result<(), String> {
     let raw = secure_account_storage::serialize_account_file("codex-client-network", state)
         .map_err(|_| ERROR)?;
+    if raw.len() > MAX_STATE_BYTES {
+        return Err(ERROR.into());
+    }
     atomic_write::write_secret_string_atomic(path, &raw).map_err(|_| ERROR.into())
 }
 
-/// Call under the existing stopped-profile mutation lease, before the GUI or
-/// app-server can start. Do not restore on exit: the same routing must survive reboot.
-pub fn apply(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<(), String> {
+pub(crate) struct LaunchProjection {
+    home: PathBuf,
+    ownership: Owned,
+}
+
+/// Apply the desktop route before the GUI or app-server can start. Keep
+/// successful launch routing on disk for later direct client launches.
+pub(crate) async fn apply_for_launch(
+    home: &Path,
+    account: &str,
+    proxy: &CodexLaunchProxy,
+) -> Result<Option<LaunchProjection>, String> {
+    if !cfg!(windows) {
+        return Ok(None);
+    }
+    let (home, account, proxy) = (home.to_path_buf(), account.to_owned(), proxy.clone());
+    tokio::task::spawn_blocking(move || apply_inner(&home, &account, &proxy))
+        .await
+        .map_err(|_| ERROR)?
+}
+/// Reconcile only profiles whose recovery journal proves this account owns
+/// the injected assignments. The user can reopen Codex without using Cockpit.
+pub(crate) async fn apply_removed_binding(
+    account_id: String,
+    proxy: CodexLaunchProxy,
+    write_guard: tokio::sync::OwnedMutexGuard<()>,
+) -> Result<(), String> {
     if !cfg!(windows) {
         return Ok(());
     }
-    apply_inner(home, account, proxy)
+    tokio::task::spawn_blocking(move || {
+        let _write_guard = write_guard;
+        let store = super::codex_instance::load_instance_store()?;
+        let default_home = super::codex_instance::get_default_codex_home()?;
+        let default_binding = if store.default_settings.follow_local_account {
+            super::codex_account::read_managed_projection_account_id_from_dir(&default_home)
+        } else {
+            store.default_settings.bind_account_id
+        };
+        let homes = std::iter::once((default_home, default_binding)).chain(
+            store.instances.into_iter().map(|instance| {
+                (PathBuf::from(instance.user_data_dir), instance.bind_account_id)
+            }),
+        );
+        for (home, binding) in homes {
+            match owned_binding_for_profile(&home, &account_id) {
+                Ok(Some(_)) => {}
+                Ok(None) => continue,
+                Err(error) if binding.as_deref().is_some_and(|id| binding_matches(id, &account_id)) => {
+                    return Err(error);
+                }
+                Err(error) => {
+                    super::logger::log_warn(&format!(
+                        "[CodexProxy] Cannot verify ownership in another profile: {error}"
+                    ));
+                    continue;
+                }
+            }
+            let _lease = super::codex_account::try_acquire_profile_mutation_lease(
+                &home, "proxy-binding-removed",
+            )?;
+            if let Some(owner) = owned_binding_for_profile(&home, &account_id)? {
+                apply_inner(&home, &owner, &proxy)?;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| ERROR)?
 }
-fn apply_inner(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<(), String> {
+
+fn owned_binding_for_profile(home: &Path, account_id: &str) -> Result<Option<String>, String> {
+    if !home.try_exists().map_err(|_| ERROR)? {
+        return Ok(None);
+    }
+    let state = read_state(&state_path(home)?)?;
+    Ok(managed_binding_owner(&state, account_id).map(str::to_owned))
+}
+
+fn binding_matches(binding: &str, account_id: &str) -> bool {
+    binding == account_id
+        || super::codex_instance::parse_provider_gateway_bind_account_id(binding).as_deref()
+            == Some(account_id)
+}
+
+fn managed_binding_owner<'a>(state: &'a State, account_id: &str) -> Option<&'a str> {
+    let owner = state.active.as_ref().map(|active| active.account.as_str())
+        .or_else(|| {
+            // A cancelled write can leave the new, inactive state with the
+            // previous managed assignments still present in the file.
+            state.pending.as_ref().and_then(|pending| pending.previous.as_ref())
+                .and_then(|previous| previous.active.as_ref())
+                .map(|active| active.account.as_str())
+        })?;
+    binding_matches(owner, account_id).then_some(owner)
+}
+
+fn apply_inner(
+    home: &Path,
+    account: &str,
+    proxy: &CodexLaunchProxy,
+) -> Result<Option<LaunchProjection>, String> {
     let _write = WRITES.lock().map_err(|_| ERROR)?;
     let path = state_path(home)?;
     let env = home.join(".env");
     let mut current = read_document(&env)?;
     let mut state = read_state(&path)?;
-    if let Some(pending) = state.pending.as_ref() {
-        if current == pending.before {
-            if !atomic_write::replace_private_string_if_matches(
-                &env,
-                current.as_deref(),
-                pending.after.as_deref(),
-            )
-            .map_err(|_| ERROR)?
-            {
-                return Err(CONFLICT.into());
-            }
-            current = pending.after.clone();
-        } else if current != pending.after {
+    let recovered = recover_pending(&mut state, current.clone())?;
+    if recovered != current {
+        // Finish an interrupted write against its unchanged preimage before
+        // staging a new account transition.
+        if !atomic_write::replace_private_string_if_matches(
+            &env,
+            current.as_deref(),
+            recovered.as_deref(),
+        )
+        .map_err(|_| ERROR)?
+        {
             return Err(CONFLICT.into());
         }
-        state.pending = None;
+        current = recovered;
         write_state(&path, &state)?;
     }
-    // With no takeover and no explicit route, leave the original file untouched.
-    if state.active.is_none() && proxy.dotenv_overrides()?.is_empty() {
-        if !path.exists() && super::codex_proxy_env::saved_document(account)?.is_none() {
-            return Ok(());
-        }
+
+    // Leave an unmanaged file alone unless it has markers from a prior install.
+    if state.active.is_none()
+        && proxy.dotenv_overrides()?.is_empty()
+        && !path.exists()
+        && !current
+            .as_deref()
+            .is_some_and(|text| text.contains(BEGIN) || text.contains(END))
+        && super::codex_proxy_env::saved_document(account)?.is_none()
+    {
+        return Ok(None);
     }
-    let (mut next, after) = account_transition(state, current.clone(), account, proxy)?;
+    let previous = PreviousOwnership {
+        account: state.last_account.clone(),
+        active: state.active.clone(),
+    };
+    let (next, after) = account_transition(state, current.clone(), account, proxy)?;
+    let applied = next.active.clone().map(|ownership| LaunchProjection {
+        home: home.to_path_buf(),
+        ownership,
+    });
+    write_projection(&path, &env, current, after, next, previous)?;
+    Ok(applied)
+}
+
+/// Remove the cancelled launch's managed route without overwriting client
+/// edits or a different projection written since this launch.
+pub(crate) fn revert_launch(applied: LaunchProjection) -> Result<(), String> {
+    let _write = WRITES.lock().map_err(|_| ERROR)?;
+    let path = state_path(&applied.home)?;
+    let state = read_state(&path)?;
+    let env = applied.home.join(".env");
+    let current = read_document(&env)?;
+    let previous = PreviousOwnership {
+        account: state.last_account.clone(),
+        active: state.active.clone(),
+    };
+    let (state, after) = cancelled_projection(state, current.as_deref(), &applied.ownership)?;
+    write_projection(&path, &env, current, after, state, previous)
+}
+
+fn cancelled_projection(
+    mut state: State,
+    current: Option<&str>,
+    ownership: &Owned,
+) -> Result<(State, Option<String>), String> {
+    if state.pending.is_some() {
+        return Err(CONFLICT.into());
+    }
+    let active = state.active.take().filter(|active| active == ownership).ok_or(CONFLICT)?;
+    let after = client_document(current, Some(&active), active.original.as_deref())?;
+    Ok((state, after))
+}
+
+fn write_projection(
+    path: &Path,
+    env: &Path,
+    current: Option<String>,
+    after: Option<String>,
+    mut next: State,
+    previous: PreviousOwnership,
+) -> Result<(), String> {
+    if current == after {
+        return write_state(path, &next);
+    }
+    next.pending = Some(Pending {
+        before: current.clone(),
+        after: after.clone(),
+        previous: Some(previous),
+    });
     // Write-ahead journal makes a crash between .env and state writes recoverable.
-    write_state(&path, &next)?;
-    if !atomic_write::replace_private_string_if_matches(&env, current.as_deref(), after.as_deref())
+    write_state(path, &next)?;
+    if !atomic_write::replace_private_string_if_matches(env, current.as_deref(), after.as_deref())
         .map_err(|_| ERROR)?
     {
         return Err(CONFLICT.into());
     }
     next.pending = None;
-    write_state(&path, &next)
+    write_state(path, &next)
 }
-
-#[cfg(test)]
-#[path = "codex_proxy_dotenv_tests.rs"]
-mod tests;
 
 pub fn verify(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<(), String> {
     if proxy.dotenv_overrides()?.is_empty()
@@ -406,15 +679,16 @@ pub fn verify(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<()
     if state.pending.is_some() {
         return Err(CONFLICT.into());
     }
-    let active = state
+    if state
         .active
         .as_ref()
-        .filter(|a| a.account == account)
-        .ok_or(CONFLICT)?;
+        .is_none_or(|active| active.account != account)
+    {
+        return Err(CONFLICT.into());
+    }
     let current = read_document(&home.join(".env"))?;
-    unproject(current.as_deref(), active)?;
     let (_, expected) = account_transition(state, current.clone(), account, proxy)?;
-    if current != expected {
+    if proxy_assignments(current.as_deref())? != proxy_assignments(expected.as_deref())? {
         return Err(CONFLICT.into());
     }
     Ok(())
@@ -433,16 +707,24 @@ pub(crate) fn preview_proxy_variables(
     } else {
         State::default()
     };
-    let mut current = read_document(&home.join(".env"))?;
-    if let Some(pending) = state.pending.take() {
-        if current != pending.before && current != pending.after {
-            return Err(CONFLICT.into());
-        }
-        current = pending.after;
-    }
+    let current = recover_pending(&mut state, read_document(&home.join(".env"))?)?;
     let (_, projected) = account_transition(state, current, account, proxy)?;
     parse_proxy_variables(projected.as_deref().unwrap_or(""))
 }
+
+// Keep order, duplicates, and casing so that different dotenv loaders
+// cannot pick a route that differs from the one Cockpit projected.
+fn proxy_assignments(document: Option<&str>) -> Result<Vec<&str>, String> {
+    Ok(parts(document.unwrap_or(""))?
+        .into_iter()
+        .filter(|(_, is_proxy)| *is_proxy)
+        .map(|(entry, _)| entry.trim_end_matches(['\r', '\n']))
+        .collect())
+}
+
+#[cfg(test)]
+#[path = "codex_proxy_dotenv_recovery_tests.rs"]
+mod recovery_tests;
 
 pub(crate) fn parse_proxy_variables(document: &str) -> Result<BTreeMap<String, String>, String> {
     let mut variables = BTreeMap::new();

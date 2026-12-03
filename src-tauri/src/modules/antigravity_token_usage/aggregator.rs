@@ -923,7 +923,8 @@ pub fn aggregate_dashboard(
 
             let c_total_turns = c_exact_turns + c_est_turns;
             item.turn_count = c_total_turns;
-            item.step_count = c_total_turns;
+            // Step counts remain whole-conversation metadata: turn groups do not
+            // retain the non-turn steps needed to derive a filtered step count.
             item.exact_turn_count = c_exact_turns;
             item.estimated_turn_count = c_est_turns;
             item.exact = c_exact;

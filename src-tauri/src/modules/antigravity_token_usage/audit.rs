@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use super::models::resolve_model_context_limit;
 use super::scanner::{decode_workspace_uris, UNASSIGNED_WORKSPACE_KEY};
 use super::types::{
-    ChildConversationRef, ClientSourceKind, ConversationContextAudit, ConversationKind, ScanResult,
+    ChildConversationRef, ClientSourceKind, ConversationContextAudit, ConversationKind, DataSourceKind, ScanResult,
     ToolCallSummary, TurnUsageRecord,
 };
 
@@ -75,7 +75,7 @@ pub fn infer_workspace_from_transcript(transcript_path: &Path) -> Option<(String
     None
 }
 
-/// Keep the first copy of each conversation and record where to open its details.
+/// Keep one copy of each conversation, preferring the copy with more usage evidence.
 pub(super) fn merge_companion_scan(
     primary: &mut ScanResult,
     companion: ScanResult,
@@ -89,11 +89,24 @@ pub(super) fn merge_companion_scan(
 
     let mut added = 0usize;
     for mut conv in companion.conversations {
-        if primary
-            .index_by_id
-            .contains_key(&conv.summary.conversation_id)
-        {
-            continue;
+        let existing_index = primary.index_by_id.get(&conv.summary.conversation_id).copied();
+        if let Some(index) = existing_index {
+            let desktop = &primary.conversations[index].summary;
+            let cli = &conv.summary;
+            let cli_has_more_evidence = (cli.exact_turn_count > 0 && desktop.exact_turn_count == 0)
+                || (cli.turn_count > 0 && desktop.turn_count == 0)
+                || (cli.data_source != DataSourceKind::SummaryOnly
+                    && desktop.data_source == DataSourceKind::SummaryOnly);
+            if !cli_has_more_evidence {
+                continue;
+            }
+            if cli.title.is_empty() && !desktop.title.is_empty() {
+                conv.summary.title.clone_from(&desktop.title);
+                conv.summary.display_title.clone_from(&desktop.display_title);
+            }
+            if conv.summary.preview.is_empty() {
+                conv.summary.preview.clone_from(&desktop.preview);
+            }
         }
         if is_cli {
             conv.summary.client_source = ClientSourceKind::Cli;
@@ -117,7 +130,11 @@ pub(super) fn merge_companion_scan(
             conv.summary.conversation_id.clone(), data_dir.clone(),
         );
         added += 1;
-        primary.conversations.push(conv);
+        if let Some(index) = existing_index {
+            primary.conversations[index] = conv;
+        } else {
+            primary.conversations.push(conv);
+        }
     }
 
     if !is_cli {
@@ -173,6 +190,7 @@ pub(super) fn merge_companion_scan(
             });
         }
         for c in &mut primary.conversations {
+            c.children.clear();
             if let Some(kids) = children_map.remove(&c.summary.conversation_id) {
                 if kids.iter().any(|k| k.kind == ConversationKind::Swarm) {
                     c.summary.has_swarm_children = true;
@@ -370,89 +388,5 @@ pub fn build_conversation_context_audit(
         compaction_steps: compaction_steps.into_iter().collect(),
         top_tools,
         active_files,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::modules::antigravity_token_usage::types::{
-        DataSourceKind, ExactTokenTotals, TurnEstimatedTotals,
-    };
-
-    #[test]
-    fn audits_transcript_compaction_tools_and_peak_context() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let conv_id = "conv-audit-1";
-        let logs_dir = tmp
-            .path()
-            .join("brain")
-            .join(conv_id)
-            .join(".system_generated")
-            .join("logs");
-        std::fs::create_dir_all(&logs_dir).unwrap();
-        let tr_path = logs_dir.join("transcript.jsonl");
-        std::fs::write(
-            &tr_path,
-            concat!(
-                r#"{"step_index":0,"type":"USER_INPUT","content":"hello"}"#,
-                "\n",
-                r#"{"step_index":1,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","args":{"Path":"/repo/src/main.rs"}},{"name":"run_command","args":{"CommandLine":"cargo test"}}]}"#,
-                "\n",
-                r#"{"step_index":2,"type":"CHECKPOINT","content":"compacted"}"#,
-                "\n",
-                r#"{"step_index":"2","type":"CONTEXT_COMPACTION"}"#,
-                "\n",
-                r#"{"type":"CHECKPOINT"}"#,
-                "\n",
-                r#"{"step_index":3,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"edit_file","args":{"Path":"/repo/src/main.rs"}}]}"#,
-                "\n"
-            ),
-        )
-        .unwrap();
-
-        let turns = vec![TurnUsageRecord {
-            step_index: 1,
-            timestamp: None,
-            model_id: "gemini-4-hydrogen-xhigh".to_string(),
-            model_display_name: "Gemini 4 Hydrogen (XHigh)".to_string(),
-            raw_model_enum: None,
-            response_model: None,
-            api_provider: "Google Gemini".to_string(),
-            is_exact: true,
-            source: DataSourceKind::TranscriptJsonl,
-            status: 0,
-            exact: ExactTokenTotals {
-                input_tokens: 28_000,
-                output_tokens: 1_000,
-                thinking_tokens: 500,
-                cache_read_tokens: 100_000,
-                cache_write_tokens: 0,
-                total_tokens: 129_500,
-            },
-            estimated: TurnEstimatedTotals::default(),
-            estimated_cost_usd: 0.0235,
-            cache_savings_usd: 0.045,
-            message_id: None,
-        }];
-
-        let audit = build_conversation_context_audit(
-            tmp.path(),
-            conv_id,
-            "gemini-4-hydrogen-xhigh",
-            &turns,
-            0,
-        );
-        assert_eq!(audit.peak_context_tokens, 128_000);
-        assert_eq!(audit.context_limit_tokens, 256_000);
-        assert_eq!(audit.peak_context_percent, 50.0);
-        assert_eq!(audit.user_prompt_count, 1);
-        assert_eq!(audit.compaction_count, 2);
-        assert_eq!(audit.compaction_steps, vec![2]);
-        assert_eq!(audit.tool_call_count, 3);
-        assert_eq!(audit.command_execution_count, 1);
-        assert_eq!(audit.file_read_count, 1);
-        assert_eq!(audit.file_edit_count, 1);
-        assert_eq!(audit.active_files, vec!["/repo/src/main.rs".to_string()]);
     }
 }

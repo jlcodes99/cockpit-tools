@@ -308,7 +308,7 @@ function QuotaHistoryStorageControls({ onClose }: { onClose: () => void }) {
         {draft && <>
           <section className="quota-history-storage__section">
             <h3>{t(key("defaultAccount"))}</h3>
-            <SingleSelectDropdown className="quota-history-storage__select"
+            <SingleSelectDropdown variant="compact" className="quota-history-storage__select"
               value={eligible.find((account) => account.id === draft.defaultAccountId)?.id ?? ""}
               disabled={!!busy} ariaLabel={t(key("defaultAccount"))}
               options={[{ value: "", label: t("instances.form.followCurrent") }, ...accountOptions]}
@@ -324,7 +324,7 @@ function QuotaHistoryStorageControls({ onClose }: { onClose: () => void }) {
               {numericField("intervalMinutes", !draft.enabled)}
               <div className="quota-history-storage__field">
                 <span>{t(key("recordScope"))}</span>
-                <SingleSelectDropdown className="quota-history-storage__select"
+                <SingleSelectDropdown variant="compact" className="quota-history-storage__select"
                   value={draft.accountIds === null ? "all" : "selected"} disabled={!!busy || !draft.enabled}
                   ariaLabel={t(key("recordScope"))} options={[
                     { value: "all", label: t(key("allAccounts")) },
@@ -359,14 +359,14 @@ function QuotaHistoryStorageControls({ onClose }: { onClose: () => void }) {
           <div className="quota-history-storage__grid">
             <div className="quota-history-storage__field">
               <span>{t(key("cleanupAccounts"))}</span>
-              <SingleSelectDropdown className="quota-history-storage__select" value={cleanupAccount}
+              <SingleSelectDropdown variant="compact" className="quota-history-storage__select" value={cleanupAccount}
                 ariaLabel={t(key("cleanupAccounts"))} disabled={!!busy}
                 options={[{ value: "", label: t(key("allAccounts")) }, ...accountOptions]}
                 onChange={(value) => { clearPreview(); setCleanupAccount(value); }} />
             </div>
             <div className="quota-history-storage__field">
               <span>{t(key("cleanupRange"))}</span>
-              <SingleSelectDropdown className="quota-history-storage__select" value={cleanupKind}
+              <SingleSelectDropdown variant="compact" className="quota-history-storage__select" value={cleanupKind}
                 ariaLabel={t(key("cleanupRange"))} disabled={!!busy}
                 options={(["expired", "dates", "all"] as const).map((kind) => ({ value: kind, label: t(key(kind)) }))}
                 onChange={(value) => { clearPreview(); setCleanupKind(value as CleanupKind); }} />

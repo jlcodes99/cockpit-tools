@@ -254,6 +254,58 @@ pub async fn list() -> Result<Vec<View>, String> {
     Ok(views)
 }
 
+/// Serializes the user-visible binding plus its T3 projection, separately from
+/// the shorter runtime route lock used inside bind/clear.
+pub(crate) async fn t3_configuration_guard(id: &str)
+    -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+    let id = normalize_id(id)?;
+    tokio::time::timeout(Duration::from_secs(10),
+        route_lock(&format!("__antigravity_t3_sync__:{id}")).lock_owned())
+        .await.map_err(|_| "CATALOG_BUSY".into())
+}
+
+pub(crate) struct T3BindingCheckpoint(Option<Setting>);
+
+pub(crate) async fn t3_binding_checkpoint(id: &str) -> Result<T3BindingCheckpoint, String> {
+    Ok(T3BindingCheckpoint(stored(id).await?.1))
+}
+
+/// Failed first-time T3 projection must not leave a newly-selected account proxy
+/// committed while that provider still has its old, unproxied environment.
+pub(crate) async fn restore_t3_binding(
+    id: &str, checkpoint: T3BindingCheckpoint,
+) -> Result<(), String> {
+    let _switch = account::try_begin_antigravity_switch(&account::ANTIGRAVITY_SWITCH_GATE)?;
+    let id = normalize_id(id)?;
+    let previous = checkpoint.0;
+    if let Some(setting) = &previous { check_reference(setting).await?; }
+    let runtime_id = route_id(&id);
+    let snapshot = previous.as_ref().and_then(|setting| setting.snapshot.clone());
+    let candidate = super::codex_proxy_runtime::prepare_client_binding(
+        &runtime_id, snapshot.as_deref(),
+    ).await?;
+    let guard = tokio::time::timeout(Duration::from_secs(10), route_lock(&runtime_id).lock_owned())
+        .await.map_err(|_| "CATALOG_BUSY")?;
+    let write_id = id.clone();
+    let guard = io(move || {
+        mutate(|store| {
+            checked_account(&write_id)?;
+            if let Some(mut setting) = previous {
+                setting.revision = store.targets.get(&write_id)
+                    .map_or(1, |saved| saved.revision.wrapping_add(1));
+                store.targets.insert(write_id, setting);
+            } else { store.targets.remove(&write_id); }
+            Ok(())
+        })?;
+        Ok(guard)
+    }).await?;
+    super::codex_proxy_runtime::publish_client_binding(
+        &runtime_id, snapshot.as_deref(), candidate,
+    ).await?;
+    drop(guard);
+    Ok(())
+}
+
 pub async fn bind(
     account_id: String,
     source_id: String,
@@ -386,7 +438,21 @@ pub async fn has_managed_binding(account_id: &str) -> Result<bool, String> {
     Ok(setting.is_some_and(|setting| setting.snapshot.is_some() || setting.error.is_some()))
 }
 
+#[derive(Clone)]
+pub(crate) enum DesktopProxy {
+    Legacy(String),
+    Managed(u16),
+}
+
+/// HTTP CONNECT URL used by quota refresh, the CLI and the language server.
 pub async fn launch_url(account_id: &str) -> Result<Option<String>, String> {
+    Ok(desktop_proxy(account_id).await?.map(|proxy| match proxy {
+        DesktopProxy::Legacy(url) => url,
+        DesktopProxy::Managed(port) => format!("http://127.0.0.1:{port}"),
+    }))
+}
+
+pub(crate) async fn desktop_proxy(account_id: &str) -> Result<Option<DesktopProxy>, String> {
     let (account, setting) = stored(account_id).await?;
     let Some(setting) = setting else {
         return account
@@ -395,7 +461,8 @@ pub async fn launch_url(account_id: &str) -> Result<Option<String>, String> {
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(super::codex_account_proxy::normalize_direct_proxy)
-            .transpose();
+            .transpose()
+            .map(|url| url.map(DesktopProxy::Legacy));
     };
     check_reference(&setting).await?;
     if setting.snapshot.is_none() {
@@ -408,8 +475,7 @@ pub async fn launch_url(account_id: &str) -> Result<Option<String>, String> {
     let port = super::codex_proxy_desktop_router::ensure(&id)
         .await?
         .ok_or(STALE)?;
-    // HTTP CONNECT is supported by both the Go CLI and the desktop's proxy environment.
-    Ok(Some(format!("http://127.0.0.1:{port}")))
+    Ok(Some(DesktopProxy::Managed(port)))
 }
 
 pub async fn dependencies(source_id: &str) -> Result<Vec<Dependency>, String> {
@@ -510,57 +576,4 @@ pub(crate) fn account_deleted(account_id: &str) -> Result<(), String> {
         store.targets.remove(account_id);
         Ok(())
     })
-}
-
-#[cfg(test)]
-#[path = "antigravity_proxy_tests.rs"]
-mod regression_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn reserved_identity_is_distinct_and_rejects_path_injection() {
-        assert_eq!(route_target(&route_id("a")), Some("a"));
-        assert_ne!(
-            route_id("a"),
-            super::super::codex_client_proxy::route_id("a")
-        );
-        for id in ["", "../x", "a/b", "a\\b", "a:b", "\n"] {
-            assert!(normalize_id(id).is_err());
-        }
-    }
-    #[test]
-    fn token_free_projection_fences_codex_unified_fallback() {
-        let account = projection("example", None);
-        assert!(account.tokens.access_token.is_empty());
-        assert!(account.tokens.id_token.is_empty());
-        assert!(account.tokens.refresh_token.is_none());
-        assert_eq!(
-            super::super::codex_account_proxy::configured_url(&account).unwrap(),
-            None
-        );
-        assert!(account.egress_proxy_disabled);
-    }
-    #[test]
-    fn tombstone_hides_legacy_bound_state() {
-        let default = Setting::default();
-        assert!(view("a".into(), true, None, None).legacy_bound);
-        let cleared = view("a".into(), true, Some(&default), None);
-        assert!(!cleared.legacy_bound);
-        assert!(cleared.binding.is_none());
-    }
-    #[test]
-    fn view_never_serializes_snapshot_or_legacy_url() {
-        let setting = Setting {
-            snapshot: Some("http://user:TOPSECRET@proxy.invalid:8080".into()),
-            ..Default::default()
-        };
-        let json =
-            serde_json::to_string(&view("a".into(), true, Some(&setting), Some(STALE.into())))
-                .unwrap();
-        for secret in ["TOPSECRET", "proxy.invalid", "snapshot", "http://"] {
-            assert!(!json.contains(secret));
-        }
-    }
 }

@@ -11,16 +11,10 @@ pub(super) struct Tail {
     quoted: bool,
     escaped: bool,
     complete: bool,
-    #[cfg(test)]
-    pub(super) visited: usize,
 }
 impl Tail {
     pub(super) fn complete(&mut self, bytes: &[u8]) -> bool {
         for &byte in &bytes[self.cursor..] {
-            #[cfg(test)]
-            {
-                self.visited += 1;
-            }
             if byte == b'\n' {
                 self.prefix.clear();
                 self.data = false;

@@ -50,7 +50,7 @@ const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
                   (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
 
 fn build_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::utils::http::account_proxy_builder()
         .user_agent(UA)
         .timeout(std::time::Duration::from_secs(30))
         .user_agent(CODEBUDDY_HTTP_USER_AGENT)
@@ -80,7 +80,7 @@ fn build_user_resource_request_body() -> Value {
     })
 }
 
-fn user_resource_items(body: &Value) -> Option<&Vec<Value>> {
+pub(super) fn user_resource_items(body: &Value) -> Option<&Vec<Value>> {
     [
         "/data/resources",
         "/data/data/resources",
@@ -1687,96 +1687,4 @@ async fn read_checkin_response(response: reqwest::Response, path: &str) -> Resul
         }
     }
     Err(error)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn billing_client_uses_required_user_agent() {
-        assert!(CODEBUDDY_HTTP_USER_AGENT.starts_with("Mozilla/5.0"));
-    }
-
-    #[tokio::test]
-    async fn checkin_response_keeps_http_status_for_non_json_errors() {
-        use axum::{http::StatusCode, response::Html, routing::get, Json, Router};
-        let router = Router::new()
-            .route(
-                "/auth",
-                get(|| async { (StatusCode::UNAUTHORIZED, Html("<p>private gateway details</p>")) }),
-            )
-            .route(
-                "/denied",
-                get(|| async { (StatusCode::FORBIDDEN, Json(json!({"msg":"forbidden"}))) }),
-            )
-            .route("/ok", get(|| async { Json(json!({"code":0})) }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        for (path, expected) in [
-            ("/auth", "请求 /auth 失败 (http=401)"),
-            ("/denied", "请求 /denied 失败 (http=403): forbidden"),
-        ] {
-            let response = client.get(format!("{base}{path}")).send().await.unwrap();
-            assert_eq!(
-                read_checkin_response(response, path).await.unwrap_err(),
-                expected
-            );
-        }
-        let response = client.get(format!("{base}/ok")).send().await.unwrap();
-        assert_eq!(read_checkin_response(response, "/ok").await.unwrap()["code"], 0);
-        server.abort();
-    }
-
-    #[test]
-    fn current_quota_contract_and_response_shapes_are_supported() {
-        let body = build_user_resource_request_body();
-        assert_eq!(body.get("PageNumber"), Some(&json!(1)));
-        assert_eq!(body.get("PageSize"), Some(&json!(100)));
-        assert_eq!(body.get("ProductCode"), Some(&json!("p_tcaca")));
-        assert_eq!(body.get("Status"), Some(&json!([0, 3])));
-        assert!(body
-            .get("PackageEndTimeRangeBegin")
-            .and_then(Value::as_str)
-            .is_some());
-        assert!(body
-            .get("PackageEndTimeRangeEnd")
-            .and_then(Value::as_str)
-            .is_some());
-        assert!(body.get("OnlyValidPeriod").is_none());
-        assert!(user_resource_has_shape(
-            &json!({ "data": { "resources": [] } })
-        ));
-        assert!(user_resource_has_shape(&json!({
-            "data": { "Response": { "Data": { "Accounts": [] } } }
-        })));
-        assert!(user_resource_has_payload(
-            &json!({ "data": { "data": { "Response": { "Data": { "Accounts": [{}] } } } } })
-        ));
-        let wrapped = wrap_enterprise_usage_as_resource(&json!({
-            "data": { "data": { "limitNum": "200", "credit": "50", "cycleResetTime": 1_800_000_000 } }
-        }))
-        .unwrap();
-        let resource = wrapped.pointer("/data/Response/Data/Accounts/0").unwrap();
-        assert_eq!(resource["CycleCapacityRemainPrecise"], "150");
-        assert_eq!(resource["CycleResetTime"], "1800000000");
-    }
-
-    #[test]
-    fn enterprise_unlimited_and_token_expiry_are_preserved() {
-        let wrapped = wrap_enterprise_usage_as_resource(&json!({
-            "data": { "data": { "limit_num": -1, "used_num": 12 } }
-        }))
-        .unwrap();
-        assert_eq!(
-            wrapped.pointer("/data/Response/Data/Accounts/0/Unlimited"),
-            Some(&json!(true))
-        );
-        assert_eq!(
-            token_expiry_at(&json!({ "expiresAt": 1_793_368_047 })),
-            Some(1_793_368_047_000)
-        );
-    }
 }

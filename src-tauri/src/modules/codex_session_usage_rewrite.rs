@@ -26,11 +26,6 @@ fn ensure_rewrite_schema(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
-fn prepare_rewrite_batch(conn: &Connection, path: &str) -> Result<bool, String> {
-    prepare_rewrite_batch_limit(conn, path, crate::modules::background_maintenance::BATCH_ROWS)
-}
-
 fn prepare_rewrite_batch_limit(
     conn: &Connection,
     path: &str,

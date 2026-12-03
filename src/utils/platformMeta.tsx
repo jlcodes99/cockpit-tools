@@ -3,6 +3,7 @@ import { TFunction } from 'i18next';
 import { PlatformId } from '../types/platform';
 import { AntigravityIcon } from '../components/icons/AntigravityIcon';
 import { AntigravityIdeIcon } from '../components/icons/AntigravityIdeIcon';
+import { GeminiIcon } from '../components/icons/GeminiIcon';
 import { CodexIcon } from '../components/icons/CodexIcon';
 import { ClaudeIcon } from '../components/icons/ClaudeIcon';
 import { WindsurfIcon } from '../components/icons/WindsurfIcon';
@@ -24,6 +25,8 @@ export function getPlatformLabel(platformId: PlatformId, _t: TFunction): string 
       return 'Antigravity';
     case 'antigravity_ide':
       return 'Antigravity IDE';
+    case 'gemini_desktop':
+      return _t('nav.gemini');
     case 'codex':
       return 'Codex';
     case 'codex_api_service':
@@ -79,6 +82,8 @@ export function renderPlatformIcon(platformId: PlatformId, size = 20): ReactNode
       return <AntigravityIcon style={{ width: size, height: size }} />;
     case 'antigravity_ide':
       return <AntigravityIdeIcon style={{ width: size, height: size }} />;
+    case 'gemini_desktop':
+      return <GeminiIcon size={size} />;
     case 'codex':
       return <CodexIcon size={size} />;
     case 'codex_api_service':

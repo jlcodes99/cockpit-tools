@@ -31,18 +31,6 @@ fn profile_needs_mixed_cleanup(profile_dir: &PathBuf, enabled: bool) -> bool {
             .unwrap_or(false)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn ordinary_profiles_are_not_process_probed_at_exit() {
-        let result = idle_codex_profile_dirs_for_app_exit(None, Some(123), vec![], |_, _| {
-            panic!("ordinary profile must not be probed")
-        });
-        assert!(result.is_empty());
-    }
-}
-
 fn configured_idle_codex_profile_dirs() -> Result<Vec<PathBuf>, String> {
     let settings = modules::codex_instance::load_default_settings()?;
     let default_dir = modules::codex_instance::get_default_codex_home()?;

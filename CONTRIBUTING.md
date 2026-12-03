@@ -34,9 +34,10 @@ Run the automated checks that cover the area you changed before submitting a PR:
 - **TypeScript regression tests:** `npm test`
 - **Release script tests:** `npm run test:release`
 - **TypeScript typecheck:** `npm run typecheck`
+- **Desktop Rust library:** `npm run test:rust -- <module-or-test-name>`
 - **Core Rust library:** `npm run test:rust:core`
 
-The build matrix also runs targeted Tauri regression tests and platform builds.
+Add regression tests alongside feature changes and bug fixes when they cover a distinct behavior. The build matrix discovers TypeScript and release script tests and compiles the app for each supported platform.
 
 For manual development checks:
 

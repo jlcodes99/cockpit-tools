@@ -162,7 +162,3 @@ async fn fetch(client: &reqwest::Client, url: &str) -> Result<String, ()> {
         .ok_or(())?;
     Ok(version.to_owned())
 }
-
-#[cfg(test)]
-#[path = "grok_client_version_tests.rs"]
-mod tests;

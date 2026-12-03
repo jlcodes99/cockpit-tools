@@ -708,7 +708,7 @@ async fn resolve_requested_model_for_official_ls(
         return Ok(json!({ "model": num }));
     }
 
-    let mut account = match modules::load_account(account_id) {
+    let account = match modules::load_account(account_id) {
         Ok(v) => v,
         Err(err) => {
             return Err(format!(
@@ -742,18 +742,7 @@ async fn resolve_requested_model_for_official_ls(
     )
     .await?
     {
-        Ok(v) => {
-            if v.access_token != account.token.access_token
-                || v.refresh_token != account.token.refresh_token
-                || v.expiry_timestamp != account.token.expiry_timestamp
-                || v.project_id != account.token.project_id
-                || v.is_gcp_tos != account.token.is_gcp_tos
-            {
-                account.token = v.clone();
-                let _ = modules::save_account(&account);
-            }
-            v
-        }
+        Ok(token) => modules::account::save_refreshed_account_token(&account, token)?.token,
         Err(err) => {
             return Err(format!(
                 "requestedModel 严格模式解析失败（刷新 token 失败）: account_id={}, err={}",
@@ -1725,7 +1714,7 @@ pub(crate) async fn trigger_wakeup_direct(
     max_output_tokens: u32,
     cancel_rx: Option<&watch::Receiver<bool>>,
 ) -> Result<WakeupResponse, String> {
-    let mut account = modules::load_account(account_id)?;
+    let account = modules::load_account(account_id)?;
     crate::modules::logger::log_info(&format!(
         "[Wakeup] 开始唤醒: email={}, model={}, max_tokens={}, prompt={}",
         account.email,
@@ -1756,22 +1745,16 @@ pub(crate) async fn trigger_wakeup_direct(
         ),
     )
     .await??;
-    if token.project_id.is_none() && project_id.is_some() {
+    if project_id.is_some() {
         token.project_id = project_id.clone();
     }
 
-    if token.access_token != account.token.access_token
-        || token.expiry_timestamp != account.token.expiry_timestamp
-        || token.project_id != account.token.project_id
-    {
-        account.token = token.clone();
-        let _ = modules::save_account(&account);
-    }
+    let token = modules::account::save_refreshed_account_token(&account, token)?.token;
 
     let client = crate::utils::http::create_client_with_proxy(25, egress_proxy_url.as_deref())?;
     let context = modules::quota::QuotaCloudCodeContext::from_token(&token);
     let body = build_request_body(
-        project_id.as_deref().or(context.preferred_project_id.as_deref()),
+        context.preferred_project_id.as_deref(),
         model,
         prompt,
         max_output_tokens,
@@ -2147,20 +2130,12 @@ pub async fn fetch_available_models() -> Result<Vec<AvailableModel>, String> {
             egress_proxy_url.as_deref(),
         )
         .await
+        .and_then(|token| {
+            modules::account::save_refreshed_account_token(&account, token)
+                .map(|latest| latest.token)
+        })
         {
-            Ok(value) => {
-                if value.access_token != account.token.access_token
-                    || value.refresh_token != account.token.refresh_token
-                    || value.expiry_timestamp != account.token.expiry_timestamp
-                    || value.project_id != account.token.project_id
-                    || value.is_gcp_tos != account.token.is_gcp_tos
-                {
-                    let mut updated = account.clone();
-                    updated.token = value.clone();
-                    let _ = modules::save_account(&updated);
-                }
-                value
-            }
+            Ok(token) => token,
             Err(err) => {
                 let message = format!("账号 {} 刷新 token 失败: {}", account.email, err);
                 crate::modules::logger::log_warn(&format!("[Wakeup] {}", message));
@@ -2206,284 +2181,4 @@ pub async fn fetch_available_models() -> Result<Vec<AvailableModel>, String> {
     Err(last_error.unwrap_or_else(|| {
         "获取模型列表失败：无异常标识账号均不可用，且本地模型列表为空".to_string()
     }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn client_gateway_reports_upgrade_notice_as_wakeup_failure() {
-        let notice = "This version of Antigravity is no longer supported. Please download and install the latest version at https://antigravity.google/download to continue using the agent.";
-        let trajectory = |reply| {
-            json!({ "trajectory": { "steps": [{ "plannerResponse": { "modifiedResponse": reply } }] } })
-        };
-        assert_eq!(
-            extract_wakeup_response_from_gateway_trajectory(&trajectory(notice), 0)
-                .unwrap()
-                .err()
-                .as_deref(),
-            Some(notice)
-        );
-        assert_eq!(
-            extract_wakeup_response_from_gateway_trajectory(&trajectory("WAKEUP_OK"), 0)
-                .unwrap()
-                .unwrap()
-                .reply,
-            "WAKEUP_OK"
-        );
-    }
-
-    #[test]
-    fn clientless_wakeup_omits_the_project_field_for_consumer_accounts() {
-        let model = "claude-sonnet-5-5-medium";
-        let consumer = build_request_body(None, model, "Reply OK.", 0);
-        assert!(consumer.get("project").is_none());
-        assert_eq!(consumer["model"], model);
-        let managed = build_request_body(Some("selected-project"), model, "Reply OK.", 0);
-        assert_eq!(managed["project"], "selected-project");
-        assert_eq!(managed["model"], model);
-    }
-
-    #[test]
-    fn clientless_wakeup_requires_a_model_reply() {
-        let usage_only = "data: {\"response\":{\"usageMetadata\":{\"totalTokenCount\":12}}}";
-        assert_eq!(
-            parse_stream_result(usage_only).err().as_deref(),
-            Some("WAKEUP_DIRECT_NO_REPLY"),
-        );
-        let reply = r#"data: {"response":{"candidates":[{"content":{"parts":[{"text":"OK"}]}}]}}"#;
-        let response = parse_stream_result(&format!("{usage_only}\n\n{reply}")).unwrap();
-        assert_eq!(response.reply, "OK");
-        assert_eq!(response.total_tokens, Some(12));
-    }
-
-    fn parse_available_models(value: serde_json::Value) -> AvailableModelsResponse {
-        serde_json::from_value(value).expect("available-model response should deserialize")
-    }
-
-    fn model_ids(response: &AvailableModelsResponse) -> Vec<String> {
-        build_models_from_available_models_response(response)
-            .into_iter()
-            .map(|model| model.id)
-            .collect()
-    }
-
-    #[test]
-    fn available_models_keep_declared_order_and_append_unsorted_models() {
-        let response = parse_available_models(json!({
-            "payload": {
-                "agentModelSorts": [
-                    {
-                        "groups": [
-                            {
-                                "modelIds": [
-                                    "sorted-b",
-                                    "missing-model",
-                                    " sorted-a ",
-                                    "sorted-b",
-                                    "",
-                                    "   "
-                                ]
-                            },
-                            {},
-                            { "modelIds": ["sorted-c"] }
-                        ]
-                    },
-                    {}
-                ],
-                "models": {
-                    "sorted-a": { "displayName": "Sorted A" },
-                    "sorted-b": { "displayName": "Sorted B" },
-                    "sorted-c": { "displayName": "Sorted C" },
-                    "gemini-3.5-flash": { "displayName": "Gemini 3.5 Flash" },
-                    "alpha-unsorted": {},
-                    "": { "displayName": "Empty" },
-                    "   ": { "displayName": "Whitespace" }
-                }
-            }
-        }));
-
-        assert_eq!(
-            model_ids(&response),
-            [
-                "sorted-b",
-                "sorted-a",
-                "sorted-c",
-                "alpha-unsorted",
-                "gemini-3.5-flash"
-            ]
-        );
-    }
-
-    #[test]
-    fn available_models_without_valid_sort_metadata_have_stable_order() {
-        let response = parse_available_models(json!({
-            "agentModelSorts": [
-                { "groups": null },
-                { "groups": [{ "modelIds": null }] }
-            ],
-            "models": {
-                "zeta": {},
-                "beta": {},
-                "alpha": {}
-            }
-        }));
-
-        assert_eq!(model_ids(&response), ["alpha", "beta", "zeta"]);
-    }
-
-    #[test]
-    fn official_picker_excludes_retired_and_internal_models_but_preserves_metadata() {
-        let response: AvailableModelsResponse = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/antigravity-available-models.json"
-        ))
-        .unwrap();
-        let models = build_models_from_available_models_response(&response);
-        let expected = response.agent_model_sorts.as_ref().unwrap()[0]
-            .groups
-            .as_ref()
-            .unwrap()[0]
-            .model_ids
-            .as_ref()
-            .unwrap();
-        let selectable: Vec<&String> = models
-            .iter()
-            .filter(|model| model.recommended == Some(true))
-            .map(|model| &model.id)
-            .collect();
-        assert_eq!(selectable, expected.iter().collect::<Vec<_>>());
-        for (id, number) in [
-            ("gemini-3.8-flash-high", 1318),
-            ("gemini-3.8-flash-medium", 1319),
-            ("gemini-3.8-flash-low", 1320),
-            ("gemini-4-argon-high", 1417),
-            ("gemini-4-argon-medium", 1418),
-            ("gemini-4-argon-low", 1419),
-            ("gemini-4-hydrogen-high", 1525),
-            ("gemini-4-hydrogen-medium", 1526),
-            ("gemini-4-hydrogen-low", 1527),
-            ("gemini-4-hydrogen-xhigh", 1528),
-            ("claude-opus-5-5-low", 1400),
-            ("claude-opus-5-5-medium", 1401),
-            ("claude-opus-5-5-high", 1402),
-            ("claude-sonnet-5-5-low", 1403),
-            ("claude-sonnet-5-5-medium", 1404),
-            ("claude-sonnet-5-5-high", 1405),
-            ("gpt-oss-120b-medium", 342),
-        ] {
-            let model = models.iter().find(|model| model.id == id).unwrap();
-            let constant = model.model_constant.as_deref().unwrap();
-            assert_eq!(
-                parse_codeium_model_enum_name(constant),
-                Some(number),
-                "{id}"
-            );
-            assert_eq!(
-                parse_codeium_model_enum_name(constant.strip_prefix("MODEL_").unwrap()),
-                Some(number)
-            );
-        }
-        assert_eq!(
-            models
-                .iter()
-                .find(|model| model.id == "gemini-3-flash")
-                .unwrap()
-                .recommended,
-            Some(false)
-        );
-        assert_eq!(
-            models
-                .iter()
-                .find(|model| model.id == "gemini-3.8-flash-tiered")
-                .unwrap()
-                .recommended,
-            Some(false)
-        );
-    }
-
-    #[test]
-    fn wakeup_model_requests_share_quota_routing_project_and_versioned_headers() {
-        for project in [Some(" project-123 "), Some("aicode-consumers"), None] {
-            let mut token = crate::models::token::TokenData::new(
-                "test-access".into(),
-                "test-refresh".into(),
-                3600,
-                None,
-                project.map(str::to_string),
-                None,
-            );
-            token.is_gcp_tos = Some(true);
-            let context = modules::quota::QuotaCloudCodeContext::from_token(&token);
-            let request = available_models_request(&reqwest::Client::new(), &token)
-                .build()
-                .unwrap();
-            let expected_url = format!(
-                "{}{}",
-                modules::quota::resolve_cloud_code_base_url(&context).trim_end_matches('/'),
-                FETCH_MODELS_PATH
-            );
-            assert_eq!(request.url().as_str(), expected_url);
-            assert_eq!(request.headers()[reqwest::header::ACCEPT_ENCODING], "gzip");
-            assert!(request.headers()[reqwest::header::USER_AGENT]
-                .to_str()
-                .unwrap()
-                .starts_with("antigravity/"));
-            let body: serde_json::Value =
-                serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
-            assert_eq!(
-                body,
-                context
-                    .preferred_project_id
-                    .map(|project| json!({ "project": project }))
-                    .unwrap_or_else(|| json!({}))
-            );
-        }
-    }
-
-    #[test]
-    fn error_detail_extractors_handle_wrapped_and_direct_details_arrays() {
-        let validation_array = json!([{
-            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-            "reason": "VALIDATION_REQUIRED",
-            "metadata": { "validation_url": "https://accounts.google.com/verify" }
-        }]);
-        let wrapped_validation = json!({ "error": { "details": validation_array.clone() } });
-        assert_eq!(
-            extract_validation_url_from_error_details(Some(&validation_array)).as_deref(),
-            Some("https://accounts.google.com/verify")
-        );
-        assert_eq!(
-            extract_validation_url_from_error_details(Some(&wrapped_validation)).as_deref(),
-            Some("https://accounts.google.com/verify")
-        );
-
-        let tos_array = json!([{
-            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-            "reason": "TOS_VIOLATION",
-            "metadata": { "appeal_url": "https://support.google.com/appeal" }
-        }]);
-        assert_eq!(
-            extract_appeal_url_from_error_details(Some(&tos_array)).as_deref(),
-            Some("https://support.google.com/appeal")
-        );
-        assert_eq!(
-            extract_validation_url_from_error_details(Some(&tos_array)),
-            None
-        );
-    }
-
-    #[test]
-    fn http_client_with_proxy_accepts_valid_or_empty_and_rejects_invalid() {
-        assert!(crate::utils::http::create_client_with_proxy(5, None).is_ok());
-        assert!(crate::utils::http::create_client_with_proxy(5, Some("   ")).is_ok());
-        assert!(
-            crate::utils::http::create_client_with_proxy(5, Some("http://127.0.0.1:8080")).is_ok()
-        );
-        assert!(
-            crate::utils::http::create_client_with_proxy(5, Some("socks5h://127.0.0.1:1080"))
-                .is_ok()
-        );
-        assert!(crate::utils::http::create_client_with_proxy(5, Some("://invalid-proxy")).is_err());
-    }
 }

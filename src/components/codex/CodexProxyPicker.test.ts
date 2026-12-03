@@ -223,7 +223,7 @@ test('choosing child groups and nodes never retests the browsing parent or its s
   assert.deepEqual(h.measured[2], { ids: ['us'], onlyStale: true, groupId: 'region' });
   h.manualSelect().props.onChange('REJECT');
   assert.deepEqual(h.measured[3], { ids: [], onlyStale: true, groupId: 'region' }, 'blocking members must not expand to their parent');
-  h.policySelect().props.onChange('');
+  h.groupSelect().props.onChange('global');
   assert.deepEqual(h.measured[4], { ids: ['us2', 'us', 'jp'], onlyStale: true, groupId: 'global' }, 'only explicit group policy selection checks the parent');
   h.groupSelect().props.onChange('');
   h.nodeSelect().props.onChange('us');

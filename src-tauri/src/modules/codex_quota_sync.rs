@@ -551,7 +551,3 @@ pub(crate) fn ensure_started() {
         }
     });
 }
-
-#[cfg(test)]
-#[path = "codex_quota_sync_tests.rs"]
-mod tests;

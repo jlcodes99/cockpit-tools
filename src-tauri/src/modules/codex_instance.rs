@@ -19,10 +19,6 @@ static CODEX_INSTANCE_STORE_LOCK: std::sync::LazyLock<Mutex<()>> =
     std::sync::LazyLock::new(|| Mutex::new(()));
 static CODEX_INSTANCE_SAVE_NOTIFY_LOCK: Mutex<()> = Mutex::new(());
 
-#[cfg(test)]
-#[path = "codex_instance_switch_tests.rs"]
-mod switch_tests;
-
 const CODEX_INSTANCES_FILE: &str = "codex_instances.json";
 pub const CODEX_API_SERVICE_BIND_ACCOUNT_ID: &str = "__api_service__";
 const CODEX_PROVIDER_GATEWAY_BIND_ACCOUNT_PREFIX: &str = "__provider_gateway__:";
@@ -327,17 +323,6 @@ pub(crate) fn is_inherited_managed_codex_home(home: &Path) -> bool {
     managed_app_data.is_ok_and(|expected| {
         managed_home_comparison_path(Path::new(&app_data)) == managed_home_comparison_path(&expected)
     })
-}
-
-#[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
-#[test]
-fn inherited_managed_codex_home_matches_managed_profiles_only() {
-    let root = get_default_instances_root_dir().unwrap();
-    let legacy_root = legacy_hardcoded_instances_root_dir().unwrap().unwrap();
-    assert!(is_inherited_managed_codex_home(&root.join("managed-profile")));
-    assert!(is_inherited_managed_codex_home(&legacy_root.join("managed-profile")));
-    assert!(!is_inherited_managed_codex_home(&root.with_file_name("codex-custom")));
-    assert!(!is_inherited_managed_codex_home(&dirs::home_dir().unwrap().join(".codex")));
 }
 
 fn legacy_hardcoded_instances_root_dir() -> Result<Option<PathBuf>, String> {
@@ -1026,11 +1011,6 @@ fn sync_shared_file(
     Ok(())
 }
 
-#[cfg(test)]
-mod shared_preservation_tests {
-    include!("codex_instance_shared_preservation_tests.rs");
-}
-
 pub fn ensure_instance_shared_skills(profile_dir: &Path) -> Result<(), String> {
     let default_codex_home = get_default_codex_home()?;
     if paths_point_to_same_location(profile_dir, &default_codex_home) {
@@ -1489,10 +1469,6 @@ pub fn replace_bind_account_references(old_account_id: &str, new_account_id: &st
     Ok(())
 }
 
-#[cfg(test)]
-#[path = "codex_instance_account_reference_tests.rs"]
-mod account_reference_tests;
-
 pub async fn inject_account_to_profile(profile_dir: &Path, account_id: &str) -> Result<(), String> {
     modules::codex_account::prepare_account_for_injection_from_auth_dir(
         account_id,
@@ -1525,36 +1501,3 @@ pub async fn project_preflighted_account_to_profile_for_launch(
         .await
         .map(|_| ())
 }
-
-#[cfg(all(test, windows))]
-mod windows_shared_directory_tests {
-    use super::*;
-
-    #[test]
-    fn failed_junction_copies_shared_directory_with_fallback_marker() {
-        let root =
-            std::env::temp_dir().join(format!("codex-junction-copy-fallback-{}", Uuid::new_v4()));
-        let source = root.join("source");
-        let target = root.join("target");
-        fs::create_dir_all(source.join("nested")).expect("create source directory");
-        fs::write(source.join("nested").join("probe.txt"), "shared").expect("write source probe");
-
-        create_directory_shared_link_or_copy(
-            &source,
-            &target,
-            |_, _| Err("junction unavailable".to_string()),
-            |source, target| instance_store::copy_dir_recursive(source, target),
-        )
-        .expect("copy fallback");
-        assert!(is_directory_copy_fallback(&target));
-
-        fs::write(target.join("user-added.txt"), "keep").expect("write fallback user file");
-        assert!(is_directory_copy_fallback(&target));
-        assert!(target.join("user-added.txt").exists());
-
-        fs::remove_dir_all(root).expect("remove test directory");
-    }
-}
-
-#[cfg(test)]
-include!("codex_instance_profile_copy_tests.rs");

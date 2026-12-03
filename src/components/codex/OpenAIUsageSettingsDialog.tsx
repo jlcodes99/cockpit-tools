@@ -84,7 +84,7 @@ export function OpenAIUsageSettingsDialog({ provider, apiKey, onClose, t }: {
       let target = original.provider;
       let key = original.key;
       if (!target || !key) {
-        target = await upsertCodexModelProviderFromCredential({ apiBaseUrl: OPENAI_OFFICIAL_USAGE_BASE_URL, apiKey });
+        target = await upsertCodexModelProviderFromCredential({ providerId: target?.id, apiBaseUrl: OPENAI_OFFICIAL_USAGE_BASE_URL, apiKey });
         key = target.apiKeys.find(item => item.apiKey.trim() === apiKey.trim());
       }
       if (!key) throw new Error('OPENAI_USAGE_CONFIG_CHANGED');

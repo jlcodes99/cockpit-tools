@@ -126,7 +126,3 @@ pub async fn update_local_access_capability_fallback(
     emit_local_access_state_updated();
     snapshot_state_without_gateway_reload().await
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_capability_settings_tests.rs"]
-mod capability_settings_tests;

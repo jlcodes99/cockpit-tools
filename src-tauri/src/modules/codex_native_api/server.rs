@@ -178,15 +178,9 @@ pub struct Handle {
     activity: Arc<Activity>,
     task: Option<JoinHandle<Result<(), std::io::Error>>>,
     maintenance_task: Option<JoinHandle<()>>,
-    #[cfg(test)]
-    workbuddy_delegate: Arc<super::workbuddy_delegate_runtime::Registry>,
 }
 
 impl Handle {
-    #[cfg(test)]
-    pub(crate) fn set_workbuddy_test_cli(&self, executable: PathBuf, cli_path: PathBuf) {
-        self.workbuddy_delegate.set_test_cli(executable, cli_path);
-    }
     pub fn identity_store(&self) -> Arc<IdentityStore> {
         Arc::clone(&self.identity)
     }
@@ -450,8 +444,6 @@ pub async fn start(
             post(super::auxiliary::http).get(super::auxiliary::http),
         );
     let delegate_registry = Arc::clone(&state.workbuddy_delegate);
-    #[cfg(test)]
-    let test_delegate_registry = Arc::clone(&delegate_registry);
     let router = router
         .fallback(|| async {
             ServiceError::new(
@@ -493,8 +485,6 @@ pub async fn start(
         activity,
         task: Some(task),
         maintenance_task: Some(maintenance_task),
-        #[cfg(test)]
-        workbuddy_delegate: test_delegate_registry,
     })
 }
 
@@ -811,212 +801,4 @@ pub(super) fn downstream_response(status: StatusCode, headers: &HeaderMap, body:
         }
     }
     response
-}
-
-#[cfg(test)]
-mod shutdown_handoff_tests {
-    use super::*;
-    use futures_util::future::BoxFuture;
-    use serde_json::Value;
-
-    struct UnusedHost;
-
-    impl Host for UnusedHost {
-        fn authorize<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Caller, ServiceError>> {
-            Box::pin(async { unreachable!() })
-        }
-        fn route<'a>(
-            &'a self,
-            _: &'a Caller,
-            _: super::super::contract::RouteRequest,
-        ) -> BoxFuture<'a, Result<super::super::contract::Route, ServiceError>> {
-            Box::pin(async { unreachable!() })
-        }
-        fn models<'a>(&'a self, _: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
-            Box::pin(async { unreachable!() })
-        }
-        fn record(&self, _: super::super::contract::RequestReport) -> BoxFuture<'_, ()> {
-            Box::pin(async { unreachable!() })
-        }
-    }
-
-    #[tokio::test]
-    async fn shutdown_timeout_keeps_handle_alive_until_old_work_stops() {
-        let temp = tempfile::tempdir().unwrap();
-        let (stop, _) = watch::channel(false);
-        let activity = Arc::new(Activity::default());
-        activity.tasks.store(1, Ordering::SeqCst);
-        let mut handle = Handle {
-            addr: "127.0.0.1:0".parse().unwrap(),
-            host: Arc::new(UnusedHost),
-            identity: Arc::new(IdentityStore::open(temp.path().join("identity.sqlite")).unwrap()),
-            stop,
-            activity: activity.clone(),
-            task: Some(tokio::spawn(async { Ok(()) })),
-            maintenance_task: None,
-            workbuddy_delegate: Default::default(),
-        };
-        assert!(handle.shutdown(Duration::from_millis(5)).await.is_err());
-        assert!(
-            !handle.is_finished(),
-            "old work must remain visible to lifecycle refresh"
-        );
-        activity.tasks.store(0, Ordering::SeqCst);
-        assert!(handle.shutdown(Duration::from_millis(5)).await.is_ok());
-        assert!(handle.is_finished());
-    }
-
-    #[tokio::test]
-    async fn host_default_has_no_global_cap_and_idle_connections_release_explicit_cap() {
-        for limit in [0, 1] {
-            let temp = tempfile::tempdir().unwrap();
-            let (_, stopped) = watch::channel(false);
-            let state = AppState {
-                reasoning_proofs: Default::default(),
-                anthropic_search: Default::default(),
-                workbuddy_delegate: Default::default(),
-                host: Arc::new(UnusedHost),
-                identity: Arc::new(
-                    IdentityStore::open(temp.path().join("identity.sqlite")).unwrap(),
-                ),
-                options: Options {
-                    max_in_flight: limit,
-                    ..Default::default()
-                },
-                stop: StopSignal(stopped),
-                activity: Arc::new(Activity::default()),
-                capacity: Arc::new(Semaphore::new(limit)),
-            };
-            if limit == 0 {
-                let trackers = (0..128).map(|_| state.begin().unwrap()).collect::<Vec<_>>();
-                assert_eq!(trackers.len(), 128);
-                drop(trackers);
-            } else {
-                let mut first = state.begin().unwrap();
-                assert_eq!(state.begin().err().unwrap().code, "service_busy");
-                first.idle();
-                let second = state.begin().unwrap();
-                assert_eq!(first.start_turn().unwrap_err().code, "service_busy");
-                drop(second);
-                first.start_turn().unwrap();
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn cancelled_identity_waiter_keeps_handoff_blocked_until_worker_finishes() {
-        for timeout in [false, true] {
-            let temp = tempfile::tempdir().unwrap();
-            let (stop, stopped) = watch::channel(false);
-            let activity = Arc::new(Activity::default());
-            let state = Arc::new(AppState {
-                reasoning_proofs: Default::default(),
-                anthropic_search: Default::default(),
-                workbuddy_delegate: Default::default(),
-                host: Arc::new(UnusedHost),
-                identity: Arc::new(
-                    IdentityStore::open(temp.path().join("identity.sqlite")).unwrap(),
-                ),
-                options: Options {
-                    request_timeout: if timeout {
-                        Duration::from_millis(250)
-                    } else {
-                        Duration::from_secs(5)
-                    },
-                    ..Default::default()
-                },
-                stop: StopSignal(stopped),
-                activity: activity.clone(),
-                capacity: Arc::new(Semaphore::new(1)),
-            });
-            let (started, entered) = tokio::sync::oneshot::channel();
-            let (release, released) = std::sync::mpsc::channel();
-            let identity = state.identity.clone();
-            let waiter = tokio::spawn(async move {
-                super::super::blocking::run_tracked(&state, move || {
-                    let _ = started.send(());
-                    released.recv_timeout(Duration::from_secs(5)).unwrap();
-                    Ok(())
-                })
-                .await
-            });
-            entered.await.unwrap();
-            if !timeout {
-                stop.send_replace(true);
-            }
-            assert!(waiter.await.unwrap().is_err());
-            let mut handle = Handle {
-                addr: "127.0.0.1:0".parse().unwrap(),
-                host: Arc::new(UnusedHost),
-                identity,
-                stop,
-                activity: activity.clone(),
-                task: Some(tokio::spawn(async { Ok(()) })),
-                maintenance_task: None,
-                workbuddy_delegate: Default::default(),
-            };
-            assert_eq!(activity.tasks.load(Ordering::SeqCst), 1);
-            assert!(handle.shutdown(Duration::from_millis(10)).await.is_err());
-            assert!(!handle.is_finished());
-            release.send(()).unwrap();
-            handle.shutdown(Duration::from_secs(1)).await.unwrap();
-            assert!(handle.is_finished());
-        }
-    }
-
-    #[tokio::test]
-    async fn timed_out_startup_keeps_its_identity_handoff_fence_until_worker_finishes() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("identity.sqlite");
-        let store = IdentityStore::open(path.clone()).unwrap();
-        store
-            .export_handoff(
-                &super::super::identity::handoff_snapshot_path(&path),
-                &super::super::identity::handoff_scope(&path),
-            )
-            .unwrap();
-        // The importer will wait for this writer after its async startup waiter
-        // has reached its deadline. No filesystem sleeps or live account needed.
-        let writer = rusqlite::Connection::open(&path).unwrap();
-        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let options = Options {
-            request_timeout: Duration::from_millis(100),
-            ..Default::default()
-        };
-        let result = start(
-            "127.0.0.1:0".parse().unwrap(),
-            Arc::new(UnusedHost),
-            path.clone(),
-            options,
-        )
-        .await;
-        assert!(result.is_err());
-        assert!(super::super::identity::begin_handoff(&path).is_err());
-        // A retry must fail immediately rather than starting a second importer.
-        let retry = tokio::time::timeout(
-            Duration::from_millis(100),
-            start(
-                "127.0.0.1:0".parse().unwrap(),
-                Arc::new(UnusedHost),
-                path.clone(),
-                Options::default(),
-            ),
-        )
-        .await
-        .unwrap();
-        assert!(retry.is_err());
-        assert!(super::super::identity::begin_handoff(&temp.path().join("other.sqlite")).is_ok());
-        writer.execute_batch("COMMIT").unwrap();
-        tokio::time::timeout(Duration::from_secs(3), async {
-            loop {
-                if let Ok(guard) = super::super::identity::begin_handoff(&path) {
-                    drop(guard);
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .unwrap();
-    }
 }

@@ -46,6 +46,7 @@ import { Page } from '../types/navigation';
 import { Users, CheckCircle2, Sparkles, RotateCw, Play, Tag, ChevronDown, EyeOff, X } from 'lucide-react';
 import { TagEditModal } from '../components/TagEditModal';
 import { Account } from '../types/account';
+import { resolveEffectiveAntigravityQuota } from '../utils/antigravityQuotaReset';
 import {
   CodebuddyAccount,
   getCodebuddyQuotaCategoryGroups,
@@ -75,6 +76,8 @@ import {
   isKiroAccountBanned,
 } from '../types/kiro';
 import { CursorAccount, getCursorUsage } from '../types/cursor';
+import { GeminiDashboardAccountContent, GeminiDashboardCard } from '../components/gemini/GeminiDashboardCard';
+import { useGeminiAccountStore } from '../stores/useGeminiAccountStore';
 import { GrokAccount, getGrokUsage } from '../types/grok';
 import { ClaudeAccount } from '../types/claude';
 import { ZedAccount, getZedUsage } from '../types/zed';
@@ -100,7 +103,7 @@ import { CodebuddyIcon } from '../components/icons/CodebuddyIcon';
 import { ZcodeIcon } from '../components/icons/ZcodeIcon';
 import { WorkbuddyIcon } from '../components/icons/WorkbuddyIcon';
 import { MinimaxCodeIcon } from '../components/icons/MinimaxCodeIcon';
-import { isAccountPlatform, PlatformId, PLATFORM_PAGE_MAP } from '../types/platform';
+import { isAccountPlatform, isPlatformAvailable, PlatformId, PLATFORM_PAGE_MAP } from '../types/platform';
 import { getPlatformLabel, renderPlatformIcon } from '../utils/platformMeta';
 import { useAntigravityRuntimeTarget } from '../hooks/useAntigravityRuntimeTarget';
 import { ManualHelpIconButton } from '../components/ManualHelpIconButton';
@@ -712,11 +715,17 @@ export function DashboardPage({
     return result;
   }, [traeAccounts]);
 
+  const geminiAccounts = useGeminiAccountStore((state) => state.accounts);
+  const geminiAccountCount = geminiAccounts.length;
+  React.useEffect(() => {
+    if (isPlatformAvailable('gemini_desktop')) void useGeminiAccountStore.getState().fetchAccounts();
+  }, []);
+
   // Statistics
   const stats = useMemo(() => {
     return {
       total:
-        agAccounts.length +
+        geminiAccountCount + agAccounts.length +
         codexAccounts.length +
         claudeAccounts.length +
         zedAccounts.length +
@@ -754,7 +763,7 @@ export function DashboardPage({
       workbuddy: workbuddyAccounts.length,
       minimaxcode: minimaxCodeAccounts.length,
     };
-  }, [agAccounts, codexAccounts, claudeAccounts, zedAccounts, githubCopilotAccounts, windsurfAccounts, kiroAccounts, cursorAccounts, grokAccounts, codebuddyAccounts, codebuddyCnAccounts, qoderAccounts, qoderCnAccounts, zcodeAccounts, t3codeAccounts, traeAccounts, traeAccountsByPlatform, workbuddyAccounts, workbuddyAiAccounts, minimaxCodeAccounts]);
+  }, [geminiAccountCount, agAccounts, codexAccounts, claudeAccounts, zedAccounts, githubCopilotAccounts, windsurfAccounts, kiroAccounts, cursorAccounts, grokAccounts, codebuddyAccounts, codebuddyCnAccounts, qoderAccounts, qoderCnAccounts, zcodeAccounts, t3codeAccounts, traeAccounts, traeAccountsByPlatform, workbuddyAccounts, workbuddyAiAccounts, minimaxCodeAccounts]);
 
   const dashboardAvailableTags = useMemo(() => {
     const tagSet = new Set<string>();
@@ -1722,12 +1731,17 @@ export function DashboardPage({
     if (others.length === 0) return null;
 
     return others.reduce((prev, curr) => {
-      // Calculate a score based on quotas
+      // Calculate a score based on effective quotas (including locally restored resets).
       const getScore = (acc: Account) => {
-        if (!acc.quota?.models) return -1;
+        const effectiveQuota = resolveEffectiveAntigravityQuota(
+          acc.quota,
+          Date.now(),
+          Boolean(acc.disabled),
+        );
+        if (!effectiveQuota?.models?.length) return -1;
         // Average percentage of all models
-        const total = acc.quota.models.reduce((sum, m) => sum + m.percentage, 0);
-        return total / acc.quota.models.length;
+        const total = effectiveQuota.models.reduce((sum, m) => sum + m.percentage, 0);
+        return total / effectiveQuota.models.length;
       };
 
       return getScore(curr) > getScore(prev) ? curr : prev;
@@ -2286,6 +2300,22 @@ export function DashboardPage({
         {extraContent}
 
         <div className="account-mini-actions icon-only-row">
+          <button
+            className="mini-icon-btn"
+            onClick={onSwitch}
+            title={t('dashboard.switch', '切换')}
+            disabled={isSwitching || switchDisabled}
+          >
+            {isSwitching ? <RotateCw size={14} className="loading-spinner" /> : <Play size={14} />}
+          </button>
+          {onRefresh && <button
+            className="mini-icon-btn"
+            onClick={onRefresh}
+            title={t('common.refresh', '刷新')}
+            disabled={isRefreshing || isSwitching}
+          >
+            <RotateCw size={14} className={isRefreshing ? 'loading-spinner' : ''} />
+          </button>}
           {onEditTags && (
             <button
               className="mini-icon-btn"
@@ -2295,22 +2325,6 @@ export function DashboardPage({
               <Tag size={14} />
             </button>
           )}
-          {onRefresh && <button
-            className="mini-icon-btn"
-            onClick={onRefresh}
-            title={t('common.refresh', '刷新')}
-            disabled={isRefreshing || isSwitching}
-          >
-            <RotateCw size={14} className={isRefreshing ? 'loading-spinner' : ''} />
-          </button>}
-          <button
-            className="mini-icon-btn"
-            onClick={onSwitch}
-            title={t('dashboard.switch', '切换')}
-            disabled={isSwitching || switchDisabled}
-          >
-            {isSwitching ? <RotateCw size={14} className="loading-spinner" /> : <Play size={14} />}
-          </button>
         </div>
       </div>
     );
@@ -2365,10 +2379,10 @@ export function DashboardPage({
         <div className="account-mini-actions icon-only-row">
           <button
             className="mini-icon-btn"
-            onClick={() => setTagModalState({ accountId: account.id, platform: 'antigravity', tags: account.tags || [] })}
-            title={t('accounts.editTags', '编辑标签')}
+            onClick={() => setLaunchAgAccount(account)}
+            title={t('dashboard.switch', '切换')}
           >
-            <Tag size={14} />
+            <Play size={14} />
           </button>
           <button
             className="mini-icon-btn"
@@ -2380,10 +2394,10 @@ export function DashboardPage({
           </button>
           <button
             className="mini-icon-btn"
-            onClick={() => setLaunchAgAccount(account)}
-            title={t('dashboard.switch', '切换')}
+            onClick={() => setTagModalState({ accountId: account.id, platform: 'antigravity', tags: account.tags || [] })}
+            title={t('accounts.editTags', '编辑标签')}
           >
-            <Play size={14} />
+            <Tag size={14} />
           </button>
         </div>
       </div>
@@ -2495,6 +2509,13 @@ export function DashboardPage({
           )}
 
           <div className="account-mini-actions icon-only-row">
+            <button
+              className="mini-icon-btn"
+              onClick={() => switchCodexAccount(account.id)}
+              title={t('dashboard.switch', '切换')}
+            >
+              <Play size={14} />
+            </button>
             {showCodexBalance(account) && (!isChatCompletionsApiKey || isDeepSeekAccount(account) || usageSummary?.mode === 'custom') && (
               <button
                 className="mini-icon-btn"
@@ -2505,13 +2526,6 @@ export function DashboardPage({
                 <RotateCw size={14} className={refreshing.has(account.id) || usageState?.loading ? 'loading-spinner' : ''} />
               </button>
             )}
-            <button
-              className="mini-icon-btn"
-              onClick={() => switchCodexAccount(account.id)}
-              title={t('dashboard.switch', '切换')}
-            >
-              <Play size={14} />
-            </button>
           </div>
         </div>
       );
@@ -2793,6 +2807,7 @@ export function DashboardPage({
   const platformCounts: Record<PlatformId, number> = {
     antigravity: stats.antigravity,
     antigravity_ide: stats.antigravity,
+    gemini_desktop: geminiAccountCount,
     codex: stats.codex,
     codex_api_service: 0,
     claude_manager: stats.claude,
@@ -2909,6 +2924,7 @@ export function DashboardPage({
     if (!isAccountPlatform(platformId)) {
       return null;
     }
+    if (platformId === 'gemini_desktop') return <GeminiDashboardCard key={platformId} onNavigate={onNavigate} maskAccountText={maskAccountText} hideCardButton={renderHideCardButton(platformId)} />;
     if (platformId === 'antigravity') {
       return (
         <div className="main-card antigravity-card" key={platformId}>
@@ -3785,6 +3801,7 @@ export function DashboardPage({
   const allAccountCards = showAllAccounts ? [
     ...dashboardAccountCards(antigravityPlatform, agAccounts, renderAgAccountContent),
     ...dashboardAccountCards('codex', codexAccounts, renderCodexAccountContent),
+    ...dashboardAccountCards('gemini_desktop', geminiAccounts, (account) => <GeminiDashboardAccountContent account={account} maskAccountText={maskAccountText} />),
     ...dashboardAccountCards('claude_manager', claudeAccounts, renderClaudeAccountContent),
     ...dashboardAccountCards('zed', zedAccounts, renderZedAccountContent),
     ...dashboardAccountCards('github-copilot', githubCopilotAccounts, renderGitHubCopilotAccountContent),

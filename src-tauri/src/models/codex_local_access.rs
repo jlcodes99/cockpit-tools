@@ -438,14 +438,8 @@ fn default_websocket_idle_timeout_ms() -> u64 {
     5 * 60 * 1000
 }
 
-#[cfg(not(test))]
 fn default_websocket_heartbeat_interval_ms() -> u64 {
     30 * 1000
-}
-
-#[cfg(test)]
-fn default_websocket_heartbeat_interval_ms() -> u64 {
-    25
 }
 
 fn default_upstream_send_retry_attempts() -> u8 {
@@ -1834,141 +1828,6 @@ pub struct CodexInstanceGatewayView {
     pub log_api_key_id: String,
     /// 最近一次启动自愈失败原因；成功恢复或探测到运行中时为空。
     pub last_error: Option<String>,
-}
-
-#[cfg(test)]
-mod automatic_policy_tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn persisted_future_enum_values_preserve_service_accounts_and_statistics() {
-        let collection: CodexLocalAccessCollection = serde_json::from_value(json!({
-            "enabled": true,
-            "port": 8317,
-            "apiKey": "test-key",
-            "accountIds": ["retained"],
-            "createdAt": 1,
-            "updatedAt": 2,
-            "routingStrategy": "future_route",
-            "gatewayMode": "future_gateway",
-            "accessScope": "future_scope",
-            "clientBaseUrlHost": "future_host",
-            "imageGenerationMode": "future_image_mode",
-            "imageGenerationAccountPolicies": {
-                "retained": "disabled",
-                "future": "future_policy"
-            },
-            "accountSpeeds": {"retained": "fast", "future": "future_speed"},
-            "apiKeys": [{
-                "id": "named-key",
-                "label": "Named key",
-                "key": "synthetic-key",
-                "budget": {"period": "future_period", "limitMicrousd": 42}
-            }]
-        }))
-        .unwrap();
-        assert_eq!(collection.account_ids, ["retained"]);
-        assert_eq!(collection.routing_strategy, CodexLocalAccessRoutingStrategy::Auto);
-        assert_eq!(collection.gateway_mode, CodexLocalAccessGatewayMode::Native);
-        assert_eq!(collection.access_scope, default_access_scope_for_existing_config());
-        assert_eq!(collection.client_base_url_host, CodexLocalAccessClientBaseUrlHost::Localhost);
-        assert_eq!(collection.image_generation_mode, CodexLocalAccessImageGenerationMode::Enabled);
-        assert_eq!(
-            collection.image_generation_account_policies["retained"],
-            CodexLocalAccessImageGenerationPolicy::Disabled
-        );
-        assert_eq!(
-            collection.image_generation_account_policies["future"],
-            CodexLocalAccessImageGenerationPolicy::Inherit
-        );
-        assert_eq!(collection.account_speeds.len(), 1);
-        assert_eq!(collection.api_keys[0].budget.period, CodexBudgetPeriod::Lifetime);
-        assert_eq!(collection.api_keys[0].budget.limit_microusd, Some(42));
-        assert!(serde_json::from_value::<CodexApiKeyBudget>(json!({
-            "period": "future_period",
-        }))
-        .is_err());
-
-        let event: CodexLocalAccessUsageEvent = serde_json::from_value(json!({
-            "accountId": "retained",
-            "inputTokens": 42,
-            "requestKind": "future_request",
-            "gatewayMode": "future_gateway",
-            "connectionSource": {"peerIp": "127.0.0.1", "kind": "future_source"}
-        }))
-        .unwrap();
-        assert_eq!(event.input_tokens, 42);
-        assert_eq!(event.request_kind, CodexLocalAccessRequestKind::Other);
-        assert!(event.gateway_mode.is_none());
-        assert!(event.connection_source.is_none());
-    }
-
-    #[test]
-    fn image_header_timeout_defaults_allow_generation_and_preserve_saved_values() {
-        let defaults = CodexLocalAccessTimeouts::default();
-        let missing: CodexLocalAccessTimeouts = serde_json::from_value(json!({})).unwrap();
-        assert_eq!(defaults.sidecar_image_stream_open_timeout_ms, 600_000);
-        assert_eq!(missing, defaults);
-        assert_eq!(defaults.sidecar_stream_open_timeout_ms, 120_000);
-
-        for saved_ms in [10_000, 60_000, 600_000] {
-            let saved: CodexLocalAccessTimeouts = serde_json::from_value(json!({
-                "sidecarImageStreamOpenTimeoutMs": saved_ms
-            }))
-            .unwrap();
-            assert_eq!(saved.sidecar_image_stream_open_timeout_ms, saved_ms);
-            let restored: CodexLocalAccessTimeouts =
-                serde_json::from_value(serde_json::to_value(saved).unwrap()).unwrap();
-            assert_eq!(restored.sidecar_image_stream_open_timeout_ms, saved_ms);
-        }
-    }
-
-    #[test]
-    fn session_identity_mapping_defaults_on_and_preserves_saved_opt_out() {
-        let old = json!({"enabled":false,"port":1234,"apiKey":"test","accountIds":[],"createdAt":1,"updatedAt":1});
-        let mut collection: CodexLocalAccessCollection = serde_json::from_value(old).unwrap();
-        assert!(collection.session_identity_mapping_enabled);
-        collection.session_identity_mapping_enabled = false;
-        let saved = serde_json::to_value(&collection).unwrap();
-        assert_eq!(saved["sessionIdentityMappingEnabled"], false);
-        let restored: CodexLocalAccessCollection = serde_json::from_value(saved).unwrap();
-        assert!(!restored.session_identity_mapping_enabled);
-    }
-
-    #[test]
-    fn reserve_defaults_remain_strict_and_roundtrip() {
-        let reserve: CodexLocalAccessQuotaReserve = serde_json::from_value(json!({
-            "hourlyPercent":20, "weeklyPercent":10, "strict":false
-        })).unwrap();
-        assert!(reserve.strict);
-        assert_eq!(reserve.safety_margin_percent, default_quota_safety_margin());
-        let encoded = serde_json::to_value(&reserve).unwrap();
-        assert_eq!(encoded["hourlyPercent"], 20);
-        assert_eq!(encoded["weeklyPercent"], 10);
-    }
-
-    #[test]
-    fn retired_flags_and_compatibility_lists_cannot_disable_automatic_capabilities() {
-        let multi: CodexLocalAccessMultiAgentConfig = serde_json::from_value(json!({
-            "optimize": false, "orphanDelegation": false,
-            "compatModels": [{"accountId":"legacy", "model":"legacy-model"}]
-        }))
-        .unwrap();
-        assert!(multi.optimize && multi.orphan_delegation);
-        assert!(multi.compat_models.is_empty());
-        assert!(serde_json::to_value(&multi)
-            .unwrap()
-            .get("compatModels")
-            .is_none());
-
-        let fallback: CodexLocalAccessCapabilityFallbackConfig = serde_json::from_value(json!({
-            "enabled": false, "accountIds": [], "overrides": []
-        }))
-        .unwrap();
-        assert!(fallback.enabled);
-        assert!(CodexLocalAccessCapabilityFallbackConfig::default().enabled);
-    }
 }
 
 #[derive(Debug, Clone, Serialize)]

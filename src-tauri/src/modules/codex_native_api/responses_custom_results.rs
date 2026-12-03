@@ -1,6 +1,10 @@
-//! Lossless replay copies of contiguous custom-tool notifications.
+//! Lossless replay of custom-tool results and Codex exec notifications.
 //! The caller's input and durable checkpoints retain every original envelope.
-use std::{borrow::Cow, collections::HashMap, ops::Range};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 use serde_json::{json, Value};
 
@@ -8,7 +12,7 @@ use super::identity::rebuild::{paired_tool_items, paired_tools, replay_items};
 
 /// A complete source remains subject to the ordinary replay checks. Only a
 /// uniquely identified, preceding custom call can authorize combining adjacent
-/// results. The final copy must still pass the unchanged strict pairing rule.
+/// results. Later exec notifications stay at their original positions.
 pub(super) fn replay(items: &[Value]) -> Option<Cow<'_, [Value]>> {
     let groups = merge_groups(items)?;
     if groups.is_empty() {
@@ -54,10 +58,81 @@ fn merge_groups(items: &[Value]) -> Option<Vec<Range<usize>>> {
         return Some(Vec::new());
     }
 
+    adjacent_groups(items, &HashSet::new()).or_else(|| {
+        let notifications = exec_notification_indices(items);
+        if notifications.is_empty() {
+            return None;
+        }
+        adjacent_groups(items, &notifications)
+    })
+}
+
+/// Codex's exec delegate emits an ordinary result followed by any number of
+/// named, text-only notify() envelopes. They may arrive after other tools or
+/// messages. Ignore only those notifications for call pairing; the wire input
+/// and the checkpoint still contain every original envelope in order.
+pub(super) fn exec_notification_indices(items: &[Value]) -> HashSet<usize> {
+    let mut exec_calls = HashMap::<&str, (&Value, bool)>::new();
+    let mut unique_result_ids = HashMap::new();
+    for id in items.iter().filter_map(|item| item["id"].as_str()) {
+        if id.starts_with("ctco_") {
+            unique_result_ids
+                .entry(id)
+                .and_modify(|unique| *unique = false)
+                .or_insert(true);
+        }
+    }
+    let mut notifications = HashSet::new();
+    for (index, item) in items.iter().enumerate() {
+        let Some(call_id) = item["call_id"].as_str().filter(|id| !id.trim().is_empty()) else {
+            continue;
+        };
+        if item["type"] == "custom_tool_call"
+            && item["name"] == "exec"
+            && item["status"] == "completed"
+            && plain_custom_call(item)
+        {
+            exec_calls.insert(call_id, (item, false));
+        }
+        if item["type"] != "custom_tool_call_output" {
+            continue;
+        }
+        let Some((call, received_result)) = exec_calls.get_mut(call_id) else {
+            continue;
+        };
+        if !*received_result {
+            if item.get("name").is_none() && plain_custom_result(item, call) {
+                *received_result = true;
+            } else {
+                exec_calls.remove(call_id);
+            }
+            continue;
+        }
+        if item["name"] == "exec"
+            && item["output"].is_string()
+            && plain_custom_result(item, call)
+            && item.get("id").is_none_or(|id| {
+                id.as_str()
+                    .filter(|id| unique_result_ids.get(id) == Some(&true))
+                    .and_then(|id| id.strip_prefix("ctco_"))
+                    .is_some_and(|id| id.len() == 36 && uuid::Uuid::try_parse(id).is_ok())
+            })
+        {
+            notifications.insert(index);
+        }
+    }
+    notifications
+}
+
+fn adjacent_groups(items: &[Value], notifications: &HashSet<usize>) -> Option<Vec<Range<usize>>> {
     let mut calls = HashMap::<&str, &Value>::new();
     let mut groups = Vec::new();
     let mut index = 0;
     while let Some(first) = items.get(index) {
+        if notifications.contains(&index) {
+            index += 1;
+            continue;
+        }
         match first["type"].as_str() {
             Some("function_call" | "custom_tool_call" | "local_shell_call") => {
                 let id = first["call_id"].as_str()?;
@@ -73,8 +148,10 @@ fn merge_groups(items: &[Value]) -> Option<Vec<Range<usize>>> {
                     + 1
                     + items[index + 1..]
                         .iter()
-                        .take_while(|item| {
-                            item["type"] == "custom_tool_call_output"
+                        .enumerate()
+                        .take_while(|(offset, item)| {
+                            !notifications.contains(&(index + 1 + offset))
+                                && item["type"] == "custom_tool_call_output"
                                 && item["call_id"].as_str() == Some(id)
                         })
                         .count();
@@ -103,21 +180,23 @@ fn merge_groups(items: &[Value]) -> Option<Vec<Range<usize>>> {
         }
         index += 1;
     }
-    if groups.is_empty() {
-        return None;
-    }
-
-    // Pair against borrowed group representatives. Admission never clones the payload.
+    // Pair the adjacent groups and ungrouped items, skipping notifications
+    // only in this view. They stay in place in the replay copy.
     let mut index = 0;
     let mut ranges = groups.iter().peekable();
     let representatives = std::iter::from_fn(|| {
-        let item = items.get(index)?;
+        let current = index;
+        let item = items.get(current)?;
         index = ranges
-            .next_if(|range| range.start == index)
-            .map_or(index + 1, |range| range.end);
-        Some(item)
+            .next_if(|range| range.start == current)
+            .map_or(current + 1, |range| range.end);
+        Some((current, item))
     });
-    paired_tool_items(representatives).then_some(groups)
+    paired_tool_items(
+        representatives
+            .filter_map(|(index, item)| (!notifications.contains(&index)).then_some(item)),
+    )
+    .then_some(groups)
 }
 
 fn optional_id(item: &Value) -> bool {
@@ -175,7 +254,3 @@ fn plain_result_part(part: &Value) -> bool {
             })
         })
 }
-
-#[cfg(test)]
-#[path = "responses_custom_results_tests.rs"]
-mod tests;

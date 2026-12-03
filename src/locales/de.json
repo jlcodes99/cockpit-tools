@@ -215,7 +215,24 @@
     "providerEmpty": "Keine passenden Anbieter",
     "providerClear": "Auswahl leeren"
   },
+  "proxyManagement": {
+    "subtitle": "Gemeinsame Proxys, Standardroute und Kontozuweisungen verwalten.",
+    "defaultProxy": "Standardproxy",
+    "platformRules": "Plattformregeln",
+    "scope": "Geltungsbereich",
+    "all": "Gesamte App",
+    "selected": "Ausgewählte Plattformen",
+    "scopeHint": "Gilt für unterstützte Anfragen und von Cockpit gestartete Clients der ausgewählten Plattformen.",
+    "defaultHint": "Legt die Standardroute für unterstützte Anfragen und verwaltete Clients fest. Kontozuweisungen haben Vorrang.",
+    "inheritsDefault": "Verwendet Standardproxy",
+    "platformProxy": "Plattform-Proxy",
+    "platformProxyHint": "Gilt für Plattformanfragen in Cockpit und für Clients, die Cockpit startet. Der Konto-Proxy hat Vorrang.",
+    "inheritsPlatform": "Plattform-Proxy übernehmen",
+    "inheritsPlatformHint": "Wenn aktiviert, wird der Plattform-Proxy verwendet. Sonst gelten die Standard-Proxy-Einstellungen."
+  },
   "common": {
+    "moreActions": "Weitere Aktionen",
+    "activeFilters": "Filter · {{count}}",
     "commonSettings": "Häufige Einstellungen",
     "automation": {
       "invalidPlatform": "Unbekannte Kontoplattform. Unterstützte IDs zeigt cockpit-cli account platforms an.",
@@ -514,6 +531,14 @@
       "workspaceDesc": "Kopiert und vereint beim Kontowechsel Workspace-Sitzungsindizes und Wiederherstellungsstände zwischen {{platform}}-Konten auf diesem Gerät. Die verschlüsselte Builder/Agent-Sitzungsdatenbank bleibt unverändert und Inhalte werden nicht hochgeladen."
     },
     "shared": {
+      "accountSync": {
+        "title": "Mit {{destination}} synchronisieren",
+        "dialogTitle": "Konten synchronisieren",
+        "source": "Quelle",
+        "destination": "Ziel",
+        "confirmMessage": "Alle Konten aus der Quelle werden synchronisiert. Übereinstimmende Konten am Ziel werden aktualisiert.",
+        "confirm": "Synchronisierung bestätigen"
+      },
       "quotaCategories": {
         "other": "Sonstige",
         "extra": "Zusatzpaket",
@@ -645,6 +670,8 @@
         "title": "Keine passenden Konten"
       },
       "oauth": {
+        "reauthorizationRequired": "Erneute Autorisierung erforderlich",
+        "reauthorizationAccountMismatch": "Autorisieren Sie das ursprüngliche Konto erneut.",
         "failed": "Autorisierung fehlgeschlagen",
         "deviceAuth": "Geräteautorisierung",
         "deviceCode": "Gerätecode",
@@ -842,7 +869,79 @@
       "removed": "Entferntes lokales Konto"
     }
   },
+  "geminiDesktop": {
+    "title": "Gemini-Desktop-App",
+    "accountsLoadFailed": "Gemini-Konten konnten nicht geladen werden",
+    "detected": "Gemini erkannt",
+    "launchUnavailable": "Die Gemini-Desktop-App lässt sich auf diesem Gerät nicht starten",
+    "launchFailed": "Gemini konnte nicht geöffnet werden.",
+    "nativeAccountManagementUnavailable": "Der Kontowechsel in der App ist auf diesem Gerät nicht verfügbar.",
+    "openAccountPicker": "Konto in Gemini wählen",
+    "accountPickerHelp": "Öffnet die Kontoauswahl in Gemini zum Anmelden oder Wechseln.",
+    "launchOnSwitch": "Gemini nach Kontowechsel öffnen",
+    "manageAccounts": "Gemini-Konten verwalten",
+    "noCurrentAccount": "Kein aktives Gemini-Konto",
+    "switchAndLaunch": "Wechseln und Gemini öffnen",
+    "switchSucceeded": "Gemini-Konto gewechselt",
+    "switchFailed": "Gemini-Konto konnte nicht gewechselt werden",
+    "switchLaunchFailed": "Konto gewechselt, Gemini konnte nicht geöffnet werden",
+    "sessionRejected": "Konto gespeichert. Gemini konnte keine Anmeldesitzung herstellen.",
+    "sessionUnconfirmed": "Gemini wurde geöffnet. Die Anmeldung ist noch unbestätigt.",
+    "refreshSucceeded": "Nutzung aktualisiert für {{count}} Konten",
+    "refreshFailed": "Gemini-Nutzung konnte nicht aktualisiert werden",
+    "deleteFailed": "Gemini-Konten konnten nicht gelöscht werden",
+    "noteSaveFailed": "Notiz konnte nicht gespeichert werden",
+    "tagsSaveFailed": "Tags konnten nicht gespeichert werden",
+    "auxEmailLabel": "Wiederherstellungs-E-Mail",
+    "noteReadFailed": "Notizen konnten nicht geladen werden.",
+    "fiveHour": "Aktuelle Nutzung (5 Std.)",
+    "weekly": "Wochenlimit",
+    "usedPercent": "{{percent}} % verbraucht",
+    "resetTime": "Zurücksetzung: {{time}}",
+    "remainingUnits": "Noch {{remaining}} / {{cap}}",
+    "aiCredits": "KI-Guthaben",
+    "remainingCredits": "Restguthaben: {{credits}}",
+    "creditsExpire": "Läuft ab: {{time}}",
+    "overageEnabled": "KI-Guthaben bei Limitüberschreitung nutzen: {{status}}",
+    "staleUsage": "Zuletzt verfügbare Nutzungsdaten",
+    "usageUnavailable": "Nutzung nicht verfügbar",
+    "usagePage": "Offizielle Nutzungsseite",
+    "usageOpenFailed": "Nutzungsseite konnte nicht geöffnet werden",
+    "authorizationPending": "Autorisierung ausstehend",
+    "authorizationRequired": "Erneute Autorisierung erforderlich",
+    "authorize": "Autorisieren",
+    "authSource": "Autorisierungsquelle",
+    "authSources": {
+      "oauth": "OAuth für Gemini",
+      "local_client": "Lokale Gemini-App",
+      "refresh_token": "Aktualisierungstoken",
+      "antigravity_import": "Aus Antigravity importiert"
+    },
+    "localAlias": "Lokaler Kontoalias",
+    "oauthStartFailed": "Gemini-Autorisierung konnte nicht gestartet werden",
+    "oauthCompleteFailed": "Gemini-Autorisierung nicht abgeschlossen. Starten Sie sie erneut.",
+    "oauthOpenFailed": "Autorisierungslink konnte nicht geöffnet werden",
+    "oauthWaiting": "Warte auf Rückmeldung vom Browser",
+    "oauthCallbackFailed": "Rückruf konnte nicht gesendet werden. Prüfen Sie URL oder Code.",
+    "sessionCloud": "Die Hauptchats werden über Gemini mit dem aktiven Google-Konto synchronisiert. Beim Kontowechsel bleibt das lokale Verzeichnis jedes Kontos unter seinem eigenen userAlias erhalten.",
+    "sessionCodeMode": "Der integrierte Code Mode (agy) und die eigenständige Antigravity-App teilen sich die Sitzungs- und MCP-Verzeichnisse unter ~/.gemini/antigravity*. Beim Kontowechsel bleiben diese Verzeichnisse erhalten.",
+    "sessionSingleInstance": "Gemini unterstützt derzeit die Standardinstanz. Konfiguration, Einstellungen und Schlüsselbundzugriff werden vom nativen Client gemeinsam genutzt.",
+    "flowNoticeTitle": "Hinweise zur Gemini-Kontoverwaltung (Klicken zum Auf-/Zuklappen)",
+    "flowNoticeDesc": "Unterstützt lokale Gemini-Kontoautorisierung und gezielten Kontowechsel (inkl. offizieller Nutzungsabfrage unter macOS) durch Ersetzen der lokalen Client-Sitzungsdateien.",
+    "flowNoticePermission": "Lokaler Zugriff & Verschlüsselung: macOS liest/schreibt account_config und Schlüsselbund-Daten; Windows sichert und tauscht %APPDATA%\\Gemini-Sitzungsprofile atomar und entschlüsselt Auth-Cookies nach der Anmeldung per DPAPI zur Kontoidentifikation.",
+    "flowNoticeNetwork": "Netzwerkumfang: OAuth-Anmeldung, Kontoidentifikation und Nutzungsabfragen verbinden sich ausschließlich direkt mit offiziellen Google-/Gemini-Endpunkten; keine Weitergabe an Dritte.",
+    "sessionLoginRequired": "Auf isoliertes Sitzungsprofil gewechselt und Gemini geöffnet. Bitte einmalig anmelden; künftige Wechsel erfolgen automatisch.",
+    "windowsLoginDesc": "Klicken Sie unten, um die Gemini-Anmeldung zu öffnen. Nach einmaliger Google-Anmeldung speichert Cockpit Tools das lokale Sitzungsprofil für künftige Direktwechsel.",
+    "windowsLoginStart": "In Gemini anmelden",
+    "windowsLoginWaiting": "Warte auf Anmeldung im Gemini-Fenster...",
+    "windowsLoginHint": "Nach dem Laden der Gemini-Startseite wird die Sitzung automatisch gespeichert. Fenster bitte geöffnet lassen.",
+    "windowsLoginWindowClosed": "Das Gemini-Fenster wurde vor Abschluss der Anmeldung geschlossen. Bitte erneut versuchen.",
+    "windowsSessionAuthRequired": "Für dieses Konto ist lokal noch keine Sitzung gespeichert. Bitte zuerst über „Autorisieren“ in Gemini anmelden.",
+    "oauthAccountMismatch": "Das angemeldete Konto stimmt nicht mit dem Zielkonto der Neuautorisierung überein.",
+    "oauthIdentityExists": "Dieses Google-Konto ist bereits vorhanden."
+  },
   "nav": {
+    "gemini": "Gemini",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Konten",
@@ -899,7 +998,7 @@
   "platformLayout": {
     "customIconStorageFailed": "Das eigene Symbol konnte nicht gespeichert werden. Der lokale Speicher ist möglicherweise voll. Entfernen Sie ungenutzte Symbole und versuchen Sie es erneut.",
     "title": "Plattformlayout",
-    "sidebarSelected": "In der Seitenleiste ausgewählt {{count}}/{{max}}",
+    "sidebarSelected": "Seitenleiste · {{count}}/{{max}}",
     "reset": "Auf Standard zurücksetzen",
     "tip": "Zum Neuanordnen ziehen. In der Seitenleiste können maximal drei Plattformen angezeigt werden. Wenn nur eine ausgewählt ist, wird nur eine angezeigt.",
     "sidebarToggle": "In Seitenleiste anzeigen",
@@ -914,7 +1013,8 @@
     "sortPlaced": "Auf Position {{position}} verschoben.",
     "sortCancelled": "Sortierung abgebrochen.",
     "tipWithGroups": "Zum Sortieren ziehen. In der Seitenleiste können höchstens {{max}} Einträge angezeigt werden. Gruppenunterelemente haben keine Seitenleisten-/Dashboard-Schalter und dienen nur der Menüleistenanzeige und dem Wechsel der Standardplattform.",
-    "tipWithSidebarShortcuts": "Zum Umsortieren ziehen. In der Seitenleiste können bis zu {{max}} Einträge erscheinen, darunter einzelne Plattformen aus einer Gruppe.",
+    "tipWithSidebarShortcuts": "Ordne Einträge per Ziehen und hefte sie an die Seitenleiste an oder löse sie. Ist die Seitenleiste voll, ersetzt ein neuer Eintrag den letzten.",
+    "classicSidebarDrop": "Zum Anheften hier ablegen",
     "addGroup": "Gruppe hinzufügen",
     "editGroup": "Gruppe bearbeiten",
     "deleteGroup": "Gruppe löschen",
@@ -2539,6 +2639,9 @@
     "refreshFailed": "Aktualisierung fehlgeschlagen"
   },
   "wakeup": {
+    "failureAlert": {
+      "title": "Aufweckaufgabe fehlgeschlagen"
+    },
     "title": "Weckaufgaben",
     "subtitle": "Mehrere automatische Weckaufgaben mit unabhängigen Steuerungen verwalten.",
     "verification": {
@@ -2853,9 +2956,12 @@
       "selectWorkingDir": "Arbeitsordner für Codex CLI auswählen"
     },
     "resetAutomation": {
+      "legacyPending": "Ein Einlösevorgang aus einer älteren Version ist unbestätigt und enthält keine Karten-ID. Prüfe zuerst den offiziellen Verlauf.",
+      "confirmationTimeout": "Zeitüberschreitung beim Laden der Reset-Karten. Versuche es erneut.",
       "nothingToReset": "Derzeit muss kein Kontingentzeitraum zurückgesetzt werden.",
       "unknownOutcome": "Das Ergebnis konnte nicht bestätigt werden. Bitte erneut versuchen.",
       "noCredits": "Keine Resetkarten",
+      "selectionUnavailable": "Die Resetkarte mit dem frühesten Ablaufdatum konnte nicht sicher ausgewählt werden. Aktualisieren Sie die Kartendetails und versuchen Sie es erneut. Es wird nicht automatisch eine andere Karte verwendet.",
       "minutes": "Min.",
       "hours": "Std.",
       "days": "Tage",
@@ -2971,6 +3077,7 @@
       "maintenanceDeferred": "Ein Teil der Sitzungswartung ist noch offen. Der Verlauf bleibt erhalten; später in der Sitzungsverwaltung erneut versuchen."
     },
     "launchErrors": {
+      "guardianBudgetRepairFailed": "Codex konnte die Korrektur des Guardian-Budgets nicht bestätigen. Prüfe die Guardian-Einstellungen dieser Instanz ({{path}}) und versuche es erneut.",
       "sessionRestoreFailed": "Die Sitzungsreparatur ist fehlgeschlagen, die Sicherung wurde nicht vollständig wiederhergestellt. Start angehalten; vor einem erneuten Versuch Protokolle und Sicherungen prüfen.",
       "bindingFailed": "Die Kontozuordnung konnte nicht bestätigt werden. Start abgebrochen; bitte den Kontowechsel erneut versuchen.",
       "processScanFailed": "Die bisherigen Hintergrundprozesse konnten nicht geprüft werden. Start abgebrochen; bitte erneut versuchen.",
@@ -3805,6 +3912,13 @@
       "resetCredits": "Rücksetz. {{count}}",
       "resetCreditsTitle": "Verbleibende Resets für das 5-Stunden-Fenster: {{count}}",
       "resetCreditConfirm": "Bestätigen?",
+      "resetCreditChooseCard": "Reset-Karte auswählen",
+      "resetCreditSelectedCard": "Ausgewählt",
+      "resetCreditConfirmUse": "Einsatz bestätigen",
+      "resetCreditNoExpiry": "Kein Ablaufdatum",
+      "resetCreditRetryCard": "Das letzte Einlösen ist noch unbestätigt. Dieselbe Karte kann erneut versucht werden.",
+      "resetCreditReselect": "Die gewählte Karte ist nicht verfügbar oder ihr Status hat sich geändert. Wähle eine Karte und bestätige erneut.",
+      "resetCreditReceiptMismatch": "Der Server meldet eine andere eingelöste Karte. Prüfe den Verlauf.",
       "resetCreditDialogTitle": "Nutzung zurücksetzen?",
       "resetCreditDialogDesc": "Setze das Rate-Limit zurück, um ohne Unterbrechung weiterzuarbeiten. Verfügbare Resets: {{count}}.",
       "resetCreditDialogAction": "Nutzung zurücksetzen",
@@ -6274,6 +6388,8 @@
         "nodes": "Knoten",
         "noResults": "Keine passenden Ressourcen",
         "groupPolicyChoice": "Gruppenregel",
+        "advancedPolicies": "Erweiterte Regeln ({{count}})",
+        "advancedPoliciesHint": "Behält die Einstellungen der Regelgruppen des Abonnements bei. Änderungen sind meist nicht nötig. Das Öffnen ändert den gewählten Ausgang nicht.",
         "blockingMemberHint": "Dieses Mitglied blockiert Anfragen, ohne auf eine direkte Verbindung auszuweichen.",
         "chooseMember": "Gruppenmitglied wählen",
         "chooseAccount": "Konto wählen",
@@ -6516,6 +6632,9 @@
         "routeUnknown": "Die Proxyroute des Clients konnte nicht ermittelt werden. Codex wurde nicht gestartet; prüfen Sie Clientproxy und .env.",
         "changed": "Die Länderprüfung wurde während der Überprüfung geändert. Wiederholen Sie die Prüfung mit den aktuellen Einstellungen.",
         "storage": "Die Einstellungen der Länderprüfung konnten nicht gelesen oder gespeichert werden.",
+        "policyDamaged": "Die Einstellungen zur Prüfung des Ausgangslands konnten nicht gelesen werden. Sie können sie sichern und zurücksetzen.",
+        "reset": "Sichern und zurücksetzen",
+        "resetHint": "Die Originaldatei bleibt erhalten. Die Länderprüfung wird für alle Konten deaktiviert und kann je Konto wieder aktiviert werden.",
         "invalid": "Wählen Sie ein gültiges Land oder eine gültige Region.",
         "search": "Land oder Ländercode suchen",
         "actual": "Erkanntes Land oder Gebiet",
@@ -7310,8 +7429,13 @@
       "batchFailureEntry": "{{email}}: {{error}}​",
       "batchFailureMore": "{{count}} weitere fehlgeschlagen"
     },
-    "oauth": {
-      "desc": "Klicke unten und schließe die Devin-Devin-Autorisierung im Browser ab."
+    "devinAuth": {
+      "desc": "Öffne die Devin-Autorisierungsseite und füge den nach der Anmeldung angezeigten Code ein.",
+      "codeLabel": "Autorisierungscode",
+      "openFailed": "Die Devin-Autorisierungsseite konnte nicht geöffnet werden. Versuche es erneut.",
+      "codeRejected": "Devin hat den Code abgelehnt. Hole einen neuen Code und versuche es erneut.",
+      "requestFailed": "Die Verbindung zu Devin ist fehlgeschlagen. Versuche es erneut.",
+      "invalidResponse": "Devin hat eine unvollständige Antwort gesendet. Versuche es erneut."
     },
     "token": {
       "desc": "Fügen Sie Ihr Devin-Devin-Access-Token oder exportierte JSON-Daten ein.",
@@ -7355,6 +7479,13 @@
     }
   },
   "kiro": {
+    "externalIdp": {
+      "label": "Externer IdP",
+      "description": "Wähle in der offiziellen Kiro-App die externe Identität. Melde dich mit deiner geschäftlichen E-Mail-Adresse oder der Organisations-URL an und importiere die lokale Sitzung.",
+      "open": "Kiro öffnen",
+      "import": "Externe Identität importieren",
+      "notFound": "In Kiro ist keine Sitzung mit externer Identität aktiv. Melde dich zuerst in der offiziellen App an."
+    },
     "account": {
       "signedInWithUnknown": "Anmeldeanbieter unbekannt",
       "signedInWithProvider": "Anmeldung über {{provider}}",
@@ -7430,6 +7561,7 @@
     "injectToVSCode": "Wechseln Sie zu Kiro"
   },
   "cursor": {
+    "deviceBoundLogin": "Diese Anmeldung verwendet einen Geräteschlüssel. Melde dich in der offiziellen Cursor-App an und verwende die Sitzung dort.",
     "subscription": "Abonnement",
     "injectToCursor": "Zu Cursor wechseln",
     "quota": {
@@ -8043,6 +8175,7 @@
       "statusNormal": "Status: normal",
       "statusSynced": "Status: Sync",
       "statusSyncedPending": "Status: Sync, Rest offen",
+      "creditsLeft": "Verfügbare Credits: {{value}}",
       "fastAvailable": "Fast: {{times}}",
       "fastTimes": "{{count}}×",
       "fastUnlimited": "Unbegrenzt",
@@ -9208,6 +9341,15 @@
     }
   },
   "claude": {
+    "officialCliLogin": {
+      "tab": "Claude Code anmelden",
+      "description": "Die offizielle Claude Code CLI öffnet zur Anmeldung den Browser. Danach kannst du hier den Anmeldestatus prüfen.",
+      "open": "Claude Code öffnen",
+      "check": "Anmeldestatus prüfen",
+      "signedIn": "Die offizielle CLI ist angemeldet.",
+      "signedOut": "Die offizielle CLI ist abgemeldet.",
+      "statusUnavailable": "Der Anmeldestatus von Claude Code konnte nicht gelesen werden."
+    },
     "import": {
       "localSuccess": "{{count}} lokale Claude Anmeldung(en) importiert",
       "localClient": "Aktuellen Claude importieren",
@@ -10206,15 +10348,97 @@
       "searchAccountsPlaceholder": "{{platform}}-Konten suchen...",
       "goAddSourceAccount": "In {{platform}} hinzufügen",
       "emptyPoolDesc": "Fügen Sie zuerst auf der Seite {{platform}} ein Konto hinzu, um es in T3 Code zu nutzen."
+    },
+    "usageStats": {
+      "tab": "Token-Nutzung",
+      "title": "Nutzung",
+      "instance": "T3-Instanz",
+      "provider": "Anbieter",
+      "allProviders": "Alle Anbieter",
+      "sourceScope": "Datenbereich",
+      "scopeAll": "Alle Quellen",
+      "scopeT3Only": "Nur T3-Ordner",
+      "rangeLabel": "Zeitraum",
+      "metricLabel": "Kennzahl",
+      "range": {
+        "24h": "24 Std.",
+        "7d": "7 Tage",
+        "30d": "30 Tage",
+        "90d": "90 Tage"
+      },
+      "metric": {
+        "cost": "Kosten",
+        "tokens": "Token-Menge"
+      },
+      "offlineCachedNotice": "T3 Code ist offline; letzter synchronisierter Stand ({{time}}) wird angezeigt.",
+      "startT3": "T3 Code starten",
+      "malformedNotice": "{{count}} fehlerhafte oder inkonsistente Nutzungsdatensätze übersprungen; Summen können unvollständig sein.",
+      "accessRequestNotice": "Nutzungszugriff in T3 Code nicht aktiviert für: {{providers}}. In T3 Code mit Cmd+U oder in den Einstellungen freigeben.",
+      "openT3ForAuth": "T3 Code öffnen",
+      "loadingTitle": "Nutzungsstatistiken werden aus T3 Code geladen…",
+      "emptyTitle": "Keine Nutzungsdaten verfügbar",
+      "emptyDesc": "Aktiviere den Nutzungszugriff für die Anbieter in T3 Code und aktualisiere anschließend.",
+      "notRunningTitle": "T3 Code läuft derzeit nicht",
+      "notRunningDesc": "Starte T3 Code, um plattformübergreifende Token- und API-Kostenschätzungen zu synchronisieren und offline zwischenzuspeichern.",
+      "heroSub": "{{sessions}} Sitzungen · API-Schätzung",
+      "sessionsCount": "{{count}} Sitzungen",
+      "shareLine": "{{share}} Anteil · {{secondary}}",
+      "chart": {
+        "hourlyCost": "Kosten pro Stunde",
+        "hourlyTokens": "Token pro Stunde",
+        "dailyCost": "Tägliche Kosten",
+        "dailyTokens": "Tägliche Token",
+        "empty": "Keine Einträge im ausgewählten Zeitraum"
+      },
+      "totals": {
+        "title": "Gesamt",
+        "processedTokens": "Verarbeitete Token",
+        "cachedInput": "Gecachte Eingabe",
+        "uncachedInput": "Ungecachete Eingabe",
+        "output": "Ausgabe",
+        "cacheSavings": "Cache-Ersparnis"
+      },
+      "share": {
+        "costByType": "Kosten nach Typ",
+        "tokensByType": "Token nach Typ",
+        "costBySpeed": "Kosten nach Tempo",
+        "input": "Eingabe",
+        "cacheRead": "Cache-Lesen",
+        "cacheWrite": "Cache-Schreiben",
+        "output": "Ausgabe",
+        "reasoning": "Denkprozess",
+        "other": "Sonstige"
+      },
+      "speed": {
+        "standard": "Normal",
+        "fast": "Schnell",
+        "ultrafast": "Ultraschnell",
+        "premium": "Aufpreis {{amount}}"
+      },
+      "details": {
+        "title": "Aufschlüsselung",
+        "byModel": "Modelle",
+        "byDay": "Tage",
+        "share": "Anteil"
+      }
     }
   },
   "antigravity": {
+    "quota": {
+      "cliRequired": "Zum Aktualisieren des Kontingents Antigravity CLI installieren oder aktualisieren."
+    },
     "proxy": {
       "followHint": "Verwendet den globalen Proxy aus den Einstellungen; bei Deaktivierung wird das Standardnetzwerk genutzt.",
       "independentHint": "Gilt nur für dieses Konto und hat Vorrang vor dem globalen Proxy.",
+      "quotaHint": "Nach dem Speichern nutzt die nächste Kontingentabfrage diesen Proxy.",
       "invalidUrl": "Nicht unterstützte Proxy-URL. Nur http, https, socks5 und socks5h werden unterstützt.",
       "restartHint": "Antigravity nach der ersten Bindung, dem Aufheben einer Bindung oder einem Kontowechsel neu starten. Proxyfehler führen nie zu einer direkten Verbindung.",
       "hostHint": "Cockpit muss weiterlaufen. Nach einem Neustart von Cockpit den Client über Cockpit erneut starten, um den Proxy-Eingang wiederherzustellen."
     }
+  },
+  "usageEditorial": {
+    "tokensByType": "Token nach Typ",
+    "uncachedInput": "Ungecachete Eingabe",
+    "other": "Sonstige"
   }
 }

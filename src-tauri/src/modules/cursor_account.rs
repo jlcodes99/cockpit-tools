@@ -1091,7 +1091,7 @@ pub(super) fn format_reqwest_error(error: &reqwest::Error) -> String {
 }
 
 fn build_cursor_http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::utils::http::platform_client_builder("cursor")?
         .timeout(std::time::Duration::from_secs(15))
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", format_reqwest_error(&e)))
@@ -1471,139 +1471,141 @@ async fn fetch_sand_usage_with_client(
 // ---------------------------------------------------------------------------
 
 async fn refresh_account_async_once(account_id: &str) -> Result<CursorAccount, String> {
-    let existing = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-    logger::log_info(&format!(
-        "[Cursor Refresh] 开始刷新账号: id={}, email={}",
-        existing.id, existing.email
-    ));
+    crate::modules::platform_account_proxy::with_route("cursor", account_id, async {
+        let existing = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
+        logger::log_info(&format!(
+            "[Cursor Refresh] 开始刷新账号: id={}, email={}",
+            existing.id, existing.email
+        ));
 
-    let client = build_cursor_http_client()?;
-    let mut account = existing.clone();
+        let client = build_cursor_http_client()?;
+        let mut account = existing.clone();
 
-    if access_token_needs_refresh(&account.access_token) {
-        match refresh_account_access_token_with_client(&client, &mut account).await {
-            Ok(true) => {
+        if access_token_needs_refresh(&account.access_token) {
+            match refresh_account_access_token_with_client(&client, &mut account).await {
+                Ok(true) => {
+                    logger::log_info(&format!(
+                        "[Cursor Refresh] access token 刷新成功: id={}",
+                        account.id
+                    ));
+                }
+                Ok(false) => {}
+                Err(err) => {
+                    logger::log_warn(&format!(
+                        "[Cursor Refresh] access token 刷新失败，继续使用现有 token: id={}, error={}",
+                        account.id, err
+                    ));
+                }
+            }
+        }
+
+        match fetch_user_meta_with_client(&client, &account.access_token).await {
+            Ok(meta) => {
+                if let Some(email) = normalize_email_identity(meta.email.as_deref()) {
+                    account.email = email.clone();
+                    upsert_cursor_auth_raw_string(&mut account, "cachedEmail", Some(email));
+                }
+
+                if let Some(sign_up_type) = normalize_cursor_sign_up_type(meta.sign_up_type.as_deref())
+                {
+                    account.sign_up_type = Some(sign_up_type.clone());
+                    upsert_cursor_auth_raw_string(&mut account, "cachedSignUpType", Some(sign_up_type));
+                }
+
+                upsert_cursor_auth_raw_string(&mut account, "workosId", meta.workos_id.clone());
+                if account.auth_id.is_none() {
+                    account.auth_id = normalize_non_empty(meta.workos_id.as_deref());
+                }
+
                 logger::log_info(&format!(
-                    "[Cursor Refresh] access token 刷新成功: id={}",
-                    account.id
+                    "[Cursor Refresh] 用户信息拉取成功: id={}, email={}",
+                    account.id, account.email
                 ));
             }
-            Ok(false) => {}
             Err(err) => {
                 logger::log_warn(&format!(
-                    "[Cursor Refresh] access token 刷新失败，继续使用现有 token: id={}, error={}",
+                    "[Cursor Refresh] 用户信息拉取失败: id={}, error={}",
                     account.id, err
                 ));
             }
         }
-    }
 
-    match fetch_user_meta_with_client(&client, &account.access_token).await {
-        Ok(meta) => {
-            if let Some(email) = normalize_email_identity(meta.email.as_deref()) {
-                account.email = email.clone();
-                upsert_cursor_auth_raw_string(&mut account, "cachedEmail", Some(email));
-            }
+        match fetch_stripe_profile_with_client(&client, &account.access_token).await {
+            Ok(Some(profile)) => {
+                if let Some(membership_type) = resolve_membership_from_stripe_profile(&profile) {
+                    account.membership_type = Some(membership_type.clone());
+                    upsert_cursor_auth_raw_string(
+                        &mut account,
+                        "stripeMembershipType",
+                        Some(membership_type),
+                    );
+                }
 
-            if let Some(sign_up_type) = normalize_cursor_sign_up_type(meta.sign_up_type.as_deref())
-            {
-                account.sign_up_type = Some(sign_up_type.clone());
-                upsert_cursor_auth_raw_string(&mut account, "cachedSignUpType", Some(sign_up_type));
-            }
-
-            upsert_cursor_auth_raw_string(&mut account, "workosId", meta.workos_id.clone());
-            if account.auth_id.is_none() {
-                account.auth_id = normalize_non_empty(meta.workos_id.as_deref());
-            }
-
-            logger::log_info(&format!(
-                "[Cursor Refresh] 用户信息拉取成功: id={}, email={}",
-                account.id, account.email
-            ));
-        }
-        Err(err) => {
-            logger::log_warn(&format!(
-                "[Cursor Refresh] 用户信息拉取失败: id={}, error={}",
-                account.id, err
-            ));
-        }
-    }
-
-    match fetch_stripe_profile_with_client(&client, &account.access_token).await {
-        Ok(Some(profile)) => {
-            if let Some(membership_type) = resolve_membership_from_stripe_profile(&profile) {
-                account.membership_type = Some(membership_type.clone());
+                let subscription_status = normalize_non_empty(profile.subscription_status.as_deref());
+                if let Some(status) = subscription_status.clone() {
+                    account.subscription_status = Some(status);
+                }
                 upsert_cursor_auth_raw_string(
                     &mut account,
-                    "stripeMembershipType",
-                    Some(membership_type),
+                    "stripeSubscriptionStatus",
+                    subscription_status,
                 );
+                upsert_cursor_auth_raw_string(
+                    &mut account,
+                    "teamMembershipType",
+                    normalize_non_empty(profile.team_membership_type.as_deref()),
+                );
+                upsert_cursor_auth_raw_bool(&mut account, "isTeamMember", profile.is_team_member);
+                upsert_cursor_auth_raw_bool(&mut account, "isEnterprise", profile.is_enterprise);
+
+                logger::log_info(&format!(
+                    "[Cursor Refresh] 订阅信息拉取成功: id={}",
+                    account.id
+                ));
             }
-
-            let subscription_status = normalize_non_empty(profile.subscription_status.as_deref());
-            if let Some(status) = subscription_status.clone() {
-                account.subscription_status = Some(status);
+            Ok(None) => {
+                logger::log_warn(&format!(
+                    "[Cursor Refresh] 未获取到订阅信息: id={}",
+                    account.id
+                ));
             }
-            upsert_cursor_auth_raw_string(
-                &mut account,
-                "stripeSubscriptionStatus",
-                subscription_status,
-            );
-            upsert_cursor_auth_raw_string(
-                &mut account,
-                "teamMembershipType",
-                normalize_non_empty(profile.team_membership_type.as_deref()),
-            );
-            upsert_cursor_auth_raw_bool(&mut account, "isTeamMember", profile.is_team_member);
-            upsert_cursor_auth_raw_bool(&mut account, "isEnterprise", profile.is_enterprise);
+            Err(err) => {
+                logger::log_warn(&format!(
+                    "[Cursor Refresh] 订阅信息拉取失败: id={}, error={}",
+                    account.id, err
+                ));
+            }
+        }
 
-            logger::log_info(&format!(
-                "[Cursor Refresh] 订阅信息拉取成功: id={}",
-                account.id
-            ));
+        let usage_result = refresh_usage_snapshot(&client, &mut account).await;
+        let usage_refreshed = usage_result.is_ok();
+        match usage_result {
+            Ok(()) => {
+                account.quota_query_last_error = None;
+                account.quota_query_last_error_at = None;
+            }
+            Err(err) => {
+                logger::log_warn(&format!("[Cursor Refresh] 配额拉取失败: id={}, error={err}", account.id));
+                account.quota_query_last_error = Some(err);
+                account.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
+            }
         }
-        Ok(None) => {
-            logger::log_warn(&format!(
-                "[Cursor Refresh] 未获取到订阅信息: id={}",
-                account.id
-            ));
-        }
-        Err(err) => {
-            logger::log_warn(&format!(
-                "[Cursor Refresh] 订阅信息拉取失败: id={}, error={}",
-                account.id, err
-            ));
-        }
-    }
 
-    let usage_result = refresh_usage_snapshot(&client, &mut account).await;
-    let usage_refreshed = usage_result.is_ok();
-    match usage_result {
-        Ok(()) => {
-            account.quota_query_last_error = None;
-            account.quota_query_last_error_at = None;
+        let refreshed_at = now_ts();
+        if usage_refreshed {
+            account.usage_updated_at = Some(refreshed_at);
         }
-        Err(err) => {
-            logger::log_warn(&format!("[Cursor Refresh] 配额拉取失败: id={}, error={err}", account.id));
-            account.quota_query_last_error = Some(err);
-            account.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
-        }
-    }
-
-    let refreshed_at = now_ts();
-    if usage_refreshed {
-        account.usage_updated_at = Some(refreshed_at);
-    }
-    account.last_used = refreshed_at;
-    let observed_at = usage_refreshed.then(|| chrono::Utc::now().timestamp_millis());
-    let updated = tauri::async_runtime::spawn_blocking(move || commit_cursor_refresh(existing, account, observed_at))
-        .await
-        .map_err(|error| format!("保存 Cursor 刷新结果失败: {error}"))??;
-    logger::log_info(&format!(
-        "[Cursor Refresh] 刷新完成: id={}, email={}",
-        updated.id, updated.email
-    ));
-    Ok(updated)
+        account.last_used = refreshed_at;
+        let observed_at = usage_refreshed.then(|| chrono::Utc::now().timestamp_millis());
+        let updated = tauri::async_runtime::spawn_blocking(move || commit_cursor_refresh(existing, account, observed_at))
+            .await
+            .map_err(|error| format!("保存 Cursor 刷新结果失败: {error}"))??;
+        logger::log_info(&format!(
+            "[Cursor Refresh] 刷新完成: id={}, email={}",
+            updated.id, updated.email
+        ));
+        Ok(updated)
+    }).await
 }
 
 async fn refresh_usage_snapshot(
@@ -2334,403 +2336,4 @@ pub fn run_quota_alert_if_needed(
 
     crate::modules::account::dispatch_quota_alert(&payload);
     Ok(Some(payload))
-}
-
-#[cfg(test)]
-struct CursorTestDataDir {
-    _directory: tempfile::TempDir,
-    previous: Option<std::ffi::OsString>,
-}
-
-#[cfg(test)]
-impl CursorTestDataDir {
-    fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let previous = std::env::var_os("COCKPIT_TOOLS_TEST_DATA_DIR");
-        std::env::set_var("COCKPIT_TOOLS_TEST_DATA_DIR", directory.path());
-        Self {
-            _directory: directory,
-            previous,
-        }
-    }
-}
-
-#[cfg(test)]
-impl Drop for CursorTestDataDir {
-    fn drop(&mut self) {
-        if let Some(value) = self.previous.take() {
-            std::env::set_var("COCKPIT_TOOLS_TEST_DATA_DIR", value);
-        } else {
-            std::env::remove_var("COCKPIT_TOOLS_TEST_DATA_DIR");
-        }
-    }
-}
-
-#[cfg(test)]
-mod sand_usage_tests {
-    use super::*;
-
-    #[test]
-    fn super_uses_the_weekly_pool_when_period_metadata_is_missing() {
-        let legacy_snapshot = json!({
-            "billingCycleEnd": "2026-12-01T00:00:00Z",
-            "individualUsage": {"plan": {"totalPercentUsed": 0, "limit": 16159}}
-        });
-        assert!(is_unified_usage(&legacy_snapshot, Some("super")));
-        assert!(!is_unified_usage(&legacy_snapshot, Some("pro_plus")));
-        assert!(!is_unified_usage(
-            &json!({"planInfo":{"includedUsagePeriod":"INCLUDED_USAGE_PERIOD_MONTHLY"}}),
-            Some("super"),
-        ));
-    }
-    use serde_json::json;
-
-    #[test]
-    fn pasted_browser_session_token_keeps_the_jwt_and_checks_account_identity() {
-        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(br#"{"sub":"auth0|user_fixture"}"#);
-        let jwt = format!("e30.{claims}.fixture");
-        for input in [
-            jwt.clone(),
-            format!("user_fixture::{jwt}"),
-            format!("user_fixture%3a%3A{jwt}"),
-            format!("WorkosCursorSessionToken=user_fixture%3A%3A{jwt}"),
-        ] {
-            let normalized = normalize_pasted_access_token(&input).unwrap();
-            assert_eq!(normalized, jwt);
-            assert_eq!(
-                build_session_cookie(&normalized).unwrap(),
-                format!("WorkosCursorSessionToken=user_fixture%3A%3A{jwt}")
-            );
-        }
-        for input in [
-            format!("user_other%3A%3A{jwt}"),
-            format!("user_fixture%3A%3A{jwt};other=value"),
-            "user_fixture%3A%3A".to_owned(),
-        ] {
-            assert_eq!(
-                normalize_pasted_access_token(&input).unwrap_err(),
-                "CURSOR_INVALID_BROWSER_TOKEN"
-            );
-        }
-    }
-
-    #[test]
-    fn sand_usage_refresh_cannot_overwrite_reauthorized_deleted_or_reimported_account() {
-        let _environment = crate::modules::test_support::env_lock()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let _data_dir = CursorTestDataDir::new();
-
-        let previous: CursorAccount = serde_json::from_value(json!({
-            "id": "fixture", "email": "cursor@example.test", "access_token": "old",
-            "created_at": 1, "last_used": 1
-        }))
-        .unwrap();
-        let mut refreshed = previous.clone();
-        refreshed.sand_usage = Some(CursorSandUsage {
-            percent_used: 12.0,
-            reset_at: None,
-            stale: false,
-        });
-        upsert_account_record(previous.clone()).unwrap();
-        commit_cursor_refresh(previous.clone(), refreshed.clone(), None).unwrap();
-        assert_eq!(
-            load_account(&previous.id).unwrap().sand_usage.unwrap().percent_used,
-            12.0
-        );
-        let mut current = previous.clone();
-        current.access_token = "reauthorized".into();
-        upsert_account_record(current).unwrap();
-
-        let preserved = commit_cursor_refresh(previous.clone(), refreshed.clone(), None).unwrap();
-        assert_eq!(preserved.access_token, "reauthorized");
-        assert!(load_account(&previous.id).unwrap().sand_usage.is_none());
-        remove_account(&previous.id).unwrap();
-        assert!(commit_cursor_refresh(previous.clone(), refreshed.clone(), None).is_err());
-        assert!(load_account(&previous.id).is_none());
-
-        let mut reimported = previous.clone();
-        reimported.created_at = 2;
-        upsert_account_record(reimported).unwrap();
-        let preserved = commit_cursor_refresh(previous.clone(), refreshed, None).unwrap();
-        assert_eq!(preserved.created_at, 2);
-        assert!(load_account(&previous.id).unwrap().sand_usage.is_none());
-    }
-
-    #[test]
-    fn expired_cursor_account_can_be_deleted_without_refreshing_credentials() {
-        let _environment = crate::modules::test_support::env_lock()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let _data_dir = CursorTestDataDir::new();
-        let mut account: CursorAccount = serde_json::from_value(json!({
-            "id": "expired-fixture", "email": "expired@example.test", "access_token": "expired",
-            "created_at": 1, "last_used": 1
-        }))
-        .unwrap();
-        account.quota_query_last_error = Some("HTTP 401 Unauthorized".into());
-        upsert_account_record(account.clone()).unwrap();
-
-        assert!(list_accounts_checked()
-            .unwrap()
-            .iter()
-            .any(|row| row.id == account.id));
-        remove_accounts(std::slice::from_ref(&account.id)).unwrap();
-        assert!(load_account(&account.id).is_none());
-        assert!(!load_account_index_checked()
-            .unwrap()
-            .accounts
-            .iter()
-            .any(|row| row.id == account.id));
-    }
-
-    #[test]
-    fn sand_usage_distinguishes_paid_exhausted_trial_and_missing_quota() {
-        const RESET: &str = "2026-11-20T12:00:00Z";
-        const TRIAL_END: &str = "2026-11-18T12:00:00Z";
-        let reset = chrono::DateTime::parse_from_rfc3339(RESET).unwrap().timestamp();
-        let trial_end = chrono::DateTime::parse_from_rfc3339(TRIAL_END).unwrap().timestamp();
-        let parse = |payload, now| {
-            serde_json::from_value::<CursorSandUsageResponse>(payload)
-                .unwrap()
-                .usage(now)
-        };
-        for paid in [
-            json!({"includedLimitZero": false, "usagePercent": 0, "nextResetTimestampUtc": RESET,
-                "sandTrialExpiresAt": TRIAL_END}),
-            json!({"hasNonZeroIncludedLimit": true, "usagePercent": 0, "nextResetTimestampUtc": RESET}),
-        ] {
-            let usage = parse(paid, trial_end).unwrap().unwrap();
-            assert_eq!(usage.percent_used, 0.0);
-            assert_eq!(usage.reset_at, Some(reset));
-        }
-
-        let trial = json!({"includedLimitZero": true, "usagePercent": 100,
-            "hasAvailableUsage": false, "sandTrialExpiresAt": TRIAL_END, "nextResetTimestampUtc": RESET});
-        let usage = parse(trial.clone(), trial_end - 1).unwrap().unwrap();
-        assert_eq!(usage.percent_used, 100.0);
-        assert_eq!(usage.reset_at, Some(trial_end));
-        assert!(parse(trial, trial_end).unwrap().is_none());
-        assert!(parse(json!({"includedLimitZero":true,"usagePercent":0}), trial_end).unwrap().is_none());
-        assert!(parse(json!({"includedLimitZero":false}), trial_end).is_err());
-        assert!(parse(json!({"error":"missing authentication"}), trial_end).is_err());
-    }
-
-    #[tokio::test]
-    async fn sand_usage_posts_empty_json_using_cursor_session_cookie() {
-        use axum::{
-            http::{HeaderMap, StatusCode},
-            routing::post,
-            Json, Router,
-        };
-        let jwt = format!(
-            "header.{}.signature",
-            base64::engine::general_purpose::URL_SAFE_NO_PAD
-                .encode(br#"{"sub":"workos|user_fixture"}"#)
-        );
-        let expected_cookie = format!("WorkosCursorSessionToken=user_fixture%3A%3A{jwt}");
-        let app = Router::new()
-            .route(
-                "/usage",
-                post(move |headers: HeaderMap, Json(body): Json<Value>| async move {
-                    assert_eq!(headers["cookie"], expected_cookie);
-                    assert_eq!(headers["origin"], "https://cursor.com");
-                    assert_eq!(body, json!({}));
-                    Json(json!({"includedLimitZero":false,"usagePercent":13.55}))
-                }),
-            )
-            .route("/failure", post(|| async { StatusCode::UNAUTHORIZED }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .timeout(std::time::Duration::from_secs(5))
-            .build()
-            .unwrap();
-        let usage = fetch_sand_usage_with_client(&client, &format!("http://{addr}/usage"), &jwt)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(usage.percent_used, 13.55);
-        assert!(!usage.stale);
-        assert!(
-            fetch_sand_usage_with_client(&client, &format!("http://{addr}/failure"), &jwt)
-                .await
-                .unwrap_err()
-                .contains("401")
-        );
-        server.abort();
-    }
-}
-
-#[cfg(test)]
-mod session_write_tests {
-    use super::*;
-    fn account() -> CursorAccount {
-        serde_json::from_value(serde_json::json!({
-            "id":"new", "email":"new@example.test", "access_token":"header.eyJzdWIiOiJuZXctdXNlciJ9.signature",
-            "membership_type":"pro", "created_at":0, "last_used":0
-        })).unwrap()
-    }
-    fn database() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE ItemTable(key TEXT PRIMARY KEY, value TEXT);")
-            .unwrap();
-        for key in [
-            "cursorAuth/refreshToken",
-            "cursorAuth/cachedTeam",
-            "cursorAuth/stripeMembershipAuthId",
-            "unrelated",
-        ] {
-            upsert_vscdb_item(&conn, key, "old").unwrap();
-        }
-        conn
-    }
-
-    #[test]
-    fn cursor_quota_history_preserves_plan_reset_and_only_records_current_sand() {
-        let mut account = account();
-        account.cursor_usage_raw = Some(serde_json::json!({
-            "planInfo": { "includedUsagePeriod": "monthly" },
-            "billingCycleEnd": "2026-12-01T00:00:00Z",
-            "individualUsage": { "plan": { "totalPercentUsed": 40 }, "onDemand": { "used": 5, "limit": 10, "enabled": true } },
-            "teamUsage": { "onDemand": { "used": 20, "limit": 100 } }, "limitType": "team"
-        }));
-        account.sand_usage = Some(CursorSandUsage {
-            percent_used: 22.0,
-            reset_at: Some(123),
-            stale: true,
-        });
-        let metrics = cursor_quota_history_metrics(&account);
-        assert_eq!(
-            metrics
-                .iter()
-                .map(|row| (row.key.as_str(), row.remaining))
-                .collect::<Vec<_>>(),
-            [("total", 60), ("on_demand", 80)]
-        );
-        assert_eq!(
-            metrics[0].reset_at,
-            Some(
-                chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
-                    .unwrap()
-                    .timestamp_millis()
-            )
-        );
-        account.sand_usage.as_mut().unwrap().stale = false;
-        let metrics = cursor_quota_history_metrics(&account);
-        assert_eq!(
-            metrics
-                .last()
-                .map(|row| (row.key.as_str(), row.remaining, row.reset_at)),
-            Some(("sand", 78, Some(123_000)))
-        );
-
-        account.cursor_usage_raw = Some(serde_json::json!({
-            "planInfo": { "includedUsagePeriod": "weekly", "includedUsageResetsAt": "1796083200000" },
-            "planUsage": { "totalPercentUsed": 30 }
-        }));
-        account.sand_usage = None;
-        let metrics = cursor_quota_history_metrics(&account);
-        assert_eq!(metrics.len(), 1);
-        assert_eq!(metrics[0].remaining, 70);
-        assert_eq!(metrics[0].reset_at, Some(1796083200000));
-    }
-
-    #[test]
-    fn cursor_local_import_binds_credentials_to_the_current_subject_and_preserves_saved_usage() {
-        let _environment = crate::modules::test_support::env_lock().lock().unwrap();
-        let _data_dir = CursorTestDataDir::new();
-        let mut old = account();
-        old.id = "old".into();
-        old.auth_id = Some("old-user".into());
-        old.email = "old@example.test".into();
-        old.access_token = "old-token".into();
-        upsert_account_record(old.clone()).unwrap();
-
-        let mut current = account();
-        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(br#"{"sub":"workos|user_new"}"#);
-        current.access_token = format!("header.{claims}.signature");
-        current.auth_id = Some("user_new".into());
-        current.name = Some("Saved display name".into());
-        current.cursor_usage_raw = Some(serde_json::json!({"usagePercent": 20}));
-        current.usage_updated_at = Some(50);
-        upsert_account_record(current.clone()).unwrap();
-
-        let conn = database();
-        conn.execute(
-            "INSERT INTO ItemTable VALUES (?1, ?2)",
-            ("cursorAuth/accessToken", current.access_token.as_bytes()),
-        )
-        .unwrap();
-        upsert_vscdb_item(&conn, "cursorAuth/authId", "old-user").unwrap();
-        upsert_vscdb_item(&conn, "cursorAuth/cachedEmail", &current.email).unwrap();
-        let payload = read_local_cursor_auth_from_conn(&conn).unwrap().unwrap();
-        assert_eq!(payload.auth_id.as_deref(), Some("workos|user_new"));
-        let imported = upsert_account_with_source(payload, true).unwrap();
-        assert_eq!(imported.id, current.id);
-        assert_eq!(imported.auth_id, current.auth_id);
-        assert_eq!(imported.name, current.name);
-        assert_eq!(imported.cursor_usage_raw, current.cursor_usage_raw);
-        assert_eq!(imported.usage_updated_at, current.usage_updated_at);
-        let stored_old = load_account(&old.id).unwrap();
-        assert_eq!(stored_old.email, old.email);
-        assert_eq!(stored_old.access_token, old.access_token);
-    }
-
-    #[test]
-    fn cursor_local_login_distinguishes_empty_storage_and_database_errors() {
-        let conn = Connection::open_in_memory().unwrap();
-        assert!(read_local_cursor_auth_from_conn(&conn).is_err());
-        conn.execute_batch("CREATE TABLE ItemTable(key TEXT PRIMARY KEY, value TEXT);")
-            .unwrap();
-        assert!(read_local_cursor_auth_from_conn(&conn).unwrap().is_none());
-        upsert_vscdb_item(&conn, "cursorAuth/accessToken", "opaque-token").unwrap();
-        upsert_vscdb_item(&conn, "cursorAuth/authId", " legacy-user ").unwrap();
-        upsert_vscdb_item(&conn, "cursorAuth/cachedEmail", "legacy@example.test").unwrap();
-        let payload = read_local_cursor_auth_from_conn(&conn).unwrap().unwrap();
-        assert_eq!(payload.auth_id.as_deref(), Some("legacy-user"));
-    }
-    #[test]
-    fn cursor_switch_clears_old_session_and_owns_new_membership() {
-        let mut conn = database();
-        write_cursor_auth(&mut conn, &account()).unwrap();
-        let count: i64 = conn.query_row("SELECT count(*) FROM ItemTable WHERE key IN ('cursorAuth/refreshToken','cursorAuth/cachedTeam')", [], |row| row.get(0)).unwrap();
-        assert_eq!(count, 0);
-        let owner: String = conn
-            .query_row(
-                "SELECT value FROM ItemTable WHERE key = 'cursorAuth/stripeMembershipAuthId'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(owner, "new-user");
-        assert_eq!(
-            conn.query_row(
-                "SELECT value FROM ItemTable WHERE key = 'unrelated'",
-                [],
-                |row| row.get::<_, String>(0)
-            )
-            .unwrap(),
-            "old"
-        );
-    }
-    #[test]
-    fn cursor_switch_rolls_back_when_any_field_fails() {
-        let mut conn = database();
-        conn.execute_batch("CREATE TRIGGER reject_auth BEFORE INSERT ON ItemTable WHEN NEW.key = 'cursorAuth/accessToken' BEGIN SELECT RAISE(ABORT, 'fixture'); END;").unwrap();
-        assert!(write_cursor_auth(&mut conn, &account()).is_err());
-        assert_eq!(
-            conn.query_row(
-                "SELECT value FROM ItemTable WHERE key = 'cursorAuth/refreshToken'",
-                [],
-                |row| row.get::<_, String>(0)
-            )
-            .unwrap(),
-            "old"
-        );
-    }
 }

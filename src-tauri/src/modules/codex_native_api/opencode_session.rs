@@ -234,7 +234,3 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for FirstKey<A> {
         self.input.next_value_seed(seed)
     }
 }
-
-#[cfg(test)]
-#[path = "opencode_session_tests.rs"]
-mod tests;

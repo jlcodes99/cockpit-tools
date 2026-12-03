@@ -78,10 +78,10 @@ fn create_cli_scanner(
     custom_data_dir: Option<&str>,
     storage_dir: &Path,
 ) -> Option<AntigravityScanner> {
-    let primary_dir = match custom_data_dir {
-        Some(c) => PathBuf::from(c),
-        None => get_default_antigravity_data_dir(),
-    };
+    if custom_data_dir.is_some() {
+        return None;
+    }
+    let primary_dir = get_default_antigravity_data_dir();
     let cli_dir = resolve_companion_cli_data_dir(&primary_dir)?;
     Some(AntigravityScanner::new(
         Some(cli_dir),
@@ -91,14 +91,14 @@ fn create_cli_scanner(
 }
 
 fn scan_with_companions(state: &mut ScannerState, rebuild: bool) -> ScanResult {
-    let mut primary = state.scanner.scan(rebuild);
-    #[cfg(target_os = "windows")]
-    scan_windows_instance_roots(state, &mut primary, rebuild);
     if state.cli_scanner.is_none() {
         state.cli_scanner = create_cli_scanner(state.custom_data_dir.as_deref(), &state.storage_dir);
     }
+    let mut primary = state.scanner.scan(rebuild, state.cli_scanner.is_none());
+    #[cfg(target_os = "windows")]
+    scan_windows_instance_roots(state, &mut primary, rebuild);
     if let Some(ref mut cli_sc) = state.cli_scanner {
-        let cli_res = cli_sc.scan(rebuild);
+        let cli_res = cli_sc.scan(rebuild, false);
         merge_companion_scan(&mut primary, cli_res, ClientSourceKind::Cli);
     }
     primary
@@ -151,7 +151,7 @@ fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResul
                 true,
             )
         });
-        merge_companion_scan(primary, scanner.scan(rebuild), ClientSourceKind::Desktop);
+        merge_companion_scan(primary, scanner.scan(rebuild, false), ClientSourceKind::Desktop);
     }
     state.instance_scanners.retain(|path, _| active_scanners.contains(path));
 }

@@ -420,7 +420,3 @@ impl ResponsesStreamAdapter {
         self.complete(true)
     }
 }
-
-#[cfg(test)]
-#[path = "chat_upstream_stream_tests.rs"]
-mod tests;

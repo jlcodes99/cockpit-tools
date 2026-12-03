@@ -78,10 +78,13 @@ const workbuddyPlatformConfig: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAcc
   importLocalDescDefault: '支持从本机 WorkBuddy 客户端或 JSON 文件导入账号数据。',
   importLocalClientKey: 'workbuddy.import.localClient',
   importLocalClientDefault: '从本机 WorkBuddy 导入',
-  syncButtonTitle: (t) => `${t('common.shared.import.label', '导入')} ${t('nav.codebuddyCn', 'CodeBuddy CN')}`,
-  syncSuccessMessage: (t, count) => t('common.shared.token.importSuccessMsg', '成功导入 {{count}} 个账号', { count }),
-  syncFailedMessage: (t, error) => t('common.shared.token.importFailedMsg', '导入失败: {{error}}', { error }),
-  runSync: () => syncWorkbuddyToCodebuddyCn(),
+  accountSync: {
+    source: 'WorkBuddy',
+    destination: 'CodeBuddy CN',
+    run: syncWorkbuddyToCodebuddyCn,
+    successMessage: (t, count) => t('common.shared.token.importSuccessMsg', '成功导入 {{count}} 个账号', { count }),
+    failedMessage: (t, error) => t('common.shared.token.importFailedMsg', '导入失败: {{error}}', { error }),
+  },
   getDisplayEmail: (account) => getWorkbuddyAccountDisplayEmail(account),
   getPlanBadge: (account) => getWorkbuddyPlanBadge(account),
   getUsage: (account) => getWorkbuddyUsage(account),
@@ -95,6 +98,7 @@ const workbuddyPlatformConfig: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAcc
 
 export function WorkbuddyAccountsPage() {
   const [activeTab, setActiveTab] = useState<PlatformOverviewTab>('overview');
+  const [reauthTarget, setReauthTarget] = useState<WorkbuddyAccount | null>(null);
   const [creditAccountId, setCreditAccountId] = useState<string | null>(null);
   const [codexBindingId, setCodexBindingId] = useState<string | null>(null);
   const [nativeCodexOpen, setNativeCodexOpen] = useState(false);
@@ -134,14 +138,14 @@ export function WorkbuddyAccountsPage() {
       fetchAccounts: store.fetchAccounts,
       fetchCurrentAccountId: store.fetchCurrentAccountId,
       deleteAccounts: store.deleteAccounts,
-      refreshToken: store.refreshToken,
+      refreshToken: (id) => store.refreshToken(id).catch(workbuddyService.workbuddyAuthError),
       refreshAllTokens: store.refreshAllTokens,
       setCurrentAccountId: store.setCurrentAccountId,
       updateAccountTags: store.updateAccountTags,
     },
     oauthService: {
       startLogin: workbuddyService.startWorkbuddyOAuthLogin,
-      completeLogin: workbuddyService.completeWorkbuddyOAuthLogin,
+      completeLogin: (loginId) => workbuddyService.completeWorkbuddyOAuthLogin(loginId, reauthTarget?.id),
       cancelLogin: workbuddyService.cancelWorkbuddyOAuthLogin,
     },
     dataService: {
@@ -154,6 +158,10 @@ export function WorkbuddyAccountsPage() {
     },
     getDisplayEmail: (account) => getWorkbuddyAccountDisplayEmail(account),
   });
+
+  useEffect(() => {
+    if (!page.showAddModal) setReauthTarget(null);
+  }, [page.showAddModal]);
 
   const handleExposeToCodex = async (account: WorkbuddyAccount) => {
     if (codexBindingId) return;
@@ -193,6 +201,13 @@ export function WorkbuddyAccountsPage() {
 
   const platformConfig = useMemo<CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount>>(() => ({
     ...workbuddyPlatformConfig,
+    getReauthorizationReason: (account) => workbuddyService.workbuddyNeedsReauthorization(account)
+      ? page.t('common.shared.oauth.reauthorizationRequired') : null,
+    reauthorizingAccount: reauthTarget,
+    onReauthorize: (account) => {
+      setReauthTarget(account);
+      page.openAddModal('oauth');
+    },
     renderQuotaSummary: (account) => {
       if (account.enterprise_id) return null;
       const credits = getWorkbuddyCredits(account);
@@ -270,7 +285,7 @@ export function WorkbuddyAccountsPage() {
     },
     // 卡片内的模型受限标识（切号前一眼确认）：可点 × 关闭
     renderCardNotice: (account) => <WorkbuddyProbeNotice accountId={account.id} />,
-  }), [codexBindingId, page.t, probeVersion]);
+  }), [codexBindingId, page.openAddModal, page.t, probeVersion, reauthTarget]);
   const creditAccount = store.accounts.find((account) => account.id === creditAccountId);
 
   return (

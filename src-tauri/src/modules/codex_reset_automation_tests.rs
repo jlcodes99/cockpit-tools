@@ -30,8 +30,9 @@ fn requested_redemption_reuses_uncertain_attempt_and_reads_a_completed_receipt()
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(FILE);
     let request_id = uuid::Uuid::new_v4().to_string();
-    let start =
-        |d: &mut Document| begin_requested_redemption(d, "a", "owner-a", request_id.clone());
+    let start = |d: &mut Document| {
+        begin_redemption_with_request(d, "a", "owner-a", Some("card-a"), Some(&request_id))
+    };
     let saved = || journal::completed_redemption(&path, "a", "owner-a", &request_id).unwrap();
     let pending = update_at(&path, start).unwrap();
     assert_eq!(pending.request_id, request_id);
@@ -44,14 +45,18 @@ fn requested_redemption_reuses_uncertain_attempt_and_reads_a_completed_receipt()
     assert!(saved().is_none());
     let other = uuid::Uuid::new_v4().to_string();
     assert_eq!(
-        update_at(&path, |d| begin_requested_redemption(
-            d, "a", "owner-a", other
+        update_at(&path, |d| begin_redemption_with_request(
+            d,
+            "a",
+            "owner-a",
+            Some("card-a"),
+            Some(&other)
         ))
         .unwrap_err(),
         "RESET_CARD_PENDING_REDEMPTION",
     );
     assert!(journal::update_account(&path, "b", |d| {
-        begin_requested_redemption(d, "b", "owner-b", request_id.clone())
+        begin_redemption_with_request(d, "b", "owner-b", Some("card-b"), Some(&request_id))
     })
     .is_err());
     assert!(!journal::read(&path, Some("b"), false)
@@ -98,6 +103,8 @@ fn journal_survives_restart_and_malformed_storage_is_never_replaced() {
             Pending {
                 identity: "owner-a".into(),
                 request_id: "stable-id".into(),
+                credit_id: None,
+                confirmed_card: None,
                 reason: "manual".into(),
                 evidence: None,
                 unconfirmed_reported: false,
@@ -206,7 +213,7 @@ fn legacy_enabled_rules_configs_and_rules_file_states_do_not_block_manual_redemp
     assert_eq!(migrated.revision, 41);
 
     let manual = update_at(&file, |d| {
-        let p = begin_redemption(d, "a", "owner-a");
+        let p = begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap();
         assert_eq!(p.reason, "manual");
         finish_redemption(d, "a", &p, Ok(ResetCreditConsumeOutcome::Reset), None)?;
         Ok(p)
@@ -270,7 +277,7 @@ fn migration_settled_pending_is_not_resurrected_by_remaining_json_import() {
 
     // Manually settle "a" while migration is still incomplete (modified = 1).
     let settled = update_at(&file, |d| {
-        let p = begin_redemption(d, "a", "owner-a");
+        let p = begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap();
         assert_eq!(p.request_id, "mid-mig-req");
         finish_redemption(
             d,
@@ -332,7 +339,10 @@ fn legacy_json_automatic_pending_reuses_request_id_and_preserves_original_source
 
     // User's manual confirmation reuses the saved request_id and retains the original
     // automatic trigger reason & rule/before context (never rewriting history to "manual").
-    let adopted = update_at(&file, |d| Ok(begin_redemption(d, "a", "owner-a"))).unwrap();
+    let adopted = update_at(&file, |d| {
+        Ok(begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap())
+    })
+    .unwrap();
     assert_eq!(adopted.request_id, "auto-timeout-id");
     assert_eq!(adopted.reason, "expiry");
     assert!(adopted.context.is_some());
@@ -351,7 +361,10 @@ fn legacy_json_automatic_pending_reuses_request_id_and_preserves_original_source
 
     // Server returning AlreadyRedeemed settles that same durable row as expiry + already_redeemed
     // with its original context, without polluting read-only legacy_records.
-    let second_retry = update_at(&file, |d| Ok(begin_redemption(d, "a", "owner-a"))).unwrap();
+    let second_retry = update_at(&file, |d| {
+        Ok(begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap())
+    })
+    .unwrap();
     assert_eq!(second_retry.request_id, "auto-timeout-id");
     update_at(&file, |d| {
         finish_redemption(
@@ -375,7 +388,10 @@ fn legacy_json_automatic_pending_reuses_request_id_and_preserves_original_source
     assert_eq!(settled_history.legacy_records[0].id, "rec-old-1");
 
     // Next fresh manual click allocates a new manual request_id with no automatic context.
-    let next = update_at(&file, |d| Ok(begin_redemption(d, "a", "owner-a"))).unwrap();
+    let next = update_at(&file, |d| {
+        Ok(begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap())
+    })
+    .unwrap();
     assert_ne!(next.request_id, "auto-timeout-id");
     assert_eq!(next.reason, "manual");
     assert!(next.context.is_none());
@@ -401,6 +417,8 @@ fn pending_request_ids_are_scoped_to_the_actual_account_identity() {
             Pending {
                 identity: "workspace-a".into(),
                 request_id: "legacy-a-req".into(),
+                credit_id: None,
+                confirmed_card: None,
                 reason: "expiry".into(),
                 evidence: Some("cards-1".into()),
                 unconfirmed_reported: true,
@@ -409,22 +427,14 @@ fn pending_request_ids_are_scoped_to_the_actual_account_identity() {
         )]),
         ..Document::default()
     };
-    let retry = begin_redemption(&mut d, "same-local-id", "workspace-a");
+    let retry = begin_redemption(&mut d, "same-local-id", "workspace-a", None).unwrap();
     assert_eq!(retry.request_id, "legacy-a-req");
     assert_eq!(retry.reason, "expiry");
 
-    let other = begin_redemption(&mut d, "same-local-id", "workspace-b");
-    assert_ne!(other.request_id, "legacy-a-req");
-    assert_eq!(other.reason, "manual");
-    assert!(finish_redemption(
-        &mut d,
-        "same-local-id",
-        &retry,
-        Ok(ResetCreditConsumeOutcome::Reset),
-        None,
-    )
-    .is_err());
-    assert_eq!(d.pending["same-local-id"].identity, "workspace-b");
+    assert!(begin_redemption(&mut d, "same-local-id", "workspace-b", Some("other-card")).is_err());
+    assert_eq!(d.pending["same-local-id"].identity, "workspace-a");
+    assert_eq!(d.pending["same-local-id"].request_id, retry.request_id);
+    assert_eq!(d.pending["same-local-id"].credit_id, None);
 }
 
 #[cfg(unix)]

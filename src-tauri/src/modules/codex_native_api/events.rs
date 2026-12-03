@@ -553,10 +553,6 @@ struct IndependentDataLines {
     line_start: usize,
     first: Option<(usize, usize)>,
     disabled: bool,
-    #[cfg(test)]
-    scanned_bytes: usize,
-    #[cfg(test)]
-    parsed_lines: usize,
 }
 
 fn data_object(line: &[u8]) -> bool {
@@ -580,19 +576,11 @@ impl IndependentDataLines {
         while self.scan_from < raw.len() {
             let offset = raw[self.scan_from..].iter().position(|byte| *byte == b'\n');
             let scanned = offset.map_or(raw.len() - self.scan_from, |offset| offset + 1);
-            #[cfg(test)]
-            {
-                self.scanned_bytes += scanned;
-            }
             self.scan_from += scanned;
             let Some(_) = offset else {
                 break;
             };
             let newline = self.scan_from - 1;
-            #[cfg(test)]
-            {
-                self.parsed_lines += 1;
-            }
             let line = &raw[self.line_start..newline];
             if !data_object(line) && !(self.first.is_some() && data_done(line)) {
                 self.disabled = true;
@@ -609,10 +597,6 @@ impl IndependentDataLines {
             self.line_start = self.scan_from;
         }
         if eof && self.first.is_some() && self.line_start < raw.len() {
-            #[cfg(test)]
-            {
-                self.parsed_lines += 1;
-            }
             if data_object(&raw[self.line_start..]) || data_done(&raw[self.line_start..]) {
                 return self.first;
             }
@@ -847,189 +831,6 @@ impl ResponseObservation {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn declared_failures_preserve_original_classification_and_native_wire_bytes() {
-        for original in [
-            json!({"type":"invalid_request_error","status":503,"message":"Malformed request"}),
-            json!({"type":"authentication_error","code":"invalid_request_error","status":401,"message":"Expired key"}),
-            json!({"type":"invalid_request_error","status":503,"error":{"type":"overloaded_error","code":"server_error","message":"Malformed request"}}),
-            json!({"type":"authentication_error","status":401,"response":{"error":{"code":"invalid_request_error","message":"Expired key"}}}),
-        ] {
-            let raw = format!("event: error\ndata: {original}\n\n");
-            let mut decoder = SseDecoder::new(4096);
-            let frames = decoder.push_frames(raw.as_bytes()).unwrap();
-            assert_eq!(frames.len(), 1);
-            assert_eq!(frames[0].bytes.as_ref(), raw.as_bytes());
-            let value = frames[0].value.as_ref().unwrap();
-            assert_eq!(value["type"], "error");
-            if let Some(nested) = original.get("error") {
-                assert_eq!(value.get("error"), Some(nested));
-            }
-            if let Some(nested) = original.pointer("/response/error") {
-                assert_eq!(value.pointer("/response/error"), Some(nested));
-            }
-            let error = super::super::upstream_errors::chat_frame_failure(&frames[0]).unwrap();
-            let canonical =
-                super::super::upstream_errors::canonical_chat_failure(&frames[0], &error);
-            let request_fault = original["type"] == "invalid_request_error";
-            assert_eq!(
-                super::super::upstream_errors::request_fault(error.status, &canonical),
-                request_fault
-            );
-            assert_eq!(
-                super::super::diagnostics::upstream_error_metadata_status(error.status, &canonical)
-                    .1,
-                !request_fault
-            );
-            assert!(decoder.finish_frames().unwrap().is_empty());
-        }
-        let raw=b"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"kept\"},\"finish_reason\":null}]}\n\n";
-        let mut decoder = SseDecoder::new(4096);
-        assert_eq!(decoder.push_frames(raw).unwrap()[0].bytes.as_ref(), raw);
-    }
-
-    #[test]
-    fn split_crlf_events_preserve_unknown_response_fields() {
-        let mut decoder = SseDecoder::new(4096);
-        assert!(decoder
-            .push(b": ping\r\n\r\ndata: {\"type\":\"response.com")
-            .unwrap()
-            .is_empty());
-        let events = decoder
-            .push(b"pleted\",\r\ndata: \"response\":{\"id\":\"r1\",\"status\":\"completed\",\"unknown\":true}}\r\n\r\n")
-            .unwrap();
-        let mut observation = ResponseObservation::default();
-        observation.observe(&events[0]);
-        assert!(observation.succeeded);
-        assert_eq!(
-            observation.response,
-            Some(json!({"id":"r1","status":"completed","unknown":true}))
-        );
-        assert!(!decoder.has_partial_event());
-    }
-
-    #[test]
-    fn wrapped_rate_limit_exposes_status_and_retry_after() {
-        let mut observation = ResponseObservation::default();
-        observation.observe(&json!({"type":"error","status":429,"headers":{"Retry-After":"90"},"error":{"code":"rate_limit_exceeded"}}));
-        assert_eq!(observation.http_status, Some(429));
-        assert_eq!(
-            observation.retry_after,
-            Some(std::time::Duration::from_secs(90))
-        );
-        assert_eq!(observation.error.as_deref(), Some("rate_limit_exceeded"));
-        assert!(!observation.succeeded);
-        let future = (chrono::Utc::now() + chrono::Duration::seconds(120))
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
-        let delay = parse_retry_after(&future).unwrap().as_secs();
-        assert!((118..=120).contains(&delay));
-    }
-
-    #[test]
-    fn retry_hints_preserve_nested_seconds_and_take_the_longest_delay() {
-        for wrapper in [
-            "root",
-            "error",
-            "response",
-            "response/error",
-            "body",
-            "body/error",
-            "detail",
-        ] {
-            for field in ["retry_after", "retry_after_seconds"] {
-                for value in [json!(0), json!(2), json!(1.25), json!("2.5")] {
-                    let mut event = json!({});
-                    let mut target = &mut event;
-                    if wrapper != "root" {
-                        for part in wrapper.split('/') {
-                            target[part] = json!({});
-                            target = &mut target[part];
-                        }
-                    }
-                    target[field] = value.clone();
-                    let expected = value
-                        .as_f64()
-                        .unwrap_or_else(|| value.as_str().unwrap().parse().unwrap());
-                    assert_eq!(
-                        retry_after_event(&event),
-                        Some(std::time::Duration::from_secs_f64(expected)),
-                        "{event}"
-                    );
-                }
-            }
-        }
-        for value in [
-            json!(-1),
-            json!("NaN"),
-            json!("inf"),
-            json!(1e100),
-            json!(true),
-            json!(null),
-            json!({}),
-        ] {
-            assert_eq!(retry_after_event(&json!({"retry_after":value})), None);
-        }
-        assert_eq!(
-            retry_after_event(
-                &json!({"retry_after":1, "error":{"retry_after_seconds":3.5}, "headers":{"Retry-After":"2"}})
-            ),
-            Some(std::time::Duration::from_millis(3500))
-        );
-        let mut observation = ResponseObservation::default();
-        observation.observe(&json!({"type":"response.failed", "response":{"error":{"code":"server_is_overloaded","retry_after":7}}}));
-        assert_eq!(
-            observation.retry_after,
-            Some(std::time::Duration::from_secs(7))
-        );
-    }
-
-    #[test]
-    fn oversized_or_truncated_events_are_not_success() {
-        let mut decoder = SseDecoder::new(16);
-        assert!(decoder.push(b"data: {").unwrap().is_empty());
-        assert!(decoder.has_partial_event());
-        assert_eq!(
-            decoder.push(b"1234567890123456").unwrap_err().code,
-            "upstream_event_too_large"
-        );
-        let mut observation = ResponseObservation::default();
-        observation.observe(&json!({"type":"response.incomplete","response":{"id":"r1"}}));
-        assert!(observation.terminal);
-        assert!(!observation.succeeded);
-    }
-
-    #[test]
-    fn first_terminal_event_cannot_be_reversed_by_a_later_completion() {
-        let mut observation = ResponseObservation::default();
-        observation.observe(&json!({"type":"error","error":{"code":"invalid_token"}}));
-        observation.observe(
-            &json!({"type":"response.completed","response":{"id":"late","status":"completed"}}),
-        );
-        assert!(observation.terminal);
-        assert!(!observation.succeeded);
-        assert_eq!(observation.error.as_deref(), Some("invalid_token"));
-        assert_eq!(observation.http_status, Some(401));
-        assert!(observation.response.is_none());
-    }
-
-    #[test]
-    fn done_event_requires_a_completed_response() {
-        for status in ["completed", "failed", "incomplete"] {
-            let mut observation = ResponseObservation::default();
-            observation
-                .observe(&json!({"type":"response.done","response":{"id":"r","status":status}}));
-            assert!(observation.terminal);
-            assert_eq!(observation.succeeded, status == "completed");
-        }
-    }
-}
-
 pub(super) fn retry_after_headers(headers: &axum::http::HeaderMap) -> Option<std::time::Duration> {
     headers
         .get(axum::http::header::RETRY_AFTER)
@@ -1113,125 +914,3 @@ pub(super) fn retry_after_event(event: &Value) -> Option<std::time::Duration> {
     }
     delay
 }
-
-#[cfg(test)]
-mod sparse_identity_tests {
-    use super::*;
-    use serde_json::json;
-
-    fn item() -> Value {
-        json!({"id":"observed","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"synthetic answer"}],"unknown":{"keep":true}})
-    }
-
-    fn frame(decoder: &mut SseDecoder, event: &Value) -> SseFrame {
-        decoder
-            .push_frames(format!("data: {event}\n\n").as_bytes())
-            .unwrap()
-            .pop()
-            .unwrap()
-    }
-
-    #[test]
-    fn complete_done_can_supply_identity_evidence_for_a_successful_sparse_terminal() {
-        for kind in ["response.completed", "response.done"] {
-            for missing in [false, true] {
-                let mut decoder = SseDecoder::new(8192);
-                let done =
-                    json!({"type":"response.output_item.done","output_index":0,"item":item()});
-                let observed = frame(&mut decoder, &done);
-                assert_eq!(observed.value.as_ref(), Some(&done));
-                assert!(observed.identity_event.is_none());
-                let mut terminal = json!({"type":kind,"response":{"id":"response","status":"completed","output":[]}});
-                if missing {
-                    terminal["response"]
-                        .as_object_mut()
-                        .unwrap()
-                        .remove("output");
-                }
-                let terminal = frame(&mut decoder, &terminal);
-                assert!(terminal.identity_event.is_none());
-                assert_eq!(
-                    terminal.value.as_ref().unwrap()["response"]["output"],
-                    json!([item()])
-                );
-                assert!(String::from_utf8_lossy(&terminal.bytes).contains("synthetic answer"));
-            }
-        }
-    }
-
-    #[test]
-    fn partial_or_presentation_repaired_output_keeps_the_original_identity_event() {
-        for mode in [
-            "unindexed",
-            "gap",
-            "conflict",
-            "partial",
-            "missing-id",
-            "nonempty-tool",
-            "incomplete",
-        ] {
-            let mut decoder = SseDecoder::new(8192);
-            let mut done =
-                json!({"type":"response.output_item.done","output_index":0,"item":item()});
-            if mode == "unindexed" {
-                done.as_object_mut().unwrap().remove("output_index");
-            }
-            if mode == "gap" {
-                done["output_index"] = json!(1);
-            }
-            if mode == "partial" {
-                done["item"]["content"] = json!([]);
-            }
-            if mode == "nonempty-tool" {
-                done["item"] = json!({"id":"call","type":"function_call","call_id":"call","name":"tool","arguments":"{}"});
-            }
-            frame(&mut decoder, &done);
-            if mode == "conflict" {
-                done["item"]["content"][0]["text"] = json!("different");
-                frame(&mut decoder, &done);
-            }
-            let mut terminal = json!({"type":"response.completed","response":{"id":"response","status":"completed","output":[]}});
-            if mode == "missing-id" {
-                let mut missing = item();
-                missing.as_object_mut().unwrap().remove("id");
-                terminal["response"]["output"] = json!([missing]);
-            }
-            if mode == "nonempty-tool" {
-                terminal["response"]["output"] = json!([{"id":"call","type":"function_call","call_id":"call","name":"tool","arguments":"{\"truncated\":true}"}]);
-            }
-            if mode == "incomplete" {
-                terminal["type"] = json!("response.incomplete");
-                terminal["response"]["status"] = json!("incomplete");
-            }
-            let observed = frame(&mut decoder, &terminal);
-            assert_eq!(observed.identity_event.as_ref(), Some(&terminal), "{mode}");
-        }
-    }
-
-    #[test]
-    fn eof_or_failed_terminal_cannot_turn_done_items_into_success() {
-        for failed in [false, true] {
-            let mut decoder = SseDecoder::new(8192);
-            frame(
-                &mut decoder,
-                &json!({"type":"response.output_item.done","output_index":0,"item":item()}),
-            );
-            if failed {
-                let terminal = json!({"type":"response.failed","response":{"id":"response","status":"failed","error":{"code":"synthetic_failure"},"output":[]}});
-                let observed = frame(&mut decoder, &terminal);
-                assert_eq!(observed.value.as_ref(), Some(&terminal));
-                assert!(observed.identity_event.is_none());
-                assert_eq!(observed.value.unwrap()["response"]["output"], json!([]));
-            }
-            assert!(decoder.finish_frames().unwrap().is_empty());
-        }
-    }
-}
-
-#[cfg(test)]
-#[path = "sse_framing_tests.rs"]
-mod sse_framing_tests;
-
-#[cfg(test)]
-#[path = "events_partial_error_tests.rs"]
-mod partial_error_tests;

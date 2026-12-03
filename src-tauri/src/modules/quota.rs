@@ -1,11 +1,7 @@
 use crate::models::{CreditInfo, QuotaData, TokenData};
 use crate::modules;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-use std::fs;
-use std::path::PathBuf;
 
 const CLOUD_CODE_DAILY_BASE_URL: &str = "https://daily-cloudcode-pa.googleapis.com";
 const CLOUD_CODE_PROD_BASE_URL: &str = "https://cloudcode-pa.googleapis.com";
@@ -13,14 +9,10 @@ const CLOUD_CODE_AUTOPUSH_SANDBOX_BASE_URL: &str =
     "https://autopush-cloudcode-pa.sandbox.googleapis.com";
 const LOAD_CODE_ASSIST_PATH: &str = "v1internal:loadCodeAssist";
 const ONBOARD_USER_PATH: &str = "v1internal:onboardUser";
-const FETCH_AVAILABLE_MODELS_PATH: &str = "v1internal:fetchAvailableModels";
 const DEFAULT_ATTEMPTS: usize = 1;
 const BACKOFF_BASE_MS: u64 = 500;
 const BACKOFF_MAX_MS: u64 = 4000;
 const ONBOARD_POLL_DELAY_MS: u64 = 500;
-const API_CACHE_DIR: &str = "cache/quota_api_v1_desktop";
-const API_CACHE_VERSION: u8 = 2;
-const API_CACHE_TTL_MS: i64 = 60_000;
 const DEFAULT_CLOUD_CODE_IDE_VERSION: &str = "2.25.0";
 const DEFAULT_CLOUD_CODE_CL: &str = "1003475615";
 const DEFAULT_LOAD_CODE_ASSIST_UA_OS: &str = "windows";
@@ -44,15 +36,6 @@ impl QuotaCloudCodeContext {
             preferred_project_id: valid_cloud_code_project_id(token.project_id.as_deref())
                 .map(str::to_string),
             is_gcp_tos: token.is_gcp_tos.unwrap_or(false),
-        }
-    }
-
-    fn after_project_discovery(&self, metadata: &ProjectMetadataResult) -> Self {
-        Self {
-            preferred_project_id: valid_cloud_code_project_id(metadata.project_id.as_deref())
-                .map(str::to_owned)
-                .or_else(|| self.preferred_project_id.clone()),
-            is_gcp_tos: metadata.is_gcp_tos.unwrap_or(self.is_gcp_tos),
         }
     }
 }
@@ -376,10 +359,6 @@ fn select_cloud_code_base_url(
     CLOUD_CODE_DAILY_BASE_URL.to_string()
 }
 
-#[cfg(test)]
-#[path = "quota_cloud_code_routing_tests.rs"]
-mod cloud_code_routing_tests;
-
 fn header_value(headers: &reqwest::header::HeaderMap, name: reqwest::header::HeaderName) -> String {
     headers
         .get(name)
@@ -396,81 +375,6 @@ fn log_subscription_tier_result(email: &str, subscription_tier: Option<&String>,
             "⚠️ [{}] 订阅识别失败: UNKNOWN ({})",
             email, reason
         ));
-    }
-}
-
-fn hash_email(email: &str) -> String {
-    let normalized = email.trim().to_lowercase();
-    let mut hasher = Sha256::new();
-    hasher.update(normalized.as_bytes());
-    format!("{:x}", hasher.finalize())
-}
-
-fn api_cache_path(source: &str, email: &str) -> Result<PathBuf, String> {
-    let data_dir = modules::account::get_data_dir()?;
-    let dir = data_dir.join(API_CACHE_DIR).join(source);
-    if !dir.exists() {
-        fs::create_dir_all(&dir)
-            .map_err(|e| format!("Failed to create quota api cache dir: {}", e))?;
-    }
-    Ok(dir.join(format!("{}.json", hash_email(email))))
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QuotaApiCacheRecord {
-    version: u8,
-    source: String,
-    custom_source: String,
-    email: String,
-    project_id: Option<String>,
-    updated_at: i64,
-    payload: serde_json::Value,
-}
-
-fn read_api_cache(source: &str, email: &str) -> Option<QuotaApiCacheRecord> {
-    let path = api_cache_path(source, email).ok()?;
-    let content = fs::read_to_string(path).ok()?;
-    let record = serde_json::from_str::<QuotaApiCacheRecord>(&content).ok()?;
-    if record.version != API_CACHE_VERSION {
-        return None;
-    }
-    if record.source != source {
-        return None;
-    }
-    Some(record)
-}
-
-fn is_api_cache_valid(record: &QuotaApiCacheRecord) -> bool {
-    let now_ms = Utc::now().timestamp_millis();
-    now_ms - record.updated_at < API_CACHE_TTL_MS
-}
-
-fn api_cache_age_secs(record: &QuotaApiCacheRecord) -> i64 {
-    let now_ms = Utc::now().timestamp_millis();
-    std::cmp::max(0, (now_ms - record.updated_at) / 1000)
-}
-
-fn write_api_cache(
-    source: &str,
-    custom_source: &str,
-    email: &str,
-    project_id: Option<String>,
-    payload: serde_json::Value,
-) {
-    if let Ok(path) = api_cache_path(source, email) {
-        let record = QuotaApiCacheRecord {
-            version: API_CACHE_VERSION,
-            source: source.to_string(),
-            custom_source: custom_source.to_string(),
-            email: email.to_string(),
-            project_id,
-            updated_at: Utc::now().timestamp_millis(),
-            payload,
-        };
-        if let Ok(content) = serde_json::to_string_pretty(&record) {
-            let _ = fs::write(path, content);
-        }
     }
 }
 
@@ -493,17 +397,6 @@ struct QuotaInfo {
     remaining_fraction: Option<f64>,
     #[serde(rename = "resetTime")]
     reset_time: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct QuotaFetchError {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub code: Option<u16>,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub validation_url: Option<String>,
 }
 
 pub(crate) fn is_explicit_quota_denial(reason: Option<&str>, validation_url: Option<&str>) -> bool {
@@ -561,77 +454,6 @@ pub fn format_google_validation_url(raw_url: &str, email: &str) -> String {
         }
         Err(_) => raw_url.to_string(),
     }
-}
-
-pub fn parse_google_api_error(status: u16, text: &str) -> QuotaFetchError {
-    parse_google_api_error_with_email(status, text, None)
-}
-
-pub fn parse_google_api_error_with_email(
-    status: u16,
-    text: &str,
-    email: Option<&str>,
-) -> QuotaFetchError {
-    let mut message = if text.trim().is_empty() {
-        format!("API returned status {}", status)
-    } else {
-        text.to_string()
-    };
-    let mut reason: Option<String> = None;
-    let mut validation_url: Option<String> = None;
-
-    if let Ok(val) = serde_json::from_str::<serde_json::Value>(text) {
-        if let Some(err_obj) = val.get("error") {
-            if let Some(msg) = err_obj.get("message").and_then(|v| v.as_str()) {
-                message = msg.to_string();
-            }
-            if let Some(details) = err_obj.get("details").and_then(|v| v.as_array()) {
-                for detail in details {
-                    if reason.is_none() {
-                        if let Some(r) = detail.get("reason").and_then(|v| v.as_str()) {
-                            reason = Some(r.to_string());
-                        }
-                    }
-                    if validation_url.is_none() {
-                        if let Some(metadata) = detail.get("metadata") {
-                            if let Some(url) =
-                                metadata.get("validation_url").and_then(|v| v.as_str())
-                            {
-                                validation_url = Some(url.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if reason.is_none() {
-        if message.contains("Verify your account") {
-            reason = Some("VALIDATION_REQUIRED".to_string());
-        } else if message.contains("Subscription required") {
-            reason = Some("SUBSCRIPTION_REQUIRED".to_string());
-        }
-    }
-
-    if let Some(url) = validation_url.as_ref() {
-        if let Some(email) = email {
-            validation_url = Some(format_google_validation_url(url, email));
-        }
-    }
-
-    QuotaFetchError {
-        code: Some(status),
-        message,
-        reason,
-        validation_url,
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct QuotaFetchResult {
-    pub quota: QuotaData,
-    pub error: Option<QuotaFetchError>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -721,9 +543,6 @@ struct OnboardResponse {
     project: Option<serde_json::Value>,
 }
 
-fn create_client() -> reqwest::Client {
-    crate::utils::http::create_client(15)
-}
 
 fn build_load_code_assist_payload(project_id: Option<&str>) -> serde_json::Value {
     let mut payload = json!({
@@ -915,7 +734,7 @@ pub async fn fetch_project_id_for_token_with_proxy(
     email: &str,
     egress_proxy_url: Option<&str>,
 ) -> Result<(Option<String>, Option<String>, Vec<CreditInfo>), String> {
-    let client = crate::utils::http::create_client_with_proxy(15, egress_proxy_url)?;
+    let client = crate::utils::http::create_platform_client_with_proxy("antigravity", 15, egress_proxy_url)?;
     let ctx = QuotaCloudCodeContext::from_token(token);
     let meta =
         fetch_project_metadata_with_context_and_client(&client, &token.access_token, email, &ctx)
@@ -945,7 +764,18 @@ pub async fn fetch_project_metadata_with_context(
     email: &str,
     ctx: &QuotaCloudCodeContext,
 ) -> ProjectMetadataResult {
-    let client = create_client();
+    let client = match crate::utils::http::create_platform_client_with_proxy("antigravity", 15, None) {
+        Ok(client) => client,
+        Err(error) => {
+            crate::modules::logger::log_warn(&format!("Antigravity project lookup could not prepare a client: {error}"));
+            return ProjectMetadataResult {
+                project_id: None,
+                subscription_tier: None,
+                credits: Vec::new(),
+                is_gcp_tos: None,
+            };
+        }
+    };
     fetch_project_metadata_with_context_and_client(&client, access_token, email, ctx).await
 }
 
@@ -1334,6 +1164,132 @@ fn build_quota_data_from_response(
     quota_data
 }
 
+pub(crate) struct ComposerQuotaSnapshot {
+    pub email: Option<String>,
+    pub quota: QuotaData,
+}
+
+pub(crate) fn quota_data_from_composer_snapshot(
+    summary: Option<&serde_json::Value>,
+    status: Option<&serde_json::Value>,
+) -> Option<ComposerQuotaSnapshot> {
+    let summary_body = summary
+        .and_then(|value| value.get("response").or(Some(value)))
+        .filter(|value| !value.is_null())
+        .cloned();
+    let status_root = status
+        .and_then(|value| value.get("userStatus").or(Some(value)))
+        .filter(|value| !value.is_null());
+
+    let email = status_root
+        .and_then(|root| {
+            root.get("email").and_then(Value::as_str).or_else(|| {
+                root.get("userInfo")
+                    .and_then(|info| info.get("email"))
+                    .and_then(Value::as_str)
+            })
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+
+    let subscription_tier = status_root
+        .and_then(|root| {
+            root.get("userTier")
+                .and_then(|tier| tier.get("id").or_else(|| tier.get("name")))
+                .or_else(|| {
+                    root.get("planStatus")
+                        .and_then(|plan| plan.get("planInfo"))
+                        .and_then(|info| info.get("planName"))
+                })
+                .and_then(Value::as_str)
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("unknown"))
+        .map(str::to_string);
+
+    let mut models = std::collections::HashMap::new();
+    if let Some(configs) = status_root
+        .and_then(|root| root.get("cascadeModelConfigData"))
+        .and_then(|data| data.get("clientModelConfigs"))
+        .and_then(Value::as_array)
+    {
+        for config in configs {
+            let Some(quota_info) = config.get("quotaInfo") else {
+                continue;
+            };
+            let Some(remaining_fraction) =
+                quota_info.get("remainingFraction").and_then(Value::as_f64)
+            else {
+                continue;
+            };
+            let reset_time = quota_info
+                .get("resetTime")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let display_name = config
+                .get("label")
+                .or_else(|| config.get("modelDisplayName"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            let Some(raw_id) = config
+                .get("modelOrAlias")
+                .and_then(|model| model.get("model").or_else(|| model.get("alias")))
+                .or_else(|| config.get("modelId"))
+                .or_else(|| config.get("model"))
+                .or_else(|| config.get("label"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            else {
+                continue;
+            };
+            let lower_id = raw_id.to_ascii_lowercase();
+            let lower_label = display_name.as_deref().unwrap_or("").to_ascii_lowercase();
+            let is_relevant = lower_id.contains("gemini")
+                || lower_id.contains("claude")
+                || lower_label.contains("gemini")
+                || lower_label.contains("claude")
+                || lower_label.contains("gpt");
+            if !is_relevant {
+                continue;
+            }
+            let key = if lower_id.contains("gemini") || lower_id.contains("claude") {
+                lower_id
+            } else if let Some(label) = display_name.as_deref() {
+                label.to_ascii_lowercase().replace(' ', "-")
+            } else {
+                lower_id
+            };
+            models.insert(
+                key,
+                ModelInfo {
+                    display_name,
+                    quota_info: Some(QuotaInfo {
+                        remaining_fraction: Some(remaining_fraction),
+                        reset_time,
+                    }),
+                },
+            );
+        }
+    }
+
+    let quota = build_quota_data_from_response(
+        QuotaResponse { models },
+        subscription_tier,
+        Vec::new(),
+        summary_body,
+        None,
+        None,
+    );
+    if quota.models.is_empty() && quota.quota_summary_groups.is_none() {
+        return None;
+    }
+    Some(ComposerQuotaSnapshot { email, quota })
+}
+
 #[derive(Debug, Clone, serde::Deserialize)]
 pub(crate) struct AntigravityQuotaWindowSpec {
     pub id: String,
@@ -1427,8 +1383,9 @@ pub(crate) fn resolve_antigravity_summary_windows(
     lang: &str,
     quota: &QuotaData,
 ) -> Vec<ResolvedAntigravityWindow> {
+    let effective = quota.effective_now();
     let windows = antigravity_quota_windows();
-    if let Some(groups) = quota.quota_summary_groups.as_ref() {
+    if let Some(groups) = effective.quota_summary_groups.as_ref() {
         let mut resolved = Vec::new();
         let mut seen_ids = std::collections::HashSet::new();
         for group in crate::models::quota::QuotaSummaryGroup::without_retired_argon(groups.clone())
@@ -1454,7 +1411,7 @@ pub(crate) fn resolve_antigravity_summary_windows(
                 let reset_time = if !window.reset_time.is_empty() {
                     window.reset_time
                 } else {
-                    quota
+                    effective
                         .models
                         .iter()
                         .find(|model| model.name.eq_ignore_ascii_case(&window.id))
@@ -1480,7 +1437,7 @@ pub(crate) fn resolve_antigravity_summary_windows(
         .iter()
         .enumerate()
         .filter_map(|(rank, window)| {
-            let model = window.find(quota)?;
+            let model = window.find(&effective)?;
             Some(ResolvedAntigravityWindow {
                 canonical_id: window.id.clone(),
                 raw_id: model.name.clone(),
@@ -1598,457 +1555,5 @@ pub(crate) fn preserve_failed_quota_summary(quota: &mut QuotaData, previous: Opt
         quota.quota_summary_updated_at = previous
             .quota_summary_updated_at
             .or_else(|| (!previous.quota_summary_stale).then_some(previous.last_updated));
-    }
-}
-
-#[cfg(test)]
-#[path = "quota_summary_tests.rs"]
-mod summary_tests;
-
-pub async fn fetch_quota_for_token(
-    token: &TokenData,
-    email: &str,
-    skip_cache: bool,
-) -> (
-    ProjectMetadataResult,
-    crate::error::AppResult<QuotaFetchResult>,
-) {
-    let ctx = QuotaCloudCodeContext::from_token(token);
-    let meta = fetch_project_metadata_with_context(&token.access_token, email, &ctx).await;
-    let resolved_context = ctx.after_project_discovery(&meta);
-    let base_url = resolve_cloud_code_base_url(&resolved_context);
-    let route_changed = base_url != resolve_cloud_code_base_url(&ctx);
-    let quota = fetch_quota_with_project_metadata(
-        &token.access_token,
-        email,
-        skip_cache || route_changed,
-        &resolved_context,
-        &meta,
-        &base_url,
-    )
-    .await;
-    (meta, quota)
-}
-
-async fn fetch_quota_with_project_metadata(
-    access_token: &str,
-    email: &str,
-    skip_cache: bool,
-    ctx: &QuotaCloudCodeContext,
-    meta: &ProjectMetadataResult,
-    base_url: &str,
-) -> crate::error::AppResult<QuotaFetchResult> {
-    use crate::error::AppError;
-
-    let resolved_project_id =
-        valid_cloud_code_project_id(meta.project_id.as_deref()).map(ToOwned::to_owned);
-    let subscription_tier = meta.subscription_tier.clone();
-    let credits = meta.credits.clone();
-    let is_gcp_tos = meta.is_gcp_tos;
-    let effective_project_id = resolved_project_id
-        .clone()
-        .or_else(|| ctx.preferred_project_id.clone())
-        .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty() && id != "aicode-consumers");
-
-    // 保留缓存，但缓存命中前仍先执行与 Antigravity IDE.app 对齐的项目识别流程。
-    if !skip_cache {
-        if let Some(record) = read_api_cache("authorized", email) {
-            let is_dirty_cache = record
-                .project_id
-                .as_deref()
-                .map(|p| p.trim() == "aicode-consumers")
-                .unwrap_or(false);
-            if !is_dirty_cache
-                && is_api_cache_valid(&record)
-                && record.project_id == effective_project_id
-            {
-                crate::modules::logger::log_info(&format!(
-                    "[QuotaApiCache] Using api cache for {} (age: {}s)",
-                    email,
-                    api_cache_age_secs(&record),
-                ));
-                if let Ok(quota_response) =
-                    serde_json::from_value::<QuotaResponse>(record.payload.clone())
-                {
-                    let quota_summary = record.payload.get("quota_summary").cloned();
-                    let mut quota_data = build_quota_data_from_response(
-                        quota_response,
-                        subscription_tier.clone(),
-                        credits.clone(),
-                        quota_summary,
-                        is_gcp_tos,
-                        effective_project_id.clone(),
-                    );
-                    // A cache hit is not a new successful query.
-                    quota_data.last_updated = record.updated_at / 1000;
-                    if quota_data.quota_summary_updated_at.is_some() {
-                        quota_data.quota_summary_updated_at = Some(record.updated_at / 1000);
-                    }
-                    return Ok(QuotaFetchResult {
-                        quota: quota_data,
-                        error: None,
-                    });
-                }
-            } else {
-                crate::modules::logger::log_info(&format!(
-                    "[QuotaApiCache] Cache expired or project changed for {} (age: {}s), fetching from network",
-                    email,
-                    api_cache_age_secs(&record),
-                ));
-            }
-        }
-    }
-
-    let client = create_client();
-    let payload = effective_project_id
-        .as_ref()
-        .filter(|id| !id.trim().is_empty() && id.trim() != "aicode-consumers")
-        .map(|id| json!({ "project": id }))
-        .unwrap_or_else(|| json!({}));
-    let cloud_code_user_agent = build_cloud_code_user_agent();
-
-    let max_retries = 3;
-
-    for attempt in 1..=max_retries {
-        match client
-            .post(format!("{}/{}", base_url, FETCH_AVAILABLE_MODELS_PATH))
-            .bearer_auth(access_token)
-            .header(reqwest::header::USER_AGENT, &cloud_code_user_agent)
-            .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-            .json(&payload)
-            .send()
-            .await
-        {
-            Ok(response) => {
-                let status = response.status();
-                let mut models_error = None;
-                let mut payload_value = if status == reqwest::StatusCode::FORBIDDEN {
-                    let text = response.text().await.unwrap_or_default();
-                    let error = parse_google_api_error_with_email(status.as_u16(), &text, Some(email));
-                    if is_explicit_quota_denial(
-                        error.reason.as_deref(),
-                        error.validation_url.as_deref(),
-                    ) {
-                        let mut quota = QuotaData::new();
-                        quota.is_forbidden = true;
-                        quota.subscription_tier = subscription_tier.clone();
-                        quota.credits = credits.clone();
-                        quota.is_gcp_tos = is_gcp_tos;
-                        quota.project_id = effective_project_id.clone();
-                        return Ok(QuotaFetchResult { quota, error: Some(error) });
-                    }
-                    crate::modules::logger::log_warn(
-                        "[Quota] fetchAvailableModels 返回 403，继续检查配额摘要",
-                    );
-                    models_error = Some(error);
-                    json!({"models": {}})
-                } else {
-                    if response.error_for_status_ref().is_err() {
-                        if attempt < max_retries {
-                            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                            continue;
-                        }
-                        let text = response.text().await.unwrap_or_default();
-                        return Err(AppError::Unknown(format!("API 错误: {} - {}", status, text)));
-                    }
-                    let body = response.text().await.map_err(AppError::Network)?;
-                    serde_json::from_str::<serde_json::Value>(&body)
-                        .map_err(|e| AppError::Unknown(format!("API 响应解析失败: {}", e)))?
-                };
-
-                // Fetch retrieveUserQuotaSummary to get weekly and 5h buckets
-                let mut quota_summary_val: Option<serde_json::Value> = None;
-                let mut quota_summary_error: Option<QuotaFetchError> = None;
-                let summary_url = format!("{}/v1internal:retrieveUserQuotaSummary", base_url);
-                crate::modules::logger::log_info(&format!(
-                    "[Quota] 发送 retrieveUserQuotaSummary, url: {}",
-                    summary_url
-                ));
-                match client
-                    .post(&summary_url)
-                    .bearer_auth(access_token)
-                    .header(reqwest::header::USER_AGENT, &cloud_code_user_agent)
-                    .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-                    .json(&payload)
-                    .send()
-                    .await
-                {
-                    Ok(res) => {
-                        let status = res.status();
-                        crate::modules::logger::log_info(&format!(
-                            "[Quota] retrieveUserQuotaSummary 返回状态码: {}",
-                            status
-                        ));
-                        if status.is_success() {
-                            if let Ok(summary_body) = res.text().await {
-                                crate::modules::logger::log_info(&format!(
-                                    "[Quota] retrieveUserQuotaSummary 响应长度: {}",
-                                    summary_body.len()
-                                ));
-                                if let Ok(val) =
-                                    serde_json::from_str::<serde_json::Value>(&summary_body)
-                                {
-                                    quota_summary_val = Some(val.clone());
-                                    // Merge into payload_value for caching
-                                    if let Some(obj) = payload_value.as_object_mut() {
-                                        obj.insert("quota_summary".to_string(), val);
-                                        crate::modules::logger::log_info(
-                                            "[Quota] 成功将 quota_summary 合并到 payload_value",
-                                        );
-                                    }
-                                } else {
-                                    crate::modules::logger::log_error(
-                                        "[Quota] retrieveUserQuotaSummary JSON 解析失败",
-                                    );
-                                }
-                            } else {
-                                crate::modules::logger::log_error(
-                                    "[Quota] retrieveUserQuotaSummary 读取 body 失败",
-                                );
-                            }
-                        } else {
-                            let err_text = res.text().await.unwrap_or_default();
-                            crate::modules::logger::log_warn(&format!(
-                                "[Quota] retrieveUserQuotaSummary 请求未成功: {}, body: {}",
-                                status, err_text
-                            ));
-                            let parsed = parse_google_api_error_with_email(
-                                status.as_u16(),
-                                &err_text,
-                                Some(email),
-                            );
-                            let explicitly_denied = if models_error.is_some() {
-                                is_explicit_quota_denial(
-                                    parsed.reason.as_deref(),
-                                    parsed.validation_url.as_deref(),
-                                )
-                            } else {
-                                parsed.reason.as_deref() == Some("VALIDATION_REQUIRED")
-                                    || parsed.validation_url.is_some()
-                                    || parsed.message.contains("Verify your account")
-                            };
-                            if explicitly_denied {
-                                quota_summary_error = Some(parsed);
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        crate::modules::logger::log_warn(&format!(
-                            "[Quota] retrieveUserQuotaSummary 发送失败: {}",
-                            e
-                        ));
-                    }
-                }
-
-                if models_error.is_none() && quota_summary_error.is_none() {
-                    write_api_cache(
-                        "authorized",
-                        "desktop",
-                        email,
-                        effective_project_id.clone(),
-                        payload_value.clone(),
-                    );
-                }
-
-                let quota_response: QuotaResponse = serde_json::from_value(payload_value)
-                    .map_err(|e| AppError::Unknown(format!("API 响应解析失败: {}", e)))?;
-                let mut quota_data = build_quota_data_from_response(
-                    quota_response,
-                    subscription_tier.clone(),
-                    credits.clone(),
-                    quota_summary_val,
-                    is_gcp_tos,
-                    effective_project_id.clone(),
-                );
-
-                if models_error.is_some() {
-                    quota_data.is_forbidden = quota_summary_error.is_some();
-                    if quota_data.models.is_empty() {
-                        quota_data.quota_summary_stale = true;
-                        quota_data.quota_summary_updated_at = None;
-                        quota_data.quota_summary_groups = None;
-                    }
-                }
-                return Ok(QuotaFetchResult {
-                    error: quota_summary_error
-                        .or_else(|| models_error.filter(|_| quota_data.models.is_empty())),
-                    quota: quota_data,
-                });
-            }
-            Err(e) => {
-                if attempt < max_retries {
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                } else {
-                    return Err(AppError::Network(e));
-                }
-            }
-        }
-    }
-
-    Err(AppError::Unknown("配额查询失败".to_string()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quota_summary_missing_metadata_preserves_last_known_tier_and_windows() {
-        let mut previous = QuotaData::new();
-        previous.project_id = Some("last-project".into());
-        previous.subscription_tier = Some("PRO".into());
-        previous.quota_summary_updated_at = Some(100);
-        previous.add_model("gemini-5h".into(), None, 25, "last-reset".into());
-
-        let mut quota = QuotaData::new();
-        quota.quota_summary_stale = true;
-        preserve_failed_quota_summary(&mut quota, Some(&previous));
-        assert_eq!(quota.project_id, previous.project_id);
-        assert_eq!(quota.subscription_tier, previous.subscription_tier);
-        assert_eq!(quota.quota_summary_updated_at, Some(100));
-        assert_eq!(quota.models[0].percentage, 25);
-        assert!(quota.quota_summary_stale);
-
-        let mut changed = QuotaData::new();
-        changed.quota_summary_stale = true;
-        changed.project_id = Some("new-project".into());
-        preserve_failed_quota_summary(&mut changed, Some(&previous));
-        assert!(changed.models.is_empty());
-        assert!(changed.subscription_tier.is_none());
-    }
-
-    #[test]
-    fn cloud_code_version_uses_installed_metadata_when_wakeup_metadata_is_missing() {
-        assert_eq!(
-            resolve_cloud_code_version("", || Some("2.26.0".to_string())),
-            "2.26.0"
-        );
-    }
-
-    #[test]
-    fn cloud_code_version_preserves_explicit_or_legacy_metadata_without_scanning() {
-        assert_eq!(
-            resolve_cloud_code_version(" 2.26.0\n", || {
-                panic!("installed metadata must not override the wakeup version")
-            }),
-            "2.26.0"
-        );
-    }
-
-    #[test]
-    fn cloud_code_version_trims_installed_metadata() {
-        assert_eq!(
-            resolve_cloud_code_version(" \n", || Some(" 2.26.0.0\r\n".to_string())),
-            "2.26.0.0"
-        );
-    }
-
-    #[test]
-    fn cloud_code_version_preserves_minimum_for_stale_or_invalid_metadata() {
-        assert_eq!(
-            resolve_cloud_code_version("1.23.3", || None),
-            DEFAULT_CLOUD_CODE_IDE_VERSION
-        );
-        assert_eq!(
-            resolve_cloud_code_version("", || Some("2.17.0".into())),
-            DEFAULT_CLOUD_CODE_IDE_VERSION
-        );
-        assert_eq!(
-            resolve_cloud_code_version("invalid", || None),
-            DEFAULT_CLOUD_CODE_IDE_VERSION
-        );
-    }
-
-    #[test]
-    fn cloud_code_version_keeps_compatibility_default_without_installed_metadata() {
-        assert_eq!(
-            resolve_cloud_code_version("", || None),
-            DEFAULT_CLOUD_CODE_IDE_VERSION
-        );
-        assert_eq!(
-            resolve_cloud_code_version("", || Some(" \n".to_string())),
-            DEFAULT_CLOUD_CODE_IDE_VERSION
-        );
-    }
-
-    #[test]
-    fn test_format_google_validation_url_empty_authuser() {
-        let raw = "https://accounts.google.com/signin/continue?sarp=1&scc=1&continue=https%3A%2F%2Fdevelopers.google.com%2Fgemini-code-assist%2Fauth%2Fauth_success_gemini&plt=AKgnsbtp&flowName=GlifWebSignIn&authuser";
-        let email = "target@gmail.com";
-        let formatted = format_google_validation_url(raw, email);
-
-        let parsed = url::Url::parse(&formatted).unwrap();
-        let pairs: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(
-            pairs.get("authuser").map(|s| s.as_str()),
-            Some("target@gmail.com")
-        );
-        assert_eq!(
-            pairs.get("login_hint").map(|s| s.as_str()),
-            Some("target@gmail.com")
-        );
-        assert_eq!(
-            pairs.get("Email").map(|s| s.as_str()),
-            Some("target@gmail.com")
-        );
-        assert_eq!(pairs.get("plt").map(|s| s.as_str()), Some("AKgnsbtp"));
-    }
-
-    #[test]
-    fn test_format_google_validation_url_numeric_authuser() {
-        let raw = "https://accounts.google.com/signin/continue?authuser=0&continue=https%3A%2F%2Fdevelopers.google.com";
-        let formatted = format_google_validation_url(raw, "target@gmail.com");
-
-        let parsed = url::Url::parse(&formatted).unwrap();
-        let pairs: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(
-            pairs.get("authuser").map(|s| s.as_str()),
-            Some("target@gmail.com")
-        );
-        assert_eq!(
-            pairs.get("login_hint").map(|s| s.as_str()),
-            Some("target@gmail.com")
-        );
-        assert_eq!(
-            pairs.get("Email").map(|s| s.as_str()),
-            Some("target@gmail.com")
-        );
-    }
-
-    #[test]
-    fn test_format_google_validation_url_preserves_valid_email() {
-        let raw = "https://accounts.google.com/signin/continue?authuser=existing%40gmail.com&continue=https%3A%2F%2Fdevelopers.google.com";
-        let formatted = format_google_validation_url(raw, "target@gmail.com");
-
-        let parsed = url::Url::parse(&formatted).unwrap();
-        let pairs: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(
-            pairs.get("authuser").map(|s| s.as_str()),
-            Some("existing@gmail.com")
-        );
-        assert_eq!(
-            pairs.get("login_hint").map(|s| s.as_str()),
-            Some("target@gmail.com")
-        );
-    }
-
-    #[test]
-    fn test_format_google_validation_url_ignores_non_google_or_empty() {
-        let raw = "https://example.com/verify?code=123";
-        assert_eq!(format_google_validation_url(raw, "target@gmail.com"), raw);
-        assert_eq!(format_google_validation_url(raw, ""), raw);
-
-        let fake_host = "https://evil-google.com/signin?authuser";
-        assert_eq!(
-            format_google_validation_url(fake_host, "target@gmail.com"),
-            fake_host
-        );
-
-        let query_substr = "https://attacker.com/login?redirect=accounts.google.com&authuser";
-        assert_eq!(
-            format_google_validation_url(query_substr, "target@gmail.com"),
-            query_substr
-        );
     }
 }

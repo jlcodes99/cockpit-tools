@@ -215,7 +215,24 @@
     "providerEmpty": "一致するプロバイダーがありません",
     "providerClear": "選択を解除"
   },
+  "proxyManagement": {
+    "subtitle": "共有プロキシ、既定の経路、アカウントの割り当てを管理します。",
+    "defaultProxy": "既定のプロキシ",
+    "platformRules": "プラットフォームのルール",
+    "scope": "適用範囲",
+    "all": "アプリ全体",
+    "selected": "選択したプラットフォーム",
+    "scopeHint": "選択したプラットフォームの対応リクエストと Cockpit で起動したクライアントに適用します。",
+    "defaultHint": "対応リクエストと管理対象クライアントの既定の経路です。アカウントの割り当てが優先されます。",
+    "inheritsDefault": "既定のプロキシを使用",
+    "platformProxy": "プラットフォームのプロキシ",
+    "platformProxyHint": "Cockpit からのプラットフォームへのリクエストと、Cockpit で起動したクライアントに適用されます。アカウントのプロキシが優先されます。",
+    "inheritsPlatform": "プラットフォームのプロキシを使用",
+    "inheritsPlatformHint": "プラットフォームのプロキシが有効な場合はそれを使用し、それ以外は既定のプロキシ設定に従います。"
+  },
   "common": {
+    "moreActions": "その他の操作",
+    "activeFilters": "絞り込み · {{count}}",
     "commonSettings": "よく使う設定",
     "automation": {
       "invalidPlatform": "不明なアカウントプラットフォームです。cockpit-cli account platforms で対応する ID を確認してください。",
@@ -514,6 +531,14 @@
       "workspaceDesc": "アカウント切替時に、この端末の {{platform}} アカウント間で workspace の会話インデックスと復元状態をコピーして統合します。暗号化された Builder/Agent 会話データベースは変更せず、内容もアップロードしません。"
     },
     "shared": {
+      "accountSync": {
+        "title": "{{destination}} に同期",
+        "dialogTitle": "アカウントの同期",
+        "source": "同期元",
+        "destination": "同期先",
+        "confirmMessage": "同期元のすべてのアカウントを同期します。同期先にある同じアカウントは更新されます。",
+        "confirm": "同期する"
+      },
       "quotaCategories": {
         "other": "その他",
         "extra": "追加パック",
@@ -645,6 +670,8 @@
         "title": "一致するアカウントなし"
       },
       "oauth": {
+        "reauthorizationRequired": "再認証が必要です",
+        "reauthorizationAccountMismatch": "元のアカウントで再認証してください。",
         "failed": "認可失敗",
         "deviceAuth": "デバイス認証",
         "deviceCode": "デバイスコード",
@@ -842,7 +869,79 @@
       "removed": "削除済みローカルアカウント"
     }
   },
+  "geminiDesktop": {
+    "title": "Gemini デスクトップ版",
+    "accountsLoadFailed": "Gemini アカウントを読み込めませんでした",
+    "detected": "Gemini を検出しました",
+    "launchUnavailable": "このデバイスでは Gemini デスクトップ版を起動できません",
+    "launchFailed": "Gemini を開けませんでした。",
+    "nativeAccountManagementUnavailable": "このデバイスではアプリ内のアカウント切り替えを利用できません。",
+    "openAccountPicker": "Gemini でアカウントを選択",
+    "accountPickerHelp": "Gemini のアカウント選択画面でログインや切り替えができます。",
+    "launchOnSwitch": "アカウント切替後に Gemini を開く",
+    "manageAccounts": "Gemini アカウントを管理",
+    "noCurrentAccount": "使用中の Gemini アカウントはありません",
+    "switchAndLaunch": "切り替えて Gemini を開く",
+    "switchSucceeded": "Gemini アカウントを切り替えました",
+    "switchFailed": "Gemini アカウントを切り替えられませんでした",
+    "switchLaunchFailed": "アカウントは切り替わりましたが、Gemini を開けませんでした",
+    "sessionRejected": "アカウントを保存しました。Gemini のログインセッションを確立できませんでした。",
+    "sessionUnconfirmed": "Gemini を開きました。ログインはまだ確認できていません。",
+    "refreshSucceeded": "{{count}} アカウントの使用量を更新しました",
+    "refreshFailed": "Gemini の使用量を更新できませんでした",
+    "deleteFailed": "Gemini アカウントを削除できませんでした",
+    "noteSaveFailed": "メモを保存できませんでした",
+    "tagsSaveFailed": "タグを保存できませんでした",
+    "auxEmailLabel": "予備のメールアドレス",
+    "noteReadFailed": "メモを読み込めませんでした。",
+    "fiveHour": "現在の使用量（5 時間）",
+    "weekly": "週間上限",
+    "usedPercent": "{{percent}}% 使用済み",
+    "resetTime": "リセット日時：{{time}}",
+    "remainingUnits": "残り {{remaining}} / {{cap}}",
+    "aiCredits": "AI クレジット",
+    "remainingCredits": "残り {{credits}} クレジット",
+    "creditsExpire": "有効期限：{{time}}",
+    "overageEnabled": "上限超過時に AI クレジットを使用：{{status}}",
+    "staleUsage": "最後に取得した使用量を表示中",
+    "usageUnavailable": "使用量を取得できません",
+    "usagePage": "公式の使用量ページ",
+    "usageOpenFailed": "使用量ページを開けませんでした",
+    "authorizationPending": "認可待ち",
+    "authorizationRequired": "再認可が必要",
+    "authorize": "認可する",
+    "authSource": "認可元",
+    "authSources": {
+      "oauth": "Gemini の OAuth 認可",
+      "local_client": "この Mac の Gemini",
+      "refresh_token": "更新トークン",
+      "antigravity_import": "Antigravity からインポート済み"
+    },
+    "localAlias": "ローカルアカウントの別名",
+    "oauthStartFailed": "Gemini の認可を開始できませんでした",
+    "oauthCompleteFailed": "Gemini の認可が完了しませんでした。もう一度開始してください。",
+    "oauthOpenFailed": "認可リンクを開けませんでした",
+    "oauthWaiting": "ブラウザーからのコールバックを待機中",
+    "oauthCallbackFailed": "コールバックを送信できませんでした。URL またはコードを確認してください。",
+    "sessionCloud": "メインのチャットは、現在の Google アカウントで Gemini のクラウドを通じて同期されます。アカウントを切り替えても、各アカウントの userAlias に対応するローカルディレクトリは保持されます。",
+    "sessionCodeMode": "内蔵の Code Mode（agy）と単体版 Antigravity は ~/.gemini/antigravity* 以下のセッションと MCP のディレクトリを共有します。アカウントを切り替えても、これらのディレクトリは保持されます。",
+    "sessionSingleInstance": "Gemini は現在、既定のインスタンスに対応しています。構成、環境設定、キーチェーンへのアクセスはネイティブクライアントで共有されます。",
+    "flowNoticeTitle": "Gemini アカウント管理ガイド（クリックで展開/折りたたみ）",
+    "flowNoticeDesc": "この端末での Gemini アカウント認証と指定アカウントへの切替（macOS は公式使用量取得にも対応）をサポートし、切替時に公式クライアントの保存データを置換して起動できます。",
+    "flowNoticePermission": "ローカル読み書きと暗号化：macOS は公式 account_config とキーチェーン暗号化資格情報を読み書きします。Windows は %APPDATA%\\Gemini のセッションプロファイルを保存・原子的に置換し、ログイン完了時に DPAPI で認証 Cookie を復号してアカウントを識別します（他アプリは変更しません）。",
+    "flowNoticeNetwork": "通信範囲：OAuth 認証、アカウント識別、公式使用量取得は Google / Gemini 公式エンドポイントのみに直接接続し、ローカル鍵・Cookie・履歴を第三者へ送信しません。",
+    "sessionLoginRequired": "独立セッションスロットに切り替えて Gemini を起動しました。初回のみウィンドウ内でログインすると、以降は自動切替されます。",
+    "windowsLoginDesc": "下のボタンで Gemini デスクトップのログイン画面を開きます。Google ログイン完了後、ローカルセッションが自動保存され、以降はワンクリックで切り替えられます。",
+    "windowsLoginStart": "Gemini でログイン認証",
+    "windowsLoginWaiting": "Gemini ウィンドウでのログイン完了を待機中...",
+    "windowsLoginHint": "ホーム画面の読み込み完了後に自動保存されます。ウィンドウを閉じないでください。",
+    "windowsLoginWindowClosed": "ログイン完了前に Gemini ウィンドウが閉じられました。もう一度お試しください。",
+    "windowsSessionAuthRequired": "この端末のログインセッションが未保存です。「認証」から Gemini で一度ログインしてください。",
+    "oauthAccountMismatch": "ログインしたアカウントが再認証対象のアカウントと一致しません。",
+    "oauthIdentityExists": "この Google アカウントは既に登録されています。"
+  },
   "nav": {
+    "gemini": "Gemini",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "アカウント管理",
@@ -899,7 +998,7 @@
   "platformLayout": {
     "customIconStorageFailed": "カスタムアイコンを保存できませんでした。ローカルストレージがいっぱいの可能性があります。未使用のアイコンを削除して再試行してください。",
     "title": "プラットフォームレイアウト",
-    "sidebarSelected": "サイドバーで選択済み {{count}}/{{max}}",
+    "sidebarSelected": "サイドバー · {{count}}/{{max}}",
     "reset": "デフォルトにリセット",
     "tip": "ドラッグして並び替え。サイドバーには最大3つまで表示できます。1つだけ選択した場合は1つだけ表示されます。",
     "sidebarToggle": "サイドバーに表示",
@@ -914,7 +1013,8 @@
     "sortPlaced": "{{position}} 番目に移動しました。",
     "sortCancelled": "並べ替えを取り消しました。",
     "tipWithGroups": "ドラッグして並べ替えます。サイドバーに表示できる入口は最大 {{max}} 件です。グループ配下の項目にはサイドバー/ダッシュボードの切り替えはなく、メニューバー表示と既定プラットフォームの切り替えにのみ使われます。",
-    "tipWithSidebarShortcuts": "ドラッグして並べ替えます。サイドバーには最大 {{max}} 件の項目を表示でき、グループ内のプラットフォームも個別に表示できます。",
+    "tipWithSidebarShortcuts": "項目をドラッグして並べ替えたり、サイドバーに固定したり解除したりできます。サイドバーがいっぱいの場合は、最後の項目と入れ替わります。",
+    "classicSidebarDrop": "ここにドロップして固定",
     "addGroup": "グループを追加",
     "editGroup": "グループを編集",
     "deleteGroup": "グループを削除",
@@ -2539,6 +2639,9 @@
     "refreshFailed": "更新に失敗しました"
   },
   "wakeup": {
+    "failureAlert": {
+      "title": "ウェイクアップタスクに失敗しました"
+    },
     "title": "ウェイクアップタスク",
     "subtitle": "複数の自動ウェイクアップタスクを管理し、個別にオン/オフできます。",
     "verification": {
@@ -2853,9 +2956,12 @@
       "selectWorkingDir": "Codex CLI の作業フォルダーを選択"
     },
     "resetAutomation": {
+      "legacyPending": "旧バージョンでの利用結果が未確定のため、カードを特定できません。まず公式のリセット履歴を確認してください。",
+      "confirmationTimeout": "リセットカードの読み込みがタイムアウトしました。再試行してください。",
       "nothingToReset": "現在リセットが必要な利用枠はありません。",
       "unknownOutcome": "リセット結果を確認できませんでした。もう一度お試しください。",
       "noCredits": "カードなし",
+      "selectionUnavailable": "有効期限が最も近いリセットカードを安全に選択できませんでした。カードの詳細を更新して、もう一度お試しください。他のカードが自動的に使用されることはありません。",
       "minutes": "分",
       "hours": "時間",
       "days": "日",
@@ -2971,6 +3077,7 @@
       "maintenanceDeferred": "一部の会話メンテナンスが未完了です。履歴は保持されています。後で会話管理から再試行できます。"
     },
     "launchErrors": {
+      "guardianBudgetRepairFailed": "Codex は Guardian の予算修正を確認できませんでした。このインスタンスの Guardian 設定（{{path}}）を確認して、再試行してください。",
       "sessionRestoreFailed": "セッションの修復に失敗し、バックアップの復元が完了していません。起動を停止しました。再試行する前にログとバックアップを確認してください。",
       "bindingFailed": "アカウントの関連付けを確認できません。起動を中止しました。切り替えを再試行してください。",
       "processScanFailed": "既存のバックグラウンドプロセスを確認できません。起動を中止しました。再試行してください。",
@@ -3805,6 +3912,13 @@
       "resetCredits": "リセット {{count}}",
       "resetCreditsTitle": "5時間枠の残りリセット回数: {{count}}",
       "resetCreditConfirm": "確認?",
+      "resetCreditChooseCard": "リセットカードを選択",
+      "resetCreditSelectedCard": "今回使用",
+      "resetCreditConfirmUse": "使用を確定",
+      "resetCreditNoExpiry": "有効期限なし",
+      "resetCreditRetryCard": "前回の利用結果が未確定です。同じカードで再試行できます。",
+      "resetCreditReselect": "選択したカードが使用できないか、状態が変わりました。カードを選び直して確認してください。",
+      "resetCreditReceiptMismatch": "サーバーは別のカードを使用したと報告しました。利用履歴を確認してください。",
       "resetCreditDialogTitle": "使用量をリセットしますか？",
       "resetCreditDialogDesc": "レート制限をリセットすると、中断せずに作業を続けられます。利用可能なリセット: {{count}} 回。",
       "resetCreditDialogAction": "使用量をリセット",
@@ -6274,6 +6388,8 @@
         "nodes": "ノード",
         "noResults": "該当する接続先がありません",
         "groupPolicyChoice": "グループ設定",
+        "advancedPolicies": "詳細ポリシー（{{count}}）",
+        "advancedPoliciesHint": "サブスクリプションのポリシーグループ設定を保持します。通常は変更不要です。展開しても選択中の出口は変わりません。",
         "blockingMemberHint": "このメンバーはリクエストを遮断し、直接接続に切り替えません。",
         "chooseMember": "グループの接続先を選択",
         "chooseAccount": "アカウントを選択",
@@ -6516,6 +6632,9 @@
         "routeUnknown": "クライアントのプロキシ経路を特定できませんでした。Codex は起動していません。プロキシと .env を確認してください。",
         "changed": "確認中に国の設定が変更されました。現在の設定で再試行してください。",
         "storage": "国の確認設定を読み取りまたは保存できませんでした。",
+        "policyDamaged": "出口の国の確認設定を読み込めません。設定をバックアップしてリセットできます。",
+        "reset": "バックアップしてリセット",
+        "resetHint": "元のファイルは保持されます。すべてのアカウントで確認がオフになりますが、アカウントごとに再度有効にできます。",
         "invalid": "有効な国または地域を選択してください。",
         "search": "国名または国コードを検索",
         "actual": "検出された国・地域",
@@ -7310,8 +7429,13 @@
       "batchFailureEntry": "{{email}}: {{error}}​",
       "batchFailureMore": "さらに {{count}} 件失敗"
     },
-    "oauth": {
-      "desc": "下のボタンをクリックし、ブラウザで Devin の認可を完了してください。"
+    "devinAuth": {
+      "desc": "Devin の認証ページを開き、ログイン後に表示されたコードを貼り付けてください。",
+      "codeLabel": "認証コード",
+      "openFailed": "Devin の認証ページを開けませんでした。もう一度お試しください。",
+      "codeRejected": "Devin がコードを拒否しました。新しいコードを取得してお試しください。",
+      "requestFailed": "Devin サービスに接続できませんでした。もう一度お試しください。",
+      "invalidResponse": "Devin からの応答が不完全でした。もう一度お試しください。"
     },
     "token": {
       "desc": "Devin のアクセストークン、またはエクスポートした JSON データを貼り付けてください。",
@@ -7355,6 +7479,13 @@
     }
   },
   "kiro": {
+    "externalIdp": {
+      "label": "外部 IdP",
+      "description": "公式 Kiro アプリで外部 ID を選び、勤務先のメールアドレスまたは組織の URL でログインしてから、ローカルのセッションをインポートしてください。",
+      "open": "Kiro を開く",
+      "import": "外部 ID をインポート",
+      "notFound": "外部 ID のセッションがありません。先に公式 Kiro アプリでログインしてください。"
+    },
     "account": {
       "signedInWithUnknown": "ログインプロバイダー不明",
       "signedInWithProvider": "{{provider}} でログイン",
@@ -7430,6 +7561,7 @@
     "injectToVSCode": "キロに切り替えます"
   },
   "cursor": {
+    "deviceBoundLogin": "このログインにはデバイスキーが必要です。公式 Cursor アプリでログインし、そのセッションを使用してください。",
     "subscription": "サブスクリプション",
     "injectToCursor": "Cursor に切り替え",
     "quota": {
@@ -8043,6 +8175,7 @@
       "statusNormal": "状態：正常",
       "statusSynced": "状態：同期済み",
       "statusSyncedPending": "状態：同期済み、残量未確定",
+      "creditsLeft": "残りクレジット: {{value}}",
       "fastAvailable": "高速枠 {{times}}",
       "fastTimes": "{{count}} 回",
       "fastUnlimited": "無制限",
@@ -9208,6 +9341,15 @@
     }
   },
   "claude": {
+    "officialCliLogin": {
+      "tab": "Claude Code ログイン",
+      "description": "公式の Claude Code CLI がブラウザーを開いてログインします。その後、ここでログイン状態を確認できます。",
+      "open": "Claude Code ログインを開く",
+      "check": "ログイン状態を確認",
+      "signedIn": "公式 CLI にログイン済みです。",
+      "signedOut": "公式 CLI にログインしていません。",
+      "statusUnavailable": "Claude Code のログイン状態を取得できませんでした。"
+    },
     "import": {
       "localSuccess": "ローカル Claude ログインを {{count}} 件取り込みました",
       "localClient": "現在の Claude を取り込む",
@@ -10206,15 +10348,97 @@
       "searchAccountsPlaceholder": "{{platform}} アカウントを検索...",
       "goAddSourceAccount": "{{platform}} で追加",
       "emptyPoolDesc": "先に {{platform}} ページでアカウントを追加すると、T3 Code へ切り替えられます。"
+    },
+    "usageStats": {
+      "tab": "トークン使用量",
+      "title": "使用量",
+      "instance": "T3 インスタンス",
+      "provider": "プロバイダー",
+      "allProviders": "すべてのプロバイダー",
+      "sourceScope": "データ範囲",
+      "scopeAll": "すべてのソース",
+      "scopeT3Only": "T3 ディレクトリのみ",
+      "rangeLabel": "期間",
+      "metricLabel": "指標",
+      "range": {
+        "24h": "24 時間",
+        "7d": "7 日間",
+        "30d": "30 日間",
+        "90d": "90 日間"
+      },
+      "metric": {
+        "cost": "費用",
+        "tokens": "トークン"
+      },
+      "offlineCachedNotice": "T3 Code はオフラインです。前回同期スナップショット（{{time}}）を表示しています。",
+      "startT3": "T3 Code を起動",
+      "malformedNotice": "不正または不整合な使用量レコード {{count}} 件をスキップしました。集計が不完全な可能性があります。",
+      "accessRequestNotice": "T3 Code で使用量読み取りが未許可のプラットフォーム: {{providers}}。T3 Code で Cmd+U または設定から許可してください。",
+      "openT3ForAuth": "T3 Code を開く",
+      "loadingTitle": "T3 Code から使用量統計を読み込み中…",
+      "emptyTitle": "表示可能な使用量データがありません",
+      "emptyDesc": "T3 Code で対象プロバイダーの使用量アクセスを有効にし、更新してください。",
+      "notRunningTitle": "T3 Code は起動していません",
+      "notRunningDesc": "T3 Code を起動すると各プラットフォームのトークンと参考費用を同期し、オフライン閲覧用に自動キャッシュします。",
+      "heroSub": "{{sessions}} セッション · API 推定",
+      "sessionsCount": "{{count}} セッション",
+      "shareLine": "{{share}} · {{secondary}}",
+      "chart": {
+        "hourlyCost": "時間ごとの費用",
+        "hourlyTokens": "時間ごとのトークン",
+        "dailyCost": "日ごとの費用",
+        "dailyTokens": "日ごとのトークン",
+        "empty": "選択した期間に記録がありません"
+      },
+      "totals": {
+        "title": "合計",
+        "processedTokens": "処理トークン",
+        "cachedInput": "キャッシュ入力",
+        "uncachedInput": "非キャッシュ入力",
+        "output": "出力",
+        "cacheSavings": "キャッシュ節約"
+      },
+      "share": {
+        "costByType": "種別ごとの費用",
+        "tokensByType": "種別ごとのトークン",
+        "costBySpeed": "速度ごとの費用",
+        "input": "入力",
+        "cacheRead": "キャッシュ読取",
+        "cacheWrite": "キャッシュ書込",
+        "output": "出力",
+        "reasoning": "推論",
+        "other": "その他"
+      },
+      "speed": {
+        "standard": "標準",
+        "fast": "高速",
+        "ultrafast": "超高速",
+        "premium": "割増 {{amount}}"
+      },
+      "details": {
+        "title": "内訳",
+        "byModel": "モデル",
+        "byDay": "日別",
+        "share": "割合"
+      }
     }
   },
   "antigravity": {
+    "quota": {
+      "cliRequired": "使用枠の更新には Antigravity CLI のインストールまたは更新が必要です。"
+    },
     "proxy": {
       "followHint": "設定のグローバルプロキシを使用します。無効な場合は既定のネットワークを使用します。",
       "independentHint": "このアカウントのみに適用され、グローバルプロキシより優先されます。",
+      "quotaHint": "保存すると、次回のクォータ更新からこのプロキシが使われます。",
       "invalidUrl": "サポートされていないプロキシURLです。http・https・socks5・socks5h のみ対応しています。",
       "restartHint": "初回の紐付け、解除、アカウント切り替え後は Antigravity を再起動してください。プロキシ障害時に直接接続へ切り替わることはありません。",
       "hostHint": "Cockpit を起動したままにしてください。Cockpit の再起動後は、Cockpit からクライアントを再起動してプロキシ入口を復元してください。"
     }
+  },
+  "usageEditorial": {
+    "tokensByType": "種別ごとのトークン",
+    "uncachedInput": "非キャッシュ入力",
+    "other": "その他"
   }
 }

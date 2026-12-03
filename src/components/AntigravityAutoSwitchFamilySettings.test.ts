@@ -29,6 +29,8 @@ test('the active quick-settings dialog saves family changes through patch_genera
   const t = (key: string, fallback?: unknown) => typeof fallback === 'string' ? fallback : key;
   Object.assign(imports, {
     './AntigravityAutoSwitchFamilySettings': { AntigravityAutoSwitchFamilySettings: Family },
+    './gemini/GeminiDesktopSettingsPanel': { GeminiDesktopSettingsPanel: Empty },
+    './PlatformProxySettings': { getPlatformProxyId: () => null, PlatformProxySettings: Empty },
     './antigravity/AntigravityDesktopSettings': { AntigravityDesktopSettingsFields: Empty, readAntigravityDesktopSettings: () => ({}) },
     'react-i18next': { useTranslation: () => ({ t }) },
     'react-dom': { createPortal: (node: unknown) => node },
@@ -53,7 +55,10 @@ test('the active quick-settings dialog saves family changes through patch_genera
   const h = loadHookModule(new URL('./QuickSettingsPopover.tsx', import.meta.url), imports, { window: events, document: { body: {} }, CustomEvent, console });
   const find = (node: any, type: unknown): any => Array.isArray(node) ? node.map((child) => find(child, type)).find(Boolean)
     : node?.type === type ? node : node?.props?.children && find(node.props.children, type);
-  const render = () => h.exports.QuickSettingsPopover({ type: 'antigravity' });
+  const render = () => {
+    const element = h.exports.QuickSettingsPopover({ type: 'antigravity' });
+    return element.type(element.props);
+  };
   find(h.render(render), 'button').props.onClick();
   h.flush();
   await settlePromises();

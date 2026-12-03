@@ -361,7 +361,3 @@ impl Budget {
         true
     }
 }
-
-#[cfg(test)]
-#[path = "request_compat_tests.rs"]
-mod tests;

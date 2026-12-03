@@ -4,6 +4,8 @@
 @import './components/QuickSettingsPopover.css';
 @import './styles/settings-shared.css';
 @import './styles/pages.css';
+@import './components/ResponsiveDisclosure.css';
+@import './components/AccountOverviewToolbar.css';
 
 .quota-alert-modal-content {
   display: flex;

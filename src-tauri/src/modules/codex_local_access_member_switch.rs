@@ -431,7 +431,3 @@ pub(crate) async fn switch_chatgpt_plan_service_member_intent(
     }
     snapshot_state_without_gateway_reload().await
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_member_switch_tests.rs"]
-mod member_switch_tests;

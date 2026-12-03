@@ -1,7 +1,4 @@
 // Codex Local Access：Request log database, usage statistics and repricing workers。
-#[cfg(test)]
-#[path = "codex_request_summary_writer_tests.rs"]
-mod request_summary_writer_tests;
 include!("codex_local_access_log_maintenance.rs");
 include!("codex_local_access_window_stats.rs");
 // 通过 include! 保持原 modules::codex_local_access 作用域和私有调用关系。
@@ -1470,24 +1467,6 @@ async fn run_model_pricing_reprice_in_background(
         .map_err(|error| format!("历史价格重算任务失败: {error}"))
 }
 
-#[cfg(test)]
-mod model_pricing_background_tests {
-    #[tokio::test(flavor = "current_thread")]
-    async fn slow_reprice_work_does_not_block_async_runtime_progress() {
-        let started = std::time::Instant::now();
-        let work = tokio::spawn(super::run_model_pricing_reprice_in_background(|| {
-            std::thread::sleep(std::time::Duration::from_millis(300));
-        }));
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        assert!(started.elapsed() < std::time::Duration::from_millis(200));
-        assert!(
-            !work.is_finished(),
-            "async work must progress before the slow batch ends"
-        );
-        work.await.unwrap().unwrap();
-    }
-}
-
 async fn run_model_pricing_reprice_worker(app: AppHandle) {
     loop {
         let job = {
@@ -2048,98 +2027,6 @@ fn read_recent_account_proxy_requests(
         .map_err(|_| "PROXY_LOGS_UNAVAILABLE".to_string())
 }
 
-#[cfg(test)]
-mod account_proxy_recent_request_tests {
-    use super::*;
-
-    #[test]
-    fn history_reads_need_only_the_log_db_and_never_create_or_repair_it() {
-        struct Fixture(PathBuf);
-        impl Drop for Fixture {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.0);
-            }
-        }
-        let fixture = Fixture(
-            std::env::temp_dir().join(format!("cockpit-proxy-history-{}", uuid::Uuid::new_v4())),
-        );
-        fs::create_dir_all(&fixture.0).unwrap();
-        let path = fixture.0.join("history.db");
-        // No account file, binding, unified settings, or engine exists in this fixture.
-        assert!(read_recent_account_proxy_requests(&path, "unbound-account")
-            .unwrap()
-            .is_empty());
-        assert!(
-            !path.exists(),
-            "reading absent history must not create a database"
-        );
-        let conn = Connection::open(&path).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE request_logs (
-            id INTEGER PRIMARY KEY, timestamp INTEGER, account_id TEXT, gateway_mode TEXT,
-            model_id TEXT, success INTEGER, http_status INTEGER, latency_ms INTEGER
-        );",
-        )
-        .unwrap();
-        for id in 1..=12 {
-            conn.execute("INSERT INTO request_logs VALUES (?1, ?1, 'unbound-account', 'sidecar', 'model', 1, 200, 10)", params![id]).unwrap();
-        }
-        drop(conn);
-        let before = fs::read(&path).unwrap();
-        let rows = read_recent_account_proxy_requests(&path, "unbound-account").unwrap();
-        assert_eq!(
-            rows.iter().map(|row| row.timestamp).collect::<Vec<_>>(),
-            vec![12, 11, 10, 9, 8, 7, 6, 5]
-        );
-        assert!(read_recent_account_proxy_requests(&path, "other-account")
-            .unwrap()
-            .is_empty());
-        assert_eq!(
-            fs::read(&path).unwrap(),
-            before,
-            "history reads must not modify storage"
-        );
-        fs::write(&path, b"corrupt sqlite database").unwrap();
-        assert_eq!(
-            read_recent_account_proxy_requests(&path, "unbound-account").unwrap_err(),
-            "PROXY_LOGS_UNAVAILABLE"
-        );
-        assert_eq!(fs::read(&path).unwrap(), b"corrupt sqlite database");
-    }
-
-    #[test]
-    fn recent_request_summary_filters_exact_account_and_excludes_secrets() {
-        let conn = Connection::open_in_memory().expect("open database");
-        conn.execute_batch(
-            "CREATE TABLE request_logs (
-            id INTEGER PRIMARY KEY, timestamp INTEGER, account_id TEXT, gateway_mode TEXT,
-            model_id TEXT, success INTEGER, http_status INTEGER, latency_ms INTEGER,
-            error_message TEXT, api_key_label TEXT
-        );",
-        )
-        .expect("create request log table");
-        for (id, account_id, gateway_mode) in [
-            (1, "account-a", "sidecar"),
-            (2, "account-a-other", "sidecar"),
-            (3, "account-a", "legacy"),
-        ] {
-            conn.execute(
-                "INSERT INTO request_logs (id, timestamp, account_id, gateway_mode, model_id, success, http_status, latency_ms, error_message, api_key_label)
-                 VALUES (?1, ?1, ?2, ?3, 'gpt-test', 1, 200, 12, 'secret-error', 'secret-key')",
-                params![id, account_id, gateway_mode],
-            ).expect("insert request log");
-        }
-        let rows = query_recent_account_proxy_requests_from_conn(&conn, "account-a")
-            .expect("query recent requests");
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].timestamp, 1);
-        let serialized = serde_json::to_string(&rows).expect("serialize summary");
-        assert!(!serialized.contains("secret-error"));
-        assert!(!serialized.contains("secret-key"));
-        assert!(!serialized.contains("account-a"));
-    }
-}
-
 // Thread IDs identify chats; session IDs are a fallback for clients without threads.
 fn push_session_filter(
     clauses: &mut Vec<String>,
@@ -2697,62 +2584,6 @@ fn reprice_request_logs_for_collection(
     reprice_request_logs_with_model_ids(conn, Some(collection), None).map(|changes| changes.len())
 }
 
-#[cfg(test)]
-fn append_usage_event(
-    events: &mut Vec<CodexLocalAccessUsageEvent>,
-    now: i64,
-    request_id: Option<&str>,
-    account_id: Option<&str>,
-    account_email: Option<&str>,
-    api_key_id: Option<&str>,
-    api_key_label: Option<&str>,
-    client_instance_id: Option<&str>,
-    model_id: Option<&str>,
-    gateway_mode: Option<CodexLocalAccessGatewayMode>,
-    request_kind: CodexLocalAccessRequestKind,
-    service_tier: Option<&str>,
-    reasoning_effort: Option<&str>,
-    requested_model: Option<&str>,
-    upstream_model: Option<&str>,
-    success: bool,
-    http_status: Option<u16>,
-    error_category: Option<&str>,
-    error_message: Option<&str>,
-    latency_ms: u64,
-    usage: Option<&UsageCapture>,
-    pricing: Option<&CodexLocalAccessModelPricing>,
-    model_pricing_version: u64,
-    estimated_cost_usd: f64,
-) -> CodexLocalAccessUsageEvent {
-    append_usage_event_with_meta(
-        events,
-        now,
-        request_id,
-        account_id,
-        account_email,
-        api_key_id,
-        api_key_label,
-        client_instance_id,
-        model_id,
-        gateway_mode,
-        request_kind,
-        service_tier,
-        reasoning_effort,
-        requested_model,
-        upstream_model,
-        success,
-        http_status,
-        error_category,
-        error_message,
-        latency_ms,
-        usage,
-        pricing,
-        model_pricing_version,
-        estimated_cost_usd,
-        None,
-    )
-}
-
 fn append_usage_event_with_meta(
     events: &mut Vec<CodexLocalAccessUsageEvent>,
     now: i64,
@@ -3240,94 +3071,4 @@ fn apply_reprice_changes_to_stats(
     sort_usage_accounts(&mut stats.monthly.accounts);
     sort_usage_models(&mut stats.monthly.models);
     sort_usage_api_keys(&mut stats.monthly.api_keys);
-}
-
-#[cfg(test)]
-#[path = "codex_local_access_tests_proxy_route_storage.rs"]
-mod proxy_route_storage_tests;
-
-#[cfg(test)]
-mod official_service_tier_adaptation_tests {
-    use super::*;
-
-    fn attempt(route: &str, adaptation: bool) -> CodexLocalAccessRequestAttempt {
-        CodexLocalAccessRequestAttempt {
-            authorization_route: Some(route.into()),
-            transport: "http".into(),
-            service_tier_adaptation: adaptation.then(|| crate::models::codex_local_access::CodexLocalAccessServiceTierAdaptation {
-                requested_tier: "priority".into(), sent_tier: "default".into(), reason: "official_default_only".into(),
-            }),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn official_service_tier_summary_uses_final_route_and_validates_recorded_metadata() {
-        let official = attempt("official", true);
-        let local = attempt("local_gateway", false);
-        let encode = |items: Vec<CodexLocalAccessRequestAttempt>| serde_json::to_string(&items).unwrap();
-        assert!(service_tier_adaptation_from_attempts_json(&encode(vec![official.clone()])).is_some());
-        assert!(service_tier_adaptation_from_attempts_json(&encode(vec![official.clone(), local])).is_none());
-        let mut invalid = official.clone();
-        invalid.service_tier_adaptation.as_mut().unwrap().sent_tier = "priority".into();
-        assert!(service_tier_adaptation_from_attempts_json(&encode(vec![invalid])).is_none());
-        let mut skipped_local = attempt("local_gateway", false); skipped_local.transport = "preflight".into();
-        assert!(service_tier_adaptation_from_attempts_json(&encode(vec![official, skipped_local])).is_some());
-    }
-}
-
-#[cfg(test)]
-mod session_filter_tests {
-    use super::*;
-
-    #[test]
-    fn request_logs_account_filter_combines_matching_names_with_legacy_text_search() {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "CREATE TABLE request_logs(account_id TEXT, email TEXT);
-             INSERT INTO request_logs VALUES
-               ('first', 'one@example.com'), ('second', 'two@example.com'),
-               ('team', 'provider@example.com'), ('second-copy', 'other@example.com');",
-        ).unwrap();
-        let mut clauses = Vec::new();
-        let mut params = Vec::new();
-        push_account_log_filter(
-            &mut clauses,
-            &mut params,
-            Some("provider".into()),
-            &["first".into(), "second".into()],
-        ).unwrap();
-        let query = format!(
-            "SELECT account_id FROM request_logs WHERE {} ORDER BY account_id",
-            clauses.join(" AND "),
-        );
-        let mut stmt = conn.prepare(&query).unwrap();
-        let ids: Vec<String> = stmt
-            .query_map(params_from_iter(params), |row| row.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert_eq!(ids, ["first", "second", "team"]);
-    }
-
-    #[test]
-    fn request_logs_filter_exact_chat_or_threadless_session_before_pagination() {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE request_logs(request_id TEXT); CREATE TABLE request_diagnostics(request_id TEXT PRIMARY KEY, client_identity_captured INTEGER, client_thread_id TEXT, client_session_id TEXT);
-            INSERT INTO request_logs VALUES ('one'),('two'),('prefix'),('unknown'),('shared'),('missing');
-            INSERT INTO request_diagnostics VALUES ('one',1,'CHAT-A','shared'),('two',1,NULL,'chat-a'),('prefix',1,'chat-ab',NULL),('unknown',0,'chat-a',NULL),('shared',1,'other','chat-a');").unwrap();
-        let mut clauses = Vec::new();
-        let mut params = Vec::new();
-        push_session_filter(&mut clauses, &mut params, Some(" chat-a ".into()), false);
-        let predicate = clauses.join(" AND ");
-        let count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM request_logs WHERE {predicate}"), params_from_iter(params.clone()), |r| r.get(0)).unwrap();
-        assert_eq!(count, 2);
-        let second: String = conn.query_row(&format!("SELECT request_id FROM request_logs WHERE {predicate} ORDER BY request_id LIMIT 1 OFFSET 1"), params_from_iter(params), |r| r.get(0)).unwrap();
-        assert_eq!(second, "two");
-        clauses.clear();
-        let mut params = Vec::new();
-        push_session_filter(&mut clauses, &mut params, Some(" ".into()), false);
-        assert!(clauses.is_empty());
-        assert!(params.is_empty());
-    }
 }

@@ -1,0 +1,459 @@
+.gemini-desktop-inline {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gemini-desktop-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gemini-desktop-identity > .gemini-desktop-ellipsis {
+  flex: 1 1 auto;
+}
+
+.gemini-desktop-ellipsis {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.gemini-desktop-identity > .tier-badge {
+  flex: 0 0 auto;
+}
+
+.floating-card-account-head > .gemini-desktop-tier {
+  flex: 0 0 auto;
+  max-width: 50%;
+}
+
+.gemini-desktop-tier {
+  --gemini-desktop-tier-ink: var(--text-secondary);
+  border: 1px solid color-mix(in srgb, var(--gemini-desktop-tier-ink), transparent 72%);
+  background: color-mix(in srgb, var(--gemini-desktop-tier-ink), transparent 91%);
+  color: var(--gemini-desktop-tier-ink);
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gemini-desktop-tier-basic { --gemini-desktop-tier-ink: var(--text-secondary); }
+.gemini-desktop-tier-lite { --gemini-desktop-tier-ink: var(--text-positive); }
+.gemini-desktop-tier-tier1 { --gemini-desktop-tier-ink: var(--primary); }
+.gemini-desktop-tier-tier2 { --gemini-desktop-tier-ink: var(--text-caution); }
+.gemini-desktop-tier-neon { --gemini-desktop-tier-ink: color-mix(in srgb, var(--accent) 55%, var(--text-primary)); }
+
+.gemini-desktop-auth-pill {
+  appearance: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.gemini-desktop-auth-pill:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.gemini-desktop-auth-pill:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.gemini-desktop-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gemini-desktop-note-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 160px;
+  min-height: 24px;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.gemini-desktop-note-chip svg {
+  flex-shrink: 0;
+}
+
+.gemini-desktop-note-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gemini-desktop-note-chip:hover:not(:disabled),
+.gemini-desktop-note-chip.has-note {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 36%, transparent);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+}
+
+.gemini-desktop-note-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.gemini-desktop-quota-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.gemini-desktop-credits-cell {
+  gap: 2px;
+}
+
+.gemini-desktop-quota-footnote {
+  font-size: 11px;
+  color: var(--text-muted, var(--text-secondary));
+  line-height: 1.35;
+}
+
+.gemini-desktop-card-time {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.gemini-desktop-page .ghcp-account-card .card-footer {
+  margin-top: 0;
+  padding-top: 10px;
+  justify-content: flex-end;
+}
+
+.gemini-desktop-page .ghcp-account-card .card-select input[type="checkbox"],
+.gemini-desktop-page .account-table input[type="checkbox"],
+.gemini-desktop-page .tag-filter-panel input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: 0 0 auto;
+  border: 1.5px solid var(--border-strong, var(--border));
+  border-radius: 4px;
+  background: var(--bg-primary);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.gemini-desktop-page .ghcp-account-card .card-select input[type="checkbox"]::after,
+.gemini-desktop-page .account-table input[type="checkbox"]::after,
+.gemini-desktop-page .tag-filter-panel input[type="checkbox"]::after {
+  content: '';
+  width: 8px;
+  height: 4.5px;
+  border-left: 2px solid white;
+  border-bottom: 2px solid white;
+  transform: translateY(-1px) rotate(-45deg) scale(0);
+  transition: transform 0.12s ease;
+}
+
+.gemini-desktop-page .ghcp-account-card .card-select input[type="checkbox"]:checked,
+.gemini-desktop-page .account-table input[type="checkbox"]:checked,
+.gemini-desktop-page .tag-filter-panel input[type="checkbox"]:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.gemini-desktop-page .ghcp-account-card .card-select input[type="checkbox"]:checked::after,
+.gemini-desktop-page .account-table input[type="checkbox"]:checked::after,
+.gemini-desktop-page .tag-filter-panel input[type="checkbox"]:checked::after {
+  transform: translateY(-1px) rotate(-45deg) scale(1);
+}
+
+.gemini-desktop-page .ghcp-account-card .card-select input[type="checkbox"]:focus-visible,
+.gemini-desktop-page .account-table input[type="checkbox"]:focus-visible,
+.gemini-desktop-page .tag-filter-panel input[type="checkbox"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.gemini-desktop-detail-quota-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.gemini-desktop-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.gemini-desktop-muted { color: var(--text-secondary); }
+.gemini-desktop-positive { color: var(--text-positive); }
+.gemini-desktop-warning { color: var(--text-caution); }
+.gemini-desktop-error-text { color: var(--text-negative); }
+
+/* Settings Panel (QuickSettingsPopover + SettingsGeneralPanel) */
+.gemini-desktop-quick-settings,
+.gemini-desktop-settings-general {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gemini-desktop-settings-client-controls {
+  min-width: 0;
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.gemini-desktop-status-badge {
+  --gemini-status-ink: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  min-width: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--gemini-status-ink), transparent 74%);
+  background: color-mix(in srgb, var(--gemini-status-ink), transparent 91%);
+  color: var(--gemini-status-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.gemini-desktop-status-badge--positive {
+  --gemini-status-ink: var(--text-positive, var(--success));
+}
+
+.gemini-desktop-status-badge--warning {
+  --gemini-status-ink: var(--text-caution, var(--warning));
+}
+
+.gemini-desktop-status-badge--muted {
+  --gemini-status-ink: var(--text-secondary);
+}
+
+.gemini-desktop-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.gemini-desktop-settings-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--danger), transparent 70%);
+  background: color-mix(in srgb, var(--danger), transparent 92%);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.gemini-desktop-settings-note-row:hover {
+  background: var(--bg-secondary);
+}
+
+.gemini-desktop-settings-note-row > .gemini-desktop-session-notes {
+  width: 100%;
+}
+
+/* Dashboard Mini Card */
+.gemini-desktop-mini-card .ag-quota-grid--list {
+  min-width: 0;
+}
+
+.gemini-desktop-mini-card .account-info-row > .tier-badge {
+  flex: 0 0 auto;
+}
+
+/* Modals */
+.modal.gemini-desktop-modal {
+  width: min(560px, calc(100% - 32px));
+  max-width: 100%;
+  max-height: calc(100vh - 32px);
+}
+
+.gemini-desktop-overlay {
+  align-items: safe center;
+  overflow-y: auto;
+}
+
+.gemini-desktop-modal > .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: 18px 24px;
+}
+
+.gemini-desktop-modal > .modal-header,
+.gemini-desktop-modal > .modal-footer {
+  flex: 0 0 auto;
+  padding: 16px 24px;
+}
+
+.gemini-desktop-modal > .modal-header h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.gemini-desktop-modal > .modal-footer {
+  flex-wrap: wrap;
+}
+
+.gemini-desktop-modal p {
+  margin: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.gemini-desktop-form,
+.gemini-desktop-session-notes {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gemini-desktop-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.gemini-desktop-field input,
+.gemini-desktop-field textarea {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.gemini-desktop-field input:focus-visible,
+.gemini-desktop-field textarea:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+.gemini-desktop-field input:disabled,
+.gemini-desktop-field textarea:disabled {
+  opacity: 0.55;
+}
+
+.gemini-desktop-field textarea {
+  resize: vertical;
+}
+
+.gemini-desktop-session-notes {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.gemini-desktop-session-notes p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.gemini-desktop-session-notes--compact {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.gemini-desktop-delete-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+}
+
+.gemini-desktop-detail-data {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  font-size: 12.5px;
+}
+
+.gemini-desktop-detail-data dt,
+.gemini-desktop-detail-data dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gemini-desktop-detail-data dt {
+  color: var(--text-secondary);
+}
+
+.gemini-desktop-detail-data dd {
+  color: var(--text-primary);
+  font-weight: 500;
+}

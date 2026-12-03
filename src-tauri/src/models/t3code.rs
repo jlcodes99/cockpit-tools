@@ -139,6 +139,8 @@ pub struct T3CodeBindableAccountView {
     pub email: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
     pub plan_badge: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_badge_kind: Option<String>,

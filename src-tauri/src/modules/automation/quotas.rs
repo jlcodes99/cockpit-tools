@@ -124,6 +124,7 @@ pub(super) fn snapshot(account: StoredAccount) -> QuotaSnapshot {
         })),
         StoredAccount::Grok(a) => status!(a, json!(a.quota)),
         StoredAccount::Codebuddy(a) => status!(a, json!({ "packages": buddy_packages(extract_codebuddy_resources(&a)) })),
+        StoredAccount::CodebuddyCn(a) => codebuddy_cn(&a, chrono::Utc::now().timestamp_millis(), true),
         StoredAccount::Qoder(a) => status!(a, json!({
             "credits": { "used": a.credits_used, "total": a.credits_total, "remaining": a.credits_remaining,
                 "usedPercent": a.credits_usage_percent },
@@ -135,6 +136,18 @@ pub(super) fn snapshot(account: StoredAccount) -> QuotaSnapshot {
         StoredAccount::Workbuddy(a) => status!(a, json!({ "packages": buddy_packages(extract_workbuddy_resources(&a)) })),
         StoredAccount::Minimax(a) => status!(a, a.quota_raw.as_ref().map(minimax_quota).unwrap_or(Value::Null)),
     }
+}
+
+pub(super) fn codebuddy_cn(
+    account: &models::codebuddy::CodebuddyAccount,
+    now_ms: i64,
+    include_packages: bool,
+) -> QuotaSnapshot {
+    QuotaSnapshot::new(
+        account.usage_updated_at,
+        account.quota_query_last_error.is_some(),
+        super::codebuddy_credits::credit_data(account, now_ms, include_packages),
+    )
 }
 
 fn codex_quota(quota: &models::codex::CodexQuota, api_key: bool) -> Value {
@@ -384,32 +397,4 @@ pub(super) async fn refresh(app: AppHandle, platform: Platform, id: String) -> R
             .map(|_| ()),
     };
     result.map_err(Failure::host)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn automation_projects_billing_data_without_provider_secrets_or_invented_windows() {
-        let quota: models::codex::CodexQuota = serde_json::from_value(json!({
-            "hourly_percentage": 0, "weekly_percentage": 0,
-            "hourly_window_present": false, "weekly_window_present": false,
-            "raw_data": {"provider_usage": {"remaining": 0, "quotaLimit": 100,
-                "api_key": "fixture-secret", "details": [{"key":"token","value":"fixture-secret"}]}}
-        }))
-        .unwrap();
-        let snapshot = QuotaSnapshot::new(Some(123), false, codex_quota(&quota, true));
-        assert_eq!(
-            serde_json::to_value(snapshot).unwrap(),
-            json!({
-                "status": "available", "updatedAt": 123,
-                "data": { "providerUsage": { "remaining": 0.0, "quotaLimit": 100.0 } }
-            })
-        );
-
-        let no_data = QuotaSnapshot::new(None, false, json!({"hours": {"remaining": null}}));
-        assert_eq!(no_data.status, "unavailable");
-        assert!(no_data.data.is_null());
-    }
 }

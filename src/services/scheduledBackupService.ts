@@ -393,7 +393,7 @@ export async function createManagedBackup(params: {
   }
 
   const executedAt = new Date();
-  const bundle = await exportDataTransferBundle(params.selection);
+  const bundle = await exportDataTransferBundle(params.selection, 'backup');
   const fresh = params.refreshedCodexAccount;
   if (fresh) {
     const codexAccounts = bundle.accounts?.platforms.codex?.exported_data;

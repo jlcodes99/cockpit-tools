@@ -92,10 +92,10 @@ export function CodexProxyActivityPanel({ accountId, probeResult, inModal = fals
       <button type="button" className={`btn ${view === 'connections' ? 'is-active' : ''}`} role="tab" aria-selected={view === 'connections'} onClick={() => setView('connections')}>{t('codex.proxy.activity.connections')} <span>{snapshot?.connections.length ?? 0}</span></button>
     </div>
     <div className="codex-proxy-activity-filters">
-      <SingleSelectDropdown value={channel} ariaLabel={t('codex.proxy.activity.channel')}
+      <SingleSelectDropdown variant="compact" value={channel} ariaLabel={t('codex.proxy.activity.channel')}
         options={(['all', 'account', 'desktop', 'sidecar'] as const).map((value) => ({ value, label: t(`codex.proxy.activity.channel_${value}`) }))}
         onChange={(value) => setChannel(value as typeof channel)} />
-      {view === 'logs' && <SingleSelectDropdown value={level} ariaLabel={t('codex.proxy.activity.level')}
+      {view === 'logs' && <SingleSelectDropdown variant="compact" value={level} ariaLabel={t('codex.proxy.activity.level')}
         options={(['all', 'info', 'warning', 'error'] as const).map((value) => ({ value, label: t(`codex.proxy.activity.level_${value}`) }))}
         onChange={(value) => setLevel(value as typeof level)} />}
       <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('codex.proxy.activity.search')} aria-label={t('codex.proxy.activity.search')} />

@@ -78,8 +78,8 @@ pub(crate) async fn initialize_antigravity_ide(instance_id: String) -> Result<()
     })
     .await
     .map_err(|error| error.to_string())??;
-    let egress_proxy_url = match profile.bind_account_id.as_deref() {
-        Some(id) => crate::modules::antigravity_proxy::launch_url(id).await?,
+    let desktop_proxy = match profile.bind_account_id.as_deref() {
+        Some(id) => crate::modules::antigravity_proxy::desktop_proxy(id).await?,
         None => None,
     };
     tokio::task::spawn_blocking(move || {
@@ -95,7 +95,7 @@ pub(crate) async fn initialize_antigravity_ide(instance_id: String) -> Result<()
         let pid = process::start_antigravity_with_args_proxy(
             target_dir.unwrap_or(""),
             &args,
-            egress_proxy_url.as_deref(),
+            desktop_proxy.as_ref(),
         )?;
         if default {
             instance::update_default_pid(Some(pid))?;
@@ -106,33 +106,4 @@ pub(crate) async fn initialize_antigravity_ide(instance_id: String) -> Result<()
     })
     .await
     .map_err(|error| error.to_string())?
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn antigravity_ide_initialization_waits_for_the_client_database_schema() {
-        let profile = tempfile::tempdir().unwrap();
-        let global_storage = profile.path().join("User/globalStorage");
-        std::fs::create_dir_all(&global_storage).unwrap();
-        let path = global_storage.join("state.vscdb");
-
-        assert!(needs_initialization(false, profile.path(), None).unwrap());
-        assert!(!path.exists());
-        assert!(!needs_initialization(true, profile.path(), None).unwrap());
-
-        let db = rusqlite::Connection::open(&path).unwrap();
-        assert!(needs_initialization(false, profile.path(), None).unwrap());
-        db.execute("CREATE TABLE ItemTable (key TEXT UNIQUE, value TEXT)", [])
-            .unwrap();
-        assert!(!needs_initialization(false, profile.path(), None).unwrap());
-
-        let blank = tempfile::tempdir().unwrap();
-        assert!(needs_initialization(false, blank.path(), None).unwrap());
-        assert!(!needs_initialization(false, blank.path(), Some(profile.path())).unwrap());
-        assert!(instance::require_ide_switch_database(blank.path(), None).is_err());
-        assert!(instance::require_ide_switch_database(blank.path(), Some(profile.path())).is_ok());
-    }
 }

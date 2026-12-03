@@ -81,21 +81,23 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
     },
   ];
   const classes = {
-    overview: ['antigravity-common-setting', 'antigravity-common-setting-label', '', 'settings-dropdown antigravity-common-select'],
+    overview: ['antigravity-common-setting', 'antigravity-common-setting-label', 'antigravity-common-setting-control', 'antigravity-common-select'],
     general: ['settings-row', 'row-label row-title', 'row-control', 'settings-dropdown'],
     quick: ['qs-row', 'qs-row-label', 'qs-row-control', 'qs-dropdown'],
   }[variant];
   const [rowClass, labelClass, controlClass, dropdownClass] = classes;
   const restoreLabel = t('antigravityLaunch.restoreDesktopDefaults');
+  const overview = variant === 'overview';
 
   return (
     <>
       {fields.map(field => (
         <div className={rowClass} key={field.key}>
           <span className={labelClass} title={field.label}>{field.label}</span>
-          <div className={controlClass || undefined}>
+          <div className={controlClass}>
             <SingleSelectDropdown
               className={dropdownClass}
+              variant={overview ? 'compact' : 'default'}
               ariaLabel={field.label}
               disabled={disabled}
               options={field.options}
@@ -105,7 +107,7 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
           </div>
         </div>
       ))}
-      <div className={variant === 'overview' ? 'antigravity-common-settings-action' : rowClass}>
+      <div className={overview ? 'antigravity-common-settings-action' : rowClass}>
         <button
           type="button"
           className="btn btn-secondary btn-sm antigravity-desktop-restore"
@@ -166,7 +168,7 @@ export function AntigravityCommonSettings() {
   }
 
   return (
-    <section className="antigravity-common-settings" aria-label={t('common.commonSettings')}>
+    <section className="antigravity-overview-settings" aria-label={t('common.commonSettings')}>
       <div className="antigravity-common-settings-controls">
         <AntigravityDesktopSettingsFields
           settings={settings ?? readAntigravityDesktopSettings()}
@@ -176,7 +178,7 @@ export function AntigravityCommonSettings() {
         />
       </div>
       {error && <div className="antigravity-common-settings-error" role="alert">{error}</div>}
-      {!settings && !error && <span className="antigravity-common-settings-hint" role="status">{t('common.loading')}</span>}
+      {!settings && !error && <div className="antigravity-common-settings-hint" role="status">{t('common.loading')}</div>}
     </section>
   );
 }

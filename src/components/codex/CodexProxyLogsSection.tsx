@@ -81,10 +81,10 @@ export function CodexProxyLogsSection() {
     {(activity.error || exportError) && <p className="codex-proxy-activity-warning" role="alert">{t('codex.proxy.logs.failed')}</p>}
     {snapshot?.enabled && <>
       <div className="codex-proxy-activity-filters">
-        <SingleSelectDropdown value={channel} ariaLabel={t('codex.proxy.activity.channel')}
+        <SingleSelectDropdown variant="compact" value={channel} ariaLabel={t('codex.proxy.activity.channel')}
           options={(['all', 'account', 'desktop', 'sidecar'] as const).map((value) => ({ value, label: t(`codex.proxy.activity.channel_${value}`) }))}
           onChange={(value) => setChannel(value as typeof channel)} />
-        <SingleSelectDropdown value={level} ariaLabel={t('codex.proxy.activity.level')}
+        <SingleSelectDropdown variant="compact" value={level} ariaLabel={t('codex.proxy.activity.level')}
           options={(['all', 'info', 'warning', 'error'] as const).map((value) => ({ value, label: t(`codex.proxy.activity.level_${value}`) }))}
           onChange={(value) => setLevel(value as typeof level)} />
         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}

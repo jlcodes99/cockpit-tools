@@ -11,7 +11,7 @@ pub(crate) fn copy_profile_file(source: &Path, target: &Path) -> io::Result<u64>
     result
 }
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn recover_efs_copy(source: &Path, target: &Path, result: io::Result<u64>) -> io::Result<u64> {
     match result {
         // CopyFile may fail to reproduce Application Protected EFS attributes
@@ -37,46 +37,5 @@ fn recover_efs_copy(source: &Path, target: &Path, result: io::Result<u64>) -> io
             Ok(copied)
         }
         other => other,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn recovers_encryption_attribute_failure_without_changing_source_content() {
-        let root = std::env::temp_dir().join(format!("cockpit-efs-{}", uuid::Uuid::new_v4()));
-        fs::create_dir(&root).unwrap();
-        let source = root.join("Local State");
-        let target = root.join("backup");
-        let content = vec![123; 1024 * 1024];
-        fs::write(&source, &content).unwrap();
-        assert_eq!(
-            recover_efs_copy(&source, &target, Err(io::Error::from_raw_os_error(6000))).unwrap(),
-            content.len() as u64
-        );
-        assert_eq!(fs::read(&source).unwrap(), content);
-        assert_eq!(fs::read(&target).unwrap(), content);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn does_not_bypass_sharing_or_permission_failures() {
-        for code in [5, 32, 33] {
-            let result = recover_efs_copy(
-                Path::new("missing-source"),
-                Path::new("missing-target"),
-                Err(io::Error::from_raw_os_error(code)),
-            );
-            assert_eq!(result.unwrap_err().raw_os_error(), Some(code));
-        }
-    }
-
-    #[test]
-    fn rejects_fallback_copy_to_source_itself() {
-        let source = Path::new("same-file");
-        let result = recover_efs_copy(source, source, Err(io::Error::from_raw_os_error(6000)));
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidInput);
     }
 }

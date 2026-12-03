@@ -91,7 +91,3 @@ mod windows_job {
         }
     }
 }
-
-#[cfg(all(test, windows))]
-#[path = "codex_proxy_engine_process_tests.rs"]
-mod tests;

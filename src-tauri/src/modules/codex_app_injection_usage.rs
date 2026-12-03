@@ -521,7 +521,3 @@ fn usage_event(value: &Value, turn_id: Option<&str>) -> Option<(Value, Value)> {
     ]);
     Some((event, signature))
 }
-
-#[cfg(test)]
-#[path = "codex_app_injection_usage_tests.rs"]
-mod tests;

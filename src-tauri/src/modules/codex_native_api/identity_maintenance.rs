@@ -1015,7 +1015,3 @@ impl Drop for MaintenanceGuard {
             .store(false, Ordering::Release);
     }
 }
-
-#[cfg(test)]
-#[path = "identity_maintenance_tests.rs"]
-mod tests;

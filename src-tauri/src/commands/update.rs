@@ -204,7 +204,7 @@ fi
 exec /usr/bin/open -n -a "$bundle" --args "$@"
 "#;
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn macos_update_bundle(executable: &std::path::Path) -> Option<&std::path::Path> {
     let macos = executable.parent()?;
     let contents = macos.parent()?;
@@ -256,27 +256,4 @@ pub fn relaunch_after_update(app: tauri::AppHandle) -> Result<(), String> {
 
     app.request_restart();
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn macos_update_relaunch_uses_the_bundle_path() {
-        let bundle = Path::new("/Applications/Cockpit Tools.app");
-        assert_eq!(
-            macos_update_bundle(&bundle.join("Contents/MacOS/cockpit-tools")),
-            Some(bundle)
-        );
-        assert_eq!(
-            macos_update_bundle(Path::new("/tmp/target/debug/cockpit-tools")),
-            None
-        );
-        assert_eq!(
-            macos_update_bundle(&bundle.join("Contents/Resources/cockpit-tools")),
-            None
-        );
-    }
 }

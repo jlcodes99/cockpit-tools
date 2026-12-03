@@ -6,7 +6,6 @@ import type {
 } from "../types/codex";
 import type { CodexModelProvider } from "../services/codexModelProviderService";
 import {
-  CODEX_API_PROVIDER_CUSTOM_ID,
   DEEPSEEK_API_PROVIDER_ID,
   resolveCodexApiProviderPresetId,
 } from "./codexProviderPresets";
@@ -14,11 +13,6 @@ import { resolveCodexProviderCapabilityProfile } from "./codexProviderGateway";
 import { resolveCodexModelProviderForApiKey } from "./codexModelProviderKeyConfig";
 import { resolveCodexModelProviderAccountName } from "./codexModelProviderAccountName";
 import { resolveProviderModelVisionState } from "./codexModelProviderVision";
-
-export interface CodexModelProviderReference {
-  id: string;
-  baseUrl: string;
-}
 
 export interface CodexModelProviderAccountSnapshot {
   apiBaseUrl: string;
@@ -131,42 +125,6 @@ function normalizeBaseUrl(value?: string | null): string | null {
   }
 }
 
-export function findCodexAccountsReferencingModelProvider(
-  provider: CodexModelProviderReference,
-  accounts: CodexAccount[],
-): string[] {
-  const providerId = provider.id.trim();
-  const providerBaseUrl = normalizeBaseUrl(provider.baseUrl);
-
-  return accounts
-    .filter((account) => {
-      if ((account.auth_mode ?? "").toLowerCase() !== "apikey") return false;
-      if (!account.openai_api_key?.trim()) return false;
-
-      const matchesId =
-        providerId.length > 0 && account.api_provider_id?.trim() === providerId;
-      const accountBaseUrl = normalizeBaseUrl(resolveAccountUsageBaseUrl(account));
-      const matchesBaseUrl =
-        providerBaseUrl !== null && accountBaseUrl === providerBaseUrl;
-      return matchesId || matchesBaseUrl;
-    })
-    .map((account) => account.id);
-}
-
-/** Deletion depends on local ownership, never on credential or account health. */
-export function findCodexAccountsForModelProviderDeletion(
-  providers: CodexModelProviderReference[],
-  accounts: CodexAccount[],
-): string[] {
-  const providerIds = new Set(providers.map(provider => provider.id.trim()).filter(Boolean));
-  const baseUrls = new Set(providers.map(provider => normalizeBaseUrl(provider.baseUrl)).filter(Boolean));
-  return accounts.filter(account => {
-    if ((account.auth_mode ?? "").trim().toLowerCase() !== "apikey") return false;
-    return providerIds.has(account.api_provider_id?.trim() ?? "")
-      || baseUrls.has(normalizeBaseUrl(resolveAccountUsageBaseUrl(account)));
-  }).map(account => account.id);
-}
-
 export function buildCodexModelProviderAccountSnapshot(
   provider: CodexModelProvider,
   apiKeyName?: string | null,
@@ -205,8 +163,7 @@ export function buildCodexModelProviderAccountSnapshot(
   return {
     apiBaseUrl: provider.baseUrl,
     apiProviderMode: isOpenAI ? "openai_builtin" : "custom",
-    apiProviderId:
-      presetId === CODEX_API_PROVIDER_CUSTOM_ID ? provider.id : presetId,
+    apiProviderId: provider.id,
     apiProviderName: provider.name,
     apiModelCatalog: provider.modelCatalog,
     apiModelContextWindows: provider.modelContextWindows,

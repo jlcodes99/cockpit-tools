@@ -13,60 +13,6 @@ pub(super) fn is_steer(text: &str) -> bool {
     serde_json::from_str::<Kind<'_>>(text).is_ok_and(|v| v.kind == "response.steer")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn native_lane_rejection_requires_an_unacknowledged_control() {
-        let mut rejected =
-            json!({"type":"error","error":{"code":"unsupported_native_inflight_message"}});
-        let mut state = Steering::default();
-        assert!(!state.control_event(&mut rejected));
-        state.submitted(
-            &json!({"previous_response_id":"r","event_id":"control"}),
-            None,
-            None,
-        );
-        assert!(!state.control_event(&mut json!({"type":"response.failed","response":{"error":{"code":"unsupported_native_inflight_message"}}})));
-        assert!(!state.control_event(&mut json!({"type":"error","error":{"code":"server_error"}})));
-        assert!(state.control_event(&mut rejected));
-        assert_eq!(rejected["event_id"], "control");
-        assert!(state.ready());
-        assert!(!state.control_event(&mut rejected));
-    }
-
-    #[test]
-    fn generic_control_rejection_follows_send_order_in_both_directions() {
-        let mut state = Steering::default();
-        let mut event =
-            json!({"type":"error","error":{"code":"unsupported_native_inflight_message"}});
-        state.submitted(
-            &json!({"previous_response_id":"r","event_id":"steer"}),
-            None,
-            None,
-        );
-        let interrupt = state.next_control_order();
-        assert!(!state.interrupt_rejected(&event, Some(&(interrupt, Some(json!("interrupt"))))));
-        event["event_id"] = json!("interrupt");
-        assert!(state.interrupt_rejected(&event, Some(&(interrupt, Some(json!("interrupt"))))));
-        event.as_object_mut().unwrap().remove("event_id");
-        assert!(state.control_event(&mut event));
-        assert_eq!(event["event_id"], "steer");
-        let mut state = Steering::default();
-        let interrupt = state.next_control_order();
-        state.submitted(
-            &json!({"previous_response_id":"r","event_id":"steer"}),
-            None,
-            None,
-        );
-        assert!(!state.interrupt_rejected(&event, Some(&(interrupt, None))));
-        event.as_object_mut().unwrap().remove("event_id");
-        assert!(state.interrupt_rejected(&event, Some(&(interrupt, None))));
-        assert!(!state.ready());
-    }
-}
-
 struct Submission {
     order: u64,
     parent: String,

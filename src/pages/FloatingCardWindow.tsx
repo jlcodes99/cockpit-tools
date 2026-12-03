@@ -1,3 +1,7 @@
+import { useGeminiAccountStore } from '../stores/useGeminiAccountStore';
+import { presentGeminiAccount } from '../presentation/geminiAccountPresentation';
+import { refreshGeminiDesktopAccount } from '../services/geminiDesktopService';
+import './GeminiDesktopPage.css';
 import { readMissingLaunchPathApp } from '../utils/appLaunchPath';
 import { getMissingAntigravityPathTarget } from '../utils/antigravityRuntimeTarget';
 import { useCodexRelayBalanceDisabled } from '../hooks/useCodexRelayBalanceDisabled';
@@ -95,7 +99,7 @@ import { useWorkbuddyInstanceStore } from '../stores/useWorkbuddyInstanceStore';
 import { useMinimaxCodeInstanceStore } from '../stores/useMinimaxCodeInstanceStore';
 import { useZcodeInstanceStore } from '../stores/useZcodeInstanceStore';
 import { useT3codeInstanceStore } from '../stores/useT3codeInstanceStore';
-import { ALL_PLATFORM_IDS, isAccountPlatform, PLATFORM_PAGE_MAP, PlatformId } from '../types/platform';
+import { ALL_PLATFORM_IDS, isAccountPlatform, isPlatformAvailable, PLATFORM_PAGE_MAP, PlatformId } from '../types/platform';
 import type { InstanceProfile } from '../types/instance';
 import { isPrivacyModeEnabledByDefault, maskSensitiveValue } from '../utils/privacy';
 import { getPlatformLabel, renderPlatformIcon } from '../utils/platformMeta';
@@ -152,6 +156,7 @@ type FloatingCardGeneralConfig = {
 };
 
 type FloatingCardAccount =
+  | ReturnType<typeof useGeminiAccountStore.getState>['accounts'][number]
   | ReturnType<typeof useAccountStore.getState>['accounts'][number]
   | ReturnType<typeof useCodexAccountStore.getState>['accounts'][number]
   | ReturnType<typeof useClaudeAccountStore.getState>['accounts'][number]
@@ -208,6 +213,7 @@ function resolveInstanceStoreApi(platformId: PlatformId): FloatingCardInstanceSt
     case 'codex':
       return useCodexInstanceStore.getState();
     case 'codex_api_service':
+    case 'gemini_desktop':
     case 'workbuddy_ai':
       return null;
     case 'claude_manager':
@@ -259,7 +265,9 @@ function findInstanceById(instances: InstanceProfile[], instanceId: string): Ins
 export function FloatingCardWindow() {
   const relayBalanceDisabled = useCodexRelayBalanceDisabled();
   useCodexQuotaSync();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const { accounts: geminiAccounts, currentAccountId: geminiCurrentId, lastSuccessfulUsage: geminiUsage } = useGeminiAccountStore();
   const currentWindowLabel = windowInstance.label;
   const isPrimaryFloatingCardWindow = currentWindowLabel === FLOATING_CARD_WINDOW_LABEL;
   const isInstanceFloatingCardWindow = currentWindowLabel.startsWith(
@@ -341,7 +349,8 @@ export function FloatingCardWindow() {
   const appearance = useFloatingCardAppearance();
   const previousInstanceContextRef = useRef<FloatingCardInstanceContext | null>(null);
   const [displayGroups, setDisplayGroups] = useState<DisplayGroup[]>([]);
-  const savedPlatform = useDurableUiSetting(FLOATING_CARD_PLATFORM_STORAGE_KEY) as PlatformId | null;
+  const storedPlatform = useDurableUiSetting(FLOATING_CARD_PLATFORM_STORAGE_KEY) as PlatformId | null;
+  const savedPlatform = storedPlatform && ALL_PLATFORM_IDS.includes(storedPlatform) ? storedPlatform : null;
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>(savedPlatform ?? 'antigravity');
   const [instanceContext, setInstanceContext] = useState<FloatingCardInstanceContext | null>(null);
   const [viewedAccountIds, setViewedAccountIds] = useState<Partial<Record<PlatformId, string | null>>>({});
@@ -488,6 +497,9 @@ export function FloatingCardWindow() {
     setPlatformLoading(true);
     try {
       switch (platformId) {
+        case 'gemini_desktop':
+          await useGeminiAccountStore.getState().fetchAccounts();
+          break;
         case 'antigravity':
         case 'antigravity_ide': {
           await Promise.allSettled([
@@ -607,6 +619,7 @@ export function FloatingCardWindow() {
           const payload = event.payload;
           if (
             !payload ||
+            !isPlatformAvailable(payload.platformId) ||
             payload.sourceWindowLabel === currentWindowLabel ||
             instanceContext
           ) {
@@ -891,6 +904,11 @@ export function FloatingCardWindow() {
           accounts: [],
           actualCurrentAccount: null,
         };
+      case 'gemini_desktop':
+        return {
+          accounts: geminiAccounts,
+          actualCurrentAccount: resolveCurrentAccountById(geminiAccounts, geminiCurrentId),
+        };
       case 'claude_manager':
         return {
           accounts: claudeAccounts,
@@ -988,6 +1006,8 @@ export function FloatingCardWindow() {
   }, [
     agAccounts,
     agCurrentAccountsByTarget,
+    geminiAccounts,
+    geminiCurrentId,
     claudeAccounts,
     claudeCurrentId,
     codebuddyAccounts,
@@ -1146,6 +1166,9 @@ export function FloatingCardWindow() {
     return accounts.findIndex((account) => account.id === viewedAccount.id);
   }, [accounts, viewedAccount]);
 
+  const viewedGeminiAccount = selectedPlatform === 'gemini_desktop'
+    ? geminiAccounts.find(({ id }) => id === viewedAccount?.id)
+    : undefined;
   const presentation = useMemo<UnifiedAccountPresentation | null>(() => {
     if (!viewedAccount) return null;
     switch (selectedPlatform) {
@@ -1156,6 +1179,10 @@ export function FloatingCardWindow() {
         return buildCodexAccountPresentation(viewedAccount as typeof codexAccounts[number], t);
       case 'codex_api_service':
         return null;
+      case 'gemini_desktop':
+        return viewedGeminiAccount
+          ? presentGeminiAccount(viewedGeminiAccount, t, locale, geminiUsage[viewedGeminiAccount.id])
+          : null;
       case 'claude_manager':
         return buildClaudeAccountPresentation(viewedAccount as typeof claudeAccounts[number], t);
       case 'github-copilot':
@@ -1203,7 +1230,9 @@ export function FloatingCardWindow() {
     codexAccounts,
     cursorAccounts,
     displayGroups,
-
+    viewedGeminiAccount,
+    geminiUsage,
+    locale,
     grokAccounts,
     githubCopilotAccounts,
     kiroAccounts,
@@ -1222,6 +1251,9 @@ export function FloatingCardWindow() {
     t3codeAccounts,
   ]);
 
+  const geminiSwitchUnavailable = viewedGeminiAccount && (
+    viewedGeminiAccount.pending_oauth || (!viewedGeminiAccount.has_local_snapshot && !viewedGeminiAccount.has_refresh_token)
+  );
   const isCurrentViewed = Boolean(viewedAccount?.id && viewedAccount.id === currentAccount?.id);
   // Antigravity's independent windows (including weekly/Carbon) must not be
   // truncated. WorkBuddy and CodeBuddy CN use the account page's grouped totals.
@@ -1229,7 +1261,7 @@ export function FloatingCardWindow() {
     && isCodexNewApiAccount(viewedAccount as typeof codexAccounts[number]);
   const quotaItems = hideRelayBalance ? [] : presentation?.quotaItems ?? [];
   const visibleQuotaItems =
-    selectedPlatform === 'antigravity' || selectedPlatform === 'antigravity_ide'
+    selectedPlatform === 'antigravity' || selectedPlatform === 'antigravity_ide' || selectedPlatform === 'gemini_desktop'
       || selectedPlatform === 'workbuddy' || selectedPlatform === 'codebuddy_cn' || selectedPlatform === 'cursor'
       ? quotaItems
       : quotaItems.slice(0, 2);
@@ -1265,6 +1297,13 @@ export function FloatingCardWindow() {
 
       try {
         switch (selectedPlatform) {
+          case 'gemini_desktop':
+            try {
+              await refreshGeminiDesktopAccount(viewedAccount.id);
+            } finally {
+              await useGeminiAccountStore.getState().accountsChanged('refresh');
+            }
+            break;
           case 'antigravity':
           case 'antigravity_ide':
             await useAccountStore.getState().refreshQuota(viewedAccount.id, selectedPlatform);
@@ -1404,6 +1443,12 @@ export function FloatingCardWindow() {
         await showInstanceFloatingCardWindow(nextContext);
       } else {
         switch (selectedPlatform) {
+          case 'gemini_desktop': {
+            const result = await useGeminiAccountStore.getState().switchAccount(viewedAccount.id);
+            if (!result.switched) throw new Error(t('geminiDesktop.switchFailed'));
+            if (result.launch_error) setErrorText(t('geminiDesktop.switchLaunchFailed'));
+            break;
+          }
           case 'antigravity':
           case 'antigravity_ide':
             await useAccountStore.getState().switchAccount(viewedAccount.id, selectedPlatform);
@@ -1702,7 +1747,7 @@ export function FloatingCardWindow() {
           <div className="floating-card-minimal-quotas" title={presentation ? maskAccountText(presentation.displayName) : platformLabel}>
             {viewedAccount && visibleQuotaItems.length > 0 ? visibleQuotaItems.map((item) => (
               <div className="floating-card-quota-top" key={item.key}>
-                <span className="floating-card-quota-label">{item.label}</span>
+                <span className={`floating-card-quota-label${selectedPlatform === 'gemini_desktop' ? ' gemini-desktop-ellipsis' : ''}`} title={item.label}>{item.label}</span>
                 <span className={`floating-card-quota-value floating-card-quota-value--${item.quotaClass || 'high'}`}>{item.valueText || '--'}</span>
               </div>
             )) : <div className="floating-card-empty-text">{t(platformLoading ? 'common.loading' : !viewedAccount ? 'floatingCard.empty.title' : 'common.shared.quota.noData')}</div>}
@@ -1796,7 +1841,9 @@ export function FloatingCardWindow() {
                     </div>
                   ) : null}
                 </div>
-                <span className={`floating-card-plan floating-card-plan--${presentation.planClass || 'unknown'}`}>
+                <span title={presentation.planTitle ?? presentation.planLabel} className={selectedPlatform === 'gemini_desktop'
+                  ? `tier-badge ${presentation.planClass}`
+                  : `floating-card-plan floating-card-plan--${presentation.planClass || 'unknown'}`}>
                   {presentation.planLabel || '--'}
                 </span>
               </div>
@@ -1826,7 +1873,7 @@ export function FloatingCardWindow() {
                     return (
                       <div key={item.key} className="floating-card-quota-row">
                         <div className="floating-card-quota-top">
-                          <span className="floating-card-quota-label">{item.label}</span>
+                          <span className={`floating-card-quota-label${selectedPlatform === 'gemini_desktop' ? ' gemini-desktop-ellipsis' : ''}`} title={item.label}>{item.label}</span>
                           <span className={`floating-card-quota-value floating-card-quota-value--${item.quotaClass || 'high'}`}>
                             {item.valueText || '--'}
                           </span>
@@ -1900,7 +1947,7 @@ export function FloatingCardWindow() {
                 className="floating-card-button floating-card-button--primary"
                 type="button"
                 onClick={() => void handleSwitch()}
-                disabled={switchingAccountId === viewedAccount.id}
+                disabled={switchingAccountId === viewedAccount.id || geminiSwitchUnavailable}
               >
                 {switchingAccountId === viewedAccount.id ? (
                   <RefreshCw size={14} className="floating-card-spin" />
@@ -1915,7 +1962,7 @@ export function FloatingCardWindow() {
               className="floating-card-button floating-card-button--ghost floating-card-button--icon"
               type="button"
               onClick={() => void handleRefresh()}
-              disabled={hideRelayBalance || !viewedAccount || Boolean(refreshingAccountId)}
+              disabled={hideRelayBalance || !viewedAccount || Boolean(refreshingAccountId) || viewedGeminiAccount?.has_refresh_token === false}
               title={t('common.refresh', '刷新')}
               aria-label={t('common.refresh', '刷新')}
             >

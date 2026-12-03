@@ -2138,6 +2138,60 @@
   gap: 8px;
 }
 
+.platform-layout-section-title {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 12px;
+  margin-block-start: 8px;
+  border-block-end: 1px solid var(--border-light);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+.platform-layout-section-title > h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.platform-layout-section-title.is-drop-target,
+.platform-layout-sidebar-slot.is-drop-target {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.platform-layout-sidebar-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.platform-layout-list:not(.is-sorting) > .platform-layout-sidebar-slot {
+  display: none;
+}
+
+.platform-layout-row.is-platform-shortcut {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.platform-layout-shortcut-controls {
+  min-width: 0;
+}
+
+.platform-layout-drag-trigger:disabled {
+  visibility: hidden;
+}
+
 .platform-layout-entry {
   display: flex;
   flex-direction: column;

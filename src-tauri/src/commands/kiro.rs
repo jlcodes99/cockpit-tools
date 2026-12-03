@@ -55,12 +55,56 @@ pub async fn import_kiro_from_json(
 }
 
 #[tauri::command]
-pub async fn import_kiro_from_local(app: AppHandle) -> Result<Vec<KiroAccount>, String> {
-    let payload = kiro_oauth::build_payload_from_local_files()?;
+pub async fn import_kiro_from_local(
+    app: AppHandle,
+    external_idp_only: Option<bool>,
+) -> Result<Vec<KiroAccount>, String> {
+    let payload = tauri::async_runtime::spawn_blocking(kiro_oauth::build_payload_from_local_files)
+        .await
+        .map_err(|error| error.to_string())??;
+    if external_idp_only == Some(true) && !is_external_idp_login(
+        payload.login_provider.as_deref(),
+        payload.kiro_auth_token_raw.as_ref(),
+    ) {
+        return Err("KIRO_EXTERNAL_IDP_LOGIN_NOT_FOUND".into());
+    }
     let payload = kiro_oauth::enrich_payload_with_runtime_usage(payload).await;
     let account = kiro_account::upsert_account(payload)?;
     let _ = crate::modules::tray::update_tray_menu(&app);
     Ok(vec![account])
+}
+
+fn is_external_idp_login(provider: Option<&str>, auth: Option<&serde_json::Value>) -> bool {
+    let fields = [
+        provider,
+        auth.and_then(|value| value.get("authMethod")).and_then(serde_json::Value::as_str),
+        auth.and_then(|value| value.get("auth_method")).and_then(serde_json::Value::as_str),
+    ];
+    fields.into_iter().flatten().any(|method| {
+        method.eq_ignore_ascii_case("external_idp") || method.eq_ignore_ascii_case("externalidp")
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn platform_authorization_tests_kiro_distinguishes_external_identity() {
+    assert!(is_external_idp_login(Some("EXTERNAL_IDP"), None));
+    assert!(is_external_idp_login(
+        None, Some(&serde_json::json!({"authMethod": "external_idp"})),
+    ));
+    assert!(!is_external_idp_login(
+        Some("Enterprise"), Some(&serde_json::json!({"authMethod": "IdC"})),
+    ));
+}
+
+#[tauri::command]
+pub async fn kiro_open_official_login() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        crate::modules::kiro_instance::start_kiro_default_with_args_with_new_window(&[], false)
+            .map(|_| ())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

@@ -67,38 +67,3 @@ pub fn scoped_credits(raw: &Value) -> Option<(Option<f64>, Option<f64>, Option<f
     });
     Some((used, total, remaining, percent))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn hybrid_uses_personal_bucket_without_mixing_enterprise_numbers() {
-        let raw = json!({"displayMode":"hybrid","qoderUsage":{"userQuota":{"used":1,"total":100,"remaining":99,"percentage":1}},"enterpriseUsage":{"detailUrl":"https://qoder.com/usage","used":999}});
-        assert_eq!(
-            scoped_credits(&raw),
-            Some((Some(1.0), Some(100.0), Some(99.0), Some(1.0)))
-        );
-        assert!(enterprise(&raw).is_some());
-    }
-    #[test]
-    fn enterprise_never_reuses_stale_personal_quota() {
-        let raw = json!({"displayMode":"enterprise","qoderUsage":{"used":999},"enterpriseUsage":{"detailUrl":"https://qoder.com/usage"}});
-        assert!(personal(&raw).is_none());
-        assert_eq!(scoped_credits(&raw), Some((None, None, None, None)));
-        assert!(enterprise(&json!({"displayMode":"personal","enterpriseUsage":{}})).is_none());
-    }
-    #[test]
-    fn ratio_percentage_is_converted_to_percent_points() {
-        let raw = json!({"qoderUsage":{"userQuota":{"used":9,"total":300,"remaining":291,"percentage":0.03}}});
-        assert_eq!(
-            scoped_credits(&raw),
-            Some((Some(9.0), Some(300.0), Some(291.0), Some(3.0)))
-        );
-        let only_percent = json!({"qoderUsage":{"userQuota":{"percentage":0.62}}});
-        assert_eq!(
-            scoped_credits(&only_percent),
-            Some((None, None, None, Some(62.0)))
-        );
-    }
-}

@@ -1,10 +1,11 @@
+import { openProxyManagement } from '../utils/proxyManagementNavigation';
+import { SingleSelectFilterDropdown } from '../components/SingleSelectFilterDropdown';
 import { useEffect, useState } from 'react';
 import { UnlockFireworksOverlay } from '../components/UnlockFireworksOverlay';
 import { SettingsAccountTransferSection } from '../components/SettingsAccountTransferSection';
 import { SettingsWebdavSyncSection } from '../components/SettingsWebdavSyncSection';
 import { SettingsInstanceCleanupSection } from '../components/SettingsInstanceCleanupSection';
 import { AntigravityMenuBarQuotaSelect } from '../components/AntigravityMenuBarQuotaSelect';
-import { CodexProxyDirectHosts } from '../components/codex/CodexProxyDirectHosts';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import './settings/Settings.css';
 import { Github, User, Rocket, Save, AlertCircle, RefreshCw, Heart, MessageSquare, FileText, Download, X } from 'lucide-react';
@@ -22,9 +23,6 @@ export function SettingsPageView(props: SettingsPageViewProps) {
     appVersion,
     defaultPort,
     generateReportToken,
-    globalProxyEnabled,
-    globalProxyNoProxy,
-    globalProxyUrl,
     handleAboutAvatarTap,
     handleCheckUpdate,
     handleCloseMenuBarQuotaModal,
@@ -59,9 +57,6 @@ export function SettingsPageView(props: SettingsPageViewProps) {
     reportRenderedPreviewUrl,
     reportToken,
     setActiveTab,
-    setGlobalProxyEnabled,
-    setGlobalProxyNoProxy,
-    setGlobalProxyUrl,
     setMenuBarQuotaDraftLayout,
     setMenuBarQuotaDraftPlatform,
     setMenuBarAntigravityMetricDraft,
@@ -86,6 +81,19 @@ export function SettingsPageView(props: SettingsPageViewProps) {
     <main className="main-content">
       <div className="page-tabs-row settings-page-tabs-row">
         <div className="page-tabs-label">{t('settings.title')}</div>
+        <div className="responsive-settings-navigation-select">
+          <SingleSelectFilterDropdown
+            value={activeTab}
+            options={[
+              { value: 'general', label: t('settings.tabs.general') },
+              { value: 'network', label: t('settings.tabs.network') },
+              { value: 'data', label: t('settings.tabs.data', '数据管理') },
+              { value: 'about', label: t('settings.tabs.about') },
+            ]}
+            ariaLabel={t('settings.title')}
+            onChange={(value) => setActiveTab(value as typeof activeTab)}
+          />
+        </div>
         <div className="page-tabs filter-tabs">
           <button 
             className={`filter-tab ${activeTab === 'general' ? 'active' : ''}`}
@@ -156,7 +164,7 @@ export function SettingsPageView(props: SettingsPageViewProps) {
                     <div className="row-label">
                       <div className="row-title">{t('settings.network.preferredPort')}</div>
                       <div className="row-desc">
-                        {t('settings.network.preferredPortDesc').replace('{port}', String(defaultPort))}
+                        {t('settings.network.preferredPortDesc', { port: defaultPort })}
                       </div>
                     </div>
                     <div className="row-control">
@@ -332,63 +340,15 @@ export function SettingsPageView(props: SettingsPageViewProps) {
               )}
             </div>
 
-            <div className="group-title">{t('settings.network.proxyTitle')}</div>
             <div className="settings-group">
               <div className="settings-row">
-                <div className="row-label">
-                  <div className="row-title">{t('settings.network.proxyEnabled')}</div>
-                  <div className="row-desc">{t('settings.network.proxyEnabledDesc')}</div>
-                </div>
-                <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={globalProxyEnabled}
-                      onChange={(e) => setGlobalProxyEnabled(e.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
-                </div>
+                <div className="row-title">{t('settings.network.proxyTitle')}</div>
+                <button type="button" className="btn btn-secondary" onClick={() => openProxyManagement({ section: 'global' })}>
+                  {t('codex.proxy.management')}
+                </button>
               </div>
-
-              {globalProxyEnabled && (
-                <>
-                  <div className="settings-row" style={{ animation: 'fadeUp 0.3s ease both' }}>
-                    <div className="row-label">
-                      <div className="row-title">{t('settings.network.proxyUrl')}</div>
-                      <div className="row-desc">{t('settings.network.proxyUrlDesc')}</div>
-                    </div>
-                    <div className="row-control">
-                      <input
-                        type="text"
-                        className="settings-input"
-                        value={globalProxyUrl}
-                        onChange={(e) => setGlobalProxyUrl(e.target.value)}
-                        placeholder={t('settings.network.proxyUrlPlaceholder')}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="settings-row" style={{ animation: 'fadeUp 0.3s ease both' }}>
-                    <div className="row-label">
-                      <div className="row-title">{t('settings.network.proxyNoProxy')}</div>
-                      <div className="row-desc">{t('settings.network.proxyNoProxyDesc')}</div>
-                    </div>
-                    <div className="row-control">
-                      <input
-                        type="text"
-                        className="settings-input"
-                        value={globalProxyNoProxy}
-                        onChange={(e) => setGlobalProxyNoProxy(e.target.value)}
-                        placeholder={t('settings.network.proxyNoProxyPlaceholder')}
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
-              <div className="settings-row"><CodexProxyDirectHosts /></div>
             </div>
-            
+
             {needsRestart && (
               <div style={{ 
                 display: 'flex', 

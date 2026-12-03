@@ -215,7 +215,24 @@
     "providerEmpty": "لا توجد مزوّدات مطابقة",
     "providerClear": "مسح التحديد"
   },
+  "proxyManagement": {
+    "subtitle": "إدارة موارد الوكيل المشتركة والمسار الافتراضي وربط الحسابات.",
+    "defaultProxy": "الوكيل الافتراضي",
+    "platformRules": "قواعد المنصات",
+    "scope": "نطاق التطبيق",
+    "all": "التطبيق بأكمله",
+    "selected": "المنصات المحددة",
+    "scopeHint": "يُطبق وضع التحديد على الطلبات المدعومة والعملاء الذين يشغلهم Cockpit للمنصات المحددة.",
+    "defaultHint": "يحدد المسار الافتراضي للطلبات المدعومة والعملاء المدارين. إعدادات الحساب لها الأولوية.",
+    "inheritsDefault": "يتبع الوكيل الافتراضي",
+    "platformProxy": "وكيل المنصة",
+    "platformProxyHint": "يُستخدم لطلبات المنصة في Cockpit وعند تشغيل عميلها منه. لوكيل الحساب الأولوية.",
+    "inheritsPlatform": "اتباع وكيل المنصة",
+    "inheritsPlatformHint": "يُستخدم وكيل المنصة إن كان مفعّلاً، وإلا تُستخدم إعدادات الوكيل الافتراضية."
+  },
   "common": {
+    "moreActions": "مزيد من الإجراءات",
+    "activeFilters": "عوامل التصفية · {{count}}",
     "commonSettings": "إعدادات شائعة",
     "automation": {
       "invalidPlatform": "منصة حساب غير معروفة. شغّل cockpit-cli account platforms لعرض المعرّفات المدعومة.",
@@ -509,6 +526,14 @@
       "authorizationCancelled": "تم إلغاء تفويض Windows ولم تتابع العملية."
     },
     "shared": {
+      "accountSync": {
+        "title": "المزامنة إلى {{destination}}",
+        "dialogTitle": "مزامنة الحسابات",
+        "source": "المصدر",
+        "destination": "الوجهة",
+        "confirmMessage": "ستتم مزامنة جميع الحسابات من المصدر وتحديث الحسابات المطابقة في الوجهة.",
+        "confirm": "تأكيد المزامنة"
+      },
       "quotaCategories": {
         "other": "أخرى",
         "extra": "حصة إضافية",
@@ -640,6 +665,8 @@
         "title": "لا توجد حسابات مطابقة"
       },
       "oauth": {
+        "reauthorizationRequired": "يلزم إعادة التفويض",
+        "reauthorizationAccountMismatch": "فوّض الحساب الأصلي مرة أخرى.",
         "failed": "فشل التفويض",
         "deviceAuth": "مصادقة الجهاز",
         "deviceCode": "رمز الجهاز",
@@ -889,7 +916,79 @@
     },
     "lockedPlatform": "المنصة مقفلة بواسطة المثيل"
   },
+  "geminiDesktop": {
+    "title": "Gemini لسطح المكتب",
+    "accountsLoadFailed": "تعذّر تحميل حسابات Gemini",
+    "detected": "تم العثور على Gemini",
+    "launchUnavailable": "يتعذّر تشغيل Gemini لسطح المكتب على هذا الجهاز",
+    "launchFailed": "تعذر فتح تطبيق Gemini.",
+    "nativeAccountManagementUnavailable": "لا يتوفر تبديل الحساب في التطبيق على هذا الجهاز.",
+    "openAccountPicker": "اختيار حساب في Gemini",
+    "accountPickerHelp": "يفتح منتقي الحسابات في Gemini لتسجيل الدخول أو التبديل.",
+    "launchOnSwitch": "فتح Gemini بعد تبديل الحساب",
+    "manageAccounts": "إدارة حسابات Gemini",
+    "noCurrentAccount": "لا يوجد حساب Gemini نشط",
+    "switchAndLaunch": "تبديل الحساب وفتح Gemini",
+    "switchSucceeded": "تم تبديل حساب Gemini",
+    "switchFailed": "تعذّر تبديل حساب Gemini",
+    "switchLaunchFailed": "تم تبديل الحساب، لكن تعذّر فتح Gemini",
+    "sessionRejected": "تم حفظ الحساب. تعذّر على Gemini إنشاء جلسة تسجيل الدخول.",
+    "sessionUnconfirmed": "تم فتح Gemini. لم يتأكد تسجيل الدخول بعد.",
+    "refreshSucceeded": "تم تحديث الاستخدام لعدد {{count}} من الحسابات",
+    "refreshFailed": "تعذّر تحديث استخدام Gemini",
+    "deleteFailed": "تعذّر حذف حسابات Gemini",
+    "noteSaveFailed": "تعذّر حفظ الملاحظة",
+    "tagsSaveFailed": "تعذّر حفظ الوسوم",
+    "auxEmailLabel": "البريد الإلكتروني المساعد",
+    "noteReadFailed": "تعذرت قراءة الملاحظات.",
+    "fiveHour": "الاستخدام الحالي (٥ ساعات)",
+    "weekly": "الحدّ الأسبوعي",
+    "usedPercent": "تم استخدام {{percent}}٪",
+    "resetTime": "إعادة الضبط: {{time}}",
+    "remainingUnits": "المتبقي: {{remaining}} من {{cap}}",
+    "aiCredits": "أرصدة الذكاء الاصطناعي",
+    "remainingCredits": "الرصيد المتبقي: {{credits}}",
+    "creditsExpire": "انتهاء الصلاحية: {{time}}",
+    "overageEnabled": "استخدام أرصدة الذكاء الاصطناعي عند تجاوز الحدّ: {{status}}",
+    "staleUsage": "عرض آخر بيانات استخدام متاحة",
+    "usageUnavailable": "بيانات الاستخدام غير متاحة",
+    "usagePage": "صفحة الاستخدام الرسمية",
+    "usageOpenFailed": "تعذّر فتح صفحة الاستخدام",
+    "authorizationPending": "بانتظار التفويض",
+    "authorizationRequired": "يلزم إعادة التفويض",
+    "authorize": "تفويض",
+    "authSource": "مصدر التفويض",
+    "authSources": {
+      "oauth": "تفويض Gemini عبر OAuth",
+      "local_client": "تطبيق Gemini المحلي",
+      "refresh_token": "رمز التحديث",
+      "antigravity_import": "مستورد من Antigravity"
+    },
+    "localAlias": "الاسم المستعار المحلي للحساب",
+    "oauthStartFailed": "تعذّر بدء تفويض Gemini",
+    "oauthCompleteFailed": "لم يكتمل تفويض Gemini. ابدأ من جديد.",
+    "oauthOpenFailed": "تعذّر فتح رابط التفويض",
+    "oauthWaiting": "بانتظار ردّ المتصفح",
+    "oauthCallbackFailed": "تعذّر إرسال الردّ. تحقّق من عنوان URL أو الرمز.",
+    "sessionCloud": "تُزامَن المحادثات الرئيسية عبر Gemini لحساب Google النشط. عند تبديل الحساب، يُحتفظ بالمجلد المحلي الخاص بكل حساب والمرتبط بقيمة userAlias الخاصة به.",
+    "sessionCodeMode": "يتشارك Code Mode المدمج (agy) وتطبيق Antigravity المستقل مجلدات الجلسات وMCP ضمن ~/.gemini/antigravity*. تبقى هذه المجلدات محفوظة عند تبديل الحساب.",
+    "sessionSingleInstance": "يدعم Gemini حاليًا المثيل الافتراضي. يتشارك التطبيق الأصلي الإعدادات والتفضيلات والوصول إلى سلسلة المفاتيح.",
+    "flowNoticeTitle": "دليل إدارة حسابات Gemini (انقر للتوسيع/الطي)",
+    "flowNoticeDesc": "يدعم تفويض حسابات Gemini محليًا والتبديل المباشر للحساب المحدد (مع استعلام الاستخدام الرسمي على macOS) عبر استبدال ملفات جلسة العميل الرسمي.",
+    "flowNoticePermission": "القراءة/الكتابة المحلية والتشفير: يقرأ macOS ويكتب account_config وبيانات سلسلة المفاتيح؛ ويحفظ Windows ملفات جلسة %APPDATA%\\Gemini ويبدّلها ذريًا ويفك تشفير ملفات Cookie عبر DPAPI بعد تسجيل الدخول للتعرف على الحساب.",
+    "flowNoticeNetwork": "نطاق الشبكة: يتصل تفويض OAuth والتعرف على الحساب واستعلام الاستخدام مباشرةً بنقاط نهاية Google / Gemini الرسمية فقط دون رفع أي مفاتيح أو ملفات Cookie لجهات خارجية.",
+    "sessionLoginRequired": "تم التبديل إلى جلسة معزولة وفتح Gemini. سجّل الدخول مرة واحدة في النافذة وسيتم التبديل تلقائيًا لاحقًا.",
+    "windowsLoginDesc": "انقر أدناه لفتح نافذة تسجيل الدخول في تطبيق Gemini. بعد إتمام الدخول بحساب Google، سيحفظ Cockpit Tools الجلسة المحلية تلقائيًا للتبديل بنقرة واحدة.",
+    "windowsLoginStart": "تسجيل الدخول عبر Gemini",
+    "windowsLoginWaiting": "بانتظار إكمال تسجيل الدخول في نافذة Gemini...",
+    "windowsLoginHint": "سيتم حفظ الجلسة تلقائيًا فور تحميل الشاشة الرئيسية في Gemini. يرجى عدم إغلاق النافذة مبكرًا.",
+    "windowsLoginWindowClosed": "تم إغلاق نافذة Gemini قبل اكتمال تسجيل الدخول. يرجى المحاولة مرة أخرى.",
+    "windowsSessionAuthRequired": "لا توجد جلسة محلية محفوظة لهذا الحساب بعد. انقر على تفويض لتسجيل الدخول مرة واحدة في Gemini.",
+    "oauthAccountMismatch": "الحساب الذي تم تسجيل الدخول إليه لا يطابق الحساب المستهدف إعادة تفويضه.",
+    "oauthIdentityExists": "حساب Google هذا موجود بالفعل."
+  },
   "nav": {
+    "gemini": "Gemini",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "إدارة الحسابات",
@@ -946,7 +1045,7 @@
   "platformLayout": {
     "customIconStorageFailed": "تعذر حفظ الأيقونة المخصصة. قد تكون مساحة التخزين المحلية ممتلئة. احذف الأيقونات غير المستخدمة وحاول مجددًا.",
     "title": "تخطيط المنصات",
-    "sidebarSelected": "المحدد في الشريط الجانبي {{count}}/{{max}}",
+    "sidebarSelected": "الشريط الجانبي · {{count}}/{{max}}",
     "reset": "إعادة إلى الافتراضي",
     "tip": "اسحب لإعادة الترتيب. يمكن عرض ثلاث منصات كحد أقصى في الشريط الجانبي. إذا تم اختيار منصة واحدة فقط، فستُعرض منصة واحدة فقط.",
     "sidebarToggle": "إظهار في الشريط الجانبي",
@@ -961,7 +1060,8 @@
     "sortPlaced": "تم النقل إلى الموضع {{position}}.",
     "sortCancelled": "أُلغي الترتيب.",
     "tipWithGroups": "اسحب لإعادة الترتيب. يمكن عرض ما يصل إلى {{max}} مداخل في الشريط الجانبي. لا تحتوي عناصر المجموعات الفرعية على مفاتيح للشريط الجانبي/لوحة المعلومات، وتُستخدم فقط لإظهار شريط القوائم وتبديل المنصة الافتراضية.",
-    "tipWithSidebarShortcuts": "اسحب لإعادة الترتيب. يمكن عرض {{max}} عناصر كحد أقصى في الشريط الجانبي، بما في ذلك المنصات الفردية داخل المجموعات.",
+    "tipWithSidebarShortcuts": "اسحب العناصر لتغيير ترتيبها وتثبيتها في الشريط الجانبي أو إزالتها منه. إذا امتلأ الشريط، يحل العنصر الذي تسحبه محل العنصر الأخير.",
+    "classicSidebarDrop": "أفلت هنا للتثبيت",
     "addGroup": "إضافة مجموعة",
     "editGroup": "تحرير المجموعة",
     "deleteGroup": "حذف المجموعة",
@@ -2586,6 +2686,9 @@
     "refreshFailed": "فشل التحديث"
   },
   "wakeup": {
+    "failureAlert": {
+      "title": "فشلت مهمة التنشيط"
+    },
     "title": "مهام الاستيقاظ",
     "subtitle": "إدارة مهام الاستيقاظ التلقائية المتعددة مع ضوابط مستقلة.",
     "verification": {
@@ -2900,9 +3003,12 @@
       "selectWorkingDir": "اختر مجلد عمل Codex CLI"
     },
     "resetAutomation": {
+      "legacyPending": "لم تُؤكَّد عملية استرداد قديمة ولا يوجد معرّف للبطاقة. راجع سجل إعادة الضبط الرسمي أولًا.",
+      "confirmationTimeout": "انتهت مهلة تحميل البطاقات. حاول مرة أخرى.",
       "nothingToReset": "لا توجد نافذة حصة تحتاج إلى إعادة تعيين الآن.",
       "unknownOutcome": "تعذّر تأكيد نتيجة إعادة التعيين. حاول مجددًا.",
       "noCredits": "لا توجد بطاقات",
+      "selectionUnavailable": "تعذّر اختيار بطاقة إعادة التعيين التي تنتهي صلاحيتها أولًا بأمان. حدّث تفاصيل البطاقات وحاول مجددًا؛ لن تُستخدم أي بطاقة أخرى تلقائيًا.",
       "minutes": "دقائق",
       "hours": "ساعات",
       "days": "أيام",
@@ -3018,6 +3124,7 @@
       "maintenanceDeferred": "لم يكتمل جزء من صيانة الجلسات. تم حفظ السجل؛ يمكنك إعادة المحاولة لاحقاً من إدارة الجلسات."
     },
     "launchErrors": {
+      "guardianBudgetRepairFailed": "تعذّر على Codex التحقق من إصلاح ميزانية Guardian. راجع إعدادات Guardian المطبقة على هذا المثيل ({{path}}) ثم أعد المحاولة.",
       "sessionRestoreFailed": "فشل إصلاح الجلسات ولم تكتمل استعادة النسخة الاحتياطية. توقف التشغيل؛ افحص السجلات والنسخ الاحتياطية قبل المحاولة مجددًا.",
       "bindingFailed": "تعذر تأكيد ربط الحساب. تم إيقاف التشغيل؛ حاول تبديل الحساب مجددًا.",
       "processScanFailed": "تعذر فحص العمليات السابقة في الخلفية. تم إيقاف التشغيل؛ حاول مجددًا.",
@@ -3852,6 +3959,13 @@
       "resetCredits": "مرات الضبط {{count}}",
       "resetCreditsTitle": "مرات متبقية لإعادة ضبط نافذة 5 ساعات: {{count}}",
       "resetCreditConfirm": "تأكيد؟",
+      "resetCreditChooseCard": "اختر بطاقة إعادة ضبط",
+      "resetCreditSelectedCard": "البطاقة المختارة",
+      "resetCreditConfirmUse": "تأكيد الاستخدام",
+      "resetCreditNoExpiry": "بلا انتهاء",
+      "resetCreditRetryCard": "لم تُؤكَّد عملية الاسترداد السابقة. يمكنك إعادة المحاولة بالبطاقة نفسها.",
+      "resetCreditReselect": "البطاقة المختارة غير متاحة أو تغيّرت حالتها. اختر بطاقة وأكّد مرة أخرى.",
+      "resetCreditReceiptMismatch": "أفاد الخادم باستخدام بطاقة أخرى. راجع سجل الاسترداد.",
       "resetCreditDialogTitle": "هل تريد إعادة ضبط استخدامك؟",
       "resetCreditDialogDesc": "أعد ضبط حد المعدل لتواصل العمل بلا انقطاع. عمليات إعادة الضبط المتاحة: {{count}}.",
       "resetCreditDialogAction": "إعادة ضبط الاستخدام",
@@ -6321,6 +6435,8 @@
         "nodes": "العُقد",
         "noResults": "لا توجد موارد مطابقة",
         "groupPolicyChoice": "سياسة المجموعة",
+        "advancedPolicies": "سياسات متقدمة ({{count}})",
+        "advancedPoliciesHint": "احتفظ بإعدادات مجموعات السياسات في الاشتراك؛ لا تحتاج عادةً إلى تغييرها. فتح هذا القسم لا يغيّر المخرج المحدد.",
         "blockingMemberHint": "يحظر هذا العضو الطلبات ولا يعود إلى اتصال مباشر.",
         "chooseMember": "اختر عضو المجموعة",
         "chooseAccount": "اختر حسابًا",
@@ -6563,6 +6679,9 @@
         "routeUnknown": "تعذر تحديد مسار وكيل العميل. لم يتم تشغيل Codex؛ راجع إعدادات الوكيل وملف .env.",
         "changed": "تغيرت إعدادات البلد أثناء الفحص. أعد المحاولة للتحقق من الإعدادات الحالية.",
         "storage": "تعذرت قراءة إعدادات فحص البلد أو حفظها.",
+        "policyDamaged": "تعذّرت قراءة إعدادات التحقق من بلد الخروج. يمكنك نسخها احتياطيًا وإعادة ضبطها.",
+        "reset": "نسخ احتياطي وإعادة ضبط",
+        "resetHint": "سيُحفظ الملف الأصلي. سيتوقف التحقق من بلد الخروج لكل الحسابات، ويمكن تشغيله مجددًا لكل حساب على حدة.",
         "invalid": "اختر بلدًا أو منطقة صالحة.",
         "search": "البحث باسم الدولة أو رمزها",
         "actual": "الدولة أو المنطقة المرصودة",
@@ -7357,8 +7476,13 @@
       "batchFailureEntry": "{{email}}: {{error}}​",
       "batchFailureMore": "فشل {{count}} أخرى"
     },
-    "oauth": {
-      "desc": "انقر الزر أدناه وأكمل تفويض Devin في المتصفح."
+    "devinAuth": {
+      "desc": "افتح صفحة تفويض Devin، ثم ألصق الرمز المعروض بعد تسجيل الدخول.",
+      "codeLabel": "رمز التفويض",
+      "openFailed": "تعذّر فتح صفحة تفويض Devin. حاول مرة أخرى.",
+      "codeRejected": "رفض Devin الرمز. احصل على رمز جديد وحاول مرة أخرى.",
+      "requestFailed": "تعذّر الاتصال بخدمة Devin. حاول مرة أخرى.",
+      "invalidResponse": "أعاد Devin استجابة غير مكتملة. حاول مرة أخرى."
     },
     "token": {
       "desc": "الصق رمز وصول Devin أو بيانات JSON المصدّرة.",
@@ -7402,6 +7526,13 @@
     }
   },
   "kiro": {
+    "externalIdp": {
+      "label": "موفّر هوية خارجي",
+      "description": "اختر الهوية الخارجية في تطبيق Kiro الرسمي، وسجّل الدخول بالبريد المهني أو عنوان مؤسستك، ثم استورد الجلسة المحلية.",
+      "open": "فتح Kiro",
+      "import": "استيراد الهوية الخارجية",
+      "notFound": "لا توجد جلسة نشطة بهوية خارجية في Kiro. سجّل الدخول أولاً في التطبيق الرسمي."
+    },
     "account": {
       "signedInWithUnknown": "مزوّد تسجيل الدخول غير معروف",
       "signedInWithProvider": "تسجيل الدخول عبر {{provider}}",
@@ -7477,6 +7608,7 @@
     "injectToVSCode": "التبديل إلى Kiro"
   },
   "cursor": {
+    "deviceBoundLogin": "يستخدم تسجيل الدخول هذا مفتاح جهاز. سجّل الدخول في تطبيق Cursor الرسمي واستخدم الجلسة فيه.",
     "subscription": "الاشتراك",
     "injectToCursor": "التبديل إلى Cursor",
     "quota": {
@@ -8102,6 +8234,7 @@
       "payAsYouGoLabel": "الاستخدام حسب الطلب",
       "statusSynced": "الحالة: متزامن",
       "statusSyncedPending": "الحالة: متزامن، المتبقي قيد التأكيد",
+      "creditsLeft": "الرصيد المتبقي: {{value}}",
       "fastAvailable": "سريع متبقي {{times}}",
       "fastTimes": "{{count}}",
       "fastUnlimited": "غير محدود",
@@ -9208,6 +9341,15 @@
     }
   },
   "claude": {
+    "officialCliLogin": {
+      "tab": "تسجيل دخول Claude Code",
+      "description": "يفتح تطبيق Claude Code الرسمي لسطر الأوامر المتصفح لإتمام تسجيل الدخول. يمكنك بعد ذلك التحقق من الحالة هنا.",
+      "open": "فتح تسجيل دخول Claude Code",
+      "check": "التحقق من تسجيل الدخول",
+      "signedIn": "تم تسجيل الدخول في تطبيق سطر الأوامر الرسمي.",
+      "signedOut": "لم يُسجَّل الدخول في تطبيق سطر الأوامر الرسمي.",
+      "statusUnavailable": "تعذرت قراءة حالة تسجيل دخول Claude Code."
+    },
     "import": {
       "localSuccess": "تم استيراد {{count}} حالة تسجيل دخول محلية من Claude",
       "localClient": "استيراد Claude الحالي",
@@ -10206,15 +10348,97 @@
       "searchAccountsPlaceholder": "ابحث في حسابات {{platform}}...",
       "goAddSourceAccount": "إضافة في {{platform}}",
       "emptyPoolDesc": "أضف حسابًا متاحًا في صفحة {{platform}} أولاً ثم قم بتبديله إلى T3 Code."
+    },
+    "usageStats": {
+      "tab": "استهلاك الرموز",
+      "title": "الاستخدام",
+      "instance": "مثيل T3",
+      "provider": "المزوّد",
+      "allProviders": "جميع المزوّدين",
+      "sourceScope": "نطاق المصدر",
+      "scopeAll": "جميع المصادر",
+      "scopeT3Only": "مجلد T3 فقط",
+      "rangeLabel": "النطاق الزمني",
+      "metricLabel": "المقياس",
+      "range": {
+        "24h": "24 ساعة",
+        "7d": "7 أيام",
+        "30d": "30 يوماً",
+        "90d": "90 يوماً"
+      },
+      "metric": {
+        "cost": "التكلفة",
+        "tokens": "الرموز"
+      },
+      "offlineCachedNotice": "T3 Code غير متصل؛ يتم عرض آخر لقطة متزامنة ({{time}}).",
+      "startT3": "تشغيل T3 Code",
+      "malformedNotice": "تم تخطي {{count}} سجل استخدام تالف أو غير متسق؛ قد تكون الإجماليات غير مكتملة.",
+      "accessRequestNotice": "لم يتم تفعيل إذن قراءة الاستخدام في T3 Code للمنصات: {{providers}}. اضغط Cmd+U أو افتح إعدادات T3 Code.",
+      "openT3ForAuth": "فتح T3 Code",
+      "loadingTitle": "جارٍ تحميل إحصاءات الاستخدام من T3 Code…",
+      "emptyTitle": "لا توجد بيانات استخدام متاحة",
+      "emptyDesc": "تأكد من تفعيل أذونات الاستخدام للمزوّدين داخل T3 Code ثم أعد التحديث.",
+      "notRunningTitle": "T3 Code غير قيد التشغيل",
+      "notRunningDesc": "شغّل T3 Code لمزامنة الرموز وتقديرات تكلفة API عبر المنصات، مع حفظ لقطة محلية للعرض دون اتصال.",
+      "heroSub": "{{sessions}} جلسة · تقدير API",
+      "sessionsCount": "{{count}} جلسة",
+      "shareLine": "حصة {{share}} · {{secondary}}",
+      "chart": {
+        "hourlyCost": "التكلفة بالساعة",
+        "hourlyTokens": "الرموز بالساعة",
+        "dailyCost": "التكلفة اليومية",
+        "dailyTokens": "الرموز اليومية",
+        "empty": "لا توجد سجلات في الفترة المحددة"
+      },
+      "totals": {
+        "title": "الإجمالي",
+        "processedTokens": "الرموز المعالجة",
+        "cachedInput": "إدخال مخبأ",
+        "uncachedInput": "إدخال غير مخبأ",
+        "output": "الإخراج",
+        "cacheSavings": "توفير التخزين المؤقت"
+      },
+      "share": {
+        "costByType": "التكلفة حسب النوع",
+        "tokensByType": "الرموز حسب النوع",
+        "costBySpeed": "التكلفة حسب السرعة",
+        "input": "الإدخال",
+        "cacheRead": "قراءة المخبأ",
+        "cacheWrite": "كتابة المخبأ",
+        "output": "الإخراج",
+        "reasoning": "التفكير",
+        "other": "أخرى"
+      },
+      "speed": {
+        "standard": "قياسي",
+        "fast": "سريع",
+        "ultrafast": "فائق السرعة",
+        "premium": "إضافي {{amount}}"
+      },
+      "details": {
+        "title": "التفاصيل",
+        "byModel": "النماذج",
+        "byDay": "الأيام",
+        "share": "الحصة"
+      }
     }
   },
   "antigravity": {
+    "quota": {
+      "cliRequired": "يتطلب تحديث الحصة تثبيت Antigravity CLI أو تحديثه."
+    },
     "proxy": {
       "followHint": "استخدم الوكيل العام من الإعدادات؛ عند تعطيله تُستخدم الشبكة الافتراضية.",
       "independentHint": "ينطبق على هذا الحساب فقط ويتجاوز الوكيل العام.",
+      "quotaHint": "يستخدم تحديث الحصة هذا الوكيل بدءًا من التحديث التالي بعد الحفظ.",
       "invalidUrl": "رابط الوكيل غير مدعوم؛ البروتوكولات المدعومة هي http وhttps وsocks5 وsocks5h فقط.",
       "restartHint": "أعد تشغيل Antigravity بعد الربط الأول أو إزالة الربط أو تبديل الحساب. لا تؤدي أخطاء الوكيل إلى اتصال مباشر.",
       "hostHint": "اترك Cockpit قيد التشغيل. بعد إعادة تشغيله، شغّل العميل مجدداً من خلال Cockpit لاستعادة مدخل الوكيل."
     }
+  },
+  "usageEditorial": {
+    "tokensByType": "الرموز حسب النوع",
+    "uncachedInput": "إدخال غير مخبأ",
+    "other": "أخرى"
   }
 }

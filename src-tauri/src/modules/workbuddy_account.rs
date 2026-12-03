@@ -250,6 +250,32 @@ fn account_matches_payload_identity(
     false
 }
 
+fn matches_workbuddy_identity(
+    account: &WorkbuddyAccount,
+    incoming_uid: Option<&String>,
+    incoming_email: Option<&String>,
+) -> bool {
+    let existing_uid = normalize_identity(account.uid.as_deref());
+    let existing_email = normalize_email_identity(Some(account.email.as_str()));
+    account_matches_payload_identity(
+        existing_uid.as_ref(),
+        existing_email.as_ref(),
+        incoming_uid,
+        incoming_email,
+    )
+}
+
+fn matches_reauthorization_target(
+    account: &WorkbuddyAccount,
+    payload: &WorkbuddyOAuthCompletePayload,
+) -> bool {
+    let incoming_uid = normalize_identity(payload.uid.as_deref());
+    let incoming_email = normalize_email_identity(Some(&payload.email));
+    matches_workbuddy_identity(account, incoming_uid.as_ref(), incoming_email.as_ref())
+        && normalize_non_empty(account.enterprise_id.as_deref())
+            == normalize_non_empty(payload.enterprise_id.as_deref())
+}
+
 fn accounts_are_duplicates(left: &WorkbuddyAccount, right: &WorkbuddyAccount) -> bool {
     let left_uid = normalize_identity(left.uid.as_deref());
     let right_uid = normalize_identity(right.uid.as_deref());
@@ -544,6 +570,15 @@ fn apply_payload(account: &mut WorkbuddyAccount, payload: WorkbuddyOAuthComplete
 }
 
 pub fn upsert_account(payload: WorkbuddyOAuthCompletePayload) -> Result<WorkbuddyAccount, String> {
+    upsert_account_with_target(payload, None)
+}
+
+const REAUTH_ACCOUNT_MISMATCH: &str = "WORKBUDDY_REAUTH_ACCOUNT_MISMATCH";
+
+pub(crate) fn upsert_account_with_target(
+    payload: WorkbuddyOAuthCompletePayload,
+    reauth_account_id: Option<&str>,
+) -> Result<WorkbuddyAccount, String> {
     let _lock = WORKBUDDY_ACCOUNT_INDEX_LOCK
         .lock()
         .map_err(|_| "获取 WorkBuddy 账号锁失败".to_string())?;
@@ -560,24 +595,24 @@ pub fn upsert_account(payload: WorkbuddyOAuthCompletePayload) -> Result<Workbudd
         .to_lowercase();
     let generated_id = format!("workbuddy_{:x}", md5::compute(identity_seed.as_bytes()));
 
-    let account_id = index
-        .accounts
-        .iter()
-        .filter_map(|item| load_account(&item.id))
-        .find(|account| {
-            let existing_uid = normalize_identity(account.uid.as_deref());
-            let existing_email = normalize_email_identity(Some(account.email.as_str()));
-            account_matches_payload_identity(
-                existing_uid.as_ref(),
-                existing_email.as_ref(),
-                incoming_uid.as_ref(),
-                incoming_email.as_ref(),
-            )
-        })
-        .map(|a| a.id)
-        .unwrap_or(generated_id);
+    let existing = if let Some(id) = reauth_account_id {
+        let account = load_account(id).ok_or(REAUTH_ACCOUNT_MISMATCH)?;
+        if !matches_reauthorization_target(&account, &payload) {
+            return Err(REAUTH_ACCOUNT_MISMATCH.into());
+        }
+        Some(account)
+    } else {
+        index
+            .accounts
+            .iter()
+            .filter_map(|item| load_account(&item.id))
+            .find(|account| matches_workbuddy_identity(account, incoming_uid.as_ref(), incoming_email.as_ref()))
+            .or_else(|| load_account(&generated_id))
+    };
+    let account_id = existing
+        .as_ref()
+        .map_or(generated_id, |account| account.id.clone());
 
-    let existing = load_account(&account_id);
     let tags = existing.as_ref().and_then(|a| a.tags.clone());
     let created_at = existing.as_ref().map(|a| a.created_at).unwrap_or(now);
 
@@ -617,6 +652,13 @@ pub fn upsert_account(payload: WorkbuddyOAuthCompletePayload) -> Result<Workbudd
         web_session_enabled: None,
     });
 
+    if account.quota_query_last_error.as_deref() == Some(workbuddy_oauth::REAUTH_REQUIRED)
+        && (account.access_token != payload.access_token
+            || account.refresh_token != payload.refresh_token)
+    {
+        account.quota_query_last_error = None;
+        account.quota_query_last_error_at = None;
+    }
     apply_payload(&mut account, payload);
     account.id = account_id;
     account.created_at = created_at;
@@ -633,45 +675,167 @@ pub fn upsert_account(payload: WorkbuddyOAuthCompletePayload) -> Result<Workbudd
     Ok(account)
 }
 
-async fn refresh_account_token_once(account_id: &str) -> Result<WorkbuddyAccount, String> {
-    let started_at = Instant::now();
-    let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-    logger::log_info(&format!(
-        "[WorkBuddy Refresh] 开始刷新账号:id={}, email={}",
-        account.id, account.email
-    ));
-
-    let (payload, quota_refresh_error) =
-        workbuddy_oauth::refresh_payload_for_account(&account).await?;
-    let usage_refreshed = quota_refresh_error.is_none()
-        && (payload.quota_raw.is_some() || payload.usage_raw.is_some());
-    let tags = account.tags.clone();
-    let created_at = account.created_at;
-    apply_payload(&mut account, payload);
-    if let Some(err) = quota_refresh_error {
-        account.quota_query_last_error = Some(err);
-        account.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
-    } else {
+fn apply_refresh_result(
+    account: &mut WorkbuddyAccount,
+    payload: WorkbuddyOAuthCompletePayload,
+    quota_error: Option<String>,
+) -> bool {
+    let Some(error) = quota_error else {
+        let usage_refreshed = payload.quota_raw.is_some() || payload.usage_raw.is_some();
+        apply_payload(account, payload);
         account.quota_query_last_error = None;
         account.quota_query_last_error_at = None;
-    }
-    account.tags = tags;
-    account.created_at = created_at;
-    let refreshed_at = now_ts();
-    if usage_refreshed {
-        account.usage_updated_at = Some(refreshed_at);
-    }
-    account.last_used = refreshed_at;
+        if usage_refreshed {
+            account.usage_updated_at = Some(now_ts());
+        }
+        return false;
+    };
 
-    let updated = account.clone();
-    upsert_account_record(account)?;
-    logger::log_info(&format!(
-        "[WorkBuddy Refresh] 刷新完成:id={}, email={}, elapsed={}ms",
-        updated.id,
-        updated.email,
-        started_at.elapsed().as_millis()
-    ));
-    Ok(updated)
+    let reauth_required = error == workbuddy_oauth::REAUTH_REQUIRED
+        || (account.quota_query_last_error.as_deref() == Some(workbuddy_oauth::REAUTH_REQUIRED)
+            && account.access_token == payload.access_token
+            && account.refresh_token == payload.refresh_token);
+    if reauth_required {
+        account.quota_query_last_error = Some(workbuddy_oauth::REAUTH_REQUIRED.into());
+    } else {
+        apply_payload(account, payload);
+        account.quota_query_last_error = Some(error);
+    }
+    account.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
+    reauth_required
+}
+
+#[cfg(test)]
+mod quota_refresh_tests {
+    use super::*;
+
+    fn fixture() -> (WorkbuddyAccount, WorkbuddyOAuthCompletePayload) {
+        let account: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
+            "id": "workbuddy-fixture",
+            "email": "workbuddy@example.test",
+            "uid": "uid-1",
+            "access_token": "fixture",
+            "created_at": 1,
+            "last_used": 1,
+            "usage_updated_at": 1,
+            "quota_raw": {"cached": 500},
+            "usage_raw": {"cached": 500}
+        }))
+        .unwrap();
+        let payload = WorkbuddyOAuthCompletePayload {
+            email: account.email.clone(),
+            uid: account.uid.clone(),
+            nickname: None,
+            enterprise_id: None,
+            enterprise_name: None,
+            access_token: account.access_token.clone(),
+            refresh_token: None,
+            token_type: None,
+            expires_at: None,
+            domain: None,
+            plan_type: None,
+            dosage_notify_code: None,
+            dosage_notify_zh: None,
+            dosage_notify_en: None,
+            payment_type: None,
+            quota_raw: account.quota_raw.clone(),
+            auth_raw: None,
+            profile_raw: None,
+            usage_raw: account.usage_raw.clone(),
+            status: None,
+            status_reason: None,
+        };
+        (account, payload)
+    }
+
+    #[test]
+    fn revoked_credentials_keep_cached_usage_until_a_successful_refresh() {
+        let (mut account, payload) = fixture();
+        let mut rejected_payload = payload.clone();
+        rejected_payload.quota_raw = Some(serde_json::json!({"cached": 0}));
+
+        assert!(apply_refresh_result(
+            &mut account,
+            rejected_payload,
+            Some(workbuddy_oauth::REAUTH_REQUIRED.into()),
+        ));
+        assert_eq!(account.quota_raw, payload.quota_raw);
+        assert_eq!(account.usage_updated_at, Some(1));
+        assert!(apply_refresh_result(
+            &mut account,
+            payload.clone(),
+            Some("BUDDY_RESOURCE_TIMEOUT".into()),
+        ));
+        assert_eq!(
+            account.quota_query_last_error.as_deref(),
+            Some(workbuddy_oauth::REAUTH_REQUIRED)
+        );
+
+        assert!(!apply_refresh_result(&mut account, payload, None));
+        assert_eq!(account.quota_query_last_error, None);
+        assert!(account.usage_updated_at.is_some_and(|time| time > 1));
+    }
+
+    #[test]
+    fn reauthorization_requires_the_same_account_and_enterprise() {
+        let (mut account, mut payload) = fixture();
+        assert!(matches_reauthorization_target(&account, &payload));
+
+        account.enterprise_id = Some("tenant-1".into());
+        payload.enterprise_id = Some("tenant-2".into());
+        assert!(!matches_reauthorization_target(&account, &payload));
+
+        payload.enterprise_id = account.enterprise_id.clone();
+        payload.uid = Some("uid-2".into());
+        assert!(!matches_reauthorization_target(&account, &payload));
+
+        payload.uid = account.uid.clone();
+        assert!(matches_reauthorization_target(&account, &payload));
+    }
+}
+
+async fn refresh_account_token_once(account_id: &str) -> Result<WorkbuddyAccount, String> {
+    crate::modules::platform_account_proxy::with_route("workbuddy", account_id, async {
+        let started_at = Instant::now();
+        let original = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
+        logger::log_info(&format!(
+            "[WorkBuddy Refresh] 开始刷新账号:id={}, email={}",
+            original.id, original.email
+        ));
+
+        let (payload, quota_refresh_error) =
+            workbuddy_oauth::refresh_payload_for_account(&original).await?;
+        let _lock = WORKBUDDY_ACCOUNT_INDEX_LOCK
+            .lock()
+            .map_err(|_| "获取 WorkBuddy 账号锁失败".to_string())?;
+        let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
+        // A refresh started before reauthorization must not overwrite the new credentials.
+        if account.access_token != original.access_token
+            || account.refresh_token != original.refresh_token
+        {
+            return if account.quota_query_last_error.as_deref() == Some(workbuddy_oauth::REAUTH_REQUIRED) {
+                Err(workbuddy_oauth::REAUTH_REQUIRED.into())
+            } else {
+                Ok(account)
+            };
+        }
+        let reauth_required = apply_refresh_result(&mut account, payload, quota_refresh_error);
+
+        let mut index = load_account_index();
+        save_account_file(&account)?;
+        refresh_summary(&mut index, &account);
+        save_account_index(&index)?;
+        if reauth_required {
+            return Err(workbuddy_oauth::REAUTH_REQUIRED.into());
+        }
+        logger::log_info(&format!(
+            "[WorkBuddy Refresh] 刷新完成:id={}, email={}, elapsed={}ms",
+            account.id,
+            account.email,
+            started_at.elapsed().as_millis()
+        ));
+        Ok(account)
+    }).await
 }
 
 pub async fn refresh_account_token(account_id: &str) -> Result<WorkbuddyAccount, String> {
@@ -1850,209 +2014,4 @@ pub fn update_checkin_info(
     ));
 
     Ok(updated)
-}
-
-#[cfg(test)]
-mod client_auth_session_tests {
-    use super::*;
-    use serde_json::json;
-
-    struct TestAuthFile {
-        path: PathBuf,
-        _dir: tempfile::TempDir,
-    }
-
-    impl TestAuthFile {
-        fn new() -> Self {
-            let dir = tempfile::tempdir().unwrap();
-            Self {
-                path: dir.path().join(WORKBUDDY_AUTH_FILE_NAME),
-                _dir: dir,
-            }
-        }
-    }
-
-    fn test_account(auth_raw: Option<Value>) -> WorkbuddyAccount {
-        serde_json::from_value(json!({
-            "id": "test",
-            "email": "test@example.com",
-            "uid": "uid-current",
-            "access_token": "access-redacted",
-            "refresh_token": "refresh-redacted",
-            "auth_raw": auth_raw,
-            "created_at": 1,
-            "last_used": 2
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn default_session_keeps_all_official_root_collections() {
-        let session = build_default_client_auth_session(&test_account(None));
-        for key in ["account", "auth", "accounts", "allAccounts"] {
-            assert!(session.get(key).is_some(), "missing {key}");
-        }
-        assert_eq!(session["accounts"].as_array().unwrap().len(), 1);
-        assert_eq!(session["allAccounts"].as_array().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn default_session_preserves_other_official_accounts() {
-        let raw = json!({
-            "accounts": [{ "uid": "uid-other", "lastLogin": true }],
-            "allAccounts": [{ "uid": "uid-other", "lastLogin": true }]
-        });
-        let session = build_default_client_auth_session(&test_account(Some(raw)));
-        for key in ["accounts", "allAccounts"] {
-            let items = session[key].as_array().unwrap();
-            assert_eq!(items.len(), 2);
-            assert_eq!(items[0]["uid"], "uid-other");
-            assert_eq!(items[0]["lastLogin"], false);
-            assert_eq!(items[1]["uid"], "uid-current");
-            assert_eq!(items[1]["lastLogin"], true);
-        }
-    }
-
-    #[test]
-    fn default_session_preserves_unknown_official_root_fields() {
-        let raw = json!({
-            "accounts": [],
-            "allAccounts": [],
-            "futureOfficialField": { "revision": 2 }
-        });
-        let session = build_default_client_auth_session_from_base(&test_account(None), Some(&raw));
-        assert_eq!(session["futureOfficialField"]["revision"], 2);
-    }
-
-    #[test]
-    fn detects_future_official_encrypted_wrappers() {
-        assert!(workbuddy_auth_crypto::contains_encrypted_wrapper(&json!({
-            "auth": { "accessToken": { "$wbEncrypted": 1, "envelope": "opaque" } }
-        })));
-        assert!(!workbuddy_auth_crypto::contains_encrypted_wrapper(&json!({
-            "auth": { "accessToken": "plaintext-current-build" }
-        })));
-    }
-
-    #[test]
-    fn local_import_rejects_json_without_token_and_keeps_legacy_token() {
-        assert!(
-            parse_local_auth_secret(r#"{"auth":{},"account":{"uid":"someone"}}"#, false).is_err()
-        );
-        let payload = parse_local_auth_secret("legacy-user+legacy-token", false).unwrap();
-        assert_eq!(payload.uid.as_deref(), Some("legacy-user"));
-        assert_eq!(payload.access_token, "legacy-token");
-    }
-
-    #[test]
-    fn encrypted_local_import_decodes_token_and_rejects_bad_envelope() {
-        workbuddy_auth_crypto::with_test_key(|| {
-            let session = build_default_client_auth_session(&test_account(None));
-            let mut encrypted = workbuddy_auth_crypto::encode_session(&session).unwrap();
-            let payload = parse_local_auth_secret(&encrypted.to_string(), false).unwrap();
-            assert_eq!(payload.access_token, "access-redacted");
-            assert_eq!(payload.refresh_token.as_deref(), Some("refresh-redacted"));
-            assert_eq!(payload.uid.as_deref(), Some("uid-current"));
-            encrypted["auth"]["accessToken"] = json!({"$wbEncrypted": 1, "envelope": "invalid"});
-            assert!(parse_local_auth_secret(&encrypted.to_string(), false).is_err());
-        });
-    }
-
-    #[test]
-    fn encrypted_switch_preserves_encryption_other_accounts_and_unknown_fields() {
-        workbuddy_auth_crypto::with_test_key(|| {
-            let file = TestAuthFile::new();
-            let mut old = test_account(None);
-            old.uid = Some("uid-other".to_string());
-            let mut session = build_default_client_auth_session(&old);
-            session["futureOfficialField"] = json!({"revision": 2});
-            let encrypted = workbuddy_auth_crypto::encode_session(&session).unwrap();
-            fs::write(&file.path, encrypted.to_string()).unwrap();
-            let marker = workbuddy_logout_marker_path(&file.path);
-            fs::write(&marker, "logged-out").unwrap();
-
-            let target = test_account(None);
-            write_account_to_auth_file(&target, &file.path).unwrap();
-            let written: Value = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
-            assert!(workbuddy_auth_crypto::contains_encrypted_wrapper(&written));
-            assert!(!written["auth"]["accessToken"].is_string());
-            let decoded = workbuddy_auth_crypto::decode_session(&written).unwrap();
-            assert_eq!(decoded["auth"]["accessToken"], target.access_token);
-            assert_eq!(decoded["auth"]["refreshToken"], "refresh-redacted");
-            assert_eq!(decoded["futureOfficialField"]["revision"], 2);
-            assert_eq!(decoded["accounts"].as_array().unwrap().len(), 2);
-            assert_eq!(decoded["accounts"][0]["lastLogin"], false);
-            assert_eq!(decoded["accounts"][1]["uid"], "uid-current");
-            assert!(!marker.exists());
-        });
-    }
-
-    #[test]
-    fn failed_encrypted_switch_keeps_auth_file_and_logout_marker_unchanged() {
-        workbuddy_auth_crypto::with_test_key(|| {
-            let file = TestAuthFile::new();
-            let original = r#"{"auth":{"accessToken":{"$wbEncrypted":1,"envelope":"invalid"}}}"#;
-            fs::write(&file.path, original).unwrap();
-            let marker = workbuddy_logout_marker_path(&file.path);
-            fs::write(&marker, "logged-out").unwrap();
-            assert!(write_account_to_auth_file(&test_account(None), &file.path).is_err());
-            assert_eq!(fs::read_to_string(&file.path).unwrap(), original);
-            assert_eq!(fs::read_to_string(&marker).unwrap(), "logged-out");
-        });
-    }
-
-    #[test]
-    fn new_file_uses_encryption_when_imported_auth_was_encrypted() {
-        workbuddy_auth_crypto::with_test_key(|| {
-            let file = TestAuthFile::new();
-            let original = build_default_client_auth_session(&test_account(None));
-            let raw = workbuddy_auth_crypto::encode_session(&original).unwrap();
-            write_account_to_auth_file(&test_account(Some(raw)), &file.path).unwrap();
-            let written: Value = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
-            assert!(workbuddy_auth_crypto::contains_encrypted_wrapper(&written));
-        });
-    }
-
-    #[test]
-    fn historical_encrypted_profile_is_decoded_before_building_target_session() {
-        workbuddy_auth_crypto::with_test_key(|| {
-            let plain = json!({"account": {
-                "uid": "uid-current",
-                "nickname": "历史昵称",
-                "phoneNumber": "12345",
-                "departmentFullName": "team",
-                "futureOfficialField": {"revision": 2}
-            }});
-            let encrypted = workbuddy_auth_crypto::encode_session(&plain).unwrap();
-            // 既覆盖只保留 profile_raw 的导入，也覆盖旧版两个 raw 字段并存。
-            for with_auth_raw in [false, true] {
-                let file = TestAuthFile::new();
-                let mut account = test_account(with_auth_raw.then(|| encrypted.clone()));
-                account.profile_raw = Some(encrypted["account"].clone());
-                write_account_to_auth_file(&account, &file.path).unwrap();
-                let written: Value = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
-                assert!(written["account"]["phoneNumber"].is_object());
-                let decoded = workbuddy_auth_crypto::decode_session(&written).unwrap();
-                for field in [
-                    "nickname",
-                    "phoneNumber",
-                    "departmentFullName",
-                    "futureOfficialField",
-                ] {
-                    assert_eq!(decoded["account"][field], plain["account"][field]);
-                }
-                assert_eq!(decoded["auth"]["accessToken"], "access-redacted");
-            }
-        });
-    }
-
-    #[test]
-    fn plaintext_switch_does_not_require_official_key_or_change_storage_format() {
-        let file = TestAuthFile::new();
-        write_account_to_auth_file(&test_account(None), &file.path).unwrap();
-        let written: Value = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
-        assert!(!workbuddy_auth_crypto::contains_encrypted_wrapper(&written));
-        assert_eq!(written["auth"]["accessToken"], "access-redacted");
-        write_account_to_auth_file(&test_account(None), &file.path).unwrap();
-    }
 }

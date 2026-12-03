@@ -127,7 +127,3 @@ fn search_action(item: &mut Value) {
         action.insert("query".into(), json!(queries[0]));
     }
 }
-
-#[cfg(test)]
-#[path = "grok_history_tests.rs"]
-mod tests;

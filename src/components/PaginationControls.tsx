@@ -1,4 +1,4 @@
-import { Rows3 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Rows3 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SingleSelectFilterDropdown } from './SingleSelectFilterDropdown';
 
@@ -37,16 +37,18 @@ export function PaginationControls({
     return null;
   }
 
+  const rangeLabel = t('pagination.info', {
+    start: rangeStart,
+    end: rangeEnd,
+    total: totalItems,
+    defaultValue: 'Showing {{start}} - {{end}} of {{total}}',
+  });
+  const previousLabel = t('pagination.prev', 'Previous');
+  const nextLabel = t('pagination.next', 'Next');
+
   return (
     <div className="pagination-container">
-      <div className="pagination-info">
-        {t('pagination.info', {
-          start: rangeStart,
-          end: rangeEnd,
-          total: totalItems,
-          defaultValue: 'Showing {{start}} - {{end}} of {{total}}',
-        })}
-      </div>
+      <div className="pagination-info" title={rangeLabel}>{rangeLabel}</div>
       <div className="pagination-controls">
         <SingleSelectFilterDropdown
           value={String(pageSize)}
@@ -68,10 +70,13 @@ export function PaginationControls({
           <button
             type="button"
             className="pagination-btn"
+            aria-label={previousLabel}
+            title={previousLabel}
             onClick={onPreviousPage}
             disabled={!canGoPrevious}
           >
-            {t('pagination.prev', 'Previous')}
+            <ChevronLeft size={16} aria-hidden="true" />
+            <span>{previousLabel}</span>
           </button>
           <span className="pagination-page">
             {t('pagination.page', {
@@ -83,10 +88,13 @@ export function PaginationControls({
           <button
             type="button"
             className="pagination-btn"
+            aria-label={nextLabel}
+            title={nextLabel}
             onClick={onNextPage}
             disabled={!canGoNext}
           >
-            {t('pagination.next', 'Next')}
+            <ChevronRight size={16} aria-hidden="true" />
+            <span>{nextLabel}</span>
           </button>
         </div>
       </div>

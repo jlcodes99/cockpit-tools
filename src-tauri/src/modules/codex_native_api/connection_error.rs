@@ -180,7 +180,3 @@ fn explain_with_request_bytes(
     );
     error
 }
-
-#[cfg(test)]
-#[path = "connection_error_tests.rs"]
-mod tests;

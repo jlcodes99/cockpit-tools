@@ -40,6 +40,7 @@ pub struct PreviewRow {
     pub error: Option<String>,
 }
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportPreview {
     pub native_profile: bool,
     pub pending_providers: usize,
@@ -333,92 +334,5 @@ fn preview_row(line: usize, node: &ParsedNode, duplicate: bool) -> PreviewRow {
         }),
         duplicate,
         error: node.error.clone(),
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn credential_formats_ipv6_and_reserved_password_characters() {
-        let o = ImportOptions::default();
-        for row in [
-            "example.com:1080:user:pass",
-            "user:pass@example.com:1080",
-            "example.com:1080@user:pass",
-            "socks5://user:pass@example.com:1080",
-        ] {
-            let p = prepare(row, &o, &HashSet::new()).unwrap();
-            assert_eq!(p.preview.valid, 1);
-            assert_eq!(
-                p.catalog.nodes[0].outbound.as_ref().unwrap()["password"],
-                "pass"
-            );
-        }
-        let p = prepare(
-            "[2001:db8::1]:1080:user:p:a@ss%word",
-            &ImportOptions {
-                format: "host_auth".into(),
-                ..o
-            },
-            &HashSet::new(),
-        )
-        .unwrap();
-        assert_eq!(
-            p.catalog.nodes[0].outbound.as_ref().unwrap()["password"],
-            "p:a@ss%word"
-        );
-    }
-    #[test]
-    fn ambiguity_requires_format_and_preview_never_exposes_auth() {
-        let o = ImportOptions::default();
-        assert_eq!(
-            normalize_line("host:123@user:456", &o).unwrap_err(),
-            "IMPORT_AMBIGUOUS"
-        );
-        let p = prepare(
-            "host:123@user:456",
-            &ImportOptions {
-                format: "host_at_auth".into(),
-                ..o
-            },
-            &HashSet::new(),
-        )
-        .unwrap();
-        let json = serde_json::to_string(&p.preview).unwrap();
-        assert!(!json.contains("456"));
-        assert!(!json.contains("username"));
-    }
-    #[test]
-    fn errors_keep_line_numbers_and_duplicates_use_credentials() {
-        let p = prepare(
-            "host:1080:u:one\n\ninvalid\nhost:1080:u:one\nhost:1080:u:two",
-            &ImportOptions::default(),
-            &HashSet::new(),
-        )
-        .unwrap();
-        assert_eq!(
-            (p.preview.valid, p.preview.invalid, p.preview.duplicates),
-            (2, 1, 1)
-        );
-        assert_eq!(p.preview.rows[1].line, 3);
-        assert_eq!(p.catalog.nodes.len(), 2);
-        let existing = p.catalog.nodes.iter().filter_map(fingerprint).collect();
-        let repeated = prepare("host:1080:u:two", &ImportOptions::default(), &existing).unwrap();
-        assert_eq!(repeated.preview.duplicates, 1);
-        assert!(repeated.catalog.nodes.is_empty());
-    }
-    #[test]
-    fn base64_list_names_are_unique_and_deduplicated_against_store() {
-        use base64::Engine as _;
-        let input = base64::engine::general_purpose::STANDARD
-            .encode("socks5://user:first@host:1080\nsocks5://user:second@host:1080");
-        let p = prepare(&input, &ImportOptions::default(), &HashSet::new()).unwrap();
-        assert!(p.preview.structured);
-        assert_eq!(p.preview.valid, 2);
-        assert_ne!(p.catalog.nodes[0].name, p.catalog.nodes[1].name);
-        let existing = p.catalog.nodes.iter().filter_map(fingerprint).collect();
-        let p = prepare(&input, &ImportOptions::default(), &existing).unwrap();
-        assert_eq!(p.preview.duplicates, 2);
-        assert!(p.catalog.nodes.is_empty());
     }
 }

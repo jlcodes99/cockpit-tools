@@ -35,14 +35,15 @@ impl AutoSwitchGroups {
         legacy_groups: Vec<AutoSwitchGroupDefinition>,
         account: &Account,
     ) -> Self {
+        let effective = super::account_with_effective_quota_now(account);
         if scope == AUTO_SWITCH_SCOPE_ANY_GROUP {
-            if let Some(groups) = account.quota.as_ref().and_then(fresh_quota_summary_groups) {
+            if let Some(groups) = effective.quota.as_ref().and_then(fresh_quota_summary_groups) {
                 return Self::new(GroupSource::Summary(
                     QuotaSummaryGroup::without_retired_argon(groups.to_vec()),
                 ));
             }
         }
-        let reported = collect_group_quotas(account, &legacy_groups);
+        let reported = collect_group_quotas(&effective, &legacy_groups);
         Self::legacy(reported_auto_switch_groups(scope, legacy_groups, &reported))
     }
 
@@ -146,11 +147,12 @@ impl AutoSwitchGroups {
     }
 
     pub(super) fn collect_quotas(&self, account: &Account) -> Vec<AutoSwitchGroupQuota> {
+        let effective = super::account_with_effective_quota_now(account);
         let monitored = match &self.source {
-            GroupSource::Legacy(groups) => return collect_group_quotas(account, groups),
+            GroupSource::Legacy(groups) => return collect_group_quotas(&effective, groups),
             GroupSource::Summary(groups) => groups,
         };
-        let Some(quota) = account.quota.as_ref() else {
+        let Some(quota) = effective.quota.as_ref() else {
             return Vec::new();
         };
         match fresh_quota_summary_groups(quota) {
@@ -165,7 +167,7 @@ impl AutoSwitchGroups {
                 .collect(),
             None => monitored
                 .iter()
-                .filter_map(|target| legacy_quota(account, target))
+                .filter_map(|target| legacy_quota(&effective, target))
                 .collect(),
         }
     }

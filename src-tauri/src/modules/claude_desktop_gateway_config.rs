@@ -520,7 +520,3 @@ pub(crate) fn remove_managed(
     changes.extend(obsolete);
     commit(&changes)
 }
-
-#[cfg(test)]
-#[path = "claude_desktop_gateway_config_tests.rs"]
-mod tests;

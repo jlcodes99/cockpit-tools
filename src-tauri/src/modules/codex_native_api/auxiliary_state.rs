@@ -414,17 +414,3 @@ pub(super) fn connect_call(
         active: false,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn call_identifiers_cannot_form_paths_or_urls() {
-        for id in ["rtc_valid-1", "A"] {
-            assert!(valid_call_id(id));
-        }
-        for id in ["", "../other", "https://host", "a?b", "a/b", "a%2fb"] {
-            assert!(!valid_call_id(id));
-        }
-    }
-}

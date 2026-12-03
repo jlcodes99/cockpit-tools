@@ -509,16 +509,6 @@ pub async fn inspect_mode(
     inspect_with_binary_mode(&binary, config, directory, rules_name, refreshing).await
 }
 
-#[cfg(test)]
-pub(crate) async fn inspect_with_binary(
-    binary: &Path,
-    config: Value,
-    directory: String,
-    rules_name: String,
-) -> Result<ParsedCatalog, String> {
-    inspect_with_binary_mode(binary, config, directory, rules_name, false).await
-}
-
 async fn inspect_with_binary_mode(
     binary: &Path,
     config: Value,
@@ -755,10 +745,6 @@ fn node(label: &str, name: String, provider: Option<String>, metadata: &Value) -
         error: None,
     }
 }
-
-#[cfg(test)]
-#[path = "codex_proxy_native_profile_tests.rs"]
-mod tests;
 
 pub fn binding_target(
     catalog: &ParsedCatalog,

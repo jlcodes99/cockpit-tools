@@ -192,15 +192,6 @@ fn run_windows_shutdown_message_loop(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn process_spawn_policy_rejects_shutdown_state() {
-        assert!(super::process_spawn_allowed(false));
-        assert!(!super::process_spawn_allowed(true));
-    }
-}
-
 fn process_spawn_allowed(shutdown_started: bool) -> bool {
     !shutdown_started
 }

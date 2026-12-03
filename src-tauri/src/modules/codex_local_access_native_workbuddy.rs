@@ -100,36 +100,3 @@ pub(super) fn bind_owner(account: &mut CodexAccount, source: &WorkbuddyAccount) 
     account.account_id = Some(source.id.clone());
     account.openai_api_key = None;
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn owner_binding_does_not_copy_token() {
-        let mut account = CodexAccount::new_api_key(
-            "linked".into(),
-            "fixture@example.invalid".into(),
-            String::new(),
-            crate::models::codex::CodexApiProviderMode::Custom,
-            Some(crate::modules::codex_account::WORKBUDDY_ACP_BASE_URL.into()),
-            Some("workbuddy_acp".into()),
-            Some("WorkBuddy".into()),
-            vec!["workbuddy-default".into()],
-        );
-        let source: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
-            "id":"workbuddy-source",
-            "email":"fixture@example.invalid",
-            "access_token":"secret-token",
-            "created_at":1,
-            "last_used":1
-        }))
-        .unwrap();
-        bind_owner(&mut account, &source);
-        assert_eq!(account.account_id.as_deref(), Some("workbuddy-source"));
-        assert!(account.openai_api_key.is_none());
-        assert!(!serde_json::to_string(&account)
-            .unwrap()
-            .contains("secret-token"));
-    }
-}

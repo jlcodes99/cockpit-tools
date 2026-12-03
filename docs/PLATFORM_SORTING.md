@@ -17,12 +17,4 @@ Keyboard users can focus a handle, press Space, move with arrow keys and confirm
 with Space or Enter. Escape cancels the drag. Its consumed key event does not
 also close the dialog. Drop and displacement animations honor reduced motion.
 
-Run `npm run test:platform-sort` for the isolated browser fixture. It uses the
-real platform layout dialog with mock native preferences;
-no user accounts or native application data are accessed. The checks cover
-preview, displacement, delayed persistence, cancellation, keyboard, auto-scroll,
-group child isolation and expanded group movement. `PLATFORM_SORT_REPORT` optionally
-selects a JSON output file. `PLATFORM_SORT_BROWSER` selects a Chromium executable;
-otherwise it looks for an installed Edge or Chrome/Chromium browser.
-
 dnd-kit is MIT licensed; the installer includes `licenses/dnd-kit.txt`.

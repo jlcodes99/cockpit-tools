@@ -39,8 +39,8 @@ interface TransferAdapter {
   importFromJson: (jsonContent: string) => Promise<unknown[]>;
 }
 
-// Grok exports are intentionally metadata-only and cannot restore a login, so
-// it is excluded from the generic credential backup/import pipeline.
+// Grok and Gemini Desktop sessions are bound to the local device/client state
+// and are excluded from the generic credential backup/import pipeline.
 const PLATFORM_ADAPTERS: Partial<Record<PlatformId, TransferAdapter>> = {
   antigravity: {
     listAccounts: accountService.listAccounts,
@@ -283,7 +283,10 @@ function estimatePayloadCount(payload: AccountTransferPlatformPayload): number {
   return 1;
 }
 
-async function exportPlatformPayload(platform: PlatformId): Promise<AccountTransferPlatformPayload> {
+async function exportPlatformPayload(
+  platform: PlatformId,
+  _purpose: 'transfer' | 'backup',
+): Promise<AccountTransferPlatformPayload> {
   const adapter = PLATFORM_ADAPTERS[platform];
   if (!adapter) {
     return {
@@ -311,10 +314,10 @@ async function exportPlatformPayload(platform: PlatformId): Promise<AccountTrans
   };
 }
 
-export async function buildAccountTransferBundle(): Promise<AccountTransferBundle> {
+export async function buildAccountTransferBundle(purpose: 'transfer' | 'backup' = 'transfer'): Promise<AccountTransferBundle> {
   const entries: Array<readonly [PlatformId, AccountTransferPlatformPayload]> = [];
   for (const platform of ALL_PLATFORM_IDS) {
-    const payload = await exportPlatformPayload(platform);
+    const payload = await exportPlatformPayload(platform, purpose);
     entries.push([platform, payload] as const);
   }
 

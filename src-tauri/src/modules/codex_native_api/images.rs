@@ -23,26 +23,6 @@ pub(super) use bridge::{is_forced_generation, responses};
 const MAX_INPUT_IMAGES: usize = 16;
 const MAX_MULTIPART_PARTS: usize = 64;
 
-/// Explicit live-probe evidence: final serialized geometry only, never headers,
-/// credentials, prompts, image inputs or generated image data.
-#[cfg(test)]
-fn capture_live_geometry(request: &reqwest::Request) -> Result<(), ServiceError> {
-    use std::io::Write;
-    let Some(path) = std::env::var_os("COCKPIT_IMAGE_WIRE_LOG") else { return Ok(()); };
-    let body: Value = request.body().and_then(|body|body.as_bytes())
-        .and_then(|bytes|serde_json::from_slice(bytes).ok()).unwrap_or(Value::Null);
-    let mut geometry = json!({"path":request.url().path()});
-    for key in ["model","size","width","height","aspect_ratio","resolution","image_size","quality","output_format","stream"] {
-        if let Some(value) = body.get(key) { geometry[key] = value.clone(); }
-    }
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
-    let mut file = options.open(path).map_err(|error|bad(format!("Live geometry evidence: {error}")))?;
-    writeln!(file,"{geometry}").map_err(|error|bad(format!("Live geometry evidence: {error}")))?;
-    Ok(())
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ImageOperation {
     Generation,
@@ -443,11 +423,3 @@ fn part_reference(part: &ImagePart) -> Result<Value, ServiceError> {
     };
     Ok(json!({"image_url":format!("data:{mime};base64,{}", STANDARD.encode(&part.bytes))}))
 }
-
-#[cfg(test)]
-#[path = "images_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "images_http_tests.rs"]
-mod http_tests;

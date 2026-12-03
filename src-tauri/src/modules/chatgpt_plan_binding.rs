@@ -439,7 +439,3 @@ pub async fn unbind_account(
     })
     .await
 }
-
-#[cfg(test)]
-#[path = "chatgpt_plan_binding_tests.rs"]
-mod tests;

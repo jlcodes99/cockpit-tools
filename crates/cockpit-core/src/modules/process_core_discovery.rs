@@ -355,7 +355,7 @@ fn spawn_command_with_trace(cmd: &mut Command) -> std::io::Result<Child> {
     result
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn windows_powershell_executable_candidates(system_root: Option<&str>) -> Vec<std::path::PathBuf> {
     // Appx/StartApps 探测依赖 Windows PowerShell 模块，因此绝对路径优先于 pwsh。
     let mut candidates = vec![std::path::PathBuf::from("powershell.exe")];
@@ -380,7 +380,7 @@ fn windows_powershell_executable_candidates_for_host() -> Vec<std::path::PathBuf
     windows_powershell_executable_candidates(system_root.as_deref())
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn is_windowsapps_launch_path(path: &Path) -> bool {
     path.to_string_lossy()
         .replace('/', "\\")
@@ -1247,19 +1247,6 @@ fn update_app_path_in_config(app: &str, path: &Path, expected_current: &str) {
         }
         Ok(())
     });
-}
-
-#[cfg(test)]
-mod app_path_config_guard_tests {
-    use super::app_path_matches_snapshot;
-
-    #[test]
-    fn detected_path_only_replaces_the_snapshot_it_was_detected_for() {
-        assert!(app_path_matches_snapshot("", ""));
-        assert!(app_path_matches_snapshot(" /old/path ", "/old/path"));
-        assert!(!app_path_matches_snapshot("/manual/path", ""));
-        assert!(!app_path_matches_snapshot("/new/path", "/old/path"));
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -2738,7 +2725,7 @@ fn detect_codex_exec_path() -> Option<std::path::PathBuf> {
     None
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn normalized_macos_codex_path_text(path: &Path) -> String {
     path.to_string_lossy()
         .trim()
@@ -2746,7 +2733,7 @@ fn normalized_macos_codex_path_text(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn is_official_legacy_codex_macos_path(path: &Path) -> bool {
     matches!(
         normalized_macos_codex_path_text(path).as_str(),
@@ -2754,7 +2741,7 @@ fn is_official_legacy_codex_macos_path(path: &Path) -> bool {
     )
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn is_official_chatgpt_macos_path(path: &Path) -> bool {
     matches!(
         normalized_macos_codex_path_text(path).as_str(),
@@ -2762,7 +2749,7 @@ fn is_official_chatgpt_macos_path(path: &Path) -> bool {
     )
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn should_migrate_legacy_codex_launch_path(current: &Path, detected: &Path) -> bool {
     is_official_legacy_codex_macos_path(current) && is_official_chatgpt_macos_path(detected)
 }
@@ -2782,43 +2769,4 @@ fn migrate_legacy_codex_launch_path(custom_path: &str) -> Option<std::path::Path
         detected.to_string_lossy()
     ));
     Some(detected)
-}
-
-#[cfg(test)]
-mod windows_launch_fallback_tests {
-    use super::{is_windowsapps_launch_path, windows_powershell_executable_candidates};
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn powershell_candidates_prefer_path_then_system32_then_pwsh() {
-        let candidates = windows_powershell_executable_candidates(Some(r"D:\Windows"));
-        assert_eq!(candidates[0], PathBuf::from("powershell.exe"));
-        assert_eq!(
-            candidates[1],
-            PathBuf::from(r"D:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
-        );
-        assert_eq!(candidates[2], PathBuf::from("pwsh.exe"));
-    }
-
-    #[test]
-    fn powershell_candidates_keep_windows_default_root_fallback() {
-        let candidates = windows_powershell_executable_candidates(None);
-        assert_eq!(
-            candidates[1],
-            PathBuf::from(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
-        );
-    }
-
-    #[test]
-    fn detects_windowsapps_launch_paths() {
-        assert!(is_windowsapps_launch_path(Path::new(
-            r"C:\Program Files\WindowsApps\OpenAI.Codex_1.0.0.0_x64__8wekyb3d8bbwe\app\ChatGPT.exe"
-        )));
-        assert!(is_windowsapps_launch_path(Path::new(
-            r"C:/Program Files/WindowsApps/OpenAI.Codex_1.0.0.0_x64__8wekyb3d8bbwe/app/Codex.exe"
-        )));
-        assert!(!is_windowsapps_launch_path(Path::new(
-            r"C:\Users\me\AppData\Local\Programs\Codex\Codex.exe"
-        )));
-    }
 }

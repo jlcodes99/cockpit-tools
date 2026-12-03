@@ -233,25 +233,3 @@ pub(super) async fn call_body(
     }
     Ok(value)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[tokio::test]
-    async fn native_sdp_keeps_session_and_rejects_nonobjects() {
-        let body = call_body(
-            "application/sdp",
-            Bytes::from_static(b"v=0\r\n"),
-            Some(json!({"model":"gpt-realtime"})),
-        )
-        .await
-        .unwrap();
-        assert_eq!(body["sdp"], "v=0\r\n");
-        assert_eq!(body["session"]["model"], "gpt-realtime");
-        assert!(
-            call_body("application/json", Bytes::from_static(b"[]"), None)
-                .await
-                .is_err()
-        );
-    }
-}

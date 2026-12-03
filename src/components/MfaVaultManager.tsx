@@ -1,3 +1,4 @@
+import { ResponsiveDisclosure } from './ResponsiveDisclosure';
 import { type ChangeEvent, type ClipboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy, Download, History, Info, Key, Pencil, QrCode, Save, ScanLine, Search, Trash2, Upload, X } from 'lucide-react';
@@ -950,45 +951,47 @@ export function MfaVaultManager() {
                 onChange={event => handleSearchChange(event.target.value)} />
             </label>
             <div className="list-actions">
-              {activeListTab === 'saved' ? (
-                <>
-                  <button className="btn btn-secondary btn-sm" onClick={handleExportMigration} disabled={!records.length || batchDeleting}>
-                    <QrCode size={16} aria-hidden="true" /> {t('mfaVault.exportMigrationQr')}
-                  </button>
-                  <button className="btn btn-secondary btn-sm" onClick={handleExport} disabled={!records.length}
-                    title={t('mfaVault.exportBackupHint')}>
-                    <Download size={14} aria-hidden="true" /> {t('mfaVault.exportBackup')}
-                  </button>
-                  <button className="btn btn-secondary btn-sm" onClick={handleImport}>
-                    <Upload size={14} aria-hidden="true" /> {t('mfaVault.importBackup')}
-                  </button>
-                  {selectedSavedRecords.length > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={clearSavedSelection}
-                        disabled={batchDeleting}
-                      >
-                        {t('messages.clearSelection', '取消选择')}
-                      </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={confirmDeleteSelectedSaved}
-                    disabled={batchDeleting || selectedSavedRecords.length === 0}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    {t('mfaVault.batchDelete')}{selectedSavedRecords.length > 0 ? ` (${selectedSavedRecords.length})` : ''}
-                  </button>
-                </>
-              ) : (
-                historyRecords.length > 0 ? (
-                  <button className="btn btn-secondary btn-sm" onClick={confirmClearAllHistory}>
-                    {t('twoFactorAuth.btnClear', '清空')}
-                  </button>
-                ) : null
-              )}
+              <ResponsiveDisclosure>
+                {activeListTab === 'saved' ? (
+                  <>
+                    <button className="btn btn-secondary btn-sm" onClick={handleExportMigration} disabled={!records.length || batchDeleting}>
+                      <QrCode size={16} aria-hidden="true" /> {t('mfaVault.exportMigrationQr')}
+                    </button>
+                    <button className="btn btn-secondary btn-sm" onClick={handleExport} disabled={!records.length}
+                      title={t('mfaVault.exportBackupHint')}>
+                      <Download size={14} aria-hidden="true" /> {t('mfaVault.exportBackup')}
+                    </button>
+                    <button className="btn btn-secondary btn-sm" onClick={handleImport}>
+                      <Upload size={14} aria-hidden="true" /> {t('mfaVault.importBackup')}
+                    </button>
+                    {selectedSavedRecords.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={clearSavedSelection}
+                          disabled={batchDeleting}
+                        >
+                          {t('messages.clearSelection', '取消选择')}
+                        </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={confirmDeleteSelectedSaved}
+                      disabled={batchDeleting || selectedSavedRecords.length === 0}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      {t('mfaVault.batchDelete')}{selectedSavedRecords.length > 0 ? ` (${selectedSavedRecords.length})` : ''}
+                    </button>
+                  </>
+                ) : (
+                  historyRecords.length > 0 ? (
+                    <button className="btn btn-secondary btn-sm" onClick={confirmClearAllHistory}>
+                      {t('twoFactorAuth.btnClear', '清空')}
+                    </button>
+                  ) : null
+                )}
+              </ResponsiveDisclosure>
             </div>
           </div>
           {recoveryStatus === 'running' && <p role="status">{t('common.loading')}</p>}

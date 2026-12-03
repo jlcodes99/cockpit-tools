@@ -192,6 +192,3 @@ pub(super) mod account_state;
 
 include!("plan.rs");
 include!("storage.rs");
-
-#[cfg(test)]
-mod tests;

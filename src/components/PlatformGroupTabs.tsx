@@ -23,6 +23,15 @@ export function PlatformGroupTabs({
   const { t } = useTranslation();
   const allCount = totalCount !== undefined ? totalCount : (accounts ? accounts.length : 0);
 
+  const allLabel = t('accounts.filters.all', '全部');
+  const groupOptions = groups.map((group) => ({
+    value: group.id,
+    label: group.name,
+    count: accounts
+      ? accounts.filter((account) => group.accountIds.includes(account.id)).length
+      : group.accountIds.length,
+  }));
+
   return (
     <div className="account-group-tabs-container">
       <div className="account-group-tabs" role="tablist">
@@ -33,41 +42,37 @@ export function PlatformGroupTabs({
           className={`account-group-tab ${activeGroupId === null ? 'active' : ''}`}
           onClick={() => onSelectGroup(null)}
         >
-          <span className="account-group-tab-name">{t('accounts.filters.all', '全部')}</span>
+          <span className="account-group-tab-name">{allLabel}</span>
           <span className="account-group-tab-badge">{allCount}</span>
         </button>
 
-        {groups.map((group) => {
-          const count = accounts
-            ? accounts.filter((acc) => group.accountIds.includes(acc.id)).length
-            : group.accountIds.length;
-          const isActive = activeGroupId === group.id;
+        {groupOptions.map(({ value, label, count }) => {
+          const isActive = activeGroupId === value;
           return (
             <button
-              key={group.id}
+              key={value}
               type="button"
               role="tab"
               aria-selected={isActive}
               className={`account-group-tab ${isActive ? 'active' : ''}`}
-              onClick={() => onSelectGroup(group.id)}
-              title={group.name}
+              onClick={() => onSelectGroup(value)}
+              title={label}
             >
-              <span className="account-group-tab-name">{group.name}</span>
+              <span className="account-group-tab-name">{label}</span>
               <span className="account-group-tab-badge">{count}</span>
             </button>
           );
         })}
-
-        <button
-          type="button"
-          className="account-group-tab-manage-btn"
-          onClick={onOpenManage}
-          title={t('accounts.groups.manageTitle', '分组管理')}
-          aria-label={t('accounts.groups.manageTitle', '分组管理')}
-        >
-          <Plus size={14} />
-        </button>
       </div>
+      <button
+        type="button"
+        className="account-group-tab-manage-btn"
+        onClick={onOpenManage}
+        title={t('accounts.groups.manageTitle', '分组管理')}
+        aria-label={t('accounts.groups.manageTitle', '分组管理')}
+      >
+        <Plus size={14} />
+      </button>
     </div>
   );
 }

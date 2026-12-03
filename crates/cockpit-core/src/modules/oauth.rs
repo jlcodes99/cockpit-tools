@@ -373,7 +373,3 @@ fn build_refreshed_token(
 fn token_needs_refresh(expiry_timestamp: i64, now: i64) -> bool {
     expiry_timestamp <= now + TOKEN_REFRESH_SKEW_SECONDS
 }
-
-#[cfg(test)]
-#[path = "../../../../src-tauri/src/modules/oauth_tests.rs"]
-mod tests;

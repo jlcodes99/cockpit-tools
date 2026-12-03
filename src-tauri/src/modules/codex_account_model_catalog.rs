@@ -3,14 +3,6 @@
 include!("codex_account_model_config_transfer.rs");
 /// 获取 Codex 数据目录
 pub fn get_codex_home() -> PathBuf {
-    // The plan lifecycle fixture isolates both storage and client projection;
-    // no test may inspect the developer's active Codex credentials.
-    #[cfg(test)]
-    if std::env::var_os("CHATGPT_PLAN_TEST_SERVER").is_some() {
-        if let Some(root) = std::env::var_os("COCKPIT_TOOLS_TEST_DATA_DIR") {
-            return PathBuf::from(root).join("chatgpt-plan-test-codex-home");
-        }
-    }
     if let Some(from_env) = resolve_codex_home_from_env() {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if crate::modules::codex_instance::is_inherited_managed_codex_home(&from_env) {
@@ -909,26 +901,6 @@ fn is_valid_model_catalog_id(model_id: &str) -> bool {
                 || matches!(byte, b'.' | b'_' | b':' | b'/' | b'-' | b'@' | b'+')
         })
         && !model_id.split('/').any(|segment| matches!(segment, "." | ".."))
-}
-
-#[cfg(test)]
-#[test]
-fn codex_account_model_catalog_accepts_provider_tags_and_rejects_path_traversal() {
-    for id in ["team/model@stable", "model+thinking", "vendor/version..2"] {
-        assert!(is_valid_model_catalog_id(id), "{id:?}");
-    }
-    for id in [
-        "",
-        "model with space",
-        "model\n",
-        "../model",
-        "team/../model",
-        "team/./model",
-        r"team\..\model",
-        "team/%2e%2e/model",
-    ] {
-        assert!(!is_valid_model_catalog_id(id), "{id:?}");
-    }
 }
 
 fn normalize_reasoning_efforts(

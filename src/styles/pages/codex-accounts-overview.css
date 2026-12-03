@@ -26,7 +26,8 @@
 }
 
 .codex-overview-selection-bar {
-  container: codex-selection-bar / inline-size;
+  container-type: inline-size;
+  container-name: codex-selection-bar responsive-toolbar;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2732,11 +2733,9 @@
   }
 }
 
-/* Keep toolbar actions together when the sidebar leaves little content width. */
-@container codex-selection-bar (max-width: 900px) {
-  .codex-overview-selection-bar:not(.has-middle) > .codex-overview-selection-actions {
-    grid-column: 1 / -1;
-    width: 100%;
-    justify-content: flex-end;
+@container codex-selection-bar (max-width: 650px) {
+  .account-selection-toolbar.has-middle .codex-overview-selection-left,
+  .account-selection-toolbar.has-middle .codex-overview-selection-actions {
+    gap: 6px;
   }
 }

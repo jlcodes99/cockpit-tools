@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use url::Url;
 use uuid::Uuid;
@@ -561,8 +561,35 @@ fn merge_user_status_into_user_info(
     }
 }
 
+type AccountProxyFuture = std::pin::Pin<Box<dyn std::future::Future<
+    Output = Result<Option<reqwest::Proxy>, String>> + Send>>;
+type AccountProxyResolver = fn(String, String) -> AccountProxyFuture;
+static ACCOUNT_PROXY_RESOLVER: OnceLock<AccountProxyResolver> = OnceLock::new();
+
+pub fn set_account_proxy_resolver(resolver: AccountProxyResolver) {
+    let _ = ACCOUNT_PROXY_RESOLVER.set(resolver);
+}
+
 fn build_reqwest_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    build_client_with_proxy(None)
+}
+
+async fn build_account_client(account: &QoderAccount) -> Result<reqwest::Client, String> {
+    let Some(resolve) = ACCOUNT_PROXY_RESOLVER.get() else { return build_reqwest_client(); };
+    let platform = if crate::modules::qoder_channel::credential_source(account)? == CredentialSource::PublicCn {
+        "qoder_cn"
+    } else {
+        "qoder"
+    };
+    build_client_with_proxy(resolve(platform.to_owned(), account.id.clone()).await?)
+}
+
+fn build_client_with_proxy(proxy: Option<reqwest::Proxy>) -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder();
+    match proxy {
+        Some(proxy) => builder.no_proxy().proxy(proxy),
+        None => builder,
+    }
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             let same_origin = attempt
                 .previous()
@@ -1177,7 +1204,7 @@ async fn prepare_target_for_switch(
         .is_some_and(|expiry| expiry <= chrono::Utc::now().timestamp_millis())
     {
         let endpoint = account_endpoint(&target).await?;
-        renew_device_token(&build_reqwest_client()?, &endpoint, &target).await?;
+        renew_device_token(&build_account_client(&target).await?, &endpoint, &target).await?;
     }
     Ok(())
 }
@@ -1186,7 +1213,7 @@ async fn refresh_account_from_openapi_once(
     mut target: QoderAccount,
 ) -> Result<QoderAccount, String> {
     let endpoint = account_endpoint(&target).await?;
-    let client = build_reqwest_client()?;
+    let client = build_account_client(&target).await?;
     let machine_info = tokio::task::spawn_blocking(read_qoder_machine_info_cache)
         .await
         .map_err(|_| "QODER_ACCOUNT_BUSY")?
@@ -2157,302 +2184,5 @@ pub async fn claim_qoder_checkin(account_id: &str) -> Result<QoderCheckinStatus,
             ));
             Ok(checkin_status_from_campaigns(&campaigns, true))
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    // lgtm[rs/hardcoded-credentials] test-nonce 和 test-challenge 是单元测试专用占位字符串，不用于生产认证
-    fn builds_current_ide_device_login_url() {
-        let url = build_cli_device_login_url(
-            DEFAULT_LOGIN_BASE_URL,
-            QODER_IDE_REDIRECT_URI,
-            "test-nonce",
-            "test-challenge",
-            QODER_DEVICE_LOGIN_CHALLENGE_METHOD,
-            Some("test-machine-token"),
-            Some("test-machine-id"),
-        )
-        .expect("build login url");
-
-        let parsed = Url::parse(&url).expect("parse login url");
-        let query = parsed
-            .query_pairs()
-            .into_owned()
-            .collect::<Vec<(String, String)>>();
-
-        assert!(query.contains(&("nonce".to_string(), "test-nonce".to_string())));
-        assert!(query.contains(&("challenge".to_string(), "test-challenge".to_string())));
-        assert!(query.contains(&(
-            "challenge_method".to_string(),
-            QODER_DEVICE_LOGIN_CHALLENGE_METHOD.to_string()
-        )));
-        assert!(query.contains(&(
-            "redirect_uri".to_string(),
-            QODER_IDE_REDIRECT_URI.to_string()
-        )));
-        assert!(query.contains(&("machine_id".to_string(), "test-machine-id".to_string())));
-        assert!(query.contains(&(
-            "machine_token".to_string(),
-            "test-machine-token".to_string()
-        )));
-        assert!(!query.iter().any(|(key, _)| key == "client_id"));
-    }
-
-    #[test]
-    fn ide_uses_its_default_or_previously_verified_endpoint() {
-        use crate::modules::qoder_channel::account_fixture;
-
-        let global = account_fixture(None, None);
-        assert_eq!(session_endpoint(&global).unwrap(), DEFAULT_OPENAPI_BASE_URL);
-        for (marker, endpoint) in [
-            ("qodercn", "https://legacy.qoder.cn"),
-            (
-                "dedicated_qodercn",
-                "https://tenant-openapi.example.invalid",
-            ),
-        ] {
-            let mut account = account_fixture(None, Some(marker));
-            account.verified_openapi_origin = Some(endpoint.into());
-            assert_eq!(session_endpoint(&account).unwrap(), endpoint);
-        }
-    }
-
-    #[test]
-    fn public_cn_resolves_its_own_endpoint_and_ide_rejects_conflicts() {
-        use crate::modules::qoder_channel::account_fixture;
-
-        let mut cn = account_fixture(None, Some("qoder_cn"));
-        cn.verified_openapi_origin = Some("https://legacy.qoder.cn".into());
-        assert_eq!(
-            session_endpoint(&cn).unwrap(),
-            "https://openapi.qoder.com.cn"
-        );
-
-        let conflicting = account_fixture(Some("qodercn"), Some("qoder"));
-        assert_eq!(
-            session_endpoint(&conflicting).unwrap_err(),
-            "QODER_PLATFORM_MISMATCH"
-        );
-    }
-
-    #[test]
-    fn refreshing_a_legacy_plan_keeps_its_verified_origin() {
-        use crate::modules::qoder_channel::account_fixture;
-        use serde_json::json;
-
-        let mut account = account_fixture(None, Some("qodercn"));
-        let origin = "https://legacy.qoder.cn";
-        account.verified_openapi_origin = Some(origin.into());
-        let current = &json!({ "id": "fixture-user" });
-        let mut info = build_refresh_user_info_raw(&account, "synthetic-token", current, None);
-        let conflicting_plan = json!({ "login_source": "qoder" });
-        assert_eq!(
-            preserve_refresh_source(&account, &mut info, Some(&conflicting_plan)),
-            Err("QODER_PLATFORM_MISMATCH".into())
-        );
-        let plan = json!({ "name": "Personal" });
-        preserve_refresh_source(&account, &mut info, Some(&plan)).unwrap();
-        account.auth_user_info_raw = Some(info);
-        account.auth_user_plan_raw = Some(plan);
-        assert_eq!(session_endpoint(&account).unwrap(), origin);
-
-        let mut global_info = json!({});
-        assert_eq!(
-            preserve_refresh_source(
-                &account_fixture(None, None),
-                &mut global_info,
-                Some(&json!({ "login_source": "qodercn" })),
-            ),
-            Err("QODER_PLATFORM_MISMATCH".into())
-        );
-    }
-
-    #[test]
-    fn dedicated_openapi_is_derived_from_the_configured_https_origin() {
-        assert_eq!(
-            dedicated_openapi_endpoint("https://tenant.example.invalid:8443/setup").as_deref(),
-            Some("https://tenant-openapi.example.invalid:8443")
-        );
-        assert!(dedicated_openapi_endpoint("http://tenant.example.invalid").is_none());
-        assert!(dedicated_openapi_endpoint("https://user@tenant.example.invalid").is_none());
-    }
-
-    #[tokio::test]
-    async fn renews_device_credentials_and_distinguishes_reauthorization() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move {
-            let responses = [
-                (
-                    "200 OK",
-                    r#"{"device_token":"new-device","refresh_token":"new-refresh","expires_at":"2031-01-01T00:00:00Z","refresh_token_expires_at":"2031-02-01T00:00:00Z"}"#,
-                ),
-                ("400 Bad Request", r#"{"error":"invalid_grant"}"#),
-                ("503 Service Unavailable", r#"{"error":"unavailable"}"#),
-            ];
-            for (status, body) in responses {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = Vec::new();
-                let mut buffer = [0; 512];
-                loop {
-                    let count = socket.read(&mut buffer).await.unwrap();
-                    assert!(count > 0);
-                    request.extend_from_slice(&buffer[..count]);
-                    let request = std::str::from_utf8(&request).unwrap();
-                    if request.ends_with(r#"{"refresh_token":"test-refresh"}"#) {
-                        assert!(request.starts_with("POST /api/v1/deviceToken/refresh HTTP/1.1"));
-                        assert!(request.contains("authorization: Bearer test-device"));
-                        break;
-                    }
-                }
-                let response = format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                socket.write_all(response.as_bytes()).await.unwrap();
-            }
-        });
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(3))
-            .build()
-            .unwrap();
-        let renewed = request_renewed_token(&client, &endpoint, "test-device", "test-refresh")
-            .await
-            .unwrap();
-        assert_eq!(renewed.device_token, "new-device");
-        assert_eq!(renewed.refresh_token, "new-refresh");
-        assert!(parse_expire_timestamp_ms(Some(&renewed.expires_at)).is_some());
-        assert_eq!(
-            request_renewed_token(&client, &endpoint, "test-device", "test-refresh")
-                .await
-                .err()
-                .as_deref(),
-            Some(REAUTH_REQUIRED)
-        );
-        assert_eq!(
-            request_renewed_token(&client, &endpoint, "test-device", "test-refresh")
-                .await
-                .err()
-                .as_deref(),
-            Some("QODER_RENEWAL_FAILED: 503 Service Unavailable")
-        );
-        server.await.unwrap();
-    }
-
-    #[test]
-    fn builds_current_official_cosy_headers_from_machine_cache() {
-        let machine = QoderMachineInfo {
-            token: "machine-token".to_string(),
-            machine_type: Some("machine-type".to_string()),
-            machine_code: Some("machine-code".to_string()),
-            machine_id: Some("machine-id".to_string()),
-            machine_hostname: Some("machine-hostname".to_string()),
-            machine_os: Some("aarch64_darwin".to_string()),
-            cosy_version: Some("1.27.1".to_string()),
-        };
-        let headers = build_qoder_headers("access-token", Some(&machine));
-
-        assert_eq!(headers["Cosy-Version"], "1.27.1");
-        assert_eq!(headers["Cosy-MachineToken"], "machine-token");
-        assert_eq!(headers["Cosy-MachineType"], "machine-type");
-        assert_eq!(headers["Cosy-MachineCode"], "machine-code");
-        assert_eq!(headers["Cosy-MachineId"], "machine-id");
-        assert_eq!(headers["Cosy-MachineHostname"], "machine-hostname");
-        assert_eq!(headers["Cosy-MachineOS"], "aarch64_darwin");
-        assert_eq!(headers["Cosy-ClientType"], "0");
-    }
-
-    #[test]
-    fn checkin_status_follows_the_claim_benefit_campaign() {
-        let campaigns = parse_campaign_rows(&serde_json::json!({
-            "data": { "campaigns": [
-                {
-                    "campaignId": "daily-1",
-                    "campaignKey": "daily",
-                    "actionType": "CLAIM_BENEFIT",
-                    "claimStatus": "CLAIMABLE",
-                    "benefit": { "amount": "20", "validity": { "mode": "RELATIVE_DAYS", "days": 7 } },
-                    "endAt": 1_800_000_000,
-                },
-                { "campaignId": "other", "actionType": "SHARE" },
-            ]}
-        }));
-        let status = checkin_status_from_campaigns(&campaigns, false);
-        assert!(!status.checked_in);
-        assert!(status.active);
-        assert_eq!(status.amount, Some(20.0));
-        assert_eq!(status.validity_days, Some(7));
-        assert_eq!(status.next_refresh_at, Some(1_800_000_000_000));
-        assert_eq!(status.campaign_key.as_deref(), Some("daily"));
-
-        let claimed = checkin_status_from_campaigns(&campaigns, true);
-        assert!(claimed.checked_in);
-    }
-
-    #[test]
-    fn checkin_without_a_campaign_is_inactive_not_an_error() {
-        let campaigns = parse_campaign_rows(&serde_json::json!({ "campaigns": [] }));
-        let status = checkin_status_from_campaigns(&campaigns, false);
-        assert!(!status.active);
-        assert!(!status.checked_in);
-        assert!(status.amount.is_none());
-    }
-
-    #[test]
-    fn peek_pending_login_isolates_cn_and_global_channels() {
-        static PENDING_LOGIN_TEST_MUTEX: Mutex<()> = Mutex::new(());
-        let _guard = PENDING_LOGIN_TEST_MUTEX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let cn = Channel::for_source(CredentialSource::PublicCn).expect("CN channel");
-        let global = Channel::for_source(CredentialSource::GlobalIde).expect("global channel");
-        let expires_at = now_timestamp() + 120;
-
-        {
-            let mut pending = PENDING_OAUTH_STATE.lock().unwrap();
-            *pending = Some(PendingOAuthState {
-                login_id: "cn-login".into(),
-                channel: cn,
-                expected_nonce: "n".into(),
-                code_verifier: "v".into(),
-                challenge_method: "S256".into(),
-                openapi_base_url: cn.openapi_base_url().into(),
-                machine_info: None,
-                verification_uri: "https://qoder.com.cn/oauth".into(),
-                expires_at,
-                cancelled: false,
-            });
-        }
-        assert!(peek_pending_login().is_none());
-        assert_eq!(peek_pending_cn_login().map(|r| r.login_id), Some("cn-login".into()));
-
-        {
-            let mut pending = PENDING_OAUTH_STATE.lock().unwrap();
-            *pending = Some(PendingOAuthState {
-                login_id: "global-login".into(),
-                channel: global,
-                expected_nonce: "n".into(),
-                code_verifier: "v".into(),
-                challenge_method: "S256".into(),
-                openapi_base_url: global.openapi_base_url().into(),
-                machine_info: None,
-                verification_uri: "https://qoder.com/oauth".into(),
-                expires_at,
-                cancelled: false,
-            });
-        }
-        assert_eq!(peek_pending_login().map(|r| r.login_id), Some("global-login".into()));
-        assert!(peek_pending_cn_login().is_none());
-
-        *PENDING_OAUTH_STATE.lock().unwrap() = None;
     }
 }

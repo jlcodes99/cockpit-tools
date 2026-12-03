@@ -1,0 +1,193 @@
+.proxy-management-settings,
+.proxy-management-account-list {
+  display: grid;
+  gap: 12px;
+}
+
+.proxy-management-setting,
+.proxy-management-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.proxy-management-account[aria-current='true'] {
+  background: var(--primary-light);
+}
+
+.proxy-management-default {
+  box-sizing: border-box;
+  width: min(100%, 42rem);
+  padding: clamp(14px, 2.2vw, 22px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+
+.proxy-management-setting {
+  width: 100%;
+  padding: 0 0 14px;
+}
+
+.proxy-management-setting > div {
+  min-width: 0;
+}
+
+.proxy-management-default:has(.proxy-management-setting input:not(:checked)) .proxy-management-setting {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.proxy-management-setting p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.proxy-management-scope {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 4px 0 0;
+}
+
+.proxy-management-scope legend {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.proxy-management-platform-grid,
+.proxy-management-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
+  width: 100%;
+  gap: 8px;
+}
+
+.proxy-management-rule-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+}
+
+.proxy-management-platform-option,
+.proxy-management-rule-grid > .proxy-management-rule {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.proxy-management-platform-option {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.proxy-management-platform-option:has(input:checked),
+.proxy-management-rule-grid > .proxy-management-rule[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.proxy-management-platform-option:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.proxy-management-platform-option:has(input:disabled) {
+  cursor: default;
+}
+
+.proxy-management-platform-option > input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+.proxy-management-platform-option > .proxy-management-platform-check {
+  color: var(--primary);
+  visibility: hidden;
+}
+
+.proxy-management-platform-option > input:checked + .proxy-management-platform-check {
+  visibility: visible;
+}
+
+.proxy-management-platform-option > svg,
+.proxy-management-rule > svg {
+  flex-shrink: 0;
+}
+
+.proxy-management-platform-option > span,
+.proxy-management-rule > strong,
+.proxy-management-rule > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proxy-management-rule > span {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.proxy-management-direct-hosts {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.proxy-management-account-platforms {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.proxy-management-account-platforms {
+  margin-bottom: 10px;
+}
+
+.proxy-management-account-platforms .btn[aria-pressed='true'] {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.proxy-management-identity {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.proxy-management-identity > strong,
+.proxy-management-binding {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proxy-management-identity .tier-badge,
+.proxy-management-account > .btn {
+  flex-shrink: 0;
+}
+
+.proxy-management-binding {
+  max-width: 38%;
+  color: var(--text-secondary);
+}

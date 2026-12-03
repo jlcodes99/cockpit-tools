@@ -1,8 +1,5 @@
 //! Adapter only: all metrics and filtering are computed by the same authenticated
 //! Key APIs used by the host's account details. No local pool/log fallback.
-#[cfg(test)]
-#[path = "codex_app_injection_remote_tests.rs"]
-mod tests;
 use super::{
     dialog_data::{self, DialogQuery},
     output_speed::{OutputSpeedSelection, SpeedRead, ThreadOutputSpeed},

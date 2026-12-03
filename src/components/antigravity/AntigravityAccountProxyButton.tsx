@@ -6,7 +6,7 @@ import { proxySummary } from '../../utils/codexProxyPresentation';
 
 /**
  * Antigravity 账号卡片与列表上的独立出口代理入口：
- * 已绑定时高亮并显示出口地址提示，未绑定时显示默认未绑定状态；点击打开账号代理弹层。
+ * 显示绑定状态，点击进入代理管理并定位账号。
  */
 export function AntigravityAccountProxyButton({ account, onOpen }: {
   account: Account;

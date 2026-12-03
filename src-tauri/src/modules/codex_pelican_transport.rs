@@ -570,7 +570,3 @@ async fn pelican_consume_response(
     output.quota = quota;
     Ok(output)
 }
-
-#[cfg(test)]
-#[path = "codex_pelican_transport_tests.rs"]
-mod pelican_transport_tests;

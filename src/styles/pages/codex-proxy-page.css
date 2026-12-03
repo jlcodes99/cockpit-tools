@@ -12,8 +12,8 @@
   font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.4;
   box-shadow: none; white-space: nowrap;
 }
-.codex-tool-page .btn-secondary { background: var(--bg-card); color: var(--text-secondary); border: 1px solid var(--border); }
-.codex-tool-page .btn-secondary:hover { background: var(--bg-hover); color: var(--text-primary); border-color: var(--text-muted); }
+.codex-tool-page .btn-secondary { background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); }
+.codex-tool-page .btn-secondary:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); border-color: var(--text-muted); }
 .codex-tool-page .btn-primary { background: var(--primary); color: #fff; border: 1px solid transparent; }
 .codex-tool-page .btn-primary:hover { background: color-mix(in srgb, var(--primary), #000 12%); }
 .codex-tool-page .btn:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
@@ -45,8 +45,6 @@
 .codex-proxy-page-sidebar { display: flex; flex-direction: column; gap: 12px; padding: 20px 16px; border-right: 1px solid var(--border); background: color-mix(in srgb, var(--primary) 3%, var(--bg-card)); border-radius: 16px 0 0 16px; min-width: 0; }
 .codex-proxy-page-sidebar-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin-bottom: 4px; font-size: 13px; }
 .codex-proxy-page-sidebar-head span { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-.codex-tool-page .single-select-dropdown-trigger { min-height: 36px; height: 36px; padding: 0 10px; border-radius: 8px; box-shadow: none; font-size: 12px; font-weight: 500; background: var(--bg-card); }
-.codex-tool-page .single-select-dropdown-arrow { width: 20px; height: 20px; background: transparent; }
 .codex-proxy-page .codex-proxy-search { border-radius: 8px; background: var(--bg-card); }
 .codex-proxy-page .codex-proxy-search input { height: 36px; font-size: 12px; }
 .codex-proxy-page-sidebar .codex-proxy-account-list { min-height: 0; max-height: 560px; gap: 4px; margin-top: 4px; }

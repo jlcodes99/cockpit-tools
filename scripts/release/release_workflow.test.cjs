@@ -7,7 +7,7 @@ const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 
 const workflowPath = path.join(__dirname, "..", "..", ".github", "workflows", "release.yml");
-const workflow = fs.readFileSync(workflowPath, "utf8");
+const workflow = fs.readFileSync(workflowPath, "utf8").replace(/\r\n/g, "\n");
 const repoRoot = path.resolve(__dirname, "../..");
 const bash = process.platform === "win32"
   ? path.join(process.env.ProgramFiles, "Git", "bin", "bash.exe")

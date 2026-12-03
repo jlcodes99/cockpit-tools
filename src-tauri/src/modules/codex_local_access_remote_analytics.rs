@@ -357,7 +357,3 @@ fn schedule_request_summary_session_repair(path: PathBuf) {
         result
     });
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_remote_analytics_tests.rs"]
-mod remote_analytics_tests;

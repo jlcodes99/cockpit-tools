@@ -1,6 +1,5 @@
+import { openProxyManagement } from './proxyManagementNavigation';
 import { isCodexApiKeyAccount, isCodexWebSessionAccount, isCodexPendingOAuthAccount, type CodexAccount } from '../types/codex';
-
-export const CODEX_OPEN_PROXY_EVENT = 'codex-open-account-proxy';
 
 /** Existing OAuth request/auth eligibility, independent of the card's desktop proxy settings. */
 export function canUseCodexOAuthAccountProxy(account: CodexAccount): boolean {
@@ -19,5 +18,5 @@ export function canUseCodexAccountProxy(account: CodexAccount): boolean {
 }
 
 export function requestCodexAccountProxy(accountId: string): void {
-  window.dispatchEvent(new CustomEvent(CODEX_OPEN_PROXY_EVENT, { detail: accountId }));
+  openProxyManagement({ section: 'accounts', platform: 'codex', accountId });
 }

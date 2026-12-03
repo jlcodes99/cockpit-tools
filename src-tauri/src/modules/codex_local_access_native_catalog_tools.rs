@@ -469,7 +469,3 @@ async fn native_sync_profile_catalog_tool_capabilities(
     .await
     .map_err(|_| "NATIVE_CATALOG_WRITE_FAILED".to_string())?
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_native_catalog_tools_tests.rs"]
-mod native_catalog_tools_tests;

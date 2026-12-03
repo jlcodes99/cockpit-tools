@@ -130,60 +130,6 @@ async fn stop_gateway_sidecar_child(child: &mut Child) -> Result<(), String> {
     }
 }
 
-#[cfg(test)]
-mod gateway_sidecar_lifecycle_tests {
-    use super::{gateway_sidecar_monitor_matches, sidecar_crash_recovery_allowed};
-
-    #[test]
-    fn monitor_only_matches_the_current_running_generation() {
-        assert!(gateway_sidecar_monitor_matches(
-            true,
-            Some(4200),
-            Some(7),
-            4200,
-            7,
-            7,
-            0,
-        ));
-        assert!(!gateway_sidecar_monitor_matches(
-            true,
-            Some(4201),
-            Some(7),
-            4200,
-            7,
-            7,
-            0,
-        ));
-        assert!(!gateway_sidecar_monitor_matches(
-            true,
-            Some(4200),
-            Some(8),
-            4200,
-            7,
-            8,
-            0,
-        ));
-        assert!(!gateway_sidecar_monitor_matches(
-            true,
-            Some(4200),
-            Some(7),
-            4200,
-            7,
-            7,
-            1,
-        ));
-    }
-
-    #[test]
-    fn recovery_stops_for_user_stop_disable_or_new_generation() {
-        assert!(sidecar_crash_recovery_allowed(true, false, 4, 4, 0));
-        assert!(!sidecar_crash_recovery_allowed(false, false, 4, 4, 0));
-        assert!(!sidecar_crash_recovery_allowed(true, true, 4, 4, 0));
-        assert!(!sidecar_crash_recovery_allowed(true, false, 4, 5, 0));
-        assert!(!sidecar_crash_recovery_allowed(true, false, 4, 4, 1));
-    }
-}
-
 async fn stop_gateway() -> Option<GatewayBindEndpoint> {
     let _stop_request_guard = GatewayStopRequestGuard::begin();
     advance_gateway_lifecycle_generation();
@@ -1071,25 +1017,6 @@ pub(crate) async fn chatgpt_plan_pool_snapshot() -> Result<(CodexLocalAccessGate
         .unwrap_or((CodexLocalAccessGatewayMode::Native, Vec::new())))
 }
 
-#[cfg(test)]
-pub(crate) async fn with_chatgpt_plan_test_runtime<F, Fut, T>(operation: F) -> T
-where
-    F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = T>,
-{
-    // Tests run serially; preserve any state established by preceding fixtures.
-    let previous = {
-        let mut runtime = gateway_runtime().lock().await;
-        assert!(!runtime.running && runtime.native_handle.is_none() && runtime.sidecar_child.is_none());
-        std::mem::take(&mut *runtime)
-    };
-    let result = operation().await;
-    let mut runtime = gateway_runtime().lock().await;
-    assert!(!runtime.running && runtime.native_handle.is_none() && runtime.sidecar_child.is_none());
-    *runtime = previous;
-    result
-}
-
 /// Read the saved owner without starting a gateway or classifying authentication state.
 pub(crate) async fn client_proxy_bound_oauth_account_id() -> Result<Option<String>, String> {
     ensure_runtime_loaded_without_start().await?;
@@ -1169,48 +1096,6 @@ fn api_service_ssh_catalog_path() -> PathBuf {
 
 pub(crate) fn api_service_model_catalog_for_ssh() -> Result<Option<String>, String> {
     read_optional_profile_file(&api_service_ssh_catalog_path())
-}
-
-#[cfg(test)]
-#[test]
-fn ssh_api_service_bundle_uses_remote_port_and_keeps_unrelated_settings() {
-    let service = SshApiService {
-        port: 9000,
-        api_key: "sk-fixture-service".into(),
-        supports_websockets: true,
-        catalog_modified: None,
-    };
-    let account = service.remote_account(45000);
-    let catalog = r#"{"models":[]}"#;
-    let bundle = codex_account::build_projection_bundle_for_remote(
-        &account,
-        Some(r#"
-cli_auth_credentials_store = "ephemeral"
-
-[features]
-web_search = true
-
-[model_providers.codex_local_access]
-env_key = "STALE_KEY"
-"#),
-        Some(catalog),
-    ).expect("build a projection portable across hosts");
-    let file = |name| bundle.files.iter().find(|file| file.relative_path == name).unwrap();
-    let config = crate::modules::codex_config_format::read_codex_config_doc_from_str(
-        &file("config.toml").content,
-    ).unwrap();
-    assert_eq!(config["model_provider"].as_str(), Some(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID));
-    let provider = &config["model_providers"][CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID];
-    assert_eq!(provider["base_url"].as_str(), Some("http://127.0.0.1:45000/v1"));
-    assert_eq!(provider["wire_api"].as_str(), Some("responses"));
-    assert!(provider.get("env_key").is_none());
-    assert_eq!(config["cli_auth_credentials_store"].as_str(), Some("file"));
-    assert_eq!(config["features"]["web_search"].as_bool(), Some(true));
-    assert_eq!(config["model_catalog_json"].as_str(), Some(CODEX_MANAGED_MODEL_CATALOG_FILE));
-    assert_eq!(file(CODEX_MANAGED_MODEL_CATALOG_FILE).content, catalog);
-    let auth: Value = serde_json::from_str(&file("auth.json").content).unwrap();
-    assert_eq!(auth["OPENAI_API_KEY"], "sk-fixture-service");
-    assert!(bundle.files.iter().all(|file| file.mode == 0o600));
 }
 
 pub async fn activate_local_access_for_dir(

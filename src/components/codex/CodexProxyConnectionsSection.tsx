@@ -105,7 +105,7 @@ export function CodexProxyConnectionsSection() {
   const ready = Boolean(snapshot?.supported && snapshot.enabled);
   const table = ready ? <>
     <div className="codex-proxy-connections-toolbar">
-      <SingleSelectDropdown value={channel} ariaLabel={t('codex.proxy.activity.channel')}
+      <SingleSelectDropdown variant="compact" value={channel} ariaLabel={t('codex.proxy.activity.channel')}
         options={(['all', 'account', 'desktop', 'sidecar'] as const).map((value) => ({
           value, label: t(`codex.proxy.activity.channel_${value}`),
         }))}

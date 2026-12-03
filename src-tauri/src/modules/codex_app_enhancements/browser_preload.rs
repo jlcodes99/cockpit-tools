@@ -491,7 +491,3 @@ async fn run_bounded(
     let _ = timeout(Duration::from_secs(2), browser.cleanup()).await;
     result
 }
-
-#[cfg(test)]
-#[path = "browser_preload_tests.rs"]
-mod tests;

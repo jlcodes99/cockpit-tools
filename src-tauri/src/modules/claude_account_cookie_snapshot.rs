@@ -40,7 +40,7 @@ where
 {
     match copy_fn(source, destination) {
         Ok(_) => Ok(()),
-        #[cfg(any(windows, test))]
+        #[cfg(windows)]
         Err(error) if matches!(error.raw_os_error(), Some(32 | 33 | 6000)) => {
             if source == destination
                 || fs::canonicalize(source)

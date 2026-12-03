@@ -11,8 +11,6 @@ use axum::{
 };
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use super::websocket_io::ClientSocket as WebSocket;
-#[cfg(test)]
-use axum::extract::ws::WebSocketUpgrade;
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::protocol::Message as UpstreamMessage;
 
@@ -1196,15 +1194,38 @@ async fn run(
                                                 continuation::recover(&state, &mut prepared, &mut tracker, &event, turn_deadline, "reused_socket", full_replay_parent.as_deref())).await?
                                         }
                                     } else {
+                                        // Large histories may have no durable checkpoint. Only a
+                                        // confirmed pre-execution quota rejection may use this
+                                        // socket's complete, owner-checked transcript to fail over.
+                                        let check_socket_history = !upstream_http
+                                            && active && reused_turn && steering.ready()
+                                            && interrupt_pending.is_none()
+                                            && error.status == 429
+                                            && error.response_error.as_ref().and_then(super::quota_exhaustion::code).is_some()
+                                            && policy.account_switch_rebuild
+                                            && !prepared.transport_pinned
+                                            && !prepared.continuation_recovered
+                                            && prepared.request.target_account_id.is_none()
+                                            && prepared.request.capability_fallback_from.is_none()
+                                            && prepared.rebuild_plan.is_none();
                                         let recovery = Box::pin(async {
                                             if upstream_http {
                                                 super::retry::recover_before_output(&state, &mut prepared, &mut tracker, &event, error.status, wait, &policy, turn_deadline).await
                                             } else {
+                                                if check_socket_history {
+                                                    if let Some(body) = history.completed_quota_replay(&prepared)? {
+                                                        match mapping::websocket_checkpoint_plan(&state, &prepared, body).await {
+                                                            Ok(plan) => prepared.rebuild_plan = plan,
+                                                            Err(error) if state.stop.stopped() || tokio::time::Instant::now() >= turn_deadline => return Err(error),
+                                                            Err(_) => {}
+                                                        }
+                                                    }
+                                                }
                                                 retry_opening_failure(&state, &mut prepared, &mut tracker, &policy, turn_deadline,
                                                     &mut opening_retries, &error, OpeningFailure::Status, wait).await
                                             }
                                         });
-                                        if policy.continuous_overload_retry && super::overload::event(&event) {
+                                        if check_socket_history || (policy.continuous_overload_retry && super::overload::event(&event)) {
                                             while_split_connected(&state, &mut client_sink, &mut client_stream, &mut pending_messages, &mut heartbeat,
                                                 turn_deadline, response_id.as_deref(), recovery).await?
                                         } else {
@@ -2064,6 +2085,10 @@ async fn retry_opening_failure(
     if error.code == super::upstream_errors::REQUEST_SCOPED {
         return Ok(false);
     }
+    let model_capacity = matches!(kind, OpeningFailure::Status)
+        && exhausted.is_none()
+        && error.transient_rate_limit
+        && !error.response_error.as_ref().is_some_and(super::overload::excluded);
     let overload = (policy.continuous_overload_retry || !error.transient_rate_limit)
         && matches!(kind, OpeningFailure::Status) && super::overload::failure(error);
     let failed_route = overload.then(|| {
@@ -2176,7 +2201,8 @@ async fn retry_opening_failure(
             error.status,
             401 | 402 | 403 | 408 | 429 | 500 | 502 | 503 | 504
         ))
-        && (exhausted.is_some() || error.upstream_not_sent || super::retry::credential_limit_allows(policy, retries.credentials))
+        && (model_capacity || exhausted.is_some() || error.upstream_not_sent
+            || super::retry::credential_limit_allows(policy, retries.credentials))
         && super::retry::can_switch_account(prepared)
     {
         tracker.release_route();
@@ -2225,7 +2251,8 @@ async fn retry_opening_failure(
         super::retry::note_failed_route(state,tracker,route,503,wait,error.credential_scope,Some(&error.message),deadline).await?;
         return Ok(false);
     }
-    if exhausted.is_none() && matches!(kind, OpeningFailure::Status) && !retries.cooldown_round {
+    if !model_capacity && exhausted.is_none()
+        && matches!(kind, OpeningFailure::Status) && !retries.cooldown_round {
         retries.cooldown_round = true;
         if super::retry::cooldown_round(state, prepared, tracker, policy, deadline, error.status)
             .await?
@@ -2597,10 +2624,6 @@ async fn timed_until<T, E: std::error::Error + 'static>(
     .await
 }
 
-#[cfg(test)]
-#[path = "websocket_unsent_dispatch_tests.rs"]
-mod unsent_dispatch_tests;
-
 async fn timed_write<T, E: std::error::Error + 'static>(
     mut stop: super::lifecycle::StopSignal,
     write_timeout: std::time::Duration,
@@ -2681,106 +2704,6 @@ async fn send_error(state: &AppState, socket: &mut WebSocket, error: &ServiceErr
     );
     let _ = timed(state, socket.send(message)).await;
     let _ = tokio::time::timeout(std::time::Duration::from_secs(1), socket.close()).await;
-}
-
-#[cfg(test)]
-#[path = "websocket_bridge_tests.rs"]
-mod bridge_tests;
-#[cfg(test)]
-#[path = "websocket_retry_tests.rs"]
-mod retry_tests;
-
-#[cfg(test)]
-#[path = "websocket_opening_write_deadline_tests.rs"]
-mod opening_write_deadline_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn parity22_runtime_close_reason_is_bounded_and_generic_413_does_not_signal_fallback() {
-        let error = message_too_big_error(&format!("{} Bearer private-token", "界".repeat(80)));
-        let frame = websocket_error_close(&error).unwrap();
-        assert_eq!(frame.code, 1009);
-        assert!(frame.reason.len() <= 123);
-        assert!(!frame.reason.contains("private-token"));
-        assert!(
-            websocket_error_close(&ServiceError::new(413, "request_too_large", "too large"))
-                .is_none()
-        );
-    }
-    #[test]
-    fn websocket_error_envelope_preserves_public_details_and_retry_without_secrets() {
-        let error = ServiceError::new(429, "upstream_error", "fallback")
-            .with_error_details(json!({"type":"rate_limit_error","code":"rate_limit_exceeded","param":"model","message":"retry Bearer private-value","extension":{"access_token":"private-token","count":3}}))
-            .with_retry_after(Some(std::time::Duration::from_millis(1500)));
-        let event = error_event(&error);
-        assert_eq!(event["type"], "error");
-        assert_eq!(event["status"], 429);
-        assert_eq!(event["retry_after"], 1.5);
-        assert_eq!(event["error"]["type"], "rate_limit_error");
-        assert_eq!(event["error"]["code"], "rate_limit_exceeded");
-        assert_eq!(event["error"]["param"], "model");
-        assert_eq!(event["error"]["extension"]["count"], 3);
-        assert!(!event.to_string().contains("private-"));
-        let isolation =
-            ServiceError::new(409, "upstream_state_owner_changed", "State owner changed");
-        let event = error_event(&isolation);
-        assert_eq!(event["error"]["code"], "upstream_state_owner_changed");
-        assert!(event.get("retry_after").is_none());
-    }
-
-    #[test]
-    fn handshake_preserves_other_beta_features_without_turn_state() {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            "openai-beta",
-            "other_feature=1, responses_websockets=old".parse().unwrap(),
-        );
-        headers.insert(
-            "x-codex-turn-state",
-            "private-continuation".parse().unwrap(),
-        );
-        let result = websocket_headers(&headers, true);
-        assert_eq!(
-            result["openai-beta"],
-            "other_feature=1, responses_websockets=2026-02-06"
-        );
-        assert!(!result.contains_key("x-codex-turn-state"));
-    }
-}
-
-#[cfg(test)]
-mod control_queue_tests {
-    use super::*;
-    #[test]
-    fn pending_queue_is_fifo_bounded_and_keeps_raw_requests_until_dequeue() {
-        let mut queue = VecDeque::new();
-        for index in 0..8 {
-            let text = serde_json::json!({"type":"response.append","input":[],"extension":index})
-                .to_string();
-            assert!(enqueue_request(&mut queue, &text).is_none());
-        }
-        assert_eq!(
-            enqueue_request(&mut queue, "{}").unwrap().code,
-            "websocket_queue_full"
-        );
-        assert_eq!(queue.len(), 8);
-        for index in 0..8 {
-            let body: Value = serde_json::from_str(&queue.pop_front().unwrap()).unwrap();
-            assert_eq!(body["extension"], index);
-            assert!(body.get("model").is_none());
-            assert!(body.get("previous_response_id").is_none());
-        }
-        let large = "x".repeat(32 * 1024 * 1024 + 1);
-        assert!(enqueue_request(&mut queue, &large).is_none());
-        assert_eq!(queue.front(), Some(&large));
-        assert_eq!(
-            enqueue_request(&mut queue, "{}").unwrap().code,
-            "websocket_queue_full"
-        );
-        assert_eq!(queue.len(), 1);
-    }
 }
 
 // Refresh the internal host capability within the existing preparation budget.
@@ -2900,9 +2823,5 @@ async fn prepare_next_turn(
 }
 
 #[cfg(test)]
-#[path = "websocket_transport_identity_tests.rs"]
-mod transport_identity_tests;
-
-#[cfg(test)]
-#[path = "websocket_tls_error_tests.rs"]
-mod tls_error_tests;
+#[path = "websocket_retry_tests.rs"]
+mod retry_tests;

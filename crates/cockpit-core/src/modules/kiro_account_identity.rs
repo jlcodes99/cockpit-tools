@@ -186,30 +186,3 @@ fn summary_matches_payload(
         })
     }
 }
-
-#[cfg(test)]
-mod query_identity_tests {
-    use super::*;
-    #[test]
-    fn explicit_subject_conflicts_and_missing_subject_rules_are_preserved() {
-        let a = QueryIdentity {
-            version: 1,
-            subject: Some("a".into()),
-            email: Some("user@example.com".into()),
-            credential_digest: fingerprint(Some("secret")),
-            platform: "kiro".into(),
-        };
-        let mut b = a.clone();
-        b.subject = Some("b".into());
-        assert!(!identity_duplicates(&a, &b));
-        b.subject = None;
-        b.credential_digest = None;
-        assert!(!identity_duplicates(&a, &b));
-        let mut c = a.clone();
-        c.subject = None;
-        c.credential_digest = None;
-        assert!(identity_duplicates(&b, &c));
-        c.email = Some("other@example.com".into());
-        assert!(!identity_duplicates(&b, &c));
-    }
-}

@@ -160,7 +160,9 @@ pub async fn inject_zed_account(app: AppHandle, account_id: String) -> Result<St
 
     let account = zed_account::inject_account(&account_id)?;
     zed_account::touch_last_used(&account_id)?;
-    let restart_result = zed_instance::restart_default_session();
+    let restart_result = crate::modules::platform_account_proxy::launch(
+        "zed", Some(&account_id), zed_instance::restart_default_session,
+    ).await;
     let _ = crate::modules::tray::update_tray_menu(&app);
 
     match restart_result {
@@ -223,8 +225,9 @@ pub fn zed_get_runtime_status() -> Result<ZedRuntimeStatus, String> {
 }
 
 #[tauri::command]
-pub fn zed_start_default_session() -> Result<ZedRuntimeStatus, String> {
-    zed_instance::start_default_session()
+pub async fn zed_start_default_session() -> Result<ZedRuntimeStatus, String> {
+    let account = zed_account::resolve_current_account_id();
+    crate::modules::platform_account_proxy::launch("zed", account.as_deref(), zed_instance::start_default_session).await
 }
 
 #[tauri::command]
@@ -233,8 +236,9 @@ pub fn zed_stop_default_session() -> Result<ZedRuntimeStatus, String> {
 }
 
 #[tauri::command]
-pub fn zed_restart_default_session() -> Result<ZedRuntimeStatus, String> {
-    zed_instance::restart_default_session()
+pub async fn zed_restart_default_session() -> Result<ZedRuntimeStatus, String> {
+    let account = zed_account::resolve_current_account_id();
+    crate::modules::platform_account_proxy::launch("zed", account.as_deref(), zed_instance::restart_default_session).await
 }
 
 #[tauri::command]

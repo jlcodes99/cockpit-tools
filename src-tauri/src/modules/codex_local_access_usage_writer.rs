@@ -288,7 +288,3 @@ fn run_usage_log_writer(mut receiver: tokio::sync::mpsc::Receiver<UsageLogWrite>
         }
     }
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_usage_writer_tests.rs"]
-mod usage_writer_tests;

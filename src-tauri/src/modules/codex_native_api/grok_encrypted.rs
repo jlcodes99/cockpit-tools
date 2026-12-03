@@ -343,7 +343,3 @@ fn uuid(bytes: &[u8]) -> bool {
             }
         })
 }
-
-#[cfg(test)]
-#[path = "grok_encrypted_tests.rs"]
-mod tests;

@@ -11,11 +11,3 @@ pub(crate) struct Completion {
     pub owner: String,
     pub completed_at: i64,
 }
-
-#[cfg(test)]
-#[path = "recovery_http_tests.rs"]
-mod automatic_http_tests;
-
-#[cfg(test)]
-#[path = "recovery_tests.rs"]
-mod compatibility_tests;

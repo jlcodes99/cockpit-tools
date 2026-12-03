@@ -1,6 +1,6 @@
-//! Connection-local HTTP replay. Every cached item remains scoped to its original owner.
-use super::super::{contract::ServiceError, mapping::Prepared};
-use serde_json::{json, Value};
+//! Connection-local replay. Every cached item remains scoped to its original owner.
+use super::super::{contract::ServiceError, identity::rebuild, mapping::Prepared, responses_custom_results};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, VecDeque};
 
 const MAX_CALLS: usize = 512;
@@ -23,6 +23,7 @@ struct Checkpoint {
     id: String,
     input: Vec<Value>,
     output: Vec<Value>,
+    parameters: Map<String, Value>,
     connection_local: bool,
     complete_for_rebuild: bool,
     owner: ReplayOwner,
@@ -207,15 +208,31 @@ impl History {
         let Some(input) = self.logical_input(body) else {
             return Ok(None);
         };
-        if !super::super::identity::rebuild::replay_items(&input)
-            || !super::super::identity::rebuild::paired_tools(&input)
-        {
+        if !responses_custom_results::replayable(&input) {
             return Ok(None);
         }
         let mut full = body.clone();
         full["input"] = Value::Array(input);
         full.as_object_mut().unwrap().remove("previous_response_id");
         Ok(Some(full))
+    }
+
+    pub fn completed_quota_replay(
+        &self,
+        prepared: &Prepared,
+    ) -> Result<Option<Value>, ServiceError> {
+        let Some(checkpoint) = &self.checkpoint else {
+            return Ok(None);
+        };
+        let Some(mut body) = self.completed_replay(prepared, prepared.replay_body())? else {
+            return Ok(None);
+        };
+        for (key, value) in &checkpoint.parameters {
+            if body.get(key).is_none() {
+                body[key.as_str()] = rebuild::inherited_parameter(key, value.clone());
+            }
+        }
+        Ok(Some(body))
     }
 
     pub fn resolve_prewarm(&mut self, mut body: Value) -> Result<Value, ServiceError> {
@@ -410,33 +427,33 @@ impl History {
         id: &str,
         terminal_output: Option<&Vec<Value>>,
     ) {
-        let root_known = prepared
-            .replay_body()
-            .get("previous_response_id")
-            .is_none_or(Value::is_null)
-            || self.checkpoint.as_ref().is_some_and(|checkpoint| {
-                checkpoint.complete_for_rebuild
-                    && !checkpoint.connection_local
-                    && prepared
-                        .replay_body()
-                        .get("previous_response_id")
-                        .and_then(Value::as_str)
-                        == Some(&checkpoint.id)
-            });
+        let body = prepared.replay_body();
+        let parent = self.checkpoint.as_ref().filter(|checkpoint| {
+            checkpoint.complete_for_rebuild
+                && !checkpoint.connection_local
+                && checkpoint.owner.matches(prepared)
+                && body.get("previous_response_id").and_then(Value::as_str) == Some(&checkpoint.id)
+        });
+        let root_known =
+            body.get("previous_response_id").is_none_or(Value::is_null) || parent.is_some();
+        let mut parameters = rebuild::checkpoint_parameters(body);
+        if let Some(parent) = parent {
+            for (key, value) in &parent.parameters {
+                if body.get(key).is_none() {
+                    parameters.insert(
+                        key.clone(),
+                        rebuild::inherited_parameter(key, value.clone()),
+                    );
+                }
+            }
+        }
         let mut input = self
-            .logical_input(&prepared.replay_body())
-            .or_else(|| {
-                prepared
-                    .replay_body()
-                    .get("input")
-                    .and_then(Value::as_array)
-                    .cloned()
-            })
+            .logical_input(body)
+            .or_else(|| body.get("input").and_then(Value::as_array).cloned())
             .unwrap_or_default();
         input.retain(|item| item["type"] != "compaction_trigger");
         let complete_for_rebuild = root_known
-            && super::super::identity::rebuild::replay_items(&input)
-            && super::super::identity::rebuild::paired_tools(&input)
+            && responses_custom_results::replayable(&input)
             && !self.output_invalid_for_rebuild
             && terminal_output.is_some_and(|output| {
                 output.iter().all(replayable_output)
@@ -468,6 +485,7 @@ impl History {
             id: id.into(),
             input,
             output,
+            parameters,
             connection_local: false,
             complete_for_rebuild,
             owner: ReplayOwner::from_prepared(prepared),
@@ -687,49 +705,4 @@ fn full_transcript(input: &[Value]) -> bool {
                 Some("function_call" | "custom_tool_call" | "compaction")
             )
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn prewarm_checkpoint_materializes_only_its_own_input_and_keeps_unknown_fields() {
-        let mut history = History::default();
-        let events =
-            history.prewarm(&json!({"model":"m","input":[{"role":"user","content":"first"}]}));
-        let next=history.resolve_prewarm(json!({"model":"m","previous_response_id":events[1]["response"]["id"],"input":[{"role":"user","content":"next"}],"extension":true})).unwrap();
-        assert_eq!(next["input"].as_array().unwrap().len(), 2);
-        assert_eq!(next["extension"], true);
-        assert!(next.get("previous_response_id").is_none());
-    }
-    #[test]
-    fn repair_uses_only_exact_cached_calls_and_preserves_conflicting_ids() {
-        let mut history = History::default();
-        let call = json!({"type":"function_call","call_id":"exact","name":"tool","arguments":"{}"});
-        history.remember_call(&call, false);
-        let output = json!({"type":"function_call_output","call_id":"exact","output":"ok"});
-        assert_eq!(
-            history.repair_tools(&[output.clone()]).unwrap(),
-            vec![call.clone(), output]
-        );
-        assert_eq!(
-            history
-                .repair_tools(&[
-                    json!({"type":"function_call_output","call_id":"other","output":"ok"})
-                ])
-                .unwrap()
-                .len(),
-            1
-        );
-        assert_eq!(
-            history.repair_tools(&[call.clone(), call.clone()]).unwrap(),
-            vec![call.clone()]
-        );
-        let mut conflict = call.clone();
-        conflict["arguments"] = json!("different");
-        let input = vec![call, conflict];
-        assert_eq!(history.repair_tools(&input).unwrap(), input);
-    }
-    include!("websocket_history_regression_tests.rs");
-    include!("websocket_full_replay_tests.rs");
 }

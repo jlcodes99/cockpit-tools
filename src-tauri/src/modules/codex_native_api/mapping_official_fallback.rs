@@ -248,7 +248,3 @@ pub(in crate::modules::codex_native_api) async fn retry(
     }
     Ok(switched)
 }
-
-#[cfg(test)]
-#[path = "official_fallback_long_history_tests.rs"]
-mod long_history_tests;

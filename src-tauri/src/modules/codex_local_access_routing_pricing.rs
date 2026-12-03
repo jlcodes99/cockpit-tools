@@ -1542,18 +1542,6 @@ fn pricing_has_explicit_priority_rates(pricing: &CodexLocalAccessModelPricing) -
             .is_some_and(|value| value > 0.0)
 }
 
-/// Resolve unit prices after service_tier + long-context policy
-/// (absolute priority rates, else x2; Ultrafast per price book; Flex x0.5).
-#[cfg(test)]
-fn compute_effective_unit_prices(
-    pricing: &CodexLocalAccessModelPricing,
-    model_id: &str,
-    usage: Option<&UsageCapture>,
-    service_tier: Option<&str>,
-) -> CodexLocalAccessPrice {
-    compute_effective_unit_prices_at(pricing, model_id, usage, service_tier, now_ms())
-}
-
 fn compute_effective_unit_prices_at(
     pricing: &CodexLocalAccessModelPricing,
     model_id: &str,

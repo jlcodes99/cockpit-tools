@@ -193,6 +193,7 @@ pub struct ConversationSummaryItem {
     pub status: String,
     pub created_at: Option<String>,
     pub last_modified_time: String,
+    /// Total scanned steps for the whole conversation, even when turns are filtered.
     pub step_count: usize,
     pub turn_count: usize,
     pub exact_turn_count: usize,
@@ -378,6 +379,7 @@ pub struct KpiSummary {
     pub subagent_conversations: usize,
     pub desktop_conversations: usize,
     pub cli_conversations: usize,
+    /// Whole-conversation step totals for conversations matching the active filters.
     pub total_steps: usize,
     pub total_turns: usize,
     pub exact_turns: usize,

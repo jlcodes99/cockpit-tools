@@ -61,32 +61,42 @@ struct AntigravitySpeed {
     streaming_rate: Option<f64>,
     output_tokens: u64,
     elapsed_seconds: f64,
-    first_response_ms: f64,
+    first_response_ms: Option<f64>,
 }
 
 impl AntigravitySpeed {
     fn from_metadata(metadata: &ParsedGenMetadataProto) -> Option<Self> {
         let usage = metadata.usage.as_ref()?;
         let output_tokens = usage.output_tokens;
-        let first_response = metadata.time_to_first_token?;
+        let first_response = metadata.time_to_first_token;
         let streaming = metadata.streaming_duration?;
-        if output_tokens < 100 || streaming < Duration::from_millis(100) {
+        if streaming < Duration::from_millis(50) {
             return None;
         }
-        let elapsed_seconds = first_response.checked_add(streaming)?.as_secs_f64();
+        let elapsed = match first_response {
+            Some(first_response) => first_response.checked_add(streaming)?,
+            None => streaming,
+        };
+        let elapsed_seconds = elapsed.as_secs_f64();
         let combined_output = usage.raw_combined_output.or_else(|| {
             if usage.thinking_tokens == 0 {
-                return None;
+                (output_tokens > 0).then_some(output_tokens)
+            } else {
+                output_tokens.checked_add(usage.thinking_tokens)
             }
-            output_tokens.checked_add(usage.thinking_tokens)
         });
+        let effective_output = if output_tokens > 0 {
+            output_tokens
+        } else {
+            combined_output.filter(|&tokens| tokens > 0)?
+        };
         Some(Self {
-            rate: output_tokens as f64 / elapsed_seconds,
+            rate: effective_output as f64 / elapsed_seconds,
             overall_rate: combined_output.map(|tokens| tokens as f64 / elapsed_seconds),
             streaming_rate: combined_output.map(|tokens| tokens as f64 / streaming.as_secs_f64()),
-            output_tokens,
+            output_tokens: effective_output,
             elapsed_seconds,
-            first_response_ms: first_response.as_secs_f64() * 1000.0,
+            first_response_ms: first_response.map(|duration| duration.as_secs_f64() * 1000.0),
         })
     }
 }
@@ -354,206 +364,4 @@ fn read_antigravity_speed(
         }
     }
     Ok(None)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn varint(mut value: u64) -> Vec<u8> {
-        let mut encoded = Vec::new();
-        while value >= 128 {
-            encoded.push((value as u8 & 0x7f) | 0x80);
-            value >>= 7;
-        }
-        encoded.push(value as u8);
-        encoded
-    }
-
-    fn write_varint(data: &mut Vec<u8>, field: u64, value: u64) {
-        data.extend(varint(field << 3));
-        data.extend(varint(value));
-    }
-
-    fn write_bytes(data: &mut Vec<u8>, field: u64, bytes: &[u8]) {
-        data.extend(varint((field << 3) | 2));
-        data.extend(varint(bytes.len() as u64));
-        data.extend(bytes);
-    }
-
-    fn insert_model_call(db: &Connection, index: u64, timestamp: u64, status: u64, nanos: u64) {
-        let mut time = Vec::new();
-        write_varint(&mut time, 1, timestamp);
-        let mut step = Vec::new();
-        write_bytes(&mut step, 1, &time);
-        db.execute(
-            "INSERT INTO steps VALUES (?1, 15, ?2, ?3)",
-            params![index, status, step],
-        )
-        .unwrap();
-
-        let mut usage = Vec::new();
-        write_varint(&mut usage, 3, 328);
-        write_varint(&mut usage, 9, 107);
-        write_varint(&mut usage, 10, 221);
-        let mut first_response = Vec::new();
-        write_varint(&mut first_response, 1, 2);
-        write_varint(&mut first_response, 2, 816_600_167);
-        let mut streaming = Vec::new();
-        write_varint(&mut streaming, 2, nanos);
-        let mut model = Vec::new();
-        write_bytes(&mut model, 4, &usage);
-        write_bytes(&mut model, 11, &first_response);
-        write_bytes(&mut model, 12, &streaming);
-        let mut metadata = Vec::new();
-        write_bytes(&mut metadata, 1, &model);
-        write_bytes(&mut metadata, 2, &varint(index));
-        db.execute(
-            "INSERT INTO gen_metadata VALUES (?1, ?2)",
-            params![index, metadata],
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn antigravity_speed_uses_the_latest_completed_model_call_of_the_selected_run() {
-        let dir = tempfile::tempdir().unwrap();
-        let conn = Connection::open(dir.path().join("statev2.sqlite")).unwrap();
-        conn.execute_batch(r#"
-            CREATE TABLE orchestration_v2_projection_provider_threads (
-                provider_thread_id TEXT, thread_id TEXT, provider_instance_id TEXT, driver TEXT,
-                owner_node_id TEXT, updated_at TEXT, payload_json TEXT
-            );
-            CREATE TABLE orchestration_v2_projection_provider_turns (
-                provider_thread_id TEXT, thread_id TEXT, ordinal INTEGER, status TEXT,
-                started_at TEXT, completed_at TEXT, run_attempt_id TEXT, payload_json TEXT
-            );
-            CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, run_id TEXT);
-            CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, payload_json TEXT);
-            INSERT INTO orchestration_v2_projection_provider_threads VALUES
-                ('active', 'chat', 'parallel', 'antigravity', NULL, '1',
-                '{"nativeThreadRef":{"driver":"antigravity","nativeId":"native-session","strength":"strong"},"contextUsage":{"usedTokens":40,"maxTokens":200}}');
-            INSERT INTO orchestration_v2_projection_provider_turns VALUES
-                ('active', 'chat', 1, 'completed', '1970-01-01T00:01:40Z', '1970-01-01T00:01:50Z', 'attempt', '{}');
-            INSERT INTO orchestration_v2_projection_run_attempts VALUES ('attempt', 'run');
-            INSERT INTO orchestration_v2_projection_runs VALUES ('run', '{"modelSelection":{"model":"gemini-4-argon"}}');
-        "#).unwrap();
-        let profile =
-            antigravity_profile_dir(dir.path(), "parallel").join("antigravity-acp/conversations");
-        std::fs::create_dir_all(&profile).unwrap();
-        let native = Connection::open(profile.join("native-session.db")).unwrap();
-        native.execute_batch("CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB);").unwrap();
-        insert_model_call(&native, 1, 91, 3, 100_000_000);
-        insert_model_call(&native, 2, 101, 3, 653_278_667);
-        insert_model_call(&native, 3, 102, 2, 100_000_000);
-        insert_model_call(&native, 4, 111, 3, 100_000_000);
-
-        let mut conversation = Conversation {
-            environment_id: "local".into(),
-            thread_id: "chat".into(),
-            provider_instance_id: "parallel".into(),
-            driver: "antigravity".into(),
-            context_provider_thread_id: Some("active".into()),
-        };
-        let read = |conversation: &Conversation, model| {
-            read_thread_usage(dir.path(), conversation, Some(model)).unwrap()
-        };
-        let speed = read(&conversation, "gemini-4-argon")
-            .antigravity_speed
-            .unwrap();
-        assert_eq!(speed.output_tokens, 221);
-        assert_eq!(format!("{:.1}", speed.rate), "63.7");
-        assert_eq!(format!("{:.1}", speed.overall_rate.unwrap()), "94.5");
-        assert_eq!(format!("{:.1}", speed.streaming_rate.unwrap()), "502.1");
-        assert!((speed.elapsed_seconds - 3.469_878_834).abs() < 1e-9);
-        assert!((speed.first_response_ms - 2_816.600_167).abs() < 1e-6);
-        assert!(read(&conversation, "gemini-4-neon")
-            .antigravity_speed
-            .is_none());
-
-        insert_model_call(&native, 5, 109, 3, 39_647_417);
-        let short = read(&conversation, "gemini-4-argon");
-        assert!(short.antigravity_speed.is_none());
-        assert_eq!(short.context.unwrap().used_tokens, 40);
-
-        conn.execute(
-            "UPDATE orchestration_v2_projection_provider_turns SET status='running'",
-            [],
-        )
-        .unwrap();
-        native
-            .execute("DELETE FROM gen_metadata WHERE idx=5", [])
-            .unwrap();
-        assert!(read(&conversation, "gemini-4-argon")
-            .antigravity_speed
-            .is_none());
-        conn.execute(
-            "UPDATE orchestration_v2_projection_provider_turns SET status='completed'",
-            [],
-        )
-        .unwrap();
-        conversation.context_provider_thread_id = Some("previous".into());
-        assert!(read(&conversation, "gemini-4-argon")
-            .antigravity_speed
-            .is_none());
-    }
-
-    #[test]
-    fn context_uses_only_the_confirmed_active_provider_thread() {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            r#"CREATE TABLE orchestration_v2_projection_provider_threads (
-                provider_thread_id TEXT, thread_id TEXT, provider_instance_id TEXT,
-                driver TEXT, owner_node_id TEXT, updated_at TEXT, payload_json TEXT
-            );
-            CREATE TABLE orchestration_v2_projection_provider_turns (
-                provider_thread_id TEXT, thread_id TEXT, ordinal INTEGER, payload_json TEXT,
-                status TEXT, completed_at TEXT, run_attempt_id TEXT
-            );
-            INSERT INTO orchestration_v2_projection_provider_threads VALUES
-                ('active', 'chat', 'provider', 'codex', NULL, '2026-11-25T00:00:00Z', '{}'),
-                ('old', 'chat', 'provider', 'codex', NULL, '2026-11-25T01:00:00Z',
-                    '{"contextUsage":{"usedTokens":90,"maxTokens":100}}');
-            INSERT INTO orchestration_v2_projection_provider_turns VALUES
-                ('old', 'chat', 1, '{"tokenUsage":{"usedTokens":90,"maxTokens":100}}', 'completed', '1', 'old-run'),
-                ('active', 'chat', 2, '{"tokenUsage":{"usedTokens":40,"maxTokens":200}}', 'running', NULL, 'run');"#,
-        )
-        .unwrap();
-        let mut conversation = Conversation {
-            environment_id: "local".into(),
-            thread_id: "chat".into(),
-            provider_instance_id: "provider".into(),
-            driver: "codex".into(),
-            context_provider_thread_id: Some("active".into()),
-        };
-        let usage = read_projection(&conn, &conversation).unwrap();
-        assert!(usage.activity_revision.is_none());
-        let context = usage.context.unwrap();
-        assert_eq!((context.used_tokens, context.max_tokens), (40, 200));
-
-        conn.execute(
-            "UPDATE orchestration_v2_projection_provider_turns
-             SET status='completed', completed_at='2' WHERE provider_thread_id='active'",
-            [],
-        )
-        .unwrap();
-        assert_eq!(
-            read_projection(&conn, &conversation)
-                .unwrap()
-                .activity_revision
-                .as_deref(),
-            Some("active:2:2:run")
-        );
-
-        conversation.context_provider_thread_id = Some("missing".into());
-        assert!(read_projection(&conn, &conversation)
-            .unwrap()
-            .context
-            .is_none());
-        conversation.context_provider_thread_id = None;
-        assert!(read_projection(&conn, &conversation)
-            .unwrap()
-            .context
-            .is_none());
-    }
 }

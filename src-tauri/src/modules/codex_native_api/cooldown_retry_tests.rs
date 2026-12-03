@@ -17,7 +17,7 @@ use super::super::{contract::*, start, Options};
 mod request_fault_tests;
 
 #[tokio::test]
-async fn compact_transient_retries_preserve_go_account_cooldown_policy() {
+async fn parity22_runtime_compact_cooldown_matches_default_go_conductor() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let reference: Value =
         serde_json::from_str(include_str!("fixtures/parity22_runtime_compact_go.json")).unwrap();

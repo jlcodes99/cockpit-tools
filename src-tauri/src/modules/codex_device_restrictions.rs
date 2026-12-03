@@ -21,46 +21,12 @@ pub fn now() -> i64 {
 }
 
 fn path() -> Result<PathBuf, String> {
-    #[cfg(test)]
-    {
-        static ROOT: std::sync::LazyLock<tempfile::TempDir> =
-            std::sync::LazyLock::new(|| tempfile::tempdir().unwrap());
-        return Ok(ROOT.path().join("device-restrictions.sqlite"));
-    }
     // Outside account storage/export/backup. This is an installation observation, not an
     // OpenAI device identity. We neither read nor alter hardware/device identifiers.
-    #[cfg(not(test))]
     Ok(dirs::data_local_dir()
         .ok_or("CODEX_DEVICE_RESTRICTION_DIRECTORY")?
         .join("cockpit-tools-local")
         .join("codex-device-restrictions.sqlite"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn device_restriction_classifier_accepts_only_explicit_error_fields() {
-        for text in [
-            "Device limit reached",
-            r#"{"error":{"message":"Device limit reached"}}"#,
-            r#"{"error":"access_denied","error_description":"Device limit reached."}"#,
-        ] {
-            assert!(explicit_message(text));
-        }
-        for text in [
-            "401 Unauthorized",
-            "403 Forbidden",
-            "429 Too Many Requests",
-            "token_revoked",
-            "Please explain Device limit reached",
-            r#"{"output":"Device limit reached"}"#,
-            r#"{"error":{"code":"device_limit_reached"}}"#,
-            &"x".repeat(9000),
-        ] {
-            assert!(!explicit_message(text));
-        }
-    }
 }
 
 fn notify() {

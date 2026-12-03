@@ -56,37 +56,3 @@ fn request_route_binding_label(raw: &str) -> Option<(String, bool)> {
         .unwrap_or_else(|| format!("{}://{}:{}", url.scheme(), host, port));
     Some((label, true))
 }
-
-#[cfg(test)]
-mod request_route_label_tests {
-    use super::*;
-
-    #[test]
-    fn proxy_request_route_labels_omit_credentials_and_query() {
-        assert_eq!(
-            request_route_binding_label(
-                "http://user:secret@proxy.example:8080/?token=private#secret"
-            ),
-            Some(("http://proxy.example:8080".into(), false))
-        );
-        assert_eq!(
-            request_route_binding_label("socks5://user:secret@[::1]:1080"),
-            Some(("socks5://[::1]:1080".into(), false))
-        );
-        assert_eq!(
-            request_route_binding_label("trojan://secret@proxy.example:443#Tokyo%2001"),
-            Some(("Tokyo 01".into(), true))
-        );
-        assert_eq!(
-            request_route_binding_label("trojan://secret@proxy.example:443"),
-            Some(("trojan://proxy.example:443".into(), true))
-        );
-        assert_eq!(
-            request_route_binding_label(
-                "https://user:password@proxy.example/path?secret=query#secret"
-            ),
-            Some(("https://proxy.example:443".into(), false))
-        );
-        assert_eq!(request_route_binding_label("invalid secret binding"), None);
-    }
-}

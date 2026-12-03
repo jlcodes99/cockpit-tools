@@ -16,6 +16,7 @@ import { MinimaxCodeIcon } from '../icons/MinimaxCodeIcon';
 import { ZedIcon } from '../icons/ZedIcon';
 import { ZcodeIcon } from '../icons/ZcodeIcon';
 import { T3CodeIcon } from '../icons/T3CodeIcon';
+import { GeminiIcon } from '../icons/GeminiIcon';
 import { ManualHelpIconButton } from '../ManualHelpIconButton';
 import { PlatformId } from '../../types/platform';
 import {
@@ -51,6 +52,7 @@ export type PlatformOverviewHeaderId =
   | 'qoder_cn'
   | 'zcode'
   | 't3code'
+  | 'gemini_desktop'
   | 'trae'
   | 'trae_solo'
   | 'trae_cn'
@@ -135,6 +137,10 @@ const CONFIGS: Record<PlatformOverviewHeaderId, PlatformOverviewConfig> = {
   t3code: {
     platformLabel: 'T3 Code',
     overviewIcon: <T3CodeIcon className="tab-icon" />,
+  },
+  gemini_desktop: {
+    platformLabel: 'Gemini',
+    overviewIcon: <GeminiIcon size={16} />,
   },
   trae: {
     platformLabel: 'Trae',
@@ -264,12 +270,9 @@ export function PlatformOverviewTabsHeader<T extends string = PlatformOverviewTa
   };
   const registry = pageRegistry ? Object.fromEntries(pageRegistry.map(page => [page.id, { key: page.id, label: page.label, icon: page.icon }])) : tabLabels;
   const tabSpecs: TabSpec[] = tabOrder.flatMap((tab) => registry[tab] ? [registry[tab]] : []);
-  const visibleTabSpecs = tabSpecs.filter(
-    (tab) => tabPlacement?.[tab.key as T] !== 'more',
-  );
-  const moreTabSpecs = tabSpecs.filter(
-    (tab) => tabPlacement?.[tab.key as T] === 'more',
-  );
+  const visibleTabSpecs = tabSpecs.filter((tab) => tabPlacement?.[tab.key as T] !== 'more');
+  const moreTabSpecs = tabSpecs.filter((tab) => tabPlacement?.[tab.key as T] === 'more');
+  const moreLabel = t('codex.more.title', '更多');
   const hasMoreMenu = moreTabSpecs.length > 0 || platform === 'codex';
 
   useEffect(() => {
@@ -320,6 +323,8 @@ export function PlatformOverviewTabsHeader<T extends string = PlatformOverviewTa
                 key={tab.key}
                 className={`filter-tab${active === tab.key ? ' active' : ''}${tab.key.startsWith('plugin:') ? ' plugin-nav-tab' : ''}`}
                 title={tab.label}
+                aria-label={tab.label}
+                aria-current={active === tab.key ? 'page' : undefined}
                 onClick={() => onTabChange?.(tab.key as T)}
               >
                 {tab.icon}
@@ -333,13 +338,15 @@ export function PlatformOverviewTabsHeader<T extends string = PlatformOverviewTa
             <button
               type="button"
               className={`page-more-trigger${moreOpen ? ' is-open' : ''}${moreTabSpecs.some((tab) => tab.key === active) ? ' is-active' : ''}`}
+              aria-label={moreLabel}
+              title={moreLabel}
               aria-haspopup="menu"
               aria-expanded={moreOpen}
               disabled={moreTabSpecs.length === 0}
               onClick={() => setMoreOpen((previous) => !previous)}
             >
               <MoreHorizontal size={18} />
-              <span>{t('codex.more.title', '更多')}</span>
+              <span>{moreLabel}</span>
             </button>
             {moreOpen ? (
               <div className="page-more-menu" role="menu">

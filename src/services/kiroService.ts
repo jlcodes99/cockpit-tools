@@ -61,6 +61,14 @@ export async function refreshAllKiroTokens(): Promise<number> {
   return await invoke('refresh_all_kiro_tokens');
 }
 
+export function openKiroOfficialLogin(): Promise<void> {
+  return invoke('kiro_open_official_login');
+}
+
+export function importKiroExternalIdpFromLocal(): Promise<KiroAccount[]> {
+  return invoke('import_kiro_from_local', { externalIdpOnly: true });
+}
+
 /** Kiro OAuth：开始登录（浏览器授权 + 本地回调） */
 export type KiroOAuthLoginStartOptions = {
   method: 'social' | 'builderId' | 'enterprise';

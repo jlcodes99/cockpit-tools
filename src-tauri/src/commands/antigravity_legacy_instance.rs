@@ -308,8 +308,8 @@ pub async fn antigravity_legacy_start_instance(
         if let Some(account_id) = default_bind_account_id.as_deref() {
             check_main_account_available(account_id)?;
         }
-        let egress_proxy_url = match default_bind_account_id.as_deref() {
-            Some(id) => modules::antigravity_proxy::launch_url(id).await?,
+        let desktop_proxy = match default_bind_account_id.as_deref() {
+            Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
             None => None,
         };
         if let Some(pid) =
@@ -336,7 +336,7 @@ pub async fn antigravity_legacy_start_instance(
         let pid = modules::process::start_antigravity_legacy_with_args_proxy(
             "",
             &extra_args,
-            egress_proxy_url.as_deref(),
+            desktop_proxy.as_ref(),
         )?;
         let _ = modules::antigravity_legacy_instance::update_default_pid(Some(pid))?;
         #[cfg(target_os = "windows")]
@@ -453,8 +453,8 @@ async fn start_named_instance(
         .await
         .map_err(|error| error.to_string())??
     };
-    let egress_proxy_url = match bound_account_id {
-        Some(id) => modules::antigravity_proxy::launch_url(id).await?,
+    let desktop_proxy = match bound_account_id {
+        Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
         None => None,
     };
     let account = match bound_account_id {
@@ -504,7 +504,7 @@ async fn start_named_instance(
                 &executable,
                 &user_data_dir,
                 &extra_args,
-                egress_proxy_url.as_deref(),
+                desktop_proxy.as_ref(),
                 isolation.as_ref(),
                 isolation
                     .as_ref()
@@ -526,13 +526,13 @@ async fn start_named_instance(
     let pid = modules::process::start_managed_antigravity_on_macos_for_account(
         &instance.user_data_dir,
         &extra_args,
-        egress_proxy_url.as_deref(),
+        desktop_proxy.as_ref(),
     )?;
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let pid = modules::process::start_antigravity_legacy_with_args_proxy(
         &instance.user_data_dir,
         &extra_args,
-        egress_proxy_url.as_deref(),
+        desktop_proxy.as_ref(),
     )?;
     let updated = modules::antigravity_legacy_instance::update_instance_after_start(
         &instance.id,

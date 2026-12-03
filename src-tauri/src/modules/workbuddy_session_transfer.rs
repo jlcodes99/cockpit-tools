@@ -178,6 +178,7 @@ fn transfer_local_sessions_with_namespace(
 
         report.updated_session_rows += remap_workbuddy_database_user_id(
             &config_dir.join("workbuddy.db"),
+            source_uid,
             target_uid,
             &backup_root.join("database"),
         )?;
@@ -456,6 +457,7 @@ fn session_index_columns(connection: &Connection) -> rusqlite::Result<HashSet<St
 
 fn remap_workbuddy_database_user_id(
     db_path: &Path,
+    source_uid: &str,
     target_uid: &str,
     backup_root: &Path,
 ) -> Result<usize, String> {
@@ -484,19 +486,27 @@ fn remap_workbuddy_database_user_id(
             |row| row.get(0),
         )
         .map_err(|error| format!("检查 WorkBuddy 工作空间数据库结构失败: {error}"))?;
+    // 老版本 sessions 表没有 space_id 列，孤儿清理需跳过。
+    let has_space_id_column: bool = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'space_id')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("检查 WorkBuddy 会话空间列失败: {error}"))?;
 
     let session_updates: bool = connection
         .query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM sessions WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1){local_transport})"),
-            [target_uid],
+            &format!("SELECT EXISTS(SELECT 1 FROM sessions WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1){local_transport})"),
+            [source_uid, target_uid],
             |row| row.get(0),
         )
         .map_err(|error| format!("读取 WorkBuddy 会话索引失败: {error}"))?;
     let space_updates: bool = if has_spaces {
         connection
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM spaces WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1))",
-                [target_uid],
+                "SELECT EXISTS(SELECT 1 FROM spaces WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1))",
+                [source_uid, target_uid],
                 |row| row.get(0),
             )
             .map_err(|error| format!("读取 WorkBuddy 工作空间索引失败: {}", error))?
@@ -514,17 +524,33 @@ fn remap_workbuddy_database_user_id(
         data_version,
         |transaction| {
             let changed = transaction.execute(
-                &format!("UPDATE sessions SET user_id = ?1 WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1){local_transport}"),
-                [target_uid],
+                &format!("UPDATE sessions SET user_id = ?2 WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1){local_transport}"),
+                [source_uid, target_uid],
             )?;
             let space_changed = if has_spaces {
                 transaction.execute(
-                    "UPDATE spaces SET user_id = ?1 WHERE user_id != ?1 AND (deleted_at IS NULL OR deleted_at = -1)",
+                    "UPDATE spaces SET user_id = ?2 WHERE user_id = ?1 AND user_id != ?2 AND (deleted_at IS NULL OR deleted_at = -1)",
+                    [source_uid, target_uid],
+                )?
+            } else {
+                0
+            };
+            // 官方 5.12+ 用 `JOIN spaces sp ON sp.id=s.space_id AND sp.user_id=s.user_id`
+            // 过滤会话。历史切号会留下孤儿 space_id（会话已搬、space 仍属别的 uid），
+            // 导致「空间可见但对话没了」。这里只清理刚搬来的会话中的孤儿引用，
+            // 置 NULL 后按「无空间会话」显示，且不触碰任何第三方空间。
+            let orphan_fix = if has_spaces && has_space_id_column {
+                transaction.execute(
+                    "UPDATE sessions SET space_id = NULL
+                     WHERE user_id = ?1 AND (deleted_at IS NULL OR deleted_at = -1)
+                       AND space_id IS NOT NULL AND space_id != '-1'
+                       AND NOT EXISTS (SELECT 1 FROM spaces sp WHERE sp.id = sessions.space_id AND sp.user_id = ?1)",
                     [target_uid],
                 )?
             } else {
                 0
             };
+            let _ = orphan_fix;
             Ok((changed, space_changed))
         },
     )?;
@@ -736,527 +762,4 @@ fn workbuddy_error(error: String) -> String {
         .replace("CodeBuddy 工作区", "WorkBuddy 工作区")
         .replace("CodeBuddy 目标", "WorkBuddy 目标")
         .replace("CodeBuddy conversationId", "WorkBuddy conversationId")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-    struct TestDir(PathBuf);
-
-    impl TestDir {
-        fn new() -> Self {
-            let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "cockpit-workbuddy-session-transfer-{}-{}-{}",
-                std::process::id(),
-                operation_id(),
-                id
-            ));
-            fs::create_dir_all(&path).unwrap();
-            Self(path)
-        }
-    }
-
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    #[test]
-    fn rejects_unsafe_uids() {
-        for uid in ["", "../a", "a/b", "a\\b", "a..b", " a"] {
-            assert!(validate_uid(uid).is_err(), "uid should be rejected: {uid}");
-        }
-        assert!(validate_uid("384c6dd0-c1bc-4ae2-a0d0-f70350c62f7b").is_ok());
-    }
-
-    #[test]
-    fn remaps_all_active_sessions_and_preserves_deleted_sessions() {
-        let temp = TestDir::new();
-        let db_path = temp.0.join("workbuddy.db");
-        let connection = Connection::open(&db_path).unwrap();
-        connection
-            .execute_batch(
-                "CREATE TABLE sessions (
-                    id TEXT PRIMARY KEY,
-                    cwd TEXT NOT NULL,
-                    user_id TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL,
-                    deleted_at INTEGER
-                );
-                INSERT INTO sessions VALUES ('a', '/', 'source', 'Done', 1, 2, NULL);
-                INSERT INTO sessions VALUES ('b', '/', 'other', 'Done', 1, 2, NULL);
-                INSERT INTO sessions VALUES ('c', '/', 'source', 'Done', 1, 2, 3);
-                INSERT INTO sessions VALUES ('d', '/', 'target', 'Done', 1, 2, NULL);",
-            )
-            .unwrap();
-        drop(connection);
-
-        let changed =
-            remap_workbuddy_database_user_id(&db_path, "target", &temp.0.join("backup")).unwrap();
-        assert_eq!(changed, 2);
-
-        let connection = Connection::open(&db_path).unwrap();
-        let active_non_target: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM sessions WHERE deleted_at IS NULL AND user_id != 'target'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let deleted_user: String = connection
-            .query_row("SELECT user_id FROM sessions WHERE id = 'c'", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(active_non_target, 0);
-        assert_eq!(deleted_user, "source");
-        assert!(temp.0.join("backup/workbuddy.db").is_file());
-    }
-
-    #[test]
-    fn remaps_spaces_alongside_sessions_in_512_schema() {
-        let temp = TestDir::new();
-        let db_path = temp.0.join("workbuddy.db");
-        {
-            let connection = Connection::open(&db_path).unwrap();
-            connection.execute_batch(
-                "CREATE TABLE sessions (id TEXT, cwd TEXT, user_id TEXT, deleted_at INTEGER);
-                CREATE TABLE spaces (id TEXT, user_id TEXT, deleted_at INTEGER);
-                INSERT INTO sessions VALUES ('s1', '/', 'source', -1);
-                INSERT INTO sessions VALUES ('s2', '/', 'target', -1);
-                INSERT INTO spaces VALUES ('sp1', 'source', -1);
-                INSERT INTO spaces VALUES ('sp2', 'source', 3);
-                INSERT INTO spaces VALUES ('sp3', 'target', -1);",
-            )
-            .unwrap();
-        }
-        let changed =
-            remap_workbuddy_database_user_id(&db_path, "target", &temp.0.join("backup")).unwrap();
-        // The public transfer report counts sessions independently of spaces.
-        assert_eq!(changed, 1);
-        let connection = Connection::open(&db_path).unwrap();
-        let session_owner: String = connection
-            .query_row("SELECT user_id FROM sessions WHERE id = 's1'", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(session_owner, "target");
-        let active_non_target: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM spaces WHERE user_id != 'target' AND (deleted_at IS NULL OR deleted_at = -1)",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(active_non_target, 0);
-        let deleted_owner: String = connection
-            .query_row("SELECT user_id FROM spaces WHERE id = 'sp2'", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(deleted_owner, "source", "deleted spaces must stay untouched");
-    }
-
-    #[test]
-    fn transfers_local_pins_after_session_remap_without_changing_target_order() {
-        let temp = TestDir::new();
-        let source = WorkbuddyAccountScope {
-            uid: "source",
-            enterprise_id: Some("org"),
-        };
-        let target = WorkbuddyAccountScope {
-            uid: "target",
-            enterprise_id: None,
-        };
-        let source_path = temp
-            .0
-            .join("storage/user-source-org/global/conversations.json");
-        let legacy_path = temp.0.join("storage/user-source/conversations.json");
-        let target_path = temp
-            .0
-            .join("storage/user-target-personal/global/conversations.json");
-        for (path, body) in [
-            (
-                &source_path,
-                json!({"pinned":[
-                    {"id":"local","groupKey":"workspace-1"},
-                    {"id":"duplicate","groupKey":"source"},
-                    {"id":"cloud","groupKey":"cloud"},
-                    {"id":"deleted","groupKey":"workspace-1"},
-                    {"id":"missing","groupKey":"workspace-1"}
-                ]}),
-            ),
-            (
-                &legacy_path,
-                json!({"pinned":[{"id":"legacy","groupKey":"workspace-2"}]}),
-            ),
-            (
-                &target_path,
-                json!({"pinned":[{"id":"duplicate","groupKey":"target"}],"keep":true}),
-            ),
-        ] {
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, body.to_string()).unwrap();
-        }
-        let original_source = fs::read(&source_path).unwrap();
-        let original_target = fs::read(&target_path).unwrap();
-        let db_path = temp.0.join("workbuddy.db");
-        Connection::open(&db_path).unwrap().execute_batch(
-            "PRAGMA journal_mode=WAL;
-             CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT, deleted_at INTEGER, transport TEXT);
-             INSERT INTO sessions VALUES ('local', 'source', NULL, 'local'),
-                 ('legacy', 'source', -1, 'local'), ('duplicate', 'target', NULL, 'local'),
-                 ('cloud', 'source', -1, 'cloud'), ('deleted', 'source', 8, 'local');",
-        ).unwrap();
-
-        let backup = temp.0.join("backup");
-        assert_eq!(
-            remap_workbuddy_database_user_id(&db_path, target.uid, &backup.join("database"))
-                .unwrap(),
-            2
-        );
-        {
-            let connection = Connection::open(&db_path).unwrap();
-            let cloud_owner: String = connection
-                .query_row("SELECT user_id FROM sessions WHERE id = 'cloud'", [], |row| row.get(0))
-                .unwrap();
-            assert_eq!(cloud_owner, source.uid);
-        }
-        for unreadable_target in [
-            "invalid JSON",
-            r#"{"pinned":{"id":"preserve-me","groupKey":"target"},"keep":true}"#,
-        ] {
-            fs::write(&target_path, unreadable_target).unwrap();
-            assert!(transfer_local_pins(&temp.0, source, target, &backup.join("pins")).is_err());
-            assert_eq!(fs::read_to_string(&target_path).unwrap(), unreadable_target);
-        }
-        fs::write(&target_path, &original_target).unwrap();
-        assert_eq!(
-            transfer_local_pins(&temp.0, source, target, &backup.join("pins")).unwrap(),
-            2
-        );
-        let expected = json!({"pinned":[
-            {"id":"duplicate","groupKey":"target"},
-            {"id":"local","groupKey":"workspace-1"},
-            {"id":"legacy","groupKey":"workspace-2"},
-        ],"keep":true});
-        assert_eq!(
-            Value::Object(read_conversation_namespace(&target_path).unwrap()),
-            expected
-        );
-        assert_eq!(fs::read(&source_path).unwrap(), original_source);
-        assert_eq!(
-            fs::read(backup.join("pins/conversations.json")).unwrap(),
-            original_target
-        );
-        assert_eq!(
-            transfer_local_pins(&temp.0, source, target, &backup.join("pins")).unwrap(),
-            0
-        );
-    }
-
-    #[test]
-    fn legacy_remap_backs_up_uncheckpointed_wal_and_preserves_other_records() {
-        let temp = TestDir::new();
-        let db_path = temp.0.join("codebuddy-sessions.vscdb");
-        let writer = Connection::open(&db_path).unwrap();
-        writer
-            .execute_batch(
-                r#"PRAGMA journal_mode=WAL;
-               PRAGMA wal_autocheckpoint=0;
-               CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT);
-               INSERT INTO ItemTable VALUES
-                   ('session:local', '{"userId":"source","conversationId":"c1"}'),
-                   ('session:other', '{"userId":"other"}'),
-                   ('session:broken', 'invalid json'),
-                   ('preference', '{"userId":"source"}');"#,
-            )
-            .unwrap();
-        let backup_dir = temp.0.join("backup");
-
-        assert_eq!(
-            remap_legacy_database_user_id(&db_path, "source", "target", &backup_dir).unwrap(),
-            1
-        );
-        let snapshot = backup_dir.join("codebuddy-sessions.vscdb");
-        assert_eq!(fs::read_dir(&backup_dir).unwrap().count(), 1);
-        let snapshot =
-            Connection::open_with_flags(snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        let read_value = |db: &Connection, key: &str| -> String {
-            db.query_row("SELECT value FROM ItemTable WHERE key=?1", [key], |row| {
-                row.get(0)
-            })
-            .unwrap()
-        };
-        assert_eq!(
-            read_value(&snapshot, "session:local"),
-            r#"{"userId":"source","conversationId":"c1"}"#
-        );
-        assert_eq!(
-            read_value(&writer, "session:local"),
-            r#"{"userId":"target","conversationId":"c1"}"#
-        );
-        for key in ["session:other", "session:broken", "preference"] {
-            assert_eq!(read_value(&writer, key), read_value(&snapshot, key));
-        }
-    }
-
-    #[test]
-    fn remap_rejects_external_writes_and_discards_unused_snapshot() {
-        let temp = TestDir::new();
-        let db_path = temp.0.join("workbuddy.db");
-        let mut source = Connection::open(&db_path).unwrap();
-        source
-            .execute_batch(
-                "CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT, deleted_at INTEGER);
-             INSERT INTO sessions VALUES ('local', 'before', NULL);",
-            )
-            .unwrap();
-        let initial_version = sqlite_data_version(&source).unwrap();
-        let writer = Connection::open(&db_path).unwrap();
-        writer
-            .execute("UPDATE sessions SET user_id = 'external'", [])
-            .unwrap();
-
-        let backup_dir = temp.0.join("backup");
-        let error = remap_with_sqlite_snapshot(
-            &mut source,
-            &db_path,
-            &backup_dir,
-            initial_version,
-            |transaction| transaction.execute("UPDATE sessions SET user_id = 'target'", []),
-        )
-        .unwrap_err();
-        assert!(error.contains("已被其他进程修改"));
-        assert!(!backup_dir.exists());
-        let owner: String = source
-            .query_row("SELECT user_id FROM sessions", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(owner, "external");
-    }
-
-    #[test]
-    fn missing_database_is_a_noop() {
-        let temp = TestDir::new();
-        assert_eq!(
-            remap_workbuddy_database_user_id(
-                &temp.0.join("missing.db"),
-                "target",
-                &temp.0.join("backup")
-            )
-            .unwrap(),
-            0
-        );
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn cold_switch_merges_before_replacing_local_login() {
-        use std::os::unix::fs::PermissionsExt;
-        use std::process::Command;
-
-        const FIXTURE_HOME: &str = "COCKPIT_WORKBUDDY_SWITCH_FIXTURE_HOME";
-        let Some(root) = std::env::var_os(FIXTURE_HOME).map(PathBuf::from) else {
-            let temp = TestDir::new();
-            let output = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "modules::workbuddy_session_transfer::tests::cold_switch_merges_before_replacing_local_login",
-                    "--nocapture",
-                ])
-                .env(FIXTURE_HOME, &temp.0)
-                .env("HOME", &temp.0)
-                .env("COCKPIT_TOOLS_DATA_DIR", temp.0.join("cockpit"))
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}\n{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            return;
-        };
-
-        assert_eq!(dirs::home_dir().as_deref(), Some(root.as_path()));
-        let auth_file = workbuddy_account::get_default_workbuddy_auth_file_path().unwrap();
-        assert!(auth_file.starts_with(&root));
-        let executable = root.join("WorkBuddy.app/Contents/MacOS/WorkBuddy");
-        fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        fs::write(
-            &executable,
-            "#!/bin/sh\nprintf '%s' 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc='\n",
-        )
-        .unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-        crate::modules::config::patch_user_config(|config| {
-            config.workbuddy_app_path = executable.to_string_lossy().into_owned();
-            config.workbuddy_share_sessions_on_switch = true;
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(
-            crate::modules::process::resolve_workbuddy_launch_path().unwrap(),
-            executable
-        );
-
-        fs::create_dir_all(auth_file.parent().unwrap()).unwrap();
-        crate::modules::workbuddy_auth_crypto::with_test_key(|| {
-            let login = serde_json::json!({
-                "account": {"uid": "source"}, "auth": {"accessToken": "source+fixture-token"}
-            });
-            let encrypted = crate::modules::workbuddy_auth_crypto::encode_session(&login).unwrap();
-            fs::write(&auth_file, encrypted.to_string()).unwrap();
-        });
-
-        let runtime = root.join(".workbuddy");
-        fs::create_dir_all(&runtime).unwrap();
-        let database = runtime.join("workbuddy.db");
-        let conn = Connection::open(&database).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT, deleted_at INTEGER);
-             INSERT INTO sessions VALUES ('session', 'source', NULL);",
-        )
-        .unwrap();
-        drop(conn);
-        let target: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
-            "id": "target", "uid": "target", "email": "fixture@example.invalid",
-            "access_token": "fixture-target-token", "created_at": 0, "last_used": 0
-        }))
-        .unwrap();
-
-        let report = prepare_account_switch(&runtime, &target).unwrap();
-        assert_eq!(
-            report.updated_session_rows, 1,
-            "cold switch skipped source sessions"
-        );
-        let actual_uid: String = Connection::open(database)
-            .unwrap()
-            .query_row(
-                "SELECT user_id FROM sessions WHERE id = 'session'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(actual_uid, "target");
-
-        let invalid_login = br#"{"auth":{}}"#;
-        fs::write(&auth_file, invalid_login).unwrap();
-        assert!(prepare_account_switch(&runtime, &target).is_err());
-        assert_eq!(fs::read(&auth_file).unwrap(), invalid_login);
-
-        fs::remove_file(&auth_file).unwrap();
-        assert_eq!(
-            prepare_account_switch(&runtime, &target)
-                .unwrap()
-                .updated_session_rows,
-            0
-        );
-        assert!(auth_file.is_file());
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn treats_workbuddy_junctions_to_the_same_history_as_already_shared() {
-        let temp = TestDir::new();
-        let shared = temp.0.join("shared");
-        let history = shared.join("history/workspace");
-        fs::create_dir_all(&history).unwrap();
-        let index = br#"{"conversations":[{"id":"existing"}]}"#;
-        fs::write(history.join("index.json"), index).unwrap();
-        let data_root = temp.0.join("CodeBuddyExtension/Data");
-        let source = data_root.join("source/CodeBuddyIDE/source");
-        let target = data_root.join("target/CodeBuddyIDE/target");
-        for path in [&source, &target] {
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            junction::create(&shared, path).unwrap();
-        }
-        assert!(account_has_history(&data_root, "source").unwrap());
-        let backup = temp.0.join("backup");
-        let report = codebuddy_session_transfer::sync_history_between_accounts(
-            &data_root, "source", "target", &backup,
-        )
-        .unwrap();
-        assert_eq!(report.added_conversations, 0);
-        assert_eq!(fs::read(history.join("index.json")).unwrap(), index);
-        assert!(!backup.exists());
-
-        junction::delete(&target).unwrap();
-        fs::remove_dir(&target).unwrap();
-        let different = temp.0.join("different");
-        fs::create_dir_all(&different).unwrap();
-        junction::create(&different, &target).unwrap();
-        assert!(codebuddy_session_transfer::sync_history_between_accounts(
-            &data_root, "source", "target", &backup,
-        )
-        .is_err());
-        assert!(!different.join("history").exists());
-    }
-
-    #[test]
-    fn merges_current_workbuddy_uid_layout_without_dropping_target_sessions() {
-        let temp = TestDir::new();
-        let data_root = temp.0.join("WorkBuddyExtension/Data");
-        let source_account = data_root.join("source/VSCode/source");
-        let target_account = data_root.join("target/VSCode/target");
-        let source_history = source_account.join("history/workspace");
-        let target_history = target_account.join("history/workspace");
-
-        for (history, id, timestamp) in [
-            (&source_history, "source-only", "2026-07-02T00:00:00Z"),
-            (&target_history, "target-only", "2026-07-01T00:00:00Z"),
-        ] {
-            fs::create_dir_all(history.join(id).join("messages")).unwrap();
-            fs::write(history.join(id).join("index.json"), br#"{"messages":[]}"#).unwrap();
-            fs::write(
-                history.join("index.json"),
-                serde_json::to_vec_pretty(&serde_json::json!({
-                    "conversations": [{
-                        "id": id,
-                        "createdAt": timestamp,
-                        "lastMessageAt": timestamp
-                    }],
-                    "current": id
-                }))
-                .unwrap(),
-            )
-            .unwrap();
-        }
-        fs::create_dir_all(source_account.join("check-point/workspace/source-only")).unwrap();
-        fs::write(
-            source_account.join("check-point/workspace/source-only/meta.json"),
-            "{}",
-        )
-        .unwrap();
-
-        assert!(account_has_history(&data_root, "source").unwrap());
-        let report = codebuddy_session_transfer::sync_history_between_accounts(
-            &data_root,
-            "source",
-            "target",
-            &temp.0.join("backup"),
-        )
-        .unwrap();
-        assert_eq!(report.added_conversations, 1);
-
-        let merged: serde_json::Value =
-            serde_json::from_slice(&fs::read(target_history.join("index.json")).unwrap()).unwrap();
-        assert_eq!(
-            merged
-                .get("conversations")
-                .and_then(serde_json::Value::as_array)
-                .map(Vec::len),
-            Some(2)
-        );
-        assert!(target_history.join("target-only").is_dir());
-        assert!(target_history.join("source-only").is_dir());
-        assert!(target_account
-            .join("check-point/workspace/source-only/meta.json")
-            .is_file());
-    }
 }

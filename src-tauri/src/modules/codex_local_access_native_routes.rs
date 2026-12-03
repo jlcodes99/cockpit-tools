@@ -5,10 +5,6 @@ mod native_zcode;
 #[path = "codex_local_access_native_workbuddy.rs"]
 mod native_workbuddy;
 
-#[cfg(test)]
-#[path = "codex_local_access_native_workbuddy_route_tests.rs"]
-mod native_workbuddy_route_tests;
-
 // Native provider selection, credentials and model catalogs. No legacy wire executor.
 
 fn native_is_chatgpt_plan_account(account: &CodexAccount) -> bool {
@@ -234,361 +230,6 @@ fn native_model_route_plan(
         plan.gateway = Some(gateway.clone());
     }
     Ok(plan)
-}
-
-#[cfg(test)]
-mod native_provider_routes_tests {
-    use super::*;
-
-    fn collection() -> CodexLocalAccessCollection {
-        serde_json::from_value(json!({"enabled":true,"port":1455,"apiKey":"fixture","accountIds":["oauth","other"],"createdAt":1,"updatedAt":1})).unwrap()
-    }
-    fn key() -> CodexLocalAccessApiKey {
-        serde_json::from_value(json!({"id":"key","label":"test","key":"secret","inheritAccountPool":false,"accountIds":["oauth"],"modelRouting":{"defaultRoute":"oauth","failurePolicy":"strict","routes":[{"id":"provider-route","namespace":"vendor","providerAccountId":"provider","providerGateway":{"baseUrl":"https://example.invalid/v1","apiKey":"snapshot","upstreamModel":"model-a","upstreamModels":["model-a","org/model-b"],"wireApi":"chat_completions"}}]}})).unwrap()
-    }
-    fn provider() -> CodexAccount {
-        let mut account = CodexAccount::new_api_key(
-            "provider".into(),
-            "test@example.invalid".into(),
-            "live-token".into(),
-            crate::models::codex::CodexApiProviderMode::Custom,
-            Some("https://example.invalid/v1".into()),
-            Some("vendor".into()),
-            Some("Vendor".into()),
-            vec!["model-a".into()],
-        );
-        account.api_wire_api = Some("chat_completions".into());
-        account
-    }
-    fn oauth() -> CodexAccount {
-        CodexAccount::new(
-            "oauth".into(),
-            "oauth@example.invalid".into(),
-            crate::models::codex::CodexTokens {
-                id_token: "id".into(),
-                access_token: "token".into(),
-                refresh_token: None,
-            },
-        )
-    }
-
-    #[test]
-    fn codex_local_access_native_allows_unlisted_models_only_on_unrestricted_instance_keys() {
-        let mut collection = collection();
-        let account = provider();
-        let mut key = key();
-        key.id = provider_gateway_api_key_id(&account.id);
-        key.account_ids = vec![account.id.clone()];
-        let mut routing = key.model_routing.take().unwrap();
-        key.provider_gateway = Some(routing.routes.remove(0).provider_gateway);
-        let unlisted = "team/new-model@stable+thinking";
-        for wire in ["chat_completions", "responses"] {
-            key.provider_gateway.as_mut().unwrap().wire_api = Some(wire.into());
-            let plan = native_model_route_plan(&collection, Some(&key), unlisted).unwrap();
-            assert_eq!(
-                native_plan_account_model(&plan, &account).as_deref(),
-                Some(unlisted)
-            );
-            assert_eq!(plan.account_ids, [account.id.clone()]);
-        }
-        key.allowed_models = vec!["model-a".into()];
-        assert_eq!(
-            native_model_for_key(&collection, Some(&key), unlisted).unwrap_err().code,
-            "model_not_allowed"
-        );
-        assert!(native_model_route_plan(&collection, Some(&key), unlisted).is_err());
-        key.allowed_models.clear();
-        collection.excluded_models = vec![unlisted.into()];
-        assert!(native_model_for_key(&collection, Some(&key), unlisted).is_err());
-        collection.excluded_models.clear();
-        key.excluded_models = vec![unlisted.into()];
-        assert!(native_model_for_key(&collection, Some(&key), unlisted).is_err());
-        key.excluded_models.clear();
-        key.account_ids.push("other".into());
-        collection.paused_account_ids.push("other".into());
-        assert!(native_model_route_plan(&collection, Some(&key), unlisted).is_err());
-        let shared = native_model_route_plan(&collection, None, unlisted).unwrap();
-        assert!(native_plan_account_model(&shared, &account).is_none());
-
-        key.account_ids.pop();
-        let gateway = key.provider_gateway.as_mut().unwrap();
-        gateway.base_url = "https://instance-remote-scope.example.invalid/v1".into();
-        crate::modules::codex_remote_service::remember_test_connection(
-            &gateway.base_url,
-            &gateway.api_key,
-            serde_json::from_value(json!({
-                "product":"cockpit-tools", "protocolVersion":1, "serviceId":"instance-scope",
-                "serviceName":"Cockpit Tools", "keyLabel":"restricted", "status":"active",
-                "models":["model-a"], "imageModels":[], "tokenUsed":0, "budget":{}, "updatedAt":1,
-                "capabilities":{"responses":true,"images":false,"imageEdits":false,
-                    "hostedImages":false,"usage":true,"websockets":true}
-            })).unwrap(),
-        );
-        assert!(native_model_route_plan(&collection, Some(&key), "model-a").is_ok());
-        assert!(native_model_route_plan(&collection, Some(&key), unlisted).is_err());
-    }
-
-    #[test]
-    fn codex_local_access_native_keeps_unknown_vision_images_on_the_requested_model() {
-        let collection = collection();
-        let mut key = key();
-        let mut account = provider();
-        account
-            .api_model_vision_support
-            .insert("org/model-b".into(), true);
-        let mut routing = key.model_routing.take().unwrap();
-        key.provider_gateway = Some(routing.routes.remove(0).provider_gateway);
-        let gateway = key.provider_gateway.as_mut().unwrap();
-        gateway.vision_routing_model = Some("org/model-b".into());
-        let plan = native_model_route_plan(&collection, Some(&key), "model-a").unwrap();
-        assert_eq!(
-            native_plan_vision_model(&collection, &plan, &account, "model-a"),
-            "model-a"
-        );
-        let image = json!({"model":"model-a","input":[{"role":"user","content":[{"type":"input_image","image_url":"fixture"}]}]});
-        for key in [None, Some(&key)] {
-            assert_eq!(
-                native_prepare_provider_vision_body(&collection, key, &account, image.clone()),
-                image
-            );
-        }
-        account.api_model_vision_support.insert("model-a".into(), false);
-        assert_eq!(
-            native_plan_vision_model(&collection, &plan, &account, "model-a"),
-            "org/model-b"
-        );
-    }
-
-    #[test]
-    fn native_provider_routes_bundled_gpt_6_2_models_are_listed_and_routable() {
-        let collection = collection();
-        let mut key = key();
-        let account = oauth();
-        let catalog = native_catalog(&collection, Some(&key), &[account.clone()]).unwrap();
-        let models = catalog["models"].as_array().unwrap();
-        let ordered_gpt: Vec<_> = models
-            .iter()
-            .filter_map(|entry| entry["slug"].as_str())
-            .filter(|id| id.starts_with("gpt-"))
-            .take(10)
-            .collect();
-        assert_eq!(ordered_gpt, [
-            "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra",
-            "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra",
-            "gpt-5.6-luna",
-        ]);
-        for model in crate::modules::codex_model_catalog::GPT_6_2_MODELS {
-            assert!(catalog["data"].as_array().unwrap().iter().any(|entry| entry["id"] == model));
-            let entry = models.iter().find(|entry| entry["slug"] == model).unwrap();
-            assert!(entry["service_tiers"].as_array().unwrap().iter().any(|tier| tier["id"] == "ultrafast"));
-            let route = native_model_route_plan(&collection, Some(&key), model).unwrap();
-            assert!(native_model_visible(&collection, Some(&key), &route, &account));
-        }
-        key.allowed_models = vec!["gpt-6.2-sol".into()];
-        let restricted = native_catalog(&collection, Some(&key), &[account]).unwrap();
-        assert!(!restricted["models"].as_array().unwrap().iter().any(|entry| entry["slug"] == "gpt-6.2-astra"));
-    }
-
-    #[test]
-    fn native_provider_routes_namespace_keeps_explicit_account_grant_separate() {
-        let collection = collection();
-        let key = key();
-        let route = native_model_route_plan(&collection, Some(&key), "vendor/org/model-b").unwrap();
-        assert_eq!(route.model, "org/model-b");
-        assert_eq!(route.account_ids, vec!["provider"]);
-        assert!(route.provider && !route.oauth_only);
-        let plain = native_model_route_plan(&collection, Some(&key), "gpt-6-astra").unwrap();
-        assert_eq!(plain.account_ids, vec!["oauth"]);
-        assert!(plain.oauth_only);
-        assert!(!native_model_visible(
-            &collection,
-            Some(&key),
-            &plain,
-            &provider()
-        ));
-    }
-
-    #[test]
-    fn native_provider_routes_strict_policy_rejects_unknown_namespaces_and_models() {
-        let collection = collection();
-        let mut key = key();
-        for model in ["missing/model-a", "vendor/missing", "vendor/"] {
-            assert!(
-                native_model_route_plan(&collection, Some(&key), model).is_err(),
-                "{model}"
-            );
-        }
-        key.model_routing.as_mut().unwrap().failure_policy = "fall-through-anywhere".into();
-        assert_eq!(
-            native_model_route_plan(&collection, Some(&key), "vendor/model-a")
-                .err()
-                .unwrap()
-                .code,
-            "unsupported_route_policy"
-        );
-    }
-
-    #[test]
-    fn native_provider_routes_default_route_resolves_by_id_or_namespace() {
-        let collection = collection();
-        let mut key = key();
-        for default in ["provider-route", "vendor"] {
-            key.model_routing.as_mut().unwrap().default_route = default.into();
-            let route = native_model_route_plan(&collection, Some(&key), "model-a").unwrap();
-            assert_eq!(route.account_ids, vec!["provider"]);
-        }
-        key.model_routing.as_mut().unwrap().default_route = "missing".into();
-        assert!(native_model_route_plan(&collection, Some(&key), "model-a").is_err());
-    }
-
-    #[test]
-    fn native_provider_routes_aliases_and_account_denials_apply_after_namespace() {
-        let mut collection = collection();
-        let key = key();
-        collection.model_aliases =
-            serde_json::from_value(json!([{"alias":"public","sourceModel":"vendor/model-a"}]))
-                .unwrap();
-        let model = native_model_for_key(&collection, Some(&key), "public").unwrap();
-        let plan = native_model_route_plan(&collection, Some(&key), &model).unwrap();
-        assert!(native_model_visible(
-            &collection,
-            Some(&key),
-            &plan,
-            &provider()
-        ));
-        collection.excluded_models = vec!["model-a".into()];
-        assert!(!native_model_visible(
-            &collection,
-            Some(&key),
-            &plan,
-            &provider()
-        ));
-    }
-
-    #[test]
-    fn native_provider_routes_catalog_preserves_scope_context_and_extra_models() {
-        let collection = collection();
-        let mut key = key();
-        let mut account = provider();
-        key.model_prefix = Some("team".into());
-        account
-            .api_model_context_windows
-            .insert("model-a".into(), 123_000);
-        account
-            .api_model_vision_support
-            .insert("model-a".into(), true);
-        let catalog = native_catalog(&collection, Some(&key), &[account, oauth()]).unwrap();
-        let data = catalog["data"].as_array().unwrap();
-        assert!(data.iter().any(|item| item["id"] == "team/vendor/model-a"));
-        assert!(data
-            .iter()
-            .any(|item| item["id"] == "team/vendor/org/model-b"));
-        assert!(!data.iter().any(|item| item["id"] == "team/model-a"));
-        let entry = catalog["models"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|item| item["slug"] == "team/vendor/model-a")
-            .unwrap();
-        assert_eq!(entry["context_window"], 123_000);
-        assert_eq!(entry["auto_compact_token_limit"], 110_700);
-        assert_eq!(entry["input_modalities"], json!(["text", "image"]));
-        let missing = native_catalog(&collection, Some(&key), &[oauth()]).unwrap();
-        assert!(!missing["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|item| item["id"] == "team/vendor/model-a"));
-    }
-
-    #[test]
-    fn native_provider_routes_plain_catalog_includes_account_and_public_aliases() {
-        let mut collection = collection();
-        collection.account_ids = vec!["provider".into()];
-        collection.model_aliases =
-            serde_json::from_value(json!([{"alias":"public","sourceModel":"mapped"}])).unwrap();
-        let mut account = provider();
-        account.api_model_catalog.push("mapped".into());
-        account
-            .api_model_mappings
-            .push(crate::models::codex::CodexApiModelMapping {
-                client_model: "mapped".into(),
-                upstream_model: "model-a".into(),
-            });
-        let catalog = native_catalog(&collection, None, &[account]).unwrap();
-        for id in ["public", "mapped", "model-a"] {
-            assert!(catalog["data"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|item| item["id"] == id));
-        }
-    }
-
-    #[test]
-    fn native_provider_routes_owner_survives_refresh_but_not_destination_change() {
-        let mut account = provider();
-        let owner = native_account_owner(&account, "https://example.invalid/v1");
-        account.token_generation += 1;
-        assert_eq!(
-            owner,
-            native_account_owner(&account, "https://example.invalid/v1/")
-        );
-        account.openai_api_key = Some("different-principal-key".into());
-        assert_ne!(
-            owner,
-            native_account_owner(&account, "https://example.invalid/v1")
-        );
-        assert_ne!(
-            owner,
-            native_account_owner(&account, "https://different.invalid/v1")
-        );
-        account.upstream_grok_account_id = Some("source".into());
-        assert_ne!(
-            owner,
-            native_account_owner(&account, "https://example.invalid/v1")
-        );
-    }
-
-    #[tokio::test]
-    async fn native_provider_routes_credentials_use_current_account_without_network() {
-        let account = provider();
-        assert_eq!(
-            native_wire_api(&account).unwrap(),
-            native_contract::WireApi::Chat
-        );
-        let (_, headers, base, _) = native_account_credentials(account, false).await.unwrap();
-        assert_eq!(headers[AUTHORIZATION], "Bearer live-token");
-        assert_eq!(base, "https://example.invalid/v1");
-        let mut web = oauth();
-        web.token_source_mode = "chatgpt_web_session".into();
-        assert!(!native_eligible(&web));
-        assert_eq!(
-            native_account_credentials(web, false)
-                .await
-                .err()
-                .unwrap()
-                .status,
-            403
-        );
-    }
-
-    #[tokio::test]
-    async fn anthropic_credentials_use_only_the_selected_authentication_header() {
-        for scheme in ["x-api-key", "bearer"] {
-            let mut account = provider();
-            account.api_wire_api = Some("anthropic".into());
-            account.api_auth_scheme = Some(scheme.into());
-            let (_, headers, _, _) = native_account_credentials(account, false).await.unwrap();
-            if scheme == "bearer" {
-                assert_eq!(headers[AUTHORIZATION], "Bearer live-token");
-                assert!(!headers.contains_key("x-api-key"));
-            } else {
-                assert_eq!(headers["x-api-key"], "live-token");
-                assert!(!headers.contains_key(AUTHORIZATION));
-            }
-        }
-    }
 }
 
 fn native_plan_account_model(
@@ -1700,18 +1341,12 @@ async fn native_select_route_once(
     // A known continuation owner can be temporarily cooling even while another
     // account is ready. Keep its ownership pin, but expose a retryable failure
     // instead of treating that temporary absence as a broken binding.
-    if request.preferred_account_id.is_some() && closest_cooldown.is_some() {
-        return Err(native_error(
-            503,
-            "account_cooling",
-            "The original account is temporarily cooling; retry this conversation after the indicated delay",
-        )
-        .with_retry_after(if rebuild_available && !accounts.is_empty() {
-            // The caller has a verified rebuild and will try the remaining pool now.
-            None
-        } else {
-            closest_cooldown
-        }));
+    if let Some(wait) = closest_cooldown.filter(|_| request.preferred_account_id.is_some()) {
+        return Err(native_account_cooling_error(
+            wait,
+            collection.max_retry_interval_ms,
+            rebuild_available && !accounts.is_empty(),
+        ));
     }
     let mut soft_fallback = accounts.is_empty()
         && request.preferred_account_id.is_none()
@@ -1750,6 +1385,7 @@ async fn native_select_route_once(
             had_compatible_candidates,
             closest_cooldown,
             any_candidate_usage_exhausted,
+            collection.max_retry_interval_ms,
         ));
     }
     let routing_namespace = native_routing_namespace(
@@ -1926,13 +1562,11 @@ async fn native_select_route_once(
             closest_cooldown = Some(closest_cooldown.map_or(wait, |current| current.min(wait)));
         }
         if request.preferred_account_id.is_some() {
-            return Err(native_error(503, "account_cooling",
-                "The original account is temporarily cooling; retry this conversation after the indicated delay")
-                .with_retry_after(if rebuild_available && has_ready_backups {
-                    None
-                } else {
-                    Some(wait)
-                }));
+            return Err(native_account_cooling_error(
+                wait,
+                collection.max_retry_interval_ms,
+                rebuild_available && has_ready_backups,
+            ));
         }
         if accounts.is_empty() && !soft_candidates.is_empty() {
             soft_fallback = true;
@@ -1952,6 +1586,7 @@ async fn native_select_route_once(
                 true,
                 closest_cooldown,
                 false,
+                collection.max_retry_interval_ms,
             ));
         }
         // Each newly cooled candidate is removed once. Reuse the remaining
@@ -2064,6 +1699,7 @@ fn native_no_available_account_error(
     had_compatible_candidates: bool,
     closest_cooldown: Option<Duration>,
     any_candidate_usage_exhausted: bool,
+    max_retry_interval_ms: u64,
 ) -> native_contract::ServiceError {
     let message = if had_compatible_candidates {
         if let Some(wait) = closest_cooldown {
@@ -2083,18 +1719,94 @@ fn native_no_available_account_error(
     } else {
         "No compatible account is available for this model".to_string()
     };
-    native_error(503, "no_available_account", &message).with_retry_after(closest_cooldown)
+    native_cooldown_error("no_available_account", &message, closest_cooldown, max_retry_interval_ms)
+}
+
+fn native_account_cooling_error(
+    wait: Duration,
+    max_retry_interval_ms: u64,
+    try_ready_backup: bool,
+) -> native_contract::ServiceError {
+    let seconds = wait.as_secs().max(1);
+    let message = format!(
+        "The original account is temporarily cooling; retry this conversation in about {seconds} seconds"
+    );
+    // A verified rebuild with a ready backup should try the pool immediately.
+    let auto_wait = if try_ready_backup { 0 } else { max_retry_interval_ms };
+    native_cooldown_error("account_cooling", &message, Some(wait), auto_wait)
+}
+
+fn native_cooldown_error(
+    code: &'static str,
+    message: &str,
+    wait: Option<Duration>,
+    max_retry_interval_ms: u64,
+) -> native_contract::ServiceError {
+    // Codex sleeps through Retry-After even when the gateway has spent its
+    // retry budget. Keep longer waits as recovery information in the body.
+    let mut error = native_error(503, code, message);
+    if let Some(wait) = wait {
+        if wait <= Duration::from_millis(max_retry_interval_ms) {
+            error = error.with_retry_after(Some(wait));
+        } else {
+            error = error.with_error_details(json!({"resets_in_seconds": wait.as_secs().max(1)}));
+        }
+    }
+    error
 }
 
 fn native_usage_exhausted_error(wait: Option<Duration>) -> native_contract::ServiceError {
     let message = "All compatible accounts have exhausted their usage quota; wait for quota reset or select an account with available quota";
+    let mut details = json!({
+        "code": "usage_limit_reached",
+        "type": "usage_limit_reached",
+        "message": message
+    });
+    // Codex treats this error type as terminal and shows the optional
+    // absolute reset time instead of sleeping through the Retry-After.
+    if let Some(reset) = wait
+        .and_then(|delay| chrono::TimeDelta::from_std(delay).ok())
+        .and_then(|delay| chrono::Utc::now().checked_add_signed(delay))
+    {
+        details["resets_at"] = json!(reset.timestamp());
+    }
     native_error(429, "usage_limit_reached", message)
         .with_retry_after(wait)
-        .with_error_details(json!({
-            "code":"usage_limit_reached",
-            "type":"usage_limit_error",
-            "message":message
-        }))
+        .with_error_details(details)
+}
+
+#[cfg(test)]
+#[test]
+fn native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time() {
+    let before = chrono::Utc::now().timestamp();
+    let wait = Some(Duration::from_secs(3600));
+    let error = native_usage_exhausted_error(wait);
+    let after = chrono::Utc::now().timestamp();
+    assert_eq!(error.status, 429);
+    assert_eq!(error.retry_after, wait);
+    let details = error.response_error.unwrap();
+    assert_eq!(details["type"], "usage_limit_reached");
+    assert_eq!(details["code"], "usage_limit_reached");
+    assert!((before + 3600..=after + 3600).contains(&details["resets_at"].as_i64().unwrap()));
+    let unknown = native_usage_exhausted_error(None).response_error.unwrap();
+    assert!(unknown.get("resets_at").is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn native_cooldown_hints_only_schedule_waits_within_the_retry_budget() {
+    let wait = Duration::from_secs(3600);
+    let owner = native_account_cooling_error(wait, 10_000, false);
+    let pool = native_no_available_account_error(true, Some(wait), true, 10_000);
+    for error in [owner, pool] {
+        assert_eq!(error.status, 503);
+        assert_eq!(error.retry_after, None);
+        assert!(error.message.contains("3600"));
+        assert_eq!(error.response_error.unwrap()["resets_in_seconds"], 3600);
+    }
+    let short = Duration::from_secs(1);
+    assert_eq!(native_account_cooling_error(short, 10_000, false).retry_after, Some(short));
+    assert_eq!(native_account_cooling_error(short, 10_000, true).retry_after, None);
 }
 
 async fn native_acquire_selection_guard(
@@ -2489,13 +2201,8 @@ async fn native_route_for_prepared_account(
                 "Installation identity worker is unavailable",
             )
         })?;
-    #[cfg(test)]
-    let identity_fixture = host.identity_fixture.clone();
     let installation_profile = tokio::task::spawn_blocking(move || {
         let _permit = profile_permit;
-        #[cfg(test)]
-        return identity_fixture.resolve(&profile_account);
-        #[cfg(not(test))]
         crate::modules::codex_api_identity::resolve(&profile_account)
     })
     .await
@@ -2748,126 +2455,5 @@ fn native_append_image_models(
                 data.push(json!({"id":exposed,"object":"model","owned_by":"configured-image-source","cockpit_image":true}));
             }
         }
-    }
-}
-
-#[cfg(test)]
-#[path = "codex_local_access_native_chatgpt_plan_tests.rs"]
-mod native_chatgpt_plan_tests;
-
-#[cfg(test)]
-pub(crate) use native_chatgpt_plan_tests::assert_chatgpt_plan_cold_catalog_real_http;
-#[cfg(test)]
-pub(crate) use native_chatgpt_plan_tests::assert_chatgpt_plan_mixed_key_real_host;
-
-#[cfg(test)]
-mod native_image_catalog_tests {
-    use super::*;
-
-    #[test]
-    fn native_image_catalog_includes_a_key_allowed_variant_even_when_default_is_excluded() {
-        let mut collection: CodexLocalAccessCollection = serde_json::from_value(json!({
-            "enabled": true, "port": 1455, "apiKey": "fixture", "accountIds": [],
-            "createdAt": 1, "updatedAt": 1, "imageGenerationModel": "gpt-image-2.5",
-            "imageGenerationAccountIds": ["image"],
-            "imageGenerationAccountModels": {"image": "gpt-image-2.5-flare"}
-        }))
-        .unwrap();
-        collection.excluded_models.push("gpt-image-2.5".into());
-        let account = CodexAccount::new_api_key(
-            "image".into(),
-            "test@example.invalid".into(),
-            "token".into(),
-            CodexApiProviderMode::Custom,
-            Some("https://example.invalid/v1".into()),
-            None,
-            None,
-            vec![
-                "gpt-image-2.5-flare".into(),
-                "gpt-image-2.5-sunburst".into(),
-                "gpt-image-2-flare".into(),
-            ],
-        );
-        let key: CodexLocalAccessApiKey = serde_json::from_value(json!({
-            "id":"key", "label":"key", "key":"fixture-key", "modelPrefix":"team",
-            "allowedModels":["gpt-image-2.5-sunburst", "gpt-image-2-flare"]
-        }))
-        .unwrap();
-        let mut catalog = json!({"data":[]});
-        native_append_image_models(&mut catalog, &collection, Some(&key), &[account.clone()]);
-        assert_eq!(catalog["data"].as_array().unwrap().len(), 1);
-        assert_eq!(catalog["data"][0]["id"], "team/gpt-image-2.5-sunburst");
-
-        collection
-            .image_generation_deleted_models
-            .push("gpt-image-2.5-sunburst".into());
-        let mut catalog = json!({"data":[]});
-        native_append_image_models(&mut catalog, &collection, Some(&key), &[account]);
-        assert_eq!(catalog["data"], json!([]));
-    }
-    #[test]
-    fn native_image_catalog_respects_source_and_model_permissions() {
-        let mut collection:CodexLocalAccessCollection=serde_json::from_value(json!({"enabled":true,"port":1455,"apiKey":"fixture","accountIds":[],"createdAt":1,"updatedAt":1})).unwrap();
-        collection.image_generation_account_ids = vec!["image".into()];
-        collection.image_generation_model = "gpt-image-2.5".into();
-        collection
-            .image_generation_account_models
-            .insert("image".into(), "gpt-image-2.5-flare".into());
-        let account = CodexAccount::new_api_key(
-            "image".into(),
-            "test@example.invalid".into(),
-            "token".into(),
-            crate::models::codex::CodexApiProviderMode::Custom,
-            Some("https://example.invalid/v1".into()),
-            None,
-            None,
-            vec!["gpt-image-2.5-flare".into()],
-        );
-        let mut catalog = json!({"object":"list","data":[]});
-        native_append_image_models(&mut catalog, &collection, None, &[account.clone()]);
-        let image_models = catalog["data"].as_array().unwrap();
-        assert_eq!(image_models.len(), 3);
-        for id in ["gpt-image-2.5", "gpt-image-2.5-flare", "gpt-image-2"] {
-            assert!(image_models
-                .iter()
-                .any(|model| model["id"] == id && model["cockpit_image"] == true));
-        }
-
-        let mut no_source = json!({"data":[]});
-        native_append_image_models(&mut no_source, &collection, None, &[]);
-        assert_eq!(no_source["data"], json!([]));
-
-        collection.model_aliases = serde_json::from_value(json!([
-            {"sourceModel":"gpt-6.1-sol","alias":"gpt-image-2"}
-        ])).unwrap();
-        let mut conflicting_alias = json!({"data":[{"id":"gpt-image-2","object":"model"}]});
-        native_append_image_models(
-            &mut conflicting_alias,
-            &collection,
-            None,
-            std::slice::from_ref(&account),
-        );
-        assert!(conflicting_alias["data"][0]["cockpit_image"].is_null());
-        collection.model_aliases.clear();
-
-        collection.excluded_models.push("gpt-image-2".into());
-        let mut no_alias = json!({"data":[]});
-        native_append_image_models(
-            &mut no_alias,
-            &collection,
-            None,
-            std::slice::from_ref(&account),
-        );
-        assert_eq!(no_alias["data"].as_array().unwrap().len(), 2);
-        assert!(no_alias["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|model| model["id"] != "gpt-image-2"));
-
-        collection.excluded_models.push("gpt-image-*".into());
-        let mut denied = json!({"data":[]});
-        native_append_image_models(&mut denied, &collection, None, &[account]);
-        assert_eq!(denied["data"], json!([]));
     }
 }

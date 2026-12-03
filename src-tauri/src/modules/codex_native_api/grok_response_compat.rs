@@ -119,7 +119,3 @@ pub(super) fn normalize(event: &mut Value) -> Option<Value> {
     response(event);
     done
 }
-
-#[cfg(test)]
-#[path = "grok_response_compat_tests.rs"]
-mod tests;

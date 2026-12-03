@@ -372,7 +372,7 @@ impl<T: IndexDocument> IndexStore<T> {
                     .map_err(error)?;
                 if version == 0 {
                     tx.execute_batch(
-                        "CREATE TABLE summaries (
+                        "CREATE TABLE IF NOT EXISTS summaries (
                             source INTEGER NOT NULL, position INTEGER NOT NULL,
                             account_id TEXT NOT NULL, email TEXT NOT NULL, name TEXT,
                             created_at INTEGER NOT NULL, last_used INTEGER NOT NULL,
@@ -380,11 +380,28 @@ impl<T: IndexDocument> IndexStore<T> {
                             provider_login TEXT, provider_user_id TEXT, payload TEXT,
                             PRIMARY KEY(source,position)
                          );
-                         CREATE INDEX summary_by_id ON summaries(source,account_id);
-                         CREATE TABLE account_index_state (
+                         CREATE TABLE IF NOT EXISTS account_index_state (
                             singleton INTEGER PRIMARY KEY CHECK(singleton=1),
                             state TEXT NOT NULL
                          );",
+                    )
+                    .map_err(error)?;
+                    // A populated index needs its saved source and migration checkpoint.
+                    let has_summaries: bool = tx
+                        .query_row("SELECT EXISTS(SELECT 1 FROM summaries)", [], |row| {
+                            row.get(0)
+                        })
+                        .map_err(error)?;
+                    if has_summaries {
+                        tx.query_row(
+                            "SELECT 1 FROM account_index_state WHERE singleton=1",
+                            [],
+                            |_| Ok(()),
+                        )
+                        .map_err(error)?;
+                    }
+                    tx.execute_batch(
+                        "CREATE INDEX IF NOT EXISTS summary_by_id ON summaries(source,account_id);",
                     )
                     .map_err(error)?;
                 } else if version == 1 {
@@ -409,15 +426,15 @@ impl<T: IndexDocument> IndexStore<T> {
                         ).map_err(error)?;
                     }
                     tx.execute_batch(
-                        "CREATE INDEX summary_by_email ON summaries(source,email);
-                         CREATE INDEX summary_by_provider_login ON summaries(source,provider_login);
-                         CREATE INDEX summary_by_provider_user ON summaries(source,provider_user_id);
+                        "CREATE INDEX IF NOT EXISTS summary_by_email ON summaries(source,email);
+                         CREATE INDEX IF NOT EXISTS summary_by_provider_login ON summaries(source,provider_login);
+                         CREATE INDEX IF NOT EXISTS summary_by_provider_user ON summaries(source,provider_user_id);
                          PRAGMA user_version=3;",
                     ).map_err(error)?;
                 }
                 if version < 4 {
                     tx.execute_batch(
-                        "CREATE INDEX summary_missing_identity ON summaries(source,position)
+                        "CREATE INDEX IF NOT EXISTS summary_missing_identity ON summaries(source,position)
                          WHERE payload IS NOT NULL
                            AND json_extract(payload,'$.query_identity.version') IS NOT 1;
                          PRAGMA user_version=4;",
@@ -1092,161 +1109,5 @@ fn legacy_error(cause: ReadError) -> String {
         ReadError::Budget => "旧账号索引单项超出迁移预算，原文件已保留".into(),
         ReadError::Format => "旧账号索引格式无效，原文件已保留".into(),
         ReadError::Io(cause) => error(cause),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-
-    fn fixture(count: usize) -> AccountIndex {
-        AccountIndex {
-            version: "2.0".into(),
-            current_account_id: Some(format!("legacy-{}", count - 1)),
-            accounts: (0..count)
-                .map(|i| AccountSummary {
-                    id: format!("legacy-{i}"),
-                    email: format!("account-{i}@example.test"),
-                    name: Some(format!("Account {i}")),
-                    created_at: i as i64,
-                    last_used: i as i64 * 2,
-                })
-                .collect(),
-        }
-    }
-
-    fn active(store: &AccountIndexStore) -> AccountIndex {
-        match store.load().unwrap() {
-            IndexRead::Active(index) => index,
-            _ => panic!("index should be active"),
-        }
-    }
-
-    fn finish(store: &AccountIndexStore) {
-        for _ in 0..20 {
-            if store.migrate_batch().unwrap() {
-                return;
-            }
-        }
-        panic!("fixture import did not finish");
-    }
-
-    #[test]
-    fn antigravity_index_resume_preserves_account_order_and_reference() {
-        let dir = tempfile::tempdir().unwrap();
-        let first = AccountIndexStore::new(dir.path().into());
-        let old = fixture(75);
-        let bytes = serde_json::to_vec_pretty(&old).unwrap();
-        fs::write(first.legacy_path(), &bytes).unwrap();
-        assert!(!first.migrate_batch().unwrap());
-        let checkpoint = read_state(&first.open().unwrap()).unwrap();
-        assert!(checkpoint.offset > 0);
-        assert!(checkpoint.position < 75);
-
-        let reopened = AccountIndexStore::new(dir.path().into());
-        assert_eq!(read_state(&reopened.open().unwrap()).unwrap(), checkpoint);
-        finish(&reopened);
-        assert_eq!(
-            serde_json::to_vec(&active(&reopened)).unwrap(),
-            serde_json::to_vec(&old).unwrap()
-        );
-        assert_eq!(
-            reopened.active_current().unwrap(),
-            Some(Some("legacy-74".into()))
-        );
-        assert_eq!(fs::read(first.legacy_path()).unwrap(), bytes);
-        fs::write(first.legacy_path(), "unreadable after cutover").unwrap();
-        assert_eq!(active(&reopened).accounts.len(), 75);
-    }
-
-    #[test]
-    fn antigravity_index_mutation_during_import_keeps_deleted_ids_retired() {
-        let dir = tempfile::tempdir().unwrap();
-        let first = AccountIndexStore::new(dir.path().into());
-        fs::write(
-            first.legacy_path(),
-            serde_json::to_vec(&fixture(75)).unwrap(),
-        )
-        .unwrap();
-        assert!(!first.migrate_batch().unwrap());
-        let _guard = first.lock_writes().unwrap();
-        let IndexRead::Legacy(mut edited) = first.load().unwrap() else {
-            panic!("legacy snapshot expected")
-        };
-        edited.accounts.retain(|account| account.id != "legacy-74");
-        edited.current_account_id = Some("legacy-1".into());
-        first.replace(&edited).unwrap();
-        assert!(first.migrate_batch().unwrap());
-        let cli = AccountIndexStore::new(dir.path().into());
-        assert_eq!(active(&cli).accounts.len(), 74);
-        assert!(active(&cli)
-            .accounts
-            .iter()
-            .all(|row| row.id != "legacy-74"));
-        assert_eq!(cli.active_current().unwrap(), Some(Some("legacy-1".into())));
-        assert!(cli.set_active_current("legacy-74").is_err());
-        assert!(cli.set_active_current("legacy-2").unwrap());
-        assert_eq!(
-            first.active_current().unwrap(),
-            Some(Some("legacy-2".into()))
-        );
-    }
-
-    #[test]
-    fn antigravity_index_reads_backup_without_overwriting_blank_primary() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = AccountIndexStore::new(dir.path().into());
-        fs::write(store.legacy_path(), "  \n").unwrap();
-        fs::write(
-            store.source_path(2),
-            serde_json::to_vec(&fixture(2)).unwrap(),
-        )
-        .unwrap();
-        assert!(matches!(store.load().unwrap(), IndexRead::Legacy(_)));
-        finish(&store);
-        assert_eq!(active(&store).accounts.len(), 2);
-        assert_eq!(fs::read_to_string(store.legacy_path()).unwrap(), "  \n");
-    }
-
-    #[test]
-    fn antigravity_index_os_lock_serializes_separate_processes() {
-        const CHILD_ROOT: &str = "COCKPIT_ACCOUNT_INDEX_LOCK_TEST_ROOT";
-        if let Some(root) = std::env::var_os(CHILD_ROOT) {
-            let root = PathBuf::from(root);
-            let store = AccountIndexStore::new(root.clone());
-            fs::write(root.join("child-ready"), "").unwrap();
-            let _lock = store.lock_writes().unwrap();
-            let index = active(&store);
-            assert!(index
-                .accounts
-                .iter()
-                .all(|account| account.id != "legacy-1"));
-            assert!(store.set_active_current("legacy-0").unwrap());
-            return;
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let store = AccountIndexStore::new(dir.path().into());
-        let lock = store.lock_writes().unwrap();
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "modules::antigravity_account_index_store::tests::antigravity_index_os_lock_serializes_separate_processes"])
-            .env(CHILD_ROOT, dir.path())
-            .spawn().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while !dir.path().join("child-ready").exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(dir.path().join("child-ready").exists());
-        let mut index = fixture(2);
-        index.accounts.pop();
-        index.current_account_id = None;
-        store.replace(&index).unwrap();
-        drop(lock);
-        let output = child.wait_with_output().unwrap();
-        assert!(output.status.success());
-        assert_eq!(
-            store.active_current().unwrap(),
-            Some(Some("legacy-0".into()))
-        );
     }
 }

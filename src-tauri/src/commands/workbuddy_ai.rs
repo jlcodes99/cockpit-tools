@@ -155,7 +155,8 @@ pub async fn refresh_workbuddy_ai_token(account_id: String) -> Result<WorkbuddyA
         .auth_raw
         .clone()
         .ok_or("WORKBUDDY_AI_MISSING_SESSION")?;
-    refresh_quota(saved, session).await
+    let id = saved.id.clone();
+    crate::modules::platform_account_proxy::with_route("workbuddy_ai", &id, refresh_quota(saved, session)).await
 }
 
 #[tauri::command]
@@ -200,7 +201,9 @@ pub async fn update_workbuddy_ai_account_tags(
 #[tauri::command]
 pub async fn switch_workbuddy_ai_account(app: tauri::AppHandle, account_id: String) -> Result<(), String> {
     let id = account_id.clone();
-    let result = blocking(move || account::switch(&id)).await;
+    let proxy = crate::modules::platform_account_proxy::launch_url("workbuddy_ai", Some(&id)).await?;
+    let result = blocking(move || crate::modules::platform_account_proxy::with_launch_proxy(
+        proxy, || account::switch(&id))).await;
     if let Err(error) = &result {
         let retry = match error.as_str() {
             account::MISSING_APP_PATH => Some(serde_json::json!({
@@ -220,5 +223,7 @@ pub async fn switch_workbuddy_ai_account(app: tauri::AppHandle, account_id: Stri
 
 #[tauri::command]
 pub async fn workbuddy_ai_launch_current() -> Result<(), String> {
-    blocking(account::launch_current).await
+    let id = blocking(account::current_id).await?;
+    let proxy = crate::modules::platform_account_proxy::launch_url("workbuddy_ai", id.as_deref()).await?;
+    blocking(move || crate::modules::platform_account_proxy::with_launch_proxy(proxy, account::launch_current)).await
 }

@@ -83,7 +83,7 @@ fn parse_antigravity_system_credential(
     })
 }
 
-fn build_antigravity_credential_payload(account: &Account) -> Result<String, String> {
+pub(super) fn build_antigravity_credential_payload(account: &Account) -> Result<String, String> {
     let expiry = chrono::DateTime::from_timestamp(account.token.expiry_timestamp, 0)
         .unwrap_or_else(chrono::Utc::now)
         .to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
@@ -194,7 +194,7 @@ fn write_antigravity_credential_payload(
     Ok(())
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn validate_windows_credential_size(size: usize) -> Result<(), String> {
     const CRED_MAX_CREDENTIAL_BLOB_SIZE: usize = 5 * 512;
     if size > CRED_MAX_CREDENTIAL_BLOB_SIZE {
@@ -203,7 +203,7 @@ fn validate_windows_credential_size(size: usize) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn windows_credential_write_error(error: std::io::Error) -> String {
     const ERROR_NOT_ENOUGH_MEMORY: i32 = 8;
     if error.raw_os_error() == Some(ERROR_NOT_ENOUGH_MEMORY) {
@@ -523,6 +523,50 @@ pub(super) fn read_antigravity_credential_file(
     }
 }
 
-#[cfg(test)]
-#[path = "antigravity_credential_tests.rs"]
-mod tests;
+#[cfg(all(test, target_os = "windows"))]
+mod instance_credential_tests {
+    use super::*;
+
+    fn account_with_id_token(id_token: Option<&str>) -> crate::models::Account {
+        let mut token = crate::models::TokenData::new(
+            "fixture-access".into(),
+            "fixture-refresh".into(),
+            3600,
+            Some("fixture@example.com".into()),
+            None,
+            None,
+        );
+        token.expiry_timestamp = 1_800_000_000;
+        token.id_token = id_token.map(str::to_owned);
+        crate::models::Account::new(
+            "fixture-account".into(),
+            "fixture@example.com".into(),
+            token,
+        )
+    }
+
+    #[test]
+    fn switching_an_instance_only_replaces_its_own_token_file() {
+        let root = tempfile::tempdir().unwrap();
+        let default = root.path().join("default");
+        let other = root.path().join("other");
+        let target = root.path().join("target");
+        let mut account = account_with_id_token(Some("before"));
+        for dir in [&default, &other, &target] {
+            write_antigravity_instance_credential(dir, &account).unwrap();
+        }
+
+        account.token.refresh_token = "fixture-replacement".into();
+        write_antigravity_instance_credential(&target, &account).unwrap();
+
+        for (dir, expected) in [
+            (&default, "fixture-refresh"),
+            (&other, "fixture-refresh"),
+            (&target, "fixture-replacement"),
+        ] {
+            let payload = std::fs::read_to_string(dir.join(DESKTOP_FALLBACK_FILE)).unwrap();
+            let token = parse_antigravity_system_credential(&payload).unwrap();
+            assert_eq!(token.refresh_token, expected);
+        }
+    }
+}

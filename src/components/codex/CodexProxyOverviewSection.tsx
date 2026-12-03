@@ -239,7 +239,7 @@ function CodexProxyExitCard({
         {t('codex.proxy.overview.goRules')}<ArrowRight size={15} aria-hidden="true" /></button>
     </div> : !editor.account ? <p className="codex-proxy-page-note">{t('codex.proxy.unsupportedAccount')}</p> : <>
       {!editor.bound && <p className="codex-proxy-page-note" role="status">
-        {t(mode === 'disabled' ? 'codex.proxy.disabledHint' : mode === 'unified' ? 'codex.proxy.modeUnifiedHint' : 'codex.proxy.modeDefaultHint')}</p>}
+        {t(mode === 'disabled' ? 'codex.proxy.disabledHint' : mode === 'unified' ? 'codex.proxy.modeUnifiedHint' : 'proxyManagement.inheritsPlatformHint')}</p>}
       {catalogLoading && <p className="codex-proxy-page-note" role="status">{t('common.loading')}</p>}
       {catalogError && <div className="codex-proxy-page-error" role="alert">{catalogError}
         <button type="button" className="btn btn-secondary compact" onClick={() => reloadCatalog()}>{t('common.retry')}</button></div>}
@@ -251,7 +251,7 @@ function CodexProxyExitCard({
         </div>
         : availableSources.length > 0 && <div className="codex-proxy-overview-exit-form">
           <label className="codex-proxy-field"><span>{t('codex.proxy.catalog.sources')}</span>
-            <SingleSelectDropdown value={editor.sourceId} disabled={busy} ariaLabel={t('codex.proxy.catalog.sources')}
+            <SingleSelectDropdown variant="compact" value={editor.sourceId} disabled={busy} ariaLabel={t('codex.proxy.catalog.sources')}
               options={availableSources.map((entry) => ({ value: entry.id, label: entry.name }))}
               onChange={(id) => {
                 // 切换来源只带入该来源的默认项，保存前不写入账号。

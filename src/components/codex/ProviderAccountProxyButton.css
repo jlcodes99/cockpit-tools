@@ -1,0 +1,33 @@
+.provider-account-proxy-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ghcp-account-card:has(.provider-account-proxy-chip),
+.claude-account-card:has(.provider-account-proxy-chip) {
+  container-type: inline-size;
+}
+
+.btn.provider-account-proxy-chip {
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  min-height: 24px;
+  border-radius: var(--radius-full, 999px);
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.btn.provider-account-proxy-chip.is-bound {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+@container (max-width: 295px) {
+  .provider-account-proxy-chip > span {
+    display: none;
+  }
+}

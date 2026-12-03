@@ -104,8 +104,9 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
       await service.deleteRecycledAccounts(platform, ids, snapshot.kind === 'empty');
     }, ids);
   };
+  const canExport = platform !== 'gemini_desktop';
   const name = (account: service.RecycledAccount) => maskAccountText(
-    platform === 'antigravity' ? account.email
+    platform === 'antigravity' || platform === 'gemini_desktop' ? account.email
       : resolveCodexAccountDisplayName({ ...account, id: account.account_id }, t('common.apiKeyAccount')),
   );
   const plan = (account: service.RecycledAccount) => {
@@ -133,7 +134,7 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
               <p>{confirmation.kind === 'empty'
                 ? t('common.recycleBin.confirmEmpty', { count: confirmation.ids.length })
                 : t('common.recycleBin.confirmDelete', { name: name(confirmation.account) })}</p>
-              <p className="account-recycle-bin-export-hint">{t('common.recycleBin.exportHint')}</p>
+              {canExport && <p className="account-recycle-bin-export-hint">{t('common.recycleBin.exportHint')}</p>}
             </div>
           ) : loading ? (
             <p className="account-recycle-bin-empty" role="status"><Loader2 size={18} className="spin" />{t('common.loading')}</p>
@@ -143,7 +144,9 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
             <>
             <div className="account-recycle-bin-toolbar">
               <span>{t('common.recycleBin.count', { count: accounts.length })}</span>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void execute(() => save(accounts.map((account) => account.id)), [])}><Download size={14} />{t('common.recycleBin.exportAll')}</button>
+              {canExport && (
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void execute(() => save(accounts.map((account) => account.id)), [])}><Download size={14} />{t('common.recycleBin.exportAll')}</button>
+              )}
             </div>
             <ul className="account-recycle-bin-list">
               {accounts.map((account) => (
@@ -155,13 +158,15 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
                   </div>
                   <div className="account-recycle-bin-actions">
                     <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void execute(() => service.restoreRecycledAccount(platform, account.id), [account.id], true)}><RotateCcw size={14} />{t('common.recycleBin.restore')}</button>
-                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void execute(() => save([account.id]), [])}><Download size={14} />{t('common.recycleBin.export')}</button>
+                    {canExport && (
+                      <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void execute(() => save([account.id]), [])}><Download size={14} />{t('common.recycleBin.export')}</button>
+                    )}
                     <button type="button" className="btn btn-danger" disabled={busy} onClick={() => requestConfirmation({ kind: 'delete', account })}><Trash2 size={14} />{t('common.recycleBin.deletePermanently')}</button>
                   </div>
                 </li>
               ))}
             </ul>
-            <p className="account-recycle-bin-export-hint">{t('common.recycleBin.exportHint')}</p>
+            {canExport && <p className="account-recycle-bin-export-hint">{t('common.recycleBin.exportHint')}</p>}
             </>
           )}
         </div>
@@ -170,7 +175,9 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
           {confirmation ? <>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { error.clear(); setExported(false); setConfirmation(null); }}>{t('common.cancel')}</button>
             <button type="button" className="btn btn-danger" disabled={busy} onClick={() => confirm()}>{t(confirmation.kind === 'empty' ? 'common.recycleBin.emptyBin' : 'common.recycleBin.deletePermanently')}</button>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => confirm(true)}><Download size={14} />{t(confirmation.kind === 'empty' ? 'common.recycleBin.exportAndEmpty' : 'common.recycleBin.exportAndDelete')}</button>
+            {canExport && (
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => confirm(true)}><Download size={14} />{t(confirmation.kind === 'empty' ? 'common.recycleBin.exportAndEmpty' : 'common.recycleBin.exportAndDelete')}</button>
+            )}
           </> : <>
             <button type="button" className="btn btn-secondary" disabled={busy || loading} onClick={() => void reload()}><RefreshCw size={14} />{t('common.refresh')}</button>
             <button type="button" className="btn btn-danger" disabled={busy || loading || accounts.length === 0} onClick={() => requestConfirmation({ kind: 'empty', ids: accounts.map((account) => account.id) })}><Trash2 size={14} />{t('common.recycleBin.emptyBin')}</button>
