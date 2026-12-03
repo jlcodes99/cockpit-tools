@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { deferred, loadHookModule } from '../../tests/helpers/reactHookHarness';
 import {
   currentTzOffsetMinutes,
   normalizeAntigravityUsageRange,
@@ -22,4 +23,47 @@ test('antigravity-usage is navigable and preserves floating card platform target
   assert.equal(isMainWindowNavigablePage('antigravity-usage'), true);
   assert.equal(resolvePlatformIdFromPage('antigravity-usage'), null);
   assert.equal(Number.isInteger(currentTzOffsetMinutes()), true);
+});
+
+test('a late query from the previous data folder cannot repopulate the dashboard or preset cache', async () => {
+  const previous = deferred<{ settings: { effectiveDataDir: string } }>();
+  const current = { settings: { effectiveDataDir: 'new' } };
+  const { exports: service } = loadHookModule(new URL('./antigravityTokenUsageService.ts', import.meta.url), {
+    '@tauri-apps/api/core': {
+      invoke: (command: string) =>
+        command === 'antigravity_set_token_usage_data_dir' ? Promise.resolve(current) : previous.promise,
+    },
+  });
+  const query = { preset: '7d' };
+  const reading = service.queryAntigravityTokenUsage(query);
+  await service.setAntigravityTokenUsageDataDir('new', query);
+  previous.resolve({ settings: { effectiveDataDir: 'old' } });
+  await reading;
+  assert.equal(service.peekCachedAntigravityTokenUsage(query), current);
+  assert.equal(service.peekCachedAntigravitySummaryByPreset(query.preset), current);
+});
+
+test('incremental sync after the folder switch starts a new scan and caches only the current folder', async () => {
+  const previous = deferred<{ settings: { effectiveDataDir: string } }>();
+  const current = { settings: { effectiveDataDir: 'new' } };
+  let scans = 0;
+  const { exports: service } = loadHookModule(new URL('./antigravityTokenUsageService.ts', import.meta.url), {
+    '@tauri-apps/api/core': {
+      invoke: (command: string) => {
+        if (command === 'antigravity_set_token_usage_data_dir') return Promise.resolve(current);
+        assert.equal(command, 'antigravity_sync_token_usage');
+        return ++scans === 1 ? previous.promise : Promise.resolve(current);
+      },
+    },
+  });
+  const query = { preset: 'month' };
+  const scanningPrevious = service.syncAntigravityTokenUsage(false, query);
+  await service.setAntigravityTokenUsageDataDir(null, query);
+  const scanningCurrent = service.syncAntigravityTokenUsage(false, query);
+  assert.equal(scans, 2);
+  assert.equal(await scanningCurrent, current);
+  previous.resolve({ settings: { effectiveDataDir: 'old' } });
+  await scanningPrevious;
+  assert.equal(service.peekCachedAntigravityTokenUsage(query), current);
+  assert.equal(service.peekCachedAntigravitySummaryByPreset(query.preset), current);
 });
