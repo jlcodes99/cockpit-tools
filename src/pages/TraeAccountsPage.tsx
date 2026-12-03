@@ -51,7 +51,7 @@ import { TraeInstancesContent } from './TraeInstancesPage';
 import { useTraeAccountStore } from '../stores/useTraeAccountStore';
 import * as traeService from '../services/traeService';
 import type { TraePlatformId } from '../services/traeService';
-import type { TraeAccount } from '../types/trae';
+import type { TraeAccount, TraeUsage } from '../types/trae';
 import {
   getTraeAccountDisplayEmail,
   getTraeAccountDisplayName,
@@ -623,12 +623,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
   );
 
   const resolveQuotaSummary = useCallback(
-    (account: TraeAccount): TraeQuotaSummary => {
-      const usage = getTraeUsage(account);
-      const isCnAccount =
-        platformId === 'trae_cn' ||
-        platformId === 'trae_solo_cn' ||
-        isTraeCnAccountPlatform(account);
+    (account: TraeAccount, usage: TraeUsage, isCnAccount: boolean): TraeQuotaSummary => {
       const percentage =
         typeof usage.usedPercent === 'number' && Number.isFinite(usage.usedPercent)
           ? Math.max(0, Math.min(100, Math.round(usage.usedPercent)))
@@ -805,7 +800,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
             : t('trae.quota.payAsYouGoEmpty', 'On-Demand Usage: --'),
       };
     },
-    [platformId, t],
+    [t],
   );
 
   const resolveDisplayName = useCallback(
@@ -889,40 +884,45 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
     [t],
   );
 
-  const isCnAccount = useCallback(
-    (account: TraeAccount) =>
-      platformId === 'trae_cn' ||
-      platformId === 'trae_solo_cn' ||
-      isTraeCnAccountPlatform(account),
-    [platformId],
-  );
-
   const formatTraeCreditDateTime = useCallback((timeMs: number | null) => {
     if (timeMs == null || !Number.isFinite(timeMs)) return '';
     return formatTraeResetAt(Math.floor(timeMs / 1000));
   }, []);
 
-  // CN 积分账号按 CodeBuddy CN 的积分分组组件渲染；CN 遗留 fast_request/unknown 及国际站沿用紧凑配额卡
   const renderAccountQuota = useCallback(
     (account: TraeAccount, variant: 'card' | 'table') => {
-      if (isCnAccount(account) && getTraeUsage(account).usageModel === 'credits') {
-        return (
-          <CodeBuddyQuotaCategoryList
-            groups={getTraeCreditCategoryGroups(
-              account,
-              t as (key: string, defaultValue?: string) => string,
-            )}
-            formatNumber={formatNumber}
-            formatDateTime={formatTraeCreditDateTime}
-          />
-        );
-      }
       if (!hasTraeQuotaData(account)) {
         return <div className="quota-empty">{t('common.shared.quota.noData', '暂无配额数据')}</div>;
       }
-      return renderCompactQuota(resolveQuotaSummary(account), variant);
+      const usage = getTraeUsage(account);
+      const isCnAccount = isCnPlatform || isTraeCnAccountPlatform(account);
+      const hasCredits = usage.usageModel === 'credits';
+      const details = hasCredits && isCnAccount ? (
+        <CodeBuddyQuotaCategoryList
+          groups={getTraeCreditCategoryGroups(
+            account,
+            t as (key: string, defaultValue?: string) => string,
+          )}
+          formatNumber={formatNumber}
+          formatDateTime={formatTraeCreditDateTime}
+        />
+      ) : renderCompactQuota(resolveQuotaSummary(account, usage, isCnAccount), variant);
+      if (!hasCredits) return details;
+
+      const remaining = usage.creditsUnlimited
+        ? t('common.shared.quota.unlimited')
+        : formatNumber(usage.creditsRemaining);
+      return (
+        <div className="workbuddy-credits-summary">
+          <div className="workbuddy-credit-balance-value">
+            <span>{t('workbuddy.credits.total')}</span>
+            <strong>{remaining}</strong>
+          </div>
+          {details}
+        </div>
+      );
     },
-    [formatTraeCreditDateTime, isCnAccount, renderCompactQuota, resolveQuotaSummary, t],
+    [formatTraeCreditDateTime, isCnPlatform, renderCompactQuota, resolveQuotaSummary, t],
   );
 
   const renderGridCards = useCallback(
