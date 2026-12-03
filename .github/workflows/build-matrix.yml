@@ -31,6 +31,12 @@ jobs:
       - name: "📥 Checkout repository"
         uses: actions/checkout@v5
 
+      # 同名双份模块（crates/cockpit-core/src/modules 与 src-tauri/src/modules 各一份、两份都参与编译）
+      # 的漂移护栏。它只读 Rust 源码，与前端产物无关，因此**不能**放进下面带 frontend-cache 条件的
+      # 步骤里——缓存命中时也要跑，否则这条护栏会被缓存吞掉。
+      - name: "🔍 Check duplicate modules drift"
+        run: node scripts/check-duplicate-modules.cjs
+
       - name: "⚡ Restore verified frontend"
         id: frontend-cache
         uses: actions/cache@v6
@@ -223,6 +229,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
 
+
           cargo test --locked --package cockpit-tools --lib -- \
             codebuddy_session_transfer antigravity_token_usage::scanner::source_tests \
             codex_proxy_dotenv startup_minimized_tests commands::logs::tests \
@@ -231,6 +238,12 @@ jobs:
             codex_native_api::websocket::retry_tests:: \
             parity22_runtime_compact_cooldown_matches_default_go_conductor wxide --test-threads=3
           cargo test --locked --manifest-path tests/reset-credit-harness/Cargo.toml
+      # 注入链路的 Windows 专属代码（v10 AES-GCM、DPAPI）只在 Windows 上编译，
+      # Ubuntu 的绿来自「未执行」。这里的用例覆盖路径校验 / SecretStorage upsert /
+      # session 契约 / 一次性令牌，全部与平台无关，Windows 上也应全绿。
+      - name: "🧪 Test core Rust library (Windows)"
+        if: matrix.platform == 'windows-latest'
+        run: cargo test --package cockpit-core -- --test-threads=1
 
       - name: "🧱 Compile and link application"
         run: |

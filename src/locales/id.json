@@ -8451,7 +8451,22 @@
     },
     "syncFailed": "Sinkronisasi gagal: {{error}}",
     "syncSuccess": "{{count}} akun berhasil disinkronkan ke WorkBuddy",
-    "syncToWorkbuddy": "Sinkronkan ke WorkBuddy"
+    "syncToWorkbuddy": "Sinkronkan ke WorkBuddy",
+    "injectToEditors": "Sisipkan ke editor",
+    "injectConfirm": "Status login akun saat ini akan ditulis ke editor tujuan. Lanjutkan?",
+    "injectHint": "Menulis status login akun saat ini ke editor tujuan tanpa menutupnya. Jendela saat ini tetap memakai akun sebelumnya; mulai ulang editor agar akun baru berlaku (VS Code: dalam 24 jam).",
+    "injectToVSCodeExt": "Sisipkan ke plugin VS Code",
+    "injectToJetBrains": "Sisipkan ke JetBrains IDE",
+    "injectResult": {
+      "vscodeExt": "Status login {{account}} (plugin CodeBuddy untuk VS Code) telah ditulis. {{hint}}.",
+      "jetbrains": "Status login {{account}} (JetBrains IDE) telah ditulis. {{hint}}.",
+      "unknown": "Status login {{account}} telah ditulis. {{hint}}."
+    },
+    "injectReloadHint": {
+      "restartVscode24h": "Mulai ulang VS Code agar berlaku, dalam 24 jam",
+      "restartIde": "Mulai ulang IDE agar berlaku",
+      "unknown": "Mulai ulang editor agar berlaku"
+    }
   },
   "workbuddyAi": {
     "search": "Cari akun WorkBuddy AI",

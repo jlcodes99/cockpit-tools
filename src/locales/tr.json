@@ -8270,7 +8270,22 @@
     },
     "syncFailed": "Senkronizasyon başarısız: {{error}}",
     "syncSuccess": "{{count}} hesap WorkBuddy ile senkronize edildi",
-    "syncToWorkbuddy": "WorkBuddy ile Senkronize Et"
+    "syncToWorkbuddy": "WorkBuddy ile Senkronize Et",
+    "injectToEditors": "Editorlere enjekte et",
+    "injectConfirm": "Gecerli hesabin oturum durumu hedef duzenleyiciye yazilacak. Devam edilsin mi?",
+    "injectHint": "Gecerli hesabin oturum durumunu duzenleyiciyi kapatmadan hedef duzenleyiciye yazar. Gecerli pencere onceki hesabi kullanmaya devam eder; yeni hesabin etkin olmasi icin duzenleyiciyi yeniden baslatin (VS Code: 24 saat icinde).",
+    "injectToVSCodeExt": "VS Code eklentisine enjekte et",
+    "injectToJetBrains": "JetBrains IDE'ye enjekte et",
+    "injectResult": {
+      "vscodeExt": "{{account}} (VS Code CodeBuddy eklentisi) icin oturum durumu yazildi. {{hint}}.",
+      "jetbrains": "{{account}} (JetBrains IDE) icin oturum durumu yazildi. {{hint}}.",
+      "unknown": "{{account}} icin oturum durumu yazildi. {{hint}}."
+    },
+    "injectReloadHint": {
+      "restartVscode24h": "Etkin olmasi icin VS Code'u yeniden baslatin, 24 saat icinde",
+      "restartIde": "Etkin olmasi icin IDE'yi yeniden baslatin",
+      "unknown": "Etkin olmasi icin duzenleyiciyi yeniden baslatin"
+    }
   },
   "workbuddyAi": {
     "search": "WorkBuddy AI hesaplarını ara",

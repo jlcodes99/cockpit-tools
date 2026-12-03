@@ -1506,7 +1506,11 @@ pub fn run() {
             commands::codebuddy_cn::update_codebuddy_cn_account_tags,
             commands::codebuddy_cn::get_codebuddy_cn_accounts_index_path,
             commands::codebuddy_cn::inject_codebuddy_cn_to_vscode,
+            commands::codebuddy_cn::issue_inject_confirm_token,
+            commands::codebuddy_cn::inject_codebuddy_cn_to_vscode_ext,
             commands::codebuddy_cn::sync_codebuddy_cn_to_workbuddy,
+            commands::jetbrains::jetbrains_list_targets,
+            commands::jetbrains::inject_codebuddy_cn_to_jetbrains,
             // WorkBuddy Commands
             commands::workbuddy_ai::list_workbuddy_ai_accounts,
             commands::workbuddy_ai::delete_workbuddy_ai_accounts,

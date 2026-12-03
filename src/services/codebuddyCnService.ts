@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { CodebuddyAccount, CheckinStatusResponse, CheckinResponse } from '../types/codebuddy';
+import type { InjectOutcome } from './injectOutcome';
 
 export interface CodebuddyCnOAuthLoginStartResponse {
   loginId: string;
@@ -81,6 +82,23 @@ export async function getCodebuddyCnAccountsIndexPath(): Promise<string> {
 
 export async function injectCodebuddyCnToVSCode(accountId: string, requireLaunch = false, inlinePathRecovery = false): Promise<string> {
   return await invoke('inject_codebuddy_cn_to_vscode', { accountId, requireLaunch, inlinePathRecovery });
+}
+
+// 向 VS Code 内 CodeBuddy 扩展注入账号登录态（写入 state.vscdb）。
+// 与 injectCodebuddyCnToVSCode（CN 桌面 IDE 实例）不同，本命令写 VSCode 插件。
+// 不关闭 VS Code：写盘后由返回文案提示用户执行 Developer: Reload Window。
+// 注入前先申请一次性令牌（后端要求，单次消费 + 120s TTL），避免调用方自报 confirm。
+export async function issueInjectConfirmToken(target: 'vscode_ext' | 'jetbrains'): Promise<string> {
+  return await invoke('issue_inject_confirm_token', { target });
+}
+
+export async function injectCodebuddyCnToVSCodeExt(accountId: string, userDataDir?: string): Promise<InjectOutcome> {
+  const confirmToken = await issueInjectConfirmToken('vscode_ext');
+  return await invoke('inject_codebuddy_cn_to_vscode_ext', {
+    accountId,
+    userDataDir: userDataDir ?? null,
+    confirmToken,
+  });
 }
 
 export async function syncCodebuddyCnToWorkbuddy(): Promise<number> {

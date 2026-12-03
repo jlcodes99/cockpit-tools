@@ -58,6 +58,12 @@ pub(crate) mod codebuddy_cli;
 pub mod codebuddy_cn_account;
 pub mod codebuddy_cn_instance;
 pub mod codebuddy_cn_oauth;
+#[path = "../../../crates/cockpit-core/src/modules/codebuddy_ext_session.rs"]
+pub mod codebuddy_ext_session;
+#[path = "../../../crates/cockpit-core/src/modules/codebuddy_inject.rs"]
+pub mod codebuddy_inject;
+#[path = "../../../crates/cockpit-core/src/modules/inject_confirm_token.rs"]
+pub mod inject_confirm_token;
 pub mod codebuddy_instance;
 pub mod codebuddy_oauth;
 pub mod codebuddy_session;
@@ -173,6 +179,8 @@ pub mod grok_oauth;
 pub mod group_settings;
 pub mod hermes_auth;
 pub mod i18n;
+#[path = "../../../crates/cockpit-core/src/modules/jetbrains_inject.rs"]
+pub mod jetbrains_inject;
 pub mod import;
 pub mod instance;
 pub mod instance_storage_cleanup;
@@ -201,6 +209,7 @@ pub mod opencode_auth;
 pub mod process;
 pub(crate) mod profile_file_copy;
 pub mod process_memory;
+#[path = "../../../crates/cockpit-core/src/modules/process_timeout.rs"]
 pub mod process_timeout;
 pub mod provider_current_state;
 pub mod provider_token_keeper;
@@ -254,7 +263,9 @@ pub mod tray_layout;
 pub mod ui_preferences;
 pub mod update_checker;
 pub mod user_memory;
+#[path = "../../../crates/cockpit-core/src/modules/vscode_inject.rs"]
 pub mod vscode_inject;
+#[path = "../../../crates/cockpit-core/src/modules/vscode_paths.rs"]
 pub mod vscode_paths;
 pub mod wakeup;
 pub mod wakeup_failure_alerts;

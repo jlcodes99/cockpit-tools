@@ -1,0 +1,546 @@
+{
+  "schemaVersion": 2,
+  "comment": "同名双份模块历史欠债清单（由 scripts/check-duplicate-modules.cjs 读取）。每条 = 当前已存在差异的「裸声明同名对」，含两侧内容指纹（归一化后 sha256 前 16 位）。护栏会拦住任何偏离本记录的改动：新增漂移对、已登记对任一侧内容变化、两侧变一致、被改成 #[path] 桥接、文件消失。更新本清单必须在评审中说明理由，不要把它当成「点一下就好」的自动修复。",
+  "entries": [
+    {
+      "module": "account.rs",
+      "coreLines": 2310,
+      "appLines": 3114,
+      "coreHash": "c74fba9c20bf08a8",
+      "appHash": "a7dc1d47304a40c6",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «use crate::modules::antigravity_account_index_store::{» / core «use crate::modules::antigravity_account_index_store::{AccountIndexStore, Ind…»"
+    },
+    {
+      "module": "announcement.rs",
+      "coreLines": 734,
+      "appLines": 1214,
+      "coreHash": "dab232ba30445ada",
+      "appHash": "de0e8934bb9cc2ca",
+      "firstDivergingLine": 13,
+      "compilation": "bare",
+      "summary": "L13: app «const ANNOUNCEMENT_FORCE_REFRESH_ATTEMPTS_FILE: &str =» / core «const ANNOUNCEMENT_READ_IDS_FILE: &str = \"announcement_read_ids.json\";»"
+    },
+    {
+      "module": "antigravity_switch_history.rs",
+      "coreLines": 139,
+      "appLines": 111,
+      "coreHash": "12399a42ea7cafc6",
+      "appHash": "ece3397515330f5d",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «use super::wakeup_history_store::{self, HistoryRow, HistoryStore};» / core «use super::local_history_store::{HistoryRow, HistoryStore};»"
+    },
+    {
+      "module": "app_lifecycle.rs",
+      "coreLines": 13,
+      "appLines": 197,
+      "coreHash": "68bf1242bd723af2",
+      "appHash": "8f30fec348e8cc9c",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «use std::io::{Error, ErrorKind};» / core «//! 进程生命周期钩子的 cockpit-core 版（no-op）。»"
+    },
+    {
+      "module": "atomic_write.rs",
+      "coreLines": 259,
+      "appLines": 579,
+      "coreHash": "b2544ac541d8a0ad",
+      "appHash": "84031225f0326082",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «use std::fs::{self, OpenOptions};» / core «use std::fs;»"
+    },
+    {
+      "module": "client_version.rs",
+      "coreLines": 260,
+      "appLines": 285,
+      "coreHash": "fd7fb2f39a4b90c0",
+      "appHash": "702e9be8425f890e",
+      "firstDivergingLine": 16,
+      "compilation": "bare",
+      "summary": "L16: app «(空行)» / core «fn json_version(path: &Path) -> Option<String> {»"
+    },
+    {
+      "module": "codebuddy_account.rs",
+      "coreLines": 1240,
+      "appLines": 1376,
+      "coreHash": "7359d732d9e35828",
+      "appHash": "aff1bb6bcd462eca",
+      "firstDivergingLine": 7,
+      "compilation": "bare",
+      "summary": "L7: app «use tauri::Emitter;» / core «#[cfg(feature = \"desktop\")]»"
+    },
+    {
+      "module": "codebuddy_cn_account.rs",
+      "coreLines": 1399,
+      "appLines": 1502,
+      "coreHash": "b0f1d351284daac4",
+      "appHash": "e99955de137f65ba",
+      "firstDivergingLine": 7,
+      "compilation": "bare",
+      "summary": "L7: app «use tauri::Emitter;» / core «#[cfg(feature = \"desktop\")]»"
+    },
+    {
+      "module": "codebuddy_cn_instance.rs",
+      "coreLines": 336,
+      "appLines": 340,
+      "coreHash": "bb1bc5c01a48bcab",
+      "appHash": "0be40d2a4c7f161c",
+      "firstDivergingLine": 112,
+      "compilation": "bare",
+      "summary": "L112: app «let directory_preexisted = std::path::Path::new(params.user_data_dir.trim())…» / core «let _creation_guard = instance_store::protect_instance_creation()?;»"
+    },
+    {
+      "module": "codebuddy_cn_oauth.rs",
+      "coreLines": 1706,
+      "appLines": 1690,
+      "coreHash": "ed58975f91674341",
+      "appHash": "37095d872bb6982a",
+      "firstDivergingLine": 53,
+      "compilation": "bare",
+      "summary": "L53: app «crate::utils::http::account_proxy_builder()» / core «reqwest::Client::builder()»"
+    },
+    {
+      "module": "codebuddy_instance.rs",
+      "coreLines": 336,
+      "appLines": 340,
+      "coreHash": "997a82e827530c07",
+      "appHash": "21a0f6dfd72af73b",
+      "firstDivergingLine": 112,
+      "compilation": "bare",
+      "summary": "L112: app «let directory_preexisted = std::path::Path::new(params.user_data_dir.trim())…» / core «let _creation_guard = instance_store::protect_instance_creation()?;»"
+    },
+    {
+      "module": "codebuddy_oauth.rs",
+      "coreLines": 1198,
+      "appLines": 1199,
+      "coreHash": "f621063b1d9fabbf",
+      "appHash": "0cb14ecbd7b4b17b",
+      "firstDivergingLine": 47,
+      "compilation": "bare",
+      "summary": "L47: app «crate::utils::http::account_proxy_builder()» / core «reqwest::Client::builder()»"
+    },
+    {
+      "module": "codex_account.rs",
+      "coreLines": 9,
+      "appLines": 29,
+      "coreHash": "74c29e58220f895d",
+      "appHash": "fc089f0ff573561a",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «// Codex 账号模块统一入口。» / core «// cockpit-core Codex 账号模块统一入口。»"
+    },
+    {
+      "module": "codex_instance.rs",
+      "coreLines": 1006,
+      "appLines": 1503,
+      "coreHash": "ae58bf5a25666059",
+      "appHash": "88b1bafeaf38399a",
+      "firstDivergingLine": 4,
+      "compilation": "bare",
+      "summary": "L4: app «use std::collections::HashSet;» / core «(空行)»"
+    },
+    {
+      "module": "codex_oauth.rs",
+      "coreLines": 1293,
+      "appLines": 2387,
+      "coreHash": "1697b796c71dcab6",
+      "appHash": "0aab027ea99acd5f",
+      "firstDivergingLine": 4,
+      "compilation": "bare",
+      "summary": "L4: app «use rand::Rng;» / core «#[cfg(feature = \"desktop\")]»"
+    },
+    {
+      "module": "codex_quota.rs",
+      "coreLines": 398,
+      "appLines": 2507,
+      "coreHash": "dddeaf9ebd59b2b7",
+      "appHash": "ad3b618f6ec2b816",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «use crate::models::codex::{CodexAccount, CodexQuota, CodexQuotaErrorInfo, Co…» / core «use crate::models::codex::{CodexAccount, CodexQuota, CodexQuotaErrorInfo};»"
+    },
+    {
+      "module": "config.rs",
+      "coreLines": 1863,
+      "appLines": 2972,
+      "coreHash": "9074e8a6460ca4a4",
+      "appHash": "09a86ca606510602",
+      "firstDivergingLine": 5,
+      "compilation": "bare",
+      "summary": "L5: app «use serde_json::json;» / core «use serde_json::{json, Map, Value};»"
+    },
+    {
+      "module": "cursor_account.rs",
+      "coreLines": 1675,
+      "appLines": 2339,
+      "coreHash": "2045e0e58ffc2691",
+      "appHash": "93ee6ab44c8402ba",
+      "firstDivergingLine": 2,
+      "compilation": "bare",
+      "summary": "L2: app «use rusqlite::Connection;» / core «use rusqlite::{Connection, OptionalExtension};»"
+    },
+    {
+      "module": "cursor_instance.rs",
+      "coreLines": 1384,
+      "appLines": 1429,
+      "coreHash": "c41e5c127100ff2f",
+      "appHash": "e5f214e7369bd901",
+      "firstDivergingLine": 97,
+      "compilation": "bare",
+      "summary": "L97: app «let directory_preexisted = std::path::Path::new(params.user_data_dir.trim())…» / core «let _creation_guard = instance_store::protect_instance_creation()?;»"
+    },
+    {
+      "module": "cursor_oauth.rs",
+      "coreLines": 274,
+      "appLines": 318,
+      "coreHash": "859876077e70ee2f",
+      "appHash": "a305a50ae14a78db",
+      "firstDivergingLine": 198,
+      "compilation": "bare",
+      "summary": "L198: app «let client = crate::utils::http::platform_client_builder(\"cursor\")?» / core «let client = reqwest::Client::builder()»"
+    },
+    {
+      "module": "db.rs",
+      "coreLines": 233,
+      "appLines": 313,
+      "coreHash": "9f97d161424777a1",
+      "appHash": "3f51f4b62c0249ab",
+      "firstDivergingLine": 3,
+      "compilation": "bare",
+      "summary": "L3: app «use rusqlite::{Connection, Error as SqliteError, ErrorCode, OptionalExtensio…» / core «use rusqlite::{Connection, OptionalExtension};»"
+    },
+    {
+      "module": "github_copilot_account.rs",
+      "coreLines": 644,
+      "appLines": 831,
+      "coreHash": "cd1723f3ccbab1e8",
+      "appHash": "0bfdec972fc7413e",
+      "firstDivergingLine": 5,
+      "compilation": "bare",
+      "summary": "L5: app «use rusqlite::Connection;» / core «use std::collections::HashMap;»"
+    },
+    {
+      "module": "github_copilot_instance.rs",
+      "coreLines": 312,
+      "appLines": 316,
+      "coreHash": "87579529bb8ec499",
+      "appHash": "74359c7399c38c7f",
+      "firstDivergingLine": 88,
+      "compilation": "bare",
+      "summary": "L88: app «let directory_preexisted = std::path::Path::new(params.user_data_dir.trim())…» / core «let _creation_guard = instance_store::protect_instance_creation()?;»"
+    },
+    {
+      "module": "github_copilot_oauth.rs",
+      "coreLines": 820,
+      "appLines": 852,
+      "coreHash": "73d2a1b27f714f44",
+      "appHash": "d0989c0beda0fcf6",
+      "firstDivergingLine": 91,
+      "compilation": "bare",
+      "summary": "L91: app «token_based_billing: Option<bool>,» / core «quota_snapshots: Option<serde_json::Value>,»"
+    },
+    {
+      "module": "i18n.rs",
+      "coreLines": 113,
+      "appLines": 114,
+      "coreHash": "70b2fd97f7718263",
+      "appHash": "ce212e16f14f7637",
+      "firstDivergingLine": 9,
+      "compilation": "bare",
+      "summary": "L9: app «(\"ar\", include_str!(\"../../../src/locales/ar.json\")),» / core «(\"ar\", include_str!(\"../../../../src/locales/ar.json\")),»"
+    },
+    {
+      "module": "import.rs",
+      "coreLines": 876,
+      "appLines": 1353,
+      "coreHash": "95d9de328173708f",
+      "appHash": "5c56d96c5193ea6e",
+      "firstDivergingLine": 108,
+      "compilation": "bare",
+      "summary": "L108: app «return crate::modules::antigravity_paths::default_user_data_dir()» / core «return crate::modules::instance::get_default_user_data_dir()»"
+    },
+    {
+      "module": "instance.rs",
+      "coreLines": 495,
+      "appLines": 464,
+      "coreHash": "198353e353a89914",
+      "appHash": "1938ba4adb3a8a09",
+      "firstDivergingLine": 6,
+      "compilation": "bare",
+      "summary": "L6: app «use rusqlite::Connection;» / core «use serde::{Deserialize, Serialize};»"
+    },
+    {
+      "module": "instance_store.rs",
+      "coreLines": 172,
+      "appLines": 170,
+      "coreHash": "a72a819b56317b00",
+      "appHash": "5fcb86294bcab6f1",
+      "firstDivergingLine": 30,
+      "compilation": "bare",
+      "summary": "L30: app «if let Some(root) = path.parent() {» / core «schedule_registry(path);»"
+    },
+    {
+      "module": "kiro_account.rs",
+      "coreLines": 1325,
+      "appLines": 1373,
+      "coreHash": "d86f7b2f3236552c",
+      "appHash": "61ed07a750589c02",
+      "firstDivergingLine": 116,
+      "compilation": "bare",
+      "summary": "L116: app «let content = fs::read_to_string(&account_path).ok()?;» / core «crate::modules::secure_account_storage::read_account_file(&account_path).ok(…»"
+    },
+    {
+      "module": "kiro_instance.rs",
+      "coreLines": 1712,
+      "appLines": 1817,
+      "coreHash": "bf89c971bcab7b05",
+      "appHash": "759af5b64d84187e",
+      "firstDivergingLine": 14,
+      "compilation": "bare",
+      "summary": "L14: app «use sha1::{Digest, Sha1};» / core «#[cfg(not(target_os = \"macos\"))]»"
+    },
+    {
+      "module": "kiro_oauth.rs",
+      "coreLines": 2469,
+      "appLines": 3034,
+      "coreHash": "485915bdcd45e782",
+      "appHash": "ef9896e251d51b5b",
+      "firstDivergingLine": 5,
+      "compilation": "bare",
+      "summary": "L5: app «use sha1::Sha1;» / core «use sha2::{Digest, Sha256};»"
+    },
+    {
+      "module": "logger.rs",
+      "coreLines": 307,
+      "appLines": 474,
+      "coreHash": "9d1de424af61f381",
+      "appHash": "e0d4213fc0b033b2",
+      "firstDivergingLine": 10,
+      "compilation": "bare",
+      "summary": "L10: app «use tracing_subscriber::{» / core «use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt,…»"
+    },
+    {
+      "module": "oauth.rs",
+      "coreLines": 375,
+      "appLines": 429,
+      "coreHash": "c3bf551d5043eee6",
+      "appHash": "e6ac9f80c2ee78e9",
+      "firstDivergingLine": 5,
+      "compilation": "bare",
+      "summary": "L5: app «pub(crate) const TOKEN_URL: &str = \"https://oauth2.googleapis.com/token\";» / core «const TOKEN_URL: &str = \"https://oauth2.googleapis.com/token\";»"
+    },
+    {
+      "module": "oauth_pending_state.rs",
+      "coreLines": 86,
+      "appLines": 151,
+      "coreHash": "97b4170ff479a670",
+      "appHash": "2029472363623295",
+      "firstDivergingLine": 4,
+      "compilation": "bare",
+      "summary": "L4: app «#[cfg(not(target_os = \"windows\"))]» / core «use std::path::PathBuf;»"
+    },
+    {
+      "module": "process.rs",
+      "coreLines": 6,
+      "appLines": 26,
+      "coreHash": "16961f907b889d89",
+      "appHash": "3e816816b5c6537d",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «// Process 模块统一入口。» / core «// cockpit-core Process 统一入口。»"
+    },
+    {
+      "module": "qoder_account.rs",
+      "coreLines": 1397,
+      "appLines": 1548,
+      "coreHash": "db1c8108e83b4378",
+      "appHash": "d3ec0a449638bcf8",
+      "firstDivergingLine": 155,
+      "compilation": "bare",
+      "summary": "L155: app «let content = fs::read_to_string(&account_path).ok()?;» / core «crate::modules::secure_account_storage::read_account_file(&account_path).ok(…»"
+    },
+    {
+      "module": "qoder_instance.rs",
+      "coreLines": 311,
+      "appLines": 327,
+      "coreHash": "22a14344a9a36e67",
+      "appHash": "f1e8a0b9ace26c78",
+      "firstDivergingLine": 18,
+      "compilation": "bare",
+      "summary": "L18: app «pub(crate) static QODER_LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mut…» / core «const QODER_INSTANCES_FILE: &str = \"qoder_instances.json\";»"
+    },
+    {
+      "module": "quota.rs",
+      "coreLines": 1320,
+      "appLines": 1562,
+      "coreHash": "71607963defbff84",
+      "appHash": "74520826d08141eb",
+      "firstDivergingLine": 3,
+      "compilation": "bare",
+      "summary": "L3: app «use serde::{Deserialize, Serialize};» / core «use chrono::Utc;»"
+    },
+    {
+      "module": "secure_account_storage.rs",
+      "coreLines": 144,
+      "appLines": 270,
+      "coreHash": "46eafc9892a012eb",
+      "appHash": "04ee65ac54b38a0b",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «//! AES-256-GCM envelopes for provider account detail files (#1104).» / core «use aes_gcm::{Aes256Gcm, KeyInit};»"
+    },
+    {
+      "module": "trae_account.rs",
+      "coreLines": 7,
+      "appLines": 8,
+      "coreHash": "a3e5a0abe86676c5",
+      "appHash": "84e94c5849ca3521",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «// Trae 账号模块统一入口。» / core «// cockpit-core Trae 账号模块统一入口。»"
+    },
+    {
+      "module": "trae_instance.rs",
+      "coreLines": 473,
+      "appLines": 538,
+      "coreHash": "0cada070a3852c36",
+      "appHash": "ea17a0b909768cf0",
+      "firstDivergingLine": 157,
+      "compilation": "bare",
+      "summary": "L157: app «create_instance_for_platform(crate::modules::trae_account::TraePlatformKind:…» / core «let _creation_guard = instance_store::protect_instance_creation()?;»"
+    },
+    {
+      "module": "trae_oauth.rs",
+      "coreLines": 3039,
+      "appLines": 3039,
+      "coreHash": "58769cd998d463b1",
+      "appHash": "a1df5be167fafa92",
+      "firstDivergingLine": 1766,
+      "compilation": "bare",
+      "summary": "L1766: app «let client = crate::utils::http::account_proxy_builder()» / core «let client = reqwest::Client::builder()»"
+    },
+    {
+      "module": "wakeup_gateway.rs",
+      "coreLines": 1742,
+      "appLines": 2158,
+      "coreHash": "8042dfe60bcf1c5d",
+      "appHash": "ff4cbcffcfeb064a",
+      "firstDivergingLine": 26,
+      "compilation": "bare",
+      "summary": "L26: app «pub const INTERNAL_START_CONTEXT_ID_HEADER: &str = \"x-ag-wakeup-context-id\";» / core «(空行)»"
+    },
+    {
+      "module": "websocket.rs",
+      "coreLines": 1067,
+      "appLines": 1177,
+      "coreHash": "abb3f840cfdd5d85",
+      "appHash": "f1d4b1148ceb0472",
+      "firstDivergingLine": 4,
+      "compilation": "bare",
+      "summary": "L4: app «use base64::{engine::general_purpose, Engine as _};» / core «use futures_util::{SinkExt, StreamExt};»"
+    },
+    {
+      "module": "windsurf_account.rs",
+      "coreLines": 1234,
+      "appLines": 1333,
+      "coreHash": "ff4983683258e1f2",
+      "appHash": "118e87e6db1a4d6f",
+      "firstDivergingLine": 55,
+      "compilation": "bare",
+      "summary": "L55: app «let content = fs::read_to_string(&account_path).ok()?;» / core «crate::modules::secure_account_storage::read_account_file(&account_path).ok(…»"
+    },
+    {
+      "module": "windsurf_devin_oauth.rs",
+      "coreLines": 630,
+      "appLines": 758,
+      "coreHash": "34022a1b223e1f70",
+      "appHash": "e532888db8d92c10",
+      "firstDivergingLine": 7,
+      "compilation": "bare",
+      "summary": "L7: app «//! 本模块实现 Devin Auth 的协议级登录与刷新流程（2026-05 实测验证）。» / core «//! 本模块实现 Devin Auth 的协议级登录与刷新流程。»"
+    },
+    {
+      "module": "windsurf_instance.rs",
+      "coreLines": 1907,
+      "appLines": 2494,
+      "coreHash": "801273581f19d746",
+      "appHash": "728d27e7633cd463",
+      "firstDivergingLine": 60,
+      "compilation": "bare",
+      "summary": "L60: app «const DEVIN_SESSIONS_SECRET_KEY: &str =» / core «const WINDSURF_SELECTED_AUTH_KEY: &str = \"codeium.windsurf-windsurf_auth\";»"
+    },
+    {
+      "module": "windsurf_oauth.rs",
+      "coreLines": 781,
+      "appLines": 1809,
+      "coreHash": "565446acb0f2a37f",
+      "appHash": "8afad3ee6bb0019c",
+      "firstDivergingLine": 9,
+      "compilation": "bare",
+      "summary": "L9: app «const WINDSURF_WEB_BACKEND_API_BASE_URL: &str = \"https://web-backend.windsur…» / core «const WINDSURF_DEFAULT_API_SERVER_URL: &str = \"https://server.codeium.com\";»"
+    },
+    {
+      "module": "workbuddy_account.rs",
+      "coreLines": 1322,
+      "appLines": 2017,
+      "coreHash": "fbb762a3db240bc8",
+      "appHash": "96eee2ad5a6a38bb",
+      "firstDivergingLine": 1,
+      "compilation": "bare",
+      "summary": "L1: app «use base64::engine::general_purpose::URL_SAFE_NO_PAD;» / core «use serde_json::Value;»"
+    },
+    {
+      "module": "workbuddy_instance.rs",
+      "coreLines": 335,
+      "appLines": 368,
+      "coreHash": "02cb3fea38f47268",
+      "appHash": "2d9f09163e794cd6",
+      "firstDivergingLine": 69,
+      "compilation": "bare",
+      "summary": "L69: app «/// Official WorkBuddy config root (`dataFolderName`).» / core «pub fn get_default_workbuddy_user_data_dir() -> Result<PathBuf, String> {»"
+    },
+    {
+      "module": "workbuddy_oauth.rs",
+      "coreLines": 1300,
+      "appLines": 1457,
+      "coreHash": "b87729850375c93b",
+      "appHash": "9f141d191994f7d4",
+      "firstDivergingLine": 7,
+      "compilation": "bare",
+      "summary": "L7: app «pub(super) const WORKBUDDY_API_ENDPOINT: &str = \"https://copilot.tencent.com…» / core «const WORKBUDDY_API_ENDPOINT: &str = \"https://copilot.tencent.com\";»"
+    },
+    {
+      "module": "wxide_oauth.rs",
+      "coreLines": 1695,
+      "appLines": 806,
+      "coreHash": "53d23eba41aa04ee",
+      "appHash": "d966bf540e6507b4",
+      "firstDivergingLine": 30,
+      "compilation": "bare",
+      "summary": "L30: app «/// 微信开发者工具官方的开放平台登录 appid（网页扫码登录）» / core «const WXIDE_API_PREFIX: &str = \"/v2/plugin\";»"
+    },
+    {
+      "module": "zed_account.rs",
+      "coreLines": 1196,
+      "appLines": 1531,
+      "coreHash": "a4d6dc0e980a757d",
+      "appHash": "22b5b2c5fd71c9a8",
+      "firstDivergingLine": 10,
+      "compilation": "bare",
+      "summary": "L10: app «use std::time::Instant;» / core «(空行)»"
+    },
+    {
+      "module": "zed_instance.rs",
+      "coreLines": 228,
+      "appLines": 228,
+      "coreHash": "fd0e5680b5e54d43",
+      "appHash": "2a12c6de2523cbb1",
+      "firstDivergingLine": 119,
+      "compilation": "bare",
+      "summary": "L119: app «process::apply_platform_proxy_env_to_command(&mut command, \"zed\");» / core «process::apply_managed_proxy_env_to_command(&mut command);»"
+    }
+  ]
+}

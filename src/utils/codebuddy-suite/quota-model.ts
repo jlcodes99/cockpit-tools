@@ -168,12 +168,20 @@ export function getPlanBadgeClass(badge: string): string {
  */
 export function getUsage(account: CodebuddySuiteAccountBase): CodebuddyUsage {
   const code = account.dosage_notify_code || '';
+  // 登录态被吊销时服务端不会再下发用量码，此时沿用旧码会显示「正常」，
+  // 与「配额查询失败」自相矛盾，因此把 expired 也判为异常。
+  const authExpired = account.status === 'expired';
+  // expired 时服务端没有下发用量码，详情里不能显示旧的 '0'，
+  // 直接用账号的失效原因，否则弹窗会只剩一个 "0"。
+  const expiredReason = authExpired
+    ? (account.status_reason || '登录态已失效，需要在 CodeBuddy 中重新登录该账号')
+    : undefined;
   return {
     dosageNotifyCode: code,
-    dosageNotifyZh: account.dosage_notify_zh || undefined,
-    dosageNotifyEn: account.dosage_notify_en || undefined,
+    dosageNotifyZh: expiredReason ?? (account.dosage_notify_zh || undefined),
+    dosageNotifyEn: expiredReason ?? (account.dosage_notify_en || undefined),
     paymentType: account.payment_type || undefined,
-    isNormal: !code || code === '0' || code === 'USAGE_NORMAL',
+    isNormal: !authExpired && (!code || code === '0' || code === 'USAGE_NORMAL'),
     inlineSuggestionsUsedPercent: null,
     chatMessagesUsedPercent: null,
     allowanceResetAt: null,

@@ -479,6 +479,47 @@ pub async fn inject_codebuddy_cn_to_vscode(
     }
 }
 
+/// 申请一次性注入确认令牌（UI 点击注入按钮时调用，随后传给注入命令）。
+///
+/// 令牌绑定目标（vscode_ext / jetbrains），单次消费，120s 过期。
+#[tauri::command]
+pub fn issue_inject_confirm_token(target: String) -> Result<String, String> {
+    let target = target.trim();
+    if target != "vscode_ext" && target != "jetbrains" {
+        return Err(format!("未知注入目标: {target}"));
+    }
+    let token = crate::modules::inject_confirm_token::issue(target);
+    Ok(token)
+}
+
+/// 向 VS Code 内 CodeBuddy 扩展（tencent-cloud.coding-copilot）注入账号登录态。
+///
+/// 编排（路径校验 → 载荷 merge → 写 state.vscdb）在 core 的
+/// `codebuddy_inject::inject_vscode_ext`，本命令只做确认校验与日志。
+/// 不关闭 VS Code：返回结构化字段（target / reloadHintCode），文案由前端 i18n 渲染。
+#[tauri::command]
+pub async fn inject_codebuddy_cn_to_vscode_ext(
+    account_id: String,
+    user_data_dir: Option<String>,
+    confirm_token: Option<String>,
+) -> Result<serde_json::Value, String> {
+    // 纵深防御：一次性令牌（主进程生成、单次消费、带 TTL），不再依赖调用方自报的布尔值。
+    crate::modules::inject_confirm_token::consume(
+        confirm_token.as_deref().unwrap_or_default(),
+        "vscode_ext",
+    )?;
+    // 写盘前先确认登录态在服务端仍然有效，避免「注入成功但插件一调 API 就登出」。
+    crate::modules::codebuddy_inject::ensure_account_live(&account_id).await?;
+    let outcome =
+        crate::modules::codebuddy_inject::inject_vscode_ext(&account_id, user_data_dir.as_deref())?;
+    logger::log_info(&format!(
+        "[CodeBuddy CN VSCode Ext] 注入完成: account_id={}, db={}",
+        account_id,
+        outcome.written.join(", ")
+    ));
+    serde_json::to_value(&outcome).map_err(|error| format!("序列化注入结果失败: {error}"))
+}
+
 #[tauri::command]
 pub async fn sync_codebuddy_cn_to_workbuddy(app: AppHandle) -> Result<i32, String> {
     let started_at = Instant::now();

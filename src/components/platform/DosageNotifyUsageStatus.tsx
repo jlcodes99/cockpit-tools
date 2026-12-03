@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export interface DosageNotifyUsage {
@@ -75,7 +76,9 @@ export function DosageNotifyUsageStatus({
           {viewDetailText}
         </button>
       </span>
-      {showDetail && (
+      {/* 必须用 portal：卡片有 backdrop-filter，会成为 position:fixed 的包含块，
+          直接嵌在卡片里会让弹窗被压成卡片大小（右侧还会出现滚动条）。 */}
+      {showDetail && createPortal(
         <div className="modal-overlay">
           <div className={`modal confirm-modal ${classPrefix}-usage-detail-modal`} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
@@ -98,7 +101,8 @@ export function DosageNotifyUsageStatus({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
