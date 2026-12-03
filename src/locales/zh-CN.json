@@ -216,6 +216,10 @@
     "providerClear": "清空选择"
   },
   "common": {
+    "quotaWindowCost": {
+      "label": "已用",
+      "estimated": "按当前额度窗口内可归属到此账号的用量记录估算美元价值。"
+    },
     "commonSettings": "常用设置",
     "automation": {
       "invalidPlatform": "未知账号平台。运行 cockpit-cli account platforms 查看支持的平台 ID。",
@@ -10049,6 +10053,30 @@
     "saved": "已保存，后续请求使用新设置。"
   },
   "antigravityTokenUsage": {
+    "activity": {
+      "previous": "上一页",
+      "next": "下一页",
+      "title": "分钟用量明细",
+      "count": "{{formatted}} 条记录",
+      "description": "每行按分钟、会话、模型和供应商汇总。点击会话查看逐轮用量。",
+      "time": "时间",
+      "source": "实例 / 来源",
+      "allSources": "全部来源",
+      "main": "桌面主实例",
+      "secondary": "桌面副实例 {{number}}",
+      "modelProvider": "模型 / 供应商",
+      "newInput": "未缓存输入",
+      "cacheRead": "缓存读取",
+      "cacheWrite": "缓存写入",
+      "cacheHit": "缓存命中率",
+      "cacheFormula": "缓存读取 ÷（未缓存输入 + 缓存写入 + 缓存读取），按日志中上报的 Token 计算。",
+      "estimated": "估算 Token",
+      "loading": "正在加载用量…",
+      "empty": "当前筛选范围内没有用量。",
+      "page": "第 {{page}} / {{total}} 页",
+      "hourly": "按小时统计",
+      "unknownTime": "未记录时间"
+    },
     "context": {
       "requestContext": "请求上下文",
       "coverage": "{{reported}} 轮有记录 · {{estimated}} 轮估算 · {{missing}} 轮缺失",

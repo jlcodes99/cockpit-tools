@@ -1,7 +1,7 @@
 //! Live local redemption history, independent of the bounded automation activity log.
 use super::codex_quota::ResetCreditReceipt;
 use super::{AttemptContext, ResetObservation};
-use rusqlite::{params, types::Type, Connection, Transaction};
+use rusqlite::{params, types::Type, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 
 #[derive(Clone)]
@@ -108,7 +108,7 @@ fn encode_json<T: Serialize>(value: &T) -> rusqlite::Result<String> {
 }
 
 pub(super) fn store(tx: &Transaction<'_>, update: &UsageUpdate) -> rusqlite::Result<()> {
-    tx.execute(
+    let rows = tx.execute(
         "INSERT INTO reset_usage_history(request_id,account_id,identity,at,updated_at,reason,outcome,detail)
          VALUES(?1,?2,?3,?4,?4,?5,?6,?7)
          ON CONFLICT(request_id) DO UPDATE SET updated_at=excluded.updated_at,
@@ -118,6 +118,9 @@ pub(super) fn store(tx: &Transaction<'_>, update: &UsageUpdate) -> rusqlite::Res
         params![update.request_id, update.account_id, update.identity, update.at,
             update.reason, update.outcome, update.detail],
     )?;
+    if rows == 0 {
+        return Err(rusqlite::Error::StatementChangedRows(0));
+    }
     if update.context.is_some() || update.receipt.is_some() {
         let context = update.context.as_ref().map(encode_json).transpose()?;
         let receipt = update.receipt.as_ref().map(encode_json).transpose()?;
@@ -130,6 +133,49 @@ pub(super) fn store(tx: &Transaction<'_>, update: &UsageUpdate) -> rusqlite::Res
         )?;
     }
     Ok(())
+}
+
+pub(super) fn completed_redemption(
+    conn: &Connection,
+    account: &str,
+    identity: &str,
+    request_id: &str,
+) -> Result<Option<super::RedemptionReceipt>, String> {
+    let existing = conn
+        .query_row(
+            "SELECT account_id,identity,outcome,audit.receipt
+             FROM reset_usage_history LEFT JOIN reset_usage_context AS audit USING(request_id)
+             WHERE request_id=?1",
+            [request_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    decode_json(row, 3)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    match existing {
+        Some((owner, saved_identity, ..)) if owner != account || saved_identity != identity => {
+            Err("RESET_CARD_REDEMPTION_ID_CONFLICT".into())
+        }
+        Some((_, _, status, receipt))
+            if matches!(
+                status.as_str(),
+                "reset" | "already_redeemed" | "no_credit" | "nothing_to_reset"
+            ) =>
+        {
+            Ok(Some(super::RedemptionReceipt {
+                redemption_id: request_id.into(),
+                status,
+                receipt,
+            }))
+        }
+        _ => Ok(None),
+    }
 }
 
 pub(super) fn read(
@@ -332,7 +378,10 @@ mod tests {
         assert_eq!(page.records[0].outcome, "already_redeemed");
         assert_eq!(page.records[0].context.as_ref(), Some(&original_context));
         assert_eq!(
-            page.records[0].receipt.as_ref().and_then(|r| r.credit_id.as_deref()),
+            page.records[0]
+                .receipt
+                .as_ref()
+                .and_then(|r| r.credit_id.as_deref()),
             Some("card-9")
         );
         assert!(page.records[0].detail.is_none());
@@ -401,10 +450,9 @@ mod tests {
         let first = journal::usage_history(&file, "a", "owner-a", None).unwrap();
         assert_eq!(first.records.len(), 30);
         assert_eq!(first.legacy_records.len(), 1);
-        let newest = journal::update_account(&file, "a", |d| {
-            Ok(begin_redemption(d, "a", "owner-a"))
-        })
-        .unwrap();
+        let newest =
+            journal::update_account(&file, "a", |d| Ok(begin_redemption(d, "a", "owner-a")))
+                .unwrap();
         let mut ids: Vec<_> = first.records.into_iter().map(|r| r.request_id).collect();
         let mut cursor = first.next_cursor;
         while let Some(next) = cursor {

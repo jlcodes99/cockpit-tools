@@ -26,6 +26,69 @@ fn manual_lease_excludes_concurrent_same_account_redemption_but_not_other_accoun
 }
 
 #[test]
+fn requested_redemption_reuses_uncertain_attempt_and_reads_a_completed_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE);
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let start =
+        |d: &mut Document| begin_requested_redemption(d, "a", "owner-a", request_id.clone());
+    let saved = || journal::completed_redemption(&path, "a", "owner-a", &request_id).unwrap();
+    let pending = update_at(&path, start).unwrap();
+    assert_eq!(pending.request_id, request_id);
+    assert!(saved().is_none());
+
+    update_at(&path, |d| {
+        finish_redemption(d, "a", &pending, Err("timeout".into()), None)
+    })
+    .unwrap();
+    assert!(saved().is_none());
+    let other = uuid::Uuid::new_v4().to_string();
+    assert_eq!(
+        update_at(&path, |d| begin_requested_redemption(
+            d, "a", "owner-a", other
+        ))
+        .unwrap_err(),
+        "RESET_CARD_PENDING_REDEMPTION",
+    );
+    assert!(journal::update_account(&path, "b", |d| {
+        begin_requested_redemption(d, "b", "owner-b", request_id.clone())
+    })
+    .is_err());
+    assert!(!journal::read(&path, Some("b"), false)
+        .unwrap()
+        .pending
+        .contains_key("b"));
+
+    let retry = update_at(&path, start).unwrap();
+    assert_eq!(retry.request_id, request_id);
+    let receipt = ResetCreditReceipt {
+        credit_id: Some("card-a".into()),
+        windows_reset: Some(1),
+    };
+    update_at(&path, |d| {
+        finish_redemption(
+            d,
+            "a",
+            &retry,
+            Ok(ResetCreditConsumeOutcome::Reset),
+            Some(receipt.clone()),
+        )
+    })
+    .unwrap();
+    let completed = saved().unwrap();
+    assert_eq!(completed.redemption_id, request_id);
+    assert_eq!(completed.status, "reset");
+    assert_eq!(completed.receipt, Some(receipt));
+    assert!(!read(&path).unwrap().pending.contains_key("a"));
+    assert_eq!(
+        journal::completed_redemption(&path, "a", "different-owner", &request_id)
+            .err()
+            .as_deref(),
+        Some("RESET_CARD_REDEMPTION_ID_CONFLICT"),
+    );
+}
+
+#[test]
 fn journal_survives_restart_and_malformed_storage_is_never_replaced() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join(FILE);
@@ -324,7 +387,10 @@ fn legacy_json_automatic_pending_reuses_request_id_and_preserves_original_source
         None,
     ))
     .is_err());
-    assert_eq!(read(&file).unwrap().pending["a"].request_id, next.request_id);
+    assert_eq!(
+        read(&file).unwrap().pending["a"].request_id,
+        next.request_id
+    );
 }
 
 #[test]

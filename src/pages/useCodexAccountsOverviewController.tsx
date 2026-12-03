@@ -265,7 +265,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
 
   
     const sessionWindowStats = useCodexAccountWindowStats(
-      activeTab === "overview", accounts, localAccessCollection?.accountIds ?? [],
+      activeTab === "overview", accounts, accounts.map((account) => account.id),
     );
   
     const applyWindowStatsToQuotaItems = useCallback(
@@ -273,10 +273,6 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
         account: CodexAccount,
         items: ReturnType<typeof buildCodexAccountPresentation>["quotaItems"],
       ) => {
-        const memberIds = localAccessCollection?.accountIds ?? [];
-        if (!memberIds.includes(account.id) || !sessionWindowStats.ready) {
-          return items;
-        }
         const accountStats = sessionWindowStats.byAccountId[account.id] ?? {};
         return items.map((item) => {
           if (item.key !== "primary" && item.key !== "secondary") {
@@ -289,8 +285,8 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
           if (!stats || !hasVisibleCodexWindowStats(stats)) return item;
           const windowStatsText = formatCodexWindowStatsText(stats);
           const hint = t(
-            "codex.quota.windowStatsHint",
-            "本额度窗口内经由 API 服务的请求数、Token 和估算用量价值",
+            "common.quotaWindowCost.estimated",
+            "Estimated USD value of recorded usage attributed to this account in the current quota window.",
           );
           return {
             ...item,
@@ -302,7 +298,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
           };
         });
       },
-      [localAccessCollection?.accountIds, sessionWindowStats, t],
+      [sessionWindowStats, t],
     );
   
     const buildAccountLaunchPreviewSummary = useCallback(

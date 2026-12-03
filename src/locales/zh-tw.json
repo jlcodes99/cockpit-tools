@@ -216,6 +216,10 @@
     "providerClear": "清除選取"
   },
   "common": {
+    "quotaWindowCost": {
+      "label": "已用",
+      "estimated": "依目前額度視窗內可歸屬到此帳號的用量紀錄估算美元價值。"
+    },
     "commonSettings": "常用設定",
     "automation": {
       "invalidPlatform": "未知的帳號平台。執行 cockpit-cli account platforms 可查看支援的平台 ID。",
@@ -9821,6 +9825,30 @@
     "saved": "已儲存，後續請求使用新設定。"
   },
   "antigravityTokenUsage": {
+    "activity": {
+      "previous": "上一頁",
+      "next": "下一頁",
+      "title": "分鐘用量明細",
+      "count": "{{formatted}} 筆紀錄",
+      "description": "每列按分鐘、對話、模型及供應商彙總。點選對話查看逐輪用量。",
+      "time": "時間",
+      "source": "執行個體 / 來源",
+      "allSources": "所有來源",
+      "main": "桌面主執行個體",
+      "secondary": "桌面副執行個體 {{number}}",
+      "modelProvider": "模型 / 供應商",
+      "newInput": "未快取輸入",
+      "cacheRead": "快取讀取",
+      "cacheWrite": "快取寫入",
+      "cacheHit": "快取命中率",
+      "cacheFormula": "快取讀取 ÷（未快取輸入 + 快取寫入 + 快取讀取），以日誌回報的 Token 計算。",
+      "estimated": "估算 Token",
+      "loading": "正在載入用量…",
+      "empty": "目前的篩選範圍內沒有用量。",
+      "page": "第 {{page}} / {{total}} 頁",
+      "hourly": "每小時統計",
+      "unknownTime": "未記錄時間"
+    },
     "context": {
       "requestContext": "請求上下文",
       "coverage": "{{reported}} 輪有紀錄 · {{estimated}} 輪估算 · {{missing}} 輪缺少資料",

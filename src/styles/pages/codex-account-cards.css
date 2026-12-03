@@ -706,8 +706,9 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 }
 
 .codex-quota-mini-head {
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
 }
 
 .codex-quota-mini-meter {
@@ -716,19 +717,16 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 
 .codex-quota-mini-right {
   flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+  margin-inline-start: auto;
   gap: 4px;
   color: var(--text-secondary);
   font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.codex-quota-mini-chip {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--bg-tertiary) 88%, var(--border));
-  line-height: 1.4;
 }
 
 .codex-quota-mini-label {

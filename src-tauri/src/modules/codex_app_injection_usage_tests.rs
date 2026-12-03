@@ -371,13 +371,22 @@ fn usage_incomplete_search_returns_error_instead_of_negative_cache() {
 fn usage_busy_database_falls_back_without_waiting_for_writer() {
     let profile = tempfile::tempdir().unwrap();
     let path = rollout(profile.path(), THREAD_A, &line(token(1, 100, 1000, 800)));
-    let db = index_path(profile.path(), THREAD_A, &path);
-    db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let nested = profile.path().join("sqlite");
+    fs::create_dir(&nested).unwrap();
+    let databases = [
+        index_path(profile.path(), THREAD_A, &path),
+        index_path(&nested, THREAD_A, &path),
+    ];
+    for db in &databases {
+        db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    }
     let started = Instant::now();
     let snapshot = read_usage_snapshot(profile.path(), THREAD_A).unwrap();
     assert_eq!(snapshot.events.len(), 1);
     assert!(started.elapsed() < Duration::from_secs(1));
-    db.execute_batch("ROLLBACK").unwrap();
+    for db in &databases {
+        db.execute_batch("ROLLBACK").unwrap();
+    }
 }
 
 #[test]

@@ -1136,8 +1136,13 @@ fn output_speed_binding_is_semantic_and_invalidates_keys_or_database_replacement
     .unwrap();
     let changed_key = binding_snapshot(profile.path()).unwrap().unwrap();
     assert_ne!(changed_key, first);
+    std::fs::write(&db_path, "same file with updated contents").unwrap();
+    assert_eq!(
+        binding_snapshot(profile.path()).unwrap().as_deref(),
+        Some(changed_key.as_str())
+    );
     std::fs::rename(&db_path, data._directory.path().join("old.sqlite")).unwrap();
-    std::fs::write(&db_path, "replacement").unwrap();
+    std::fs::write(&db_path, "same file with updated contents").unwrap();
     assert_ne!(
         binding_snapshot(profile.path()).unwrap().unwrap(),
         changed_key

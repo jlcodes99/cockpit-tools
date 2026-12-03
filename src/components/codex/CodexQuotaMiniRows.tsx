@@ -1,7 +1,7 @@
 import type { UnifiedQuotaMetric } from "../../presentation/platformAccountPresentation";
+import { QuotaWindowCost } from "../QuotaWindowCost";
 import {
   estimateCodexWindowFullCostUsd,
-  formatCodexWindowAccountEstimate,
   formatCodexWindowCostAmount,
   formatCodexWindowRequestCount,
   formatCodexWindowTokenCount,
@@ -26,15 +26,19 @@ function CodexQuotaMiniRow({
     stats,
     item.percentage,
   );
+  const reset = item.resetText
+    ? <div className="codex-quota-mini-reset">{item.resetText}</div>
+    : null;
   if (!showProgress) {
     return (
       <div className="codex-quota-mini" title={item.hintText}>
-        <div className="codex-quota-mini-label" title={item.hintText || item.label}>
-          {item.valueText}
+        <div className="codex-quota-mini-head">
+          <div className="codex-quota-mini-label" title={item.hintText || item.label}>
+            {item.valueText}
+          </div>
+          <QuotaWindowCost amount={stats?.estimatedCostUsd} t={t} />
         </div>
-        {item.resetText ? (
-          <div className="codex-quota-mini-reset">{item.resetText}</div>
-        ) : null}
+        {reset}
       </div>
     );
   }
@@ -48,28 +52,20 @@ function CodexQuotaMiniRow({
           <div
             className="codex-quota-mini-right"
             title={t(
-              "codex.quota.windowStatsHint",
-              "本额度窗口内经由 API 服务的请求数、Token 和估算用量价值",
+              "common.quotaWindowCost.estimated",
+              "Estimated USD value of recorded usage attributed to this account in the current quota window.",
             )}
           >
-            <span className="codex-quota-mini-chip">
+            <span className="quota-window-chip">
               {formatCodexWindowRequestCount(stats.requestCount)} req
             </span>
-            <span className="codex-quota-mini-chip">
+            <span className="quota-window-chip">
               {formatCodexWindowTokenCount(stats.totalTokens)}
             </span>
-            <span
-              className="codex-quota-mini-chip"
-              title={t(
-                "codex.quota.windowAccountCostHint",
-                "按模型 API 单价估算用量价值。订阅剩余额度以账号返回的百分比为准。",
-              )}
-            >
-              {formatCodexWindowAccountEstimate(stats.estimatedCostUsd)}
-            </span>
+            <QuotaWindowCost amount={stats.estimatedCostUsd} t={t} />
             {estimatedFullCostUsd != null ? (
               <span
-                className="codex-quota-mini-chip"
+                className="quota-window-chip"
                 title={t(
                   "codex.quota.windowEstimatedFullCostHint",
                   "按已用额度比例估算的窗口满额用量价值",
@@ -80,7 +76,7 @@ function CodexQuotaMiniRow({
             ) : null}
             {stats.userCostUsd != null ? (
               <span
-                className="codex-quota-mini-chip"
+                className="quota-window-chip"
                 title={t("codex.quota.windowUserCostHint", "用户计费")}
               >
                 U ${formatCodexWindowCostAmount(stats.userCostUsd)}
@@ -102,9 +98,7 @@ function CodexQuotaMiniRow({
           {item.valueText}
         </span>
       </div>
-      {item.resetText ? (
-        <div className="codex-quota-mini-reset">{item.resetText}</div>
-      ) : null}
+      {reset}
     </div>
   );
 }

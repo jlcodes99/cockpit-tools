@@ -8,8 +8,16 @@ use std::sync::LazyLock;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
 
+mod account_library;
 mod accounts;
+mod antigravity;
+mod codex_gateway;
+mod codex_instances;
+mod codex_reset;
+mod codex_sessions;
 mod quotas;
+mod switch_policy;
+mod wakeup;
 
 // A second switch on the same client could overwrite its credentials before the
 // first client restart reads them. Both Antigravity targets can share credentials.
@@ -128,6 +136,18 @@ pub(super) async fn handle(request: Request, authorized: bool) -> Reply {
 
 async fn execute(command: Operation) -> Result<Value, Failure> {
     match command {
+        Operation::AccountLibrary { command } => Box::pin(account_library::execute(command)).await,
+        Operation::CodexGateway { command } => Box::pin(codex_gateway::execute(command)).await,
+        Operation::SwitchPolicy { command } => {
+            Box::pin(switch_policy::execute(app()?, command)).await
+        }
+        Operation::Wakeup { command } => Box::pin(wakeup::execute(command)).await,
+        Operation::CodexInstances { command } => {
+            Box::pin(codex_instances::execute(&app()?, command)).await
+        }
+        Operation::CodexSessions { command } => Box::pin(codex_sessions::execute(command)).await,
+        Operation::CodexReset { command } => Box::pin(codex_reset::execute(command)).await,
+        Operation::Antigravity { command } => Box::pin(antigravity::execute(command)).await,
         Operation::Platforms => Ok(json!(Platform::ALL
             .iter()
             .map(|p| p.as_str())
@@ -299,7 +319,12 @@ async fn switch(app: AppHandle, platform: Platform, id: String) -> Result<Switch
                 &blocking(move || commands::grok::switch_grok_account(app, id)).await?,
             )
         }
-        Codebuddy => Box::pin(commands::codebuddy::inject_codebuddy_to_vscode(app, id, None)).await,
+        Codebuddy => {
+            Box::pin(commands::codebuddy::inject_codebuddy_to_vscode(
+                app, id, None,
+            ))
+            .await
+        }
         CodebuddyCn => {
             Box::pin(commands::codebuddy_cn::inject_codebuddy_cn_to_vscode(
                 app,
@@ -362,6 +387,47 @@ mod tests {
             .collect();
         assert!(matches!(handle(request(VERSION), true).await.outcome,
             Outcome::Ok { data } if data == json!(expected_platforms)));
+    }
+
+    #[tokio::test]
+    async fn rich_operations_cannot_bypass_authorization_or_wire_version() {
+        for tool in super::super::automation_protocol::mcp_tools() {
+            let name = tool["name"].as_str().unwrap();
+            if !(name.starts_with("cockpit_antigravity_instances_")
+                || name.starts_with("cockpit_antigravity_usage_"))
+            {
+                continue;
+            }
+            let mut args = json!({});
+            for key in tool["inputSchema"]["required"].as_array().unwrap() {
+                let key = key.as_str().unwrap();
+                args[key] = json!(match key {
+                    "target" => "desktop",
+                    "initMode" => "empty",
+                    _ => "fixture",
+                });
+            }
+            let command = super::super::automation_protocol::mcp_operation(name, args).unwrap();
+            for (authorized, version, expected) in [
+                (false, VERSION, "unauthorized"),
+                (true, VERSION + 1, "version_mismatch"),
+            ] {
+                let result = handle(
+                    Request {
+                        version,
+                        request_id: "fixture".into(),
+                        auth_token: String::new(),
+                        command: command.clone(),
+                    },
+                    authorized,
+                )
+                .await;
+                assert!(
+                    matches!(result.outcome, Outcome::Error {code,..} if code == expected),
+                    "{name}"
+                );
+            }
+        }
     }
 
     #[test]

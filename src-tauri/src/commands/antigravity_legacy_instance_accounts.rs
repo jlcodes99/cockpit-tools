@@ -61,7 +61,7 @@ fn running_named(
         .instances
         .iter()
         .filter_map(|instance| {
-            process::resolve_antigravity_legacy_pid_from_entries(
+            let pid = process::resolve_antigravity_legacy_pid_from_entries(
                 instance.last_pid,
                 Some(&instance.user_data_dir),
                 entries,
@@ -71,12 +71,13 @@ fn running_named(
                 instance_name: instance.name.clone(),
                 account_id: account_id(instance)?,
                 is_default: false,
+                pid,
             })
         })
         .collect()
 }
 
-pub(super) fn active_accounts() -> Result<Vec<DesktopAccountUsage>, String> {
+pub(crate) fn active_accounts() -> Result<Vec<DesktopAccountUsage>, String> {
     let store = modules::antigravity_legacy_instance::load_instance_store()?;
     let entries = process::collect_antigravity_legacy_process_entries();
     if entries.is_empty() {
@@ -86,13 +87,12 @@ pub(super) fn active_accounts() -> Result<Vec<DesktopAccountUsage>, String> {
     let mut usage = running_named(&store, &entries, |instance| {
         named_account_id(instance, &accounts)
     });
-    let main_running = process::resolve_antigravity_legacy_pid_from_entries(
+    let main_pid = process::resolve_antigravity_legacy_pid_from_entries(
         store.default_settings.last_pid,
         None,
         &entries,
-    )
-    .is_some();
-    if main_running {
+    );
+    if let Some(pid) = main_pid {
         let account_id = antigravity_credential::read_antigravity_desktop_credential()
             .ok()
             .flatten()
@@ -103,6 +103,7 @@ pub(super) fn active_accounts() -> Result<Vec<DesktopAccountUsage>, String> {
                 instance_name: String::new(),
                 account_id,
                 is_default: true,
+                pid,
             });
         }
     }
@@ -407,6 +408,7 @@ mod tests {
             instance_name: String::new(),
             account_id: account_id.into(),
             is_default: false,
+            pid: 1,
         };
         let request = AutomaticSwitch {
             previous_account_id: "current".into(),

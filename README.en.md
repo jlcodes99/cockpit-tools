@@ -501,6 +501,30 @@ cockpit-cli api-service remove "service-member-account-id" --json
 - `api-service members` returns the global member list with member and source IDs, routing mode, and paused status. `add` adds saved Codex accounts under the existing local access rules and reports added IDs and skip reasons. `remove` takes the member's `accountId`, reports the IDs it removed, and keeps the saved accounts.
 - The new commands write JSON to stdout. Use `--json` for compact, single-line output. Failures use a nonzero exit code and stderr. The original top-level `list` and `switch` retain their existing standalone platform support.
 
+#### MCP clients
+
+Start the MCP-capable Cockpit Tools desktop app and register the matching `cockpit-cli` with your MCP client. The server uses stdio. Run the desktop app and CLI on the same machine with the same user and data directory. Example client configuration:
+
+```json
+{
+  "mcpServers": {
+    "cockpit": {
+      "command": "C:/path/to/cockpit-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+On other systems, use the absolute path to the corresponding `cockpit-cli` binary. Use `tools/list` to discover the current tools and input schemas.
+
+- `cockpit_accounts_list` returns saved account IDs. Use the exact ID with `cockpit_account_quota` and `cockpit_account_switch`. Find the instance ID with `cockpit_antigravity_instances_list` or `cockpit_codex_instances_list`. An Antigravity instance switch attempts to start the target. Pass `launch: true` to `cockpit_codex_instances_switch_account` to start the Codex target after switching.
+- `cockpit_codex_reset_cards` reads reset-card availability. Use `cockpit_codex_reset_official_history` for provider events and `cockpit_codex_reset_usage_history` for local attempts and receipts.
+- `cockpit_codex_reset_redeem` requires `accountId`, `redemptionId`, and `confirm: true`. Generate a UUID v4 for each authorized redemption. If the response is interrupted or unconfirmed, reuse the same ID or check local history. Codex selects the card and eligible quota windows. The result reports `reset`, `already_redeemed`, `nothing_to_reset`, or `no_credit`.
+- Use `cockpit_antigravity_auto_switch_*` and `cockpit_codex_auto_switch_*` to read and update auto-switch policy. Antigravity has independent Gemini and Claude quota triggers and thresholds.
+- Use `cockpit_codex_gateway_*` to control the API gateway and read usage and request summaries. The `cockpit_wakeup_*` tools manage and run configured wakeups. A wakeup can consume provider quota.
+- Use `cockpit_accounts_manage_*` for tags, notes, and the Codex and Antigravity recycle bins. Use `cockpit_antigravity_usage_*` and `cockpit_codex_sessions_*` to inspect local session usage.
+
 ---
 
 ## Star History

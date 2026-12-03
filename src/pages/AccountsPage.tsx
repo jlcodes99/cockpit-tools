@@ -53,6 +53,8 @@ import { useMfaCountdown } from '../hooks/useMfaCountdown'
 import { useEnterConfirm } from '../hooks/useEnterConfirm'
 import { AntigravityGcpTosBadge } from '../components/AntigravityGcpTosBadge'
 import { AntigravityQuotaSection } from '../components/AntigravityQuotaSection'
+import { QuotaWindowCost } from '../components/QuotaWindowCost'
+import { isAntigravityAccountCostWindow, useAntigravityAccountWindowCosts } from '../hooks/useAntigravityAccountWindowCosts'
 import { useAntigravityRecycleJob } from '../hooks/useAntigravityRecycleJob'
 import { isAntigravityDeletionRefresh } from '../utils/accountSyncEvents'
 import {
@@ -788,6 +790,12 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   const getQuotaDisplayItems = (account: Account) =>
     getAntigravityQuotaDisplayItems(account, displayGroups)
+
+  const showAccountWindowCosts = showDesktopUsage && antigravityRuntimeTarget === 'antigravity'
+  const accountWindowCost = useAntigravityAccountWindowCosts(
+    showAccountWindowCosts,
+    showAccountWindowCosts ? accounts.map((account) => ({ accountId: account.id, items: getQuotaDisplayItems(account) })) : [],
+  )
 
   const getAvailableAICreditsDisplay = (account: Account): string => {
     const credits = account.quota?.credits || []
@@ -2721,6 +2729,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       modelItems={isList ? getAntigravityModelQuotaDisplayItems(account) : undefined}
       isList={isList}
       isNeedsReauth={isAccountNeedsReauth(account, verificationStatusMap)}
+      windowCost={showAccountWindowCosts ? (item) => accountWindowCost(account.id, item) : undefined}
       t={t}
     />
   );
@@ -3253,6 +3262,15 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             </button>
             <div className={styles.antigravityAccountMeta}>
               {renderDesktopUsage(account.id)}
+              {showAccountWindowCosts && getQuotaDisplayItems(account).filter(isAntigravityAccountCostWindow).map((item) => {
+                const amount = accountWindowCost(account.id, item)
+                return amount === undefined ? null : (
+                  <span key={item.key} className={styles.quota}>
+                    <span className={styles.quotaGroupName}>{item.label}</span>
+                    <QuotaWindowCost amount={amount} t={t} />
+                  </span>
+                )
+              })}
               {creditsText && <span className={styles.antigravityCredits} title={creditsText}>{creditsText}</span>}
               <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
             </div>

@@ -5,6 +5,7 @@ use serde::Serialize;
 use tabled::{Table, Tabled};
 
 mod automation;
+mod mcp;
 
 #[derive(Parser)]
 #[command(author, version, about = "Cockpit Tools CLI")]
@@ -37,6 +38,8 @@ impl Platform {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Serve Cockpit tools over the MCP stdio transport (desktop app required)
+    Mcp,
     /// List saved account IDs, email addresses, plans and tags
     List {
         #[arg(value_enum, ignore_case = true)]
@@ -154,6 +157,7 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Some(Commands::Mcp) => mcp::run().await?,
         Some(Commands::List { platform }) => {
             let accounts = list_accounts(platform)?;
             if cli.json {
@@ -203,7 +207,9 @@ async fn main() -> anyhow::Result<()> {
             );
         }
         Some(Commands::Account { command }) => automation::run_account(command, cli.json).await?,
-        Some(Commands::ApiService { command }) => automation::run_api_service(command, cli.json).await?,
+        Some(Commands::ApiService { command }) => {
+            automation::run_api_service(command, cli.json).await?
+        }
         None if cli.json => bail!("Specify a command for JSON output."),
         None => println!("Welcome to Cockpit CLI! Use --help for commands."),
     }

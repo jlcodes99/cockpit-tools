@@ -125,16 +125,20 @@ fn print_data(data: Value, json: bool) -> anyhow::Result<()> {
 }
 
 async fn run(command: Operation, json_output: bool) -> anyhow::Result<()> {
+    match execute(command).await? {
+        Outcome::Ok { data } => print_data(data, json_output),
+        Outcome::Error { code, message } => Err(anyhow!("{code}: {message}")),
+    }
+}
+
+pub(crate) async fn execute(command: Operation) -> anyhow::Result<Outcome> {
     let status_path = config::get_server_status_path().map_err(anyhow::Error::msg)?;
     let status =
         std::fs::read(status_path).with_context(|| message("common.automation.hostUnavailable"))?;
     let server: ServerStatus = serde_json::from_slice(&status)
         .with_context(|| message("common.automation.hostUnavailable"))?;
 
-    match request(server, command).await? {
-        Outcome::Ok { data } => print_data(data, json_output),
-        Outcome::Error { code, message } => Err(anyhow!("{code}: {message}")),
-    }
+    request(server, command).await
 }
 
 async fn request(server: ServerStatus, command: Operation) -> anyhow::Result<Outcome> {

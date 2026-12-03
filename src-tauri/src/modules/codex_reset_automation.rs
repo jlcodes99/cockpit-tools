@@ -2,7 +2,7 @@
 use super::{codex_account, codex_quota, config, logger};
 #[cfg(test)]
 use crate::models::codex::CodexQuota;
-use codex_quota::{ResetCreditConsumeOutcome, ResetCreditReceipt};
+use codex_quota::{ResetCreditConsumeOutcome, ResetCreditConsumeResponse, ResetCreditReceipt};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -121,7 +121,6 @@ impl ResetObservation {
             }),
         }
     }
-
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -218,9 +217,13 @@ fn begin_redemption(d: &mut Document, id: &str, identity: &str) -> Pending {
         ));
         return pending;
     }
+    new_redemption(d, id, identity, uuid::Uuid::new_v4().to_string())
+}
+
+fn new_redemption(d: &mut Document, id: &str, identity: &str, request_id: String) -> Pending {
     let pending = Pending {
         identity: identity.into(),
-        request_id: uuid::Uuid::new_v4().to_string(),
+        request_id,
         reason: "manual".into(),
         evidence: None,
         unconfirmed_reported: false,
@@ -231,6 +234,25 @@ fn begin_redemption(d: &mut Document, id: &str, identity: &str) -> Pending {
         id, &pending, "pending", None,
     ));
     pending
+}
+
+fn begin_requested_redemption(
+    d: &mut Document,
+    id: &str,
+    identity: &str,
+    request_id: String,
+) -> Result<Pending, String> {
+    if let Some(pending) = d
+        .pending
+        .get(id)
+        .filter(|pending| pending.identity == identity)
+    {
+        if pending.request_id != request_id {
+            return Err("RESET_CARD_PENDING_REDEMPTION".into());
+        }
+        return Ok(begin_redemption(d, id, identity));
+    }
+    Ok(new_redemption(d, id, identity, request_id))
 }
 fn finish_redemption(
     d: &mut Document,
@@ -246,13 +268,9 @@ fn finish_redemption(
         .ok_or_else(|| message("conflict"))?;
     // A known no-op closes this attempt without marking the card used. An
     // ambiguous response or transport failure keeps the same idempotency key.
-    let outcome = match &result {
-        Ok(ResetCreditConsumeOutcome::Reset) => "reset",
-        Ok(ResetCreditConsumeOutcome::AlreadyRedeemed) => "already_redeemed",
-        Ok(ResetCreditConsumeOutcome::NothingToReset) => "nothing_to_reset",
-        Ok(ResetCreditConsumeOutcome::NoCredit) => "no_credit",
-        Err(_) => "unconfirmed",
-    };
+    let outcome = result
+        .as_ref()
+        .map_or("unconfirmed", |outcome| redemption_status(*outcome));
     let mut usage =
         usage_history::UsageUpdate::new(id, pending, outcome, result.as_ref().err().cloned());
     usage.receipt = receipt;
@@ -262,15 +280,16 @@ fn finish_redemption(
     }
     Ok(())
 }
-async fn redeem(id: &str) -> Result<(), String> {
-    let account_id = id.to_string();
-    let pending = blocking(move || {
-        let account =
-            codex_account::load_account(&account_id).ok_or_else(|| message("accountMissing"))?;
-        let identity = account_identity(&account);
-        update(&account_id, |d| Ok(begin_redemption(d, &account_id, &identity)))
-    })
-    .await?;
+fn redemption_status(outcome: ResetCreditConsumeOutcome) -> &'static str {
+    match outcome {
+        ResetCreditConsumeOutcome::Reset => "reset",
+        ResetCreditConsumeOutcome::AlreadyRedeemed => "already_redeemed",
+        ResetCreditConsumeOutcome::NothingToReset => "nothing_to_reset",
+        ResetCreditConsumeOutcome::NoCredit => "no_credit",
+    }
+}
+
+async fn redeem_pending(id: &str, pending: Pending) -> Result<ResetCreditConsumeResponse, String> {
     let result = tokio::time::timeout(
         Duration::from_secs(60),
         codex_quota::consume_reset_credit_with_request_id(
@@ -286,19 +305,85 @@ async fn redeem(id: &str) -> Result<(), String> {
         .as_ref()
         .ok()
         .and_then(|response| response.receipt.clone());
-    let result = result.map(|response| response.outcome);
-    let saved_result = result.clone();
+    let saved_result = result
+        .as_ref()
+        .map(|response| response.outcome)
+        .map_err(Clone::clone);
     blocking(move || {
         update(&id, |d| {
             finish_redemption(d, &id, &pending, saved_result, receipt)
         })
     })
     .await?;
-    result.and_then(ResetCreditConsumeOutcome::into_result)
+    result
 }
 pub async fn consume_manual(id: &str) -> Result<(), String> {
     let _lease = acquire(id)?.ok_or_else(|| message("busy"))?;
-    redeem(id).await
+    let account_id = id.to_string();
+    let pending = blocking(move || {
+        let account =
+            codex_account::load_account(&account_id).ok_or_else(|| message("accountMissing"))?;
+        let identity = account_identity(&account);
+        update(&account_id, |d| {
+            Ok(begin_redemption(d, &account_id, &identity))
+        })
+    })
+    .await?;
+    redeem_pending(id, pending).await?.outcome.into_result()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RedemptionReceipt {
+    pub redemption_id: String,
+    pub status: String,
+    pub receipt: Option<ResetCreditReceipt>,
+}
+
+enum RequestedRedemption {
+    Pending(Pending),
+    Completed(RedemptionReceipt),
+}
+
+pub(crate) async fn consume_requested(
+    id: &str,
+    redemption_id: uuid::Uuid,
+) -> Result<RedemptionReceipt, String> {
+    let _lease = acquire(id)?.ok_or("RESET_CARD_BUSY")?;
+    let account_id = id.to_owned();
+    let redemption_id = redemption_id.to_string();
+    let request_id = redemption_id.clone();
+    let prepared = blocking(move || {
+        let account =
+            codex_account::load_account_checked(&account_id)?.ok_or("account_not_found")?;
+        if account.is_api_key_auth() {
+            return Err("RESET_CARD_UNSUPPORTED_ACCOUNT".into());
+        }
+        let identity = account_identity(&account);
+        if let Some(completed) =
+            journal::completed_redemption(&path()?, &account_id, &identity, &request_id)?
+        {
+            return Ok(RequestedRedemption::Completed(completed));
+        }
+        update(&account_id, |d| {
+            begin_requested_redemption(d, &account_id, &identity, request_id)
+        })
+        .map(RequestedRedemption::Pending)
+    })
+    .await?;
+    match prepared {
+        RequestedRedemption::Completed(completed) => Ok(completed),
+        RequestedRedemption::Pending(pending) => {
+            let result = redeem_pending(id, pending)
+                .await
+                .map_err(|_| "RESET_CARD_UNCONFIRMED")?;
+            Ok(RedemptionReceipt {
+                redemption_id,
+                status: redemption_status(result.outcome).into(),
+                receipt: result.receipt,
+            })
+        }
+    }
 }
 pub fn usage_history(id: &str, cursor: Option<i64>) -> Result<UsagePage, String> {
     let account = codex_account::load_account(id).ok_or_else(|| message("accountMissing"))?;

@@ -351,6 +351,7 @@ include!("codex_session_usage_parent.rs");
 include!("codex_session_usage_rewrite.rs");
 include!("codex_session_usage_projects.rs");
 include!("codex_session_usage_details.rs");
+include!("codex_session_usage_account_cost.rs");
 
 pub fn query_session_usage(
     query: CodexSessionUsageQuery,

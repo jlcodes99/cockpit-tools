@@ -259,7 +259,9 @@ fn locate_rollout(
         ) else {
             continue;
         };
-        if db.busy_timeout(Duration::from_millis(50)).is_err() {
+        // The index is optional. Save the read budget for the cached path or
+        // directory scan when SQLite cannot acquire a read lock immediately.
+        if db.busy_timeout(Duration::ZERO).is_err() {
             continue;
         }
         // A malformed/foreign schema must not turn this into a table scan.

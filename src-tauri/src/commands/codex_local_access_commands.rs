@@ -254,6 +254,13 @@ pub async fn codex_local_access_query_account_window_stats(
 }
 
 #[tauri::command]
+pub async fn codex_query_account_window_usage(
+    queries: Vec<CodexLocalAccessAccountWindowQuery>,
+) -> Result<Vec<CodexLocalAccessAccountWindowStats>, String> {
+    codex_local_access::query_account_window_usage(queries).await
+}
+
+#[tauri::command]
 pub async fn codex_local_access_prepare_restart() -> Result<CodexLocalAccessState, String> {
     Box::pin(codex_local_access::prepare_local_access_gateway_for_restart()).await
 }

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { deferred, settlePromises } from '../../tests/helpers/reactHookHarness';
+import { CodexQuotaMiniRows } from '../components/codex/CodexQuotaMiniRows';
 import type { CodexAccount } from '../types/codex';
 import type { CodexLocalAccessAccountWindowQuery, CodexLocalAccessAccountWindowStats } from '../types/codexLocalAccess';
 import { buildCodexAccountWindowStatsScope, createCodexAccountWindowStatsReader, retainCodexAccountWindowStats, type CodexAccountWindowStatsSnapshot } from './codexAccountWindowStats';
@@ -50,6 +53,30 @@ test('Team accounts sharing a user receive only their own quota-window usage', a
   assert.equal(last(snapshots)?.byAccountId['team-a'].primary?.requestCount, 1);
   assert.equal(last(snapshots)?.byAccountId['team-b'], undefined);
   reader.dispose();
+});
+
+test('a reset timestamp is required to report current window usage', () => {
+  const short = account('a', clock - 5 * 60 * 60);
+  const scope = buildCodexAccountWindowStatsScope([short], ['a'], clock);
+  assert.deepEqual(scope?.accounts[0].windows.map((window) => window.id), ['secondary']);
+  short.quota!.weekly_reset_time = undefined;
+  assert.equal(buildCodexAccountWindowStatsScope([short], ['a'], clock), null);
+});
+
+test('quota rows show consumed USD with the existing Codex pool chips', () => {
+  const windowStats = { requestCount: 5, inputTokens: 100, cachedInputTokens: 50, outputTokens: 25, totalTokens: 125 };
+  const metric = { quotaClass: 'high', valueText: '80%', percentage: 80 };
+  const markup = renderToStaticMarkup(createElement(CodexQuotaMiniRows, {
+    t: (key, fallback) => typeof fallback === 'string' ? fallback : key,
+    items: [
+      { ...metric, key: 'primary', label: '5h', resetText: '3h', windowStats: { ...windowStats, estimatedCostUsd: 2.25 } },
+      { ...metric, key: 'secondary', label: 'Weekly', resetText: '4d', windowStats: { ...windowStats, estimatedCostUsd: 18.5 } },
+      { ...metric, key: 'no-usage', label: 'No usage', resetText: '6d' },
+    ],
+  }));
+  assert.match(markup, /5h<\/span>.*?quota-window-chip[^>]*>A ≈\$2\.25<\/span>.*?codex-quota-mini-reset">3h<\/div>/);
+  assert.match(markup, /Weekly<\/span>.*?quota-window-chip[^>]*>A ≈\$18\.50<\/span>.*?codex-quota-mini-reset">4d<\/div>/);
+  assert.equal([...markup.matchAll(/>A ≈\$/g)].length, 2);
 });
 
 test('bursts coalesce into the latest scope, and metadata-only snapshots never restart the query', async (context) => {

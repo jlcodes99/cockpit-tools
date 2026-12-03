@@ -19,6 +19,8 @@ pub mod protobuf;
 pub mod rehydrate;
 pub mod scanner;
 pub mod types;
+mod account_cost;
+pub(crate) use account_cost::{observe_desktop_usage, query_account_window_costs, AccountWindowCost, AccountWindow};
 
 use std::fs::{self, File};
 #[cfg(target_os = "windows")]

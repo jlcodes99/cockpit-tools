@@ -33,6 +33,7 @@ import {
   type SingleSelectOption,
 } from '../components/SingleSelectDropdown';
 import { AntigravityUsageTrend } from '../components/antigravity/AntigravityUsageTrend';
+import { AntigravityUsageActivity } from '../components/antigravity/AntigravityUsageActivity';
 import {
   AntigravityActivityHeatmap,
   formatUsdShort,
@@ -59,6 +60,7 @@ import type {
 } from '../types/antigravityTokenUsage';
 import type { Page } from '../types/navigation';
 import { buildAntigravityConversationContext } from '../utils/antigravityConversationContext';
+import { formatAntigravityCacheHitRate } from '../utils/antigravityUsageMetrics';
 import {
   formatSessionUsageCount,
   formatSessionUsageTokensShort,
@@ -125,6 +127,8 @@ export function AntigravityTokenUsagePage({
   const [kindFilter, setKindFilter] = useState<string>('');
   const [modelFilter, setModelFilter] = useState<string>('');
   const [workspaceFilter, setWorkspaceFilter] = useState<string>('');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const [usagePage, setUsagePage] = useState(1);
   const [searchInput, setSearchInput] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [sortField, setSortField] =
@@ -137,7 +141,7 @@ export function AntigravityTokenUsagePage({
     () =>
       peekCachedAntigravityTokenUsage({
         preset: range,
-        granularity: 'day',
+        granularity: range === 'today' ? 'hour' : 'day',
         kind: '',
         model: '',
         workspace: '',
@@ -146,6 +150,7 @@ export function AntigravityTokenUsagePage({
         order: 'desc',
         page: 1,
         pageSize,
+        usagePage: 1,
       }),
     // Only evaluate once for initial state hydration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -189,33 +194,42 @@ export function AntigravityTokenUsagePage({
   const latestQueryRef = useRef<DashboardQueryRequest | null>(null);
   const detailReqRef = useRef(0);
   const detailDialogRef = useRef<HTMLDivElement>(null);
+  const hourly = selectedHeatmapDate !== null || range === 'today';
+
+  const resetUsagePages = useCallback(() => {
+    setPage(1);
+    setUsagePage(1);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
-      setPage(1);
+      resetUsagePages();
     }, 240);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [resetUsagePages, searchInput]);
 
   const queryPayload = useMemo<DashboardQueryRequest>(
     () => ({
       preset: selectedHeatmapDate ? 'custom' : range,
       from: selectedHeatmapDate ?? undefined,
       to: selectedHeatmapDate ?? undefined,
-      granularity,
+      granularity: hourly ? 'hour' : granularity,
       kind: kindFilter,
       model: modelFilter,
       workspace: workspaceFilter,
+      source: sourceFilter,
       search: debouncedSearch,
       sort: sortField,
       order: sortOrder,
       page,
       pageSize,
+      usagePage,
     }),
     [
       debouncedSearch,
       granularity,
+      hourly,
       kindFilter,
       modelFilter,
       page,
@@ -223,6 +237,8 @@ export function AntigravityTokenUsagePage({
       selectedHeatmapDate,
       sortField,
       sortOrder,
+      sourceFilter,
+      usagePage,
       workspaceFilter,
     ],
   );
@@ -345,9 +361,10 @@ export function AntigravityTokenUsagePage({
       const res = await setAntigravityTokenUsageDataDir(picked, {
         ...queryPayload,
         page: 1,
+        usagePage: 1,
       });
       if (qVer === queryVersionRef.current && sVer === syncVersionRef.current) {
-        setPage(1);
+        resetUsagePages();
         setBundle(res);
         setLoading(false);
       }
@@ -360,7 +377,7 @@ export function AntigravityTokenUsagePage({
         setSyncing(false);
       }
     }
-  }, [bundle?.settings.effectiveDataDir, queryPayload]);
+  }, [bundle?.settings.effectiveDataDir, queryPayload, resetUsagePages]);
 
   const handleResetDataDir = useCallback(async () => {
     const qVer = ++queryVersionRef.current;
@@ -371,9 +388,10 @@ export function AntigravityTokenUsagePage({
       const res = await setAntigravityTokenUsageDataDir(null, {
         ...queryPayload,
         page: 1,
+        usagePage: 1,
       });
       if (qVer === queryVersionRef.current && sVer === syncVersionRef.current) {
-        setPage(1);
+        resetUsagePages();
         setBundle(res);
         setLoading(false);
       }
@@ -386,7 +404,7 @@ export function AntigravityTokenUsagePage({
         setSyncing(false);
       }
     }
-  }, [queryPayload]);
+  }, [queryPayload, resetUsagePages]);
 
   const handleToggleRehydrate = useCallback(async () => {
     if (!bundle?.settings) return;
@@ -514,6 +532,22 @@ export function AntigravityTokenUsagePage({
   );
 
   const summary = bundle?.summary;
+  const instanceDataDirs = summary?.scan.instanceDataDirs;
+  const sourceLabels = useMemo(() => new Map([
+    ['main', t('antigravityTokenUsage.activity.main', 'Primary desktop')],
+    ...(instanceDataDirs ?? []).map((path, index): [string, string] => [
+      path,
+      t('antigravityTokenUsage.activity.secondary', {
+        number: index + 1,
+        defaultValue: 'Secondary desktop {{number}}',
+      }),
+    ]),
+    ['cli', 'Antigravity CLI'],
+  ]), [instanceDataDirs, t]);
+  const sourceOptions: SingleSelectOption[] = [
+    { value: '', label: t('antigravityTokenUsage.activity.allSources', 'All sources') },
+    ...Array.from(sourceLabels, ([value, label]) => ({ value, label })),
+  ];
   const kpi = summary?.kpi;
   const exact = kpi?.exact;
   const estimated = kpi?.estimated;
@@ -687,7 +721,7 @@ export function AntigravityTokenUsagePage({
               value={range}
               options={rangeOptions}
               onChange={(val) => {
-                setPage(1);
+                resetUsagePages();
                 setRange(normalizeAntigravityUsageRange(val));
               }}
               ariaLabel={t(
@@ -699,7 +733,7 @@ export function AntigravityTokenUsagePage({
             />
           </label>
 
-          <label className="ag-token-usage__field">
+          {!hourly && <label className="ag-token-usage__field">
             <span>
               {t('antigravityTokenUsage.granularity.label', 'Granularity')}
             </span>
@@ -718,7 +752,7 @@ export function AntigravityTokenUsagePage({
               menuWidth={150}
               menuMaxHeight={220}
             />
-          </label>
+          </label>}
 
           <label className="ag-token-usage__field">
             <span>
@@ -728,7 +762,7 @@ export function AntigravityTokenUsagePage({
               value={kindFilter}
               options={kindOptions}
               onChange={(val) => {
-                setPage(1);
+                resetUsagePages();
                 setKindFilter(val);
               }}
               ariaLabel={t(
@@ -748,7 +782,7 @@ export function AntigravityTokenUsagePage({
               value={modelFilter}
               options={modelOptions}
               onChange={(val) => {
-                setPage(1);
+                resetUsagePages();
                 setModelFilter(val);
               }}
               ariaLabel={t(
@@ -771,7 +805,7 @@ export function AntigravityTokenUsagePage({
               value={workspaceFilter}
               options={workspaceOptions}
               onChange={(val) => {
-                setPage(1);
+                resetUsagePages();
                 setWorkspaceFilter(val);
               }}
               ariaLabel={t(
@@ -782,6 +816,31 @@ export function AntigravityTokenUsagePage({
               menuMaxHeight={280}
             />
           </label>
+
+          <label className="ag-token-usage__field">
+            <span>{t('antigravityTokenUsage.activity.source', 'Instance / source')}</span>
+            <SingleSelectDropdown
+              value={sourceFilter}
+              options={sourceOptions}
+              onChange={(value) => {
+                resetUsagePages();
+                setSourceFilter(value);
+              }}
+              ariaLabel={t('antigravityTokenUsage.activity.source', 'Instance / source')}
+              menuWidth={220}
+            />
+          </label>
+
+          <div className="ag-conv-search ag-usage-filter-search">
+            <Search size={14} aria-hidden="true" />
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder={t('antigravityTokenUsage.filters.searchPlaceholder', 'Search title, session ID, workspace, model…')}
+              aria-label={t('antigravityTokenUsage.filters.searchPlaceholder', 'Search title, session ID, workspace, model…')}
+            />
+          </div>
 
           <div className="ag-token-usage__actions">
             <button
@@ -932,6 +991,12 @@ export function AntigravityTokenUsagePage({
                   </span>
                   <strong>{`${(kpi?.exactCoveragePercent ?? 0).toFixed(1)}%`}</strong>
 
+                  <span title={t('antigravityTokenUsage.activity.cacheFormula', 'Cache read ÷ (uncached input + cache write + cache read), using reported tokens.')}>
+                    <Database size={13} />
+                    {t('antigravityTokenUsage.activity.cacheHit', 'Cache hit rate')}
+                  </span>
+                  <strong>{formatAntigravityCacheHitRate(exact, lang)}</strong>
+
                   <span>
                     <Calendar size={13} />
                     {t('antigravityTokenUsage.cards.avgPerDay', 'Avg / Active Day')}
@@ -1057,13 +1122,24 @@ export function AntigravityTokenUsagePage({
               ) : null}
             </section>
 
-            <AntigravityUsageTrend series={summary?.timeSeries ?? []} />
+            <AntigravityUsageTrend
+              series={summary?.timeSeries ?? []}
+              title={hourly ? t('antigravityTokenUsage.activity.hourly', 'Hourly usage') : undefined}
+            />
+
+            <AntigravityUsageActivity
+              activity={summary?.usageActivity}
+              sourceLabels={sourceLabels}
+              busy={loading || syncing}
+              onPage={setUsagePage}
+              onOpen={openConversationDetail}
+            />
 
             <AntigravityActivityHeatmap
               points={summary?.heatmap ?? []}
               selectedDate={selectedHeatmapDate}
               onSelectDate={(nextDate) => {
-                setPage(1);
+                resetUsagePages();
                 setSelectedHeatmapDate(nextDate);
               }}
               lang={lang}
@@ -1096,6 +1172,7 @@ export function AntigravityTokenUsagePage({
                         <th className="is-num">Thinking</th>
                         <th className="is-num">Output</th>
                         <th className="is-num">Cache</th>
+                        <th className="is-num">{t('antigravityTokenUsage.activity.cacheHit', 'Cache hit rate')}</th>
                         <th className="is-num">
                           {t('antigravityTokenUsage.tables.total', 'Total')}
                         </th>
@@ -1108,7 +1185,7 @@ export function AntigravityTokenUsagePage({
                     <tbody>
                       {(summary?.byModel ?? []).length === 0 ? (
                         <tr>
-                          <td colSpan={9}>
+                          <td colSpan={10}>
                             {t(
                               'antigravityTokenUsage.empty.noRows',
                               'No matching data',
@@ -1121,7 +1198,7 @@ export function AntigravityTokenUsagePage({
                             key={row.modelId}
                             className="is-clickable"
                             onClick={() => {
-                              setPage(1);
+                              resetUsagePages();
                               setModelFilter(
                                 modelFilter === row.modelId ? '' : row.modelId,
                               );
@@ -1173,6 +1250,9 @@ export function AntigravityTokenUsagePage({
                                 }
                                 lang={lang}
                               />
+                            </td>
+                            <td className="is-num">
+                              {formatAntigravityCacheHitRate(row.exact, lang)}
                             </td>
                             <td className="is-num">
                               <TokenAmount
@@ -1260,7 +1340,7 @@ export function AntigravityTokenUsagePage({
                             key={row.workspaceKey}
                             className="is-clickable"
                             onClick={() => {
-                              setPage(1);
+                              resetUsagePages();
                               setWorkspaceFilter(
                                 workspaceFilter === row.workspaceKey
                                   ? ''
@@ -1383,7 +1463,7 @@ export function AntigravityTokenUsagePage({
                           key={row.kind}
                           className="is-clickable"
                           onClick={() => {
-                            setPage(1);
+                            resetUsagePages();
                             setKindFilter(
                               kindFilter === row.kind ? '' : row.kind,
                             );
@@ -1449,30 +1529,6 @@ export function AntigravityTokenUsagePage({
                   )}{' '}
                   ({formatSessionUsageCount(conversations?.totalItems ?? 0)})
                 </h4>
-                <div className="ag-conv-controls">
-                  <div className="ag-conv-search">
-                    <Search size={14} />
-                    <input
-                      type="text"
-                      value={searchInput}
-                      onChange={(e) => setSearchInput(e.target.value)}
-                      placeholder={t(
-                        'antigravityTokenUsage.filters.searchPlaceholder',
-                        'Search title, session ID, workspace, model…',
-                      )}
-                    />
-                    {searchInput ? (
-                      <button
-                        type="button"
-                        className="ag-sort-th-btn"
-                        onClick={() => setSearchInput('')}
-                        aria-label="Clear"
-                      >
-                        <X size={13} />
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
               </div>
 
               <div className="ag-token-table-wrap">

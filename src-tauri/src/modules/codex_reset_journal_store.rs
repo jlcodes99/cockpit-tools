@@ -356,6 +356,16 @@ pub(super) fn usage_history(
     Ok(page)
 }
 
+pub(super) fn completed_redemption(
+    path: &Path,
+    account: &str,
+    identity: &str,
+    request_id: &str,
+) -> Result<Option<super::RedemptionReceipt>, String> {
+    let connection = open(path)?;
+    super::usage_history::completed_redemption(&connection, account, identity, request_id)
+}
+
 fn store_imported(tx: &Transaction<'_>, item: legacy::Item) -> Result<(), String> {
     match item {
         legacy::Item::Revision(revision) => {

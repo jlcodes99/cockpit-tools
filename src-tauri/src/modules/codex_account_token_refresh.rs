@@ -533,7 +533,7 @@ pub(crate) fn oauth_account_id_for_runtime_binding(binding_id: Option<&str>) -> 
     Some(account.id)
 }
 
-fn oauth_account_id_for_runtime_snapshot(
+pub(super) fn oauth_account_id_for_runtime_snapshot(
     base_dir: &Path,
     accounts: &[CodexAccount],
 ) -> Option<String> {

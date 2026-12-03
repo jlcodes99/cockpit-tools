@@ -11,7 +11,7 @@ use crate::modules;
 mod instance_accounts;
 #[cfg(target_os = "windows")]
 pub(crate) use instance_accounts::{
-    check_main_account_available, emit_usage_changed, run_named_auto_switches,
+    active_accounts, check_main_account_available, emit_usage_changed, run_named_auto_switches,
     run_named_quota_refresh, running_named_account_ids,
 };
 
@@ -107,10 +107,13 @@ pub async fn antigravity_legacy_active_accounts() -> Result<Vec<DesktopAccountUs
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopAccountUsage {
-    instance_id: String,
+    pub(crate) instance_id: String,
     instance_name: String,
-    account_id: String,
-    is_default: bool,
+    pub(crate) account_id: String,
+    pub(crate) is_default: bool,
+    #[cfg(target_os = "windows")]
+    #[serde(skip)]
+    pub(crate) pid: u32,
 }
 
 #[tauri::command]

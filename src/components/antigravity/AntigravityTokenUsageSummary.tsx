@@ -13,6 +13,7 @@ import type {
   AntigravityUsageRangePreset,
   DashboardBundleResponse,
 } from '../../types/antigravityTokenUsage';
+import { formatAntigravityCacheHitRate } from '../../utils/antigravityUsageMetrics';
 import {
   SESSION_USAGE_SUMMARY_PENDING,
   formatSessionUsageCount,
@@ -112,11 +113,12 @@ export function AntigravityTokenUsageSummary({
     }
   }, [loadForRange, range]);
 
-  const kpi = bundle?.summary.kpi;
+  const activeSummary = bundle?.summary.filters.preset === range ? bundle.summary : undefined;
+  const kpi = activeSummary?.kpi;
   const exact = kpi?.exact;
   const cacheTotal =
     (exact?.cacheReadTokens ?? 0) + (exact?.cacheWriteTokens ?? 0);
-  const ready = bundle !== null;
+  const ready = activeSummary !== undefined;
 
   const metrics = useMemo(
     () => [
@@ -160,6 +162,16 @@ export function AntigravityTokenUsageSummary({
           ? formatSessionUsageTokensShort(cacheTotal, lang)
           : SESSION_USAGE_SUMMARY_PENDING,
         exactTitle: ready ? formatSessionUsageCount(cacheTotal) : undefined,
+        className: '',
+      },
+      {
+        key: 'cache-hit-rate',
+        label: t('antigravityTokenUsage.activity.cacheHit', 'Cache hit rate'),
+        value: formatAntigravityCacheHitRate(exact, lang),
+        exactTitle: t(
+          'antigravityTokenUsage.activity.cacheFormula',
+          'Cache read ÷ (uncached input + cache write + cache read), using reported tokens.',
+        ),
         className: '',
       },
       {

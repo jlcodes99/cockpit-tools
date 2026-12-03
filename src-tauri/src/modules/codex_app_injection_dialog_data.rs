@@ -722,14 +722,10 @@ fn cache_identity(
     bearer.hash(&mut hash);
     let path = conn.path().ok_or("dialog database path unavailable")?;
     path.hash(&mut hash);
-    let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        metadata.dev().hash(&mut hash);
-        metadata.ino().hash(&mut hash);
-    }
-    metadata.created().ok().hash(&mut hash);
+    super::recent_account::gateway_log_identity(Path::new(path))
+        .map_err(|error| error.to_string())?
+        .ok_or("dialog database identity unavailable")?
+        .hash(&mut hash);
     if let Some(parent) = Path::new(path).parent() {
         let raw = read_small_file(&parent.join("codex_local_access.json"))?
             .ok_or("dialog service binding unavailable")?;

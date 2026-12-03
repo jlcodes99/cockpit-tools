@@ -29,7 +29,13 @@ export function buildCodexAccountWindowStatsScope(
     if (!account) return [];
     const windows = getCodexQuotaWindows(account.quota)
       .filter((window) => window.id === 'primary' || window.id === 'secondary')
-      .map((window) => ({ id: window.id, resetTime: finiteOrNull(window.resetTime), windowMinutes: finiteOrNull(window.windowMinutes) }));
+      .flatMap((window) => {
+        const resetTime = finiteOrNull(window.resetTime);
+        const windowMinutes = finiteOrNull(window.windowMinutes);
+        const duration = windowDurationSeconds({ id: window.id, resetTime, windowMinutes });
+        if (resetTime === null || resetTime <= nowSeconds - duration || resetTime > nowSeconds + duration) return [];
+        return [{ id: window.id, resetTime, windowMinutes }];
+      });
     return windows.length ? [{ id, windows }] : [];
   });
   if (!members.length) return null;
@@ -41,6 +47,11 @@ export function buildCodexAccountWindowStatsScope(
   return { key, nowSeconds, accounts: members };
 }
 
+function windowDurationSeconds(window: Window): number {
+  return Math.max(1, Math.round((window.windowMinutes !== null && window.windowMinutes > 0
+    ? window.windowMinutes : CODEX_WINDOW_FALLBACK_MINUTES[window.id as 'primary' | 'secondary']) * 60));
+}
+
 /** Keep confirmed counters during reset-time corrections, but never across a quota reset. */
 export function retainCodexAccountWindowStats(
   snapshot: CodexAccountWindowStatsSnapshot, next: CodexAccountWindowStatsScope | null,
@@ -49,8 +60,7 @@ export function retainCodexAccountWindowStats(
   if (snapshot.scope === next.key && snapshot.sourceScope.key === next.key) return snapshot;
   const previous = new Map(snapshot.sourceScope.accounts.map((account) => [account.id, account.windows]));
   const byAccountId: CodexAccountWindowStatsSnapshot['byAccountId'] = {};
-  const duration = (window: Window) => Math.max(1, Math.round((window.windowMinutes !== null && window.windowMinutes > 0
-    ? window.windowMinutes : CODEX_WINDOW_FALLBACK_MINUTES[window.id as 'primary' | 'secondary']) * 60));
+  const duration = windowDurationSeconds;
   for (const account of next.accounts) {
     for (const window of account.windows) {
       const id = window.id as 'primary' | 'secondary';

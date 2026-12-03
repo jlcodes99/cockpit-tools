@@ -9,7 +9,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::recent_account::{
-    open_gateway_logs, profile_gateway, read_only_data_dir, read_small_file, RequestScope,
+    gateway_log_identity, open_gateway_logs, profile_gateway, read_only_data_dir, read_small_file,
+    RequestScope,
 };
 
 const RECENT_LOG_LIMIT: i64 = 256;
@@ -139,15 +140,10 @@ pub(super) fn binding_snapshot(profile: &Path) -> Result<Option<String>, String>
         return Ok(None);
     };
     let path = data_dir.join("codex_local_access_logs.sqlite");
-    let metadata = match std::fs::metadata(&path) {
-        Ok(metadata) if metadata.is_file() => metadata,
-        Ok(_) => return Ok(None),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(format!(
-                "output-speed database identity unavailable: {error}"
-            ))
-        }
+    let Some(identity) = gateway_log_identity(&path)
+        .map_err(|error| format!("output-speed database identity unavailable: {error}"))?
+    else {
+        return Ok(None);
     };
     let mut hash = Sha256::new();
     let mut field = |value: &[u8]| {
@@ -161,13 +157,9 @@ pub(super) fn binding_snapshot(profile: &Path) -> Result<Option<String>, String>
     field(scope.installation_id.as_deref().unwrap_or("").as_bytes());
     field(service_binding.to_string().as_bytes());
     field(path.to_string_lossy().as_bytes());
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        field(&metadata.dev().to_le_bytes());
-        field(&metadata.ino().to_le_bytes());
-    }
-    field(format!("{:?}", metadata.created().ok()).as_bytes());
+    field(&identity.volume.to_le_bytes());
+    field(&identity.file_id.to_le_bytes());
+    field(format!("{:?}", identity.created).as_bytes());
     Ok(Some(format!("{:x}", hash.finalize())))
 }
 

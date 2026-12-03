@@ -22,7 +22,8 @@ test('overview stats refresh on committed usage and ignore hidden windows and di
     '../utils/accountSyncEvents': { CURRENT_ACCOUNT_CHANGED_EVENT: 'current' },
     '../utils/tauriEventListener': { subscribeTauriEvent(name: string, handler: (event: any) => void) { listeners.set(name, handler); return () => listeners.delete(name); } },
   }, { window, document });
-  const first = { id: 'a', quota: { hourly_percentage: 80, weekly_percentage: 90, hourly_reset_time: 2_000_000_000 } } as CodexAccount;
+  const resetAt = Math.floor(Date.now() / 1000) + 3600;
+  const first = { id: 'a', quota: { hourly_percentage: 80, weekly_percentage: 90, hourly_reset_time: resetAt } } as CodexAccount;
   let accounts = [first]; let active = true;
   const render = () => hook.exports.useCodexAccountWindowStats(active, accounts, ['a']);
   assert.equal(hook.render(render).ready, false);
@@ -40,7 +41,7 @@ test('overview stats refresh on committed usage and ignore hidden windows and di
   document.visibilityState = 'hidden'; [...intervals.values()][0](); context.mock.timers.tick(250); assert.equal(reads.length, 2);
   document.visibilityState = 'visible'; document.dispatchEvent(new Event('visibilitychange')); context.mock.timers.tick(250);
   reads[2].resolve([row(3)]); await settlePromises(); assert.equal(hook.flush().byAccountId.a.primary.requestCount, 3);
-  accounts = [{ ...first, quota: { ...first.quota!, hourly_reset_time: 2_000_000_100 } }];
+  accounts = [{ ...first, quota: { ...first.quota!, hourly_reset_time: resetAt + 100 } }];
   assert.equal(hook.flush().byAccountId.a.primary.requestCount, 3, 'reset-time corrections retain visible counters before effects and while querying');
   context.mock.timers.tick(250);
   reads[3].resolve([row(4)]); await settlePromises(); assert.equal(hook.flush().byAccountId.a.primary.requestCount, 4);

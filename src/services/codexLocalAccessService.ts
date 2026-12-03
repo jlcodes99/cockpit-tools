@@ -231,7 +231,7 @@ export async function clearCodexLocalAccessRequestPayloads(): Promise<number> {
 export async function queryCodexLocalAccessAccountWindowStats(
   queries: CodexLocalAccessAccountWindowQuery[],
 ): Promise<CodexLocalAccessAccountWindowStats[]> {
-  return await invoke("codex_local_access_query_account_window_stats", {
+  return await invoke("codex_query_account_window_usage", {
     queries,
   });
 }

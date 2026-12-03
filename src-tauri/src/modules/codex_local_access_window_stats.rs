@@ -34,6 +34,88 @@ pub async fn query_local_access_account_window_stats(
     .await
 }
 
+pub async fn query_account_window_usage(
+    mut queries: Vec<CodexLocalAccessAccountWindowQuery>,
+) -> Result<Vec<CodexLocalAccessAccountWindowStats>, String> {
+    validate_account_window_queries(&queries)?;
+    if queries.is_empty() {
+        return Ok(Vec::new());
+    }
+    for query in &mut queries {
+        query.account_id = query.account_id.trim().into();
+        query.window_key = query.window_key.trim().into();
+        query.start_at = normalize_request_log_time_bound(query.start_at);
+        query.end_at = normalize_request_log_time_bound(query.end_at);
+    }
+    run_bounded_account_window_query(move || {
+        let direct =
+            crate::modules::codex_session_usage::query_direct_account_window_stats(&queries);
+        let gateway = query_local_access_account_window_stats_blocking(queries);
+        match (gateway, direct) {
+            (Err(error), Err(_)) => Err(error),
+            (Ok(rows), Err(_)) | (Err(_), Ok(rows)) => Ok(rows),
+            (Ok(rows), Ok(direct)) => Ok(merge_account_window_usage(rows, direct)),
+        }
+    })
+    .await
+}
+
+fn merge_account_window_usage(
+    gateway: Vec<CodexLocalAccessAccountWindowStats>,
+    direct: Vec<CodexLocalAccessAccountWindowStats>,
+) -> Vec<CodexLocalAccessAccountWindowStats> {
+    let mut rows: HashMap<_, _> = gateway
+        .into_iter()
+        .map(|row| ((row.account_id.clone(), row.window_key.clone()), row))
+        .collect();
+    for row in direct {
+        let key = (row.account_id.clone(), row.window_key.clone());
+        match rows.entry(key) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(row);
+            }
+            std::collections::hash_map::Entry::Occupied(mut slot) => {
+                let combined = slot.get_mut();
+                combined.request_count = combined.request_count.saturating_add(row.request_count);
+                combined.input_tokens = combined.input_tokens.saturating_add(row.input_tokens);
+                combined.cached_tokens = combined.cached_tokens.saturating_add(row.cached_tokens);
+                combined.output_tokens = combined.output_tokens.saturating_add(row.output_tokens);
+                combined.total_tokens = combined.total_tokens.saturating_add(row.total_tokens);
+                combined.estimated_cost_usd += row.estimated_cost_usd;
+            }
+        }
+    }
+    rows.into_values().collect()
+}
+
+#[cfg(test)]
+#[test]
+fn account_window_merge_keeps_accounts_and_reset_windows_separate() {
+    let row = |account_id: &str, window_key: &str, estimated_cost_usd| {
+        CodexLocalAccessAccountWindowStats {
+            account_id: account_id.into(),
+            window_key: window_key.into(),
+            request_count: 1,
+            estimated_cost_usd,
+            ..Default::default()
+        }
+    };
+    let combined = merge_account_window_usage(
+        vec![row("a", "primary", 1.0), row("b", "primary", 7.0)],
+        vec![row("a", "primary", 2.0), row("a", "secondary", 11.0)],
+    );
+    let find = |account: &str, window: &str| {
+        combined
+            .iter()
+            .find(|row| row.account_id == account && row.window_key == window)
+            .unwrap()
+    };
+    assert_eq!(find("a", "primary").estimated_cost_usd, 3.0);
+    assert_eq!(find("a", "primary").request_count, 2);
+    assert_eq!(find("a", "secondary").estimated_cost_usd, 11.0);
+    assert_eq!(find("b", "primary").estimated_cost_usd, 7.0);
+}
+
 async fn run_bounded_account_window_query(
     query: impl FnOnce() -> Result<Vec<CodexLocalAccessAccountWindowStats>, String> + Send + 'static,
 ) -> Result<Vec<CodexLocalAccessAccountWindowStats>, String> {

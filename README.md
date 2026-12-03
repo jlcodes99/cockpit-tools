@@ -499,6 +499,30 @@ cockpit-cli api-service remove "服务成员账号ID" --json
 - `api-service members` 列出全局 API 服务成员，包含成员账号 ID、来源账号 ID、接入方式和暂停状态。`add` 通过现有本地接入规则加入已保存的 Codex 账号，返回新增 ID 和跳过原因。`remove` 使用成员列表中的 `accountId`，返回实际移出的成员 ID，保留原账号。
 - 新命令在标准输出返回 JSON，`--json` 时使用单行格式。失败通过非零退出码和标准错误返回。旧的顶层 `list` 和 `switch` 仍可用于其原有平台的无桌面操作。
 
+#### MCP 客户端
+
+运行支持 MCP 操作的 Cockpit Tools 桌面端，再将同一构建的 `cockpit-cli` 注册到 MCP 客户端。服务使用标准输入输出，桌面端与 CLI 应在同一台机器上以同一用户和数据目录运行。客户端配置示例：
+
+```json
+{
+  "mcpServers": {
+    "cockpit": {
+      "command": "C:/path/to/cockpit-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+在其他系统上使用对应 `cockpit-cli` 的绝对路径。可用工具和参数通过 `tools/list` 获取。
+
+- `cockpit_accounts_list` 返回各平台的账号 ID，`cockpit_account_quota` 和 `cockpit_account_switch` 使用精确 ID。针对单个实例切号时，用 `cockpit_antigravity_instances_list` 或 `cockpit_codex_instances_list` 查找实例 ID。Antigravity 的实例切换会尝试启动该实例。Codex 的 `cockpit_codex_instances_switch_account` 可传入 `launch: true` 追加启动。
+- `cockpit_codex_reset_cards` 查询重置卡，`cockpit_codex_reset_official_history` 和 `cockpit_codex_reset_usage_history` 分别读取官方记录和本机记录。
+- `cockpit_codex_reset_redeem` 接受 `accountId`、`redemptionId` 和 `confirm: true`。用户授权每次兑换时生成一个 UUID v4。连接中断或结果未确认时，使用同一编号重试或查看本机记录。由 Codex 选择使用的卡和可重置的额度窗口。返回的状态包含 `reset`、`already_redeemed`、`nothing_to_reset` 或 `no_credit`。
+- `cockpit_antigravity_auto_switch_*` 和 `cockpit_codex_auto_switch_*` 读取和修改自动切号策略。Antigravity 的 Gemini 和 Claude 额度可独立启用检测和设置阈值。
+- `cockpit_codex_gateway_*` 管理 API 网关并查看用量及请求摘要。`cockpit_wakeup_*` 查看、管理和执行唤醒任务。执行唤醒任务可能消耗服务额度。
+- `cockpit_accounts_manage_*` 管理标签和备注，以及 Codex、Antigravity 的账号回收站。`cockpit_antigravity_usage_*` 和 `cockpit_codex_sessions_*` 查询本机会话用量。
+
 ---
 
 ## Star History

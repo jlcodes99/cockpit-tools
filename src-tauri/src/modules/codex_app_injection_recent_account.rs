@@ -2,9 +2,9 @@
 //! loading request bodies. All I/O must run on the caller's blocking worker.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,77 @@ pub(super) struct RequestScope {
     pub key_id: String,
     pub instance_id: Option<String>,
     pub installation_id: Option<String>,
+}
+
+#[derive(Hash)]
+pub(super) struct GatewayLogIdentity {
+    pub volume: u64,
+    pub file_id: u128,
+    pub created: Option<SystemTime>,
+}
+
+/// Track replacement of the log database independently of writes to its contents.
+pub(super) fn gateway_log_identity(path: &Path) -> io::Result<Option<GatewayLogIdentity>> {
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+
+        match std::fs::OpenOptions::new()
+            .access_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+            .open(path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        }
+    };
+    #[cfg(windows)]
+    let metadata = file.metadata()?;
+    #[cfg(not(windows))]
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if !metadata.is_file() {
+        return Ok(None);
+    }
+
+    #[cfg(windows)]
+    let (volume, file_id) = {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::{
+            Foundation::HANDLE,
+            Storage::FileSystem::{FileIdInfo, GetFileInformationByHandleEx, FILE_ID_INFO},
+        };
+
+        let mut info = FILE_ID_INFO::default();
+        unsafe {
+            GetFileInformationByHandleEx(
+                HANDLE(file.as_raw_handle().cast()),
+                FileIdInfo,
+                (&mut info as *mut FILE_ID_INFO).cast(),
+                std::mem::size_of::<FILE_ID_INFO>() as u32,
+            )
+        }
+        .map_err(io::Error::other)?;
+        (info.VolumeSerialNumber, u128::from_le_bytes(info.FileId.Identifier))
+    };
+    #[cfg(unix)]
+    let (volume, file_id) = {
+        use std::os::unix::fs::MetadataExt;
+        (metadata.dev(), u128::from(metadata.ino()))
+    };
+    #[cfg(not(any(unix, windows)))]
+    let (volume, file_id) = (0, 0);
+
+    Ok(Some(GatewayLogIdentity {
+        volume,
+        file_id,
+        created: metadata.created().ok(),
+    }))
 }
 
 #[derive(Debug)]

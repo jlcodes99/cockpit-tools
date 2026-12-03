@@ -130,6 +130,17 @@ test('explicit quota buckets keep percentages and distant reset times unchanged'
   ]);
 });
 
+test('account window amounts use the Codex pool chip in the footer below each progress bar', () => {
+  const fixture = account([model('gemini-5h', 82), model('gemini-weekly', 49)]);
+  const html = renderToStaticMarkup(createElement(AntigravityQuotaSection, {
+    items: getAntigravityQuotaDisplayItems(fixture, []), t,
+    windowCost: (item) => item.key === 'gemini:5h' ? 2.25 : item.key === 'gemini:weekly' ? 18.5 : undefined,
+  }));
+  assert.match(html, /Gemini · 5h<\/span>.*?ag-quota-cell-meter.*?82%.*?ag-quota-cell-footer.*?quota-window-chip[^>]*>A ≈\$2\.25<\/span>/);
+  assert.match(html, /Gemini · Weekly<\/span>.*?ag-quota-cell-meter.*?49%.*?ag-quota-cell-footer.*?quota-window-chip[^>]*>A ≈\$18\.50<\/span>/);
+  assert.equal([...html.matchAll(/>A ≈\$/g)].length, 2);
+});
+
 test('a confirmed exhausted Claude week makes the short window inactive across quota views', () => {
   const weekly = { ...model('3p-weekly', 0), summary_exhausted: true };
   const fixture = account([model('3p-5h', 63), weekly, model('gemini-5h', 100), model('gemini-weekly', 86)]);
