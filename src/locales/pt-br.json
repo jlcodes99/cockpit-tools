@@ -8,6 +8,7 @@
       "reconnect": "Credenciais de {{host}} atualizadas. Reconecte pela janela SSH correspondente.",
       "unverified": "Credenciais de {{host}} atualizadas. Confira a conta na janela SSH correspondente.",
       "manualSignIn": "Entre na conta Google selecionada pela janela SSH de {{host}}.",
+      "incompatible": "Não foi possível confirmar se o serviço Antigravity em {{host}} oferece suporte à troca automática de conta.",
       "busy": "O serviço Antigravity em {{host}} está ocupado. Tente novamente em instantes.",
       "unavailable": "Não foi possível confirmar a conexão ativa com {{host}}. Confira a janela SSH e tente novamente.",
       "failed": "Não foi possível confirmar a troca de conta em {{host}}. Confira a janela SSH antes de tentar novamente."

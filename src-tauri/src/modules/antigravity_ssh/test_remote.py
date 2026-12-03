@@ -1,7 +1,11 @@
 import io
 import json
 import os
+import shutil
+import socket
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -9,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from remote import DISCOVERY_NAME, WIRE_PREFIX, Server, SwitchError, apply_fallback, main, stop_server
+from remote import DISCOVERY_NAME, WIRE_PREFIX, Server, SwitchError, apply_fallback, main, running_server, stop_server
 
 
 def credential(account):
@@ -130,7 +134,7 @@ class HostDirectoryTest(unittest.TestCase):
         mock.start()
         self.addCleanup(mock.stop)
 
-    def new_host(self, name, directory_mode):
+    def new_host(self, name, directory_mode, version="2.36.0"):
         home = self.workspace / name
         home.mkdir(mode=0o750)
         gemini = home / ".gemini"
@@ -144,12 +148,42 @@ class HostDirectoryTest(unittest.TestCase):
         (home / ".antigravity-hub-server").mkdir(mode=0o700)
         discovery = daemon / DISCOVERY_NAME
         discovery.write_text(json.dumps({"pid": 123, "httpPort": 1234,
-                                         "csrfToken": "server-fixture-token", "lsVersion": "2.36.0"}))
+                                         "csrfToken": "server-fixture-token", "lsVersion": version}))
         discovery.chmod(0o600)
         credential_file = gemini / "jetski-standalone-oauth-token"
         credential_file.write_text(json.dumps(credential("old")))
         credential_file.chmod(0o600)
         return home, credential_file
+
+    def test_running_server_matches_the_discovered_release(self):
+        for version in ("2.36.0", "2.37.0", "3.9.1"):
+            with self.subTest(version=version):
+                home, _ = self.new_host(version, 0o700, version)
+                gemini = home / ".gemini"
+                install = home / ".antigravity-hub-server"
+                executable = install / "bin" / f"{version}-x64" / "language_server"
+                executable.parent.mkdir(parents=True)
+                shutil.copy2(sys.executable, executable)
+                discovery = gemini / "antigravity" / "daemon" / DISCOVERY_NAME
+                with subprocess.Popen([
+                    str(executable), "-I", "-c", "import sys; sys.stdin.read()",
+                    "--app_data_dir", "antigravity", "--workspace_id", "agy-hub-ssh", "--persistent_mode",
+                ], stdin=subprocess.PIPE) as process, patch("remote.platform.machine", return_value="x86_64"):
+                    record = json.loads(discovery.read_text())
+                    record["pid"] = process.pid
+                    discovery.write_text(json.dumps(record))
+                    discovery.with_suffix(".json.host").write_text(f"{socket.gethostname()} {process.pid}\n")
+                    self.assertEqual(running_server(gemini, install).pid, process.pid)
+
+                    record["lsVersion"] = "7.8.9"
+                    discovery.write_text(json.dumps(record))
+                    with self.assertRaisesRegex(SwitchError, "unavailable"):
+                        running_server(gemini, install)
+
+    def test_discovery_version_cannot_redirect_executable_lookup(self):
+        home, _ = self.new_host("invalid-version", 0o700, "../2.37.0")
+        with self.assertRaisesRegex(SwitchError, "incompatible"):
+            self.switch(home, credential("new"))
 
     def switch(self, home, request=None, *, idle_error=None):
         stdin = io.BytesIO(b"" if request is None else json.dumps(request).encode() + b"\n")
@@ -228,7 +262,17 @@ class ServerActivityTest(unittest.TestCase):
             with self.subTest(summary=summary):
                 self.assert_exit({}, {"trajectorySummaries": {"session": summary}}, allow_exit=False)
 
-    def assert_exit(self, terminals, trajectories, allow_exit):
+    def test_changed_activity_api_never_looks_idle(self):
+        for terminals, trajectories, http_status in [
+            ({"activeTerminals": [{}]}, {}, 200),
+            ({}, {"sessions": {"session": {"status": "RUNNING"}}}, 200),
+            ({"terminals": None}, {}, 200),
+            ({}, {}, 404),
+        ]:
+            with self.subTest(terminals=terminals, trajectories=trajectories, http_status=http_status):
+                self.assert_exit(terminals, trajectories, allow_exit=False, error="incompatible", http_status=http_status)
+
+    def assert_exit(self, terminals, trajectories, allow_exit, *, error="busy", http_status=200):
         requests = []
 
         def request(_verb, route, *_args):
@@ -236,7 +280,7 @@ class ServerActivityTest(unittest.TestCase):
 
         def response():
             reply = {"ListTerminals": terminals, "GetAllCascadeTrajectories": trajectories}
-            return SimpleNamespace(status=200, read=lambda _limit: json.dumps(reply[requests[-1]]).encode())
+            return SimpleNamespace(status=http_status, read=lambda _limit: json.dumps(reply[requests[-1]]).encode())
 
         server = Server(123, "start", 1234, "fixture-csrf")
         with patch("remote.http.client.HTTPConnection") as connect, patch("remote.process_start", return_value=""):
@@ -245,7 +289,7 @@ class ServerActivityTest(unittest.TestCase):
             if allow_exit:
                 stop_server(server)
             else:
-                with self.assertRaisesRegex(SwitchError, "busy"):
+                with self.assertRaisesRegex(SwitchError, error):
                     stop_server(server)
         self.assertEqual("Exit" in requests, allow_exit)
 

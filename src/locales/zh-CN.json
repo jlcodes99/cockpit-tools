@@ -8,6 +8,7 @@
       "reconnect": "{{host}} 凭据已更新，请回到该 SSH 窗口重新连接。",
       "unverified": "{{host}} 凭据已更新，请在该 SSH 窗口确认账号。",
       "manualSignIn": "请在 {{host}} 的 SSH 窗口登录所选 Google 账号。",
+      "incompatible": "无法确认 {{host}} 的 Antigravity 服务兼容自动切号，已跳过该主机。",
       "busy": "{{host}} 的 Antigravity 服务正忙，请稍后重试。",
       "unavailable": "无法确认 {{host}} 的活动连接，请检查该 SSH 窗口后重试。",
       "failed": "未能确认 {{host}} 的切号结果，请先查看该 SSH 窗口再重试。"

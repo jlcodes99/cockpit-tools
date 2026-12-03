@@ -23,6 +23,7 @@ enum Reply {
     },
     Written,
     ManualSignIn,
+    Incompatible,
     Busy,
     Interrupted,
     Unavailable,
@@ -34,6 +35,7 @@ impl Reply {
     fn outcome(self) -> Outcome {
         match self {
             Self::ManualSignIn => Outcome::ManualSignIn,
+            Self::Incompatible => Outcome::Incompatible,
             Self::Busy => Outcome::Busy,
             Self::Interrupted => Outcome::Interrupted,
             Self::Unavailable => Outcome::Unavailable,
@@ -143,10 +145,11 @@ impl LanguageServer {
             .body("{}")
             .send()
             .await
-            .and_then(reqwest::Response::error_for_status)
             .map_err(|_| Outcome::Unavailable)?;
-        if !response.status().is_success() {
-            return Err(Outcome::Unavailable);
+        match response.status().as_u16() {
+            200 => {}
+            404 | 405 | 501 => return Err(Outcome::Incompatible),
+            _ => return Err(Outcome::Unavailable),
         }
         let mut data = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| Outcome::Unavailable)? {
@@ -155,13 +158,20 @@ impl LanguageServer {
             }
             data.extend_from_slice(&chunk);
         }
-        serde_json::from_slice(&data).map_err(|_| Outcome::Unavailable)
+        let value: Value = serde_json::from_slice(&data).map_err(|_| Outcome::Incompatible)?;
+        if !value.is_object() {
+            return Err(Outcome::Incompatible);
+        }
+        Ok(value)
     }
 
-    async fn is_account(&self, email: &str) -> bool {
-        self.rpc("GetUserStatus").await.ok().is_some_and(|status| {
-            observed_email(&status).is_some_and(|observed| observed.eq_ignore_ascii_case(email))
-        })
+    async fn is_account(&self, email: &str) -> Result<bool, Outcome> {
+        match self.rpc("GetUserStatus").await {
+            Ok(status) => Ok(observed_email(&status)
+                .is_some_and(|observed| observed.eq_ignore_ascii_case(email))),
+            Err(Outcome::Incompatible) => Err(Outcome::Incompatible),
+            Err(_) => Ok(false),
+        }
     }
 }
 
@@ -198,7 +208,7 @@ async fn write_credential(
 ) -> Result<bool, Outcome> {
     let mut helper = RemoteHelper::spawn(target, true)?;
     let server = LanguageServer::bound_to(target, helper.reply().await?).await?;
-    if server.is_account(email).await {
+    if server.is_account(email).await? {
         return Ok(false);
     }
     helper.send(payload).await?;
@@ -240,7 +250,7 @@ async fn verify_after_reconnect(target: &ActiveTarget, email: &str) -> Outcome {
             if let Ok(mut helper) = RemoteHelper::spawn(&reconnected, false) {
                 if let Ok(reply) = helper.reply().await {
                     if let Ok(server) = LanguageServer::bound_to(&reconnected, reply).await {
-                        if server.is_account(email).await {
+                        if matches!(server.is_account(email).await, Ok(true)) {
                             break;
                         }
                     }

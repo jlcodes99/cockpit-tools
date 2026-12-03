@@ -17,7 +17,7 @@ export interface AntigravitySshTarget {
     label: string;
 }
 
-type AntigravitySshOutcome = 'verified' | 'reconnect' | 'unverified' | 'manualSignIn' | 'busy' | 'unavailable' | 'failed';
+type AntigravitySshOutcome = 'verified' | 'reconnect' | 'unverified' | 'manualSignIn' | 'incompatible' | 'busy' | 'unavailable' | 'failed';
 
 export function listAntigravitySshTargets(): Promise<AntigravitySshTarget[]> {
     return invoke('list_antigravity_ssh_targets');

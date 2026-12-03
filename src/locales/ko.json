@@ -8,6 +8,7 @@
       "reconnect": "{{host}}의 인증 정보를 업데이트했습니다. SSH 창에서 다시 연결하세요.",
       "unverified": "{{host}}의 인증 정보를 업데이트했습니다. SSH 창에서 계정을 확인하세요.",
       "manualSignIn": "{{host}}의 SSH 창에서 선택한 Google 계정에 로그인하세요.",
+      "incompatible": "{{host}}의 Antigravity 서비스가 자동 계정 전환을 지원하는지 확인할 수 없습니다.",
       "busy": "{{host}}의 Antigravity 서비스가 사용 중입니다. 잠시 후 다시 시도하세요.",
       "unavailable": "{{host}}의 활성 연결을 확인하지 못했습니다. SSH 창을 확인하고 다시 시도하세요.",
       "failed": "{{host}}의 계정 전환을 확인하지 못했습니다. 다시 시도하기 전에 SSH 창을 확인하세요."

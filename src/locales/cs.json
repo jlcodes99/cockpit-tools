@@ -8,6 +8,7 @@
       "reconnect": "Přihlašovací údaje pro {{host}} byly aktualizovány. Připojte se znovu v jeho okně SSH.",
       "unverified": "Přihlašovací údaje pro {{host}} byly aktualizovány. Zkontrolujte účet v jeho okně SSH.",
       "manualSignIn": "Přihlaste se k vybranému účtu Google v okně SSH hostitele {{host}}.",
+      "incompatible": "Nepodařilo se ověřit, zda služba Antigravity na {{host}} podporuje automatické přepínání účtů.",
       "busy": "Služba Antigravity na {{host}} je zaneprázdněna. Zkuste to za chvíli znovu.",
       "unavailable": "Aktivní připojení k {{host}} se nepodařilo potvrdit. Zkontrolujte jeho okno SSH a zkuste to znovu.",
       "failed": "Přepnutí účtu na {{host}} se nepodařilo ověřit. Před dalším pokusem zkontrolujte jeho okno SSH."

@@ -8,6 +8,7 @@ import json
 import os
 import platform
 import pwd
+import re
 import socket
 import stat
 import subprocess
@@ -18,12 +19,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 
-SERVER_VERSION = "2.36.0"
 APP_DATA = "antigravity"
 WORKSPACE = "agy-hub-ssh"
 DISCOVERY_NAME = "ls_" + hashlib.sha256(WORKSPACE.encode()).hexdigest()[:16] + ".json"
 FILE_LIMIT = 64 * 1024
 ACTIVITY_LIMIT = 1024 * 1024
+UNSUPPORTED_RPC_STATUS = (404, 405, 501)
 WIRE_PREFIX = "cockpit-antigravity-ssh "
 
 
@@ -161,10 +162,10 @@ def valid_endpoint(pid, port, token):
             and token.replace("-", "").replace("_", "").isalnum())
 
 
-def verify_server_process(install, discovery, pid):
+def verify_server_process(install, discovery, pid, version):
     start = process_start(pid)
     proc = Path("/proc") / str(pid)
-    server_executable = install / "bin" / f"{SERVER_VERSION}-x64" / "language_server"
+    server_executable = install / "bin" / f"{version}-x64" / "language_server"
     if (not start or proc.stat().st_uid != os.getuid()
             or (proc / "exe").resolve(strict=True) != server_executable):
         raise SwitchError("unavailable")
@@ -187,12 +188,16 @@ def running_server(gemini, install):
         owned_directory(directory)
     discovery = daemon / DISCOVERY_NAME
     found = json.loads(read_owned_file(discovery))
-    if platform.machine() != "x86_64" or found.get("lsVersion") != SERVER_VERSION:
-        raise SwitchError("manualSignIn")
+    # Use the published release tag only as a safe directory name. The live
+    # process and RPC checks determine whether this installation can be switched.
+    version = found.get("lsVersion") if isinstance(found, dict) else None
+    if (platform.machine() != "x86_64" or not isinstance(version, str)
+            or re.fullmatch(r"[0-9][0-9A-Za-z.+-]{0,63}", version) is None):
+        raise SwitchError("incompatible")
     pid, port, token = (found.get(key) for key in ("pid", "httpPort", "csrfToken"))
     if not valid_endpoint(pid, port, token):
         raise SwitchError("unavailable")
-    return Server(pid, verify_server_process(install, discovery, pid), port, token)
+    return Server(pid, verify_server_process(install, discovery, pid, version), port, token)
 
 
 def ensure_file_storage(pid, fallback):
@@ -252,16 +257,30 @@ def server_response(server, method, timeout):
 def read_activity(server, method):
     try:
         with server_response(server, method, timeout=3) as response:
+            if response.status in UNSUPPORTED_RPC_STATUS:
+                raise SwitchError("incompatible")
             if response.status != 200:
-                raise SwitchError("busy")
+                raise SwitchError("unavailable")
             payload = response.read(ACTIVITY_LIMIT + 1)
-        if len(payload) <= ACTIVITY_LIMIT:
-            data = json.loads(payload)
-            if isinstance(data, dict):
-                return data
-    except (OSError, ValueError, http.client.HTTPException):
-        pass
-    raise SwitchError("busy")
+    except (OSError, http.client.HTTPException):
+        raise SwitchError("unavailable") from None
+    if len(payload) > ACTIVITY_LIMIT:
+        raise SwitchError("unavailable")
+    try:
+        return json.loads(payload)
+    except ValueError:
+        raise SwitchError("incompatible") from None
+
+
+def activity_items(data, fields, empty):
+    # Proto JSON omits empty repeated fields and maps, producing {}.
+    if data == {}:
+        return empty
+    if isinstance(data, dict):
+        value = next((data[field] for field in fields if field in data), None)
+        if isinstance(value, type(empty)):
+            return value
+    raise SwitchError("incompatible")
 
 
 def idle_trajectory(summary):
@@ -270,13 +289,12 @@ def idle_trajectory(summary):
 
 
 def require_idle_server(server):
-    # Proto JSON omits empty lists and maps. Unrecognized status is not evidence
-    # of an idle agent. An open terminal may still have a running job.
-    if read_activity(server, "ListTerminals").get("terminals", []) != []:
+    terminals = read_activity(server, "ListTerminals")
+    if activity_items(terminals, ("terminals",), []):
         raise SwitchError("busy")
     activity = read_activity(server, "GetAllCascadeTrajectories")
-    summaries = activity.get("trajectorySummaries", activity.get("trajectory_summaries", {}))
-    if not isinstance(summaries, dict) or not all(map(idle_trajectory, summaries.values())):
+    summaries = activity_items(activity, ("trajectorySummaries", "trajectory_summaries"), {})
+    if not all(map(idle_trajectory, summaries.values())):
         raise SwitchError("busy")
 
 
@@ -284,6 +302,8 @@ def stop_server(server):
     require_idle_server(server)
     try:
         with server_response(server, "Exit", timeout=4) as response:
+            if response.status in UNSUPPORTED_RPC_STATUS:
+                raise SwitchError("incompatible")
             if response.status != 200:
                 raise SwitchError("stopFailed")
     except (http.client.RemoteDisconnected, ConnectionResetError):

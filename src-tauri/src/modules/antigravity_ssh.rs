@@ -18,6 +18,8 @@ enum Outcome {
     #[cfg(target_os = "windows")]
     ManualSignIn,
     #[cfg(target_os = "windows")]
+    Incompatible,
+    #[cfg(target_os = "windows")]
     Busy,
     #[cfg(target_os = "windows")]
     Interrupted,

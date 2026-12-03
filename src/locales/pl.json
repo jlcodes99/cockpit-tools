@@ -8,6 +8,7 @@
       "reconnect": "Dane logowania na {{host}} zostały zaktualizowane. Połącz się ponownie w odpowiednim oknie SSH.",
       "unverified": "Dane logowania na {{host}} zostały zaktualizowane. Sprawdź konto w odpowiednim oknie SSH.",
       "manualSignIn": "Zaloguj się na wybrane konto Google w oknie SSH hosta {{host}}.",
+      "incompatible": "Nie udało się potwierdzić, czy usługa Antigravity na {{host}} obsługuje automatyczne przełączanie kont.",
       "busy": "Usługa Antigravity na {{host}} jest zajęta. Spróbuj ponownie za chwilę.",
       "unavailable": "Nie udało się potwierdzić aktywnego połączenia z {{host}}. Sprawdź okno SSH i spróbuj ponownie.",
       "failed": "Nie udało się potwierdzić zmiany konta na {{host}}. Przed ponowną próbą sprawdź okno SSH."

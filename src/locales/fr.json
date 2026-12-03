@@ -8,6 +8,7 @@
       "reconnect": "Les identifiants de {{host}} ont été mis à jour. Reconnectez-vous depuis sa fenêtre SSH.",
       "unverified": "Les identifiants de {{host}} ont été mis à jour. Vérifiez le compte dans sa fenêtre SSH.",
       "manualSignIn": "Connectez-vous au compte Google sélectionné depuis la fenêtre SSH de {{host}}.",
+      "incompatible": "Impossible de confirmer que le service Antigravity sur {{host}} prend en charge le changement automatique de compte.",
       "busy": "Le service Antigravity de {{host}} est occupé. Réessayez dans un instant.",
       "unavailable": "Impossible de confirmer la connexion active à {{host}}. Vérifiez sa fenêtre SSH puis réessayez.",
       "failed": "Impossible de confirmer le changement de compte sur {{host}}. Vérifiez sa fenêtre SSH avant de réessayer."

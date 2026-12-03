@@ -8,6 +8,7 @@
       "reconnect": "{{host}} kimlik bilgileri güncellendi. SSH penceresinden yeniden bağlanın.",
       "unverified": "{{host}} kimlik bilgileri güncellendi. SSH penceresinden hesabı kontrol edin.",
       "manualSignIn": "{{host}} SSH penceresinde seçili Google hesabıyla oturum açın.",
+      "incompatible": "{{host}} üzerindeki Antigravity hizmetinin otomatik hesap değiştirmeyi desteklediği doğrulanamadı.",
       "busy": "{{host}} üzerindeki Antigravity hizmeti meşgul. Biraz sonra tekrar deneyin.",
       "unavailable": "{{host}} ile etkin bağlantı doğrulanamadı. SSH penceresini kontrol edip tekrar deneyin.",
       "failed": "{{host}} üzerinde hesap değişikliği doğrulanamadı. Yeniden denemeden önce SSH penceresini kontrol edin."

@@ -8,6 +8,7 @@
       "reconnect": "{{host}} credentials updated. Reconnect in its SSH window.",
       "unverified": "{{host}} credentials updated. Check the account in its SSH window.",
       "manualSignIn": "Sign in to the selected Google account in the {{host}} SSH window.",
+      "incompatible": "Could not confirm that the Antigravity service on {{host}} supports automatic account switching.",
       "busy": "The Antigravity service on {{host}} is busy. Try again shortly.",
       "unavailable": "Could not confirm the active connection to {{host}}. Check its SSH window and try again.",
       "failed": "Could not confirm the account switch on {{host}}. Check its SSH window before retrying."
