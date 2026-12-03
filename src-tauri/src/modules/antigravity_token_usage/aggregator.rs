@@ -502,7 +502,8 @@ fn seed_continuous_buckets(
     match granularity {
         TimeGranularity::Hour => {
             for hour in 0..24 {
-                let (key, label, start, end) = make_bucket_meta(span_start, granularity, Some(hour));
+                let (key, label, start, end) =
+                    make_bucket_meta(span_start, granularity, Some(hour));
                 buckets.insert(key.clone(), BucketAccumulator::new(key, label, start, end));
             }
         }
@@ -1559,7 +1560,8 @@ mod tests {
             std::sync::Arc::from(std::path::Path::new(secondary_path)),
         );
         scan.conversations.extend([secondary, cli]);
-        scan.index_by_id.extend([("c2".into(), 1), ("c3".into(), 2)]);
+        scan.index_by_id
+            .extend([("c2".into(), 1), ("c3".into(), 2)]);
         let now = DateTime::parse_from_rfc3339("2026-11-02T12:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
@@ -1578,7 +1580,10 @@ mod tests {
         assert_eq!(result.time_series[18].exact.total_tokens, 750);
         assert_eq!(result.time_series[24].exact.total_tokens, 375);
         let activity = result.usage_activity.unwrap();
-        assert_eq!((activity.page, activity.total_pages, activity.total_items), (2, 3, 3));
+        assert_eq!(
+            (activity.page, activity.total_pages, activity.total_items),
+            (2, 3, 3)
+        );
         assert_eq!(activity.items[0].source, secondary_path);
         assert_eq!(activity.items[0].exact.cache_read_tokens, 200);
         assert!(activity.items[0].timestamp.is_some());
@@ -1591,11 +1596,15 @@ mod tests {
                 ..query
             }),
             now,
-        ).summary;
+        )
+        .summary;
         assert_eq!(filtered.kpi.exact.total_tokens, 375);
         assert_eq!(filtered.time_series.len(), 24);
         let activity = filtered.usage_activity.unwrap();
-        assert_eq!((activity.page, activity.total_pages, activity.total_items), (1, 1, 1));
+        assert_eq!(
+            (activity.page, activity.total_pages, activity.total_items),
+            (1, 1, 1)
+        );
         assert_eq!(activity.items[0].conversation_id, "c2");
     }
 }
