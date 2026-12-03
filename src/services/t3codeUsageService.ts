@@ -21,15 +21,22 @@ function localTimeZone(): string {
 
 function formatDayInZone(date: Date, timeZone: string): string {
   try {
-    return new Intl.DateTimeFormat('en-CA', {
+    const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(date);
+    }).formatToParts(date);
+    const year = parts.find((part) => part.type === 'year');
+    const month = parts.find((part) => part.type === 'month');
+    const day = parts.find((part) => part.type === 'day');
+    if (year && month && day) {
+      return `${year.value}-${month.value}-${day.value}`;
+    }
   } catch {
-    return date.toISOString().slice(0, 10);
+    // Fall back to the UTC date if the host cannot format the requested zone.
   }
+  return date.toISOString().slice(0, 10);
 }
 
 export function buildT3codeUsageQuery(
@@ -56,12 +63,14 @@ export function buildT3codeUsageQuery(
     };
   }
 
-  const start = new Date(now.getTime() - (rangeDays - 1) * 24 * 60 * 60 * 1000);
+  // Do calendar arithmetic on the local date without resolving a local time.
+  const startDay = new Date(`${untilDay}T00:00:00Z`);
+  startDay.setUTCDate(startDay.getUTCDate() - (rangeDays - 1));
   return {
     instanceId,
     rangeDays,
     timeZone,
-    sinceDay: formatDayInZone(start, timeZone),
+    sinceDay: startDay.toISOString().slice(0, 10),
     untilDay,
     provisional: options?.provisional ?? false,
     cacheOnly: options?.cacheOnly ?? false,
