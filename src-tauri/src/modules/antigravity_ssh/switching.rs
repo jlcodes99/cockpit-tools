@@ -1,7 +1,10 @@
-use super::{windows, Outcome, SwitchResult};
+use super::{settings, windows, DiscoveredTarget, Outcome, SshTarget, SwitchResult, SyncConfig};
 use crate::modules::{account, antigravity_credential, codex_ssh};
+use futures::stream::{self, StreamExt};
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -13,6 +16,7 @@ const REMOTE_HELPER: &str = include_str!("remote.py");
 const WIRE_PREFIX: &[u8] = b"cockpit-antigravity-ssh ";
 const SSH_TIMEOUT: Duration = Duration::from_secs(40);
 const RPC_TIMEOUT: Duration = Duration::from_secs(3);
+const IDENTITY_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Deserialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
@@ -48,11 +52,13 @@ struct RemoteHelper {
     _child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
+    diagnostics: tempfile::TempDir,
 }
 
 impl RemoteHelper {
     fn spawn(target: &ActiveTarget, apply: bool) -> Result<Self, Outcome> {
-        let mut command = target.command();
+        let diagnostics = tempfile::tempdir().map_err(|_| Outcome::Unavailable)?;
+        let mut command = target.command(&diagnostics.path().join("ssh.log"));
         let mode = if apply { "switch" } else { "status" };
         let mut child = command
             .arg(format!(
@@ -69,7 +75,32 @@ impl RemoteHelper {
             stdin: child.stdin.take().ok_or(Outcome::Unavailable)?,
             stdout: BufReader::new(child.stdout.take().ok_or(Outcome::Unavailable)?),
             _child: child,
+            diagnostics,
         })
+    }
+
+    async fn bind(
+        &mut self,
+        target: &ActiveTarget,
+        expected: Option<&str>,
+    ) -> Result<(LanguageServer, String), Outcome> {
+        let reply = self.reply().await;
+        let mut diagnostics = Vec::new();
+        if let Ok(file) = tokio::fs::File::open(self.diagnostics.path().join("ssh.log")).await {
+            let _ = file.take(128 * 1024).read_to_end(&mut diagnostics).await;
+        }
+        let identity = windows::connection_identity(&target.id, &diagnostics);
+        if let (Some(expected), Some(observed)) = (expected, &identity) {
+            if expected != observed {
+                return Err(Outcome::IdentityChanged);
+            }
+        }
+        let reply = reply?;
+        if !matches!(reply, Reply::Ready { .. }) {
+            return Err(reply.outcome());
+        }
+        let identity = identity.ok_or(Outcome::IdentityChanged)?;
+        Ok((LanguageServer::bound_to(target, reply).await?, identity))
     }
 
     async fn reply(&mut self) -> Result<Reply, Outcome> {
@@ -182,15 +213,14 @@ fn observed_email(status: &Value) -> Option<&str> {
 async fn wait_for_target(
     id: &str,
     previous_port: Option<u16>,
-    duration: Duration,
+    deadline: Instant,
 ) -> Option<ActiveTarget> {
-    let deadline = Instant::now() + duration;
     loop {
         if let Some(target) = tokio::task::spawn_blocking(windows::active_targets)
             .await
             .ok()?
             .into_iter()
-            .find(|target| target.view.id == id && previous_port != Some(target.socks_port))
+            .find(|target| target.id == id && previous_port != Some(target.socks_port))
         {
             return Some(target);
         }
@@ -202,14 +232,26 @@ async fn wait_for_target(
 }
 
 async fn write_credential(
+    pending: &PendingSync,
+    saved: &SshTarget,
     target: &ActiveTarget,
     payload: &str,
     email: &str,
+    account_id: &str,
 ) -> Result<bool, Outcome> {
     let mut helper = RemoteHelper::spawn(target, true)?;
-    let server = LanguageServer::bound_to(target, helper.reply().await?).await?;
+    let (server, _) = helper.bind(target, Some(&saved.identity)).await?;
     if server.is_account(email).await? {
         return Ok(false);
+    }
+    // A settings update can cancel a planned write until it reaches this point.
+    // Hold the config gate until the helper finishes its credential transaction.
+    let _config = settings::CONFIG_GATE.lock().await;
+    if !pending.authorizes(saved).await? {
+        return Err(Outcome::Cancelled);
+    }
+    if !current_account_is(account_id).await {
+        return Err(Outcome::Cancelled);
     }
     helper.send(payload).await?;
     match helper.reply().await? {
@@ -232,14 +274,14 @@ async fn request_reconnect(target: &ActiveTarget) -> bool {
     closed && target.reopen()
 }
 
-async fn verify_after_reconnect(target: &ActiveTarget, email: &str) -> Outcome {
+async fn verify_after_reconnect(target: &ActiveTarget, saved: &SshTarget, email: &str) -> Outcome {
     if !request_reconnect(target).await {
         return Outcome::Reconnect;
     }
     let Some(reconnected) = wait_for_target(
-        &target.view.id,
+        &target.id,
         Some(target.socks_port),
-        Duration::from_secs(12),
+        Instant::now() + Duration::from_secs(12),
     )
     .await
     else {
@@ -248,67 +290,209 @@ async fn verify_after_reconnect(target: &ActiveTarget, email: &str) -> Outcome {
     let verified = timeout(Duration::from_secs(12), async {
         loop {
             if let Ok(mut helper) = RemoteHelper::spawn(&reconnected, false) {
-                if let Ok(reply) = helper.reply().await {
-                    if let Ok(server) = LanguageServer::bound_to(&reconnected, reply).await {
+                match helper.bind(&reconnected, Some(&saved.identity)).await {
+                    Ok((server, _)) => {
                         if matches!(server.is_account(email).await, Ok(true)) {
-                            break;
+                            return Outcome::Verified;
                         }
                     }
+                    Err(Outcome::IdentityChanged) => return Outcome::IdentityChanged,
+                    Err(_) => {}
                 }
             }
             sleep(Duration::from_millis(450)).await;
         }
     })
-    .await
-    .is_ok();
-    if verified {
-        Outcome::Verified
-    } else {
-        Outcome::Unverified
-    }
+    .await;
+    verified.unwrap_or(Outcome::Unverified)
 }
 
-async fn switch_target(target_id: &str, payload: &str, email: &str) -> Outcome {
-    let Some(target) = wait_for_target(target_id, None, Duration::from_secs(9)).await else {
-        return Outcome::Unavailable;
+async fn switch_target(
+    pending: &PendingSync,
+    saved: &SshTarget,
+    payload: &str,
+    account: &crate::models::Account,
+    reconnect_deadline: Instant,
+) -> Outcome {
+    let Some(target) = wait_for_target(&saved.id, None, reconnect_deadline).await else {
+        return Outcome::Offline;
     };
-    match timeout(SSH_TIMEOUT, write_credential(&target, payload, email)).await {
-        Ok(Ok(true)) => verify_after_reconnect(&target, email).await,
+    let write = write_credential(
+        pending,
+        saved,
+        &target,
+        payload,
+        &account.email,
+        &account.id,
+    );
+    match timeout(SSH_TIMEOUT, write).await {
+        Ok(Ok(true)) => verify_after_reconnect(&target, saved, &account.email).await,
         Ok(Ok(false)) => Outcome::Verified,
         Ok(Err(Outcome::Interrupted)) => {
             request_reconnect(&target).await;
-            Outcome::Failed
+            Outcome::Interrupted
         }
         Ok(Err(outcome)) => outcome,
         Err(_) => Outcome::Failed,
     }
 }
 
-pub(super) async fn run(
-    account_id: String,
-    mut target_ids: Vec<String>,
-) -> Result<Vec<SwitchResult>, String> {
-    target_ids.sort_unstable();
-    target_ids.dedup();
-    if target_ids.is_empty() || target_ids.len() > 20 {
-        return Ok(Vec::new());
-    }
-    let _permit = account::try_begin_antigravity_switch(&account::ANTIGRAVITY_SWITCH_GATE)?;
-    let current = tokio::task::spawn_blocking(account::get_current_account)
+async fn current_account_is(account_id: &str) -> bool {
+    matches!(
+        tokio::task::spawn_blocking(account::get_current_account_id).await,
+        Ok(Ok(Some(current))) if current == account_id
+    )
+}
+
+async fn active_targets() -> Result<Vec<ActiveTarget>, String> {
+    tokio::task::spawn_blocking(windows::active_targets)
         .await
-        .map_err(|_| "ANTIGRAVITY_SSH_ACCOUNT_UNAVAILABLE")??;
-    let account = current
-        .filter(|current| current.id == account_id)
-        .ok_or("ANTIGRAVITY_SSH_ACCOUNT_CHANGED")?;
-    let payload = antigravity_credential::build_antigravity_credential_payload(&account)?;
-    let mut results = Vec::with_capacity(target_ids.len());
-    for target_id in target_ids {
-        let outcome = if account.token.lacks_aicode_scope() {
-            Outcome::ManualSignIn
-        } else {
-            switch_target(&target_id, &payload, &account.email).await
+        .map_err(|_| "ANTIGRAVITY_SSH_DISCOVERY_FAILED".into())
+}
+
+pub(super) async fn discover(
+    selected: Option<&HashSet<String>>,
+) -> Result<Vec<DiscoveredTarget>, String> {
+    let active = active_targets().await?;
+    Ok(stream::iter(
+        active
+            .into_iter()
+            .filter(|target| selected.is_none_or(|ids| ids.contains(&target.id))),
+    )
+    .map(|target| async move {
+        let probe = async {
+            let mut helper = RemoteHelper::spawn(&target, false)?;
+            helper
+                .bind(&target, None)
+                .await
+                .map(|(_, identity)| identity)
         };
-        results.push(SwitchResult { target_id, outcome });
+        let identity = timeout(IDENTITY_TIMEOUT, probe)
+            .await
+            .ok()
+            .and_then(Result::ok);
+        DiscoveredTarget {
+            id: target.id,
+            label: target.label,
+            identity,
+        }
+    })
+    .buffered(4)
+    .collect()
+    .await)
+}
+
+pub(crate) struct PendingSync {
+    path: PathBuf,
+    config: SyncConfig,
+    connected_at_start: HashSet<String>,
+}
+
+pub(crate) async fn prepare_for_switch(
+    app: &tauri::AppHandle,
+) -> Result<Option<PendingSync>, String> {
+    let path = settings::path(app)?;
+    let config = settings::load(&path).await?;
+    if !config.enabled {
+        return Ok(None);
     }
-    Ok(results)
+    let connected_at_start = active_targets()
+        .await?
+        .into_iter()
+        .filter(|active| config.targets.iter().any(|saved| saved.id == active.id))
+        .map(|target| target.id)
+        .collect();
+    Ok(Some(PendingSync {
+        path,
+        config,
+        connected_at_start,
+    }))
+}
+
+impl PendingSync {
+    async fn authorizes(&self, target: &SshTarget) -> Result<bool, Outcome> {
+        let current = settings::load(&self.path)
+            .await
+            .map_err(|_| Outcome::Failed)?;
+        Ok(current.enabled
+            && current.revision == self.config.revision
+            && current.targets.contains(target))
+    }
+
+    // Consumes the snapshot. Holding the switch permit across local and remote
+    // writes prevents another desktop, IDE or CLI switch from overtaking it.
+    pub(crate) async fn run(
+        self,
+        account: &crate::models::Account,
+        _permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> Result<Vec<SwitchResult>, String> {
+        if !current_account_is(&account.id).await {
+            return Err("ANTIGRAVITY_SSH_ACCOUNT_CHANGED".into());
+        }
+        let can_sync = !account.token.lacks_aicode_scope();
+        let payload = if can_sync && !self.connected_at_start.is_empty() {
+            antigravity_credential::build_antigravity_credential_payload(account)?
+        } else {
+            String::new()
+        };
+        let reconnect_deadline = Instant::now() + Duration::from_secs(9);
+        let mut results = Vec::with_capacity(self.config.targets.len());
+        for target in &self.config.targets {
+            let outcome = match self.authorizes(target).await {
+                Ok(false) => Outcome::Cancelled,
+                Err(outcome) => outcome,
+                Ok(true) if !self.connected_at_start.contains(&target.id) => Outcome::Offline,
+                Ok(true) if !can_sync => Outcome::ManualSignIn,
+                Ok(true) => {
+                    switch_target(&self, target, &payload, account, reconnect_deadline).await
+                }
+            };
+            results.push(SwitchResult {
+                label: target.label.clone(),
+                outcome,
+            });
+        }
+        Ok(results)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_in_flight_switch_loses_write_authorization_after_a_config_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sync.json");
+        let saved = SshTarget {
+            id: "a".repeat(64),
+            label: "build-box".into(),
+            identity: "b".repeat(64),
+        };
+        let config = SyncConfig {
+            enabled: true,
+            targets: vec![saved.clone()],
+            revision: "before-switch".into(),
+        };
+        std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+        let pending = PendingSync {
+            path: path.clone(),
+            config,
+            connected_at_start: HashSet::from([saved.id.clone()]),
+        };
+        let other_identity = SshTarget {
+            identity: "c".repeat(64),
+            ..saved.clone()
+        };
+        assert!(pending.authorizes(&saved).await.unwrap());
+        assert!(!pending.authorizes(&other_identity).await.unwrap());
+        let paused = settings::save(&path, "before-switch".into(), false, None)
+            .await
+            .unwrap();
+        assert!(!pending.authorizes(&saved).await.unwrap());
+        settings::save(&path, paused.revision, true, None)
+            .await
+            .unwrap();
+        assert!(!pending.authorizes(&saved).await.unwrap());
+    }
 }

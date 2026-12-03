@@ -1,18 +1,5 @@
 {
   "antigravityLaunch": {
-    "sshTargets": "연결된 SSH 호스트의 계정도 전환",
-    "sshRestartHint": "선택한 각 호스트의 Antigravity 서비스가 다시 시작됩니다. 실행 중인 에이전트와 터미널이 중단될 수 있습니다.",
-    "sshFailed": "SSH 계정 전환을 확인하지 못했습니다. 다시 시도하기 전에 SSH 창을 확인하세요.",
-    "sshOutcome": {
-      "verified": "{{host}}에서 선택한 계정으로 전환했습니다",
-      "reconnect": "{{host}}의 인증 정보를 업데이트했습니다. SSH 창에서 다시 연결하세요.",
-      "unverified": "{{host}}의 인증 정보를 업데이트했습니다. SSH 창에서 계정을 확인하세요.",
-      "manualSignIn": "{{host}}의 SSH 창에서 선택한 Google 계정에 로그인하세요.",
-      "incompatible": "{{host}}의 Antigravity 서비스가 자동 계정 전환을 지원하는지 확인할 수 없습니다.",
-      "busy": "{{host}}의 Antigravity 서비스가 사용 중입니다. 잠시 후 다시 시도하세요.",
-      "unavailable": "{{host}}의 활성 연결을 확인하지 못했습니다. SSH 창을 확인하고 다시 시도하세요.",
-      "failed": "{{host}}의 계정 전환을 확인하지 못했습니다. 다시 시도하기 전에 SSH 창을 확인하세요."
-    },
     "standaloneAcp": "독립형 ACP / IDE 플러그인 동기화",
     "standaloneAcpReconnect": "새 세션에서 이 계정을 사용하려면 독립형 ACP를 다시 연결하세요.",
     "standaloneAcpFailed": "클라이언트 계정은 전환했지만 ACP 동기화에 실패했습니다. {{error}}",
@@ -10415,6 +10402,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "Antigravity 계정을 전환할 때 선택한 연결된 SSH 호스트에 계정을 동기화합니다.",
+      "configured": "구성된 호스트: {{count}}대",
+      "modalHint": "Antigravity 계정 전환 시 동기화할 SSH 호스트를 선택하세요.",
+      "hosts": "SSH 호스트",
+      "selected": "{{count}}대 선택됨",
+      "noHosts": "연결된 Antigravity SSH 호스트를 찾을 수 없습니다.",
+      "offlineHint": "연결이 끊긴 호스트의 설정은 유지됩니다. 다시 연결하면 다음 계정 전환 시 동기화할 수 있습니다.",
+      "confirmAgain": "다시 확인",
+      "limit": "최대 {{count}}대의 호스트를 선택할 수 있습니다.",
+      "loadFailed": "SSH 동기화 설정을 불러오지 못했습니다.",
+      "discoveryFailed": "SSH 연결을 확인하지 못했습니다. 목록을 새로고침하고 다시 시도하세요.",
+      "saveFailed": "SSH 동기화 설정을 저장하지 못했습니다.",
+      "stale": "설정이 변경되었습니다. 이 창을 다시 여세요.",
+      "targetChanged": "선택한 호스트를 검증하지 못했습니다. 목록을 새로고침하고 호스트 신원을 확인하세요.",
+      "synced": "SSH 호스트 {{count}}대 동기화 완료",
+      "restartHint": "선택한 각 호스트의 Antigravity 서비스가 다시 시작됩니다. 실행 중인 에이전트와 터미널이 중단될 수 있습니다.",
+      "failed": "SSH 계정 전환을 확인하지 못했습니다. 다시 시도하기 전에 SSH 창을 확인하세요.",
+      "status": {
+        "offline": "연결 끊김",
+        "changed": "호스트 신원 변경됨",
+        "unverified": "호스트 신원을 검증할 수 없음"
+      },
+      "outcome": {
+        "reconnect": "{{host}}의 인증 정보를 업데이트했습니다. SSH 창에서 다시 연결하세요.",
+        "unverified": "{{host}}의 인증 정보를 업데이트했습니다. SSH 창에서 계정을 확인하세요.",
+        "manualSignIn": "{{host}}의 SSH 창에서 선택한 Google 계정에 로그인하세요.",
+        "incompatible": "{{host}}의 Antigravity 서비스가 자동 계정 전환을 지원하는지 확인할 수 없습니다.",
+        "busy": "{{host}}의 Antigravity 서비스가 사용 중입니다. 잠시 후 다시 시도하세요.",
+        "unavailable": "{{host}}의 활성 연결을 확인하지 못했습니다. SSH 창을 확인하고 다시 시도하세요.",
+        "failed": "{{host}}의 계정 전환을 확인하지 못했습니다. 다시 시도하기 전에 SSH 창을 확인하세요.",
+        "offline": "{{host}}의 연결이 끊겨 건너뛰었습니다.",
+        "identityChanged": "{{host}}의 신원이 변경되었거나 검증할 수 없습니다. SSH 동기화 설정에서 다시 확인하세요.",
+        "interrupted": "{{host}} 동기화가 중단되었습니다. 해당 SSH 창을 확인하세요.",
+        "cancelled": "{{host}} 동기화가 취소되었습니다."
+      }
+    },
     "quota": {
       "cliRequired": "할당량을 새로 고치려면 Antigravity CLI를 설치하거나 업데이트하세요."
     },

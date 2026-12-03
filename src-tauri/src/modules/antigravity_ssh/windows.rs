@@ -1,7 +1,9 @@
-use super::SshTarget;
+use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use sysinfo::{Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -136,7 +138,8 @@ fn same_config(left: Option<&Path>, right: Option<&Path>) -> bool {
 }
 
 pub(super) struct ActiveTarget {
-    pub(super) view: SshTarget,
+    pub(super) id: String,
+    pub(super) label: String,
     pub(super) socks_port: u16,
     ssh: PathBuf,
     app: PathBuf,
@@ -144,7 +147,7 @@ pub(super) struct ActiveTarget {
 }
 
 impl ActiveTarget {
-    pub(super) fn command(&self) -> tokio::process::Command {
+    pub(super) fn command(&self, diagnostics: &Path) -> tokio::process::Command {
         let mut command = tokio::process::Command::new(&self.ssh);
         if let Some(config) = &self.route.config {
             command.arg("-F").arg(config);
@@ -152,9 +155,12 @@ impl ActiveTarget {
         if let Some(port) = self.route.destination.port {
             command.arg("-p").arg(port.to_string());
         }
-        command.arg("-T");
+        // -E keeps local OpenSSH diagnostics apart from untrusted remote stderr.
+        command.arg("-T").arg("-v").arg("-E").arg(diagnostics);
         for option in [
             "StrictHostKeyChecking=yes",
+            "FingerprintHash=sha256",
+            "UpdateHostKeys=no",
             "BatchMode=yes",
             "NumberOfPasswordPrompts=0",
             "ClearAllForwardings=yes",
@@ -178,10 +184,45 @@ impl ActiveTarget {
     pub(super) fn reopen(&self) -> bool {
         self.route.config.is_none()
             && std::process::Command::new(&self.app)
-                .arg(format!("--ssh-host={}", self.view.label))
+                .arg(format!("--ssh-host={}", self.label))
                 .spawn()
                 .is_ok()
     }
+}
+
+// Both records come from the same OpenSSH process that runs the remote helper.
+// Hostname/port/user are effective after config expansion. For host certificates
+// OpenSSH reports the leaf public key fingerprint, not just the issuing CA.
+pub(super) fn connection_identity(target_id: &str, diagnostics: &[u8]) -> Option<String> {
+    let log = String::from_utf8_lossy(diagnostics);
+    let mut lines = log.lines();
+    let destination = lines.find_map(|line| line.strip_prefix("debug1: Authenticating to "))?;
+    let (host_port, user) = destination.split_once(" as '")?;
+    let (host, port) = host_port.rsplit_once(':')?;
+    if host.is_empty() || port.parse::<u16>().ok()? == 0 || user.strip_suffix('\'')?.is_empty() {
+        return None;
+    }
+    let key = lines.find_map(|line| {
+        line.strip_prefix("debug1: Server host key: ")
+            .or_else(|| line.strip_prefix("debug1: Server host certificate: "))
+    })?;
+    let mut parts = key.split_ascii_whitespace();
+    let _algorithm = parts.next()?;
+    let fingerprint = parts
+        .next()?
+        .trim_end_matches(',')
+        .strip_prefix("SHA256:")?;
+    let fingerprint = STANDARD_NO_PAD.decode(fingerprint).ok()?;
+    if fingerprint.len() != 32 {
+        return None;
+    }
+    let mut digest = Sha256::new();
+    digest.update(target_id.as_bytes());
+    digest.update([0]);
+    digest.update(destination.as_bytes());
+    digest.update([0]);
+    digest.update(fingerprint);
+    Some(format!("{:x}", digest.finalize()))
 }
 
 fn target_id(route: &SshRoute, label: &str) -> String {
@@ -213,14 +254,16 @@ pub(super) fn active_targets() -> Vec<ActiveTarget> {
         .processes()
         .values()
         .filter_map(|process| target_for_process(process, &system, &app, &windows))
+        .filter(|target| {
+            TcpStream::connect_timeout(
+                &SocketAddr::from((Ipv4Addr::LOCALHOST, target.socks_port)),
+                Duration::from_millis(100),
+            )
+            .is_ok()
+        })
         .collect();
-    targets.sort_by(|left, right| {
-        left.view
-            .label
-            .cmp(&right.view.label)
-            .then(left.view.id.cmp(&right.view.id))
-    });
-    targets.dedup_by(|left, right| left.view.id == right.view.id);
+    targets.sort_by(|left, right| left.label.cmp(&right.label).then(left.id.cmp(&right.id)));
+    targets.dedup_by(|left, right| left.id == right.id);
     targets
 }
 
@@ -245,10 +288,8 @@ fn target_for_process(
         None => window.host.clone(),
     };
     Some(ActiveTarget {
-        view: SshTarget {
-            id: target_id(&route, &window.host),
-            label,
-        },
+        id: target_id(&route, &window.host),
+        label,
         socks_port: route.socks_port,
         ssh: ssh.to_owned(),
         app: app.to_owned(),
@@ -259,6 +300,73 @@ fn target_for_process(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn session_log(host: &str, port: u16, user: &str, key: u8) -> String {
+        let fingerprint = STANDARD_NO_PAD.encode([key; 32]);
+        format!(
+            "debug1: Authenticating to {host}:{port} as '{user}'\r\n\
+             debug1: Server host key: ssh-ed25519 SHA256:{fingerprint}\r\n"
+        )
+    }
+
+    #[test]
+    fn persistent_identity_binds_effective_host_user_port_config_and_host_key() {
+        let config = Some(PathBuf::from("C:\\ssh\\config"));
+        let route = SshRoute {
+            destination: saved_destination("build-box").unwrap(),
+            config: config.clone(),
+            socks_port: 4100,
+        };
+        let id = target_id(&route, "build-box");
+        let log = session_log("build.example", 2222, "dev", 1);
+        let identity = connection_identity(&id, log.as_bytes()).unwrap();
+        let reconnected = SshRoute {
+            socks_port: 5200,
+            ..route
+        };
+        assert_eq!(
+            connection_identity(&target_id(&reconnected, "build-box"), log.as_bytes()),
+            Some(identity.clone()),
+        );
+
+        let different_route = SshRoute {
+            config: None,
+            ..reconnected
+        };
+        assert_ne!(id, target_id(&different_route, "build-box"));
+        assert_ne!(
+            connection_identity(&target_id(&different_route, "build-box"), log.as_bytes()),
+            Some(identity.clone()),
+        );
+        for changed in [
+            session_log("new.example", 2222, "dev", 1),
+            session_log("build.example", 22, "dev", 1),
+            session_log("build.example", 2222, "other", 1),
+            session_log("build.example", 2222, "dev", 2),
+        ] {
+            assert_ne!(
+                connection_identity(&id, changed.as_bytes()),
+                Some(identity.clone())
+            );
+        }
+    }
+
+    #[test]
+    fn requires_the_negotiated_leaf_key_and_effective_destination() {
+        let key = STANDARD_NO_PAD.encode([3; 32]);
+        let cert = format!(
+            "debug1: Authenticating to box:22 as 'user'\n\
+             debug1: Server host certificate: ssh-ed25519-cert-v01@openssh.com SHA256:{key}, serial 1 ID test CA ssh-ed25519 SHA256:unused\n"
+        );
+        let plain = session_log("box", 22, "user", 3);
+        assert_eq!(
+            connection_identity("id", cert.as_bytes()),
+            connection_identity("id", plain.as_bytes())
+        );
+        assert!(connection_identity("id", plain.lines().last().unwrap().as_bytes()).is_none());
+        assert!(connection_identity("id", plain.lines().next().unwrap().as_bytes()).is_none());
+        assert!(connection_identity("id", plain.replace(&key, "invalid").as_bytes()).is_none());
+    }
 
     #[test]
     fn matches_the_same_windows_executable_with_different_separators() {

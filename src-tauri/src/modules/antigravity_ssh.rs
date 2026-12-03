@@ -1,74 +1,101 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use tauri::AppHandle;
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct SshTarget {
     id: String,
     label: String,
-}
-
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum Outcome {
-    #[cfg(target_os = "windows")]
-    Verified,
-    #[cfg(target_os = "windows")]
-    Reconnect,
-    #[cfg(target_os = "windows")]
-    Unverified,
-    #[cfg(target_os = "windows")]
-    ManualSignIn,
-    #[cfg(target_os = "windows")]
-    Incompatible,
-    #[cfg(target_os = "windows")]
-    Busy,
-    #[cfg(target_os = "windows")]
-    Interrupted,
-    Unavailable,
-    #[cfg(target_os = "windows")]
-    Failed,
+    identity: String,
 }
 
 #[derive(Serialize)]
+pub struct DiscoveredTarget {
+    id: String,
+    label: String,
+    identity: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default)]
+pub struct SyncConfig {
+    enabled: bool,
+    targets: Vec<SshTarget>,
+    revision: String,
+}
+
+#[derive(Deserialize)]
+pub struct TargetSelection {
+    id: String,
+    identity: String,
+}
+
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+enum Outcome {
+    Verified,
+    Reconnect,
+    Unverified,
+    ManualSignIn,
+    Incompatible,
+    Busy,
+    Interrupted,
+    Unavailable,
+    Offline,
+    IdentityChanged,
+    Cancelled,
+    Failed,
+}
+
+#[cfg(target_os = "windows")]
+#[derive(Serialize)]
 pub struct SwitchResult {
-    target_id: String,
+    label: String,
     outcome: Outcome,
 }
 
+#[cfg(not(target_os = "windows"))]
+#[derive(Serialize)]
+pub enum SwitchResult {}
+
 #[tauri::command]
-pub async fn list_antigravity_ssh_targets() -> Vec<SshTarget> {
+pub async fn list_antigravity_ssh_targets() -> Result<Vec<DiscoveredTarget>, String> {
     #[cfg(target_os = "windows")]
-    return tokio::task::spawn_blocking(|| {
-        windows::active_targets()
-            .into_iter()
-            .map(|target| target.view)
-            .collect()
-    })
-    .await
-    .unwrap_or_default();
+    return switching::discover(None).await;
     #[cfg(not(target_os = "windows"))]
-    Vec::new()
+    Ok(Vec::new())
 }
 
 #[tauri::command]
-pub async fn switch_antigravity_ssh_targets(
-    account_id: String,
-    target_ids: Vec<String>,
-) -> Result<Vec<SwitchResult>, String> {
+pub async fn get_antigravity_ssh_sync_config(app: AppHandle) -> Result<SyncConfig, String> {
     #[cfg(target_os = "windows")]
-    return switching::run(account_id, target_ids).await;
+    return settings::load(&settings::path(&app)?).await;
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = account_id;
-        Ok(target_ids
-            .into_iter()
-            .map(|target_id| SwitchResult {
-                target_id,
-                outcome: Outcome::Unavailable,
-            })
-            .collect())
+        let _ = app;
+        Ok(SyncConfig::default())
     }
 }
+
+#[tauri::command]
+pub async fn save_antigravity_ssh_sync_config(
+    app: AppHandle,
+    revision: String,
+    enabled: bool,
+    targets: Option<Vec<TargetSelection>>,
+) -> Result<SyncConfig, String> {
+    #[cfg(target_os = "windows")]
+    return settings::save(&settings::path(&app)?, revision, enabled, targets).await;
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, revision, enabled, targets);
+        Err("ANTIGRAVITY_SSH_UNSUPPORTED".into())
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[path = "antigravity_ssh/settings.rs"]
+mod settings;
 
 #[cfg(target_os = "windows")]
 #[path = "antigravity_ssh/windows.rs"]
@@ -77,3 +104,6 @@ mod windows;
 #[cfg(target_os = "windows")]
 #[path = "antigravity_ssh/switching.rs"]
 mod switching;
+
+#[cfg(target_os = "windows")]
+pub(crate) use switching::prepare_for_switch;

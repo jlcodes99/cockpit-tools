@@ -2923,28 +2923,19 @@ pub(crate) async fn ensure_antigravity_proxy_no_restart_switch(
 
 /// 本地切号（不关闭/不重启 Antigravity IDE）
 pub async fn switch_account_local_no_restart(account_id: &str) -> Result<Account, String> {
-    switch_account_ide(account_id, false)
+    perform_ide_switch(account_id, false, false)
         .await
-        .map(|(account, _)| account)
+        .map(|result| result.account)
 }
 
-pub async fn switch_account_ide(
-    account_id: &str,
-    launch: bool,
-) -> Result<(Account, Option<String>), String> {
-    perform_ide_switch(account_id, launch, false)
-        .await
-        .map(|result| (result.account, result.launch_error))
-}
-
-struct IdeSwitchResult {
-    account: Account,
-    launch_error: Option<String>,
-    permit: tokio::sync::OwnedSemaphorePermit,
+pub(crate) struct IdeSwitchResult {
+    pub(crate) account: Account,
+    pub(crate) launch_error: Option<String>,
+    pub(crate) permit: tokio::sync::OwnedSemaphorePermit,
     shared: bool,
 }
 
-async fn perform_ide_switch(
+pub(crate) async fn perform_ide_switch(
     account_id: &str,
     launch: bool,
     dual_no_restart: bool,

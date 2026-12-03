@@ -1,0 +1,68 @@
+.antigravity-ssh-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.codex-ssh-sync-modal.antigravity-ssh-modal {
+  width: min(660px, calc(100vw - 32px)) !important;
+  max-width: min(660px, calc(100vw - 32px)) !important;
+}
+
+.antigravity-ssh-target-toolbar,
+.antigravity-ssh-target-toolbar > div,
+.antigravity-ssh-footer > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.antigravity-ssh-target-toolbar {
+  justify-content: space-between;
+}
+
+.antigravity-ssh-target-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.antigravity-ssh-target-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.antigravity-ssh-target-list label {
+  display: flex;
+  flex: 1 1 180px;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-ssh-target-list input {
+  accent-color: var(--primary);
+}
+
+.antigravity-ssh-footer > div {
+  flex-shrink: 0;
+}
+
+@media (max-width: 580px) {
+  .antigravity-ssh-footer > div {
+    width: 100%;
+  }
+  .antigravity-ssh-footer > div > .btn {
+    width: auto;
+    flex: 1;
+  }
+}

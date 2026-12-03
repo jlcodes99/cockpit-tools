@@ -1,18 +1,5 @@
 {
   "antigravityLaunch": {
-    "sshTargets": "Přepnout účet také na připojených hostitelích SSH",
-    "sshRestartHint": "Služba Antigravity se na každém vybraném hostiteli restartuje. Běžící agenti a terminály mohou být přerušeni.",
-    "sshFailed": "Přepnutí účtu přes SSH se nepodařilo ověřit. Před dalším pokusem zkontrolujte okno SSH.",
-    "sshOutcome": {
-      "verified": "{{host}} nyní používá vybraný účet",
-      "reconnect": "Přihlašovací údaje pro {{host}} byly aktualizovány. Připojte se znovu v jeho okně SSH.",
-      "unverified": "Přihlašovací údaje pro {{host}} byly aktualizovány. Zkontrolujte účet v jeho okně SSH.",
-      "manualSignIn": "Přihlaste se k vybranému účtu Google v okně SSH hostitele {{host}}.",
-      "incompatible": "Nepodařilo se ověřit, zda služba Antigravity na {{host}} podporuje automatické přepínání účtů.",
-      "busy": "Služba Antigravity na {{host}} je zaneprázdněna. Zkuste to za chvíli znovu.",
-      "unavailable": "Aktivní připojení k {{host}} se nepodařilo potvrdit. Zkontrolujte jeho okno SSH a zkuste to znovu.",
-      "failed": "Přepnutí účtu na {{host}} se nepodařilo ověřit. Před dalším pokusem zkontrolujte jeho okno SSH."
-    },
     "standaloneAcp": "Synchronizovat samostatné ACP / doplněk IDE",
     "standaloneAcpReconnect": "Znovu připojte samostatné ACP, aby nové relace používaly tento účet.",
     "standaloneAcpFailed": "Účet se přepnul, ale synchronizace ACP selhala. {{error}}",
@@ -10415,6 +10402,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "Při změně účtu Antigravity synchronizovat účet na vybrané připojené hostitele SSH.",
+      "configured": "Nastavení hostitelé: {{count}}",
+      "modalHint": "Vyberte hostitele SSH, kteří se mají synchronizovat při změně účtu Antigravity.",
+      "hosts": "Hostitelé SSH",
+      "selected": "Vybráno: {{count}}",
+      "noHosts": "Nebyli nalezeni připojení hostitelé SSH Antigravity.",
+      "offlineHint": "Nastavení odpojených hostitelů zůstane uložené. Po opětovném připojení se mohou synchronizovat při další změně účtu.",
+      "confirmAgain": "Potvrdit znovu",
+      "limit": "Lze vybrat nejvýše {{count}} hostitelů.",
+      "loadFailed": "Nastavení synchronizace SSH se nepodařilo načíst.",
+      "discoveryFailed": "Připojení SSH se nepodařilo ověřit. Obnovte seznam a zkuste to znovu.",
+      "saveFailed": "Nastavení synchronizace SSH se nepodařilo uložit.",
+      "stale": "Nastavení se změnilo. Otevřete toto okno znovu.",
+      "targetChanged": "Vybraného hostitele se nepodařilo ověřit. Obnovte seznam a potvrďte jeho identitu.",
+      "synced": "Synchronizováno hostitelů SSH: {{count}}",
+      "restartHint": "Služba Antigravity se na každém vybraném hostiteli restartuje. Běžící agenti a terminály mohou být přerušeni.",
+      "failed": "Přepnutí účtu přes SSH se nepodařilo ověřit. Před dalším pokusem zkontrolujte okno SSH.",
+      "status": {
+        "offline": "Odpojeno",
+        "changed": "Identita se změnila",
+        "unverified": "Identitu se nepodařilo ověřit"
+      },
+      "outcome": {
+        "reconnect": "Přihlašovací údaje pro {{host}} byly aktualizovány. Připojte se znovu v jeho okně SSH.",
+        "unverified": "Přihlašovací údaje pro {{host}} byly aktualizovány. Zkontrolujte účet v jeho okně SSH.",
+        "manualSignIn": "Přihlaste se k vybranému účtu Google v okně SSH hostitele {{host}}.",
+        "incompatible": "Nepodařilo se ověřit, zda služba Antigravity na {{host}} podporuje automatické přepínání účtů.",
+        "busy": "Služba Antigravity na {{host}} je zaneprázdněna. Zkuste to za chvíli znovu.",
+        "unavailable": "Aktivní připojení k {{host}} se nepodařilo potvrdit. Zkontrolujte jeho okno SSH a zkuste to znovu.",
+        "failed": "Přepnutí účtu na {{host}} se nepodařilo ověřit. Před dalším pokusem zkontrolujte jeho okno SSH.",
+        "offline": "Hostitel {{host}} byl přeskočen, protože je odpojený.",
+        "identityChanged": "Identita hostitele {{host}} se změnila nebo ji nelze ověřit. Potvrďte ji znovu v nastavení synchronizace SSH.",
+        "interrupted": "Synchronizace s hostitelem {{host}} byla přerušena. Zkontrolujte jeho okno SSH.",
+        "cancelled": "Synchronizace s hostitelem {{host}} byla zrušena."
+      }
+    },
     "quota": {
       "cliRequired": "Pro aktualizaci kvóty nainstalujte nebo aktualizujte Antigravity CLI."
     },
