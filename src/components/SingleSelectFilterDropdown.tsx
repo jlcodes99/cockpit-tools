@@ -30,9 +30,10 @@ export function SingleSelectFilterDropdown({
 }: SingleSelectFilterDropdownProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   useEscCloseTopmost(open, () => {
     setOpen(false);
-    rootRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    triggerRef.current?.focus();
   }, rootRef);
   const { panelPlacement, panelRef, scrollContainerStyle } = useDropdownPanelPlacement(
     rootRef,
@@ -71,6 +72,7 @@ export function SingleSelectFilterDropdown({
   return (
     <div className="tag-filter single-filter account-filter-surface" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         className={`tag-filter-btn single-filter-btn ${open ? 'active' : ''}`}
         onClick={() => {
@@ -102,6 +104,9 @@ export function SingleSelectFilterDropdown({
                   className={`tag-filter-option single-filter-option ${active ? 'selected' : ''}`}
                   onClick={() => {
                     onChange(option.value);
+                    if (panelRef.current?.contains(document.activeElement)) {
+                      triggerRef.current?.focus();
+                    }
                     setOpen(false);
                   }}
                 >
