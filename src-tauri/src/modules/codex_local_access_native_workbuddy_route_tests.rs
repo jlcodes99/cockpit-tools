@@ -49,11 +49,15 @@ fn workbuddy_refreshed_directory_is_selectable_and_preserves_exact_upstream_ids(
     let slots = automatic_api_service_account_model_slots(&account);
     assert_eq!(slots.len(), 2);
     for (client, upstream) in slots {
-        assert!(ids.contains(&client.as_str()), "{client}");
+        // Keep account-derived directory values out of failure diagnostics.
+        assert!(
+            ids.contains(&client.as_str()),
+            "refreshed model must be present in the public catalog"
+        );
         let plan = native_model_route_plan(&collection, None, &client).unwrap();
-        assert_eq!(
-            native_plan_account_model(&plan, &account).as_deref(),
-            Some(upstream.as_str())
+        assert!(
+            native_plan_account_model(&plan, &account).as_deref() == Some(upstream.as_str()),
+            "selected model must preserve its exact upstream ID"
         );
         assert!(!catalog["data"]
             .as_array()
