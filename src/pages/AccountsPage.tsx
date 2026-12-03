@@ -80,7 +80,10 @@ import {
   normalizeAntigravitySortBy,
   normalizeAntigravitySortDirection,
 } from '../utils/antigravityAccountSort'
-import { resolveEffectiveAntigravityQuota } from '../utils/antigravityQuotaReset'
+import {
+  resolveEffectiveAntigravityQuota,
+  scheduleNextAntigravityQuotaReset,
+} from '../utils/antigravityQuotaReset'
 import {
   mergeIdListsPreferExisting,
   subscribeUserMemory,
@@ -207,6 +210,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   } = useAccountStore()
   const proxyAccountIds = accounts.map((account) => account.id).sort().join(',')
   useEffect(() => { void useAntigravityProxyStore.getState().reload() }, [proxyAccountIds])
+  const [quotaResetTick, setQuotaResetTick] = useState(0)
+  useEffect(
+    () => scheduleNextAntigravityQuotaReset(accounts, () => setQuotaResetTick((tick) => tick + 1)),
+    [accounts, quotaResetTick],
+  )
   const currentAccount = currentAccountsByTarget[antigravityRuntimeTarget] ?? null
 
   // ─── 验证状态标记 ────────────────────────────────────────────────────
@@ -1100,6 +1108,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     isAbnormalAccount,
     grouping.activeGroupId,
     grouping.filterAccountsByGroup,
+    quotaResetTick,
   ])
 
   const selected = useMemo(() => {
