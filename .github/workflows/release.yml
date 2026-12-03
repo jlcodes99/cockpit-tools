@@ -257,6 +257,11 @@ jobs:
           name: build-inputs-release-frontend
           path: dist
 
+      # 同名双份模块漂移护栏：宿主机构建直接调 `npx tauri` 绕过 scripts/tauri.cjs，
+      # 所以发布链路在这里单独前置一步，保证「两份同名模块被单方面改动」不会被打进发行包。
+      - name: 🔍 Check duplicate modules drift
+        run: node scripts/check-duplicate-modules.cjs
+
       - name: 🏗️ Build Windows app
         shell: bash
         env:
@@ -941,6 +946,11 @@ jobs:
         with:
           name: build-inputs-release-frontend
           path: dist
+
+      # 同名双份模块漂移护栏：宿主机构建直接调 `npx tauri` 绕过 scripts/tauri.cjs，
+      # 所以发布链路在这里单独前置一步，保证「两份同名模块被单方面改动」不会被打进发行包。
+      - name: 🔍 Check duplicate modules drift
+        run: node scripts/check-duplicate-modules.cjs
 
       - name: 🏗️ Build Linux app
         shell: bash

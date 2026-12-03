@@ -67,12 +67,24 @@ function runFinal(command, args, options = {}) {
   process.exit(typeof result.status === 'number' ? result.status : 1);
 }
 
+// 构建前置护栏：crates/cockpit-core/src/modules 与 src-tauri/src/modules 下的同名模块各有一份、
+// 且两份都参与编译时，任一份单方面改动就是「app 编本地副本、core 编自己那份」的漂移。
+// 历史上安全修复只改到 core 那份、用户机器上没生效，因此打包前先跑 scripts/check-duplicate-modules.cjs，
+// 失败即中断构建。只对打包类子命令生效，`tauri dev` 的快速迭代不受影响。
+function assertNoDuplicateModuleDrift() {
+  const command = process.argv[2];
+  if (command !== 'build' && command !== 'bundle') return;
+  run(process.execPath, ['scripts/check-duplicate-modules.cjs']);
+}
+
 function runTauriDirect() {
+  assertNoDuplicateModuleDrift();
   run('npm.cmd', ['run', 'sync-version'], { shell: process.platform === 'win32' });
   runFinal('npx.cmd', ['tauri', ...process.argv.slice(2)], { shell: process.platform === 'win32' });
 }
 
 if (process.platform !== 'win32') {
+  assertNoDuplicateModuleDrift();
   run('npm', ['run', 'sync-version']);
   runFinal('npx', ['tauri', ...process.argv.slice(2)]);
 }
@@ -105,11 +117,15 @@ const quotedArgs = tauriArgs.map((arg) => {
   }
   return arg;
 });
+const duplicateModuleGuardLine = ['build', 'bundle'].includes(tauriArgs[0])
+  ? [`call "${process.execPath}" "scripts\\check-duplicate-modules.cjs"`, 'if errorlevel 1 exit /b %errorlevel%']
+  : [];
 const scriptBody = [
   '@echo off',
   `set "PATH=${cargoBinPath};%PATH%"`,
   `call "${vcvars64Path}"`,
   'if errorlevel 1 exit /b %errorlevel%',
+  ...duplicateModuleGuardLine,
   'call npm.cmd run sync-version',
   'if errorlevel 1 exit /b %errorlevel%',
   `call "${tauriCliPath}" ${quotedArgs.join(' ')}`.trim(),

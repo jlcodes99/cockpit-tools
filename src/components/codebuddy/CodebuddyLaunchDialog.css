@@ -5,3 +5,24 @@
 .codebuddy-launch-cli-fields {
   margin-top: 14px;
 }
+.codebuddy-launch-inject {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.codebuddy-launch-inject .client-launch-hint {
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary, #8a8f98);
+}
+
+.codebuddy-launch-inject .codebuddy-inject-target {
+  width: 100%;
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

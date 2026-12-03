@@ -12,6 +12,7 @@
     "test:release": "node scripts/run_node_tests.cjs --release",
     "proxy-engine:prepare": "node scripts/prepare-proxy-engine.cjs",
     "proxy-engine:bundle-config": "node scripts/proxy-engine-bundle-config.cjs",
+    "check:duplicate-modules": "node scripts/check-duplicate-modules.cjs",
     "typecheck": "tsc --noEmit",
     "build": "npm run sync-version && tsc && vite build",
     "release:preflight": "node scripts/release/preflight.cjs",

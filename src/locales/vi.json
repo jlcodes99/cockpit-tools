@@ -8266,7 +8266,22 @@
     },
     "syncFailed": "Đồng bộ thất bại: {{error}}",
     "syncSuccess": "Đã đồng bộ {{count}} tài khoản với WorkBuddy",
-    "syncToWorkbuddy": "Đồng bộ tới WorkBuddy"
+    "syncToWorkbuddy": "Đồng bộ tới WorkBuddy",
+    "injectToEditors": "Chen vao trinh soan thao",
+    "injectConfirm": "Trang thai dang nhap cua tai khoan hien tai se duoc ghi vao trinh soan thao dich. Tiep tuc?",
+    "injectHint": "Ghi trang thai dang nhap cua tai khoan hien tai vao trinh soan thao dich ma khong dong no. Cua so hien tai van dung tai khoan cu; hay khoi dong lai trinh soan thao de tai khoan moi co hieu luc (VS Code: trong vong 24 gio).",
+    "injectToVSCodeExt": "Chen vao plugin VS Code",
+    "injectToJetBrains": "Chen vao JetBrains IDE",
+    "injectResult": {
+      "vscodeExt": "Da ghi trang thai dang nhap cua {{account}} (plugin CodeBuddy cho VS Code). {{hint}}.",
+      "jetbrains": "Da ghi trang thai dang nhap cua {{account}} (JetBrains IDE). {{hint}}.",
+      "unknown": "Da ghi trang thai dang nhap cua {{account}}. {{hint}}."
+    },
+    "injectReloadHint": {
+      "restartVscode24h": "Khoi dong lai VS Code de co hieu luc, trong vong 24 gio",
+      "restartIde": "Khoi dong lai IDE de co hieu luc",
+      "unknown": "Khoi dong lai trinh soan thao de co hieu luc"
+    }
   },
   "workbuddyAi": {
     "search": "Tìm tài khoản WorkBuddy AI",

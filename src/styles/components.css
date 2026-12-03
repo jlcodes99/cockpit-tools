@@ -3070,3 +3070,47 @@
 .toast.info {
   border-left: 4px solid var(--primary);
 }
+/* 账号注入结果：内联提示，视觉与 .quota-cache-warning / .quota-error-inline 一致。 */
+.inject-result-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 8px 0 10px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--success) 30%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--success) 10%, var(--bg-secondary));
+  color: color-mix(in srgb, var(--success) 82%, var(--text-primary));
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.inject-result-notice > svg {
+  flex: 0 0 auto;
+  margin-block-start: calc((1.35em - 14px) / 2);
+}
+
+.inject-result-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.inject-result-notice-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  border: 0;
+  padding: 0 2px;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.inject-result-notice-close:hover {
+  opacity: 1;
+}
