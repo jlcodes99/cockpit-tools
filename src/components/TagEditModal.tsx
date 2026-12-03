@@ -232,7 +232,7 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
 
   useEnterConfirm(!!globalDeleteConfirm && !saving, () => {
     void confirmGlobalDelete();
-  });
+  }, { dialog: confirmRef });
 
   if (!isOpen) return null;
 
