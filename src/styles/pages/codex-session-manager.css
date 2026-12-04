@@ -808,6 +808,20 @@
   min-width: 104px;
 }
 
+.codebuddy-session-manager .codebuddy-session-copy-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.codebuddy-session-manager .codebuddy-session-copy-value {
+  font-family: var(--font-mono);
+  min-width: 0;
+}
+
+.codebuddy-session-manager .codex-session-row__copy-button[aria-disabled="true"] {
+  cursor: progress;
+}
+
 .workbuddy-workspace-rebind {
   display: grid;
   gap: 8px;
