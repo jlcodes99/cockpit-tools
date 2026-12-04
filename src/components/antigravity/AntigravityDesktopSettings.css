@@ -34,6 +34,34 @@
   text-overflow: ellipsis;
 }
 
+.antigravity-desktop-setting-label-with-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.antigravity-desktop-setting-label-text,
+.antigravity-quota-capsule-recommended-badge {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.antigravity-quota-capsule-recommended-badge {
+  flex: 0 1 auto;
+  max-width: 50%;
+  padding: 1px 5px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .antigravity-common-setting-control,
 .antigravity-common-settings-action,
 .antigravity-desktop-restore.btn {

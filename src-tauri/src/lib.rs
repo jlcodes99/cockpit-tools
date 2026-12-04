@@ -820,6 +820,7 @@ pub fn run() {
             commands::account::delete_antigravity_recycled_accounts,
             commands::account::reorder_accounts,
             commands::account::get_current_account,
+            commands::account::get_antigravity_quota_capsule_sync_status,
             commands::account::set_current_account,
             commands::account::fetch_account_quota,
             commands::account::refresh_all_quotas,

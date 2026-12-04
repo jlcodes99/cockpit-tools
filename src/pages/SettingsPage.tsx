@@ -22,6 +22,8 @@ import {
   type CodexAccountGroup,
 } from '../services/codexAccountGroupService';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
+import { useAntigravityQuotaCapsuleSyncStatus } from '../hooks/useAntigravityQuotaCapsuleSyncStatus';
+import { useAntigravityRuntimeTarget } from '../hooks/useAntigravityRuntimeTarget';
 import { usePlatformLayoutStore } from '../stores/usePlatformLayoutStore';
 import { useSideNavLayoutStore } from '../stores/useSideNavLayoutStore';
 import {
@@ -62,6 +64,7 @@ import {
   type CurrentAccountRefreshPlatform,
   CURRENT_ACCOUNT_REFRESH_PREFERENCES_CHANGED_EVENT,
   loadCurrentAccountRefreshMinutesMap,
+  resolveCurrentAccountRefreshDescription,
   saveCurrentAccountRefreshMinutesMap,
   loadAccountRefreshOverrides,
   setAccountRefreshMinutes,
@@ -745,6 +748,11 @@ export function useSettingsPageController() {
   const [codexAutoRestoreTakeoverOnLaunch, setCodexAutoRestoreTakeoverOnLaunch] = useState(true);
   const [antigravityLaunchOnSwitch, setAntigravityLaunchOnSwitch] = useState(true);
   const [antigravityDesktopSettings, setAntigravityDesktopSettings] = useState(readAntigravityDesktopSettings);
+  const antigravityRuntimeTarget = useAntigravityRuntimeTarget();
+  const antigravityQuotaCapsuleSyncActive = useAntigravityQuotaCapsuleSyncStatus(
+    antigravityDesktopSettings.antigravity_desktop_quota_capsule_enabled,
+    antigravityRuntimeTarget,
+  );
   const [codexRestartSpecifiedAppOnSwitch, setCodexRestartSpecifiedAppOnSwitch] = useState(false);
   const [codexLocalAccessEntryVisible, setCodexLocalAccessEntryVisible] = useState(true);
   const [codexHideRelayQuota, setCodexHideRelayQuota] = useState(false);
@@ -2570,12 +2578,11 @@ export function useSettingsPageController() {
         <div className="row-label">
           <div className="row-title">{t('settings.general.currentAccountRefreshTitle')}</div>
           <div className="row-desc">
-            {currentRefreshAvailable
-              ? t('settings.general.currentAccountRefreshItemDesc')
-              : t(
-                'settings.general.currentAccountRefreshRequiresAutoRefresh',
-                '需先开启“配额自动刷新”后，才能设置当前账号刷新。',
-              )}
+            {t(resolveCurrentAccountRefreshDescription({
+              platform,
+              autoRefreshAvailable: currentRefreshAvailable,
+              quotaCapsuleSyncActive: antigravityQuotaCapsuleSyncActive,
+            }))}
           </div>
         </div>
         <div className="row-control">

@@ -208,3 +208,22 @@ export function removeAccountRefreshOverride(
     saveAccountRefreshOverrides(overrides);
   }
 }
+
+export function resolveCurrentAccountRefreshDescription({
+  platform,
+  autoRefreshAvailable,
+  quotaCapsuleSyncActive,
+}: {
+  platform: CurrentAccountRefreshPlatform | null;
+  autoRefreshAvailable: boolean;
+  quotaCapsuleSyncActive: boolean;
+}) {
+  if (platform === 'antigravity' && quotaCapsuleSyncActive) {
+    return autoRefreshAvailable
+      ? 'settings.general.currentAccountRefreshManagedByQuotaCapsule'
+      : 'settings.general.currentAccountRefreshQuotaCapsuleActiveDisabledFallback';
+  }
+  return autoRefreshAvailable
+    ? 'settings.general.currentAccountRefreshItemDesc'
+    : 'settings.general.currentAccountRefreshRequiresAutoRefresh';
+}

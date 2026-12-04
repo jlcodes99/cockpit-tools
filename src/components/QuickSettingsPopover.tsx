@@ -70,6 +70,7 @@ import {
   type CurrentAccountRefreshPlatform,
   CURRENT_ACCOUNT_REFRESH_PREFERENCES_CHANGED_EVENT,
   loadCurrentAccountRefreshMinutesMap,
+  resolveCurrentAccountRefreshDescription,
   saveCurrentAccountRefreshMinutesMap,
 } from '../utils/currentAccountRefresh';
 import { setClaudeQuotaDisplayRemainingEnabled } from '../utils/claudeQuotaDisplayPreference';
@@ -82,6 +83,7 @@ import type {
 import { getDisplayGroups, type DisplayGroup } from '../services/groupService';
 import { useRemoteConfigStore } from '../stores/useRemoteConfigStore';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
+import { useAntigravityQuotaCapsuleSyncStatus } from '../hooks/useAntigravityQuotaCapsuleSyncStatus';
 import { AntigravityMenuBarQuotaSelect } from './AntigravityMenuBarQuotaSelect';
 import {
   readAccountsOverviewFilterPersistenceEnabled,
@@ -575,6 +577,11 @@ function StandardQuickSettingsPopover({
     useState<CurrentAccountRefreshMinutesMap>(() => buildDefaultCurrentAccountRefreshMinutesMap());
   const [antigravitySeamlessSwitchUnlocked, setAntigravitySeamlessSwitchUnlocked] = useState(
     isAntigravitySeamlessSwitchFeatureUnlocked,
+  );
+  const antigravityQuotaCapsuleSyncActive = useAntigravityQuotaCapsuleSyncStatus(
+    config !== null && readAntigravityDesktopSettings(config).antigravity_desktop_quota_capsule_enabled,
+    antigravityRuntimeTarget,
+    isOpen && type === 'antigravity',
   );
   const modalRef = useRef<HTMLDivElement>(null);
   const configRef = useRef<GeneralConfig | null>(null);
@@ -2449,12 +2456,11 @@ function StandardQuickSettingsPopover({
                   />
                 )}
                 <div className="qs-hint" style={{ marginTop: 6 }}>
-                  {isCurrentAccountRefreshAllowed
-                    ? t('settings.general.currentAccountRefreshItemDesc')
-                    : t(
-                      'settings.general.currentAccountRefreshRequiresAutoRefresh',
-                      '需先开启“配额自动刷新”后，才能设置当前账号刷新。',
-                    )}
+                  {t(resolveCurrentAccountRefreshDescription({
+                    platform: currentAccountRefreshPlatform,
+                    autoRefreshAvailable: isCurrentAccountRefreshAllowed,
+                    quotaCapsuleSyncActive: antigravityQuotaCapsuleSyncActive,
+                  }))}
                 </div>
               </div>
             </div>

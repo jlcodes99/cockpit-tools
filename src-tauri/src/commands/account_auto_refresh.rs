@@ -196,7 +196,7 @@ pub(crate) async fn run(app: AppHandle) {
                     .map(|_| true)
             }
             RefreshJob::Current => {
-                refresh_current_quota_for_target(app.clone(), runtime_target).await
+                refresh_current_quota_for_target(app.clone(), runtime_target, true).await
             }
         };
         schedule.finish(Instant::now(), &job);

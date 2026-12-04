@@ -1168,6 +1168,7 @@ fn build_quota_data_from_response(
 }
 
 pub(crate) struct ComposerQuotaSnapshot {
+    pub complete: bool,
     pub email: Option<String>,
     pub quota: QuotaData,
 }
@@ -1212,6 +1213,7 @@ pub(crate) fn quota_data_from_composer_snapshot(
         .map(str::to_string);
 
     let mut models = std::collections::HashMap::new();
+    let mut model_quotas_valid = true;
     if let Some(configs) = status_root
         .and_then(|root| root.get("cascadeModelConfigData"))
         .and_then(|data| data.get("clientModelConfigs"))
@@ -1219,11 +1221,6 @@ pub(crate) fn quota_data_from_composer_snapshot(
     {
         for config in configs {
             let Some(quota_info) = config.get("quotaInfo") else {
-                continue;
-            };
-            let Some(remaining_fraction) =
-                quota_info.get("remainingFraction").and_then(Value::as_f64)
-            else {
                 continue;
             };
             let reset_time = quota_info
@@ -1259,6 +1256,13 @@ pub(crate) fn quota_data_from_composer_snapshot(
             if !is_relevant {
                 continue;
             }
+            let Some(remaining_fraction) =
+                quota_info.get("remainingFraction").and_then(Value::as_f64)
+            else {
+                model_quotas_valid = false;
+                continue;
+            };
+            model_quotas_valid &= (0.0..=1.0).contains(&remaining_fraction);
             let key = if lower_id.contains("gemini") || lower_id.contains("claude") {
                 lower_id
             } else if let Some(label) = display_name.as_deref() {
@@ -1279,6 +1283,27 @@ pub(crate) fn quota_data_from_composer_snapshot(
         }
     }
 
+    let model_quotas_complete = model_quotas_valid && !models.is_empty();
+    let summary_buckets_valid = summary_body
+        .as_ref()
+        .and_then(|summary| summary.get("groups"))
+        .and_then(Value::as_array)
+        .is_some_and(|groups| {
+            groups.iter().all(|group| {
+                group
+                    .get("buckets")
+                    .and_then(Value::as_array)
+                    .is_some_and(|buckets| {
+                        !buckets.is_empty()
+                            && buckets.iter().all(|bucket| {
+                                bucket
+                                    .get("remainingFraction")
+                                    .and_then(Value::as_f64)
+                                    .is_some_and(|fraction| (0.0..=1.0).contains(&fraction))
+                            })
+                    })
+            })
+        });
     let quota = build_quota_data_from_response(
         QuotaResponse { models },
         subscription_tier,
@@ -1290,7 +1315,17 @@ pub(crate) fn quota_data_from_composer_snapshot(
     if quota.models.is_empty() && quota.quota_summary_groups.is_none() {
         return None;
     }
-    Some(ComposerQuotaSnapshot { email, quota })
+    let complete = model_quotas_complete
+        && summary_buckets_valid
+        && quota
+            .quota_summary_groups
+            .as_ref()
+            .is_some_and(|groups| !groups.is_empty());
+    Some(ComposerQuotaSnapshot {
+        complete,
+        email,
+        quota,
+    })
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'react-i18next';
-import { SingleSelectDropdown } from '../SingleSelectDropdown';
+import { SingleSelectDropdown, type SingleSelectOption } from '../SingleSelectDropdown';
 import './AntigravityDesktopSettings.css';
 
 export interface AntigravityDesktopSettings {
@@ -34,9 +34,19 @@ interface FieldsProps {
   disabled?: boolean;
 }
 
+interface DesktopSettingField {
+  key: string;
+  label: string;
+  badge?: string;
+  tooltip?: string;
+  value: string;
+  options: SingleSelectOption[];
+  set: (value: string) => void;
+}
+
 export function AntigravityDesktopSettingsFields({ settings, onChange, variant, disabled }: FieldsProps) {
   const { t } = useTranslation();
-  const fields = [
+  const fields: DesktopSettingField[] = [
     {
       key: 'language',
       label: t('antigravityLaunch.desktopLanguage'),
@@ -72,9 +82,15 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
     {
       key: 'quotaCapsule',
       label: t('antigravityLaunch.desktopQuotaCapsule'),
+      badge: t('antigravityLaunch.desktopQuotaCapsuleRecommended'),
+      tooltip: t('antigravityLaunch.desktopQuotaCapsuleTooltip'),
       value: settings.antigravity_desktop_quota_capsule_enabled ? 'enabled' : 'disabled',
       options: [
-        { value: 'enabled', label: t('common.enabled') },
+        {
+          value: 'enabled',
+          label: t('common.enabled'),
+          title: t('antigravityLaunch.desktopQuotaCapsuleEnabledTooltip'),
+        },
         { value: 'disabled', label: t('common.disabled') },
       ],
       set: (value: string) => onChange({ antigravity_desktop_quota_capsule_enabled: value === 'enabled' }),
@@ -93,7 +109,17 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
     <>
       {fields.map(field => (
         <div className={rowClass} key={field.key}>
-          <span className={labelClass} title={field.label}>{field.label}</span>
+          <span
+            className={`${labelClass}${field.badge ? ' antigravity-desktop-setting-label-with-badge' : ''}`}
+            title={field.tooltip ? `${field.label} · ${field.badge} · ${field.tooltip}` : field.label}
+          >
+            {field.badge ? (
+              <>
+                <span className="antigravity-desktop-setting-label-text">{field.label}</span>
+                <span className="antigravity-quota-capsule-recommended-badge">{field.badge}</span>
+              </>
+            ) : field.label}
+          </span>
           <div className={controlClass}>
             <SingleSelectDropdown
               className={dropdownClass}

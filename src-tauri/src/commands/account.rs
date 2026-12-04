@@ -501,12 +501,39 @@ pub async fn refresh_all_quotas(
     result
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AntigravityQuotaCapsuleSyncStatus {
+    pub enabled: bool,
+    pub active: bool,
+    pub account_id: Option<String>,
+}
+
+#[tauri::command]
+pub async fn get_antigravity_quota_capsule_sync_status(
+    runtime_target: Option<String>,
+) -> Result<AntigravityQuotaCapsuleSyncStatus, String> {
+    let enabled = modules::config::get_user_config().antigravity_desktop_quota_capsule_enabled;
+    let account_id = get_current_account(runtime_target)
+        .await?
+        .map(|account| account.id);
+    let active = enabled
+        && account_id
+            .as_deref()
+            .is_some_and(modules::antigravity_composer_status::is_quota_capsule_sync_active_for_account);
+    Ok(AntigravityQuotaCapsuleSyncStatus {
+        enabled,
+        active,
+        account_id,
+    })
+}
+
 #[tauri::command]
 pub async fn refresh_current_quota(
     app: tauri::AppHandle,
     runtime_target: Option<String>,
 ) -> Result<(), String> {
-    refresh_current_quota_for_target(app, runtime_target)
+    refresh_current_quota_for_target(app, runtime_target, false)
         .await?
         .then_some(())
         .ok_or_else(|| "未找到当前账号".to_string())
@@ -515,10 +542,22 @@ pub async fn refresh_current_quota(
 async fn refresh_current_quota_for_target(
     app: tauri::AppHandle,
     runtime_target: Option<String>,
+    skip_if_live_synced: bool,
 ) -> Result<bool, String> {
     let Some(account) = get_current_account(runtime_target.clone()).await? else {
         return Ok(false);
     };
+    if skip_if_live_synced
+        && modules::antigravity_composer_status::is_quota_capsule_sync_active_for_account(
+            &account.id,
+        )
+    {
+        modules::logger::log_info(&format!(
+            "[Antigravity AutoRefresh] 当前账号 {} 已通过 Quota Capsule 实时同步，跳过后台刷新",
+            account.email
+        ));
+        return Ok(false);
+    }
     let mut account = account;
     let quota = modules::fetch_quota_with_fresh_token(&mut account, true)
         .await

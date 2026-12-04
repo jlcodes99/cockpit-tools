@@ -2380,6 +2380,14 @@ pub async fn refresh_all_quotas_logic(
                     modules::logger::log_info("  - Skipping Disabled account (auto)");
                     return false;
                 }
+                if modules::antigravity_composer_status::is_quota_capsule_sync_active_for_account(
+                    &account.id,
+                ) {
+                    modules::logger::log_info(
+                        "  - Skipping Quota Capsule live-synced account (auto)",
+                    );
+                    return false;
+                }
                 if let Some(ref q) = account.quota {
                     if q.is_forbidden
                         && q.queried_with_agy != Some(true)
