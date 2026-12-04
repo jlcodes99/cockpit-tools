@@ -2800,7 +2800,7 @@ function StandardQuickSettingsPopover({
               </div>
             )}
 
-            {type === 'claude' && isMacOS && (
+            {type === 'claude' && (isMacOS || isWindows) && (
               <div className="qs-section">
                 <div className="qs-row qs-row--top">
                   <div className="qs-row-label">

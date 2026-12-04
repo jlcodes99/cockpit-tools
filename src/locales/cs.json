@@ -1708,7 +1708,7 @@
       "claudeAutoRefresh": "Automatická obnova kvóty Claude",
       "claudeAutoRefreshDesc": "Automaticky na pozadí obnovuje mezipaměť kvóty účtů Claude.",
       "claudeShareCodeSessionsOnSwitch": "Synchronizovat relace Code při přepnutí účtu",
-      "claudeShareCodeSessionsOnSwitchDesc": "Sdílí seznam relací Code mezi místními účty při přepnutí výchozího profilu Claude Desktop v macOS.",
+      "claudeShareCodeSessionsOnSwitchDesc": "Sdílí seznam relací Code mezi místními účty při přepnutí výchozího profilu Claude Desktop v macOS a Windows.",
       "claudeAppPath": "Cíl spuštění Claude Desktop",
       "claudeAppPathDesc": "Výchozí profil může použít cíl Microsoft Store; více instancí potřebuje skutečný Claude.exe.",
       "tokenKeeper": "Udržení auth",

@@ -1708,7 +1708,7 @@
       "claudeAutoRefresh": "Claude 自動重新整理額度",
       "claudeAutoRefreshDesc": "在背景自動更新 Claude 帳號額度快取",
       "claudeShareCodeSessionsOnSwitch": "切換帳號時同步 Code 工作階段清單",
-      "claudeShareCodeSessionsOnSwitchDesc": "切換 macOS 預設 Claude Desktop 的登入帳號時，在本機帳號之間共用 Code 工作階段清單。",
+      "claudeShareCodeSessionsOnSwitchDesc": "在 macOS 和 Windows 上切換預設 Claude Desktop 的登入帳號時，在本機帳號之間共用 Code 工作階段清單。",
       "claudeAppPath": "Claude Desktop 啟動目標",
       "claudeAppPathDesc": "預設實例可使用 Microsoft Store 應用目標；應用多開請選擇真實 Claude.exe。",
       "tokenKeeper": "背景授權保活",

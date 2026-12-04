@@ -1578,7 +1578,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   })}
                   {renderCurrentAccountRefreshRow('claude')}
                   {renderAccountLevelRefreshConfig('claude')}
-                  {isMacOS && (
+                  {(isMacOS || isWindows) && (
                     <div className="settings-row">
                       <div className="row-label">
                         <div className="row-title">{t('settings.general.claudeShareCodeSessionsOnSwitch')}</div>

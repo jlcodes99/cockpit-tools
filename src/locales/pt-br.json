@@ -1708,7 +1708,7 @@
       "claudeAutoRefresh": "Atualização automática de cota do Claude",
       "claudeAutoRefreshDesc": "Atualiza automaticamente em segundo plano o cache de cota das contas do Claude.",
       "claudeShareCodeSessionsOnSwitch": "Sincronizar sessões do Code ao trocar de conta",
-      "claudeShareCodeSessionsOnSwitchDesc": "Compartilha a lista de sessões do Code entre contas locais ao trocar o perfil padrão do Claude Desktop no macOS.",
+      "claudeShareCodeSessionsOnSwitchDesc": "Compartilha a lista de sessões do Code entre contas locais ao trocar o perfil padrão do Claude Desktop no macOS e no Windows.",
       "claudeAppPath": "Alvo de inicialização do Claude Desktop",
       "claudeAppPathDesc": "O perfil padrão pode usar um alvo da Microsoft Store; perfis multi-instância precisam do Claude.exe real.",
       "tokenKeeper": "Manter auth",

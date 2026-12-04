@@ -1708,7 +1708,7 @@
       "claudeAutoRefresh": "Automatyczne odświeżanie limitu Claude",
       "claudeAutoRefreshDesc": "Automatycznie odświeża w tle pamięć podręczną limitów kont Claude.",
       "claudeShareCodeSessionsOnSwitch": "Synchronizuj sesje Code po zmianie konta",
-      "claudeShareCodeSessionsOnSwitchDesc": "Udostępnia listę sesji Code między kontami lokalnymi przy przełączaniu domyślnego profilu Claude Desktop w macOS.",
+      "claudeShareCodeSessionsOnSwitchDesc": "Udostępnia listę sesji Code między kontami lokalnymi przy przełączaniu domyślnego profilu Claude Desktop w macOS i Windows.",
       "claudeAppPath": "Cel uruchamiania Claude Desktop",
       "claudeAppPathDesc": "Profil domyślny może używać celu Microsoft Store; wiele instancji wymaga prawdziwego Claude.exe.",
       "tokenKeeper": "Podtrzymanie auth",

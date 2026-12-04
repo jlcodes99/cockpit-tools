@@ -2651,7 +2651,7 @@ pub fn inject_to_claude_config(
         restore_default_desktop_gateway_official_config()?;
         restore_desktop_profile_snapshot(&snapshot_dir, &target_dir, account.account_uuid.as_deref())?;
         restore_default_desktop_gateway_official_config()?;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         let sync_warning = if crate::modules::config::get_user_config().claude_share_code_sessions_on_switch {
             desktop_code_sessions::sync_before_launch(&target_dir, &account).err()
                 .map(|error| {
@@ -2662,7 +2662,7 @@ pub fn inject_to_claude_config(
         } else {
             None
         };
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let sync_warning = None;
 
         let mut updated = account.clone();

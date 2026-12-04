@@ -1708,7 +1708,7 @@
       "claudeAutoRefresh": "Claude 할당량 자동 새로고침",
       "claudeAutoRefreshDesc": "백그라운드에서 Claude 계정의 할당량 캐시를 자동으로 갱신합니다.",
       "claudeShareCodeSessionsOnSwitch": "계정 전환 시 Code 세션 동기화",
-      "claudeShareCodeSessionsOnSwitchDesc": "macOS에서 기본 Claude Desktop 프로필을 전환할 때 로컬 계정 간에 Code 세션 목록을 공유합니다.",
+      "claudeShareCodeSessionsOnSwitchDesc": "macOS와 Windows에서 기본 Claude Desktop 프로필을 전환할 때 로컬 계정 간에 Code 세션 목록을 공유합니다.",
       "claudeAppPath": "Claude Desktop 시작 대상",
       "claudeAppPathDesc": "기본 프로필은 Microsoft Store 대상을 사용할 수 있지만, 다중 인스턴스에는 실제 Claude.exe가 필요합니다.",
       "tokenKeeper": "인증 유지",

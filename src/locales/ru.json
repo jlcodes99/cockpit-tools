@@ -1708,7 +1708,7 @@
       "claudeAutoRefresh": "Автообновление квоты Claude",
       "claudeAutoRefreshDesc": "Автоматически обновляет кэш квоты аккаунтов Claude в фоне.",
       "claudeShareCodeSessionsOnSwitch": "Синхронизировать сеансы Code при смене аккаунта",
-      "claudeShareCodeSessionsOnSwitchDesc": "При смене профиля Claude Desktop по умолчанию в macOS список сеансов Code становится общим для локальных аккаунтов.",
+      "claudeShareCodeSessionsOnSwitchDesc": "При смене профиля Claude Desktop по умолчанию в macOS и Windows список сеансов Code становится общим для локальных аккаунтов.",
       "claudeAppPath": "Цель запуска Claude Desktop",
       "claudeAppPathDesc": "Стандартный профиль может использовать цель Microsoft Store; нескольким экземплярам нужен реальный Claude.exe.",
       "tokenKeeper": "Поддержка auth",
