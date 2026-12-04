@@ -1,38 +1,21 @@
+use super::{antigravity_paths, vscode_inject};
 use crate::{models::Account, utils::protobuf};
 use base64::{engine::general_purpose, Engine as _};
-use rusqlite::{Connection, Error as SqliteError, ErrorCode, OptionalExtension};
+use rusqlite::{
+    Connection, Error as SqliteError, ErrorCode, OptionalExtension, TransactionBehavior,
+};
 use std::path::{Path, PathBuf};
+
+const AUTH_SYNC_KEY: &str =
+    r#"secret://{"extensionId":"google.google-antigravity","key":"antigravity.authSync"}"#;
 
 /// 获取 Antigravity IDE 数据库路径
 pub fn get_db_path() -> Result<PathBuf, String> {
-    #[cfg(target_os = "macos")]
-    {
-        let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
-        let path =
-            home.join("Library/Application Support/Antigravity IDE/User/globalStorage/state.vscdb");
-        if path.exists() {
-            return Ok(path);
-        }
-        return Err(format!("数据库文件不存在: {:?}", path));
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let path = crate::modules::antigravity_paths::state_db_path()?;
-        if path.exists() {
-            return Ok(path);
-        }
-        return Err(format!("数据库文件不存在: {:?}", path));
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
-        let path = home.join(".config/Antigravity IDE/User/globalStorage/state.vscdb");
-        if path.exists() {
-            return Ok(path);
-        }
-        return Err(format!("数据库文件不存在: {:?}", path));
+    let path = antigravity_paths::state_db_path()?;
+    if path.exists() {
+        Ok(path)
+    } else {
+        Err(format!("数据库文件不存在: {:?}", path))
     }
 }
 
@@ -57,16 +40,10 @@ pub fn inject_token_to_path(
     refresh_token: &str,
     expiry: i64,
 ) -> Result<String, String> {
-    inject_token_to_path_with_metadata(
-        db_path,
-        access_token,
-        refresh_token,
-        expiry,
-        None,
-        None,
-        None,
-        None,
-    )
+    write_auth_transaction(db_path, |conn| {
+        inject_unified_oauth_token(conn, access_token, refresh_token, expiry, None, None, None)?;
+        write_enterprise_and_onboarding(conn, None)
+    })
 }
 
 /// 推导账号的 is_gcp_tos 属性（优先使用 token 中的显式字段，若缺失则通过配额层级返回的 is_gcp_tos 判定）
@@ -103,18 +80,75 @@ pub fn resolve_account_project_id(account: &Account) -> Option<String> {
 
 /// 按账号数据注入 Token 到指定数据库路径。
 pub fn inject_account_token_to_path(db_path: &Path, account: &Account) -> Result<String, String> {
-    let resolved_is_gcp_tos = resolve_account_is_gcp_tos(account);
-    let resolved_project_id = resolve_account_project_id(account);
-    inject_token_to_path_with_metadata(
-        db_path,
+    write_auth_transaction(db_path, |conn| write_account_auth(conn, account, true))
+}
+
+/// Shared auth can start with an empty profile. Use the IDE's ItemTable schema
+/// and stage the whole SQLite update before writing the system credential.
+pub(super) fn inject_ide_account_to_profile(
+    profile_dir: &Path,
+    account: &Account,
+    sync_credentials: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let db_path = antigravity_paths::profile_state_db(profile_dir);
+    std::fs::create_dir_all(db_path.parent().expect("state.vscdb has a parent"))
+        .map_err(|error| format!("创建 IDE 数据库目录失败: {error}"))?;
+    let mut conn = Connection::open(&db_path).map_err(|e| format!("打开数据库失败: {e}"))?;
+    let has_item_table = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ItemTable')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|error| format!("读取 IDE 数据库结构失败: {error}"))?;
+    let auth_sync = if has_item_table {
+        read_ide_auth_sync(&conn)?
+    } else {
+        None
+    };
+    // Keychain access can block on authorization. Check the snapshot again
+    // under the write lock before using the result.
+    let keep_auth_sync = auth_sync
+        .as_deref()
+        .is_some_and(|value| ide_auth_sync_matches(value, profile_dir, account));
+    commit_auth_transaction(&mut conn, |conn| {
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)",
+            [],
+        )
+        .map_err(|error| format!("初始化 IDE 数据库失败: {error}"))?;
+        if read_ide_auth_sync(conn)? != auth_sync {
+            return Err("IDE authSync 已变更，请重试切号".to_string());
+        }
+        if auth_sync.is_some() && !keep_auth_sync {
+            // The extension publishes this notification from live auth status.
+            conn.execute("DELETE FROM ItemTable WHERE key = ?", [AUTH_SYNC_KEY])
+                .map_err(|error| format!("清理 IDE authSync 失败: {error}"))?;
+        }
+        write_account_auth(conn, account, false)?;
+        sync_credentials()
+    })
+}
+
+fn write_account_auth(
+    conn: &Connection,
+    account: &Account,
+    preserve_unknown_user_status: bool,
+) -> Result<(), String> {
+    inject_unified_oauth_token(
+        conn,
         &account.token.access_token,
         &account.token.refresh_token,
         account.token.expiry_timestamp,
-        resolved_is_gcp_tos,
+        resolve_account_is_gcp_tos(account),
         account.token.id_token.as_deref(),
-        Some(account.email.as_str()),
-        resolved_project_id.as_deref(),
-    )
+        Some(&account.email),
+    )?;
+    let email = account.email.trim();
+    if !email.is_empty() {
+        inject_user_status(conn, email, preserve_unknown_user_status)?;
+    }
+    write_enterprise_and_onboarding(conn, resolve_account_project_id(account).as_deref())
 }
 
 /// 注入 Token 到 antigravityUnifiedStateSync.oauthToken
@@ -128,37 +162,38 @@ pub fn inject_unified_oauth_token_to_path(
     inject_unified_oauth_token(&conn, access_token, refresh_token, expiry, None, None, None)
 }
 
-fn inject_token_to_path_with_metadata(
+fn write_auth_transaction(
     db_path: &Path,
-    access_token: &str,
-    refresh_token: &str,
-    expiry: i64,
-    is_gcp_tos: Option<bool>,
-    id_token: Option<&str>,
-    email: Option<&str>,
-    project_id: Option<&str>,
+    write: impl FnOnce(&Connection) -> Result<(), String>,
 ) -> Result<String, String> {
     crate::modules::logger::log_info(&format!("注入 Token 到数据库: {:?}", db_path));
+    let mut conn = Connection::open(db_path).map_err(|e| format!("打开数据库失败: {}", e))?;
+    commit_auth_transaction(&mut conn, write)?;
+    crate::modules::logger::log_info("Token 注入成功");
+    Ok(format!("Token 注入成功！\n数据库: {:?}", db_path))
+}
 
-    let conn = Connection::open(db_path).map_err(|e| format!("打开数据库失败: {}", e))?;
-    inject_unified_oauth_token(
-        &conn,
-        access_token,
-        refresh_token,
-        expiry,
-        is_gcp_tos,
-        id_token,
-        email,
-    )?;
+fn commit_auth_transaction(
+    conn: &mut Connection,
+    write: impl FnOnce(&Connection) -> Result<(), String>,
+) -> Result<(), String> {
+    let transaction = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| format!("启动认证写入事务失败: {error}"))?;
+    write(&transaction)?;
+    transaction
+        .commit()
+        .map_err(|error| format!("提交认证写入事务失败: {error}"))
+}
 
-    if let Some(email) = email.map(str::trim).filter(|value| !value.is_empty()) {
-        inject_user_status(&conn, email)?;
-    }
-
-    if let Some(project_id) = project_id.map(str::trim).filter(|value| !value.is_empty()) {
-        inject_enterprise_project_preference(&conn, project_id)?;
+fn write_enterprise_and_onboarding(
+    conn: &Connection,
+    project_id: Option<&str>,
+) -> Result<(), String> {
+    if let Some(project_id) = project_id {
+        inject_enterprise_project_preference(conn, project_id)?;
     } else {
-        clear_enterprise_project_preference(&conn)?;
+        clear_enterprise_project_preference(conn)?;
     }
 
     // 注入 Onboarding 标记
@@ -169,8 +204,39 @@ fn inject_token_to_path_with_metadata(
     )
     .map_err(|e| format!("写入 Onboarding 标记失败: {}", e))?;
 
-    crate::modules::logger::log_info("Token 注入成功");
-    Ok(format!("Token 注入成功！\n数据库: {:?}", db_path))
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IdeAuthSync {
+    signed_in: bool,
+    email: String,
+    is_gcp_tos: Option<bool>,
+}
+
+fn read_ide_auth_sync(conn: &Connection) -> Result<Option<Vec<u8>>, String> {
+    conn.query_row(
+        "SELECT COALESCE(CAST(value AS BLOB), X'') FROM ItemTable WHERE key = ?",
+        [AUTH_SYNC_KEY],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|error| format!("读取 IDE authSync 失败: {error}"))
+}
+
+fn ide_auth_sync_matches(value: &[u8], profile_dir: &Path, account: &Account) -> bool {
+    std::str::from_utf8(value)
+        .ok()
+        .and_then(|value| vscode_inject::decode_antigravity_ide_secret(value, profile_dir).ok())
+        .and_then(|value| serde_json::from_str::<IdeAuthSync>(&value).ok())
+        .is_some_and(|status| {
+            status.signed_in
+                && !status.email.is_empty()
+                && status.email.eq_ignore_ascii_case(account.email.trim())
+                && resolve_account_is_gcp_tos(account)
+                    .is_none_or(|is_gcp_tos| status.is_gcp_tos == Some(is_gcp_tos))
+        })
 }
 
 fn inject_unified_oauth_token(
@@ -227,7 +293,11 @@ fn inject_unified_oauth_token(
     Ok(())
 }
 
-fn inject_user_status(conn: &Connection, email: &str) -> Result<(), String> {
+fn inject_user_status(
+    conn: &Connection,
+    email: &str,
+    preserve_unknown_user_status: bool,
+) -> Result<(), String> {
     const USER_STATUS_KEY: &str = "antigravityUnifiedStateSync.userStatus";
 
     // 检查是否已存在 userStatus；如果已存在且属于同一个账号，绝不覆盖，避免抹掉已缓存的模型与特性
@@ -249,7 +319,9 @@ fn inject_user_status(conn: &Connection, email: &str) -> Result<(), String> {
 
         if existing_email
             .as_deref()
-            .is_none_or(|previous| previous.eq_ignore_ascii_case(email))
+            .map_or(preserve_unknown_user_status, |previous| {
+                previous.eq_ignore_ascii_case(email)
+            })
         {
             crate::modules::logger::log_info(
                 "antigravityUnifiedStateSync.userStatus 保留现有缓存，由 Language Server 动态同步",
@@ -311,3 +383,6 @@ pub fn write_service_machine_id(service_machine_id: &str) -> Result<(), String> 
     Ok(())
 }
 
+#[cfg(test)]
+#[path = "db_tests.rs"]
+mod tests;

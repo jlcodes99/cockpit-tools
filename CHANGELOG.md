@@ -25,14 +25,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 - **Codex API Service** ends the WebSocket turn with a quota error when the account that owns the conversation is out of quota and the conversation cannot be safely rebuilt. The error includes the reset time when known. [#3464](https://github.com/jlcodes99/cockpit-tools/pull/3464)
+- **Codex API Service** limits retries for large requests and tells users to compact the conversation or start a new one when the upstream rejects the request for its size. [#3462](https://github.com/jlcodes99/cockpit-tools/issues/3462)
 - **Codex Session Usage** matches gateway request performance to the effective session ID, so first-response latency and generation speed can appear for the correct turns. [#3461](https://github.com/jlcodes99/cockpit-tools/pull/3461)
 - **Usage charts** show a visible marker when the selected range contains a single data bucket. [#3457](https://github.com/jlcodes99/cockpit-tools/pull/3457)
 - **CodeBuddy session search** stays editable while a search is in progress. [#3456](https://github.com/jlcodes99/cockpit-tools/pull/3456)
 - **Antigravity Token Usage** refreshes after the usage folder changes and keeps results aligned with the latest filters when refreshes overlap. [#3453](https://github.com/jlcodes99/cockpit-tools/pull/3453)
 - **Confirmation dialogs** use the focused action when Enter is pressed. [#3452](https://github.com/jlcodes99/cockpit-tools/pull/3452)
+- **Codex Desktop** shows native next-step predictions that you can accept with Tab on affected desktop builds. [#3438](https://github.com/jlcodes99/cockpit-tools/issues/3438)
 - **Codex reset cards** release the reserved credit when the service definitively rejects a redemption and show the rejection in reset history. [#3431](https://github.com/jlcodes99/cockpit-tools/pull/3431)
 - **Antigravity** ignores leading and trailing spaces in account searches and keeps token usage results and refresh status aligned with the selected time range. [#3429](https://github.com/jlcodes99/cockpit-tools/pull/3429)
 - **Antigravity** preserves verified loopback debugging options when Cockpit restarts the IDE or desktop client. [#3404](https://github.com/jlcodes99/cockpit-tools/pull/3404)
+- **WorkBuddy** explains why the encryption key could not be loaded and prompts users on unsupported 5.11 builds to upgrade to 5.12.0 or later. [#3372](https://github.com/jlcodes99/cockpit-tools/issues/3372)
+- **Antigravity IDE** reflects the selected account after switching and no longer shows the previous account as signed in. [#3081](https://github.com/jlcodes99/cockpit-tools/issues/3081)
 
 ## [1.5.7] - 2026-12-03
 

@@ -62,6 +62,7 @@ const SALT: &[u8] = b"saltysalt";
 enum SafeStorageReadMode {
     Default,
     AntigravityOnly,
+    AntigravityIdeOnly,
     CodeBuddyOnly,
     CodeBuddyCnOnly,
     VscodeExtOnly,
@@ -507,6 +508,21 @@ fn build_macos_safe_storage_candidates(
     data_root: Option<&Path>,
     mode: SafeStorageReadMode,
 ) -> Vec<(String, Option<String>)> {
+    if matches!(mode, SafeStorageReadMode::AntigravityIdeOnly) {
+        let mut candidates = vec![
+            (
+                "Antigravity IDE Safe Storage".to_string(),
+                Some("Antigravity IDE Key".to_string()),
+            ),
+            ("Antigravity IDE Safe Storage".to_string(), None),
+        ];
+        // Upgraded profiles can still contain ciphertext from before the rename.
+        candidates.extend(build_macos_safe_storage_candidates(
+            data_root,
+            SafeStorageReadMode::AntigravityOnly,
+        ));
+        return candidates;
+    }
     if matches!(mode, SafeStorageReadMode::AntigravityOnly) {
         return deduplicate_candidates(vec![
             (
@@ -946,6 +962,7 @@ fn run_command_get_trimmed(program: &str, args: &[&str]) -> Option<String> {
 #[cfg(target_os = "linux")]
 fn get_linux_v11_key(mode: SafeStorageReadMode) -> Option<[u8; 16]> {
     let app_names: &[&str] = match mode {
+        SafeStorageReadMode::AntigravityIdeOnly => &["antigravity-ide", "antigravity"],
         SafeStorageReadMode::CodeBuddyOnly => &["CodeBuddy", "codebuddy"],
         SafeStorageReadMode::VscodeExtOnly => &["Code", "code"],
         SafeStorageReadMode::CodeBuddyCnOnly => &[
@@ -1564,6 +1581,18 @@ pub fn read_antigravity_secret_storage_value(
     )
 }
 
+pub(super) fn decode_antigravity_ide_secret(
+    value: &str,
+    profile_dir: &Path,
+) -> Result<String, String> {
+    decode_secret_storage_value_with_mode_and_cooldown(
+        value,
+        Some(profile_dir),
+        SafeStorageReadMode::AntigravityIdeOnly,
+        true,
+    )
+}
+
 pub fn read_codebuddy_secret_storage_value(
     extension_id: &str,
     key: &str,
@@ -2162,6 +2191,75 @@ fn write_secret_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn antigravity_ide_uses_its_safe_storage_with_a_legacy_fallback() {
+        let candidates =
+            build_macos_safe_storage_candidates(None, SafeStorageReadMode::AntigravityIdeOnly);
+        assert_eq!(candidates[0].0, "Antigravity IDE Safe Storage");
+        assert!(candidates.iter().any(|(service, _)| service == "Antigravity Safe Storage"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn antigravity_ide_reads_an_electron_v10_buffer() {
+        let marker = br#"{"signedIn":true,"email":"ide@example.com"}"#;
+        let ciphertext = encrypt_cbc_prefixed(V10_PREFIX, &LINUX_V10_KEY, marker).unwrap();
+        let buffer = encode_secret_buffer(ciphertext).unwrap();
+        assert_eq!(
+            decode_antigravity_ide_secret(&buffer, Path::new("Antigravity IDE"))
+                .unwrap()
+                .as_bytes(),
+            marker
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn antigravity_ide_reads_dpapi_key_from_the_target_profile() {
+        use windows::core::PCWSTR;
+        use windows::Win32::Security::Cryptography::{CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN};
+
+        let ide = tempfile::Builder::new().prefix("Antigravity IDE ").tempdir().unwrap();
+        let other_profile = tempfile::tempdir().unwrap();
+        let key = [42_u8; 32];
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: key.len() as u32,
+            pbData: key.as_ptr().cast_mut(),
+        };
+        let mut output = CRYPT_INTEGER_BLOB::default();
+        let mut protected_key = b"DPAPI".to_vec();
+        unsafe {
+            CryptProtectData(
+                &input,
+                PCWSTR::null(),
+                None,
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+            .unwrap();
+            protected_key.extend_from_slice(std::slice::from_raw_parts(
+                output.pbData,
+                output.cbData as usize,
+            ));
+            LocalFree(HLOCAL(output.pbData.cast()));
+        }
+        let local_state = serde_json::json!({
+            "os_crypt": { "encrypted_key": general_purpose::STANDARD.encode(protected_key) }
+        });
+        std::fs::write(ide.path().join("Local State"), local_state.to_string()).unwrap();
+        let marker = br#"{"signedIn":true,"email":"ide@example.com"}"#;
+        let buffer = encode_secret_buffer(encrypt_windows_gcm_v10(&key, marker).unwrap()).unwrap();
+
+        assert_eq!(
+            decode_antigravity_ide_secret(&buffer, ide.path()).unwrap().as_bytes(),
+            marker
+        );
+        assert!(decode_antigravity_ide_secret(&buffer, other_profile.path()).is_err());
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

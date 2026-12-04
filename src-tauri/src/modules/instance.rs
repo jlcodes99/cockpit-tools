@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::models::{Account, DefaultInstanceSettings, InstanceProfile, InstanceStore};
 use crate::modules;
+use crate::modules::antigravity_paths::profile_state_db;
 use crate::modules::instance_store;
 
 pub use crate::modules::instance_store::{CreateInstanceParams, UpdateInstanceParams};
@@ -134,10 +135,6 @@ fn ensure_profile_global_storage(profile_dir: &Path) -> Result<PathBuf, String> 
 
 pub(crate) const IDE_INITIALIZATION_REQUIRED: &str = "ANTIGRAVITY_IDE_INITIALIZATION_REQUIRED";
 
-fn profile_state_db(profile_dir: &Path) -> PathBuf {
-    profile_dir.join("User").join("globalStorage").join("state.vscdb")
-}
-
 fn ide_state_db_ready(profile_dir: &Path) -> Result<Option<bool>, String> {
     let path = profile_state_db(profile_dir);
     if !path.try_exists().map_err(|error| error.to_string())? {
@@ -222,8 +219,8 @@ pub fn inject_account_to_profile_with_account(
     profile_dir: &Path,
     account: &Account,
 ) -> Result<(), String> {
-    let db_path = ensure_state_db_for_injection(profile_dir)?;
-    modules::db::inject_account_token_to_path(&db_path, account).map(|_| ())
+    ensure_state_db_for_injection(profile_dir)?;
+    modules::db::inject_ide_account_to_profile(profile_dir, account, || Ok(()))
 }
 
 pub fn create_instance(params: CreateInstanceParams) -> Result<InstanceProfile, String> {

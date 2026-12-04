@@ -25,14 +25,18 @@
 ### 修复
 
 - **Codex API 服务**在会话所属账号额度耗尽且无法安全重建会话时，以额度错误结束当前 WebSocket 轮次，并在已知时提供重置时间。 [#3464](https://github.com/jlcodes99/cockpit-tools/pull/3464)
+- **Codex API 服务**限制大请求的重试次数，并在上游因请求过大而拒绝时，提示用户压缩会话或新建会话。 [#3462](https://github.com/jlcodes99/cockpit-tools/issues/3462)
 - **Codex 会话用量**按实际会话 ID 匹配网关请求性能，将首响耗时和生成速度显示在对应的轮次。 [#3461](https://github.com/jlcodes99/cockpit-tools/pull/3461)
 - **用量图表**在所选范围仅有一个数据分桶时显示可见的数据点。 [#3457](https://github.com/jlcodes99/cockpit-tools/pull/3457)
 - **CodeBuddy 会话搜索**在查询进行时仍可编辑。 [#3456](https://github.com/jlcodes99/cockpit-tools/pull/3456)
 - **Antigravity Token 用量**在更换用量目录后刷新，并在多次刷新重叠时保持结果与最新筛选条件一致。 [#3453](https://github.com/jlcodes99/cockpit-tools/pull/3453)
 - **确认弹框**按下回车时执行当前获得焦点的操作。 [#3452](https://github.com/jlcodes99/cockpit-tools/pull/3452)
+- **Codex 桌面端**在受影响的版本中也能显示原生下一步预测，并可按 Tab 接受。 [#3438](https://github.com/jlcodes99/cockpit-tools/issues/3438)
 - **Codex 重置卡**在服务明确拒绝兑换后释放预留积分，并在重置历史中显示拒绝结果。 [#3431](https://github.com/jlcodes99/cockpit-tools/pull/3431)
 - **Antigravity** 忽略账号搜索词首尾的空格，并让 Token 用量结果及刷新状态与所选时段一致。 [#3429](https://github.com/jlcodes99/cockpit-tools/pull/3429)
 - **Antigravity** 在 Cockpit 重启 IDE 或桌面客户端时保留经验证的本机回环调试参数。 [#3404](https://github.com/jlcodes99/cockpit-tools/pull/3404)
+- **WorkBuddy** 显示加密密钥加载失败的原因，并提示使用不受支持的 5.11 版本的用户升级至 5.12.0 或更高版本。 [#3372](https://github.com/jlcodes99/cockpit-tools/issues/3372)
+- **Antigravity IDE** 切换账号后会显示所选账号，旧账号不再显示为已登录。 [#3081](https://github.com/jlcodes99/cockpit-tools/issues/3081)
 
 ## [1.5.7] - 2026-12-03
 

@@ -1,6 +1,4 @@
-#[cfg(target_os = "windows")]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "windows")]
 fn roaming_app_data_dir() -> Result<PathBuf, String> {
@@ -52,12 +50,6 @@ pub fn prefer_user_data_dir_with_state_db(candidates: &[PathBuf], fallback: Path
 }
 
 pub fn default_user_data_dir() -> Result<PathBuf, String> {
-    #[cfg(target_os = "macos")]
-    {
-        let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
-        return Ok(home.join("Library/Application Support/Antigravity IDE"));
-    }
-
     #[cfg(target_os = "windows")]
     {
         let roaming_dir = roaming_app_data_dir()?;
@@ -69,10 +61,26 @@ pub fn default_user_data_dir() -> Result<PathBuf, String> {
         return Ok(prefer_user_data_dir_with_state_db(&candidates, fallback));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "windows"))]
+    ide_user_data_dir()
+}
+
+/// The renamed IDE has its own default profile. The Windows fallback above
+/// is for older releases that used the original Antigravity directory.
+pub(crate) fn ide_user_data_dir() -> Result<PathBuf, String> {
+    #[cfg(target_os = "windows")]
+    return Ok(roaming_app_data_dir()?.join("Antigravity IDE"));
+
+    #[cfg(target_os = "macos")]
     {
         let home = dirs::home_dir().ok_or("无法获取 Home 目录")?;
-        return Ok(home.join(".config/Antigravity IDE"));
+        return Ok(home.join("Library/Application Support/Antigravity IDE"));
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let config = dirs::config_dir().ok_or("无法获取配置目录")?;
+        return Ok(config.join("Antigravity IDE"));
     }
 
     #[allow(unreachable_code)]
@@ -126,15 +134,13 @@ pub fn all_antigravity_user_data_dirs() -> Vec<PathBuf> {
         }
     }
     #[cfg(target_os = "linux")]
-    if let Some(home) = dirs::home_dir() {
-        let ide_dir = home.join(".config/Antigravity IDE");
-        let app_dir = home.join(".config/Antigravity");
-        if ide_dir.exists() {
-            results.push(ide_dir);
-        }
-        if app_dir.exists() {
-            results.push(app_dir);
-        }
+    {
+        results.extend(
+            [ide_user_data_dir(), legacy_default_user_data_dir()]
+                .into_iter()
+                .flatten()
+                .filter(|dir| dir.exists()),
+        );
     }
     if results.is_empty() {
         if let Ok(default_dir) = default_user_data_dir() {
@@ -157,7 +163,11 @@ pub fn global_storage_dir() -> Result<PathBuf, String> {
 }
 
 pub fn state_db_path() -> Result<PathBuf, String> {
-    Ok(global_storage_dir()?.join("state.vscdb"))
+    Ok(profile_state_db(&default_user_data_dir()?))
+}
+
+pub(super) fn profile_state_db(profile_dir: &Path) -> PathBuf {
+    profile_dir.join("User").join("globalStorage").join("state.vscdb")
 }
 
 pub fn storage_json_path() -> Result<PathBuf, String> {

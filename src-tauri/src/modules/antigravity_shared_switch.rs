@@ -1,6 +1,6 @@
 use crate::models::Account;
 use crate::modules::{
-    self, antigravity_credential, antigravity_legacy_instance, instance, process,
+    self, antigravity_credential, antigravity_legacy_instance, antigravity_paths, instance, process,
 };
 
 #[cfg(target_os = "macos")]
@@ -21,6 +21,7 @@ pub(crate) fn switch(
     ide_is_shared: bool,
     desktop_proxy: Option<&modules::antigravity_proxy::DesktopProxy>,
 ) -> Result<(Account, Option<String>), String> {
+    let ide_is_shared = ide_is_shared || target == SwitchTarget::Ide;
     let desktop_is_shared = target == SwitchTarget::Desktop
         || matches!(
             antigravity_legacy_instance::resolve_auth_mode(),
@@ -32,25 +33,30 @@ pub(crate) fn switch(
     let ide = ide_is_shared
         .then(instance::load_default_settings)
         .transpose()?;
+    let ide_profile = ide_is_shared
+        .then(antigravity_paths::ide_user_data_dir)
+        .transpose()?;
     let (open_desktop, open_ide) = clients_to_open(target, launch);
     let desktop_running = open_desktop
         && desktop.as_ref().is_some_and(|settings| {
             process::resolve_antigravity_legacy_pid(settings.last_pid, None).is_some()
         });
-    let ide_running = open_ide
+    // A running shared IDE can flush its old USS state on exit. Close it before
+    // modifying the DB when the switch is allowed to restart clients.
+    let ide_running = launch
         && ide.as_ref().is_some_and(|settings| {
             process::resolve_antigravity_pid(settings.last_pid, None).is_some()
         });
     if open_desktop {
         process::ensure_antigravity_legacy_launch_path_configured()?;
     }
-    if open_ide {
+    if open_ide || ide_running {
         process::ensure_antigravity_launch_path_configured()?;
     }
 
     #[cfg(target_os = "macos")]
     let hubs = if open_desktop || open_ide {
-        hub::snapshot(target)
+        hub::snapshot(target, ide_running)
     } else {
         Vec::new()
     };
@@ -98,12 +104,13 @@ pub(crate) fn switch(
                 stopped_hubs.push(candidate);
             }
         }
-        match target {
+        let write_credentials = || match target {
             SwitchTarget::Cli => {
                 antigravity_credential::write_antigravity_cli_switch_credentials(account)
             }
             _ => antigravity_credential::write_antigravity_desktop_switch_credentials(account),
-        }
+        };
+        sync_ide_profile(ide_profile.as_deref(), account, write_credentials)
     })();
     #[cfg(target_os = "macos")]
     let hub_error = hub::restart(stopped_hubs).err();
@@ -153,6 +160,19 @@ pub(crate) fn switch(
         modules::logger::log_warn(&format!("[Antigravity] 恢复客户端失败: {error}"));
     }
     Ok((switched?, launch_error))
+}
+
+pub(crate) fn sync_ide_profile(
+    profile_dir: Option<&std::path::Path>,
+    account: &Account,
+    write_credentials: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    match profile_dir {
+        Some(profile_dir) => {
+            modules::db::inject_ide_account_to_profile(profile_dir, account, write_credentials)
+        }
+        None => write_credentials(),
+    }
 }
 
 fn commit_shared_switch(

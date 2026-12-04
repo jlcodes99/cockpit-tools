@@ -62,7 +62,7 @@ fn app_bundle_owner(executable: &Path) -> Option<SwitchTarget> {
     })
 }
 
-pub(super) fn snapshot(target: SwitchTarget) -> Vec<Hub> {
+pub(super) fn snapshot(target: SwitchTarget, restart_ide: bool) -> Vec<Hub> {
     let Some(executable) =
         dirs::home_dir().and_then(|home| home.join(".gemini/bin/agy").canonicalize().ok())
     else {
@@ -104,7 +104,9 @@ pub(super) fn snapshot(target: SwitchTarget) -> Vec<Hub> {
                 }
                 parent = ancestor.parent();
             }
-            if owner.is_some_and(|client| client != target) {
+            if owner.is_some_and(|client| {
+                client != target && !(restart_ide && client == SwitchTarget::Ide)
+            }) {
                 return None;
             }
             Some(Hub {

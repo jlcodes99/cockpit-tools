@@ -198,9 +198,20 @@ pub(crate) mod initialization;
 #[tauri::command]
 pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, String> {
     modules::process::ensure_antigravity_launch_path_configured()?;
+    let shared = super::system::antigravity_ide_uses_shared_credentials();
+    let shared_switch_permit = shared
+        .then(|| {
+            modules::account::try_begin_antigravity_switch(&modules::account::ANTIGRAVITY_SWITCH_GATE)
+        })
+        .transpose()?
+        .map(std::sync::Arc::new);
 
     if instance_id == DEFAULT_INSTANCE_ID {
-        let default_dir = modules::instance::get_default_user_data_dir()?;
+        let default_dir = if shared {
+            modules::antigravity_paths::ide_user_data_dir()?
+        } else {
+            modules::instance::get_default_user_data_dir()?
+        };
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::instance::load_default_settings()?;
         let default_bind_account_id = resolve_default_account_id(&default_settings);
@@ -208,7 +219,7 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
             Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
             None => None,
         };
-        let _initialization = if default_bind_account_id.is_some() && !super::system::antigravity_ide_uses_shared_credentials() {
+        let _initialization = if default_bind_account_id.is_some() && !shared {
             prepare_ide_for_start(&instance_id, default_dir.clone(), None, default_settings.last_pid,
                 &default_settings.extra_args, desktop_proxy.clone()).await?
         } else { None };
@@ -231,7 +242,8 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
         )?;
         let _ = modules::instance::update_default_pid(None)?;
         if let Some(ref account_id) = default_bind_account_id {
-            inject_instance_account(default_dir.clone(), account_id).await?;
+            inject_instance_account(default_dir.clone(), account_id, shared_switch_permit.clone())
+                .await?;
         }
         let pid = modules::process::start_antigravity_with_args_proxy(
             "",
@@ -267,7 +279,7 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
         Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
         None => None,
     };
-    let _initialization = if instance.bind_account_id.is_some() && !super::system::antigravity_ide_uses_shared_credentials() {
+    let _initialization = if instance.bind_account_id.is_some() && !shared {
         prepare_ide_for_start(&instance_id, std::path::PathBuf::from(&instance.user_data_dir),
             Some(modules::instance::get_default_user_data_dir()?), instance.last_pid,
             &instance.extra_args, desktop_proxy.clone()).await?
@@ -293,8 +305,12 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
     let _ = modules::instance::update_instance_pid(&instance.id, None)?;
 
     if let Some(ref account_id) = instance.bind_account_id {
-        inject_instance_account(std::path::PathBuf::from(&instance.user_data_dir), account_id)
-            .await?;
+        inject_instance_account(
+            std::path::PathBuf::from(&instance.user_data_dir),
+            account_id,
+            shared_switch_permit.clone(),
+        )
+        .await?;
     }
 
     let pid = modules::process::start_antigravity_with_args_proxy(
@@ -343,11 +359,14 @@ async fn prepare_ide_for_start(
 async fn inject_instance_account(
     profile_dir: std::path::PathBuf,
     account_id: &str,
+    shared_switch_permit: Option<std::sync::Arc<tokio::sync::OwnedSemaphorePermit>>,
 ) -> Result<(), String> {
     let account = modules::prepare_account_for_injection(account_id).await?;
     tokio::task::spawn_blocking(move || {
-        if super::system::antigravity_ide_uses_shared_credentials() {
-            modules::antigravity_credential::write_antigravity_system_credential(&account)
+        if let Some(_permit) = shared_switch_permit {
+            modules::antigravity_shared_switch::sync_ide_profile(Some(&profile_dir), &account, || {
+                modules::antigravity_credential::write_antigravity_system_credential(&account)
+            })
         } else {
             modules::instance::inject_account_to_profile_with_account(&profile_dir, &account)
         }
