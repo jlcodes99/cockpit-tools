@@ -119,10 +119,7 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
         }
     }
 
-    func menuDidClose(_ menu: NSMenu) {
-        if self.statusItem?.menu === menu {
-            self.statusItem?.menu = nil
-        }
+    func menuDidClose(_: NSMenu) {
         self.clearStatusItemHighlight()
         // 弹出系统菜单后状态栏按钮 frame 可能变化，重新对齐 tray-icon 点击层。
         if let button = self.statusItem?.button {
@@ -354,20 +351,22 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
     }
 
     private func presentMenu() {
-        guard let menu, let statusItem else {
+        guard let menu, let button = self.statusItem?.button, button.window != nil else {
             return
         }
 
         self.clearStatusItemHighlight()
-        statusItem.menu = menu
-        statusItem.popUpMenu(menu)
+        let bounds = button.bounds
+        let anchor = NSPoint(
+            x: button.userInterfaceLayoutDirection == .rightToLeft ? bounds.maxX : bounds.minX,
+            y: button.isFlipped ? bounds.maxY : bounds.minY
+        )
+        // Keep the menu attached to the clicked button's space, including fullscreen spaces.
+        menu.popUp(positioning: nil, at: anchor, in: button)
     }
 
     private func closeMenu() {
         self.menu?.cancelTrackingWithoutAnimation()
-        if let menu, self.statusItem?.menu === menu {
-            self.statusItem?.menu = nil
-        }
         self.clearStatusItemHighlight()
     }
 
