@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **CodeBuddy session search** stays editable while a search is in progress. [#3456](https://github.com/jlcodes99/cockpit-tools/pull/3456)
 - **Antigravity Token Usage** refreshes after the usage folder changes and keeps results aligned with the latest filters when refreshes overlap. [#3453](https://github.com/jlcodes99/cockpit-tools/pull/3453)
 - **Confirmation dialogs** use the focused action when Enter is pressed. [#3452](https://github.com/jlcodes99/cockpit-tools/pull/3452)
+- **Antigravity Token Usage** shows a full year in the activity heatmap and keeps the date filter accessible when the selected day has no usage. [#3477](https://github.com/jlcodes99/cockpit-tools/pull/3477)
 - **Codex Desktop** shows native next-step predictions that you can accept with Tab on affected desktop builds. [#3438](https://github.com/jlcodes99/cockpit-tools/issues/3438)
 - **Codex reset cards** release the reserved credit when the service definitively rejects a redemption and show the rejection in reset history. [#3431](https://github.com/jlcodes99/cockpit-tools/pull/3431)
 - **Antigravity** ignores leading and trailing spaces in account searches and keeps token usage results and refresh status aligned with the selected time range. [#3429](https://github.com/jlcodes99/cockpit-tools/pull/3429)

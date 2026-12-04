@@ -19,7 +19,11 @@ function point(date: string, totalTokens: number) {
   };
 }
 
-function renderHeatmap(now: Date, points: ReturnType<typeof point>[]) {
+function renderHeatmap(
+  now: Date,
+  points: ReturnType<typeof point>[],
+  viewport?: { scrollLeft: number; scrollWidth: number },
+) {
   class FixedDate extends Date {
     constructor(value?: number | string | Date) {
       super(value instanceof Date ? value.getTime() : value ?? now.getTime());
@@ -36,9 +40,17 @@ function renderHeatmap(now: Date, points: ReturnType<typeof point>[]) {
     },
     '../../utils/codexSessionUsageFormat': usageFormat,
   }, { Date: FixedDate });
-  return renderToStaticMarkup(h.render(() => h.exports.AntigravityActivityHeatmap({
-    points, selectedDate: null, onSelectDate() {}, lang: 'en',
-  })));
+  return renderToStaticMarkup(h.render(() => {
+    const heatmap = h.exports.AntigravityActivityHeatmap({
+      points, selectedDate: null, onSelectDate() {}, lang: 'en',
+    });
+    if (viewport) {
+      const grid = heatmap.props.children.find((child: { props: { className: string } }) =>
+        child.props.className === 'ag-heatmap-grid-wrap');
+      grid.props.ref.current = viewport;
+    }
+    return heatmap;
+  }));
 }
 
 function selectableDates(markup: string) {
@@ -72,4 +84,10 @@ test('renders 365 unique selectable days and pads each complete Sunday–Saturda
     assert.equal([...markup.matchAll(/class="ag-heatmap-col"/g)].length, 53);
     assert.equal([...markup.matchAll(/class="ag-heatmap-cell is-padding"/g)].length, 6);
   }
+});
+
+test('starts at the current week when the heatmap has a horizontal scroll viewport', () => {
+  const viewport = { scrollLeft: 0, scrollWidth: 897 };
+  renderHeatmap(new Date(2026, 11, 4, 12), [], viewport);
+  assert.equal(viewport.scrollLeft, viewport.scrollWidth);
 });

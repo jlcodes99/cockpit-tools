@@ -36,6 +36,7 @@
 - **CodeBuddy 会话搜索**在查询进行时仍可编辑。 [#3456](https://github.com/jlcodes99/cockpit-tools/pull/3456)
 - **Antigravity Token 用量**在更换用量目录后刷新，并在多次刷新重叠时保持结果与最新筛选条件一致。 [#3453](https://github.com/jlcodes99/cockpit-tools/pull/3453)
 - **确认弹框**按下回车时执行当前获得焦点的操作。 [#3452](https://github.com/jlcodes99/cockpit-tools/pull/3452)
+- **Antigravity Token 用量**的活跃热图显示完整一年，选中无用量日期后仍可使用日期筛选。 [#3477](https://github.com/jlcodes99/cockpit-tools/pull/3477)
 - **Codex 桌面端**在受影响的版本中也能显示原生下一步预测，并可按 Tab 接受。 [#3438](https://github.com/jlcodes99/cockpit-tools/issues/3438)
 - **Codex 重置卡**在服务明确拒绝兑换后释放预留积分，并在重置历史中显示拒绝结果。 [#3431](https://github.com/jlcodes99/cockpit-tools/pull/3431)
 - **Antigravity** 忽略账号搜索词首尾的空格，并让 Token 用量结果及刷新状态与所选时段一致。 [#3429](https://github.com/jlcodes99/cockpit-tools/pull/3429)
