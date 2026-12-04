@@ -27,6 +27,7 @@
 
 ### 修复
 
+- **Antigravity 定时唤醒**在 ACP 能力探测超时时显示准确的提示，并记录超时日志。 [#3473](https://github.com/jlcodes99/cockpit-tools/issues/3473)
 - **Windows 版 Codex 桌面端**为打包版应用的启动助手准备所需的 Visual C++ 运行库 DLL，使其在缺少这些 DLL 的系统上也能启动。 [#3466](https://github.com/jlcodes99/cockpit-tools/issues/3466)
 - **侧边栏**在深色模式下保持选中态的 Codex 等随主题变色的图标清晰可见。 [#3467](https://github.com/jlcodes99/cockpit-tools/issues/3467)
 - **Codex API 服务**在会话所属账号额度耗尽且无法安全重建会话时，以额度错误结束当前 WebSocket 轮次，并在已知时提供重置时间。 [#3464](https://github.com/jlcodes99/cockpit-tools/pull/3464)

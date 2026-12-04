@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "Parola di risveglio: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Installa o aggiorna Antigravity CLI per usare ACP.",
+      "acpProbeTimeout": "La verifica del supporto per ACP in Antigravity CLI ha superato il tempo limite. Riprova più tardi.",
       "acpAuthRequired": "Autorizza di nuovo questo account Antigravity per ACP.",
       "acpTimeout": "Tempo scaduto per il risveglio tramite ACP.",
       "acpInteractive": "ACP ha richiesto uno strumento o un input durante il risveglio.",

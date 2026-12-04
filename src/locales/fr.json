@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "Mot de réveil : {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Installez ou mettez à jour Antigravity CLI pour utiliser ACP.",
+      "acpProbeTimeout": "La vérification de la prise en charge d’ACP par Antigravity CLI a expiré. Réessayez plus tard.",
       "acpAuthRequired": "Autorisez à nouveau ce compte Antigravity pour ACP.",
       "acpTimeout": "Le réveil par ACP a dépassé le délai.",
       "acpInteractive": "ACP a demandé un outil ou une saisie pendant le réveil.",

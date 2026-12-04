@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "喚醒詞：{{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "請安裝或更新 Antigravity CLI 後再使用 ACP。",
+      "acpProbeTimeout": "Antigravity CLI 的 ACP 偵測逾時。請稍後再試。",
       "acpAuthRequired": "請為此 Antigravity 帳號重新授權 ACP。",
       "acpTimeout": "ACP 喚醒逾時。",
       "acpInteractive": "ACP 喚醒時要求呼叫工具或使用者輸入。",

@@ -22,11 +22,13 @@ use crate::modules::{
 };
 
 const CLI_UNAVAILABLE: &str = "WAKEUP_ACP_CLI_UNAVAILABLE";
+const CLI_PROBE_TIMEOUT: &str = "WAKEUP_ACP_PROBE_TIMEOUT";
 const AUTH_REQUIRED: &str = "WAKEUP_ACP_AUTH_REQUIRED";
 const TIMEOUT: &str = "WAKEUP_ACP_TIMEOUT";
 const INVALID_REPLY: &str = "WAKEUP_ACP_NO_REPLY";
 const INTERACTIVE: &str = "WAKEUP_ACP_INTERACTIVE";
 const PROCESS_FAILED: &str = "WAKEUP_ACP_PROCESS_FAILED";
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_REPLY_BYTES: usize = 128 * 1024;
 static RUN_SLOTS: Semaphore = Semaphore::const_new(3);
 
@@ -37,9 +39,15 @@ fn configure_acp_command(command: &mut Command) {
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
 }
 
-async fn supports_acp(binary: &Path) -> bool {
+enum AcpSupport {
+    Supported,
+    Unavailable,
+    TimedOut,
+}
+
+async fn probe_acp_support(binary: &Path) -> AcpSupport {
     let Ok(mut command) = antigravity_background::command(binary) else {
-        return false;
+        return AcpSupport::Unavailable;
     };
     configure_acp_command(&mut command);
     let probe = command
@@ -47,13 +55,15 @@ async fn supports_acp(binary: &Path) -> bool {
         .stdin(Stdio::null())
         .stderr(Stdio::piped())
         .output();
-    let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(3), probe).await else {
-        return false;
+    let output = match tokio::time::timeout(PROBE_TIMEOUT, probe).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(_)) => return AcpSupport::Unavailable,
+        Err(_) => return AcpSupport::TimedOut,
     };
     // agy can print help to stderr when its output is piped.
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    output.status.success()
+    let supported = output.status.success()
         && [
             "--gemini-dir",
             "--app-data-dir",
@@ -61,7 +71,12 @@ async fn supports_acp(binary: &Path) -> bool {
             "--sandbox",
         ]
         .iter()
-        .all(|flag| stdout.contains(flag) || stderr.contains(flag))
+        .all(|flag| stdout.contains(flag) || stderr.contains(flag));
+    if supported {
+        AcpSupport::Supported
+    } else {
+        AcpSupport::Unavailable
+    }
 }
 
 pub(super) async fn resolve_binary() -> Result<PathBuf, String> {
@@ -89,12 +104,27 @@ pub(super) async fn resolve_binary() -> Result<PathBuf, String> {
     .map_err(|error| error.to_string())?;
 
     let managed = managed.filter(|path| Some(path) != installed.as_ref());
-    for binary in installed.into_iter().chain(managed) {
-        if supports_acp(&binary).await {
-            return Ok(binary);
+    resolve_candidates(installed.into_iter().chain(managed)).await
+}
+
+async fn resolve_candidates(
+    candidates: impl IntoIterator<Item = PathBuf>,
+) -> Result<PathBuf, String> {
+    let mut failure = CLI_UNAVAILABLE;
+    for binary in candidates {
+        match probe_acp_support(&binary).await {
+            AcpSupport::Supported => return Ok(binary),
+            AcpSupport::Unavailable => {}
+            AcpSupport::TimedOut => {
+                crate::modules::logger::log_warn(&format!(
+                    "[Wakeup ACP] CLI capability probe (agy acp --help) timed out after {} ms",
+                    PROBE_TIMEOUT.as_millis(),
+                ));
+                failure = CLI_PROBE_TIMEOUT;
+            }
         }
     }
-    Err(CLI_UNAVAILABLE.into())
+    Err(failure.into())
 }
 
 pub(super) async fn wake(
@@ -403,4 +433,62 @@ async fn request(
         return Err(error.into());
     }
     Err(PROCESS_FAILED.into())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    fn fake_agy_cli(directory: &Path, name: &str, script: &str) -> PathBuf {
+        let path = directory.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    #[tokio::test]
+    async fn hanging_acp_probe_reports_timeout_instead_of_missing_cli() {
+        let directory = tempfile::tempdir().unwrap();
+        let hanging = fake_agy_cli(directory.path(), "agy-hanging", "exec /bin/sleep 30");
+        assert_eq!(
+            resolve_candidates([hanging]).await.unwrap_err(),
+            "WAKEUP_ACP_PROBE_TIMEOUT"
+        );
+    }
+
+    #[tokio::test]
+    async fn hanging_acp_probe_still_allows_a_supported_fallback() {
+        let directory = tempfile::tempdir().unwrap();
+        let hanging = fake_agy_cli(directory.path(), "agy-hanging", "exec /bin/sleep 30");
+        let supported = fake_agy_cli(
+            directory.path(),
+            "agy-managed",
+            "echo '--gemini-dir --app-data-dir --include-default-customizations --sandbox' >&2",
+        );
+        assert_eq!(
+            resolve_candidates([hanging, supported.clone()])
+                .await
+                .unwrap(),
+            supported
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_or_unsupported_acp_keeps_the_cli_unavailable_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let unsupported =
+            fake_agy_cli(directory.path(), "agy-unsupported", "echo 'no ACP options'");
+        assert_eq!(resolve_candidates([]).await.unwrap_err(), CLI_UNAVAILABLE);
+        assert_eq!(
+            resolve_candidates([directory.path().join("agy-missing")])
+                .await
+                .unwrap_err(),
+            CLI_UNAVAILABLE
+        );
+        assert_eq!(
+            resolve_candidates([unsupported]).await.unwrap_err(),
+            CLI_UNAVAILABLE
+        );
+    }
 }

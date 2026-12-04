@@ -3,6 +3,7 @@ const ACP_MODEL_UNAVAILABLE_PREFIX = 'WAKEUP_ACP_MODEL_UNAVAILABLE:';
 const WAKEUP_ERROR_JSON_PREFIX = 'AG_WAKEUP_ERROR_JSON:';
 const ACP_ERRORS: Readonly<Record<string, string>> = {
   WAKEUP_ACP_CLI_UNAVAILABLE: 'wakeup.errorUi.acpCliUnavailable',
+  WAKEUP_ACP_PROBE_TIMEOUT: 'wakeup.errorUi.acpProbeTimeout',
   WAKEUP_ACP_AUTH_REQUIRED: 'wakeup.errorUi.acpAuthRequired',
   WAKEUP_ACP_TIMEOUT: 'wakeup.errorUi.acpTimeout',
   WAKEUP_ACP_INTERACTIVE: 'wakeup.errorUi.acpInteractive',

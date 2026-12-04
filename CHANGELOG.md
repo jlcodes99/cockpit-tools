@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Antigravity scheduled wakeups** show an accurate message and log a warning when the ACP capability check times out. [#3473](https://github.com/jlcodes99/cockpit-tools/issues/3473)
 - **Codex Desktop on Windows** stages the required Visual C++ runtime DLLs for the packaged app’s launch helper so it can start on systems missing those DLLs. [#3466](https://github.com/jlcodes99/cockpit-tools/issues/3466)
 - **Sidebar** keeps the selected Codex icon and other theme-colored icons visible in dark mode. [#3467](https://github.com/jlcodes99/cockpit-tools/issues/3467)
 - **Codex API Service** ends the WebSocket turn with a quota error when the account that owns the conversation is out of quota and the conversation cannot be safely rebuilt. The error includes the reset time when known. [#3464](https://github.com/jlcodes99/cockpit-tools/pull/3464)

@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "프롬프트: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "ACP를 사용하려면 Antigravity CLI를 설치하거나 업데이트하세요.",
+      "acpProbeTimeout": "Antigravity CLI의 ACP 지원 확인 시간이 초과되었습니다. 잠시 후 다시 시도하세요.",
       "acpAuthRequired": "이 Antigravity 계정을 ACP용으로 다시 인증하세요.",
       "acpTimeout": "ACP 깨우기 시간이 초과되었습니다.",
       "acpInteractive": "ACP가 깨우는 동안 도구나 사용자 입력을 요청했습니다.",

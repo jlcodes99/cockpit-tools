@@ -2933,6 +2933,7 @@
     "historyPromptLabel": "Prompt: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Install or update Antigravity CLI to use ACP.",
+      "acpProbeTimeout": "The Antigravity CLI capability check for ACP timed out. Try again later.",
       "acpAuthRequired": "Reauthorize this Antigravity account for ACP.",
       "acpTimeout": "ACP wakeup timed out.",
       "acpInteractive": "ACP requested a tool or user input during wakeup.",

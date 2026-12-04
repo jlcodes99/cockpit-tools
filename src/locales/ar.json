@@ -2735,6 +2735,7 @@
     "historyPromptLabel": "المحفز: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "ثبّت Antigravity CLI أو حدّثه لاستخدام ACP.",
+      "acpProbeTimeout": "انتهت مهلة فحص دعم ACP في Antigravity CLI. حاول مجددًا بعد قليل.",
       "acpAuthRequired": "أعد تفويض حساب Antigravity هذا لاستخدام ACP.",
       "acpTimeout": "انتهت مهلة تنشيط ACP.",
       "acpInteractive": "طلب ACP أداة أو إدخالاً من المستخدم أثناء التنشيط.",

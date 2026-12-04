@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "Výzva: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Pro použití ACP nainstalujte nebo aktualizujte Antigravity CLI.",
+      "acpProbeTimeout": "Vypršel časový limit kontroly podpory ACP v Antigravity CLI. Zkuste to později.",
       "acpAuthRequired": "Znovu autorizujte tento účet Antigravity pro ACP.",
       "acpTimeout": "Vypršel časový limit probuzení přes ACP.",
       "acpInteractive": "ACP při probuzení požádal o nástroj nebo vstup uživatele.",

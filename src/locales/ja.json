@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "ウェイクアップ語：{{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "ACP を使うには Antigravity CLI をインストールまたは更新してください。",
+      "acpProbeTimeout": "Antigravity CLI の ACP 対応確認がタイムアウトしました。しばらくしてから再試行してください。",
       "acpAuthRequired": "この Antigravity アカウントを ACP 用に再認証してください。",
       "acpTimeout": "ACP による起動がタイムアウトしました。",
       "acpInteractive": "ACP が起動時にツールの使用またはユーザー入力を要求しました。",

@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "Từ đánh thức: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Cài đặt hoặc cập nhật Antigravity CLI để dùng ACP.",
+      "acpProbeTimeout": "Đã hết thời gian kiểm tra hỗ trợ ACP của Antigravity CLI. Hãy thử lại sau.",
       "acpAuthRequired": "Cấp lại quyền ACP cho tài khoản Antigravity này.",
       "acpTimeout": "Đã hết thời gian đánh thức qua ACP.",
       "acpInteractive": "ACP yêu cầu công cụ hoặc dữ liệu nhập khi đánh thức.",

@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "İstem: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "ACP için Antigravity CLI’ı yükleyin veya güncelleyin.",
+      "acpProbeTimeout": "Antigravity CLI için ACP desteği denetimi zaman aşımına uğradı. Daha sonra tekrar deneyin.",
       "acpAuthRequired": "Bu Antigravity hesabını ACP için yeniden yetkilendirin.",
       "acpTimeout": "ACP uyandırma isteği zaman aşımına uğradı.",
       "acpInteractive": "ACP, uyandırma sırasında araç veya kullanıcı girdisi istedi.",

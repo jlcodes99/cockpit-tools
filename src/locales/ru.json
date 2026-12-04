@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "Промпт: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Установите или обновите Antigravity CLI для работы с ACP.",
+      "acpProbeTimeout": "Истекло время проверки поддержки ACP в Antigravity CLI. Повторите попытку позже.",
       "acpAuthRequired": "Повторно авторизуйте этот аккаунт Antigravity для ACP.",
       "acpTimeout": "Истекло время ожидания пробуждения через ACP.",
       "acpInteractive": "Во время пробуждения ACP запросил инструмент или ввод пользователя.",

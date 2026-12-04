@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "Palavra de despertar: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Instale ou atualize o Antigravity CLI para usar o ACP.",
+      "acpProbeTimeout": "A verificação do suporte a ACP no Antigravity CLI excedeu o tempo limite. Tente novamente mais tarde.",
       "acpAuthRequired": "Autorize novamente esta conta do Antigravity para ACP.",
       "acpTimeout": "O tempo limite da ativação por ACP foi atingido.",
       "acpInteractive": "O ACP solicitou uma ferramenta ou entrada durante a ativação.",

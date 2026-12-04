@@ -2735,6 +2735,7 @@
     "historyPromptLabel": "Frasa pemicu: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Instal atau perbarui Antigravity CLI untuk memakai ACP.",
+      "acpProbeTimeout": "Waktu pemeriksaan dukungan ACP pada Antigravity CLI habis. Coba lagi nanti.",
       "acpAuthRequired": "Otorisasi ulang akun Antigravity ini untuk ACP.",
       "acpTimeout": "Pengaktifan lewat ACP melebihi batas waktu.",
       "acpInteractive": "ACP meminta alat atau masukan pengguna saat pengaktifan.",

@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "Fraza wybudzania: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Zainstaluj lub zaktualizuj Antigravity CLI, aby użyć ACP.",
+      "acpProbeTimeout": "Upłynął limit czasu sprawdzania obsługi ACP w Antigravity CLI. Spróbuj ponownie później.",
       "acpAuthRequired": "Ponownie autoryzuj to konto Antigravity dla ACP.",
       "acpTimeout": "Upłynął limit czasu wybudzania przez ACP.",
       "acpInteractive": "ACP poprosił o narzędzie lub dane podczas wybudzania.",

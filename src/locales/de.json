@@ -2688,6 +2688,7 @@
     "historyPromptLabel": "Weckwort: {{prompt}}",
     "errorUi": {
       "acpCliUnavailable": "Antigravity CLI für ACP installieren oder aktualisieren.",
+      "acpProbeTimeout": "Die Prüfung der ACP-Unterstützung in Antigravity CLI hat zu lange gedauert. Versuche es später erneut.",
       "acpAuthRequired": "Dieses Antigravity-Konto erneut für ACP autorisieren.",
       "acpTimeout": "Zeitlimit für die Aktivierung per ACP überschritten.",
       "acpInteractive": "ACP hat bei der Aktivierung ein Tool oder eine Eingabe angefordert.",
