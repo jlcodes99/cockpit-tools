@@ -56,6 +56,8 @@ interface Props {
 
 const rebindText = 'codebuddy.sessionManager.rebind';
 
+type CopyFeedback = { id: string; status: 'pending' | 'copied' | 'failed' };
+
 export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
   const { t, i18n } = useTranslation();
   const rebindFormId = useId();
@@ -92,7 +94,7 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
   // UI state
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null);
   const [rebind, setRebind] = useState<{
     cwd: string;
     instances: CodebuddySessionLocation[];
@@ -123,6 +125,7 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
   );
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCopyRef = useRef<symbol | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const loadVersion = useRef(0);
 
@@ -130,12 +133,15 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
   useEffect(() => {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      pendingCopyRef.current = null;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     };
   }, []);
 
   // Derived
   const groupedSessions = useMemo(() => buildSessionGroups(sessions), [sessions]);
+  const copiedId = copyFeedback?.status === 'copied' ? copyFeedback.id : null;
+  const failedCopyId = copyFeedback?.status === 'failed' ? copyFeedback.id : null;
 
   // ---------------------------------------------------------------------------
   // Debounced keyword
@@ -192,12 +198,33 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
     );
   }, []);
 
-  const handleCopyId = useCallback((id: string) => {
-    navigator.clipboard.writeText(id);
-    setCopiedId(id);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1200);
-  }, []);
+  async function handleCopyId(id: string) {
+    if (pendingCopyRef.current !== null) return;
+    const request = Symbol();
+    pendingCopyRef.current = request;
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopyFeedback({ id, status: 'pending' });
+
+    let status: 'copied' | 'failed' = 'copied';
+    try {
+      await navigator.clipboard.writeText(id);
+    } catch {
+      status = 'failed';
+    }
+
+    if (pendingCopyRef.current !== request) return;
+    pendingCopyRef.current = null;
+    setCopyFeedback({ id, status });
+    if (status === 'copied') {
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopyFeedback(null);
+        copyTimerRef.current = null;
+      }, 1200);
+    }
+  }
 
   const selectWorkspace = async () => {
     if (!rebind || rebindPending.current) return;
@@ -391,9 +418,28 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
                               ))}
                             </span>
                           )}
-                          <span className="codex-session-row__meta codex-session-row__session-id" title={session.conversationId}>
-                            {t('codebuddy.sessionManager.labels.session')}: {formatConversationId(session.conversationId)}
-                          </span>
+                          {failedCopyId === session.conversationId ? (
+                            <>
+                              <span role="alert" className="codebuddy-session-copy-error">
+                                {t('common.shared.export.copyFailed')}
+                              </span>
+                              <input
+                                type="text"
+                                dir="ltr"
+                                className="codebuddy-session-copy-value"
+                                aria-label={t('codebuddy.sessionManager.labels.session')}
+                                title={session.conversationId}
+                                value={session.conversationId}
+                                readOnly
+                                spellCheck={false}
+                                onFocus={(event) => event.currentTarget.select()}
+                              />
+                            </>
+                          ) : (
+                            <span className="codex-session-row__meta codex-session-row__session-id" title={session.conversationId}>
+                              {t('codebuddy.sessionManager.labels.session')}: {formatConversationId(session.conversationId)}
+                            </span>
+                          )}
                           {session.userId && (
                             <span className="codex-session-row__meta codex-session-row__session-id codex-session-row__user" title={session.userId}>
                               {t('codebuddy.sessionManager.labels.user')}: {resolveUserName(session.userId)}
@@ -411,7 +457,9 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
                         <button
                           type="button"
                           className={`codex-session-row__copy-button${copiedId === session.conversationId ? ' is-copied' : ''}`}
-                          onClick={() => handleCopyId(session.conversationId)}
+                          onClick={() => void handleCopyId(session.conversationId)}
+                          aria-disabled={copyFeedback?.status === 'pending'}
+                          aria-label={t(copiedId === session.conversationId ? 'common.copied' : 'codex.sessionManager.actions.copySessionId')}
                           title={session.conversationId}
                         >
                           {copiedId === session.conversationId ? <Check size={12} /> : <Copy size={12} />}

@@ -2386,6 +2386,7 @@
       "success": "OAuth авторизован",
       "failed": "Ошибка авторизации OAuth: {{error}}",
       "hint": "Рекомендуем завершить Google OAuth в браузере.",
+      "pendingEmailPlaceholder": "Введите e-mail аккаунта Google",
       "start": "Начать OAuth авторизацию",
       "continue": "Авторизовано, продолжить",
       "linkLabel": "Ссылка авторизации",

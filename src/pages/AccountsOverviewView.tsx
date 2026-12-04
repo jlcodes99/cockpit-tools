@@ -684,7 +684,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                             setPendingOAuthEmailInput(event.target.value)
                             setPendingOAuthEmailError(null)
                           }}
-                          placeholder={t('codex.pendingAuth.emailPlaceholder', '输入账号邮箱')}
+                          placeholder={t('accounts.oauth.pendingEmailPlaceholder', '输入 Google 账号邮箱')}
                           readOnly={Boolean(pendingOAuthAccount)}
                           disabled={savingPendingOAuthAccount}
                         />

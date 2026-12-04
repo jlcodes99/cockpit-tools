@@ -2667,6 +2667,7 @@
       "success": "OAuth authorized",
       "failed": "OAuth authorization failed: {{error}}",
       "hint": "We recommend completing Google OAuth in your browser.",
+      "pendingEmailPlaceholder": "Enter the Google account email",
       "start": "Start OAuth authorization",
       "continue": "I've authorized, continue",
       "linkLabel": "Authorization link",

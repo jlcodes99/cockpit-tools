@@ -2386,6 +2386,7 @@
       "success": "OAuth 認証成功",
       "failed": "OAuth 認証失敗: {{error}}",
       "hint": "ブラウザで Google OAuth を完了することを推奨します。",
+      "pendingEmailPlaceholder": "Google アカウントのメールアドレスを入力",
       "start": "OAuth 認証を開始",
       "continue": "認証済み、続行",
       "linkLabel": "認証リンク",

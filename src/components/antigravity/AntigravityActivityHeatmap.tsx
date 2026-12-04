@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Calendar, X } from 'lucide-react';
 import type { HeatmapDayPoint } from '../../types/antigravityTokenUsage';
@@ -13,14 +13,7 @@ interface HeatmapCell {
   level: number;
 }
 
-const WEEKS_TO_SHOW = 28;
-
-function formatYmd(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+const HEATMAP_DAYS = 365;
 
 export function formatUsdShort(usd: number | undefined | null): string {
   const val = Number(usd ?? 0);
@@ -41,52 +34,47 @@ export function AntigravityActivityHeatmap({
   lang: string;
 }) {
   const { t } = useTranslation();
+  const gridWrapRef = useRef<HTMLDivElement>(null);
 
   const { weeks, activeDaysCount, peakDay } = useMemo(() => {
-    const byDate = new Map<string, HeatmapDayPoint>();
-    let peak: HeatmapDayPoint | null = null;
-    for (const pt of points) {
-      byDate.set(pt.date, pt);
-      if (pt.totalTokens > 0 && (!peak || pt.totalTokens > peak.totalTokens)) {
-        peak = pt;
+    const now = new Date();
+    // Start from the user's local date and do calendar arithmetic in UTC.
+    const cursor = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    cursor.setUTCDate(cursor.getUTCDate() - HEATMAP_DAYS + 1);
+    const leadingDays = cursor.getUTCDay();
+    const daysThroughToday = leadingDays + HEATMAP_DAYS;
+    const columnCount = Math.ceil(daysThroughToday / 7);
+    cursor.setUTCDate(cursor.getUTCDate() - leadingDays);
+
+    const byDate = new Map(points.map((point) => [point.date, point]));
+    const weeks: HeatmapCell[][] = [];
+    let activeDaysCount = 0;
+    let peakDay: HeatmapDayPoint | null = null;
+    for (let week = 0; week < columnCount; week += 1) {
+      const column: HeatmapCell[] = [];
+      for (let weekday = 0; weekday < 7; weekday += 1) {
+        const index = week * 7 + weekday;
+        const inRange = index >= leadingDays && index < daysThroughToday;
+        const date = inRange ? cursor.toISOString().slice(0, 10) : '';
+        const point = date ? byDate.get(date) ?? null : null;
+        column.push({ date, point, level: point?.level ?? 0 });
+        if (point && point.totalTokens > 0) {
+          activeDaysCount += 1;
+          if (!peakDay || point.totalTokens > peakDay.totalTokens) peakDay = point;
+        }
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
       }
+      weeks.push(column);
     }
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    // Align end of grid to the end of the current week (Sunday = 6 in Mon-Sun or Sat = 6 in Sun-Sat)
-    const dayOfWeek = today.getDay(); // 0 (Sun) .. 6 (Sat)
-    const endGrid = new Date(today);
-    endGrid.setDate(today.getDate() + (6 - dayOfWeek));
-
-    const totalDays = WEEKS_TO_SHOW * 7;
-    const startGrid = new Date(endGrid);
-    startGrid.setDate(endGrid.getDate() - totalDays + 1);
-
-    const cols: HeatmapCell[][] = [];
-    const cursor = new Date(startGrid);
-    for (let w = 0; w < WEEKS_TO_SHOW; w += 1) {
-      const col: HeatmapCell[] = [];
-      for (let d = 0; d < 7; d += 1) {
-        const ymd = formatYmd(cursor);
-        const isFuture = cursor.getTime() > today.getTime();
-        const pt = isFuture ? null : (byDate.get(ymd) ?? null);
-        col.push({
-          date: isFuture ? '' : ymd,
-          point: pt,
-          level: pt ? pt.level : 0,
-        });
-        cursor.setDate(cursor.getDate() + 1);
-      }
-      cols.push(col);
-    }
-
-    return {
-      weeks: cols,
-      activeDaysCount: points.filter((p) => p.totalTokens > 0).length,
-      peakDay: peak,
-    };
+    return { weeks, activeDaysCount, peakDay };
   }, [points]);
+
+  useLayoutEffect(() => {
+    // Keep the current week in view on narrower windows.
+    const wrap = gridWrapRef.current;
+    if (wrap) wrap.scrollLeft = wrap.scrollWidth;
+  }, []);
 
   return (
     <section className="ag-token-section ag-heatmap-card">
@@ -145,7 +133,7 @@ export function AntigravityActivityHeatmap({
         </div>
       </div>
 
-      <div className="ag-heatmap-grid-wrap">
+      <div ref={gridWrapRef} className="ag-heatmap-grid-wrap">
         <div className="ag-heatmap-grid" role="grid">
           {weeks.map((col, wIdx) => (
             <div key={wIdx} className="ag-heatmap-col" role="row">
@@ -154,7 +142,7 @@ export function AntigravityActivityHeatmap({
                   return (
                     <span
                       key={dIdx}
-                      className="ag-heatmap-cell is-future"
+                      className="ag-heatmap-cell is-padding"
                       aria-hidden="true"
                     />
                   );

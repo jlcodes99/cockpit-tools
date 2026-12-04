@@ -2673,6 +2673,7 @@
       "success": "OAuth 授权成功",
       "failed": "OAuth 授权失败: {{error}}",
       "hint": "推荐使用浏览器完成 Google 授权",
+      "pendingEmailPlaceholder": "输入 Google 账号邮箱",
       "start": "开始 OAuth 授权",
       "continue": "我已授权，继续",
       "linkLabel": "授权链接",

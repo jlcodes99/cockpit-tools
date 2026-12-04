@@ -2433,6 +2433,7 @@
       "success": "تم تفويض OAuth",
       "failed": "فشل تفويض OAuth: {{error}}",
       "hint": "نوصي بإكمال تفويض Google OAuth في المتصفح.",
+      "pendingEmailPlaceholder": "أدخل بريد حساب Google",
       "start": "بدء تفويض OAuth",
       "continue": "تم التفويض، متابعة",
       "linkLabel": "رابط التفويض",

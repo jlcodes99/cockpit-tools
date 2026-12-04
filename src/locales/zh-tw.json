@@ -2386,6 +2386,7 @@
       "success": "OAuth 授權成功",
       "failed": "OAuth 授權失敗: {{error}}",
       "hint": "建議使用瀏覽器完成 Google 授權",
+      "pendingEmailPlaceholder": "輸入 Google 帳號信箱",
       "start": "開始 OAuth 授權",
       "continue": "我已授權，繼續",
       "linkLabel": "授權連結",
