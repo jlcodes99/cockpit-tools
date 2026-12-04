@@ -910,17 +910,29 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
   // CN 积分账号按 CodeBuddy CN 的积分分组组件渲染；CN 遗留 fast_request/unknown 及国际站沿用紧凑配额卡
   const renderAccountQuota = useCallback(
     (account: TraeAccount, variant: 'card' | 'table') => {
-      if (isCnAccount(account) && getTraeUsage(account).usageModel === 'credits') {
-        return (
-          <CodeBuddyQuotaCategoryList
-            groups={getTraeCreditCategoryGroups(
-              account,
-              t as (key: string, defaultValue?: string) => string,
-            )}
-            formatNumber={formatNumber}
-            formatDateTime={formatTraeCreditDateTime}
-          />
-        );
+      if (isCnAccount(account)) {
+        const usage = getTraeUsage(account);
+        if (usage.usageModel === 'credits') {
+          const remaining = usage.creditsUnlimited
+            ? t('common.shared.quota.unlimited')
+            : formatNumber(usage.creditsRemaining);
+          return (
+            <div className="workbuddy-credits-summary">
+              <div className="workbuddy-credit-balance-value">
+                <span>{t('workbuddy.credits.total')}</span>
+                <strong>{remaining}</strong>
+              </div>
+              <CodeBuddyQuotaCategoryList
+                groups={getTraeCreditCategoryGroups(
+                  account,
+                  t as (key: string, defaultValue?: string) => string,
+                )}
+                formatNumber={formatNumber}
+                formatDateTime={formatTraeCreditDateTime}
+              />
+            </div>
+          );
+        }
       }
       if (!hasTraeQuotaData(account)) {
         return <div className="quota-empty">{t('common.shared.quota.noData', '暂无配额数据')}</div>;
