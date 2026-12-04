@@ -8272,7 +8272,22 @@
     },
     "syncFailed": "동기화 실패: {{error}}",
     "syncSuccess": "{{count}}개의 계정이 WorkBuddy에 동기화되었습니다",
-    "syncToWorkbuddy": "WorkBuddy에 동기화"
+    "syncToWorkbuddy": "WorkBuddy에 동기화",
+    "injectToEditors": "편집기에 주입",
+    "injectConfirm": "현재 계정의 로그인 상태를 대상 편집기에 기록합니다. 계속할까요?",
+    "injectHint": "현재 계정의 로그인 상태를 대상 편집기에 기록하며 편집기를 닫지 않습니다. 기록 후에도 현재 창은 이전 계정을 계속 사용하므로 새 계정을 적용하려면 편집기를 다시 시작해야 합니다(VS Code는 24시간 이내).",
+    "injectToVSCodeExt": "VS Code 플러그인에 주입",
+    "injectToJetBrains": "JetBrains IDE에 주입",
+    "injectResult": {
+      "vscodeExt": "{{account}}(VS Code CodeBuddy 플러그인)의 로그인 상태를 기록했습니다. {{hint}}.",
+      "jetbrains": "{{account}}(JetBrains IDE)의 로그인 상태를 기록했습니다. {{hint}}.",
+      "unknown": "{{account}}의 로그인 상태를 기록했습니다. {{hint}}."
+    },
+    "injectReloadHint": {
+      "restartVscode24h": "적용하려면 VS Code를 다시 시작하세요(24시간 이내)",
+      "restartIde": "적용하려면 IDE를 다시 시작하세요",
+      "unknown": "적용하려면 편집기를 다시 시작하세요"
+    }
   },
   "workbuddyAi": {
     "search": "WorkBuddy AI 계정 검색",

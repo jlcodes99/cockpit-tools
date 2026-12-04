@@ -12,6 +12,7 @@ pub mod codebuddy_account;
 pub mod codebuddy_cn_account;
 pub mod codebuddy_cn_instance;
 pub mod codebuddy_cn_oauth;
+pub mod codebuddy_ext_session;
 pub mod codebuddy_instance;
 pub mod codebuddy_oauth;
 pub mod codex_account;
@@ -37,6 +38,7 @@ pub mod github_copilot_instance;
 pub mod github_copilot_oauth;
 // pub mod group_settings;
 pub mod i18n;
+pub mod jetbrains_inject;
 #[cfg(feature = "desktop")]
 pub mod import;
 pub mod instance;
@@ -62,6 +64,11 @@ pub mod oauth_pending_state;
 // pub mod openclaw_auth;
 // pub mod opencode_auth;
 pub mod process;
+pub mod app_lifecycle;
+pub mod codebuddy_inject;
+pub mod inject_confirm_token;
+#[path = "../../../../src-tauri/src/modules/process_timeout.rs"]
+pub mod process_timeout;
 pub mod qoder_account;
 pub mod qoder_cn_account;
 mod qoder_channel;
@@ -80,7 +87,9 @@ pub mod trae_oauth;
 // pub mod tray;
 // pub mod tray_layout;
 // pub mod update_checker;
+#[path = "../../../../src-tauri/src/modules/vscode_inject.rs"]
 pub mod vscode_inject;
+#[path = "../../../../src-tauri/src/modules/vscode_paths.rs"]
 pub mod vscode_paths;
 // pub mod wakeup;
 pub mod wakeup_gateway;

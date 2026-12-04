@@ -8272,7 +8272,22 @@
     },
     "syncFailed": "同步失敗：{{error}}",
     "syncSuccess": "已將 {{count}} 個帳號同步至 WorkBuddy",
-    "syncToWorkbuddy": "同步至 WorkBuddy"
+    "syncToWorkbuddy": "同步至 WorkBuddy",
+    "injectToEditors": "注入到編輯器",
+    "injectConfirm": "將把目前帳號登入狀態寫入目標編輯器，確認繼續？",
+    "injectHint": "將目前帳號登入狀態寫入目標編輯器，不會關閉編輯器。寫入後目前視窗仍使用原帳號，需重新啟動編輯器才會生效（VS Code 請於 24 小時內完成）。",
+    "injectToVSCodeExt": "注入到 VS Code 外掛",
+    "injectToJetBrains": "注入到 JetBrains IDE",
+    "injectResult": {
+      "vscodeExt": "已寫入登入狀態：{{account}}（VS Code CodeBuddy 外掛）。{{hint}}。",
+      "jetbrains": "已寫入登入狀態：{{account}}（JetBrains IDE）。{{hint}}。",
+      "unknown": "已寫入登入狀態：{{account}}。{{hint}}。"
+    },
+    "injectReloadHint": {
+      "restartVscode24h": "重新啟動 VS Code 生效，需於 24 小時內完成",
+      "restartIde": "重新啟動 IDE 生效",
+      "unknown": "重新啟動編輯器生效"
+    }
   },
   "workbuddyAi": {
     "search": "搜尋 WorkBuddy AI 帳號",

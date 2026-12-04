@@ -8952,7 +8952,22 @@
     },
     "syncFailed": "Sync failed: {{error}}",
     "syncSuccess": "{{count}} account(s) synced to WorkBuddy",
-    "syncToWorkbuddy": "Sync to WorkBuddy"
+    "syncToWorkbuddy": "Sync to WorkBuddy",
+    "injectToEditors": "Inject to editors",
+    "injectConfirm": "This writes the login state of the current account into the target editor. Continue?",
+    "injectHint": "Writes the login state of the current account into the target editor without closing it. The current window keeps using the previous account; restart the editor for the new account to take effect (VS Code: within 24 hours).",
+    "injectToVSCodeExt": "Inject into VS Code plugin",
+    "injectToJetBrains": "Inject into JetBrains IDE",
+    "injectResult": {
+      "vscodeExt": "Wrote the login state for {{account}} (VS Code CodeBuddy plugin). {{hint}}.",
+      "jetbrains": "Wrote the login state for {{account}} (JetBrains IDE). {{hint}}.",
+      "unknown": "Wrote the login state for {{account}}. {{hint}}."
+    },
+    "injectReloadHint": {
+      "restartVscode24h": "Restart VS Code for it to take effect, within 24 hours",
+      "restartIde": "Restart the IDE for it to take effect",
+      "unknown": "Restart the editor for it to take effect"
+    }
   },
   "workbuddyAi": {
     "search": "Search WorkBuddy AI accounts",

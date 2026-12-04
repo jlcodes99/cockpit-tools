@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Crosshair } from 'lucide-react';
+import { CheckCircle2, Crosshair, X } from 'lucide-react';
 import { PlatformOverviewTabsHeader, PlatformOverviewTab } from '../components/platform/PlatformOverviewTabsHeader';
 import { CodebuddyCnInstancesContent } from './CodebuddyCnInstancesPage';
 import { useCodebuddyCnAccountStore } from '../stores/useCodebuddyCnAccountStore';
 import * as codebuddyCnService from '../services/codebuddyCnService';
+import * as jetbrainsService from '../services/jetbrainsService';
 import {
   CodebuddyAccount,
   type CodebuddyOfficialQuotaResource,
@@ -21,6 +22,7 @@ import { CodebuddyQuotaCreditsSummary } from '../components/codebuddy-suite/Code
 import { CodebuddyLaunchDialog } from '../components/codebuddy/CodebuddyLaunchDialog';
 import { CodebuddySessionManager } from '../components/codebuddy/CodebuddySessionManager';
 import { emitCurrentAccountChanged } from '../utils/accountSyncEvents';
+import { formatInjectNotice } from '../utils/codebuddyInjectNotice';
 import { compareCurrentAccountFirst } from '../utils/currentAccountSort';
 import { WorkbuddyModelProbeModal } from '../components/workbuddy/WorkbuddyModelProbeModal';
 import { WorkbuddyProbeNotice } from '../components/workbuddy/WorkbuddyProbeNotice';
@@ -110,7 +112,45 @@ export function CodebuddyCnAccountsPage() {
   const [probeAccountId, setProbeAccountId] = useState<string | null>(null);
   const [probeVersion, setProbeVersion] = useState(0);
   const [launchAccountId, setLaunchAccountId] = useState<string | null>(null);
+  // 注入结果用内联提示（与页面其他 role="status" 提示同一视觉语言），不用全局浮层。
+  const [injectNotice, setInjectNotice] = useState<string | null>(null);
+
   const store = useCodebuddyCnAccountStore();
+
+  // JetBrains 注入：检测到已装插件的 IDE 才显示注入入口。
+  const [hasJetBrainsTarget, setHasJetBrainsTarget] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    jetbrainsService
+      .jetbrainsListTargets()
+      .then((targets) => {
+        if (!cancelled) setHasJetBrainsTarget(targets.some((t) => t.pluginInstalled));
+      })
+      .catch(() => {
+        if (!cancelled) setHasJetBrainsTarget(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 注入到 JetBrains IDE。不关闭 IDE：写盘后提示用户重启 IDE 生效，避免打断工作。
+  async function handleInjectToJetBrains(accountId: string): Promise<string> {
+    const outcome = await jetbrainsService.injectCodebuddyCnToJetBrains(accountId);
+    const notice = formatInjectNotice(outcome, page.t);
+    setInjectNotice(notice);
+    return notice;
+  }
+
+  // 注入到 VS Code CodeBuddy 插件（与 CN 桌面 IDE 启动流分离）。
+  // 不关闭 VS Code：写盘后由提示引导用户完全退出再启动（Reload Window 实测无效）。
+  async function handleInjectToVSCodeExt(accountId: string): Promise<string> {
+    const outcome = await codebuddyCnService.injectCodebuddyCnToVSCodeExt(accountId);
+    const notice = formatInjectNotice(outcome, page.t);
+    setInjectNotice(notice);
+    return notice;
+  }
 
   // 探测结果变化时刷新卡片上的受限标识
   useEffect(() => subscribeWorkbuddyProbeStatus(() => setProbeVersion((v) => v + 1)), []);
@@ -232,6 +272,20 @@ export function CodebuddyCnAccountsPage() {
         onTabChange={setActiveTab}
         tabs={['overview', 'sessions', 'instances']}
       />
+      {injectNotice && (
+        <div className="inject-result-notice" role="status">
+          <CheckCircle2 size={14} aria-hidden="true" />
+          <span className="inject-result-notice-text">{injectNotice}</span>
+          <button
+            type="button"
+            className="inject-result-notice-close"
+            aria-label={page.t('common.close', '关闭')}
+            onClick={() => setInjectNotice(null)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
       {activeTab === 'instances' ? (
         <CodebuddyCnInstancesContent accountsForSelect={accountsForInstances} />
       ) : activeTab === 'sessions' ? (
@@ -262,6 +316,8 @@ export function CodebuddyCnAccountsPage() {
           plan={launchPlan}
           planClass={getCodebuddyTierBadgeClass(launchPlan)}
           onLaunchDesktop={() => launchDesktop(launchAccount.id)}
+          onInjectVscodeExt={() => handleInjectToVSCodeExt(launchAccount.id)}
+          onInjectJetBrains={hasJetBrainsTarget ? () => handleInjectToJetBrains(launchAccount.id) : undefined}
           onClose={() => setLaunchAccountId(null)}
         />
       )}

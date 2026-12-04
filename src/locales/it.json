@@ -8272,7 +8272,22 @@
     },
     "syncFailed": "Sincronizzazione fallita: {{error}}",
     "syncSuccess": "{{count}} account sincronizzato/i con WorkBuddy",
-    "syncToWorkbuddy": "Sincronizza con WorkBuddy"
+    "syncToWorkbuddy": "Sincronizza con WorkBuddy",
+    "injectToEditors": "Inietta negli editor",
+    "injectConfirm": "Lo stato di accesso dell'account corrente verra scritto nell'editor di destinazione. Continuare?",
+    "injectHint": "Scrive lo stato di accesso dell'account corrente nell'editor di destinazione senza chiuderlo. La finestra corrente continua a usare l'account precedente; riavvia l'editor perche il nuovo account abbia effetto (VS Code: entro 24 ore).",
+    "injectToVSCodeExt": "Inietta nel plugin di VS Code",
+    "injectToJetBrains": "Inietta nell'IDE JetBrains",
+    "injectResult": {
+      "vscodeExt": "Stato di accesso di {{account}} (plugin CodeBuddy per VS Code) scritto. {{hint}}.",
+      "jetbrains": "Stato di accesso di {{account}} (IDE JetBrains) scritto. {{hint}}.",
+      "unknown": "Stato di accesso di {{account}} scritto. {{hint}}."
+    },
+    "injectReloadHint": {
+      "restartVscode24h": "Riavvia VS Code perche abbia effetto, entro 24 ore",
+      "restartIde": "Riavvia l'IDE perche abbia effetto",
+      "unknown": "Riavvia l'editor perche abbia effetto"
+    }
   },
   "workbuddyAi": {
     "search": "Cerca account WorkBuddy AI",
