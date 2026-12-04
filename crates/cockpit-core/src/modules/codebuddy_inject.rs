@@ -150,46 +150,74 @@ pub fn inject_jetbrains(account_id: &str) -> Result<InjectOutcome, String> {
     })
 }
 
-/// 注入前的登录态探活。
-///
-/// 背景：磁盘上的 access_token 可能已被服务端吊销（网关返回 401），此时注入会
-/// 「写盘成功」但插件一调 API 就被登出，用户看到的是「会话已过期」，很难归因。
-/// 这里在写盘前先问一次服务端。
-///
-/// 拦截 401（token 失效）与 403（权限回收或封禁）：两者都意味着凭据事实上不可用，
-/// 放行只会让用户在编辑器里撞到「一调 API 就登出」。
-/// 429（限流）、5xx、拿不到响应（None）属于「未完成校验」，不阻断，但会记一条告警，
-/// 不能据此声称登录态已验证。
-pub async fn ensure_account_live(
-    account_id: &str,
-    client: reqwest::ClientBuilder,
-) -> Result<(), String> {
-    let account = load_account(account_id)?;
-    let status = probe_account_status(&account, client).await;
-    classify_probe_status(status).map_err(|message| {
-        tracing_log_warn(&format!(
-            "[CodeBuddy Inject] 账号登录态探活失败: account_id={}, {message}",
-            account.id
-        ));
-        message
-    })
+/// 注入前的登录态探活结果。**只用于日志，不参与「是否注入」的决策。**
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeVerdict {
+    /// 探活通过。
+    Alive,
+    /// 服务端明确不认这个 token。
+    TokenRejected,
+    /// 凭证有效，但探活用的计费接口拒绝了这次请求（常见于上游风控封禁）。
+    ResourceForbidden,
+    /// 问不出结论：限流、超时、5xx、接口变更。
+    Inconclusive,
 }
 
-/// 把探活的状态码翻译成「是否允许继续注入」。
+/// 注入前的登录态探活。
 ///
-/// 401/403 是明确的凭据失效信号，必须拦。
-/// None（网络/超时）、429、5xx 表示没问出结论：放行但不算验证通过。
-fn classify_probe_status(status: Option<u16>) -> Result<(), String> {
+/// 只做记录，**不影响注入是否执行**。注入的本质是把本地保存的登录态写进编辑器
+/// 的插件存储；这个账号此刻能不能调通上游，是另一回事，跟本机写盘无关。
+///
+/// 曾经在这里用探活结果阻断注入，后果是：被上游风控封禁、计费接口返回 403、
+/// 但补全仍然正常的账号被挡在门外，用户看到「注入失败」，与事实不符。
+///
+/// 所以探活降级为日志线索：出现「注入后插件很快要求重新登录」时，对照这里的结果。
+pub async fn probe_account_liveness(
+    account_id: &str,
+    client: reqwest::ClientBuilder,
+) -> Option<ProbeVerdict> {
+    let account = match load_account(account_id) {
+        Ok(account) => account,
+        Err(error) => {
+            tracing_log_warn(&format!(
+                "[CodeBuddy Inject] 探活跳过，读取账号失败: account_id={account_id}, {error}"
+            ));
+            return None;
+        }
+    };
+    let status = probe_account_status(&account, client).await;
+    let verdict = classify_probe_status(status);
+    let detail = match verdict {
+        ProbeVerdict::Alive => "探活通过",
+        ProbeVerdict::TokenRejected => "服务端拒绝该 token（401），注入后编辑器可能要求重新登录",
+        ProbeVerdict::ResourceForbidden => {
+            "计费接口拒绝（403，常见于上游风控封禁），token 仍可用于补全"
+        }
+        ProbeVerdict::Inconclusive => "探活无结论（限流/超时/5xx），不代表登录态失效",
+    };
+    if verdict == ProbeVerdict::Alive {
+        tracing_log_info(&format!(
+            "[CodeBuddy Inject] 探活结果: account_id={}, {detail}",
+            account.id
+        ));
+    } else {
+        tracing_log_warn(&format!(
+            "[CodeBuddy Inject] 探活结果: account_id={}, {detail}",
+            account.id
+        ));
+    }
+    Some(verdict)
+}
+
+/// 把探活的状态码翻译成判定。
+///
+/// 401 只表示「这个 token 被服务端拒绝」，同样不阻止注入，仅作日志线索。
+fn classify_probe_status(status: Option<u16>) -> ProbeVerdict {
     match status {
-        Some(401) => Err(
-            "该账号登录态已失效（服务端返回 401），请先在 CodeBuddy 中重新登录该账号后再注入"
-                .to_string(),
-        ),
-        Some(403) => Err(
-            "该账号无权访问（服务端返回 403），可能已被封禁或权限被回收，换个账号或重新登录后再试"
-                .to_string(),
-        ),
-        _ => Ok(()),
+        Some(code) if (200..300).contains(&code) => ProbeVerdict::Alive,
+        Some(401) => ProbeVerdict::TokenRejected,
+        Some(403) => ProbeVerdict::ResourceForbidden,
+        _ => ProbeVerdict::Inconclusive,
     }
 }
 
@@ -232,22 +260,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn definite_auth_failures_block_injection() {
-        // 401 = token 已被吊销；403 = 封禁/权限回收。
-        // 两者都意味着凭据事实上不可用，放行只会让用户在编辑器里撞到「一调 API 就登出」。
-        assert!(classify_probe_status(Some(401)).is_err());
-        assert!(classify_probe_status(Some(403)).is_err());
-    }
-
-    #[test]
-    fn inconclusive_probe_does_not_block() {
-        // 429 限流、5xx、404（接口变更）、None（网络不可用）都问不出结论。
-        // 不能因为探活没验证成功就把正常注入堵掉，但也算不上「已验证」。
-        for status in [Some(200), Some(404), Some(429), Some(500), None] {
-            assert!(
-                classify_probe_status(status).is_ok(),
-                "status {status:?} 不应阻断注入"
-            );
+    fn probe_only_classifies_and_never_blocks() {
+        // 探活不再有阻断语义：注入是往本机编辑器写文件，与账号当前是否可用无关。
+        assert_eq!(classify_probe_status(Some(200)), ProbeVerdict::Alive);
+        assert_eq!(classify_probe_status(Some(401)), ProbeVerdict::TokenRejected);
+        assert_eq!(
+            classify_probe_status(Some(403)),
+            ProbeVerdict::ResourceForbidden
+        );
+        for status in [Some(404), Some(429), Some(500), None] {
+            assert_eq!(classify_probe_status(status), ProbeVerdict::Inconclusive);
         }
     }
 

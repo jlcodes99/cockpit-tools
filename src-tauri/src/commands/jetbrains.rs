@@ -39,7 +39,7 @@ pub async fn inject_codebuddy_cn_to_jetbrains(
         "jetbrains",
     )?;
     // 写盘前先确认登录态在服务端仍然有效。
-    super::codebuddy_cn::ensure_editor_injection_account_live(&account_id).await?;
+    super::codebuddy_cn::probe_editor_injection_account(&account_id).await;
     let id = account_id.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         modules::codebuddy_inject::inject_jetbrains(&id)
