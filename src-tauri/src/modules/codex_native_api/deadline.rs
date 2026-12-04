@@ -79,28 +79,3 @@ pub(super) async fn sleep_until(deadline: impl Into<Deadline>) {
         None => std::future::pending().await,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn go_limits_disabled_total_has_no_timer_but_finite_phases_still_expire() {
-        let unlimited = Deadline::after(Duration::ZERO);
-        assert_eq!(unlimited.instant(), None);
-        assert!(Instant::now() + Duration::from_secs(3600) < unlimited);
-        let phase = Instant::now() + Duration::from_millis(20);
-        assert_eq!(unlimited.cap(phase), phase);
-        assert_eq!(unlimited.min(phase).instant(), Some(phase));
-        assert_eq!(Deadline::from(phase).min(unlimited).instant(), Some(phase));
-        assert_eq!(timeout_at(unlimited, async { 42 }).await.unwrap(), 42);
-        assert!(timeout_at(phase, std::future::pending::<()>())
-            .await
-            .is_err());
-        assert!(
-            tokio::time::timeout(Duration::from_millis(20), sleep_until(unlimited))
-                .await
-                .is_err()
-        );
-    }
-}

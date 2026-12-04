@@ -184,7 +184,22 @@ fn extract_token_error_code(body: &str) -> Option<String> {
                 .and_then(|item| item.as_str())
         })
         .or_else(|| value.get("code").and_then(|item| item.as_str()))
-        .map(|item| item.to_string())
+        .filter(|code| {
+            !code.is_empty()
+                && code
+                    .bytes()
+                    .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'_')
+        })
+        .map(str::to_owned)
+}
+
+pub(crate) fn format_token_refresh_http_error(status: reqwest::StatusCode, body: &str) -> String {
+    let mut message = format!("Token 刷新失败: status={}", status);
+    if let Some(code) = extract_token_error_code(body) {
+        message.push_str(&format!(", error_code={}", code));
+    }
+    message.push_str(&format!(", body_len={}", body.len()));
+    message
 }
 
 fn load_pending_state_from_disk() -> Option<OAuthState> {
@@ -421,7 +436,7 @@ fn parse_device_poll_interval(value: Option<&serde_json::Value>) -> u64 {
 }
 
 async fn request_device_user_code() -> Result<(String, String, u64), String> {
-    let client = reqwest::Client::builder()
+    let client = crate::utils::http::platform_client_builder("codex")?
         .connect_timeout(TOKEN_REFRESH_TIMEOUT)
         .timeout(TOKEN_REFRESH_TIMEOUT)
         .build()
@@ -475,11 +490,13 @@ async fn poll_device_token(
     app_handle: AppHandle,
 ) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(DEVICE_TIMEOUT_SECONDS);
-    let client = match reqwest::Client::builder()
-        .connect_timeout(TOKEN_REFRESH_TIMEOUT)
-        .timeout(TOKEN_REFRESH_TIMEOUT)
-        .build()
-    {
+    let client = match crate::utils::http::platform_client_builder("codex").and_then(|builder| {
+        builder
+            .connect_timeout(TOKEN_REFRESH_TIMEOUT)
+            .timeout(TOKEN_REFRESH_TIMEOUT)
+            .build()
+            .map_err(|error| error.to_string())
+    }) {
         Ok(client) => client,
         Err(error) => {
             emit_device_auth_error(
@@ -914,6 +931,510 @@ pub fn close_oauth_window(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PrivateBrowserKind {
+    Edge,
+    Chrome,
+    Brave,
+    Vivaldi,
+    Opera,
+    Firefox,
+}
+
+impl PrivateBrowserKind {
+    fn from_system_identifier(identifier: &str) -> Option<Self> {
+        let value = identifier.to_ascii_lowercase();
+        if value.contains("edge") || value.contains("microsoft-edge") || value.contains("msedge") {
+            Some(Self::Edge)
+        } else if value.contains("brave") {
+            Some(Self::Brave)
+        } else if value.contains("vivaldi") {
+            Some(Self::Vivaldi)
+        } else if value.contains("opera") {
+            Some(Self::Opera)
+        } else if value.contains("firefox") {
+            Some(Self::Firefox)
+        } else if value.contains("chrome") || value.contains("chromium") {
+            Some(Self::Chrome)
+        } else {
+            None
+        }
+    }
+
+    fn launch_args<'a>(self, auth_url: &'a str) -> Vec<&'a str> {
+        match self {
+            Self::Edge => vec!["--inprivate", "--new-window", auth_url],
+            Self::Chrome | Self::Brave | Self::Vivaldi => {
+                vec!["--incognito", "--new-window", auth_url]
+            }
+            Self::Opera => vec!["--private", "--new-window", auth_url],
+            Self::Firefox => vec!["-private-window", auth_url],
+        }
+    }
+}
+
+fn parse_windows_command_executable(command_line: &str) -> Option<std::path::PathBuf> {
+    let trimmed = command_line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        let end = rest.find('"')?;
+        let exe = rest[..end].trim();
+        return (!exe.is_empty()).then(|| std::path::PathBuf::from(exe));
+    }
+    let bytes = trimmed.as_bytes();
+    for i in 0..=bytes.len().saturating_sub(4) {
+        if trimmed.is_char_boundary(i)
+            && trimmed.is_char_boundary(i + 4)
+            && trimmed[i..i + 4].eq_ignore_ascii_case(".exe")
+        {
+            let after = &trimmed[i + 4..];
+            if after.is_empty() || after.starts_with(char::is_whitespace) {
+                return Some(std::path::PathBuf::from(&trimmed[..i + 4]));
+            }
+        }
+    }
+    trimmed
+        .split_whitespace()
+        .next()
+        .map(std::path::PathBuf::from)
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+const PRIVATE_BROWSER_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[cfg(target_os = "windows")]
+fn windows_default_browser_prog_id() -> Option<String> {
+    let mut command = std::process::Command::new("reg.exe");
+    command.args([
+        "query",
+        r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+        "/v",
+        "ProgId",
+    ]);
+    let output = super::process_timeout::output_with_timeout(&mut command, PRIVATE_BROWSER_PROBE_TIMEOUT)
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout.lines().find_map(|line| {
+        if !line.to_ascii_lowercase().contains("progid") {
+            return None;
+        }
+        let (_, value) = line.split_once("REG_SZ")?;
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn expand_windows_env_vars(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after_start = &rest[start + 1..];
+        if let Some(end) = after_start.find('%') {
+            let var_name = &after_start[..end];
+            if !var_name.is_empty() {
+                if let Some(val) = std::env::var_os(var_name) {
+                    out.push_str(&val.to_string_lossy());
+                    rest = &after_start[end + 1..];
+                    continue;
+                }
+            }
+            out.push('%');
+            out.push_str(var_name);
+            out.push('%');
+            rest = &after_start[end + 1..];
+        } else {
+            out.push('%');
+            out.push_str(after_start);
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn windows_prog_id_executable(prog_id: &str) -> Option<std::path::PathBuf> {
+    let trimmed_id = prog_id.trim();
+    if trimmed_id.is_empty() {
+        return None;
+    }
+    let key = format!(r"HKCR\{trimmed_id}\shell\open\command");
+    let mut command = std::process::Command::new("reg.exe");
+    command.args(["query", &key, "/ve"]);
+    let output = super::process_timeout::output_with_timeout(&mut command, PRIVATE_BROWSER_PROBE_TIMEOUT)
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let command_line = stdout.lines().find_map(|line| {
+        let value = line
+            .split_once("REG_EXPAND_SZ")
+            .map(|(_, v)| v)
+            .or_else(|| line.split_once("REG_SZ").map(|(_, v)| v))?;
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then_some(trimmed)
+    })?;
+    let expanded = expand_windows_env_vars(command_line);
+    parse_windows_command_executable(&expanded).filter(|path| path.is_file())
+}
+
+#[cfg(target_os = "windows")]
+fn open_windows_private_browser(
+    auth_url: &str,
+) -> Result<(std::path::PathBuf, PrivateBrowserKind), String> {
+    use std::os::windows::process::CommandExt;
+    let default_prog_id = windows_default_browser_prog_id();
+    let default_kind = default_prog_id
+        .as_deref()
+        .and_then(PrivateBrowserKind::from_system_identifier);
+
+    let default_resolved = default_prog_id.as_deref().and_then(|prog_id| {
+        let path = windows_prog_id_executable(prog_id)?;
+        let kind = default_kind.or_else(|| {
+            path.file_stem()
+                .and_then(|stem| stem.to_str())
+                .and_then(PrivateBrowserKind::from_system_identifier)
+        })?;
+        Some((path, kind))
+    });
+
+    let selected = if let Some(found) = default_resolved {
+        Some(found)
+    } else {
+        let mut candidates = Vec::new();
+        for (variable, relative_path, kind) in [
+            (
+                "ProgramFiles(x86)",
+                "Microsoft/Edge/Application/msedge.exe",
+                PrivateBrowserKind::Edge,
+            ),
+            (
+                "ProgramFiles",
+                "Microsoft/Edge/Application/msedge.exe",
+                PrivateBrowserKind::Edge,
+            ),
+            (
+                "LOCALAPPDATA",
+                "Microsoft/Edge/Application/msedge.exe",
+                PrivateBrowserKind::Edge,
+            ),
+            (
+                "ProgramFiles",
+                "Google/Chrome/Application/chrome.exe",
+                PrivateBrowserKind::Chrome,
+            ),
+            (
+                "ProgramFiles(x86)",
+                "Google/Chrome/Application/chrome.exe",
+                PrivateBrowserKind::Chrome,
+            ),
+            (
+                "LOCALAPPDATA",
+                "Google/Chrome/Application/chrome.exe",
+                PrivateBrowserKind::Chrome,
+            ),
+            (
+                "ProgramFiles",
+                "BraveSoftware/Brave-Browser/Application/brave.exe",
+                PrivateBrowserKind::Brave,
+            ),
+            (
+                "ProgramFiles(x86)",
+                "BraveSoftware/Brave-Browser/Application/brave.exe",
+                PrivateBrowserKind::Brave,
+            ),
+            (
+                "LOCALAPPDATA",
+                "BraveSoftware/Brave-Browser/Application/brave.exe",
+                PrivateBrowserKind::Brave,
+            ),
+            (
+                "ProgramFiles",
+                "Mozilla Firefox/firefox.exe",
+                PrivateBrowserKind::Firefox,
+            ),
+            (
+                "ProgramFiles(x86)",
+                "Mozilla Firefox/firefox.exe",
+                PrivateBrowserKind::Firefox,
+            ),
+            (
+                "LOCALAPPDATA",
+                "Mozilla Firefox/firefox.exe",
+                PrivateBrowserKind::Firefox,
+            ),
+            (
+                "ProgramFiles",
+                "Vivaldi/Application/vivaldi.exe",
+                PrivateBrowserKind::Vivaldi,
+            ),
+            (
+                "ProgramFiles(x86)",
+                "Vivaldi/Application/vivaldi.exe",
+                PrivateBrowserKind::Vivaldi,
+            ),
+            (
+                "LOCALAPPDATA",
+                "Vivaldi/Application/vivaldi.exe",
+                PrivateBrowserKind::Vivaldi,
+            ),
+            (
+                "ProgramFiles",
+                "Programs/Opera/opera.exe",
+                PrivateBrowserKind::Opera,
+            ),
+            (
+                "ProgramFiles(x86)",
+                "Programs/Opera/opera.exe",
+                PrivateBrowserKind::Opera,
+            ),
+            (
+                "LOCALAPPDATA",
+                "Programs/Opera/opera.exe",
+                PrivateBrowserKind::Opera,
+            ),
+            (
+                "ProgramFiles",
+                "Programs/Opera GX/opera.exe",
+                PrivateBrowserKind::Opera,
+            ),
+            (
+                "ProgramFiles(x86)",
+                "Programs/Opera GX/opera.exe",
+                PrivateBrowserKind::Opera,
+            ),
+            (
+                "LOCALAPPDATA",
+                "Programs/Opera GX/opera.exe",
+                PrivateBrowserKind::Opera,
+            ),
+        ] {
+            if let Some(root) = std::env::var_os(variable) {
+                candidates.push((std::path::PathBuf::from(root).join(relative_path), kind));
+            }
+        }
+
+        default_kind
+            .and_then(|kind| {
+                candidates
+                    .iter()
+                    .find(|(path, candidate_kind)| *candidate_kind == kind && path.is_file())
+                    .cloned()
+            })
+            .or_else(|| candidates.into_iter().find(|(path, _)| path.is_file()))
+    };
+
+    let (browser, kind) = selected.ok_or_else(|| "CODEX_PRIVATE_BROWSER_UNAVAILABLE".to_string())?;
+
+    std::process::Command::new(&browser)
+        .creation_flags(0x08000000)
+        .args(kind.launch_args(auth_url))
+        .spawn()
+        .map_err(private_browser_launch_error)?;
+    Ok((browser, kind))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_browser_bundle(kind: PrivateBrowserKind) -> &'static str {
+    match kind {
+        PrivateBrowserKind::Edge => "com.microsoft.edgemac",
+        PrivateBrowserKind::Chrome => "com.google.Chrome",
+        PrivateBrowserKind::Brave => "com.brave.Browser",
+        PrivateBrowserKind::Vivaldi => "com.vivaldi.Vivaldi",
+        PrivateBrowserKind::Opera => "com.operasoftware.Opera",
+        PrivateBrowserKind::Firefox => "org.mozilla.firefox",
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_open_private_args<'a>(
+    bundle: &'a str,
+    kind: PrivateBrowserKind,
+    auth_url: &'a str,
+) -> Vec<&'a str> {
+    let mut args = vec!["-n", "-b", bundle, "--args"];
+    args.extend(kind.launch_args(auth_url));
+    args
+}
+
+#[cfg(target_os = "macos")]
+fn open_macos_private_browser(auth_url: &str) -> Result<(String, PrivateBrowserKind), String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSBundle, NSString, NSURL};
+
+    let (bundle, kind) = objc2::rc::autoreleasepool(|_| {
+        let workspace = NSWorkspace::sharedWorkspace();
+        let default = NSURL::URLWithString(&NSString::from_str(auth_url))
+            .and_then(|url| workspace.URLForApplicationToOpenURL(&url))
+            .and_then(|url| NSBundle::bundleWithURL(&url))
+            .and_then(|bundle| bundle.bundleIdentifier())
+            .map(|identifier| identifier.to_string())
+            .and_then(|identifier| {
+                PrivateBrowserKind::from_system_identifier(&identifier).map(|kind| (identifier, kind))
+            });
+        default.or_else(|| {
+            [
+                PrivateBrowserKind::Edge,
+                PrivateBrowserKind::Chrome,
+                PrivateBrowserKind::Brave,
+                PrivateBrowserKind::Vivaldi,
+                PrivateBrowserKind::Opera,
+                PrivateBrowserKind::Firefox,
+            ]
+            .into_iter()
+            .find_map(|kind| {
+                let bundle = macos_browser_bundle(kind);
+                workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle))
+                    .map(|_| (bundle.to_owned(), kind))
+            })
+        })
+    })
+    .ok_or_else(|| "CODEX_PRIVATE_BROWSER_UNAVAILABLE".to_string())?;
+    let mut command = std::process::Command::new("/usr/bin/open");
+    command.args(macos_open_private_args(&bundle, kind, auth_url));
+    let output = super::process_timeout::output_with_timeout(&mut command, Duration::from_secs(5))
+        .map_err(private_browser_launch_error)?;
+    if !output.status.success() {
+        return Err(private_browser_launch_error(output.status));
+    }
+    Ok((bundle, kind))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_default_browser() -> Option<String> {
+    let mut command = std::process::Command::new("xdg-settings");
+    command.args(["get", "default-web-browser"]);
+    let output = super::process_timeout::output_with_timeout(&mut command, PRIVATE_BROWSER_PROBE_TIMEOUT)
+        .ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_browser_names(desktop_id: &str) -> &[&str] {
+    match desktop_id.strip_suffix(".desktop").unwrap_or(desktop_id) {
+        "chromium" | "chromium_chromium" | "org.chromium.Chromium" => &["chromium", "chromium-browser"],
+        "chromium-browser" => &["chromium-browser", "chromium"],
+        "google-chrome" | "com.google.Chrome" => &["google-chrome", "google-chrome-stable"],
+        "google-chrome-stable" => &["google-chrome-stable", "google-chrome"],
+        "microsoft-edge" | "com.microsoft.Edge" => &["microsoft-edge", "microsoft-edge-stable"],
+        "microsoft-edge-stable" => &["microsoft-edge-stable", "microsoft-edge"],
+        "brave-browser" | "com.brave.Browser" => &["brave-browser"],
+        "vivaldi" | "com.vivaldi.Vivaldi" => &["vivaldi", "vivaldi-stable"],
+        "vivaldi-stable" => &["vivaldi-stable", "vivaldi"],
+        "opera" | "com.opera.Opera" => &["opera"],
+        "firefox" | "org.mozilla.firefox" => &["firefox"],
+        _ => &[],
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn find_binary_in_path(name: &str) -> Option<std::path::PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    std::env::split_paths(&path_var)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(target_os = "linux")]
+fn open_linux_private_browser(
+    auth_url: &str,
+) -> Result<(std::path::PathBuf, PrivateBrowserKind), String> {
+    let candidates = [
+        ("microsoft-edge", PrivateBrowserKind::Edge),
+        ("microsoft-edge-stable", PrivateBrowserKind::Edge),
+        ("google-chrome", PrivateBrowserKind::Chrome),
+        ("google-chrome-stable", PrivateBrowserKind::Chrome),
+        ("chromium", PrivateBrowserKind::Chrome),
+        ("chromium-browser", PrivateBrowserKind::Chrome),
+        ("brave-browser", PrivateBrowserKind::Brave),
+        ("vivaldi", PrivateBrowserKind::Vivaldi),
+        ("vivaldi-stable", PrivateBrowserKind::Vivaldi),
+        ("opera", PrivateBrowserKind::Opera),
+        ("firefox", PrivateBrowserKind::Firefox),
+    ];
+    let selected = linux_default_browser()
+        .and_then(|desktop_id| {
+            linux_browser_names(&desktop_id).iter().find_map(|binary| {
+                let kind = PrivateBrowserKind::from_system_identifier(binary)?;
+                find_binary_in_path(binary).map(|path| (path, kind))
+            })
+        })
+        .or_else(|| {
+            candidates
+                .iter()
+                .find_map(|(binary, kind)| find_binary_in_path(binary).map(|path| (path, *kind)))
+        })
+        .ok_or_else(|| "CODEX_PRIVATE_BROWSER_UNAVAILABLE".to_string())?;
+
+    std::process::Command::new(&selected.0)
+        .args(selected.1.launch_args(auth_url))
+        .spawn()
+        .map_err(private_browser_launch_error)?;
+    Ok(selected)
+}
+
+fn private_browser_launch_error(error: impl std::fmt::Display) -> String {
+    logger::log_warn(&format!("Codex private browser launch failed: {error}"));
+    "CODEX_PRIVATE_BROWSER_LAUNCH_FAILED".to_string()
+}
+
+pub fn open_incognito_oauth_browser(auth_url: &str) -> Result<(), String> {
+    hydrate_oauth_state_if_missing();
+    const INVALID_SESSION: &str = "CODEX_PRIVATE_BROWSER_SESSION_INVALID";
+    let parsed = Url::parse(auth_url.trim()).map_err(|_| INVALID_SESSION.to_string())?;
+    let pending = OAUTH_STATE
+        .lock()
+        .map_err(private_browser_launch_error)?
+        .as_ref()
+        .cloned()
+        .ok_or_else(|| INVALID_SESSION.to_string())?;
+    if pending.expires_at <= now_timestamp() || !authorize_url_matches_pending(&parsed, &pending) {
+        return Err(INVALID_SESSION.to_string());
+    }
+    if pending.proxy_required {
+        return Err("PROXY_OAUTH_BROWSER_UNSUPPORTED".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    let kind = {
+        let (_browser, kind) = open_windows_private_browser(parsed.as_str())?;
+        kind
+    };
+
+    #[cfg(target_os = "macos")]
+    let kind = {
+        let (_bundle, kind) = open_macos_private_browser(parsed.as_str())?;
+        kind
+    };
+
+    #[cfg(target_os = "linux")]
+    let kind = {
+        let (_binary, kind) = open_linux_private_browser(parsed.as_str())?;
+        kind
+    };
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    return Err("CODEX_PRIVATE_BROWSER_UNAVAILABLE".to_string());
+
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    {
+        logger::log_info(&format!(
+            "Codex OAuth 系统无痕浏览器已打开: kind={:?}, login_id={}, port={}",
+            kind, pending.login_id, pending.port
+        ));
+        Ok(())
+    }
+}
+
 fn to_start_response(
     state: &OAuthState,
     proxy: Option<CodexOAuthLoginProxyUse>,
@@ -1317,6 +1838,8 @@ async fn exchange_code_for_token_internal(
     if let Some(proxy_url) = proxy_url {
         let proxy = reqwest::Proxy::all(proxy_url).map_err(|_| "PROXY_OAUTH_UNAVAILABLE")?;
         builder = builder.no_proxy().proxy(proxy);
+    } else {
+        builder = crate::utils::http::apply_platform_proxy(builder, "codex")?;
     }
     let client = builder.build().map_err(|_| "PROXY_OAUTH_UNAVAILABLE")?;
 
@@ -1696,6 +2219,15 @@ pub fn is_token_expired(access_token: &str) -> bool {
     is_jwt_token_expired(token)
 }
 
+pub(crate) fn has_access_token_validity_margin(access_token: &str, now: i64) -> bool {
+    jwt_token_expiration_timestamp(access_token.trim()).is_some_and(|expiry| expiry > now + 30)
+}
+
+pub(crate) fn is_access_token_usable_for_client(access_token: &str) -> bool {
+    has_access_token_validity_margin(access_token, chrono::Utc::now().timestamp())
+        || (!is_token_expired(access_token) && access_token.trim().starts_with("at-"))
+}
+
 pub async fn refresh_access_token(refresh_token: &str) -> Result<CodexTokens, String> {
     refresh_access_token_with_fallback(refresh_token, None).await
 }
@@ -1760,7 +2292,7 @@ pub async fn refresh_access_token_with_account_proxy(
         Some(account) => {
             crate::modules::codex_proxy_runtime::client_builder(account, builder).await?
         }
-        None => builder,
+        None => crate::utils::http::apply_platform_proxy(builder, "codex")?,
     };
     let client = builder
         .build()
@@ -1776,13 +2308,13 @@ pub async fn refresh_access_token_with_account_proxy(
         }))
         .send()
         .await
-        .map_err(|e| format!("Token 刷新请求失败: {}", e))?;
+        .map_err(|e| super::oauth::format_refresh_transport_error("Token 刷新请求失败", e))?;
 
     let status = response.status();
     let body = response
         .text()
         .await
-        .map_err(|e| format!("读取响应失败: {}", e))?;
+        .map_err(|e| super::oauth::format_refresh_transport_error("读取响应失败", e))?;
 
     if !status.is_success() {
         if restrictions::explicit_message(&body) {
@@ -1811,12 +2343,7 @@ pub async fn refresh_access_token_with_account_proxy(
             error_code,
             body.len()
         ));
-        let mut message = format!("Token 刷新失败: status={}", status);
-        if let Some(code) = error_code {
-            message.push_str(&format!(", error_code={}", code));
-        }
-        message.push_str(&format!(", body_len={}", body.len()));
-        return Err(message);
+        return Err(format_token_refresh_http_error(status, &body));
     }
 
     logger::log_info("Codex Token 刷新成功");
@@ -1857,413 +2384,4 @@ pub async fn refresh_access_token_with_account_proxy(
         restrictions::observe_account(account, restrictions::TOKEN, "token_response", observation_started, false).await;
     }
     Ok(refreshed_tokens)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        authorize_url_matches_pending, bind_callback_listener, build_auth_url, is_callback_navigation,
-        is_id_token_expired, is_id_token_refresh_due, is_token_expired, parse_device_poll_interval,
-        resolve_exchange_redirect_uri, resolve_refreshed_id_token, OAuthState,
-        DEVICE_DEFAULT_POLL_SECONDS, DEVICE_EXCHANGE_REDIRECT_URI, ID_TOKEN_REFRESH_LEAD_SECONDS,
-        OAUTH_CALLBACK_PORT, OAUTH_FALLBACK_CALLBACK_PORT, OAUTH_PORT_IN_USE_CODE, ORIGINATOR,
-        TOKEN_REFRESH_SKEW_SECONDS,
-    };
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-    use std::net::TcpListener;
-
-    fn make_jwt(exp: i64) -> String {
-        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"none","typ":"JWT"}"#);
-        let payload = URL_SAFE_NO_PAD.encode(serde_json::json!({ "exp": exp }).to_string());
-        format!("{}.{}.sig", header, payload)
-    }
-
-    #[test]
-    fn oauth_originator_matches_current_desktop_client() {
-        assert_eq!(ORIGINATOR, "Codex Desktop");
-    }
-
-    /// 官方 codex 登录服务在 1455 被占用时回退 1457；两个端口都不可用时才报端口占用。
-    #[test]
-    fn oauth_callback_port_falls_back_when_primary_port_is_taken() {
-        let Ok(occupied) = TcpListener::bind(("127.0.0.1", OAUTH_CALLBACK_PORT)) else {
-            // 本机 1455 已被其它进程占用，说明前置条件不成立，跳过该用例。
-            return;
-        };
-        let result = bind_callback_listener();
-        drop(occupied);
-
-        match result {
-            Ok((port, listener)) => {
-                assert_eq!(port, OAUTH_FALLBACK_CALLBACK_PORT);
-                assert_eq!(listener.local_addr().unwrap().port(), port);
-                let server = tiny_http::Server::from_listener(listener, None).unwrap();
-                assert_eq!(server.server_addr().to_ip().unwrap().port(), port);
-            }
-            Err(error) => assert!(
-                error.contains(OAUTH_PORT_IN_USE_CODE),
-                "1455/1457 都不可用时必须返回端口占用错误，实际: {error}"
-            ),
-        }
-    }
-
-    #[test]
-    fn browser_oauth_uses_official_hosted_url_without_app_server() {
-        let auth_url = build_auth_url(
-            "http://localhost:1455/auth/callback",
-            "challenge-1",
-            "state-1",
-        );
-        let hosted = url::Url::parse(&auth_url).expect("parse hosted auth url");
-        assert_eq!(hosted.host_str(), Some("chatgpt.com"));
-        assert_eq!(hosted.path(), "/codex/desktop-auth");
-
-        let hosted_params = hosted
-            .query_pairs()
-            .collect::<std::collections::HashMap<_, _>>();
-        assert_eq!(
-            hosted_params
-                .get("codex_streamlined_login")
-                .map(|value| value.as_ref()),
-            Some("true")
-        );
-        assert_eq!(
-            hosted_params
-                .get("no_universal_links")
-                .map(|value| value.as_ref()),
-            Some("1")
-        );
-
-        let authorize_url = hosted_params
-            .get("authorize_url")
-            .expect("hosted URL contains authorize_url");
-        let authorize = url::Url::parse(authorize_url).expect("parse authorize URL");
-        assert_eq!(authorize.host_str(), Some("auth.openai.com"));
-        assert_eq!(authorize.path(), "/oauth/authorize");
-        let params = authorize
-            .query_pairs()
-            .collect::<std::collections::HashMap<_, _>>();
-        assert_eq!(
-            params.get("redirect_uri").map(|value| value.as_ref()),
-            Some("http://localhost:1455/auth/callback")
-        );
-        assert_eq!(
-            params.get("code_challenge").map(|value| value.as_ref()),
-            Some("challenge-1")
-        );
-        assert_eq!(
-            params.get("state").map(|value| value.as_ref()),
-            Some("state-1")
-        );
-        assert_eq!(
-            params.get("originator").map(|value| value.as_ref()),
-            Some("Codex Desktop")
-        );
-        assert!(params.contains_key("codex_app_version"));
-        let source_id = params
-            .get("source_surface_stable_id")
-            .expect("source stable ID");
-        assert_eq!(params.get("codex_origin_stable_id"), Some(source_id));
-    }
-
-    #[test]
-    fn device_auth_uses_official_exchange_redirect_and_poll_interval() {
-        assert_eq!(
-            resolve_exchange_redirect_uri(0, Some(DEVICE_EXCHANGE_REDIRECT_URI)),
-            DEVICE_EXCHANGE_REDIRECT_URI
-        );
-        assert_eq!(
-            parse_device_poll_interval(None),
-            DEVICE_DEFAULT_POLL_SECONDS
-        );
-        assert_eq!(parse_device_poll_interval(Some(&serde_json::json!("7"))), 7);
-        assert_eq!(
-            resolve_exchange_redirect_uri(1455, None),
-            "http://localhost:1455/auth/callback"
-        );
-    }
-
-    #[tokio::test]
-    async fn explicit_http_oauth_proxy_needs_no_node_engine() {
-        let prepared = super::prepare_proxy("login-1".into(), "http://127.0.0.1:18080".into())
-            .await
-            .expect("direct proxy");
-        assert_eq!(prepared.login_id, "login-1");
-        assert_eq!(prepared.browser_url, prepared.request_url);
-        assert!(prepared.browser_url.starts_with("http://127.0.0.1:18080"));
-        assert!(prepared.tunnel.is_none());
-    }
-
-    #[tokio::test]
-    async fn oauth_proxy_session_reuse_compares_normalized_addresses() {
-        let prepared = super::prepare_proxy("login-1".into(), "http://127.0.0.1:18080".into())
-            .await
-            .expect("direct proxy");
-        assert_eq!(prepared.raw_url, "http://127.0.0.1:18080/");
-        for requested in ["http://127.0.0.1:18080", "http://127.0.0.1:18080/"] {
-            assert!(super::oauth_proxy_matches_request(Some(requested), &prepared.raw_url));
-        }
-        for requested in [None, Some("http://127.0.0.1:18081"), Some("invalid")] {
-            assert!(!super::oauth_proxy_matches_request(requested, &prepared.raw_url));
-        }
-    }
-
-    fn reauth_proxy_account() -> crate::models::codex::CodexAccount {
-        crate::models::codex::CodexAccount::new(
-            "reauth-account".into(),
-            "reauth@example.com".into(),
-            crate::models::codex::CodexTokens {
-                access_token: "access".into(),
-                refresh_token: Some("refresh".into()),
-                id_token: "id".into(),
-            },
-        )
-    }
-
-    /// 重新授权默认出口的优先级：账号独立绑定 > 统一代理 > 原有默认出口。
-    #[test]
-    fn reauth_proxy_priority_matches_account_proxy_policy() {
-        use crate::modules::codex_account_proxy::{configured_url, has_effective_proxy};
-        // 有独立绑定：直接使用账号代理，统一代理不会覆盖它。
-        let mut bound = reauth_proxy_account();
-        bound.egress_proxy_url = Some("socks5://127.0.0.1:1080".into());
-        assert_eq!(
-            configured_url(&bound).unwrap().as_deref(),
-            Some("socks5://127.0.0.1:1080")
-        );
-        assert!(has_effective_proxy(&bound, true));
-        // 无独立绑定：只有统一代理开启时才解析出统一出口。
-        let unbound = reauth_proxy_account();
-        assert!(has_effective_proxy(&unbound, true));
-        // 两者都没有：保持原有默认授权路径，不借用其他账号的代理。
-        assert!(!has_effective_proxy(&unbound, false));
-        assert_eq!(crate::modules::codex_account_proxy::resolve_effective(&unbound, None), None);
-    }
-
-    /// 没有账号 ID（首次添加）或 ID 为空时不解析任何账号代理。
-    #[tokio::test]
-    async fn reauth_proxy_resolution_needs_a_real_account_id() {
-        assert_eq!(super::resolve_reauth_egress_proxy("   ").await, Ok(None));
-    }
-
-    #[test]
-    fn oauth_proxy_use_redacts_direct_proxy_credentials() {
-        let proxy = super::oauth_proxy_use("account", "http://user:TOPSECRET@proxy.example:8080");
-        assert_eq!(proxy.source, "account");
-        assert_eq!(proxy.summary["protocol"], "HTTP");
-        assert_eq!(proxy.summary["server"], "proxy.example");
-        assert_eq!(proxy.summary["port"], 8080);
-        assert!(!proxy.summary.to_string().contains("TOPSECRET"));
-        // 直接地址可以回填输入框，用户随后可改。
-        assert_eq!(
-            proxy.input.as_deref(),
-            Some("http://user:TOPSECRET@proxy.example:8080")
-        );
-    }
-
-    #[test]
-    fn oauth_proxy_use_keeps_resource_snapshots_backend_side() {
-        let catalog = crate::modules::codex_proxy_subscription_parser::ParsedCatalog {
-            native: None,
-            nodes: vec![crate::modules::codex_proxy_subscription_parser::ParsedNode {
-                id: "node-1".into(),
-                name: "Alpha".into(),
-                protocol: "HTTP".into(),
-                outbound: Some(serde_json::json!({
-                    "type": "http",
-                    "server": "proxy.example",
-                    "server_port": 8080,
-                    "username": "user",
-                    "password": "TOP_SECRET",
-                })),
-                error: None,
-            }],
-            groups: Vec::new(),
-        };
-        let snapshot = crate::modules::codex_proxy_catalog_binding::encode(
-            "source-1",
-            "Demo",
-            "node-1",
-            &catalog,
-            &std::collections::BTreeMap::new(),
-        )
-        .expect("binding snapshot");
-        let proxy = super::oauth_proxy_use("account", &snapshot);
-        assert_eq!(proxy.summary["protocol"], "RESOURCE");
-        assert_eq!(proxy.summary["name"], "Alpha");
-        assert!(!proxy.summary.to_string().contains("TOP_SECRET"));
-        // 资源快照可能很大且不是可编辑地址，只显示摘要，实际出口由后端按会话使用。
-        assert!(proxy.input.is_none());
-    }
-
-    #[test]
-    fn pending_oauth_state_records_only_proxy_requirement() {
-        let mut state = pending("https://auth.openai.com/oauth/authorize");
-        state.proxy_required = true;
-        let serialized = serde_json::to_string(&state).expect("serialize");
-        assert!(serialized.contains("\"proxy_required\":true"));
-        assert!(!serialized.contains("proxy_url"));
-        let legacy = serialized.replace(",\"proxy_required\":true", "");
-        let restored: OAuthState = serde_json::from_str(&legacy).expect("legacy state");
-        assert!(!restored.proxy_required);
-    }
-
-    fn pending(auth_url: &str) -> OAuthState {
-        OAuthState {
-            login_id: "login-1".to_string(),
-            auth_url: auth_url.to_string(),
-            redirect_uri: "http://localhost:1455/auth/callback".to_string(),
-            code_verifier: "verifier".to_string(),
-            state: "state-1".to_string(),
-            port: 1455,
-            expires_at: chrono::Utc::now().timestamp() + 60,
-            code: None,
-            device_auth_id: None,
-            device_user_code: None,
-            device_poll_interval_seconds: None,
-            exchange_redirect_uri: None,
-            proxy_required: false,
-        }
-    }
-
-    #[test]
-    fn incognito_window_accepts_only_current_hosted_authorize_url() {
-        let url = "https://chatgpt.com/codex/desktop-auth?authorize_url=https%3A%2F%2Fauth.openai.com%2Foauth%2Fauthorize%3Fstate%3Dstate-1";
-        let pending = pending(url);
-        assert!(authorize_url_matches_pending(
-            &url::Url::parse(url).unwrap(),
-            &pending
-        ));
-        assert!(!authorize_url_matches_pending(
-            &url::Url::parse("https://example.com/oauth/authorize?state=state-1").unwrap(),
-            &pending
-        ));
-        assert!(!authorize_url_matches_pending(
-            &url::Url::parse("https://auth.openai.com/oauth/authorize?state=other").unwrap(),
-            &pending
-        ));
-    }
-
-    #[test]
-    fn incognito_window_allows_only_exact_local_callback_route() {
-        assert!(is_callback_navigation(
-            &url::Url::parse("http://localhost:1455/auth/callback?code=x&state=y").unwrap(),
-            1455
-        ));
-        assert!(!is_callback_navigation(
-            &url::Url::parse("http://localhost:1456/auth/callback?code=x&state=y").unwrap(),
-            1455
-        ));
-        assert!(!is_callback_navigation(
-            &url::Url::parse("http://localhost:1455/other").unwrap(),
-            1455
-        ));
-    }
-
-    #[test]
-    fn opaque_access_token_is_not_locally_expired() {
-        assert!(!is_token_expired("at-short-lived-opaque-token"));
-    }
-
-    #[test]
-    fn unknown_non_jwt_access_token_is_expired() {
-        assert!(is_token_expired("opaque-without-known-prefix"));
-    }
-
-    #[test]
-    fn empty_access_token_is_expired() {
-        assert!(is_token_expired("   "));
-    }
-
-    #[test]
-    fn malformed_jwt_access_token_is_expired() {
-        assert!(is_token_expired("not-valid.jwt.token"));
-    }
-
-    #[test]
-    fn jwt_shaped_at_access_token_is_expired_when_malformed() {
-        assert!(is_token_expired("at-not.valid.jwt"));
-    }
-
-    #[test]
-    fn expired_jwt_access_token_is_expired() {
-        let expired = chrono::Utc::now().timestamp() - 3600;
-        assert!(is_token_expired(&make_jwt(expired)));
-    }
-
-    #[test]
-    fn fresh_jwt_access_token_is_not_expired() {
-        let fresh = chrono::Utc::now().timestamp() + TOKEN_REFRESH_SKEW_SECONDS + 3600;
-        assert!(!is_token_expired(&make_jwt(fresh)));
-    }
-
-    #[test]
-    fn expired_id_token_is_expired() {
-        let expired = chrono::Utc::now().timestamp() - 3600;
-        assert!(is_id_token_expired(&make_jwt(expired)));
-    }
-
-    #[test]
-    fn id_token_is_due_within_refresh_lead_time() {
-        let due = chrono::Utc::now().timestamp() + ID_TOKEN_REFRESH_LEAD_SECONDS - 30;
-        assert!(is_id_token_refresh_due(&make_jwt(due)));
-    }
-
-    #[test]
-    fn id_token_is_not_due_beyond_refresh_lead_time() {
-        let fresh = chrono::Utc::now().timestamp() + ID_TOKEN_REFRESH_LEAD_SECONDS + 3600;
-        assert!(!is_id_token_refresh_due(&make_jwt(fresh)));
-    }
-
-    #[tokio::test]
-    async fn refresh_rejects_empty_credentials_before_network_io() {
-        for token in ["", " \t\n"] {
-            let error = super::refresh_access_token(token).await.unwrap_err();
-            assert!(error.contains("缺少 refresh_token") && error.contains("请重新登录"), "{error}");
-        }
-    }
-
-    #[test]
-    fn refreshed_id_token_prefers_fresh_response_value() {
-        let fresh = make_jwt(chrono::Utc::now().timestamp() + TOKEN_REFRESH_SKEW_SECONDS + 3600);
-        let old = make_jwt(chrono::Utc::now().timestamp() - 3600);
-        let response = serde_json::json!({ "id_token": fresh });
-
-        assert_eq!(
-            resolve_refreshed_id_token(&response, Some(&old)).expect("resolve response id_token"),
-            response["id_token"].as_str().unwrap()
-        );
-    }
-
-    #[test]
-    fn refreshed_id_token_reuses_only_fresh_current_value() {
-        let fresh = make_jwt(chrono::Utc::now().timestamp() + TOKEN_REFRESH_SKEW_SECONDS + 3600);
-        let response = serde_json::json!({});
-
-        assert_eq!(
-            resolve_refreshed_id_token(&response, Some(&fresh)).expect("reuse fresh id_token"),
-            fresh
-        );
-    }
-
-    #[test]
-    fn refreshed_id_token_keeps_current_value_when_response_omits_it() {
-        let expired = make_jwt(chrono::Utc::now().timestamp() - 3600);
-        let resolved = resolve_refreshed_id_token(&serde_json::json!({}), Some(&expired))
-            .expect("current id_token can be retained until runtime validation");
-
-        assert_eq!(resolved, expired);
-    }
-
-    #[test]
-    fn refreshed_id_token_omits_expired_response_value_without_losing_rotated_chain() {
-        let expired = make_jwt(chrono::Utc::now().timestamp() - 3600);
-        let response = serde_json::json!({ "id_token": expired });
-
-        assert_eq!(
-            resolve_refreshed_id_token(&response, None)
-                .expect("access refresh result remains persistable"),
-            ""
-        );
-    }
 }

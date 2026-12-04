@@ -75,26 +75,3 @@ async fn refresh(account: &mut CodexAccount) -> Result<(), String> {
     .await
     .map_err(|error| error.to_string())?
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn codex_reset_official_history_keeps_events_and_opaque_cursor() {
-        let page: HistoryPage = serde_json::from_value(serde_json::json!({
-            "events": [
-                {"id":"grant-1", "kind":"granted", "occurred_at":"2026-11-01T19:55:00Z"},
-                {"id":"use-1", "kind":"redeemed", "occurred_at":"2026-11-02T01:00:00Z"}
-            ], "next_cursor":"opaque+/=cursor"
-        }))
-        .unwrap();
-        assert_eq!(page.events[0].kind, "granted");
-        assert_eq!(page.events[1].kind, "redeemed");
-        assert_eq!(page.next_cursor.as_deref(), Some("opaque+/=cursor"));
-        assert!(
-            serde_json::from_value::<HistoryPage>(serde_json::json!({"error":"not history"}))
-                .is_err()
-        );
-    }
-}

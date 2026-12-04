@@ -116,7 +116,7 @@ pub fn get_runtime_status() -> ZedRuntimeStatus {
 
 fn build_launch_command(launch_path: &std::path::Path) -> Command {
     let mut command = Command::new(launch_path);
-    process::apply_managed_proxy_env_to_command(&mut command);
+    process::apply_platform_proxy_env_to_command(&mut command, "zed");
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())

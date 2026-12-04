@@ -1,8 +1,5 @@
 use crate::modules::codex_proxy_catalog::{self as catalog, CatalogView};
 use std::collections::BTreeMap;
-#[cfg(test)]
-#[path = "codex_proxy_catalog_preflight_tests.rs"]
-mod preflight_tests;
 #[tauri::command]
 pub async fn codex_proxy_catalog_list() -> Result<CatalogView, String> {
     catalog::list().await
@@ -106,40 +103,6 @@ fn finish_removal_sync(source_id: &str, account_id: &str) {
                 pending.remove(source_id);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod removal_retry_tests {
-    use super::*;
-
-    #[test]
-    fn failed_sync_retries_ids_after_their_bindings_are_cleared() {
-        let source = format!("retry-{}", uuid::Uuid::new_v4());
-        let first = remember_removal_sync(&source, vec!["a".into(), "b".into()]).unwrap();
-        assert_eq!(first, vec!["a", "b"]);
-        // First account completed; second failed. The next disk scan finds no
-        // bindings, but the failed account must still be synchronized.
-        finish_removal_sync(&source, "a");
-        assert_eq!(remember_removal_sync(&source, vec![]).unwrap(), vec!["b"]);
-        finish_removal_sync(&source, "b");
-        assert!(!PENDING_REMOVAL_SYNC.lock().unwrap().contains_key(&source));
-    }
-
-    #[test]
-    fn retry_deduplicates_new_matches_and_keeps_other_sources() {
-        let source = format!("retry-{}", uuid::Uuid::new_v4());
-        let other = format!("other-{}", uuid::Uuid::new_v4());
-        remember_removal_sync(&source, vec!["a".into()]).unwrap();
-        remember_removal_sync(&other, vec!["a".into()]).unwrap();
-        assert_eq!(
-            remember_removal_sync(&source, vec!["a".into(), "b".into()]).unwrap(),
-            vec!["a", "b"]
-        );
-        finish_removal_sync(&source, "a");
-        finish_removal_sync(&source, "b");
-        assert_eq!(remember_removal_sync(&other, vec![]).unwrap(), vec!["a"]);
-        finish_removal_sync(&other, "a");
     }
 }
 

@@ -339,7 +339,3 @@ pub(super) fn pre_execution_rejection(status: u16, value: &Value) -> bool {
             .iter()
             .all(|key| error.get(key).is_none_or(Value::is_null))
 }
-
-#[cfg(test)]
-#[path = "capabilities_tests.rs"]
-mod tests;

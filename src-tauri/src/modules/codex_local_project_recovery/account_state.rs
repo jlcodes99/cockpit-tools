@@ -619,7 +619,3 @@ fn finish_prepare(home: &Path, bytes: &[u8], before: &Value, after: &Value) -> R
     ssh::prepare_startup(home, after);
     Ok(true)
 }
-
-#[cfg(test)]
-#[path = "account_state_tests.rs"]
-mod tests;

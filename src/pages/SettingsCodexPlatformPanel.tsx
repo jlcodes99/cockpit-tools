@@ -1,7 +1,6 @@
 import { CodexAppEnhancementSettings } from '../components/codex/CodexAppEnhancementSettings';
 import { CodexRefreshPlanScopeControl } from '../components/CodexRefreshPlanScopeControl';
 import { CodexRequestPayloadSetting } from '../components/codex/CodexRequestPayloadSetting';
-import { CodexOverloadRetrySetting } from '../components/codex/CodexOverloadRetrySetting';
 import { CodexQuotaRecoverySettings } from '../components/codex/CodexQuotaRecoverySettings';
 import { CodexQuotaHistorySettings } from '../components/codex/CodexQuotaHistorySettings';
 import { AutoSwitchAccountScopeSelector } from '../components/AutoSwitchAccountScopeSelector';
@@ -14,6 +13,7 @@ import type { CodexAutomaticSessionRepair } from '../types/codex';
 import type { SettingsPageViewProps } from "./SettingsPageView";
 import { useRemoteConfigStore } from '../stores/useRemoteConfigStore';
 import { PlatformSettingsSection } from "./settings/PlatformSettingsSection";
+import { GeneralPlatformProxySettings } from '../components/PlatformProxySettings';
 
 /** 渲染 SettingsGeneralPanel 的 jsx:platformSettingsOrder.codex 业务面板。 */
 export function SettingsCodexPlatformPanel(props: SettingsPageViewProps) {
@@ -99,6 +99,7 @@ export function SettingsCodexPlatformPanel(props: SettingsPageViewProps) {
   return <PlatformSettingsSection platformId={'codex'} order={platformSettingsOrder.codex}>
                 <div className="group-title">{t('settings.general.codexSettingsTitle', 'Codex 设置')}</div>
                 <div className="settings-group">
+                  <GeneralPlatformProxySettings platform="codex" />
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">
@@ -188,7 +189,6 @@ export function SettingsCodexPlatformPanel(props: SettingsPageViewProps) {
 
               <CodexRefreshPlanScopeControl value={codexAutoRefreshPlanTypes} onChange={setCodexAutoRefreshPlanTypes} />
               <CodexRequestPayloadSetting />
-              <CodexOverloadRetrySetting />
               {renderCurrentAccountRefreshRow('codex')}
               {renderAccountLevelRefreshConfig('codex')}
 

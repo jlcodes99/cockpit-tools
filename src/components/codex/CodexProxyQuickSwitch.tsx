@@ -66,7 +66,7 @@ export function CodexProxyQuickSwitch({ accountId, displayName, initialBinding, 
             : !catalog.sources.length ? <p>{t('codex.proxy.unified.emptyCatalog')}</p>
               : <div className="codex-proxy-switch-fields">
                 <label className="codex-proxy-switch-source"><span>{t('codex.proxy.catalog.sources')}</span>
-                  <SingleSelectDropdown value={editor.sourceId} disabled={Boolean(editor.busy) || catalogPending} ariaLabel={t('codex.proxy.catalog.sources')}
+                  <SingleSelectDropdown variant="compact" value={editor.sourceId} disabled={Boolean(editor.busy) || catalogPending} ariaLabel={t('codex.proxy.catalog.sources')}
                     options={catalog.sources.map((source) => ({ value: source.id, label: source.name }))}
                     onChange={(sourceId) => {
                       initialized.current = true;

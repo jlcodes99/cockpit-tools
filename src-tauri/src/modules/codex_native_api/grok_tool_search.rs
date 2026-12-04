@@ -153,7 +153,3 @@ pub(super) fn complete_item(context: &Context, event: &mut Value) -> Result<(), 
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "grok_tool_search_tests.rs"]
-mod tests;

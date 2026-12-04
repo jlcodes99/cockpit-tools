@@ -8,6 +8,10 @@ export async function listAccounts(): Promise<Account[]> {
     return await invoke('list_accounts');
 }
 
+export function syncAntigravityStandaloneAcp(accountId: string): Promise<void> {
+    return invoke('sync_antigravity_standalone_acp', { accountId });
+}
+
 export async function addAccountWithToken(refreshToken: string): Promise<Account> {
     return await invoke('add_account', { refreshToken });
 }

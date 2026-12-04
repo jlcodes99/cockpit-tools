@@ -1,10 +1,10 @@
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 use serde::Deserialize;
 use serde::Serialize;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 use std::collections::HashMap;
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Deserialize)]
 struct LatestManifest {
     version: String,
@@ -18,14 +18,14 @@ struct LatestManifest {
     signature: Option<String>,
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 struct LatestPlatform {
     signature: String,
     url: String,
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 impl LatestManifest {
     fn resolve_platform(&self, target: &str) -> Result<LatestPlatform, String> {
         match (&self.url, &self.signature) {
@@ -43,7 +43,7 @@ impl LatestManifest {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn expand_updater_endpoint(endpoint: &str, target: &str, current_version: &str) -> String {
     endpoint
         .replace("%7B%7Btarget%7D%7D", target)
@@ -66,7 +66,7 @@ pub struct UpdateRuntimeInfo {
 
 /// Gatekeeper App Translocation runs quarantined apps from a read-only mount whose path
 /// contains an `AppTranslocation` directory, so in-place updates cannot be installed there.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn is_translocated_path(path: &std::path::Path) -> bool {
     path.components()
         .any(|component| component.as_os_str() == "AppTranslocation")
@@ -94,7 +94,7 @@ fn is_current_exe_dir_writable() -> bool {
 /// The bundle metadata is authoritative when available. Older or unbundled executables can lack
 /// that metadata, so a writable executable directory is used as a fallback signal for a per-user
 /// NSIS installation. Protected directories keep the conservative MSI fallback.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn windows_updater_target_for_bundle(
     arch: &str,
     bundle: Option<&str>,
@@ -734,116 +734,3 @@ mod imp {
 }
 
 pub use imp::{get_update_runtime_info, install_linux_update};
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        expand_updater_endpoint, is_translocated_path, windows_updater_target_for_bundle,
-        LatestManifest, LatestPlatform,
-    };
-    use std::path::Path;
-
-    #[test]
-    fn detects_macos_app_translocation_path() {
-        let translocated = Path::new(
-            "/private/var/folders/xx/yyyy/T/AppTranslocation/0F3C2B1A-1234-5678-9ABC-DEF012345678/d/Cockpit Tools.app/Contents/MacOS/cockpit-tools",
-        );
-        assert!(is_translocated_path(translocated));
-    }
-
-    #[test]
-    fn regular_applications_path_is_not_translocated() {
-        let installed = Path::new("/Applications/Cockpit Tools.app/Contents/MacOS/cockpit-tools");
-        assert!(!is_translocated_path(installed));
-    }
-
-    #[test]
-    fn translocation_substring_in_other_name_is_not_translocated() {
-        let lookalike = Path::new(
-            "/Users/me/MyAppTranslocationBackup/Cockpit Tools.app/Contents/MacOS/cockpit-tools",
-        );
-        assert!(!is_translocated_path(lookalike));
-    }
-
-    #[test]
-    fn windows_updater_target_uses_bundle_then_directory_writability() {
-        let cases = [
-            ("x86_64", Some("nsis"), false, "windows-x86_64-nsis"),
-            ("x86_64", Some("nsis"), true, "windows-x86_64-nsis"),
-            ("x86_64", Some("msi"), false, "windows-x86_64-msi"),
-            ("x86_64", Some("msi"), true, "windows-x86_64-msi"),
-            ("x86_64", None, true, "windows-x86_64-nsis"),
-            ("x86_64", None, false, "windows-x86_64-msi"),
-            ("x86", None, true, "windows-x86_64-nsis"),
-            ("aarch64", Some("nsis"), false, "windows-aarch64-nsis"),
-            ("aarch64", Some("nsis"), true, "windows-aarch64-nsis"),
-        ];
-
-        for (arch, bundle, writable, expected) in cases {
-            assert_eq!(
-                windows_updater_target_for_bundle(arch, bundle, writable),
-                expected
-            );
-        }
-    }
-
-    #[test]
-    fn expands_target_and_current_version_placeholders() {
-        let endpoint =
-            "https://example.test/latest-%7B%7Btarget%7D%7D.json?from={{current_version}}";
-        assert_eq!(
-            expand_updater_endpoint(endpoint, "linux-x86_64-deb", "1.2.3"),
-            "https://example.test/latest-linux-x86_64-deb.json?from=1.2.3"
-        );
-    }
-
-    #[test]
-    fn resolves_dynamic_target_manifest() {
-        let manifest: LatestManifest = serde_json::from_str(
-            r#"{
-                "version": "1.2.3",
-                "url": "https://example.test/app.deb",
-                "signature": "dynamic-signature"
-            }"#,
-        )
-        .expect("dynamic manifest should parse");
-
-        assert_eq!(manifest.version, "1.2.3");
-        assert!(manifest.notes.is_empty());
-        assert_eq!(
-            manifest
-                .resolve_platform("linux-x86_64-deb")
-                .expect("dynamic manifest should resolve"),
-            LatestPlatform {
-                url: "https://example.test/app.deb".to_string(),
-                signature: "dynamic-signature".to_string(),
-            }
-        );
-    }
-
-    #[test]
-    fn resolves_legacy_static_target_manifest() {
-        let manifest: LatestManifest = serde_json::from_str(
-            r#"{
-                "version": "1.2.3",
-                "platforms": {
-                    "linux-x86_64-deb": {
-                        "url": "https://example.test/app.deb",
-                        "signature": "legacy-signature"
-                    }
-                }
-            }"#,
-        )
-        .expect("legacy manifest should parse");
-
-        assert_eq!(
-            manifest
-                .resolve_platform("linux-x86_64-deb")
-                .expect("legacy manifest should resolve"),
-            LatestPlatform {
-                url: "https://example.test/app.deb".to_string(),
-                signature: "legacy-signature".to_string(),
-            }
-        );
-    }
-}

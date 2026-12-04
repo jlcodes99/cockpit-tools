@@ -346,13 +346,16 @@ pub async fn trae_start_instance(
         .await?;
 
         let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
-        let pid = modules::process::start_trae_platform_default_with_args_with_new_window(
+        let pid = modules::platform_account_proxy::launch(
+            platform.provider_key(), default_settings.bind_account_id.as_deref(),
+            || modules::process::start_trae_platform_default_with_args_with_new_window(
             platform.provider_key(),
             &extra_args,
             // 切号前已关闭客户端，属冷启动：不传 --new-window，让 Trae 按
             // window.startupWindowType 决定打开 Agent（SOLO）还是 IDE 窗口。
             false,
-        ).map_err(path_error_after_injection)?;
+        ).map_err(path_error_after_injection),
+        ).await?;
         let _ = modules::trae_instance::update_default_pid_for_platform(platform, Some(pid))?;
         verify_bound_account_after_start(
             default_dir_str.as_str(),
@@ -407,14 +410,17 @@ pub async fn trae_start_instance(
     .await?;
 
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
-    let pid = modules::process::start_trae_platform_with_args_with_new_window(
+    let pid = modules::platform_account_proxy::launch(
+        platform.provider_key(), instance.bind_account_id.as_deref(),
+        || modules::process::start_trae_platform_with_args_with_new_window(
         platform.provider_key(),
         &instance.user_data_dir,
         &extra_args,
         // 启动实例前已关闭旧进程，属冷启动：不传 --new-window，让 Trae 按
         // window.startupWindowType 决定打开 Agent（SOLO）还是 IDE 窗口。
         false,
-    ).map_err(path_error_after_injection)?;
+    ).map_err(path_error_after_injection),
+    ).await?;
     let updated = modules::trae_instance::update_instance_after_start_for_platform(
         platform,
         &instance.id,

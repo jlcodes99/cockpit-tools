@@ -1,3 +1,7 @@
+import { AccountOverviewToolbar } from '../AccountOverviewToolbar';
+import { ProviderAccountProxyButton } from '../codex/ProviderAccountProxyButton';
+import { isInternationalMinimaxCodeAccount, isProviderProxyPlatform } from '../../utils/proxyManagementNavigation';
+import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
 import { T3codeCommonSettings } from './T3codeCommonSettings';
 import { useMemo, useState, type ReactNode } from 'react';
 import { CheckCircle2, Eye, EyeOff, Play, Plus, RefreshCw, RotateCw, Search } from 'lucide-react';
@@ -70,6 +74,7 @@ export function T3codeOverviewSection({
           secondary,
           email,
           displayName,
+          account,
           isDefault: instance.instanceId === spec.driver,
         }];
       });
@@ -90,7 +95,7 @@ export function T3codeOverviewSection({
 
   return (
     <>
-      <div className="toolbar t3code-overview-toolbar">
+      <AccountOverviewToolbar className="t3code-overview-toolbar">
         <div className="toolbar-left">
           {instanceOptions?.length > 1 && (
             <SingleSelectDropdown
@@ -135,15 +140,16 @@ export function T3codeOverviewSection({
             disabled={loading || refreshingAll || busy} title={refreshLabel} aria-label={refreshLabel} onClick={onRefreshAll}>
             <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : undefined} />
           </button>
-          <button type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
-            onClick={onTogglePrivacyMode} title={privacyLabel} aria-label={privacyLabel}>
-            {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
-          </button>
-          <QuickSettingsPopover type="t3code" />
+          <T3codeCommonSettings />
+          <ResponsiveDisclosure>
+            <button type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
+              onClick={onTogglePrivacyMode} title={privacyLabel} aria-label={privacyLabel}>
+              {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+            <QuickSettingsPopover type="t3code" />
+          </ResponsiveDisclosure>
         </div>
-      </div>
-
-      <T3codeCommonSettings />
+      </AccountOverviewToolbar>
 
       {loading && !workspace && (
         <div className="loading-container" role="status">
@@ -185,7 +191,7 @@ export function T3codeOverviewSection({
               {rows.length === 0 && (
                 <p className="t3code-overview-empty">{t('t3code.overview.noLinkedAccounts')}</p>
               )}
-              {rows.map(({ instance, status, primary, secondary, isDefault }) => {
+              {rows.map(({ instance, status, primary, secondary, account, isDefault }) => {
                 const pending = busyInstanceId === instance.instanceId;
                 const setDefaultLabel = t('t3code.overview.setDefaultAccount');
                 const removeLabel = t('t3code.overview.removeAccount');
@@ -204,6 +210,9 @@ export function T3codeOverviewSection({
                         </span>
                       </div>
                       {secondary && <span className="t3code-overview-account-email" title={secondary}>{secondary}</span>}
+                      {instance.boundAccountId && isProviderProxyPlatform(spec.platformId)
+                        && (spec.platformId !== 'minimaxcode' || (account && isInternationalMinimaxCodeAccount(account)))
+                        && <ProviderAccountProxyButton platform={spec.platformId} accountId={instance.boundAccountId} />}
                     </div>
                     <T3codeQuotaSection
                       driver={instance.driver}

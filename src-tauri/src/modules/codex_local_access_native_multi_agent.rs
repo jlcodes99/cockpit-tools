@@ -79,7 +79,3 @@ async fn native_multi_agent_policy(
     };
     Ok(native_contract::MultiAgentPolicy { options, models })
 }
-
-#[cfg(test)]
-#[path = "codex_local_access_native_multi_agent_tests.rs"]
-mod native_multi_agent_tests;

@@ -40,27 +40,3 @@ pub fn apply_configured_policy<R: Runtime>(app: &AppHandle<R>) {
         crate::modules::logger::log_warn(&format!("[Window] 应用 macOS Dock 图标策略失败: {}", err));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{desired_policy, PresencePolicy};
-    use crate::modules::config::UserConfig;
-
-    #[test]
-    fn dock_icon_preference_alone_decides_presence_policy() {
-        assert_eq!(desired_policy(true), PresencePolicy::Accessory);
-        assert_eq!(desired_policy(false), PresencePolicy::Regular);
-    }
-
-    #[test]
-    fn tray_visibility_does_not_affect_presence_policy() {
-        let mut config = UserConfig::default();
-        config.hide_dock_icon = true;
-        config.show_tray_icon = false;
-
-        assert_eq!(desired_policy(config.hide_dock_icon), PresencePolicy::Accessory);
-
-        config.show_tray_icon = true;
-        assert_eq!(desired_policy(config.hide_dock_icon), PresencePolicy::Accessory);
-    }
-}

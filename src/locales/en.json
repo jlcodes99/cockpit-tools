@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "Sync standalone ACP / IDE plugin",
+    "standaloneAcpReconnect": "Reconnect standalone ACP to use this account in new sessions.",
+    "standaloneAcpFailed": "Client account switched, but standalone ACP sync failed. {{error}}",
+    "standaloneAcpReauthorize": "Reauthorize this Google account to grant the permissions ACP needs.",
+    "standaloneAcpAccountChanged": "The active account changed. Select the account to sync again.",
+    "standaloneAcpRelativeHome": "Set GEMINI_HOME to an absolute path.",
     "desktopLanguage": "Desktop UI language",
     "desktopLanguageEnglish": "English",
     "desktopLayout": "Layout",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "Default",
     "desktopPermissionAuto": "Auto",
     "desktopPermissionTurbo": "Turbo",
+    "desktopQuotaCapsule": "Quota capsule",
+    "restoreDesktopDefaults": "Restore client defaults",
     "desktopSettingsHint": "Layout and default local permissions are applied when Antigravity is launched from Cockpit Tools.",
     "desktopLanguageChinese": "Simplified Chinese",
     "initializeTitle": "Antigravity IDE needs initialization",
@@ -205,7 +213,24 @@
     "providerEmpty": "No matching providers",
     "providerClear": "Clear selection"
   },
+  "proxyManagement": {
+    "subtitle": "Manage shared proxies, the default route, and account bindings.",
+    "defaultProxy": "Default proxy",
+    "platformRules": "Platform rules",
+    "scope": "Apply to",
+    "all": "Entire app",
+    "selected": "Selected platforms",
+    "scopeHint": "Selected mode applies to supported requests and clients launched by Cockpit for the checked platforms.",
+    "defaultHint": "Sets the default route for supported requests and managed clients. Account bindings take priority.",
+    "inheritsDefault": "Uses default proxy",
+    "platformProxy": "Platform proxy",
+    "platformProxyHint": "Applies to platform requests in Cockpit and to clients it launches. Account proxies take priority.",
+    "inheritsPlatform": "Use platform proxy",
+    "inheritsPlatformHint": "Uses the platform proxy when enabled and the default proxy settings otherwise."
+  },
   "common": {
+    "moreActions": "More actions",
+    "activeFilters": "Filters · {{count}}",
     "commonSettings": "Common settings",
     "automation": {
       "invalidPlatform": "Unknown account platform. Run cockpit-cli account platforms to see the supported IDs.",
@@ -299,6 +324,14 @@
       "directLargeRequestTimeout": "Sending this large request ({{size}}) to {{target}} timed out before receiving a response. Large conversation history or image payloads may have exceeded the upload or upstream timeout; compact the conversation or start a new one, then retry."
     },
     "codexUsage": {
+      "fiveHourRemaining": "5-hour remaining",
+      "weeklyRemaining": "Weekly remaining",
+      "sonnetWeeklyRemaining": "Sonnet weekly remaining",
+      "updatedAt": "Updated {{time}}",
+      "justNow": "Just now",
+      "resetsSoon": "Resets soon",
+      "apiServiceStopped": "Codex API service stopped",
+      "apiServiceSyncPending": "Waiting for Codex API sync",
       "responseSpeed": "Response speed",
       "overallSpeedWithThinking": "Speed incl. thinking",
       "streamingSpeed": "Streaming speed",
@@ -388,6 +421,18 @@
     "to": "to",
     "dragSortHint": "Drag the left handle to reorder. Changes save automatically on release.",
     "dragSortFilteredHint": "Clear the search to reorder.",
+    "recycleJob": {
+      "running": "Deleting",
+      "paused": "Paused",
+      "failed": "Partial failure",
+      "completed": "Delete complete",
+      "retryFailed": "Retry failed",
+      "pause": "Pause",
+      "resume": "Resume",
+      "clear": "Clear",
+      "summary": "Processed {{completed}} / {{total}}, failed {{failed}}",
+      "actionFailed": "Batch delete action failed: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "Reading the recycle bin timed out. Refresh to retry.",
       "refreshFailed": "Account restored, but the account list could not be refreshed. Reload the account list.",
@@ -491,6 +536,14 @@
       "action": "View details"
     },
     "shared": {
+      "accountSync": {
+        "title": "Sync to {{destination}}",
+        "dialogTitle": "Sync accounts",
+        "source": "Source",
+        "destination": "Destination",
+        "confirmMessage": "All accounts from the source will be synced. Matching accounts at the destination will be updated.",
+        "confirm": "Sync accounts"
+      },
       "quotaCategories": {
         "other": "Other",
         "extra": "Add-on pack",
@@ -622,6 +675,8 @@
         "title": "No matching accounts"
       },
       "oauth": {
+        "reauthorizationRequired": "Reauthorization required",
+        "reauthorizationAccountMismatch": "Authorize the original account again.",
         "failed": "Authorization failed",
         "deviceAuth": "Device auth",
         "deviceCode": "Device code",
@@ -859,7 +914,79 @@
       "dontAskAgain": "Don't ask again"
     }
   },
+  "geminiDesktop": {
+    "title": "Gemini Desktop",
+    "accountsLoadFailed": "Could not load Gemini accounts",
+    "detected": "Gemini detected",
+    "launchUnavailable": "Gemini desktop cannot be launched on this device",
+    "launchFailed": "Could not open Gemini.",
+    "nativeAccountManagementUnavailable": "Switching accounts in the desktop app is unavailable on this device.",
+    "openAccountPicker": "Choose account in Gemini",
+    "accountPickerHelp": "Opens the Gemini account picker to sign in or switch accounts.",
+    "launchOnSwitch": "Open Gemini after switching",
+    "manageAccounts": "Manage Gemini accounts",
+    "noCurrentAccount": "No active Gemini account",
+    "switchAndLaunch": "Switch and open Gemini",
+    "switchSucceeded": "Gemini account switched",
+    "switchFailed": "Could not switch Gemini accounts",
+    "switchLaunchFailed": "Account switched, but Gemini could not open",
+    "sessionRejected": "Account saved. Gemini could not establish a sign-in session.",
+    "sessionUnconfirmed": "Gemini opened. Sign-in is still unconfirmed.",
+    "refreshSucceeded": "Accounts refreshed: {{count}}",
+    "refreshFailed": "Could not refresh Gemini usage",
+    "deleteFailed": "Could not delete Gemini accounts",
+    "noteSaveFailed": "Could not save the note",
+    "tagsSaveFailed": "Could not save tags",
+    "auxEmailLabel": "Recovery email",
+    "noteReadFailed": "Could not load notes.",
+    "fiveHour": "Current usage (5h)",
+    "weekly": "Weekly limit",
+    "usedPercent": "{{percent}}% used",
+    "resetTime": "Resets at {{time}}",
+    "remainingUnits": "{{remaining}} / {{cap}} remaining",
+    "aiCredits": "AI credits",
+    "remainingCredits": "{{credits}} credits left",
+    "creditsExpire": "Expires at {{time}}",
+    "overageEnabled": "Use AI credits beyond limits: {{status}}",
+    "staleUsage": "Showing last available usage",
+    "usageUnavailable": "Usage unavailable",
+    "usagePage": "Official usage page",
+    "usageOpenFailed": "Could not open the usage page",
+    "authorizationPending": "Awaiting authorization",
+    "authorizationRequired": "Reauthorization required",
+    "authorize": "Authorize",
+    "authSource": "Auth source",
+    "authSources": {
+      "oauth": "Gemini OAuth",
+      "local_client": "Local Gemini client",
+      "refresh_token": "Refresh token",
+      "antigravity_import": "Imported from Antigravity"
+    },
+    "localAlias": "Local account alias",
+    "oauthStartFailed": "Could not start Gemini authorization",
+    "oauthCompleteFailed": "Gemini authorization did not complete. Start again.",
+    "oauthOpenFailed": "Could not open the authorization link",
+    "oauthWaiting": "Waiting for the browser callback",
+    "oauthCallbackFailed": "Could not submit the callback. Check the URL or code.",
+    "sessionCloud": "Main chats sync through Gemini for the active Google account. Switching preserves each account’s local directory under its own userAlias.",
+    "sessionCodeMode": "Built-in Code Mode (agy) and standalone Antigravity share session and MCP directories under ~/.gemini/antigravity*. Switching preserves these directories.",
+    "sessionSingleInstance": "Gemini currently supports the default instance. Configuration, preferences, and Keychain access are shared by the native client.",
+    "flowNoticeTitle": "Gemini Account Guide (Click to expand/collapse)",
+    "flowNoticeDesc": "Supports local Gemini account authorization and targeted account switching (with official usage queries on macOS), replacing native client session files on switch and optionally launching Gemini.",
+    "flowNoticePermission": "Local read/write & crypto: macOS reads and writes official account_config and Keychain-encrypted credentials; Windows saves and atomically swaps %APPDATA%\\Gemini session profiles, decrypting auth cookies via local DPAPI upon login completion to identify the account without modifying other apps.",
+    "flowNoticeNetwork": "Network & upload scope: OAuth sign-in, account identity lookup, and official usage queries connect directly to official Google / Gemini endpoints only; local keys, cookies, and chats are never uploaded to third-party services.",
+    "sessionLoginRequired": "Switched to an isolated session slot and opened Gemini. Sign in once in the window; future switches will restore automatically.",
+    "windowsLoginDesc": "Click below to open the Gemini desktop sign-in page. Once you sign in with Google, Cockpit Tools automatically saves the local session profile for one-click switching.",
+    "windowsLoginStart": "Sign in with Gemini",
+    "windowsLoginWaiting": "Waiting for sign-in in Gemini window...",
+    "windowsLoginHint": "The session will be saved automatically once Gemini finishes loading. Keep the window open.",
+    "windowsLoginWindowClosed": "The Gemini window was closed before sign-in completed. Please try again.",
+    "windowsSessionAuthRequired": "No local login session is saved for this account yet. Click Authorize to sign in once in Gemini.",
+    "oauthAccountMismatch": "The signed-in account does not match the target account being reauthorized.",
+    "oauthIdentityExists": "This Google account already exists and cannot be bound to another entry."
+  },
   "nav": {
+    "gemini": "Gemini",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE",
     "accounts": "Accounts",
@@ -1114,12 +1241,13 @@
   "platformLayout": {
     "customIconStorageFailed": "Could not save the custom icon. Local storage may be full. Remove unused custom icons and try again.",
     "title": "Platform Layout",
-    "sidebarSelected": "Sidebar selected {{count}}/{{max}}",
+    "sidebarSelected": "Sidebar · {{count}}/{{max}}",
     "sidebarSelectedUnlimited": "Sidebar selected {{count}}",
     "reset": "Reset to default",
     "tip": "Drag to reorder. Up to three platforms can be shown in the sidebar. If only one is selected, only one is shown.",
     "tipWithGroups": "Drag to reorder. Up to {{max}} entries can appear in the sidebar. Group children do not have sidebar/dashboard toggles and are only used for tray visibility and default-platform switching.",
-    "tipWithSidebarShortcuts": "Drag to reorder. The sidebar can show up to {{max}} entries, including individual platforms from a group.",
+    "tipWithSidebarShortcuts": "Drag items to reorder, pin, or unpin them. If the sidebar is full, pinning an item replaces the last one.",
+    "classicSidebarDrop": "Drop here to pin",
     "tipWithGroupsUnlimited": "Drag to reorder. Any number of entries can appear in the sidebar. Group children do not have sidebar/dashboard toggles and are only used for tray visibility and default-platform switching.",
     "addGroup": "Add group",
     "editGroup": "Edit",
@@ -1695,6 +1823,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "Merge local sessions and restore state between CodeBuddy accounts on this device. Session content is read and written locally and is not uploaded.",
       "workbuddyShareSessionsOnSwitch": "Share Local Sessions on Switch",
       "workbuddyShareSessionsOnSwitchDesc": "Merge local sessions and restore state between WorkBuddy accounts on this device. Session content is read and written locally and is not uploaded.",
+      "workbuddyAiSettingsTitle": "WorkBuddy AI Settings",
+      "workbuddyAiShareSessionsOnSwitch": "Share local chats on account switch",
+      "workbuddyAiShareSessionsOnSwitchDesc": "Updates the WorkBuddy AI chat database and pinned chats on this device. Chat contents are never uploaded by this feature.",
       "codebuddyAppPath": "CodeBuddy Launch Path",
       "codebuddyAppPathDesc": "Leave empty for default path",
       "codebuddyAppPathPlaceholder": "Default path",
@@ -1891,7 +2022,7 @@
       "codexPreserveExternalBridgeDesc": "Keep a Codex Web GPT bridge verified against local integration records when switching OAuth accounts. Off by default.",
       "codexEnhancements": {
         "quotaCompat": "Mixed-mode quota compatibility",
-        "quotaCompatDesc": "API Service instances use an available-quota view for client displays and local checks. Actual upstream usage and image limits stay unchanged. This switch applies only to other OAuth + external API setups.",
+        "quotaCompatDesc": "Text sending stays available in API Service and OAuth-linked API Key instances switched by Cockpit. Upstream usage and image limits remain in effect. This switch applies to manually configured OAuth + external API setups.",
         "configFailed": "Could not load or save settings: {{error}}",
         "nativePredictions": "Native next-step predictions (Tab)",
         "nativePredictionsDesc": "On by default. Suggestions use your current conversation’s API provider and model and incur additional API usage. After changing this setting, restart the affected Codex instances and keep Cockpit Tools running."
@@ -1984,6 +2115,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "Other"
@@ -2293,6 +2425,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "Deleted accounts are kept locally and can be restored or exported. Restoring an account does not automatically switch accounts or launch the client.",
+    "autoSwitch": {
+      "notificationTitle": "Antigravity Account Switched",
+      "notificationBody": "Automatically switched from {{from}} ({{fromQuota}} left) to {{to}} ({{toQuota}} left). Active chats stay on the previous account—start a new chat or restart the client to apply."
+    },
     "title": "Account",
     "subtitle": "Manage your Antigravity IDE account list.",
     "total": "{{count}} accounts",
@@ -2733,6 +2870,9 @@
     "refreshFailed": "Refresh failed"
   },
   "wakeup": {
+    "failureAlert": {
+      "title": "Wakeup task failed"
+    },
     "title": "Wakeups",
     "subtitle": "Manage wakeup tasks with per-task control and a global switch.",
     "verification": {
@@ -2781,6 +2921,12 @@
     "historyClear": "Clear history",
     "historyPromptLabel": "Prompt: {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "Install or update Antigravity CLI to use ACP.",
+      "acpAuthRequired": "Reauthorize this Antigravity account for ACP.",
+      "acpTimeout": "ACP wakeup timed out.",
+      "acpInteractive": "ACP requested a tool or user input during wakeup.",
+      "acpProcessFailed": "Antigravity CLI could not complete the ACP request.",
+      "acpModelUnavailable": "Model unavailable via ACP: {{model}}.",
       "officialLanguageServerUnavailable": "No language server was found for wakeup. Install the Antigravity desktop app or an IDE version that includes a language server. Checked folders: {{path}}.",
       "verificationRequiredTitle": "Verification required",
       "quotaTitle": "Quota limit",
@@ -2892,6 +3038,8 @@
       "modeQuotaReset": "🔄 Quota reset",
       "transportMode": "Wakeup method",
       "transportLanguageServer": "Language server",
+      "transportAcp": "ACP (CLI)",
+      "acpTokenLimit": "ACP uses the CLI’s output limit.",
       "transportClientless": "Clientless wakeup",
       "modelSelect": "Model selection",
       "modelHint": "For the same quota group, choose one model. Multiple models trigger in sequence.",
@@ -3006,6 +3154,23 @@
     "other_group": "Other Models"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "Waiting for the original conversation…",
+      "started": "A new turn started in the original conversation.",
+      "submitted": "Continuation submitted. A new turn has yet to be confirmed.",
+      "uncertain": "Delivery is uncertain. Continuation will not be sent again.",
+      "notReady": "The original conversation is not ready. You can retry.",
+      "missingThread": "Couldn't find the conversation to resume.",
+      "missingAnchor": "Couldn't confirm the original conversation or its last turn before the switch.",
+      "unavailableThread": "This instance couldn't open the original conversation.",
+      "busy": "The original conversation is already running.",
+      "approval": "The original conversation is waiting for approval or input.",
+      "changed": "A newer turn is present. Continuation was skipped.",
+      "rejected": "Codex rejected the continuation request.",
+      "deduplicated": "This continuation request was already handled.",
+      "unavailable": "Couldn't reach the original conversation or verify continuation.",
+      "retry": "Retry continuation"
+    },
     "subagentDefaults": {
       "title": "Subagent defaults",
       "description": "These values apply to new subagents. A value specified when spawning takes precedence. Leave a field empty to use the Codex default."
@@ -3022,9 +3187,12 @@
       "selectWorkingDir": "Choose Codex CLI working folder"
     },
     "resetAutomation": {
+      "legacyPending": "An earlier redemption from a previous version is unconfirmed and has no card ID. Check the official reset history first.",
+      "confirmationTimeout": "Loading reset cards timed out. Try again.",
       "nothingToReset": "No quota window needs a reset right now.",
       "unknownOutcome": "Could not confirm the reset result. Try again.",
       "noCredits": "No reset cards",
+      "selectionUnavailable": "Could not safely select the earliest-expiring reset card. Refresh the card details and try again; no other card will be used automatically.",
       "minutes": "min",
       "hours": "hours",
       "days": "days",
@@ -3039,9 +3207,6 @@
       "orSeparator": " or "
     },
     "overload": {
-      "setting": "Keep retrying at capacity",
-      "settingHint": "For the local Codex API service. Safely retryable requests wait for the model to recover. Applies to new requests.",
-      "retrying": "Model busy, retrying ({{count}})",
       "count": "At capacity: {{count}}",
       "countHint": "Counts upstream attempts, including automatic retries. History is kept for up to 7 days.",
       "history": "Capacity history",
@@ -3143,6 +3308,7 @@
       "maintenanceDeferred": "Some session maintenance could not finish. History was preserved; retry later from Session Management."
     },
     "launchErrors": {
+      "guardianBudgetRepairFailed": "Codex could not verify the Guardian budget repair. Check the Guardian settings applied to this instance ({{path}}) and try again.",
       "sessionRestoreFailed": "Session repair failed and backup restoration is incomplete. Launch stopped; inspect the logs and backups before retrying.",
       "bindingFailed": "Account binding could not be confirmed. Launch stopped; retry switching accounts.",
       "processScanFailed": "Could not inspect the old background processes. Launch stopped; retry.",
@@ -3229,7 +3395,7 @@
         "inheritHint": "Official models keep their capability fields; custom models use a general capability template. Visible models can be added or removed.",
         "validation": {
           "required": "Keep at least one model.",
-          "modelId": "Model IDs may contain only letters, numbers, dots, hyphens, underscores, slashes, and colons.",
+          "modelId": "Model IDs may contain only letters, numbers, dots, hyphens, underscores, slashes, colons, @, and +.",
           "displayName": "Enter a display name of no more than 100 characters.",
           "duplicate": "Model IDs must be unique.",
           "reasoningEffort": "Invalid reasoning effort option.",
@@ -3509,7 +3675,16 @@
       "timeout": "Authentication timed out. Please click",
       "timeoutRetry": "Refresh Auth Link",
       "reauthEmailLabel": "Reauth account",
-      "reauthEmailChangeHint": "If your sign-in email has changed, use the new address in the browser. The saved address updates after Cockpit verifies the same user and workspace."
+      "reauthEmailChangeHint": "If your sign-in email has changed, use the new address in the browser. The saved address updates after Cockpit verifies the same user and workspace.",
+      "browserMode": {
+        "title": "Select Browser Login Mode",
+        "warning": "Signing in without incognito mode may cause OpenAI to sign out previously logged-in accounts. Incognito mode is recommended.",
+        "normal": "Non-Incognito Mode",
+        "incognito": "Incognito Mode",
+        "unavailable": "No browser with private mode was found.",
+        "sessionInvalid": "The sign-in link expired. Refresh it and try again.",
+        "launchFailed": "Could not open the browser. Try again."
+      }
     },
     "token": {
       "importPartial": "Import finished. Succeeded: {{success}}, failed: {{failed}}. {{errors}}",
@@ -4656,6 +4831,13 @@
       "resetCreditExpiryNormal": "Expires {{time}} · {{duration}}",
       "resetCreditsTitle": "Resets left for the 5-hour window: {{count}}",
       "resetCreditConfirm": "Confirm?",
+      "resetCreditChooseCard": "Choose a reset card",
+      "resetCreditSelectedCard": "Card to use",
+      "resetCreditConfirmUse": "Confirm use",
+      "resetCreditNoExpiry": "No expiry",
+      "resetCreditRetryCard": "The previous redemption is unconfirmed. You can retry with the same card.",
+      "resetCreditReselect": "The selected card is unavailable or its status changed. Select a card and confirm again.",
+      "resetCreditReceiptMismatch": "The server reported a different card. Check the redemption history.",
       "resetCreditDialogTitle": "Reset your usage?",
       "resetCreditDialogDesc": "Reset the rate limit so you can keep working without interruption. Available resets: {{count}}.",
       "resetCreditDialogAction": "Reset usage",
@@ -5515,6 +5697,8 @@
         "pricingStandard": "Standard",
         "pricingStandardLong": "Standard (long)",
         "pricingPriority": "Priority",
+        "pricingLongSpeed": "Fast and Ultrafast long-context rates",
+        "pricingLongSpeedHint": "USD per million tokens above the configured threshold. Leave a rate blank to use the calculated price.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "Standard (long) input",
         "pricingStandardLongCache": "Standard (long) cached input",
@@ -5607,7 +5791,11 @@
         "disableCooling": "Disable Cooldown",
         "saveOptions": "Save Options",
         "accountQuotaFloor": "Minimum remaining quota",
-        "accountQuotaFloorHint": "When the remaining quota in any included window reaches this value, the account stops taking new API service requests. Leave blank to disable.",
+        "accountQuotaFloorHint": "Each quota window has its own threshold. The member stops taking new requests when an active window reaches its threshold. Leave a field blank to turn off that reserve.",
+        "memberSpeed": "Member speed",
+        "memberSpeedInherit": "Inherit default",
+        "memberSpeedHint": "A selected speed overrides the client tier on the local OAuth route. Inherit keeps the current client and service defaults.",
+        "memberSpeedSaveFailed": "Could not save member speed.",
         "accountQuotaFloorInvalid": "Enter a whole percentage from 1 to 100.",
         "accountQuotaFloorSaveFailed": "Could not save the minimum remaining quota.",
         "immediateSseResponse": "Immediate SSE 200",
@@ -5714,6 +5902,7 @@
         "serviceTierValue": "Tier {{tier}}",
         "requestedTier": "Request: {{tier}}",
         "responseTier": "Reported: {{tier}}",
+        "billingTier": "Estimate tier: {{tier}}",
         "legacyTier": "Legacy: {{tier}}",
         "serviceTierHint": "The requested tier is the service_tier sent upstream, not confirmation of the actual processing tier. For Codex OAuth, a reported default does not confirm a downgrade from Fast. Auto means no specific tier was requested (the field was omitted or set to auto).",
         "legacyTierHint": "This old record mixes request and response tiers. Its source and actual processing tier are unknown.",
@@ -5845,19 +6034,9 @@
     },
     "batchDelete": {
       "title": "Codex batch delete",
-      "running": "Deleting",
-      "paused": "Paused",
-      "failed": "Partial failure",
-      "completed": "Delete complete",
       "preparing": "Preparing delete task...",
-      "retryFailed": "Retry failed",
-      "pause": "Pause",
-      "resume": "Resume",
-      "clear": "Clear",
-      "summary": "Processed {{completed}} / {{total}}, failed {{failed}}",
       "started": "Started deleting {{count}} Codex account(s)",
-      "pollFailed": "Failed to refresh batch delete progress: {{error}}",
-      "actionFailed": "Batch delete action failed: {{error}}"
+      "pollFailed": "Failed to refresh batch delete progress: {{error}}"
     },
     "filters": {
       "allPlans": "All plans ({{count}})",
@@ -6440,6 +6619,8 @@
         "nodes": "Nodes",
         "noResults": "No matching resources",
         "groupPolicyChoice": "Group policy",
+        "advancedPolicies": "Advanced policies ({{count}})",
+        "advancedPoliciesHint": "Preserve the subscription's policy-group settings. Opening this section does not change the selected exit.",
         "blockingMemberHint": "This member blocks requests without falling back to a direct connection.",
         "chooseMember": "Choose a group member",
         "chooseAccount": "Choose an account",
@@ -6682,6 +6863,9 @@
         "routeUnknown": "Could not determine the client proxy route. Codex was not started; review the client proxy and .env settings.",
         "changed": "Country check settings changed during verification. Retry to verify the current settings.",
         "storage": "Could not read or save country check settings.",
+        "policyDamaged": "Exit country settings could not be read. You can back them up and start over.",
+        "reset": "Back up and reset",
+        "resetHint": "The original file will be kept. Exit country checks will be turned off for all accounts and can be enabled again individually.",
         "invalid": "Choose a valid country or region.",
         "search": "Search country name or code",
         "actual": "Observed country or region",
@@ -7549,8 +7733,13 @@
       "title": "Add Devin Account",
       "password": "Email Login"
     },
-    "oauth": {
-      "desc": "Click the button below and complete Devin authorization in your browser."
+    "devinAuth": {
+      "desc": "Open the Devin authorization page, then paste the code shown after you sign in.",
+      "codeLabel": "Authorization code",
+      "openFailed": "Could not open the Devin authorization page. Try again.",
+      "codeRejected": "Devin rejected the code. Get a new code and try again.",
+      "requestFailed": "Could not reach the Devin service. Try again.",
+      "invalidResponse": "Devin returned an incomplete response. Try again."
     },
     "password": {
       "desc": "Sign in with your Devin email and password to fetch the API key and account data automatically.",
@@ -7641,6 +7830,13 @@
     }
   },
   "kiro": {
+    "externalIdp": {
+      "label": "External IdP",
+      "description": "Choose external identity sign-in in the official Kiro app. Sign in with your work email or organization URL, then import the local session.",
+      "open": "Open Kiro",
+      "import": "Import external identity",
+      "notFound": "Kiro has no active external identity session. Complete that sign-in in the official app first."
+    },
     "account": {
       "signedInWithUnknown": "Sign-in provider unknown",
       "signedInWithProvider": "Signed in with {{provider}}",
@@ -7716,6 +7912,7 @@
     "injectToVSCode": "Switch to Kiro"
   },
   "cursor": {
+    "deviceBoundLogin": "This sign-in uses a device key. Complete sign-in in the official Cursor app and use the session there.",
     "subscription": "Subscription",
     "injectToCursor": "Switch to Cursor",
     "quota": {
@@ -8464,6 +8661,79 @@
       "searchAccountsPlaceholder": "Search {{platform}} accounts...",
       "goAddSourceAccount": "Add in {{platform}}",
       "emptyPoolDesc": "Add an available account on the {{platform}} page first, then switch it into T3 Code."
+    },
+    "usageStats": {
+      "tab": "Token Usage",
+      "title": "Usage",
+      "instance": "T3 Instance",
+      "provider": "Provider",
+      "allProviders": "All Providers",
+      "sourceScope": "Source Scope",
+      "scopeAll": "All Sources",
+      "scopeT3Only": "T3 Dir Only",
+      "rangeLabel": "Time Range",
+      "metricLabel": "Metric",
+      "range": {
+        "24h": "24h",
+        "7d": "7d",
+        "30d": "30d",
+        "90d": "90d"
+      },
+      "metric": {
+        "cost": "Cost",
+        "tokens": "Tokens"
+      },
+      "offlineCachedNotice": "T3 Code is offline; showing the last synced snapshot ({{time}}).",
+      "startT3": "Start T3 Code",
+      "malformedNotice": "Skipped {{count}} malformed or inconsistent usage records; totals may be incomplete.",
+      "accessRequestNotice": "Usage access is not enabled in T3 Code for: {{providers}}. Press Cmd+U or open T3 Code settings to grant access.",
+      "openT3ForAuth": "Open T3 Code",
+      "loadingTitle": "Loading usage statistics from T3 Code…",
+      "emptyTitle": "No usage data available",
+      "emptyDesc": "Make sure provider usage permissions are enabled in T3 Code, then refresh.",
+      "notRunningTitle": "T3 Code is not running",
+      "notRunningDesc": "Start T3 Code to sync multi-provider token and API cost estimates. Synced snapshots are cached for offline viewing.",
+      "heroSub": "{{sessions}} sessions · API estimate",
+      "sessionsCount": "{{count}} sessions",
+      "shareLine": "{{share}} share · {{secondary}}",
+      "chart": {
+        "hourlyCost": "Hourly Cost",
+        "hourlyTokens": "Hourly Tokens",
+        "dailyCost": "Daily Cost",
+        "dailyTokens": "Daily Tokens",
+        "empty": "No records in the selected time range"
+      },
+      "totals": {
+        "title": "Totals",
+        "processedTokens": "Processed Tokens",
+        "cachedInput": "Cached Input",
+        "uncachedInput": "Uncached Input",
+        "output": "Output",
+        "cacheSavings": "Cache Savings"
+      },
+      "share": {
+        "costByType": "Cost by Type",
+        "tokensByType": "Tokens by Type",
+        "costBySpeed": "Cost by Speed",
+        "input": "Input",
+        "cacheRead": "Cache Read",
+        "cacheWrite": "Cache Write",
+        "output": "Output",
+        "reasoning": "Reasoning",
+        "other": "Other"
+      },
+      "speed": {
+        "standard": "Standard",
+        "fast": "Fast",
+        "ultrafast": "Ultrafast",
+        "premium": "Premium {{amount}}"
+      },
+      "details": {
+        "title": "Breakdown",
+        "byModel": "Models",
+        "byDay": "Days",
+        "share": "Share"
+      }
     }
   },
   "zed": {
@@ -8566,6 +8836,7 @@
       "statusNormal": "Status: Normal",
       "statusSynced": "Status: Synced",
       "statusSyncedPending": "Status: Synced, remaining pending",
+      "creditsLeft": "Credits left: {{value}}",
       "fastAvailable": "Fast left: {{times}}",
       "fastTimes": "{{count}}",
       "fastUnlimited": "Unlimited",
@@ -9352,6 +9623,15 @@
     }
   },
   "claude": {
+    "officialCliLogin": {
+      "tab": "Claude Code sign-in",
+      "description": "The official Claude Code CLI opens the browser and completes sign-in. Check its sign-in status here afterward.",
+      "open": "Open Claude Code sign-in",
+      "check": "Check sign-in",
+      "signedIn": "The official CLI is signed in.",
+      "signedOut": "The official CLI is signed out.",
+      "statusUnavailable": "Could not read the Claude Code sign-in status."
+    },
     "import": {
       "localSuccess": "Imported {{count}} local Claude sign-in(s)",
       "localClient": "Import current Claude",
@@ -10125,9 +10405,15 @@
     "proxy": {
       "followHint": "Use the global proxy from Settings; falls back to the default network when disabled.",
       "independentHint": "Applies to this account only and overrides the global proxy.",
+      "quotaHint": "Quota refresh uses this proxy starting with the next refresh after saving.",
       "invalidUrl": "Unsupported proxy URL. Only http, https, socks5 and socks5h are supported.",
       "restartHint": "Restart Antigravity after first binding, clearing a binding or switching accounts. Proxy failures never fall back to direct connections.",
       "hostHint": "Keep Cockpit running. After restarting Cockpit, launch the client again through Cockpit to restore its proxy entry."
     }
+  },
+  "usageEditorial": {
+    "tokensByType": "Tokens by Type",
+    "uncachedInput": "Uncached Input",
+    "other": "Other"
   }
 }

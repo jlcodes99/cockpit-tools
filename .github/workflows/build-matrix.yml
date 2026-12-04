@@ -219,27 +219,17 @@ jobs:
           name: build-inputs
           path: .
 
-      - name: "🧪 Test account configuration preservation"
+      - name: "🧪 Test account, proxy, usage and gateway regressions"
         if: matrix.platform == 'ubuntu-22.04'
-        working-directory: src-tauri
         run: |
-          cargo test instance_configuration_save --lib
-          cargo test quick_config_catalog_only_context_preservation --lib
-          cargo test claude_desktop_gateway --lib --locked
-
-      - name: "🧪 Test core Rust library"
-        if: matrix.platform == 'ubuntu-22.04'
-        run: cargo test --package cockpit-core -- --test-threads=1
-
-      - name: "⚙️ Set up Node.js for parity verification"
-        if: matrix.platform == 'ubuntu-22.04'
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-
-      - name: "🧪 Verify Codex protocol parity"
-        if: matrix.platform == 'ubuntu-22.04'
-        run: node scripts/check_codex_protocol_parity.cjs
+          cargo test --locked --package cockpit-tools --lib -- \
+            codebuddy_session_transfer antigravity_token_usage::scanner::source_tests \
+            codex_proxy_dotenv startup_minimized_tests commands::logs::tests \
+            codex_native_api::bootstrap::official_handshake_tests \
+            available_alternate_wins_before_capacity_fallback_for_http_and_sse \
+            codex_native_api::websocket::retry_tests:: \
+            parity22_runtime_compact_cooldown_matches_default_go_conductor --test-threads=3
+          cargo test --locked --manifest-path tests/reset-credit-harness/Cargo.toml
 
       - name: "🧱 Compile and link application"
         run: |

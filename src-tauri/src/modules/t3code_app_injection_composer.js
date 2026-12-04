@@ -6,9 +6,10 @@
   const ownSelector = `${capsuleSelector}, ${detailsSelector}, ${styleSelector}, [data-cockpit-t3-popover]`;
   const controlsSelector = '[data-chat-composer-controls="footer"], [data-chat-composer-resting-controls="true"]';
 
-  if (root.version !== 20) {
+  if (root.version !== 21) {
     root.observer?.disconnect();
     root.layoutObserver?.disconnect();
+    if (root.heartbeatTimer != null) window.clearInterval?.(root.heartbeatTimer);
     if (root.resizeHandler) {
       window.removeEventListener('scroll', root.resizeHandler, true);
       window.removeEventListener('resize', root.resizeHandler);
@@ -16,17 +17,22 @@
     if (root.outsideHandler) window.removeEventListener('pointerdown', root.outsideHandler, true);
     if (root.keyHandler) window.removeEventListener('keydown', root.keyHandler);
     document.querySelectorAll(ownSelector).forEach(element => element.remove());
-    Object.assign(root, { version: 20, observer: null, layoutObserver: null, surface: null, quotaDetailsOpen: false });
+    Object.assign(root, { version: 21, observer: null, layoutObserver: null, surface: null,
+      quotaDetailsOpen: false, heartbeatTimer: null, refreshToken: null, refreshStartedAt: 0, refreshError: null });
   }
+  root.lastHostPushAt = Date.now();
+  root.hostAvailable = true;
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[ch]);
   const missing = labels.missing;
-  const decimal = new Intl.NumberFormat('en-US', {
+  const resolvedLocale = quotaSelection.resolveLocale?.(state.locale);
+  const decimal = new Intl.NumberFormat(resolvedLocale ?? 'en-US', {
     useGrouping: false, minimumFractionDigits: 1, maximumFractionDigits: 1, roundingMode: 'trunc',
   });
-  const speedNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+  const speedNumber = new Intl.NumberFormat(resolvedLocale, { maximumFractionDigits: 1 });
+  const serviceStoppedText = labels.apiServiceStopped || labels.disabled || labels.noQuota || missing;
   function formatMoney(value, currency) {
     if (!Number.isFinite(value)) return missing;
     const symbol = { CNY: '¥', RMB: '¥', USD: '$', EUR: '€' }[String(currency || '').toUpperCase()];
@@ -36,14 +42,8 @@
   function balanceLabel(quota) {
     if (quota.unlimited) return labels.unlimited;
     if (!Number.isFinite(quota.remaining)) return '';
-    const value = quota.remaining.toLocaleString(undefined, { maximumFractionDigits: 6 });
+    const value = quota.remaining.toLocaleString(resolvedLocale, { maximumFractionDigits: 6 });
     return value + (quota.unit === '%' ? '%' : quota.unit ? ' ' + quota.unit : '');
-  }
-  function resetLabel(value) {
-    const reset = new Date(value);
-    return value && Number.isFinite(reset.valueOf()) ? reset.toLocaleString(undefined, {
-      month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-    }) : '';
   }
   function cachePercent(usage) {
     const input = usage?.totalInputTokens;
@@ -78,6 +78,8 @@
       [data-cockpit-t3-details] .direct-account > span:first-child{flex:0 1 auto}
       [data-cockpit-t3-details] .direct-account span,[data-cockpit-t3-details] .direct-windows td{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       [data-cockpit-t3-details] .direct-account .badge{flex:none;max-width:50%}
+      [data-cockpit-t3-details] .direct-windows td:first-child{width:40%}
+      [data-cockpit-t3-details] .direct-windows td:last-child{width:40%}
     `;
     document.head.appendChild(style);
   }
@@ -110,6 +112,12 @@
     }
   }
 
+  function endRefresh(error = null) {
+    root.refreshToken = null;
+    root.refreshStartedAt = 0;
+    root.refreshError = error;
+  }
+
   function render() {
     const picker = [...document.querySelectorAll('[data-chat-provider-model-picker="true"]')]
       .find(node => node.closest(controlsSelector) && !node.closest('[inert], [aria-hidden="true"]') &&
@@ -129,8 +137,7 @@
       root.dialog?.reset(root);
       root.quotaDetailsOpen = false;
       root.selectionKey = null;
-      root.refreshToken = null;
-      root.refreshError = null;
+      endRefresh();
       return;
     }
 
@@ -146,18 +153,16 @@
     const source = quotaSelection.quotaSource(state, selection);
     const gateway = source.gateway;
     const sourceKey = JSON.stringify([selection.environmentId, selection.instanceId, selection.threadId,
-      gateway?.origin, gateway?.binding, source.account, source.instance?.boundAccountId,
-      source.instance?.boundAccountWorkspaceId]);
+      source.isApiService ? selection.snapshot?.auth?.endpoint : gateway?.origin, source.account,
+      source.instance?.boundAccountId, source.refreshAccountId, source.instance?.boundAccountWorkspaceId]);
     if (root.selectionKey !== sourceKey) {
       root.selectionKey = sourceKey;
       root.dialog?.reset(root);
       delete root.poolState;
-      root.refreshToken = null;
-      root.refreshError = null;
+      endRefresh();
     }
     if (root.refreshToken && state.refresh?.token === root.refreshToken) {
-      root.refreshToken = null;
-      root.refreshError = state.refresh.success ? null : 'refreshFailed';
+      endRefresh(state.refresh.success ? null : 'refreshFailed');
     }
 
     root.threadId = gateway ? thread?.usage?.nativeThreadId || null : selection.threadId;
@@ -167,7 +172,8 @@
     const showSessionMetrics = isAntigravity || Boolean(gateway);
     const antigravitySpeed = isAntigravity && selection.contextProviderThreadId &&
       thread?.model === selection.model ? thread.usage?.antigravitySpeed : null;
-    const responseSpeed = antigravitySpeed?.rate > 0 ? speedNumber.format(antigravitySpeed.rate) : null;
+    const responseRate = antigravitySpeed?.rate > 0 ? antigravitySpeed.rate : antigravitySpeed?.streamingRate;
+    const responseSpeed = responseRate > 0 ? speedNumber.format(responseRate) : null;
     const latestSpeed = isAntigravity ? responseSpeed :
       scopedSpeed?.latestTokensPerSecond > 0 ? decimal.format(scopedSpeed.latestTokensPerSecond) : null;
     const speedLabel = isAntigravity ? labels.responseSpeed : labels.speed;
@@ -176,6 +182,11 @@
     const cacheValue = cachePercent(gateway ? scopedSpeed : thread?.usage);
     const context = thread?.usage?.context;
     const contextUsage = formatContextUsage(context?.usedTokens, context?.maxTokens, labels);
+    if (resolvedLocale && contextUsage.amount) {
+      const amount = [context.usedTokens, context.maxTokens].map(value => value.toLocaleString(resolvedLocale)).join(' / ');
+      contextUsage.amount = amount;
+      contextUsage.tooltip = `${contextUsage.label}\n${amount} ${labels.token}`;
+    }
     root.usageState = {
       __binding: gateway?.binding ? { binding: gateway.binding } : null,
       __accountPool: gateway ? { binding: gateway.binding || gateway.origin, gptApiKeyCount: gateway.gptApiKeyCount } : null,
@@ -187,13 +198,12 @@
       model: selection.model,
       conversation: conversation && (conversation.contextProviderThreadId || gateway || selection.driver === 'antigravity' || selection.driver === 'codex')
         ? conversation : null,
-      gatewayActive: Boolean(gateway),
+      gatewayActive: Boolean(gateway || source.apiServiceStopped),
       refreshToken: root.refreshToken || null,
       refreshAccountId: local ? source.refreshAccountId : null,
       providerStatus,
     };
     root.refreshing = Boolean(root.refreshToken);
-    root.hostAvailable = true;
 
     if (!capsule) {
       capsule = document.createElement('button');
@@ -217,10 +227,13 @@
     }
 
     root.dialog = createUsageDialog(gateway);
-    const badgeKind = gateway?.model === selection.model ? gateway.badgeKind : 'codex';
-    const windows = quotaSelection.capsuleWindows(source);
+    const badgeKind = gateway && gateway.model === selection.model ? gateway.badgeKind : 'codex';
+    const windows = quotaSelection.capsuleWindows(source, resolvedLocale);
     let quotaFields = [];
-    if (badgeKind === 'deepseek') {
+    if (source.apiServiceStopped) {
+      quotaFields = [{ key: 'service-stopped', value: `${labels.gatewayName} · ${labels.disabled || serviceStoppedText}`,
+        title: serviceStoppedText, tone: 'low' }];
+    } else if (badgeKind === 'deepseek') {
       const balance = gateway.balanceLines[0];
       quotaFields = [{ key: 'deepseek', label: labels.balance,
         value: balance ? formatMoney(balance.totalBalance, balance.currency) : null }];
@@ -258,8 +271,8 @@
     </span>` : '';
     const speedHtml = showSessionMetrics ? metric({
       key: 'speed', value: latestSpeed, unit: 'tok/s',
-      title: antigravitySpeed
-        ? `${speedLabel}\n${antigravitySpeed.outputTokens.toLocaleString()} ${labels.token} / ${antigravitySpeed.elapsedSeconds.toLocaleString(undefined, { maximumFractionDigits: 3 })} s`
+      title: Number.isFinite(antigravitySpeed?.outputTokens) && Number.isFinite(antigravitySpeed?.elapsedSeconds)
+        ? `${speedLabel}\n${antigravitySpeed.outputTokens.toLocaleString(resolvedLocale)} ${labels.token} / ${antigravitySpeed.elapsedSeconds.toLocaleString(resolvedLocale, { maximumFractionDigits: 3 })} s`
         : latestSpeed === null ? `${speedLabel} · ${labels.noData}` : speedLabel,
     }) : '';
     capsule.hidden = false;
@@ -308,11 +321,15 @@
       [labels.overallSpeed, antigravitySpeed?.overallRate],
       [labels.streamingSpeed, antigravitySpeed?.streamingRate],
     ].map(([label, rate]) => [label, Number.isFinite(rate) ? speedNumber.format(rate) + ' tok/s' : labels.noData]) : null;
+    const nowMs = Date.now();
+    const updated = quotaSelection.formatUpdatedAgo(source.quotaUpdatedAt, resolvedLocale, nowMs, labels);
     root.dialog.render(root, details, {
       contextDetail: contextUsage.amount ?? labels.noData, contextLabel: labels.context,
       accountBadge: quotaSelection.accountBadge(source, selection, root.dialog.badge, state.codexPlanBadgeStyle),
-      badgeKind, formatMoney, shortProductLabel,
-      canRefresh: Boolean(local && (gateway || source.refreshAccountId)),
+      badgeKind, formatMoney, shortProductLabel, locale: resolvedLocale,
+      canRefresh: Boolean(local && (gateway || source.apiServiceStopped || source.refreshAccountId)),
+      updatedText: gateway ? updated.text : '',
+      updatedTitle: gateway ? updated.title : '',
       latestSpeed: latestSpeed === null ? labels.noData : latestSpeed + ' tok/s',
       speedLabel, speedDetails, showSessionMetrics,
       averageSpeed: averageSpeed === null ? missing : averageSpeed + ' tok/s',
@@ -322,20 +339,26 @@
         plan: source.plan,
         model: selection.modelLabel,
         firstResponseMs: antigravitySpeed?.firstResponseMs,
-        windows: source.windows.map(window => ({
-          ...window, label: window.id === 'credits' ? labels.credits : window.label,
-          amount: quotaSelection.remainingAmountText(window), reset: resetLabel(window.resetTime),
-        })),
+        windows: source.windows.map(window => {
+          const reset = quotaSelection.formatResetDisplay(window.resetTime, resolvedLocale, nowMs, labels);
+          return { ...window, label: quotaSelection.detailWindowLabel(window, labels),
+            amount: quotaSelection.remainingAmountText(window, resolvedLocale), reset: reset.text, resetTitle: reset.title };
+        }),
         balances: source.providerQuotas.map(quota => ({ name: quota.name, value: balanceLabel(quota) || missing })),
         resetLabel: labels.resetsAt,
+        emptyText: source.apiServiceStopped ? serviceStoppedText
+          : source.instance?.boundIsApiService ? labels.apiServiceSyncPending : undefined,
+        updatedText: updated.text,
+        updatedTitle: updated.title,
       },
     });
     details.querySelector('[data-cockpit-quota-close]').onclick = () => setOpen(false);
     const refreshButton = details.querySelector('[data-cockpit-quota-refresh]');
     if (refreshButton) refreshButton.onclick = () => {
-      if (root.refreshing) return;
+      if (root.refreshing || root.hostAvailable === false) return;
       root.refreshError = null;
-      root.refreshToken = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      root.refreshStartedAt = Date.now();
+      root.refreshToken = root.refreshStartedAt.toString(36) + '-' + Math.random().toString(36).slice(2);
       if (gateway) root.dialog.refresh(root);
       root.render();
     };
@@ -378,6 +401,25 @@
     window.addEventListener('pointerdown', root.outsideHandler, true);
     window.addEventListener('resize', root.resizeHandler);
     window.addEventListener('scroll', root.resizeHandler, true);
+  }
+  if (root.heartbeatTimer == null && typeof window.setInterval === 'function') {
+    root.heartbeatTimer = window.setInterval(() => {
+      if (window.__cockpitT3CodeInjection !== root) {
+        window.clearInterval(root.heartbeatTimer);
+        root.heartbeatTimer = null;
+        return;
+      }
+      const now = Date.now();
+      if (root.hostAvailable !== false && now - root.lastHostPushAt > 8_500) {
+        root.hostAvailable = false;
+        endRefresh();
+        root.render();
+      } else if (root.hostAvailable && root.refreshToken && now - (root.refreshStartedAt || 0) > 28_000) {
+        endRefresh('refreshFailed');
+        root.render();
+      }
+    }, 3000);
+    root.heartbeatTimer?.unref?.();
   }
   render();
   return root.evaluation;

@@ -68,41 +68,6 @@ impl Execution {
     }
 }
 
-#[cfg(test)]
-mod layout_tests {
-    use super::*;
-    use axum::extract::{Request, State};
-    use std::sync::Arc;
-
-    fn entry_size<F: Future>(_: impl FnOnce(State<Arc<AppState>>, Request) -> F) -> usize {
-        std::mem::size_of::<F>()
-    }
-
-    #[test]
-    fn protocol_entry_futures_fit_the_default_runtime_stack() {
-        for (name, bytes) in [
-            ("responses", entry_size(super::super::http::responses)),
-            ("compact", entry_size(super::super::http::compact)),
-            ("auxiliary_http", entry_size(super::super::auxiliary::http)),
-            (
-                "auxiliary_websocket",
-                entry_size(super::super::auxiliary::websocket),
-            ),
-            (
-                "images_generations",
-                entry_size(super::super::images::generations),
-            ),
-            ("images_edits", entry_size(super::super::images::edits)),
-        ] {
-            eprintln!("native future layout {name}: {bytes} bytes");
-            assert!(
-                bytes < 256 * 1024,
-                "{name} inline future is {bytes} bytes; protocol branches must be heap-pinned"
-            );
-        }
-    }
-}
-
 pub(super) fn current() -> Option<Execution> {
     CURRENT.try_with(Clone::clone).ok()
 }

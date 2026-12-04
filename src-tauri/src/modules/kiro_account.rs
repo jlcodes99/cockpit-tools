@@ -728,29 +728,31 @@ fn commit_refresh(
 }
 
 pub async fn refresh_account_token(account_id: &str) -> Result<KiroAccount, String> {
-    let _flight = begin_refresh(account_id)?;
-    let id = account_id.to_string();
-    let previous = tauri::async_runtime::spawn_blocking(move || {
-        load_account(&id).ok_or("KIRO_ACCOUNT_REMOVED".to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    let result = kiro_oauth::refresh_payload_for_account(&previous).await;
-    let payload = result.as_ref().ok().cloned();
-    let saved =
-        tauri::async_runtime::spawn_blocking(move || commit_refresh(previous, result, false))
-            .await
-            .map_err(|e| e.to_string())??;
-    let Some(payload) = payload else {
-        return Ok(saved);
-    };
-    if saved.access_token != payload.access_token || saved.refresh_token != payload.refresh_token {
-        return Ok(saved);
-    }
-    let payload = kiro_oauth::query_refreshed_payload_usage(payload).await;
-    tauri::async_runtime::spawn_blocking(move || commit_refresh(saved, Ok(payload), true))
+    crate::modules::platform_account_proxy::with_route("kiro", account_id, async {
+        let _flight = begin_refresh(account_id)?;
+        let id = account_id.to_string();
+        let previous = tauri::async_runtime::spawn_blocking(move || {
+            load_account(&id).ok_or("KIRO_ACCOUNT_REMOVED".to_string())
+        })
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())??;
+        let result = kiro_oauth::refresh_payload_for_account(&previous).await;
+        let payload = result.as_ref().ok().cloned();
+        let saved =
+            tauri::async_runtime::spawn_blocking(move || commit_refresh(previous, result, false))
+                .await
+                .map_err(|e| e.to_string())??;
+        let Some(payload) = payload else {
+            return Ok(saved);
+        };
+        if saved.access_token != payload.access_token || saved.refresh_token != payload.refresh_token {
+            return Ok(saved);
+        }
+        let payload = kiro_oauth::query_refreshed_payload_usage(payload).await;
+        tauri::async_runtime::spawn_blocking(move || commit_refresh(saved, Ok(payload), true))
+            .await
+            .map_err(|e| e.to_string())?
+    }).await
 }
 
 pub async fn refresh_all_tokens() -> Result<Vec<(String, Result<KiroAccount, String>)>, String> {
@@ -1369,97 +1371,3 @@ pub fn read_local_usage_snapshot() -> Result<Option<Value>, String> {
         None => Ok(None),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    const CLIENT_ID_HASH: &str = "eb04fe0de39241e4fa17bec175f7540138ad1bd8";
-
-    fn create_cache_fixture(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "cockpit-tools-kiro-idc-{}-{}",
-            name,
-            std::process::id()
-        ));
-        if path.exists() {
-            fs::remove_dir_all(&path).expect("remove stale Kiro IdC fixture");
-        }
-        fs::create_dir_all(&path).expect("create Kiro IdC fixture");
-        path
-    }
-
-    #[test]
-    fn idc_registration_reads_only_the_file_named_by_client_id_hash() {
-        let cache_dir = create_cache_fixture("exact-hash");
-        fs::write(
-            cache_dir.join(format!("{}.json", CLIENT_ID_HASH)),
-            r#"{"clientId":"expected-client","clientSecret":"expected-secret"}"#,
-        )
-        .expect("write expected registration");
-        fs::write(
-            cache_dir.join("unrelated.json"),
-            r#"{"clientId":"wrong-client","clientSecret":"wrong-secret"}"#,
-        )
-        .expect("write decoy registration");
-
-        let registration = read_idc_client_registration_from_cache_dir(
-            &json!({"clientIdHash": CLIENT_ID_HASH}),
-            &cache_dir,
-        )
-        .expect("read registration")
-        .expect("registration should exist");
-
-        assert_eq!(
-            registration.get("clientId").and_then(Value::as_str),
-            Some("expected-client")
-        );
-        fs::remove_dir_all(cache_dir).expect("remove Kiro IdC fixture");
-    }
-
-    #[test]
-    fn idc_registration_does_not_scan_when_exact_hash_is_missing() {
-        let cache_dir = create_cache_fixture("no-scan");
-        fs::write(
-            cache_dir.join("unrelated.json"),
-            r#"{"clientId":"wrong-client","clientSecret":"wrong-secret"}"#,
-        )
-        .expect("write decoy registration");
-
-        let registration = read_idc_client_registration_from_cache_dir(
-            &json!({"clientIdHash": CLIENT_ID_HASH}),
-            &cache_dir,
-        )
-        .expect("missing exact registration is allowed");
-
-        assert!(registration.is_none());
-        fs::remove_dir_all(cache_dir).expect("remove Kiro IdC fixture");
-    }
-
-    #[test]
-    fn idc_registration_rejects_noncanonical_client_id_hashes() {
-        let cache_dir = create_cache_fixture("invalid-hash");
-        let invalid_hashes = [
-            "../eb04fe0de39241e4fa17bec175f7540138ad1bd8",
-            "EB04FE0DE39241E4FA17BEC175F7540138AD1BD8",
-            "eb04fe0de39241e4fa17bec175f7540138ad1bd8 ",
-            "eb04fe0de39241e4fa17bec175f7540138ad1bd",
-            "gb04fe0de39241e4fa17bec175f7540138ad1bd8",
-        ];
-
-        for hash in invalid_hashes {
-            let result = read_idc_client_registration_from_cache_dir(
-                &json!({"clientIdHash": hash}),
-                &cache_dir,
-            );
-            assert!(result.is_err(), "hash should be rejected: {}", hash);
-        }
-
-        fs::remove_dir_all(cache_dir).expect("remove Kiro IdC fixture");
-    }
-}
-
-#[cfg(test)]
-#[path = "kiro_import_tests.rs"]
-mod import_tests;

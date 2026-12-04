@@ -1,5 +1,11 @@
 {
   "antigravityLaunch": {
+    "standaloneAcp": "Bağımsız ACP / IDE eklentisini eşitle",
+    "standaloneAcpReconnect": "Yeni oturumlarda bu hesabı kullanmak için bağımsız ACP'yi yeniden bağlayın.",
+    "standaloneAcpFailed": "Hesap değişti ancak ACP eşitlenemedi. {{error}}",
+    "standaloneAcpReauthorize": "Gerekli ACP izinleriyle bu Google hesabını yeniden yetkilendirin.",
+    "standaloneAcpAccountChanged": "Etkin hesap değişti. Eşitlenecek hesabı yeniden seçin.",
+    "standaloneAcpRelativeHome": "GEMINI_HOME için mutlak bir yol ayarlayın.",
     "desktopLanguage": "Masaüstü arayüz dili",
     "desktopLanguageEnglish": "İngilizce",
     "desktopLayout": "Arayüz düzeni",
@@ -10,6 +16,8 @@
     "desktopPermissionDefault": "Varsayılan",
     "desktopPermissionAuto": "Otomatik",
     "desktopPermissionTurbo": "Tam otomatik",
+    "desktopQuotaCapsule": "Kota göstergesi",
+    "restoreDesktopDefaults": "İstemci varsayılanlarını geri yükle",
     "desktopSettingsHint": "Düzen ve yerel izinler, Antigravity Cockpit Tools üzerinden başlatıldığında uygulanır.",
     "desktopLanguageChinese": "Basitleştirilmiş Çince",
     "initializeTitle": "Antigravity IDE henüz başlatılmadı",
@@ -205,7 +213,24 @@
     "providerEmpty": "Eşleşen sağlayıcı yok",
     "providerClear": "Seçimi temizle"
   },
+  "proxyManagement": {
+    "subtitle": "Paylaşılan proxy sunucularını, varsayılan yolu ve hesap bağlantılarını yönetin.",
+    "defaultProxy": "Varsayılan proxy",
+    "platformRules": "Platform kuralları",
+    "scope": "Kapsam",
+    "all": "Tüm uygulama",
+    "selected": "Seçili platformlar",
+    "scopeHint": "Seçilen platformların desteklenen isteklerine ve Cockpit ile başlatılan istemcilerine uygulanır.",
+    "defaultHint": "Desteklenen istekler ve yönetilen istemciler için varsayılan yolu belirler. Hesap bağlantıları önceliklidir.",
+    "inheritsDefault": "Varsayılan proxy kullanılır",
+    "platformProxy": "Platform vekil sunucusu",
+    "platformProxyHint": "Cockpit’teki platform istekleri ve Cockpit’in başlattığı istemciler için geçerlidir. Hesabın vekil sunucusu önceliklidir.",
+    "inheritsPlatform": "Platformun vekil sunucusunu kullan",
+    "inheritsPlatformHint": "Etkinse platformun vekil sunucusunu, aksi hâlde varsayılan vekil sunucu ayarlarını kullanır."
+  },
   "common": {
+    "moreActions": "Diğer işlemler",
+    "activeFilters": "Filtreler · {{count}}",
     "commonSettings": "Sık kullanılan ayarlar",
     "automation": {
       "invalidPlatform": "Bilinmeyen hesap platformu. Desteklenen kimlikleri görmek için cockpit-cli account platforms komutunu çalıştırın.",
@@ -299,6 +324,14 @@
       "directLargeRequestTimeout": "{{target}} hedefine bu büyük isteği ({{size}}) gönderirken yanıt alınmadan zaman aşımı oluştu. Büyük geçmiş veya görseller yükleme ya da upstream süresini aşmış olabilir; sohbeti sıkıştırın veya yeni bir sohbet başlatıp tekrar deneyin."
     },
     "codexUsage": {
+      "fiveHourRemaining": "5 saatlik kalan kota",
+      "weeklyRemaining": "Haftalık kalan kota",
+      "sonnetWeeklyRemaining": "Sonnet haftalık kalan kotası",
+      "updatedAt": "Güncellendi: {{time}}",
+      "justNow": "Az önce",
+      "resetsSoon": "Yakında sıfırlanır",
+      "apiServiceStopped": "Codex API hizmeti durdu",
+      "apiServiceSyncPending": "Codex API hizmetinin eşitlenmesi bekleniyor",
       "responseSpeed": "Yanıt hızı",
       "overallSpeedWithThinking": "Düşünme dahil hız",
       "streamingSpeed": "Akış hızı",
@@ -388,6 +421,18 @@
     "to": "ile",
     "dragSortHint": "Sıralamayı değiştirmek için soldaki tutamacı sürükleyin. Bıraktığınızda otomatik kaydedilir.",
     "dragSortFilteredHint": "Sıralamayı değiştirmek için aramayı temizleyin.",
+    "recycleJob": {
+      "running": "Siliniyor",
+      "paused": "Duraklatıldı",
+      "failed": "Kısmi hata",
+      "completed": "Silme tamamlandı",
+      "retryFailed": "Hatalıları dene",
+      "pause": "Duraklat",
+      "resume": "Sürdür",
+      "clear": "Temizle",
+      "summary": "{{completed}} / {{total}} işlendi, {{failed}} hata",
+      "actionFailed": "Toplu silme işlemi başarısız: {{error}}"
+    },
     "recycleBin": {
       "loadTimeout": "Çöp kutusu okuma zaman aşımına uğradı. Yenileyip tekrar deneyin.",
       "refreshFailed": "Hesap geri yüklendi ancak liste yenilenemedi. Hesap listesini yeniden yükleyin.",
@@ -479,6 +524,14 @@
       "authorizationCancelled": "Windows yetkilendirmesi iptal edildi. İşlem devam etmedi."
     },
     "shared": {
+      "accountSync": {
+        "title": "{{destination}} ile eşitle",
+        "dialogTitle": "Hesapları eşitle",
+        "source": "Kaynak",
+        "destination": "Hedef",
+        "confirmMessage": "Kaynaktaki tüm hesaplar eşitlenecek. Hedefteki eşleşen hesaplar güncellenecek.",
+        "confirm": "Eşitlemeyi onayla"
+      },
       "quotaCategories": {
         "other": "Diğer",
         "extra": "Ek paket",
@@ -610,6 +663,8 @@
         "title": "Eşleşen hesap yok"
       },
       "oauth": {
+        "reauthorizationRequired": "Yeniden yetkilendirme gerekli",
+        "reauthorizationAccountMismatch": "İlk hesabı yeniden yetkilendirin.",
         "failed": "Yetkilendirme başarısız",
         "deviceAuth": "Cihaz yetkilendirmesi",
         "deviceCode": "Cihaz kodu",
@@ -812,7 +867,79 @@
       "removed": "Silinmiş yerel hesap"
     }
   },
+  "geminiDesktop": {
+    "title": "Gemini Masaüstü",
+    "accountsLoadFailed": "Gemini hesapları yüklenemedi",
+    "detected": "Gemini algılandı",
+    "launchUnavailable": "Gemini Masaüstü bu cihazda başlatılamıyor",
+    "launchFailed": "Gemini açılamadı.",
+    "nativeAccountManagementUnavailable": "Bu cihazda uygulama içinden hesap değiştirilemez.",
+    "openAccountPicker": "Gemini’de hesap seç",
+    "accountPickerHelp": "Oturum açmak veya hesap değiştirmek için Gemini hesap seçicisini açar.",
+    "launchOnSwitch": "Hesap değişince Gemini’yi aç",
+    "manageAccounts": "Gemini hesaplarını yönet",
+    "noCurrentAccount": "Etkin Gemini hesabı yok",
+    "switchAndLaunch": "Hesabı değiştir ve Gemini’yi aç",
+    "switchSucceeded": "Gemini hesabı değiştirildi",
+    "switchFailed": "Gemini hesabı değiştirilemedi",
+    "switchLaunchFailed": "Hesap değiştirildi ancak Gemini açılamadı",
+    "sessionRejected": "Hesap kaydedildi. Gemini oturum açamadı.",
+    "sessionUnconfirmed": "Gemini açıldı. Oturum henüz doğrulanmadı.",
+    "refreshSucceeded": "{{count}} hesabın kullanımı güncellendi",
+    "refreshFailed": "Gemini kullanımı güncellenemedi",
+    "deleteFailed": "Gemini hesapları silinemedi",
+    "noteSaveFailed": "Not kaydedilemedi",
+    "tagsSaveFailed": "Etiketler kaydedilemedi",
+    "auxEmailLabel": "Kurtarma e-postası",
+    "noteReadFailed": "Notlar yüklenemedi.",
+    "fiveHour": "Mevcut kullanım (5 sa.)",
+    "weekly": "Haftalık sınır",
+    "usedPercent": "%{{percent}} kullanıldı",
+    "resetTime": "Sıfırlanma: {{time}}",
+    "remainingUnits": "Kalan: {{remaining}} / {{cap}}",
+    "aiCredits": "Yapay zekâ kredileri",
+    "remainingCredits": "Kalan kredi: {{credits}}",
+    "creditsExpire": "Bitiş: {{time}}",
+    "overageEnabled": "Sınır aşılınca yapay zekâ kredilerini kullan: {{status}}",
+    "staleUsage": "Son alınan kullanım verileri gösteriliyor",
+    "usageUnavailable": "Kullanım verileri alınamıyor",
+    "usagePage": "Resmî kullanım sayfası",
+    "usageOpenFailed": "Kullanım sayfası açılamadı",
+    "authorizationPending": "Yetkilendirme bekleniyor",
+    "authorizationRequired": "Yeniden yetkilendirme gerekli",
+    "authorize": "Yetkilendir",
+    "authSource": "Yetkilendirme kaynağı",
+    "authSources": {
+      "oauth": "Gemini için OAuth yetkilendirmesi",
+      "local_client": "Yerel Gemini istemcisi",
+      "refresh_token": "Yenileme belirteci",
+      "antigravity_import": "Antigravity’den içe aktarıldı"
+    },
+    "localAlias": "Yerel hesap takma adı",
+    "oauthStartFailed": "Gemini yetkilendirmesi başlatılamadı",
+    "oauthCompleteFailed": "Gemini yetkilendirmesi tamamlanmadı. Yeniden başlatın.",
+    "oauthOpenFailed": "Yetkilendirme bağlantısı açılamadı",
+    "oauthWaiting": "Tarayıcıdan dönüş bekleniyor",
+    "oauthCallbackFailed": "Yanıt gönderilemedi. URL’yi veya kodu kontrol edin.",
+    "sessionCloud": "Ana sohbetler, etkin Google hesabı için Gemini üzerinden eşitlenir. Hesap değiştirildiğinde her hesabın kendi userAlias değerine karşılık gelen yerel dizini korunur.",
+    "sessionCodeMode": "Yerleşik Code Mode (agy) ile bağımsız Antigravity, ~/.gemini/antigravity* altındaki oturum ve MCP dizinlerini paylaşır. Hesap değiştirildiğinde bu dizinler korunur.",
+    "sessionSingleInstance": "Gemini şu anda varsayılan örneği destekler. Yapılandırma, tercihler ve Anahtar Zinciri erişimi yerel istemci tarafından ortak kullanılır.",
+    "flowNoticeTitle": "Gemini Hesap Yönetimi Kılavuzu (açmak/kapatmak için tıklayın)",
+    "flowNoticeDesc": "Yerel Gemini hesap yetkilendirmesini ve doğrudan hesap değiştirmeyi (macOS’te resmi kullanım sorgusuyla birlikte) istemci oturum dosyalarını değiştirerek destekler.",
+    "flowNoticePermission": "Yerel okuma/yazma ve şifreleme: macOS resmi account_config ve Anahtarlık verilerini okur/yazar; Windows %APPDATA%\\Gemini oturum profillerini kaydedip değiştirir ve hesabı tanımak için giriş sonrası DPAPI ile kimlik çerezlerini çözer.",
+    "flowNoticeNetwork": "Ağ kapsamı: OAuth, hesap tanımlama ve kullanım sorguları yalnızca resmi Google / Gemini uç noktalarına doğrudan bağlanır; yerel anahtarlar ve çerezler üçüncü taraflara gönderilmez.",
+    "sessionLoginRequired": "Yalıtılmış oturum profiline geçildi ve Gemini açıldı. Pencerede bir kez oturum açın; sonraki geçişler otomatik yapılır.",
+    "windowsLoginDesc": "Gemini masaüstü oturum açma penceresini açmak için aşağıya tıklayın. Google girişi tamamlandığında yerel oturum tek tıkla geçiş için otomatik kaydedilir.",
+    "windowsLoginStart": "Gemini ile oturum aç",
+    "windowsLoginWaiting": "Gemini penceresinde oturum açılması bekleniyor...",
+    "windowsLoginHint": "Gemini ana ekranı yüklendiğinde oturum otomatik kaydedilir. Pencereyi erken kapatmayın.",
+    "windowsLoginWindowClosed": "Oturum açma tamamlanmadan Gemini penceresi kapatıldı. Lütfen tekrar deneyin.",
+    "windowsSessionAuthRequired": "Bu hesap için kayıtlı yerel oturum yok. Gemini’de bir kez giriş yapmak için Yetkilendir’e tıklayın.",
+    "oauthAccountMismatch": "Giriş yapılan hesap, yeniden yetkilendirilen hedef hesapla eşleşmiyor.",
+    "oauthIdentityExists": "Bu Google hesabı zaten mevcut."
+  },
   "nav": {
+    "gemini": "Gemini",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Hesaplar",
@@ -869,7 +996,7 @@
   "platformLayout": {
     "customIconStorageFailed": "Özel simge kaydedilemedi. Yerel depolama dolu olabilir. Kullanılmayan simgeleri silip yeniden deneyin.",
     "title": "Platform Düzeni",
-    "sidebarSelected": "Kenar çubuğunda seçili {{count}}/{{max}}",
+    "sidebarSelected": "Kenar çubuğu · {{count}}/{{max}}",
     "reset": "Varsayılana sıfırla",
     "tip": "Sıralamayı değiştirmek için sürükleyin. Kenar çubuğunda en fazla üç platform gösterilebilir. Yalnızca bir platform seçilirse yalnızca bir platform gösterilir.",
     "sidebarToggle": "Kenar çubuğunda göster",
@@ -884,7 +1011,8 @@
     "sortPlaced": "{{position}}. konuma taşındı.",
     "sortCancelled": "Sıralama iptal edildi.",
     "tipWithGroups": "Sıralamak için sürükleyin. Kenar çubuğunda en fazla {{max}} giriş gösterilebilir. Grup alt öğelerinde kenar çubuğu/pano anahtarı yoktur; yalnızca menü çubuğu ve varsayılan platform seçimi için kullanılır.",
-    "tipWithSidebarShortcuts": "Sıralamayı değiştirmek için sürükleyin. Kenar çubuğu, gruptaki ayrı platformlar dahil en fazla {{max}} öğe gösterebilir.",
+    "tipWithSidebarShortcuts": "Öğeleri sıralamak, kenar çubuğuna sabitlemek veya sabitlemeyi kaldırmak için sürükleyin. Kenar çubuğu doluysa sabitlenen öğe son öğenin yerini alır.",
+    "classicSidebarDrop": "Sabitlemek için buraya bırakın",
     "addGroup": "Grup ekle",
     "editGroup": "Grubu düzenle",
     "deleteGroup": "Grubu sil",
@@ -1453,6 +1581,9 @@
       "codebuddyShareSessionsOnSwitchDesc": "Bu cihazdaki CodeBuddy hesapları arasında yerel oturumları ve geri yükleme durumunu birleştirir. Oturum içeriği yalnızca yerel olarak okunup yazılır ve yüklenmez.",
       "workbuddyShareSessionsOnSwitch": "Geçişte yerel oturumları paylaş",
       "workbuddyShareSessionsOnSwitchDesc": "Bu cihazdaki WorkBuddy hesapları arasında yerel oturumları ve geri yükleme durumunu birleştirir. Oturum içeriği yalnızca yerel olarak okunup yazılır ve yüklenmez.",
+      "workbuddyAiSettingsTitle": "WorkBuddy AI Ayarları",
+      "workbuddyAiShareSessionsOnSwitch": "Hesap değiştirirken yerel sohbetleri paylaş",
+      "workbuddyAiShareSessionsOnSwitchDesc": "Bu cihazdaki WorkBuddy AI sohbet veritabanını ve sabitlenen sohbetleri günceller. Sohbet içerikleri yüklenmez.",
       "codebuddyAppPath": "CodeBuddy Başlatma Yolu",
       "codebuddyAppPathDesc": "Varsayılan yol için boş bırakın",
       "codebuddyAppPathPlaceholder": "Varsayılan yol",
@@ -1643,7 +1774,7 @@
       "codexPreserveExternalBridgeDesc": "OAuth hesabı değiştirirken yerel kayıtlarla doğrulanan Codex Web GPT köprüsünü korur. Varsayılan olarak kapalıdır.",
       "codexEnhancements": {
         "quotaCompat": "Karma mod kota uyumu",
-        "quotaCompatDesc": "API hizmeti örnekleri istemci görünümü ve yerel kontroller için kullanılabilir kota gösterir. Sağlayıcıdaki gerçek kullanım ve görsel sınırları değişmez. Bu anahtar yalnızca diğer OAuth ve harici API birleşimleri için geçerlidir.",
+        "quotaCompatDesc": "API hizmetinde ve Cockpit ile geçiş yapılan OAuth bağlantılı API anahtarı örneklerinde metin gönderilebilir. Sağlayıcı ve görsel sınırları geçerliliğini korur. Bu anahtar, OAuth ile harici API'nin elle yapılandırıldığı kurulumlar için geçerlidir.",
         "configFailed": "Ayarlar okunamadı veya kaydedilemedi: {{error}}",
         "nativePredictions": "Yerel sonraki adım tahminleri (Tab)",
         "nativePredictionsDesc": "Varsayılan olarak açıktır. Öneriler mevcut konuşmanın API sağlayıcısını ve modelini kullanır ve API kullanımını artırır. Bu ayarı değiştirdikten sonra ilgili Codex örneklerini yeniden başlatın ve Cockpit Tools’u çalışır durumda tutun."
@@ -1781,6 +1912,7 @@
           "claude": "Claude",
           "codex": "Codex",
           "workbuddy": "WorkBuddy",
+          "workbuddy_ai": "WorkBuddy AI",
           "codebuddy": "CodeBuddy",
           "trae": "Trae",
           "other": "Diğer"
@@ -2048,6 +2180,11 @@
     }
   },
   "accounts": {
+    "recycleBinDescription": "Silinen hesaplar yerel olarak saklanır ve geri yüklenebilir veya dışa aktarılabilir. Geri yükleme, etkin hesabı değiştirmez veya istemciyi otomatik olarak başlatmaz.",
+    "autoSwitch": {
+      "notificationTitle": "Antigravity hesabı otomatik değiştirildi",
+      "notificationBody": "{{from}} (kalan {{fromQuota}}) hesabından {{to}} (kalan {{toQuota}}) hesabına otomatik geçildi. Açık sohbetler önceki hesaba bağlı kalır. Değişikliğin uygulanması için yeni bir sohbet başlatın veya uygulamayı yeniden başlatın."
+    },
     "title": "Hesap Yönetimi",
     "subtitle": "Antigravity IDE hesap listenizi yönetin.",
     "total": "{{count}} hesap",
@@ -2488,6 +2625,9 @@
     "refreshFailed": "Yenileme başarısız"
   },
   "wakeup": {
+    "failureAlert": {
+      "title": "Uyandırma görevi başarısız"
+    },
     "title": "Uyandırma Görevleri",
     "subtitle": "Bağımsız kontrollere sahip birden fazla otomatik uyandırma görevini yönetin.",
     "verification": {
@@ -2536,6 +2676,12 @@
     "historyClear": "Geçmişi temizle",
     "historyPromptLabel": "İstem: {{prompt}}",
     "errorUi": {
+      "acpCliUnavailable": "ACP için Antigravity CLI’ı yükleyin veya güncelleyin.",
+      "acpAuthRequired": "Bu Antigravity hesabını ACP için yeniden yetkilendirin.",
+      "acpTimeout": "ACP uyandırma isteği zaman aşımına uğradı.",
+      "acpInteractive": "ACP, uyandırma sırasında araç veya kullanıcı girdisi istedi.",
+      "acpProcessFailed": "Antigravity CLI, ACP isteğini tamamlayamadı.",
+      "acpModelUnavailable": "Model ACP üzerinden kullanılamıyor: {{model}}.",
       "officialLanguageServerUnavailable": "Uyandırma için gereken dil sunucusu bulunamadı. Antigravity masaüstü uygulamasını veya dil sunucusu içeren bir IDE sürümünü yükleyin. Kontrol edilen klasörler: {{path}}.",
       "verificationRequiredTitle": "Doğrulama gerekli",
       "quotaTitle": "Kota sınırı",
@@ -2647,6 +2793,8 @@
       "modeQuotaReset": "🔄 Kota sıfırlama",
       "transportMode": "Uyandırma yöntemi",
       "transportLanguageServer": "Dil sunucusu",
+      "transportAcp": "CLI ile ACP",
+      "acpTokenLimit": "ACP, CLI çıktı sınırını kullanır.",
       "transportClientless": "İstemcisiz uyandırma",
       "modelSelect": "Model seçimi",
       "modelHint": "Aynı kota grubu için tek bir model seçin. Birden fazla model sırayla tetiklenir.",
@@ -2761,6 +2909,23 @@
     "other_group": "Diğer modeller"
   },
   "codex": {
+    "desktopResume": {
+      "waiting": "Önceki sohbet bekleniyor…",
+      "started": "Önceki sohbette yeni bir tur başladı.",
+      "submitted": "İstek gönderildi. Yeni turun başladığı henüz doğrulanmadı.",
+      "uncertain": "İsteğin ulaştığı doğrulanamadı. Yeniden gönderilmeyecek.",
+      "notReady": "Önceki sohbet hazır değil. Yeniden deneyebilirsiniz.",
+      "missingThread": "Devam ettirilecek sohbet bulunamadı.",
+      "missingAnchor": "Hesap değişiminden önceki sohbet veya son tur doğrulanamadı.",
+      "unavailableThread": "Bu örnek önceki sohbeti açamadı.",
+      "busy": "Önceki sohbette zaten bir görev çalışıyor.",
+      "approval": "Önceki sohbet onay veya girdi bekliyor.",
+      "changed": "Daha yeni bir tur var. Devam işlemi atlandı.",
+      "rejected": "Codex devam isteğini reddetti.",
+      "deduplicated": "Bu istek zaten işlendi.",
+      "unavailable": "Önceki sohbete ulaşılamadı veya devam işlemi doğrulanamadı.",
+      "retry": "Devam etmeyi yeniden dene"
+    },
     "subagentDefaults": {
       "title": "Alt ajan varsayılanları",
       "description": "Bu değerler yeni alt ajanlara uygulanır. Başlatırken belirtilen değerler önceliklidir. Codex varsayılanı için alanı boş bırakın."
@@ -2777,9 +2942,12 @@
       "selectWorkingDir": "Codex CLI çalışma klasörünü seçin"
     },
     "resetAutomation": {
+      "legacyPending": "Eski bir sürümdeki kullanım doğrulanmadı ve kart kimliği bilinmiyor. Önce resmî sıfırlama geçmişini kontrol edin.",
+      "confirmationTimeout": "Kartlar yüklenirken zaman aşımı oluştu. Tekrar deneyin.",
       "nothingToReset": "Şu anda sıfırlanması gereken kota dönemi yok.",
       "unknownOutcome": "Sıfırlama sonucu doğrulanamadı. Tekrar deneyin.",
       "noCredits": "Kart yok",
+      "selectionUnavailable": "Süresi en erken dolacak sıfırlama kartı güvenli bir şekilde seçilemedi. Kart ayrıntılarını yenileyip tekrar deneyin; başka bir kart otomatik olarak kullanılmayacak.",
       "minutes": "dk",
       "hours": "saat",
       "days": "gün",
@@ -2794,9 +2962,6 @@
       "orSeparator": " veya "
     },
     "overload": {
-      "setting": "Yoğunlukta yeniden dene",
-      "settingHint": "Yerel Codex API hizmetindeki yeni istekler içindir. Güvenle yinelenebilen istekler modelin yeniden kullanılabilir olmasını bekler.",
-      "retrying": "Model meşgul, yeniden deneniyor ({{count}})",
       "count": "Yoğunluk: {{count}}",
       "countHint": "Otomatik denemeler dahil sağlayıcıya yapılan denemeleri sayar. Geçmiş en fazla 7 gün saklanır.",
       "history": "Yoğunluk geçmişi",
@@ -2898,6 +3063,7 @@
       "maintenanceDeferred": "Oturum bakımının bir bölümü tamamlanamadı. Geçmiş korundu; daha sonra oturum yönetiminden yeniden deneyin."
     },
     "launchErrors": {
+      "guardianBudgetRepairFailed": "Codex, Guardian bütçe onarımını doğrulayamadı. Bu örneğin Guardian ayarlarını ({{path}}) kontrol edip yeniden deneyin.",
       "sessionRestoreFailed": "Oturum onarımı başarısız oldu ve yedek geri yükleme tamamlanmadı. Başlatma durduruldu; yeniden denemeden önce günlükleri ve yedekleri inceleyin.",
       "bindingFailed": "Hesap bağlantısı doğrulanamadı. Başlatma durduruldu; hesap değiştirmeyi yeniden deneyin.",
       "processScanFailed": "Önceki arka plan işlemleri denetlenemedi. Başlatma durduruldu; yeniden deneyin.",
@@ -2984,7 +3150,7 @@
         "inheritHint": "Resmi modeller yetenek alanlarını korur; özel modeller genel bir şablon kullanır. Görünür modeller eklenebilir veya silinebilir.",
         "validation": {
           "required": "En az bir model bırakın.",
-          "modelId": "Model kimlikleri yalnızca harf, sayı, nokta, kısa çizgi, alt çizgi, eğik çizgi ve iki nokta içerebilir.",
+          "modelId": "Model kimlikleri yalnızca harf, sayı, nokta, kısa çizgi, alt çizgi, eğik çizgi, iki nokta, @ ve + içerebilir.",
           "displayName": "En fazla 100 karakterlik bir görünen ad girin.",
           "duplicate": "Model kimlikleri benzersiz olmalıdır.",
           "reasoningEffort": "Geçersiz akıl yürütme seçeneği.",
@@ -3196,7 +3362,16 @@
       "timeout": "Kimlik doğrulama zaman aşımına uğradı. Lütfen tıklayın",
       "timeoutRetry": "Kimlik Doğrulama Bağlantısını Yenile",
       "reauthEmailLabel": "Yeniden yetkilendirilecek hesap",
-      "reauthEmailChangeHint": "Giriş e-postanız değiştiyse tarayıcıda yeni adresi kullanın. Cockpit, kullanıcının ve çalışma alanının aynı olduğunu doğruladıktan sonra kayıtlı adresi günceller."
+      "reauthEmailChangeHint": "Giriş e-postanız değiştiyse tarayıcıda yeni adresi kullanın. Cockpit, kullanıcının ve çalışma alanının aynı olduğunu doğruladıktan sonra kayıtlı adresi günceller.",
+      "browserMode": {
+        "title": "Tarayıcı Giriş Modunu Seçin",
+        "warning": "Gizli mod olmadan giriş yapmak, OpenAI'nin daha önce giriş yapılmış hesapların oturumunu kapatmasına neden olabilir. Gizli mod önerilir.",
+        "normal": "Normal Mod",
+        "incognito": "Gizli Mod",
+        "unavailable": "Gizli modu destekleyen tarayıcı bulunamadı.",
+        "sessionInvalid": "Oturum açma bağlantısının süresi doldu. Yenileyip tekrar deneyin.",
+        "launchFailed": "Tarayıcı açılamadı. Tekrar deneyin."
+      }
     },
     "token": {
       "importPartial": "İçe aktarma tamamlandı. Başarılı: {{success}}, başarısız: {{failed}}. {{errors}}",
@@ -3723,6 +3898,13 @@
       "resetCredits": "Sıfırlama {{count}}",
       "resetCreditsTitle": "5 saatlik pencere için kalan sıfırlama: {{count}}",
       "resetCreditConfirm": "Onayla?",
+      "resetCreditChooseCard": "Sıfırlama kartı seçin",
+      "resetCreditSelectedCard": "Seçili",
+      "resetCreditConfirmUse": "Kullanımı onayla",
+      "resetCreditNoExpiry": "Süresiz",
+      "resetCreditRetryCard": "Önceki kullanım doğrulanmadı. Aynı kartla tekrar deneyebilirsiniz.",
+      "resetCreditReselect": "Seçilen kart kullanılamıyor veya durumu değişti. Bir kart seçip yeniden onaylayın.",
+      "resetCreditReceiptMismatch": "Sunucu farklı bir kartın kullanıldığını bildirdi. Kullanım geçmişini kontrol edin.",
       "resetCreditDialogTitle": "Kullanım sıfırlansın mı?",
       "resetCreditDialogDesc": "Hız sınırını sıfırlayarak kesintisiz çalışmaya devam edin. Kullanılabilir sıfırlama: {{count}}.",
       "resetCreditDialogAction": "Kullanımı sıfırla",
@@ -5221,6 +5403,8 @@
         "pricingStandard": "Standart",
         "pricingStandardLong": "Standart (uzun)",
         "pricingPriority": "Öncelik",
+        "pricingLongSpeed": "Fast ve Ultrafast uzun bağlam fiyatları",
+        "pricingLongSpeedHint": "Ayarlanan eşiğin üzerindeki her bir milyon belirteç için ABD doları. Hesaplanan fiyatı kullanmak için boş bırakın.",
         "pricingOfficialMissing": "-",
         "pricingStandardLongInput": "Standart (uzun) girdi",
         "pricingStandardLongCache": "Standart (uzun) önbellek girdi",
@@ -5313,7 +5497,11 @@
         "disableCooling": "Cooldown kapat",
         "saveOptions": "Seçenekleri kaydet",
         "accountQuotaFloor": "Kalan kota alt sınırı",
-        "accountQuotaFloorHint": "Herhangi bir dönemin kalan kotası bu değere ulaştığında hesap yeni istek almaz. Devre dışı bırakmak için boş bırakın.",
+        "accountQuotaFloorHint": "Her kota penceresinin ayrı eşiği vardır. Etkin bir pencere eşiğine ulaştığında hesap yeni istek almaz. O pencerenin rezervini kapatmak için alanı boş bırakın.",
+        "memberSpeed": "Hesap hızı",
+        "memberSpeedInherit": "Varsayılanı devral",
+        "memberSpeedHint": "Yerel OAuth rotasında seçilen hız istemci düzeyinin önüne geçer. Devralma, mevcut istemci ve hizmet kurallarını korur.",
+        "memberSpeedSaveFailed": "Hesap hızı kaydedilemedi.",
         "accountQuotaFloorInvalid": "1 ile 100 arasında tam sayı bir yüzde girin.",
         "accountQuotaFloorSaveFailed": "Kalan kota alt sınırı kaydedilemedi.",
         "immediateSseResponse": "Anında SSE 200",
@@ -5367,6 +5555,7 @@
         "serviceTierValue": "Katman {{tier}}",
         "requestedTier": "İstek: {{tier}}",
         "responseTier": "Yanıt: {{tier}}",
+        "billingTier": "Tahmin düzeyi: {{tier}}",
         "legacyTier": "Eski: {{tier}}",
         "serviceTierHint": "İstenen düzey, üst sunucuya gönderilen service_tier değeridir; gerçek işleme düzeyini doğrulamaz. Codex OAuth için default yanıtı, hızlı modun düşürüldüğünü kanıtlamaz. Otomatik, belirli bir düzeyin istenmediği anlamına gelir (alan atlanmış veya auto olarak ayarlanmış).",
         "legacyTierHint": "Bu eski kayıt istek ve yanıt düzeylerini birleştirir. Kaynakları ve gerçek işleme düzeyi bilinmiyor.",
@@ -5600,19 +5789,9 @@
     },
     "batchDelete": {
       "title": "Codex toplu silme",
-      "running": "Siliniyor",
-      "paused": "Duraklatıldı",
-      "failed": "Kısmi hata",
-      "completed": "Silme tamamlandı",
       "preparing": "Silme görevi hazırlanıyor...",
-      "retryFailed": "Hatalıları dene",
-      "pause": "Duraklat",
-      "resume": "Sürdür",
-      "clear": "Temizle",
-      "summary": "{{completed}} / {{total}} işlendi, {{failed}} hata",
       "started": "{{count}} Codex hesabı için silme başlatıldı",
-      "pollFailed": "Toplu silme ilerlemesi yenilenemedi: {{error}}",
-      "actionFailed": "Toplu silme işlemi başarısız: {{error}}"
+      "pollFailed": "Toplu silme ilerlemesi yenilenemedi: {{error}}"
     },
     "filters": {
       "allPlans": "Tüm planlar ({{count}})",
@@ -6195,6 +6374,8 @@
         "nodes": "Düğümler",
         "noResults": "Eşleşen kaynak yok",
         "groupPolicyChoice": "Grup kuralı",
+        "advancedPolicies": "Gelişmiş kurallar ({{count}})",
+        "advancedPoliciesHint": "Aboneliğin kural grubu ayarlarını korur; genellikle değiştirmeniz gerekmez. Bu bölümü açmak seçili çıkışı değiştirmez.",
         "blockingMemberHint": "Bu üye istekleri engeller ve doğrudan bağlantıya geçmez.",
         "chooseMember": "Grup üyesi seçin",
         "chooseAccount": "Hesap seçin",
@@ -6437,6 +6618,9 @@
         "routeUnknown": "İstemci proxy rotası belirlenemedi. Codex başlatılmadı; istemci proxy ve .env ayarlarını inceleyin.",
         "changed": "Doğrulama sırasında ülke ayarları değişti. Geçerli ayarları doğrulamak için yeniden deneyin.",
         "storage": "Ülke denetimi ayarları okunamadı veya kaydedilemedi.",
+        "policyDamaged": "Çıkış ülkesi denetimi ayarları okunamadı. Ayarları yedekleyip sıfırlayabilirsiniz.",
+        "reset": "Yedekle ve sıfırla",
+        "resetHint": "Özgün dosya saklanır. Çıkış ülkesi denetimi tüm hesaplar için kapanır ve her hesapta ayrı ayrı açılabilir.",
         "invalid": "Geçerli bir ülke veya bölge seçin.",
         "search": "Ülke adı veya kodu ara",
         "actual": "Algılanan ülke veya bölge",
@@ -7226,8 +7410,13 @@
       "batchFailureEntry": "{{email}}: {{error}}​",
       "batchFailureMore": "{{count}} tane daha başarısız"
     },
-    "oauth": {
-      "desc": "Aşağıdaki düğmeye tıklayın ve tarayıcıda Devin yetkilendirmesini tamamlayın."
+    "devinAuth": {
+      "desc": "Devin yetkilendirme sayfasını açın ve giriş yaptıktan sonra gösterilen kodu yapıştırın.",
+      "codeLabel": "Yetkilendirme kodu",
+      "openFailed": "Devin yetkilendirme sayfası açılamadı. Yeniden deneyin.",
+      "codeRejected": "Devin kodu reddetti. Yeni bir kod alıp tekrar deneyin.",
+      "requestFailed": "Devin hizmetine bağlanılamadı. Yeniden deneyin.",
+      "invalidResponse": "Devin eksik bir yanıt döndürdü. Yeniden deneyin."
     },
     "token": {
       "desc": "Devin erişim belirtecini veya dışa aktarılan JSON verisini yapıştırın.",
@@ -7271,6 +7460,13 @@
     }
   },
   "kiro": {
+    "externalIdp": {
+      "label": "Harici IdP",
+      "description": "Resmî Kiro uygulamasında harici kimliği seçin. İş e-postanız veya kuruluş URL’siyle oturum açıp yerel oturumu içe aktarın.",
+      "open": "Kiro’yu aç",
+      "import": "Harici kimliği içe aktar",
+      "notFound": "Kiro’da etkin harici kimlik oturumu yok. Önce resmî uygulamada oturum açın."
+    },
     "account": {
       "signedInWithUnknown": "Oturum açma sağlayıcısı bilinmiyor",
       "signedInWithProvider": "{{provider}} ile oturum açıldı",
@@ -7346,6 +7542,7 @@
     "injectToVSCode": "Kiro'ya geç"
   },
   "cursor": {
+    "deviceBoundLogin": "Bu oturum bir cihaz anahtarı kullanır. Resmî Cursor uygulamasında oturum açıp oturumu orada kullanın.",
     "subscription": "Abonelik",
     "injectToCursor": "Cursor'a geç",
     "quota": {
@@ -7959,6 +8156,7 @@
       "statusNormal": "Durum: normal",
       "statusSynced": "Durum: senkron",
       "statusSyncedPending": "Durum: senkron, kalan belirsiz",
+      "creditsLeft": "Kalan kredi: {{value}}",
       "fastAvailable": "Hızlı: {{times}}",
       "fastTimes": "{{count}}",
       "fastUnlimited": "Sınırsız",
@@ -9124,6 +9322,15 @@
     }
   },
   "claude": {
+    "officialCliLogin": {
+      "tab": "Claude Code oturumu",
+      "description": "Resmî Claude Code CLI oturum açmak için tarayıcıyı açar. Ardından oturum durumunu burada denetleyin.",
+      "open": "Claude Code oturumunu aç",
+      "check": "Oturumu denetle",
+      "signedIn": "Resmî CLI oturumu açık.",
+      "signedOut": "Resmî CLI oturumu kapalı.",
+      "statusUnavailable": "Claude Code oturum durumu okunamadı."
+    },
     "import": {
       "localSuccess": "{{count}} yerel Claude oturumu içe aktarıldı",
       "localClient": "Geçerli Claude içe aktar",
@@ -10119,15 +10326,94 @@
       "searchAccountsPlaceholder": "{{platform}} hesaplarını ara...",
       "goAddSourceAccount": "{{platform}} İçinde Ekle",
       "emptyPoolDesc": "T3 Code içine bağlamak için önce {{platform}} sayfasında bir hesap ekleyin."
+    },
+    "usageStats": {
+      "tab": "Jeton Kullanımı",
+      "title": "Kullanım",
+      "instance": "T3 Örneği",
+      "provider": "Sağlayıcı",
+      "allProviders": "Tüm Sağlayıcılar",
+      "sourceScope": "Kaynak Kapsamı",
+      "scopeAll": "Tüm Kaynaklar",
+      "scopeT3Only": "Yalnızca T3 Dizini",
+      "rangeLabel": "Zaman Aralığı",
+      "metricLabel": "Ölçüm",
+      "range": {
+        "24h": "24 sa",
+        "7d": "7 gün",
+        "30d": "30 gün",
+        "90d": "90 gün"
+      },
+      "metric": {
+        "cost": "Maliyet",
+        "tokens": "Jetonlar"
+      },
+      "offlineCachedNotice": "T3 Code çevrimdışı; son eşitlenen anlık görüntü gösteriliyor ({{time}}).",
+      "startT3": "T3 Code Başlat",
+      "malformedNotice": "{{count}} bozuk veya tutarsız kullanım kaydı atlandı; toplamlar eksik olabilir.",
+      "accessRequestNotice": "T3 Code içinde şu platformlar için kullanım izni kapalı: {{providers}}. İzin vermek için T3 Code’da Cmd+U tuşlayın veya ayarları açın.",
+      "openT3ForAuth": "T3 Code’u Aç",
+      "loadingTitle": "T3 Code kullanım istatistikleri yükleniyor…",
+      "emptyTitle": "Gösterilecek kullanım verisi yok",
+      "emptyDesc": "T3 Code içinde ilgili sağlayıcı kullanım izinlerinin açık olduğunu doğrulayın ve yenileyin.",
+      "notRunningTitle": "T3 Code şu anda çalışmıyor",
+      "notRunningDesc": "Çoklu platform jeton ve API maliyet tahminlerini eşitlemek için T3 Code’u başlatın; veriler çevrimdışı erişim için önbelleğe alınır.",
+      "heroSub": "{{sessions}} oturum · API tahmini",
+      "sessionsCount": "{{count}} oturum",
+      "shareLine": "{{share}} pay · {{secondary}}",
+      "chart": {
+        "hourlyCost": "Saatlik Maliyet",
+        "hourlyTokens": "Saatlik Jeton",
+        "dailyCost": "Günlük Maliyet",
+        "dailyTokens": "Günlük Jeton",
+        "empty": "Seçilen aralıkta kayıt yok"
+      },
+      "totals": {
+        "title": "Toplamlar",
+        "processedTokens": "İşlenen Jeton",
+        "cachedInput": "Önbellekli Giriş",
+        "uncachedInput": "Önbelleksiz Giriş",
+        "output": "Çıkış",
+        "cacheSavings": "Önbellek Tasarrufu"
+      },
+      "share": {
+        "costByType": "Türe Göre Maliyet",
+        "tokensByType": "Türe Göre Jeton",
+        "costBySpeed": "Hıza Göre Maliyet",
+        "input": "Giriş",
+        "cacheRead": "Önbellek Okuma",
+        "cacheWrite": "Önbellek Yazma",
+        "output": "Çıkış",
+        "reasoning": "Akıl Yürütme",
+        "other": "Diğer"
+      },
+      "speed": {
+        "standard": "Standart",
+        "fast": "Hızlı",
+        "ultrafast": "Ultra Hızlı",
+        "premium": "Ek ücret {{amount}}"
+      },
+      "details": {
+        "title": "Ayrıntılar",
+        "byModel": "Modeller",
+        "byDay": "Günler",
+        "share": "Pay"
+      }
     }
   },
   "antigravity": {
     "proxy": {
       "followHint": "Ayarlar'daki global proxy'yi kullanır; devre dışıysa varsayılan ağı kullanır.",
       "independentHint": "Yalnızca bu hesap için geçerlidir ve global proxy'ye göre önceliklidir.",
+      "quotaHint": "Kaydettikten sonra bir sonraki kota yenilemesi bu proxy üzerinden yapılır.",
       "invalidUrl": "Desteklenmeyen proxy URL'si. Yalnızca http, https, socks5 ve socks5h desteklenir.",
       "restartHint": "İlk bağlamadan, bağlantıyı temizledikten veya hesap değiştirdikten sonra Antigravity’yi yeniden başlatın. Proxy hataları doğrudan bağlantıya geçmez.",
       "hostHint": "Cockpit’i çalışır durumda tutun. Cockpit’i yeniden başlattıktan sonra proxy girişini geri yüklemek için istemciyi Cockpit üzerinden tekrar başlatın."
     }
+  },
+  "usageEditorial": {
+    "tokensByType": "Türe göre jetonlar",
+    "uncachedInput": "Önbelleksiz giriş",
+    "other": "Diğer"
   }
 }

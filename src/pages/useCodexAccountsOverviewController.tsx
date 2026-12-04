@@ -1441,7 +1441,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
         await refreshAccountsAfterBatchDelete();
       } catch (error) {
         setMessage({
-          text: t("codex.batchDelete.actionFailed", {
+          text: t("common.recycleJob.actionFailed", {
             error: String(error),
           }),
           tone: "error",
@@ -1466,7 +1466,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
         );
       } catch (error) {
         setMessage({
-          text: t("codex.batchDelete.actionFailed", {
+          text: t("common.recycleJob.actionFailed", {
             error: String(error),
           }),
           tone: "error",
@@ -1487,7 +1487,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
         setBatchDeleteJob(job);
       } catch (error) {
         setMessage({
-          text: t("codex.batchDelete.actionFailed", {
+          text: t("common.recycleJob.actionFailed", {
             error: String(error),
           }),
           tone: "error",
@@ -1508,7 +1508,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
         setBatchDeleteJob(null);
       } catch (error) {
         setMessage({
-          text: t("codex.batchDelete.actionFailed", {
+          text: t("common.recycleJob.actionFailed", {
             error: String(error),
           }),
           tone: "error",

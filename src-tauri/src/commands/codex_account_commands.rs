@@ -64,9 +64,12 @@ impl Drop for CodexPostRefreshRun<'_> {
 }
 
 const CODEX_BATCH_DELETE_JOBS_DIR: &str = "codex_batch_delete_jobs";
+const ANTIGRAVITY_BATCH_DELETE_JOBS_DIR: &str = "antigravity_batch_delete_jobs";
+const ANTIGRAVITY_BATCH_DELETE_PREFIX: &str = "antigravity-delete-";
 const CODEX_MAIL_PREVIEW_MAX_BYTES: usize = 512 * 1024;
 static CODEX_BATCH_DELETE_JOBS: LazyLock<Mutex<HashMap<String, CodexBatchDeleteJob>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+static BATCH_DELETE_SNAPSHOT_LOCK: Mutex<()> = Mutex::new(());
 static CODEX_SWITCH_CANCEL_REQUESTS: LazyLock<Mutex<HashSet<String>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 static CODEX_AUTO_SWITCH_LAST_DEFER_KEY: LazyLock<Mutex<Option<String>>> =
@@ -195,17 +198,23 @@ struct CodexBatchDeleteJob {
     api_service_cleaned: bool,
     created_at: i64,
     updated_at: i64,
+    #[serde(skip)]
+    worker_running: bool,
 }
 
 fn now_unix_seconds() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-fn get_codex_batch_delete_jobs_dir() -> PathBuf {
+fn get_batch_delete_jobs_dir(job_id: &str) -> PathBuf {
     let data_dir = account::get_data_dir()
         .or_else(|_| account::resolve_data_dir())
         .unwrap_or_else(|_| crate::modules::data_paths::fallback_data_dir());
-    data_dir.join(CODEX_BATCH_DELETE_JOBS_DIR)
+    data_dir.join(if job_id.starts_with(ANTIGRAVITY_BATCH_DELETE_PREFIX) {
+        ANTIGRAVITY_BATCH_DELETE_JOBS_DIR
+    } else {
+        CODEX_BATCH_DELETE_JOBS_DIR
+    })
 }
 
 fn sanitize_codex_batch_delete_job_id(job_id: &str) -> Result<String, String> {
@@ -224,7 +233,7 @@ fn sanitize_codex_batch_delete_job_id(job_id: &str) -> Result<String, String> {
 
 fn codex_batch_delete_job_snapshot_path(job_id: &str) -> Result<PathBuf, String> {
     let safe_id = sanitize_codex_batch_delete_job_id(job_id)?;
-    Ok(get_codex_batch_delete_jobs_dir().join(format!("{}.json", safe_id)))
+    Ok(get_batch_delete_jobs_dir(&safe_id).join(format!("{}.json", safe_id)))
 }
 
 fn ensure_codex_batch_delete_jobs_dir(path: &Path) -> Result<(), String> {
@@ -323,6 +332,10 @@ fn ensure_codex_batch_delete_job_loaded(job_id: &str) -> Result<(), String> {
             return Ok(());
         }
     }
+    let _snapshot_lock = BATCH_DELETE_SNAPSHOT_LOCK.lock().unwrap();
+    if CODEX_BATCH_DELETE_JOBS.lock().unwrap().contains_key(job_id) {
+        return Ok(());
+    }
     let Some(job) = load_codex_batch_delete_job_snapshot(job_id)? else {
         return Err("批量删除任务不存在".to_string());
     };
@@ -402,27 +415,27 @@ fn spawn_accounts_cleanup_from_api_service(scope: String, account_ids: Vec<Strin
 }
 
 async fn run_codex_batch_delete_job(job_id: String) {
+    let antigravity = job_id.starts_with(ANTIGRAVITY_BATCH_DELETE_PREFIX);
     loop {
-        let next_account_id = {
+        let (next_account_id, cleanup_ids, notify) = {
             let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
             let Some(job) = jobs.get_mut(&job_id) else {
                 return;
             };
+            let notify = antigravity && job.completed > job.failed;
             if job.status == "paused" {
                 job.updated_at = now_unix_seconds();
-                let snapshot = job.clone();
-                drop(jobs);
-                save_codex_batch_delete_job_snapshot_best_effort(&job_id, &snapshot);
-                return;
-            }
-            if job.next_index >= job.account_ids.len() {
+                job.worker_running = false;
+                (None, None, notify)
+            } else if job.next_index >= job.account_ids.len() {
                 job.status = if job.failed > 0 {
                     "failed".to_string()
                 } else {
                     "completed".to_string()
                 };
                 job.updated_at = now_unix_seconds();
-                let cleanup_ids = if job.api_service_cleaned {
+                job.worker_running = false;
+                let cleanup_ids = if antigravity || job.api_service_cleaned {
                     None
                 } else {
                     job.api_service_cleaned = true;
@@ -439,35 +452,35 @@ async fn run_codex_batch_delete_job(job_id: String) {
                             .collect(),
                     )
                 };
-                let snapshot = job.clone();
-                drop(jobs);
-                save_codex_batch_delete_job_snapshot_best_effort(&job_id, &snapshot);
-                if let Some(account_ids) = cleanup_ids {
-                    spawn_accounts_cleanup_from_api_service(
-                        format!("batch_job:{}", job_id),
-                        account_ids,
-                    );
-                }
-                return;
+                (None, cleanup_ids, notify)
+            } else {
+                (Some(job.account_ids[job.next_index].clone()), None, false)
             }
-            job.status = "running".to_string();
-            job.account_ids[job.next_index].clone()
         };
 
+        let Some(next_account_id) = next_account_id else {
+            persist_batch_delete_progress(&job_id).await;
+            if notify {
+                crate::modules::websocket::broadcast_data_changed("accounts_deleted");
+            }
+            if let Some(account_ids) = cleanup_ids {
+                spawn_accounts_cleanup_from_api_service(format!("batch_job:{job_id}"), account_ids);
+            }
+            return;
+        };
         let remove_account_id = next_account_id.clone();
-        let remove_result = tauri::async_runtime::spawn_blocking(move || {
-            codex_account::remove_account(&remove_account_id)
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            if antigravity {
+                account::delete_accounts(&[remove_account_id])
+            } else {
+                codex_account::remove_account(&remove_account_id)
+            }
         })
         .await
         .map_err(|error| format!("批量删除后台任务失败: {}", error))
         .and_then(|result| result);
 
-        let result = match remove_result {
-            Ok(()) => Ok(()),
-            Err(error) => Err(error),
-        };
-
-        if result.is_ok() {
+        if result.is_ok() && !antigravity {
             let account_id = next_account_id.clone();
             if let Err(error) =
                 codex_wakeup::remove_deleted_accounts_from_tasks(std::slice::from_ref(&account_id))
@@ -480,7 +493,7 @@ async fn run_codex_batch_delete_job(job_id: String) {
             }
         }
 
-        let snapshot = {
+        {
             let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
             let Some(job) = jobs.get_mut(&job_id) else {
                 return;
@@ -495,19 +508,36 @@ async fn run_codex_batch_delete_job(job_id: String) {
                 });
             }
             job.updated_at = now_unix_seconds();
-            job.clone()
-        };
-        save_codex_batch_delete_job_snapshot_best_effort(&job_id, &snapshot);
+        }
+        persist_batch_delete_progress(&job_id).await;
+        tokio::task::yield_now().await;
     }
 }
 
-fn start_codex_batch_delete_job(
+fn persist_current_batch_delete_job(job_id: &str) {
+    // Serialize snapshot writes with removal and read the latest state after
+    // acquiring the disk lock, so a queued writer cannot undo pause or clear.
+    let _snapshot_lock = BATCH_DELETE_SNAPSHOT_LOCK.lock().unwrap();
+    let snapshot = CODEX_BATCH_DELETE_JOBS.lock().unwrap().get(job_id).cloned();
+    if let Some(snapshot) = snapshot {
+        save_codex_batch_delete_job_snapshot_best_effort(job_id, &snapshot);
+    }
+}
+
+async fn persist_batch_delete_progress(job_id: &str) {
+    let job_id = job_id.to_owned();
+    let _ = tauri::async_runtime::spawn_blocking(move || persist_current_batch_delete_job(&job_id)).await;
+}
+
+pub(super) fn start_account_batch_delete_job(
     account_ids: Vec<String>,
+    antigravity: bool,
 ) -> Result<CodexBatchDeleteJobStatus, String> {
+    let mut seen = HashSet::new();
     let normalized_ids: Vec<String> = account_ids
         .into_iter()
         .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty())
+        .filter(|id| !id.is_empty() && (!antigravity || seen.insert(id.clone())))
         .collect();
     if normalized_ids.is_empty() {
         return Ok(CodexBatchDeleteJobStatus {
@@ -520,7 +550,8 @@ fn start_codex_batch_delete_job(
         });
     }
 
-    let job_id = format!("codex-delete-{}", uuid::Uuid::new_v4());
+    let platform = if antigravity { "antigravity" } else { "codex" };
+    let job_id = format!("{platform}-delete-{}", uuid::Uuid::new_v4());
     let now = now_unix_seconds();
     let job = CodexBatchDeleteJob {
         status: "running".to_string(),
@@ -533,14 +564,15 @@ fn start_codex_batch_delete_job(
         api_service_cleaned: false,
         created_at: now,
         updated_at: now,
+        worker_running: true,
     };
     // 任务快照用于崩溃恢复，但不能阻断实际删除。某些 Windows 数据目录位于
     // junction/reparse point 下时，创建新目录可能返回 ERROR_UNTRUSTED_MOUNT_POINT。
-    save_codex_batch_delete_job_snapshot_best_effort(&job_id, &job);
     {
         let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
         jobs.insert(job_id.clone(), job);
     }
+    persist_current_batch_delete_job(&job_id);
     let task_job_id = job_id.clone();
     tauri::async_runtime::spawn(async move {
         run_codex_batch_delete_job(task_job_id).await;
@@ -561,9 +593,11 @@ fn resume_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJobStat
         }
         job.status = "running".to_string();
         job.updated_at = now_unix_seconds();
-        save_codex_batch_delete_job_snapshot_best_effort(job_id, job);
-        true
+        let should_spawn = !job.worker_running;
+        job.worker_running = true;
+        should_spawn
     };
+    persist_current_batch_delete_job(job_id);
     if should_spawn {
         let task_job_id = job_id.to_string();
         tauri::async_runtime::spawn(async move {
@@ -586,7 +620,7 @@ fn pause_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJobStatu
         }
         job.clone()
     };
-    save_codex_batch_delete_job_snapshot_best_effort(job_id, &snapshot);
+    persist_current_batch_delete_job(job_id);
     Ok(codex_batch_delete_status(job_id, &snapshot))
 }
 
@@ -597,7 +631,7 @@ fn retry_failed_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJ
         let job = jobs
             .get_mut(job_id)
             .ok_or_else(|| "批量删除任务不存在".to_string())?;
-        if job.status == "running" || job.errors.is_empty() {
+        if job.worker_running || job.status == "running" || job.errors.is_empty() {
             return Ok(codex_batch_delete_status(job_id, job));
         }
         let mut retry_ids = Vec::new();
@@ -614,10 +648,11 @@ fn retry_failed_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJ
         job.next_index = 0;
         job.api_service_cleaned = false;
         job.status = "running".to_string();
+        job.worker_running = true;
         job.updated_at = now_unix_seconds();
-        save_codex_batch_delete_job_snapshot_best_effort(job_id, job);
         !job.account_ids.is_empty()
     };
+    persist_current_batch_delete_job(job_id);
     if should_spawn {
         let task_job_id = job_id.to_string();
         tauri::async_runtime::spawn(async move {
@@ -628,6 +663,7 @@ fn retry_failed_codex_batch_delete_job(job_id: &str) -> Result<CodexBatchDeleteJ
 }
 
 fn clear_codex_batch_delete_job(job_id: &str) {
+    let _snapshot_lock = BATCH_DELETE_SNAPSHOT_LOCK.lock().unwrap();
     {
         let mut jobs = CODEX_BATCH_DELETE_JOBS.lock().unwrap();
         jobs.remove(job_id);
@@ -1077,6 +1113,18 @@ pub async fn get_codex_api_service_app_speed_config() -> Result<CodexAppSpeedCon
         .await.map_err(|error| error.to_string())?
 }
 
+fn should_sync_default_profile_speed_for_api_service(
+    bind_account_id: Option<&str>,
+    default_codex_dir: &std::path::Path,
+) -> bool {
+    if bind_account_id == Some(crate::modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID) {
+        return true;
+    }
+    std::fs::read_to_string(default_codex_dir.join("config.toml"))
+        .ok()
+        .is_some_and(|text| codex_local_access::is_cockpit_managed_local_access_config(&text))
+}
+
 #[tauri::command]
 pub async fn save_codex_api_service_app_speed(
     speed: CodexAppSpeed,
@@ -1089,7 +1137,11 @@ pub async fn save_codex_api_service_app_speed(
         let saved = codex_speed::save_api_service_app_speed(speed.clone())?;
         let bind_id = crate::modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID;
         let settings = crate::modules::codex_instance::load_default_settings()?;
-        if settings.bind_account_id.as_deref() == Some(bind_id) {
+        let default_codex_dir = codex_account::get_codex_home();
+        if should_sync_default_profile_speed_for_api_service(
+            settings.bind_account_id.as_deref(),
+            &default_codex_dir,
+        ) {
             codex_speed::write_official_app_speed(speed.clone())?;
             crate::modules::codex_instance::update_default_app_speed(speed.clone())?;
         }
@@ -1397,6 +1449,9 @@ async fn switch_codex_account_internal(
     }
     let mut selected_desktop_thread = None;
     let selected_desktop_thread_out = &mut selected_desktop_thread;
+    let repair_capture_profile = (launch_after_switch
+        && default_settings.launch_mode == crate::models::InstanceLaunchMode::App)
+        .then(|| codex_home.clone());
     let before_commit = move || {
         let step_app = step_app.clone();
         let step_account_id = step_account_id.clone();
@@ -1404,12 +1459,41 @@ async fn switch_codex_account_internal(
             let resume_selection = crate::modules::codex_app_injection::capture_before_desktop_stop(
                 crate::commands::codex_instance::DEFAULT_INSTANCE_ID,
             ).await;
+            if automatic.is_none() {
+                if let Some(profile) = repair_capture_profile {
+                    let thread = match resume_selection.flatten() {
+                        Some(thread) => Some(thread),
+                        None => crate::modules::codex_app_injection::capture_desktop_thread_for_guardian_repair(
+                            crate::commands::codex_instance::DEFAULT_INSTANCE_ID, profile,
+                        ).await,
+                    };
+                    *selected_desktop_thread_out = thread.map(|thread| {
+                        crate::commands::codex_instance::SwitchDesktopSelection {
+                            thread: Some(thread),
+                            automatic_anchor: None,
+                        }
+                    });
+                }
+            }
             if let Some(selection) = automatic.as_ref() {
                 if launch_after_switch {
-                    *selected_desktop_thread_out = match resume_selection {
+                    let thread = match resume_selection {
                         Some(thread) => thread,
                         None => crate::modules::codex_app_injection::capture_default_desktop_thread().await,
                     };
+                    let resume_enabled = tauri::async_runtime::spawn_blocking(|| {
+                        crate::modules::codex_session_resume::get(crate::commands::codex_instance::DEFAULT_INSTANCE_ID)
+                            .is_ok_and(|settings| settings.enabled)
+                    }).await.unwrap_or(false);
+                    let anchor = if let Some(thread) = thread.filter(|_| resume_enabled) {
+                        crate::modules::codex_app_injection::capture_desktop_resume_anchor(thread).await
+                    } else {
+                        None
+                    };
+                    *selected_desktop_thread_out = Some(crate::commands::codex_instance::SwitchDesktopSelection {
+                        thread,
+                        automatic_anchor: Some(anchor),
+                    });
                 }
                 if !default_runtime_allows_auto_switch().await {
                     return Err(CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string());
@@ -1462,7 +1546,8 @@ async fn switch_codex_account_internal(
                 44,
                 serde_json::json!({}),
             );
-            stop_default_codex_runtime_before_auth_commit(resume_selection).await?;
+            let stopped_selection = if automatic.is_some() { Some(None) } else { resume_selection };
+            stop_default_codex_runtime_before_auth_commit(stopped_selection).await?;
             emit_codex_switch_step(
                 &step_app,
                 &step_account_id,
@@ -1989,37 +2074,48 @@ pub async fn delete_codex_accounts(account_ids: Vec<String>) -> Result<(), Strin
 pub async fn start_codex_batch_delete(
     account_ids: Vec<String>,
 ) -> Result<CodexBatchDeleteJobStatus, String> {
-    start_codex_batch_delete_job(account_ids)
+    tauri::async_runtime::spawn_blocking(move || start_account_batch_delete_job(account_ids, false))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 pub async fn get_codex_batch_delete(job_id: String) -> Result<CodexBatchDeleteJobStatus, String> {
-    get_codex_batch_delete_job_status(&job_id)
+    tauri::async_runtime::spawn_blocking(move || get_codex_batch_delete_job_status(&job_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 pub async fn resume_codex_batch_delete(
     job_id: String,
 ) -> Result<CodexBatchDeleteJobStatus, String> {
-    resume_codex_batch_delete_job(&job_id)
+    tauri::async_runtime::spawn_blocking(move || resume_codex_batch_delete_job(&job_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 pub async fn pause_codex_batch_delete(job_id: String) -> Result<CodexBatchDeleteJobStatus, String> {
-    pause_codex_batch_delete_job(&job_id)
+    tauri::async_runtime::spawn_blocking(move || pause_codex_batch_delete_job(&job_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 pub async fn retry_failed_codex_batch_delete(
     job_id: String,
 ) -> Result<CodexBatchDeleteJobStatus, String> {
-    retry_failed_codex_batch_delete_job(&job_id)
+    tauri::async_runtime::spawn_blocking(move || retry_failed_codex_batch_delete_job(&job_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 pub async fn clear_codex_batch_delete(job_id: String) -> Result<(), String> {
-    clear_codex_batch_delete_job(&job_id);
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || clear_codex_batch_delete_job(&job_id))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// Shared OpenCode / OpenClaw / Hermes projections after a successful Codex switch.
@@ -2258,11 +2354,6 @@ pub async fn get_codex_reset_credits(
 }
 
 #[tauri::command]
-pub async fn consume_codex_reset_credit(account_id: String) -> Result<(), String> {
-    codex_quota::consume_reset_credit(&account_id).await
-}
-
-#[tauri::command]
 pub async fn refresh_codex_subscription_info(
     app: AppHandle,
     account_id: String,
@@ -2473,6 +2564,17 @@ pub fn codex_oauth_open_incognito_window(
     auth_url: String,
 ) -> Result<(), String> {
     codex_oauth::open_incognito_oauth_window(&app_handle, &auth_url)
+}
+
+/// OAuth：使用系统浏览器无痕模式打开当前授权地址
+#[tauri::command]
+pub async fn codex_oauth_open_incognito_browser(auth_url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || codex_oauth::open_incognito_oauth_browser(&auth_url))
+        .await
+        .map_err(|error| {
+            logger::log_warn(&format!("Codex private browser worker failed: {error}"));
+            "CODEX_PRIVATE_BROWSER_LAUNCH_FAILED".to_string()
+        })?
 }
 
 /// OAuth：浏览器授权完成后按 loginId 完成登录
@@ -3181,7 +3283,3 @@ pub async fn restore_codex_workbuddy_delegate_profile(profile_id: String) -> Res
 }
 
 // ─── Codex 账号分组持久化 ────────────────────────────────────────────
-
-#[cfg(test)]
-#[path = "codex_quota_future_tests.rs"]
-mod codex_quota_future_tests;

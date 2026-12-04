@@ -559,6 +559,22 @@
   justify-content: space-between;
   padding: 10px 12px;
   gap: 8px;
+  cursor: default;
+}
+
+button.quota-category-header {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+button.quota-category-header:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .quota-category-info {

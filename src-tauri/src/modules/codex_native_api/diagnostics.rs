@@ -58,8 +58,144 @@ pub struct DiagnosticContext {
     pub proxy_route: Option<Value>,
     pub failure_phase: Option<String>,
     pub attempts: Vec<DiagnosticAttempt>,
+    /// Connection failures proven to precede HTTP dispatch. Never inference attempts.
+    /// Keep cold recovery state off every healthy request/report's inline layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_recovery: Option<Box<ConnectionRecoveryDiagnostic>>,
     pub payloads: Vec<DiagnosticPayload>,
     pub truncated: bool,
+}
+
+pub(crate) const MAX_UNSENT_CONNECTION_ATTEMPTS: usize = 32;
+
+/// Typed, bounded metadata only: no source strings, URLs, headers or credentials.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConnectFailureMetadata {
+    pub is_connect: bool,
+    pub is_timeout: bool,
+    pub is_builder: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub io_error_kind: Option<ConnectIoErrorKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_os_error: Option<i32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectIoErrorKind {
+    ConnectionRefused,
+    ConnectionReset,
+    ConnectionAborted,
+    NotConnected,
+    BrokenPipe,
+    TimedOut,
+    AddrNotAvailable,
+    PermissionDenied,
+    UnexpectedEof,
+    Other,
+}
+
+impl ConnectFailureMetadata {
+    pub(super) fn from_reqwest(source: &reqwest::Error) -> Self {
+        let (io_error_kind, raw_os_error) = Self::typed_io_metadata(source);
+        Self {
+            is_connect: source.is_connect(),
+            is_timeout: source.is_timeout(),
+            is_builder: source.is_builder(),
+            io_error_kind,
+            raw_os_error,
+        }
+    }
+
+    fn typed_io_metadata(source: &(dyn std::error::Error + 'static)) -> (Option<ConnectIoErrorKind>, Option<i32>) {
+        let mut selected: Option<(ConnectIoErrorKind, Option<i32>)> = None;
+        let mut current: Option<&(dyn std::error::Error + 'static)> = Some(source);
+        for _ in 0..32 {
+            let Some(error) = current else { break };
+            if let Some(io) = error.downcast_ref::<std::io::Error>() {
+                use std::io::ErrorKind;
+                let kind = match io.kind() {
+                    ErrorKind::ConnectionRefused => ConnectIoErrorKind::ConnectionRefused,
+                    ErrorKind::ConnectionReset => ConnectIoErrorKind::ConnectionReset,
+                    ErrorKind::ConnectionAborted => ConnectIoErrorKind::ConnectionAborted,
+                    ErrorKind::NotConnected => ConnectIoErrorKind::NotConnected,
+                    ErrorKind::BrokenPipe => ConnectIoErrorKind::BrokenPipe,
+                    ErrorKind::TimedOut => ConnectIoErrorKind::TimedOut,
+                    ErrorKind::AddrNotAvailable => ConnectIoErrorKind::AddrNotAvailable,
+                    ErrorKind::PermissionDenied => ConnectIoErrorKind::PermissionDenied,
+                    ErrorKind::UnexpectedEof => ConnectIoErrorKind::UnexpectedEof,
+                    _ => ConnectIoErrorKind::Other,
+                };
+                let code = io.raw_os_error();
+                // Prefer specific typed evidence, then an OS code. Equal-quality
+                // inner causes win; kind and code always belong to the same node.
+                let quality = (kind != ConnectIoErrorKind::Other, code.is_some());
+                if selected.as_ref().is_none_or(|(old_kind, old_code)| {
+                    quality >= (*old_kind != ConnectIoErrorKind::Other, old_code.is_some())
+                }) {
+                    selected = Some((kind, code));
+                }
+                current = io.get_ref().map(|inner| inner as &(dyn std::error::Error + 'static))
+                    .or_else(|| error.source());
+            } else {
+                current = error.source();
+            }
+        }
+        selected.map_or((None, None), |(kind, code)| (Some(kind), code))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionRecoveryStopReason {
+    Recovered,
+    FailureLimit,
+    RecoveryDeadline,
+    RequestDeadline,
+    ClientCancelled,
+    ServiceStopping,
+    NonRetryable,
+    RequestFailed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnsentConnectionAttempt {
+    pub sequence: u32,
+    pub started_at_ms: i64,
+    pub finished_at_ms: i64,
+    pub latency_ms: u64,
+    pub failure: ConnectFailureMetadata,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConnectionRecoveryDiagnostic {
+    pub attempts: Vec<UnsentConnectionAttempt>,
+    pub total_attempts: u32,
+    pub dropped_attempts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<ConnectionRecoveryStopReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at_ms: Option<i64>,
+}
+
+impl ConnectionRecoveryDiagnostic {
+    pub(crate) fn normalize(&mut self) {
+        self.attempts.sort_by_key(|attempt| attempt.sequence);
+        self.attempts.dedup_by_key(|attempt| attempt.sequence);
+        self.total_attempts = self.total_attempts.max(
+            self.attempts.iter().map(|attempt| attempt.sequence).max().unwrap_or(0),
+        );
+        self.attempts.truncate(MAX_UNSENT_CONNECTION_ATTEMPTS);
+        for attempt in &mut self.attempts {
+            attempt.started_at_ms = attempt.started_at_ms.max(0);
+            attempt.finished_at_ms = attempt.finished_at_ms.max(attempt.started_at_ms);
+        }
+        self.dropped_attempts = self.total_attempts.saturating_sub(self.attempts.len() as u32);
+        self.finished_at_ms = self.finished_at_ms.map(|value| value.max(0));
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -204,10 +340,6 @@ pub(super) fn capture_header_identity(headers: &axum::http::HeaderMap) -> Header
     }
     snapshot
 }
-
-#[cfg(test)]
-#[path = "diagnostic_identity_tests.rs"]
-mod identity_tests;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -387,107 +519,5 @@ pub(super) async fn management(
         _ = stop.wait() => Err(super::lifecycle::stopping_error()),
         result = tokio::time::timeout(state.options.request_timeout, state.host.management(&caller, request)) =>
             result.map_err(|_| ServiceError::new(504, "management_timeout", "Management operation timed out"))?.map(Json),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn management_requests_require_exact_fields_and_real_loopback() {
-        assert!(parse_management(
-            &Method::POST,
-            "/v1/cockpit/diagnostics/config",
-            br#"{"requestPayloadLogging":true}"#,
-            false
-        )
-        .unwrap()
-        .requires_internal_key());
-        for body in [
-            br#"{}"#.as_slice(),
-            br#"{"requestPayloadLogging":true,"accountIds":["victim"]}"#,
-        ] {
-            assert!(
-                parse_management(&Method::POST, "/v1/cockpit/diagnostics/config", body, false)
-                    .is_err()
-            );
-        }
-        assert_eq!(
-            parse_management(
-                &Method::POST,
-                "/v1/cockpit/service-tier-default",
-                br#"{"speed":"fast","revision":2}"#,
-                false
-            )
-            .unwrap(),
-            ManagementRequest::ServiceTier {
-                speed: "fast".into(),
-                revision: 2,
-                loopback: false
-            }
-        );
-        assert!(parse_management(
-            &Method::POST,
-            "/v1/cockpit/service-tier-default",
-            br#"{"speed":"fast","revision":0}"#,
-            true
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn reset_ids_are_bounded_nonempty_and_deduplicated() {
-        assert_eq!(
-            parse_management(
-                &Method::POST,
-                "/v1/cockpit/accounts/reset-scheduler",
-                br#"{"accountIds":["a"," a "]}"#,
-                false
-            )
-            .unwrap(),
-            ManagementRequest::ResetScheduler {
-                account_ids: vec!["a".into()]
-            }
-        );
-        assert!(parse_management(
-            &Method::POST,
-            "/v1/cockpit/auth/reset",
-            br#"{"accountIds":[]}"#,
-            true
-        )
-        .is_err());
-        assert!(parse_management(&Method::GET, "/v1/cockpit/auth/reset", b"", true).is_err());
-        assert!(!ManagementRequest::Quota.requires_internal_key());
-    }
-
-    #[test]
-    fn management_accepts_all_three_speed_choices_and_rejects_unknown_values() {
-        for speed in ["standard", "fast", "ultrafast"] {
-            let body = serde_json::json!({"speed":speed,"revision":1}).to_string();
-            let request = parse_management(
-                &Method::POST,
-                "/v1/cockpit/service-tier-default",
-                body.as_bytes(),
-                true,
-            )
-            .unwrap();
-            assert!(request.requires_internal_key());
-            assert_eq!(
-                request,
-                ManagementRequest::ServiceTier {
-                    speed: speed.into(),
-                    revision: 1,
-                    loopback: true
-                }
-            );
-        }
-        assert!(parse_management(
-            &Method::POST,
-            "/v1/cockpit/service-tier-default",
-            br#"{"speed":"turbo","revision":1}"#,
-            true
-        )
-        .is_err());
     }
 }

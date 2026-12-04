@@ -7,11 +7,15 @@ use std::time::{Duration, Instant};
 
 use reqwest::Client;
 use serde_json::json;
+use tauri::Emitter;
 
 use super::{app_cdp, app_lifecycle, config, i18n, logger};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const CONNECTION_GRACE: Duration = Duration::from_secs(45);
+const SHUTDOWN_CLEANUP_TIMEOUT: Duration = Duration::from_millis(550);
+const DISPOSE_SCRIPT: &str = "window.__cockpitAntigravityComposer?.dispose?.(); \
+    window.__cockpitAntigravityLocalization?.setEnabled?.(false); true";
 const LOCALIZATION_SCRIPT: &str = concat!(
     "(",
     include_str!("antigravity_desktop_localization.js"),
@@ -22,7 +26,19 @@ const LOCALIZATION_SCRIPT: &str = concat!(
     ")"
 );
 
-type Task = tauri::async_runtime::JoinHandle<()>;
+struct Attachment {
+    port: u16,
+    task: tauri::async_runtime::JoinHandle<()>,
+}
+
+static ATTACHMENTS: OnceLock<Mutex<HashMap<String, Attachment>>> = OnceLock::new();
+
+pub(crate) fn needs_cdp_attachment(cfg: &config::UserConfig) -> bool {
+    cfg.antigravity_desktop_chinese_enabled
+        || cfg.antigravity_desktop_quota_capsule_enabled
+        || cfg.antigravity_desktop_layout != config::AntigravityDesktopLayout::SoftwareEngineering
+        || cfg.antigravity_desktop_permission != config::AntigravityDesktopPermission::RequestReview
+}
 
 /// Keep a user-supplied debug configuration intact. Otherwise pass a
 /// Cockpit-owned loopback port before any positional arguments.
@@ -31,6 +47,9 @@ pub(super) fn launch(
     args: &[String],
     start: impl FnOnce(&[String]) -> Result<u32, String>,
 ) -> Result<u32, String> {
+    if !needs_cdp_attachment(&config::get_user_config()) {
+        return start(args);
+    }
     let split = args
         .iter()
         .position(|arg| arg == "--")
@@ -67,19 +86,77 @@ pub(super) fn launch(
 }
 
 fn start_attachment(profile: &str, port: u16) {
-    static TASKS: OnceLock<Mutex<HashMap<String, Task>>> = OnceLock::new();
-    let mut tasks = TASKS
+    let initial_account_id = crate::modules::account::active_antigravity_desktop_account()
+        .ok()
+        .flatten()
+        .map(|account| account.id);
+    let mut attachments = ATTACHMENTS
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    tasks.retain(|_, task| !task.inner().is_finished());
-    if let Some(task) = tasks.remove(profile) {
-        task.abort();
+    if app_lifecycle::is_shutdown_started() {
+        return;
     }
-    tasks.insert(
+    attachments.retain(|_, attachment| !attachment.task.inner().is_finished());
+    if let Some(attachment) = attachments.remove(profile) {
+        attachment.task.abort();
+    }
+    attachments.insert(
         profile.to_owned(),
-        tauri::async_runtime::spawn(attach(port)),
+        Attachment {
+            port,
+            task: tauri::async_runtime::spawn(attach(port, initial_account_id)),
+        },
     );
+}
+
+pub fn stop_all() {
+    let Some(attachments) = ATTACHMENTS.get() else {
+        return;
+    };
+    let active: Vec<_> = attachments
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .drain()
+        .map(|(_, attachment)| {
+            attachment.task.abort();
+            attachment
+        })
+        .collect();
+    if active.is_empty() {
+        return;
+    }
+
+    let deadline = Instant::now() + SHUTDOWN_CLEANUP_TIMEOUT;
+    let (done, completion) = std::sync::mpsc::channel();
+    tauri::async_runtime::spawn(async move {
+        let cleanup = async {
+            let Ok(client) = Client::builder().no_proxy().build() else {
+                return;
+            };
+            futures_util::future::join_all(active.into_iter().map(|attachment| {
+                let client = &client;
+                async move {
+                    // Wait for cancellation so the poller cannot reinstall anything after cleanup.
+                    let _ = attachment.task.await;
+                    let Some(targets) =
+                        app_cdp::query_targets(client, attachment.port, is_chat_target).await
+                    else {
+                        return;
+                    };
+                    futures_util::future::join_all(targets.iter().map(|target| {
+                        app_cdp::evaluate_target::<bool>(target, DISPOSE_SCRIPT, false)
+                    }))
+                    .await;
+                }
+            }))
+            .await;
+        };
+        let _ = tokio::time::timeout_at(deadline.into(), cleanup).await;
+        let _ = done.send(());
+    });
+    // The synchronous exit hooks can terminate the process as soon as they return.
+    let _ = completion.recv_timeout(deadline.saturating_duration_since(Instant::now()));
 }
 
 fn is_chat_target(target: &app_cdp::CdpTarget) -> bool {
@@ -93,25 +170,139 @@ fn is_chat_target(target: &app_cdp::CdpTarget) -> bool {
         })
 }
 
-async fn attach(port: u16) {
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawComposerQuotaSnapshot {
+    updated_at: i64,
+    #[serde(default)]
+    summary: Option<serde_json::Value>,
+    #[serde(default)]
+    status: Option<serde_json::Value>,
+}
+
+async fn process_cdp_quota_snapshot(
+    raw: RawComposerQuotaSnapshot,
+    attached_account_id: Option<String>,
+    last_auto_switch_eval_ms: &mut i64,
+) {
+    let Some(parsed) = crate::modules::quota::quota_data_from_composer_snapshot(
+        raw.summary.as_ref(),
+        raw.status.as_ref(),
+    ) else {
+        return;
+    };
+    let email_for_sync = parsed.email;
+    let quota_for_sync = parsed.quota;
+    let attached_for_sync = attached_account_id;
+    let outcome = match tauri::async_runtime::spawn_blocking(move || {
+        crate::modules::account::sync_antigravity_quota_from_cdp(
+            email_for_sync.as_deref(),
+            attached_for_sync.as_deref(),
+            quota_for_sync,
+        )
+    })
+    .await
+    {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(error)) => {
+            logger::log_warn(&format!("[Antigravity Composer] 同步 CDP 额度失败: {error}"));
+            return;
+        }
+        Err(error) => {
+            logger::log_warn(&format!(
+                "[Antigravity Composer] CDP 额度同步任务异常: {error}"
+            ));
+            return;
+        }
+    };
+
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    match outcome {
+        crate::modules::account::CdpQuotaSyncOutcome::Updated { .. } => {
+            *last_auto_switch_eval_ms = now_ms;
+            if let Some(app) = crate::get_app_handle().cloned() {
+                let _ = app.emit(
+                    "accounts:changed",
+                    json!({
+                        "platformId": "antigravity",
+                        "reason": "cdp-quota-sync"
+                    }),
+                );
+                // Run post-update auto-switch off the attachment task because switching
+                // Antigravity desktop replaces the running attachment.
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) =
+                        crate::commands::account::evaluate_antigravity_after_quota_update(
+                            &app,
+                            Some("antigravity"),
+                        )
+                        .await
+                    {
+                        logger::log_warn(&format!(
+                            "[Antigravity Composer] CDP 同步后评估切号/预警失败: {error}"
+                        ));
+                    }
+                });
+            }
+        }
+        crate::modules::account::CdpQuotaSyncOutcome::Unchanged { .. } => {
+            if config::get_user_config().auto_switch_enabled
+                && crate::modules::account::any_antigravity_candidate_reset_crossed(
+                    *last_auto_switch_eval_ms,
+                    now_ms,
+                )
+            {
+                *last_auto_switch_eval_ms = now_ms;
+                if let Some(app) = crate::get_app_handle().cloned() {
+                    let _ = app.emit(
+                        "accounts:changed",
+                        json!({
+                            "platformId": "antigravity",
+                            "reason": "local-reset-elapsed"
+                        }),
+                    );
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) =
+                            crate::commands::account::evaluate_antigravity_after_quota_update(
+                                &app,
+                                Some("antigravity"),
+                            )
+                            .await
+                        {
+                            logger::log_warn(&format!(
+                                "[Antigravity Composer] 重置时间到期后评估切号失败: {error}"
+                            ));
+                        }
+                    });
+                }
+            }
+        }
+        crate::modules::account::CdpQuotaSyncOutcome::NoActiveAccount
+        | crate::modules::account::CdpQuotaSyncOutcome::SkippedIdentityMismatch => {}
+    }
+}
+
+async fn attach(port: u16, attached_account_id: Option<String>) {
     let Ok(client) = Client::builder().no_proxy().build() else {
         return;
     };
     let mut last_connection = Instant::now();
-    let mut mounted = false;
+    let mut attachment_ready = false;
     let mut preferences_pending = true;
     let preferences_deadline = Instant::now() + CONNECTION_GRACE;
     let mut preferences_target: Option<app_cdp::CdpTarget> = None;
+    let mut last_quota_snapshot_at: i64 = 0;
+    let mut last_auto_switch_eval_ms: i64 = chrono::Utc::now().timestamp_millis();
     let mut tick = tokio::time::interval(POLL_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
         if app_lifecycle::is_shutdown_started() {
-            return;
+            continue;
         }
         let Some(targets) = app_cdp::query_targets(&client, port, is_chat_target).await else {
             if last_connection.elapsed() >= CONNECTION_GRACE {
-                if !mounted {
+                if !attachment_ready {
                     logger::log_warn("[Antigravity Composer] 启动后未连接到本地调试窗口");
                 }
                 return;
@@ -168,28 +359,73 @@ async fn attach(port: u16) {
                 }
             }
         }
-        let settings = script_settings(&user_config.language);
+        let settings = user_config
+            .antigravity_desktop_quota_capsule_enabled
+            .then(|| script_settings(&user_config.language));
+        let composer_refresh = match &settings {
+            Some(settings) => {
+                format!("window.__cockpitAntigravityComposer?.refresh?.({settings}) ?? false")
+            }
+            None => "window.__cockpitAntigravityComposer?.dispose?.() ?? false".into(),
+        };
         let chinese_enabled = user_config.antigravity_desktop_chinese_enabled;
         let refresh = format!(
-            "[window.__cockpitAntigravityComposer?.refresh?.({settings}) ?? false, \
+            "[{composer_refresh}, \
              window.__cockpitAntigravityLocalization?.setEnabled({chinese_enabled}) ?? {}]",
             !chinese_enabled
         );
-        let install = build_script(&settings);
+        let install = settings.as_ref().map(build_script);
+        let snapshot_expr = format!(
+            "window.__cockpitAntigravityComposer?.quotaSnapshot?.({last_quota_snapshot_at}) ?? null"
+        );
         let results = futures_util::future::join_all(targets.iter().map(|target| async {
             let (status_ready, language_ready) =
                 app_cdp::evaluate_target::<(bool, bool)>(target, &refresh, false)
                     .await
                     .unwrap_or_default();
-            let status_ready = status_ready
-                || app_cdp::evaluate_target::<bool>(target, &install, false).await == Some(true);
+            let status_ready = if let Some(script) = install.as_deref() {
+                status_ready
+                    || app_cdp::evaluate_target::<bool>(target, script, false).await == Some(true)
+            } else {
+                false
+            };
             if !language_ready && chinese_enabled {
                 app_cdp::evaluate_target::<bool>(target, LOCALIZATION_SCRIPT, false).await;
             }
-            status_ready
+            let snapshot = if status_ready {
+                app_cdp::evaluate_target::<RawComposerQuotaSnapshot>(target, &snapshot_expr, false)
+                    .await
+            } else {
+                None
+            };
+            (status_ready, snapshot)
         }))
         .await;
-        mounted |= results.into_iter().any(|ready| ready);
+        let mut latest_snapshot: Option<RawComposerQuotaSnapshot> = None;
+        let mut any_ready = false;
+        for (ready, snapshot) in results {
+            any_ready |= ready;
+            if let Some(snapshot) = snapshot {
+                if latest_snapshot
+                    .as_ref()
+                    .is_none_or(|current| snapshot.updated_at > current.updated_at)
+                {
+                    latest_snapshot = Some(snapshot);
+                }
+            }
+        }
+        attachment_ready |= settings.is_none() || any_ready;
+        if let Some(snapshot) = latest_snapshot {
+            if snapshot.updated_at > last_quota_snapshot_at {
+                last_quota_snapshot_at = snapshot.updated_at;
+                process_cdp_quota_snapshot(
+                    snapshot,
+                    attached_account_id.clone(),
+                    &mut last_auto_switch_eval_ms,
+                )
+                .await;
+            }
+        }
     }
 }
 
@@ -210,7 +446,7 @@ fn script_settings(locale: &str) -> serde_json::Value {
         "close": tr("common.close"),
         "unknown": tr("common.unknown"),
         "quota": tr("common.codexUsage.quotaTitle"),
-        "resetsAt": tr("common.apiBudget.resetsAt"),
+        "locale": locale,
     })
 }
 

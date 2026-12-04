@@ -121,9 +121,6 @@ interface NetworkConfig {
   report_actual_port: number | null;
   report_default_port: number;
   report_token: string;
-  global_proxy_enabled: boolean;
-  global_proxy_url: string;
-  global_proxy_no_proxy: string;
 }
 
 interface DiagnosticsConfig {
@@ -221,6 +218,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   trae_solo_cn_app_scan_roots: string;
   workbuddy_app_path: string;
   workbuddy_share_sessions_on_switch: boolean;
+  workbuddy_ai_share_sessions_on_switch: boolean;
   minimax_code_app_path: string;
   zed_app_path: string;
   codebuddy_auto_refresh_minutes: number;
@@ -355,6 +353,7 @@ export type MenuBarQuotaPlatform = PlatformId | "claude_cli";
 const FALLBACK_PLATFORM_SETTINGS_ORDER: Record<PlatformId, number> = {
   antigravity: 0,
   antigravity_ide: 1,
+  gemini_desktop: 24,
   codex: 2,
   codex_api_service: 3,
   claude_manager: 4,
@@ -652,6 +651,7 @@ export function useSettingsPageController() {
   const [traeSoloCnAppPath, setTraeSoloCnAppPath] = useState('');
   const [workbuddyAppPath, setWorkbuddyAppPath] = useState('');
   const [workbuddyShareSessionsOnSwitch, setWorkbuddyShareSessionsOnSwitch] = useState(false);
+  const [workbuddyAiShareSessionsOnSwitch, setWorkbuddyAiShareSessionsOnSwitch] = useState(true);
   const [minimaxCodeAppPath, setMinimaxCodeAppPath] = useState('');
   const [zedAppPath, setZedAppPath] = useState('');
   const [codebuddyAutoRefresh, setCodebuddyAutoRefresh] = useState('10');
@@ -1032,9 +1032,6 @@ export function useSettingsPageController() {
   const [reportDefaultPort, setReportDefaultPort] = useState(18081);
   const [reportToken, setReportToken] = useState('');
   const [reportActiveToken, setReportActiveToken] = useState('');
-  const [globalProxyEnabled, setGlobalProxyEnabled] = useState(false);
-  const [globalProxyUrl, setGlobalProxyUrl] = useState('');
-  const [globalProxyNoProxy, setGlobalProxyNoProxy] = useState('');
   const reportRawPreviewUrl = reportActualPort && reportActiveToken
     ? `http://127.0.0.1:${reportActualPort}/report?token=${encodeURIComponent(reportActiveToken)}`
     : '';
@@ -1247,6 +1244,7 @@ export function useSettingsPageController() {
       trae_solo_cn_app_scan_roots: traeSoloCnAppScanRoots,
       workbuddy_app_path: workbuddyAppPath,
       workbuddy_share_sessions_on_switch: workbuddyShareSessionsOnSwitch,
+      workbuddy_ai_share_sessions_on_switch: workbuddyAiShareSessionsOnSwitch,
       minimax_code_app_path: minimaxCodeAppPath,
       zed_app_path: zedAppPath,
       opencode_sync_on_switch: opencodeSyncOnSwitch,
@@ -1506,6 +1504,7 @@ export function useSettingsPageController() {
     traeSoloCnAppScanRoots,
     workbuddyAppPath,
     workbuddyShareSessionsOnSwitch,
+    workbuddyAiShareSessionsOnSwitch,
     minimaxCodeAppPath,
     zedAppPath,
     opencodeSyncOnSwitch,
@@ -1739,9 +1738,6 @@ export function useSettingsPageController() {
     const stateRevisionAtStart = generalStateRevisionRef.current;
     generalConfigLoadInFlightRef.current = true;
     setGeneralLoadFailed(false);
-    if (hasHydratedGeneralConfigRef.current) {
-      setGeneralLoaded(false);
-    }
     try {
       const config = await invoke<GeneralConfig>('get_general_config');
       if (loadVersion !== generalConfigLoadVersionRef.current) {
@@ -1837,6 +1833,7 @@ export function useSettingsPageController() {
       setTraeLaunchCandidates([]);
       setWorkbuddyAppPath(config.workbuddy_app_path || '');
       setWorkbuddyShareSessionsOnSwitch(config.workbuddy_share_sessions_on_switch ?? false);
+      setWorkbuddyAiShareSessionsOnSwitch(config.workbuddy_ai_share_sessions_on_switch ?? true);
       setMinimaxCodeAppPath(config.minimax_code_app_path || '');
       setZedAppPath(config.zed_app_path || '');
       setCodebuddyAutoRefresh(String(config.codebuddy_auto_refresh_minutes ?? 10));
@@ -2015,9 +2012,6 @@ export function useSettingsPageController() {
       setReportDefaultPort(config.report_default_port);
       setReportToken(config.report_token || '');
       setReportActiveToken(config.report_enabled ? config.report_token.trim() : '');
-      setGlobalProxyEnabled(Boolean(config.global_proxy_enabled));
-      setGlobalProxyUrl(config.global_proxy_url || '');
-      setGlobalProxyNoProxy(config.global_proxy_no_proxy || '');
       setNeedsRestart(false);
     } catch (err) {
       console.error('加载网络配置失败:', err);
@@ -2089,13 +2083,6 @@ export function useSettingsPageController() {
         alert(t('settings.network.reportTokenRequired'));
         return;
       }
-      const normalizedGlobalProxyUrl = globalProxyUrl.trim();
-      const normalizedGlobalProxyNoProxy = globalProxyNoProxy.trim();
-      if (globalProxyEnabled && !normalizedGlobalProxyUrl) {
-        alert(t('settings.network.proxyUrlRequired'));
-        return;
-      }
-
       const result = await invoke<{
         needsRestart: boolean;
         reportActualPort: number | null;
@@ -2106,9 +2093,6 @@ export function useSettingsPageController() {
         reportEnabled,
         reportPort: reportPortNum,
         reportToken: normalizedToken,
-        globalProxyEnabled,
-        globalProxyUrl: normalizedGlobalProxyUrl,
-        globalProxyNoProxy: normalizedGlobalProxyNoProxy,
       });
       
       setReportActualPort(result.reportActualPort);
@@ -3460,9 +3444,6 @@ export function useSettingsPageController() {
     ghcpQuotaAlertThreshold,
     ghcpQuotaAlertThresholdCustomMode,
     ghcpQuotaAlertThresholdIsPreset,
-    globalProxyEnabled,
-    globalProxyNoProxy,
-    globalProxyUrl,
     grokAutoRefresh,
     grokCliPath,
     grokCliSaving,
@@ -3661,9 +3642,6 @@ export function useSettingsPageController() {
     setGhcpQuotaAlertEnabled,
     setGhcpQuotaAlertThreshold,
     setGhcpQuotaAlertThresholdCustomMode,
-    setGlobalProxyEnabled,
-    setGlobalProxyNoProxy,
-    setGlobalProxyUrl,
     setGrokAutoRefresh,
     setGrokCliPath,
     setGrokCliStatusError,
@@ -3761,6 +3739,7 @@ export function useSettingsPageController() {
     setWorkbuddyQuotaAlertThreshold,
     setWorkbuddyQuotaAlertThresholdCustomMode,
     setWorkbuddyShareSessionsOnSwitch,
+    setWorkbuddyAiShareSessionsOnSwitch,
     setWsEnabled,
     setWsPort,
     setZcodeAppPath,
@@ -3851,6 +3830,7 @@ export function useSettingsPageController() {
     workbuddyQuotaAlertThresholdCustomMode,
     workbuddyQuotaAlertThresholdIsPreset,
     workbuddyShareSessionsOnSwitch,
+    workbuddyAiShareSessionsOnSwitch,
     wsEnabled,
     wsPort,
     zcodeAppPath,

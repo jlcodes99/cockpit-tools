@@ -135,6 +135,25 @@
     return slug(value).replace(/-(minimal|low|medium|high|xhigh|max|thinking)$/, '');
   }
 
+  function orchestratorSelection(model, modelLabel) {
+    const label = String(modelLabel ?? '').split(/\s*·\s*/, 1)[0].trim();
+    const orchestrator = /^orchestrator(?:\s+(.+))?$/i.exec(label);
+    const modelId = quotaModel(model);
+    const variantId = /^(?:gemini-pro-)?orchestrator(?:-(neon|carbon|argon))?$/.exec(modelId) ??
+      /^gemini-(neon|carbon|argon)-orchestrator$/.exec(modelId);
+    if (!orchestrator && !variantId) return null;
+
+    const planner = orchestrator?.[1];
+    const ids = [model, label];
+    if (/^(?:Default \(Gemini Pro\)|The Orchestrator's own planner)$/i.test(planner)) {
+      return { ids: [...ids, 'Orchestrator'], plannerLabel: null };
+    }
+    const variant = planner?.match(/^\((neon|carbon|argon)\)$/i)?.[1].toLowerCase() ?? variantId?.[1];
+    if (variant) ids.push(`Orchestrator (${variant})`, `orchestrator-${variant}`, `gemini-pro-orchestrator-${variant}`);
+    const variantPlanner = variant && `Gemini 4 ${variant[0].toUpperCase()}${variant.slice(1)}`;
+    return { ids, plannerLabel: planner && !planner.startsWith('(') ? planner : variantPlanner };
+  }
+
   function isRetiredArgonWindow(id) {
     const raw = String(id ?? '').trim().toLowerCase();
     return raw === 'argon:weekly' || raw === 'argon:5h' ||
@@ -149,7 +168,7 @@
   function reportedGroupWindows(groups, availableWindows, models, family) {
     const candidates = (groups ?? []).filter(item => !isRetiredArgonGroup(item.id));
     const group = candidates.find(item => item.models?.some(model => models.has(quotaModel(model)))) ??
-      candidates.find(item => !item.models?.length && antigravityFamily(item.id) === family) ??
+      candidates.find(item => family !== undefined && !item.models?.length && antigravityFamily(item.id) === family) ??
       (family === 'gemini' && (groups ?? []).some(item => isRetiredArgonGroup(item.id))
         ? candidates.find(item => antigravityFamily(item.id) === 'gemini')
         : undefined);
@@ -184,16 +203,35 @@
   }
 
   function relevantWindows(windows, selection, groups) {
-    const valid = (windows || []).filter(window =>
-      (Number.isFinite(window.remainingPercent) || Number.isFinite(window.remainingAmount)) &&
-      (!window.modelIds?.length || window.modelIds.includes(selection.model)));
+    const available = (windows || []).filter(window =>
+      Number.isFinite(window.remainingPercent) || Number.isFinite(window.remainingAmount));
+    let { model, modelLabel } = selection;
+    const orchestrator = selection.driver === 'antigravity' && orchestratorSelection(model, modelLabel);
+    if (orchestrator) {
+      const exactModels = new Set(orchestrator.ids.map(slug).filter(Boolean));
+      const models = new Set(orchestrator.ids.map(quotaModel).filter(Boolean));
+      const matchesModel = id => exactModels.has(slug(id));
+      const scoped = available.filter(window => !window.modelIds?.length || window.modelIds.some(matchesModel));
+      const reported = reportedGroupWindows(groups, scoped, models);
+      if (reported.length) return displayGroupWindows(reported);
+      const individual = scoped.filter(window => !isRetiredArgonWindow(window.id) &&
+        (matchesModel(window.id) || window.modelIds?.some(matchesModel)));
+      if (individual.length) return individual;
+      if (!orchestrator.plannerLabel) return [];
+
+      // Scope the original quota windows to the planner only after checking Orchestrator's own quota.
+      modelLabel = orchestrator.plannerLabel;
+      model = quotaModel(modelLabel);
+    }
+
+    const valid = available.filter(window => !window.modelIds?.length || window.modelIds.includes(model));
     if (selection.driver === 'claudeAgent') {
-      const sonnet = /^claude-sonnet(-|$)/.test(slug(selection.model));
+      const sonnet = /^claude-sonnet(-|$)/.test(slug(model));
       return valid.filter(window => window.id !== 'sonnet-weekly' || sonnet);
     }
     if (selection.driver !== 'antigravity') return valid;
 
-    const modelIds = [selection.model, selection.modelLabel];
+    const modelIds = [model, modelLabel];
     const family = modelIds.map(antigravityFamily).find(Boolean);
     const models = new Set(modelIds.map(quotaModel).filter(Boolean));
     const reported = reportedGroupWindows(groups, valid, models, family);
@@ -227,32 +265,128 @@
       if (effortWindows.length) return effortWindows;
     }
     return valid.filter(window => exactModels.has(slug(window.id)) ||
-      window.modelIds?.includes(selection.model) ||
+      window.modelIds?.includes(model) ||
       // Older upstream snapshots supply per-family reported limits without model IDs.
       (family !== 'carbon' &&
         window.id === (family === 'gemini' ? 'gemini-quota' : isGpt ? 'gpt-quota' : 'claude-quota')));
   }
 
+  function windowPeriod(window) {
+    const raw = window.label || '';
+    if (window.id === 'sonnet-weekly' || /^sonnet\b.*\b(7d|weekly)/i.test(raw)) return 'sonnet-weekly';
+    if (window.period === '5h' || window.windowDurationMins === 300 || /(?:^|-)5h$/i.test(window.id) ||
+        /^(?:5\s*h(?:our)?s?|five[\s-]*hour)(?:\s+limit)?(?:\s+remaining)?$/i.test(raw)) return '5h';
+    if (window.kind === 'weekly' || window.period === 'weekly' || /(?:^|-)(?:weekly|7d)$/i.test(window.id) ||
+        /^(?:7\s*d(?:ays?)?|weekly)(?:\s+limit)?(?:\s+remaining)?$/i.test(raw)) return 'weekly';
+    return null;
+  }
+
+  function detailWindowLabel(window, customLabels = labels) {
+    const raw = window.label || '';
+    if (window.id === 'credits') return customLabels.credits || raw;
+    switch (windowPeriod(window)) {
+      case 'sonnet-weekly': return customLabels.sonnetWeeklyRemaining || raw;
+      case '5h': return customLabels.fiveHourRemaining || customLabels.fiveHour || raw;
+      case 'weekly': return customLabels.weeklyRemaining || customLabels.weekly || raw;
+      default: return raw;
+    }
+  }
+
   function windowLabel(window) {
     if (window.id === 'credits') return labels.credits;
     const label = window.shortLabel || window.label;
-    if (window.kind === 'weekly' || /^(7d|weekly)$/i.test(label)) return labels.weekly;
-    if (window.windowDurationMins === 300) return '5h';
+    const period = windowPeriod(window);
+    if (period === 'weekly' || period === 'sonnet-weekly' || /^(7d|weekly)$/i.test(label)) return labels.weekly;
+    if (period === '5h') return '5h';
     if (/^[0-9]+[mhdw]$/i.test(label)) return label;
     if (Number.isFinite(window.remainingAmount)) return label;
     // Model-level records may report a percentage without specifying a quota period.
     return '';
   }
 
-  function remainingAmountText(window) {
-    return Number.isFinite(window.remainingAmount)
-      ? window.remainingAmount.toLocaleString(undefined, { maximumFractionDigits: 6 }) : null;
+  function resolveLocale(locale) {
+    if (typeof locale !== 'string' || !locale) return undefined;
+    try {
+      new Intl.DateTimeFormat(locale);
+      return locale;
+    } catch {
+      return undefined;
+    }
   }
 
-  function capsuleWindows(source) {
+  function timestampDate(value) {
+    const timestamp = typeof value === 'number' && Math.abs(value) < 1e11 ? value * 1000 : value;
+    const date = typeof timestamp === 'number' || typeof timestamp === 'string' ? new Date(timestamp) : null;
+    return date && Number.isFinite(date.getTime()) ? date : null;
+  }
+
+  const clockOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  const dateOptions = { month: '2-digit', day: '2-digit', ...clockOptions };
+  const fullDateOptions = { year: 'numeric', ...dateOptions, second: '2-digit', timeZoneName: 'short' };
+
+  function resetCountdown(diffMs, locale) {
+    const minutes = Math.ceil(diffMs / 60_000);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+    const [primary, secondary] = days ? [[days, 'day'], [hours % 24, 'hour']]
+      : hours ? [[hours, 'hour'], [minutes % 60, 'minute']] : [[minutes, 'minute']];
+    const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'narrow' });
+    if (!secondary?.[0]) return relative.format(...primary);
+
+    const phrase = relative.formatToParts(...secondary);
+    const index = phrase.findIndex(part => part.type === 'integer');
+    // Some locales express singular or dual units without a numeric part.
+    if (index < 0) return relative.format(...primary);
+    const [value, unit] = primary;
+    const leading = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'narrow' }).format(value);
+    const separator = /^(zh|ja)\b/.test(relative.resolvedOptions().locale) ? '' : ' ';
+    return phrase.map((part, position) =>
+      position === index ? leading + separator + part.value : part.value).join('');
+  }
+
+  function formatResetDisplay(value, locale, nowMs = Date.now(), customLabels = labels) {
+    const reset = timestampDate(value);
+    if (!reset) return { text: '', title: '' };
+    const resolvedLocale = resolveLocale(locale);
+    const now = new Date(nowMs);
+    const sameDay = reset.toDateString() === now.toDateString();
+    const sameYear = reset.getFullYear() === now.getFullYear();
+    const options = sameDay ? clockOptions : sameYear ? dateOptions : { year: 'numeric', ...dateOptions };
+    const clock = new Intl.DateTimeFormat(resolvedLocale, options).format(reset);
+    const diffMs = reset.getTime() - nowMs;
+    const countdown = diffMs > 60_000 ? resetCountdown(diffMs, resolvedLocale)
+      : diffMs >= -300_000 ? customLabels.resetsSoon || 'Resets soon' : '';
+    const title = new Intl.DateTimeFormat(resolvedLocale, fullDateOptions).format(reset);
+    return { text: countdown ? `${countdown} · ${clock}` : clock, title: [customLabels.resetsAt, title].filter(Boolean).join(' ') };
+  }
+
+  function formatUpdatedAgo(value, locale, nowMs = Date.now(), customLabels = labels) {
+    const updated = timestampDate(value);
+    if (!updated || updated.getTime() <= 0) return { text: '', title: '' };
+    const resolvedLocale = resolveLocale(locale);
+    const elapsed = Math.max(0, nowMs - updated.getTime());
+    let time;
+    if (elapsed < 60_000) {
+      time = customLabels.justNow || new Intl.RelativeTimeFormat(resolvedLocale, { numeric: 'auto' }).format(0, 'second');
+    } else if (elapsed < 86_400_000) {
+      const [duration, unit] = elapsed < 3_600_000 ? [60_000, 'minute'] : [3_600_000, 'hour'];
+      time = new Intl.RelativeTimeFormat(resolvedLocale, { numeric: 'auto', style: 'short' }).format(-Math.floor(elapsed / duration), unit);
+    } else {
+      time = new Intl.DateTimeFormat(resolvedLocale, dateOptions).format(updated);
+    }
+    const text = (customLabels.updatedAt || '{{time}}').replace(/\{\{\s*time\s*\}\}/g, () => time);
+    return { text, title: new Intl.DateTimeFormat(resolvedLocale, fullDateOptions).format(updated) };
+  }
+
+  function remainingAmountText(window, locale) {
+    return Number.isFinite(window.remainingAmount)
+      ? window.remainingAmount.toLocaleString(locale, { maximumFractionDigits: 6 }) : null;
+  }
+
+  function capsuleWindows(source, locale) {
     return source.windows.slice(0, 2).map(window => {
       const label = windowLabel(window);
-      const value = remainingAmountText(window) ?? `${Math.round(window.remainingPercent)}%`;
+      const value = remainingAmountText(window, locale) ?? `${Math.round(window.remainingPercent)}%`;
       return {
         label,
         value,
@@ -272,6 +406,7 @@
         label: window.label,
         modelIds: window.modelIds,
         kind: window.kind,
+        period: window.period,
         windowDurationMins: window.windowDurationMins,
         remainingPercent: Number.isFinite(window.usedPercent) ? 100 - window.usedPercent : null,
         resetTime: window.resetsAt,
@@ -351,18 +486,33 @@
       const endpointOrigin = normalizeLoopbackOrigin(auth?.endpoint);
       // A saved binding alone cannot show which source the active Codex server uses.
       if (!usageOrigin || !endpointOrigin || endpointOrigin !== usageOrigin) return native;
+      if (usage.serviceStopped === true) {
+        return {
+          account: labels.gatewayName, plan: '', windows: [], providerQuotas: [],
+          gateway: null, isApiService: true, apiServiceStopped: true, instance,
+        };
+      }
       return {
         account: labels.gatewayName,
         plan: '',
         windows: relevantWindows(usage.windows, selection),
         providerQuotas: usage.providerQuotas || [],
         gateway: usage,
+        quotaUpdatedAt: usage.quotaUpdatedAt ?? null,
         isApiService: true,
         instance,
       };
     }
 
-    if (!instance.boundAccountEmail && !instance.boundAccountId) return native;
+    if (!instance.boundAccountEmail && !instance.boundAccountId) {
+      if (!instance.matchedAccountId) return native;
+      return {
+        ...native,
+        windows: native.windows.length ? native.windows : relevantWindows(instance.matchedAccountWindows, selection),
+        refreshAccountId: instance.matchedAccountId,
+        quotaUpdatedAt: instance.quotaUpdatedAt ?? null,
+      };
+    }
     // A previously opened provider session may continue reporting the old account.
     const email = auth?.email || (selection.driver === 'antigravity' ? instance.runtime?.accountEmail : null);
     const sameAccount = Boolean(email && instance.boundAccountEmail &&
@@ -380,6 +530,7 @@
       account: instance.boundAccountEmail || native.account,
       refreshAccountId: selection.driver !== 'claudeAgent' || instance.boundAccountPlan !== 'API_KEY'
         ? instance.boundAccountId : null,
+      quotaUpdatedAt: instance.quotaUpdatedAt ?? null,
       plan: instance.boundAccountPlan ? displayPlan(selection.driver, instance.boundAccountPlan) : sameAccount ? native.plan : '',
       windows: windows.length ? windows : sameAccount ? native.windows : [],
       providerQuotas: instance.providerQuota ? [instance.providerQuota] : [],
@@ -415,5 +566,6 @@
     return position;
   }
 
-  return { readSelection, relevantWindows, quotaSource, capsuleWindows, remainingAmountText, centeredCapsulePosition, displayPlan, accountBadge, providerStatus };
+  return { readSelection, relevantWindows, quotaSource, capsuleWindows, detailWindowLabel, remainingAmountText,
+    resolveLocale, formatResetDisplay, formatUpdatedAgo, centeredCapsulePosition, displayPlan, accountBadge, providerStatus };
 })()

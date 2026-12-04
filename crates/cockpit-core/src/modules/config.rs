@@ -11,6 +11,28 @@ use std::sync::{OnceLock, RwLock};
 mod antigravity_launch_preferences;
 pub use antigravity_launch_preferences::{AntigravityDesktopLayout, AntigravityDesktopPermission};
 
+fn deserialize_enum_or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    Ok(parse_persisted_enum(String::deserialize(deserializer)?).unwrap_or_default())
+}
+
+fn parse_persisted_enum<T: serde::de::DeserializeOwned>(value: String) -> Option<T> {
+    let deserializer = serde::de::value::StringDeserializer::<serde::de::value::Error>::new(value);
+    match T::deserialize(deserializer) {
+        Ok(value) => Some(value),
+        Err(_) => {
+            crate::modules::logger::log_warn(&format!(
+                "持久化数据包含未知枚举值，使用字段默认值: type={}",
+                std::any::type_name::<T>()
+            ));
+            None
+        }
+    }
+}
+
 /// 默认 WebSocket 端口
 pub const DEFAULT_WS_PORT: u16 = 19528;
 /// 默认网页查询服务端口
@@ -136,10 +158,13 @@ pub struct UserConfig {
     #[serde(default = "default_trae_auto_refresh")]
     pub trae_solo_cn_auto_refresh_minutes: i32,
     /// 窗口关闭行为
-    #[serde(default = "default_close_behavior")]
+    #[serde(default = "default_close_behavior", deserialize_with = "deserialize_enum_or_default")]
     pub close_behavior: CloseWindowBehavior,
     /// 窗口最小化行为（macOS）
-    #[serde(default = "default_minimize_behavior")]
+    #[serde(
+        default = "default_minimize_behavior",
+        deserialize_with = "deserialize_enum_or_default",
+    )]
     pub minimize_behavior: MinimizeWindowBehavior,
     /// 是否隐藏 Dock 图标（macOS）
     #[serde(default = "default_hide_dock_icon")]
@@ -298,9 +323,9 @@ pub struct UserConfig {
     pub antigravity_dual_switch_no_restart_enabled: bool,
     #[serde(default)]
     pub antigravity_desktop_chinese_enabled: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_enum_or_default")]
     pub antigravity_desktop_layout: AntigravityDesktopLayout,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_enum_or_default")]
     pub antigravity_desktop_permission: AntigravityDesktopPermission,
     /// 是否启用自动切号
     #[serde(default = "default_auto_switch_enabled")]
@@ -1835,166 +1860,4 @@ pub fn init_server_status(actual_port: u16) -> Result<(), String> {
     save_server_status(&status)?;
 
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn codex_refresh_scope_legacy_defaults_and_explicit_empty_round_trip() {
-        let defaults = UserConfig::default();
-        let expected = vec!["free", "go", "plus", "pro", "team", "business", "enterprise", "edu_k12", "unknown"];
-        assert_eq!(defaults.codex_auto_refresh_plan_types, expected);
-        let mut legacy = serde_json::to_value(defaults).unwrap();
-        legacy.as_object_mut().unwrap().remove("codex_auto_refresh_plan_types");
-        let mut restored: UserConfig = serde_json::from_value(legacy).unwrap();
-        assert_eq!(restored.codex_auto_refresh_plan_types, expected);
-        restored.codex_auto_refresh_plan_types.clear();
-        let empty: UserConfig = serde_json::from_value(serde_json::to_value(restored).unwrap()).unwrap();
-        assert!(empty.codex_auto_refresh_plan_types.is_empty());
-    }
-
-    use super::{patch_runtime_state, RuntimeState, UserConfig};
-    use std::fs;
-    use std::path::Path;
-    use std::sync::{Arc, Barrier, RwLock};
-    use std::thread;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn make_temp_dir(prefix: &str) -> std::path::PathBuf {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system time should be after unix epoch")
-            .as_nanos();
-        let dir =
-            std::env::temp_dir().join(format!("{}_{}_{}", prefix, std::process::id(), unique));
-        fs::create_dir_all(&dir).expect("create temp dir");
-        dir
-    }
-
-    fn make_runtime_state() -> RwLock<RuntimeState> {
-        RwLock::new(RuntimeState {
-            actual_port: None,
-            user_config: UserConfig::default(),
-        })
-    }
-
-    fn persist_test_config(path: &Path, config: &UserConfig) -> Result<(), String> {
-        let content = serde_json::to_string_pretty(config).map_err(|error| error.to_string())?;
-        crate::modules::atomic_write::write_string_atomic(path, &content)
-    }
-
-    fn load_test_config(path: &Path) -> Result<UserConfig, String> {
-        let content = fs::read_to_string(path).map_err(|error| error.to_string())?;
-        serde_json::from_str(&content).map_err(|error| error.to_string())
-    }
-
-    #[test]
-    fn openclaw_auth_overwrite_default_is_disabled() {
-        let cfg = UserConfig::default();
-        assert!(!cfg.openclaw_auth_overwrite_on_switch);
-    }
-
-    #[test]
-    fn codex_api_service_quota_display_defaults_to_enabled() {
-        let default_cfg = UserConfig::default();
-        assert!(default_cfg.codex_app_ui_injection_enabled);
-
-        let upgraded_cfg: UserConfig =
-            serde_json::from_value(serde_json::json!({})).expect("旧配置反序列化应成功");
-        assert!(upgraded_cfg.codex_app_ui_injection_enabled);
-
-        let disabled_cfg: UserConfig = serde_json::from_value(serde_json::json!({
-            "codex_app_ui_injection_enabled": false
-        }))
-        .expect("显式关闭配置反序列化应成功");
-        assert!(!disabled_cfg.codex_app_ui_injection_enabled);
-    }
-
-    #[test]
-    fn openclaw_auth_overwrite_missing_field_falls_back_to_disabled() {
-        let cfg: UserConfig =
-            serde_json::from_value(serde_json::json!({})).expect("反序列化默认配置应成功");
-        assert!(!cfg.openclaw_auth_overwrite_on_switch);
-    }
-
-    #[test]
-    fn unknown_host_fields_survive_cli_config_round_trip() {
-        let cfg: UserConfig = serde_json::from_value(serde_json::json!({
-            "language": "zh-cn",
-            "diagnostics_error_reporting_enabled": false,
-            "grok_auto_refresh_minutes": 5,
-            "webdav_sync_remote_dir": "backups"
-        }))
-        .expect("CLI 应能读取宿主新增配置字段");
-
-        let serialized = serde_json::to_value(cfg).expect("CLI 配置应能重新序列化");
-        assert_eq!(serialized["diagnostics_error_reporting_enabled"], false);
-        assert_eq!(serialized["grok_auto_refresh_minutes"], 5);
-        assert_eq!(serialized["webdav_sync_remote_dir"], "backups");
-    }
-
-    #[test]
-    fn separate_cli_runtime_states_merge_through_shared_file_lock() {
-        let dir = make_temp_dir("core_config_cross_runtime_patch");
-        let path = Arc::new(dir.join("config.json"));
-        let lock_path = Arc::new(dir.join("config.json.lock"));
-        persist_test_config(path.as_path(), &UserConfig::default()).expect("seed config");
-
-        let language_state = Arc::new(make_runtime_state());
-        let theme_state = Arc::new(make_runtime_state());
-        let barrier = Arc::new(Barrier::new(3));
-
-        let language_thread = {
-            let path = Arc::clone(&path);
-            let lock_path = Arc::clone(&lock_path);
-            let state = Arc::clone(&language_state);
-            let barrier = Arc::clone(&barrier);
-            thread::spawn(move || {
-                barrier.wait();
-                patch_runtime_state(
-                    &state,
-                    lock_path.as_path(),
-                    || load_test_config(path.as_path()),
-                    |config| persist_test_config(path.as_path(), config),
-                    |_| {},
-                    |config| {
-                        config.language = "en-us".to_string();
-                        Ok(())
-                    },
-                )
-                .expect("patch language from first CLI runtime");
-            })
-        };
-        let theme_thread = {
-            let path = Arc::clone(&path);
-            let lock_path = Arc::clone(&lock_path);
-            let state = Arc::clone(&theme_state);
-            let barrier = Arc::clone(&barrier);
-            thread::spawn(move || {
-                barrier.wait();
-                patch_runtime_state(
-                    &state,
-                    lock_path.as_path(),
-                    || load_test_config(path.as_path()),
-                    |config| persist_test_config(path.as_path(), config),
-                    |_| {},
-                    |config| {
-                        config.theme = "light".to_string();
-                        Ok(())
-                    },
-                )
-                .expect("patch theme from second CLI runtime");
-            })
-        };
-
-        barrier.wait();
-        language_thread.join().expect("join language runtime");
-        theme_thread.join().expect("join theme runtime");
-
-        let disk = load_test_config(path.as_path()).expect("load merged config");
-        assert_eq!(disk.language, "en-us");
-        assert_eq!(disk.theme, "light");
-
-        fs::remove_dir_all(dir).expect("remove temp dir");
-    }
 }

@@ -7,6 +7,7 @@ import {
   isRetiredArgonSummaryWindow,
   resolveSummaryWindowPeriod,
 } from "../utils/antigravityModels";
+import { resolveEffectiveAntigravityQuota } from "../utils/antigravityQuotaReset";
 import type { Account } from "../types/account";
 import type {
   CodebuddyAccount,
@@ -554,13 +555,18 @@ export function getAntigravityQuotaDisplayItems(
   account: Account,
   _displayGroups: DisplayGroup[],
 ): AgQuotaDisplayItem[] {
-  const models = account.quota?.models || [];
-  const tier = getSubscriptionTier(account.quota);
+  const effectiveQuota = resolveEffectiveAntigravityQuota(
+    account.quota,
+    Date.now(),
+    Boolean(account.disabled),
+  );
+  const models = effectiveQuota?.models || [];
+  const tier = getSubscriptionTier(effectiveQuota);
   const isFree = tier === 'FREE';
-  const stale = account.quota?.quota_summary_stale || undefined;
+  const stale = effectiveQuota?.quota_summary_stale || undefined;
   // Model percentages can stand in for legacy records only. A modern summary
   // may omit a window or be unavailable while model data still succeeds.
-  const legacyModels = !stale && account.quota?.quota_summary_updated_at == null ? models : [];
+  const legacyModels = !stale && effectiveQuota?.quota_summary_updated_at == null ? models : [];
   const result: AgQuotaDisplayItem[] = [];
   const isSharedGemini = (rawName: string) => {
     const name = rawName.toLowerCase();
@@ -703,7 +709,7 @@ export function getAntigravityQuotaDisplayItems(
   }
 
   const emittedKeys = new Set(result.map((item) => item.key.toLowerCase()));
-  for (const group of account.quota?.quota_summary_groups ?? []) {
+  for (const group of effectiveQuota?.quota_summary_groups ?? []) {
     if (isRetiredArgonSummaryGroup(group.id)) {
       continue;
     }
@@ -751,12 +757,17 @@ const ANTIGRAVITY_QUOTA_WINDOW_IDS = new Set([
 ]);
 
 export function getAntigravityModelQuotaDisplayItems(account: Account): AgQuotaDisplayItem[] {
+  const effectiveQuota = resolveEffectiveAntigravityQuota(
+    account.quota,
+    Date.now(),
+    Boolean(account.disabled),
+  );
   const summaryWindowIds = new Set(
-    (account.quota?.quota_summary_groups ?? []).flatMap((group) =>
+    (effectiveQuota?.quota_summary_groups ?? []).flatMap((group) =>
       (group.windows ?? []).map((win) => win.id),
     ),
   );
-  return (account.quota?.models ?? [])
+  return (effectiveQuota?.models ?? [])
     .filter(({ name }) =>
       !ANTIGRAVITY_QUOTA_WINDOW_IDS.has(name)
       && !summaryWindowIds.has(name)

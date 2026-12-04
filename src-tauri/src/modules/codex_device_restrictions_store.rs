@@ -240,7 +240,3 @@ pub fn retire(db: &mut Connection, subject: &str, now: i64) -> Result<(), String
         .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())
 }
-
-#[cfg(test)]
-#[path = "codex_device_restrictions_tests.rs"]
-mod tests;

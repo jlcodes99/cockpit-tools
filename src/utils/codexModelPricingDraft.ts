@@ -11,6 +11,12 @@ export interface ModelPricingDraft {
   priorityInputUsdPerMillion: string;
   priorityCachedInputUsdPerMillion: string;
   priorityOutputUsdPerMillion: string;
+  fastLongInput?: string;
+  fastLongCachedInput?: string;
+  fastLongOutput?: string;
+  ultrafastLongInput?: string;
+  ultrafastLongCachedInput?: string;
+  ultrafastLongOutput?: string;
   hasPreset: boolean;
   custom: boolean;
 }

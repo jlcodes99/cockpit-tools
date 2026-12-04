@@ -144,7 +144,7 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
         <h2>{t("codex.quotaHistory.title")}</h2>
         <div className="codex-quota-history__header-controls">
           {accountId && <>
-            <SingleSelectDropdown value={accountId} onChange={setPreferredAccountId}
+            <SingleSelectDropdown variant="compact" value={accountId} onChange={setPreferredAccountId}
               className="codex-quota-history__account"
               ariaLabel={t("codex.quotaHistory.account")}
               options={eligible.map((account) => ({ value: account.id, label: resolveDisplayName(account), badge: <CodexAccountPlanBadge account={account} /> }))} />

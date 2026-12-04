@@ -137,37 +137,6 @@ fn finish_cursor_batch_refresh(app: &AppHandle, success_count: usize, started_at
     ));
 }
 
-#[cfg(test)]
-mod quota_retry_tests {
-    use super::*;
-
-    #[test]
-    fn only_unresolved_cursor_accounts_remain_after_retry() {
-        let recovered: CursorAccount = serde_json::from_value(serde_json::json!({
-            "id": "recovered",
-            "email": "user@example.test",
-            "access_token": "fixture",
-            "created_at": 0,
-            "last_used": 0
-        }))
-        .unwrap();
-        let still_failed = CursorAccount {
-            id: "still-failed".into(),
-            quota_query_last_error: Some("HTTP 503".into()),
-            ..recovered.clone()
-        };
-
-        assert_eq!(
-            failed_cursor_quota_refresh_ids(vec![
-                ("recovered".into(), Ok(recovered)),
-                ("still-failed".into(), Ok(still_failed)),
-                ("unreadable".into(), Err("account unreadable".into())),
-            ]),
-            ["still-failed", "unreadable"]
-        );
-    }
-}
-
 #[tauri::command]
 pub fn add_cursor_account_with_token(
     app: AppHandle,

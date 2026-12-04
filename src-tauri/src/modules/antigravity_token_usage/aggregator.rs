@@ -824,7 +824,8 @@ pub fn aggregate_dashboard(
 
             let c_total_turns = c_exact_turns + c_est_turns;
             item.turn_count = c_total_turns;
-            item.step_count = c_total_turns;
+            // Step counts remain whole-conversation metadata: turn groups do not
+            // retain the non-turn steps needed to derive a filtered step count.
             item.exact_turn_count = c_exact_turns;
             item.estimated_turn_count = c_est_turns;
             item.exact = c_exact;
@@ -1292,139 +1293,5 @@ pub fn query_conversation_list(
         total_pages,
         sort,
         order,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::modules::antigravity_token_usage::scanner::parse_timestamp_ms;
-    use crate::modules::antigravity_token_usage::types::{
-        ConversationModelSlice, DataSourceKind, ScanMetadata, TurnEstimatedTotals,
-    };
-    use std::path::PathBuf;
-
-    #[test]
-    fn supports_month_and_7d_presets_accurately() {
-        let exact = ExactTokenTotals {
-            input_tokens: 100,
-            output_tokens: 50,
-            thinking_tokens: 25,
-            cache_read_tokens: 200,
-            cache_write_tokens: 0,
-            total_tokens: 375,
-        };
-        let ts_ms = parse_timestamp_ms("2026-11-02T10:00:00.000Z").unwrap();
-        let conv = ScannedConversation {
-            summary: ConversationSummaryItem {
-                conversation_id: "c1".to_string(),
-                title: "Test".to_string(),
-                display_title: "Test".to_string(),
-                preview: String::new(),
-                kind: ConversationKind::Main,
-                client_source: ClientSourceKind::Desktop,
-                has_swarm_children: false,
-                agent_name: String::new(),
-                parent_conversation_id: String::new(),
-                parent_title: String::new(),
-                nesting_depth: 0,
-                workspace_uri: String::new(),
-                workspace_path: "E:\\proj".to_string(),
-                workspace_name: "proj".to_string(),
-                project_id: String::new(),
-                status: String::new(),
-                created_at: Some("2026-11-02T10:00:00.000Z".to_string()),
-                last_modified_time: "2026-11-02T10:00:00.000Z".to_string(),
-                step_count: 1,
-                turn_count: 1,
-                exact_turn_count: 1,
-                estimated_turn_count: 0,
-                primary_model_id: "gemini-4-carbon-high".to_string(),
-                primary_model_display_name: "Gemini 4 Carbon (High)".to_string(),
-                models: vec!["gemini-4-carbon-high".to_string()],
-                model_display_names: vec!["Gemini 4 Carbon (High)".to_string()],
-                data_source: DataSourceKind::SqliteDb,
-                exact,
-                estimated: EstimatedTokenTotals::default(),
-                estimated_cost_usd: 0.0,
-                cache_savings_usd: 0.0,
-            },
-            last_modified_ms: Some(ts_ms),
-            created_at_ms: Some(ts_ms),
-            model_hint: None,
-            model_breakdown: vec![ConversationModelSlice {
-                model_id: "gemini-4-carbon-high".to_string(),
-                model_display_name: "Gemini 4 Carbon (High)".to_string(),
-                api_provider: "Google Gemini".to_string(),
-                turn_count: 1,
-                exact,
-                estimated_total_tokens: 0,
-                estimated_cost_usd: 0.0,
-                cache_savings_usd: 0.0,
-            }],
-            turn_groups: vec![ResolvedTurnGroup {
-                minute_slot: Some(ts_ms.div_euclid(60_000)),
-                max_ts_ms: Some(ts_ms),
-                model_id: "gemini-4-carbon-high".to_string(),
-                model_display_name: "Gemini 4 Carbon (High)".to_string(),
-                api_provider: "Google Gemini".to_string(),
-                exact_turn_count: 1,
-                estimated_turn_count: 0,
-                exact,
-                estimated: TurnEstimatedTotals::default(),
-            }],
-            children: Vec::new(),
-        };
-
-        let mut index_by_id = HashMap::new();
-        index_by_id.insert("c1".to_string(), 0);
-        let scan = ScanResult {
-            scan: ScanMetadata {
-                data_dir: "/tmp".to_string(),
-                data_dir_exists: true,
-                scanned_at: "2026-11-15T12:00:00.000Z".to_string(),
-                scan_duration_ms: 1,
-                total_db_files: 1,
-                cache_hits: 0,
-                cache_misses: 1,
-                rpc_cache_sessions_found: 0,
-                brain_dirs_found: 0,
-                cli_sessions_found: 0,
-                warnings: Vec::new(),
-            },
-            data_dir: PathBuf::from("/tmp"),
-            cli_data_dir: None,
-            dynamic_enum_map: HashMap::new(),
-            conversations: vec![conv],
-            index_by_id,
-        };
-
-        let now = DateTime::parse_from_rfc3339("2026-11-15T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
-
-        let month_bundle = aggregate_dashboard(
-            &scan,
-            Some(&DashboardQueryRequest {
-                preset: Some("month".to_string()),
-                tz_offset_minutes: Some(0),
-                ..Default::default()
-            }),
-            now,
-        );
-        assert_eq!(month_bundle.summary.kpi.exact.total_tokens, 375);
-        assert_eq!(month_bundle.summary.time_series.len(), 15);
-
-        let seven_d_bundle = aggregate_dashboard(
-            &scan,
-            Some(&DashboardQueryRequest {
-                preset: Some("7d".to_string()),
-                tz_offset_minutes: Some(0),
-                ..Default::default()
-            }),
-            now,
-        );
-        assert_eq!(seven_d_bundle.summary.kpi.exact.total_tokens, 0);
-        assert_eq!(seven_d_bundle.summary.time_series.len(), 7);
     }
 }

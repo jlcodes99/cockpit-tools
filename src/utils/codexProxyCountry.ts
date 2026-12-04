@@ -20,6 +20,7 @@ export function codexCountryErrorKey(error: unknown): string | null {
   if (/^PROXY_COUNTRY_MISMATCH:[A-Z]{2}:[A-Z]{2}$/.test(code)) return 'codex.proxy.country.mismatch';
   const keys: Record<string, string> = {
     PROXY_COUNTRY_UNAVAILABLE: 'unavailable', PROXY_COUNTRY_STORAGE: 'storage',
+    PROXY_COUNTRY_POLICY_DAMAGED: 'policyDamaged',
     PROXY_COUNTRY_INVALID: 'invalid', PROXY_COUNTRY_CHANGED: 'changed',
     PROXY_COUNTRY_ROUTE_UNKNOWN: 'routeUnknown',
   };

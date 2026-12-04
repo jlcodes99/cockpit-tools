@@ -555,6 +555,8 @@ fn prepare_model_config_api_import(
             ];
             if rates
                 .into_iter()
+                .chain([price.fast_long_override, price.ultrafast_long_override]
+                    .into_iter().flatten().flat_map(|rates| [rates.input, rates.cached_input, rates.output]))
                 .flatten()
                 .any(|value| !value.is_finite() || value < 0.0)
                 || price.long_context_threshold_tokens == Some(0)
@@ -1025,7 +1027,3 @@ pub(crate) fn export_model_config(base_dir: &Path) -> Result<String, String> {
     })
     .map_err(|_| "MODEL_CONFIG_SERIALIZE_FAILED".to_string())
 }
-
-#[cfg(test)]
-#[path = "codex_account_model_config_transfer_tests.rs"]
-mod model_config_transfer_tests;

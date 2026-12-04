@@ -4,6 +4,19 @@ fn provider_gateway_api_key_id(account_id: &str) -> String {
     format!("provider_gateway_{}", account_id)
 }
 
+fn provider_gateway_allows_unlisted_model(
+    key: &CodexLocalAccessApiKey,
+    gateway: &CodexLocalAccessProviderGateway,
+) -> bool {
+    key.allowed_models.is_empty()
+        && key.inherit_account_pool != Some(true)
+        && key.account_pool_id.is_none()
+        && matches!(key.account_ids.as_slice(), [id] if key.id == provider_gateway_api_key_id(id))
+        && matches!(gateway.wire_api.as_deref(), Some("responses" | "chat_completions"))
+        && !gateway.api_key.trim().is_empty()
+        && !crate::modules::codex_remote_service::is_known(&gateway.base_url, &gateway.api_key)
+}
+
 const MIXED_MODEL_ROUTING_RUNTIME_ID: &str = "mixed_model_routing";
 
 fn mixed_model_routing_api_key_id() -> String {
@@ -1435,17 +1448,12 @@ fn provider_gateway_for_account(
         }
         let model_capabilities = upstream_models
             .iter()
-            .map(|model| {
-                (
+            .filter_map(|model| {
+                let supports_vision = account.api_model_vision_support.get(model).copied()?;
+                Some((
                     model.trim().to_lowercase(),
-                    CodexLocalAccessProviderGatewayModelCapability {
-                        supports_vision: account
-                            .api_model_vision_support
-                            .get(model)
-                            .copied()
-                            .unwrap_or(false),
-                    },
-                )
+                    CodexLocalAccessProviderGatewayModelCapability { supports_vision },
+                ))
             })
             .collect::<std::collections::HashMap<_, _>>();
         return Ok(CodexLocalAccessProviderGateway {
@@ -1552,11 +1560,23 @@ fn provider_gateway_for_account(
     let provider_vision_entries = load_codex_model_provider_vision_entries();
     let provider_vision =
         codex_model_provider_vision_record_for_account(account, &provider_vision_entries);
+    // Only explicit entries or known vision support belong in the snapshot.
+    // Default false on the account/gateway is also used when no flag was set.
+    let known_vision_models = upstream_models
+        .iter()
+        .filter(|model| {
+            let key = model.trim().to_ascii_lowercase();
+            model_capabilities.contains_key(&key)
+                || provider_vision.is_some_and(|record| record.model_capabilities.contains_key(&key))
+                || codex_account::model_defaults_to_vision_input(model)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
     let gateway_supports_vision = merge_provider_vision_capabilities(
         &mut model_capabilities,
         account,
         provider_vision,
-        &upstream_models,
+        &known_vision_models,
     );
     // Provider catalogs expose shell aliases to Codex while requests are
     // rewritten to the upstream model. Keep the capability on both names so

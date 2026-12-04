@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { getCodexProxyCountryPolicy, setCodexProxyCountryPolicy, getCodexCountryChecks,
   checkCodexCountry, type CodexCountryCheck } from '../../services/codexProxyCountryService';
 import { codexCountryErrorKey, codexCountryErrorValues, codexCountryOptions } from '../../utils/codexProxyCountry';
+import { CodexProxyCountryReset } from './CodexProxyCountryReset';
 import { CodexProxySelect } from './CodexProxySelect';
 import { ModalErrorMessage } from '../ModalErrorMessage';
 
@@ -20,6 +21,7 @@ export function CodexProxyCountryGuard({ accountId, disabled = false, routeDirty
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(false);
+  const [policyIssue, setPolicyIssue] = useState<'damaged' | 'invalid' | 'storage' | null>(null);
   const [reload, setReload] = useState(0);
   const [checks, setChecks] = useState<CodexCountryCheck[]>([]);
   const current = useRef(accountId); current.current = accountId;
@@ -28,10 +30,20 @@ export function CodexProxyCountryGuard({ accountId, disabled = false, routeDirty
   useEffect(() => {
     let alive = true;
     setReady(false); setBusy(false); setError(''); setNotice(false); setChecking(false);
+    setPolicyIssue(null);
     void getCodexProxyCountryPolicy(accountId).then(value => {
       if (!alive) return;
       setSaved(value.expectedCountry); setEnabled(Boolean(value.expectedCountry)); setCountry(value.expectedCountry ?? ''); setReady(true);
-    }).catch(() => { if (alive) setError(t('codex.proxy.country.storage')); });
+    }).catch(caught => {
+      if (!alive) return;
+      const key = codexCountryErrorKey(caught);
+      if (key === 'codex.proxy.country.invalid') {
+        setSaved(null); setEnabled(false); setCountry(''); setReady(true);
+        setPolicyIssue('invalid');
+      } else {
+        setPolicyIssue(key === 'codex.proxy.country.policyDamaged' ? 'damaged' : 'storage');
+      }
+    });
     return () => { alive = false; };
   }, [accountId, reload, t]);
   useEffect(() => {
@@ -48,13 +60,16 @@ export function CodexProxyCountryGuard({ accountId, disabled = false, routeDirty
     return () => { alive = false; unlisten?.(); };
   }, [accountId, revision, reload, t]);
   const expected = enabled ? country : null;
-  const dirty = expected !== saved || routeDirty;
+  const policyDirty = expected !== saved || policyIssue === 'invalid';
+  const dirty = policyDirty || routeDirty;
   const save = async () => {
-    if (disabled || !ready || busy || expected === saved || (enabled && !country)) return;
+    if (disabled || !ready || busy || !policyDirty || (enabled && !country)) return;
     const id = accountId; setBusy(true); setError(''); setNotice(false);
     try {
       const value = await setCodexProxyCountryPolicy(id, expected);
-      if (current.current === id) { setSaved(value.expectedCountry); setNotice(true); setChecks([]); }
+      if (current.current === id) {
+        setSaved(value.expectedCountry); setNotice(true); setChecks([]); setPolicyIssue(null);
+      }
     } catch (caught) {
       if (current.current === id) setError(t(codexCountryErrorKey(caught) ?? 'codex.proxy.country.storage'));
     } finally { if (current.current === id) setBusy(false); }
@@ -92,13 +107,18 @@ export function CodexProxyCountryGuard({ accountId, disabled = false, routeDirty
     {enabled && <CodexProxySelect value={country} options={options} disabled={disabled || !ready || busy || checking}
       label={t('codex.proxy.country.expected')} placeholder={t('codex.proxy.country.choose')} searchPlaceholder={t('codex.proxy.country.search')}
       onChange={value => { setCountry(value); setNotice(false); }} />}
-    <ModalErrorMessage message={error} />
-    {!ready && error && <button type="button" className="btn btn-secondary compact" onClick={() => setReload(v => v + 1)}>{t('common.retry')}</button>}
-    <div className="codex-proxy-account-check-actions"><button type="button" className="btn btn-secondary compact"
-      disabled={disabled || !ready || busy || checking || expected === saved || (enabled && !country)} onClick={() => { void save(); }}>
-      {t(busy ? 'common.saving' : 'codex.proxy.country.save')}</button>
-      {notice && <span className="codex-proxy-page-note" role="status">{t('codex.proxy.country.saved')}</span>}
-    </div>
+    <ModalErrorMessage message={error || (policyIssue && t(
+      policyIssue === 'damaged' ? 'codex.proxy.country.policyDamaged' : `codex.proxy.country.${policyIssue}`,
+    ))} />
+    {policyIssue === 'damaged' ? <CodexProxyCountryReset onReset={() => setReload(value => value + 1)} />
+      : !ready && policyIssue === 'storage' ? <button type="button" className="btn btn-secondary compact"
+      onClick={() => setReload(v => v + 1)}>{t('common.retry')}</button>
+      : <div className="codex-proxy-account-check-actions">
+        <button type="button" className="btn btn-secondary compact"
+          disabled={disabled || !ready || busy || checking || !policyDirty || (enabled && !country)}
+          onClick={() => { void save(); }}>{t('codex.proxy.country.save')}</button>
+        {notice && <span className="codex-proxy-page-note" role="status">{t('codex.proxy.country.saved')}</span>}
+      </div>}
     <details className="codex-proxy-country-evidence">
       <summary>{t('codex.proxy.country.resultTitle')}
         <span className="codex-proxy-country-status" data-status={latest && !dirty && !latest.stale ? latest.status : 'stale'}>

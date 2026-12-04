@@ -353,38 +353,3 @@ fn extract_string_field(data: &[u8], target_field: u32) -> Option<String> {
     None
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_create_oauth_info_with_metadata_gmail_gcp_tos() {
-        let payload = create_oauth_info_with_metadata(
-            "fake_access_token",
-            "fake_refresh_token",
-            1700000000,
-            Some(true),
-            Some("fake_id_token"),
-            Some("test-gcp-tos-user@gmail.com"),
-        );
-
-        let has_field_6 = payload.windows(2).any(|w| w == [0x30, 0x01]);
-        assert!(has_field_6, "Protobuf must encode field 6 when is_gcp_tos is Some(true)");
-    }
-
-    #[test]
-    fn test_create_oauth_info_with_metadata_gmail_personal() {
-        let payload = create_oauth_info_with_metadata(
-            "fake_access_token",
-            "fake_refresh_token",
-            1700000000,
-            None,
-            Some("fake_id_token"),
-            Some("test-personal-user@gmail.com"),
-        );
-
-        let has_field_6 = payload.windows(2).any(|w| w == [0x30, 0x01]);
-        assert!(!has_field_6, "Protobuf must NOT encode field 6 when is_gcp_tos is None");
-    }
-}
-

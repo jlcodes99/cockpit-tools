@@ -1,0 +1,124 @@
+.wakeup-failure-overlay {
+  z-index: 14010;
+}
+
+.modal.wakeup-failure-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 32px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.wakeup-failure-dialog .wakeup-failure-header {
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.wakeup-failure-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-surface));
+  color: color-mix(in srgb, var(--danger) 72%, var(--text-primary));
+}
+
+.wakeup-failure-header h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.wakeup-failure-header .modal-close {
+  flex-shrink: 0;
+}
+
+.wakeup-failure-dialog .wakeup-failure-body {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  min-height: 0;
+  padding: 16px 20px 20px;
+}
+
+.wakeup-failure-run {
+  min-width: 0;
+}
+
+.wakeup-failure-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.wakeup-failure-platform {
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.wakeup-failure-task {
+  margin: 6px 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.wakeup-failure-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+}
+
+.wakeup-failure-item {
+  padding-block: 10px;
+}
+
+.wakeup-failure-item + .wakeup-failure-item {
+  border-top: 1px solid var(--border-light);
+}
+
+.wakeup-failure-reason {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wakeup-failure-target {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.wakeup-failure-target > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wakeup-failure-dialog .wakeup-failure-footer {
+  padding: 12px 20px;
+  background: var(--bg-surface);
+}

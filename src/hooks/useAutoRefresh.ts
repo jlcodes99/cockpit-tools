@@ -10,7 +10,10 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { type UnlistenFn } from "@tauri-apps/api/event";
 import { useAccountStore } from '../stores/useAccountStore';
+import { useGeminiAccountStore } from '../stores/useGeminiAccountStore';
+import { GEMINI_DEFAULT_REFRESH_MINUTES, refreshAllGeminiDesktopAccounts, type GeminiRefreshConfig } from '../services/geminiDesktopService';
 import { isPlatformDisabled } from '../stores/usePlatformLayoutStore';
+import { isPlatformAvailable } from '../types/platform';
 import { useCodexAccountStore } from '../stores/useCodexAccountStore';
 import { useClaudeAccountStore } from '../stores/useClaudeAccountStore';
 import { useGitHubCopilotAccountStore } from '../stores/useGitHubCopilotAccountStore';
@@ -56,6 +59,7 @@ import {
 import {
   ACCOUNTS_CHANGED_EVENT,
   CURRENT_ACCOUNT_CHANGED_EVENT,
+  shouldSyncAntigravityAccountsOnChangedEvent,
   type AccountSyncEventPayload,
 } from '../utils/accountSyncEvents';
 import { getAntigravityRuntimeTarget } from '../utils/antigravityRuntimeTarget';
@@ -68,7 +72,7 @@ import {
   resolveCodexGroupQuotaAutoRefreshMinutes,
 } from '../services/codexAccountGroupService';
 
-interface GeneralConfig {
+interface GeneralConfig extends GeminiRefreshConfig {
   language: string;
   theme: string;
   auto_refresh_minutes: number;
@@ -818,6 +822,23 @@ export function useAutoRefresh() {
             }
           }
 
+          const geminiMinutes = config.gemini_desktop_auto_refresh_minutes ?? GEMINI_DEFAULT_REFRESH_MINUTES;
+          if (geminiMinutes > 0 && isPlatformAvailable('gemini_desktop')) {
+            tasks.push({
+              key: 'full:gemini_desktop',
+              label: 'Gemini',
+              intervalMs: minutesToMs(geminiMinutes),
+              shouldSkip: () => isPlatformDisabled('gemini_desktop'),
+              run: async () => {
+                try {
+                  await refreshAllGeminiDesktopAccounts();
+                } finally {
+                  await useGeminiAccountStore.getState().accountsChanged('auto-refresh');
+                }
+              },
+            });
+          }
+
           // Codex 分组自定义间隔：独立调度（最高优先级，不依赖平台间隔是否开启）
           for (const [minutes, accountIds] of codexCustomRefreshByMinutes.entries()) {
             if (minutes <= 0 || accountIds.length === 0) {
@@ -950,11 +971,11 @@ export function useAutoRefresh() {
   useEffect(() => {
     let disposed = false;
     const unsubscribe = subscribeTauriEvent<AccountSyncEventPayload>(ACCOUNTS_CHANGED_EVENT, async ({ payload }) => {
-      if (disposed || payload?.platformId !== 'antigravity' || payload.reason !== 'automatic-quota-refresh') {
+      if (disposed || !shouldSyncAntigravityAccountsOnChangedEvent(payload)) {
         return;
       }
       const store = useAccountStore.getState();
-      await store.fetchAccounts({ background: true });
+      await store.fetchAccounts({ background: true, fresh: true });
       if (disposed) return;
       const selected = getAntigravityRuntimeTarget();
       await store.fetchCurrentAccount(selected === 'antigravity' ? 'antigravity_ide' : 'antigravity');

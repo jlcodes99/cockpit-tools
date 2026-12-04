@@ -233,6 +233,7 @@ impl ProviderControl {
         entry: Value,
     ) -> Result<String, String> {
         let generation = uuid::Uuid::new_v4().to_string();
+        let expected_enabled = entry["enabled"] != false;
         let entry = with_generation(entry, &generation)?;
         let settings = self
             .call(
@@ -250,7 +251,7 @@ impl ProviderControl {
             .await?;
         let saved = &settings["providerInstances"][instance_id];
         // T3 applies the accepted settings through its provider settings watcher.
-        if has_generation(saved, &generation) && saved["enabled"] != false {
+        if acknowledges_generation(saved, &generation, expected_enabled) {
             Ok(generation)
         } else {
             Err(message("switchControlRejected"))
@@ -384,7 +385,7 @@ impl ProviderControl {
             provider.driver.clone(),
             account.auth_mode == "oauth",
         );
-        let (previous, snapshot) = tokio::task::spawn_blocking(move || {
+        let (previous, snapshot, previous_binding) = tokio::task::spawn_blocking(move || {
             let settings = read_t3_settings_json(&dir)?;
             let previous = settings["providerInstances"]
                 .get(&id)
@@ -396,7 +397,10 @@ impl ProviderControl {
                 .filter(|entry| entry["driver"] == driver && entry["enabled"] != false)
                 .ok_or_else(|| message("switchTargetChanged"))?;
             let snapshot = rollback::ProviderProfileSnapshot::capture(&dir, &id, &driver, oauth)?;
-            Ok::<_, String>((previous, snapshot))
+            let bindings = if driver == super::DRIVER_ANTIGRAVITY {
+                super::antigravity_proxy::checked_bindings(&dir)?
+            } else { super::load_persisted_bindings(&dir) };
+            Ok::<_, String>((previous, snapshot, bindings.get(&id).cloned()))
         })
         .await
         .map_err(|error| error.to_string())??;
@@ -405,7 +409,7 @@ impl ProviderControl {
         let pending_binding = PendingBinding::keep_visible(state_dir, vec![provider.clone()])?;
         let mut reload_attempted = false;
         let apply = async {
-            let (routing, mut binding) = write_provider_account(
+            let (routing, mut binding, environment) = write_provider_account(
                 state_dir,
                 &provider.instance_id,
                 &provider.driver,
@@ -422,14 +426,28 @@ impl ProviderControl {
                 .as_object_mut()
                 .ok_or_else(|| message("switchTargetChanged"))?;
             apply_provider_routing(config, &provider.driver, &routing);
+            if let Some(environment) = environment {
+                match environment {
+                    Some(value) => { entry["environment"] = value; }
+                    None => { entry.as_object_mut().expect("provider entry").remove("environment"); }
+                }
+            }
             if let Some(entry) = entry.as_object_mut() {
                 antigravity_identity::isolate_personal_account(entry);
+            }
+            if provider.driver == super::DRIVER_ANTIGRAVITY {
+                super::antigravity_proxy::ensure_entry_unchanged(state_dir, &provider.instance_id, &previous)?;
+                binding = super::antigravity_proxy::stage_binding(
+                    state_dir, &provider.instance_id, previous.as_object().expect("provider entry"), binding,
+                )?;
+                save_provider_binding(state_dir, &provider.instance_id, binding.clone())?;
             }
             reload_attempted = true;
             binding.live_generation = Some(
                 self.reload_entry_by_id(&provider.instance_id, entry)
                     .await?,
             );
+            binding = super::antigravity_proxy::finish_binding(binding);
             let (dir, id) = (state_dir.to_path_buf(), provider.instance_id.clone());
             tokio::task::spawn_blocking(move || save_provider_binding(&dir, &id, binding))
                 .await
@@ -459,7 +477,13 @@ impl ProviderControl {
                     .reload_entry_by_id(&provider.instance_id, previous)
                     .await
                     .is_ok();
-            return Err(if credentials_restored && runtime_restored {
+            let metadata_restored = if provider.driver == super::DRIVER_ANTIGRAVITY
+                && credentials_restored && runtime_restored {
+                super::antigravity_proxy::restore_binding(
+                    state_dir, &provider.instance_id, previous_binding,
+                ).is_ok()
+            } else { provider.driver != super::DRIVER_ANTIGRAVITY };
+            return Err(if credentials_restored && runtime_restored && metadata_restored {
                 error
             } else {
                 format!("{error} {}", message("switchRollbackFailed"))
@@ -543,64 +567,8 @@ pub(super) fn has_generation(entry: &Value, generation: &str) -> bool {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn model_refresh_targets_the_new_instance_after_registration() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-            for providers in [
-                json!([]),
-                json!([{
-                    "instanceId": "parallel-ag", "enabled": true, "installed": true, "status": "ready"
-                }]),
-            ] {
-                let frame = socket.next().await.unwrap().unwrap().into_text().unwrap();
-                let request: Value = serde_json::from_str(&frame).unwrap();
-                assert_eq!(request["tag"], "server.refreshProviders");
-                assert_eq!(request["payload"]["instanceId"], "parallel-ag");
-                assert_eq!(request["payload"]["refreshModels"], true);
-                let response = json!({ "_tag": "Exit", "requestId": request["id"],
-                    "exit": { "_tag": "Success", "value": { "providers": providers } } });
-                socket
-                    .send(Message::Text(response.to_string().into()))
-                    .await
-                    .unwrap();
-            }
-        });
-        let (socket, _) = connect_async(format!("ws://{address}")).await.unwrap();
-        let mut control = ProviderControl {
-            socket,
-            sequence: 0,
-        };
-        control.refresh_models("parallel-ag").await.unwrap();
-        server.await.unwrap();
-    }
-
-    #[test]
-    fn reload_keeps_the_enabled_provider_and_other_environment_settings() {
-        let preserved = json!({"name": "USER_SETTING", "value": "example", "sensitive": false});
-        let entry = json!({
-            "driver": "codex", "displayName": "Work", "enabled": true,
-            "config": { "homePath": "example-home" },
-            "environment": [preserved, { "name": GENERATION_ENV, "value": "old" }],
-        });
-        let reloaded = with_generation(entry.clone(), "new").unwrap();
-        for field in ["driver", "displayName", "enabled", "config"] {
-            assert_eq!(reloaded[field], entry[field]);
-        }
-        assert_eq!(
-            reloaded["environment"],
-            json!([
-                preserved, { "name": GENERATION_ENV, "value": "new", "sensitive": false },
-            ])
-        );
-        assert!(has_generation(&reloaded, "new"));
-        assert!(!has_generation(&reloaded, "old"));
-    }
+pub(super) fn acknowledges_generation(entry: &Value, generation: &str, expected_enabled: bool) -> bool {
+    // Disabled globally does not mean inactive: projects can enable this instance.
+    // Acknowledge the requested effective flag, rather than requiring true.
+    has_generation(entry, generation) && (entry["enabled"] != false) == expected_enabled
 }

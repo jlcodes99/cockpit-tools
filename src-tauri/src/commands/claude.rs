@@ -4,11 +4,10 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 use tauri::AppHandle;
-use tauri_plugin_opener::OpenerExt;
 
 use crate::models::claude::{
     ClaudeAccount, ClaudeAuthMode, ClaudeDesktopGatewayModelMapping,
-    ClaudeDesktopGatewayModelsResult, ClaudeDesktopLoginStartResponse, ClaudeOAuthStartResponse,
+    ClaudeDesktopGatewayModelsResult, ClaudeDesktopLoginStartResponse,
 };
 use crate::modules::{claude_account, logger};
 
@@ -224,6 +223,9 @@ pub(crate) fn execute_claude_cli_command(
 
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
         let terminal_key = terminal.to_ascii_lowercase();
         let shell = if terminal_key == "pwsh" {
             super::codex_instance::terminal::windows_pwsh_executable()
@@ -241,6 +243,7 @@ pub(crate) fn execute_claude_cli_command(
         } else {
             let mut command_process = Command::new("cmd");
             command_process
+                .creation_flags(CREATE_NO_WINDOW.0)
                 .args(["/C", "start", ""])
                 .arg(&shell)
                 .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command]);
@@ -505,40 +508,42 @@ pub async fn claude_desktop_gateway_list_models(
 }
 
 #[tauri::command]
-pub fn claude_oauth_login_prepare() -> Result<ClaudeOAuthStartResponse, String> {
-    claude_account::start_oauth_login()
+pub async fn claude_cli_login_open() -> Result<(), String> {
+    let binary = super::cli_launch_path::resolve_claude_cli()?;
+    let command = build_claude_cli_command_for_context(None, None, "auth login", &BTreeMap::new(), &binary);
+    tauri::async_runtime::spawn_blocking(move || execute_claude_cli_command(&command, None))
+        .await
+        .map_err(|error| error.to_string())??;
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn claude_oauth_login_start(app: AppHandle) -> Result<ClaudeOAuthStartResponse, String> {
-    let response = claude_account::start_oauth_login()?;
-    if let Err(error) = app
-        .opener()
-        .open_url(&response.verification_uri, None::<String>)
-    {
-        let _ = claude_account::cancel_oauth_login(Some(response.login_id.as_str()));
-        return Err(format!("打开 Claude OAuth 授权页失败: {}", error));
-    }
-    Ok(response)
+pub async fn claude_cli_login_status() -> Result<bool, String> {
+    let binary = super::cli_launch_path::resolve_claude_cli()?;
+    let mut command = tokio::process::Command::new(binary);
+    command.args(["auth", "status", "--json"]).kill_on_drop(true);
+    #[cfg(target_os = "windows")]
+    command.creation_flags(0x08000000);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(10), command.output())
+        .await
+        .map_err(|_| "CLAUDE_CLI_AUTH_STATUS_UNAVAILABLE".to_string())?
+        .map_err(|_| "CLAUDE_CLI_AUTH_STATUS_UNAVAILABLE".to_string())?;
+    parse_official_cli_login_status(&output.stdout)
 }
 
-#[tauri::command]
-pub async fn claude_oauth_login_complete(
-    app: AppHandle,
-    login_id: String,
-    callback_or_code: String,
-    email_hint: Option<String>,
-) -> Result<ClaudeAccount, String> {
-    let account =
-        claude_account::complete_oauth_login(&login_id, &callback_or_code, email_hint.as_deref())
-            .await?;
-    let _ = crate::modules::tray::update_tray_menu(&app);
-    Ok(account)
+fn parse_official_cli_login_status(output: &[u8]) -> Result<bool, String> {
+    let status: serde_json::Value = serde_json::from_slice(output)
+        .map_err(|_| "CLAUDE_CLI_AUTH_STATUS_UNAVAILABLE".to_string())?;
+    status.get("loggedIn").and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| "CLAUDE_CLI_AUTH_STATUS_UNAVAILABLE".to_string())
 }
 
-#[tauri::command]
-pub fn claude_oauth_login_cancel(login_id: Option<String>) -> Result<(), String> {
-    claude_account::cancel_oauth_login(login_id.as_deref())
+#[cfg(test)]
+#[test]
+fn platform_authorization_tests_claude_reads_only_the_official_status() {
+    assert_eq!(parse_official_cli_login_status(br#"{"loggedIn":true,"authMethod":"claude.ai"}"#), Ok(true));
+    assert_eq!(parse_official_cli_login_status(br#"{"loggedIn":false}"#), Ok(false));
+    assert!(parse_official_cli_login_status(br#"{"loggedIn":"unknown"}"#).is_err());
 }
 
 #[tauri::command]

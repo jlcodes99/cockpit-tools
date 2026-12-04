@@ -249,7 +249,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join(FILE);
         let pending = journal::update_account(&file, "a", |d| {
-            let pending = begin_redemption(d, "a", "owner-a");
+            let pending = begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap();
             finish_redemption(d, "a", &pending, Ok(ResetCreditConsumeOutcome::Reset), None)?;
             Ok(pending)
         })
@@ -284,6 +284,8 @@ mod tests {
         let legacy_pending = Pending {
             identity: "owner-a".into(),
             request_id: "auto-unconfirmed-1".into(),
+            credit_id: None,
+            confirmed_card: None,
             reason: "manual".into(),
             evidence: None,
             unconfirmed_reported: false,
@@ -310,7 +312,7 @@ mod tests {
         drop(conn);
 
         journal::update_account(&file, "a", |d| {
-            let retry = begin_redemption(d, "a", "owner-a");
+            let retry = begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap();
             assert_eq!(retry.request_id, "auto-unconfirmed-1");
             finish_redemption(
                 d,
@@ -353,7 +355,7 @@ mod tests {
             ResetCreditConsumeOutcome::NoCredit,
         ] {
             journal::update_account(&file, "a", |d| {
-                let pending = begin_redemption(d, "a", "owner-a");
+                let pending = begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap();
                 finish_redemption(d, "a", &pending, Ok(outcome), None)
             })
             .unwrap();
@@ -393,7 +395,7 @@ mod tests {
         assert_eq!(before_manual.legacy_records.len(), 1);
         for _ in 0..115 {
             journal::update_account(&file, "a", |d| {
-                let pending = begin_redemption(d, "a", "owner-a");
+                let pending = begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap();
                 finish_redemption(d, "a", &pending, Ok(ResetCreditConsumeOutcome::Reset), None)
             })
             .unwrap();
@@ -402,7 +404,7 @@ mod tests {
         assert_eq!(first.records.len(), 30);
         assert_eq!(first.legacy_records.len(), 1);
         let newest = journal::update_account(&file, "a", |d| {
-            Ok(begin_redemption(d, "a", "owner-a"))
+            Ok(begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap())
         })
         .unwrap();
         let mut ids: Vec<_> = first.records.into_iter().map(|r| r.request_id).collect();
@@ -431,7 +433,7 @@ mod tests {
         )
         .unwrap();
         let result: Result<(), String> = journal::update_account(&file, "a", |d| {
-            begin_redemption(d, "a", "owner-a");
+            begin_redemption(d, "a", "owner-a", Some("selected-card")).unwrap();
             Ok(())
         });
         assert!(result.is_err());

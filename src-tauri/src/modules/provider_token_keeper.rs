@@ -245,6 +245,20 @@ fn mark_attempt_failure_with_backoff(key: &str, backoff_seconds: i64) {
 }
 
 fn trae_refresh_failure_backoff_seconds(err: &str) -> i64 {
+    let lower = err.to_ascii_lowercase();
+    let transient_http = lower.match_indices("http ").any(|(index, prefix)| {
+        lower[index + prefix.len()..]
+            .split(|ch: char| !ch.is_ascii_digit())
+            .next()
+            .and_then(|code| code.parse().ok())
+            .is_some_and(super::oauth::is_transient_http_status)
+    });
+    if transient_http
+        || super::oauth::is_transient_http_error(&lower)
+        || super::oauth::is_transient_network_message(&lower)
+    {
+        return REFRESH_FAILURE_BACKOFF_SECONDS;
+    }
     if err.contains("会话已过期")
         || err.contains("未认证")
         || err.contains("设备密钥缺失")
@@ -740,6 +754,9 @@ async fn refresh_due_workbuddy_accounts() -> bool {
             continue;
         }
 
+        if account.quota_query_last_error.as_deref() == Some(super::workbuddy_oauth::REAUTH_REQUIRED) {
+            continue;
+        }
         let key = format!("workbuddy:{}", account.id);
         if !allow_attempt(&key) {
             continue;

@@ -19,6 +19,7 @@ async fn perform_managed_token_refresh(
     mut account: CodexAccount,
     reason: &str,
     force: bool,
+    allow_transient_fallback: bool,
 ) -> Result<CodexAccount, String> {
     crate::modules::codex_auth_diagnostic::log_event(
         "managed_token_refresh_start",
@@ -111,13 +112,19 @@ async fn perform_managed_token_refresh(
                     "refresh_error_kind": format!("{:?}", classify_refresh_error(&err)),
                 }),
             );
-            if !force && is_refresh_token_reused_error(&err) {
-                // refresh_token_reused 只表示本次自动轮换没有成功，不再把账号写成
-                // requires_reauth，也不阻断切号/启动；让官方客户端和真实 API 请求
-                // 自己决定当前凭据是否仍可用。预览页 force=true 仍会把明确错误返回给用户。
+            if allow_transient_fallback
+                && !force
+                && !account.requires_reauth
+                && !account_has_remote_api_auth_rejection(&account)
+                && can_reuse_codex_access_token(
+                    &account.tokens.access_token,
+                    &err,
+                    chrono::Utc::now().timestamp(),
+                )
+            {
                 logger::log_warn(&format!(
-                    "Codex 自动刷新遇到 refresh_token_reused，忽略账号状态与切号限制: account_id={}, reason={}",
-                    account.id, reason
+                    "Codex 提前续期暂时失败，继续使用仍有效的 access_token: account_id={}, reason={}, error={}",
+                    account.id, reason, err
                 ));
                 return Ok(account);
             }
@@ -155,7 +162,8 @@ async fn validate_managed_account_for_client_locked(
             account.id, error
         ));
     }
-    let access_expired = codex_oauth::is_token_expired(&account.tokens.access_token);
+    let access_expired =
+        !codex_oauth::is_access_token_usable_for_client(&account.tokens.access_token);
     // Keep the stored reauthorization status for the next refresh while the
     // current access token is still usable for this launch.
     if account.requires_reauth
@@ -270,7 +278,7 @@ async fn refresh_managed_account_locked(
         return finish_managed_runtime_account_refresh(account, validate_for_client);
     }
 
-    let account = perform_managed_token_refresh(account, reason, force).await?;
+    let account = perform_managed_token_refresh(account, reason, force, true).await?;
     finish_managed_runtime_account_refresh(account, validate_for_client)
 }
 
@@ -473,7 +481,7 @@ pub(crate) async fn keepalive_managed_account(
         return Ok(CodexKeepaliveOutcome::DeferredToDefaultProfile);
     }
 
-    perform_managed_token_refresh(account, reason, false)
+    perform_managed_token_refresh(account, reason, false, false)
         .await
         .map(CodexKeepaliveOutcome::Updated)
 }

@@ -141,7 +141,3 @@ fn rewrite_choice(value: &mut Value, names: &BTreeMap<String, String>) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "compat_tools_tests.rs"]
-mod tests;

@@ -320,6 +320,7 @@ impl Fixture {
                 .await
                 .unwrap();
             let status = response.status().as_u16();
+            assert!(!response.headers().contains_key("x-should-retry"));
             (status, response.text().await.unwrap())
         })
         .await
@@ -379,7 +380,7 @@ fn exhausted(status: u16, body: &str, failures: u64) {
         "{body}"
     );
     assert_eq!(value["error"]["transport_failures"], failures, "{body}");
-    assert_eq!(value["error"]["retryable"], false, "{body}");
+    assert!(value["error"].get("retryable").is_none(), "{body}");
 }
 
 #[tokio::test]
@@ -495,6 +496,24 @@ async fn network_recovery_can_succeed_before_exhaustion() {
     assert!(body.contains("response.completed"), "{body}");
     assert!(!body.contains("network_recovery_exhausted"), "{body}");
     assert_eq!(*fixture.seen.lock().unwrap(), vec![0, 1, 2]);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn network_recovery_prefers_an_alternate_after_one_same_account_retry() {
+    let fixture = Fixture::start(
+        ExecutionPolicy {
+            send_retries: 4,
+            ..policy()
+        },
+        false,
+        |_, account| if account == 0 { Reply::Disconnect } else { success() },
+    )
+    .await;
+    let (status, body) = fixture.request(true).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("response.completed"), "{body}");
+    assert_eq!(*fixture.seen.lock().unwrap(), [0, 0, 1]);
     fixture.finish().await;
 }
 

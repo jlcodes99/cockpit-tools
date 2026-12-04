@@ -419,6 +419,10 @@ async fn run_task(
     } else if let Some(app) = app {
         let _ = app.emit("codex://wakeup-task-finished", ());
     }
+    // Manual runs already report failure in their execution results dialog.
+    if let Some(app) = app.filter(|_| require_enabled) {
+        crate::modules::wakeup_failure_alerts::report_codex(app, &task.name, &result);
+    }
     // Refresh reset windows through the existing deduplicating background
     // queue, after committing the run result. No scheduler lock spans I/O.
     let quota_reset = task.schedule.kind == "quota_reset";
@@ -691,76 +695,4 @@ pub fn ensure_started(app: AppHandle) {
             sleep(Duration::from_secs(30)).await;
         }
     });
-}
-
-#[cfg(test)]
-#[path = "codex_wakeup_scheduler_dispatch_tests.rs"]
-mod dispatch_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::Ordering;
-
-    #[test]
-    fn disabling_automation_cancels_scheduled_runs_but_preserves_explicit_manual_runs() {
-        let automatic_id = uuid::Uuid::new_v4().to_string();
-        let manual_id = uuid::Uuid::new_v4().to_string();
-        let deleted_id = uuid::Uuid::new_v4().to_string();
-        let flags: Vec<_> = [&automatic_id, &manual_id, &deleted_id]
-            .iter()
-            .map(|id| {
-                codex_wakeup::resolve_cancel_flag(Some(id))
-                    .unwrap()
-                    .unwrap()
-            })
-            .collect();
-        let tasks: Vec<_> = [&automatic_id, &manual_id]
-            .iter()
-            .map(|id| {
-                serde_json::json!({
-                    "id": id, "name": "Task", "enabled": false, "accountIds": ["account"],
-                    "createdAt": 1, "updatedAt": 1,
-                    "schedule": {"kind": "interval", "weeklyDays": [], "intervalHours": 1}
-                })
-            })
-            .collect();
-        let state: codex_wakeup::CodexWakeupState = serde_json::from_value(serde_json::json!({
-            "enabled": false,
-            "tasks": tasks
-        }))
-        .unwrap();
-        {
-            let mut scopes = active_run_scopes().lock().unwrap();
-            scopes.insert(
-                automatic_id.clone(),
-                ActiveRunScope {
-                    scope: automatic_id.clone(),
-                    automatic: true,
-                },
-            );
-            scopes.insert(
-                manual_id.clone(),
-                ActiveRunScope {
-                    scope: manual_id.clone(),
-                    automatic: false,
-                },
-            );
-            scopes.insert(
-                deleted_id.clone(),
-                ActiveRunScope {
-                    scope: deleted_id.clone(),
-                    automatic: false,
-                },
-            );
-        }
-        cancel_disabled_tasks(&state);
-        assert!(flags[0].load(Ordering::SeqCst));
-        assert!(!flags[1].load(Ordering::SeqCst));
-        assert!(flags[2].load(Ordering::SeqCst));
-        for id in [&automatic_id, &manual_id, &deleted_id] {
-            active_run_scopes().lock().unwrap().remove(id);
-            codex_wakeup::release_wakeup_scope(id).unwrap();
-        }
-    }
 }

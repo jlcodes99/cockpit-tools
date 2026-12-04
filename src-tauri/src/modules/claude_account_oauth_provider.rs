@@ -138,7 +138,7 @@ async fn list_desktop_gateway_models_with_scheme(
     auth_scheme: &str,
 ) -> Result<ClaudeDesktopGatewayModelsResult, String> {
     let url = claude_desktop_gateway_models_url(base_url)?;
-    let client = reqwest::Client::builder()
+    let client = crate::utils::http::platform_client_builder("claude")?
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| format!("CREATE_HTTP_CLIENT_FAILED: {}", e))?;

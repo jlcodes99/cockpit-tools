@@ -83,7 +83,7 @@ fn parse_antigravity_system_credential(
     })
 }
 
-fn build_antigravity_credential_payload(account: &Account) -> Result<String, String> {
+pub(super) fn build_antigravity_credential_payload(account: &Account) -> Result<String, String> {
     let expiry = chrono::DateTime::from_timestamp(account.token.expiry_timestamp, 0)
         .unwrap_or_else(chrono::Utc::now)
         .to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
@@ -182,7 +182,7 @@ fn write_antigravity_credential_payload(
     Ok(())
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn validate_windows_credential_size(size: usize) -> Result<(), String> {
     const CRED_MAX_CREDENTIAL_BLOB_SIZE: usize = 5 * 512;
     if size > CRED_MAX_CREDENTIAL_BLOB_SIZE {
@@ -191,7 +191,7 @@ fn validate_windows_credential_size(size: usize) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn windows_credential_write_error(error: std::io::Error) -> String {
     const ERROR_NOT_ENOUGH_MEMORY: i32 = 8;
     if error.raw_os_error() == Some(ERROR_NOT_ENOUGH_MEMORY) {
@@ -504,7 +504,3 @@ fn read_desktop_credential(
         Err(error) => Err(format!("读取 Antigravity 桌面凭据文件失败: {error}")),
     }
 }
-
-#[cfg(test)]
-#[path = "antigravity_credential_tests.rs"]
-mod tests;

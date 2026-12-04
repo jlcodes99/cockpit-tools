@@ -19,6 +19,13 @@ pub async fn set_codex_proxy_country_policy(
 }
 
 #[tauri::command]
+pub async fn reset_damaged_codex_proxy_country_policies() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(codex_proxy_launch_guard::reset_damaged_policies)
+        .await
+        .map_err(|_| "PROXY_COUNTRY_STORAGE".to_string())?
+}
+
+#[tauri::command]
 pub async fn get_codex_proxy_env(
     account_id: String,
 ) -> Result<crate::modules::codex_proxy_env::EnvView, String> {
@@ -47,11 +54,7 @@ pub async fn set_codex_proxy_env(
 pub async fn get_codex_proxy_country_checks(
     account_id: String,
 ) -> Result<Vec<codex_proxy_launch_guard::CountryCheck>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        codex_proxy_launch_guard::recent_checks(&account_id)
-    })
-    .await
-    .map_err(|_| "PROXY_COUNTRY_STORAGE".to_string())?
+    codex_proxy_launch_guard::recent_checks(&account_id).await
 }
 #[tauri::command]
 pub async fn check_codex_proxy_country(

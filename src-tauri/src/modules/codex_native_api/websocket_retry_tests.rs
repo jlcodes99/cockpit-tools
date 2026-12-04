@@ -1,6 +1,7 @@
 use super::*;
 use crate::modules::codex_native_api::{contract::*, identity::IdentityStore, Options};
 use axum::{
+    extract::ws::WebSocketUpgrade,
     http::{HeaderValue, StatusCode},
     response::IntoResponse,
     routing::get,
@@ -125,7 +126,8 @@ async fn endpoint(state: Arc<Upstream>, headers: HeaderMap, ws: WebSocketUpgrade
                 json!({"type":"error","error":{"code":"queue_full","message":"Synthetic capacity rejection"}})
             }
             Behavior::CreatedThenOverload | Behavior::OutputThenOverload => {
-                socket.send(Message::Text(json!({"type":"response.created","response":{"id":"active"}}).to_string().into())).await.unwrap();
+                let created = crate::modules::codex_native_api::bootstrap::created_with_zero_tool_usage();
+                socket.send(Message::Text(created.to_string().into())).await.unwrap();
                 if matches!(state.behavior, Behavior::OutputThenOverload) {
                     socket.send(Message::Text(json!({"type":"response.output_text.delta","delta":"hello"}).to_string().into())).await.unwrap();
                 }
@@ -656,7 +658,11 @@ async fn reused_websocket_turn_is_probed_before_output_and_retains_opaque_owner(
                 "turn {turn}: {event}"
             );
         }
-        assert_eq!(fixture.first.attempts.load(Ordering::SeqCst), if permanent { 4 } else { 2 });
+        // Only the first overload backoff fits within the fixture's two-second deadline.
+        assert_eq!(
+            fixture.first.attempts.load(Ordering::SeqCst),
+            if permanent { 3 } else { 2 }
+        );
         assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
         socket.close(None).await.unwrap();
         fixture.finish().await;
@@ -1083,5 +1089,28 @@ async fn websocket_new_capacity_code_keeps_failover_and_stops_after_backup_tool_
     assert_eq!(fixture.first.attempts.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.host.selections.lock().unwrap().len(), 2);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn websocket_connect_failures_stop_at_network_recovery_cap() {
+    let fixture = Fixture::start(
+        Behavior::DropHandshakeAfterRequest,
+        ExecutionPolicy {
+            send_retries: 5,
+            credential_retries: 5,
+            network_recovery_max_failures: 2,
+            network_recovery_timeout: Duration::from_secs(3),
+            ..policy()
+        },
+        false,
+    )
+    .await;
+    let events = fixture.request(request(), 1).await;
+    assert_eq!(events[0]["status"], 504, "{events:?}");
+    assert_eq!(events[0]["error"]["code"], "network_recovery_exhausted");
+    assert!(events[0]["error"].get("retryable").is_none());
+    assert_eq!(fixture.first.attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
     fixture.finish().await;
 }

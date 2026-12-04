@@ -248,10 +248,13 @@ pub async fn cursor_start_instance(instance_id: String) -> Result<InstanceProfil
             default_settings.bind_account_id.as_deref(),
         )?;
 
-        let pid = modules::cursor_instance::start_cursor_default_with_args_with_new_window(
+        let pid = modules::platform_account_proxy::launch(
+            "cursor", default_settings.bind_account_id.as_deref(),
+            || modules::cursor_instance::start_cursor_default_with_args_with_new_window(
             &extra_args,
             true,
-        )?;
+        ),
+        ).await?;
         let _ = modules::cursor_instance::update_default_pid(Some(pid))?;
 
         let running = modules::cursor_instance::resolve_cursor_pid(Some(pid), None).is_some();
@@ -310,11 +313,14 @@ pub async fn cursor_start_instance(instance_id: String) -> Result<InstanceProfil
         instance.bind_account_id.as_deref(),
     )?;
 
-    let pid = modules::cursor_instance::start_cursor_with_args_with_new_window(
+    let pid = modules::platform_account_proxy::launch(
+        "cursor", instance.bind_account_id.as_deref(),
+        || modules::cursor_instance::start_cursor_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    )?;
+    ),
+    ).await?;
     let updated = modules::cursor_instance::update_instance_after_start(&instance.id, pid)?;
 
     let running =

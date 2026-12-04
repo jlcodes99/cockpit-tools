@@ -1,9 +1,12 @@
-// API Service owns the real upstream quota. Adapt the desktop's incoming usage
-// data, before its native query/selector/composer logic consumes it.
+// API routes own their upstream quota. Adapt the desktop's incoming usage
+// data before its native query/selector/composer logic consumes it.
 (() => {
   const root = typeof window === 'object' ? window : globalThis;
-  if (root.__cockpitQuotaState) return;
-  const enabled = () => root.__cockpitEnhancements?.apiService === true;
+  if (typeof root.__cockpitQuotaState?.enabled === 'function') return;
+  // A still-open desktop window can have the older API-service-only adapter.
+  root.__cockpitQuotaState?.dispose?.();
+  const enabled = () => root.__cockpitEnhancements?.apiService === true
+    || root.__cockpitEnhancements?.managedApiQuota === true;
   const record = value => value != null && typeof value === 'object' && !Array.isArray(value);
   const snapshots = new WeakMap();
   const originals = new WeakMap();
@@ -17,17 +20,19 @@
     'legacy_rate_limit_reached', 'luna_reserve', 'selected_model_limit_reached']);
   function rate(value) {
     if (!record(value)) return value;
-    const window = value => record(value) ? {...value, used_percent: 0} : value;
-    return {...value, allowed: true, limit_reached: false,
-      ...(value.primary_window ? {primary_window: window(value.primary_window)} : {}),
-      ...(value.secondary_window ? {secondary_window: window(value.secondary_window)} : {})};
+    // Keep the measured windows for the native usage view. The API route owns
+    // text admission, so the desktop's subscription guard must allow submission.
+    return {...value, allowed: true, limit_reached: false};
   }
   function usage(value) {
     if (!enabled() || !record(value) || typeof value.rate_limit?.allowed !== 'boolean') return value;
     const raw = originals.get(value) ?? value;
-    if (snapshots.has(raw)) return snapshots.get(raw);
+    const apiService = root.__cockpitEnhancements?.apiService === true;
+    const cached = snapshots.get(raw);
+    if (cached?.apiService === apiService) return cached.value;
     const next = {...raw, rate_limit: rate(raw.rate_limit), rate_limit_reached_type: null};
-    for (const key of ['code_review_rate_limit']) if (key in raw) next[key] = rate(raw[key]);
+    if (apiService && 'code_review_rate_limit' in raw)
+      next.code_review_rate_limit = rate(raw.code_review_rate_limit);
     if (Array.isArray(raw.additional_rate_limits)) next.additional_rate_limits = raw.additional_rate_limits.map(
       item => record(item) ? {...item, rate_limit: rate(item.rate_limit)} : item);
     if (record(raw.credits)) next.credits = {...raw.credits, has_credits: true, unlimited: true,
@@ -40,7 +45,7 @@
     if (usageBanners.has(raw.rate_limit_upsell?.banner_type)) next.rate_limit_upsell = null;
     for (const key of ['rate_limit_warning', 'model_picker_upsell', 'sidebar_usage_warnings', 'ambient_usage'])
       if (key in raw) next[key] = null;
-    snapshots.set(raw, next); originals.set(next, raw);
+    snapshots.set(raw, {apiService, value: next}); originals.set(next, raw);
     return next;
   }
   function frame(value) {
@@ -309,5 +314,5 @@
       }
     });
   }
-  root.__cockpitQuotaState = {usage, frame, attachRuntime, attachCache, install, dispose};
+  root.__cockpitQuotaState = {enabled, usage, frame, attachRuntime, attachCache, install, dispose};
 })();

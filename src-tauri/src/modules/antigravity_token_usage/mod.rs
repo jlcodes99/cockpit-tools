@@ -72,10 +72,10 @@ fn create_cli_scanner(
     custom_data_dir: Option<&str>,
     storage_dir: &Path,
 ) -> Option<AntigravityScanner> {
-    let primary_dir = match custom_data_dir {
-        Some(c) => PathBuf::from(c),
-        None => get_default_antigravity_data_dir(),
-    };
+    if custom_data_dir.is_some() {
+        return None;
+    }
+    let primary_dir = get_default_antigravity_data_dir();
     let cli_dir = resolve_companion_cli_data_dir(&primary_dir)?;
     Some(AntigravityScanner::new(
         Some(cli_dir),
@@ -85,12 +85,12 @@ fn create_cli_scanner(
 }
 
 fn scan_with_cli_companion(state: &mut ScannerState, rebuild: bool) -> ScanResult {
-    let mut primary = state.scanner.scan(rebuild);
     if state.cli_scanner.is_none() {
         state.cli_scanner = create_cli_scanner(state.custom_data_dir.as_deref(), &state.storage_dir);
     }
+    let mut primary = state.scanner.scan(rebuild, state.cli_scanner.is_none());
     if let Some(ref mut cli_sc) = state.cli_scanner {
-        let cli_res = cli_sc.scan(rebuild);
+        let cli_res = cli_sc.scan(rebuild, false);
         merge_cli_scan_into_primary(&mut primary, cli_res);
     }
     primary

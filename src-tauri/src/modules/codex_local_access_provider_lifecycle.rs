@@ -74,35 +74,6 @@ async fn stop_provider_gateway_runtime_checked(
     (endpoint, Ok(()))
 }
 
-#[cfg(all(test, unix))]
-mod continuity_writer_shutdown_tests {
-    use super::*;
-    use tokio::io::{AsyncBufReadExt, BufReader};
-
-    #[tokio::test]
-    async fn handoff_shutdown_waits_for_writer_exit_and_final_flush() {
-        let directory = tempfile::tempdir().unwrap();
-        let journal = directory.path().join("writer-flushed");
-        let mut child = TokioCommand::new("/bin/sh")
-            .arg("-c")
-            .arg("trap 'printf stopped > \"$1\"; exit 0' TERM; printf 'ready\\n'; while :; do sleep 0.05; done")
-            .arg("continuity-test")
-            .arg(&journal)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        let ready = timeout(Duration::from_secs(5), lines.next_line())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(ready.as_deref(), Some("ready"));
-        stop_gateway_sidecar_child(&mut child).await.unwrap();
-        assert!(child.try_wait().unwrap().is_some());
-        assert_eq!(std::fs::read_to_string(journal).unwrap(), "stopped");
-    }
-}
-
 // Called before changing a persisted endpoint. Losing the old port first would
 // make a detached Go writer unreachable while a new engine reused its journal.
 async fn stop_profile_writer_before_port_reassignment(

@@ -659,7 +659,7 @@ pub fn list_accounts_checked() -> Result<Vec<WindsurfAccount>, String> {
     Ok(accounts)
 }
 
-pub fn upsert_account(payload: WindsurfOAuthCompletePayload) -> Result<WindsurfAccount, String> {
+pub fn upsert_account(mut payload: WindsurfOAuthCompletePayload) -> Result<WindsurfAccount, String> {
     let _lock = WINDSURF_ACCOUNT_INDEX_LOCK
         .lock()
         .map_err(|_| "获取 Windsurf 账号锁失败".to_string())?;
@@ -687,6 +687,11 @@ pub fn upsert_account(payload: WindsurfOAuthCompletePayload) -> Result<WindsurfA
         .unwrap_or(generated_id);
 
     let existing = load_account(&account_id);
+    if payload.windsurf_token_type.as_deref() == Some(windsurf_oauth::DEVIN_DESKTOP_SESSION_TYPE) {
+        if let Some(account) = existing.as_ref() {
+            merge_refresh_payload_with_existing(account, &mut payload);
+        }
+    }
     let tags = existing.as_ref().and_then(|acc| acc.tags.clone());
     let created_at = existing.as_ref().map(|acc| acc.created_at).unwrap_or(now);
 
@@ -748,56 +753,58 @@ pub fn upsert_account(payload: WindsurfOAuthCompletePayload) -> Result<WindsurfA
 }
 
 async fn refresh_account_token_once(account_id: &str) -> Result<WindsurfAccount, String> {
-    let started_at = Instant::now();
-    let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-    logger::log_info(&format!(
-        "[Windsurf Refresh] 开始刷新账号: id={}, login={}",
-        account.id, account.github_login
-    ));
-    merge_local_auth_status_into_account(&mut account);
-    let mut payload = match windsurf_oauth::refresh_payload_for_account(&account).await {
-        Ok(value) => value,
-        Err(err) => {
-            logger::log_warn(&format!(
-                "[Windsurf Refresh] 刷新失败: id={}, login={}, error={}",
-                account.id, account.github_login, err
-            ));
-            return Err(err);
-        }
-    };
-    let preserved_quota = merge_refresh_payload_with_existing(&account, &mut payload);
-    if preserved_quota {
-        logger::log_warn(&format!(
-            "[Windsurf Refresh] 未获取到有效配额快照，保留旧配额: id={}, login={}",
+    crate::modules::platform_account_proxy::with_route("windsurf", account_id, async {
+        let started_at = Instant::now();
+        let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
+        logger::log_info(&format!(
+            "[Windsurf Refresh] 开始刷新账号: id={}, login={}",
             account.id, account.github_login
         ));
-    }
-    let tags = account.tags.clone();
-    let created_at = account.created_at;
-    apply_payload(&mut account, payload);
-    account.tags = tags;
-    account.created_at = created_at;
-    let refreshed_at = now_ts();
-    if !preserved_quota {
-        account.quota_query_last_error = None;
-        account.quota_query_last_error_at = None;
-        account.usage_updated_at = Some(refreshed_at);
-    } else {
-        account.quota_query_last_error = Some("未获取到有效配额快照，已保留旧配额缓存".to_string());
-        account.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
-    }
-    account.last_used = refreshed_at;
+        merge_local_auth_status_into_account(&mut account);
+        let mut payload = match windsurf_oauth::refresh_payload_for_account(&account).await {
+            Ok(value) => value,
+            Err(err) => {
+                logger::log_warn(&format!(
+                    "[Windsurf Refresh] 刷新失败: id={}, login={}, error={}",
+                    account.id, account.github_login, err
+                ));
+                return Err(err);
+            }
+        };
+        let preserved_quota = merge_refresh_payload_with_existing(&account, &mut payload);
+        if preserved_quota {
+            logger::log_warn(&format!(
+                "[Windsurf Refresh] 未获取到有效配额快照，保留旧配额: id={}, login={}",
+                account.id, account.github_login
+            ));
+        }
+        let tags = account.tags.clone();
+        let created_at = account.created_at;
+        apply_payload(&mut account, payload);
+        account.tags = tags;
+        account.created_at = created_at;
+        let refreshed_at = now_ts();
+        if !preserved_quota {
+            account.quota_query_last_error = None;
+            account.quota_query_last_error_at = None;
+            account.usage_updated_at = Some(refreshed_at);
+        } else {
+            account.quota_query_last_error = Some("未获取到有效配额快照，已保留旧配额缓存".to_string());
+            account.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
+        }
+        account.last_used = refreshed_at;
 
-    let updated = account.clone();
-    upsert_account_record(account)?;
-    logger::log_info(&format!(
-        "[Windsurf Refresh] 刷新完成: id={}, login={}, preserved_quota={}, elapsed={}ms",
-        updated.id,
-        updated.github_login,
-        preserved_quota,
-        started_at.elapsed().as_millis()
-    ));
-    Ok(updated)
+        let updated = account.clone();
+        upsert_account_record(account)?;
+        logger::log_info(&format!(
+            "[Windsurf Refresh] 刷新完成: id={}, login={}, preserved_quota={}, elapsed={}ms",
+            updated.id,
+            updated.github_login,
+            preserved_quota,
+            started_at.elapsed().as_millis()
+        ));
+        Ok(updated)
+    }).await
 }
 
 pub async fn refresh_account_token(account_id: &str) -> Result<WindsurfAccount, String> {

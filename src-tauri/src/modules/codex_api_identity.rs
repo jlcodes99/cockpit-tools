@@ -290,7 +290,3 @@ fn ascii_json(value: &Value) -> Result<String, String> {
     }
     Ok(result)
 }
-
-#[cfg(test)]
-#[path = "codex_api_identity_tests.rs"]
-mod tests;

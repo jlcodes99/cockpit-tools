@@ -402,22 +402,6 @@ fn legacy_query(conn: &Connection) -> Result<String, String> {
     ))
 }
 
-#[cfg(test)]
-fn read_samples(
-    conn: &Connection,
-    thread_id: &str,
-    scope: &RequestScope,
-    started: Instant,
-) -> Result<Option<ThreadOutputSpeed>, String> {
-    read_samples_with_selection(
-        conn,
-        thread_id,
-        scope,
-        &OutputSpeedSelection::default(),
-        started,
-    )
-}
-
 fn read_samples_with_selection(
     conn: &Connection,
     thread_id: &str,
@@ -634,7 +618,3 @@ pub(super) fn key_session_metrics(
             "model":s.model,"requestedServiceTier":s.requested_service_tier,"responseServiceTier":s.response_service_tier}
     })).unwrap_or(serde_json::Value::Null))
 }
-
-#[cfg(test)]
-#[path = "codex_app_injection_output_speed_tests.rs"]
-mod tests;

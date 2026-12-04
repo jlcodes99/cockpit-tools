@@ -158,6 +158,8 @@
       first,
       outputTokens: effectiveOutput,
       elapsedSeconds,
+      totalTokens: total,
+      streamingSeconds: stream,
       hasTextOutput: output !== null && output > 0,
     };
   }
@@ -213,5 +215,18 @@
     };
   }
 
-  return { quotaWindows, sessionMetrics };
+  function formatQuotaReset(reset, locale, now = Date.now()) {
+    if (reset == null || reset === '') return null;
+    const seconds = (new Date(reset).getTime() - now) / 1000;
+    if (!Number.isFinite(seconds)) return null;
+    const remaining = Math.max(0, seconds);
+    const [unit, size] = remaining >= 86400 ? ['day', 86400]
+      : remaining >= 3600 ? ['hour', 3600]
+        : remaining >= 60 ? ['minute', 60] : ['second', 1];
+    const amount = remaining === 0 ? 0 : Math.max(1, Math.round(remaining / size));
+    return new Intl.RelativeTimeFormat(locale, { numeric: amount === 0 ? 'auto' : 'always', style: 'short' })
+      .format(amount, unit);
+  }
+
+  return { quotaWindows, sessionMetrics, formatQuotaReset };
 })()

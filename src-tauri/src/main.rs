@@ -1,7 +1,11 @@
-// Both normal startup and the early package launcher must never allocate a console.
+// Normal startup and the early Windows workers must never allocate a console.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(code) = antigravity_cockpit_tools_lib::try_run_antigravity_background_worker() {
+        std::process::exit(code);
+    }
     if let Some(code) = antigravity_cockpit_tools_lib::try_run_codebuddy_cli() {
         std::process::exit(code);
     }

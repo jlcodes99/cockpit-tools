@@ -16,6 +16,8 @@
 
 **WorkBuddy AI 国际版**（macOS、Windows）：支持浏览器授权、本机或 JSON 导入、积分余额和桌面客户端切号。
 
+**Gemini 桌面版**（仅 macOS）支持账号授权、额度和 AI 点数查询、切号和启动，以及账号备注的 JSON 导入和导出。
+
 **T3 Code**：在统一列表中管理已接入的提供方账号，添加、移除或设置默认账号，并查看真实订阅与剩余额度。启动 T3 Code 后，可在聊天输入框查看当前账号的额度。
 
 **语言**：支持 18 种语言
@@ -484,14 +486,21 @@ cockpit-cli account list codex --json
 cockpit-cli account quota codex "账号ID" --json
 cockpit-cli account quota codex "账号ID" --refresh --json
 cockpit-cli account switch cursor "账号ID" --json
+cockpit-cli account list codebuddy_cn --json
+cockpit-cli account list codebuddy_cn_cli --json
+cockpit-cli account quota codebuddy_cn_cli "账号ID" --refresh --json
+cockpit-cli account switch codebuddy_cn_cli "账号ID" --json
 cockpit-cli api-service members --json
 cockpit-cli api-service add "Codex账号ID" --json
 cockpit-cli api-service remove "服务成员账号ID" --json
 ```
 
-- `account platforms` 列出全部平台 ID。`account list` 返回账号 ID、显示信息、原始套餐和标签。额度与切号使用所选平台的精确账号 ID。
+- `account platforms` 列出可用目标 ID。`account list` 返回账号 ID、显示信息、原始套餐和标签。额度与切号使用所选目标的精确账号 ID。
 - `account quota` 读取已保存的额度。支持实时刷新的账号可加 `--refresh`。结果的 `quota.status` 为 `available`、`stale`、`failed` 或 `unavailable`，`quota.data` 随平台变化。上游未提供额度时保留未知状态。
 - `account switch` 复用各平台的默认客户端切号流程，部分平台会启动或重启客户端。Codex 和 Antigravity 桌面版的外部切号只应用凭据。Grok 使用独立目录时返回 `account_profile_prepared`。客户端凭据已写入但后续操作出现问题时，可检查返回的 `warnings` 或错误码。
+- `codebuddy_cn` 和 `codebuddy_cn_cli` 的 `account list` 都列出所有已保存的国内站账号，每个账号附带缓存积分摘要。两个目标的 `account quota` 都返回同一格式的积分包明细，`platform` 为 `codebuddy_cn`，`--refresh` 可刷新数据。`quota.data` 包含剩余积分、24 小时内到期的积分和最近已知到期时间。时间戳以毫秒为单位。`unlimited: true` 表示额度不限，`expiryComplete: false` 表示到期数据不全。
+- 两种查询的 `rateLimit` 来自 Cockpit 已有的模型探测结果和关联的本地 WorkBuddy 日志。每条记录包括模型（已知时）、预计恢复时间 `resetAtMs` 和确认恢复时间 `recoveredAtMs`。`reset_elapsed` 表示已到预计恢复时间，仍待确认。`not_observed` 表示没有近期记录，`unavailable` 表示暂时无法读取。查询不会发起模型探测。
+- `account switch codebuddy_cn_cli` 需要本机已安装 CodeBuddy Code CLI，且运行支持该目标的新版 Cockpit 桌面端。命令使用列表中的账号 ID，在 Cockpit 配置的终端里启动国内站 CLI。账号选择只对这次启动生效。返回 `cli_launch_dispatched` 表示启动命令已交给终端。
 - `api-service members` 列出全局 API 服务成员，包含成员账号 ID、来源账号 ID、接入方式和暂停状态。`add` 通过现有本地接入规则加入已保存的 Codex 账号，返回新增 ID 和跳过原因。`remove` 使用成员列表中的 `accountId`，返回实际移出的成员 ID，保留原账号。
 - 新命令在标准输出返回 JSON，`--json` 时使用单行格式。失败通过非零退出码和标准错误返回。旧的顶层 `list` 和 `switch` 仍可用于其原有平台的无桌面操作。
 

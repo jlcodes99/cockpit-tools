@@ -139,6 +139,8 @@ pub struct T3CodeBindableAccountView {
     pub email: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
     pub plan_badge: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_badge_kind: Option<String>,
@@ -146,6 +148,8 @@ pub struct T3CodeBindableAccountView {
     pub is_api_service: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_updated_at: Option<i64>,
     pub windows: Vec<T3CodeQuotaWindowView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota_summary_groups: Option<Vec<crate::models::quota::QuotaSummaryGroup>>,
@@ -242,6 +246,12 @@ pub struct T3CodeProviderInstanceView {
     pub explicit_runtime_path: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime: Option<T3CodeProviderRuntimeView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_updated_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matched_account_windows: Vec<T3CodeQuotaWindowView>,
     pub windows: Vec<T3CodeQuotaWindowView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota_summary_groups: Option<Vec<crate::models::quota::QuotaSummaryGroup>>,
@@ -279,4 +289,14 @@ pub struct T3CodeProviderSwitchView {
     pub applied_live: bool,
     pub restart_required: bool,
     pub message: String,
+}
+
+pub(crate) fn normalize_quota_timestamp(timestamp: Option<i64>) -> Option<i64> {
+    timestamp.filter(|value| *value > 0).map(|value| {
+        if value > 1_000_000_000_000 {
+            value / 1000
+        } else {
+            value
+        }
+    })
 }

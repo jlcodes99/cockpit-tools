@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter};
 pub(crate) const WAKEUP_VERIFICATION_STATE_FILE: &str = "wakeup_verification_state.json";
 const WAKEUP_ERROR_JSON_PREFIX: &str = "AG_WAKEUP_ERROR_JSON:";
 const MAX_HISTORY_BATCHES: usize = 100;
+const MAX_CONCURRENT_VERIFICATIONS: usize = 3;
 
 #[path = "wakeup_verification_store.rs"]
 mod store;
@@ -162,7 +163,7 @@ fn record_result(item: &WakeupVerificationStateItem) -> Result<(), String> {
     }
     match item.status.as_str() {
         STATUS_SUCCESS => {
-            if let Ok(mut account) = modules::load_account(&item.account_id) {
+            modules::account::update_account_fields(&item.account_id, |account| {
                 if account.disabled {
                     modules::logger::log_info(&format!(
                         "[WakeupVerification] 验证成功，自动解除禁用状态: {}",
@@ -170,17 +171,17 @@ fn record_result(item: &WakeupVerificationStateItem) -> Result<(), String> {
                     ));
                     account.clear_disabled();
                     account.quota_error = None;
-                    modules::save_account(&account)?;
                 }
-            }
+                Ok(())
+            })?;
         }
         reason @ (STATUS_VERIFICATION_REQUIRED | STATUS_TOS_VIOLATION) => {
-            if let Ok(mut account) = modules::load_account(&item.account_id) {
+            modules::account::update_account_fields(&item.account_id, |account| {
                 account.disabled = true;
                 account.disabled_reason = Some(reason.to_string());
                 account.disabled_at = Some(chrono::Utc::now().timestamp());
-                modules::save_account(&account)?;
-            }
+                Ok(())
+            })?;
         }
         _ => {}
     }
@@ -206,10 +207,18 @@ fn classify_failure(
     String,
 ) {
     if let Some(payload) = parse_wakeup_error_payload(raw_error) {
-        let status = if payload.kind.as_deref() == Some(STATUS_TOS_VIOLATION) {
+        let status = if payload.kind.as_deref() == Some(STATUS_TOS_VIOLATION)
+            || payload
+                .appeal_url
+                .as_deref()
+                .is_some_and(|url| !url.trim().is_empty())
+        {
             STATUS_TOS_VIOLATION
         } else if payload.kind.as_deref() == Some(STATUS_VERIFICATION_REQUIRED)
-            || payload.error_code == Some(403)
+            || payload
+                .validation_url
+                .as_deref()
+                .is_some_and(|url| !url.trim().is_empty())
         {
             STATUS_VERIFICATION_REQUIRED
         } else {
@@ -252,7 +261,7 @@ fn classify_failure(
     }
     if lower.contains("403") {
         return (
-            STATUS_VERIFICATION_REQUIRED,
+            STATUS_FAILED,
             Some(403),
             None,
             None,
@@ -262,6 +271,32 @@ fn classify_failure(
     }
 
     (STATUS_FAILED, None, None, None, None, raw_error.to_string())
+}
+
+async fn run_bounded_tasks<T, R, Start, Fut, OnItem>(
+    items: Vec<T>,
+    max_concurrency: usize,
+    mut start: Start,
+    mut on_item: OnItem,
+) where
+    Start: FnMut(T) -> Fut,
+    Fut: std::future::Future<Output = R>,
+    OnItem: FnMut(R),
+{
+    let concurrency_limit = max_concurrency.max(1);
+    let mut pending = items.into_iter();
+    let mut in_flight = FuturesUnordered::new();
+
+    for item in pending.by_ref().take(concurrency_limit) {
+        in_flight.push(start(item));
+    }
+
+    while let Some(result) = in_flight.next().await {
+        if let Some(next_item) = pending.next() {
+            in_flight.push(start(next_item));
+        }
+        on_item(result);
+    }
 }
 
 pub async fn run_batch(
@@ -312,66 +347,8 @@ pub async fn run_batch(
     let total = selected_accounts.len();
     let model_owned = model.to_string();
     let prompt_owned = prompt.to_string();
-
-    let mut futures = FuturesUnordered::new();
-    for (account_id, account_email) in selected_accounts {
-        let account_id_owned = account_id.clone();
-        let account_email_owned = account_email.clone();
-        let model_for_task = model_owned.clone();
-        let prompt_for_task = prompt_owned.clone();
-        futures.push(async move {
-            let started_at = std::time::Instant::now();
-            let result = modules::wakeup::trigger_wakeup(
-                &account_id_owned,
-                &model_for_task,
-                &prompt_for_task,
-                max_output_tokens,
-                None,
-                None,
-            )
-            .await;
-
-            let now_ms = chrono::Utc::now().timestamp_millis();
-            match result {
-                Ok(resp) => WakeupVerificationStateItem {
-                    account_id: account_id_owned,
-                    account_email: account_email_owned,
-                    status: STATUS_SUCCESS.to_string(),
-                    last_verify_at: Some(now_ms),
-                    last_model: Some(model_for_task),
-                    last_error_code: None,
-                    last_message: Some(resp.reply),
-                    validation_url: None,
-                    appeal_url: None,
-                    trajectory_id: None,
-                    duration_ms: Some(resp.duration_ms),
-                },
-                Err(err) => {
-                    let (status, code, validation_url, appeal_url, trajectory_id, message) =
-                        classify_failure(&err);
-                    let validation_url = validation_url.map(|u| {
-                        crate::modules::quota::format_google_validation_url(
-                            &u,
-                            &account_email_owned,
-                        )
-                    });
-                    WakeupVerificationStateItem {
-                        account_id: account_id_owned,
-                        account_email: account_email_owned,
-                        status: status.to_string(),
-                        last_verify_at: Some(now_ms),
-                        last_model: Some(model_for_task),
-                        last_error_code: code,
-                        last_message: Some(message),
-                        validation_url,
-                        appeal_url,
-                        trajectory_id,
-                        duration_ms: Some(started_at.elapsed().as_millis() as u64),
-                    }
-                }
-            }
-        });
-    }
+    let transport_mode = modules::wakeup::configured_wakeup_transport_mode()
+        .unwrap_or(modules::wakeup::WakeupTransportMode::LanguageServer);
 
     let mut completed = 0usize;
     let mut success_count = 0usize;
@@ -381,41 +358,101 @@ pub async fn run_batch(
     let mut records = Vec::new();
     let mut storage_error = None;
 
-    while let Some(item) = futures.next().await {
-        completed += 1;
-        match item.status.as_str() {
-            STATUS_SUCCESS => success_count += 1,
-            STATUS_VERIFICATION_REQUIRED => verification_required_count += 1,
-            STATUS_TOS_VIOLATION => tos_violation_count += 1,
-            _ => failed_count += 1,
-        }
+    run_bounded_tasks(
+        selected_accounts,
+        MAX_CONCURRENT_VERIFICATIONS,
+        |(account_id, account_email)| {
+            let model_for_task = model_owned.clone();
+            let prompt_for_task = prompt_owned.clone();
+            async move {
+                let started_at = std::time::Instant::now();
+                let result = modules::wakeup::trigger_wakeup(
+                    &account_id,
+                    &model_for_task,
+                    &prompt_for_task,
+                    max_output_tokens,
+                    None,
+                    Some(transport_mode),
+                )
+                .await;
 
-        let stored = item.clone();
-        let result = tauri::async_runtime::spawn_blocking(move || record_result(&stored))
-            .await
-            .map_err(|error| error.to_string())
-            .and_then(|result| result);
-        if let Err(error) = result {
-            modules::logger::log_warn(&format!(
-                "[WakeupVerification] 保存账号验证结果失败: {error}"
-            ));
-            storage_error.get_or_insert(error);
-        }
-        records.push(item.clone());
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                let item = match result {
+                    Ok(resp) => WakeupVerificationStateItem {
+                        account_id,
+                        account_email,
+                        status: STATUS_SUCCESS.to_string(),
+                        last_verify_at: Some(now_ms),
+                        last_model: Some(model_for_task),
+                        last_error_code: None,
+                        last_message: Some(resp.reply),
+                        validation_url: None,
+                        appeal_url: None,
+                        trajectory_id: None,
+                        duration_ms: Some(resp.duration_ms),
+                    },
+                    Err(err) => {
+                        let (status, code, validation_url, appeal_url, trajectory_id, message) =
+                            classify_failure(&err);
+                        let validation_url = validation_url.map(|u| {
+                            crate::modules::quota::format_google_validation_url(&u, &account_email)
+                        });
+                        WakeupVerificationStateItem {
+                            account_id,
+                            account_email,
+                            status: status.to_string(),
+                            last_verify_at: Some(now_ms),
+                            last_model: Some(model_for_task),
+                            last_error_code: code,
+                            last_message: Some(message),
+                            validation_url,
+                            appeal_url,
+                            trajectory_id,
+                            duration_ms: Some(started_at.elapsed().as_millis() as u64),
+                        }
+                    }
+                };
+                let stored = item.clone();
+                let record_res =
+                    tauri::async_runtime::spawn_blocking(move || record_result(&stored))
+                        .await
+                        .map_err(|error| error.to_string())
+                        .and_then(|result| result);
+                (item, record_res)
+            }
+        },
+        |(item, record_res)| {
+            completed += 1;
+            match item.status.as_str() {
+                STATUS_SUCCESS => success_count += 1,
+                STATUS_VERIFICATION_REQUIRED => verification_required_count += 1,
+                STATUS_TOS_VIOLATION => tos_violation_count += 1,
+                _ => failed_count += 1,
+            }
 
-        let payload = WakeupVerificationProgressPayload {
-            batch_id: batch_id.clone(),
-            total,
-            completed,
-            success_count,
-            verification_required_count,
-            tos_violation_count,
-            failed_count,
-            running: completed < total,
-            item: Some(item),
-        };
-        let _ = app.emit("wakeup://verification-progress", payload);
-    }
+            if let Err(error) = record_res {
+                modules::logger::log_warn(&format!(
+                    "[WakeupVerification] 保存账号验证结果失败: {error}"
+                ));
+                storage_error.get_or_insert(error);
+            }
+            records.push(item.clone());
+
+            let payload = WakeupVerificationProgressPayload {
+                batch_id: batch_id.clone(),
+                total,
+                completed,
+                success_count,
+                verification_required_count,
+                tos_violation_count,
+                failed_count,
+                running: completed < total,
+                item: Some(item),
+            };
+            let _ = app.emit("wakeup://verification-progress", payload);
+        },
+    )
+    .await;
 
     records.sort_by(|a, b| a.account_email.cmp(&b.account_email));
     let completed = records.len();

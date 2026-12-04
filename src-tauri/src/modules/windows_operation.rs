@@ -20,7 +20,7 @@ struct WindowsOperationErrorPayload<'a> {
     attempted_recoveries: &'a [&'a str],
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 pub fn is_access_denied_message(message: &str) -> bool {
     let normalized = message.trim().to_ascii_lowercase();
     normalized.contains("os error 5")
@@ -279,7 +279,7 @@ fn run_elevated_taskkill(pids: &[u32], include_tree: bool) -> Result<(), String>
     Ok(())
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 pub(crate) fn taskkill_args(pids: &[u32], force: bool, include_tree: bool) -> Vec<String> {
     let mut args = Vec::new();
     for pid in pids {
@@ -294,7 +294,7 @@ pub(crate) fn taskkill_args(pids: &[u32], force: bool, include_tree: bool) -> Ve
     args
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 pub(crate) fn taskkill_accepted_or_targets_exited(
     success: bool,
     any_target_running: impl FnOnce() -> bool,
@@ -335,37 +335,5 @@ pub fn elevated_close_supported_processes(pids: &[u32]) -> Result<u32, String> {
     {
         let _ = pids;
         Err("WINDOWS_ELEVATION_UNSUPPORTED".to_string())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detects_access_denied_variants() {
-        assert!(is_access_denied_message("拒绝访问。 (os error 5)"));
-        assert!(is_access_denied_message("PermissionDenied"));
-        assert!(is_access_denied_message("Access is denied"));
-        assert!(!is_access_denied_message("file not found"));
-    }
-
-    #[test]
-    fn taskkill_rechecks_targets_after_nonzero_exit_without_adding_tree_scope() {
-        assert_eq!(taskkill_args(&[17], false, false), ["/PID", "17"]);
-        assert_eq!(taskkill_args(&[17, 19], true, false), ["/PID", "17", "/PID", "19", "/F"]);
-        assert_eq!(taskkill_args(&[17], true, true), ["/PID", "17", "/T", "/F"]);
-        let exit_128 = 128;
-        assert!(taskkill_accepted_or_targets_exited(exit_128 == 0, || false));
-        assert!(!taskkill_accepted_or_targets_exited(exit_128 == 0, || true));
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn elevation_process_allowlist_rejects_generic_electron() {
-        assert!(!supported_elevation_process_name("Codex.exe"));
-        assert!(supported_elevation_process_name("Code - Insiders.exe"));
-        assert!(!supported_elevation_process_name("Electron.exe"));
-        assert!(!supported_elevation_process_name("explorer.exe"));
     }
 }

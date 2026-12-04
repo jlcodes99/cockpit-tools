@@ -175,9 +175,15 @@ pub struct Route {
     pub wire_api: WireApi,
     pub compact_endpoint: Option<EndpointOverride>,
     pub websocket_endpoint: Option<EndpointOverride>,
-    pub default_service_tier: Option<String>,
+    pub default_service_tier: Option<RouteServiceTier>,
     /// Held until the request or stream actually ends.
     pub permit: Option<Arc<dyn Send + Sync>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RouteServiceTier {
+    Default(String),
+    MemberOverride(crate::models::codex::CodexAppSpeed),
 }
 
 impl Route {
@@ -259,8 +265,12 @@ impl ServiceError {
     /// upstream error text. Retiring a pool grants no permission to replay.
     pub(crate) fn transport_failure_kind(&self) -> Option<TransportFailureKind> {
         self.transport_failure.or_else(|| match self.code {
-            "upstream_connect_timeout" | "upstream_idle_timeout" | "upstream_timeout" =>
-                Some(TransportFailureKind::Network),
+            "upstream_connect_timeout"
+            | "upstream_idle_timeout"
+            | "upstream_timeout"
+            | "websocket_connect_timeout"
+            | "websocket_send_timeout"
+            | "websocket_initial_timeout" => Some(TransportFailureKind::Network),
             _ => None,
         })
     }

@@ -47,70 +47,72 @@ fn native_automatic_upstream_models(
         .collect()
 }
 
-fn native_gateway_vision_fallback(gateway: &CodexLocalAccessProviderGateway) -> Option<String> {
+fn native_gateway_vision_fallback(
+    gateway: &CodexLocalAccessProviderGateway,
+    account: &CodexAccount,
+) -> Option<String> {
     let models = native_gateway_models(gateway);
     if let Some(explicit) = gateway
         .vision_routing_model
         .as_deref()
+        .or(account.api_vision_routing_model.as_deref())
         .filter(|model| !model.trim().is_empty())
     {
         let matched = models
             .iter()
             .find(|model| model.eq_ignore_ascii_case(explicit.trim()))?;
-        return provider_gateway_model_vision(gateway, matched).then(|| matched.clone());
+        return (native_model_vision_capability(Some(gateway), account, matched) == Some(true))
+            .then(|| matched.clone());
     }
     let mut supported = models
         .into_iter()
-        .filter(|model| provider_gateway_model_vision(gateway, model));
+        .filter(|model| native_model_vision_capability(Some(gateway), account, model) == Some(true));
     let selected = supported.next()?;
     supported.next().is_none().then_some(selected)
 }
 
 fn native_account_model_vision(account: &CodexAccount, model: &str) -> bool {
-    account
-        .api_model_vision_support
-        .iter()
-        .find(|(name, _)| name.trim().eq_ignore_ascii_case(model.trim()))
-        .map(|(_, vision)| *vision)
-        .unwrap_or_else(|| {
-            account.api_supports_vision
-                || automatic_api_service_account_model_vision(account, model)
-        })
+    native_account_vision_capability(account, model) == Some(true)
 }
 
-fn native_effective_gateway_vision(
-    gateway: &CodexLocalAccessProviderGateway,
+fn native_account_vision_capability(account: &CodexAccount, model: &str) -> Option<bool> {
+    native_model_vision_capability(None, account, model)
+}
+
+fn native_model_vision_capability(
+    gateway: Option<&CodexLocalAccessProviderGateway>,
     account: &CodexAccount,
-) -> CodexLocalAccessProviderGateway {
-    let mut effective = gateway.clone();
-    // Existing explicit per-model gateway overrides keep their precedence. Older
-    // snapshots may lack those fields, so complete them from current account policy.
-    for model in native_gateway_models(gateway) {
-        if gateway
-            .model_capabilities
-            .keys()
-            .any(|name| name.trim().eq_ignore_ascii_case(model.trim()))
-        {
-            continue;
-        }
-        let supports_vision = account
-            .api_model_vision_support
-            .iter()
-            .find(|(name, _)| name.trim().eq_ignore_ascii_case(model.trim()))
-            .map(|(_, vision)| *vision)
-            .unwrap_or_else(|| {
-                gateway.supports_vision || native_account_model_vision(account, &model)
-            });
-        effective.model_capabilities.insert(
-            model.trim().to_ascii_lowercase(),
-            CodexLocalAccessProviderGatewayModelCapability { supports_vision },
-        );
-    }
-    effective.supports_vision |= account.api_supports_vision;
-    if effective.vision_routing_model.is_none() {
-        effective.vision_routing_model = account.api_vision_routing_model.clone();
-    }
-    effective
+    model: &str,
+) -> Option<bool> {
+    let model = model.trim();
+    gateway
+        .and_then(|gateway| {
+            gateway.model_capabilities.iter()
+                .find(|(name, _)| name.trim().eq_ignore_ascii_case(model))
+                .map(|(_, capability)| capability.supports_vision)
+        })
+        .or_else(|| {
+            account.api_model_vision_support.iter()
+                .find(|(name, _)| name.trim().eq_ignore_ascii_case(model))
+                .map(|(_, vision)| *vision)
+        })
+        .or_else(|| {
+            (gateway.is_some_and(|gateway| gateway.supports_vision)
+                || account.api_supports_vision
+                || automatic_api_service_account_model_vision(account, model))
+                .then_some(true)
+        })
+        .or_else(|| {
+            // The exact bundled DeepSeek IDs explicitly declare their modalities.
+            // Future IDs only have a generic template and keep unknown capability.
+            if !codex_protocol::is_known_deepseek_model(model) {
+                return None;
+            }
+            codex_protocol::deepseek_model_template(model)?
+                .get("input_modalities")?
+                .as_array()
+                .map(|modalities| modalities.iter().any(|value| value == "image"))
+        })
 }
 
 fn native_automatic_vision_fallback(
@@ -120,10 +122,9 @@ fn native_automatic_vision_fallback(
     let models = native_automatic_upstream_models(collection, account);
     let mut capabilities = account.clone();
     for model in &models {
-        capabilities.api_model_vision_support.insert(
-            model.to_owned(),
-            native_account_model_vision(account, model),
-        );
+        if let Some(supports_vision) = native_account_vision_capability(account, model) {
+            capabilities.api_model_vision_support.insert(model.clone(), supports_vision);
+        }
     }
     let selected = automatic_api_service_vision_routing_model(&capabilities, &models)?;
     native_account_model_vision(account, &selected).then_some(selected)
@@ -139,18 +140,17 @@ fn native_plan_vision_model(
         return model.to_owned();
     }
     if let Some(gateway) = plan.gateway.as_ref() {
-        let effective = native_effective_gateway_vision(gateway, account);
-        if !provider_gateway_model_vision(&effective, model) {
-            if let Some(vision) = native_gateway_vision_fallback(&effective) {
+        if native_model_vision_capability(Some(gateway), account, model) == Some(false) {
+            if let Some(vision) = native_gateway_vision_fallback(gateway, account) {
                 return vision;
             }
         }
     } else if plan.automatic
+        && native_account_vision_capability(account, model) == Some(false)
         && automatic_api_service_provider_route_eligible(
             account,
             || native_automatic_upstream_models(collection, account),
         )
-        && !native_account_model_vision(account, model)
     {
         if let Some(vision) = native_automatic_vision_fallback(collection, account) {
             return vision;
@@ -166,16 +166,22 @@ fn native_catalog_vision(
     upstream: &str,
 ) -> bool {
     if let Some(gateway) = plan.gateway.as_ref() {
-        let effective = native_effective_gateway_vision(gateway, account);
-        return provider_gateway_model_vision(&effective, upstream)
-            || native_gateway_vision_fallback(&effective).is_some();
+        return match native_model_vision_capability(Some(gateway), account, upstream) {
+            Some(true) => true,
+            Some(false) => native_gateway_vision_fallback(gateway, account).is_some(),
+            None => false,
+        };
     }
     if plan.automatic && account.is_api_key_auth() {
-        return native_account_model_vision(account, upstream)
-            || (automatic_api_service_provider_route_eligible(
-                account,
-                || native_automatic_upstream_models(collection, account),
-            ) && native_automatic_vision_fallback(collection, account).is_some());
+        return match native_account_vision_capability(account, upstream) {
+            Some(true) => true,
+            Some(false) => {
+                automatic_api_service_provider_route_eligible(account, || {
+                    native_automatic_upstream_models(collection, account)
+                }) && native_automatic_vision_fallback(collection, account).is_some()
+            }
+            None => false,
+        };
     }
     account
         .api_model_vision_support
@@ -214,16 +220,13 @@ fn native_prepare_provider_vision_body(
                 })
         });
     let unsupported = if let Some(gateway) = gateway {
-        !provider_gateway_model_vision(&native_effective_gateway_vision(gateway, account), model)
-    } else if key.is_none_or(|key| key.model_routing.is_none() && key.provider_gateway.is_none())
-        && automatic_api_service_provider_route_eligible(
-            account,
-            || native_automatic_upstream_models(collection, account),
-        )
-    {
-        !native_account_model_vision(account, model)
+        native_model_vision_capability(Some(gateway), account, model) == Some(false)
     } else {
-        false
+        key.is_none_or(|key| key.model_routing.is_none() && key.provider_gateway.is_none())
+            && native_account_vision_capability(account, model) == Some(false)
+            && automatic_api_service_provider_route_eligible(account, || {
+                native_automatic_upstream_models(collection, account)
+            })
     };
     if unsupported {
         let text_type = if body.get("messages").is_some() {

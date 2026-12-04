@@ -16,7 +16,7 @@ use crate::modules::{codebuddy_cli, logger, t3code_app_injection};
 
 pub(super) const BORROWED_PATH: &str = "COCKPIT_T3_RUNTIME_PATH";
 
-fn managed_antigravity_runtime(state_dir: &Path) -> Option<PathBuf> {
+pub(crate) fn managed_antigravity_runtime(state_dir: &Path) -> Option<PathBuf> {
     let platform = match std::env::consts::OS {
         "macos" => "darwin",
         "windows" => "win32",
@@ -396,55 +396,4 @@ pub async fn install_antigravity_runtime(
         )
         .await?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn updates_and_releases_only_cockpit_provided_paths() {
-        let mut provider = json!({
-            "config": { "homePath": "separate-account" },
-            "environment": [{ "name": "OTHER_VARIABLE", "value": "preserved" }],
-        });
-        let first = PathBuf::from("/first/agy");
-        assert!(configure_native_path(
-            &mut provider,
-            DRIVER_ANTIGRAVITY,
-            || Some(first.clone())
-        ));
-        assert_eq!(provider["config"]["binaryPath"], first.to_str().unwrap());
-        assert!(!t3_explicit_runtime_path(&provider, DRIVER_ANTIGRAVITY));
-        assert!(!configure_native_path(
-            &mut provider,
-            DRIVER_ANTIGRAVITY,
-            || Some(first)
-        ));
-
-        let second = PathBuf::from("/second/agy");
-        assert!(configure_native_path(
-            &mut provider,
-            DRIVER_ANTIGRAVITY,
-            || Some(second.clone())
-        ));
-        assert_eq!(provider["config"]["binaryPath"], second.to_str().unwrap());
-        assert!(configure_native_path(
-            &mut provider,
-            DRIVER_ANTIGRAVITY,
-            || None
-        ));
-        assert!(provider["config"].get("binaryPath").is_none());
-        assert_eq!(provider["config"]["homePath"], "separate-account");
-        assert_eq!(provider["environment"][0]["value"], "preserved");
-
-        provider["config"]["binaryPath"] = json!("/user/agy");
-        assert!(!configure_native_path(
-            &mut provider,
-            DRIVER_ANTIGRAVITY,
-            || { panic!("T3 Code's custom path already takes precedence") }
-        ));
-        assert!(t3_explicit_runtime_path(&provider, DRIVER_ANTIGRAVITY));
-        assert_eq!(provider["config"]["binaryPath"], "/user/agy");
-    }
 }

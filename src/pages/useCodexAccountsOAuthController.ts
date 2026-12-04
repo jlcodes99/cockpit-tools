@@ -24,7 +24,7 @@ import { type ApiKeyFunPrefillPayload } from "../utils/apiKeyFunPrefill";
 import { resolveCodexProviderCapabilityProfile } from "../utils/codexProviderGateway";
 import { contextWindowDraftsFromRecord } from "../utils/codexModelContextWindows";
 import { resolveCodexModelProviderForApiKey } from "../utils/codexModelProviderKeyConfig";
-import { findCodexModelProviderById, findCodexModelProviderByBaseUrl, listCodexModelProviders, mergeCodexModelProviderApiKeysFromAccounts, type CodexModelProvider } from "../services/codexModelProviderService";
+import { findCodexModelProviderById, findCodexModelProviderByBaseUrl, findCodexModelProviderForAccount, listCodexModelProviders, mergeCodexModelProviderApiKeysFromAccounts, type CodexModelProvider } from "../services/codexModelProviderService";
 import { readCodexApiKeyUsageCache, type CodexApiKeyUsageState } from "../services/codexApiKeyUsageRefreshService";
 import { parseMfaCredentialInput } from "../utils/mfaVault";
 import { upsertSavedMfaRecord } from "../services/mfaRecoveryService";
@@ -648,18 +648,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     const resolveManagedProviderIdForAccount = useCallback(
       (account: CodexAccount | null | undefined): string | null => {
         if (!account || !isCodexApiKeyAccount(account)) return null;
-        return (
-          (
-            findCodexModelProviderById(
-              managedProviders,
-              account.api_provider_id,
-            ) ??
-            findCodexModelProviderByBaseUrl(
-              managedProviders,
-              account.api_base_url ?? "",
-            )
-          )?.id ?? null
-        );
+        return findCodexModelProviderForAccount(managedProviders, account)?.id ?? null;
       },
       [managedProviders],
     );
@@ -1832,7 +1821,11 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         await navigator.clipboard.writeText(oauthUrl);
         setOauthUrlCopied(true);
         setTimeout(() => setOauthUrlCopied(false), 1200);
-      } catch {}
+      } catch {
+        setOauthUrlCopied(false);
+        setAddStatus("error");
+        setAddMessage(t("common.shared.export.copyFailed"));
+      }
     };
   
     const handleReleaseOauthPort = async () => {
@@ -1906,9 +1899,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       try {
         await openUrl(oauthUrl);
       } catch {
-        await navigator.clipboard.writeText(oauthUrl).catch(() => {});
-        setOauthUrlCopied(true);
-        setTimeout(() => setOauthUrlCopied(false), 1200);
+        await handleCopyOauthUrl();
       }
     };
   
@@ -1927,7 +1918,28 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         );
       }
     };
-  
+
+    const handleOpenAuthorizationBrowser = async (target: "oauth" | "device", incognito: boolean) => {
+      const url = target === "device" ? deviceAuthInfo?.verificationUrl : oauthUrl;
+      if (!url) throw new Error(t("codex.oauth.browserMode.sessionInvalid"));
+      try {
+        if (incognito) {
+          await codexService.openCodexOAuthIncognitoBrowser(url);
+        } else {
+          await openUrl(url);
+        }
+      } catch (error) {
+        switch (String(error).replace(/^Error:\s*/, "")) {
+          case "CODEX_PRIVATE_BROWSER_UNAVAILABLE":
+            throw new Error(t("codex.oauth.browserMode.unavailable"));
+          case "CODEX_PRIVATE_BROWSER_SESSION_INVALID":
+            throw new Error(t("codex.oauth.browserMode.sessionInvalid"));
+          default:
+            throw new Error(t("codex.oauth.browserMode.launchFailed"));
+        }
+      }
+    };
+
     const handleStartDeviceAuth = async () => {
       if (oauthProxyEnabled) {
         setDeviceAuthError(t("codex.oauthProxy.deviceUnavailable"));
@@ -2029,15 +2041,6 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       }
     };
   
-    const handleOpenDeviceAuthUrl = async () => {
-      if (!deviceAuthInfo?.verificationUrl) return;
-      try {
-        await openUrl(deviceAuthInfo.verificationUrl);
-      } catch (error) {
-        setDeviceAuthError(String(error).replace(/^Error:\s*/, ""));
-      }
-    };
-  
     const handleOpenCodexSecuritySettings = async () => {
       try {
         await openUrl("https://chatgpt.com/#settings/Security");
@@ -2134,7 +2137,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     handleCopyDeviceCode,
     handleCopyOauthUrl,
     handleOpenCodexSecuritySettings,
-    handleOpenDeviceAuthUrl,
+    handleOpenAuthorizationBrowser,
     handleOpenOauthIncognitoWindow,
     handleOpenOauthUrl,
     handleOauthProxyToggle,

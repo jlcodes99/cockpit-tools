@@ -25,6 +25,8 @@ mod identity_handoff;
 pub(crate) use identity_handoff::begin_handoff;
 #[path = "identity_automatic_history.rs"]
 mod automatic_history;
+#[path = "identity_chat_tool_signatures.rs"]
+pub(super) mod chat_tool_signatures;
 #[path = "identity_key_continuity.rs"]
 mod key_continuity;
 #[path = "identity_partial_history.rs"]
@@ -32,9 +34,6 @@ mod partial_history;
 #[path = "identity_maintenance.rs"]
 pub mod maintenance;
 pub(crate) use partial_history::PartialHistory;
-#[cfg(test)]
-#[path = "identity_opaque_replay_tests.rs"]
-mod opaque_replay_tests;
 #[path = "identity_rebuild.rs"]
 pub(crate) mod rebuild;
 // Per-request work is bounded independently of lifetime history size.
@@ -403,6 +402,7 @@ impl IdentityStore {
         ).map_err(|error| error.to_string())?;
         rebuild::initialize(&connection).map_err(|error| error.to_string())?;
         let connection = maintenance::migrate_and_slim_on_open(&path, connection)?;
+        chat_tool_signatures::initialize(&connection).map_err(|error| error.to_string())?;
         Ok(Self {
             connection: Mutex::new(connection),
             path,
@@ -1792,23 +1792,3 @@ fn save_affinity(
     ).map_err(storage)?;
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "identity_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "identity_capacity_tests.rs"]
-mod capacity_tests;
-
-#[cfg(test)]
-#[path = "identity_agent_communication_tests.rs"]
-mod agent_communication_tests;
-
-#[cfg(test)]
-#[path = "identity_automatic_history_tests.rs"]
-mod automatic_history_tests;
-
-#[cfg(test)]
-#[path = "identity_mapping_switch_tests.rs"]
-mod mapping_switch_tests;

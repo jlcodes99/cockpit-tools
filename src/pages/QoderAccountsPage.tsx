@@ -1,3 +1,6 @@
+import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
+import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
+import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { containsWithScrollbar } from '../utils/scrollbarContainment';
 import { useDurableUiBooleanSetting } from '../hooks/useDurableUiSetting';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
@@ -1561,6 +1564,11 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               <span className={`tier-badge ${planClass} raw-value`}>{plan}</span>
               {isCurrent && <span className="current-tag">{t('accounts.status.current', '当前')}</span>}
             </div>
+            {platformId === 'qoder' && (
+              <div className="provider-account-proxy-row">
+                <ProviderAccountProxyButton platform={platformId} accountId={account.id} />
+              </div>
+            )}
 
             <div className="account-sub-line qoder-account-subline">
               <span className="kiro-table-subline" title={createdAtText}>
@@ -1594,36 +1602,38 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 </button>
                 <button
                   className="card-action-btn"
-                  onClick={() => setShowTagModal(account.id)}
-                  title={t('accounts.tagButton', '编辑标签')}
-                  disabled={isInjecting || deleting}
-                >
-                  <Tag size={14} />
-                </button>
-                <button
-                  className="card-action-btn"
                   onClick={() => void handleRefresh(account.id)}
                   title={t('common.refresh', '刷新')}
                   disabled={isRefreshing || isInjecting || deleting}
                 >
                   <RefreshCw size={14} className={isRefreshing ? 'loading-spinner' : ''} />
                 </button>
-                <button
-                  className="card-action-btn export-btn"
-                  onClick={() => void handleExportByIds([account.id], getQoderAccountDisplayEmail(account))}
-                  title={t('accounts.actions.export', '导出')}
-                  disabled={exportModal.preparing || exportModal.saving}
-                >
-                  <Upload size={14} />
-                </button>
-                <button
-                  className="card-action-btn danger"
-                  onClick={() => void handleDeleteAccounts([account.id])}
-                  title={t('accounts.actions.delete', '删除')}
-                  disabled={deleting}
-                >
-                  <Trash2 size={14} />
-                </button>
+                <ResponsiveDisclosure variant="card">
+                  <button
+                    className="card-action-btn"
+                    onClick={() => setShowTagModal(account.id)}
+                    title={t('accounts.tagButton', '编辑标签')}
+                    disabled={isInjecting || deleting}
+                  >
+                    <Tag size={14} />
+                  </button>
+                  <button
+                    className="card-action-btn export-btn"
+                    onClick={() => void handleExportByIds([account.id], getQoderAccountDisplayEmail(account))}
+                    title={t('accounts.actions.export', '导出')}
+                    disabled={exportModal.preparing || exportModal.saving}
+                  >
+                    <Upload size={14} />
+                  </button>
+                  <button
+                    className="card-action-btn danger"
+                    onClick={() => void handleDeleteAccounts([account.id])}
+                    title={t('accounts.actions.delete', '删除')}
+                    disabled={deleting}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </ResponsiveDisclosure>
               </div>
             </div>
           </div>
@@ -1751,36 +1761,38 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 </button>
                 <button
                   className="action-btn"
-                  onClick={() => setShowTagModal(account.id)}
-                  title={t('accounts.tagButton', '编辑标签')}
-                  disabled={isInjecting || deleting}
-                >
-                  <Tag size={14} />
-                </button>
-                <button
-                  className="action-btn"
                   onClick={() => void handleRefresh(account.id)}
                   title={t('common.refresh', '刷新')}
                   disabled={isRefreshing || isInjecting || deleting}
                 >
                   <RefreshCw size={14} className={isRefreshing ? 'loading-spinner' : ''} />
                 </button>
-                <button
-                  className="action-btn"
-                  onClick={() => void handleExportByIds([account.id], getQoderAccountDisplayEmail(account))}
-                  title={t('accounts.actions.export', '导出')}
-                  disabled={exportModal.preparing || exportModal.saving}
-                >
-                  <Upload size={14} />
-                </button>
-                <button
-                  className="action-btn danger"
-                  onClick={() => void handleDeleteAccounts([account.id])}
-                  title={t('accounts.actions.delete', '删除')}
-                  disabled={deleting}
-                >
-                  <Trash2 size={14} />
-                </button>
+                <ResponsiveDisclosure variant="row">
+                  <button
+                    className="action-btn"
+                    onClick={() => setShowTagModal(account.id)}
+                    title={t('accounts.tagButton', '编辑标签')}
+                    disabled={isInjecting || deleting}
+                  >
+                    <Tag size={14} />
+                  </button>
+                  <button
+                    className="action-btn"
+                    onClick={() => void handleExportByIds([account.id], getQoderAccountDisplayEmail(account))}
+                    title={t('accounts.actions.export', '导出')}
+                    disabled={exportModal.preparing || exportModal.saving}
+                  >
+                    <Upload size={14} />
+                  </button>
+                  <button
+                    className="action-btn danger"
+                    onClick={() => void handleDeleteAccounts([account.id])}
+                    title={t('accounts.actions.delete', '删除')}
+                    disabled={deleting}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </ResponsiveDisclosure>
               </div>
             </td>
           </tr>
@@ -1942,7 +1954,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
             </div>
           )}
 
-          <div className="toolbar">
+          <AccountOverviewToolbar>
             <div className="toolbar-left">
               <div className="search-box">
                 <Search size={16} className="search-icon" />
@@ -1969,118 +1981,120 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                   <LayoutGrid size={16} />
                 </button>
               </div>
-              <MultiSelectFilterDropdown
-                options={tierFilterOptions}
-                selectedValues={filterTypes}
-                allLabel={allFilterLabel}
-                filterLabel={t('common.shared.filterLabel', '筛选')}
-                clearLabel={t('accounts.clearFilter', '清空筛选')}
-                emptyLabel={t('common.none', '暂无')}
-                ariaLabel={t('common.shared.filterLabel', '筛选')}
-                onToggleValue={toggleFilterTypeValue}
-                onClear={clearFilterTypes}
-              />
-              <div className="tag-filter" ref={tagFilterRef}>
-                <button
-                  type="button"
-                  className={`tag-filter-btn ${tagFilter.length > 0 ? 'active' : ''}`}
-                  onClick={() => setShowTagFilter((prev) => !prev)}
-                >
-                  <Tag size={14} />
-                  {tagFilter.length > 0
-                    ? `${t('accounts.filterTags', '标签筛选')} (${tagFilter.length})`
-                    : t('accounts.filterTags', '标签筛选')}
-                </button>
-                {showTagFilter && (
-                  <div
-                    ref={tagFilterPanelRef}
-                    className={`tag-filter-panel ${tagFilterPanelPlacement === 'top' ? 'open-top' : ''}`}
+              <ResponsiveDisclosure variant="filters" label={(filterTypes.length + tagFilter.length) ? t('common.activeFilters', { count: filterTypes.length + tagFilter.length }) : t('accounts.filterLabel')} showLabel>
+                <MultiSelectFilterDropdown
+                  options={tierFilterOptions}
+                  selectedValues={filterTypes}
+                  allLabel={allFilterLabel}
+                  filterLabel={t('common.shared.filterLabel', '筛选')}
+                  clearLabel={t('accounts.clearFilter', '清空筛选')}
+                  emptyLabel={t('common.none', '暂无')}
+                  ariaLabel={t('common.shared.filterLabel', '筛选')}
+                  onToggleValue={toggleFilterTypeValue}
+                  onClear={clearFilterTypes}
+                />
+                <div className="tag-filter" ref={tagFilterRef}>
+                  <button
+                    type="button"
+                    className={`tag-filter-btn ${tagFilter.length > 0 ? 'active' : ''}`}
+                    onClick={() => setShowTagFilter((prev) => !prev)}
                   >
-                    {availableTags.length === 0 ? (
-                      <div className="tag-filter-empty">{t('accounts.noTags', '暂无标签')}</div>
-                    ) : (
-                      <div className="tag-filter-options" style={tagFilterScrollContainerStyle}>
-                        {availableTags.map((tag) => (
-                          <label key={tag} className={`tag-filter-option ${tagFilter.includes(tag) ? 'selected' : ''}`}>
-                            <input
-                              type="checkbox"
-                              checked={tagFilter.includes(tag)}
-                              onChange={() => toggleTagFilterValue(tag)}
-                            />
-                            <span className="tag-filter-name">{tag}</span>
+                    <Tag size={14} />
+                    {tagFilter.length > 0
+                      ? `${t('accounts.filterTags', '标签筛选')} (${tagFilter.length})`
+                      : t('accounts.filterTags', '标签筛选')}
+                  </button>
+                  {showTagFilter && (
+                    <div
+                      ref={tagFilterPanelRef}
+                      className={`tag-filter-panel ${tagFilterPanelPlacement === 'top' ? 'open-top' : ''}`}
+                    >
+                      {availableTags.length === 0 ? (
+                        <div className="tag-filter-empty">{t('accounts.noTags', '暂无标签')}</div>
+                      ) : (
+                        <div className="tag-filter-options" style={tagFilterScrollContainerStyle}>
+                          {availableTags.map((tag) => (
+                            <label key={tag} className={`tag-filter-option ${tagFilter.includes(tag) ? 'selected' : ''}`}>
+                              <input
+                                type="checkbox"
+                                checked={tagFilter.includes(tag)}
+                                onChange={() => toggleTagFilterValue(tag)}
+                              />
+                              <span className="tag-filter-name">{tag}</span>
+                              <button
+                                type="button"
+                                className="tag-filter-delete"
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  requestDeleteTag(tag);
+                                }}
+                                aria-label={t('accounts.deleteTagAria', {
+                                  tag,
+                                  defaultValue: '删除标签 {{tag}}',
+                                })}
+                              >
+                                <X size={12} />
+                              </button>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      <div className="tag-filter-divider" />
+                      <label className="tag-filter-group-toggle">
+                        <input
+                          type="checkbox"
+                          checked={groupByTag}
+                          onChange={(event) => setGroupByTag(event.target.checked)}
+                        />
+                        <span>{t('accounts.groupByTag', '按标签分组展示')}</span>
+                      </label>
+                      {(availableTags.length > 0 || tagFilter.length > 0) && (
+                        <div className="tag-filter-actions">
+                          {availableTags.length > 0 && (
                             <button
                               type="button"
-                              className="tag-filter-delete"
-                              onClick={(event) => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                requestDeleteTag(tag);
-                              }}
-                              aria-label={t('accounts.deleteTagAria', {
-                                tag,
-                                defaultValue: '删除标签 {{tag}}',
-                              })}
+                              className="tag-filter-action-btn"
+                              disabled={availableTags.every((tag) => tagFilter.includes(tag))}
+                              onClick={() => availableTags.forEach((tag) => { if (!tagFilter.includes(tag)) toggleTagFilterValue(tag); })}
                             >
-                              <X size={12} />
+                              {t('common.selectAll', '全选')}
                             </button>
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                    <div className="tag-filter-divider" />
-                    <label className="tag-filter-group-toggle">
-                      <input
-                        type="checkbox"
-                        checked={groupByTag}
-                        onChange={(event) => setGroupByTag(event.target.checked)}
-                      />
-                      <span>{t('accounts.groupByTag', '按标签分组展示')}</span>
-                    </label>
-                    {(availableTags.length > 0 || tagFilter.length > 0) && (
-                      <div className="tag-filter-actions">
-                        {availableTags.length > 0 && (
-                          <button
-                            type="button"
-                            className="tag-filter-action-btn"
-                            disabled={availableTags.every((tag) => tagFilter.includes(tag))}
-                            onClick={() => availableTags.forEach((tag) => { if (!tagFilter.includes(tag)) toggleTagFilterValue(tag); })}
-                          >
-                            {t('common.selectAll', '全选')}
-                          </button>
-                        )}
-                        {tagFilter.length > 0 && (
-                          <button type="button" className="tag-filter-clear" onClick={clearTagFilter}>
-                            {t('accounts.clearTagFilter', '清空标签')}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-              <SingleSelectFilterDropdown
-                value={sortBy}
-                options={[
-                  { value: 'created_at', label: t('accounts.sort.createdAt') },
-                  { value: 'plan', label: t('accounts.sort.plan') },
-                  { value: 'quota', label: t('accounts.sort.quota') },
-                ]}
-                ariaLabel={t('common.shared.sortLabel', '排序')}
-                icon={<ArrowDownWideNarrow size={14} />}
-                onChange={(value) => setSortBy(value as SortBy)}
-              />
-              <button
-                className="sort-direction-btn"
-                onClick={() => setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-                title={
-                  sortDirection === 'desc'
-                    ? t('common.shared.sort.descTooltip', '当前：降序，点击切换为升序')
-                    : t('common.shared.sort.ascTooltip', '当前：升序，点击切换为降序')
-                }
-                aria-label={t('common.shared.sort.toggleDirection', '切换排序方向')}
-              >
-                {sortDirection === 'desc' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-              </button>
+                          )}
+                          {tagFilter.length > 0 && (
+                            <button type="button" className="tag-filter-clear" onClick={clearTagFilter}>
+                              {t('accounts.clearTagFilter', '清空标签')}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <SingleSelectFilterDropdown
+                  value={sortBy}
+                  options={[
+                    { value: 'created_at', label: t('accounts.sort.createdAt') },
+                    { value: 'plan', label: t('accounts.sort.plan') },
+                    { value: 'quota', label: t('accounts.sort.quota') },
+                  ]}
+                  ariaLabel={t('common.shared.sortLabel', '排序')}
+                  icon={<ArrowDownWideNarrow size={14} />}
+                  onChange={(value) => setSortBy(value as SortBy)}
+                />
+                <button
+                  className="sort-direction-btn"
+                  onClick={() => setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                  title={
+                    sortDirection === 'desc'
+                      ? t('common.shared.sort.descTooltip', '当前：降序，点击切换为升序')
+                      : t('common.shared.sort.ascTooltip', '当前：升序，点击切换为降序')
+                  }
+                  aria-label={t('common.shared.sort.toggleDirection', '切换排序方向')}
+                >
+                  {sortDirection === 'desc' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+                </button>
+              </ResponsiveDisclosure>
             </div>
             <div className="toolbar-right">
               <button
@@ -2090,17 +2104,6 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               >
                 <Plus size={14} />
               </button>
-              {region === 'cn' && (
-                <button
-                  className="btn btn-secondary icon-only"
-                  onClick={() => setShowCheckinModal(true)}
-                  disabled={accounts.length === 0}
-                  title={t('workbuddy.checkin.modalTitle', '每日签到')}
-                  aria-label={t('workbuddy.checkin.modalTitle', '每日签到')}
-                >
-                  <CalendarCheck size={14} />
-                </button>
-              )}
               <button
                 className="btn btn-secondary icon-only"
                 onClick={() => void handleRefreshAll()}
@@ -2109,39 +2112,52 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               >
                 <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
               </button>
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={togglePrivacyMode}
-                title={
-                  privacyModeEnabled
-                    ? t('accounts.privacy.disable', '关闭隐私模式')
-                    : t('accounts.privacy.enable', '开启隐私模式')
-                }
-              >
-                {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
-              </button>
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={() => openAddModal('token')}
-                title={t('common.shared.import.label', '导入')}
-              >
-                <Download size={14} />
-              </button>
-              <button
-                className="btn btn-secondary export-btn icon-only"
-                onClick={() => void handleExportSelected()}
-                disabled={exportModal.preparing || exportModal.saving || filteredAccounts.length === 0}
-                title={
-                  visibleSelectedCount > 0
-                    ? `${t('accounts.actions.export', '导出')} (${visibleSelectedCount})`
-                    : t('accounts.actions.export', '导出')
-                }
-              >
-                <Upload size={14} />
-              </button>
-              <QuickSettingsPopover type={region === 'cn' ? 'qoder_cn' : 'qoder'} />
+              <ResponsiveDisclosure>
+                {region === 'cn' && (
+                  <button
+                    className="btn btn-secondary icon-only"
+                    onClick={() => setShowCheckinModal(true)}
+                    disabled={accounts.length === 0}
+                    title={t('workbuddy.checkin.modalTitle', '每日签到')}
+                    aria-label={t('workbuddy.checkin.modalTitle', '每日签到')}
+                  >
+                    <CalendarCheck size={14} />
+                  </button>
+                )}
+                <button
+                  className="btn btn-secondary icon-only"
+                  onClick={togglePrivacyMode}
+                  title={
+                    privacyModeEnabled
+                      ? t('accounts.privacy.disable', '关闭隐私模式')
+                      : t('accounts.privacy.enable', '开启隐私模式')
+                  }
+                >
+                  {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+                <button
+                  className="btn btn-secondary icon-only"
+                  onClick={() => openAddModal('token')}
+                  title={t('common.shared.import.label', '导入')}
+                >
+                  <Download size={14} />
+                </button>
+                <button
+                  className="btn btn-secondary export-btn icon-only"
+                  onClick={() => void handleExportSelected()}
+                  disabled={exportModal.preparing || exportModal.saving || filteredAccounts.length === 0}
+                  title={
+                    visibleSelectedCount > 0
+                      ? `${t('accounts.actions.export', '导出')} (${visibleSelectedCount})`
+                      : t('accounts.actions.export', '导出')
+                  }
+                >
+                  <Upload size={14} />
+                </button>
+                <QuickSettingsPopover type={region === 'cn' ? 'qoder_cn' : 'qoder'} />
+              </ResponsiveDisclosure>
             </div>
-          </div>
+          </AccountOverviewToolbar>
 
           {(accounts.length > 0 || grouping.groups.length > 0) && (
             <AccountSelectionToolbar

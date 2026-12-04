@@ -12,6 +12,7 @@ export interface AccountSelectionToolbarProps {
   onToggleSelectAll: () => void;
   onClearSelection: () => void;
   actions?: ReactNode;
+  alwaysActions?: ReactNode;
   children?: ReactNode;
 
   /** 通用平台分组 Hook 返回对象，传入后自动在中间渲染分组 Tabs，并在操作栏追加加入/移出分组按钮及自动挂载弹窗 */
@@ -29,6 +30,7 @@ export function AccountSelectionToolbar({
   onToggleSelectAll,
   onClearSelection,
   actions,
+  alwaysActions,
   children,
   grouping,
   accounts,
@@ -110,8 +112,11 @@ export function AccountSelectionToolbar({
             {middleContent}
           </div>
         )}
-        {hasSelection && (
-          <div className="codex-overview-selection-actions">{resolvedActions}</div>
+        {(hasSelection || alwaysActions) && (
+          <div className="codex-overview-selection-actions">
+            {alwaysActions}
+            {hasSelection && resolvedActions}
+          </div>
         )}
       </div>
 

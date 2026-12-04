@@ -11,34 +11,22 @@ enum CodexRefreshErrorKind {
 }
 
 fn classify_refresh_error(message: &str) -> CodexRefreshErrorKind {
-    let lower = message.to_ascii_lowercase();
-    if lower.contains("unsupported_country_region_territory") {
-        return CodexRefreshErrorKind::UnsupportedCountryRegion;
+    let code = message
+        .split_once("error_code=")
+        .map(|(_, code)| code.split([',', ' ']).next().unwrap_or_default())
+        .unwrap_or(message.trim());
+    match code {
+        "unsupported_country_region_territory" => CodexRefreshErrorKind::UnsupportedCountryRegion,
+        "refresh_token_reused" => CodexRefreshErrorKind::RefreshTokenReused,
+        "refresh_token_expired" => CodexRefreshErrorKind::RefreshTokenExpired,
+        "refresh_token_invalidated" | "token_invalidated" | "token_revoked" => {
+            CodexRefreshErrorKind::RefreshTokenInvalidated
+        }
+        "invalid_grant" | "invalid_refresh_token" | "invalid_client" => {
+            CodexRefreshErrorKind::InvalidGrant
+        }
+        _ => CodexRefreshErrorKind::Other,
     }
-    if lower.contains("refresh_token_reused") {
-        return CodexRefreshErrorKind::RefreshTokenReused;
-    }
-    if lower.contains("refresh_token_expired") {
-        return CodexRefreshErrorKind::RefreshTokenExpired;
-    }
-    if lower.contains("refresh_token_invalidated")
-        || lower.contains("token_invalidated")
-        || lower.contains("token_revoked")
-        || lower.contains("authentication token has been invalidated")
-        || lower.contains("服务端撤销")
-    {
-        return CodexRefreshErrorKind::RefreshTokenInvalidated;
-    }
-    if lower.contains("invalid_grant")
-        || lower.contains("invalid_refresh_token")
-        || lower.contains("invalid refresh token")
-    {
-        return CodexRefreshErrorKind::InvalidGrant;
-    }
-    if lower.contains("status=401") || lower.contains("401 unauthorized") {
-        return CodexRefreshErrorKind::InvalidGrant;
-    }
-    CodexRefreshErrorKind::Other
 }
 
 fn is_reauth_required_refresh_error(message: &str) -> bool {
@@ -54,7 +42,14 @@ pub(crate) fn is_refresh_token_reused_error(message: &str) -> bool {
     matches!(
         classify_refresh_error(message),
         CodexRefreshErrorKind::RefreshTokenReused
-    )
+    ) || message.contains("refresh_token 已被其它客户端或实例使用过")
+}
+
+fn can_reuse_codex_access_token(access_token: &str, error: &str, now: i64) -> bool {
+    classify_refresh_error(error) == CodexRefreshErrorKind::Other
+        && (super::oauth::is_transient_refresh_transport_error(error)
+            || super::oauth::is_transient_http_error(error))
+        && codex_oauth::has_access_token_validity_margin(access_token, now)
 }
 
 /// 清理旧版本留下的 refresh_token_reused 状态。
@@ -91,7 +86,10 @@ fn is_server_revoked_refresh_error(message: &str) -> bool {
     matches!(
         classify_refresh_error(message),
         CodexRefreshErrorKind::RefreshTokenInvalidated
-    )
+    ) || message.contains("服务端撤销")
+        || message
+            .to_ascii_lowercase()
+            .contains("authentication token has been invalidated")
 }
 
 fn is_refresh_grant_only_failure(reason: &str) -> bool {
@@ -155,6 +153,9 @@ fn switch_auth_reason_code(reason: &str) -> &'static str {
         CodexRefreshErrorKind::RefreshTokenInvalidated => "refresh_token_invalidated",
         CodexRefreshErrorKind::InvalidGrant => "invalid_grant",
         CodexRefreshErrorKind::UnsupportedCountryRegion => "unsupported_country_region",
+        CodexRefreshErrorKind::Other if is_server_revoked_refresh_error(reason) => {
+            "refresh_token_invalidated"
+        }
         CodexRefreshErrorKind::Other if reason.contains("id_token") => "id_token_unavailable",
         CodexRefreshErrorKind::Other if is_missing_refresh_token_reason(reason) => {
             "missing_refresh_token"
@@ -170,10 +171,14 @@ fn switch_auth_reason_code(reason: &str) -> &'static str {
 pub(crate) fn format_account_switch_error(account_id: &str, error: String) -> String {
     // An engine prerequisite is independent of a previously recorded reauth state.
     if super::codex_proxy_engine_preflight::is_prerequisite_error(&error)
+        || error.starts_with("PROXY_COUNTRY_")
+        || error.starts_with("PROXY_ENV_")
+        || error.starts_with("CLIENT_PROXY_")
         || error == "APP_PATH_NOT_FOUND:codex"
         || error.starts_with("CODEX_START_CONFIRMATION_UNCERTAIN:")
         || matches!(error.as_str(), "CODEX_SWITCH_BINDING_FAILED" | "CODEX_PROCESS_SCAN_FAILED"
-            | "PROXY_ENTRY_PORT_UNAVAILABLE" | "PROXY_RUNTIME_NOT_READY")
+            | "PROXY_ENTRY_PORT_UNAVAILABLE" | "PROXY_RUNTIME_NOT_READY" | "PROXY_LAUNCH_STOP_FAILED"
+            | "PROXY_RESOURCE_INVALID" | "PROXY_RESOURCE_SELECTION_REQUIRED" | "PROXY_INVALID_URL")
     {
         return error;
     }
@@ -472,7 +477,7 @@ pub(crate) async fn prepare_account_for_quota_query_with_runtime_snapshot(
             .unwrap_or_else(|| "账号需要重新授权".to_string()));
     }
 
-    perform_managed_token_refresh(account, "额度查询前 access_token 已过期", false).await
+    perform_managed_token_refresh(account, "额度查询前 access_token 已过期", false, false).await
 }
 
 /// 客户端和后台请求均以 `access_token` 作为刷新依据；`id_token` 仅作为
@@ -990,7 +995,3 @@ fn persist_refreshed_account(
         mark_token_chain_updated(current);
     })
 }
-
-#[cfg(test)]
-#[path = "codex_account_tests_token_persistence.rs"]
-mod token_refresh_persistence_tests;

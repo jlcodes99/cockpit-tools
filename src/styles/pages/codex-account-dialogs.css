@@ -1184,7 +1184,7 @@
   white-space: nowrap;
 }
 
-.codex-device-auth-panel .oauth-url-box input {
+.codex-device-auth-panel .codex-device-user-code input {
   min-height: 42px;
   font-size: 16px;
   font-weight: 700;

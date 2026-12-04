@@ -17,6 +17,8 @@ struct ParserCheckpoint {
     deferred_reason: Option<String>,
     current_model: String,
     total_high_water: Option<CumulativeTokens>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    latest_token_totals: Option<(u64, u64, u64)>,
     signatures: Vec<(Option<String>, TokenUsageSignature)>,
     previous_token_signature: Option<TokenUsageSignature>,
     event_index: u32,
@@ -43,6 +45,7 @@ impl Default for ParserCheckpoint {
             deferred_reason: None,
             current_model: "unknown".into(),
             total_high_water: None,
+            latest_token_totals: None,
             signatures: Vec::new(),
             previous_token_signature: None,
             event_index: 0,

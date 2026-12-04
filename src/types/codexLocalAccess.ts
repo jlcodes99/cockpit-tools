@@ -85,6 +85,17 @@ export interface CodexLocalAccessModelAlias {
   fork: boolean;
 }
 
+export interface CodexLocalAccessPriceOverride {
+  input?: number | null;
+  cachedInput?: number | null;
+  output?: number | null;
+}
+
+export interface CodexLocalAccessQuotaFloors {
+  hourlyPercent: number | null;
+  weeklyPercent: number | null;
+}
+
 export interface CodexLocalAccessModelPricing {
   modelId: string;
   longContextThresholdTokens?: number | null;
@@ -101,6 +112,8 @@ export interface CodexLocalAccessModelPricing {
   priorityLongInputUsdPerMillion?: number | null;
   priorityLongOutputUsdPerMillion?: number | null;
   priorityLongCachedInputUsdPerMillion?: number | null;
+  fastLongOverride?: CodexLocalAccessPriceOverride | null;
+  ultrafastLongOverride?: CodexLocalAccessPriceOverride | null;
 }
 
 export interface CodexLocalAccessWorkbuddyDelegate {
@@ -202,7 +215,8 @@ export interface CodexLocalAccessCollection {
   capabilityFallback?: CodexCapabilityFallbackConfig;
   customRoutingRules: CodexLocalAccessCustomRoutingRule[];
   accountModelRules: CodexLocalAccessAccountModelRule[];
-  accountQuotaFloors?: Record<string, number>;
+  accountQuotaFloors?: Record<string, CodexLocalAccessQuotaFloors>;
+  accountSpeeds?: Record<string, 'standard' | 'fast' | 'ultrafast'>;
   accountConcurrencyLimits?: Record<string, number>;
   modelAliases: CodexLocalAccessModelAlias[];
   modelPricingVersion: number;
@@ -439,8 +453,8 @@ export interface CodexAuthorizationFallbackTrace {
 
 export interface CodexServiceTierAdaptation {
   requestedTier: string;
-  sentTier: 'default';
-  reason: 'official_default_only';
+  sentTier: 'default' | 'priority' | 'ultrafast';
+  reason: 'official_default_only' | 'member_speed' | 'gateway_default';
 }
 
 export interface CodexHistoryShape {

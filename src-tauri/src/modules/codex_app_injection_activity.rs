@@ -23,7 +23,7 @@ pub(super) fn local_desktop_client() -> Option<Client> {
         .ok()
 }
 
-async fn default_app_ports() -> Option<Vec<Option<u16>>> {
+pub(super) async fn default_app_ports() -> Option<Vec<Option<u16>>> {
     tauri::async_runtime::spawn_blocking(|| {
         if codex_instance::load_default_settings()?.launch_mode != InstanceLaunchMode::App {
             return Ok::<_, String>(Vec::new());
@@ -163,9 +163,29 @@ pub(crate) async fn capture_default_desktop_thread() -> Option<uuid::Uuid> {
 /// The outer option distinguishes a missing process from a running desktop
 /// whose current view could not be identified.
 pub(crate) async fn capture_before_desktop_stop(instance: &str) -> Option<Option<uuid::Uuid>> {
+    capture_instance_desktop_selection(instance, true).await
+}
+
+pub(crate) async fn capture_desktop_thread_for_guardian_repair(
+    instance: &str,
+    profile: std::path::PathBuf,
+) -> Option<uuid::Uuid> {
+    let eligible = tauri::async_runtime::spawn_blocking(move || {
+        crate::modules::codex_guardian_budget_repair::has_local_elastic_budget(&profile)
+    }).await.ok()?;
+    if !eligible {
+        return None;
+    }
+    capture_instance_desktop_selection(instance, false).await.flatten()
+}
+
+async fn capture_instance_desktop_selection(
+    instance: &str,
+    require_resume_settings: bool,
+) -> Option<Option<uuid::Uuid>> {
     let instance = instance.to_owned();
     let ports = tauri::async_runtime::spawn_blocking(move || {
-        if !codex_session_resume::get(&instance)
+        if require_resume_settings && !codex_session_resume::get(&instance)
             .ok()?
             .uses_previous_desktop_session()
         {

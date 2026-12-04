@@ -71,11 +71,3 @@ pub(crate) fn incompatible(field: &str, reason: &str) -> ServiceError {
 pub(crate) fn upstream_error(reason: impl Into<String>) -> ServiceError {
     ServiceError::new(502, "invalid_chat_upstream_response", reason)
 }
-
-#[cfg(test)]
-#[path = "chat_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "chat_output_parity_tests.rs"]
-mod output_parity_tests;

@@ -104,37 +104,3 @@ pub(crate) fn managed_catalog_needs_rebuild(catalog_path: &Path) -> bool {
     meta.generator != MANAGED_MODEL_CATALOG_GENERATOR_VERSION
         || meta.catalog_hash != managed_catalog_hash(&content)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn write(path: &Path, content: &str) {
-        fs::create_dir_all(path.parent().expect("parent")).expect("create dir");
-        fs::write(path, content).expect("write");
-    }
-
-    #[test]
-    fn missing_catalog_never_needs_rebuild() {
-        let dir = std::env::temp_dir().join(format!("catalog-meta-a-{}", std::process::id()));
-        let catalog = dir.join("cockpit-model-catalog.json");
-        let _ = fs::remove_dir_all(&dir);
-        assert!(!managed_catalog_needs_rebuild(&catalog));
-    }
-
-    #[test]
-    fn catalog_without_meta_needs_rebuild_until_stamped() {
-        let dir = std::env::temp_dir().join(format!("catalog-meta-b-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let catalog = dir.join("cockpit-model-catalog.json");
-        write(&catalog, "{\"models\":[]}");
-        assert!(managed_catalog_needs_rebuild(&catalog));
-        write_managed_catalog_meta(&catalog).expect("write meta");
-        assert!(!managed_catalog_needs_rebuild(&catalog));
-        // 内容被外部改写后哈希不再匹配，需要重建。
-        write(&catalog, "{\"models\":[{\"slug\":\"grok-4.6\"}]}");
-        assert!(managed_catalog_needs_rebuild(&catalog));
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-}

@@ -1,8 +1,8 @@
 //! Manual reset-card redemption and durable local usage history.
 use super::{codex_account, codex_quota, config, logger};
-#[cfg(test)]
-use crate::models::codex::CodexQuota;
-use codex_quota::{ResetCreditConsumeOutcome, ResetCreditReceipt};
+use codex_quota::{
+    reset_credit_policy, CodexResetCreditsSnapshot, ResetCreditConsumeOutcome, ResetCreditReceipt,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -59,12 +59,22 @@ pub struct Record {
 struct Pending {
     identity: String,
     request_id: String,
+    // Pre-upgrade requests may have no confirmed card. Preserve them in the journal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    credit_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    confirmed_card: Option<ConfirmedCard>,
     reason: String,
     evidence: Option<String>,
     #[serde(default)]
     unconfirmed_reported: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     context: Option<AttemptContext>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct ConfirmedCard {
+    expires_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -90,7 +100,7 @@ struct WindowObservation {
 
 #[cfg(test)]
 impl ResetObservation {
-    fn from_quota(quota: Option<&CodexQuota>, now: i64) -> Self {
+    fn from_quota(quota: Option<&crate::models::codex::CodexQuota>, now: i64) -> Self {
         let window = |remaining, present, resets_at: Option<i64>| {
             (present != Some(false)
                 && (present == Some(true) || resets_at.is_some())
@@ -121,7 +131,6 @@ impl ResetObservation {
             }),
         }
     }
-
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -160,21 +169,6 @@ fn update<T>(
     publish_update();
     Ok(result)
 }
-#[cfg(test)]
-fn record(d: &mut Document, id: &str, reason: &str, status: &str, detail: Option<String>) {
-    d.records.insert(
-        0,
-        Record {
-            id: uuid::Uuid::new_v4().to_string(),
-            account_id: id.into(),
-            at: chrono::Utc::now().timestamp(),
-            reason: reason.into(),
-            status: status.into(),
-            detail,
-        },
-    );
-    journal::retain_activity_records(&mut d.records);
-}
 pub(crate) struct Lease(String);
 impl Drop for Lease {
     fn drop(&mut self) {
@@ -203,24 +197,39 @@ async fn blocking<T: Send + 'static>(
 pub(crate) fn account_identity(account: &crate::models::codex::CodexAccount) -> String {
     serde_json::json!([account.user_id, account.account_id, account.organization_id]).to_string()
 }
-fn begin_redemption(d: &mut Document, id: &str, identity: &str) -> Pending {
-    if let Some(pending) = d
-        .pending
-        .get(id)
-        .filter(|pending| pending.identity == identity)
-    {
-        // Reuse the saved request_id (and keep its original reason/context so
-        // legacy unconfirmed automatic attempts retain their source and context
-        // once resolved, e.g. AlreadyRedeemed, instead of being recorded as manual).
+fn begin_redemption(
+    d: &mut Document,
+    id: &str,
+    identity: &str,
+    selected_credit_id: Option<&str>,
+) -> Result<Pending, String> {
+    if let Some(pending) = d.pending.get(id) {
+        // Do not overwrite another identity's unresolved transaction or attach a
+        // freshly selected card to a request which may already have been sent.
+        if pending.identity != identity {
+            return Err(message("conflict"));
+        }
+        if pending
+            .credit_id
+            .as_deref()
+            .is_some_and(|card| card.is_empty() || card.trim() != card)
+        {
+            return Err(message("selectionUnavailable"));
+        }
         let pending = pending.clone();
         d.usage_updates.push(usage_history::UsageUpdate::new(
             id, &pending, "pending", None,
         ));
-        return pending;
+        return Ok(pending);
     }
+    let credit_id = selected_credit_id
+        .filter(|card| !card.is_empty() && card.trim() == *card)
+        .ok_or_else(|| message("selectionUnavailable"))?;
     let pending = Pending {
         identity: identity.into(),
         request_id: uuid::Uuid::new_v4().to_string(),
+        credit_id: Some(credit_id.into()),
+        confirmed_card: None,
         reason: "manual".into(),
         evidence: None,
         unconfirmed_reported: false,
@@ -230,7 +239,7 @@ fn begin_redemption(d: &mut Document, id: &str, identity: &str) -> Pending {
     d.usage_updates.push(usage_history::UsageUpdate::new(
         id, &pending, "pending", None,
     ));
-    pending
+    Ok(pending)
 }
 fn finish_redemption(
     d: &mut Document,
@@ -242,7 +251,11 @@ fn finish_redemption(
     let _current = d
         .pending
         .get(id)
-        .filter(|current| current.request_id == pending.request_id)
+        .filter(|current| {
+            current.request_id == pending.request_id
+                && current.identity == pending.identity
+                && current.credit_id == pending.credit_id
+        })
         .ok_or_else(|| message("conflict"))?;
     // A known no-op closes this attempt without marking the card used. An
     // ambiguous response or transport failure keeps the same idempotency key.
@@ -262,21 +275,151 @@ fn finish_redemption(
     }
     Ok(())
 }
-async fn redeem(id: &str) -> Result<(), String> {
+#[derive(Serialize)]
+pub struct ResetCreditConfirmation {
+    snapshot: Option<CodexResetCreditsSnapshot>,
+    credit_ids: Vec<String>,
+    retry: bool,
+    confirmed_card: Option<ConfirmedCard>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ManualRedemptionOutcome {
+    Redeemed,
+    CreditUnavailable,
+    SelectionChanged,
+    ReceiptMismatch,
+}
+
+fn read_pending(id: &str) -> Result<(String, Option<Pending>), String> {
+    let account = codex_account::load_account(id).ok_or_else(|| message("accountMissing"))?;
+    let identity = account_identity(&account);
+    let pending = journal::read(&path()?, Some(id), false)?.pending.remove(id);
+    Ok((identity, pending))
+}
+
+fn pending_credit<'a>(pending: &'a Pending, identity: &str) -> Result<&'a str, String> {
+    if pending.identity != identity {
+        return Err(message("conflict"));
+    }
+    let credit_id = pending
+        .credit_id
+        .as_deref()
+        .ok_or_else(|| message("legacyPending"))?;
+    if credit_id.is_empty() || credit_id.trim() != credit_id {
+        return Err(message("selectionUnavailable"));
+    }
+    Ok(credit_id)
+}
+
+pub async fn confirmation(id: &str) -> Result<ResetCreditConfirmation, String> {
+    let account_id = id.to_owned();
+    let (identity, pending) = blocking(move || read_pending(&account_id)).await?;
+    if let Some(pending) = pending {
+        let credit_id = pending_credit(&pending, &identity)?;
+        return Ok(ResetCreditConfirmation {
+            snapshot: None,
+            credit_ids: vec![credit_id.to_owned()],
+            retry: true,
+            confirmed_card: pending.confirmed_card,
+        });
+    }
+    let snapshot = codex_quota::fetch_account_reset_credits_for_identity(id, &identity).await?;
+    let candidates = snapshot
+        .selection
+        .as_ref()
+        .map_err(|_| message("selectionUnavailable"))?;
+    let credit_ids =
+        reset_credit_policy::ordered_credit_ids(candidates, chrono::Utc::now().timestamp());
+    if credit_ids.is_empty() && snapshot.available_count.is_some_and(|count| count > 0) {
+        return Err(message("selectionUnavailable"));
+    }
+    Ok(ResetCreditConfirmation {
+        snapshot: Some(snapshot),
+        credit_ids,
+        retry: false,
+        confirmed_card: None,
+    })
+}
+
+async fn prepare_redemption(
+    id: &str,
+    credit_id: &str,
+) -> Result<Result<Pending, ManualRedemptionOutcome>, String> {
     let account_id = id.to_string();
-    let pending = blocking(move || {
+    let (identity, pending) = blocking(move || read_pending(&account_id)).await?;
+    let confirmed_card = if let Some(pending) = &pending {
+        // Retrying the confirmed request must work even after its card leaves the list.
+        if pending_credit(pending, &identity)? != credit_id {
+            return Ok(Err(ManualRedemptionOutcome::SelectionChanged));
+        }
+        None
+    } else {
+        let snapshot = codex_quota::fetch_account_reset_credits_for_identity(id, &identity).await?;
+        let candidates = snapshot
+            .selection
+            .as_ref()
+            .map_err(|_| message("selectionUnavailable"))?;
+        let Some(card) =
+            reset_credit_policy::live_candidates(candidates, chrono::Utc::now().timestamp())
+                .find(|card| card.id == credit_id)
+        else {
+            return Ok(Err(ManualRedemptionOutcome::CreditUnavailable));
+        };
+        Some(ConfirmedCard {
+            expires_at: card.expires_at,
+        })
+    };
+
+    let account_id = id.to_string();
+    let credit_id = credit_id.to_owned();
+    blocking(move || {
         let account =
             codex_account::load_account(&account_id).ok_or_else(|| message("accountMissing"))?;
-        let identity = account_identity(&account);
-        update(&account_id, |d| Ok(begin_redemption(d, &account_id, &identity)))
+        if account_identity(&account) != identity {
+            return Err(message("conflict"));
+        }
+        update(&account_id, |d| {
+            let current = d.pending.get(&account_id);
+            if let Some(previous) = &pending {
+                if !current.is_some_and(|current| current.request_id == previous.request_id) {
+                    return Ok(Err(ManualRedemptionOutcome::SelectionChanged));
+                }
+            }
+            if let Some(current) = current {
+                if pending_credit(current, &identity)? != credit_id {
+                    return Ok(Err(ManualRedemptionOutcome::SelectionChanged));
+                }
+            }
+            let is_new = current.is_none();
+            let mut pending = begin_redemption(d, &account_id, &identity, Some(&credit_id))?;
+            if is_new {
+                pending.confirmed_card = confirmed_card;
+                d.pending.insert(account_id.clone(), pending.clone());
+            }
+            Ok(Ok(pending))
+        })
     })
-    .await?;
+    .await
+}
+
+async fn redeem(id: &str, credit_id: &str) -> Result<ManualRedemptionOutcome, String> {
+    let pending =
+        match tokio::time::timeout(Duration::from_secs(60), prepare_redemption(id, credit_id))
+            .await
+            .map_err(|_| message("timeout"))??
+        {
+            Ok(pending) => pending,
+            Err(outcome) => return Ok(outcome),
+        };
     let result = tokio::time::timeout(
         Duration::from_secs(60),
         codex_quota::consume_reset_credit_with_request_id(
             id,
             &pending.request_id,
             &pending.identity,
+            pending.credit_id.as_deref(),
         ),
     )
     .await
@@ -286,6 +429,10 @@ async fn redeem(id: &str) -> Result<(), String> {
         .as_ref()
         .ok()
         .and_then(|response| response.receipt.clone());
+    let receipt_mismatch = receipt
+        .as_ref()
+        .and_then(|receipt| receipt.credit_id.as_deref())
+        .is_some_and(|actual| actual != credit_id);
     let result = result.map(|response| response.outcome);
     let saved_result = result.clone();
     blocking(move || {
@@ -294,11 +441,20 @@ async fn redeem(id: &str) -> Result<(), String> {
         })
     })
     .await?;
-    result.and_then(ResetCreditConsumeOutcome::into_result)
+    match result? {
+        ResetCreditConsumeOutcome::NoCredit => Ok(ManualRedemptionOutcome::CreditUnavailable),
+        _ if receipt_mismatch => Ok(ManualRedemptionOutcome::ReceiptMismatch),
+        outcome => outcome
+            .into_result()
+            .map(|()| ManualRedemptionOutcome::Redeemed),
+    }
 }
-pub async fn consume_manual(id: &str) -> Result<(), String> {
+pub async fn consume_manual(id: &str, credit_id: &str) -> Result<ManualRedemptionOutcome, String> {
+    if credit_id.is_empty() || credit_id.trim() != credit_id {
+        return Err(message("selectionUnavailable"));
+    }
     let _lease = acquire(id)?.ok_or_else(|| message("busy"))?;
-    redeem(id).await
+    redeem(id, credit_id).await
 }
 pub fn usage_history(id: &str, cursor: Option<i64>) -> Result<UsagePage, String> {
     let account = codex_account::load_account(id).ok_or_else(|| message("accountMissing"))?;
@@ -325,6 +481,25 @@ pub(crate) fn schedule_migration() {
         }
     });
 }
+#[cfg(test)]
+fn record(d: &mut Document, id: &str, reason: &str, status: &str, detail: Option<String>) {
+    d.records.insert(
+        0,
+        Record {
+            id: uuid::Uuid::new_v4().to_string(),
+            account_id: id.into(),
+            at: chrono::Utc::now().timestamp(),
+            reason: reason.into(),
+            status: status.into(),
+            detail,
+        },
+    );
+    journal::retain_activity_records(&mut d.records);
+}
+
+#[cfg(test)]
+#[path = "codex_reset_selection_tests.rs"]
+mod selection_tests;
 #[cfg(test)]
 #[path = "codex_reset_automation_tests.rs"]
 mod tests;

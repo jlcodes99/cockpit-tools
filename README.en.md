@@ -15,6 +15,8 @@ A **universal AI IDE account management tool**, currently supporting **Antigravi
 
 **WorkBuddy AI** (macOS and Windows) supports browser sign-in, import from the desktop app or JSON, credit balance, and desktop account switching.
 
+**Gemini Desktop** (macOS only) supports sign-in, quota and AI credit tracking, account switching and launch, and JSON import and export for account notes.
+
 **T3 Code** offers one overview for linked provider accounts. Add, remove, or set a default account and check its subscription and available quota. When T3 Code is running, the composer can show the current account's quota.
 
 **Languages**: Supports 18 languages
@@ -486,14 +488,21 @@ cockpit-cli account list codex --json
 cockpit-cli account quota codex "account-id" --json
 cockpit-cli account quota codex "account-id" --refresh --json
 cockpit-cli account switch cursor "account-id" --json
+cockpit-cli account list codebuddy_cn --json
+cockpit-cli account list codebuddy_cn_cli --json
+cockpit-cli account quota codebuddy_cn_cli "account-id" --refresh --json
+cockpit-cli account switch codebuddy_cn_cli "account-id" --json
 cockpit-cli api-service members --json
 cockpit-cli api-service add "codex-account-id" --json
 cockpit-cli api-service remove "service-member-account-id" --json
 ```
 
-- `account platforms` lists all platform IDs. `account list` returns account IDs, display details, original plan names, and tags. Use an exact account ID from the selected platform for quota and switching.
+- `account platforms` lists the supported target IDs. `account list` returns account IDs, display details, original plan names, and tags. Use an exact account ID from the selected target for quota and switching.
 - `account quota` reads saved quota data. Use `--refresh` for accounts that support live refresh. The response has a `quota.status` of `available`, `stale`, `failed`, or `unavailable`. The fields in `quota.data` depend on the platform.
 - `account switch` runs the platform's default-client switch, which may start or restart that client. For Codex and Antigravity Desktop, the automation command applies credentials without launching. Grok returns `account_profile_prepared` when it prepares an isolated account directory. Check `warnings` or the error code for issues with follow-up operations.
+- `account list` for either `codebuddy_cn` or `codebuddy_cn_cli` lists all saved Chinese-site accounts with cached credit summaries. Both targets return the same `account quota` response with `platform` set to `codebuddy_cn`. Use `--refresh` to fetch fresh data. `quota.data` includes the remaining credits, the credits expiring within 24 hours, and the next known expiry in epoch milliseconds. `unlimited: true` means the account has unlimited quota. `expiryComplete: false` means expiry data is incomplete.
+- Both queries include `rateLimit` from existing model probe results and associated local WorkBuddy logs. Entries include the model when known, the expected reset time `resetAtMs`, and the confirmed recovery time `recoveredAtMs`. `reset_elapsed` means the expected reset time passed and recovery is pending confirmation. `not_observed` means there are no recent records. `unavailable` means the records could not be read. Queries do not trigger a model probe.
+- `account switch codebuddy_cn_cli` requires CodeBuddy Code CLI to be installed and a running Cockpit desktop version that supports this target. Use an account ID from the list to launch the Chinese-site CLI in Cockpit's configured terminal. The selection applies to that launch only. `cli_launch_dispatched` means the launch command was handed to the terminal.
 - `api-service members` returns the global member list with member and source IDs, routing mode, and paused status. `add` adds saved Codex accounts under the existing local access rules and reports added IDs and skip reasons. `remove` takes the member's `accountId`, reports the IDs it removed, and keeps the saved accounts.
 - The new commands write JSON to stdout. Use `--json` for compact, single-line output. Failures use a nonzero exit code and stderr. The original top-level `list` and `switch` retain their existing standalone platform support.
 

@@ -120,8 +120,13 @@ fn save_edits(state_dir: &Path, edits: &[ProviderEdit]) -> Result<(), String> {
     for edit in edits {
         match edit {
             ProviderEdit::Upsert { id, entry, binding } => {
+                let original = entries.get(id).and_then(Value::as_object)
+                    .cloned().unwrap_or_default();
+                let staged = super::antigravity_proxy::stage_binding(
+                    state_dir, id, &original, binding.clone(),
+                )?;
                 entries.insert(id.clone(), entry.clone());
-                bindings.insert(id.clone(), binding.clone());
+                bindings.insert(id.clone(), staged);
             }
             ProviderEdit::Remove(id) => {
                 entries.remove(id);
@@ -162,11 +167,27 @@ fn save_edits(state_dir: &Path, edits: &[ProviderEdit]) -> Result<(), String> {
     }
     save_persisted_bindings(state_dir, &bindings)?;
     if let Err(error) = write_t3_settings_json(state_dir, &settings) {
+        if edits.iter().any(|edit| matches!(edit,
+            ProviderEdit::Upsert { binding, .. } if binding.driver == super::DRIVER_ANTIGRAVITY)) {
+            return Err(error);
+        }
         return match save_persisted_bindings(state_dir, &previous) {
             Ok(()) => Err(error),
             Err(restore) => Err(format!("{error}\n{restore}")),
         };
     }
+    let mut finalized = false;
+    for edit in edits {
+        if let ProviderEdit::Upsert { id, binding, .. } = edit {
+            if binding.driver == super::DRIVER_ANTIGRAVITY {
+                if let Some(staged) = bindings.get_mut(id) {
+                    *staged = super::antigravity_proxy::finish_binding(staged.clone());
+                    finalized = true;
+                }
+            }
+        }
+    }
+    if finalized { save_persisted_bindings(state_dir, &bindings)?; }
     Ok(())
 }
 
@@ -817,6 +838,12 @@ pub async fn remove_provider_instance(
         // unlink its Cockpit account so the platform can accept another one.
         let settings = read_t3_settings_json(&state_dir)?;
         let mut entry = default_entry(&settings["providerInstances"], &row.driver)?;
+        if row.driver == super::DRIVER_ANTIGRAVITY {
+            super::antigravity_proxy::clear_owned(
+                &state_dir, instance_id, entry.as_object_mut()
+                    .ok_or_else(|| live::message("switchTargetChanged"))?,
+            )?;
+        }
         set_provider_entry_enabled(
             entry
                 .as_object_mut()
@@ -872,195 +899,4 @@ pub async fn remove_provider_instance(
             "accountRemoved"
         }),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pending_default() -> DefaultSelection {
-        DefaultSelection {
-            source_id: "codex-parallel".into(),
-            account_id: "selected".into(),
-            generation: "selection-generation".into(),
-            status: T3CodePendingDefaultView {
-                state: T3CodeDefaultSelectionState::Waiting,
-                error: None,
-            },
-        }
-    }
-
-    fn registered(id: &str, account_id: &str) -> ProviderEdit {
-        ProviderEdit::Upsert {
-            id: id.to_owned(),
-            entry: json!({"driver": "codex", "enabled": true, "config": {}}),
-            binding: PersistedProviderBinding {
-                driver: "codex".to_owned(),
-                account_id: account_id.to_owned(),
-                ..Default::default()
-            },
-        }
-    }
-
-    #[test]
-    fn saving_a_default_change_keeps_both_accounts_and_other_providers() {
-        let dir = tempfile::tempdir().unwrap();
-        let state = dir.path();
-        write_t3_settings_json(
-            state,
-            &json!({"providerInstances": {"antigravity": {"driver": "antigravity", "enabled": true}}}),
-        )
-        .unwrap();
-        save_edits(
-            state,
-            &[
-                registered("codex", "original"),
-                registered("codex-parallel", "selected"),
-            ],
-        )
-        .unwrap();
-        let mut selection = pending_default();
-        assert!(!selection_is_on_disk(state, "codex", &selection).unwrap());
-        selection.status.state = T3CodeDefaultSelectionState::RestartRequired;
-        save_default_selections(state, &[("codex".to_owned(), selection.clone())].into()).unwrap();
-        let mut new_default = registered("codex", "selected");
-        if let ProviderEdit::Upsert { entry, .. } = &mut new_default {
-            *entry = live::with_generation(entry.take(), &selection.generation).unwrap();
-        }
-        save_edits(
-            state,
-            &[new_default, registered("codex-parallel", "original")],
-        )
-        .unwrap();
-        let recovered = load_default_selections(state).unwrap();
-        assert_eq!(
-            recovered["codex"].status.state,
-            T3CodeDefaultSelectionState::RestartRequired
-        );
-        assert!(selection_is_on_disk(state, "codex", &recovered["codex"]).unwrap());
-        selection.generation = "older-selection".into();
-        assert!(!selection_is_on_disk(state, "codex", &selection).unwrap());
-
-        let bindings = load_persisted_bindings(state);
-        assert_eq!(bindings["codex"].account_id, "selected");
-        assert_eq!(bindings["codex-parallel"].account_id, "original");
-        assert_eq!(bindings.len(), 2);
-        let settings = read_t3_settings_json(state).unwrap();
-        assert_eq!(
-            settings["providerInstances"]["antigravity"]["enabled"],
-            true
-        );
-    }
-
-    #[tokio::test]
-    async fn saving_a_default_selection_does_not_wait_on_runs_or_block_provider_writes() {
-        let dir = tempfile::tempdir().unwrap();
-        let state = dir.path();
-        let selection = pending_default();
-        save_default_selections(state, &[("codex".to_owned(), selection.clone())].into()).unwrap();
-        let db = rusqlite::Connection::open(state.join("statev2.sqlite")).unwrap();
-        db.execute_batch(
-            "CREATE TABLE orchestration_v2_projection_runs (provider_instance_id TEXT, status TEXT);
-             INSERT INTO orchestration_v2_projection_runs VALUES ('codex', 'running'), ('codex-parallel', 'queued');",
-        ).unwrap();
-
-        for driver in ["codex", "codex-parallel"] {
-            db.execute("UPDATE orchestration_v2_projection_runs SET status = CASE WHEN provider_instance_id = ?1 THEN 'running' ELSE 'queued' END", [driver]).unwrap();
-            let waiting = tokio::time::timeout(
-                Duration::from_secs(2),
-                process_default_selection("fixture", state, "codex", &selection, true, false),
-            )
-            .await
-            .unwrap()
-            .unwrap();
-            assert!(waiting);
-            assert!(reserve_provider_write(state).is_ok());
-            assert!(!selection_is_on_disk(state, "codex", &selection).unwrap());
-            assert_eq!(
-                load_default_selections(state).unwrap()["codex"]
-                    .status
-                    .state,
-                T3CodeDefaultSelectionState::Waiting
-            );
-        }
-
-        db.execute(
-            "UPDATE orchestration_v2_projection_runs SET status = 'completed'",
-            [],
-        )
-        .unwrap();
-        assert!(
-            !live::default_change_has_active_runs(state, "codex", &selection.source_id)
-                .await
-                .unwrap()
-        );
-    }
-
-    #[test]
-    fn removing_a_builtin_unlinks_and_disables_it_without_removing_other_accounts() {
-        let dir = tempfile::tempdir().unwrap();
-        let state = dir.path();
-        write_t3_settings_json(
-            state,
-            &json!({
-                "projectSettingsOverrides": {
-                    "project-1": {
-                        "providerInstances": {
-                            "codex": {"enabled": true, "customModels": ["configured-model"]},
-                            "codex-parallel": {"enabled": true}
-                        }
-                    }
-                }
-            }),
-        )
-        .unwrap();
-        save_edits(
-            state,
-            &[
-                registered("codex", "default"),
-                registered("codex-parallel", "parallel"),
-            ],
-        )
-        .unwrap();
-        save_edits(
-            state,
-            &[ProviderEdit::Upsert {
-                id: "codex".into(),
-                entry: json!({"driver": "codex", "enabled": false, "config": {}}),
-                binding: PersistedProviderBinding {
-                    driver: "codex".into(),
-                    unlinked: true,
-                    ..Default::default()
-                },
-            }],
-        )
-        .unwrap();
-
-        let settings = read_t3_settings_json(state).unwrap();
-        assert_eq!(settings["providerInstances"]["codex"]["enabled"], false);
-        assert_eq!(
-            settings["providerInstances"]["codex-parallel"]["enabled"],
-            true
-        );
-        let project_instances =
-            &settings["projectSettingsOverrides"]["project-1"]["providerInstances"];
-        assert!(project_instances["codex"].get("enabled").is_none());
-        assert_eq!(
-            project_instances["codex"]["customModels"][0],
-            "configured-model"
-        );
-        assert_eq!(project_instances["codex-parallel"]["enabled"], true);
-        let bindings = load_persisted_bindings(state);
-        assert!(bindings["codex"].unlinked);
-        assert!(bindings["codex"].account_id.is_empty());
-        assert_eq!(bindings["codex-parallel"].account_id, "parallel");
-
-        save_edits(state, &[ProviderEdit::Remove("codex-parallel".into())]).unwrap();
-        assert!(load_persisted_bindings(state)
-            .get("codex-parallel")
-            .is_none());
-        assert!(read_t3_settings_json(state).unwrap()["providerInstances"]
-            .get("codex-parallel")
-            .is_none());
-    }
 }

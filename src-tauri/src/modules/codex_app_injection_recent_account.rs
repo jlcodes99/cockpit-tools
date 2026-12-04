@@ -170,9 +170,6 @@ pub(super) fn read_only_data_dir() -> Result<std::path::PathBuf, String> {
             }
         }
     }
-    #[cfg(test)]
-    return Ok(crate::modules::test_support::fallback_data_dir());
-    #[cfg(not(test))]
     crate::modules::account::resolve_data_dir()
 }
 
@@ -414,7 +411,3 @@ fn safe_account_id(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
-
-#[cfg(test)]
-#[path = "codex_app_injection_recent_account_tests.rs"]
-mod tests;

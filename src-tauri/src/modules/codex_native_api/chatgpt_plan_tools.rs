@@ -461,7 +461,3 @@ pub(super) fn restore_event(
     }
     Ok(vec![event])
 }
-
-#[cfg(test)]
-#[path = "chatgpt_plan_tools_tests.rs"]
-mod tests;

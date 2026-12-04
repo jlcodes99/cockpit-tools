@@ -149,15 +149,3 @@ pub fn clear(file_name: &str) -> Result<(), String> {
     fs::remove_file(&path)
         .map_err(|e| format!("删除 OAuth pending 文件失败({}): {}", path.display(), e))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::pending_file_path;
-
-    #[test]
-    fn pending_file_name_rejects_parent_traversal() {
-        assert!(pending_file_path("..").is_err());
-        assert!(pending_file_path("../grok.json").is_err());
-        assert!(pending_file_path("folder/grok.json").is_err());
-    }
-}

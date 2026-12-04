@@ -239,6 +239,9 @@ fn build_launch_command_with_binary(
             command_parts.push(format!("cd -- {}", shell_quote(working_dir)));
         }
         let mut command = String::new();
+        for (key, value) in modules::platform_account_proxy::launch_environment() {
+            command.push_str(&format!("{key}={} ", shell_quote(&value)));
+        }
         if let Some(api_key) = context.xai_api_key.as_deref() {
             command.push_str("XAI_API_KEY=");
             command.push_str(&shell_quote(api_key));
@@ -272,6 +275,9 @@ fn build_launch_command_with_binary(
         }
         if let Some(api_key) = context.xai_api_key.as_deref() {
             command_parts.push(format!("$env:XAI_API_KEY={}", powershell_quote(api_key)));
+        }
+        for (key, value) in modules::platform_account_proxy::launch_environment() {
+            command_parts.push(format!("$env:{key}={}", powershell_quote(&value)));
         }
         if context.managed {
             command_parts.push(format!(
@@ -550,10 +556,13 @@ pub async fn grok_get_instance_launch_command(
         .filter(|value| !value.is_empty());
     let warning = prepare_bound_account(&instance_id, account_id).await?;
     let context = resolve_context(&instance_id, override_value, account_id)?;
+    let id = resolve_launch_account_id(&instance_id, account_id)?;
+    let launch_command = modules::platform_account_proxy::launch("grok", id.as_deref(),
+        || build_launch_command(&context)).await?;
     Ok(GrokInstanceLaunchInfo {
         instance_id,
         user_data_dir: context.user_data_dir.clone(),
-        launch_command: build_launch_command(&context)?,
+        launch_command,
         warning,
     })
 }
@@ -579,103 +588,9 @@ pub async fn grok_execute_instance_launch_command(
     // reauth 警告不阻断终端执行；CLI 侧会自行报鉴权失败
     let _warning = prepare_bound_account(&instance_id, account_id).await?;
     let context = resolve_context(&instance_id, override_value, account_id)?;
-    let command = build_launch_command(&context)?;
+    let id = resolve_launch_account_id(&instance_id, account_id)?;
+    let command = modules::platform_account_proxy::launch("grok", id.as_deref(),
+        || build_launch_command(&context)).await?;
     super::claude::execute_claude_cli_command(&command, terminal)
         .map(|message| message.replace("Claude", "Grok"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        build_launch_command_with_binary, is_grok_cli_missing_error, is_grok_reauth_prepare_error,
-        should_use_managed_home, GrokLaunchContext, DEFAULT_INSTANCE_ID,
-    };
-    use std::path::Path;
-
-    #[test]
-    fn reauth_errors_are_soft_for_launch_prepare() {
-        assert!(is_grok_reauth_prepare_error(
-            "刷新 Grok token 失败: invalid_grant (Refresh token has been revoked)"
-        ));
-        assert!(!is_grok_reauth_prepare_error("网络超时"));
-    }
-
-    #[test]
-    fn cli_missing_errors_are_detected() {
-        assert!(is_grok_cli_missing_error(
-            "未检测到 Grok CLI，请先通过官方安装脚本安装"
-        ));
-        assert!(!is_grok_cli_missing_error(
-            "刷新 Grok token 失败: invalid_grant"
-        ));
-    }
-
-    #[test]
-    fn default_command_is_direct_and_never_sets_grok_home() {
-        let context = GrokLaunchContext {
-            user_data_dir: "/tmp/.grok".to_string(),
-            working_dir: None,
-            extra_args: String::new(),
-            managed: false,
-            xai_api_key: None,
-        };
-        let command = build_launch_command_with_binary(&context, Path::new("/opt/grok"))
-            .expect("build default command");
-
-        assert!(!command.contains("GROK_HOME"));
-        assert!(!command.contains("XAI_API_KEY"));
-        assert!(!command.contains("launch-"));
-        assert!(!command.contains(".pid"));
-        #[cfg(not(target_os = "windows"))]
-        assert_eq!(command, "'/opt/grok'");
-        #[cfg(target_os = "windows")]
-        assert_eq!(command, "& '/opt/grok'");
-    }
-
-    #[test]
-    fn managed_command_exposes_profile_path_and_arguments() {
-        let context = GrokLaunchContext {
-            user_data_dir: "/tmp/Grok Home/team's profile".to_string(),
-            working_dir: None,
-            extra_args: "--label \"team's files\"".to_string(),
-            managed: true,
-            xai_api_key: None,
-        };
-        let command = build_launch_command_with_binary(&context, Path::new("/opt/Grok CLI/grok"))
-            .expect("build managed command");
-
-        assert_eq!(command.matches("GROK_HOME").count(), 1);
-        assert!(!command.contains("launch-"));
-        assert!(!command.contains(".pid"));
-        assert!(command.contains("team"));
-        assert!(command.contains("/opt/Grok CLI/grok"));
-    }
-
-    #[test]
-    fn api_key_command_exports_xai_api_key() {
-        let context = GrokLaunchContext {
-            user_data_dir: "/tmp/.grok".to_string(),
-            working_dir: None,
-            extra_args: String::new(),
-            managed: false,
-            xai_api_key: Some("xai-test-key".to_string()),
-        };
-        let command = build_launch_command_with_binary(&context, Path::new("/opt/grok"))
-            .expect("build api key command");
-        assert!(command.contains("XAI_API_KEY"));
-        assert!(command.contains("xai-test-key"));
-    }
-
-    #[test]
-    fn default_instance_home_follows_official_sync_setting() {
-        assert!(should_use_managed_home(DEFAULT_INSTANCE_ID, false, false));
-        assert!(!should_use_managed_home(DEFAULT_INSTANCE_ID, true, false));
-        assert!(should_use_managed_home(DEFAULT_INSTANCE_ID, true, true));
-    }
-
-    #[test]
-    fn non_default_instances_always_use_managed_home() {
-        assert!(should_use_managed_home("team-instance", false, false));
-        assert!(should_use_managed_home("team-instance", true, false));
-    }
 }

@@ -168,7 +168,7 @@ export function CodexProxyBatchBindDialog({
         <ModalErrorMessage message={error} />
         <div className="codex-proxy-batch-choice">
           <label className="codex-proxy-field"><span>{t('codex.proxy.catalog.sources')}</span>
-            <SingleSelectDropdown value={source?.id ?? ''} disabled={busy || testing || catalogPending} ariaLabel={t('codex.proxy.catalog.sources')}
+            <SingleSelectDropdown variant="compact" value={source?.id ?? ''} disabled={busy || testing || catalogPending} ariaLabel={t('codex.proxy.catalog.sources')}
               options={availableSources.map((entry) => ({ value: entry.id, label: entry.name }))} onChange={chooseSource} /></label>
           {source && <CodexProxyPicker key={source.id} source={source} itemId={itemId} selectedGroupId={groupId} selections={selectedChoices}
             busy={busy || testing} latency={latency} choose={chooseItem} chooseMember={chooseMember} onCatalogChange={onCatalogChange} onPendingChange={setCatalogPending} />}

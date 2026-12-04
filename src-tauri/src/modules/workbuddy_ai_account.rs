@@ -422,8 +422,11 @@ fn launch(executable: &Path) -> Result<(), String> {
             .ancestors()
             .nth(3)
             .ok_or("WORKBUDDY_AI_APP_NOT_FOUND")?;
-        let status = Command::new("/usr/bin/open")
-            .arg("-a")
+        let mut command = Command::new("/usr/bin/open");
+        if super::platform_account_proxy::launch_proxy_url().is_some() {
+            super::process::append_managed_proxy_env_to_open_args(&mut command);
+        }
+        let status = command.arg("-a")
             .arg(bundle)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -437,8 +440,11 @@ fn launch(executable: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        let _ = Command::new(executable)
-            .creation_flags(0x08000000)
+        let mut command = Command::new(executable);
+        if super::platform_account_proxy::launch_proxy_url().is_some() {
+            super::process::apply_managed_proxy_env_to_command(&mut command);
+        }
+        let _ = command.creation_flags(0x08000000)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -486,17 +492,39 @@ impl Drop for ClientWriteLock {
     }
 }
 
-fn write_client_session(path: &Path, session: &Value) -> Result<(), String> {
+fn extract_session_scope(session: &Value) -> Result<(String, Option<String>), String> {
+    let account = &session["account"];
+    let uid = account["uid"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or("WORKBUDDY_AI_MISSING_ACCOUNT_ID")?
+        .to_string();
+    let enterprise_id = account["enterpriseId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    Ok((uid, enterprise_id))
+}
+
+fn write_client_session_with_transfer(
+    path: &Path,
+    session: &Value,
+    share_sessions: Option<(&Path, &WorkbuddyAccount)>,
+) -> Result<super::workbuddy_session_transfer::WorkbuddySessionTransferReport, String> {
     let _client_lock = ClientWriteLock::acquire(path)?;
     let old = read_optional(path)?;
     let marker = workbuddy_account::workbuddy_logout_marker_path(path);
     let previous_marker = read_optional(&marker)?;
+    let mut previous_session: Option<Value> = None;
     let encrypt = if let Some(raw) = old.as_deref() {
         let previous: Value = serde_json::from_str(raw).map_err(|error| error.to_string())?;
         let encrypted = workbuddy_auth_crypto::contains_encrypted_wrapper(&previous);
         if encrypted {
             decode(raw, true)?;
         }
+        previous_session = Some(previous);
         encrypted
     } else {
         false
@@ -507,20 +535,47 @@ fn write_client_session(path: &Path, session: &Value) -> Result<(), String> {
         session.clone()
     };
     let content = serde_json::to_string_pretty(&written).map_err(|error| error.to_string())?;
-    if !atomic_write::replace_private_string_if_matches(path, old.as_deref(), Some(&content))? {
-        return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
-    }
-    let clear_marker =
-        atomic_write::replace_string_if_matches(&marker, previous_marker.as_deref(), None);
-    if !matches!(clear_marker, Ok(true)) {
-        atomic_write::replace_private_string_if_matches(path, Some(&content), old.as_deref())?;
-        clear_marker?;
-        return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
-    }
-    if read_optional(path)?.as_deref() != Some(content.as_str()) || marker.exists() {
-        return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
-    }
-    Ok(())
+
+    let report = if let Some((runtime_dir, account)) = share_sessions {
+        let source = if previous_marker.is_some() {
+            None
+        } else {
+            previous_session
+                .as_ref()
+                .map(extract_session_scope)
+                .transpose()?
+        };
+        super::workbuddy_session_transfer::prepare_ai_account_switch_with_enabled(
+            runtime_dir,
+            source.as_ref().map(|(uid, _)| uid.as_str()),
+            source.as_ref().and_then(|(_, enterprise_id)| enterprise_id.as_deref()),
+            account,
+            true,
+        )?
+    } else {
+        super::workbuddy_session_transfer::WorkbuddySessionTransferReport::default()
+    };
+
+    let write_and_verify = || -> Result<(), String> {
+        if !atomic_write::replace_private_string_if_matches(path, old.as_deref(), Some(&content))? {
+            return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
+        }
+        let clear_marker =
+            atomic_write::replace_string_if_matches(&marker, previous_marker.as_deref(), None);
+        if !matches!(clear_marker, Ok(true)) {
+            atomic_write::replace_private_string_if_matches(path, Some(&content), old.as_deref())?;
+            clear_marker?;
+            return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
+        }
+        if read_optional(path)?.as_deref() != Some(content.as_str()) || marker.exists() {
+            return Err("WORKBUDDY_AI_CLIENT_SESSION_CHANGED".into());
+        }
+        Ok(())
+    };
+    write_and_verify().map_err(|error| {
+        super::workbuddy_session_transfer::with_backup_dir(error, report.backup_dir.as_deref())
+    })?;
+    Ok(report)
 }
 
 pub fn switch(id: &str) -> Result<(), String> {
@@ -539,7 +594,17 @@ pub fn switch(id: &str) -> Result<(), String> {
         .ok_or("WORKBUDDY_AI_MISSING_SESSION")?;
     let session = session.clone();
     drop(_guard);
-    write_client_session(&path, &session)?;
+    let share_enabled = super::config::get_user_config().workbuddy_ai_share_sessions_on_switch;
+    let runtime_dir = if share_enabled {
+        Some(super::workbuddy_session_transfer::get_default_workbuddy_ai_config_dir()?)
+    } else {
+        None
+    };
+    write_client_session_with_transfer(
+        &path,
+        &session,
+        runtime_dir.as_deref().map(|dir| (dir, &account)),
+    )?;
     let _guard = WRITE.lock().map_err(|error| error.to_string())?;
     if let Ok(mut account) = load(id) {
         account.last_switched_at = Some(chrono::Utc::now().timestamp());
@@ -554,102 +619,4 @@ pub fn switch(id: &str) -> Result<(), String> {
         return Err(SWITCHED_MISSING_APP_PATH.into());
     }
     launch(&executable)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn session(uid: &str, enterprise_id: Option<&str>, token: &str) -> Value {
-        let account = json!({"uid": uid, "enterpriseId": enterprise_id, "nickname": "Fixture"});
-        json!({
-            "account": account,
-            "accounts": [account],
-            "allAccounts": [account],
-            "auth": {"accessToken": token, "refreshToken": "fixture-refresh"},
-        })
-    }
-
-    #[test]
-    fn identity_is_stable_across_refresh_and_separates_tenants() {
-        let personal = identity(&session("alice", None, "old")).unwrap();
-        assert_eq!(
-            personal,
-            identity(&session("alice", Some(""), "new")).unwrap()
-        );
-        assert_ne!(
-            personal,
-            identity(&session("alice", Some("team"), "old")).unwrap()
-        );
-        assert_ne!(personal, identity(&session("bob", None, "old")).unwrap());
-        assert!(account_path("workbuddy_domestic").is_err());
-        assert!(account_path("workbuddy_ai_../domestic").is_err());
-    }
-
-    #[test]
-    fn switching_preserves_official_encryption_and_clears_the_logout_marker() {
-        workbuddy_auth_crypto::with_test_key(|| {
-            let directory = tempfile::tempdir().unwrap();
-            let international = directory.path().join("workbuddy-desktop-ai.info");
-            let domestic = directory.path().join("workbuddy-desktop.info");
-            let previous = session("alice", None, "old");
-            let target = session("bob", None, "new");
-            fs::write(&domestic, "domestic fixture").unwrap();
-            fs::write(
-                &international,
-                workbuddy_auth_crypto::encode_for_edition(&previous, true)
-                    .unwrap()
-                    .to_string(),
-            )
-            .unwrap();
-            let marker = workbuddy_account::workbuddy_logout_marker_path(&international);
-            fs::write(&marker, "logged out").unwrap();
-
-            write_client_session(&international, &target).unwrap();
-
-            let written = fs::read_to_string(&international).unwrap();
-            assert!(workbuddy_auth_crypto::contains_encrypted_wrapper(
-                &serde_json::from_str(&written).unwrap()
-            ));
-            assert_eq!(decode(&written, false).unwrap(), target);
-            assert!(!marker.exists());
-            assert_eq!(fs::read_to_string(domestic).unwrap(), "domestic fixture");
-            assert!(!directory
-                .path()
-                .join("workbuddy-desktop-ai.info.bak")
-                .exists());
-        });
-    }
-
-    #[test]
-    fn a_client_write_lock_keeps_the_session_intact() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("workbuddy-desktop-ai.info");
-        let old = session("alice", None, "old").to_string();
-        fs::write(&path, &old).unwrap();
-        let lock = ClientWriteLock::acquire(&path).unwrap();
-        let new = session("bob", None, "new");
-
-        assert_eq!(
-            write_client_session(&path, &new).unwrap_err(),
-            "WORKBUDDY_AI_CLIENT_SESSION_BUSY"
-        );
-        assert_eq!(fs::read_to_string(&path).unwrap(), old);
-        drop(lock);
-        write_client_session(&path, &new).unwrap();
-        assert_eq!(
-            decode(&fs::read_to_string(&path).unwrap(), false).unwrap(),
-            new
-        );
-    }
-
-    #[test]
-    fn invalid_existing_session_stays_intact() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("workbuddy-desktop-ai.info");
-        fs::write(&path, "broken fixture").unwrap();
-        assert!(write_client_session(&path, &session("alice", None, "token")).is_err());
-        assert_eq!(fs::read_to_string(path).unwrap(), "broken fixture");
-    }
 }

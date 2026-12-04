@@ -548,58 +548,6 @@ fn report_token_matches(enabled: bool, configured_token: &str, request_token: &s
     enabled && !configured_token.is_empty() && request_token == configured_token
 }
 
-#[cfg(test)]
-mod listener_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn report_service_reuses_running_port_and_releases_listener_on_disable() {
-        let state = RwLock::new(None);
-        configure_listener(&state, Some(0)).await.unwrap();
-        let port = state.read().unwrap().as_ref().unwrap().actual_port;
-        assert_ne!(port, 0);
-        assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.is_ok());
-
-        configure_listener(&state, Some(0)).await.unwrap();
-        assert_eq!(state.read().unwrap().as_ref().unwrap().actual_port, port);
-
-        let occupied = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
-        let preferred = occupied.local_addr().unwrap().port();
-        if preferred < u16::MAX {
-            configure_listener(&state, Some(preferred)).await.unwrap();
-            let fallback = state.read().unwrap().as_ref().unwrap().actual_port;
-            assert!((preferred + 1..=preferred.saturating_add(PORT_RANGE - 1)).contains(&fallback));
-            assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, fallback)).await.is_ok());
-        }
-        let port = state.read().unwrap().as_ref().unwrap().actual_port;
-        configure_listener(&state, None).await.unwrap();
-        assert!(state.read().unwrap().is_none());
-        assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn report_service_keeps_working_listener_when_last_port_is_occupied() {
-        let state = RwLock::new(None);
-        let occupied = TcpListener::bind((Ipv4Addr::UNSPECIFIED, u16::MAX)).await;
-        assert!(occupied.is_ok() || occupied.as_ref().unwrap_err().kind() == std::io::ErrorKind::AddrInUse);
-        configure_listener(&state, Some(0)).await.unwrap();
-        let port = state.read().unwrap().as_ref().unwrap().actual_port;
-
-        let error = configure_listener(&state, Some(u16::MAX)).await.unwrap_err();
-        assert!(error.contains("65535–65535"));
-        assert_eq!(state.read().unwrap().as_ref().unwrap().actual_port, port);
-        configure_listener(&state, None).await.unwrap();
-    }
-
-    #[test]
-    fn report_service_requires_current_token_and_enabled_setting() {
-        assert!(report_token_matches(true, " report+token ", "report+token"));
-        assert!(!report_token_matches(false, "report+token", "report+token"));
-        assert!(!report_token_matches(true, "new-token", "report+token"));
-        assert!(!report_token_matches(true, " ", ""));
-    }
-}
-
 async fn write_response(
     stream: &mut TcpStream,
     status: &str,

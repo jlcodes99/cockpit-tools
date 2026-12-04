@@ -614,6 +614,33 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5',
     }),
   }),
+  createClaudeApiProviderPreset({
+    id: 'llmtr',
+    name: 'LLMTR',
+    baseUrl: 'https://llmtr.com',
+    website: 'https://llmtr.com',
+    apiKeyUrl: 'https://llmtr.com/dashboard/keys',
+    extraEnv: modelEnv('anthropic/claude-sonnet-5.5', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'anthropic/claude-haiku-5.5',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'anthropic/claude-opus-5.5',
+    }),
+  }),
+  createClaudeApiProviderPreset({
+    id: 'morse',
+    name: 'Morse',
+    baseUrl: 'https://inference.trymorse.ai',
+    website: 'https://trymorse.ai/inference',
+    apiKeyUrl: 'https://console.trymorse.ai',
+    modelCatalog: [
+      'deepseek/deepseek-v4.1-flash',
+      'z-ai/glm-5.3-uncensored',
+      'deepseek/deepseek-v4-pro-0813',
+      'z-ai/glm-5.3',
+    ],
+    extraEnv: modelEnv('deepseek/deepseek-v4.1-flash', {
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek/deepseek-v4-pro-0813',
+    }),
+  }),
 ];
 
 export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [

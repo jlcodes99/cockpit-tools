@@ -41,6 +41,8 @@
 [data-cockpit-quota-details] .health{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:7px;font-size:9px;color:var(--cockpit-muted)}
 [data-cockpit-quota-details] .health>span{display:flex;align-items:center;gap:4px;white-space:nowrap}
 [data-cockpit-quota-details] .health strong{font-weight:600;color:var(--cockpit-text)}
+[data-cockpit-quota-details] .direct-updated,[data-cockpit-quota-details] .health>.quota-updated{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--cockpit-muted);font-size:10px}
+[data-cockpit-quota-details] .direct-updated{margin-inline-start:auto;flex:none;max-width:45%}
 [data-cockpit-quota-details] .resource-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11px;font-variant-numeric:tabular-nums}
 [data-cockpit-quota-details] .resource-table th{padding:0 5px 6px;color:var(--cockpit-muted);font-size:9px;font-weight:500}
 [data-cockpit-quota-details] .resource-table td{padding:9px 5px;border-top:1px solid var(--cockpit-line);color:var(--cockpit-text);font-weight:500;overflow-wrap:anywhere}

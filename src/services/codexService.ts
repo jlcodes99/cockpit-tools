@@ -17,6 +17,8 @@ import {
   CodexReasoningEffort,
   CodexQuota,
   CodexResetCreditsSnapshot,
+  CodexResetCreditConfirmation,
+  CodexResetRedemptionOutcome,
   CodexWorkbuddyDelegateCatalog,
   CodexWorkbuddyDelegateProfile,
 } from '../types/codex';
@@ -590,8 +592,12 @@ export async function getCodexResetCredits(accountId: string): Promise<CodexRese
 }
 
 /** 消耗一次 Codex 主动重置次数 */
-export async function consumeCodexResetCredit(accountId: string): Promise<void> {
-  return await invoke('consume_codex_reset_credit', { accountId });
+export async function getCodexResetCreditConfirmation(accountId: string): Promise<CodexResetCreditConfirmation> {
+  return await invoke('get_codex_reset_credit_confirmation', { accountId });
+}
+
+export async function consumeCodexResetCredit(accountId: string, creditId: string): Promise<CodexResetRedemptionOutcome> {
+  return await invoke('consume_codex_reset_credit', { accountId, creditId });
 }
 
 /** 强制刷新单个账号的订阅信息 */
@@ -637,6 +643,11 @@ export async function startCodexDeviceAuth(): Promise<CodexDeviceAuthStartRespon
 /** 在内置无痕 WebView 中打开当前 Codex OAuth 授权地址 */
 export async function openCodexOAuthIncognitoWindow(authUrl: string): Promise<void> {
   await invoke('codex_oauth_open_incognito_window', { authUrl });
+}
+
+/** 使用系统浏览器无痕模式打开 Codex OAuth 授权地址 */
+export async function openCodexOAuthIncognitoBrowser(authUrl: string): Promise<void> {
+  await invoke('codex_oauth_open_incognito_browser', { authUrl });
 }
 
 /** 新 OAuth 流程：完成登录 */

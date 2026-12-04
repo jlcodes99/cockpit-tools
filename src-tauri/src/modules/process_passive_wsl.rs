@@ -1,5 +1,5 @@
 // Passive scans must not dereference a stopped WSL distribution.
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn wsl_unc_distro(path: &str) -> Option<String> {
     let normalized = path.replace('/', "\\").to_ascii_lowercase();
     let unc = normalized
@@ -83,7 +83,7 @@ pub(crate) fn can_probe_passive_windows_path(path: &str) -> bool {
     running
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn running_wsl_output_contains_distro(stdout: &[u8], distro: &str) -> bool {
     if distro.is_empty() || stdout.len() % 2 != 0 {
         return false;

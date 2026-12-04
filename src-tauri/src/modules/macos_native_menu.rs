@@ -9,6 +9,7 @@ mod imp {
     include!("macos_native_menu_types.rs");
     include!("macos_native_menu_quota.rs");
     include!("macos_native_menu_platform_cards.rs");
+    include!("macos_native_menu_gemini_desktop.rs");
     include!("macos_native_menu_actions.rs");
 }
 

@@ -17,8 +17,10 @@ import { useCodexAccountStore } from "../stores/useCodexAccountStore";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { requestCodexOpenAddAccount } from "../utils/codexAddAccountRequest";
 import { conciseCodexCredentialFailure } from "../utils/codexCredentialProgress";
-import { proxyEnginePrerequisiteKey } from "../utils/codexProxyEnginePrerequisite";
-import { codexLaunchErrorKey } from "../utils/codexLaunchProgress";
+import { presentProxyEnginePrerequisite, proxyEnginePrerequisiteKey } from "../utils/codexProxyEnginePrerequisite";
+import { CodexProxyCountryReset } from "./codex/CodexProxyCountryReset";
+import { openProxyManagement } from "../utils/proxyManagementNavigation";
+import { codexLaunchCanEditProxy, codexLaunchErrorKey } from "../utils/codexLaunchProgress";
 import type { CodexSwitchAuthFailure } from "../utils/codexSwitchAuthFailure";
 import { parseWindowsOperationError } from "../utils/windowsOperationError";
 import "./CodexSwitchProgressModal.css";
@@ -66,6 +68,8 @@ interface SwitchProgressState {
   status: SwitchStatus;
   steps: SwitchStepState[];
   error?: string;
+  canEditProxy?: boolean;
+  countryPolicyDamaged?: boolean;
   authFailure?: CodexSwitchAuthFailure | null;
   launchAfterSwitch?: boolean;
   canRetry?: boolean;
@@ -131,6 +135,7 @@ export function CodexSwitchProgressModal() {
         !detail.error &&
         detail.authFailure === undefined;
       if (!isEmptyBackendError) {
+        if (detail.type === "error") presentProxyEnginePrerequisite(detail.error);
         setActionBusy(null);
         setActionError(null);
         setRetryBusy(null);
@@ -187,6 +192,10 @@ export function CodexSwitchProgressModal() {
             steps,
             status: isAuthRequired ? "auth-required" : "error",
             error: errorText,
+            canEditProxy: detail.error ? codexLaunchCanEditProxy(detail.error) : base.canEditProxy,
+            countryPolicyDamaged: detail.error
+              ? codexCountryErrorKey(detail.error) === "codex.proxy.country.policyDamaged"
+              : base.countryPolicyDamaged,
             authFailure,
             canRetry:
               detail.canRetry ??
@@ -681,6 +690,7 @@ export function CodexSwitchProgressModal() {
               {windowsOperationError?.originalReason || state.error}
             </div>
           )}
+          {state.countryPolicyDamaged && state.status === "error" && <CodexProxyCountryReset />}
           {state.projectStateDeferred && (
             <div ref={projectWarningRef} className="codex-switch-progress-error" role="alert">
               {t("codex.sessionManager.repairModal.switchProjectsDeferred")}
@@ -739,6 +749,13 @@ export function CodexSwitchProgressModal() {
                 >
                   {t("common.close", "关闭")}
                 </button>
+                {state.canEditProxy && (
+                  <button type="button" className="btn btn-secondary" disabled={retryBusy !== null}
+                    onClick={() => {
+                      setState(null);
+                      openProxyManagement({ section: "accounts", platform: "codex", accountId: state.accountId });
+                    }}>{t("codex.more.proxyManagement")}</button>
+                )}
                 {state.canRetry !== false && (
                   <button
                     type="button"

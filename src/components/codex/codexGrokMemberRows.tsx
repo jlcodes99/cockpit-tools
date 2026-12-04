@@ -8,6 +8,27 @@ export function isGrokMemberRowId(accountId: string): boolean {
   return accountId.startsWith(GROK_MEMBER_ROW_ID_PREFIX);
 }
 
+export function groupLegacyGrokMemberBindings(
+  accounts: readonly CodexAccount[],
+  grokAccounts: readonly GrokAccount[] | null,
+): Map<string, string[]> {
+  const byRowId = new Map<string, string[]>();
+  if (!grokAccounts) return byRowId;
+  const sourceIds = new Set(grokAccounts.map((account) => account.id));
+  const byEmail = new Map<string, string[]>();
+  for (const account of accounts) {
+    const sourceId = account.upstream_grok_account_id?.trim();
+    const email = account.email?.trim().toLowerCase();
+    if (!sourceId || sourceIds.has(sourceId) || !email?.includes("@") || email === "unknown@grok.local") continue;
+    if (byRowId.has(account.id)) continue;
+    const ids = byEmail.get(email) ?? [];
+    ids.push(account.id);
+    byEmail.set(email, ids);
+    byRowId.set(account.id, ids);
+  }
+  return byRowId;
+}
+
 /** 每次渲染合并最新的跨平台行，源账号已删除的代理行保留用于移除成员。 */
 export function selectCodexLocalAccessMemberRows(input: {
   codexAccounts: CodexAccount[];
@@ -18,23 +39,27 @@ export function selectCodexLocalAccessMemberRows(input: {
   showGrokPlatform: boolean;
   restrictFreeAccounts: boolean;
   isSelected: (account: CodexAccount) => boolean;
+  legacyGrokBindings?: ReadonlyMap<string, string[]>;
+  selectedEndpointIds?: ReadonlySet<string>;
 }): CodexAccount[] {
   const sourceIds = new Set(input.grokAccounts.map((account) => account.id));
-  return [...input.codexAccounts, ...input.grokRows].filter((account) => {
+  const rows = new Map<string, CodexAccount>();
+  for (const account of [...input.codexAccounts, ...input.grokRows]) {
     const isGrokRow = isGrokMemberRowId(account.id);
-    if (isGrokRow ? !input.showGrokPlatform : !input.showCodexPlatform) {
-      return false;
-    }
     const upstreamId = account.upstream_grok_account_id?.trim();
-    if (input.manageGrok && !isGrokRow && upstreamId && sourceIds.has(upstreamId)) {
-      return false;
-    }
+    if ((isGrokRow || upstreamId) ? !input.showGrokPlatform : !input.showCodexPlatform) continue;
+    if (input.manageGrok && !isGrokRow && upstreamId && sourceIds.has(upstreamId)) continue;
     const endpoint = getCodexServiceEndpoint(account);
-    return !input.restrictFreeAccounts
-      || isCodexAgentIdentityAccount(endpoint)
-      || !isCodexEffectiveFreePlan(endpoint)
-      || input.isSelected(account);
-  });
+    if (input.restrictFreeAccounts && !isCodexAgentIdentityAccount(endpoint)
+      && isCodexEffectiveFreePlan(endpoint) && !input.isSelected(account)) continue;
+
+    const key = input.legacyGrokBindings?.get(account.id)?.[0] ?? account.id;
+    const previous = rows.get(key);
+    if (!previous || (!input.selectedEndpointIds?.has(previous.id) && input.selectedEndpointIds?.has(account.id))) {
+      rows.set(key, account);
+    }
+  }
+  return [...rows.values()];
 }
 
 /**
@@ -86,6 +111,9 @@ export function buildGrokMemberRowAccounts(input: {
         ({
           id: `${GROK_MEMBER_ROW_ID_PREFIX}${account.id}`,
           email: account.email,
+          account_name: account.email && account.email !== "unknown@grok.local"
+            ? undefined
+            : [account.first_name, account.last_name].filter(Boolean).join(" "),
           auth_mode: "apikey",
           api_provider_id: "grok",
           api_provider_name: "Grok",

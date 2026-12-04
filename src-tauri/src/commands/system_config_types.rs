@@ -102,6 +102,8 @@ pub struct GeneralConfig {
     pub codex_app_native_predictions_enabled: bool,
     /// Codex WSL 配置目录 (Windows Only)
     pub codex_wsl_config_dir: String,
+    /// Gemini 桌面端自动刷新间隔（分钟），-1 表示禁用
+    pub gemini_desktop_auto_refresh_minutes: i32,
     /// Zed 自动刷新间隔（分钟），-1 表示禁用
     pub zed_auto_refresh_minutes: i32,
     /// GitHub Copilot 自动刷新间隔（分钟），-1 表示禁用
@@ -256,6 +258,8 @@ pub struct GeneralConfig {
     pub minimax_code_region: String,
     /// 切换 WorkBuddy 账号时是否在本机账号间合并本地会话
     pub workbuddy_share_sessions_on_switch: bool,
+    /// 切换 WorkBuddy AI 账号时是否在本机账号间合并本地会话
+    pub workbuddy_ai_share_sessions_on_switch: bool,
     /// 切换 Codex 时是否自动重启 OpenCode
     pub opencode_sync_on_switch: bool,
     /// 切换 Codex 时是否覆盖 OpenCode 登录信息
@@ -279,6 +283,7 @@ pub struct GeneralConfig {
     pub antigravity_desktop_chinese_enabled: bool,
     pub antigravity_desktop_layout: config::AntigravityDesktopLayout,
     pub antigravity_desktop_permission: config::AntigravityDesktopPermission,
+    pub antigravity_desktop_quota_capsule_enabled: bool,
     /// 切换 Codex 时是否自动重启指定应用
     pub codex_restart_specified_app_on_switch: bool,
     /// 是否在 Codex 总览中显示 API 服务入口
@@ -625,7 +630,7 @@ fn read_antigravity_product_json_metadata(root: &Path) -> Option<AntigravityInst
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) else {
             continue;
         };
-        #[cfg(any(target_os = "linux", test))]
+        #[cfg(target_os = "linux")]
         if antigravity_product_json_is_explicitly_unrelated(&value) {
             continue;
         }
@@ -647,7 +652,7 @@ fn read_antigravity_product_json_metadata(root: &Path) -> Option<AntigravityInst
     None
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn antigravity_product_json_is_explicitly_unrelated(value: &serde_json::Value) -> bool {
     if json_string_field(value, &["ideVersion"]).is_some() {
         return false;
@@ -1301,6 +1306,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "codex_app_api_quota_compat_enabled"
             | "codex_app_native_predictions_enabled"
             | "codex_wsl_config_dir"
+            | "gemini_desktop_auto_refresh_minutes"
             | "zed_auto_refresh_minutes"
             | "ghcp_auto_refresh_minutes"
             | "windsurf_auto_refresh_minutes"
@@ -1388,6 +1394,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "minimax_code_app_path"
             | "minimax_code_region"
             | "workbuddy_share_sessions_on_switch"
+            | "workbuddy_ai_share_sessions_on_switch"
             | "opencode_sync_on_switch"
             | "opencode_auth_overwrite_on_switch"
             | "ghcp_opencode_sync_on_switch"
@@ -1403,6 +1410,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "antigravity_desktop_chinese_enabled"
             | "antigravity_desktop_layout"
             | "antigravity_desktop_permission"
+            | "antigravity_desktop_quota_capsule_enabled"
             | "codex_restart_specified_app_on_switch"
             | "codex_local_access_entry_visible"
             | "codex_hide_relay_quota"
@@ -1670,4 +1678,25 @@ fn apply_general_config_updates(
 
     *current = next;
     Ok(())
+}
+
+#[cfg(test)]
+mod antigravity_quota_query_tests {
+    use super::*;
+
+    #[test]
+    fn retired_agy_setting_is_ignored_on_load_and_cannot_be_updated() {
+        let key = "antigravity_quota_use_agy";
+        let mut saved = serde_json::to_value(UserConfig::default()).unwrap();
+        saved["auto_refresh_minutes"] = 9.into();
+        for enabled in [true, false] {
+            saved[key] = enabled.into();
+            let mut config: UserConfig = serde_json::from_value(saved.clone()).unwrap();
+            assert_eq!(config.auto_refresh_minutes, 9);
+            assert!(serde_json::to_value(&config).unwrap().get(key).is_none());
+
+            let updates = JsonMap::from_iter([(key.to_owned(), enabled.into())]);
+            assert!(apply_general_config_updates(&mut config, &updates).is_err());
+        }
+    }
 }

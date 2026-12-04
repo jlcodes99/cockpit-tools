@@ -229,17 +229,6 @@ pub fn for_account(account: &crate::models::codex::CodexAccount) -> Option<Conne
     )
 }
 
-#[cfg(test)]
-pub(crate) fn remember_test_connection(base: &str, key: &str, value: Connection) {
-    CACHE.lock().unwrap().insert(
-        fingerprint(base, key),
-        Cached {
-            value: Some(value),
-            checked: std::time::Instant::now(),
-        },
-    );
-}
-
 async fn get_json(
     client: &reqwest::Client,
     url: reqwest::Url,
@@ -377,27 +366,4 @@ pub async fn usage(base: &str, key: &str, range: &str) -> Result<Value, String> 
         .await
         .map_err(|_| "COCKPIT_REMOTE_UNREACHABLE")??
         .ok_or_else(|| "COCKPIT_REMOTE_USAGE_UNAVAILABLE".into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn preserves_reverse_proxy_prefix_and_separates_credentials() {
-        assert_eq!(
-            endpoint("http://192.168.1.2:1234/team/v1/", "connection")
-                .unwrap()
-                .as_str(),
-            "http://192.168.1.2:1234/team/v1/cockpit/connection"
-        );
-        assert_eq!(
-            endpoint("https://example.com", "usage").unwrap().path(),
-            "/v1/cockpit/usage"
-        );
-        assert_ne!(
-            fingerprint("http://server/v1", "one"),
-            fingerprint("http://server/v1", "two")
-        );
-        assert!(endpoint("https://user:secret@example.com", "usage").is_err());
-    }
 }

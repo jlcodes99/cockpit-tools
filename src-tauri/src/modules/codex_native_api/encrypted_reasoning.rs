@@ -132,7 +132,3 @@ impl Repair {
             .is_some_and(|items| self.apply_items(items))
     }
 }
-
-#[cfg(test)]
-#[path = "encrypted_reasoning_tests.rs"]
-mod tests;

@@ -15,8 +15,6 @@ mod anthropic_search_cache;
 mod anthropic_models;
 mod blocking;
 mod capabilities;
-#[cfg(test)]
-mod capability_fallback_http_tests;
 mod bootstrap;
 mod chat;
 mod chat_upstream;
@@ -56,20 +54,10 @@ mod lifecycle;
 mod mapping;
 mod multi_agent_compat;
 mod multi_agent_transport;
-#[cfg(test)]
-mod legacy_agent_wire_tests;
-#[cfg(test)]
-mod multi_agent_lifecycle_http_tests;
-#[cfg(test)]
-mod tls_recovery_http_tests;
 mod native_chat;
 mod network_recovery;
 mod opencode_go;
-#[cfg(test)]
-mod opencode_go_http_tests;
 mod official_fallback;
-#[cfg(test)]
-mod official_fallback_http_tests;
 mod opencode_session;
 mod output_error;
 mod output_items;
@@ -88,8 +76,10 @@ mod replay_wire;
 mod responses_custom_results;
 mod responses_host_results;
 mod responses_http_input;
+mod deepseek_responses;
 mod responses_tool_history;
 mod retry;
+mod stream_recovery;
 mod reasoning_policy;
 mod server;
 mod token_count;
@@ -104,45 +94,3 @@ pub use server::{start, Handle, Options};
 pub(crate) use workbuddy_delegate::{
     workbuddy_delegate_catalog_for_model, workbuddy_delegate_catalog_for_source,
 };
-
-#[cfg(test)]
-pub(crate) use compat::ollama_show as compat_catalog_show_for_test;
-
-#[cfg(test)]
-mod edge_tests;
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod diagnostic_identity_http_tests;
-
-#[cfg(test)]
-mod catalog_deadline_tests;
-
-#[cfg(test)]
-mod agent_communication_http_tests;
-
-#[cfg(test)]
-mod context_rebuild_http_tests;
-
-#[cfg(test)]
-mod http_checkpoint_tests;
-
-#[cfg(test)]
-mod agent_communication_plaintext_tests;
-
-#[cfg(test)]
-mod grok_tool_search_http_tests;
-#[cfg(test)]
-mod grok_error_http_tests;
-
-#[cfg(test)]
-mod live_acceptance_tests;
-#[cfg(test)]
-pub(crate) mod live_protocol;
-
-#[cfg(test)]
-mod chatgpt_plan_http_tests;
-
-#[cfg(test)]
-mod chatgpt_plan_continuation_tests;

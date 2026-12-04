@@ -3,7 +3,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const label = key => usageLabels[key] || missingLabel;
   const finite = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-  const number = value => finite(value) ? value.toLocaleString(undefined, {maximumFractionDigits: value >= 1000 ? 1 : 0, notation: value >= 1000 ? 'compact' : 'standard'}) : missingLabel;
+  const number = (value, locale) => finite(value) ? value.toLocaleString(locale, {maximumFractionDigits: value >= 1000 ? 1 : 0, notation: value >= 1000 ? 'compact' : 'standard'}) : missingLabel;
   const ms = value => !finite(value) ? missingLabel : value < 1000 ? Math.round(value) + 'ms' : (value / 1000).toFixed(2) + 's';
   const usd = value => !finite(value) ? missingLabel : value === 0 ? '$0.00' : value < 0.000001 ? '<$0.000001' : '$' + value.toFixed(value < 0.01 ? 6 : value < 1 ? 4 : 2);
   const percentage = value => finite(value) ? Math.round(value) + '%' : missingLabel;
@@ -50,7 +50,7 @@
     // a different service/key binding or an explicitly unavailable snapshot.
     return root.poolState.count;
   }
-  const statuses = () => !finite(accountCount) || accountCount === 0 ? '' : '<div class="health"><span>ChatGPT</span><span>' + dot('green') + esc(label('available')) + ' <strong>' + number(availableAccountCount) + '/' + number(accountCount) + '</strong></span><span>' + dot('') + esc(label('issues')) + ' <strong>' + number(abnormalAccountCount) + '</strong></span><span>' + dot('') + esc(label('cooling')) + ' <strong>' + number(cooldownAccountCount) + '</strong></span></div>';
+  const statuses = locale => !finite(accountCount) || accountCount === 0 ? '' : '<div class="health"><span>ChatGPT</span><span>' + dot('green') + esc(label('available')) + ' <strong>' + number(availableAccountCount,locale) + '/' + number(accountCount,locale) + '</strong></span><span>' + dot('') + esc(label('issues')) + ' <strong>' + number(abnormalAccountCount,locale) + '</strong></span><span>' + dot('') + esc(label('cooling')) + ' <strong>' + number(cooldownAccountCount,locale) + '</strong></span></div>';
   const segmented = (name, choices, selected) => '<div class="segmented">' + choices.map(([value,key]) => '<button type="button" data-cockpit-dialog-action="' + name + '" data-value="' + value + '" aria-pressed="' + (value === selected) + '">' + esc(label(key)) + '</button>').join('') + '</div>';
   const binding = root => typeof root.usageState?.__binding?.binding === 'string' ? root.usageState.__binding.binding : null;
   const retryDelays = [2000, 5000, 10000];
@@ -189,7 +189,7 @@
     }
     return speed ? '<span class="cell-tier">' + esc(speed) + '</span>' : '';
   }
-  function requestRow(row, remote = false) {
+  function requestRow(row, remote = false, locale) {
     const date = finite(row.timestamp) && row.timestamp > 0 ? new Date(row.timestamp) : null;
     const timestamp = date && Number.isFinite(date.getTime()) ? date : null;
     const category = String(row.errorCategory || '').trim().toLowerCase();
@@ -206,29 +206,33 @@
     const accountHint = row.accountReference ? label('account') + ' · ' + row.accountReference : missingLabel;
     const account = row.accountDisplayName || visibleAddress || accountHint;
     const imageKind = {image_generation:'imageGeneration',image_edit:'imageEdit'}[row.requestKind];
-    return '<tr class="request-row"><td><span class="cell-date">' + esc(timestamp ? timestamp.toLocaleDateString(undefined, {month:'2-digit',day:'2-digit'}) : missingLabel)
-      + '</span><time class="cell-time">' + esc(timestamp ? timestamp.toLocaleTimeString(undefined, {hour12:false}) : missingLabel) + '</time></td>'
+    return '<tr class="request-row"><td><span class="cell-date">' + esc(timestamp ? timestamp.toLocaleDateString(locale, {month:'2-digit',day:'2-digit'}) : missingLabel)
+      + '</span><time class="cell-time">' + esc(timestamp ? timestamp.toLocaleTimeString(locale, {hour12:false}) : missingLabel) + '</time></td>'
       + (remote ? '<td><span class="cell-email" title="' + esc(row.requestId || missingLabel) + '">' + esc(row.requestId || missingLabel) + '</span></td>' : '<td><span class="cell-email" title="' + esc(account) + '">' + esc(account) + '</span>' + badge(row.plan) + '<span class="cell-route">' + esc(route) + '</span></td>')
       + '<td><span class="cell-model" title="' + esc(row.requestedModel || row.model || missingLabel) + '">' + esc(row.requestedModel || row.model || missingLabel) + '</span>'
       + (!remote && row.upstreamModel ? '<span class="cell-upstream" title="' + esc(row.upstreamModel) + '">↳ ' + esc(row.upstreamModel) + '</span>' : '')
       + (imageKind ? '<span class="cell-muted">' + esc(label(imageKind)) + '</span>' : '<span class="cell-muted">' + esc(row.reasoningEffort || missingLabel) + '</span>' + requestSpeedLabel(row)) + '</td>'
-      + '<td>' + metricList([['input',number(row.inputTokens)],['output',number(row.outputTokens)],['cached',number(row.cachedTokens)],['total',number(row.totalTokens)]]) + '</td>'
+      + '<td>' + metricList([['input',number(row.inputTokens,locale)],['output',number(row.outputTokens,locale)],['cached',number(row.cachedTokens,locale)],['total',number(row.totalTokens,locale)]]) + '</td>'
       + '<td>' + metricList([['firstResponse',ms(row.firstResponseMs)],['totalDuration',ms(row.latencyMs)],['speed',rate(rowSpeed(row))]]) + '</td>'
       + '<td><span class="cell-result ' + (outcome === 'success' ? '' : 'failed') + '">' + dot(outcome === 'success' ? 'green' : '') + esc(label(outcome)) + '</span>'
       + '<span class="cell-code">' + esc(row.httpStatus ? 'HTTP ' + row.httpStatus : missingLabel) + '</span>'
       + (row.recovered ? '<span class="cell-recovery">↳ ' + esc(label('recovered')) + '</span>' : '')
       + (reason ? '<span class="cell-error" title="' + esc(reasonTitle) + '">' + esc(reason) + '</span>' : '') + '</td></tr>';
   }
+  function updatedStamp({updatedText, updatedTitle}, className) {
+    return updatedText ? '<span class="' + className + '" title="' + esc(updatedTitle || updatedText) + '">' + esc(updatedText) + '</span>' : '';
+  }
   function quotaContent(root, input) {
-    const {badgeKind:kind,formatMoney,shortProductLabel} = input;
+    const {badgeKind:kind,formatMoney,shortProductLabel,locale} = input;
     if (input.direct) {
-      const {account, plan, windows, balances, resetLabel} = input.direct;
-      const accountRow = '<div class="direct-account"><span title="' + esc(account) + '">' + esc(account) + '</span>' + (input.accountBadge ?? badge(plan)) + '</div>';
+      const {account, plan, windows, balances, resetLabel, emptyText} = input.direct;
+      const accountRow = '<div class="direct-account"><span title="' + esc(account) + '">' + esc(account) + '</span>' + (input.accountBadge ?? badge(plan))
+        + updatedStamp(input.direct, 'direct-updated') + '</div>';
       const quotaTable = windows.length ? '<table class="resource-table direct-windows"><tbody>' + windows.map(row =>
         '<tr><td title="' + esc(row.label) + '">' + esc(row.label) + '</td><td>' + (row.amount != null ? esc(row.amount) : quotaPercentage(row.remainingPercent))
-        + '</td><td title="' + esc(row.reset ? resetLabel + ' ' + row.reset : '') + '">' + esc(row.reset || missingLabel) + '</td></tr>').join('') + '</tbody></table>' : '';
+        + '</td><td title="' + esc(row.resetTitle || (row.reset ? resetLabel + ' ' + row.reset : '')) + '">' + esc(row.reset || missingLabel) + '</td></tr>').join('') + '</tbody></table>' : '';
       const balanceTable = balances.length ? resourceTable([label('provider'), quotaOverviewLabel], balances.map(row => [row.name, row.value])) : '';
-      return accountRow + (quotaTable || balanceTable ? quotaTable + balanceTable : '<p class="empty-state">' + esc(quotaEmptyLabel) + '</p>');
+      return accountRow + (quotaTable || balanceTable ? quotaTable + balanceTable : '<p class="empty-state">' + esc(emptyText || quotaEmptyLabel) + '</p>');
     }
     const remote = root.usageState?.__remoteService;
     if (remote?.product === 'cockpit-tools') {
@@ -243,12 +247,12 @@
     if (kind === 'deepseek') {
       const lines = balanceLines.length ? balanceLines : [{currency:null,totalBalance:null}];
       return resourceTable([label('provider'),accountPoolLabel,balanceLabel],lines.map(line => [
-        'DeepSeek' + (line.currency ? ' · ' + line.currency : ''),number(line.accountCount),formatMoney(line.totalBalance,line.currency)
+        'DeepSeek' + (line.currency ? ' · ' + line.currency : ''),number(line.accountCount,locale),formatMoney(line.totalBalance,line.currency)
       ]));
     }
     if (kind === 'grok') {
       return grokLines.length ? resourceTable([label('provider'),accountPoolLabel,quotaOverviewLabel],grokLines.map(line => [
-        'Grok · ' + shortProductLabel(line.product),number(line.count),percentage(line.remainingPercent)
+        'Grok · ' + shortProductLabel(line.product),number(line.count,locale),percentage(line.remainingPercent)
       ]),grokLines.map(line => quotaTone(line.remainingPercent,'grok'))) : '<p class="empty-state">' + esc(grokEmptyLabel) + '</p>';
     }
     // API_KEY in the generic quota reply includes other providers. Only the
@@ -258,20 +262,20 @@
       .map(plan => String(plan.plan).toUpperCase() === 'API_KEY' ? {...plan,count:apiCount} : plan);
     if (apiCount > 0 && !gptPlans.some(plan => String(plan.plan).toUpperCase() === 'API_KEY')) gptPlans.push({plan:'API_KEY',count:apiCount});
     const table = gptPlans.length ? '<table class="plan-table"><thead><tr>' + [planLabel,accountPoolLabel,fiveHourLabel,weeklyLabel].map(value => '<th scope="col">' + esc(value) + '</th>').join('') + '</tr></thead><tbody>'
-      + gptPlans.map(plan => '<tr><td>' + badge(plan.plan) + (plan.official ? '<span class="cell-muted">' + esc(officialLabel) + '</span>' : '') + '</td><td>' + number(plan.count) + '</td><td>' + quotaPercentage(plan.fiveHourRemainingPercent) + '</td><td>' + quotaPercentage(plan.weeklyRemainingPercent) + '</td></tr>').join('') + '</tbody></table>' : '<p class="empty-state">' + esc(quotaEmptyLabel) + '</p>';
+      + gptPlans.map(plan => '<tr><td>' + badge(plan.plan) + (plan.official ? '<span class="cell-muted">' + esc(officialLabel) + '</span>' : '') + '</td><td>' + number(plan.count,locale) + '</td><td>' + quotaPercentage(plan.fiveHourRemainingPercent) + '</td><td>' + quotaPercentage(plan.weeklyRemainingPercent) + '</td></tr>').join('') + '</tbody></table>' : '<p class="empty-state">' + esc(quotaEmptyLabel) + '</p>';
     const providers = typeof providerQuotas === 'undefined' ? [] : providerQuotas;
     return (providers.length && !gptPlans.length ? '' : table)
       + (providers.length ? resourceTable([label('provider'), quotaOverviewLabel], providers.map(row => [
-        row.name, providerQuotaText(row),
-      ])) : '') + statuses();
+        row.name, providerQuotaText(row,locale),
+      ])) : '') + statuses(locale);
   }
-  function providerQuotaText(row) {
+  function providerQuotaText(row, locale) {
     if (row.status === 'stale') return label('providerQuotaStale');
     if (row.status === 'failed') return label('providerQuotaFailed');
     if (row.status !== 'ready') return label('providerQuotaUnavailable');
     if (!Number.isFinite(row.remaining)) return label('remoteUnlimited');
     const suffix = row.unit === '%' ? '%' : row.unit ? ' ' + row.unit : '';
-    const format = value => value.toLocaleString(undefined, {maximumFractionDigits: 6}) + suffix;
+    const format = value => value.toLocaleString(locale, {maximumFractionDigits: 6}) + suffix;
     const amount = format(row.remaining) + (!row.unlimited && Number.isFinite(row.total) ? ' / ' + format(row.total) : '');
     return amount + (row.unit ? '' : ' · ' + label('providerQuotaUnitUnknown'));
   }
@@ -281,13 +285,14 @@
   }
   function overview(root, input) {
     const s = state(root), summary = s.summary, session = s.session;
+    const locale = input.locale;
     const sessionModel = session?.requestedModel || session?.model || input.direct?.model || missingLabel;
     const statsTitle = summary?.incomplete ? label('verifiedStatistics') : label('statistics');
     const statsHint = summary?.incomplete ? label('excludedHistory').replace(/\{\{\s*count\s*\}\}/g, String(summary.excludedUnknownRequests || 0)) : '';
     const successRate = summary && summary.requests > 0 && finite(summary.successRequests) ? percentage(summary.successRequests / summary.requests * 100) : missingLabel;
     const cost = usd(summary?.estimatedCostUsd);
     const dateOptions = root.usageState?.__remoteService?.product === 'cockpit-tools' ? {timeZone:'UTC'} : undefined;
-    const range = summary && finite(summary.sinceMs) && finite(summary.untilMs) ? new Date(summary.sinceMs).toLocaleDateString(undefined,dateOptions) + ' — ' + new Date(Math.max(summary.sinceMs,summary.untilMs - 1)).toLocaleDateString(undefined,dateOptions) : missingLabel;
+    const range = summary && finite(summary.sinceMs) && finite(summary.untilMs) ? new Date(summary.sinceMs).toLocaleDateString(locale,dateOptions) + ' — ' + new Date(Math.max(summary.sinceMs,summary.untilMs - 1)).toLocaleDateString(locale,dateOptions) : missingLabel;
     const responseSpeeds = input.speedDetails
       ? '<dl class="response-speeds">' + input.speedDetails.map(([name, value]) =>
         '<dt title="' + esc(name) + '">' + esc(name) + '</dt><dd>' + metricValue(value) + '</dd>').join('') + '</dl>'
@@ -299,15 +304,16 @@
       (input.contextDetail ? metric(input.contextLabel, input.contextDetail) : '')
       + speedMetrics + metric(label('averageCache'),input.averageCache || missingLabel)
       + metric(label('firstResponse'),ms(session?.firstResponseMs ?? input.direct?.firstResponseMs)) + responseSpeeds;
-    return '<div class="overview-sections"><section class="business-section quota-block" data-resource-kind="' + esc(input.badgeKind) + '"><div class="business-label"><h3 class="section-title">' + dot('purple') + esc(root.usageState?.__remoteService ? label('remoteBudget') : input.badgeKind === 'deepseek' ? balanceLabel : label('quotaTitle')) + '</h3></div><div class="business-content">' + quotaContent(root,input) + '</div></section>'
+    const updated = input.direct ? '' : updatedStamp(input, 'quota-updated');
+    return '<div class="overview-sections"><section class="business-section quota-block" data-resource-kind="' + esc(input.badgeKind) + '"><div class="business-label"><h3 class="section-title">' + dot('purple') + esc(root.usageState?.__remoteService ? label('remoteBudget') : input.badgeKind === 'deepseek' ? balanceLabel : label('quotaTitle')) + '</h3></div><div class="business-content">' + quotaContent(root,input) + (updated ? '<div class="health">' + updated + '</div>' : '') + '</div></section>'
       + '<section class="business-section session-block"><div class="business-label"><h3 class="section-title">' + dot('blue') + esc(label('session')) + '</h3></div><div class="business-content session-metrics"><dl class="session-metric model"><dt>' + esc(label('model')) + '</dt><dd title="' + esc(sessionModel) + '">' + esc(sessionModel) + '</dd>'
       + (session?.upstreamModel && session.upstreamModel !== sessionModel ? '<dd class="metric-sub" title="' + esc(session.upstreamModel) + '">↳ ' + esc(session.upstreamModel) + '</dd>' : '') + '<dd class="metric-sub">' + esc(session?.reasoningEffort || '') + '</dd></dl>'
       + sessionMetrics + '</div></section>'
       + (input.direct ? '' : '<section class="business-section stats-block"><div class="business-label"><h3 class="section-title" title="' + esc(statsHint) + '">' + dot('green') + esc(statsTitle) + '</h3>' + segmented('period',[['today','periodToday'],['week','periodWeek']],s.period) + '</div><div class="business-content"><div class="stats-grid">'
-      + '<dl><dt>' + esc(label('requestsCount')) + '</dt><dd>' + number(summary?.requests) + '</dd><dd class="stats-sub">' + esc(label('successRate')) + ' ' + esc(successRate) + '</dd></dl>'
-      + '<dl><dt>' + esc(label('totalTokens')) + '</dt><dd>' + number(summary?.totalTokens) + '</dd></dl><dl><dt>' + esc(label('estimatedValue')) + '</dt><dd class="value">' + esc(cost) + '</dd></dl><dl><dt>' + esc(label('avgLatency')) + '</dt><dd>' + metricValue(ms(summary?.averageLatencyMs)) + '</dd></dl></div><p class="stats-date">' + esc(range) + '</p></div></section>') + '</div>';
+      + '<dl><dt>' + esc(label('requestsCount')) + '</dt><dd>' + number(summary?.requests,locale) + '</dd><dd class="stats-sub">' + esc(label('successRate')) + ' ' + esc(successRate) + '</dd></dl>'
+      + '<dl><dt>' + esc(label('totalTokens')) + '</dt><dd>' + number(summary?.totalTokens,locale) + '</dd></dl><dl><dt>' + esc(label('estimatedValue')) + '</dt><dd class="value">' + esc(cost) + '</dd></dl><dl><dt>' + esc(label('avgLatency')) + '</dt><dd>' + metricValue(ms(summary?.averageLatencyMs)) + '</dd></dl></div><p class="stats-date">' + esc(range) + '</p></div></section>') + '</div>';
   }
-  function logs(root) {
+  function logs(root, locale) {
     const s = state(root), busy = loading(s);
     const remote = isRemoteLogView(root, s);
     const empty = root.hostAvailable === false ? label('hostUnavailable') : s.error ? label('dataFailed') : busy ? label('loading')
@@ -315,7 +321,7 @@
       : s.available === false ? unavailableText(s) : label('noRequests');
     return '<section class="logs-view"><div class="log-toolbar">' + segmented('scope',[['chat','scopeChat'],['service',remote ? 'remoteKeyScope' : 'scopeService']],s.scope) + '<span class="log-caption">' + esc(label('newestFirst')) + '</span></div>'
       + '<div class="request-scroll" role="region" tabindex="0" aria-label="' + esc(label('requestsTitle')) + '"><table class="request-table"><colgroup>' + ['time','account','model','token','performance','result'].map(name => '<col class="' + name + '-col">').join('') + '</colgroup><thead><tr>'
-      + ['requestTime',remote ? 'requestId' : 'account','model','token','performance','result'].map(key => '<th scope="col">' + esc(label(key)) + '</th>').join('') + '</tr></thead><tbody>' + s.rows.map(row => requestRow(row,remote)).join('')
+      + ['requestTime',remote ? 'requestId' : 'account','model','token','performance','result'].map(key => '<th scope="col">' + esc(label(key)) + '</th>').join('') + '</tr></thead><tbody>' + s.rows.map(row => requestRow(row,remote,locale)).join('')
       + (!s.rows.length ? '<tr><td colspan="6" class="empty-state">' + esc(empty) + '</td></tr>' : '') + '</tbody></table></div><div class="load-more-row"><span class="records-count" role="status" aria-live="polite">'
       + esc(label('shownRows').replace(/\{\{\s*count\s*\}\}/g, String(s.rows.length))) + '</span><button class="load-more" type="button" data-cockpit-dialog-action="more"' + (busy || (remote && (!s.nextCursor || s.rows.length >= 200)) || (s.scope === 'chat' && !s.threadId) || root.hostAvailable === false ? ' disabled' : '') + '>'
       + esc(label('more')) + '</button></div></section>';
@@ -366,7 +372,7 @@
     details.__cockpitOverviewHtml = overview(root,input);
     const html = '<header class="topbar"><span>' + esc(label('title')) + '</span><button class="close" type="button" data-cockpit-quota-close aria-label="' + esc(closeLabel) + '">×</button></header>'
       + (input.direct ? '' : '<nav class="tabs" role="tablist" aria-label="' + esc(label('title')) + '">' + [['overview','overview'],['logs','requestsTitle']].map(([value,key]) => '<button class="tab" role="tab" id="cockpit-dialog-tab-' + value + '" aria-controls="cockpit-dialog-panel" aria-selected="' + (s.tab === value) + '" tabindex="' + (s.tab === value ? '0' : '-1') + '" type="button" data-cockpit-dialog-action="tab" data-value="' + value + '">' + esc(label(key)) + '</button>').join('') + '</nav>')
-      + '<div id="cockpit-dialog-panel"' + (input.direct ? '' : ' role="tabpanel" aria-labelledby="cockpit-dialog-tab-' + s.tab + '"') + ' class="panel modal-body cockpit-usage-body" data-view="' + s.tab + '">' + (s.tab === 'overview' ? details.__cockpitOverviewHtml : logs(root)) + '</div>'
+      + '<div id="cockpit-dialog-panel"' + (input.direct ? '' : ' role="tabpanel" aria-labelledby="cockpit-dialog-tab-' + s.tab + '"') + ' class="panel modal-body cockpit-usage-body" data-view="' + s.tab + '">' + (s.tab === 'overview' ? details.__cockpitOverviewHtml : logs(root,input.locale)) + '</div>'
       + '<footer class="footer"><div class="cockpit-usage-feedback" role="status" aria-live="polite">' + (error ? '<span role="alert" data-cockpit-quota-error>' + esc(error) + '</span>' : '')
       + (s.error || s.available === false ? '<button type="button" class="retry" data-cockpit-dialog-action="retry">' + esc(label('retry')) + '</button>' : '')
       + (root.hostAvailable === false ? '<span>' + esc(label('hostUnavailable')) + '</span>' : busy ? '<span class="feedback">' + esc(label('loading')) + '</span>' : '')

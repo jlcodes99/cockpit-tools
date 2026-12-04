@@ -20,6 +20,7 @@ interface SingleSelectDropdownProps {
   options: SingleSelectOption[];
   onChange: (value: string) => void;
   className?: string;
+  variant?: "default" | "compact";
   menuClassName?: string;
   disabled?: boolean;
   ariaLabel?: string;
@@ -35,6 +36,7 @@ export function SingleSelectDropdown({
   options,
   onChange,
   className,
+  variant = "default",
   menuClassName,
   disabled = false,
   ariaLabel,
@@ -144,6 +146,7 @@ export function SingleSelectDropdown({
       ref={rootRef}
       className={[
         "single-select-dropdown",
+        variant === "compact" ? "single-select-dropdown--compact" : "",
         disabled ? "disabled" : "",
         className ?? "",
       ]

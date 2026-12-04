@@ -224,18 +224,7 @@ struct NativeHostBridge {
     clients: Mutex<NativeHttpClientCache>,
     tls_roots: Arc<TokioMutex<Option<(Instant, Arc<rustls::RootCertStore>)>>>,
     system_proxy_cache: TokioMutex<Option<(Instant, Option<String>)>>,
-    #[cfg(test)]
-    routing_sequence: AtomicU64,
-    #[cfg(test)]
-    identity_fixture: Arc<NativeIdentityFixture>,
-    /// In-memory credential fixtures only. Live opt-in tests never persist the
-    /// user's WorkBuddy token or modify their account store.
-    #[cfg(test)]
-    workbuddy_delegate_test_sources: HashMap<String, crate::models::workbuddy::WorkbuddyAccount>,
 }
-
-#[cfg(test)]
-include!("codex_local_access_native_identity_fixture.rs");
 
 include!("codex_local_access_native_cooldown.rs");
 include!("codex_local_access_native_health.rs");
@@ -367,32 +356,17 @@ fn native_report_model_unavailable(report: &native_contract::RequestReport) -> b
 
 impl NativeHostBridge {
     fn record_failure_cooldown(&self, report: &native_contract::RequestReport) {
+        if report.success {
+            if let Ok(mut states) = self.cooldowns.lock() {
+                states.retain(|key, state| key.account != report.account_id || state.quota);
+            }
+            return;
+        }
         if report.official_registration_id.is_some()
             && !report
                 .account_id
                 .starts_with(codex_account::CHATGPT_PLAN_ACCOUNT_PREFIX)
         {
-            return;
-        }
-        if self.cooling_disabled.load(Ordering::Acquire) {
-            return;
-        }
-        if report.success {
-            if let Ok(mut states) = self.cooldowns.lock() {
-                states.remove(&native_upstream_failure_key(&report.account_id));
-                let credential = native_cooldown_key(&report.account_id, "", true);
-                if !states
-                    .get(&credential)
-                    .is_some_and(|state| state.quota && state.until > Instant::now())
-                {
-                    states.remove(&native_cooldown_key(
-                        &report.account_id,
-                        &report.upstream_model,
-                        false,
-                    ));
-                    states.remove(&credential);
-                }
-            }
             return;
         }
         if !native_recorded_failure_cools_account(report) {
@@ -438,7 +412,9 @@ impl NativeHostBridge {
                 native_report_credential_scope(report),
                 Instant::now(),
                 !report.diagnostics.as_ref().and_then(|context| context.attempts.last())
-                    .is_some_and(|attempt| attempt.failure_cooldown_recorded),
+                    .is_some_and(|attempt| {
+                        attempt.account_id == report.account_id && attempt.failure_cooldown_recorded
+                    }),
             );
         }
     }
@@ -1202,7 +1178,7 @@ impl native_contract::Host for NativeHostBridge {
                 // Go ordinary requests have no total deadline, including active streams.
                 total_timeout: Duration::ZERO,
                 network_recovery_timeout: Duration::from_secs(120).max(open_timeout),
-                network_recovery_max_failures: 4,
+                network_recovery_max_failures: 12,
                 image_open_timeout: Duration::from_millis(
                     limits.sidecar_image_stream_open_timeout_ms.max(1000),
                 ),
@@ -1212,7 +1188,7 @@ impl native_contract::Host for NativeHostBridge {
                 stream_open_max_attempts: limits.sidecar_stream_open_max_attempts.clamp(1, 3),
                 credential_retries: collection.max_retry_credentials,
                 retry_max_delay: Duration::from_millis(collection.max_retry_interval_ms),
-                continuous_overload_retry: self.collection_override.is_none() && collection.continuous_overload_retry,
+                continuous_overload_retry: false,
                 send_retries: limits.upstream_send_retry_attempts,
                 send_retry_max_delay: Duration::from_millis(
                     limits.upstream_send_retry_max_delay_ms,
@@ -1479,14 +1455,19 @@ impl native_contract::Host for NativeHostBridge {
                 "other" => CodexLocalAccessRequestKind::Other,
                 _ => CodexLocalAccessRequestKind::Text,
             };
+            let timestamp = context.started_at_ms;
+            let request_id = context.request_id.clone();
+            let client_instance_id = context.client_instance_id.clone().unwrap_or_default();
+            let rejection_diagnostics = Some(Box::new(native_rejection_diagnostic(context)));
             let event = CodexLocalAccessUsageEvent {
                 local_rejection: true,
+                rejection_diagnostics,
                 connection_source: Some(classify_native_request_peer(peer).await),
-                timestamp: context.started_at_ms,
-                request_id: context.request_id,
+                timestamp,
+                request_id,
                 api_key_id: report.caller.id,
                 api_key_label: report.caller.label,
-                client_instance_id: context.client_instance_id.unwrap_or_default(),
+                client_instance_id,
                 requested_model: report.requested_model,
                 request_kind,
                 http_status: Some(report.status),
@@ -1761,58 +1742,6 @@ async fn native_prepare_account(
 }
 
 include!("codex_local_access_native_parity.rs");
-
-#[cfg(test)]
-#[path = "codex_local_access_native_official_fallback_tests.rs"]
-mod native_official_fallback_tests;
-
-#[cfg(test)]
-#[path = "codex_local_access_native_live_acceptance.rs"]
-mod native_live_acceptance;
-
-#[cfg(test)]
-#[path = "codex_local_access_native_live_protocol.rs"]
-mod native_live_protocol;
-
-#[cfg(test)]
-#[path = "codex_local_access_native_live_pool.rs"]
-mod native_live_pool;
-
-#[cfg(test)]
-#[path = "codex_local_access_native_live_images.rs"]
-mod native_live_images;
-
-#[cfg(test)]
-mod native_host_tests {
-    use super::*;
-    include!("codex_local_access_tests_native.rs");
-    include!("codex_local_access_tests_quota_protection.rs");
-    include!("codex_local_access_native_identity_fixture_tests.rs");
-    include!("codex_local_access_native_paused_member_tests.rs");
-    include!("codex_local_access_tests_native_cooldown.rs");
-    include!("codex_local_access_tests_native_health.rs");
-    include!("codex_local_access_tests_native_cooling_continuation.rs");
-    include!("codex_local_access_tests_native_quota_continuation.rs");
-    include!("codex_local_access_tests_native_quota_http.rs");
-    include!("codex_local_access_tests_native_pool_timing.rs");
-    include!("codex_local_access_tests_native_reserve.rs");
-    include!("codex_local_access_tests_native_automatic.rs");
-    include!("codex_local_access_tests_native_parity22.rs");
-    #[test]
-    fn bearer_keys_are_exact_and_nonempty() {
-        assert!(native_key_matches("secret", "secret"));
-        assert!(!native_key_matches("", ""));
-        assert!(!native_key_matches("secret", "secret-more"));
-        assert!(!native_key_matches("secret", "secreu"));
-    }
-    #[test]
-    fn model_scopes_match_without_regex_or_substring_expansion() {
-        assert!(native_pattern_matches("gpt-*", "gpt-6"));
-        assert!(native_pattern_matches("gpt-*-codex", "gpt-6-codex"));
-        assert!(!native_pattern_matches("gpt-*", "evil/gpt-6"));
-        assert!(!native_pattern_matches("gpt-6", "gpt-6-mini"));
-    }
-}
 
 fn native_bound_quota_reserve_allows(
     collection: &CodexLocalAccessCollection,

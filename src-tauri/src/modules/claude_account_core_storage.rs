@@ -3,16 +3,16 @@
 use crate::models::claude::{
     ClaudeAccount, ClaudeAccountIndex, ClaudeAuthMode, ClaudeDesktopGatewayModel,
     ClaudeDesktopGatewayModelMapping, ClaudeDesktopGatewayModelsResult,
-    ClaudeDesktopLoginStartResponse, ClaudeOAuthStartResponse, ClaudeQuota, ClaudeQuotaErrorInfo,
+    ClaudeDesktopLoginStartResponse, ClaudeQuota, ClaudeQuotaErrorInfo,
 };
 use crate::modules::{account, atomic_write, logger};
 #[cfg(target_os = "macos")]
 use aes::Aes128;
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 use aes_gcm::aead::generic_array::GenericArray as AesGcmGenericArray;
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 use aes_gcm::aead::Aead as AesGcmAead;
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 use aes_gcm::{Aes256Gcm, KeyInit as AesGcmKeyInit, Nonce as AesGcmNonce};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -46,16 +46,11 @@ use windows::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_B
 
 const ACCOUNTS_INDEX_FILE: &str = "claude_accounts.json";
 const ACCOUNTS_DIR: &str = "claude_accounts";
-const CLAUDE_OAUTH_AUTHORIZE_URL: &str = "https://claude.com/cai/oauth/authorize";
-const CLAUDE_OAUTH_MANUAL_REDIRECT_URL: &str = "https://platform.claude.com/oauth/code/callback";
 const CLAUDE_OAUTH_TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
 const CLAUDE_OAUTH_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
-const CLAUDE_OAUTH_PROFILE_URL: &str = "https://api.anthropic.com/api/oauth/profile";
 const CLAUDE_OAUTH_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const CLAUDE_OAUTH_BETA_HEADER: &str = "oauth-2025-04-20";
 const CLAUDE_TOKEN_EXPIRY_BUFFER_MS: i64 = 5 * 60 * 1000;
-const CLAUDE_OAUTH_TIMEOUT_SECONDS: i64 = 600;
-const CLAUDE_OAUTH_STATE_FILE: &str = "claude_oauth_pending.json";
 const CLAUDE_CODE_CREDENTIALS_FILE: &str = ".credentials.json";
 const CLAUDE_CODE_CONFIG_FILE: &str = ".config.json";
 const CLAUDE_CODE_GLOBAL_CONFIG_FILE: &str = ".claude.json";
@@ -75,14 +70,7 @@ const CLAUDE_CODE_API_ENV_KEYS: &[&str] = &[
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
     "CLAUDE_CODE_ATTRIBUTION_HEADER",
 ];
-const CLAUDE_OAUTH_SCOPES: [&str; 6] = [
-    "org:create_api_key",
-    "user:profile",
-    "user:inference",
-    "user:sessions:claude_code",
-    "user:mcp_servers",
-    "user:file_upload",
-];
+
 const CLAUDE_DESKTOP_LOGIN_STATE_FILE: &str = "claude_desktop_login_pending.json";
 pub(crate) const CLAUDE_DESKTOP_PROFILES_DIR: &str = "claude_desktop_profiles";
 const CLAUDE_DESKTOP_LOGIN_DIR: &str = "claude_desktop_login";
@@ -135,8 +123,6 @@ const CLAUDE_DESKTOP_PROFILE_ITEMS: &[&str] = &[
 ];
 static CLAUDE_ACCOUNT_INDEX_LOCK: std::sync::LazyLock<Mutex<()>> =
     std::sync::LazyLock::new(|| Mutex::new(()));
-static CLAUDE_PENDING_OAUTH_LOGIN: std::sync::LazyLock<Mutex<Option<PendingClaudeOAuthState>>> =
-    std::sync::LazyLock::new(|| Mutex::new(None));
 static CLAUDE_PENDING_DESKTOP_LOGIN: std::sync::LazyLock<
     Mutex<Option<PendingClaudeDesktopLoginState>>,
 > = std::sync::LazyLock::new(|| Mutex::new(None));
@@ -161,16 +147,6 @@ static UUID_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
 });
 #[cfg(target_os = "macos")]
 type Aes128CbcDec = cbc::Decryptor<Aes128>;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct PendingClaudeOAuthState {
-    login_id: String,
-    state: String,
-    code_verifier: String,
-    auth_url: String,
-    expires_at: i64,
-    cancelled: bool,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PendingClaudeDesktopLoginState {
@@ -280,11 +256,6 @@ fn generate_random_url_token(byte_len: usize) -> String {
     let mut bytes = vec![0u8; byte_len.max(16)];
     rand::thread_rng().fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
-}
-
-fn generate_pkce_challenge(verifier: &str) -> String {
-    let digest = Sha256::digest(verifier.as_bytes());
-    URL_SAFE_NO_PAD.encode(digest)
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -906,20 +877,6 @@ fn save_account_and_index_locked(mut account: ClaudeAccount) -> Result<ClaudeAcc
     Ok(account)
 }
 
-fn to_oauth_start_response(state: &PendingClaudeOAuthState) -> ClaudeOAuthStartResponse {
-    ClaudeOAuthStartResponse {
-        login_id: state.login_id.clone(),
-        verification_uri: state.auth_url.clone(),
-        expires_in: state
-            .expires_at
-            .saturating_sub(now_ts())
-            .max(0)
-            .try_into()
-            .unwrap_or(0),
-        interval_seconds: 1,
-    }
-}
-
 fn to_desktop_login_start_response(
     state: &PendingClaudeDesktopLoginState,
 ) -> ClaudeDesktopLoginStartResponse {
@@ -1361,190 +1318,6 @@ pub(super) fn get_claude_code_global_config_path(config_dir: &Path) -> Result<Pa
     }
     let home = dirs::home_dir().ok_or_else(|| "无法获取用户主目录".to_string())?;
     Ok(home.join(CLAUDE_CODE_GLOBAL_CONFIG_FILE))
-}
-
-fn set_pending_oauth_login(state: Option<PendingClaudeOAuthState>) {
-    if let Ok(mut guard) = CLAUDE_PENDING_OAUTH_LOGIN.lock() {
-        *guard = state.clone();
-    }
-    let result = match state.as_ref() {
-        Some(value) => crate::modules::oauth_pending_state::save(CLAUDE_OAUTH_STATE_FILE, value),
-        None => crate::modules::oauth_pending_state::clear(CLAUDE_OAUTH_STATE_FILE),
-    };
-    if let Err(error) = result {
-        logger::log_warn(&format!(
-            "[Claude OAuth] 持久化 OAuth pending 状态失败，已忽略: {}",
-            error
-        ));
-    }
-}
-
-fn load_pending_oauth_login_from_disk() -> Option<PendingClaudeOAuthState> {
-    match crate::modules::oauth_pending_state::load::<PendingClaudeOAuthState>(
-        CLAUDE_OAUTH_STATE_FILE,
-    ) {
-        Ok(Some(state)) => {
-            if state.cancelled || now_ts() > state.expires_at {
-                let _ = crate::modules::oauth_pending_state::clear(CLAUDE_OAUTH_STATE_FILE);
-                None
-            } else {
-                Some(state)
-            }
-        }
-        Ok(None) => None,
-        Err(error) => {
-            logger::log_warn(&format!(
-                "[Claude OAuth] 读取 OAuth pending 状态失败，已忽略: {}",
-                error
-            ));
-            let _ = crate::modules::oauth_pending_state::clear(CLAUDE_OAUTH_STATE_FILE);
-            None
-        }
-    }
-}
-
-fn hydrate_pending_oauth_login_if_missing() {
-    if let Ok(mut guard) = CLAUDE_PENDING_OAUTH_LOGIN.lock() {
-        if guard.is_none() {
-            *guard = load_pending_oauth_login_from_disk();
-        }
-    }
-}
-
-fn get_pending_oauth_login_for(login_id: &str) -> Result<PendingClaudeOAuthState, String> {
-    hydrate_pending_oauth_login_if_missing();
-    let state = CLAUDE_PENDING_OAUTH_LOGIN
-        .lock()
-        .ok()
-        .and_then(|guard| guard.as_ref().cloned())
-        .ok_or_else(|| "Claude OAuth 授权流程不存在，请重新开始".to_string())?;
-    if state.login_id != login_id {
-        return Err("Claude OAuth 授权会话已变更，请重新开始".to_string());
-    }
-    if state.cancelled {
-        return Err("Claude OAuth 授权已取消".to_string());
-    }
-    if now_ts() > state.expires_at {
-        clear_pending_oauth_login_if_matches(login_id);
-        return Err("Claude OAuth 授权已超时，请重新开始".to_string());
-    }
-    Ok(state)
-}
-
-fn clear_pending_oauth_login_if_matches(login_id: &str) {
-    let should_clear = CLAUDE_PENDING_OAUTH_LOGIN
-        .lock()
-        .ok()
-        .and_then(|guard| guard.as_ref().map(|state| state.login_id == login_id))
-        .unwrap_or(false);
-    if should_clear {
-        set_pending_oauth_login(None);
-    }
-}
-
-fn build_oauth_authorize_url(state: &str, code_challenge: &str) -> Result<String, String> {
-    let mut url = Url::parse(CLAUDE_OAUTH_AUTHORIZE_URL)
-        .map_err(|e| format!("构建 Claude OAuth 授权地址失败: {}", e))?;
-    url.query_pairs_mut()
-        .append_pair("code", "true")
-        .append_pair("client_id", CLAUDE_OAUTH_CLIENT_ID)
-        .append_pair("response_type", "code")
-        .append_pair("redirect_uri", CLAUDE_OAUTH_MANUAL_REDIRECT_URL)
-        .append_pair("scope", &CLAUDE_OAUTH_SCOPES.join(" "))
-        .append_pair("code_challenge", code_challenge)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("state", state);
-    Ok(url.to_string())
-}
-
-fn clean_authorization_code(raw: &str) -> (String, Option<String>) {
-    let mut code = raw.trim();
-    let mut state = None;
-    if let Some((before, after)) = code.split_once('#') {
-        code = before;
-        state = normalize_non_empty(Some(after));
-    }
-    if let Some((before, _after)) = code.split_once('&') {
-        code = before;
-    }
-    (code.trim().to_string(), state)
-}
-
-fn is_claude_oauth_authorize_url(url: &Url) -> bool {
-    let host = url.host_str().unwrap_or_default();
-    (host.eq_ignore_ascii_case("claude.com") || host.eq_ignore_ascii_case("www.claude.com"))
-        && url.path().eq_ignore_ascii_case("/cai/oauth/authorize")
-}
-
-fn oauth_authorize_url_input_error() -> String {
-    "你粘贴的是 OAuth 授权入口链接，不是授权完成后的 code。请先在浏览器完成授权，然后复制最终页面地址或页面显示的 code。".to_string()
-}
-
-fn parse_oauth_callback_input(input: &str) -> Result<(String, Option<String>), String> {
-    let trimmed = input.trim();
-    if trimmed.is_empty() {
-        return Err("授权回调链接或 code 不能为空".to_string());
-    }
-
-    let mut query_like = None;
-    if let Ok(url) = Url::parse(trimmed) {
-        if is_claude_oauth_authorize_url(&url) {
-            return Err(oauth_authorize_url_input_error());
-        }
-        let pairs: std::collections::HashMap<String, String> = url
-            .query_pairs()
-            .map(|(key, value)| (key.to_string(), value.to_string()))
-            .collect();
-        if pairs
-            .get("code")
-            .map(|value| value == "true")
-            .unwrap_or(false)
-            && pairs.get("client_id").is_some()
-        {
-            return Err(oauth_authorize_url_input_error());
-        }
-        if let Some(code) = pairs
-            .get("code")
-            .and_then(|value| normalize_non_empty(Some(value.as_str())))
-        {
-            let (code, state_from_code) = clean_authorization_code(&code);
-            return Ok((code, pairs.get("state").cloned().or(state_from_code)));
-        }
-        if let Some(fragment) = normalize_non_empty(url.fragment()) {
-            query_like = Some(fragment);
-        }
-    } else if trimmed.starts_with("code=")
-        || trimmed.starts_with("state=")
-        || trimmed.contains("&code=")
-        || trimmed.contains("?code=")
-    {
-        query_like = Some(
-            trimmed
-                .split_once('?')
-                .map(|(_, query)| query)
-                .unwrap_or_else(|| trimmed.trim_start_matches('?'))
-                .to_string(),
-        );
-    }
-
-    if let Some(query) = query_like {
-        let pairs: std::collections::HashMap<String, String> =
-            form_urlencoded::parse(query.as_bytes())
-                .map(|(key, value)| (key.to_string(), value.to_string()))
-                .collect();
-        if let Some(code) = pairs
-            .get("code")
-            .and_then(|value| normalize_non_empty(Some(value.as_str())))
-        {
-            let (code, state_from_code) = clean_authorization_code(&code);
-            return Ok((code, pairs.get("state").cloned().or(state_from_code)));
-        }
-    }
-
-    let (raw_code, raw_state) = clean_authorization_code(trimmed);
-    let code = normalize_non_empty(Some(raw_code.trim_start_matches("code=")))
-        .ok_or_else(|| "授权 code 不能为空".to_string())?;
-    Ok((code, raw_state))
 }
 
 fn set_pending_desktop_login(state: Option<PendingClaudeDesktopLoginState>) {

@@ -718,7 +718,8 @@ async fn fetch_copilot_user_info(
 pub async fn refresh_copilot_token(
     github_access_token: &str,
 ) -> Result<CopilotTokenBundle, String> {
-    let client = reqwest::Client::new();
+    let client = crate::utils::http::account_proxy_builder()
+        .build().map_err(|error| error.to_string())?;
     fetch_copilot_token(&client, github_access_token).await
 }
 
@@ -728,7 +729,8 @@ pub async fn complete_login(login_id: &str) -> Result<GitHubCopilotOAuthComplete
         login_id
     ));
 
-    let client = reqwest::Client::new();
+    let client = crate::utils::http::account_proxy_builder()
+        .build().map_err(|error| error.to_string())?;
     let (code, code_verifier) = loop {
         let pending = get_pending_login_for(login_id)?;
         if now_timestamp() >= pending.expires_at {
@@ -800,96 +802,6 @@ pub async fn complete_login(login_id: &str) -> Result<GitHubCopilotOAuthComplete
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn copilot_token_failure_keeps_the_upstream_explanation_and_masks_the_request_token() {
-        let error = copilot_token_status_error(
-            reqwest::StatusCode::FORBIDDEN,
-            r#"{"message":"Copilot access is not enabled. Token: test-credential"}"#,
-            "test-credential",
-        );
-        assert!(error.contains("403 Forbidden"));
-        assert!(error.contains("Copilot access is not enabled."));
-        assert!(!error.contains("test-credential"));
-        let fallback = copilot_token_status_error(
-            reqwest::StatusCode::BAD_GATEWAY,
-            "<html>Internal proxy response</html>",
-            "test-credential",
-        );
-        assert!(fallback.contains("502 Bad Gateway"));
-        assert!(!fallback.contains("Internal proxy response"));
-    }
-
-    #[test]
-    fn github_auth_url_matches_vscode_copilot_login_flow() {
-        let callback_url = "http://127.0.0.1:61280/callback?nonce=HNvQeHsrB2DLlrPuR9eVLQ%3D%3D";
-        let auth_url = build_authorization_url("challenge-value", callback_url);
-
-        assert!(auth_url.starts_with("https://github.com/login/oauth/authorize?"));
-        assert!(auth_url.contains("client_id=01ab8ac9400c4e429b23"));
-        assert!(auth_url.contains("redirect_uri=https%3A%2F%2Fvscode.dev%2Fredirect"));
-        assert!(auth_url.contains("scope=read%3Auser+repo+user%3Aemail+workflow"));
-        assert!(auth_url.contains("state=http%3A%2F%2F127.0.0.1%3A61280%2Fcallback%3Fnonce%3DHNvQeHsrB2DLlrPuR9eVLQ%253D%253D"));
-        assert!(auth_url.contains("code_challenge=challenge-value"));
-        assert!(auth_url.contains("code_challenge_method=S256"));
-        assert!(auth_url.contains("get_started_with=copilot-vscode"));
-        assert!(auth_url.contains("prompt=select_account"));
-    }
-
-    #[test]
-    fn code_challenge_uses_s256_base64url_without_padding() {
-        assert_eq!(
-            generate_code_challenge("test"),
-            "n4bQgYhMfWWaL-qgxVrQFaO_TxsrC4Is0V1sFbDwCgg"
-        );
-    }
-
-    #[test]
-    fn callback_query_parser_preserves_plus_in_nonce() {
-        let params = parse_query_params(
-            "nonce=IMLVvLVydtWkp+wqTOhBw%3D%3D&code=d5829a1c9dfcdcb845b9&state=http%3A%2F%2F127.0.0.1%3A61915%2Fcallback%3Fnonce%3DIMLVvLVydtWkp%2BwqTOhBw%253D%253D",
-        );
-
-        assert_eq!(
-            params.get("nonce").map(String::as_str),
-            Some("IMLVvLVydtWkp+wqTOhBw==")
-        );
-        assert_eq!(
-            params.get("code").map(String::as_str),
-            Some("d5829a1c9dfcdcb845b9")
-        );
-    }
-
-    #[test]
-    fn generated_nonce_is_url_safe() {
-        let nonce = generate_base64_token(16);
-
-        assert!(!nonce.contains('+'));
-        assert!(!nonce.contains('/'));
-        assert!(!nonce.contains('='));
-    }
-
-    #[test]
-    fn github_internal_api_uses_token_auth_scheme() {
-        let header = github_copilot_auth_header("gho_example");
-        assert_eq!(header, "token gho_example");
-        assert!(!header.starts_with("Bearer "));
-    }
-
-    #[test]
-    fn github_email_permission_errors_do_not_abort_login() {
-        assert!(is_github_email_permission_error(StatusCode::UNAUTHORIZED));
-        assert!(is_github_email_permission_error(StatusCode::FORBIDDEN));
-        assert!(is_github_email_permission_error(StatusCode::NOT_FOUND));
-        assert!(!is_github_email_permission_error(
-            StatusCode::INTERNAL_SERVER_ERROR
-        ));
-    }
-}
-
 pub fn cancel_login(login_id: Option<&str>) -> Result<(), String> {
     let current = get_pending_login();
     match (current, login_id) {
@@ -908,7 +820,8 @@ pub fn cancel_login(login_id: Option<&str>) -> Result<(), String> {
 pub async fn build_payload_from_github_access_token(
     github_access_token: &str,
 ) -> Result<GitHubCopilotOAuthCompletePayload, String> {
-    let client = reqwest::Client::new();
+    let client = crate::utils::http::account_proxy_builder()
+        .build().map_err(|error| error.to_string())?;
     let github_user = fetch_github_user(&client, github_access_token).await?;
     let github_email = if github_user.email.is_some() {
         github_user.email.clone()

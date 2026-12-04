@@ -261,10 +261,13 @@ pub async fn windsurf_start_instance(instance_id: String) -> Result<InstanceProf
             default_settings.bind_account_id.as_deref(),
         )
         .await?;
-        let pid = modules::windsurf_instance::start_windsurf_default_with_args_with_new_window(
+        let pid = modules::platform_account_proxy::launch(
+            "windsurf", default_settings.bind_account_id.as_deref(),
+            || modules::windsurf_instance::start_windsurf_default_with_args_with_new_window(
             &extra_args,
             true,
-        )?;
+        ),
+        ).await?;
         let _ = modules::windsurf_instance::update_default_pid(Some(pid))?;
         let running = modules::windsurf_instance::resolve_windsurf_pid(Some(pid), None).is_some();
         return Ok(InstanceProfileView {
@@ -315,11 +318,14 @@ pub async fn windsurf_start_instance(instance_id: String) -> Result<InstanceProf
         instance.bind_account_id.as_deref(),
     )
     .await?;
-    let pid = modules::windsurf_instance::start_windsurf_with_args_with_new_window(
+    let pid = modules::platform_account_proxy::launch(
+        "windsurf", instance.bind_account_id.as_deref(),
+        || modules::windsurf_instance::start_windsurf_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    )?;
+    ),
+    ).await?;
     let updated = modules::windsurf_instance::update_instance_after_start(&instance.id, pid)?;
     let running =
         modules::windsurf_instance::resolve_windsurf_pid(Some(pid), Some(&updated.user_data_dir))

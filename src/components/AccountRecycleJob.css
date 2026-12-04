@@ -1,0 +1,98 @@
+.account-recycle-job {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.account-recycle-job__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.account-recycle-job__head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.account-recycle-job__head strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-recycle-job__head span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.account-recycle-job__status {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg-surface));
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.account-recycle-job__status.failed {
+  background: color-mix(in srgb, var(--danger) 10%, var(--bg-surface));
+  color: var(--text-negative);
+}
+
+.account-recycle-job__status.completed {
+  background: color-mix(in srgb, var(--success) 10%, var(--bg-surface));
+  color: var(--text-positive);
+}
+
+.account-recycle-job__progress {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--primary) 12%, var(--border-light));
+}
+
+.account-recycle-job__progress span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 0.28s ease;
+}
+
+.account-recycle-job__errors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--danger) 7%, var(--bg-surface));
+  color: var(--text-negative);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.account-recycle-job__errors span {
+  word-break: break-word;
+}
+
+.account-recycle-job__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-recycle-job__actions .btn {
+  min-height: 32px;
+}

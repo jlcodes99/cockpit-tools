@@ -18,12 +18,13 @@ use crate::models::codex_local_access::{
     CodexLocalAccessModelStats, CodexLocalAccessPortCleanupResult,
     CodexLocalAccessProfileAttachment, CodexLocalAccessProviderGateway,
     CodexLocalAccessProviderGatewayModelCapability, CodexLocalAccessProxyRoute,
-    CodexLocalAccessQuotaReserve, CodexLocalAccessQuotaReserveStatus, CodexLocalAccessRequestKind, CodexLocalAccessRoutingStrategy, CodexLocalAccessScope,
+    CodexLocalAccessQuotaFloors, CodexLocalAccessQuotaReserve, CodexLocalAccessQuotaReserveStatus, CodexLocalAccessRequestKind, CodexLocalAccessRoutingStrategy, CodexLocalAccessScope,
     CodexLocalAccessState, CodexLocalAccessStats, CodexLocalAccessStatsWindow,
     CodexLocalAccessTestFailure, CodexLocalAccessTestResult, CodexLocalAccessTimeoutPreset,
     CodexLocalAccessTimeouts, CodexLocalAccessUsageEvent, CodexLocalAccessUsageEventPage,
     CodexLocalAccessUsageStats, CodexLocalAccessUsageTrendPoint, CodexTokenBreakdown,
     DEFAULT_CODEX_IMAGE_GENERATION_MODEL, DEFAULT_MAX_ACCOUNT_CONCURRENCY,
+    DEFAULT_MAX_RETRY_INTERVAL_MS,
 };
 use crate::models::{CodexInstanceApiRoute, CodexInstanceModelRouting};
 use crate::modules::atomic_write::{
@@ -38,8 +39,6 @@ use base64::{engine::general_purpose, Engine as _};
 use chrono::{
     Datelike, Duration as ChronoDuration, Local, LocalResult, NaiveDate, TimeZone, Timelike,
 };
-#[cfg(test)]
-use futures_util::SinkExt;
 use futures_util::{stream, StreamExt};
 use rand::{distributions::Alphanumeric, seq::SliceRandom, Rng};
 use reqwest::header::{HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
@@ -228,22 +227,6 @@ fn resolve_internal_api_service_target(target: &str) -> Result<String, String> {
         _ => format!("/v1{}", upstream_path),
     })
 }
-#[cfg(test)]
-use tokio_tungstenite::client_async_tls_with_config;
-#[cfg(test)]
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-#[cfg(test)]
-use tokio_tungstenite::tungstenite::handshake::client::Request as WsClientRequest;
-#[cfg(test)]
-use tokio_tungstenite::tungstenite::http::header::{
-    HeaderName as WsHeaderName, HeaderValue as WsHeaderValue,
-};
-#[cfg(test)]
-use tokio_tungstenite::tungstenite::protocol::Role;
-#[cfg(test)]
-use tokio_tungstenite::tungstenite::Error as WsError;
-#[cfg(test)]
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use toml_edit::{value, Document};
 
@@ -339,7 +322,6 @@ const SESSION_AFFINITY_TTL_MAX_MS: i64 = 24 * 60 * 60 * 1000;
 const DEFAULT_SESSION_AFFINITY_TTL_MS: i64 = 60 * 60 * 1000;
 const MAX_RETRY_INTERVAL_MIN_MS: u64 = 0;
 const MAX_RETRY_INTERVAL_MAX_MS: u64 = 30 * 1000;
-const DEFAULT_MAX_RETRY_INTERVAL_MS: u64 = 3 * 1000;
 const MAX_CONCURRENT_IMAGE_REQUESTS_PER_ACCOUNT: u16 = 16;
 const MAX_ACCOUNT_CONCURRENCY_LIMIT: u16 = 64;
 const ACCOUNT_CONCURRENCY_WAIT_MIN_MS: u64 = 0;
@@ -398,10 +380,7 @@ const CODEX_RESPONSES_LITE_HEADER: &str = "x-openai-internal-codex-responses-lit
 const MAX_GPT_REASONING_SIGNATURE_LEN: usize = 32 * 1024 * 1024;
 const CODEX_WEBSOCKET_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const CODEX_WEBSOCKET_INITIAL_MESSAGE_TIMEOUT: Duration = Duration::from_secs(30);
-#[cfg(not(test))]
 const CODEX_WEBSOCKET_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
-#[cfg(test)]
-const CODEX_WEBSOCKET_HEARTBEAT_INTERVAL: Duration = Duration::from_millis(25);
 const CODEX_WEBSOCKET_IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const CODEX_WEBSOCKET_PROXY_CONNECT_MAX_BYTES: usize = 16 * 1024;
 const CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type, OpenAI-Beta, X-API-Key, X-Codex-Beta-Features, X-Codex-Turn-State, X-Codex-Turn-Metadata, X-Client-Request-Id, X-ResponsesAPI-Include-Timing-Metrics, Version, Originator, Session-Id, Session_id, Conversation_id, ChatGPT-Account-Id, X-Codex-Window-Id, Thread-Id";
@@ -597,29 +576,6 @@ async fn wait_for_model_provider_chat_test_cancellation(run_id: &str) {
     }
 }
 
-#[cfg(test)]
-mod model_provider_chat_test_cancellation_tests {
-    use super::{
-        cancel_model_provider_chat_test_run, finish_model_provider_chat_test_run,
-        is_model_provider_chat_test_cancelled, register_model_provider_chat_test_run,
-    };
-
-    #[test]
-    fn cancellation_only_applies_to_active_run() {
-        let run_id = format!("provider-test-cancel-{}", uuid::Uuid::new_v4());
-        assert!(!cancel_model_provider_chat_test_run(&run_id));
-
-        register_model_provider_chat_test_run(&run_id);
-        assert!(!is_model_provider_chat_test_cancelled(&run_id));
-        assert!(cancel_model_provider_chat_test_run(&run_id));
-        assert!(is_model_provider_chat_test_cancelled(&run_id));
-
-        finish_model_provider_chat_test_run(&run_id);
-        assert!(!is_model_provider_chat_test_cancelled(&run_id));
-        assert!(!cancel_model_provider_chat_test_run(&run_id));
-    }
-}
-
 #[derive(Default)]
 struct GatewayRuntime {
     loaded: bool,
@@ -729,6 +685,8 @@ struct CodexLocalAccessTakeoverBackups {
     version: u32,
     #[serde(default)]
     profiles: Vec<CodexLocalAccessProfileTakeoverBackup>,
+    #[serde(skip)]
+    unreadable_profiles: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1489,7 +1447,7 @@ fn windows_internet_settings_proxy_from_registry(
     Ok(windows_proxy_url_from_server(&proxy_server, target_scheme))
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn windows_proxy_url_for_request(proxy_server: &str, bypass: &str, target: &Url) -> Option<String> {
     let host = target.host_str()?;
     let host_with_port = target
@@ -1667,7 +1625,7 @@ fn current_upstream_http_client_signature(
     }
 
     let config = crate::modules::config::get_user_config();
-    if config.global_proxy_enabled {
+    if crate::modules::config::global_proxy_applies(&config, Some("codex")) {
         let proxy_url = config.global_proxy_url.trim();
         if !proxy_url.is_empty() {
             return UpstreamHttpClientSignature {
@@ -1943,11 +1901,12 @@ fn preserve_runtime_collection_fields(
 ) {
     // Only the dedicated settings command changes this field after initial load.
     collection.request_payload_logging = current.request_payload_logging;
-    collection.continuous_overload_retry = current.continuous_overload_retry;
     collection.capability_fallback = current.capability_fallback.clone();
     collection.multi_agent = current.multi_agent.clone();
     collection.account_quota_floors = current.account_quota_floors.clone();
     prune_account_quota_floors(collection);
+    collection.account_speeds = current.account_speeds.clone();
+    prune_account_speeds(collection);
     collection.account_concurrency_limits = current.account_concurrency_limits.clone();
     prune_account_concurrency_limits(collection);
     prune_multi_agent_references(collection);

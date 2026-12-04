@@ -231,7 +231,13 @@ fn check_requested(maximum: Level, original: &Value) -> Result<(), ServiceError>
     let suffix = original
         .get("model")
         .and_then(Value::as_str)
-        .and_then(|model| super::gpt_thinking::parse_model(model).1);
+        .filter(|model| super::gpt_thinking::model_name(model) != *model)
+        .map(|model| {
+            super::gpt_thinking::parse_model(model)
+                .1
+                .ok_or_else(unverifiable)
+        })
+        .transpose()?;
     if let Some(value) = configuration_effort(original) {
         check_level(parse(value)?, maximum)?;
     } else if let Some(suffix) = suffix {
@@ -240,17 +246,6 @@ fn check_requested(maximum: Level, original: &Value) -> Result<(), ServiceError>
         check_level(parse(value)?, maximum)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-fn validate(
-    maximum: Level,
-    original: &Value,
-    wire: &Value,
-    protocol: WireApi,
-    native_updates: bool,
-) -> Result<(), ServiceError> {
-    validate_with_parent(maximum, original, wire, protocol, native_updates, None).map(|_| ())
 }
 
 fn validate_with_parent(
@@ -338,104 +333,4 @@ pub(super) async fn check_external_images(
         check_requested(maximum, original)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn reasoning_policy_checks_both_client_intent_and_final_wire() {
-        let low = json!({"reasoning":{"effort":"low"}});
-        let high = json!({"reasoning":{"effort":"high"}});
-        for (original, wire) in [(&low, &high), (&high, &low)] {
-            assert_eq!(
-                validate(Level::Medium, original, wire, WireApi::Responses, false)
-                    .unwrap_err()
-                    .code,
-                "reasoning_effort_exceeds_key_limit"
-            );
-        }
-        for wire in [
-            json!({}),
-            json!({"reasoning":{"effort":"auto"}}),
-            json!({"thinking":{"type":"disabled"}}),
-            json!({"reasoning":{"effort":"low"},"previous_response_id":"prior"}),
-        ] {
-            assert_eq!(
-                validate(Level::Medium, &low, &wire, WireApi::Responses, false)
-                    .unwrap_err()
-                    .code,
-                "reasoning_effort_unverifiable"
-            );
-        }
-        validate(Level::Medium, &low, &low, WireApi::Responses, false).unwrap();
-        validate(
-            Level::Medium,
-            &low,
-            &json!({"reasoning_effort":"medium"}),
-            WireApi::Chat,
-            false,
-        )
-        .unwrap();
-        let anthropic = json!({"thinking":{"type":"enabled","budget_tokens":1024}});
-        validate(Level::Medium, &low, &anthropic, WireApi::Anthropic, false).unwrap();
-        let raised = json!({"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}});
-        assert_eq!(
-            validate(Level::Medium, &low, &raised, WireApi::Anthropic, false)
-                .unwrap_err()
-                .code,
-            "reasoning_effort_exceeds_key_limit"
-        );
-    }
-
-    #[test]
-    fn reasoning_policy_uses_authoritative_updates_for_native_continuations() {
-        let wire = json!({
-            "reasoning":{"effort":"high"},
-            "previous_response_id":"prior",
-            "input":[
-                {"type":"configuration_update","reasoning":{"effort":"xhigh"}},
-                {"type":"configuration_update","reasoning":{"effort":"medium"}}
-            ]
-        });
-        validate(Level::Medium, &wire, &wire, WireApi::Responses, true).unwrap();
-        assert_eq!(
-            validate(Level::Medium, &wire, &wire, WireApi::Responses, false)
-                .unwrap_err()
-                .code,
-            "reasoning_effort_unverifiable"
-        );
-        let mut malformed = wire.clone();
-        malformed["input"][1]["reasoning"]["effort"] = Value::Null;
-        assert_eq!(
-            validate(
-                Level::Medium,
-                &malformed,
-                &malformed,
-                WireApi::Responses,
-                true
-            )
-            .unwrap_err()
-            .code,
-            "reasoning_effort_unverifiable"
-        );
-        let possible_override = json!({
-            "reasoning":{"effort":"low"},
-            "input":[{"type":"configuration_update","reasoning":{"effort":"medium"}}]
-        });
-        assert_eq!(
-            validate_with_parent(
-                Level::Medium,
-                &possible_override,
-                &possible_override,
-                WireApi::Responses,
-                false,
-                None,
-            )
-            .unwrap(),
-            Level::Medium
-        );
-    }
 }

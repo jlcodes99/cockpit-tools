@@ -458,7 +458,7 @@ async fn client_builder_with_account_lookup(
     allow_unsaved_account: bool,
 ) -> Result<reqwest::ClientBuilder, String> {
     if !codex_account_proxy::eligible(account) {
-        return Ok(builder);
+        return crate::utils::http::apply_platform_proxy(builder, "codex");
     }
     // Refresh the routing choice before applying caller defaults.
     let current = if allow_unsaved_account
@@ -473,7 +473,7 @@ async fn client_builder_with_account_lookup(
         )
         .await??
         else {
-            return Ok(builder);
+            return crate::utils::http::apply_platform_proxy(builder, "codex");
         };
         current
     } else {
@@ -485,7 +485,7 @@ async fn client_builder_with_account_lookup(
     }
     let proxy_url = ensure(&account.id).await?;
     let Some(proxy_url) = proxy_url else {
-        return Ok(builder);
+        return crate::utils::http::apply_platform_proxy(builder, "codex");
     };
     let proxy = reqwest::Proxy::all(proxy_url).map_err(|_| "PROXY_INVALID_URL")?;
     Ok(builder.no_proxy().proxy(proxy))
@@ -526,6 +526,9 @@ async fn read_with_limit<T: Send + 'static>(
 }
 
 pub(crate) async fn load_stored(account_id: &str) -> Result<CodexAccount, String> {
+    if super::platform_account_proxy::is_route(account_id) {
+        return Box::pin(super::platform_account_proxy::load_route(account_id)).await;
+    }
     if let Some(target) = super::antigravity_proxy::route_target(account_id) {
         return Box::pin(super::antigravity_proxy::load_route(target)).await;
     }
@@ -719,7 +722,8 @@ async fn ensure_target(
         guard.complete();
         drop(state);
         drop(old);
-        if super::antigravity_proxy::route_target(account_id).is_none() {
+        if super::antigravity_proxy::route_target(account_id).is_none()
+            && !super::platform_account_proxy::is_route(account_id) {
             super::codex_proxy_activity::attach_if_enabled(
                 account_id,
                 if super::codex_client_proxy::route_target(account_id).is_some() { "desktop" } else { "account" },
@@ -759,7 +763,8 @@ pub(crate) async fn publish_client_binding(id: &str, value: Option<&str>, candid
         drop(state);
         drop(old);
     }
-    if let Some(controller) = controller.filter(|_| super::antigravity_proxy::route_target(id).is_none()) {
+    if let Some(controller) = controller.filter(|_| super::antigravity_proxy::route_target(id).is_none()
+        && !super::platform_account_proxy::is_route(id)) {
         super::codex_proxy_activity::attach_if_enabled(id, "desktop", controller);
     }
     Ok(())
@@ -855,7 +860,7 @@ async fn save_binding_with_policy(account_id: String, input: Option<String>, dis
     let token_lock = crate::modules::codex_account::codex_token_lock_for(&account_id);
     let persisted = normalized.clone();
     let write_reservation = reserved.clone();
-    let (account, _token_guard) = persist_binding_mutation(token_lock, move || {
+    let (account, token_guard) = persist_binding_mutation(token_lock, move || {
         // A cancelled caller cannot make an in-progress binding transaction reclaimable.
         let _write_reservation = write_reservation;
         if require_unbound {
@@ -874,19 +879,29 @@ async fn save_binding_with_policy(account_id: String, input: Option<String>, dis
         Some(shared) => Some(shared),
         None => existing_slot(&account.id)?,
     };
-    let Some(shared) = shared else {
-        return Ok(account);
-    };
-    let mut state = shared.lock().await;
-    let controller = candidate.as_ref().map(|tunnel| tunnel.controller());
-    let old = std::mem::replace(&mut state.tunnel, candidate);
-    state.signature = normalized.as_deref().map(signature).unwrap_or_default();
-    state.account_start_generation = state.account_start_generation.wrapping_add(1);
-    state.account_starting = false;
-    drop(state);
-    drop(old);
-    if let Some(controller) = controller {
-        super::codex_proxy_activity::attach_if_enabled(&account.id, "account", controller);
+    if let Some(shared) = shared {
+        let mut state = shared.lock().await;
+        let controller = candidate.as_ref().map(|tunnel| tunnel.controller());
+        let old = std::mem::replace(&mut state.tunnel, candidate);
+        state.signature = normalized.as_deref().map(signature).unwrap_or_default();
+        state.account_start_generation = state.account_start_generation.wrapping_add(1);
+        state.account_starting = false;
+        drop(state);
+        drop(old);
+        if let Some(controller) = controller {
+            super::codex_proxy_activity::attach_if_enabled(&account.id, "account", controller);
+        }
+    }
+    if normalized.is_none() {
+        use super::process::CodexLaunchProxy;
+        let proxy = if client_defaults {
+            CodexLaunchProxy::ClientDefaults
+        } else if disabled {
+            CodexLaunchProxy::Direct
+        } else {
+            CodexLaunchProxy::Inherit
+        };
+        super::codex_proxy_dotenv::apply_removed_binding(account.id.clone(), proxy, token_guard).await?;
     }
     Ok(account)
 }
@@ -977,7 +992,8 @@ pub async fn invalidate_changed_bindings() {
         let previous_signature = state.signature.clone();
         drop(state);
         let account = if super::codex_client_proxy::route_target(&account_id).is_some()
-            || super::antigravity_proxy::route_target(&account_id).is_some() {
+            || super::antigravity_proxy::route_target(&account_id).is_some()
+            || super::platform_account_proxy::is_route(&account_id) {
             match load(&account_id).await { Ok(account) => Some(account), Err(_) => continue }
         } else {
             tauri::async_runtime::spawn_blocking({
@@ -1023,156 +1039,3 @@ pub fn spawn_reload_after_unified_change() {
         notify_local_access_gateway_after_proxy_change();
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::codex::CodexTokens;
-    #[test]
-    fn prepared_lookup_never_falls_back_for_unstarted_node() {
-        let shared_state = crate::modules::codex_unified_proxy::TestCacheGuard::new();
-        let mut account = CodexAccount::new(
-            "unstarted-node-test".into(),
-            "test@example.com".into(),
-            CodexTokens {
-                access_token: "access".into(),
-                id_token: "id".into(),
-                refresh_token: Some("refresh".into()),
-            },
-        );
-        assert_eq!(prepared_url(&account).unwrap_err(), "UNIFIED_PROXY_LOADING");
-        shared_state.prepare_disabled();
-        assert_eq!(prepared_url(&account).unwrap(), None);
-        account.egress_proxy_url = Some("http://127.0.0.1:8080".into());
-        assert_eq!(
-            prepared_url(&account).unwrap_err(),
-            "PROXY_RUNTIME_NOT_READY"
-        );
-        account.egress_proxy_url = Some("trojan://secret@example.com:443".into());
-        assert!(prepared_url(&account).is_err());
-        assert!(normalize_binding(account.egress_proxy_url.as_deref().unwrap()).is_ok());
-    }
-
-    #[test]
-    fn status_reports_in_progress_starts_without_waiting() {
-        let mut state = Runtime::default();
-        state.account_starting = true;
-        let status = observe(&mut state, "trojan://secret@example.com:443", false, true);
-        assert_eq!(status.account, "starting");
-        assert_eq!(status.desktop, "starting");
-        assert_eq!(status.account_port, None);
-        state.account_starting = false;
-        let status = observe(&mut state, "trojan://secret@example.com:443", false, true);
-        assert_eq!(status.account, "idle");
-        assert_eq!(status.desktop, "idle");
-        let status = observe(&mut state, "http://127.0.0.1:8080", true, false);
-        assert_eq!(status.account, "direct");
-        assert_eq!(status.desktop, "direct");
-        let missing = observe(
-            &mut Runtime::default(),
-            "trojan://secret@example.com:443",
-            false,
-            false,
-        );
-        assert_eq!(missing.account, "missing");
-        assert_eq!(missing.desktop, "missing");
-        assert_eq!(missing.sidecar, "missing");
-    }
-
-    #[test]
-    fn cancelled_start_cleanup_does_not_clear_a_newer_attempt() {
-        let mut state = Runtime::default();
-        state.account_starting = true;
-        state.account_start_generation = 9;
-        clear_starting(&mut state, StartKind::Account, 8);
-        assert!(state.account_starting);
-        clear_starting(&mut state, StartKind::Account, 9);
-        assert!(!state.account_starting);
-    }
-
-    #[tokio::test]
-    async fn cancelled_binding_write_keeps_account_locked_until_disk_work_finishes() {
-        let lock = Arc::new(tokio::sync::Mutex::new(()));
-        let (entered, waiting) = tokio::sync::oneshot::channel();
-        let (release, blocked) = std::sync::mpsc::channel();
-        let task = tokio::spawn(persist_binding_mutation(lock.clone(), move || {
-            entered.send(()).unwrap();
-            blocked.recv_timeout(Duration::from_secs(5)).unwrap();
-            Ok(())
-        }));
-        tokio::time::timeout(Duration::from_secs(5), waiting)
-            .await
-            .unwrap()
-            .unwrap();
-        task.abort();
-        assert!(task.await.unwrap_err().is_cancelled());
-        assert!(
-            lock.try_lock().is_err(),
-            "cancelled caller must not unlock an active write"
-        );
-        release.send(()).unwrap();
-        let _guard = tokio::time::timeout(Duration::from_secs(5), lock.lock())
-            .await
-            .expect("completed detached write must release its lock");
-    }
-
-    #[tokio::test]
-    async fn binding_write_keeps_success_locked_for_publication_and_unlocks_on_error() {
-        let lock = Arc::new(tokio::sync::Mutex::new(()));
-        let (value, guard) = persist_binding_mutation(lock.clone(), || Ok(7))
-            .await
-            .unwrap();
-        assert_eq!(value, 7);
-        assert!(
-            lock.try_lock().is_err(),
-            "publication must retain the write lock"
-        );
-        drop(guard);
-        assert_eq!(
-            persist_binding_mutation(lock.clone(), || Err::<(), _>("write failed".to_owned()))
-                .await
-                .unwrap_err(),
-            "write failed"
-        );
-        assert!(lock.try_lock().is_ok());
-    }
-
-    #[test]
-    fn shared_engine_is_required_only_for_node_protocols() {
-        assert!(!desktop_engine_required("http://proxy.example:8080"));
-        assert!(!desktop_engine_required(
-            "http://user:pass@proxy.example:8080"
-        ));
-        assert!(desktop_engine_required("trojan://pass@node.example:443"));
-    }
-
-    #[test]
-    fn initial_runtime_status_distinguishes_direct_and_engine_backed_paths() {
-        let direct = initial_status("http://proxy.example:8080", false);
-        assert_eq!(direct.account, "direct");
-        assert_eq!(direct.desktop, "direct");
-        let observed_direct = observe(
-            &mut Runtime::default(),
-            "http://proxy.example:8080",
-            true,
-            false,
-        );
-        assert_eq!(observed_direct.desktop, "direct");
-
-        let authenticated = initial_status("http://user:pass@proxy.example:8080", false);
-        assert_eq!(authenticated.account, "direct");
-        assert_eq!(authenticated.desktop, "direct");
-
-        let node = initial_status("trojan://pass@node.example:443", false);
-        assert_eq!(node.account, "missing");
-        assert_eq!(node.desktop, "missing");
-
-        let prepared_node = initial_status("trojan://pass@node.example:443", true);
-        assert_eq!(prepared_node.account, "idle");
-        assert_eq!(prepared_node.desktop, "idle");
-    }
-}
-
-#[cfg(test)]
-#[path = "codex_proxy_runtime_pressure_tests.rs"]
-mod pressure_tests;

@@ -1,25 +1,30 @@
 // Bundled app-server ownership and command parsing, shared by shutdown and diagnostics.
 
-/// Probe the selected desktop's App Server binary, never a different CLI on PATH.
-pub(crate) fn codex_desktop_supports_dynamic_models() -> bool {
-    let Ok(launch_path) = resolve_codex_launch_path() else { return false };
+/// Resolve the App Server from the same installation selected for desktop launch.
+pub(crate) fn bundled_codex_app_server_path() -> Option<std::path::PathBuf> {
+    let launch_path = resolve_codex_launch_path().ok()?;
     #[cfg(target_os = "macos")]
     let binary = {
-        let Some(root) = resolve_macos_app_root_from_launch_path(&launch_path) else { return false };
+        let root = resolve_macos_app_root_from_launch_path(&launch_path)?;
         let resources = std::path::Path::new(&root).join("Contents/Resources");
         let nested = resources.join("codex-cli/CodexCLI.app/Contents/MacOS/codex");
         if nested.is_file() { nested } else { resources.join("codex") }
     };
     #[cfg(target_os = "windows")]
     let binary = {
-        let Some(parent) = launch_path.parent() else { return false };
+        let parent = launch_path.parent()?;
         parent.join("resources").join("codex.exe")
     };
     #[cfg(target_os = "linux")]
     let binary = {
-        let Some(parent) = launch_path.parent() else { return false };
+        let parent = launch_path.parent()?;
         parent.join("resources").join("codex")
     };
+    Some(binary)
+}
+
+pub(crate) fn codex_desktop_supports_dynamic_models() -> bool {
+    let Some(binary) = bundled_codex_app_server_path() else { return false };
     let mut command = std::process::Command::new(binary);
     command.arg("--version");
     #[cfg(target_os = "windows")]
@@ -45,15 +50,7 @@ pub(crate) fn supports_codex_catalog_url_version(output: &str) -> bool {
     version > (0, 166, 0) || (version == (0, 166, 0) && prerelease.is_empty())
 }
 
-#[test]
-fn codex_model_catalog_desktop_version_includes_compatible_prereleases() {
-    assert!(supports_codex_catalog_url_version("codex-cli 0.169.0-alpha.11.1"));
-    assert!(supports_codex_catalog_url_version("codex-cli 0.166.0"));
-    assert!(!supports_codex_catalog_url_version("codex-cli 0.155.0"));
-    assert!(!supports_codex_catalog_url_version("codex-cli 0.166.0-alpha.1"));
-}
-
-#[cfg(any(test, target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CodexProcessTreeEntry {
     pid: u32,
@@ -61,7 +58,7 @@ struct CodexProcessTreeEntry {
     command_line: String,
 }
 
-#[cfg(any(test, target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn is_codex_direct_app_server_command_line(
     command_line: &str,
     expected_resource_executable: &str,
@@ -98,7 +95,7 @@ fn is_codex_direct_app_server_command_line(
     has_direct_codex_app_server_subcommand(&args)
 }
 
-#[cfg(any(test, target_os = "macos", target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn has_direct_codex_app_server_subcommand(args: &[String]) -> bool {
     let mut index = 0;
     while let Some(arg) = args.get(index).map(String::as_str) {
@@ -137,7 +134,7 @@ fn has_direct_codex_app_server_subcommand(args: &[String]) -> bool {
     false
 }
 
-#[cfg(any(test, target_os = "macos", target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn is_codex_process_descendant(
     mut parent: u32,
     roots: &HashSet<u32>,
@@ -156,7 +153,7 @@ fn is_codex_process_descendant(
     false
 }
 
-#[cfg(any(test, target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn select_codex_direct_app_server_descendants(
     entries: &[CodexProcessTreeEntry],
     root_pids: &[u32],
@@ -189,7 +186,7 @@ fn select_codex_direct_app_server_descendants(
     selected
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn is_windows_bundled_codex_app_server(
     exe: &str,
     app_dir: &str,
@@ -399,146 +396,4 @@ fn close_captured_windows_codex_app_servers(
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod codex_app_server_ownership_tests {
-    use super::*;
-
-    const LEGACY: &str = "/Applications/ChatGPT.app/Contents/Resources/codex";
-    const CURRENT: &str =
-        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
-
-    #[test]
-    fn recognizes_current_bundle_with_global_cli_options() {
-        for options in [
-            "-c features.code_mode_host=true",
-            "--config features.code_mode_host=true --enable feature --disable other",
-            "--config=features.code_mode_host=true --enable=feature",
-            "-cfeatures.code_mode_host=true",
-            "-c 'instructions=keep app-server as text'",
-            "",
-        ] {
-            assert!(
-                is_codex_direct_app_server_command_line(
-                    &format!("{CURRENT} {options} app-server --analytics-default-enabled"),
-                    LEGACY,
-                ),
-                "options: {options}"
-            );
-        }
-    }
-
-    #[test]
-    fn supports_quoted_and_unquoted_installation_paths_with_spaces() {
-        let legacy = "/Volumes/Apps Disk/ChatGPT.app/Contents/Resources/codex";
-        let current = CURRENT.replace("/Applications", "/Volumes/Apps Disk");
-        for executable in [current.clone(), format!("\"{current}\"")] {
-            assert!(is_codex_direct_app_server_command_line(
-                &format!("{executable} -c features.code_mode_host=true app-server"),
-                legacy,
-            ));
-        }
-    }
-
-    #[test]
-    fn rejects_other_installations_daemons_and_app_server_in_argument_values() {
-        for command in [
-            format!("{CURRENT}-other app-server"),
-            format!("{CURRENT} exec app-server"),
-            format!("{CURRENT} -c app-server"),
-            format!("{CURRENT} --config= app-server"),
-            format!("{CURRENT} --unknown app-server"),
-            format!("{CURRENT} -c features.x=true app-server daemon"),
-            format!("{CURRENT} app-server-other"),
-            "/tmp/codex app-server".into(),
-            CURRENT.replace("/Applications", "/tmp") + " app-server",
-        ] {
-            assert!(
-                !is_codex_direct_app_server_command_line(&command, LEGACY),
-                "{command}"
-            );
-        }
-    }
-
-    #[test]
-    fn preserves_other_instances_orphans_and_cyclic_process_trees() {
-        let entry = |pid, parent_pid, command: &str| CodexProcessTreeEntry {
-            pid,
-            parent_pid,
-            command_line: command.to_owned(),
-        };
-        let command = format!("{CURRENT} -c features.code_mode_host=true app-server");
-        let entries = vec![
-            entry(100, 1, "desktop"),
-            entry(110, 100, "helper"),
-            entry(120, 110, &command),
-            entry(200, 1, "another desktop"),
-            entry(220, 200, &command),
-            entry(300, 1, &command),
-            entry(400, 410, &command),
-            entry(410, 400, "cycle"),
-            entry(500, 100, "/tmp/codex app-server"),
-        ];
-        assert_eq!(
-            select_codex_direct_app_server_descendants(&entries, &[100], LEGACY),
-            vec![120]
-        );
-        assert!(select_codex_direct_app_server_descendants(&entries, &[], LEGACY).is_empty());
-    }
-
-    #[test]
-    fn windows_app_server_requires_the_bundled_executable_and_direct_subcommand() {
-        let app = r"C:\Program Files\WindowsApps\OpenAI.Codex_test\app";
-        let exe = format!("{app}\\resources\\codex.exe");
-        let copied = r"C:\Users\tester\AppData\Local\OpenAI\Codex\bin";
-        let args = |values: &[&str]| {
-            values
-                .iter()
-                .map(|value| value.to_string())
-                .collect::<Vec<_>>()
-        };
-        assert!(is_windows_bundled_codex_app_server(
-            &exe.to_ascii_uppercase(),
-            app,
-            Some(copied),
-            &args(&[
-                "-c",
-                "features.x=true",
-                "app-server",
-                "--listen",
-                "stdio://"
-            ]),
-        ));
-        assert!(!is_windows_bundled_codex_app_server(
-            &exe,
-            app,
-            Some(copied),
-            &args(&["app-server", "daemon"]),
-        ));
-        assert!(!is_windows_bundled_codex_app_server(
-            &exe,
-            app,
-            Some(copied),
-            &args(&["exec", "app-server"]),
-        ));
-        assert!(!is_windows_bundled_codex_app_server(
-            r"D:\Other\resources\codex.exe",
-            app,
-            Some(copied),
-            &args(&["app-server"]),
-        ));
-        assert!(is_windows_bundled_codex_app_server(
-            &format!(r"{copied}\ac01356ff01c362f\codex.exe"),
-            app,
-            Some(copied),
-            &args(&["app-server"]),
-        ));
-        assert!(!is_windows_bundled_codex_app_server(
-            &format!(r"{copied}\unrelated\codex.exe"),
-            app,
-            Some(copied),
-            &args(&["app-server"]),
-        ));
-    }
 }

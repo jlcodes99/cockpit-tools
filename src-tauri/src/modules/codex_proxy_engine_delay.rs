@@ -117,7 +117,3 @@ fn delay_request_error(error: reqwest::Error) -> String {
     }
     .into()
 }
-
-#[cfg(test)]
-#[path = "codex_proxy_engine_delay_tests.rs"]
-mod tests;

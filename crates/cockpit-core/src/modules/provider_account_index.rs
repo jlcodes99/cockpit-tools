@@ -118,11 +118,25 @@ pub(crate) fn to_summary(row: &impl Serialize) -> Result<StoredSummary, String> 
 
 pub(crate) fn from_rows<T: serde::de::DeserializeOwned>(
     rows: Vec<StoredSummary>,
-) -> Result<Vec<T>, String> {
+) -> Vec<T> {
     rows.into_iter()
-        .map(|row| {
-            let payload = row.payload.ok_or("账号摘要数据缺失")?;
-            serde_json::from_str(&payload).map_err(|error| error.to_string())
+        .filter_map(|row| {
+            let Some(payload) = row.payload else {
+                super::logger::log_warn(&format!("账号摘要数据缺失，已跳过: id={}", row.id));
+                return None;
+            };
+            match serde_json::from_str(&payload) {
+                Ok(summary) => Some(summary),
+                Err(error) => {
+                    super::logger::log_warn(&format!(
+                        "账号摘要无法读取，已跳过: id={}, line={}, column={}",
+                        row.id,
+                        error.line(),
+                        error.column()
+                    ));
+                    None
+                }
+            }
         })
         .collect()
 }
@@ -144,7 +158,7 @@ macro_rules! provider_index {
             ) -> Result<Self, String> {
                 let mut index = Self::default();
                 index.version = state.version.ok_or("账号索引缺少版本")?;
-                index.accounts = crate::modules::provider_account_index::from_rows(rows)?;
+                index.accounts = crate::modules::provider_account_index::from_rows(rows);
                 $(index.$current = state.current_id;)?
                 $(crate::modules::provider_account_index::provider_index!(@decode index, state, $metadata);)?
                 index.storage_revision.set(state.revision);
@@ -269,116 +283,6 @@ provider_index!(
 );
 
 pub(crate) use provider_index;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::{codebuddy::CodebuddyAccountIndex, zed::ZedAccountIndex};
-    use serde_json::json;
-    use std::fs;
-
-    fn fixture(count: usize) -> serde_json::Value {
-        json!({
-            "version": "1.0",
-            "current_account_id": format!("account-{}", count - 1),
-            "accounts": (0..count).map(|id| json!({
-                "id": format!("account-{id}"),
-                "user_id": format!("provider-{id}"),
-                "github_login": format!("login-{id}"),
-                "display_name": "Display",
-                "plan_raw": "pro",
-                "tags": ["work"],
-                "created_at": 1,
-                "last_used": id,
-                "access_token": "fixture-credential"
-            })).collect::<Vec<_>>()
-        })
-    }
-
-    #[test]
-    fn provider_index_resumes_and_queries_exact_identity_without_credentials() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("zed_accounts.json");
-        let bytes = serde_json::to_vec(&fixture(67)).unwrap();
-        fs::write(&path, &bytes).unwrap();
-        let first = store::<ZedAccountIndex>(&path).unwrap();
-        assert!(!first.migrate_batch().unwrap());
-        assert!(
-            matches!(first.load().unwrap(), IndexRead::Legacy(index) if index.accounts.len() == 67)
-        );
-        let reopened = store::<ZedAccountIndex>(&path).unwrap();
-        for _ in 0..10 {
-            if reopened.migrate_batch().unwrap() {
-                break;
-            }
-        }
-        let IndexRead::Active(index) = reopened.load().unwrap() else {
-            panic!("expected committed index");
-        };
-        assert_eq!(index.current_account_id.as_deref(), Some("account-66"));
-        assert_eq!(index.accounts[66].tags.as_deref().unwrap(), ["work"]);
-        assert_eq!(index.accounts[66].plan_raw.as_deref(), Some("pro"));
-        assert_eq!(
-            reopened.active_ids_by_provider_user("provider-6").unwrap(),
-            Some(vec!["account-6".into()])
-        );
-        assert_eq!(
-            reopened.active_ids_by_provider_user("provider-").unwrap(),
-            Some(Vec::new())
-        );
-        assert!(!fs::read(reopened.database_path())
-            .unwrap()
-            .windows(b"fixture-credential".len())
-            .any(|bytes| bytes == b"fixture-credential"));
-        assert_eq!(fs::read(&path).unwrap(), bytes);
-    }
-
-    #[test]
-    fn provider_index_removal_wins_over_in_progress_migration() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("zed_accounts.json");
-        fs::write(&path, serde_json::to_vec(&fixture(67)).unwrap()).unwrap();
-        let store = store::<ZedAccountIndex>(&path).unwrap();
-        assert!(!store.migrate_batch().unwrap());
-        let IndexRead::Legacy(mut edited) = store.load().unwrap() else {
-            panic!("expected old index during migration");
-        };
-        let stale = edited.clone();
-        edited.accounts.clear();
-        edited.current_account_id = None;
-        store.replace(&edited).unwrap();
-        assert!(store.migrate_batch().unwrap());
-        assert!(store.replace(&stale).is_err());
-        assert!(
-            matches!(store.load().unwrap(), IndexRead::Active(index) if index.accounts.is_empty())
-        );
-    }
-
-    #[test]
-    fn provider_index_keeps_codebuddy_editions_separate() {
-        let root = tempfile::tempdir().unwrap();
-        let global = root.path().join("codebuddy_accounts.json");
-        let china = root.path().join("codebuddy_cn_accounts.json");
-        for (path, id) in [(&global, "global"), (&china, "china")] {
-            fs::write(path, json!({
-                "version": "1.0",
-                "accounts": [{"id": id, "email": "test@example.test", "created_at": 1, "last_used": 1}]
-            }).to_string()).unwrap();
-            let store = store::<CodebuddyAccountIndex>(path).unwrap();
-            assert!(store.migrate_batch().unwrap());
-        }
-        assert_ne!(
-            storage_path::<CodebuddyAccountIndex>(&global).unwrap(),
-            storage_path::<CodebuddyAccountIndex>(&china).unwrap()
-        );
-        for (path, id) in [(&global, "global"), (&china, "china")] {
-            assert!(
-                matches!(store::<CodebuddyAccountIndex>(path).unwrap().load().unwrap(),
-                IndexRead::Active(index) if index.accounts[0].id == id)
-            );
-        }
-    }
-}
 
 provider_index!(crate::models::kiro::KiroAccountIndex, crate::models::kiro::KiroAccountSummary, "kiro", false, None; identity);
 

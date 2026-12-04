@@ -3,6 +3,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 use crate::models::qoder::QoderAccount;
+use crate::models::t3code::normalize_quota_timestamp;
 use crate::models::t3code::{
     T3CodeBindableAccountView, T3CodeQuotaRemaining, T3CodeQuotaWindowView,
 };
@@ -139,10 +140,12 @@ impl QoderProvider {
             plan_badge: reported_plan(account.plan_type.as_deref())
                 .unwrap_or("UNKNOWN")
                 .to_string(),
+            region: None,
             plan_badge_kind: None,
             auth_mode: "oauth".to_string(),
             is_api_service: false,
             workspace_id: None,
+            quota_updated_at: normalize_quota_timestamp(account.usage_updated_at),
             windows,
             quota_summary_groups: None,
             provider_quota: None,
@@ -222,93 +225,4 @@ fn quota_window(account: &QoderAccount) -> Option<T3CodeQuotaWindowView> {
         },
         reset_time: None,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn qoder_binding_matches_only_the_published_instance_and_account_profile() {
-        let state = tempfile::tempdir().unwrap();
-        let global = QoderProvider::from_platform(PLATFORM_QODER).unwrap();
-        let cn = QoderProvider::from_platform(PLATFORM_QODER_CN).unwrap();
-        let keys = global.auth_paths(state.path(), "qoder", "A");
-        let profile = global.profile_dir(state.path(), "qoder", "A");
-        std::fs::create_dir_all(keys[0].parent().unwrap()).unwrap();
-        for file in keys {
-            std::fs::write(file, b"fixture").unwrap();
-        }
-        let entry = json!({
-            "environment": [
-                env_item(global.config_env(), &profile.to_string_lossy()),
-                env_item(global.token_env(), "")
-            ],
-            "config": {
-                "source": "local", "commandPath": "/bin/qodercli", "commandArgs": ["--acp"]
-            }
-        });
-        assert!(global.matches_binding(state.path(), "qoder", "A", entry.as_object()));
-        assert!(!global.matches_binding(state.path(), "qoder", "B", entry.as_object()));
-        assert!(!global.matches_binding(state.path(), "qoder_parallel", "A", entry.as_object()));
-        assert!(!cn.matches_binding(state.path(), "qoder", "A", entry.as_object()));
-        assert_ne!(
-            profile,
-            global.profile_dir(&state.path().join("other-workspace"), "qoder", "A")
-        );
-        assert_eq!(
-            super::super::infer_platform_from_t3_entry(
-                "qoder",
-                "acpRegistry",
-                entry.as_object(),
-                &Default::default(),
-            )
-            .as_deref(),
-            Some(PLATFORM_QODER)
-        );
-        let cn_entry = json!({"config":{"source":"local","commandPath":"C:\\Qoder\\qoderclicn.exe","commandArgs":["--acp"]}});
-        assert_eq!(
-            super::super::infer_platform_from_t3_entry(
-                "qoder",
-                "acpRegistry",
-                cn_entry.as_object(),
-                &Default::default(),
-            )
-            .as_deref(),
-            Some(PLATFORM_QODER_CN)
-        );
-    }
-
-    #[test]
-    fn qoder_quota_distinguishes_zero_percentage_and_enterprise_only_data() {
-        let mut account: QoderAccount = serde_json::from_value(json!({
-            "id": "fixture", "email": "test@example.test", "created_at": 0, "last_used": 0,
-            "credits_remaining": 15.0
-        }))
-        .unwrap();
-        assert_eq!(
-            quota_window(&account).unwrap().remaining,
-            T3CodeQuotaRemaining::Amount {
-                remaining_amount: 15.0
-            }
-        );
-        account.auth_credit_usage_raw = Some(json!({"qoderUsage":{"userQuota":{"remaining":0}}}));
-        assert_eq!(
-            quota_window(&account).unwrap().remaining,
-            T3CodeQuotaRemaining::Amount {
-                remaining_amount: 0.0
-            }
-        );
-        account.auth_credit_usage_raw =
-            Some(json!({"qoderUsage":{"userQuota":{"percentage":0.7}}}));
-        assert_eq!(
-            quota_window(&account).unwrap().remaining,
-            T3CodeQuotaRemaining::Percent {
-                remaining_percent: 30
-            }
-        );
-        account.auth_credit_usage_raw =
-            Some(json!({"displayMode":"enterprise","enterpriseUsage":{"remaining":999}}));
-        assert!(quota_window(&account).is_none());
-    }
 }

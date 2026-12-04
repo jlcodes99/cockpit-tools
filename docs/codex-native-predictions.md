@@ -1,9 +1,9 @@
 # Native composer predictions for local API connections
 
 Cockpit can optionally connect a local API-backed Codex conversation to Codex's
-native next-message prediction editor. Enable **Native next-step predictions
+native next-message prediction editor. Configure **Native next-step predictions
 (Tab completion)** in the Codex enhancement settings, then restart the target
-Codex instance through Cockpit. The option is disabled by default.
+Codex instance through Cockpit. The option is enabled by default.
 
 Predictions use the conversation's current model and provider. They make
 additional API requests and consume that provider's usage allowance. A

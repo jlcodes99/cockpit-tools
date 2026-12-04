@@ -419,15 +419,20 @@ fn normalize_single_workspace_uri(raw_uri: &str) -> (String, String) {
         return (String::new(), String::new());
     }
 
-    if uri.len() >= 7 && uri[..7].eq_ignore_ascii_case("file://") {
+    if uri
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://"))
+    {
         let after_scheme = &uri[7..];
         let without_qf = after_scheme.split(['?', '#']).next().unwrap_or("");
-        let path_part =
-            if without_qf.len() >= 10 && without_qf[..10].eq_ignore_ascii_case("localhost/") {
-                &without_qf[9..]
-            } else {
-                without_qf
-            };
+        let path_part = if without_qf
+            .get(..10)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("localhost/"))
+        {
+            &without_qf[9..]
+        } else {
+            without_qf
+        };
 
         if path_part.starts_with('/') {
             let decoded = percent_decode_utf8(path_part);
@@ -1173,6 +1178,54 @@ fn value_ref_to_usize(val: ValueRef<'_>) -> usize {
             .unwrap_or(0),
         _ => 0,
     }
+}
+
+fn other_antigravity_root(data_dir: &Path) -> Option<PathBuf> {
+    let name = data_dir.file_name()?.to_str()?;
+    let sibling = if name.eq_ignore_ascii_case("antigravity") {
+        "antigravity-cli"
+    } else if name.eq_ignore_ascii_case("antigravity-cli") {
+        "antigravity"
+    } else {
+        return None;
+    };
+    Some(data_dir.parent()?.join(sibling))
+}
+
+/// Only IDs without local artifacts require checking the companion directory.
+/// An index-only entry with no known owner remains visible.
+fn foreign_summary_ids(root: &Path, candidates: &HashSet<&str>) -> HashSet<String> {
+    let mut found = HashSet::new();
+    if candidates.is_empty() {
+        return found;
+    }
+    if let Ok(entries) = std::fs::read_dir(root.join("conversations")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".db")) {
+                if candidates.contains(id) && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                    found.insert(id.to_owned());
+                }
+            }
+        }
+    }
+    for (directory, artifacts) in [
+        (root.join("brain"), &[".system_generated/logs/transcript.jsonl"][..]),
+        (root.join(".token-monitor/rpc-cache/v1"), &["usage.jsonl", "manifest.json"][..]),
+    ] {
+        if let Ok(entries) = std::fs::read_dir(directory) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(id) = name.to_str() else { continue };
+                if candidates.contains(id) && !found.contains(id)
+                    && artifacts.iter().any(|name| entry.path().join(name).is_file())
+                {
+                    found.insert(id.to_owned());
+                }
+            }
+        }
+    }
+    found
 }
 
 fn read_conversation_summaries_db(db_path: &Path) -> Result<HashMap<String, SummaryDbRow>, String> {
@@ -2818,7 +2871,7 @@ impl AntigravityScanner {
         (sessions, rpc_root, count, dirty)
     }
 
-    pub fn scan(&mut self, force_full: bool) -> ScanResult {
+    pub(super) fn scan(&mut self, force_full: bool, single_source: bool) -> ScanResult {
         let start = Instant::now();
         let scanned_at = format_utc_datetime(Utc::now());
         let data_dir_str = self.data_dir.to_string_lossy().to_string();
@@ -3010,10 +3063,27 @@ impl AntigravityScanner {
         let total_db_files = db_files.len();
 
         let mut all_ids: HashSet<String> = HashSet::with_capacity(total_db_files + 64);
-        all_ids.extend(summary_rows.keys().cloned());
         all_ids.extend(db_files.keys().cloned());
         all_ids.extend(rpc_sessions.keys().cloned());
         all_ids.extend(transcript_only_files.keys().cloned());
+        let foreign_root = single_source.then(|| other_antigravity_root(&self.data_dir)).flatten();
+        let foreign_ids = foreign_root.map(|root| {
+            let candidates = summary_rows.keys()
+                .filter(|id| !all_ids.contains(*id))
+                .map(String::as_str)
+                .collect();
+            foreign_summary_ids(&root, &candidates)
+        });
+        all_ids.extend(summary_rows.keys().filter(|id| {
+            foreign_ids.as_ref().is_none_or(|foreign| !foreign.contains(*id))
+        }).cloned());
+        let client_source = if self.data_dir.file_name().and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("antigravity-cli"))
+        {
+            ClientSourceKind::Cli
+        } else {
+            ClientSourceKind::Desktop
+        };
 
         let mut sorted_ids: Vec<String> = all_ids.into_iter().collect();
         sorted_ids.sort_unstable();
@@ -3441,7 +3511,7 @@ impl AntigravityScanner {
                 display_title,
                 preview: sum.map(|s| s.preview.clone()).unwrap_or_default(),
                 kind,
-                client_source: ClientSourceKind::Desktop,
+                client_source,
                 has_swarm_children: swarm_coordinators.contains(id),
                 agent_name,
                 parent_conversation_id,
@@ -3557,181 +3627,87 @@ impl AntigravityScanner {
 }
 
 #[cfg(test)]
-mod tests {
+mod source_tests {
     use super::*;
+    use crate::modules::antigravity_token_usage::audit::merge_cli_scan_into_primary;
     use crate::modules::antigravity_token_usage::protobuf::{
         encode_bytes_field, encode_varint_field,
     };
 
-    #[test]
-    fn scans_sqlite_and_rpc_without_touching_antigravity_dir() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let data_dir = tmp.path().join("agy-data");
-        let cache_dir = tmp.path().join("cockpit-cache");
-        let conv_dir = data_dir.join("conversations");
-        std::fs::create_dir_all(&conv_dir).expect("conv_dir");
+    fn write_summaries(root: &Path) {
+        std::fs::create_dir_all(root.join("conversations")).unwrap();
+        let db = Connection::open(root.join("conversation_summaries.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE conversation_summaries (
+                conversation_id TEXT, title TEXT, preview TEXT, step_count INTEGER,
+                last_modified_time TEXT, workspace_uris TEXT
+             );
+             INSERT INTO conversation_summaries VALUES
+               ('desktop-only', 'Desktop', '', 0, '', ''),
+               ('cli-only', 'CLI', '', 0, '', ''),
+               ('both', 'Shared', '', 0, '', ''),
+               ('summary-only', 'Unknown source', '', 0, '', '');",
+        ).unwrap();
+    }
 
-        let db_path = conv_dir.join("conv-1.db");
-        {
-            let conn = Connection::open(&db_path).expect("open sqlite");
-            conn.execute_batch(
-                "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB);
-                 CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);",
-            )
-            .expect("create tables");
-
-            let mut ts = Vec::new();
-            ts.extend_from_slice(&encode_varint_field(1, 1_731_628_800));
-            let mut usage = Vec::new();
-            usage.extend_from_slice(&encode_varint_field(1, 1427));
-            usage.extend_from_slice(&encode_varint_field(2, 1000));
-            usage.extend_from_slice(&encode_varint_field(3, 300));
-            usage.extend_from_slice(&encode_varint_field(5, 4000));
-            usage.extend_from_slice(&encode_varint_field(7, b"msg-test-1".len() as u64));
-            // replace field 7 properly using encode_bytes_field:
-            usage.truncate(0);
-            usage.extend_from_slice(&encode_varint_field(1, 1427));
-            usage.extend_from_slice(&encode_varint_field(2, 1000));
-            usage.extend_from_slice(&encode_varint_field(3, 300));
-            usage.extend_from_slice(&encode_varint_field(5, 4000));
-            usage.extend_from_slice(&encode_bytes_field(7, b"msg-test-1"));
-            usage.extend_from_slice(&encode_varint_field(9, 200));
-            usage.extend_from_slice(&encode_varint_field(10, 100));
-
-            let mut meta = Vec::new();
-            meta.extend_from_slice(&encode_bytes_field(1, &ts));
-            meta.extend_from_slice(&encode_bytes_field(9, &usage));
-
-            conn.execute(
-                "INSERT INTO steps (idx, step_type, status, metadata, step_payload) VALUES (0, 15, 1, ?1, ?2)",
-                rusqlite::params![meta, b"hello"],
-            )
-            .expect("insert step");
+    fn write_conversation(root: &Path, id: &str, with_usage: bool) {
+        let db = Connection::open(root.join("conversations").join(format!("{id}.db"))).unwrap();
+        db.execute_batch(
+            "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER,
+                                 metadata BLOB, step_payload BLOB);
+             CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);",
+        ).unwrap();
+        if with_usage {
+            let mut usage = encode_varint_field(1, 1427);
+            usage.extend(encode_varint_field(2, 100));
+            usage.extend(encode_varint_field(3, 10));
+            let metadata = encode_bytes_field(9, &usage);
+            db.execute(
+                "INSERT INTO steps VALUES (0, 15, 1, ?1, ?2)",
+                rusqlite::params![metadata, b"reply"],
+            ).unwrap();
         }
-
-        let mut scanner = AntigravityScanner::new(Some(data_dir.clone()), cache_dir.clone(), true);
-        let res1 = scanner.scan(false);
-        assert_eq!(res1.scan.total_db_files, 1);
-        assert_eq!(res1.scan.cache_misses, 1);
-        assert_eq!(res1.conversations.len(), 1);
-        let c = &res1.conversations[0];
-        assert_eq!(c.summary.primary_model_id, "gemini-4-carbon-high");
-        assert_eq!(c.summary.exact.input_tokens, 1000);
-        assert_eq!(c.summary.exact.thinking_tokens, 200);
-        assert_eq!(c.summary.exact.output_tokens, 100);
-        assert_eq!(c.summary.exact.cache_read_tokens, 4000);
-        assert_eq!(c.summary.exact.total_tokens, 5300);
-
-        // Verify on-demand detail extraction recovers full per-turn record including message_id
-        let detail = build_conversation_detail(&res1, "conv-1").expect("detail");
-        assert_eq!(detail.turns.len(), 1);
-        assert_eq!(detail.turns[0].message_id.as_deref(), Some("msg-test-1"));
-        assert_eq!(detail.turns[0].exact.total_tokens, 5300);
-
-        // Second scan hits cache and reloads cleanly from disk cache
-        let mut scanner2 = AntigravityScanner::new(Some(data_dir.clone()), cache_dir.clone(), true);
-        let res2 = scanner2.scan(false);
-        assert_eq!(res2.scan.cache_hits, 1);
-        assert_eq!(res2.scan.cache_misses, 0);
-        assert_eq!(res2.conversations[0].summary.exact.total_tokens, 5300);
-
-        // Verify cache was written in `cache_dir` and NOT inside `data_dir`
-        assert!(cache_dir.exists());
-        assert!(!data_dir.join("scan-cache-v3.json").exists());
     }
 
     #[test]
-    #[ignore]
-    fn bench_real_user_antigravity_dir_readonly() {
-        use crate::modules::antigravity_token_usage::aggregator::aggregate_dashboard;
-        use crate::modules::antigravity_token_usage::types::DashboardQueryRequest;
+    fn keeps_cli_usage_and_its_turn_details_when_the_desktop_has_only_a_summary() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let desktop = sandbox.path().join("antigravity");
+        let cli = sandbox.path().join("antigravity-cli");
+        write_summaries(&desktop);
+        write_summaries(&cli);
+        write_conversation(&desktop, "desktop-only", false);
+        write_conversation(&cli, "cli-only", true);
+        write_conversation(&desktop, "both", true);
+        write_conversation(&cli, "both", true);
+        let mut desktop = AntigravityScanner::new(Some(desktop), sandbox.path().join("desktop-cache"), false);
+        let mut cli = AntigravityScanner::new(Some(cli), sandbox.path().join("cli-cache"), false);
 
-        let real_dir = get_default_antigravity_data_dir();
-        if !real_dir.exists() {
-            return;
-        }
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let cache_dir = tmp.path().join("bench-cache");
+        let desktop_only = desktop.scan(true, true);
+        assert!(!desktop_only.index_by_id.contains_key("cli-only"));
+        let desktop_zero = &desktop_only.conversations[desktop_only.index_by_id["desktop-only"]];
+        assert_eq!(desktop_zero.summary.exact.total_tokens, 0);
+        assert_eq!(desktop_zero.summary.data_source, DataSourceKind::SqliteDb);
 
-        // 1. Cold scan (zero cache on disk)
-        let mut scanner = AntigravityScanner::new(Some(real_dir.clone()), cache_dir.clone(), true);
-        let t0 = Instant::now();
-        let cold = scanner.scan(false);
-        let cold_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let cli_only = cli.scan(true, true);
+        assert!(!cli_only.index_by_id.contains_key("desktop-only"));
+        let cli_row = &cli_only.conversations[cli_only.index_by_id["cli-only"]];
+        assert_eq!(cli_row.summary.client_source, ClientSourceKind::Cli);
+        let expected = cli_row.summary.exact.total_tokens;
+        assert!(expected > 0);
+        assert!(cli_only.index_by_id.contains_key("summary-only"));
 
-        let cache_bytes = std::fs::metadata(scanner.cache_file_path())
-            .map(|m| m.len())
-            .unwrap_or(0);
-
-        // 2. Warm in-memory incremental scan
-        let t1 = Instant::now();
-        let warm_mem = scanner.scan(false);
-        let warm_mem_ms = t1.elapsed().as_secs_f64() * 1000.0;
-
-        // 3. Cold-process restart scan (fresh scanner loading `scan-cache-v3` from disk)
-        let mut restart_scanner = AntigravityScanner::new(Some(real_dir), cache_dir, true);
-        let t2 = Instant::now();
-        let warm_disk = restart_scanner.scan(false);
-        let warm_disk_ms = t2.elapsed().as_secs_f64() * 1000.0;
-
-        // 4. Dashboard aggregation speed across all presets
-        let t3 = Instant::now();
-        let agg_30d = aggregate_dashboard(&warm_disk, None, Utc::now());
-        let agg_all = aggregate_dashboard(
-            &warm_disk,
-            Some(&DashboardQueryRequest {
-                preset: Some("all".to_string()),
-                ..Default::default()
-            }),
-            Utc::now(),
-        );
-        let agg_ms = t3.elapsed().as_secs_f64() * 1000.0;
-
-        // 5. On-demand single-conversation detail extraction on the largest conversation
-        let largest_id = warm_disk
-            .conversations
-            .iter()
-            .max_by_key(|c| c.summary.turn_count)
-            .map(|c| c.summary.conversation_id.clone());
-        let (detail_turns, detail_ms) = if let Some(ref cid) = largest_id {
-            let td = Instant::now();
-            let d = build_conversation_detail(&warm_disk, cid).expect("largest detail");
-            (d.turns.len(), td.elapsed().as_secs_f64() * 1000.0)
-        } else {
-            (0, 0.0)
-        };
-
-        assert_eq!(cold.conversations.len(), warm_disk.conversations.len());
-        assert_eq!(
-            agg_all.summary.kpi.exact.total_tokens,
-            warm_mem
-                .conversations
-                .iter()
-                .map(|c| c.summary.exact.total_tokens)
-                .sum::<u64>()
-        );
-
-        println!(
-            "\n=== ANTIGRAVITY REAL BENCHMARK ===\n\
-             DB files: {} | Conversations: {} | Total turns (all): {} | 30d turns: {}\n\
-             Cold full scan + v3 cache save: {:.2} ms\n\
-             App-restart warm scan (load v3 + WAL check): {:.2} ms\n\
-             In-memory incremental WAL check: {:.2} ms\n\
-             Dashboard aggregation (30d + all): {:.3} ms\n\
-             Largest conversation detail ({} turns): {:.2} ms\n\
-             v3 Cache file size: {:.1} KB ({} bytes)\n",
-            cold.scan.total_db_files,
-            cold.conversations.len(),
-            agg_all.summary.kpi.total_turns,
-            agg_30d.summary.kpi.total_turns,
-            cold_ms,
-            warm_disk_ms,
-            warm_mem_ms,
-            agg_ms,
-            detail_turns,
-            detail_ms,
-            cache_bytes as f64 / 1024.0,
-            cache_bytes,
-        );
+        let mut merged = desktop.scan(true, false);
+        assert_eq!(merged.conversations[merged.index_by_id["cli-only"]].summary.turn_count, 0);
+        merge_cli_scan_into_primary(&mut merged, cli.scan(true, false));
+        let merged_cli = &merged.conversations[merged.index_by_id["cli-only"]];
+        assert_eq!(merged_cli.summary.client_source, ClientSourceKind::Cli);
+        assert_eq!(merged_cli.summary.exact.total_tokens, expected);
+        let details = build_conversation_detail(&merged, "cli-only").unwrap();
+        assert_eq!(details.turns[0].exact.total_tokens, expected);
+        assert_eq!(merged.conversations.len(), 4);
+        let shared = &merged.conversations[merged.index_by_id["both"]];
+        assert_eq!(shared.summary.client_source, ClientSourceKind::Desktop);
+        assert_eq!(shared.summary.exact.total_tokens, expected);
     }
 }

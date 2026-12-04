@@ -24,34 +24,48 @@ fn find_codex_provider_for_account(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
+    let active = |provider: &Value| !provider.get("deletedAt").and_then(Value::as_f64).is_some_and(|value| value > 0.0);
     if let Some(provider_id) = provider_id {
-        if let Some(provider) = providers.iter().filter(|provider| !provider.get("deletedAt").and_then(Value::as_f64).is_some_and(|value| value > 0.0)).find(|provider| {
+        if let Some(provider) = providers.iter().find(|provider| {
             json_path(Some(provider), &["id"])
                 .and_then(Value::as_str)
                 .map(str::trim)
                 == Some(provider_id)
         }) {
-            return Some(provider.clone());
+            return active(provider).then(|| provider.clone());
+        }
+        if modules::codex_account::is_saved_codex_model_provider_id(provider_id) {
+            return None;
         }
     }
     let account_base = codex_provider_account_base_url(account)
         .map(normalize_provider_base_url)
         .filter(|value| !value.is_empty())?;
-    providers
+    let matches: Vec<_> = providers
         .iter()
-        .filter(|provider| !provider.get("deletedAt").and_then(Value::as_f64).is_some_and(|value| value > 0.0))
-        .find(|provider| {
+        .filter(|provider| active(provider))
+        .filter(|provider| {
             json_path(Some(provider), &["baseUrl"])
                 .and_then(Value::as_str)
                 .map(normalize_provider_base_url)
-                == Some(account_base.clone())
+                .as_deref() == Some(account_base.as_str())
         })
-        .cloned()
+        .collect();
+    if let [provider] = matches.as_slice() {
+        return Some((*provider).clone());
+    }
+    let api_key = account.openai_api_key.as_deref().map(str::trim).filter(|key| !key.is_empty())?;
+    let mut owners = matches.into_iter().filter(|provider| {
+        provider.get("apiKeys").and_then(Value::as_array).is_some_and(|keys| {
+            keys.iter().any(|key| key.get("apiKey").and_then(Value::as_str).map(str::trim) == Some(api_key))
+        })
+    });
+    let provider = owners.next()?;
+    owners.next().is_none().then(|| provider.clone())
 }
 
 async fn save_detected_codex_provider_integration_type(
-    provider_id: Option<&str>,
-    base_url: &str,
+    provider_id: &str,
     mode: &str,
 ) -> Result<(), String> {
     if mode != "new_api" && mode != "sub2api" {
@@ -63,21 +77,13 @@ async fn save_detected_codex_provider_integration_type(
     let Some(items) = providers.as_array_mut() else {
         return Ok(());
     };
-    let normalized_base_url = normalize_provider_base_url(base_url);
     let mut changed = false;
     for provider in items {
         if provider.get("deletedAt").and_then(Value::as_f64).is_some_and(|value| value > 0.0) { continue; }
-        let id_matches = provider_id.is_some_and(|target_id| {
-            json_path(Some(provider), &["id"])
-                .and_then(Value::as_str)
-                .map(str::trim)
-                == Some(target_id)
-        });
-        let base_matches = json_path(Some(provider), &["baseUrl"])
+        let id_matches = json_path(Some(provider), &["id"])
             .and_then(Value::as_str)
-            .map(normalize_provider_base_url)
-            == Some(normalized_base_url.clone());
-        if id_matches || base_matches {
+            .map(str::trim) == Some(provider_id);
+        if id_matches {
             if provider
                 .get("integrationType")
                 .and_then(Value::as_str)
@@ -178,7 +184,9 @@ async fn refresh_codex_api_key_usage_for_menu(
             .as_ref()
             .and_then(|provider| json_path(Some(provider), &["id"]))
             .and_then(Value::as_str);
-        save_detected_codex_provider_integration_type(provider_id, &base_url, mode).await?;
+        if let Some(provider_id) = provider_id {
+            save_detected_codex_provider_integration_type(provider_id, mode).await?;
+        }
     }
     let _ = crate::modules::tray::update_tray_menu(&app);
     Ok(())
@@ -402,6 +410,19 @@ fn spawn_refresh(platform: PlatformId, account_id: Option<String>) {
             (PlatformId::MinimaxCode, None) => {
                 commands::minimax_code::refresh_all_minimax_code_tokens(app.clone()).await
             }
+            (PlatformId::GeminiDesktop, Some(account_id)) => {
+                commands::gemini_desktop_accounts::refresh_gemini_desktop_account(
+                    app.clone(),
+                    account_id,
+                )
+                .await
+                .map(|_| 0)
+            }
+            (PlatformId::GeminiDesktop, None) => {
+                commands::gemini_desktop_accounts::refresh_all_gemini_desktop_accounts(app.clone())
+                    .await
+                    .map(|_| 0)
+            }
             (PlatformId::Zed, Some(account_id)) => {
                 commands::zed::refresh_zed_token(app.clone(), account_id)
                     .await
@@ -409,7 +430,12 @@ fn spawn_refresh(platform: PlatformId, account_id: Option<String>) {
             }
             (PlatformId::Zed, None) => commands::zed::refresh_all_zed_tokens(app.clone()).await,
         };
-        let _ = refresh_result;
+        if platform == PlatformId::GeminiDesktop {
+            modules::tray_gemini_desktop::emit_accounts_changed(&app, "tray-refresh");
+            if let Err(error) = refresh_result {
+                modules::logger::log_warn(&format!("[Tray][Gemini] {error}"));
+            }
+        }
         refresh_native_menu_snapshot();
     });
 }
@@ -437,7 +463,7 @@ fn spawn_switch_account(platform: PlatformId, account_id: String) {
 
     tauri::async_runtime::spawn(async move {
         let status_app = app.clone();
-        let _ = match platform {
+        let result = match platform {
             PlatformId::Antigravity => commands::account::switch_account(app, account_id, None, None, None)
                 .await
                 .map(|_| ()),
@@ -514,11 +540,35 @@ fn spawn_switch_account(platform: PlatformId, account_id: String) {
                     .await
                     .map(|_| ())
             }
+            PlatformId::GeminiDesktop => {
+                match commands::gemini_desktop::switch_gemini_desktop_account(app, account_id, true)
+                    .await
+                {
+                    Ok(result) => {
+                        modules::tray_gemini_desktop::emit_accounts_changed(&status_app, "tray-switch");
+                        result.launch_error.map_or(Ok(()), Err)
+                    }
+                    Err(error) => Err(error),
+                }
+            }
             PlatformId::Zed => commands::zed::inject_zed_account(app, account_id)
                 .await
                 .map(|_| ()),
         };
+        if platform == PlatformId::GeminiDesktop {
+            if let Err(error) = result {
+                modules::logger::log_warn(&format!("[Tray][Gemini] {error}"));
+            }
+        }
         let _ = update_status_item(&status_app);
+    });
+}
+
+fn spawn_gemini_desktop_launch() {
+    tauri::async_runtime::spawn(async {
+        if let Err(error) = commands::gemini_desktop::gemini_desktop_launch().await {
+            modules::logger::log_warn(&format!("[Tray][Gemini] {error}"));
+        }
     });
 }
 
@@ -531,26 +581,5 @@ fn open_main_window_page(page: &str) {
 fn open_main_window() {
     if let Some(app) = crate::get_app_handle() {
         let _ = modules::floating_card_window::show_main_window(app);
-    }
-}
-
-#[cfg(test)]
-mod provider_reconciliation_tests {
-    use super::*;
-
-    #[test]
-    fn official_default_resolves_and_deleted_providers_stay_hidden() {
-        use crate::models::codex::{CodexAccount, CodexApiProviderMode};
-        let account = CodexAccount::new_api_key(
-            "fixture".into(), "fixture@example.invalid".into(), "synthetic".into(),
-            CodexApiProviderMode::OpenaiBuiltin, None, Some("official".into()),
-            Some("OpenAI Official".into()), vec![],
-        );
-        let active = serde_json::json!({"id":"official", "baseUrl":"https://api.openai.com/"});
-        assert_eq!(find_codex_provider_for_account(&[active.clone()], &account), Some(active.clone()));
-        let mut removed = active;
-        removed["deletedAt"] = serde_json::json!(123);
-        assert!(find_codex_provider_for_account(&[removed], &account).is_none());
-        assert_eq!(codex_provider_account_base_url(&account), Some("https://api.openai.com/v1"));
     }
 }

@@ -1975,7 +1975,7 @@ fn evaluate_check_login_response(response: &Value) -> TraeCheckLoginVerdict {
 }
 
 async fn request_check_login_for_account(account: &TraeAccount) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
+    let client = crate::utils::http::account_proxy_builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
@@ -2460,135 +2460,138 @@ async fn refresh_quota_snapshot(
 
 async fn refresh_account_async_once(account_id: &str) -> Result<TraeAccount, String> {
     let existing = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-    logger::log_info(&format!(
-        "[Trae Refresh] 开始刷新账号: id={}, email={}",
-        existing.id, existing.email
-    ));
-
-    // Single-writer rule: if Trae currently owns this account, never ExchangeToken.
-    // Doing so rotates refresh tokens and logs the official client out.
-    let snapshot = list_accounts_checked().unwrap_or_else(|_| vec![existing.clone()]);
-    if let Some(storage_path) =
-        is_account_protected_from_token_refresh(account_id, snapshot.as_slice())
-    {
-        logger::log_warn(&format!(
-            "[Trae Refresh] 账号正在官方客户端中使用，跳过 ExchangeToken，改为仅额度刷新: account_id={}, storage_path={}",
-            account_id,
-            storage_path
-                .as_ref()
-                .map(|path| path.display().to_string())
-                .unwrap_or_else(|| "-".to_string())
+    let platform = resolve_account_platform_kind(&existing).provider_key();
+    crate::modules::platform_account_proxy::with_route(platform, account_id, async {
+        logger::log_info(&format!(
+            "[Trae Refresh] 开始刷新账号: id={}, email={}",
+            existing.id, existing.email
         ));
-        return refresh_account_usage_only_async_once(account_id, storage_path.as_deref()).await;
-    }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
-
-    let mut account = existing.clone();
-    // Align with disk before exchange so we use the latest refresh token Trae may have written.
-    let _ = prepare_account_tokens_before_exchange(&mut account);
-
-    let cookie = pick_cookie_from_account(&account);
-    let routing_context = build_refresh_routing_context(&account);
-    logger::log_info(&format!(
-        "[Trae Refresh] 使用路由: id={}, platform={}, host={}, login_region={}, store_region={}, ai_region={}",
-        account.id,
-        routing_context.platform.provider_key(),
-        routing_context.login_host,
-        routing_context.login_region.as_deref().unwrap_or("-"),
-        routing_context.store_region.as_deref().unwrap_or("-"),
-        routing_context.ai_region.as_deref().unwrap_or("-")
-    ));
-
-    if normalize_non_empty(account.refresh_token.as_deref()).is_none() {
-        return Err("Trae refresh token 缺失，无法按官方流程刷新登录态。请在 Trae 登录后于 Cockpit「从本地导入」。".to_string());
-    }
-
-    let exchange_response = match request_exchange_token_by_official_refresh(
-        &client,
-        &account,
-        &routing_context,
-        cookie.as_deref(),
-    )
-    .await
-    {
-        Ok(response) => response,
-        Err(official_err) => {
+        // Single-writer rule: if Trae currently owns this account, never ExchangeToken.
+        // Doing so rotates refresh tokens and logs the official client out.
+        let snapshot = list_accounts_checked().unwrap_or_else(|_| vec![existing.clone()]);
+        if let Some(storage_path) =
+            is_account_protected_from_token_refresh(account_id, snapshot.as_slice())
+        {
             logger::log_warn(&format!(
-                "[Trae Refresh] 官方新版 ExchangeToken 失败，尝试旧接口 fallback: {}",
-                official_err
+                "[Trae Refresh] 账号正在官方客户端中使用，跳过 ExchangeToken，改为仅额度刷新: account_id={}, storage_path={}",
+                account_id,
+                storage_path
+                    .as_ref()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_else(|| "-".to_string())
             ));
-            let exchange_body = serde_json::json!({
-                "ClientID": routing_context.client_id.as_str(),
-                "RefreshToken": account.refresh_token.clone().unwrap_or_default(),
-                "ClientSecret": TRAE_EXCHANGE_CLIENT_SECRET,
-                "UserID": "",
-                "refreshToken": account.refresh_token.clone().unwrap_or_default(),
-                "refresh_token": account.refresh_token.clone().unwrap_or_default(),
-                "token": account.access_token.clone(),
-            });
-            let exchange_urls = build_refresh_api_urls(&account, TRAE_EXCHANGE_TOKEN_PATH);
-            request_trae_json_with_candidates(
-                &client,
-                Method::POST,
-                exchange_urls.as_slice(),
-                &account.access_token,
-                cookie.as_deref(),
-                Some(exchange_body),
-            )
-            .await
-            .map_err(|err| format_exchange_token_failure(official_err.as_str(), err.as_str()))?
+            return refresh_account_usage_only_async_once(account_id, storage_path.as_deref()).await;
         }
-    };
-    let exchange_context = build_refresh_routing_context(&account);
-    apply_exchange_response(&mut account, &exchange_response, &exchange_context);
 
-    let profile_urls = build_refresh_api_urls(&account, TRAE_GET_USER_INFO_PATH);
-    match request_trae_json_with_candidates(
-        &client,
-        Method::POST,
-        profile_urls.as_slice(),
-        &account.access_token,
-        cookie.as_deref(),
-        Some(serde_json::json!({})),
-    )
-    .await
-    {
-        Ok(response) => apply_profile_response(&mut account, &response),
-        Err(err) => logger::log_warn(&format!("[Trae Refresh] GetUserInfo 失败: {}", err)),
-    }
+        let client = crate::utils::http::account_proxy_builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
 
-    let check_login_urls = build_refresh_api_urls(&account, TRAE_CHECK_LOGIN_PATH);
-    match request_trae_json_with_candidates(
-        &client,
-        Method::POST,
-        check_login_urls.as_slice(),
-        &account.access_token,
-        cookie.as_deref(),
-        Some(serde_json::json!({
-            "IDEVersion": TRAE_IDE_VERSION,
-        })),
-    )
-    .await
-    {
-        Ok(response) => {
-            let check_login_context = build_refresh_routing_context(&account);
-            apply_check_login_response(&mut account, &response, &check_login_context);
+        let mut account = existing.clone();
+        // Align with disk before exchange so we use the latest refresh token Trae may have written.
+        let _ = prepare_account_tokens_before_exchange(&mut account);
+
+        let cookie = pick_cookie_from_account(&account);
+        let routing_context = build_refresh_routing_context(&account);
+        logger::log_info(&format!(
+            "[Trae Refresh] 使用路由: id={}, platform={}, host={}, login_region={}, store_region={}, ai_region={}",
+            account.id,
+            routing_context.platform.provider_key(),
+            routing_context.login_host,
+            routing_context.login_region.as_deref().unwrap_or("-"),
+            routing_context.store_region.as_deref().unwrap_or("-"),
+            routing_context.ai_region.as_deref().unwrap_or("-")
+        ));
+
+        if normalize_non_empty(account.refresh_token.as_deref()).is_none() {
+            return Err("Trae refresh token 缺失，无法按官方流程刷新登录态。请在 Trae 登录后于 Cockpit「从本地导入」。".to_string());
         }
-        Err(err) => logger::log_warn(&format!("[Trae Refresh] CheckLogin 失败: {}", err)),
-    }
 
-    refresh_quota_snapshot(&mut account, &client, cookie.as_deref()).await;
-    let updated = account.clone();
-    upsert_account_record(account)?;
-    logger::log_info(&format!(
-        "[Trae Refresh] 刷新完成: id={}, email={}",
-        updated.id, updated.email
-    ));
-    Ok(updated)
+        let exchange_response = match request_exchange_token_by_official_refresh(
+            &client,
+            &account,
+            &routing_context,
+            cookie.as_deref(),
+        )
+        .await
+        {
+            Ok(response) => response,
+            Err(official_err) => {
+                logger::log_warn(&format!(
+                    "[Trae Refresh] 官方新版 ExchangeToken 失败，尝试旧接口 fallback: {}",
+                    official_err
+                ));
+                let exchange_body = serde_json::json!({
+                    "ClientID": routing_context.client_id.as_str(),
+                    "RefreshToken": account.refresh_token.clone().unwrap_or_default(),
+                    "ClientSecret": TRAE_EXCHANGE_CLIENT_SECRET,
+                    "UserID": "",
+                    "refreshToken": account.refresh_token.clone().unwrap_or_default(),
+                    "refresh_token": account.refresh_token.clone().unwrap_or_default(),
+                    "token": account.access_token.clone(),
+                });
+                let exchange_urls = build_refresh_api_urls(&account, TRAE_EXCHANGE_TOKEN_PATH);
+                request_trae_json_with_candidates(
+                    &client,
+                    Method::POST,
+                    exchange_urls.as_slice(),
+                    &account.access_token,
+                    cookie.as_deref(),
+                    Some(exchange_body),
+                )
+                .await
+                .map_err(|err| format_exchange_token_failure(official_err.as_str(), err.as_str()))?
+            }
+        };
+        let exchange_context = build_refresh_routing_context(&account);
+        apply_exchange_response(&mut account, &exchange_response, &exchange_context);
+
+        let profile_urls = build_refresh_api_urls(&account, TRAE_GET_USER_INFO_PATH);
+        match request_trae_json_with_candidates(
+            &client,
+            Method::POST,
+            profile_urls.as_slice(),
+            &account.access_token,
+            cookie.as_deref(),
+            Some(serde_json::json!({})),
+        )
+        .await
+        {
+            Ok(response) => apply_profile_response(&mut account, &response),
+            Err(err) => logger::log_warn(&format!("[Trae Refresh] GetUserInfo 失败: {}", err)),
+        }
+
+        let check_login_urls = build_refresh_api_urls(&account, TRAE_CHECK_LOGIN_PATH);
+        match request_trae_json_with_candidates(
+            &client,
+            Method::POST,
+            check_login_urls.as_slice(),
+            &account.access_token,
+            cookie.as_deref(),
+            Some(serde_json::json!({
+                "IDEVersion": TRAE_IDE_VERSION,
+            })),
+        )
+        .await
+        {
+            Ok(response) => {
+                let check_login_context = build_refresh_routing_context(&account);
+                apply_check_login_response(&mut account, &response, &check_login_context);
+            }
+            Err(err) => logger::log_warn(&format!("[Trae Refresh] CheckLogin 失败: {}", err)),
+        }
+
+        refresh_quota_snapshot(&mut account, &client, cookie.as_deref()).await;
+        let updated = account.clone();
+        upsert_account_record(account)?;
+        logger::log_info(&format!(
+            "[Trae Refresh] 刷新完成: id={}, email={}",
+            updated.id, updated.email
+        ));
+        Ok(updated)
+    }).await
 }
 
 pub async fn refresh_account_async(account_id: &str) -> Result<TraeAccount, String> {
@@ -2604,44 +2607,47 @@ async fn refresh_account_usage_only_async_once(
     runtime_storage_path: Option<&Path>,
 ) -> Result<TraeAccount, String> {
     let existing = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-    logger::log_info(&format!(
-        "[Trae Refresh] 开始仅额度刷新: id={}, email={}",
-        existing.id, existing.email
-    ));
+    let platform = resolve_account_platform_kind(&existing).provider_key();
+    crate::modules::platform_account_proxy::with_route(platform, account_id, async {
+        logger::log_info(&format!(
+            "[Trae Refresh] 开始仅额度刷新: id={}, email={}",
+            existing.id, existing.email
+        ));
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
+        let client = crate::utils::http::account_proxy_builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
 
-    let mut account = existing.clone();
-    if let Some(path) = runtime_storage_path {
-        apply_runtime_storage_payload_for_usage_refresh(&mut account, Some(path));
-    } else {
-        // No explicit runtime path: still pull fresher tokens from local storages.
-        let _ = prepare_account_tokens_before_exchange(&mut account);
-    }
+        let mut account = existing.clone();
+        if let Some(path) = runtime_storage_path {
+            apply_runtime_storage_payload_for_usage_refresh(&mut account, Some(path));
+        } else {
+            // No explicit runtime path: still pull fresher tokens from local storages.
+            let _ = prepare_account_tokens_before_exchange(&mut account);
+        }
 
-    let cookie = pick_cookie_from_account(&account);
-    let routing_context = build_refresh_routing_context(&account);
-    logger::log_info(&format!(
-        "[Trae Refresh] 仅额度刷新使用路由: id={}, host={}, login_region={}, store_region={}, ai_region={}",
-        account.id,
-        routing_context.login_host,
-        routing_context.login_region.as_deref().unwrap_or("-"),
-        routing_context.store_region.as_deref().unwrap_or("-"),
-        routing_context.ai_region.as_deref().unwrap_or("-")
-    ));
+        let cookie = pick_cookie_from_account(&account);
+        let routing_context = build_refresh_routing_context(&account);
+        logger::log_info(&format!(
+            "[Trae Refresh] 仅额度刷新使用路由: id={}, host={}, login_region={}, store_region={}, ai_region={}",
+            account.id,
+            routing_context.login_host,
+            routing_context.login_region.as_deref().unwrap_or("-"),
+            routing_context.store_region.as_deref().unwrap_or("-"),
+            routing_context.ai_region.as_deref().unwrap_or("-")
+        ));
 
-    refresh_quota_snapshot(&mut account, &client, cookie.as_deref()).await;
+        refresh_quota_snapshot(&mut account, &client, cookie.as_deref()).await;
 
-    let updated = account.clone();
-    upsert_account_record(account)?;
-    logger::log_info(&format!(
-        "[Trae Refresh] 仅额度刷新完成: id={}, email={}",
-        updated.id, updated.email
-    ));
-    Ok(updated)
+        let updated = account.clone();
+        upsert_account_record(account)?;
+        logger::log_info(&format!(
+            "[Trae Refresh] 仅额度刷新完成: id={}, email={}",
+            updated.id, updated.email
+        ));
+        Ok(updated)
+    }).await
 }
 
 pub async fn refresh_account_usage_only_async(
@@ -2816,7 +2822,7 @@ pub async fn get_trae_checkin_status(
 ) -> Result<CheckinStatusResult, String> {
     let account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
 
-    let client = reqwest::Client::builder()
+    let client = crate::utils::http::account_proxy_builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
@@ -2880,7 +2886,7 @@ pub async fn claim_trae_checkin(
 ) -> Result<CheckinStatusResult, String> {
     let account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
 
-    let client = reqwest::Client::builder()
+    let client = crate::utils::http::account_proxy_builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;

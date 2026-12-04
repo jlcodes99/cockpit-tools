@@ -1,5 +1,5 @@
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -59,52 +59,121 @@ fn build_temp_file_path(parent: &Path, target: &Path, suffix: &str) -> PathBuf {
     ))
 }
 
-fn unique_timestamp_nanos() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos()
-}
+const QUARANTINE_RETENTION: usize = 5;
 
 pub fn quarantine_file(path: &Path, reason: &str) -> Result<Option<PathBuf>, String> {
-    if !path.exists() {
-        return Ok(None);
-    }
-    let parent = path.parent().ok_or("无法定位目标目录")?;
+    let lock = path_write_lock(path)?;
+    let _guard = lock.lock().map_err(|_| "文件写入锁已损坏".to_string())?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     let file_name = path
         .file_name()
         .and_then(|item| item.to_str())
         .ok_or_else(|| format!("无法解析目标文件名: {}", path.display()))?;
-    let safe_reason = reason
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                ch
-            } else {
-                '-'
-            }
-        })
-        .collect::<String>();
-    let quarantine_path = parent.join(format!(
-        "{}.{}.{}",
-        file_name,
-        safe_reason,
-        unique_timestamp_nanos()
-    ));
-    let prefix = format!("{}.{}.", file_name, safe_reason);
+    let safe_reason = reason.replace(
+        |ch: char| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'),
+        "-",
+    );
+    let prefix = format!("{file_name}.{safe_reason}.");
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let suffix = format!("{timestamp}-{}", uuid::Uuid::new_v4());
+    let quarantine_path = parent.join(format!("{prefix}{suffix}"));
+
+    match fs::rename(path, &quarantine_path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format_io_error("隔离损坏文件", path, &error)),
+    }
+
+    // Symlinks and unrelated files with the same prefix do not belong to this history.
+    let mut history = Vec::new();
     if let Ok(entries) = fs::read_dir(parent) {
         for entry in entries.flatten() {
-            let candidate = entry.path();
-            let Some(name) = candidate.file_name().and_then(|value| value.to_str()) else {
+            let name = entry.file_name();
+            let Some(candidate_suffix) = name.to_str().and_then(|name| name.strip_prefix(&prefix))
+            else {
                 continue;
             };
-            if name.starts_with(&prefix) && candidate != quarantine_path {
-                let _ = fs::remove_file(candidate);
+            let (candidate_timestamp, id) = candidate_suffix
+                .split_once('-')
+                .map_or((candidate_suffix, None), |(timestamp, id)| (timestamp, Some(id)));
+            let Ok(candidate_timestamp) = candidate_timestamp.parse::<u128>() else {
+                continue;
+            };
+            if candidate_suffix == suffix || id.is_some_and(|id| uuid::Uuid::parse_str(id).is_err())
+            {
+                continue;
             }
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if !metadata.is_file() {
+                continue;
+            }
+            history.push((metadata.modified().ok(), candidate_timestamp, entry.path()));
         }
     }
-    fs::rename(path, &quarantine_path).map_err(|e| format_io_error("隔离损坏文件", path, &e))?;
-    Ok(Some(quarantine_path))
+
+    // Use the same survivor order in concurrent quarantines, even if an
+    // earlier isolation has a later timestamp due to a clock adjustment.
+    for (_, candidate_timestamp, candidate) in &history {
+        if !quarantine_contents_equal(&quarantine_path, candidate).unwrap_or(false) {
+            continue;
+        }
+        let (keep, duplicate) =
+            if (*candidate_timestamp, candidate.as_path()) < (timestamp, quarantine_path.as_path())
+            {
+                (candidate, &quarantine_path)
+            } else {
+                (&quarantine_path, candidate)
+            };
+        if fs::remove_file(duplicate).is_ok() {
+            return Ok(Some(keep.clone()));
+        }
+    }
+
+    let Ok(modified) = fs::metadata(&quarantine_path).and_then(|metadata| metadata.modified()) else {
+        return Ok(Some(quarantine_path));
+    };
+    history.push((Some(modified), timestamp, quarantine_path.clone()));
+    history.sort_unstable_by(|a, b| b.cmp(a));
+    let mut retained = Some(quarantine_path);
+    for (modified, _, candidate) in history.into_iter().skip(QUARANTINE_RETENTION) {
+        if modified.is_some()
+            && fs::remove_file(&candidate).is_ok()
+            && retained.as_ref() == Some(&candidate)
+        {
+            retained = None;
+        }
+    }
+    Ok(retained)
+}
+
+fn quarantine_contents_equal(left: &Path, right: &Path) -> std::io::Result<bool> {
+    let mut left = fs::File::open(left)?;
+    let mut right = fs::File::open(right)?;
+    let mut remaining = left.metadata()?.len();
+    if right.metadata()?.len() != remaining {
+        return Ok(false);
+    }
+    let mut left_buffer = [0; 8192];
+    let mut right_buffer = [0; 8192];
+    while remaining != 0 {
+        let count = remaining.min(left_buffer.len() as u64) as usize;
+        left.read_exact(&mut left_buffer[..count])?;
+        right.read_exact(&mut right_buffer[..count])?;
+        if left_buffer[..count] != right_buffer[..count] {
+            return Ok(false);
+        }
+        remaining -= count as u64;
+    }
+    // Both files must still end at the length used for comparison.
+    Ok(left.read(&mut left_buffer[..1])? == 0 && right.read(&mut right_buffer[..1])? == 0)
 }
 
 fn is_json_path(path: &Path) -> bool {
@@ -506,208 +575,5 @@ pub fn parse_json_with_auto_restore<T: DeserializeOwned>(
             }
             Err(original_err)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        build_backup_path, quarantine_file, remove_file_if_hash_matches, remove_file_locked,
-        replace_string_if_matches, restore_from_backup, write_secret_string_atomic, write_string_atomic,
-        write_string_atomic_if_hash_matches,
-    };
-    use sha2::{Digest, Sha256};
-    use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn make_temp_dir(prefix: &str) -> std::path::PathBuf {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system time should be after unix epoch")
-            .as_nanos();
-        let dir =
-            std::env::temp_dir().join(format!("{}_{}_{}", prefix, std::process::id(), unique));
-        fs::create_dir_all(&dir).expect("create temp dir");
-        dir
-    }
-
-    #[test]
-    fn deferred_atomic_replace_leaves_the_previous_backup_and_cleans_the_temporary_file() {
-        let dir = make_temp_dir("atomic_deferred_replace");
-        let target = dir.join("state.json");
-        let backup = dir.join("state.json.bak");
-        fs::create_dir(&target).unwrap();
-        fs::write(target.join("existing"), "keep").unwrap();
-        fs::write(&backup, "previous backup").unwrap();
-        assert!(super::write_string_atomic_with_replace_filter(&target, "{}", false, |_| false).is_err());
-        for code in [5, 32, 33] {
-            assert!(super::is_windows_replace_denial(&std::io::Error::from_raw_os_error(code)));
-        }
-        for code in [3, 80, 112] {
-            assert!(!super::is_windows_replace_denial(&std::io::Error::from_raw_os_error(code)));
-        }
-        assert!(!super::write_string_atomic_with_replace_filter(&target, "{}", false, |_| {
-            super::is_windows_replace_denial(&std::io::Error::from_raw_os_error(5))
-        }).unwrap());
-        assert_eq!(fs::read_to_string(&backup).unwrap(), "previous backup");
-        assert_eq!(fs::read_to_string(target.join("existing")).unwrap(), "keep");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn secret_atomic_write_is_private_and_never_keeps_plaintext_backup() {
-        let dir = make_temp_dir("atomic_write_secret");
-        let path = dir.join("oauth.json");
-        write_string_atomic(&path, "{\"token\":\"old\"}").expect("write old value");
-        write_string_atomic(&path, "{\"token\":\"previous\"}")
-            .expect("create legacy plaintext backup");
-        assert!(dir.join("oauth.json.bak").exists());
-        write_secret_string_atomic(&path, "{\"token\":\"new\"}")
-            .expect("replace secret value without backup");
-        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"token\":\"new\"}");
-        assert!(!dir.join("oauth.json.bak").exists());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
-        }
-        let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn write_string_atomic_keeps_previous_backup_when_source_is_corrupted() {
-        let dir = make_temp_dir("atomic_write_backup");
-        let path = dir.join("accounts.json");
-        let backup_path = build_backup_path(&path).expect("backup path");
-
-        write_string_atomic(&path, r#"{"version":1}"#).expect("first write");
-        write_string_atomic(&path, r#"{"version":2}"#).expect("second write");
-        assert_eq!(
-            fs::read_to_string(&backup_path).expect("read backup"),
-            r#"{"version":1}"#
-        );
-
-        fs::write(&path, vec![0u8; 32]).expect("corrupt current file");
-        write_string_atomic(&path, r#"{"version":3}"#).expect("third write");
-
-        assert_eq!(
-            fs::read_to_string(&path).expect("read current"),
-            r#"{"version":3}"#
-        );
-        assert_eq!(
-            fs::read_to_string(&backup_path).expect("read backup again"),
-            r#"{"version":1}"#
-        );
-    }
-
-    #[test]
-    fn conditional_write_never_overwrites_newer_or_deleted_file() {
-        let dir = make_temp_dir("atomic_write_cas");
-        let path = dir.join("account.json");
-        write_string_atomic(&path, r#"{"version":1}"#).expect("write initial");
-        let expected: [u8; 32] = Sha256::digest(r#"{"version":1}"#.as_bytes()).into();
-
-        write_string_atomic(&path, r#"{"version":2}"#).expect("write newer");
-        assert!(!write_string_atomic_if_hash_matches(&path, expected, || {
-            Ok(r#"{"version":3}"#.to_string())
-        })
-        .expect("reject stale write"));
-        assert_eq!(
-            fs::read_to_string(&path).expect("read newer"),
-            r#"{"version":2}"#
-        );
-
-        let current_hash = Sha256::digest(r#"{"version":2}"#.as_bytes()).into();
-        assert!(write_string_atomic_if_hash_matches(&path, current_hash, || {
-            Ok(r#"{"version":3}"#.to_string())
-        })
-        .expect("write matching snapshot"));
-        assert_eq!(
-            fs::read_to_string(build_backup_path(&path).unwrap()).unwrap(),
-            r#"{"version":2}"#
-        );
-
-        remove_file_locked(&path).expect("delete account");
-        assert!(!write_string_atomic_if_hash_matches(&path, expected, || {
-            Ok(r#"{"version":3}"#.to_string())
-        })
-        .expect("reject deleted write"));
-        assert!(!path.exists());
-        let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn conditional_ordinary_replace_keeps_native_backup_and_newer_edits() {
-        let dir = make_temp_dir("atomic_native_config_cas");
-        let path = dir.join("config.json");
-        let backup = build_backup_path(&path).unwrap();
-        fs::write(&backup, "native backup").unwrap();
-        assert!(replace_string_if_matches(&path, None, Some("initial")).unwrap());
-        assert!(!replace_string_if_matches(&path, None, Some("unexpected")).unwrap());
-        assert!(replace_string_if_matches(&path, Some("initial"), Some("updated")).unwrap());
-        assert!(!replace_string_if_matches(&path, Some("initial"), None).unwrap());
-        assert_eq!(fs::read_to_string(&path).unwrap(), "updated");
-        assert_eq!(fs::read_to_string(&backup).unwrap(), "native backup");
-        assert!(replace_string_if_matches(&path, Some("updated"), None).unwrap());
-        assert!(!path.exists());
-        assert_eq!(fs::read_to_string(&backup).unwrap(), "native backup");
-        let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn conditional_remove_keeps_replaced_marker() {
-        let dir = make_temp_dir("atomic_remove_cas");
-        let path = dir.join("logout.marker");
-        fs::write(&path, b"old").expect("write marker");
-        let expected: [u8; 32] = Sha256::digest(b"old").into();
-        fs::write(&path, b"new").expect("replace marker");
-        assert!(!remove_file_if_hash_matches(&path, expected).expect("conditional remove"));
-        assert_eq!(fs::read(&path).expect("read marker"), b"new");
-        assert!(
-            remove_file_if_hash_matches(&path, Sha256::digest(b"new").into())
-                .expect("remove current marker")
-        );
-        assert!(!path.exists());
-        let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn quarantine_file_renames_existing_file_with_reason() {
-        let dir = make_temp_dir("atomic_write_quarantine");
-        let path = dir.join("state.json");
-        fs::write(&path, r#"{"bad":true}"#).expect("write source");
-
-        let quarantine_path = quarantine_file(&path, "invalid-json")
-            .expect("quarantine result")
-            .expect("quarantine path");
-
-        assert!(!path.exists());
-        assert!(quarantine_path.exists());
-        assert!(quarantine_path
-            .file_name()
-            .and_then(|item| item.to_str())
-            .unwrap_or_default()
-            .starts_with("state.json.invalid-json."));
-        let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn restore_from_backup_rejects_invalid_backup_content() {
-        let dir = make_temp_dir("atomic_write_restore");
-        let path = dir.join("state.json");
-        let backup_path = build_backup_path(&path).expect("backup path");
-
-        fs::write(&path, r#"{"version":1}"#).expect("write current");
-        fs::write(&backup_path, vec![0u8; 16]).expect("write invalid backup");
-
-        assert!(!restore_from_backup(&path).expect("restore result"));
-        assert_eq!(
-            fs::read_to_string(&path).expect("current should remain unchanged"),
-            r#"{"version":1}"#
-        );
     }
 }

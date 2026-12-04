@@ -212,6 +212,7 @@ fn create_request_diagnostics_table(conn: &Connection) -> Result<(), SqliteError
             first_response_ms INTEGER,
             failure_phase TEXT,
             attempts_json TEXT NOT NULL DEFAULT '[]',
+            connection_recovery_json TEXT,
             payloads_json TEXT NOT NULL DEFAULT '[]',
             payload_bytes INTEGER NOT NULL DEFAULT 0,
             truncated INTEGER NOT NULL DEFAULT 0
@@ -220,6 +221,13 @@ fn create_request_diagnostics_table(conn: &Connection) -> Result<(), SqliteError
             ON request_diagnostics(captured_at_ms);
     "#,
     )?;
+    let has_connection_recovery = conn.prepare("PRAGMA table_info(request_diagnostics)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?
+        .iter().any(|name| name == "connection_recovery_json");
+    if !has_connection_recovery {
+        conn.execute("ALTER TABLE request_diagnostics ADD COLUMN connection_recovery_json TEXT", [])?;
+    }
     ensure_request_identity_columns(conn)?;
     ensure_session_query_index(conn)
 }
@@ -296,12 +304,34 @@ fn redact_diagnostic_json(value: &mut Value, depth: usize) {
     }
 }
 
+fn normalize_rejection_diagnostics(
+    detail: CodexLocalAccessRequestDetail,
+) -> CodexLocalAccessRequestDetail {
+    // Projection instead of clearing selected fields: future payload/account fields
+    // must opt in explicitly before being retained for a request that never sent.
+    normalize_request_diagnostics(CodexLocalAccessRequestDetail {
+        request_id: detail.request_id,
+        client_identity_captured: detail.client_identity_captured,
+        client_session_id: detail.client_session_id,
+        client_thread_id: detail.client_thread_id,
+        captured_at_ms: detail.captured_at_ms,
+        failure_phase: detail.failure_phase,
+        connection_recovery: detail.connection_recovery,
+        truncated: detail.truncated,
+        ..Default::default()
+    })
+}
+
 fn normalize_request_diagnostics(
     mut detail: CodexLocalAccessRequestDetail,
 ) -> CodexLocalAccessRequestDetail {
     detail.request_id = detail.request_id.trim().to_string();
     detail.captured_at_ms = detail.captured_at_ms.max(0);
     detail.failure_phase = diagnostic_optional(detail.failure_phase, 80);
+    if let Some(recovery) = detail.connection_recovery.as_mut() {
+        recovery.normalize();
+        detail.truncated |= recovery.dropped_attempts > 0;
+    }
     detail.truncated |= normalize_diagnostic_identity(
         &mut detail.client_identity_captured,
         &mut detail.client_session_id,
@@ -404,11 +434,7 @@ fn normalize_request_diagnostics(
 
 fn normalize_service_tier_adaptation(attempt: &mut CodexLocalAccessRequestAttempt) -> bool {
     let Some(trace) = attempt.service_tier_adaptation.as_ref() else { return false; };
-    let valid = attempt.authorization_route.as_deref() == Some("official")
-        && trace.reason == "official_default_only" && trace.sent_tier == "default"
-        && !trace.requested_tier.is_empty() && trace.requested_tier.len() <= 64
-        && trace.requested_tier.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-        && !matches!(trace.requested_tier.as_str(), "auto" | "default");
+    let valid = trace.is_valid_for_route(attempt.authorization_route.as_deref());
     if !valid { attempt.service_tier_adaptation = None; }
     !valid
 }
@@ -486,6 +512,20 @@ fn request_diagnostic_from_row(
     let parse_error = |error| {
         SqliteError::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
     };
+    // An absent legacy column is different from corrupt/unsupported evidence.
+    let connection_recovery_json = match row.get::<_, Option<String>>("connection_recovery_json") {
+        Ok(value) => value,
+        Err(SqliteError::InvalidColumnName(_)) => None,
+        Err(error) => return Err(error),
+    };
+    let connection_recovery = connection_recovery_json.map(|raw| {
+        if raw.len() > 32 * 1024 {
+            return Err(SqliteError::FromSqlConversionFailure(0, rusqlite::types::Type::Text,
+                Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData,
+                    "connection recovery diagnostic exceeds bounded size"))));
+        }
+        serde_json::from_str(&raw).map_err(parse_error)
+    }).transpose()?;
     Ok(CodexLocalAccessRequestDetail {
         request_id: row.get("request_id")?,
         client_identity_captured: diagnostic_identity_bool_column(row, "client_identity_captured")?,
@@ -504,6 +544,7 @@ fn request_diagnostic_from_row(
         first_response_ms: first_response_ms.and_then(|value| u64::try_from(value).ok()),
         failure_phase: row.get("failure_phase")?,
         attempts: serde_json::from_str(&attempts).map_err(parse_error)?,
+        connection_recovery,
         payloads: serde_json::from_str(&payloads).map_err(parse_error)?,
         truncated: row.get::<_, i64>("truncated")? != 0,
     })
@@ -553,6 +594,26 @@ fn merge_request_diagnostics(
     }
     previous.captured_at_ms = previous.captured_at_ms.max(incoming.captured_at_ms);
     previous.truncated |= incoming.truncated;
+    if let Some(mut recovery) = incoming.connection_recovery {
+        if let Some(old) = previous.connection_recovery.as_mut() {
+            old.total_attempts = old.total_attempts.max(recovery.total_attempts);
+            for attempt in recovery.attempts.drain(..) {
+                if !old.attempts.iter().any(|known| known.sequence == attempt.sequence) {
+                    old.attempts.push(attempt);
+                }
+            }
+            if recovery.stop_reason.is_some()
+                && recovery.finished_at_ms.is_some_and(|finished| old.finished_at_ms.is_none_or(|old| finished >= old))
+            {
+                old.stop_reason = recovery.stop_reason;
+                old.finished_at_ms = recovery.finished_at_ms;
+            }
+            old.normalize();
+        } else {
+            recovery.normalize();
+            previous.connection_recovery = Some(recovery);
+        }
+    }
     for mut attempt in incoming.attempts {
         match previous
             .attempts
@@ -634,23 +695,25 @@ fn insert_request_diagnostic(
     };
     let attempts = serde_json::to_string(&detail.attempts).map_err(|error| error.to_string())?;
     let payloads = serde_json::to_string(&detail.payloads).map_err(|error| error.to_string())?;
+    let connection_recovery = detail.connection_recovery.as_ref()
+        .map(serde_json::to_string).transpose().map_err(|error| error.to_string())?;
     let payload_bytes: usize = detail
         .payloads
         .iter()
         .map(|payload| payload.body.len())
         .sum();
     conn.execute(r#"INSERT INTO request_diagnostics
-        (request_id,captured_at_ms,first_response_ms,failure_phase,attempts_json,payloads_json,payload_bytes,truncated,client_identity_captured,client_session_id,client_thread_id,client_identity_metadata_captured,client_installation_id,client_chatgpt_account_id)
-        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14) ON CONFLICT(request_id) DO UPDATE SET
+        (request_id,captured_at_ms,first_response_ms,failure_phase,attempts_json,payloads_json,payload_bytes,truncated,client_identity_captured,client_session_id,client_thread_id,client_identity_metadata_captured,client_installation_id,client_chatgpt_account_id,connection_recovery_json)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) ON CONFLICT(request_id) DO UPDATE SET
         captured_at_ms=excluded.captured_at_ms,first_response_ms=excluded.first_response_ms,
-        failure_phase=excluded.failure_phase,attempts_json=excluded.attempts_json,
+        failure_phase=excluded.failure_phase,attempts_json=excluded.attempts_json,connection_recovery_json=excluded.connection_recovery_json,
         payloads_json=excluded.payloads_json,payload_bytes=excluded.payload_bytes,truncated=excluded.truncated,
         client_identity_captured=excluded.client_identity_captured,client_session_id=excluded.client_session_id,client_thread_id=excluded.client_thread_id,
         client_identity_metadata_captured=excluded.client_identity_metadata_captured,client_installation_id=excluded.client_installation_id,client_chatgpt_account_id=excluded.client_chatgpt_account_id"#,
         params![detail.request_id,detail.captured_at_ms,detail.first_response_ms.map(|value| value.min(i64::MAX as u64) as i64),
             detail.failure_phase,attempts,payloads,payload_bytes as i64,bool_to_db_value(detail.truncated),
             bool_to_db_value(detail.client_identity_captured),detail.client_session_id,detail.client_thread_id,
-            bool_to_db_value(detail.client_identity_metadata_captured),detail.client_installation_id,detail.client_chatgpt_account_id])
+            bool_to_db_value(detail.client_identity_metadata_captured),detail.client_installation_id,detail.client_chatgpt_account_id,connection_recovery])
         .map_err(|error| format!("写入请求诊断失败: {error}"))?;
     // This updates metadata only; usage events and aggregate statistics are never replayed.
     if request_logs_has_column(conn, "first_response_ms").unwrap_or(false) {

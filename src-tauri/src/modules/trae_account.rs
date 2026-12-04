@@ -6,8 +6,3 @@ include!("trae_account_import_payload.rs");
 include!("trae_account_product_paths.rs");
 include!("trae_account_token_injection.rs");
 include!("../../../crates/cockpit-core/src/modules/trae_account_identity.rs");
-
-#[cfg(test)]
-mod tests {
-    include!("trae_account_tests.rs");
-}

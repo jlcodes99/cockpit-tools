@@ -4,7 +4,12 @@ import type { LogLevelFilter } from '../utils/logContentFilter';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, FileText, FolderOpen, RefreshCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { getLogSnapshot, openLogDirectory, type LogSnapshot } from '../services/logService';
+import {
+  getLogSnapshot,
+  openLogDirectory,
+  type LogClearMarker,
+  type LogSnapshot,
+} from '../services/logService';
 import { useEscClose } from '../hooks/useEscClose';
 import './LogViewerModal.css';
 
@@ -50,7 +55,6 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   const filterInputRef = useRef<HTMLInputElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const [snapshot, setSnapshot] = useState<LogSnapshot | null>(null);
-  const [rawContent, setRawContent] = useState<string>('');
   const [visibleRawContent, setVisibleRawContent] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
@@ -64,7 +68,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
 
   const viewRef = useRef<HTMLDivElement>(null);
   const shouldStickToBottomRef = useRef<boolean>(true);
-  const clearMarkerRef = useRef<string | null>(null);
+  const clearMarkerRef = useRef<LogClearMarker | null>(null);
 
   const updatedAtText = useMemo(() => {
     if (!snapshot?.modified_at_ms) {
@@ -111,29 +115,20 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           selectedFileName || undefined,
           lineLimit,
           showLoading ? undefined : contentRevisionRef.current,
+          clearMarkerRef.current ?? undefined,
         );
         if (version !== snapshotVersionRef.current) return;
         setSnapshot(next);
         setSnapshotError('');
         contentRevisionRef.current = next.content_revision ?? undefined;
-        if (next.content === null) return;
-        setRawContent(next.content);
-
         const marker = clearMarkerRef.current;
-        let nextVisible = next.content;
-        if (marker !== null) {
-          if (next.content === marker) {
-            nextVisible = '';
-          } else if (next.content.startsWith(marker)) {
-            nextVisible = next.content.slice(marker.length).replace(/^\n+/, '');
-          }
-
-          if (nextVisible.length > 0) {
-            clearMarkerRef.current = null;
-          }
+        if (
+          marker &&
+          (marker.file_identity !== next.file_identity || next.file_size < marker.offset)
+        ) {
+          clearMarkerRef.current = null;
         }
-
-        setVisibleRawContent(nextVisible);
+        if (next.content !== null) setVisibleRawContent(next.content);
       } catch (err) {
         if (version === snapshotVersionRef.current) setSnapshotError(String(err));
       } finally {
@@ -143,6 +138,10 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
     },
     [lineLimit, selectedFileName],
   );
+
+  useEffect(() => {
+    clearMarkerRef.current = null;
+  }, [selectedFileName, open]);
 
   useEffect(() => {
     snapshotVersionRef.current++;
@@ -163,12 +162,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   }, [loadSnapshot, open]);
 
   useEffect(() => {
-    clearMarkerRef.current = null;
-  }, [selectedFileName]);
-
-  useEffect(() => {
     if (!open) {
-      clearMarkerRef.current = null;
       return;
     }
 
@@ -190,7 +184,15 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
     displayedContent.trim().length === 0;
 
   const handleClearOutput = () => {
-    clearMarkerRef.current = rawContent;
+    if (snapshot) {
+      snapshotVersionRef.current++;
+      contentRevisionRef.current = undefined;
+      setLoading(false);
+      clearMarkerRef.current = {
+        file_identity: snapshot.file_identity,
+        offset: snapshot.file_size,
+      };
+    }
     setVisibleRawContent('');
     setError('');
   };
@@ -244,7 +246,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
             <div className="log-viewer-meta-item log-viewer-file-item">
               <FileText size={14} />
               {snapshot?.available_files?.length ? (
-                <SingleSelectDropdown className="log-viewer-dropdown" value={activeFileName}
+                <SingleSelectDropdown variant="compact" className="log-viewer-dropdown" value={activeFileName}
                   options={snapshot.available_files.map((file) => ({ value: file.log_file_name, label: file.log_file_name }))}
                   onChange={(value) => { setSelectedFileName(value); setError(''); }}
                   ariaLabel={t('logViewer.fileLabel')} />
@@ -265,7 +267,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
                 <span className="log-viewer-line-limit-label">
                   {t('logViewer.levelLabel', '级别')}
                 </span>
-                <SingleSelectDropdown className="log-viewer-dropdown" value={levelFilter} options={levelOptions}
+                <SingleSelectDropdown variant="compact" className="log-viewer-dropdown" value={levelFilter} options={levelOptions}
                   onChange={(value) => setLevelFilter(value as LogLevelFilter)}
                   ariaLabel={t('logViewer.levelLabel')} />
               </div>

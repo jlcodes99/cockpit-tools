@@ -69,8 +69,10 @@ fn inject_bound_account_for_instance_start_blocking(
     modules::minimax_code_account::record_client_switch(&account.id, &auth_file)?;
 
     modules::logger::log_info(&format!(
-        "[MiniMax Code Instance] 账号注入完成: email={}, user_data_dir={}",
-        account.email, user_data_dir
+        "[MiniMax Code Instance] 账号注入完成: email={}, user_data_dir={}, auth_file={}",
+        account.email,
+        user_data_dir,
+        auth_file.display()
     ));
 
     Ok(())
@@ -278,10 +280,13 @@ pub async fn minimax_code_start_instance(
         })
         .await?;
 
-        let pid = modules::process::start_minimax_code_default_with_args_with_new_window(
+        let pid = modules::platform_account_proxy::launch(
+            "minimaxcode", default_settings.bind_account_id.as_deref(),
+            || modules::process::start_minimax_code_default_with_args_with_new_window(
             &extra_args,
             true,
-        )?;
+        ),
+        ).await?;
         let _ = modules::minimax_code_instance::update_default_pid(Some(pid))?;
         let running_pid = resolve_running_pid(Some(pid), None);
 
@@ -333,11 +338,14 @@ pub async fn minimax_code_start_instance(
     })
     .await?;
 
-    let pid = modules::process::start_minimax_code_with_args_with_new_window(
+    let pid = modules::platform_account_proxy::launch(
+        "minimaxcode", instance.bind_account_id.as_deref(),
+        || modules::process::start_minimax_code_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    )?;
+    ),
+    ).await?;
 
     // 直接记录启动器返回的 PID。`resolve_minimax_code_pid` 只信任持久化的 PID，
     // 不会猜测，因此这里不能再做一次「重新解析」（那会把别的实例的 PID 拿来用）。

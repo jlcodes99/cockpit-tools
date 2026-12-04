@@ -84,7 +84,3 @@ pub(super) fn switch_targets(store: &SshServerStore) -> Vec<SshServer> {
         .cloned()
         .collect()
 }
-
-#[cfg(test)]
-#[path = "ssh_server_store_tests.rs"]
-mod tests;

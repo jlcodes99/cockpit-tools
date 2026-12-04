@@ -1,81 +1,189 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
+import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 import type { LogSnapshot } from '../services/logService';
 
-type Element = { type: unknown; props: { children?: unknown; onClick?: () => void } };
+type TreeNode = {
+  type?: unknown;
+  props?: { children?: unknown; onClick?: () => void };
+};
 
-function nodes(tree: unknown): Element[] {
-  if (Array.isArray(tree)) return tree.flatMap(nodes);
-  if (typeof tree !== 'object' || tree === null || !('props' in tree)) return [];
-  const node = tree as Element;
-  return [node, ...nodes(node.props.children)];
+function treeNodes(tree: unknown): TreeNode[] {
+  if (Array.isArray(tree)) return tree.flatMap(treeNodes);
+  if (tree == null || typeof tree !== 'object') return [];
+  const node = tree as TreeNode;
+  return [node, ...treeNodes(node.props?.children)];
 }
 
-test('unchanged log polls preserve visible and cleared output, while refresh fetches the full tail', async () => {
-  const snapshot: LogSnapshot = {
-    log_dir_path: '/logs',
-    log_file_path: '/logs/app.log',
+function textContent(value: unknown): string {
+  if (Array.isArray(value)) return value.map(textContent).join('');
+  if (typeof value === 'string' || typeof value === 'number') return String(value);
+  if (value == null || typeof value !== 'object') return '';
+  return textContent((value as TreeNode).props?.children);
+}
+
+function makeSnapshot(overrides: Partial<LogSnapshot> = {}): LogSnapshot {
+  return {
+    log_dir_path: '/tmp/cockpit-logs',
+    log_file_path: '/tmp/cockpit-logs/app.log',
     log_file_name: 'app.log',
-    content: 'first line\n',
-    content_revision: 'first',
+    file_identity: 'file-a',
+    content: 'old line\n',
+    content_revision: 'revision-1',
     line_limit: 200,
-    file_size: 11,
-    modified_at_ms: null,
+    file_size: 40,
+    modified_at_ms: 1,
     available_files: [],
+    ...overrides,
   };
-  const revisions: Array<string | undefined> = [];
+}
+
+function createPanel(reads: Array<ReturnType<typeof deferred<LogSnapshot>>>) {
+  const calls: unknown[][] = [];
   let poll: (() => void) | undefined;
-  const h = loadHookModule(new URL('./LogViewerModal.tsx', import.meta.url), {
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
-    './SingleSelectDropdown': { SingleSelectDropdown: 'select-dropdown' },
-    '../hooks/useEscClose': { useEscClose() {} },
+  const readSnapshot = async (...args: unknown[]) => {
+    calls.push(args);
+    const next = reads.shift();
+    assert.ok(next, `unexpected log snapshot read ${calls.length}`);
+    return next.promise;
+  };
+  const icons = Object.fromEntries(
+    ['Copy', 'FileText', 'FolderOpen', 'RefreshCw', 'X'].map((name) => [name, () => null]),
+  );
+  const harness = loadHookModule(new URL('./LogViewerModal.tsx', import.meta.url), {
+    './SingleSelectDropdown': { SingleSelectDropdown: () => null },
     '../hooks/useLogContentFilter': {
-      useLogContentFilter: (_open: boolean, { content }: { content: string }) => ({ content }),
+      useLogContentFilter: (_open: boolean, options: { content: string }) => ({
+        content: options.content,
+        error: null,
+        loading: false,
+      }),
     },
+    '../hooks/useEscClose': { useEscClose: () => {} },
+    'react-i18next': {
+      useTranslation: () => ({
+        t: (_key: string, fallback?: string) => fallback ?? _key,
+      }),
+    },
+    'lucide-react': icons,
     '../services/logService': {
-      async getLogSnapshot(_name?: string, _limit?: number, known?: string) {
-        revisions.push(known);
-        return { ...snapshot, content: known === snapshot.content_revision ? null : snapshot.content };
-      },
+      getLogSnapshot: readSnapshot,
+      openLogDirectory: async () => {},
     },
   }, {
     window: {
-      setInterval(callback: () => void) { poll = callback; return 1; },
-      clearInterval() { poll = undefined; },
+      setInterval: (callback: () => void) => {
+        poll = callback;
+        return 1;
+      },
+      clearInterval: () => {},
     },
+    navigator: { clipboard: { writeText: async () => {} } },
   });
-  const displayed = () => nodes(h.flush()).find(({ type }) => type === 'pre')?.props.children;
-  const click = (label: string) => {
-    const button = nodes(h.flush()).find(({ type, props }) =>
-      type === 'button' && props.children === label);
-    assert.ok(button?.props.onClick);
-    button.props.onClick();
+
+  const render = () => harness.exports.LogViewerModal({ open: true, onClose: () => {} });
+  harness.render(render);
+
+  const latest = () => harness.flush();
+  const button = (label: string) => treeNodes(latest()).find((node) =>
+    node.type === 'button' && textContent(node.props?.children).includes(label),
+  );
+  const visibleText = () => {
+    const pre = treeNodes(latest()).find((node) => node.type === 'pre');
+    return textContent(pre);
   };
 
-  let open = true;
-  h.render(() => h.exports.LogViewerModal({ open, onClose() {} }));
-  await settlePromises();
-  assert.equal(displayed(), 'first line\n');
-  poll?.();
-  await settlePromises();
-  assert.equal(displayed(), 'first line\n');
+  return {
+    calls,
+    get poll() { return poll; },
+    harness,
+    button,
+    visibleText,
+  };
+}
 
-  click('breakout.historyClear');
-  poll?.();
+async function settle(harness: ReturnType<typeof createPanel>['harness']) {
   await settlePromises();
-  assert.equal(displayed(), undefined);
-  snapshot.content = 'first line\nsecond line\n';
-  snapshot.content_revision = 'second';
-  poll?.();
-  await settlePromises();
-  assert.equal(displayed(), 'second line\n');
+  harness.flush();
+}
 
-  click('common.refresh');
-  await settlePromises();
-  assert.deepEqual(revisions, [undefined, 'first', 'first', 'first', undefined]);
-  open = false;
-  h.flush();
-  assert.equal(poll, undefined);
-  h.unmount();
+test('clearing a log forwards the file boundary and keeps it across appends', async () => {
+  const first = deferred<LogSnapshot>();
+  const appended = deferred<LogSnapshot>();
+  const appendedAgain = deferred<LogSnapshot>();
+  const panel = createPanel([first, appended, appendedAgain]);
+
+  first.resolve(makeSnapshot());
+  await settle(panel.harness);
+  assert.equal(panel.visibleText(), 'old line\n');
+
+  panel.button('清空')?.props?.onClick?.();
+  panel.harness.flush();
+  assert.equal(panel.visibleText(), '');
+
+  panel.poll?.();
+  panel.harness.flush();
+  assert.equal(panel.calls.length, 2);
+  assert.deepEqual(structuredClone(panel.calls[1]?.[3]), { file_identity: 'file-a', offset: 40 });
+
+  appended.resolve(makeSnapshot({ content: 'new line\n', content_revision: 'revision-2', file_size: 49 }));
+  await settle(panel.harness);
+  assert.equal(panel.visibleText(), 'new line\n');
+
+  panel.poll?.();
+  panel.harness.flush();
+  assert.deepEqual(structuredClone(panel.calls[2]?.[3]), { file_identity: 'file-a', offset: 40 });
+  appendedAgain.resolve(makeSnapshot({ content: 'new line\nnewer line\n', content_revision: 'revision-3', file_size: 60 }));
+  await settle(panel.harness);
+  assert.equal(panel.visibleText(), 'new line\nnewer line\n');
+});
+
+test('a snapshot already in flight when clear is clicked cannot restore old content', async () => {
+  const first = deferred<LogSnapshot>();
+  const stale = deferred<LogSnapshot>();
+  const fresh = deferred<LogSnapshot>();
+  const panel = createPanel([first, stale, fresh]);
+
+  first.resolve(makeSnapshot());
+  await settle(panel.harness);
+  panel.poll?.();
+  panel.harness.flush();
+  assert.equal(panel.calls.length, 2);
+
+  panel.button('清空')?.props?.onClick?.();
+  panel.harness.flush();
+  stale.resolve(makeSnapshot({ content: 'old line\nin flight\n', content_revision: 'revision-stale' }));
+  await settle(panel.harness);
+  assert.equal(panel.visibleText(), '');
+
+  panel.poll?.();
+  panel.harness.flush();
+  fresh.resolve(makeSnapshot({ content: 'fresh line\n', content_revision: 'revision-fresh', file_size: 51 }));
+  await settle(panel.harness);
+  assert.equal(panel.visibleText(), 'fresh line\n');
+});
+
+test('a rotated or truncated file is read normally after a clear boundary', async () => {
+  for (const next of [
+    makeSnapshot({ file_identity: 'file-b', file_size: 3, content: 'replacement\n' }),
+    makeSnapshot({ file_identity: 'file-a', file_size: 3, content: 'after truncate\n' }),
+  ]) {
+    const first = deferred<LogSnapshot>();
+    const update = deferred<LogSnapshot>();
+    const afterRotation = deferred<LogSnapshot>();
+    const panel = createPanel([first, update, afterRotation]);
+    first.resolve(makeSnapshot());
+    await settle(panel.harness);
+    panel.button('清空')?.props?.onClick?.();
+    panel.harness.flush();
+    panel.poll?.();
+    panel.harness.flush();
+    update.resolve(next);
+    await settle(panel.harness);
+    assert.equal(panel.visibleText(), next.content);
+    panel.poll?.();
+    assert.equal(panel.calls[2]?.[3], undefined);
+    afterRotation.resolve(next);
+    await settle(panel.harness);
+  }
 });

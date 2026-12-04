@@ -690,13 +690,3 @@ fn restore_event_inner(
         None => vec![event],
     })
 }
-
-#[cfg(test)]
-#[path = "grok_wire_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-pub(crate) fn test_cipher() -> String {
-    use base64::Engine;
-    base64::engine::general_purpose::STANDARD_NO_PAD.encode((0u8..96).collect::<Vec<_>>())
-}

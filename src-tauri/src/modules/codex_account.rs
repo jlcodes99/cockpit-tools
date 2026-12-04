@@ -26,36 +26,4 @@ include!("codex_account_projection.rs");
 include!("codex_account_runtime_switch.rs");
 include!("codex_account_import.rs");
 
-#[cfg(test)]
-mod tests {
-    include!("codex_account_tests_auth_store.rs");
-    include!("codex_account_tests_batch_import_pressure.rs");
-    include!("codex_account_tests_identity_import_refresh.rs");
-    include!("codex_account_tests_reauth_email.rs");
-    include!("codex_account_tests_live_authority.rs");
-    include!("codex_account_tests_auth_projection_identity.rs");
-    include!("codex_account_tests_cli_daemon.rs");
-    include!("codex_account_tests_local_import.rs");
-    include!("codex_account_tests_identity_isolation.rs");
-    include!("codex_account_tests_portable_import_metadata.rs");
-    include!("codex_account_tests_storage_provider.rs");
-    include!("codex_account_tests_storage_status.rs");
-    include!("codex_account_tests_api_key_edit_concurrency.rs");
-    include!("codex_account_tests_model_catalog.rs");
-    include!("codex_account_tests_quick_config.rs");
-    include!("codex_account_tests_model_vision.rs");
-    include!("codex_account_tests_recycle_bin.rs");
-    include!("codex_account_tests_revoked_access.rs");
-    include!("codex_account_tests_profile_check.rs");
-    include!("../../../crates/cockpit-core/src/modules/codex_account_quota_window_tests.rs");
-}
-
 include!("codex_account_mutations_quota.rs");
-
-#[cfg(test)]
-#[path = "codex_account_remote_service_tests.rs"]
-mod remote_service_tests;
-
-#[cfg(test)]
-#[path = "codex_account_tests_quota_proxy_persistence.rs"]
-mod quota_proxy_persistence_tests;

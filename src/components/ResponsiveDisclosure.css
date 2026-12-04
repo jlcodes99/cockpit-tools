@@ -1,0 +1,284 @@
+.responsive-disclosure,
+.responsive-disclosure-panel {
+  display: contents;
+}
+
+.btn.responsive-disclosure-trigger {
+  display: none;
+}
+
+:is(.toolbar:not(.account-overview-toolbar), .codex-api-service-hero, .wakeup-toolbar, .mfa-list-toolbar, .codex-session-manager__header) {
+  container: responsive-toolbar / inline-size;
+}
+
+.account-card:has(.responsive-disclosure--card) {
+  container: responsive-card / inline-size;
+}
+
+.responsive-disclosure {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+:is(.responsive-disclosure, .account-toolbar-more) > .responsive-disclosure-panel {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 25;
+  width: max-content;
+  min-width: 0;
+  max-width: min(34rem, calc(100vw - 48px));
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-lg);
+}
+
+.responsive-disclosure--settings {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.responsive-disclosure--settings > .btn.responsive-disclosure-trigger {
+  display: inline-flex;
+}
+
+.responsive-disclosure--settings > .responsive-disclosure-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(29rem, calc(100vw - 32px));
+  max-width: calc(100vw - 24px);
+  overflow: auto;
+  margin: 0;
+}
+
+.responsive-disclosure--settings > .responsive-disclosure-panel[data-open='false'] {
+  display: none;
+}
+
+@container responsive-toolbar (max-width: 880px) {
+  .responsive-disclosure:is(.responsive-disclosure--actions, .responsive-disclosure--filters) {
+    display: inline-flex;
+  }
+
+  .responsive-disclosure:is(.responsive-disclosure--actions, .responsive-disclosure--filters) > .responsive-disclosure-trigger {
+    display: inline-flex;
+  }
+
+  .responsive-disclosure:is(.responsive-disclosure--actions, .responsive-disclosure--filters) > .responsive-disclosure-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .responsive-disclosure:is(.responsive-disclosure--actions, .responsive-disclosure--filters) > .responsive-disclosure-panel[data-open='false'] {
+    display: none;
+  }
+
+  .responsive-disclosure--filters > .responsive-disclosure-panel {
+    inset-inline: 0 auto;
+  }
+
+  .responsive-disclosure--actions > .responsive-disclosure-panel > :is(.btn.icon-only[aria-label], .btn.icon-only[title]) {
+    width: auto;
+    justify-content: flex-start;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+
+  .responsive-disclosure--actions > .responsive-disclosure-panel > .btn.icon-only[title]::after {
+    content: attr(title);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .responsive-disclosure--actions > .responsive-disclosure-panel > .btn.icon-only[aria-label]:not([title])::after {
+    content: attr(aria-label);
+  }
+}
+
+@container responsive-card (max-width: 340px) {
+  .responsive-disclosure--card,
+  .responsive-disclosure--card > .responsive-disclosure-trigger {
+    display: inline-flex;
+  }
+
+  .responsive-disclosure--card > .responsive-disclosure-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .responsive-disclosure--card > .responsive-disclosure-panel[data-open='false'] {
+    display: none;
+  }
+}
+
+@container responsive-toolbar (max-width: 880px) {
+  .toolbar .toolbar-left:has(> .responsive-disclosure--filters),
+  .toolbar .toolbar-right:has(> .responsive-disclosure--actions) {
+    flex-wrap: nowrap;
+    width: auto;
+    min-width: 0;
+  }
+
+  .toolbar .toolbar-left:has(> .responsive-disclosure--filters) {
+    flex: 1 1 0;
+    gap: 8px;
+  }
+
+  .toolbar .toolbar-left:has(> .responsive-disclosure--filters) > .search-box {
+    flex: 0 1 auto;
+    min-width: 70px;
+  }
+
+  .toolbar .toolbar-right:has(> .responsive-disclosure--actions) {
+    justify-content: flex-end;
+    flex: 0 0 auto;
+  }
+
+  .responsive-disclosure--filters > .responsive-disclosure-panel > .account-filter-surface {
+    width: 100%;
+  }
+}
+
+.toolbar:not(.account-overview-toolbar):has(> .toolbar-right .responsive-disclosure--actions) {
+  flex-wrap: nowrap;
+}
+
+.toolbar:not(.account-overview-toolbar):has(> .toolbar-right .responsive-disclosure--actions) > .toolbar-left {
+  min-width: 0;
+}
+
+.account-card:has(.responsive-disclosure--card > .responsive-disclosure-trigger[aria-expanded='true']) {
+  overflow: visible;
+  z-index: 6;
+}
+
+@container responsive-card (max-width: 340px) {
+  .card-actions:has(.responsive-disclosure--card),
+  .antigravity-card-footer > .card-actions:has(.responsive-disclosure--card) {
+    flex-wrap: nowrap;
+  }
+
+  .responsive-disclosure--card > .responsive-disclosure-trigger {
+    width: 26px;
+    min-height: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .responsive-disclosure--card > .responsive-disclosure-panel .card-action-btn[title] {
+    width: auto;
+    min-height: 28px;
+    justify-content: flex-start;
+    padding-inline: 8px;
+    gap: 6px;
+  }
+
+  .responsive-disclosure--card > .responsive-disclosure-panel .card-action-btn[title]::after {
+    content: attr(title);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.mfa-list-toolbar:has(.responsive-disclosure) {
+  flex-wrap: nowrap;
+}
+
+@container responsive-toolbar (max-width: 880px) {
+  .codex-api-service-hero-actions:has(.responsive-disclosure),
+  .codex-session-manager__action-group:has(.responsive-disclosure) {
+    flex-wrap: nowrap;
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .responsive-disclosure--filters > .responsive-disclosure-panel > label {
+    min-width: 0;
+  }
+}
+
+.modal-footer > .btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.settings-page-tabs-row {
+  container: settings-navigation / inline-size;
+}
+
+.responsive-settings-navigation-select { display: none; }
+
+@container settings-navigation (max-width: 560px) {
+  .responsive-settings-navigation-select { display: block; grid-column: 2; }
+  .responsive-settings-navigation-select + .page-tabs { display: none; }
+}
+
+.account-table-container:has(.responsive-disclosure--row) {
+  container: responsive-account-table / inline-size;
+}
+
+@container responsive-account-table (max-width: 840px) {
+  .responsive-disclosure--row,
+  .responsive-disclosure--row > .responsive-disclosure-trigger {
+    display: inline-flex;
+  }
+
+  .responsive-disclosure--row > .responsive-disclosure-panel {
+    display: none;
+  }
+
+  .account-table .action-buttons:has(.responsive-disclosure--row) {
+    flex-wrap: nowrap;
+  }
+
+  .account-table .action-buttons .responsive-disclosure-trigger {
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+.responsive-disclosure-row-popup {
+  position: fixed;
+  z-index: 1300;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: max-content;
+  min-width: 160px;
+  max-width: min(320px, calc(100vw - 16px));
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-lg);
+}
+
+.responsive-disclosure-row-popup > .action-btn[title] {
+  width: auto;
+  min-height: 32px;
+  display: flex;
+  justify-content: flex-start;
+  gap: 6px;
+  padding-inline: 8px;
+}
+
+.responsive-disclosure-row-popup > .action-btn[title]::after {
+  content: attr(title);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -1,0 +1,22 @@
+.oauth-link .authorization-link-field.oauth-url-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+}
+
+.authorization-link-field.oauth-url-box input {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.authorization-link-field.oauth-url-box input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.authorization-link-field.oauth-url-box .authorization-link-field-copy {
+  width: auto;
+  justify-content: center;
+}

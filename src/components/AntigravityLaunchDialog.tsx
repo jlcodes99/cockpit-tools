@@ -38,11 +38,12 @@ interface Props {
   onLaunch: (client: AntigravityLaunchClient, options: AntigravityCliLaunchOptions) => Promise<void>;
   onSwitchOnly?: (client: AntigravityLaunchClient) => Promise<void>;
   onPrepareCopy?: () => Promise<void>;
+  onSyncStandaloneAcp?: () => Promise<void>;
 }
 
 export function AntigravityLaunchDialog({
   initialClient, account, ideInstanceId, ideInstanceHasBoundAccount, renderClientDetails, primaryLabel, canSubmit,
-  onClose, onLaunch, onSwitchOnly, onPrepareCopy,
+  onClose, onLaunch, onSwitchOnly, onPrepareCopy, onSyncStandaloneAcp,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -56,6 +57,8 @@ export function AntigravityLaunchDialog({
   const workingDir = directoryDraft ?? rememberedDirectory ?? '';
   const [customCommand, setCustomCommand] = useState('');
   const [copied, setCopied] = useState(false);
+  const [syncStandaloneAcp, setSyncStandaloneAcp] = useState(false);
+  const [standaloneAcpRetry, setStandaloneAcpRetry] = useState<Action | null>(null);
   const { terminalOptions, selectedTerminal, setSelectedTerminal } = useLaunchTerminalOptions(isCli);
   const [busy, setBusy] = useState<Action | null>(null);
   const [pathSaving, setPathSaving] = useState(false);
@@ -82,6 +85,7 @@ export function AntigravityLaunchDialog({
   const selectClient = (target: AntigravityLaunchClient) => {
     if (target === client) return;
     setPathRecovery(undefined);
+    setStandaloneAcpRetry(null);
     setSelectedClient(target);
     if (target !== rememberedClient) {
       previewDurableUiSetting(ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY, target);
@@ -97,10 +101,25 @@ export function AntigravityLaunchDialog({
     pending.current = true;
     resetFeedback();
     setBusy(action);
+    const syncAcp = async () => {
+      if (!syncStandaloneAcp || !onSyncStandaloneAcp) return true;
+      try {
+        await onSyncStandaloneAcp();
+        setStandaloneAcpRetry(null);
+        return true;
+      } catch (cause) {
+        setStandaloneAcpRetry(action);
+        error.report(t('antigravityLaunch.standaloneAcpFailed', {
+          error: formatAntigravitySwitchError(t, cause),
+        }));
+        return false;
+      }
+    };
     try {
       if (action === 'copy') {
         const command = await getAntigravityCliLaunchCommand(options);
-        await onPrepareCopy?.();
+        if (standaloneAcpRetry !== action) await onPrepareCopy?.();
+        if (!await syncAcp()) return;
         previewDurableUiSetting(LAST_DIRECTORY_KEY, workingDir.trim());
         try {
           await writeText(command);
@@ -111,12 +130,15 @@ export function AntigravityLaunchDialog({
         setCopied(true);
         return;
       }
-      if (action === 'switch') {
-        await onSwitchOnly?.(client);
-      } else {
-        await run();
-        if (isCli) previewDurableUiSetting(LAST_DIRECTORY_KEY, workingDir.trim());
+      if (standaloneAcpRetry !== action) {
+        if (action === 'switch') {
+          await onSwitchOnly?.(client);
+        } else {
+          await run();
+          if (isCli) previewDurableUiSetting(LAST_DIRECTORY_KEY, workingDir.trim());
+        }
       }
+      if (!await syncAcp()) return;
       onClose();
     } catch (cause) {
       const code = String(cause);
@@ -220,6 +242,16 @@ export function AntigravityLaunchDialog({
               disabled={disabled}
             />
             <p className="client-launch-hint">{t('antigravityLaunch.cliAuth')}</p>
+          </div>}
+          {onSyncStandaloneAcp && <div className="antigravity-launch-acp-option">
+            <label>
+              <input type="checkbox" checked={syncStandaloneAcp} disabled={disabled} onChange={(event) => {
+                setSyncStandaloneAcp(event.currentTarget.checked);
+                resetFeedback();
+              }} />
+              {t('antigravityLaunch.standaloneAcp')}
+            </label>
+            {syncStandaloneAcp && <p className="client-launch-hint">{t('antigravityLaunch.standaloneAcpReconnect')}</p>}
           </div>}
           <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} position="bottom" />
         </div>

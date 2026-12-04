@@ -54,14 +54,6 @@ Rollback changes only ownership and preserves any newer DACL installed by Codex.
 
 ## Validation
 
-Run isolated native ownership/rollback tests in an administrator PowerShell session:
-
-```powershell
-.\scripts\windows\codex-sandbox-owner.test.ps1
-```
-
-Tests cover read-only inspection, WhatIf, ownership repair, unchanged DACL/child security and content, idempotence, owner rollback, backup collision, wrong directory identity, junction rejection and relative-path rejection. They create and clean up only temporary fixtures.
-
 On Windows with OpenAI.Codex 26.1027.3384.0 (bundled runner 0.166.0-alpha.5.1), the workaround was applied to an affected directory. Two subsequent sandbox echo executions succeeded, both setup refreshes logged `errors=[]`, SYSTEM ownership persisted, and the existing DACL was unchanged. The affected user subsequently confirmed that the local client issue was fixed. Behavior across a future Codex update has not been verified.
 
 ---

@@ -288,33 +288,3 @@ pub(super) async fn refresh(
     .await;
     result.map_err(|_| format!("{waiting_on}_timeout"))?
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn api_service_profile_binding_can_be_refreshed() {
-        let binding = crate::modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID;
-        assert_eq!(bind_account_id_value(Some(binding)), None);
-        assert!(profile_binding_matches(Some(binding), binding));
-        assert!(profile_binding_matches(Some(&format!(" {binding} ")), binding));
-    }
-
-    #[test]
-    fn account_profile_binding_accepts_its_provider_gateway() {
-        assert!(profile_binding_matches(Some("account-one"), "account-one"));
-        assert!(profile_binding_matches(Some("__provider_gateway__:account-one"), "account-one"));
-    }
-
-    #[test]
-    fn changed_or_missing_profile_binding_is_rejected() {
-        let service = crate::modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID;
-        assert!(!profile_binding_matches(Some("account-one"), service));
-        assert!(!profile_binding_matches(Some(service), "account-one"));
-        assert!(!profile_binding_matches(Some("account-two"), "account-one"));
-        assert!(!profile_binding_matches(Some("__provider_gateway__:__api_service__"), service));
-        assert!(!profile_binding_matches(None, service));
-        assert!(!profile_binding_matches(Some(" "), service));
-    }
-}

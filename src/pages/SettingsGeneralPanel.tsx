@@ -21,6 +21,8 @@ import { DataDirectorySetting } from './settings/DataDirectorySetting';
 import { SettingsCodexPlatformPanel } from "./SettingsCodexPlatformPanel";
 import { SettingsT3codePlatformPanel } from "./settings/SettingsT3codePlatformPanel";
 import { PlatformSettingsSection } from "./settings/PlatformSettingsSection";
+import { GeminiDesktopSettingsPanel } from '../components/gemini/GeminiDesktopSettingsPanel';
+import { GeneralPlatformProxySettings } from '../components/PlatformProxySettings';
 import {
   SettingsDropdown,
   SettingsRefreshPresetDropdown,
@@ -322,6 +324,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
     setWorkbuddyQuotaAlertThreshold,
     setWorkbuddyQuotaAlertThresholdCustomMode,
     setWorkbuddyShareSessionsOnSwitch,
+    setWorkbuddyAiShareSessionsOnSwitch,
     setZcodeAppPath,
     setZcodeAutoRefresh,
     setZcodeAutoRefreshCustomMode,
@@ -398,6 +401,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
     workbuddyQuotaAlertThresholdCustomMode,
     workbuddyQuotaAlertThresholdIsPreset,
     workbuddyShareSessionsOnSwitch,
+    workbuddyAiShareSessionsOnSwitch,
     minimaxCodeAppPath,
     minimaxCodeAutoRefresh,
     minimaxCodeAutoRefreshCustomMode,
@@ -427,6 +431,43 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
   } = props;
 
   const { timeDisplayMode, setTimeDisplayMode } = useUiConfigStore();
+  const renderWorkbuddySessionSharing = (international: boolean) => {
+    const label = international
+      ? 'settings.general.workbuddyAiShareSessionsOnSwitch'
+      : 'settings.general.workbuddyShareSessionsOnSwitch';
+    const description = international
+      ? 'settings.general.workbuddyAiShareSessionsOnSwitchDesc'
+      : 'settings.general.workbuddyShareSessionsOnSwitchDesc';
+    const setEnabled = international
+      ? setWorkbuddyAiShareSessionsOnSwitch
+      : setWorkbuddyShareSessionsOnSwitch;
+    return (
+      <div className="settings-row">
+        <div className="row-label">
+          <div
+            className="row-title"
+            title={t(label)}
+            style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {t(label)}
+          </div>
+          <div className="row-desc">{t(description)}</div>
+        </div>
+        <div className="row-control">
+          <label className="switch">
+            <input
+              type="checkbox"
+              aria-label={t(label)}
+              checked={international ? workbuddyAiShareSessionsOnSwitch : workbuddyShareSessionsOnSwitch}
+              onChange={(event) => setEnabled(event.target.checked)}
+            />
+            <span className="slider" />
+          </label>
+        </div>
+      </div>
+    );
+  };
+
   return (
           <>
           {(generalLoadFailed || updateSettingsLoadFailed) && (
@@ -1119,6 +1160,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
               <PlatformSettingsSection platformId={'antigravity'} order={platformSettingsOrder.antigravity}>
                 <div className="group-title">{t('settings.general.antigravitySettingsTitle', 'Antigravity IDE 设置')}</div>
                 <div className="settings-group">
+                  <GeneralPlatformProxySettings platform="antigravity" />
                   <div className="settings-row"><PlatformLaunchPathField target="antigravity_cli" /></div>
               <div className="settings-row">
                 <div className="row-label">
@@ -1517,6 +1559,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   {t('settings.general.claudeSettingsTitle', 'Claude 设置')}
                 </div>
                 <div className="settings-group">
+                  <GeneralPlatformProxySettings platform="claude" />
                   <div className="settings-row"><PlatformLaunchPathField target="claude_cli" /></div>
                   {renderPlatformAutoRefreshRow({
                     title: t(
@@ -1830,6 +1873,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
               <PlatformSettingsSection platformId={'windsurf'} order={platformSettingsOrder.windsurf}>
                 <div className="group-title">{t('settings.general.windsurfSettingsTitle', 'Windsurf 设置')}</div>
                 <div className="settings-group">
+                  <GeneralPlatformProxySettings platform="windsurf" />
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.windsurfAutoRefresh', 'Windsurf 自动刷新配额')}</div>
@@ -1980,6 +2024,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
               <PlatformSettingsSection platformId={'kiro'} order={platformSettingsOrder.kiro}>
                 <div className="group-title">{t('settings.general.kiroSettingsTitle', 'Kiro 设置')}</div>
                 <div className="settings-group">
+                  <GeneralPlatformProxySettings platform="kiro" />
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.kiroAutoRefresh', 'Kiro 自动刷新配额')}</div>
@@ -2882,7 +2927,6 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
               <PlatformSettingsSection platformId={'workbuddy'} order={platformSettingsOrder.workbuddy}>
                 <div className="group-title">{t('quickSettings.workbuddy.title', 'WorkBuddy 设置')}</div>
                 <div className="settings-group">
-                  <div className="settings-row"><LaunchPathSettingsButton app="workbuddy_ai" /></div>
                   <div className="settings-row">
                     <div className="row-label">
                       <div className="row-title">{t('settings.general.workbuddyAutoRefresh', 'WorkBuddy 自动刷新配额')}</div>
@@ -2933,28 +2977,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   {renderCurrentAccountRefreshRow('workbuddy')}
                   {renderAccountLevelRefreshConfig('workbuddy')}
 
-                  <div className="settings-row">
-                    <div className="row-label">
-                      <div className="row-title">
-                        {t('settings.general.workbuddyShareSessionsOnSwitch')}
-                      </div>
-                      <div className="row-desc">
-                        {t('settings.general.workbuddyShareSessionsOnSwitchDesc')}
-                      </div>
-                    </div>
-                    <div className="row-control">
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={workbuddyShareSessionsOnSwitch}
-                          onChange={(event) =>
-                            setWorkbuddyShareSessionsOnSwitch(event.target.checked)
-                          }
-                        />
-                        <span className="slider"></span>
-                      </label>
-                    </div>
-                  </div>
+                  {renderWorkbuddySessionSharing(false)}
 
                   <div className="settings-row">
                     <div className="row-label">
@@ -3053,6 +3076,14 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                       </div>
                     </div>
                   )}
+                </div>
+              </PlatformSettingsSection>
+
+              <PlatformSettingsSection platformId="workbuddy_ai" order={platformSettingsOrder.workbuddy_ai}>
+                <div className="group-title">{t('settings.general.workbuddyAiSettingsTitle')}</div>
+                <div className="settings-group">
+                  {renderWorkbuddySessionSharing(true)}
+                  <div className="settings-row"><LaunchPathSettingsButton app="workbuddy_ai" /></div>
                 </div>
               </PlatformSettingsSection>
 
@@ -3209,9 +3240,15 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                 </div>
               </PlatformSettingsSection>
 
+              <PlatformSettingsSection platformId="gemini_desktop" order={platformSettingsOrder.gemini_desktop}>
+                <div className="group-title">{`${t('nav.gemini')} ${t('nav.settings')}`}</div>
+                <div className="settings-group"><GeminiDesktopSettingsPanel variant="general" /></div>
+              </PlatformSettingsSection>
+
               <PlatformSettingsSection platformId={'zed'} order={platformSettingsOrder.zed}>
                 <div className="group-title">{t('quickSettings.zed.title', 'Zed 设置')}</div>
                 <div className="settings-group">
+                  <GeneralPlatformProxySettings platform="zed" />
                   <div className="settings-row">
                     <div className="row-label">
                       <div className="row-title">{t('settings.general.zedAutoRefresh', 'Zed 自动刷新配额')}</div>
@@ -3361,6 +3398,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
               <PlatformSettingsSection platformId={'cursor'} order={platformSettingsOrder.cursor}>
                 <div className="group-title">{t('quickSettings.cursor.title', 'Cursor 设置')}</div>
                 <div className="settings-group">
+                  <GeneralPlatformProxySettings platform="cursor" />
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">{t('quickSettings.cursorRefreshInterval', '配额自动刷新')}</div>

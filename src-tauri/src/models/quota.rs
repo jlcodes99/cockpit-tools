@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 
 #[path = "../../../crates/cockpit-core/src/models/antigravity_quota_summary.rs"]
 mod antigravity_quota_summary;
+#[path = "../../../crates/cockpit-core/src/models/antigravity_quota_reset.rs"]
+mod antigravity_quota_reset;
 pub use antigravity_quota_summary::{QuotaSummaryGroup, QuotaSummaryWindow};
 
 /// 模型配额信息
@@ -32,6 +34,12 @@ pub struct CreditInfo {
 pub struct QuotaData {
     pub models: Vec<ModelQuota>,
     pub last_updated: i64,
+    /// Absent for previously saved quota and snapshots from the desktop client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queried_with_agy: Option<bool>,
+    /// Entire snapshot retained after an empty refresh, including models and credits.
+    #[serde(default)]
+    pub quota_data_stale: bool,
     /// Window summary failed; model-level data may still be current.
     #[serde(default)]
     pub quota_summary_stale: bool,
@@ -63,6 +71,8 @@ impl QuotaData {
         Self {
             models: Vec::new(),
             last_updated: chrono::Utc::now().timestamp(),
+            queried_with_agy: None,
+            quota_data_stale: false,
             quota_summary_stale: false,
             quota_summary_updated_at: None,
             quota_summary_groups: None,

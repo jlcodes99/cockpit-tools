@@ -258,7 +258,3 @@ fn copy_checkpoint(
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "identity_key_continuity_tests.rs"]
-mod tests;

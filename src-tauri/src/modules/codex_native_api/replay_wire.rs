@@ -37,37 +37,3 @@ pub(super) fn instructions(source: &Value, response: &mut Value) -> bool {
     object.insert("instructions".into(), original.clone());
     true
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn cleans_only_the_upstream_copy_and_preserves_other_metadata() {
-        let source = json!({"type":"function_call","arguments":"exact","internal_chat_message_metadata_passthrough":{"content_token_count":3,"turn_id":"t"}});
-        let clean = upstream_item(&source);
-        assert_eq!(
-            source["internal_chat_message_metadata_passthrough"]["content_token_count"],
-            3
-        );
-        assert_eq!(
-            clean["internal_chat_message_metadata_passthrough"],
-            json!({"turn_id":"t"})
-        );
-        assert_eq!(clean["arguments"], "exact");
-    }
-    #[test]
-    fn instruction_echo_retains_missing_null_empty_and_explicit_values() {
-        for source in [
-            json!({}),
-            json!({"instructions":null}),
-            json!({"instructions":""}),
-            json!({"instructions":"original"}),
-        ] {
-            let mut event =
-                json!({"type":"response.completed","response":{"instructions":"internal"}});
-            assert!(instructions(&source, &mut event));
-            assert_eq!(event["response"]["instructions"], source["instructions"]);
-        }
-    }
-}

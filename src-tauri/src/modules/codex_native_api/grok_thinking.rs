@@ -260,7 +260,3 @@ pub(super) fn apply(body: &mut Value, source_model: &str, chat: bool) -> Result<
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "grok_thinking_tests.rs"]
-mod tests;

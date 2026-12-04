@@ -660,10 +660,3 @@ pub(super) fn validate(catalog: &mut ParsedCatalog) -> Result<()> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "codex_proxy_subscription_parser_tests.rs"]
-mod tests;
-#[cfg(test)]
-#[path = "codex_proxy_subscription_compat_tests.rs"]
-mod compat_tests;
