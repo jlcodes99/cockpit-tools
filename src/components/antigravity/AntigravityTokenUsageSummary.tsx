@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { BarChart3, ChartNoAxesCombined, RefreshCw } from 'lucide-react';
 import { SingleSelectFilterDropdown } from '../SingleSelectFilterDropdown';
 import {
-  getSavedAntigravityUsageRange,
   hasRecentAntigravityTokenSync,
   peekCachedAntigravitySummaryByPreset,
   queryAntigravityTokenUsage,
@@ -36,13 +35,11 @@ export function AntigravityTokenUsageSummary({
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language || 'en';
   const [range, setRange] = useAntigravityUsageRange();
-  const [bundle, setBundle] = useState<DashboardBundleResponse | null>(() =>
-    peekCachedAntigravitySummaryByPreset(getSavedAntigravityUsageRange()),
-  );
-  const [syncing, setSyncing] = useState(false);
-  const [initialLoaded, setInitialLoaded] = useState<boolean>(
-    () => peekCachedAntigravitySummaryByPreset(getSavedAntigravityUsageRange()) !== null,
-  );
+  const [snapshot, setSnapshot] = useState<{
+    range: AntigravityUsageRangePreset;
+    bundle: DashboardBundleResponse | null;
+  } | null>(null);
+  const [syncingRange, setSyncingRange] = useState<AntigravityUsageRangePreset | null>(null);
   const reqSeqRef = useRef(0);
   const didMountCheckRef = useRef(false);
 
@@ -51,68 +48,52 @@ export function AntigravityTokenUsageSummary({
       const seq = ++reqSeqRef.current;
       const memHit = peekCachedAntigravitySummaryByPreset(targetRange);
       if (memHit) {
-        setBundle(memHit);
-        setInitialLoaded(true);
+        setSnapshot({ range: targetRange, bundle: memHit });
       }
+      setSyncingRange(forceSync ? targetRange : null);
 
-      if (forceSync) {
-        setSyncing(true);
-        try {
-          const synced = await syncAntigravityTokenUsage(false, {
-            preset: targetRange,
-            pageSize: 1,
-          });
-          if (seq === reqSeqRef.current) {
-            setBundle(synced);
-            setInitialLoaded(true);
-          }
-        } catch {
-          if (seq === reqSeqRef.current) {
-            setInitialLoaded(true);
-          }
-        } finally {
-          if (seq === reqSeqRef.current) {
-            setSyncing(false);
-          }
-        }
-        return;
-      }
-
+      const query = { preset: targetRange, pageSize: 1 };
       try {
-        const fastResult = await queryAntigravityTokenUsage({
-          preset: targetRange,
-          pageSize: 1,
-        });
+        const result = forceSync
+          ? await syncAntigravityTokenUsage(false, query)
+          : await queryAntigravityTokenUsage(query);
         if (seq === reqSeqRef.current) {
-          setBundle(fastResult);
-          setInitialLoaded(true);
+          setSnapshot({ range: targetRange, bundle: result });
         }
       } catch {
         if (seq === reqSeqRef.current) {
-          setInitialLoaded(true);
+          setSnapshot((previous) => previous?.range === targetRange
+            ? previous
+            : { range: targetRange, bundle: null });
+        }
+      } finally {
+        if (forceSync && seq === reqSeqRef.current) {
+          setSyncingRange(null);
         }
       }
+      return seq;
     },
     [],
   );
 
   useEffect(() => {
-    const isInitial = !didMountCheckRef.current;
-    didMountCheckRef.current = true;
-    const needsFreshSync = isInitial && !hasRecentAntigravityTokenSync(4_000);
-    if (needsFreshSync) {
-      // Render cached backend snapshot first (near-instant when warm), then refresh incrementally if stale.
-      void (async () => {
-        await loadForRange(range, false);
-        if (!hasRecentAntigravityTokenSync(4_000)) {
-          await loadForRange(range, true);
-        }
-      })();
-    } else {
-      void loadForRange(range, false);
-    }
+    // Render the cached backend snapshot first, then refresh incrementally if stale.
+    void loadForRange(range, false).then((seq) => {
+      if (seq !== reqSeqRef.current || didMountCheckRef.current) return;
+      didMountCheckRef.current = true;
+      if (!hasRecentAntigravityTokenSync(4_000)) void loadForRange(range, true);
+    });
+    return () => {
+      reqSeqRef.current++;
+    };
   }, [loadForRange, range]);
 
+  const currentSnapshot = snapshot?.range === range ? snapshot : null;
+  const bundle = currentSnapshot
+    ? currentSnapshot.bundle
+    : peekCachedAntigravitySummaryByPreset(range);
+  const initialLoaded = currentSnapshot !== null || bundle !== null;
+  const syncing = syncingRange === range;
   const kpi = bundle?.summary.kpi;
   const exact = kpi?.exact;
   const cacheTotal =

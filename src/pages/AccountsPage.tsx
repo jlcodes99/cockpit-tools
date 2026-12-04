@@ -1068,8 +1068,8 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     }
 
     // 搜索过滤
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase()
+    const query = searchQuery.trim().toLowerCase()
+    if (query) {
       result = result.filter((acc) => acc.email.toLowerCase().includes(query))
     }
 
