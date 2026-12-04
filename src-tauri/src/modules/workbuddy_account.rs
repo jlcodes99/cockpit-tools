@@ -1664,6 +1664,24 @@ pub fn import_payload_from_local_prepared() -> Result<Option<WorkbuddyOAuthCompl
 fn import_payload_from_local_with_key_preparation(
     prepare_key: bool,
 ) -> Result<Option<WorkbuddyOAuthCompletePayload>, String> {
+    read_local_auth_secret()?
+        .map(|secret| parse_local_auth_secret(&secret, prepare_key))
+        .transpose()
+}
+
+/// Call on a blocking worker before an explicit desktop-backed catalog probe.
+pub(super) fn prepare_local_auth_key() -> Result<(), String> {
+    if let Some(secret) = read_local_auth_secret()? {
+        if serde_json::from_str::<Value>(&secret)
+            .is_ok_and(|value| workbuddy_auth_crypto::contains_encrypted_wrapper(&value))
+        {
+            workbuddy_auth_crypto::prepare()?;
+        }
+    }
+    Ok(())
+}
+
+fn read_local_auth_secret() -> Result<Option<String>, String> {
     let auth_file = match get_default_workbuddy_auth_file_path() {
         Some(path) => path,
         None => return Ok(None),
@@ -1672,10 +1690,9 @@ fn import_payload_from_local_with_key_preparation(
         return Ok(None);
     }
 
-    let secret = fs::read_to_string(&auth_file)
-        .map_err(|e| format!("读取本机 WorkBuddy 登录信息失败: {}", e))?;
-
-    parse_local_auth_secret(&secret, prepare_key).map(Some)
+    fs::read_to_string(&auth_file)
+        .map(Some)
+        .map_err(|e| format!("读取本机 WorkBuddy 登录信息失败: {}", e))
 }
 
 fn parse_local_auth_secret(

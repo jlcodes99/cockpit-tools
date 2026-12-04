@@ -8316,6 +8316,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "目前路徑指向 Node 執行環境（{{path}}）。請選擇 WorkBuddy.exe。",
+      "keyBindingUnavailable": "目前安裝的 WorkBuddy 版本不支援在背景讀取加密金鑰。請將 WorkBuddy 升級至 5.12.0 或更新版本後再試。",
+      "keyPreparing": "正在準備 WorkBuddy 官方加密金鑰，請稍後再試。",
+      "keyReadTimedOut": "讀取 WorkBuddy 官方加密金鑰逾時，請再試一次。",
+      "keyWorkerFailed": "無法開始讀取 WorkBuddy 官方加密金鑰，請再試一次。",
       "keyProcessFailed": "無法讀取 WorkBuddy 官方金鑰，已停止覆寫登入資訊。請在設定中核對用戶端路徑（{{path}}），確認路徑正確後再檢查用戶端更新。"
     },
     "desktopEdition": "WorkBuddy 中國版",

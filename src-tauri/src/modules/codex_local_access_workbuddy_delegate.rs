@@ -367,10 +367,14 @@ pub async fn get_workbuddy_delegate_catalog(
     model_id: Option<String>,
 ) -> Result<CodexWorkbuddyDelegateCatalog, String> {
     let source = tokio::task::spawn_blocking(move || {
-        let source = crate::modules::workbuddy_account::load_account(&workbuddy_account_id)
+        use crate::modules::workbuddy_account;
+
+        let source = workbuddy_account::load_account(&workbuddy_account_id)
             .ok_or("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?;
         workbuddy_delegate_validate_source(&source)?;
         workbuddy_delegate_domestic(&source)?;
+        workbuddy_account::prepare_local_auth_key()
+            .map_err(|error| format!("WORKBUDDY_DELEGATE_KEY_ERROR: {error}"))?;
         Ok::<_, String>(source)
     })
     .await

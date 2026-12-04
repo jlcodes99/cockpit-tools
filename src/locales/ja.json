@@ -8316,6 +8316,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "このパスは Node ランタイム（{{path}}）を指しています。WorkBuddy.exe を選択してください。",
+      "keyBindingUnavailable": "インストールされている WorkBuddy は、暗号化キーのバックグラウンドでの読み取りに対応していません。WorkBuddy を 5.12.0 以降に更新してから、もう一度お試しください。",
+      "keyPreparing": "WorkBuddy の暗号化キーを準備しています。しばらくしてから、もう一度お試しください。",
+      "keyReadTimedOut": "WorkBuddy の暗号化キーの読み取りがタイムアウトしました。もう一度お試しください。",
+      "keyWorkerFailed": "WorkBuddy の暗号化キーの読み取りを開始できませんでした。もう一度お試しください。",
       "keyProcessFailed": "WorkBuddy の公式キーを読み込めなかったため、ログイン情報の上書きを中止しました。設定でクライアントのパス（{{path}}）を確認し、正しければ更新を確認してください。"
     },
     "desktopEdition": "WorkBuddy（中国版）",

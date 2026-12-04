@@ -8316,6 +8316,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "Ta ścieżka wskazuje środowisko uruchomieniowe Node ({{path}}). Wybierz WorkBuddy.exe.",
+      "keyBindingUnavailable": "Zainstalowana wersja WorkBuddy nie obsługuje odczytu klucza szyfrowania w tle. Zaktualizuj WorkBuddy do wersji 5.12.0 lub nowszej i spróbuj ponownie.",
+      "keyPreparing": "Trwa przygotowywanie klucza szyfrowania WorkBuddy. Spróbuj ponownie za chwilę.",
+      "keyReadTimedOut": "Przekroczono limit czasu odczytu klucza szyfrowania WorkBuddy. Spróbuj ponownie.",
+      "keyWorkerFailed": "Nie udało się rozpocząć odczytu klucza szyfrowania WorkBuddy. Spróbuj ponownie.",
       "keyProcessFailed": "Nie udało się odczytać oficjalnego klucza WorkBuddy. Dane logowania zostały zachowane. Sprawdź ścieżkę klienta ({{path}}) w ustawieniach, a następnie sprawdź dostępność aktualizacji."
     },
     "desktopEdition": "WorkBuddy (edycja chińska)",

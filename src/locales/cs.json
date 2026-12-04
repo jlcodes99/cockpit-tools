@@ -8316,6 +8316,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "Tato cesta odkazuje na běhové prostředí Node ({{path}}). Vyberte WorkBuddy.exe.",
+      "keyBindingUnavailable": "Nainstalovaná verze WorkBuddy nepodporuje načítání šifrovacího klíče na pozadí. Aktualizujte WorkBuddy na verzi 5.12.0 nebo novější a zkuste to znovu.",
+      "keyPreparing": "Šifrovací klíč WorkBuddy se připravuje. Zkuste to za chvíli znovu.",
+      "keyReadTimedOut": "Vypršel časový limit pro načtení šifrovacího klíče WorkBuddy. Zkuste to znovu.",
+      "keyWorkerFailed": "Načítání šifrovacího klíče WorkBuddy se nepodařilo spustit. Zkuste to znovu.",
       "keyProcessFailed": "Oficiální klíč WorkBuddy se nepodařilo načíst. Přihlašovací údaje zůstaly beze změny. Ověřte v nastavení cestu ke klientovi ({{path}}) a poté zkontrolujte aktualizace."
     },
     "desktopEdition": "WorkBuddy (čínská edice)",

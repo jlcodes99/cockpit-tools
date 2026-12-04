@@ -8316,6 +8316,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "Bu yol Node çalışma ortamını ({{path}}) gösteriyor. WorkBuddy.exe dosyasını seçin.",
+      "keyBindingUnavailable": "Yüklü WorkBuddy sürümü şifreleme anahtarının arka planda okunmasını desteklemiyor. WorkBuddy’yi 5.12.0 veya daha yeni bir sürüme yükseltip tekrar deneyin.",
+      "keyPreparing": "WorkBuddy şifreleme anahtarı hazırlanıyor. Biraz sonra tekrar deneyin.",
+      "keyReadTimedOut": "WorkBuddy şifreleme anahtarı okunurken zaman aşımı oluştu. Tekrar deneyin.",
+      "keyWorkerFailed": "WorkBuddy şifreleme anahtarı okunmaya başlanamadı. Tekrar deneyin.",
       "keyProcessFailed": "Resmî WorkBuddy anahtarı okunamadığı için oturum açma bilgileri korundu. Ayarlardan istemci yolunu ({{path}}) doğrulayın, ardından güncellemeleri kontrol edin."
     },
     "desktopEdition": "WorkBuddy (Çin sürümü)",

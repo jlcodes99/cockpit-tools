@@ -8363,6 +8363,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "يشير هذا المسار إلى بيئة تشغيل Node ‏({{path}}). اختر WorkBuddy.exe.",
+      "keyBindingUnavailable": "إصدار WorkBuddy المثبّت لا يدعم قراءة مفتاح التشفير في الخلفية. حدّث WorkBuddy إلى الإصدار 5.12.0 أو أحدث، ثم أعد المحاولة.",
+      "keyPreparing": "جارٍ تجهيز مفتاح تشفير WorkBuddy. أعد المحاولة بعد قليل.",
+      "keyReadTimedOut": "انتهت مهلة قراءة مفتاح تشفير WorkBuddy. أعد المحاولة.",
+      "keyWorkerFailed": "تعذّر بدء قراءة مفتاح تشفير WorkBuddy. أعد المحاولة.",
       "keyProcessFailed": "تعذّرت قراءة مفتاح WorkBuddy الرسمي. بقيت بيانات تسجيل الدخول كما هي. تحقّق من مسار التطبيق ({{path}}) في الإعدادات، ثم تحقّق من وجود تحديثات."
     },
     "desktopEdition": "WorkBuddy (إصدار الصين)",

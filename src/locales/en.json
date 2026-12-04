@@ -8996,6 +8996,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "This path points to the Node runtime ({{path}}). Select WorkBuddy.exe.",
+      "keyBindingUnavailable": "The installed version of WorkBuddy does not support reading its encryption key in the background. Upgrade WorkBuddy to 5.12.0 or later and try again.",
+      "keyPreparing": "The WorkBuddy encryption key is being prepared. Try again shortly.",
+      "keyReadTimedOut": "Reading the WorkBuddy encryption key timed out. Try again.",
+      "keyWorkerFailed": "Could not start reading the WorkBuddy encryption key. Try again.",
       "keyProcessFailed": "Could not read the official WorkBuddy key. Sign-in data was left intact. Verify the client path ({{path}}) in Settings, then check for client updates."
     },
     "desktopEdition": "WorkBuddy (China edition)",

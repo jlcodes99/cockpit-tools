@@ -8316,6 +8316,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "이 경로는 Node 런타임({{path}})을 가리킵니다. WorkBuddy.exe를 선택하세요.",
+      "keyBindingUnavailable": "설치된 WorkBuddy 버전은 백그라운드에서 암호화 키를 읽는 기능을 지원하지 않습니다. WorkBuddy를 5.12.0 이상으로 업데이트한 후 다시 시도하세요.",
+      "keyPreparing": "WorkBuddy 암호화 키를 준비 중입니다. 잠시 후 다시 시도하세요.",
+      "keyReadTimedOut": "WorkBuddy 암호화 키를 읽는 시간이 초과되었습니다. 다시 시도하세요.",
+      "keyWorkerFailed": "WorkBuddy 암호화 키 읽기를 시작하지 못했습니다. 다시 시도하세요.",
       "keyProcessFailed": "WorkBuddy 공식 키를 읽지 못해 로그인 정보 덮어쓰기를 중단했습니다. 설정에서 클라이언트 경로({{path}})를 확인한 다음 업데이트가 있는지 확인하세요."
     },
     "desktopEdition": "WorkBuddy(중국판)",

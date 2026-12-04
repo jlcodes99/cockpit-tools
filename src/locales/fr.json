@@ -8316,6 +8316,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "Ce chemin pointe vers l’environnement d’exécution Node ({{path}}). Sélectionnez WorkBuddy.exe.",
+      "keyBindingUnavailable": "La version installée de WorkBuddy ne permet pas de lire la clé de chiffrement en arrière-plan. Mettez WorkBuddy à jour vers la version 5.12.0 ou ultérieure, puis réessayez.",
+      "keyPreparing": "La clé de chiffrement de WorkBuddy est en cours de préparation. Réessayez dans un instant.",
+      "keyReadTimedOut": "Le délai de lecture de la clé de chiffrement de WorkBuddy a expiré. Réessayez.",
+      "keyWorkerFailed": "Impossible de lancer la lecture de la clé de chiffrement de WorkBuddy. Réessayez.",
       "keyProcessFailed": "Impossible de lire la clé officielle de WorkBuddy. Les données de connexion ont été conservées. Vérifiez le chemin du client ({{path}}) dans les paramètres, puis recherchez des mises à jour."
     },
     "desktopEdition": "WorkBuddy (édition Chine)",

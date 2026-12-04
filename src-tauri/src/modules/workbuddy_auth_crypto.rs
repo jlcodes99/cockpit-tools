@@ -15,7 +15,10 @@ use std::time::{Duration, Instant};
 
 const KEY_TIMEOUT: Duration = Duration::from_secs(5);
 const KEY_TTL: Duration = Duration::from_secs(60);
-const PREPARING: &str = "WorkBuddy 官方加密密钥正在准备，请稍后重试";
+const KEY_RETRY_COOLDOWN: Duration = Duration::from_secs(5);
+const BINDING_UNAVAILABLE_EXIT_CODE: i32 = 3;
+const PREPARING: &str = "workbuddy.errors.keyPreparing";
+const KEY_TIMEOUT_MESSAGE: &str = "workbuddy.errors.keyReadTimedOut";
 const KEY_MISMATCH: &str = "WorkBuddy 官方加密密钥已变化，正在重新准备，请稍后重试";
 const INVALID: &str =
     "WorkBuddy 官方加密字段校验失败，已停止覆盖，请更新或重新登录官方客户端后重试";
@@ -23,9 +26,14 @@ const UNSUPPORTED: &str = "WorkBuddy 官方加密格式不受支持，已停止�
 // Keep the payload confined to an anonymous pipe. Never log stdout/stderr or
 // pass key material in arguments/environment. Hash the base64 TEXT, not bytes.
 const KEY_SCRIPT: &str = r#"
+let storage;
+try {
+  if (typeof process._linkedBinding !== 'function') process.exit(3);
+  storage = process._linkedBinding('electron_browser_workbuddy_storage');
+} catch (_) { process.exit(3); }
 try {
   const c = require('crypto');
-  const p = JSON.parse(process._linkedBinding('electron_browser_workbuddy_storage').loggerGet());
+  const p = JSON.parse(storage.loggerGet());
   if (p.version !== 1 || typeof p.atRestSecretKey !== 'string') process.exit(2);
   const b = Buffer.from(p.atRestSecretKey, 'base64');
   if (b.length !== 32 || b.toString('base64') !== p.atRestSecretKey || b.every(x => x === 0)) process.exit(2);
@@ -153,24 +161,38 @@ struct KeyState {
     loading: bool,
     failure: Option<(Instant, String)>,
 }
-static KEY_STATE: LazyLock<(Mutex<KeyState>, Condvar)> =
+type KeyCache = (Mutex<KeyState>, Condvar);
+
+static KEY_STATE: LazyLock<KeyCache> =
     LazyLock::new(|| (Mutex::new(KeyState::default()), Condvar::new()));
 
-static INTERNATIONAL_KEY_STATE: LazyLock<(Mutex<KeyState>, Condvar)> =
+static INTERNATIONAL_KEY_STATE: LazyLock<KeyCache> =
     LazyLock::new(|| (Mutex::new(KeyState::default()), Condvar::new()));
 
-fn key_state(international: bool) -> &'static (Mutex<KeyState>, Condvar) {
-    if international { &INTERNATIONAL_KEY_STATE } else { &KEY_STATE }
+fn key_state(international: bool) -> &'static KeyCache {
+    if international {
+        &INTERNATIONAL_KEY_STATE
+    } else {
+        &KEY_STATE
+    }
 }
 
 /// Windows WorkBuddy 5.12+ separates the launcher from the Electron executable.
-#[cfg(target_os = "windows")]
-fn official_node_executable(launcher: &std::path::Path) -> std::path::PathBuf {
-    let Some(parent) = launcher.parent().filter(|path| !path.as_os_str().is_empty()) else {
-        return launcher.to_path_buf();
+#[cfg(any(target_os = "windows", test))]
+pub(super) fn official_node_executable(path: &std::path::Path) -> std::path::PathBuf {
+    let launcher = if path.is_dir() {
+        path.join("WorkBuddy.exe")
+    } else {
+        path.to_path_buf()
+    };
+    let Some(parent) = launcher
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+    else {
+        return launcher;
     };
     let Ok(entries) = std::fs::read_dir(parent.join("versions")) else {
-        return launcher.to_path_buf();
+        return launcher;
     };
     entries
         .flatten()
@@ -178,27 +200,28 @@ fn official_node_executable(launcher: &std::path::Path) -> std::path::PathBuf {
             if !entry.file_type().ok()?.is_dir() {
                 return None;
             }
-            let version = entry.file_name().to_str()?.split('.')
+            let version = entry
+                .file_name()
+                .to_str()?
+                .split('.')
                 .map(str::parse::<u32>)
-                .collect::<Result<Vec<_>, _>>().ok()?;
+                .collect::<Result<Vec<_>, _>>()
+                .ok()?;
             let executable = entry.path().join("WorkBuddy-app.exe");
             executable.is_file().then_some((version, executable))
         })
         .max_by(|(left, _), (right, _)| left.cmp(right))
         .map(|(_, executable)| executable)
-        .unwrap_or_else(|| launcher.to_path_buf())
+        .unwrap_or(launcher)
 }
 
 fn load_official_key(international: bool) -> Result<OfficialKey, String> {
+    let locale = super::config::get_user_config().language;
     let executable = if international {
         super::workbuddy_ai_account::resolve_executable()?
     } else {
-        let launcher = super::process::resolve_workbuddy_launch_path().map_err(|error| {
-            super::process::format_workbuddy_app_path_error(
-                error,
-                &super::config::get_user_config().language,
-            )
-        })?;
+        let launcher = super::process::resolve_workbuddy_launch_path()
+            .map_err(|error| super::process::format_workbuddy_app_path_error(error, &locale))?;
         #[cfg(target_os = "windows")]
         let launcher = official_node_executable(&launcher);
         launcher
@@ -216,10 +239,18 @@ fn load_official_key(international: bool) -> Result<OfficialKey, String> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
-    run_key_command(command, KEY_TIMEOUT)
+    run_key_command(command, KEY_TIMEOUT, &locale)
 }
 
-fn run_key_command(command: Command, timeout: Duration) -> Result<OfficialKey, String> {
+fn key_message(key: &str) -> String {
+    super::i18n::translate(&super::config::get_user_config().language, key, &[])
+}
+
+fn run_key_command(
+    command: Command,
+    timeout: Duration,
+    locale: &str,
+) -> Result<OfficialKey, String> {
     use tokio::io::AsyncReadExt;
     // The timeout covers both child exit and pipe reads (including inherited
     // stdout handles), and dropping a timed-out child kills the helper.
@@ -228,12 +259,17 @@ fn run_key_command(command: Command, timeout: Duration) -> Result<OfficialKey, S
         .build()
         .map_err(|_| INVALID)?;
     let program = std::path::PathBuf::from(command.get_program());
+    let process_failed = || {
+        super::i18n::translate(
+            locale,
+            "workbuddy.errors.keyProcessFailed",
+            &[("path", &program.to_string_lossy())],
+        )
+    };
     let mut output = runtime.block_on(async {
         let mut command = tokio::process::Command::from(command);
         command.kill_on_drop(true);
-        let mut child = command
-            .spawn()
-            .map_err(|_| "无法读取 WorkBuddy 官方密钥，请检查客户端安装路径".to_string())?;
+        let mut child = command.spawn().map_err(|_| process_failed())?;
         let stdout = child.stdout.take().ok_or(INVALID)?;
         tokio::time::timeout(timeout, async {
             let read = async {
@@ -242,17 +278,20 @@ fn run_key_command(command: Command, timeout: Duration) -> Result<OfficialKey, S
                 Ok::<_, std::io::Error>(output)
             };
             let (status, output) = tokio::try_join!(child.wait(), read).map_err(|_| INVALID)?;
-            if !status.success() {
+            if status.code() == Some(BINDING_UNAVAILABLE_EXIT_CODE) {
                 return Err(super::i18n::translate(
-                    &super::config::get_user_config().language,
-                    "workbuddy.errors.keyProcessFailed",
-                    &[("path", &program.to_string_lossy())],
+                    locale,
+                    "workbuddy.errors.keyBindingUnavailable",
+                    &[],
                 ));
+            }
+            if !status.success() {
+                return Err(process_failed());
             }
             Ok(output)
         })
         .await
-        .map_err(|_| "读取 WorkBuddy 官方密钥超时，请重试".to_string())?
+        .map_err(|_| super::i18n::translate(locale, KEY_TIMEOUT_MESSAGE, &[]))?
     })?;
     let result = (|| {
         if output.len() != 44 {
@@ -270,8 +309,10 @@ fn run_key_command(command: Command, timeout: Duration) -> Result<OfficialKey, S
     result
 }
 
-fn finish_load(international: bool, result: Result<OfficialKey, String>) -> Result<(), String> {
-    let (lock, changed) = key_state(international);
+fn finish_load(
+    (lock, changed): &KeyCache,
+    result: Result<OfficialKey, String>,
+) -> Result<(), String> {
     let mut state = lock.lock().map_err(|_| INVALID)?;
     state.loading = false;
     let result = match result {
@@ -300,20 +341,26 @@ pub(super) fn prepare_international() -> Result<(), String> {
     prepare_with_loader(true, || load_official_key(true))
 }
 
-fn prepare_with_loader(international: bool, load: impl FnOnce() -> Result<OfficialKey, String>) -> Result<(), String> {
-    let (lock, changed) = key_state(international);
+fn prepare_with_loader(
+    international: bool,
+    load: impl FnOnce() -> Result<OfficialKey, String>,
+) -> Result<(), String> {
+    let cache = key_state(international);
+    let (lock, changed) = cache;
     let mut state = lock.lock().map_err(|_| INVALID)?;
     if state.loading {
         let (next, wait) = changed
-            .wait_timeout_while(state, KEY_TIMEOUT + Duration::from_secs(1), |s| s.loading)
+            .wait_timeout_while(state, KEY_TIMEOUT, |s| s.loading)
             .map_err(|_| INVALID)?;
         state = next;
         if wait.timed_out() && state.loading {
-            return Err(PREPARING.into());
+            let previous_error = state.failure.as_ref().map(|(_, error)| error.clone());
+            drop(state);
+            return Err(previous_error.unwrap_or_else(|| key_message(KEY_TIMEOUT_MESSAGE)));
         }
     }
     if let Some((at, error)) = &state.failure {
-        if at.elapsed() < Duration::from_secs(1) {
+        if at.elapsed() < KEY_RETRY_COOLDOWN {
             return Err(error.clone());
         }
     }
@@ -322,35 +369,52 @@ fn prepare_with_loader(international: bool, load: impl FnOnce() -> Result<Offici
     }
     state.loading = true;
     drop(state);
-    finish_load(international, load())
+    finish_load(cache, load())
 }
 
 /// UI/tray reads never synchronously wait for an external process.
 fn cached_key(international: bool) -> Result<Arc<OfficialKey>, String> {
-    let (lock, _) = key_state(international);
+    let cache = key_state(international);
+    cached_key_or_start(cache, || {
+        std::thread::Builder::new()
+            .name("workbuddy-auth-key".into())
+            .spawn(move || {
+                let _ = finish_load(cache, load_official_key(international));
+            })
+            .map(|_| ())
+    })
+}
+
+fn cached_key_or_start(
+    cache: &KeyCache,
+    start_load: impl FnOnce() -> std::io::Result<()>,
+) -> Result<Arc<OfficialKey>, String> {
+    let (lock, _) = cache;
     let mut state = lock.lock().map_err(|_| INVALID)?;
     if let Some(key) = &state.key {
         return Ok(key.clone());
     }
+
+    let mut previous_error = None;
+    let mut retry_allowed = true;
     if let Some((at, error)) = &state.failure {
-        if at.elapsed() < Duration::from_secs(1) {
-            return Err(error.clone());
-        }
+        previous_error = Some(error.clone());
+        retry_allowed = at.elapsed() >= KEY_RETRY_COOLDOWN;
     }
-    if !state.loading {
+    let should_start = !state.loading && retry_allowed;
+    if should_start {
         state.loading = true;
-        drop(state);
-        if std::thread::Builder::new()
-            .name("workbuddy-auth-key".into())
-            .spawn(move || {
-                let _ = finish_load(international, load_official_key(international));
-            })
-            .is_err()
-        {
-            let _ = finish_load(international, Err(PREPARING.into()));
-        }
     }
-    Err(PREPARING.into())
+    drop(state);
+
+    if should_start && start_load().is_err() {
+        let error = key_message("workbuddy.errors.keyWorkerFailed");
+        let _ = finish_load(cache, Err(error.clone()));
+        return Err(previous_error.unwrap_or(error));
+    }
+
+    // Keep the previous failure visible while the new attempt is in flight.
+    Err(previous_error.unwrap_or_else(|| key_message(PREPARING)))
 }
 
 pub(crate) fn contains_encrypted_wrapper(value: &Value) -> bool {
@@ -481,4 +545,115 @@ pub(crate) fn encode_session(value: &Value) -> Result<Value, String> {
 
 pub(super) fn encode_for_edition(value: &Value, international: bool) -> Result<Value, String> {
     encode_with_key(value, cached_key(international)?.as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_cache() -> KeyCache {
+        (Mutex::new(KeyState::default()), Condvar::new())
+    }
+
+    #[test]
+    fn first_read_reports_preparing_and_starts_only_one_load() {
+        let cache = empty_cache();
+        let first = cached_key_or_start(&cache, || Ok(())).err().unwrap();
+        assert_eq!(first, key_message(PREPARING));
+        assert!(cache.0.lock().unwrap().loading);
+
+        let pending = cached_key_or_start(&cache, || panic!("load already running"));
+        assert_eq!(pending.err().unwrap(), first);
+    }
+
+    #[test]
+    fn cached_failure_stays_visible_during_cooldown_and_retry() {
+        let cache = empty_cache();
+        let failure = "test key helper failed";
+        cache.0.lock().unwrap().failure =
+            Some((Instant::now() - Duration::from_secs(2), failure.into()));
+        let cooling_down = cached_key_or_start(&cache, || panic!("retry still cooling down"));
+        assert_eq!(cooling_down.err().unwrap(), failure);
+
+        cache.0.lock().unwrap().failure =
+            Some((Instant::now() - KEY_RETRY_COOLDOWN, failure.into()));
+        let retrying = cached_key_or_start(&cache, || Ok(()));
+        assert_eq!(retrying.err().unwrap(), failure);
+        assert!(cache.0.lock().unwrap().loading);
+
+        let pending = cached_key_or_start(&cache, || panic!("retry already running"));
+        assert_eq!(pending.err().unwrap(), failure);
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn missing_binding_exit_recommends_upgrade() {
+        fn exiting_with(code: u8) -> Command {
+            #[cfg(unix)]
+            let mut command = {
+                let mut shell = Command::new("/bin/sh");
+                shell.args(["-c", &format!("exit {code}")]);
+                shell
+            };
+            #[cfg(windows)]
+            let mut command = {
+                use std::os::windows::process::CommandExt;
+                let mut shell = Command::new("cmd.exe");
+                shell.args(["/d", "/c", &format!("exit /b {code}")]);
+                shell.creation_flags(0x08000000);
+                shell
+            };
+            command.stdout(Stdio::piped());
+            command
+        }
+
+        let error = run_key_command(exiting_with(3), KEY_TIMEOUT, "en-US")
+            .err()
+            .unwrap();
+        assert!(error.contains("does not support reading its encryption key in the background"));
+        assert!(error.contains("Upgrade WorkBuddy to 5.12.0 or later"));
+
+        let generic = run_key_command(exiting_with(2), KEY_TIMEOUT, "en-US")
+            .err()
+            .unwrap();
+        assert!(generic.contains("Verify the client path"));
+        assert!(!generic.contains("5.12.0"));
+    }
+
+    #[test]
+    fn successful_retry_clears_failure_and_restores_encryption() {
+        let cache = empty_cache();
+        let _ = finish_load(&cache, Err("test key helper failed".into()));
+        finish_load(&cache, Ok(OfficialKey::new([42; 32]))).unwrap();
+        assert!(cache.0.lock().unwrap().failure.is_none());
+
+        let key = cached_key_or_start(&cache, || panic!("key already available"))
+            .ok()
+            .unwrap();
+        let original = json!({ "auth": { "accessToken": "test-token" } });
+        let mut encrypted = encode_with_key(&original, &key).unwrap();
+        assert!(contains_encrypted_wrapper(&encrypted));
+        decode_with_key(&mut encrypted, &key).unwrap();
+        assert_eq!(encrypted, original);
+    }
+
+    #[test]
+    fn windows_node_helper_prefers_latest_installed_version() {
+        let install = tempfile::tempdir().unwrap();
+        let launcher = install.path().join("WorkBuddy.exe");
+        assert_eq!(official_node_executable(&launcher), launcher);
+        assert_eq!(official_node_executable(install.path()), launcher);
+
+        for version in ["5.9.1", "5.12.0", "5.12.1", "6.0.0", "pending"] {
+            let dir = install.path().join("versions").join(version);
+            std::fs::create_dir_all(&dir).unwrap();
+            if version != "6.0.0" {
+                std::fs::write(dir.join("WorkBuddy-app.exe"), []).unwrap();
+            }
+        }
+
+        let electron = install.path().join("versions/5.12.1/WorkBuddy-app.exe");
+        assert_eq!(official_node_executable(&launcher), electron);
+        assert_eq!(official_node_executable(install.path()), electron);
+    }
 }

@@ -8996,6 +8996,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "当前路径指向 Node 运行时（{{path}}）。请选择 WorkBuddy.exe。",
+      "keyBindingUnavailable": "当前 WorkBuddy 客户端版本不支持在后台读取加密密钥。请将 WorkBuddy 升级至 5.12.0 或更高版本后重试。",
+      "keyPreparing": "WorkBuddy 官方加密密钥正在准备，请稍后重试。",
+      "keyReadTimedOut": "读取 WorkBuddy 官方加密密钥超时，请重试。",
+      "keyWorkerFailed": "无法开始读取 WorkBuddy 官方加密密钥，请重试。",
       "keyProcessFailed": "读取 WorkBuddy 官方密钥失败，已停止覆盖登录信息。请在设置中核对客户端路径（{{path}}），并在确认路径正确后检查客户端更新。"
     },
     "desktopEdition": "WorkBuddy 国内版",

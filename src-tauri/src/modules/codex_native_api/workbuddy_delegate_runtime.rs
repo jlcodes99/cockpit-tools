@@ -1661,6 +1661,8 @@ fn discover_cli() -> Result<(PathBuf, PathBuf), ServiceError> {
         }
     }
     for executable in candidates {
+        #[cfg(windows)]
+        let executable = crate::modules::workbuddy_auth_crypto::official_node_executable(&executable);
         if !executable.is_file() {
             continue;
         }

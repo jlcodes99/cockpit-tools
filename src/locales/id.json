@@ -8497,6 +8497,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "Jalur ini mengarah ke lingkungan runtime Node ({{path}}). Pilih WorkBuddy.exe.",
+      "keyBindingUnavailable": "Versi WorkBuddy yang terpasang tidak mendukung pembacaan kunci enkripsi di latar belakang. Perbarui WorkBuddy ke versi 5.12.0 atau yang lebih baru, lalu coba lagi.",
+      "keyPreparing": "Kunci enkripsi WorkBuddy sedang disiapkan. Coba lagi sebentar lagi.",
+      "keyReadTimedOut": "Waktu tunggu untuk membaca kunci enkripsi WorkBuddy habis. Coba lagi.",
+      "keyWorkerFailed": "Pembacaan kunci enkripsi WorkBuddy tidak dapat dimulai. Coba lagi.",
       "keyProcessFailed": "Kunci resmi WorkBuddy tidak dapat dibaca. Data login tetap tersimpan. Periksa jalur klien ({{path}}) di Pengaturan, lalu periksa pembaruan klien."
     },
     "desktopEdition": "WorkBuddy (edisi Tiongkok)",

@@ -38,6 +38,8 @@ export function WorkbuddyCodexNativeModal({ accounts, initialAccountId, onClose 
 
   const describeError = (value: unknown) => {
     const code = String(value);
+    const keyErrorPrefix = 'WORKBUDDY_DELEGATE_KEY_ERROR: ';
+    if (code.startsWith(keyErrorPrefix)) return code.slice(keyErrorPrefix.length);
     if (code.includes('NATIVE_SERVICE_REQUIRED')) return t('workbuddy.nativeCodex.nativeRequired', '请先在 API 服务页面创建并启用 Native Rust 服务；不会自动切换模式。');
     if (code.includes('ENTERPRISE_UNSUPPORTED')) return t('workbuddy.nativeCodex.enterpriseUnsupported', '首版尚不能严格绑定企业租户，仅支持个人 WorkBuddy 来源。');
     if (code.includes('KEY_REVOKED_FILES_PRESERVED')) return t('workbuddy.nativeCodex.revokedFilesPreserved', '专属 Key 已撤销。配置文件已被修改或无法安全清理，所有修改文件与会话数据均已保留；可检查文件后重试恢复。');

@@ -8316,6 +8316,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "Đường dẫn này trỏ đến môi trường chạy Node ({{path}}). Hãy chọn WorkBuddy.exe.",
+      "keyBindingUnavailable": "Phiên bản WorkBuddy đã cài đặt không hỗ trợ đọc khóa mã hóa trong nền. Hãy cập nhật WorkBuddy lên phiên bản 5.12.0 trở lên rồi thử lại.",
+      "keyPreparing": "Đang chuẩn bị khóa mã hóa WorkBuddy. Vui lòng thử lại sau giây lát.",
+      "keyReadTimedOut": "Đã hết thời gian chờ đọc khóa mã hóa WorkBuddy. Vui lòng thử lại.",
+      "keyWorkerFailed": "Không thể bắt đầu đọc khóa mã hóa WorkBuddy. Vui lòng thử lại.",
       "keyProcessFailed": "Không đọc được khóa chính thức của WorkBuddy. Dữ liệu đăng nhập được giữ nguyên. Hãy kiểm tra đường dẫn ứng dụng ({{path}}) trong Cài đặt, sau đó kiểm tra bản cập nhật."
     },
     "desktopEdition": "WorkBuddy (bản Trung Quốc)",

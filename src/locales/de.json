@@ -8316,6 +8316,10 @@
   "workbuddy": {
     "errors": {
       "nodeAppPath": "Dieser Pfad verweist auf die Node-Laufzeit ({{path}}). Wähle WorkBuddy.exe aus.",
+      "keyBindingUnavailable": "Die installierte WorkBuddy-Version unterstützt das Lesen des Verschlüsselungsschlüssels im Hintergrund nicht. Aktualisiere WorkBuddy auf Version 5.12.0 oder neuer und versuche es erneut.",
+      "keyPreparing": "Der WorkBuddy-Verschlüsselungsschlüssel wird vorbereitet. Versuche es in Kürze erneut.",
+      "keyReadTimedOut": "Beim Lesen des WorkBuddy-Verschlüsselungsschlüssels wurde das Zeitlimit überschritten. Versuche es erneut.",
+      "keyWorkerFailed": "Das Lesen des WorkBuddy-Verschlüsselungsschlüssels konnte nicht gestartet werden. Versuche es erneut.",
       "keyProcessFailed": "Der offizielle WorkBuddy-Schlüssel konnte nicht gelesen werden. Die Anmeldedaten wurden beibehalten. Prüfe den Clientpfad ({{path}}) in den Einstellungen und suche danach nach Updates."
     },
     "desktopEdition": "WorkBuddy (China-Version)",
