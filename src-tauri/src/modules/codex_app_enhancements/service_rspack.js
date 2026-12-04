@@ -107,7 +107,11 @@
       return source;
     };
     try {
-      if (!allowsBlobScripts(root.document)) return { ok: false, reason: blobPolicyBlocked };
+      if (!allowsBlobScripts(root.document)) {
+        if (wantPredictions) return state.nativePredictionPatchState === "active"
+          ? { ok: true } : { ok: false, reason: state.nativePredictionPatchReason || "prediction-preload-required" };
+        return { ok: false, reason: blobPolicyBlocked };
+      }
       const roots = new Map(await Promise.all(entries.map(async url => [url, await read(url)])));
       const html = entries.map(url => '<script src="' + url + '"></script>').join("");
       const rspack = root.__cockpitPredictionRspack;
@@ -155,7 +159,54 @@
       () => `${requested}&&${fast}.includeUltra(${native},${host},${auth},${custom},${team})`));
   }
 
-  function preload(html, read) {
+  function preloadSameOrigin(reader, state, publish, load) {
+    const runtime = root.__cockpitNativePredictions;
+    const owner = state.owner;
+    const current = () => root.__cockpitEnhancements?.owner === owner && wantsPredictions(root.__cockpitEnhancements);
+    const finish = (patchState, reason) => {
+      if (!current()) return;
+      const config = root.__cockpitEnhancements;
+      const features = [config.nativeFast, config.quotaCompat, config.apiKeyAuthVerified, config.apiService]
+        .map(value => value === true ? "1" : "0").join("") + "1";
+      Object.assign(config, {
+        nativePatchState: patchState === "pending" ? "preloading" : patchState,
+        nativePatchMode: "rspack-predictions",
+        nativePatchReason: reason,
+        nativePatchFeatures: features,
+        nativePatchRequestedFeatures: features,
+        nativePredictionPatchState: patchState,
+        nativePredictionPatchReason: reason,
+      });
+    };
+    try {
+      if (!publish) throw Error("prediction-preload-required");
+      const modules = root.__cockpitPredictionRspack.prepareSameOrigin(reader, state.rspackSpeedAssets);
+      // The native imports resolve to the original URLs and reuse their ESM
+      // cache. Warm all four so settings still work after the bounded CDP worker exits.
+      publish(modules);
+      root.__cockpitNativeInstallStarted = true;
+      finish("pending", "prediction-preloading");
+      runtime.setReady(true);
+      Promise.all(modules.map(({ url }) => load(url))).then(imports => {
+        if (!current()) return;
+        if (!imports.every(module => module.__cockpitPredictionChunk === true))
+          throw Error("prediction-chunk-response-missed");
+        finish("active", "rspack-predictions-installed");
+      }).catch(error => {
+        if (!current()) return;
+        root.__cockpitNativeInstallStarted = false;
+        runtime.setReady(false);
+        finish("unsupported", error.message === "prediction-chunk-response-missed" ? error.message : "prediction-module-load-failed");
+      });
+      root.addEventListener("pagehide", () => runtime.runtime.dispose(), { once: true });
+      return { ok: true, reason: "prediction-preloading" };
+    } catch (error) {
+      finish("unsupported", error.message);
+      return { ok: false, reason: error.message };
+    }
+  }
+
+  function preload(html, read, publish, load = url => import(url)) {
     const state = root.__cockpitEnhancements;
     const rspack = root.__cockpitPredictionRspack;
     const reader = rspack.chunkReader(html, read);
@@ -169,6 +220,10 @@
     const wantSpeed = state?.nativeFast === true;
     const wantPredictions = wantsPredictions(state);
     const blobAllowed = allowsBlobScripts(new root.DOMParser().parseFromString(html, 'text/html'));
+    if (!blobAllowed && wantPredictions) {
+      const predictions = preloadSameOrigin(reader, state, publish, load);
+      return { ...predictions, mode: "rspack", predictions };
+    }
     const modules = new Map();
     const prepare = (enabled, build) => {
       if (!enabled) return { ok: false, reason: "disabled" };

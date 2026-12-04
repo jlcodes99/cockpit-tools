@@ -300,16 +300,31 @@ fn profile_or_api_fallback(profile: Option<Profile>, api_service: bool) -> Optio
     profile.or_else(|| api_service.then(Profile::default))
 }
 
-fn trusted_preload_source(profile: Option<&Profile>, api_service: bool, port: u16) -> Option<String> {
+fn trusted_preload_source(
+    profile: Option<&Profile>,
+    api_service: bool,
+    port: u16,
+) -> Option<browser_preload::Preload> {
     let owner = format!("preload-{port}");
     match profile {
-        Some(profile) if profile.native_fast || profile.native_predictions
-            || profile.quota_compat && !api_service => Some(fast::browser_preload_source(
-            profile.native_fast, profile.native_predictions, profile.quota_compat,
-            profile.api_key_auth_verified, api_service, profile.managed_api_quota, &owner,
-            profile.speed_assets.as_deref())),
+        Some(profile)
+            if profile.native_fast || profile.native_predictions
+                || profile.quota_compat && !api_service =>
+        {
+            Some(browser_preload::Preload {
+                predictions: profile.native_predictions,
+                script: fast::browser_preload_source(
+                    profile.native_fast, profile.native_predictions, profile.quota_compat,
+                    profile.api_key_auth_verified, api_service, profile.managed_api_quota, &owner,
+                    profile.speed_assets.as_deref(),
+                ),
+            })
+        }
         _ if api_service || profile.is_some_and(|profile| profile.managed_api_quota) => {
-            Some(fast::quota_state_source(&owner, api_service))
+            Some(browser_preload::Preload {
+                predictions: false,
+                script: fast::quota_state_source(&owner, api_service),
+            })
         }
         _ => None,
     }
@@ -426,7 +441,7 @@ async fn run_profile(
             read_timed_out = false;
             read = Some(tokio::task::spawn_blocking(move || {
                 let result = read_profile(&path, api_service).map(|mut profile| {
-                    if profile.native_fast {
+                    if profile.native_fast || profile.native_predictions {
                         profile.speed_assets = rspack_speed_assets::for_client();
                     }
                     profile
