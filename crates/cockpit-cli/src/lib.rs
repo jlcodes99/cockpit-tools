@@ -192,7 +192,7 @@ pub async fn run(args: impl IntoIterator<Item = OsString>) -> anyhow::Result<()>
                 );
             } else {
                 println!(
-                    "Selected {account_id} for the default {} profile.",
+                    "Switched the default {} profile to the selected account.",
                     platform.name()
                 );
             }
