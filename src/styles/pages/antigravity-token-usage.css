@@ -1044,7 +1044,7 @@ button.ag-heatmap-cell:hover {
   border-color: var(--primary);
 }
 
-.ag-heatmap-cell.is-future {
+.ag-heatmap-cell.is-padding {
   opacity: 0.25;
   cursor: default;
 }

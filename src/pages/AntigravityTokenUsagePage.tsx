@@ -516,6 +516,8 @@ export function AntigravityTokenUsagePage({
     (exact?.cacheReadTokens ?? 0) + (exact?.cacheWriteTokens ?? 0);
   const hasAnyData =
     (kpi?.totalConversations ?? 0) > 0 || (kpi?.totalTurns ?? 0) > 0;
+  const showHeatmap =
+    hasAnyData || selectedHeatmapDate !== null || (summary?.heatmap?.length ?? 0) > 0;
 
   const tokenTypeShareSegments = useMemo<UsageShareSegment[]>(() => {
     if (!exact) return [];
@@ -726,6 +728,7 @@ export function AntigravityTokenUsagePage({
               options={rangeOptions}
               onChange={(val) => {
                 setPage(1);
+                setSelectedHeatmapDate(null);
                 setRange(normalizeAntigravityUsageRange(val));
               }}
               ariaLabel={t(
@@ -894,11 +897,12 @@ export function AntigravityTokenUsagePage({
           )}
         </p>
 
-        {loading && !bundle ? (
+        {loading && !bundle && (
           <div className="ag-token-usage__empty">
             {t('common.loading', 'Loading...')}
           </div>
-        ) : !hasAnyData ? (
+        )}
+        {!(loading && !bundle) && !hasAnyData && (
           <div className="ag-token-usage__empty">
             <h4>
               {t(
@@ -918,7 +922,8 @@ export function AntigravityTokenUsagePage({
                   )}
             </p>
           </div>
-        ) : (
+        )}
+        {hasAnyData && (
           <>
             <section className="ag-token-usage__hero">
               <div className="ag-token-usage__hero-head">
@@ -1128,17 +1133,23 @@ export function AntigravityTokenUsagePage({
             ) : null}
 
             <AntigravityUsageTrend series={summary?.timeSeries ?? []} />
+          </>
+        )}
 
-            <AntigravityActivityHeatmap
-              points={summary?.heatmap ?? []}
-              selectedDate={selectedHeatmapDate}
-              onSelectDate={(nextDate) => {
-                setPage(1);
-                setSelectedHeatmapDate(nextDate);
-              }}
-              lang={lang}
-            />
+        {showHeatmap && (
+          <AntigravityActivityHeatmap
+            points={summary?.heatmap ?? []}
+            selectedDate={selectedHeatmapDate}
+            onSelectDate={(nextDate) => {
+              setPage(1);
+              setSelectedHeatmapDate(nextDate);
+            }}
+            lang={lang}
+          />
+        )}
 
+        {hasAnyData && (
+          <>
             <div className="ag-token-usage__grids">
               <section className="ag-token-section">
                 <div className="ag-token-section__head">
