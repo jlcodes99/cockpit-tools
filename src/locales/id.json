@@ -2469,6 +2469,7 @@
       "success": "OAuth berhasil diotorisasi",
       "failed": "Otorisasi OAuth gagal: {{error}}",
       "hint": "Kami merekomendasikan untuk menyelesaikan otorisasi Google OAuth di peramban Anda.",
+      "pendingEmailPlaceholder": "Masukkan email akun Google",
       "start": "Mulai otorisasi OAuth",
       "continue": "Saya sudah mengotorisasi, lanjutkan",
       "linkLabel": "Tautan otorisasi",
