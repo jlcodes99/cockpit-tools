@@ -241,6 +241,14 @@ pub enum TransportFailureKind {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct OwnerQuotaRejection {
+    /// A bounded retry on the original account can use local cooldown evidence.
+    pub wait: Option<Duration>,
+    /// The original routing decision would have allowed a binding fallback.
+    pub binding_unavailable: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct ServiceError {
     pub status: u16,
     pub code: &'static str,
@@ -258,6 +266,8 @@ pub struct ServiceError {
     /// Internal identity of a candidate rejected by the local quota gate before
     /// dispatch. This is never exposed in the public error response.
     pub local_rejected_account_id: Option<String>,
+    /// Local routing evidence for owner-bound recovery, never sent to clients.
+    pub(crate) owner_quota: Option<OwnerQuotaRejection>,
 }
 
 impl ServiceError {
@@ -287,6 +297,7 @@ impl ServiceError {
             transport_failure: None,
             upstream_not_sent: false,
             local_rejected_account_id: None,
+            owner_quota: None,
         }
     }
 
@@ -319,6 +330,11 @@ impl ServiceError {
         self.local_rejected_account_id = Some(account_id.into());
         self.upstream_not_sent = true;
         self
+    }
+
+    pub(crate) fn account_binding_unavailable(&self) -> bool {
+        (self.status == 409 && self.code == "account_binding_unavailable")
+            || self.owner_quota.as_ref().is_some_and(|quota| quota.binding_unavailable)
     }
 }
 

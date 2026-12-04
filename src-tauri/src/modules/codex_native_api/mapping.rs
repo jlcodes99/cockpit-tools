@@ -323,10 +323,11 @@ async fn prepare_excluding_inner(
     let selected = match selected {
         Ok(selected) => selected,
         Err(error)
-            if matches!(
-                error.code,
-                "account_cooling" | "account_binding_unavailable" | "no_available_account"
-            ) && (!compact || (error.status == 409 && error.code == "account_binding_unavailable"))
+            if (error.account_binding_unavailable()
+                || (!compact && matches!(
+                    error.code,
+                    "account_cooling" | "account_binding_unavailable" | "no_available_account"
+                )))
                 && rebuild_plan.is_some()
                 && request.preferred_account_id.is_some() =>
         {
@@ -347,8 +348,7 @@ async fn prepare_excluding_inner(
         }
         Err(error)
             if !websocket
-                && error.status == 409
-                && error.code == "account_binding_unavailable"
+                && error.account_binding_unavailable()
                 && rebuild_plan.is_none()
                 && preferred.is_none()
                 && request.preferred_account_id.is_some()

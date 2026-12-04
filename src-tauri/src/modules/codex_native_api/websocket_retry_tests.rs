@@ -306,6 +306,8 @@ struct RetryHost {
     capacity: Arc<tokio::sync::Semaphore>,
     refreshable: AtomicBool,
     refresh_fails: AtomicBool,
+    owner_quota_exhausted: AtomicBool,
+    owner_quota_rejections: AtomicUsize,
     passthrough: AtomicBool,
     reasoning_budgets: Mutex<Vec<Option<super::super::execution::Execution>>>,
 }
@@ -333,8 +335,15 @@ impl Host for RetryHost {
                     "Fixture refresh rejected",
                 ));
             }
+            let owner_quota_exhausted = self.owner_quota_exhausted.load(Ordering::Acquire);
+            if owner_quota_exhausted && request.preferred_account_id.as_deref() == Some("a") {
+                self.owner_quota_rejections.fetch_add(1, Ordering::Relaxed);
+                let mut error = ServiceError::new(429, "usage_limit_reached", "Fixture owner quota exhausted");
+                error.owner_quota = Some(OwnerQuotaRejection { wait: None, binding_unavailable: false });
+                return Err(error);
+            }
             let account = request.preferred_account_id.as_deref().unwrap_or_else(|| {
-                if request.excluded_account_ids.iter().any(|id| id == "a") {
+                if owner_quota_exhausted || request.excluded_account_ids.iter().any(|id| id == "a") {
                     "b"
                 } else {
                     "a"
@@ -392,6 +401,22 @@ impl Host for RetryHost {
                 permit,
             })
         })
+    }
+
+    fn route_for_rebuild<'a>(
+        &'a self,
+        caller: &'a Caller,
+        request: RouteRequest,
+    ) -> BoxFuture<'a, Result<Route, ServiceError>> {
+        if self.owner_quota_exhausted.load(Ordering::Acquire)
+            && request.preferred_account_id.as_deref() == Some("a")
+        {
+            self.selections.lock().unwrap().push(request);
+            return Box::pin(async {
+                Err(ServiceError::new(503, "account_cooling", "Fixture verified rebuild can switch"))
+            });
+        }
+        self.route(caller, request)
     }
     fn models<'a>(&'a self, _: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
         Box::pin(async { Ok(json!({})) })
@@ -531,6 +556,8 @@ impl Fixture {
             capacity: Arc::new(tokio::sync::Semaphore::new(1)),
             refreshable: AtomicBool::new(true),
             refresh_fails: AtomicBool::new(false),
+            owner_quota_exhausted: AtomicBool::new(false),
+            owner_quota_rejections: AtomicUsize::new(0),
             passthrough: AtomicBool::new(true),
             reasoning_budgets: Mutex::new(Vec::new()),
         });

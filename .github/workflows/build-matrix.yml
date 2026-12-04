@@ -228,6 +228,9 @@ jobs:
             codex_native_api::bootstrap::official_handshake_tests \
             available_alternate_wins_before_capacity_fallback_for_http_and_sse \
             codex_native_api::websocket::retry_tests:: \
+            native_owner_quota_tests:: \
+            native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time \
+            native_cooldown_hints_only_schedule_waits_within_the_retry_budget \
             parity22_runtime_compact_cooldown_matches_default_go_conductor --test-threads=3
           cargo test --locked --manifest-path tests/reset-credit-harness/Cargo.toml
 

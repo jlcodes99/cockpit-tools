@@ -2799,10 +2799,10 @@ async fn prepare_next_turn(
         Err(error)
             if enabled
                 && preferred.is_none()
-                && matches!(
+                && (error.owner_quota.is_some() || matches!(
                     error.code,
                     "account_binding_unavailable" | "account_cooling" | "no_available_account" | "quota_reserved"
-                ) =>
+                )) =>
         {
             let Some(full) = history.completed_replay(previous, &original)? else {
                 return Err(error);

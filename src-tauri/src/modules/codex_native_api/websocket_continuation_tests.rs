@@ -331,6 +331,38 @@ async fn websocket_quota_failover_uses_large_connection_checkpoint() {
     fixture.finish().await;
 }
 
+#[tokio::test]
+async fn websocket_local_owner_quota_rejection_allows_safe_connection_replay() {
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error: invalid_previous(),
+            delayed: false,
+            business: None,
+            always: false,
+        },
+        ExecutionPolicy { total_timeout: Duration::from_secs(15), ..policy() },
+        false,
+    ).await;
+    let (mut socket, initial) = prime_large_connection(&fixture).await;
+    fixture.host.owner_quota_exhausted.store(true, Ordering::Release);
+    socket.send(ClientMessage::Text(next().to_string().into())).await.unwrap();
+    let events = terminal_with_timeout(&mut socket, Duration::from_secs(15)).await;
+    assert_eq!(fixture.host.owner_quota_rejections.load(Ordering::Relaxed), 1);
+    assert_eq!(events.last().unwrap()["response"]["id"], "completed-b", "{events:?}, routes: {:?}",
+        fixture.host.selections.lock().unwrap());
+    assert_eq!(fixture.first.requests.lock().unwrap().len(), 1);
+    {
+        let requests = fixture.second.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        let replay = &requests[0].1;
+        assert!(replay.get("previous_response_id").is_none());
+        assert!(replay["input"][0]["content"] == initial["input"][0]["content"]);
+        assert_eq!(replay["input"][2]["content"], "next turn");
+    }
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}
+
 fn interleaved_exec_history() -> Vec<Value> {
     vec![
         json!({"type":"custom_tool_call","name":"exec","call_id":"exec-1","input":"synthetic work","status":"completed"}),
