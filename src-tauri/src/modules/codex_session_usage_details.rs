@@ -246,7 +246,7 @@ fn attach_gateway_request_performance_from_conn(
         .iter()
         .map(|row| row.session_id.trim())
         .filter(|id| !id.is_empty())
-        .map(str::to_owned)
+        .map(str::to_ascii_lowercase)
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -269,37 +269,63 @@ fn attach_gateway_request_performance_from_conn(
         .unwrap_or(i64::MAX / 2)
         .saturating_add(120_000);
 
-    let placeholders = (0..session_ids.len())
-        .map(|_| "?")
+    let placeholders = (3..session_ids.len() + 3)
+        .map(|index| format!("?{index}"))
         .collect::<Vec<_>>()
         .join(",");
+    let lookup_ready = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master
+              WHERE type='table' AND name='request_session_lookup')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap_or(false);
+
+    // Keep lookup matches on the session index and bound the historical
+    // fallback by the summary timestamp index. A nonempty lookup is authoritative.
+    let (indexed_matches, fallback_join, fallback_filter) = if lookup_ready {
+        (
+            format!(
+                "SELECT l.effective_session_id AS session_id, s.timestamp, s.data_json, s.dispatched
+                 FROM request_session_lookup l
+                 JOIN request_display_summaries s ON s.request_id = l.request_id
+                 WHERE l.effective_session_id COLLATE NOCASE IN ({placeholders})
+                 UNION ALL"
+            ),
+            "LEFT JOIN request_session_lookup l ON l.request_id = s.request_id",
+            "AND NULLIF(l.effective_session_id, '') IS NULL",
+        )
+    } else {
+        (String::new(), "", "")
+    };
     let sql = format!(
-        "SELECT client_thread_id, timestamp,
+        "SELECT session_id, timestamp,
                 COALESCE(json_extract(data_json,'$.outputTokens'), 0),
                 json_extract(data_json,'$.firstResponseMs'),
                 json_extract(data_json,'$.outputGenerationMs')
-         FROM request_display_summaries
-         WHERE client_thread_id IN ({placeholders})
-           AND timestamp >= ? AND timestamp <= ?
+         FROM (
+            {indexed_matches}
+            SELECT s.client_thread_id AS session_id, s.timestamp, s.data_json, s.dispatched
+            FROM request_display_summaries s {fallback_join}
+            WHERE s.client_thread_id COLLATE NOCASE IN ({placeholders}) {fallback_filter}
+         )
+         WHERE timestamp BETWEEN ?1 AND ?2
            AND dispatched = 1
            AND json_valid(data_json)
            AND COALESCE(json_extract(data_json,'$.success'), 0) = 1
          ORDER BY timestamp DESC LIMIT 1024"
     );
 
-    let mut params: Vec<rusqlite::types::Value> = session_ids
-        .iter()
-        .cloned()
-        .map(rusqlite::types::Value::from)
-        .collect();
-    params.push(min_ts_ms.into());
-    params.push(max_ts_ms.into());
+    let params = [min_ts_ms.into(), max_ts_ms.into()]
+        .into_iter()
+        .chain(session_ids.into_iter().map(rusqlite::types::Value::from));
 
     let mut candidates_by_session: HashMap<String, Vec<GatewayPerformanceCandidate>> =
         HashMap::new();
     if let Ok(mut stmt) = conn.prepare(&sql) {
-        if let Ok(mapped) = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
-            let thread_id: String = row.get(0)?;
+        if let Ok(mapped) = stmt.query_map(rusqlite::params_from_iter(params), |row| {
+            let session_id: String = row.get(0)?;
             let timestamp_ms: i64 = row.get(1)?;
             let output_tokens = row.get::<_, i64>(2).unwrap_or(0).max(0) as u64;
             let first_response_ms = row
@@ -315,7 +341,7 @@ fn attach_gateway_request_performance_from_conn(
                 .filter(|v| *v > 0)
                 .map(|v| v as u64);
             Ok((
-                thread_id,
+                session_id.to_ascii_lowercase(),
                 GatewayPerformanceCandidate {
                     timestamp_ms,
                     output_tokens,
@@ -341,7 +367,8 @@ fn attach_gateway_request_performance_from_conn(
     }
 
     for row in rows.iter_mut() {
-        let Some(candidates) = candidates_by_session.get_mut(&row.session_id) else {
+        let key = row.session_id.trim().to_ascii_lowercase();
+        let Some(candidates) = candidates_by_session.get_mut(&key) else {
             continue;
         };
         let row_ts_ms = row.timestamp.saturating_mul(1000);
@@ -422,4 +449,83 @@ fn usage_filter_options(
             .map_err(|error| error.to_string())
     };
     Ok((read(&models)?, read(&projects)?))
+}
+
+#[cfg(test)]
+mod codex_session_usage_details_tests {
+    use super::*;
+
+    const SESSION_ID: &str = "0195a10e-1b23-7c45-8d67-89ab0123cdef";
+
+    fn assert_gateway_performance(
+        client_thread_id: Option<&str>,
+        lookup_session_id: Option<&str>,
+        session_id: &str,
+    ) {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::modules::codex_request_summary::ensure_schema(&conn).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE request_session_lookup (
+                request_id TEXT PRIMARY KEY, effective_session_id TEXT COLLATE NOCASE NOT NULL
+             );
+             CREATE INDEX idx_request_session_lookup
+                ON request_session_lookup(effective_session_id COLLATE NOCASE,request_id);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO request_display_summaries
+                (request_id, timestamp, api_key_id, client_instance_id, client_thread_id, dispatched, data_json)
+             VALUES ('gateway-request', 1000500, '', '', ?1, 1, ?2)",
+            rusqlite::params![
+                client_thread_id,
+                r#"{"success":true,"outputTokens":200,"firstResponseMs":500,"outputGenerationMs":1000}"#,
+            ],
+        )
+        .unwrap();
+        if let Some(lookup_session_id) = lookup_session_id {
+            conn.execute(
+                "INSERT INTO request_session_lookup VALUES ('gateway-request', ?1)",
+                [lookup_session_id],
+            )
+            .unwrap();
+        }
+        let mut rows = [CodexSessionUsageRequest {
+            request_id: "usage-request".to_owned(),
+            timestamp: 1000,
+            instance_id: String::new(),
+            instance_name: String::new(),
+            session_id: session_id.to_owned(),
+            session_title: String::new(),
+            model: String::new(),
+            project_path: String::new(),
+            input_tokens: 0,
+            cached_input_tokens: 0,
+            output_tokens: 200,
+            estimated_cost_usd: None,
+            first_response_ms: None,
+            output_generation_ms: None,
+            tokens_per_second: None,
+        }];
+        attach_gateway_request_performance_from_conn(&conn, &mut rows);
+        assert_eq!(rows[0].first_response_ms, Some(500));
+        assert_eq!(rows[0].output_generation_ms, Some(1000));
+        assert_eq!(rows[0].tokens_per_second, Some(200.0));
+    }
+
+    #[test]
+    fn finds_lookup_session_without_client_thread() {
+        assert_gateway_performance(Some(""), Some(SESSION_ID), SESSION_ID);
+    }
+
+    #[test]
+    fn matches_session_ids_case_insensitively() {
+        assert_gateway_performance(None, Some(&SESSION_ID.to_ascii_uppercase()), SESSION_ID);
+        assert_gateway_performance(Some(SESSION_ID), None, &SESSION_ID.to_ascii_uppercase());
+    }
+
+    #[test]
+    fn falls_back_to_client_thread_before_lookup_backfill() {
+        assert_gateway_performance(Some(SESSION_ID), None, SESSION_ID);
+        assert_gateway_performance(Some(SESSION_ID), Some(""), SESSION_ID);
+    }
 }
