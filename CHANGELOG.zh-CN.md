@@ -28,6 +28,7 @@
 ### 修复
 
 - **Windows 版 Codex 桌面端**为打包版应用的启动助手准备所需的 Visual C++ 运行库 DLL，使其在缺少这些 DLL 的系统上也能启动。 [#3466](https://github.com/jlcodes99/cockpit-tools/issues/3466)
+- **Antigravity OAuth** 的待授权表单与账号备注弹框均提示输入 Google 账号邮箱。 [#3468](https://github.com/jlcodes99/cockpit-tools/pull/3468)
 - **侧边栏**在深色模式下保持选中态的 Codex 等随主题变色的图标清晰可见。 [#3467](https://github.com/jlcodes99/cockpit-tools/issues/3467)
 - **Codex API 服务**在会话所属账号额度耗尽且无法安全重建会话时，以额度错误结束当前 WebSocket 轮次，并在已知时提供重置时间。 [#3464](https://github.com/jlcodes99/cockpit-tools/pull/3464)
 - **Codex API 服务**限制大请求的重试次数，并在上游因请求过大而拒绝时，提示用户压缩会话或新建会话。 [#3462](https://github.com/jlcodes99/cockpit-tools/issues/3462)
