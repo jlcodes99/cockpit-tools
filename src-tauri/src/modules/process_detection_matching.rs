@@ -889,17 +889,63 @@ fn collect_antigravity_legacy_process_entries_from_powershell(
             Ok(value) => value,
             Err(_) => continue,
         };
-        let lower = cmdline.to_lowercase();
-        if !lower.contains("antigravity.exe")
-            || lower.contains("antigravity ide.exe")
-            || lower.contains("--type=")
-        {
+        if !is_windows_antigravity_legacy_main_command_line(cmdline) {
             continue;
         }
         let dir = extract_user_data_dir_from_command_line(cmdline);
         result.push((pid, dir));
     }
     result
+}
+
+#[cfg(any(test, target_os = "windows"))]
+fn is_windows_antigravity_legacy_main_command_line(cmdline: &str) -> bool {
+    let args = parse_extra_args(cmdline);
+    let Some((executable, args)) = args.split_first() else {
+        return false;
+    };
+    if !executable
+        .rsplit(['\\', '/'])
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("Antigravity.exe"))
+    {
+        return false;
+    }
+
+    // The bundled agy-node uses Antigravity.exe with a Node bootstrap and
+    // no Electron profile flag. It must never be treated as the default app.
+    !args.iter().take_while(|arg| arg.as_str() != "--").any(|arg| {
+        matches!(arg.split('=').next(), Some("--type" | "--import"))
+    })
+}
+
+#[cfg(test)]
+mod windows_antigravity_legacy_process_tests {
+    use super::*;
+
+    #[test]
+    fn node_sidecars_never_match_either_desktop_profile() {
+        let main = r#""C:\Program Files\Antigravity\Antigravity.exe" --reuse-window"#;
+        let named = r#""C:\Program Files\Antigravity\Antigravity.exe" "--user-data-dir=C:\Users\me\Second Profile""#;
+        let sidecar = r#""C:\Program Files\Antigravity\Antigravity.exe" "--import=file:///C:/Users/me/isolated/.gemini/antigravity/lib/node_modules/sidecar/sdk.mjs" "C:\Users\me\isolated\.gemini\config\plugins\agy-powertools\sidecars\inspector\main.mjs""#;
+        let renderer = r#""C:\Program Files\Antigravity\Antigravity.exe" --type=renderer "--user-data-dir=C:\Users\me\Second Profile""#;
+        let entries: Vec<_> = [(10, main), (11, named), (12, sidecar), (13, renderer)]
+            .into_iter()
+            .filter(|(_, command)| is_windows_antigravity_legacy_main_command_line(command))
+            .map(|(pid, command)| (pid, extract_user_data_dir_from_command_line(command)))
+            .collect();
+
+        let default_dir = normalize_path_for_compare(r"C:\Users\me\Antigravity");
+        let named_dir = normalize_path_for_compare(r"C:\Users\me\Second Profile");
+        assert_eq!(
+            collect_matching_pids_by_user_data_dir(&entries, &default_dir, true),
+            [10]
+        );
+        assert_eq!(
+            collect_matching_pids_by_user_data_dir(&entries, &named_dir, false),
+            [11]
+        );
+    }
 }
 
 pub fn collect_antigravity_legacy_process_entries() -> Vec<(u32, Option<String>)> {

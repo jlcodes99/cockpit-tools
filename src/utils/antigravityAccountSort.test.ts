@@ -24,3 +24,21 @@ test('switch-time order uses successful switches and places unknown times last',
   assert.deepEqual(order('last_switched_at', 'desc'), ['latest', 'oldest', 'unknown']);
   assert.deepEqual(order('created_at', 'asc'), ['latest', 'unknown', 'oldest']);
 });
+
+test('instance account sorting puts all in-use accounts ahead of the saved sort', () => {
+  const accounts = [
+    { id: 'idle', last_switched_at: 30 },
+    { id: 'main', last_switched_at: 10 },
+    { id: 'secondary', last_switched_at: 20 },
+  ] as Account[];
+  const sort = (sortBy: string) => accounts.slice().sort(createAntigravityAccountComparator({
+    sortBy,
+    sortDirection: 'desc',
+    displayGroups: [],
+    activeAccountIds: new Set(['main', 'secondary']),
+    customSortOrderIndex: new Map([['idle', 0], ['main', 1], ['secondary', 2]]),
+  })).map((account) => account.id);
+
+  assert.deepEqual(sort('custom'), ['main', 'secondary', 'idle']);
+  assert.deepEqual(sort('last_switched_at'), ['secondary', 'main', 'idle']);
+});

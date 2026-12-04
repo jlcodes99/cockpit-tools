@@ -57,7 +57,9 @@
     "cliMissing": "Không tìm thấy agy. Hãy cài Antigravity CLI chính thức và thử lại.",
     "terminalFailed": "Không chuẩn bị được cửa sổ dòng lệnh. {{error}}",
     "switchedTerminalFailed": "Đã đổi tài khoản nhưng không mở được cửa sổ dòng lệnh. {{error}}",
-    "quickSwitchSetting": "Áp dụng khi đổi nhanh tài khoản Antigravity IDE. Trong hộp thoại tài khoản, bạn có thể chọn có mở ứng dụng ở mỗi lần đổi."
+    "quickSwitchSetting": "Áp dụng khi đổi nhanh tài khoản Antigravity IDE. Trong hộp thoại tài khoản, bạn có thể chọn có mở ứng dụng ở mỗi lần đổi.",
+    "selectInstance": "Chọn phiên bản",
+    "namedSwitchOnlyHint": "«Chỉ chuyển tài khoản» lưu tài khoản đã chọn để áp dụng vào lần khởi động tiếp theo của phiên bản này."
   },
   "pelican": {
     "caseKinds": {
@@ -1061,6 +1063,11 @@
     "showSensitive": "Hiện email"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Tài khoản đang dùng",
+      "empty": "Không có phiên bản ứng dụng nào đang dùng tài khoản được quản lý.",
+      "failed": "Không thể tải các tài khoản đang dùng."
+    },
     "title": "Nhiều phiên bản",
     "subtitle": "Hồ sơ riêng biệt để chạy song song nhiều tài khoản.",
     "defaultName": "Phiên bản mặc định",
@@ -1287,7 +1294,8 @@
       "syncThreadsNeedTwo": "Cần ít nhất hai phiên bản để đồng bộ luồng",
       "launchPrepared": "Lệnh khởi chạy đã sẵn sàng",
       "codexManagedStoreLaunchUnsafe": "Windows Store không thể truyền thư mục phiên bản một cách đáng tin cậy, vì vậy hệ thống đã chặn việc mở tài khoản mặc định. Hãy chuyển phiên bản này sang chế độ khởi chạy CLI rồi thử lại. Chi tiết: {{detail}}",
-      "speedUpdated": "Đã cập nhật tốc độ"
+      "speedUpdated": "Đã cập nhật tốc độ",
+      "accountAppliesOnLaunch": "Đã lưu tài khoản. Khởi động hoặc khởi động lại phiên bản này để áp dụng thay đổi."
     },
     "accountLease": {
       "title": "Đang khởi động phiên bản Codex",
@@ -2533,6 +2541,12 @@
       "claudeAndGptModels": "Mô hình Claude và GPT",
       "weeklyLimit": "Giới hạn tuần",
       "fiveHourLimit": "Giới hạn 5 giờ"
+    },
+    "desktopInstanceUsage": {
+      "main": "Đang dùng ở phiên bản chính trên máy tính",
+      "named": "Đang dùng ở phiên bản phụ trên máy tính · {{name}}",
+      "mainConflict": "Phiên bản Antigravity chính đang dùng tài khoản này. Hãy chọn tài khoản khác cho phiên bản phụ.",
+      "namedConflict": "Một phiên bản Antigravity phụ đang chạy dùng tài khoản này. Hãy chọn tài khoản khác cho phiên bản chính."
     }
   },
   "overview": {
@@ -7228,7 +7242,12 @@
       "scopeAnyGroup": "Bất kỳ nhóm mô hình nào",
       "scopeSelectedGroups": "Nhóm mô hình đã chọn",
       "selectedGroups": "Nhóm đã chọn",
-      "selectedGroupsEmpty": "Không có nhóm mô hình nào khả dụng"
+      "selectedGroupsEmpty": "Không có nhóm mô hình nào khả dụng",
+      "claudeFamily": "Theo dõi hạn mức mô hình Claude",
+      "antigravityFamily": "Theo dõi hạn mức mô hình Antigravity (Gemini / Carbon)",
+      "familyThreshold": "Ngưỡng riêng (%)",
+      "familyThresholdInherit": "Dùng ngưỡng hiện có",
+      "familyThresholdHint": "Để trống để dùng các ngưỡng chung và ngưỡng 5 giờ / hằng tuần ở trên. Ngưỡng riêng áp dụng cho mọi khoảng hạn mức trong nhóm đó. Các nhóm bị tắt không tham gia kích hoạt, kiểm tra ứng viên và xếp hạng; tín dụng vẫn được kiểm tra riêng."
     },
     "quotaAlert": {
       "title": "Cảnh báo hạn mức",
@@ -10040,7 +10059,10 @@
       "label": "Thư mục dữ liệu:",
       "customBadge": "Tùy chỉnh",
       "choose": "Đổi thư mục",
-      "reset": "Mặc định"
+      "reset": "Mặc định",
+      "instanceDirs": "Đã bao gồm {{count}} thư mục dữ liệu của phiên bản phụ",
+      "instanceDirs_one": "Đã bao gồm {{count}} thư mục dữ liệu của phiên bản phụ",
+      "instanceDirs_other": "Đã bao gồm {{count}} thư mục dữ liệu của phiên bản phụ"
     },
     "actions": {
       "refresh": "Làm mới",

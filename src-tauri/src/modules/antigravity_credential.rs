@@ -1,6 +1,6 @@
 use crate::models::Account;
 
-const DESKTOP_FALLBACK_FILE: &str = "jetski-standalone-oauth-token";
+pub(super) const DESKTOP_FALLBACK_FILE: &str = "jetski-standalone-oauth-token";
 
 #[derive(serde::Serialize)]
 struct AntigravityCredentialToken {
@@ -103,6 +103,18 @@ pub(super) fn build_antigravity_credential_payload(account: &Account) -> Result<
 
 pub fn write_antigravity_system_credential(account: &Account) -> Result<(), String> {
     write_antigravity_credentials(account, CliSync::Skip)
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn write_antigravity_instance_credential(
+    gemini_dir: &std::path::Path,
+    account: &Account,
+) -> Result<(), String> {
+    let payload = build_antigravity_credential_payload(account)?;
+    crate::modules::atomic_write::write_secret_string_atomic(
+        &gemini_dir.join(DESKTOP_FALLBACK_FILE),
+        &payload,
+    )
 }
 
 pub fn write_antigravity_desktop_switch_credentials(account: &Account) -> Result<(), String> {
@@ -498,9 +510,63 @@ fn read_desktop_credential(
     if let Some(credential) = read_system()? {
         return Ok(Some(credential));
     }
+    read_antigravity_credential_file(fallback_path)
+}
+
+pub(super) fn read_antigravity_credential_file(
+    fallback_path: &std::path::Path,
+) -> Result<Option<AntigravitySystemCredential>, String> {
     match std::fs::read_to_string(fallback_path) {
         Ok(secret) => parse_antigravity_system_credential(&secret).map(Some),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("读取 Antigravity 桌面凭据文件失败: {error}")),
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod instance_credential_tests {
+    use super::*;
+
+    fn account_with_id_token(id_token: Option<&str>) -> crate::models::Account {
+        let mut token = crate::models::TokenData::new(
+            "fixture-access".into(),
+            "fixture-refresh".into(),
+            3600,
+            Some("fixture@example.com".into()),
+            None,
+            None,
+        );
+        token.expiry_timestamp = 1_800_000_000;
+        token.id_token = id_token.map(str::to_owned);
+        crate::models::Account::new(
+            "fixture-account".into(),
+            "fixture@example.com".into(),
+            token,
+        )
+    }
+
+    #[test]
+    fn switching_an_instance_only_replaces_its_own_token_file() {
+        let root = tempfile::tempdir().unwrap();
+        let default = root.path().join("default");
+        let other = root.path().join("other");
+        let target = root.path().join("target");
+        let mut account = account_with_id_token(Some("before"));
+        for dir in [&default, &other, &target] {
+            write_antigravity_instance_credential(dir, &account).unwrap();
+        }
+
+        account.token.refresh_token = "fixture-replacement".into();
+        write_antigravity_instance_credential(&target, &account).unwrap();
+
+        for (dir, expected) in [
+            (&default, "fixture-refresh"),
+            (&other, "fixture-refresh"),
+            (&target, "fixture-replacement"),
+        ] {
+            let payload = std::fs::read_to_string(dir.join(DESKTOP_FALLBACK_FILE)).unwrap();
+            let token = parse_antigravity_system_credential(&payload).unwrap();
+            assert_eq!(token.refresh_token, expected);
+        }
     }
 }

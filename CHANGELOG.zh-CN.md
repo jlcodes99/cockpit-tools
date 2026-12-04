@@ -13,6 +13,7 @@
 ### 新增
 
 - **Windows 版 Antigravity** 支持在校验主机身份后，将切号同步到所选的在线 SSH 主机。可在通用设置或 Antigravity 快捷设置中配置。 [#3417](https://github.com/jlcodes99/cockpit-tools/pull/3417)
+- **Windows 版 Antigravity** 支持副实例独立登录和按额度自动切号，展示各实例的实际账号，并将副实例本地数据纳入用量统计。 [#3414](https://github.com/jlcodes99/cockpit-tools/pull/3414)
 - **CodeBuddy CN** 支持在确认后将所选账号的登录状态写入 VS Code 的 CodeBuddy 扩展和 JetBrains IDE，重启编辑器后生效。 [#3460](https://github.com/jlcodes99/cockpit-tools/pull/3460)
 - **CodeBuddy 国内版**支持将所选账号的登录态写入 CodeBuddy CLI。 [#3478](https://github.com/jlcodes99/cockpit-tools/pull/3478)
 - **CodeBuddy CN** 支持使用微信扫描微信开发者工具登录二维码并确认授权，以添加账号。 [#3405](https://github.com/jlcodes99/cockpit-tools/pull/3405)

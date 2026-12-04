@@ -57,7 +57,9 @@
     "cliMissing": "agy bulunamadı. Resmî Antigravity CLI’ı kurup yeniden deneyin.",
     "terminalFailed": "Terminal hazırlanamadı. {{error}}",
     "switchedTerminalFailed": "Hesap değiştirildi ancak terminal açılamadı. {{error}}",
-    "quickSwitchSetting": "Antigravity IDE hızlı geçişi için geçerlidir. Hesap penceresinde istemciyi başlatıp başlatmamayı her seferinde seçebilirsiniz."
+    "quickSwitchSetting": "Antigravity IDE hızlı geçişi için geçerlidir. Hesap penceresinde istemciyi başlatıp başlatmamayı her seferinde seçebilirsiniz.",
+    "selectInstance": "Örnek seç",
+    "namedSwitchOnlyHint": "“Yalnızca değiştir”, seçilen hesabı bu örneğin bir sonraki başlatılışında kullanılmak üzere kaydeder."
   },
   "pelican": {
     "caseKinds": {
@@ -1061,6 +1063,11 @@
     "showSensitive": "E-postaları göster"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Kullanımdaki hesaplar",
+      "empty": "Hiçbir masaüstü örneği yönetilen bir hesap kullanmıyor.",
+      "failed": "Kullanımdaki hesaplar yüklenemedi."
+    },
     "title": "Çoklu Oturum",
     "subtitle": "Birden fazla hesabın paralel çalışması için izole edilmiş profiller.",
     "defaultName": "Varsayılan oturum",
@@ -1287,7 +1294,8 @@
       "syncThreadsNeedTwo": "İş parçacıklarını eşitlemek için en az iki örnek gerekir",
       "launchPrepared": "Başlatma komutu hazır",
       "codexManagedStoreLaunchUnsafe": "Windows Store örnek dizinini güvenilir biçimde aktaramadığı için varsayılan hesabın açılması engellendi. Bu örneği CLI başlatma moduna geçirip yeniden deneyin. Ayrıntılar: {{detail}}",
-      "speedUpdated": "Hız güncellendi"
+      "speedUpdated": "Hız güncellendi",
+      "accountAppliesOnLaunch": "Hesap kaydedildi. Değişikliği uygulamak için bu örneği başlatın veya yeniden başlatın."
     },
     "accountLease": {
       "title": "Codex örneği başlatılıyor",
@@ -2533,6 +2541,12 @@
       "claudeAndGptModels": "Claude ve GPT modelleri",
       "weeklyLimit": "Haftalık sınır",
       "fiveHourLimit": "5 sa. sınır"
+    },
+    "desktopInstanceUsage": {
+      "main": "Ana masaüstü örneği kullanıyor",
+      "named": "İkincil masaüstü örneği kullanıyor · {{name}}",
+      "mainConflict": "Ana Antigravity örneği bu hesabı kullanıyor. İkincil örnek için başka bir hesap seçin.",
+      "namedConflict": "Çalışan bir ikincil Antigravity örneği bu hesabı kullanıyor. Ana örnek için başka bir hesap seçin."
     }
   },
   "overview": {
@@ -7228,7 +7242,12 @@
       "scopeAnyGroup": "Herhangi bir model grubu",
       "scopeSelectedGroups": "Seçili model grupları",
       "selectedGroups": "Seçili gruplar",
-      "selectedGroupsEmpty": "Kullanılabilir model grubu yok"
+      "selectedGroupsEmpty": "Kullanılabilir model grubu yok",
+      "claudeFamily": "Claude model kotasını izle",
+      "antigravityFamily": "Antigravity model kotasını izle (Gemini / Carbon)",
+      "familyThreshold": "Ayrı eşik (%)",
+      "familyThresholdInherit": "Mevcut eşikleri kullan",
+      "familyThresholdHint": "Yukarıdaki ortak eşikleri ve 5 saatlik / haftalık eşikleri kullanmak için boş bırakın. Ayrı bir eşik, bu ailedeki tüm kota dönemlerine uygulanır. Devre dışı bırakılan aileler tetikleme, aday denetimi ve sıralamaya dahil edilmez; krediler bağımsız olarak denetlenmeye devam eder."
     },
     "quotaAlert": {
       "title": "Kota Uyarısı",
@@ -10040,7 +10059,10 @@
       "label": "Veri Klasörü:",
       "customBadge": "Özel",
       "choose": "Klasör Değiştir",
-      "reset": "Varsayılana Dön"
+      "reset": "Varsayılana Dön",
+      "instanceDirs": "Dahil edilen ikincil veri klasörü sayısı: {{count}}",
+      "instanceDirs_one": "Dahil edilen ikincil veri klasörü sayısı: {{count}}",
+      "instanceDirs_other": "Dahil edilen ikincil veri klasörü sayısı: {{count}}"
     },
     "actions": {
       "refresh": "Yenile",

@@ -1519,6 +1519,27 @@ pub(crate) fn start_antigravity_legacy_with_args_proxy(
     })
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn start_named_antigravity_legacy_windows(
+    launch_path: &std::path::Path,
+    user_data_dir: &str,
+    extra_args: &[String],
+    proxy: &AntigravityLaunchProxy,
+    isolated: Option<&crate::modules::antigravity_desktop_isolation::IsolatedDesktop>,
+    expected_email: Option<&str>,
+) -> Result<u32, String> {
+    let launch_args = antigravity_desktop_launch_args(extra_args, proxy);
+    crate::modules::antigravity_composer_status::launch_with_readiness(user_data_dir, &launch_args, expected_email, |args| {
+        spawn_antigravity_legacy_windows(
+            launch_path,
+            user_data_dir,
+            args,
+            proxy,
+            isolated,
+        )
+    })
+}
+
 fn start_antigravity_legacy_process(
     user_data_dir: &str,
     extra_args: &[String],
@@ -1570,38 +1591,13 @@ fn start_antigravity_legacy_process(
 
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-
-        let launch_path = normalize_actual_path_case(&launch_path);
-        let mut cmd = Command::new(&launch_path);
-        if let Some(parent) = launch_path.parent() {
-            cmd.current_dir(parent);
-        }
-        apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
-        if should_detach_child() {
-            cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
-            cmd.stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-        }
-        if user_data_dir.trim().is_empty() {
-            cmd.arg("--reuse-window").args(extra_args);
-        } else {
-            let positional_start = extra_args
-                .iter()
-                .position(|arg| arg == "--")
-                .unwrap_or(extra_args.len());
-            cmd.args(&extra_args[..positional_start])
-                .arg(format!("--user-data-dir={}", user_data_dir.trim()))
-                .args(&extra_args[positional_start..]);
-        }
-        let child = spawn_command_with_trace(&mut cmd)
-            .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
-        crate::modules::logger::log_info(&format!(
-            "Antigravity 已启动: {}",
-            launch_path.to_string_lossy()
-        ));
-        return Ok(child.id());
+        return spawn_antigravity_legacy_windows(
+            &launch_path,
+            user_data_dir,
+            extra_args,
+            proxy,
+            None,
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -1634,6 +1630,112 @@ fn start_antigravity_legacy_process(
 
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     Err("不支持的操作系统".to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_antigravity_legacy_windows(
+    launch_path: &std::path::Path,
+    user_data_dir: &str,
+    extra_args: &[String],
+    proxy: &AntigravityLaunchProxy,
+    isolated: Option<&crate::modules::antigravity_desktop_isolation::IsolatedDesktop>,
+) -> Result<u32, String> {
+    use std::os::windows::process::CommandExt;
+
+    let launch_path = normalize_actual_path_case(launch_path);
+    let mut cmd = Command::new(&launch_path);
+    if let Some(parent) = launch_path.parent() {
+        cmd.current_dir(parent);
+    }
+    apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
+    if let Some(isolated) = isolated {
+        isolated.configure(&mut cmd);
+        // Chromium can stall loading the local Hub from a persistent secondary profile.
+        cmd.arg("--disable-http-cache");
+    }
+    if should_detach_child() {
+        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+    } else {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    if user_data_dir.trim().is_empty() {
+        cmd.arg("--reuse-window").args(extra_args);
+    } else {
+        // Sidecars must resolve DevToolsActivePort from this instance's profile.
+        cmd.env("ANTIGRAVITY_USER_DATA_DIR", user_data_dir.trim());
+        let positional_start = extra_args
+            .iter()
+            .position(|arg| arg == "--")
+            .unwrap_or(extra_args.len());
+        cmd.args(&extra_args[..positional_start])
+            .arg(format!("--user-data-dir={}", user_data_dir.trim()))
+            .args(&extra_args[positional_start..]);
+    }
+    let mut child = spawn_command_with_trace(&mut cmd)
+        .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
+    let pid = child.id();
+    if user_data_dir.trim().is_empty() {
+        return Ok(pid);
+    }
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|e| format!("检查 Antigravity 启动状态失败: {e}"))?
+        {
+            // A launcher can hand off to an existing window for this profile.
+            if status.success() {
+                let profile = (!user_data_dir.trim().is_empty()).then_some(user_data_dir.trim());
+                if let Some(existing_pid) = resolve_antigravity_legacy_pid(None, profile)
+                    .filter(|pid| antigravity_legacy_has_visible_window(*pid))
+                {
+                    return Ok(existing_pid);
+                }
+            }
+            return Err(format!("Antigravity 未打开窗口就退出了 ({status})"));
+        }
+        if antigravity_legacy_has_visible_window(pid) {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("Antigravity 已创建进程，但 15 秒内未打开窗口 (PID {pid})"));
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    crate::modules::logger::log_info(&format!(
+        "Antigravity 窗口已打开: pid={pid}, path={}",
+        launch_path.to_string_lossy()
+    ));
+    Ok(pid)
+}
+
+#[cfg(target_os = "windows")]
+fn antigravity_legacy_has_visible_window(pid: u32) -> bool {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    struct WindowSearch {
+        pid: u32,
+        found: bool,
+    }
+
+    unsafe extern "system" fn visit(window: HWND, search: LPARAM) -> BOOL {
+        let search = unsafe { &mut *(search.0 as *mut WindowSearch) };
+        let mut owner_pid = 0;
+        unsafe { GetWindowThreadProcessId(window, Some(&mut owner_pid)) };
+        search.found = owner_pid == search.pid && unsafe { IsWindowVisible(window).as_bool() };
+        BOOL::from(!search.found)
+    }
+
+    let mut search = WindowSearch { pid, found: false };
+    // The callback intentionally stops enumeration as soon as it finds the window.
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut search as *mut WindowSearch as isize)) };
+    search.found
 }
 
 #[cfg(target_os = "macos")]

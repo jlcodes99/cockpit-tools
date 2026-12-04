@@ -75,16 +75,20 @@ pub fn infer_workspace_from_transcript(transcript_path: &Path) -> Option<(String
     None
 }
 
-/// Merges a scanned `antigravity-cli` result into the primary desktop `ScanResult`
-/// with zero double-counting of conversation IDs.
-pub fn merge_cli_scan_into_primary(primary: &mut ScanResult, cli_scan: ScanResult) {
-    primary.cli_data_dir = Some(cli_scan.data_dir.clone());
-    for (k, v) in cli_scan.dynamic_enum_map {
+/// Keep one copy of each conversation, preferring the copy with more usage evidence.
+pub(super) fn merge_companion_scan(
+    primary: &mut ScanResult,
+    companion: ScanResult,
+    source: ClientSourceKind,
+) {
+    let is_cli = source == ClientSourceKind::Cli;
+    let data_dir: std::sync::Arc<Path> = companion.data_dir.into();
+    for (k, v) in companion.dynamic_enum_map {
         primary.dynamic_enum_map.entry(k).or_insert(v);
     }
 
-    let mut added_cli = 0usize;
-    for mut conv in cli_scan.conversations {
+    let mut added = 0usize;
+    for mut conv in companion.conversations {
         let existing_index = primary.index_by_id.get(&conv.summary.conversation_id).copied();
         if let Some(index) = existing_index {
             let desktop = &primary.conversations[index].summary;
@@ -104,10 +108,11 @@ pub fn merge_cli_scan_into_primary(primary: &mut ScanResult, cli_scan: ScanResul
                 conv.summary.preview.clone_from(&desktop.preview);
             }
         }
-        conv.summary.client_source = ClientSourceKind::Cli;
-        if conv.summary.workspace_path.is_empty() {
-            let tr_path = cli_scan
-                .data_dir
+        if is_cli {
+            conv.summary.client_source = ClientSourceKind::Cli;
+        }
+        if is_cli && conv.summary.workspace_path.is_empty() {
+            let tr_path = data_dir
                 .join("brain")
                 .join(&conv.summary.conversation_id)
                 .join(".system_generated")
@@ -121,7 +126,10 @@ pub fn merge_cli_scan_into_primary(primary: &mut ScanResult, cli_scan: ScanResul
                 }
             }
         }
-        added_cli += 1;
+        primary.companion_data_dirs.insert(
+            conv.summary.conversation_id.clone(), data_dir.clone(),
+        );
+        added += 1;
         if let Some(index) = existing_index {
             primary.conversations[index] = conv;
         } else {
@@ -129,17 +137,33 @@ pub fn merge_cli_scan_into_primary(primary: &mut ScanResult, cli_scan: ScanResul
         }
     }
 
-    if added_cli > 0 {
-        primary.scan.cli_sessions_found = added_cli;
+    if !is_cli {
+        primary.scan.instance_data_dirs.push(data_dir.to_string_lossy().into_owned());
+        primary.scan.data_dir_exists |= companion.scan.data_dir_exists;
+    } else {
+        primary.scan.cli_sessions_found += added;
+    }
+    if added > 0 || !is_cli {
         primary.scan.total_db_files = primary
             .scan
             .total_db_files
-            .saturating_add(cli_scan.scan.total_db_files);
+            .saturating_add(companion.scan.total_db_files);
         primary.scan.brain_dirs_found = primary
             .scan
             .brain_dirs_found
-            .saturating_add(cli_scan.scan.brain_dirs_found);
+            .saturating_add(companion.scan.brain_dirs_found);
+    }
+    if !is_cli {
+        primary.scan.cache_hits += companion.scan.cache_hits;
+        primary.scan.cache_misses += companion.scan.cache_misses;
+        primary.scan.rpc_cache_sessions_found += companion.scan.rpc_cache_sessions_found;
+        primary.scan.scan_duration_ms += companion.scan.scan_duration_ms;
+        primary.scan.warnings.extend(companion.scan.warnings.into_iter().map(|warning| {
+            format!("{}: {warning}", data_dir.display())
+        }));
+    }
 
+    if added > 0 {
         // Rebuild parent-child references across merged conversations
         let mut children_map: HashMap<String, Vec<ChildConversationRef>> = HashMap::new();
         for c in &primary.conversations {

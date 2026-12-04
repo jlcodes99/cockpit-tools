@@ -57,7 +57,9 @@
     "cliMissing": "找不到 agy，請安裝官方 Antigravity CLI 後再試。",
     "terminalFailed": "無法準備終端機。{{error}}",
     "switchedTerminalFailed": "帳號已切換，但終端機未開啟。{{error}}",
-    "quickSwitchSetting": "適用於 Antigravity IDE 快速切換帳號。在帳號對話框中，每次都可選擇是否啟動。"
+    "quickSwitchSetting": "適用於 Antigravity IDE 快速切換帳號。在帳號對話框中，每次都可選擇是否啟動。",
+    "selectInstance": "選擇執行個體",
+    "namedSwitchOnlyHint": "「僅切換帳號」會儲存所選帳號，下次啟動此執行個體時生效。"
   },
   "pelican": {
     "caseKinds": {
@@ -233,6 +235,10 @@
     "inheritsPlatformHint": "啟用時使用平台代理伺服器，否則依照預設代理伺服器設定。"
   },
   "common": {
+    "quotaWindowCost": {
+      "label": "已用",
+      "estimated": "依目前額度視窗內可歸屬到此帳號的用量紀錄估算美元價值。"
+    },
     "moreActions": "更多操作",
     "activeFilters": "篩選 · {{count}}",
     "commonSettings": "常用設定",
@@ -1061,6 +1067,11 @@
     "showSensitive": "顯示電子郵件"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "使用中的帳號",
+      "empty": "目前沒有桌面執行個體使用受管理的帳號。",
+      "failed": "無法讀取使用中的帳號。"
+    },
     "title": "多實例管理",
     "subtitle": "為多個帳號分配獨立的環境配置，實現多開並行。",
     "defaultName": "默認實例",
@@ -1287,7 +1298,8 @@
       "syncThreadsNeedTwo": "至少需要兩個實例才能同步執行緒",
       "launchPrepared": "啟動指令已準備",
       "codexManagedStoreLaunchUnsafe": "Windows Store 無法可靠傳遞執行個體目錄，已阻止開啟預設帳號。請將此執行個體的啟動方式切換為 CLI 後重試。詳細資訊：{{detail}}",
-      "speedUpdated": "速度已更新"
+      "speedUpdated": "速度已更新",
+      "accountAppliesOnLaunch": "執行個體帳號已儲存，啟動或重新啟動此執行個體後生效。"
     },
     "accountLease": {
       "title": "啟動 Codex 執行個體",
@@ -2533,6 +2545,12 @@
       "claudeAndGptModels": "Claude 與 GPT 模型",
       "weeklyLimit": "每週限額",
       "fiveHourLimit": "5 小時限額"
+    },
+    "desktopInstanceUsage": {
+      "main": "桌面主執行個體使用中",
+      "named": "桌面次要執行個體使用中 · {{name}}",
+      "mainConflict": "主執行個體正在使用此帳號，請為次要執行個體選擇其他帳號。",
+      "namedConflict": "有執行中的次要執行個體正在使用此帳號，請為主執行個體選擇其他帳號。"
     }
   },
   "overview": {
@@ -7228,7 +7246,12 @@
       "scopeAnyGroup": "任一模型分組",
       "scopeSelectedGroups": "指定模型分組",
       "selectedGroups": "指定分組",
-      "selectedGroupsEmpty": "暫無可選分組"
+      "selectedGroupsEmpty": "暫無可選分組",
+      "claudeFamily": "監控 Claude 模型額度",
+      "antigravityFamily": "監控 Antigravity 模型額度（Gemini / Carbon）",
+      "familyThreshold": "獨立閾值（%）",
+      "familyThresholdInherit": "沿用原閾值",
+      "familyThresholdHint": "留空沿用上方統一閾值及 5h / 週閾值；填寫後，該類所有配額視窗使用獨立閾值。關閉的模型類別不參與觸發、候選篩選和排序，Credits 仍單獨偵測。"
     },
     "quotaAlert": {
       "title": "超額預警",
@@ -9981,6 +10004,30 @@
     "saved": "已儲存，後續請求使用新設定。"
   },
   "antigravityTokenUsage": {
+    "activity": {
+      "previous": "上一頁",
+      "next": "下一頁",
+      "title": "分鐘用量明細",
+      "count": "{{formatted}} 筆紀錄",
+      "description": "每列按分鐘、對話、模型及供應商彙總。點選對話查看逐輪用量。",
+      "time": "時間",
+      "source": "執行個體 / 來源",
+      "allSources": "所有來源",
+      "main": "桌面主執行個體",
+      "secondary": "桌面副執行個體 {{number}}",
+      "modelProvider": "模型 / 供應商",
+      "newInput": "未快取輸入",
+      "cacheRead": "快取讀取",
+      "cacheWrite": "快取寫入",
+      "cacheHit": "快取命中率",
+      "cacheFormula": "快取讀取 ÷（未快取輸入 + 快取寫入 + 快取讀取），以日誌回報的 Token 計算。",
+      "estimated": "估算 Token",
+      "loading": "正在載入用量…",
+      "empty": "目前的篩選範圍內沒有用量。",
+      "page": "第 {{page}} / {{total}} 頁",
+      "hourly": "每小時統計",
+      "unknownTime": "未記錄時間"
+    },
     "context": {
       "requestContext": "請求上下文",
       "coverage": "{{reported}} 輪有紀錄 · {{estimated}} 輪估算 · {{missing}} 輪缺少資料",
@@ -10040,7 +10087,10 @@
       "label": "資料目錄：",
       "customBadge": "自訂",
       "choose": "切換目錄",
-      "reset": "恢復預設"
+      "reset": "恢復預設",
+      "instanceDirs": "已納入 {{count}} 個次要執行個體資料目錄",
+      "instanceDirs_one": "已納入 {{count}} 個次要執行個體資料目錄",
+      "instanceDirs_other": "已納入 {{count}} 個次要執行個體資料目錄"
     },
     "actions": {
       "refresh": "重新整理",

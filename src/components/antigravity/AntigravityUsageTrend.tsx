@@ -8,6 +8,8 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TimeBucketPoint } from '../../types/antigravityTokenUsage';
+import { formatAntigravityCacheHitRate } from '../../utils/antigravityUsageMetrics';
+import { formatUsdShort } from './AntigravityActivityHeatmap';
 import {
   formatSessionUsageCount,
   formatSessionUsageTokensShort,
@@ -21,6 +23,7 @@ export type AntigravityTrendMetric =
   | 'thinkingTokens'
   | 'outputTokens'
   | 'cacheTokens'
+  | 'referenceCost'
   | 'turnCount';
 
 type TrendValueLabel = {
@@ -47,6 +50,8 @@ function extractMetricValue(
       return bucket.exact.cacheReadTokens + bucket.exact.cacheWriteTokens;
     case 'turnCount':
       return bucket.turnCount;
+    case 'referenceCost':
+      return bucket.estimatedCostUsd ?? 0;
     case 'totalTokens':
     default:
       return bucket.exact.totalTokens;
@@ -58,6 +63,9 @@ function formatMetricValue(
   metric: AntigravityTrendMetric,
   lang: string,
 ): string {
+  if (metric === 'referenceCost') {
+    return formatUsdShort(value);
+  }
   if (metric === 'turnCount') {
     return formatSessionUsageCount(value);
   }
@@ -95,6 +103,7 @@ export function AntigravityUsageTrend({
       ['outputTokens', t('antigravityTokenUsage.cards.output', 'Output Tokens')],
       ['cacheTokens', t('antigravityTokenUsage.cards.cache', 'Cache Tokens')],
       ['turnCount', t('antigravityTokenUsage.cards.turns', 'Turns')],
+      ['referenceCost', t('antigravityTokenUsage.cards.refCost', 'API Equiv. Cost')],
     ],
     [t],
   );
@@ -107,7 +116,8 @@ export function AntigravityUsageTrend({
     }));
     const min = Math.min(...values.map((item) => item.value));
     const max = Math.max(...values.map((item) => item.value));
-    const span = Math.max(max - min, max * 0.08, 1);
+    const minSpan = metric === 'referenceCost' ? 0.0001 : 1;
+    const span = Math.max(max - min, max * 0.08, minSpan);
     const xSpan = CHART_WIDTH - PLOT.left - PLOT.right;
     const ySpan = CHART_HEIGHT - PLOT.top - PLOT.bottom;
     return values.map((item, index) => ({
@@ -433,7 +443,11 @@ export function AntigravityUsageTrend({
               style={{ left: tooltipLeft, width: 210 }}
             >
               <strong>
-                {hoveredPoint.bucket.startDate === hoveredPoint.bucket.endDate
+                {hoveredPoint.bucket.bucketKey.includes('T')
+                  ? `${hoveredPoint.bucket.startDate} · ${hoveredPoint.bucket.label === '—'
+                    ? t('antigravityTokenUsage.activity.unknownTime', 'Time not recorded')
+                    : hoveredPoint.bucket.label}`
+                  : hoveredPoint.bucket.startDate === hoveredPoint.bucket.endDate
                   ? hoveredPoint.bucket.startDate
                   : `${hoveredPoint.bucket.startDate} → ${hoveredPoint.bucket.endDate}`}
               </strong>
@@ -491,6 +505,10 @@ export function AntigravityUsageTrend({
                     1,
                   )}
                 </b>
+              </div>
+              <div>
+                <span>{t('antigravityTokenUsage.activity.cacheHit', 'Cache hit rate')}</span>
+                <b>{formatAntigravityCacheHitRate(hoveredPoint.bucket.exact, lang)}</b>
               </div>
               <div>
                 <span>

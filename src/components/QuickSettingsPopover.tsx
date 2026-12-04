@@ -1,3 +1,4 @@
+import { AntigravityAutoSwitchFamilySettings } from './AntigravityAutoSwitchFamilySettings';
 import { GeminiDesktopSettingsPanel } from './gemini/GeminiDesktopSettingsPanel';
 import { isPlatformAvailable } from '../types/platform';
 import { QoderLaunchPathFields } from './QoderCnLaunchDialog';
@@ -189,6 +190,10 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   codex_local_access_entry_visible: boolean;
   codex_hide_relay_quota?: boolean;
   antigravity_dual_switch_no_restart_enabled: boolean;
+  auto_switch_claude_enabled?: boolean;
+  auto_switch_claude_threshold?: number | null;
+  auto_switch_antigravity_enabled?: boolean;
+  auto_switch_antigravity_threshold?: number | null;
   auto_switch_enabled: boolean;
   auto_switch_threshold: number;
   auto_switch_credits_enabled: boolean;
@@ -3542,6 +3547,9 @@ function StandardQuickSettingsPopover({
                         </div>
                       </>
                     )}
+
+                    <AntigravityAutoSwitchFamilySettings
+                      variant="quick-settings" config={config} onChange={saveConfig} />
 
                     <div className="qs-row">
                       <div className="qs-row-label">

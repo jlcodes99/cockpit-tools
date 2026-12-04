@@ -144,5 +144,7 @@ async fn perform_desktop_switch(
     .map_err(|error| format!("Antigravity 桌面切号任务失败: {}", error))??;
 
     modules::websocket::broadcast_account_switched(&account.id, &account.email);
+    #[cfg(target_os = "windows")]
+    super::antigravity_legacy_instance::emit_usage_changed();
     Ok((account, launch_error, permit))
 }

@@ -482,7 +482,7 @@ pub async fn refresh_all_quotas(
         _ => modules::account::QuotaRefreshTrigger::ManualBatch,
     };
     let result = modules::account::refresh_all_quotas_logic(trigger).await;
-    if result.is_ok() {
+    if let Ok(stats) = &result {
         let mut switched = false;
         match run_auto_switch_for_runtime_target(&app, runtime_target.as_deref()).await {
             Ok(Some(account)) => {
@@ -494,6 +494,14 @@ pub async fn refresh_all_quotas(
                 modules::logger::log_warn(&format!("[AutoSwitch] 自动切号执行失败: {}", e));
             }
         }
+        #[cfg(target_os = "windows")]
+        if let Err(error) = super::antigravity_legacy_instance::run_named_auto_switches(
+            &stats.refreshed_account_ids,
+        ).await {
+            modules::logger::log_warn(&format!("[AutoSwitch] 副实例自动切号检查失败: {error}"));
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = stats;
         if !switched {
             if let Err(e) = modules::account::run_quota_alert_if_needed() {
                 modules::logger::log_warn(&format!("[QuotaAlert] 预警检查失败: {}", e));
@@ -588,7 +596,6 @@ pub(crate) async fn evaluate_antigravity_after_quota_update(
             modules::logger::log_warn(&format!("[AutoSwitch] 当前账号刷新后自动切号失败: {}", e));
         }
     }
-
     if !switched {
         if let Err(e) = modules::account::run_quota_alert_if_needed() {
             modules::logger::log_warn(&format!("[QuotaAlert] 当前账号刷新后预警检查失败: {}", e));
@@ -613,7 +620,21 @@ async fn run_auto_switch_for_runtime_target(
     let current_id = get_current_account(runtime_target.map(str::to_owned))
         .await?
         .map(|account| account.id);
-    modules::account::run_auto_switch_if_needed(current_id, |account_id, reason| async move {
+    #[cfg(target_os = "windows")]
+    let excluded = tokio::task::spawn_blocking(move || {
+        if target == AntigravityRuntimeTarget::Legacy
+            || crate::commands::system::antigravity_ide_uses_shared_credentials()
+        {
+            super::antigravity_legacy_instance::running_named_account_ids()
+        } else {
+            Ok(std::collections::HashSet::new())
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    #[cfg(not(target_os = "windows"))]
+    let excluded = std::collections::HashSet::new();
+    modules::account::run_auto_switch_if_needed(current_id, &excluded, |account_id, reason| async move {
         match target {
             AntigravityRuntimeTarget::Legacy => {
                 switch_account(

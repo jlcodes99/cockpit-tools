@@ -1,6 +1,6 @@
 //! Antigravity local token usage module.
 //!
-//! Scans `~/.gemini/antigravity` (or custom data directory) strictly read-only,
+//! Scans the primary Antigravity data directory and managed instance data read-only,
 //! caching file fingerprints inside Cockpit Tools' own data folder (`antigravity_token_usage/`).
 //!
 //! Concurrency design:
@@ -19,8 +19,12 @@ pub mod protobuf;
 pub mod rehydrate;
 pub mod scanner;
 pub mod types;
+mod account_cost;
+pub(crate) use account_cost::{observe_desktop_usage, query_account_window_costs, AccountWindowCost, AccountWindow};
 
 use std::fs::{self, File};
+#[cfg(target_os = "windows")]
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -32,13 +36,13 @@ use serde::{Deserialize, Serialize};
 use crate::modules::account;
 
 use self::aggregator::{aggregate_dashboard, query_conversation_list};
-use self::audit::{merge_cli_scan_into_primary, resolve_companion_cli_data_dir};
+use self::audit::{merge_companion_scan, resolve_companion_cli_data_dir};
 use self::rehydrate::{get_rehydrate_status, set_rehydrate_enabled};
 use self::scanner::{
     build_conversation_detail, get_default_antigravity_data_dir, AntigravityScanner,
 };
 use self::types::{
-    AntigravityRehydrateStatus, AntigravityTokenUsageSettings, ConversationDetailResponse,
+    AntigravityRehydrateStatus, AntigravityTokenUsageSettings, ClientSourceKind, ConversationDetailResponse,
     DashboardBundleResponse, DashboardQueryRequest, ScanResult,
 };
 
@@ -66,6 +70,8 @@ struct ScannerState {
     custom_data_dir: Option<String>,
     scanner: AntigravityScanner,
     cli_scanner: Option<AntigravityScanner>,
+    #[cfg(target_os = "windows")]
+    instance_scanners: HashMap<PathBuf, AntigravityScanner>,
 }
 
 fn create_cli_scanner(
@@ -84,16 +90,70 @@ fn create_cli_scanner(
     ))
 }
 
-fn scan_with_cli_companion(state: &mut ScannerState, rebuild: bool) -> ScanResult {
+fn scan_with_companions(state: &mut ScannerState, rebuild: bool) -> ScanResult {
     if state.cli_scanner.is_none() {
         state.cli_scanner = create_cli_scanner(state.custom_data_dir.as_deref(), &state.storage_dir);
     }
     let mut primary = state.scanner.scan(rebuild, state.cli_scanner.is_none());
+    #[cfg(target_os = "windows")]
+    scan_windows_instance_roots(state, &mut primary, rebuild);
     if let Some(ref mut cli_sc) = state.cli_scanner {
         let cli_res = cli_sc.scan(rebuild, false);
-        merge_cli_scan_into_primary(&mut primary, cli_res);
+        merge_companion_scan(&mut primary, cli_res, ClientSourceKind::Cli);
     }
     primary
+}
+
+#[cfg(target_os = "windows")]
+fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResult, rebuild: bool) {
+    use super::{antigravity_desktop_isolation, antigravity_legacy_instance};
+
+    let instances = match antigravity_legacy_instance::load_instance_store() {
+        Ok(store) => store.instances,
+        Err(error) => {
+            primary.scan.warnings.push(format!("Antigravity instance data: {error}"));
+            return;
+        }
+    };
+    let mut visited = HashSet::new();
+    if let Ok(path) = primary.data_dir.canonicalize() {
+        visited.insert(path);
+    }
+    let mut active_scanners = HashSet::new();
+    for instance in instances {
+        let gemini = match antigravity_desktop_isolation::instance_gemini_dir(&instance.id) {
+            Ok(Some(path)) => path,
+            Ok(None) => continue,
+            Err(error) => {
+                primary.scan.warnings.push(format!("{}: {error}", instance.name));
+                continue;
+            }
+        };
+        let root = gemini.join("antigravity");
+        if !root.is_dir() {
+            continue;
+        }
+        let canonical = match root.canonicalize() {
+            Ok(path) => path,
+            Err(error) => {
+                primary.scan.warnings.push(format!("{}: {error}", root.display()));
+                continue;
+            }
+        };
+        if !visited.insert(canonical.clone()) {
+            continue;
+        }
+        active_scanners.insert(canonical.clone());
+        let scanner = state.instance_scanners.entry(canonical).or_insert_with(|| {
+            AntigravityScanner::new(
+                Some(root),
+                state.storage_dir.join("instance_cache").join(&instance.id),
+                true,
+            )
+        });
+        merge_companion_scan(primary, scanner.scan(rebuild, false), ClientSourceKind::Desktop);
+    }
+    state.instance_scanners.retain(|path, _| active_scanners.contains(path));
 }
 
 static SNAPSHOT_STORE: OnceLock<RwLock<Option<SnapshotEntry>>> = OnceLock::new();
@@ -245,6 +305,8 @@ fn run_coordinated_scan(
             custom_data_dir: custom.clone(),
             scanner: AntigravityScanner::new(custom.map(PathBuf::from), storage_dir.clone(), true),
             cli_scanner,
+            #[cfg(target_os = "windows")]
+            instance_scanners: HashMap::new(),
         }
     });
 
@@ -256,9 +318,11 @@ fn run_coordinated_scan(
         state.scanner =
             AntigravityScanner::new(custom.map(PathBuf::from), storage_dir.clone(), true);
         state.cli_scanner = create_cli_scanner(state.custom_data_dir.as_deref(), &storage_dir);
+        #[cfg(target_os = "windows")]
+        state.instance_scanners.clear();
     }
 
-    let scan = Arc::new(scan_with_cli_companion(state, rebuild));
+    let scan = Arc::new(scan_with_companions(state, rebuild));
     let entry = SnapshotEntry {
         storage_dir,
         custom_data_dir: state.custom_data_dir.clone(),
@@ -363,8 +427,10 @@ pub fn set_custom_data_dir(
         custom_data_dir: next_custom.clone(),
         scanner,
         cli_scanner,
+        #[cfg(target_os = "windows")]
+        instance_scanners: HashMap::new(),
     };
-    let scan = Arc::new(scan_with_cli_companion(&mut next_state, false));
+    let scan = Arc::new(scan_with_companions(&mut next_state, false));
     *coord_guard = Some(next_state);
 
     let entry = SnapshotEntry {

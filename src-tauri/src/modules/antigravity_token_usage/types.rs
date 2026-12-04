@@ -52,6 +52,7 @@ pub enum DataSourceKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TimeGranularity {
+    Hour,
     Day,
     Week,
     Month,
@@ -336,6 +337,8 @@ pub struct ScanMetadata {
     pub brain_dirs_found: usize,
     #[serde(default)]
     pub cli_sessions_found: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instance_data_dirs: Vec<String>,
     pub warnings: Vec<String>,
 }
 
@@ -401,6 +404,8 @@ pub struct AppliedFilters {
     /// `""`, `"main"`, `"swarm"`, or `"subagent"`
     pub kind: String,
     pub search: String,
+    #[serde(default)]
+    pub source: String,
     pub tz_offset_minutes: i32,
 }
 
@@ -416,6 +421,34 @@ pub struct DashboardSummaryResponse {
     pub by_model: Vec<ModelUsageSummary>,
     pub by_workspace: Vec<WorkspaceUsageSummary>,
     pub by_kind: Vec<KindUsageSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage_activity: Option<UsageActivityPage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageActivityRow {
+    pub timestamp: Option<String>,
+    pub conversation_id: String,
+    pub conversation_title: String,
+    pub source: String,
+    pub model_id: String,
+    pub model_display_name: String,
+    pub api_provider: String,
+    pub exact_turn_count: usize,
+    pub estimated_turn_count: usize,
+    pub exact: ExactTokenTotals,
+    pub estimated_total_tokens: u64,
+    pub estimated_cost_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageActivityPage {
+    pub items: Vec<UsageActivityRow>,
+    pub page: usize,
+    pub total_pages: usize,
+    pub total_items: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -497,6 +530,8 @@ pub struct DashboardQueryRequest {
     pub workspace: Option<String>,
     pub kind: Option<String>,
     pub search: Option<String>,
+    pub source: Option<String>,
+    pub usage_page: Option<usize>,
     pub tz_offset_minutes: Option<i32>,
     pub sort: Option<String>,
     pub order: Option<String>,
@@ -540,7 +575,7 @@ pub struct ScannedConversation {
 pub struct ScanResult {
     pub scan: ScanMetadata,
     pub data_dir: std::path::PathBuf,
-    pub cli_data_dir: Option<std::path::PathBuf>,
+    pub companion_data_dirs: HashMap<String, std::sync::Arc<std::path::Path>>,
     pub dynamic_enum_map: HashMap<String, String>,
     pub conversations: Vec<ScannedConversation>,
     pub index_by_id: HashMap<String, usize>,

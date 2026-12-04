@@ -57,7 +57,9 @@
     "cliMissing": "未找到 agy，请安装官方 Antigravity CLI 后重试。",
     "terminalFailed": "无法准备终端。{{error}}",
     "switchedTerminalFailed": "账号已切换，但终端未打开。{{error}}",
-    "quickSwitchSetting": "适用于 Antigravity IDE 快捷切号。通过账号弹框切换时，每次可单独选择是否启动。"
+    "quickSwitchSetting": "适用于 Antigravity IDE 快捷切号。通过账号弹框切换时，每次可单独选择是否启动。",
+    "selectInstance": "选择实例",
+    "namedSwitchOnlyHint": "「仅切号」会保存所选账号，下次启动该实例时生效。"
   },
   "pelican": {
     "caseKinds": {
@@ -233,6 +235,10 @@
     "inheritsPlatformHint": "平台代理启用时使用平台代理，否则跟随默认代理设置。"
   },
   "common": {
+    "quotaWindowCost": {
+      "label": "已用",
+      "estimated": "按当前额度窗口内可归属到此账号的用量记录估算美元价值。"
+    },
     "moreActions": "更多操作",
     "activeFilters": "筛选 · {{count}}",
     "commonSettings": "常用设置",
@@ -1306,6 +1312,11 @@
     "showSensitive": "显示邮箱"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "在用账号",
+      "empty": "暂无桌面实例正在使用已管理的账号。",
+      "failed": "读取在用账号失败。"
+    },
     "title": "应用多开",
     "subtitle": "多实例独立配置，多账号并行运行。",
     "defaultName": "默认实例",
@@ -1533,6 +1544,7 @@
       "emptyCreated": "空白实例已创建，请先启动一次后再绑定账号",
       "existingDirCreated": "已使用所选目录创建实例",
       "updated": "实例已更新",
+      "accountAppliesOnLaunch": "实例账号已保存，启动或重启此实例后生效。",
       "deleted": "实例已删除",
       "started": "实例已启动",
       "launchPrepared": "启动命令已准备",
@@ -2435,6 +2447,12 @@
     }
   },
   "accounts": {
+    "desktopInstanceUsage": {
+      "main": "桌面主实例使用中",
+      "named": "桌面副实例使用中 · {{name}}",
+      "mainConflict": "主实例正在使用此账号，请为副实例选择其他账号。",
+      "namedConflict": "有运行中的副实例在使用此账号，请为主实例选择其他账号。"
+    },
     "recycleBinDescription": "删除的账号保留在本地，可恢复或导出。恢复账号时不会自动切号或启动客户端。",
     "autoSwitch": {
       "notificationTitle": "Antigravity 已自动切号",
@@ -7598,7 +7616,12 @@
       "scopeSelectedGroups": "指定模型分组",
       "selectedGroups": "指定分组",
       "selectedGroupsEmpty": "暂无可选分组",
-      "hint": "命中监控的模型分组阈值时会自动切号；启用 Credits 监控后，剩余 Credits 低于阈值时也会触发。"
+      "hint": "命中监控的模型分组阈值时会自动切号；启用 Credits 监控后，剩余 Credits 低于阈值时也会触发。",
+      "claudeFamily": "监控 Claude 模型额度",
+      "antigravityFamily": "监控 Antigravity 模型额度（Gemini / Carbon）",
+      "familyThreshold": "独立阈值（%）",
+      "familyThresholdInherit": "沿用原阈值",
+      "familyThresholdHint": "留空沿用上方统一阈值及 5h / 周阈值；填写后，该类所有配额窗口使用独立阈值。关闭的模型类别不参与触发、候选筛选和排序，Credits 仍单独检测。"
     },
     "quotaAlert": {
       "title": "超额预警",
@@ -10282,6 +10305,30 @@
     "saved": "已保存，后续请求使用新设置。"
   },
   "antigravityTokenUsage": {
+    "activity": {
+      "previous": "上一页",
+      "next": "下一页",
+      "title": "分钟用量明细",
+      "count": "{{formatted}} 条记录",
+      "description": "每行按分钟、会话、模型和供应商汇总。点击会话查看逐轮用量。",
+      "time": "时间",
+      "source": "实例 / 来源",
+      "allSources": "全部来源",
+      "main": "桌面主实例",
+      "secondary": "桌面副实例 {{number}}",
+      "modelProvider": "模型 / 供应商",
+      "newInput": "未缓存输入",
+      "cacheRead": "缓存读取",
+      "cacheWrite": "缓存写入",
+      "cacheHit": "缓存命中率",
+      "cacheFormula": "缓存读取 ÷（未缓存输入 + 缓存写入 + 缓存读取），按日志中上报的 Token 计算。",
+      "estimated": "估算 Token",
+      "loading": "正在加载用量…",
+      "empty": "当前筛选范围内没有用量。",
+      "page": "第 {{page}} / {{total}} 页",
+      "hourly": "按小时统计",
+      "unknownTime": "未记录时间"
+    },
     "context": {
       "requestContext": "请求上下文",
       "coverage": "{{reported}} 轮有记录 · {{estimated}} 轮估算 · {{missing}} 轮缺失",
@@ -10338,10 +10385,13 @@
       "searchPlaceholder": "搜索标题、会话 ID、工作区、模型…"
     },
     "dataDir": {
+      "instanceDirs": "已纳入 {{count}} 个副实例数据目录",
       "label": "数据目录：",
       "customBadge": "自定义",
       "choose": "切换目录",
-      "reset": "恢复默认"
+      "reset": "恢复默认",
+      "instanceDirs_one": "已纳入 {{count}} 个副实例数据目录",
+      "instanceDirs_other": "已纳入 {{count}} 个副实例数据目录"
     },
     "actions": {
       "refresh": "刷新",

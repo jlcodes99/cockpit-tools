@@ -31,12 +31,15 @@ pub mod antigravity_ssh;
 #[cfg(windows)]
 pub(crate) mod antigravity_standalone_acp;
 pub mod antigravity_legacy_instance;
+#[cfg(target_os = "windows")]
+pub(crate) mod antigravity_desktop_isolation;
 pub mod antigravity_paths;
 pub mod antigravity_proxy;
 pub(crate) mod platform_account_proxy;
 pub(crate) mod antigravity_shared_switch;
 pub mod antigravity_switch_history;
 pub mod antigravity_token_usage;
+pub(crate) mod account_usage_attribution;
 pub(crate) mod app_cdp;
 pub mod app_lifecycle;
 #[cfg(target_os = "macos")]

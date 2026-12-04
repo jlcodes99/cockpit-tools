@@ -4,6 +4,8 @@ export class AntigravityPostSwitchLaunchError extends Error {}
 
 export function formatAntigravitySwitchError(t: TFunction, error: unknown): string {
   const raw = String(error).replace(/^Error:\s*/, '').trim();
+  if (raw === 'ANTIGRAVITY_ACCOUNT_USED_BY_MAIN_INSTANCE') return t('accounts.desktopInstanceUsage.mainConflict');
+  if (raw === 'ANTIGRAVITY_ACCOUNT_USED_BY_NAMED_INSTANCE') return t('accounts.desktopInstanceUsage.namedConflict');
   if (raw === 'ANTIGRAVITY_PROXY_RESTART_REQUIRED') return t('antigravity.proxy.restartHint');
   if (raw === 'ANTIGRAVITY_PROXY_LEGACY_MIGRATE') return t('antigravity.proxy.legacyMigrate');
   if (raw === 'ANTIGRAVITY_PROXY_ENTRY_UNAVAILABLE') return t('antigravity.proxy.entryUnavailable');

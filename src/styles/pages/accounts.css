@@ -921,9 +921,9 @@
   background: color-mix(in srgb, var(--danger, #ef4444) 8%, var(--bg-tertiary));
 }
 
-.ag-quota-cell-head {
+.ag-quota-cell-meter {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
@@ -941,9 +941,11 @@
 
 .ag-quota-cell-pct {
   flex-shrink: 0;
+  min-inline-size: 4.5ch;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  text-align: end;
   color: var(--text-primary);
 }
 
@@ -966,7 +968,8 @@
 }
 
 .ag-quota-bar-track {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 4px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--text-secondary) 18%, transparent);
@@ -990,6 +993,18 @@
 .ag-quota-bar-fill.low,
 .ag-quota-bar-fill.critical {
   background: var(--danger, #ef4444);
+}
+
+.ag-quota-cell-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-block-size: 16px;
+  column-gap: 6px;
+}
+
+.ag-quota-cell-footer > .quota-window-chip {
+  grid-column: 2;
 }
 
 .ag-quota-cell-reset {
@@ -1217,4 +1232,47 @@
 .accounts-page .ag-account-proxy-btn:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+.antigravity-active-accounts {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.antigravity-active-accounts h2,
+.antigravity-active-accounts p {
+  margin: 0;
+  padding: 12px 16px;
+}
+
+.antigravity-active-accounts h2 {
+  font-size: 15px;
+}
+
+.antigravity-active-accounts p,
+.antigravity-active-accounts thead {
+  color: var(--text-secondary);
+}
+
+.antigravity-active-accounts table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.antigravity-active-accounts th,
+.antigravity-active-accounts td {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-light);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-active-accounts th:first-child {
+  width: 40%;
+}
+
+.antigravity-active-accounts thead {
+  background: var(--bg-tertiary);
 }

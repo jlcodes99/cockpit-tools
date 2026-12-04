@@ -22,6 +22,8 @@ pub(crate) fn switch(
     launch_proxy: &modules::antigravity_proxy::LaunchProxy,
 ) -> Result<(Account, Option<String>), String> {
     let ide_is_shared = ide_is_shared || target == SwitchTarget::Ide;
+    #[cfg(target_os = "windows")]
+    crate::commands::antigravity_legacy_instance::check_main_account_available(&account.id)?;
     let desktop_is_shared = target == SwitchTarget::Desktop
         || matches!(
             antigravity_legacy_instance::resolve_auth_mode(),

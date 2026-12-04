@@ -131,6 +131,8 @@ function buildQueryKey(q: DashboardQueryRequest): string {
     q.workspace ?? '',
     q.kind ?? '',
     q.search ?? '',
+    q.source ?? '',
+    q.usagePage ?? null,
     q.tzOffsetMinutes ?? 0,
     q.sort ?? 'lastModifiedTime',
     q.order ?? 'desc',
@@ -147,6 +149,7 @@ function isUnfilteredPresetQuery(q: DashboardQueryRequest): boolean {
     !q.model &&
     !q.workspace &&
     !q.kind &&
+    !q.source &&
     !q.search
   );
 }

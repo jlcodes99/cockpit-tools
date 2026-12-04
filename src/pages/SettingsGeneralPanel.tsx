@@ -1,3 +1,4 @@
+import { AntigravityAutoSwitchFamilySettings } from '../components/AntigravityAutoSwitchFamilySettings';
 import { QoderLaunchPathFields } from '../components/QoderCnLaunchDialog';
 import { PlatformLaunchPathField } from '../components/PlatformLaunchPathField';
 import { AntigravityDesktopSettingsFields } from '../components/antigravity/AntigravityDesktopSettings';
@@ -63,6 +64,8 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
     autoSwitchEnabled,
     autoSwitchSelectedAccountIds,
     autoSwitchThreshold,
+    agFamilySettings,
+    setAgFamilySettings,
     agWindowThresholdsEnabled,
     agFiveHourThreshold,
     agWeeklyThreshold,
@@ -1392,6 +1395,9 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                   </div>
                 );
               })}
+              {autoSwitchEnabled && <AntigravityAutoSwitchFamilySettings
+                variant="general" config={agFamilySettings}
+                onChange={(updates) => setAgFamilySettings((previous) => ({ ...previous, ...updates }))} />}
               {autoSwitchEnabled && (
                 <div className="settings-row">
                   <div className="row-label">

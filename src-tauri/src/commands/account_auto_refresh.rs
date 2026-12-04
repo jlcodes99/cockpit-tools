@@ -163,6 +163,9 @@ pub(crate) async fn run(app: AppHandle) {
     let mut schedule = Schedule::default();
     loop {
         tick.tick().await;
+        if !modules::process_memory::background_work_allowed() {
+            continue;
+        }
         let full_minutes = modules::config::get_user_config().auto_refresh_minutes;
         if full_minutes <= 0 {
             schedule = Schedule::default();
@@ -208,12 +211,79 @@ pub(crate) async fn run(app: AppHandle) {
             )),
         }
         // A failed refresh may still update the account's status or error details.
-        let _ = app.emit(
-            "accounts:changed",
-            serde_json::json!({
-                "platformId": "antigravity",
-                "reason": "automatic-quota-refresh"
-            }),
+        emit_accounts_changed(&app);
+    }
+}
+
+pub(crate) fn emit_accounts_changed(app: &AppHandle) {
+    let _ = app.emit(
+        "accounts:changed",
+        serde_json::json!({
+            "platformId": "antigravity",
+            "reason": "automatic-quota-refresh"
+        }),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn native_antigravity_refresh_keeps_both_jobs_due_without_window_events() {
+        let start = Instant::now();
+        let mut schedule = Schedule::default();
+        let mut job_at = |seconds| {
+            schedule.next_job(
+                start + Duration::from_secs(seconds),
+                Some("antigravity_ide"),
+                2,
+                1,
+            )
+        };
+        assert_eq!(job_at(0), None);
+        assert_eq!(job_at(60), Some(RefreshJob::Current));
+        assert_eq!(job_at(120), Some(RefreshJob::Full));
+        assert_eq!(job_at(130), Some(RefreshJob::Current));
+        assert_eq!(job_at(131), None);
+    }
+
+    #[test]
+    fn native_antigravity_refresh_respects_overrides_target_changes_and_long_runs() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut schedule = Schedule::default();
+        let defaults = json!({"antigravity": 2});
+        let overrides = json!({"off@example.test": -1, "fast@example.test": 1});
+        let interval = |email| current_minutes(&defaults, &overrides, Some(email));
+        assert_eq!(interval("unknown@example.test"), 2);
+        assert_eq!(interval("off@example.test"), -1);
+        assert_eq!(interval("fast@example.test"), 1);
+
+        assert_eq!(
+            schedule.next_job(at(0), Some("antigravity_ide"), 5, -1),
+            None
         );
+        assert_eq!(
+            schedule.next_job(at(120), Some("antigravity_ide"), 5, -1),
+            None
+        );
+        assert_eq!(
+            schedule.next_job(at(130), Some("antigravity_ide"), 5, 1),
+            None
+        );
+        assert_eq!(schedule.next_job(at(180), Some("antigravity"), 5, 1), None);
+        assert_eq!(
+            schedule.next_job(at(240), Some("antigravity"), 5, 1),
+            Some(RefreshJob::Current)
+        );
+        schedule.finish(at(315), &RefreshJob::Current);
+        assert_eq!(
+            schedule.next_job(at(315), Some("antigravity"), 5, 1),
+            Some(RefreshJob::Full)
+        );
+        assert_eq!(schedule.next_job(at(320), None, 5, 1), None);
+        assert_eq!(schedule.next_job(at(380), Some("antigravity"), -1, 1), None);
     }
 }

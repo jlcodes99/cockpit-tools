@@ -682,6 +682,24 @@
   border-radius: var(--radius-full);
 }
 
+.antigravity-instance-usage {
+  display: inline-block;
+  max-width: 16em;
+  overflow: hidden;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.antigravity-instance-usage.is-main {
+  background: color-mix(in srgb, var(--success) 20%, transparent);
+}
+
 .accounts-page .tier-badge,
 .accounts-page .verification-status-pill {
   padding: 2px 6px;

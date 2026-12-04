@@ -11,6 +11,8 @@ pub struct AntigravityAutoSwitchHitGroup {
     pub group_id: String,
     pub group_name: String,
     pub percentage: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,9 +105,33 @@ pub fn clear_history() -> Result<(), String> {
 }
 
 fn store() -> Result<HistoryStore, String> {
-    Ok(history_store_at(modules::account::get_data_dir()?.join(HISTORY_FILE)))
+    Ok(history_store_at(
+        modules::account::get_data_dir()?.join(HISTORY_FILE),
+    ))
 }
 
 pub(crate) fn history_store_at(path: std::path::PathBuf) -> HistoryStore {
     wakeup_history_store::switches(path, "antigravity", MAX_HISTORY_ITEMS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quota_hit_threshold_preserves_old_rows_and_round_trips_effective_limit() {
+        let mut old: AntigravityAutoSwitchHitGroup = serde_json::from_value(serde_json::json!({
+            "groupId":"claude", "groupName":"Claude", "percentage":20
+        }))
+        .unwrap();
+        assert_eq!(old.threshold, None);
+        assert!(serde_json::to_value(&old)
+            .unwrap()
+            .get("threshold")
+            .is_none());
+        old.threshold = Some(30);
+        let restored: AntigravityAutoSwitchHitGroup =
+            serde_json::from_value(serde_json::to_value(old).unwrap()).unwrap();
+        assert_eq!(restored.threshold, Some(30));
+    }
 }

@@ -57,7 +57,9 @@
     "cliMissing": "agy est introuvable. Installez la version officielle d’Antigravity CLI, puis réessayez.",
     "terminalFailed": "Impossible de préparer le terminal. {{error}}",
     "switchedTerminalFailed": "Le compte a été changé, mais le terminal ne s’est pas ouvert. {{error}}",
-    "quickSwitchSetting": "S’applique au changement rapide dans Antigravity IDE. La boîte de dialogue du compte permet de choisir à chaque fois."
+    "quickSwitchSetting": "S’applique au changement rapide dans Antigravity IDE. La boîte de dialogue du compte permet de choisir à chaque fois.",
+    "selectInstance": "Sélectionner une instance",
+    "namedSwitchOnlyHint": "« Changer uniquement » enregistre le compte sélectionné pour le prochain démarrage de cette instance."
   },
   "pelican": {
     "caseKinds": {
@@ -1061,6 +1063,11 @@
     "showSensitive": "Afficher les e-mails"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Comptes utilisés",
+      "empty": "Aucune instance de bureau n’utilise de compte géré.",
+      "failed": "Impossible de charger les comptes utilisés."
+    },
     "title": "Instances Multiples",
     "subtitle": "Profils isolés pour l'exécution parallèle de plusieurs comptes.",
     "defaultName": "Instance par défaut",
@@ -1287,7 +1294,8 @@
       "syncThreadsNeedTwo": "Au moins deux instances sont nécessaires pour synchroniser les threads",
       "launchPrepared": "La commande de lancement est prête",
       "codexManagedStoreLaunchUnsafe": "Windows Store ne peut pas transmettre le dossier de l’instance de manière fiable. L’ouverture du compte par défaut a donc été bloquée. Passez cette instance en mode de lancement CLI, puis réessayez. Détails : {{detail}}",
-      "speedUpdated": "Vitesse mise à jour"
+      "speedUpdated": "Vitesse mise à jour",
+      "accountAppliesOnLaunch": "Compte enregistré. Démarrez ou redémarrez cette instance pour appliquer le changement."
     },
     "accountLease": {
       "title": "Démarrage de l’instance Codex",
@@ -2533,6 +2541,12 @@
       "claudeAndGptModels": "Modèles Claude et GPT",
       "weeklyLimit": "Limite hebdomadaire",
       "fiveHourLimit": "Limite 5 h"
+    },
+    "desktopInstanceUsage": {
+      "main": "Utilisé par l’instance principale du bureau",
+      "named": "Utilisé par l’instance secondaire du bureau · {{name}}",
+      "mainConflict": "L’instance principale d’Antigravity utilise ce compte. Choisissez un autre compte pour l’instance secondaire.",
+      "namedConflict": "Une instance secondaire d’Antigravity en cours d’exécution utilise ce compte. Choisissez un autre compte pour l’instance principale."
     }
   },
   "overview": {
@@ -7228,7 +7242,12 @@
       "scopeAnyGroup": "N’importe quel groupe de modèles",
       "scopeSelectedGroups": "Groupes de modèles sélectionnés",
       "selectedGroups": "Groupes sélectionnés",
-      "selectedGroupsEmpty": "Aucun groupe de modèles disponible"
+      "selectedGroupsEmpty": "Aucun groupe de modèles disponible",
+      "claudeFamily": "Surveiller le quota des modèles Claude",
+      "antigravityFamily": "Surveiller le quota des modèles Antigravity (Gemini / Carbon)",
+      "familyThreshold": "Seuil distinct (%)",
+      "familyThresholdInherit": "Utiliser les seuils existants",
+      "familyThresholdHint": "Laissez vide pour utiliser les seuils communs et ceux sur 5 h / par semaine ci-dessus. Un seuil distinct s’applique à toutes les périodes de quota de cette famille. Les familles désactivées sont exclues du déclenchement, de la vérification des candidats et du classement ; les crédits restent vérifiés séparément."
     },
     "quotaAlert": {
       "title": "Alerte de quota",
@@ -10040,7 +10059,10 @@
       "label": "Dossier de données :",
       "customBadge": "Personnalisé",
       "choose": "Changer de dossier",
-      "reset": "Par défaut"
+      "reset": "Par défaut",
+      "instanceDirs": "Dossiers de données secondaires inclus : {{count}}",
+      "instanceDirs_one": "Dossiers de données secondaires inclus : {{count}}",
+      "instanceDirs_other": "Dossiers de données secondaires inclus : {{count}}"
     },
     "actions": {
       "refresh": "Actualiser",

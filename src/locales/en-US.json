@@ -57,7 +57,9 @@
     "cliMissing": "agy was not found. Install the official Antigravity CLI and try again.",
     "terminalFailed": "Could not prepare the terminal. {{error}}",
     "switchedTerminalFailed": "Account switched, but the terminal could not open. {{error}}",
-    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time."
+    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time.",
+    "selectInstance": "Select instance",
+    "namedSwitchOnlyHint": "Switch only saves the selected account for the next time this instance launches."
   },
   "pelican": {
     "caseKinds": {
@@ -233,6 +235,10 @@
     "inheritsPlatformHint": "Uses the platform proxy when enabled and the default proxy settings otherwise."
   },
   "common": {
+    "quotaWindowCost": {
+      "label": "Used",
+      "estimated": "Estimated USD value of recorded usage attributed to this account in the current quota window."
+    },
     "moreActions": "More actions",
     "activeFilters": "Filters · {{count}}",
     "commonSettings": "Common settings",
@@ -1306,6 +1312,11 @@
     "showSensitive": "Show emails"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Active accounts",
+      "empty": "No desktop instances are using a managed account.",
+      "failed": "Could not load active accounts."
+    },
     "title": "Instances",
     "subtitle": "Isolated profiles for multi-account parallel runs.",
     "defaultName": "Default Instance",
@@ -1544,7 +1555,8 @@
       "allAlreadyRunning": "All instances are already running",
       "noneRunning": "No running instances found",
       "syncThreadsNeedTwo": "At least two instances are required to sync threads",
-      "speedUpdated": "Speed updated"
+      "speedUpdated": "Speed updated",
+      "accountAppliesOnLaunch": "Account saved. Start or restart this instance to switch."
     },
     "accountLease": {
       "title": "Starting Codex instance",
@@ -2778,6 +2790,12 @@
       "claudeAndGptModels": "Claude and GPT models",
       "weeklyLimit": "Weekly limit",
       "fiveHourLimit": "5h limit"
+    },
+    "desktopInstanceUsage": {
+      "main": "Desktop main instance",
+      "named": "Desktop secondary · {{name}}",
+      "mainConflict": "The main Antigravity instance uses this account. Select another account for the secondary instance.",
+      "namedConflict": "A running secondary Antigravity instance uses this account. Select another account for the main instance."
     }
   },
   "overview": {
@@ -7598,7 +7616,12 @@
       "scopeSelectedGroups": "Selected model groups",
       "selectedGroups": "Selected groups",
       "selectedGroupsEmpty": "No model groups available",
-      "hint": "Auto switch when monitored model groups hit the threshold; if credits monitoring is enabled, it also triggers when remaining credits fall below the threshold."
+      "hint": "Auto switch when monitored model groups hit the threshold; if credits monitoring is enabled, it also triggers when remaining credits fall below the threshold.",
+      "claudeFamily": "Monitor Claude model quota",
+      "antigravityFamily": "Monitor Antigravity model quota (Gemini / Carbon)",
+      "familyThreshold": "Separate threshold (%)",
+      "familyThresholdInherit": "Use existing thresholds",
+      "familyThresholdHint": "Leave blank to use the shared and 5h / weekly thresholds above. A separate threshold applies to every window in that family. Disabled families are excluded from triggers, candidate checks and ranking; Credits are still checked independently."
     },
     "quotaAlert": {
       "title": "Quota Alert",
@@ -10282,6 +10305,30 @@
     "saved": "Saved. New requests use these settings."
   },
   "antigravityTokenUsage": {
+    "activity": {
+      "previous": "Previous page",
+      "next": "Next page",
+      "title": "Minute-by-minute usage",
+      "count": "{{formatted}} records",
+      "description": "Rows group turns by minute, conversation, model and provider. Open a conversation to see individual turns.",
+      "time": "Time",
+      "source": "Instance / source",
+      "allSources": "All sources",
+      "main": "Primary desktop",
+      "secondary": "Secondary desktop {{number}}",
+      "modelProvider": "Model / provider",
+      "newInput": "Uncached input",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write",
+      "cacheHit": "Cache hit rate",
+      "cacheFormula": "Cache read ÷ (uncached input + cache write + cache read), using reported tokens.",
+      "estimated": "Estimated tokens",
+      "loading": "Loading usage…",
+      "empty": "No usage in the selected filters.",
+      "page": "Page {{page}} / {{total}}",
+      "hourly": "Hourly usage",
+      "unknownTime": "Time not recorded"
+    },
     "context": {
       "requestContext": "Request context",
       "coverage": "{{reported}} reported · {{estimated}} estimated · {{missing}} unavailable",
@@ -10341,7 +10388,10 @@
       "label": "Data Dir:",
       "customBadge": "Custom",
       "choose": "Change Folder",
-      "reset": "Reset Default"
+      "reset": "Reset Default",
+      "instanceDirs": "{{count}} secondary data folders included",
+      "instanceDirs_one": "{{count}} secondary data folder included",
+      "instanceDirs_other": "{{count}} secondary data folders included"
     },
     "actions": {
       "refresh": "Refresh",

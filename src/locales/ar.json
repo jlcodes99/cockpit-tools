@@ -57,7 +57,9 @@
     "cliMissing": "لم يُعثر على agy. ثبّت Antigravity CLI الرسمي وحاول مرة أخرى.",
     "terminalFailed": "تعذّر تجهيز الطرفية. {{error}}",
     "switchedTerminalFailed": "تم تبديل الحساب، لكن تعذّر فتح الطرفية. {{error}}",
-    "quickSwitchSetting": "ينطبق على التبديل السريع في Antigravity IDE. يمكنك اختيار التشغيل في كل مرة من نافذة الحساب."
+    "quickSwitchSetting": "ينطبق على التبديل السريع في Antigravity IDE. يمكنك اختيار التشغيل في كل مرة من نافذة الحساب.",
+    "selectInstance": "اختيار نسخة",
+    "namedSwitchOnlyHint": "يحفظ خيار «التبديل فقط» الحساب المحدد لاستخدامه عند تشغيل هذه النسخة في المرة القادمة."
   },
   "pelican": {
     "caseKinds": {
@@ -1108,6 +1110,11 @@
     "showSensitive": "إظهار البريد الإلكتروني"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "الحسابات النشطة",
+      "empty": "لا تستخدم أي نسخة من تطبيق سطح المكتب حسابًا مُدارًا.",
+      "failed": "تعذّر تحميل الحسابات النشطة."
+    },
     "title": "مثيلات متعددة",
     "subtitle": "تكوين مستقل لكل مثيل، تشغيل متوازٍ بحسابات متعددة.",
     "defaultName": "المثيل الافتراضي",
@@ -1334,7 +1341,8 @@
       "syncThreadsNeedTwo": "يلزم وجود مثيلين على الأقل لمزامنة السلاسل",
       "launchPrepared": "أمر التشغيل جاهز",
       "codexManagedStoreLaunchUnsafe": "يتعذر على Windows Store تمرير مجلد المثيل بشكل موثوق، لذا تم منع فتح الحساب الافتراضي. غيّر طريقة تشغيل هذا المثيل إلى CLI ثم أعد المحاولة. التفاصيل: {{detail}}",
-      "speedUpdated": "تم تحديث السرعة"
+      "speedUpdated": "تم تحديث السرعة",
+      "accountAppliesOnLaunch": "تم حفظ الحساب. شغّل هذه النسخة أو أعد تشغيلها لتطبيق التغيير."
     },
     "accountLease": {
       "title": "بدء تشغيل مثيل Codex",
@@ -2580,6 +2588,12 @@
       "claudeAndGptModels": "نماذج Claude وGPT",
       "weeklyLimit": "الحد الأسبوعي",
       "fiveHourLimit": "حد 5 ساعات"
+    },
+    "desktopInstanceUsage": {
+      "main": "تستخدمه نسخة سطح المكتب الرئيسية",
+      "named": "تستخدمه نسخة سطح المكتب الثانوية · {{name}}",
+      "mainConflict": "تستخدم نسخة Antigravity الرئيسية هذا الحساب. اختر حسابًا آخر للنسخة الثانوية.",
+      "namedConflict": "تستخدم نسخة Antigravity ثانوية قيد التشغيل هذا الحساب. اختر حسابًا آخر للنسخة الرئيسية."
     }
   },
   "overview": {
@@ -7275,7 +7289,12 @@
       "scopeAnyGroup": "أي مجموعة نماذج",
       "scopeSelectedGroups": "مجموعات نماذج محددة",
       "selectedGroups": "المجموعات المحددة",
-      "selectedGroupsEmpty": "لا توجد مجموعات نماذج متاحة"
+      "selectedGroupsEmpty": "لا توجد مجموعات نماذج متاحة",
+      "claudeFamily": "مراقبة حصة نماذج Claude",
+      "antigravityFamily": "مراقبة حصة نماذج Antigravity ‏(Gemini / Carbon)",
+      "familyThreshold": "حد منفصل (%)",
+      "familyThresholdInherit": "استخدام الحدود الحالية",
+      "familyThresholdHint": "اترك الحقل فارغًا لاستخدام الحدود المشتركة وحدود 5 ساعات / الأسبوع أعلاه. ينطبق الحد المنفصل على جميع فترات الحصة في هذه الفئة. تُستبعد الفئات المعطلة من شروط التبديل وفحص المرشحين وترتيبهم؛ ويستمر فحص الأرصدة بشكل مستقل."
     },
     "quotaAlert": {
       "title": "تنبيه الحصة",
@@ -10040,7 +10059,10 @@
       "label": "مجلد البيانات:",
       "customBadge": "مخصص",
       "choose": "تغيير المجلد",
-      "reset": "استعادة الافتراضي"
+      "reset": "استعادة الافتراضي",
+      "instanceDirs": "عدد مجلدات بيانات النسخ الثانوية المضمّنة: {{count}}",
+      "instanceDirs_one": "عدد مجلدات بيانات النسخ الثانوية المضمّنة: {{count}}",
+      "instanceDirs_other": "عدد مجلدات بيانات النسخ الثانوية المضمّنة: {{count}}"
     },
     "actions": {
       "refresh": "تحديث",

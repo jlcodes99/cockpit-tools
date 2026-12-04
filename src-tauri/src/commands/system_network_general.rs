@@ -564,6 +564,10 @@ pub fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String
             .antigravity_dual_switch_no_restart_enabled,
         auto_switch_enabled: user_config.auto_switch_enabled,
         auto_switch_threshold: user_config.auto_switch_threshold,
+        auto_switch_claude_enabled: user_config.auto_switch_claude_enabled,
+        auto_switch_claude_threshold: user_config.auto_switch_claude_threshold,
+        auto_switch_antigravity_enabled: user_config.auto_switch_antigravity_enabled,
+        auto_switch_antigravity_threshold: user_config.auto_switch_antigravity_threshold,
         auto_switch_credits_enabled: user_config.auto_switch_credits_enabled,
         auto_switch_credits_threshold: user_config.auto_switch_credits_threshold,
         auto_switch_window_thresholds_enabled: user_config.auto_switch_window_thresholds_enabled,
@@ -888,4 +892,44 @@ pub fn codex_ssh_sync_current(id: String) -> Result<String, String> {
 #[tauri::command]
 pub fn codex_managed_lb_provider_id() -> String {
     "cockpit-codex-lb".to_string()
+}
+
+#[cfg(test)]
+mod antigravity_switch_configuration_tests {
+    use super::*;
+
+    #[test]
+    fn antigravity_family_quota_config_patch_round_trips_independent_rules() {
+        let mut config = UserConfig::default();
+        config.auto_switch_window_thresholds_enabled = true;
+        config.auto_switch_five_hour_threshold = 7;
+        config.auto_switch_weekly_threshold = 12;
+        let updates = serde_json::json!({
+            "auto_switch_claude_enabled": false,
+            "auto_switch_claude_threshold": 30,
+            "auto_switch_antigravity_enabled": true,
+            "auto_switch_antigravity_threshold": 8,
+        });
+        apply_general_config_updates(&mut config, updates.as_object().unwrap()).unwrap();
+        let restored: UserConfig = serde_json::from_value(serde_json::to_value(&config).unwrap()).unwrap();
+        assert!(!restored.auto_switch_claude_enabled);
+        assert!(restored.auto_switch_antigravity_enabled);
+        assert_eq!(restored.auto_switch_claude_threshold, Some(30));
+        assert_eq!(restored.auto_switch_antigravity_threshold, Some(8));
+        assert!(restored.auto_switch_window_thresholds_enabled);
+        assert_eq!(restored.auto_switch_five_hour_threshold, 7);
+        assert_eq!(restored.auto_switch_weekly_threshold, 12);
+        let reset = serde_json::json!({"auto_switch_claude_enabled": true, "auto_switch_claude_threshold": null});
+        apply_general_config_updates(&mut config, reset.as_object().unwrap()).unwrap();
+        assert!(config.auto_switch_claude_enabled);
+        assert_eq!(config.auto_switch_claude_threshold, None);
+        assert_eq!(config.auto_switch_antigravity_threshold, Some(8));
+        let clamped = serde_json::json!({"auto_switch_claude_threshold": 200, "auto_switch_antigravity_threshold": -1});
+        apply_general_config_updates(&mut config, clamped.as_object().unwrap()).unwrap();
+        assert_eq!(config.auto_switch_claude_threshold, Some(100));
+        assert_eq!(config.auto_switch_antigravity_threshold, Some(0));
+        let invalid = serde_json::json!({"auto_switch_antigravity_threshold": "20"});
+        assert!(apply_general_config_updates(&mut config, invalid.as_object().unwrap()).is_err());
+        assert_eq!(config.auto_switch_antigravity_threshold, Some(0));
+    }
 }

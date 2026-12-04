@@ -5,8 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { InstancesManager } from '../components/InstancesManager';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { useAntigravityRuntimeTarget } from '../hooks/useAntigravityRuntimeTarget';
+import { useAntigravityDesktopUsage } from '../hooks/useAntigravityDesktopUsage';
 import { type AntigravityRuntimeTarget } from '../utils/antigravityRuntimeTarget';
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
+import { isWindowsRuntime } from '../utils/windowsOperationError';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
 import { readAccountsOverviewFilterField, readAccountsOverviewFilterPersistenceEnabled, resolveAccountSortMode } from '../utils/accountsOverviewFilterPersistence';
 import { subscribeUserMemory } from '../utils/userMemory';
@@ -44,6 +46,12 @@ export function InstancesPage({ onNavigate }: InstancesPageProps) {
   const preferredTarget = useAntigravityRuntimeTarget();
   const [selectedTarget, setSelectedTarget] = useState<AntigravityRuntimeTarget>();
   const runtimeTarget = selectedTarget ?? preferredTarget;
+  const showDesktopUsage = runtimeTarget === 'antigravity' && isWindowsRuntime();
+  const { usage } = useAntigravityDesktopUsage(showDesktopUsage);
+  const activeAccountIds = useMemo(
+    () => showDesktopUsage && usage ? new Set(usage.map(({ accountId }) => accountId)) : undefined,
+    [showDesktopUsage, usage],
+  );
   const [launchRequest, setLaunchRequest] = useState<{ target: AntigravityRuntimeTarget; instanceId: string }>();
   const legacyInstanceStore = useAntigravityLegacyInstanceStore();
   const ideInstanceStore = useInstanceStore();
@@ -91,10 +99,11 @@ export function InstancesPage({ onNavigate }: InstancesPageProps) {
         sortBy,
         sortDirection,
         displayGroups,
+        activeAccountIds,
         currentAccountId: currentAccount?.id ?? null,
         customSortOrderIndex,
       }),
-    [currentAccount?.id, customSortOrderIndex, displayGroups, sortBy, sortDirection],
+    [activeAccountIds, currentAccount?.id, customSortOrderIndex, displayGroups, sortBy, sortDirection],
   );
   const sortedAccountsForSelect = useMemo(
     () => [...accounts].sort(accountSortComparator),

@@ -479,6 +479,11 @@ pub fn run() {
 
             tauri::async_runtime::spawn(modules::codex_proxy_catalog::auto_refresh_loop());
             tauri::async_runtime::spawn(commands::account::auto_refresh::run(app.handle().clone()));
+            tauri::async_runtime::spawn(modules::account_usage_attribution::run());
+            #[cfg(target_os = "windows")]
+            tauri::async_runtime::spawn(commands::antigravity_legacy_instance::run_named_quota_refresh(
+                app.handle().clone(),
+            ));
             modules::codex_reset_automation::schedule_migration();
             tauri::async_runtime::spawn(modules::codex_subscription_refresh::run());
             tauri::async_runtime::spawn(modules::codex_proxy_desktop_router::restore_on_startup());
@@ -1023,6 +1028,7 @@ pub fn run() {
             commands::system::diagnostics_frontend_stage,
             commands::system::diagnostics_frontend_ready,
             commands::system::diagnostics_capture_event,
+
             commands::system::get_general_config,
             commands::system::get_available_terminals,
             commands::system::patch_general_config,
@@ -1364,6 +1370,7 @@ pub fn run() {
             commands::codex::codex_local_access_query_stats,
             commands::codex::codex_local_access_monthly_token_alert,
             commands::codex::codex_local_access_query_account_window_stats,
+
             commands::codex::codex_local_access_query_request_logs,
             commands::codex::codex_account_proxy_recent_requests,
             commands::codex::codex_local_access_prepare_restart,
@@ -1967,6 +1974,7 @@ pub fn run() {
             commands::instance::close_all_instances,
             commands::antigravity_legacy_instance::antigravity_legacy_get_instance_defaults,
             commands::antigravity_legacy_instance::antigravity_legacy_list_instances,
+            commands::antigravity_legacy_instance::antigravity_legacy_active_accounts,
             commands::antigravity_legacy_instance::antigravity_legacy_create_instance,
             commands::antigravity_legacy_instance::antigravity_legacy_update_instance,
             commands::antigravity_legacy_instance::antigravity_legacy_delete_instance,
@@ -1975,6 +1983,7 @@ pub fn run() {
             commands::antigravity_legacy_instance::antigravity_legacy_open_instance_window,
             commands::antigravity_legacy_instance::antigravity_legacy_close_all_instances,
             commands::antigravity_token_usage::antigravity_query_token_usage,
+            commands::antigravity_token_usage::antigravity_query_account_window_costs,
             commands::antigravity_token_usage::antigravity_sync_token_usage,
             commands::antigravity_token_usage::antigravity_get_conversation_token_detail,
             commands::antigravity_token_usage::antigravity_get_token_usage_settings,

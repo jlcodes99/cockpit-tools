@@ -223,7 +223,17 @@ pub(super) fn launch(
     args: &[String],
     start: impl FnOnce(&[String]) -> Result<u32, String>,
 ) -> Result<u32, String> {
-    if !needs_cdp_attachment(&config::get_user_config()) {
+    launch_with_readiness(profile, args, None, start)
+}
+
+pub(super) fn launch_with_readiness(
+    profile: &str,
+    args: &[String],
+    expected_email: Option<&str>,
+    start: impl FnOnce(&[String]) -> Result<u32, String>,
+) -> Result<u32, String> {
+    let attach = needs_cdp_attachment(&config::get_user_config());
+    if !attach && expected_email.is_none() {
         return start(args);
     }
     let split = args
@@ -240,7 +250,23 @@ pub(super) fn launch(
             )
         )
     }) {
-        return start(args);
+        let port_file = std::path::Path::new(profile).join("DevToolsActivePort");
+        let previous = std::fs::read_to_string(&port_file).ok();
+        let pid = start(args)?;
+        if let Some(email) = expected_email {
+            tauri::async_runtime::block_on(wait_for_desktop_account(
+                pid,
+                || {
+                    let current = std::fs::read_to_string(&port_file).ok()?;
+                    if previous.as_ref() == Some(&current) {
+                        return None;
+                    }
+                    current.lines().next()?.parse().ok()
+                },
+                email,
+            ))?;
+        }
+        return Ok(pid);
     }
     let port = match TcpListener::bind("127.0.0.1:0").and_then(|socket| socket.local_addr()) {
         Ok(address) => address.port(),
@@ -248,7 +274,11 @@ pub(super) fn launch(
             logger::log_warn(&format!(
                 "[Antigravity Composer] 无法准备本地调试端口: {error}"
             ));
-            return start(args);
+            return if expected_email.is_some() {
+                Err(format!("无法准备 Antigravity 登录验证端口: {error}"))
+            } else {
+                start(args)
+            };
         }
     };
 
@@ -257,8 +287,55 @@ pub(super) fn launch(
     launch_args.push(format!("--remote-debugging-port={port}"));
     launch_args.extend_from_slice(&args[split..]);
     let pid = start(&launch_args)?;
-    start_attachment(profile, port);
+    if let Some(email) = expected_email {
+        tauri::async_runtime::block_on(wait_for_desktop_account(pid, || Some(port), email))?;
+    }
+    if attach {
+        start_attachment(profile, port);
+    }
     Ok(pid)
+}
+
+async fn wait_for_desktop_account(
+    pid: u32,
+    port: impl Fn() -> Option<u16>,
+    email: &str,
+) -> Result<(), String> {
+    let client = Client::builder().no_proxy().build().map_err(|error| error.to_string())?;
+    let expression = format!(
+        "({})({})",
+        include_str!("antigravity_desktop_readiness.js"),
+        json!(email)
+    );
+    let mut observed = None;
+    let ready = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Some(port) = port() {
+                if let Some(targets) = app_cdp::query_targets(&client, port, is_chat_target).await {
+                    for target in &targets {
+                        if let Some(status) =
+                            app_cdp::evaluate_target::<String>(target, &expression, true).await
+                        {
+                            if status == "ready" {
+                                return;
+                            }
+                            observed = Some(status);
+                        }
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(350)).await;
+        }
+    })
+    .await;
+    ready.map_err(|_| {
+        let reason = match observed.as_deref() {
+            Some("mismatch") => "客户端登录账号与目标账号不一致",
+            Some("unauthorized") => "客户端未完成登录或服务拒绝访问，请检查账号授权",
+            _ => "工作界面或登录状态未就绪",
+        };
+        format!("Antigravity 启动后 30 秒内未确认切号 (PID {pid})：{reason}")
+    })
 }
 
 fn start_attachment(profile: &str, port: u16) {

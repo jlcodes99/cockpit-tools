@@ -298,6 +298,10 @@ pub struct GeneralConfig {
     pub auto_switch_enabled: bool,
     /// 自动切号阈值（百分比）
     pub auto_switch_threshold: i32,
+    pub auto_switch_claude_enabled: bool,
+    pub auto_switch_claude_threshold: Option<i32>,
+    pub auto_switch_antigravity_enabled: bool,
+    pub auto_switch_antigravity_threshold: Option<i32>,
     /// 是否启用 Credits 阈值自动切号
     pub auto_switch_credits_enabled: bool,
     /// Credits 自动切号阈值（剩余值）
@@ -1418,6 +1422,10 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "antigravity_dual_switch_no_restart_enabled"
             | "auto_switch_enabled"
             | "auto_switch_threshold"
+            | "auto_switch_claude_enabled"
+            | "auto_switch_claude_threshold"
+            | "auto_switch_antigravity_enabled"
+            | "auto_switch_antigravity_threshold"
             | "auto_switch_credits_enabled"
             | "auto_switch_credits_threshold"
             | "auto_switch_window_thresholds_enabled"
@@ -1507,6 +1515,8 @@ fn apply_general_config_updates(
     }
     let mut next: UserConfig = serde_json::from_value(value)
         .map_err(|error| format!("通用配置字段类型无效: {}", error))?;
+    next.auto_switch_claude_threshold = next.auto_switch_claude_threshold.map(|value| value.clamp(0, 100));
+    next.auto_switch_antigravity_threshold = next.auto_switch_antigravity_threshold.map(|value| value.clamp(0, 100));
 
     if updates.contains_key("language") {
         next.language = next.language.to_lowercase();

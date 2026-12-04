@@ -239,6 +239,22 @@
   line-height: 1.5;
 }
 
+.ag-token-usage__instance-dirs {
+  color: var(--text-secondary);
+  font-size: 12px;
+  padding: 0 4px;
+}
+
+.ag-token-usage__instance-dirs summary {
+  cursor: pointer;
+}
+
+.ag-token-usage__instance-dirs ul {
+  margin: 6px 0 0;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
+}
+
 .ag-token-usage__dir-bar {
   display: flex;
   flex-wrap: wrap;
@@ -689,12 +705,31 @@
   background: var(--usage-tone-1, var(--text-primary));
 }
 
-/* Conversations Search & Sort Controls */
-.ag-conv-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
+.ag-usage-activity__description,
+.ag-usage-activity .ag-token-section__head > span {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ag-usage-activity .ag-token-table small {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-secondary);
+}
+
+.ag-usage-activity .ag-usage-activity__conversation {
+  display: inline-block;
+  overflow: hidden;
+  max-width: 230px;
+  color: var(--primary);
+  text-align: left;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.ag-usage-filter-search {
+  align-self: end;
 }
 
 .ag-conv-search {
@@ -719,6 +754,10 @@
   background: transparent;
   color: var(--text-primary);
   font-size: 12.5px;
+}
+
+.ag-conv-search:focus-within {
+  border-color: var(--primary);
 }
 
 .ag-sort-th-btn {

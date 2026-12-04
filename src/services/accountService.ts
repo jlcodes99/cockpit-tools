@@ -123,6 +123,10 @@ export function switchAntigravityAccountFromDialog(
     return invoke('switch_antigravity_account_from_dialog', { accountId, runtimeTarget, launch });
 }
 
+export async function switchAntigravityDesktopInstance(accountId: string, instanceId: string, launch: boolean): Promise<void> {
+    await invoke('antigravity_legacy_start_instance', { instanceId, accountId, launch });
+}
+
 export interface AntigravityCliLaunchOptions {
     workingDir?: string;
     terminal?: string;
@@ -171,6 +175,7 @@ export interface AntigravityAutoSwitchHitGroup {
   groupId: string;
   groupName: string;
   percentage: number;
+  threshold?: number | null;
 }
 
 export interface AntigravityAutoSwitchReason {

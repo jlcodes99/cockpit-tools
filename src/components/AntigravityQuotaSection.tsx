@@ -1,12 +1,14 @@
 import type { TFunction } from 'i18next';
 import type { AgQuotaDisplayItem } from '../presentation/platformAccountPresentation';
 import { formatResetTimeDisplay, getQuotaClass } from '../utils/account';
+import { QuotaWindowCost } from './QuotaWindowCost';
 
 interface Props {
   items: AgQuotaDisplayItem[];
   modelItems?: AgQuotaDisplayItem[];
   isList?: boolean;
   isNeedsReauth?: boolean;
+  windowCost?: (item: AgQuotaDisplayItem) => number | undefined;
   t: TFunction;
 }
 
@@ -34,6 +36,7 @@ export function AntigravityQuotaSection({
   modelItems = [],
   isList = false,
   isNeedsReauth = false,
+  windowCost,
   t,
 }: Props) {
   if (items.length === 0 && modelItems.length === 0) {
@@ -55,16 +58,27 @@ export function AntigravityQuotaSection({
     const quotaClass = percentage == null ? 'neutral' : getQuotaClass(percentage);
     const fullReset = blockedReason || (item?.resetTime ? formatResetTimeDisplay(item.resetTime, t) : '');
     const shortReset = blockedReason || (fullReset ? compactResetText(fullReset) : '');
+    const amount = item && (BUCKET_KEYS.has(key) || key === 'carbon:weekly')
+      ? windowCost?.(item)
+      : undefined;
 
     return (
       <div
         key={key}
         className={`ag-quota-cell ${quotaClass}${fullWidth ? ' ag-quota-cell--full' : ''}`}
       >
-        <div className="ag-quota-cell-head">
-          <span className="ag-quota-cell-label" title={label}>
-            {label}
-          </span>
+        <span className="ag-quota-cell-label" title={label}>
+          {label}
+        </span>
+        <div className="ag-quota-cell-meter">
+          <div className="ag-quota-bar-track" aria-hidden="true">
+            {percentage != null && (
+              <div
+                className={`ag-quota-bar-fill ${quotaClass}`}
+                style={{ width: `${Math.max(0, Math.min(100, percentage))}%` }}
+              />
+            )}
+          </div>
           <span
             className={`ag-quota-cell-pct ${quotaClass}`}
             title={blockedReason || (percentage == null ? t('overview.noQuotaData') : undefined)}
@@ -72,19 +86,14 @@ export function AntigravityQuotaSection({
             {percentage == null ? '—' : `${percentage}%`}
           </span>
         </div>
-        <div className="ag-quota-bar-track" aria-hidden="true">
-          {percentage != null && (
-            <div
-              className={`ag-quota-bar-fill ${quotaClass}`}
-              style={{ width: `${Math.max(0, Math.min(100, percentage))}%` }}
-            />
+        <div className="ag-quota-cell-footer">
+          {shortReset && (
+            <span className="ag-quota-cell-reset" title={fullReset}>
+              {shortReset}
+            </span>
           )}
+          <QuotaWindowCost amount={amount} t={t} />
         </div>
-        {shortReset ? (
-          <div className="ag-quota-cell-reset" title={fullReset}>
-            {shortReset}
-          </div>
-        ) : null}
       </div>
     );
   };

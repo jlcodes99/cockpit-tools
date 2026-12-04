@@ -57,7 +57,9 @@
     "cliMissing": "O agy não foi encontrado. Instale a Antigravity CLI oficial e tente novamente.",
     "terminalFailed": "Não foi possível preparar o terminal. {{error}}",
     "switchedTerminalFailed": "A conta foi trocada, mas o terminal não pôde ser aberto. {{error}}",
-    "quickSwitchSetting": "Aplica-se à troca rápida do Antigravity IDE. No diálogo da conta, você pode escolher se deseja iniciar a cada troca."
+    "quickSwitchSetting": "Aplica-se à troca rápida do Antigravity IDE. No diálogo da conta, você pode escolher se deseja iniciar a cada troca.",
+    "selectInstance": "Selecionar instância",
+    "namedSwitchOnlyHint": "«Apenas alternar» salva a conta selecionada para a próxima vez que esta instância for iniciada."
   },
   "pelican": {
     "caseKinds": {
@@ -1061,6 +1063,11 @@
     "showSensitive": "Mostrar e-mails"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Contas em uso",
+      "empty": "Nenhuma instância de desktop usa uma conta gerenciada.",
+      "failed": "Não foi possível carregar as contas em uso."
+    },
     "title": "Múltiplas Instâncias",
     "subtitle": "Perfis isolados para execução paralela de várias contas.",
     "defaultName": "Instância padrão",
@@ -1287,7 +1294,8 @@
       "syncThreadsNeedTwo": "Pelo menos duas instâncias são necessárias para sincronizar threads",
       "launchPrepared": "O comando de inicialização está pronto",
       "codexManagedStoreLaunchUnsafe": "A Windows Store não consegue transmitir o diretório da instância de forma confiável, por isso a abertura da conta padrão foi bloqueada. Altere esta instância para o modo de inicialização CLI e tente novamente. Detalhes: {{detail}}",
-      "speedUpdated": "Velocidade atualizada"
+      "speedUpdated": "Velocidade atualizada",
+      "accountAppliesOnLaunch": "Conta salva. Inicie ou reinicie esta instância para aplicar a alteração."
     },
     "accountLease": {
       "title": "Iniciando instância do Codex",
@@ -2533,6 +2541,12 @@
       "claudeAndGptModels": "Modelos Claude e GPT",
       "weeklyLimit": "Limite semanal",
       "fiveHourLimit": "Limite de 5 h"
+    },
+    "desktopInstanceUsage": {
+      "main": "Em uso na instância principal de desktop",
+      "named": "Em uso na instância secundária de desktop · {{name}}",
+      "mainConflict": "A instância principal do Antigravity usa esta conta. Selecione outra conta para a instância secundária.",
+      "namedConflict": "Uma instância secundária do Antigravity em execução usa esta conta. Selecione outra conta para a instância principal."
     }
   },
   "overview": {
@@ -7228,7 +7242,12 @@
       "scopeAnyGroup": "Qualquer grupo de modelos",
       "scopeSelectedGroups": "Grupos de modelos selecionados",
       "selectedGroups": "Grupos selecionados",
-      "selectedGroupsEmpty": "Nenhum grupo de modelos disponível"
+      "selectedGroupsEmpty": "Nenhum grupo de modelos disponível",
+      "claudeFamily": "Monitorar a cota dos modelos Claude",
+      "antigravityFamily": "Monitorar a cota dos modelos Antigravity (Gemini / Carbon)",
+      "familyThreshold": "Limite separado (%)",
+      "familyThresholdInherit": "Usar os limites existentes",
+      "familyThresholdHint": "Deixe em branco para usar os limites compartilhados e os de 5 h / semanais acima. Um limite separado se aplica a todos os períodos de cota dessa família. As famílias desativadas são excluídas dos gatilhos, da verificação de candidatos e da classificação; os créditos continuam sendo verificados separadamente."
     },
     "quotaAlert": {
       "title": "Alerta de cota",
@@ -10040,7 +10059,10 @@
       "label": "Pasta de dados:",
       "customBadge": "Personalizado",
       "choose": "Alterar pasta",
-      "reset": "Restaurar padrão"
+      "reset": "Restaurar padrão",
+      "instanceDirs": "Pastas de dados secundárias incluídas: {{count}}",
+      "instanceDirs_one": "Pastas de dados secundárias incluídas: {{count}}",
+      "instanceDirs_other": "Pastas de dados secundárias incluídas: {{count}}"
     },
     "actions": {
       "refresh": "Atualizar",

@@ -57,7 +57,9 @@
     "cliMissing": "agy wurde nicht gefunden. Installiere die offizielle Antigravity CLI und versuche es erneut.",
     "terminalFailed": "Das Terminal konnte nicht vorbereitet werden. {{error}}",
     "switchedTerminalFailed": "Das Konto wurde gewechselt, aber das Terminal konnte nicht geöffnet werden. {{error}}",
-    "quickSwitchSetting": "Gilt für den Schnellwechsel in Antigravity IDE. Im Kontodialog kannst du jedes Mal über den Start entscheiden."
+    "quickSwitchSetting": "Gilt für den Schnellwechsel in Antigravity IDE. Im Kontodialog kannst du jedes Mal über den Start entscheiden.",
+    "selectInstance": "Instanz auswählen",
+    "namedSwitchOnlyHint": "„Nur wechseln“ speichert das ausgewählte Konto für den nächsten Start dieser Instanz."
   },
   "pelican": {
     "caseKinds": {
@@ -1061,6 +1063,11 @@
     "showSensitive": "E-Mails anzeigen"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Aktive Konten",
+      "empty": "Keine Desktop-Instanz verwendet ein verwaltetes Konto.",
+      "failed": "Aktive Konten konnten nicht geladen werden."
+    },
     "title": "Instanzen",
     "subtitle": "Isolierte Profile für den parallelen Betrieb mehrerer Konten.",
     "defaultName": "Standardinstanz",
@@ -1287,7 +1294,8 @@
       "syncThreadsNeedTwo": "Mindestens zwei Instanzen sind erforderlich, um Threads zu synchronisieren",
       "launchPrepared": "Startbefehl ist bereit",
       "codexManagedStoreLaunchUnsafe": "Der Windows Store kann das Instanzverzeichnis nicht zuverlässig übergeben. Das Öffnen des Standardkontos wurde daher blockiert. Stelle diese Instanz auf den CLI-Startmodus um und versuche es erneut. Details: {{detail}}",
-      "speedUpdated": "Tempo aktualisiert"
+      "speedUpdated": "Tempo aktualisiert",
+      "accountAppliesOnLaunch": "Konto gespeichert. Starten Sie diese Instanz oder starten Sie sie neu, um die Änderung anzuwenden."
     },
     "accountLease": {
       "title": "Codex-Instanz wird gestartet",
@@ -2533,6 +2541,12 @@
       "claudeAndGptModels": "Claude- und GPT-Modelle",
       "weeklyLimit": "Wochenlimit",
       "fiveHourLimit": "5h-Limit"
+    },
+    "desktopInstanceUsage": {
+      "main": "Von der Desktop-Hauptinstanz verwendet",
+      "named": "Von einer Desktop-Nebeninstanz verwendet · {{name}}",
+      "mainConflict": "Die Antigravity-Hauptinstanz verwendet dieses Konto. Wählen Sie ein anderes Konto für die Nebeninstanz.",
+      "namedConflict": "Eine laufende Antigravity-Nebeninstanz verwendet dieses Konto. Wählen Sie ein anderes Konto für die Hauptinstanz."
     }
   },
   "overview": {
@@ -7228,7 +7242,12 @@
       "scopeAnyGroup": "Beliebige Modellgruppe",
       "scopeSelectedGroups": "Ausgewählte Modellgruppen",
       "selectedGroups": "Ausgewählte Gruppen",
-      "selectedGroupsEmpty": "Keine Modellgruppen verfügbar"
+      "selectedGroupsEmpty": "Keine Modellgruppen verfügbar",
+      "claudeFamily": "Kontingent der Claude-Modelle überwachen",
+      "antigravityFamily": "Kontingent der Antigravity-Modelle überwachen (Gemini / Carbon)",
+      "familyThreshold": "Eigener Schwellenwert (%)",
+      "familyThresholdInherit": "Bestehende Schwellenwerte verwenden",
+      "familyThresholdHint": "Leer lassen, um die obigen gemeinsamen sowie 5-Stunden- und Wochenschwellenwerte zu verwenden. Ein eigener Schwellenwert gilt für alle Kontingentzeiträume dieser Modellfamilie. Deaktivierte Familien werden bei Auslösern, Kandidatenprüfung und Rangfolge ausgeschlossen; Credits werden weiterhin separat geprüft."
     },
     "quotaAlert": {
       "title": "Kontingentwarnung",
@@ -10040,7 +10059,10 @@
       "label": "Datenordner:",
       "customBadge": "Benutzerdefiniert",
       "choose": "Ordner ändern",
-      "reset": "Standard wiederherstellen"
+      "reset": "Standard wiederherstellen",
+      "instanceDirs": "Einbezogene Datenordner der Nebeninstanzen: {{count}}",
+      "instanceDirs_one": "Einbezogene Datenordner der Nebeninstanzen: {{count}}",
+      "instanceDirs_other": "Einbezogene Datenordner der Nebeninstanzen: {{count}}"
     },
     "actions": {
       "refresh": "Aktualisieren",

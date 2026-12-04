@@ -4,6 +4,7 @@
 //! guaranteeing 100% mathematical reconciliation across `kpi`, `time_series`,
 //! `by_model`, `by_workspace`, `by_kind`, and `filtered_conversations`.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -19,7 +20,8 @@ use super::types::{
     ConversationSummaryItem, DashboardQueryRequest, DashboardSummaryResponse, DatePreset,
     EstimatedTokenTotals, ExactTokenTotals, FilterOptionsCatalog, HeatmapDayPoint,
     KindUsageSummary, KpiSummary, ModelUsageSummary, ResolvedTurnGroup, ScanResult,
-    ScannedConversation, SortDirection, TimeBucketPoint, TimeGranularity, WorkspaceUsageSummary,
+    ScannedConversation, SortDirection, TimeBucketPoint, TimeGranularity, UsageActivityPage,
+    UsageActivityRow, WorkspaceUsageSummary,
 };
 
 const MAX_ZERO_FILL_BUCKETS: i64 = 400;
@@ -79,6 +81,7 @@ fn parse_preset(raw: Option<&str>) -> DatePreset {
 
 fn parse_granularity(raw: Option<&str>) -> TimeGranularity {
     match raw.map(str::trim).unwrap_or("day") {
+        "hour" => TimeGranularity::Hour,
         "week" => TimeGranularity::Week,
         "month" => TimeGranularity::Month,
         _ => TimeGranularity::Day,
@@ -187,6 +190,68 @@ fn group_local_date(
         .minute_slot
         .and_then(|slot| minute_slot_to_local_date(slot, tz_offset_minutes))
         .or_else(|| conv_fallback_local_date(conv, tz_offset_minutes, tz))
+}
+
+fn conversation_source<'a>(
+    scan: &'a ScanResult,
+    conversation: &ConversationSummaryItem,
+) -> Cow<'a, str> {
+    if conversation.client_source == ClientSourceKind::Cli {
+        return Cow::Borrowed("cli");
+    }
+    scan.companion_data_dirs
+        .get(&conversation.conversation_id)
+        .map_or(Cow::Borrowed("main"), |dir| dir.to_string_lossy())
+}
+
+fn paginate_usage_activity(
+    scan: &ScanResult,
+    mut matches: Vec<(usize, &ResolvedTurnGroup)>,
+    requested_page: usize,
+    page_size: usize,
+) -> UsageActivityPage {
+    matches.sort_by(|(left_index, left), (right_index, right)| {
+        right
+            .max_ts_ms
+            .cmp(&left.max_ts_ms)
+            .then_with(|| left_index.cmp(right_index))
+            .then_with(|| left.model_id.cmp(&right.model_id))
+            .then_with(|| left.api_provider.cmp(&right.api_provider))
+    });
+    let total_items = matches.len();
+    let total_pages = total_items.div_ceil(page_size).max(1);
+    let page = requested_page.clamp(1, total_pages);
+    let items = matches[(page - 1) * page_size..]
+        .iter()
+        .take(page_size)
+        .map(|&(index, group)| {
+            let conv = &scan.conversations[index].summary;
+            UsageActivityRow {
+                timestamp: group
+                    .minute_slot
+                    .and_then(|slot| slot.checked_mul(60_000))
+                    .and_then(format_utc_ms),
+                conversation_id: conv.conversation_id.clone(),
+                conversation_title: conv.display_title.clone(),
+                source: conversation_source(scan, conv).into_owned(),
+                model_id: group.model_id.clone(),
+                model_display_name: group.model_display_name.clone(),
+                api_provider: group.api_provider.clone(),
+                exact_turn_count: group.exact_turn_count,
+                estimated_turn_count: group.estimated_turn_count,
+                exact: group.exact,
+                estimated_total_tokens: group.estimated.total_tokens,
+                estimated_cost_usd: (group.exact_turn_count > 0)
+                    .then(|| estimate_exact_cost_usd(&group.model_id, &group.exact).0),
+            }
+        })
+        .collect();
+    UsageActivityPage {
+        items,
+        page,
+        total_pages,
+        total_items,
+    }
 }
 
 fn build_catalog(
@@ -352,8 +417,17 @@ fn last_day_of_month(year: i32, month: u32) -> NaiveDate {
 fn make_bucket_meta(
     date: NaiveDate,
     granularity: TimeGranularity,
+    hour: Option<i64>,
 ) -> (String, String, String, String) {
     match granularity {
+        TimeGranularity::Hour => {
+            let day = date.format("%Y-%m-%d").to_string();
+            let (key, label) = hour.map_or_else(
+                || (format!("{day}T~"), "—".to_string()),
+                |hour| (format!("{day}T{hour:02}"), format!("{hour:02}:00")),
+            );
+            (key, label, day.clone(), day)
+        }
         TimeGranularity::Day => {
             let key = date.format("%Y-%m-%d").to_string();
             let label = format!("{:02}/{:02}", date.day(), date.month());
@@ -426,6 +500,13 @@ fn seed_continuous_buckets(
         return;
     }
     match granularity {
+        TimeGranularity::Hour => {
+            for hour in 0..24 {
+                let (key, label, start, end) =
+                    make_bucket_meta(span_start, granularity, Some(hour));
+                buckets.insert(key.clone(), BucketAccumulator::new(key, label, start, end));
+            }
+        }
         TimeGranularity::Day => {
             let count = (span_end - span_start).num_days() + 1;
             if count <= 0 || count > MAX_ZERO_FILL_BUCKETS {
@@ -433,7 +514,7 @@ fn seed_continuous_buckets(
             }
             let mut cur = span_start;
             while cur <= span_end {
-                let (k, l, s, e) = make_bucket_meta(cur, TimeGranularity::Day);
+                let (k, l, s, e) = make_bucket_meta(cur, TimeGranularity::Day, None);
                 buckets
                     .entry(k.clone())
                     .or_insert_with(|| BucketAccumulator::new(k, l, s, e));
@@ -452,7 +533,7 @@ fn seed_continuous_buckets(
             }
             let mut cur = start_mon;
             while cur <= end_mon {
-                let (k, l, s, e) = make_bucket_meta(cur, TimeGranularity::Week);
+                let (k, l, s, e) = make_bucket_meta(cur, TimeGranularity::Week, None);
                 buckets
                     .entry(k.clone())
                     .or_insert_with(|| BucketAccumulator::new(k, l, s, e));
@@ -473,7 +554,7 @@ fn seed_continuous_buckets(
             let mut m = span_start.month();
             while (y, m) <= (span_end.year(), span_end.month()) {
                 if let Some(d) = NaiveDate::from_ymd_opt(y, m, 1) {
-                    let (k, l, s, e) = make_bucket_meta(d, TimeGranularity::Month);
+                    let (k, l, s, e) = make_bucket_meta(d, TimeGranularity::Month, None);
                     buckets
                         .entry(k.clone())
                         .or_insert_with(|| BucketAccumulator::new(k, l, s, e));
@@ -567,7 +648,9 @@ pub fn aggregate_dashboard(
         .unwrap_or_else(|| FixedOffset::east_opt(0).unwrap());
 
     let preset = parse_preset(query.and_then(|q| q.preset.as_deref()));
-    let granularity = parse_granularity(query.and_then(|q| q.granularity.as_deref()));
+    let requested_granularity = parse_granularity(query.and_then(|q| q.granularity.as_deref()));
+    let source_filter = query.and_then(|q| q.source.as_deref()).unwrap_or("");
+    let usage_page = query.and_then(|q| q.usage_page);
     let kind_filter = parse_kind_filter(query.and_then(|q| q.kind.as_deref()));
     let model_filter = query
         .and_then(|q| q.model.as_deref())
@@ -615,6 +698,13 @@ pub fn aggregate_dashboard(
         }
     };
 
+    let granularity = if requested_granularity == TimeGranularity::Hour
+        && !from_date.zip(to_date).is_some_and(|(from, to)| from == to)
+    {
+        TimeGranularity::Day
+    } else {
+        requested_granularity
+    };
     let catalog = build_catalog(&scan_result.conversations, tz_offset_minutes, &tz);
 
     let has_date_or_model_filter =
@@ -665,10 +755,16 @@ pub fn aggregate_dashboard(
     }
     let mut model_aggs: HashMap<String, ModelAgg> = HashMap::with_capacity(32);
     let mut buckets: BTreeMap<String, BucketAccumulator> = BTreeMap::new();
-    let mut date_bucket_cache: HashMap<NaiveDate, String> = HashMap::with_capacity(128);
+    let mut date_bucket_cache = HashMap::<(NaiveDate, Option<i64>), String>::with_capacity(128);
     let mut matching_groups: Vec<(&ResolvedTurnGroup, Option<NaiveDate>)> = Vec::with_capacity(64);
+    let mut activity_groups = Vec::new();
 
     for (conv_idx, conv) in scan_result.conversations.iter().enumerate() {
+        if !source_filter.is_empty()
+            && conversation_source(scan_result, &conv.summary) != source_filter
+        {
+            continue;
+        }
         if !kind_filter.is_empty() && conv.summary.kind.as_str() != kind_filter {
             continue;
         }
@@ -768,6 +864,9 @@ pub fn aggregate_dashboard(
                 }
             }
             matching_groups.push((g, d_opt));
+            if usage_page.is_some() {
+                activity_groups.push((conv_idx, g));
+            }
         }
 
         if matching_groups.is_empty() {
@@ -909,14 +1008,21 @@ pub fn aggregate_dashboard(
                 min_turn_date = Some(min_turn_date.map_or(d, |cur| cur.min(d)));
                 max_turn_date = Some(max_turn_date.map_or(d, |cur| cur.max(d)));
 
-                let bucket_key = if let Some(k) = date_bucket_cache.get(&d) {
+                let hour = if granularity == TimeGranularity::Hour {
+                    g.minute_slot
+                        .map(|slot| (slot + i64::from(tz_offset_minutes)).rem_euclid(1_440) / 60)
+                } else {
+                    None
+                };
+                let date_hour = (d, hour);
+                let bucket_key = if let Some(k) = date_bucket_cache.get(&date_hour) {
                     k.as_str()
                 } else {
-                    let (b_key, b_label, b_start, b_end) = make_bucket_meta(d, granularity);
+                    let (b_key, b_label, b_start, b_end) = make_bucket_meta(d, granularity, hour);
                     buckets.entry(b_key.clone()).or_insert_with(|| {
                         BucketAccumulator::new(b_key.clone(), b_label, b_start, b_end)
                     });
-                    date_bucket_cache.entry(d).or_insert(b_key).as_str()
+                    date_bucket_cache.entry(date_hour).or_insert(b_key).as_str()
                 };
 
                 if let Some(bucket) = buckets.get_mut(bucket_key) {
@@ -1172,6 +1278,7 @@ pub fn aggregate_dashboard(
         workspace: workspace_filter,
         kind: kind_filter,
         search: search_filter,
+        source: source_filter.to_string(),
         tz_offset_minutes,
     };
 
@@ -1249,6 +1356,10 @@ pub fn aggregate_dashboard(
             by_model,
             by_workspace,
             by_kind,
+            usage_activity: usage_page.map(|page| {
+                let page_size = query.and_then(|q| q.page_size).unwrap_or(20).clamp(1, 200);
+                paginate_usage_activity(scan_result, activity_groups, page, page_size)
+            }),
         },
         filtered_conversations,
     }
@@ -1293,5 +1404,208 @@ pub fn query_conversation_list(
         total_pages,
         sort,
         order,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::antigravity_token_usage::scanner::parse_timestamp_ms;
+    use crate::modules::antigravity_token_usage::types::{
+        ConversationModelSlice, DataSourceKind, ScanMetadata, TurnEstimatedTotals,
+    };
+    use std::path::PathBuf;
+
+    fn sample_scan() -> ScanResult {
+        let exact = ExactTokenTotals {
+            input_tokens: 100,
+            output_tokens: 50,
+            thinking_tokens: 25,
+            cache_read_tokens: 200,
+            cache_write_tokens: 0,
+            total_tokens: 375,
+        };
+        let ts_ms = parse_timestamp_ms("2026-11-02T10:00:00.000Z").unwrap();
+        let conv = ScannedConversation {
+            summary: ConversationSummaryItem {
+                conversation_id: "c1".to_string(),
+                title: "Test".to_string(),
+                display_title: "Test".to_string(),
+                preview: String::new(),
+                kind: ConversationKind::Main,
+                client_source: ClientSourceKind::Desktop,
+                has_swarm_children: false,
+                agent_name: String::new(),
+                parent_conversation_id: String::new(),
+                parent_title: String::new(),
+                nesting_depth: 0,
+                workspace_uri: String::new(),
+                workspace_path: "E:\\proj".to_string(),
+                workspace_name: "proj".to_string(),
+                project_id: String::new(),
+                status: String::new(),
+                created_at: Some("2026-11-02T10:00:00.000Z".to_string()),
+                last_modified_time: "2026-11-02T10:00:00.000Z".to_string(),
+                step_count: 1,
+                turn_count: 1,
+                exact_turn_count: 1,
+                estimated_turn_count: 0,
+                primary_model_id: "gemini-4-carbon-high".to_string(),
+                primary_model_display_name: "Gemini 4 Carbon (High)".to_string(),
+                models: vec!["gemini-4-carbon-high".to_string()],
+                model_display_names: vec!["Gemini 4 Carbon (High)".to_string()],
+                data_source: DataSourceKind::SqliteDb,
+                exact,
+                estimated: EstimatedTokenTotals::default(),
+                estimated_cost_usd: 0.0,
+                cache_savings_usd: 0.0,
+            },
+            last_modified_ms: Some(ts_ms),
+            created_at_ms: Some(ts_ms),
+            model_hint: None,
+            model_breakdown: vec![ConversationModelSlice {
+                model_id: "gemini-4-carbon-high".to_string(),
+                model_display_name: "Gemini 4 Carbon (High)".to_string(),
+                api_provider: "Google Gemini".to_string(),
+                turn_count: 1,
+                exact,
+                estimated_total_tokens: 0,
+                estimated_cost_usd: 0.0,
+                cache_savings_usd: 0.0,
+            }],
+            turn_groups: vec![ResolvedTurnGroup {
+                minute_slot: Some(ts_ms.div_euclid(60_000)),
+                max_ts_ms: Some(ts_ms),
+                model_id: "gemini-4-carbon-high".to_string(),
+                model_display_name: "Gemini 4 Carbon (High)".to_string(),
+                api_provider: "Google Gemini".to_string(),
+                exact_turn_count: 1,
+                estimated_turn_count: 0,
+                exact,
+                estimated: TurnEstimatedTotals::default(),
+            }],
+            children: Vec::new(),
+        };
+
+        let mut index_by_id = HashMap::new();
+        index_by_id.insert("c1".to_string(), 0);
+        ScanResult {
+            scan: ScanMetadata {
+                data_dir: "/tmp".to_string(),
+                data_dir_exists: true,
+                scanned_at: "2026-11-15T12:00:00.000Z".to_string(),
+                scan_duration_ms: 1,
+                total_db_files: 1,
+                cache_hits: 0,
+                cache_misses: 1,
+                rpc_cache_sessions_found: 0,
+                brain_dirs_found: 0,
+                cli_sessions_found: 0,
+                instance_data_dirs: Vec::new(),
+                warnings: Vec::new(),
+            },
+            data_dir: PathBuf::from("/tmp"),
+            companion_data_dirs: HashMap::new(),
+            dynamic_enum_map: HashMap::new(),
+            conversations: vec![conv],
+            index_by_id,
+        }
+    }
+
+    #[test]
+    fn supports_month_and_7d_presets_accurately() {
+        let scan = sample_scan();
+        let now = DateTime::parse_from_rfc3339("2026-11-15T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+
+        let month_bundle = aggregate_dashboard(
+            &scan,
+            Some(&DashboardQueryRequest {
+                preset: Some("month".to_string()),
+                tz_offset_minutes: Some(0),
+                ..Default::default()
+            }),
+            now,
+        );
+        assert_eq!(month_bundle.summary.kpi.exact.total_tokens, 375);
+        assert_eq!(month_bundle.summary.time_series.len(), 15);
+
+        let seven_d_bundle = aggregate_dashboard(
+            &scan,
+            Some(&DashboardQueryRequest {
+                preset: Some("7d".to_string()),
+                tz_offset_minutes: Some(0),
+                ..Default::default()
+            }),
+            now,
+        );
+        assert_eq!(seven_d_bundle.summary.kpi.exact.total_tokens, 0);
+        assert_eq!(seven_d_bundle.summary.time_series.len(), 7);
+    }
+
+    #[test]
+    fn hourly_activity_and_pagination_reconcile_across_sources() {
+        let mut scan = sample_scan();
+        let mut secondary = scan.conversations[0].clone();
+        secondary.summary.conversation_id = "c2".into();
+        secondary.summary.display_title = "Secondary session".into();
+        let mut cli = secondary.clone();
+        cli.summary.conversation_id = "c3".into();
+        cli.summary.client_source = ClientSourceKind::Cli;
+        cli.turn_groups[0].minute_slot = None;
+        cli.turn_groups[0].max_ts_ms = None;
+        let secondary_path = "D:/profile with spaces/antigravity";
+        scan.companion_data_dirs.insert(
+            "c2".into(),
+            std::sync::Arc::from(std::path::Path::new(secondary_path)),
+        );
+        scan.conversations.extend([secondary, cli]);
+        scan.index_by_id
+            .extend([("c2".into(), 1), ("c3".into(), 2)]);
+        let now = DateTime::parse_from_rfc3339("2026-11-02T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let query = DashboardQueryRequest {
+            preset: Some("today".into()),
+            granularity: Some("hour".into()),
+            tz_offset_minutes: Some(480),
+            usage_page: Some(2),
+            page_size: Some(1),
+            ..Default::default()
+        };
+        let result = aggregate_dashboard(&scan, Some(&query), now).summary;
+        assert_eq!(result.kpi.exact.total_tokens, 1_125);
+        assert_eq!(result.time_series.len(), 25);
+        assert_eq!(result.time_series[18].label, "18:00");
+        assert_eq!(result.time_series[18].exact.total_tokens, 750);
+        assert_eq!(result.time_series[24].exact.total_tokens, 375);
+        let activity = result.usage_activity.unwrap();
+        assert_eq!(
+            (activity.page, activity.total_pages, activity.total_items),
+            (2, 3, 3)
+        );
+        assert_eq!(activity.items[0].source, secondary_path);
+        assert_eq!(activity.items[0].exact.cache_read_tokens, 200);
+        assert!(activity.items[0].timestamp.is_some());
+
+        let filtered = aggregate_dashboard(
+            &scan,
+            Some(&DashboardQueryRequest {
+                source: Some(secondary_path.into()),
+                search: Some("secondary".into()),
+                ..query
+            }),
+            now,
+        )
+        .summary;
+        assert_eq!(filtered.kpi.exact.total_tokens, 375);
+        assert_eq!(filtered.time_series.len(), 24);
+        let activity = filtered.usage_activity.unwrap();
+        assert_eq!(
+            (activity.page, activity.total_pages, activity.total_items),
+            (1, 1, 1)
+        );
+        assert_eq!(activity.items[0].conversation_id, "c2");
     }
 }

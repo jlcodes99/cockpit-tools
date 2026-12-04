@@ -2526,6 +2526,9 @@ export function InstancesManager<TAccount extends AccountLike>({
         followLocalAccount: instance.isDefault ? false : undefined,
         deferBindAccountApplication: isCodexApp,
       });
+      if (appType === "antigravity" && !instance.isDefault) {
+        setMessage({ text: t("instances.messages.accountAppliesOnLaunch") });
+      }
     } catch (e) {
       setMessage({ text: String(e), tone: "error" });
     } finally {

@@ -7,6 +7,14 @@ use crate::modules::antigravity_token_usage::{
 };
 
 #[tauri::command]
+pub async fn antigravity_query_account_window_costs(
+    windows: Vec<antigravity_token_usage::AccountWindow>,
+) -> Result<Vec<antigravity_token_usage::AccountWindowCost>, String> {
+    tokio::task::spawn_blocking(move || antigravity_token_usage::query_account_window_costs(windows))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn antigravity_query_token_usage(
     query: Option<DashboardQueryRequest>,
 ) -> Result<DashboardBundleResponse, String> {

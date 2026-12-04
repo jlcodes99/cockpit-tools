@@ -57,7 +57,9 @@
     "cliMissing": "agy nebyl nalezen. Nainstalujte oficiální Antigravity CLI a zkuste to znovu.",
     "terminalFailed": "Terminál se nepodařilo připravit. {{error}}",
     "switchedTerminalFailed": "Účet byl přepnut, ale terminál se nepodařilo otevřít. {{error}}",
-    "quickSwitchSetting": "Platí pro rychlé přepínání v Antigravity IDE. V dialogu účtu lze pokaždé zvolit, zda se má klient spustit."
+    "quickSwitchSetting": "Platí pro rychlé přepínání v Antigravity IDE. V dialogu účtu lze pokaždé zvolit, zda se má klient spustit.",
+    "selectInstance": "Vybrat instanci",
+    "namedSwitchOnlyHint": "„Pouze přepnout“ uloží vybraný účet pro příští spuštění této instance."
   },
   "pelican": {
     "caseKinds": {
@@ -1061,6 +1063,11 @@
     "showSensitive": "Zobrazit e-maily"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Používané účty",
+      "empty": "Žádná instance aplikace nepoužívá spravovaný účet.",
+      "failed": "Používané účty se nepodařilo načíst."
+    },
     "title": "Více instancí",
     "subtitle": "Izolované profily pro paralelní provoz více účtů.",
     "defaultName": "Výchozí instance",
@@ -1287,7 +1294,8 @@
       "syncThreadsNeedTwo": "Pro synchronizaci vláken jsou potřeba alespoň dvě instance",
       "launchPrepared": "Příkaz ke spuštění je připraven",
       "codexManagedStoreLaunchUnsafe": "Windows Store nedokáže spolehlivě předat adresář instance, proto bylo otevření výchozího účtu zablokováno. Přepněte tuto instanci na spouštění přes CLI a zkuste to znovu. Podrobnosti: {{detail}}",
-      "speedUpdated": "Rychlost aktualizována"
+      "speedUpdated": "Rychlost aktualizována",
+      "accountAppliesOnLaunch": "Účet uložen. Spusťte nebo restartujte tuto instanci, aby se změna projevila."
     },
     "accountLease": {
       "title": "Spouštění instance Codex",
@@ -2533,6 +2541,12 @@
       "claudeAndGptModels": "Modely Claude a GPT",
       "weeklyLimit": "Týdenní limit",
       "fiveHourLimit": "5h limit"
+    },
+    "desktopInstanceUsage": {
+      "main": "Používá hlavní desktopová instance",
+      "named": "Používá vedlejší desktopová instance · {{name}}",
+      "mainConflict": "Hlavní instance Antigravity používá tento účet. Vyberte jiný účet pro vedlejší instanci.",
+      "namedConflict": "Spuštěná vedlejší instance Antigravity používá tento účet. Vyberte jiný účet pro hlavní instanci."
     }
   },
   "overview": {
@@ -7228,7 +7242,12 @@
       "scopeAnyGroup": "Libovolná skupina modelů",
       "scopeSelectedGroups": "Vybrané skupiny modelů",
       "selectedGroups": "Vybrané skupiny",
-      "selectedGroupsEmpty": "Žádné dostupné skupiny modelů"
+      "selectedGroupsEmpty": "Žádné dostupné skupiny modelů",
+      "claudeFamily": "Sledovat kvótu modelů Claude",
+      "antigravityFamily": "Sledovat kvótu modelů Antigravity (Gemini / Carbon)",
+      "familyThreshold": "Samostatný práh (%)",
+      "familyThresholdInherit": "Použít stávající prahy",
+      "familyThresholdHint": "Ponechte prázdné pro použití společných a 5hodinových / týdenních prahů výše. Samostatný práh platí pro všechna období kvóty dané rodiny. Zakázané rodiny se nezahrnují do spouštění, kontroly kandidátů ani řazení; kredity se nadále kontrolují samostatně."
     },
     "quotaAlert": {
       "title": "Upozornění na kvótu",
@@ -10040,7 +10059,10 @@
       "label": "Složka dat:",
       "customBadge": "Vlastní",
       "choose": "Změnit složku",
-      "reset": "Obnovit výchozí"
+      "reset": "Obnovit výchozí",
+      "instanceDirs": "Zahrnuté datové složky vedlejších instancí: {{count}}",
+      "instanceDirs_one": "Zahrnuté datové složky vedlejších instancí: {{count}}",
+      "instanceDirs_other": "Zahrnuté datové složky vedlejších instancí: {{count}}"
     },
     "actions": {
       "refresh": "Obnovit",

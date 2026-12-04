@@ -4,7 +4,7 @@ export type ClientSourceKind = 'desktop' | 'cli';
 
 export type DataSourceKind = 'sqlite_db' | 'rpc_cache' | 'transcript_jsonl' | 'summary_only';
 
-export type TimeGranularity = 'day' | 'week' | 'month';
+export type TimeGranularity = 'hour' | 'day' | 'week' | 'month';
 
 export type DatePreset = 'today' | '7d' | '30d' | 'month' | 'all' | 'custom';
 
@@ -216,6 +216,7 @@ export interface HeatmapDayPoint {
 }
 
 export interface ScanMetadata {
+  instanceDataDirs?: string[];
   dataDir: string;
   dataDirExists: boolean;
   scannedAt: string;
@@ -279,6 +280,7 @@ export interface AppliedFilters {
   workspace: string;
   kind: string;
   search: string;
+  source?: string;
   tzOffsetMinutes: number;
 }
 
@@ -292,6 +294,29 @@ export interface DashboardSummaryResponse {
   byModel: ModelUsageSummary[];
   byWorkspace: WorkspaceUsageSummary[];
   byKind: KindUsageSummary[];
+  usageActivity?: UsageActivityPage;
+}
+
+export interface UsageActivityRow {
+  timestamp: string | null;
+  conversationId: string;
+  conversationTitle: string;
+  source: string;
+  modelId: string;
+  modelDisplayName: string;
+  apiProvider: string;
+  exactTurnCount: number;
+  estimatedTurnCount: number;
+  exact: ExactTokenTotals;
+  estimatedTotalTokens: number;
+  estimatedCostUsd: number | null;
+}
+
+export interface UsageActivityPage {
+  items: UsageActivityRow[];
+  page: number;
+  totalPages: number;
+  totalItems: number;
 }
 
 export interface ConversationListResponse {
@@ -336,6 +361,8 @@ export interface DashboardQueryRequest {
   workspace?: string;
   kind?: string;
   search?: string;
+  source?: string;
+  usagePage?: number;
   tzOffsetMinutes?: number;
   sort?: string;
   order?: string;

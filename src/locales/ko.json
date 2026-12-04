@@ -57,7 +57,9 @@
     "cliMissing": "agy를 찾을 수 없습니다. 공식 Antigravity CLI를 설치한 후 다시 시도하세요.",
     "terminalFailed": "터미널을 준비하지 못했습니다. {{error}}",
     "switchedTerminalFailed": "계정은 전환되었지만 터미널을 열지 못했습니다. {{error}}",
-    "quickSwitchSetting": "Antigravity IDE 빠른 전환에 적용됩니다. 계정 대화 상자에서는 실행 여부를 매번 선택할 수 있습니다."
+    "quickSwitchSetting": "Antigravity IDE 빠른 전환에 적용됩니다. 계정 대화 상자에서는 실행 여부를 매번 선택할 수 있습니다.",
+    "selectInstance": "인스턴스 선택",
+    "namedSwitchOnlyHint": "「계정 전환만」은 선택한 계정을 저장하며 다음에 이 인스턴스를 시작할 때 적용됩니다."
   },
   "pelican": {
     "caseKinds": {
@@ -1061,6 +1063,11 @@
     "showSensitive": "이메일 표시"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "사용 중인 계정",
+      "empty": "관리되는 계정을 사용하는 데스크톱 인스턴스가 없습니다.",
+      "failed": "사용 중인 계정을 불러오지 못했습니다."
+    },
     "title": "다중 인스턴스",
     "subtitle": "다중 계정 병렬 실행을 위한 격리된 프로필.",
     "defaultName": "기본 인스턴스",
@@ -1287,7 +1294,8 @@
       "syncThreadsNeedTwo": "스레드를 동기화하려면 인스턴스가 두 개 이상 필요합니다",
       "launchPrepared": "실행 명령이 준비되었습니다",
       "codexManagedStoreLaunchUnsafe": "Windows Store에서 인스턴스 디렉터리를 안정적으로 전달할 수 없어 기본 계정 열기를 차단했습니다. 이 인스턴스의 실행 방식을 CLI로 변경한 후 다시 시도하세요. 세부 정보: {{detail}}",
-      "speedUpdated": "속도가 업데이트되었습니다"
+      "speedUpdated": "속도가 업데이트되었습니다",
+      "accountAppliesOnLaunch": "계정이 저장되었습니다. 이 인스턴스를 시작하거나 다시 시작하면 적용됩니다."
     },
     "accountLease": {
       "title": "Codex 인스턴스 시작 중",
@@ -2533,6 +2541,12 @@
       "claudeAndGptModels": "Claude 및 GPT 모델",
       "weeklyLimit": "주간 한도",
       "fiveHourLimit": "5시간 한도"
+    },
+    "desktopInstanceUsage": {
+      "main": "데스크톱 기본 인스턴스에서 사용 중",
+      "named": "데스크톱 보조 인스턴스에서 사용 중 · {{name}}",
+      "mainConflict": "기본 Antigravity 인스턴스가 이 계정을 사용 중입니다. 보조 인스턴스에는 다른 계정을 선택하세요.",
+      "namedConflict": "실행 중인 보조 Antigravity 인스턴스가 이 계정을 사용 중입니다. 기본 인스턴스에는 다른 계정을 선택하세요."
     }
   },
   "overview": {
@@ -7228,7 +7242,12 @@
       "scopeAnyGroup": "임의 모델 그룹",
       "scopeSelectedGroups": "선택한 모델 그룹",
       "selectedGroups": "선택한 그룹",
-      "selectedGroupsEmpty": "사용 가능한 모델 그룹이 없습니다"
+      "selectedGroupsEmpty": "사용 가능한 모델 그룹이 없습니다",
+      "claudeFamily": "Claude 모델 할당량 모니터링",
+      "antigravityFamily": "Antigravity 모델 할당량 모니터링 (Gemini / Carbon)",
+      "familyThreshold": "개별 임계값 (%)",
+      "familyThresholdInherit": "기존 임계값 사용",
+      "familyThresholdHint": "비워 두면 위의 공통 임계값과 5시간 / 주간 임계값을 사용합니다. 개별 임계값을 입력하면 해당 모델 계열의 모든 할당량 기간에 적용됩니다. 비활성화한 계열은 전환 조건, 후보 검사 및 순위 산정에서 제외됩니다. Credits는 계속 별도로 확인합니다."
     },
     "quotaAlert": {
       "title": "할당량 경고",
@@ -10040,7 +10059,10 @@
       "label": "데이터 폴더:",
       "customBadge": "사용자 지정",
       "choose": "폴더 변경",
-      "reset": "기본값 복원"
+      "reset": "기본값 복원",
+      "instanceDirs": "보조 인스턴스 데이터 폴더 {{count}}개 포함",
+      "instanceDirs_one": "보조 인스턴스 데이터 폴더 {{count}}개 포함",
+      "instanceDirs_other": "보조 인스턴스 데이터 폴더 {{count}}개 포함"
     },
     "actions": {
       "refresh": "새로고침",

@@ -57,7 +57,9 @@
     "cliMissing": "agy non trovato. Installa la versione ufficiale di Antigravity CLI e riprova.",
     "terminalFailed": "Impossibile preparare il terminale. {{error}}",
     "switchedTerminalFailed": "Account cambiato, ma non è stato possibile aprire il terminale. {{error}}",
-    "quickSwitchSetting": "Si applica al cambio rapido in Antigravity IDE. Nella finestra dell’account puoi scegliere ogni volta se avviare."
+    "quickSwitchSetting": "Si applica al cambio rapido in Antigravity IDE. Nella finestra dell’account puoi scegliere ogni volta se avviare.",
+    "selectInstance": "Seleziona istanza",
+    "namedSwitchOnlyHint": "«Cambia soltanto» salva l’account selezionato per il prossimo avvio di questa istanza."
   },
   "pelican": {
     "caseKinds": {
@@ -1061,6 +1063,11 @@
     "showSensitive": "Mostra email"
   },
   "instances": {
+    "activeAccounts": {
+      "title": "Account in uso",
+      "empty": "Nessuna istanza desktop usa un account gestito.",
+      "failed": "Impossibile caricare gli account in uso."
+    },
     "title": "Istanze Multiple",
     "subtitle": "Profili isolati per l'esecuzione parallela di più account.",
     "defaultName": "Istanza predefinita",
@@ -1287,7 +1294,8 @@
       "syncThreadsNeedTwo": "Sono necessarie almeno due istanze per sincronizzare i thread",
       "launchPrepared": "Il comando di avvio è pronto",
       "codexManagedStoreLaunchUnsafe": "Windows Store non può trasmettere in modo affidabile la directory dell’istanza, quindi l’apertura dell’account predefinito è stata bloccata. Passa questa istanza alla modalità di avvio CLI e riprova. Dettagli: {{detail}}",
-      "speedUpdated": "Velocità aggiornata"
+      "speedUpdated": "Velocità aggiornata",
+      "accountAppliesOnLaunch": "Account salvato. Avvia o riavvia questa istanza per applicare la modifica."
     },
     "accountLease": {
       "title": "Avvio istanza Codex",
@@ -2533,6 +2541,12 @@
       "claudeAndGptModels": "Modelli Claude e GPT",
       "weeklyLimit": "Limite settimanale",
       "fiveHourLimit": "Limite 5 h"
+    },
+    "desktopInstanceUsage": {
+      "main": "In uso nell’istanza principale desktop",
+      "named": "In uso nell’istanza secondaria desktop · {{name}}",
+      "mainConflict": "L’istanza principale di Antigravity usa questo account. Seleziona un altro account per l’istanza secondaria.",
+      "namedConflict": "Un’istanza secondaria di Antigravity in esecuzione usa questo account. Seleziona un altro account per l’istanza principale."
     }
   },
   "overview": {
@@ -7228,7 +7242,12 @@
       "scopeAnyGroup": "Qualsiasi gruppo di modelli",
       "scopeSelectedGroups": "Gruppi di modelli selezionati",
       "selectedGroups": "Gruppi selezionati",
-      "selectedGroupsEmpty": "Nessun gruppo di modelli disponibile"
+      "selectedGroupsEmpty": "Nessun gruppo di modelli disponibile",
+      "claudeFamily": "Monitora la quota dei modelli Claude",
+      "antigravityFamily": "Monitora la quota dei modelli Antigravity (Gemini / Carbon)",
+      "familyThreshold": "Soglia separata (%)",
+      "familyThresholdInherit": "Usa le soglie esistenti",
+      "familyThresholdHint": "Lascia vuoto per usare le soglie comuni e quelle di 5 ore / settimanali indicate sopra. Una soglia separata si applica a tutti i periodi di quota di quella famiglia. Le famiglie disattivate sono escluse dall’attivazione, dal controllo dei candidati e dall’ordinamento; i crediti vengono comunque controllati separatamente."
     },
     "quotaAlert": {
       "title": "Avviso quota",
@@ -10040,7 +10059,10 @@
       "label": "Cartella dati:",
       "customBadge": "Personalizzata",
       "choose": "Cambia cartella",
-      "reset": "Ripristina predefinita"
+      "reset": "Ripristina predefinita",
+      "instanceDirs": "Cartelle dati secondarie incluse: {{count}}",
+      "instanceDirs_one": "Cartelle dati secondarie incluse: {{count}}",
+      "instanceDirs_other": "Cartelle dati secondarie incluse: {{count}}"
     },
     "actions": {
       "refresh": "Aggiorna",

@@ -1901,11 +1901,11 @@ pub fn build_conversation_detail(
         .copied()
         .ok_or_else(|| format!("Conversation not found: {conversation_id}"))?;
     let conv = &scan.conversations[idx];
-    let effective_root = if conv.summary.client_source == ClientSourceKind::Cli {
-        scan.cli_data_dir.as_deref().unwrap_or(&scan.data_dir)
-    } else {
-        scan.data_dir.as_path()
-    };
+    let effective_root = scan
+        .companion_data_dirs
+        .get(conversation_id)
+        .map(AsRef::as_ref)
+        .unwrap_or(&scan.data_dir);
 
     let db_path = effective_root
         .join("conversations")
@@ -2890,10 +2890,11 @@ impl AntigravityScanner {
                     rpc_cache_sessions_found: 0,
                     brain_dirs_found: 0,
                     cli_sessions_found: 0,
+                    instance_data_dirs: Vec::new(),
                     warnings: Vec::new(),
                 },
                 data_dir: self.data_dir.clone(),
-                cli_data_dir: None,
+                companion_data_dirs: HashMap::new(),
                 dynamic_enum_map: HashMap::new(),
                 conversations: Vec::new(),
                 index_by_id: HashMap::new(),
@@ -3615,10 +3616,11 @@ impl AntigravityScanner {
                 rpc_cache_sessions_found,
                 brain_dirs_found,
                 cli_sessions_found: 0,
+                instance_data_dirs: Vec::new(),
                 warnings,
             },
             data_dir: self.data_dir.clone(),
-            cli_data_dir: None,
+            companion_data_dirs: HashMap::new(),
             dynamic_enum_map: self.dynamic_enum_map.clone(),
             conversations,
             index_by_id,
@@ -3629,10 +3631,115 @@ impl AntigravityScanner {
 #[cfg(test)]
 mod source_tests {
     use super::*;
-    use crate::modules::antigravity_token_usage::audit::merge_cli_scan_into_primary;
+    use crate::modules::antigravity_token_usage::audit::merge_companion_scan;
     use crate::modules::antigravity_token_usage::protobuf::{
         encode_bytes_field, encode_varint_field,
     };
+
+    #[test]
+    fn scans_and_merges_instance_databases_without_touching_antigravity_dirs() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let data_dir = tmp.path().join("agy-data");
+        let cache_dir = tmp.path().join("cockpit-cache");
+        let conv_dir = data_dir.join("conversations");
+        std::fs::create_dir_all(&conv_dir).expect("conv_dir");
+
+        let db_path = conv_dir.join("conv-1.db");
+        {
+            let conn = Connection::open(&db_path).expect("open sqlite");
+            conn.execute_batch(
+                "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB);
+                 CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);",
+            )
+            .expect("create tables");
+
+            let mut ts = Vec::new();
+            ts.extend_from_slice(&encode_varint_field(1, 1_731_628_800));
+            let mut usage = Vec::new();
+            usage.extend_from_slice(&encode_varint_field(1, 1427));
+            usage.extend_from_slice(&encode_varint_field(2, 1000));
+            usage.extend_from_slice(&encode_varint_field(3, 300));
+            usage.extend_from_slice(&encode_varint_field(5, 4000));
+            usage.extend_from_slice(&encode_varint_field(7, b"msg-test-1".len() as u64));
+            // replace field 7 properly using encode_bytes_field:
+            usage.truncate(0);
+            usage.extend_from_slice(&encode_varint_field(1, 1427));
+            usage.extend_from_slice(&encode_varint_field(2, 1000));
+            usage.extend_from_slice(&encode_varint_field(3, 300));
+            usage.extend_from_slice(&encode_varint_field(5, 4000));
+            usage.extend_from_slice(&encode_bytes_field(7, b"msg-test-1"));
+            usage.extend_from_slice(&encode_varint_field(9, 200));
+            usage.extend_from_slice(&encode_varint_field(10, 100));
+
+            let mut meta = Vec::new();
+            meta.extend_from_slice(&encode_bytes_field(1, &ts));
+            meta.extend_from_slice(&encode_bytes_field(9, &usage));
+
+            conn.execute(
+                "INSERT INTO steps (idx, step_type, status, metadata, step_payload) VALUES (0, 15, 1, ?1, ?2)",
+                rusqlite::params![meta, b"hello"],
+            )
+            .expect("insert step");
+        }
+
+        let mut scanner = AntigravityScanner::new(Some(data_dir.clone()), cache_dir.clone(), true);
+        let res1 = scanner.scan(false, false);
+        assert_eq!(res1.scan.total_db_files, 1);
+        assert_eq!(res1.scan.cache_misses, 1);
+        assert_eq!(res1.conversations.len(), 1);
+        let c = &res1.conversations[0];
+        assert_eq!(c.summary.primary_model_id, "gemini-4-carbon-high");
+        assert_eq!(c.summary.exact.input_tokens, 1000);
+        assert_eq!(c.summary.exact.thinking_tokens, 200);
+        assert_eq!(c.summary.exact.output_tokens, 100);
+        assert_eq!(c.summary.exact.cache_read_tokens, 4000);
+        assert_eq!(c.summary.exact.total_tokens, 5300);
+
+        // Verify on-demand detail extraction recovers full per-turn record including message_id
+        let detail = build_conversation_detail(&res1, "conv-1").expect("detail");
+        assert_eq!(detail.turns.len(), 1);
+        assert_eq!(detail.turns[0].message_id.as_deref(), Some("msg-test-1"));
+        assert_eq!(detail.turns[0].exact.total_tokens, 5300);
+
+        // Second scan hits cache and reloads cleanly from disk cache
+        let mut scanner2 = AntigravityScanner::new(Some(data_dir.clone()), cache_dir.clone(), true);
+        let res2 = scanner2.scan(false, false);
+        assert_eq!(res2.scan.cache_hits, 1);
+        assert_eq!(res2.scan.cache_misses, 0);
+        assert_eq!(res2.conversations[0].summary.exact.total_tokens, 5300);
+
+        // Verify cache was written in `cache_dir` and NOT inside `data_dir`
+        assert!(cache_dir.exists());
+        assert!(!data_dir.join("scan-cache-v3.json").exists());
+
+        let secondary = tmp.path().join("secondary");
+        let secondary_dbs = secondary.join("conversations");
+        std::fs::create_dir_all(&secondary_dbs).unwrap();
+        std::fs::copy(&db_path, secondary_dbs.join("conv-1.db")).unwrap();
+        std::fs::copy(&db_path, secondary_dbs.join("conv-2.db")).unwrap();
+        let mut secondary_scanner = AntigravityScanner::new(
+            Some(secondary.clone()), tmp.path().join("secondary-cache"), true,
+        );
+        let mut aggregate = res2;
+        crate::modules::antigravity_token_usage::audit::merge_companion_scan(
+            &mut aggregate, secondary_scanner.scan(false, false), ClientSourceKind::Desktop,
+        );
+
+        assert_eq!(aggregate.conversations.len(), 2);
+        assert_eq!(aggregate.scan.instance_data_dirs, [secondary.to_string_lossy()]);
+        assert!(aggregate.companion_data_dirs.get("conv-1").is_none());
+        let query = super::super::types::DashboardQueryRequest {
+            preset: Some("all".into()),
+            ..Default::default()
+        };
+        let dashboard = super::super::aggregator::aggregate_dashboard(&aggregate, Some(&query), Utc::now());
+        assert_eq!(dashboard.summary.kpi.exact.total_tokens, 10_600);
+        assert_eq!(
+            build_conversation_detail(&aggregate, "conv-2").unwrap().turns[0].exact.total_tokens,
+            5300
+        );
+        assert!(!secondary.join("scan-cache-v3.json").exists());
+    }
 
     fn write_summaries(root: &Path) {
         std::fs::create_dir_all(root.join("conversations")).unwrap();
@@ -3699,7 +3806,7 @@ mod source_tests {
 
         let mut merged = desktop.scan(true, false);
         assert_eq!(merged.conversations[merged.index_by_id["cli-only"]].summary.turn_count, 0);
-        merge_cli_scan_into_primary(&mut merged, cli.scan(true, false));
+        merge_companion_scan(&mut merged, cli.scan(true, false), ClientSourceKind::Cli);
         let merged_cli = &merged.conversations[merged.index_by_id["cli-only"]];
         assert_eq!(merged_cli.summary.client_source, ClientSourceKind::Cli);
         assert_eq!(merged_cli.summary.exact.total_tokens, expected);
