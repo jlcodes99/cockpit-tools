@@ -2,6 +2,7 @@ import type { LocalHistoryRead } from '../hooks/useLocalHistory';
 import { invoke } from '@tauri-apps/api/core';
 import { Account, AccountNoteUpdate, RefreshStats } from '../types/account';
 import { AntigravityRuntimeTarget, getAntigravityRuntimeTarget } from '../utils/antigravityRuntimeTarget';
+import type { AntigravitySshSwitchResult } from './antigravitySshService';
 
 
 export async function listAccounts(): Promise<Account[]> {
@@ -105,6 +106,21 @@ export async function switchAccount(
     inlinePathRecovery?: boolean,
 ): Promise<Account> {
     return await invoke('switch_account', { accountId, runtimeTarget, launch, inlinePathRecovery });
+}
+
+export interface AntigravitySwitchReport {
+    account: Account;
+    launchError: string | null;
+    sshResults: AntigravitySshSwitchResult[];
+    sshError: boolean;
+}
+
+export function switchAntigravityAccountFromDialog(
+    accountId: string,
+    runtimeTarget: AntigravityRuntimeTarget,
+    launch: boolean,
+): Promise<AntigravitySwitchReport> {
+    return invoke('switch_antigravity_account_from_dialog', { accountId, runtimeTarget, launch });
 }
 
 export interface AntigravityCliLaunchOptions {

@@ -1,6 +1,7 @@
 import { QoderLaunchPathFields } from '../components/QoderCnLaunchDialog';
 import { PlatformLaunchPathField } from '../components/PlatformLaunchPathField';
 import { AntigravityDesktopSettingsFields } from '../components/antigravity/AntigravityDesktopSettings';
+import { AntigravitySshSyncSettingsControl } from '../components/antigravity/AntigravitySshSyncSettingsControl';
 import { LaunchPathSettingsButton } from '../components/LaunchPathSettingsButton';
 import { MenuBarLeftClickSetting } from '../components/MenuBarLeftClickSetting';
 import { invoke } from '@tauri-apps/api/core';
@@ -1256,6 +1257,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
                 </div>
               </div>
 
+              <AntigravitySshSyncSettingsControl />
               <div className="settings-row"><PlatformLaunchPathField target="antigravity_legacy" /></div>
               <AntigravityDesktopSettingsFields
                 settings={antigravityDesktopSettings}

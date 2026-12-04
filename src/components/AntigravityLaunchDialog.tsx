@@ -9,7 +9,7 @@ import { useEscCloseTopmost } from '../hooks/useEscClose';
 import { useLaunchTerminalOptions } from '../hooks/useLaunchTerminalOptions';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { getAntigravityCliLaunchCommand, type AntigravityCliLaunchOptions } from '../services/accountService';
-import { formatAntigravitySwitchError } from '../utils/antigravitySwitchError';
+import { AntigravityPostSwitchLaunchError, formatAntigravitySwitchError } from '../utils/antigravitySwitchError';
 import { presentWindowsOperationError } from '../utils/windowsOperationDialog';
 import { ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY, previewDurableUiSetting } from '../utils/durableUiSettings';
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
@@ -62,6 +62,7 @@ export function AntigravityLaunchDialog({
   const [standaloneAcpRetry, setStandaloneAcpRetry] = useState<Action | null>(null);
   const { terminalOptions, selectedTerminal, setSelectedTerminal } = useLaunchTerminalOptions(isCli);
   const [busy, setBusy] = useState<Action | null>(null);
+  const [launchOnly, setLaunchOnly] = useState(false);
   const [pathSaving, setPathSaving] = useState(false);
   const [pathRecovery, setPathRecovery] = useState<{ missingClient: AntigravityLaunchClient; action: Action; run: () => Promise<void>; switched?: boolean }>();
   const pathClient = pathRecovery?.missingClient ?? client;
@@ -86,6 +87,7 @@ export function AntigravityLaunchDialog({
   const selectClient = (target: AntigravityLaunchClient) => {
     if (target === client) return;
     setPathRecovery(undefined);
+    setLaunchOnly(false);
     setStandaloneAcpRetry(null);
     setSelectedClient(target);
     if (target !== rememberedClient) {
@@ -96,7 +98,9 @@ export function AntigravityLaunchDialog({
 
   const submit = async (
     action: Action,
-    run = () => onLaunch(client, options),
+    run = () => launchOnly && client !== 'cli'
+      ? invoke<void>('antigravity_launch_current', { runtimeTarget: client })
+      : onLaunch(client, options),
   ) => {
     if (pending.current || canSubmit?.(client) === false) return;
     pending.current = true;
@@ -144,19 +148,22 @@ export function AntigravityLaunchDialog({
     } catch (cause) {
       const code = String(cause);
       const missingClient = getMissingAntigravityPathTarget(cause);
+      const switched = launchOnly || cause instanceof AntigravityPostSwitchLaunchError
+        || code.replace(/^Error: /, '').startsWith('APP_PATH_MISSING_AFTER_SWITCH:');
+      if (action === 'launch' && switched) setLaunchOnly(true);
       if (code === 'ANTIGRAVITY_CLI_INVALID_DIRECTORY') {
         setDirectoryInvalid(true);
         requestAnimationFrame(() => directory.current?.focus());
       } else if (isCli && code === 'ANTIGRAVITY_CLI_NOT_FOUND') {
         setPathRecovery({ missingClient: 'cli', action, run });
       } else if (action === 'launch' && missingClient) {
-        const switched = code.replace(/^Error: /, '').startsWith('APP_PATH_MISSING_AFTER_SWITCH:');
         setPathRecovery({
           missingClient, action, switched,
           run: switched ? () => invoke('antigravity_launch_current', { runtimeTarget: missingClient }) : run,
         });
       } else if (action === 'launch' && !isCli) {
-        if (!presentWindowsOperationError({ error: cause, operation: 'launch_app', retry: run, manualContinue: run, onResolved: onClose })) {
+        const retry = switched ? () => invoke<void>('antigravity_launch_current', { runtimeTarget: client }) : run;
+        if (!presentWindowsOperationError({ error: cause, operation: 'launch_app', retry, manualContinue: retry, onResolved: onClose })) {
           error.report(formatAntigravitySwitchError(t, cause));
         }
       } else {

@@ -10430,6 +10430,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "Sinkronkan akun ke host SSH terpilih yang terhubung saat beralih akun Antigravity.",
+      "configured": "Host yang dikonfigurasi: {{count}}",
+      "modalHint": "Pilih host SSH yang akan mengikuti pergantian akun Antigravity.",
+      "hosts": "Host SSH",
+      "selected": "Dipilih: {{count}}",
+      "noHosts": "Tidak ada host SSH Antigravity yang terhubung.",
+      "offlineHint": "Setelan host yang terputus tetap disimpan. Setelah terhubung lagi, host dapat disinkronkan pada pergantian akun berikutnya.",
+      "confirmAgain": "Konfirmasi ulang",
+      "limit": "Maksimal {{count}} host dapat dipilih.",
+      "loadFailed": "Setelan sinkronisasi SSH tidak dapat dimuat.",
+      "discoveryFailed": "Koneksi SSH tidak dapat diperiksa. Muat ulang daftar dan coba lagi.",
+      "saveFailed": "Setelan sinkronisasi SSH tidak dapat disimpan.",
+      "stale": "Setelan telah berubah. Buka kembali jendela ini.",
+      "targetChanged": "Host yang dipilih tidak dapat diverifikasi. Muat ulang daftar dan konfirmasi identitasnya.",
+      "synced": "Host SSH tersinkron: {{count}}",
+      "restartHint": "Layanan Antigravity di setiap host yang dipilih akan dimulai ulang. Agen dan terminal yang sedang berjalan dapat terhenti.",
+      "failed": "Peralihan akun melalui SSH tidak dapat dikonfirmasi. Periksa jendela SSH sebelum mencoba lagi.",
+      "status": {
+        "offline": "Terputus",
+        "changed": "Identitas berubah",
+        "unverified": "Identitas tidak dapat diverifikasi"
+      },
+      "outcome": {
+        "reconnect": "Kredensial {{host}} telah diperbarui. Hubungkan kembali dari jendela SSH terkait.",
+        "unverified": "Kredensial {{host}} telah diperbarui. Periksa akun di jendela SSH terkait.",
+        "manualSignIn": "Masuk ke akun Google yang dipilih dari jendela SSH {{host}}.",
+        "incompatible": "Dukungan pengalihan akun otomatis pada layanan Antigravity di {{host}} tidak dapat dikonfirmasi.",
+        "busy": "Layanan Antigravity di {{host}} sedang sibuk. Coba lagi sebentar.",
+        "unavailable": "Koneksi aktif ke {{host}} tidak dapat dikonfirmasi. Periksa jendela SSH dan coba lagi.",
+        "failed": "Peralihan akun di {{host}} tidak dapat dikonfirmasi. Periksa jendela SSH sebelum mencoba lagi.",
+        "offline": "{{host}} dilewati karena terputus.",
+        "identityChanged": "Identitas {{host}} berubah atau tidak dapat diverifikasi. Konfirmasi ulang di setelan sinkronisasi SSH.",
+        "interrupted": "Sinkronisasi ke {{host}} terhenti. Periksa jendela SSH terkait.",
+        "cancelled": "Sinkronisasi ke {{host}} dibatalkan."
+      }
+    },
     "proxy": {
       "followHint": "Gunakan proxy global dari Pengaturan; jika nonaktif, jaringan bawaan yang digunakan.",
       "independentHint": "Hanya berlaku untuk akun ini dan menimpa proxy global.",

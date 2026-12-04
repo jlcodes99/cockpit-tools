@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **Antigravity on Windows** can sync an account switch to selected active SSH hosts after verifying each host’s identity. Configure synchronization in General Settings or Antigravity Quick Settings. [#3417](https://github.com/jlcodes99/cockpit-tools/pull/3417)
 - **CodeBuddy CN** can apply the selected account’s sign-in state to the CodeBuddy extension in VS Code and to JetBrains IDEs after confirmation. The change takes effect when the editor restarts. [#3460](https://github.com/jlcodes99/cockpit-tools/pull/3460)
 - **CodeBuddy CN** can add accounts by scanning a WeChat DevTools sign-in QR code with WeChat and confirming sign-in. [#3405](https://github.com/jlcodes99/cockpit-tools/pull/3405)
 - **Claude Desktop on Windows** can sync the Claude Code session list across local accounts when switching accounts in the default profile. [#3442](https://github.com/jlcodes99/cockpit-tools/pull/3442)

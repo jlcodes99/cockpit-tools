@@ -37,6 +37,7 @@ import { useAntigravityProxyStore } from '../stores/useAntigravityProxyStore'
 import { setAntigravityRuntimeTarget, type AntigravityLaunchClient, type AntigravityRuntimeTarget } from '../utils/antigravityRuntimeTarget'
 import { useAccountStore } from '../stores/useAccountStore'
 import * as accountService from '../services/accountService'
+import { AntigravityPostSwitchLaunchError } from '../utils/antigravitySwitchError'
 import { Account } from '../types/account'
 import { Page } from '../types/navigation'
 import {
@@ -203,7 +204,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     refreshQuota,
     refreshAllQuotas,
     startOAuthLogin,
-    switchAccount,
+    switchAccountFromDialog,
     updateAccountTags,
     updateAccountNotes
   } = useAccountStore()
@@ -1775,11 +1776,22 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     if (!launchAccountId) return
     setSwitching(launchAccountId)
     try {
-      const account = client === 'cli'
-        ? await accountService.switchAntigravityCli(launchAccountId, launch, options)
-        : await switchAccount(launchAccountId, client, launch, true)
-      if (client !== 'cli') setAntigravityRuntimeTarget(client)
-      setMessage({ text: t('messages.switched', { email: maskAccountText(account.email) }) })
+      if (client === 'cli') {
+        const account = await accountService.switchAntigravityCli(launchAccountId, launch, options)
+        setMessage({ text: t('messages.switched', { email: maskAccountText(account.email) }) })
+        return
+      }
+      const { account, sshResults, sshError, launchError } = await switchAccountFromDialog(launchAccountId, client, launch)
+      setAntigravityRuntimeTarget(client)
+      const localResult = t('messages.switched', { email: maskAccountText(account.email) })
+      const count = sshResults.filter(({ outcome }) => outcome === 'verified').length
+      const incomplete = sshResults.filter(({ outcome }) => outcome !== 'verified')
+      const messages = [localResult]
+      if (count) messages.push(t('antigravity.ssh.synced', { count }))
+      messages.push(...incomplete.map(({ label, outcome }) => t(`antigravity.ssh.outcome.${outcome}`, { host: label })))
+      if (sshError) messages.push(t('antigravity.ssh.failed'))
+      setMessage({ text: messages.join(' · '), tone: incomplete.length || sshError ? 'error' : undefined })
+      if (launchError) throw new AntigravityPostSwitchLaunchError(launchError)
     } finally {
       void Promise.allSettled([
         fetchAccounts(), fetchCurrentAccount('antigravity'), fetchCurrentAccount('antigravity_ide'),
@@ -3898,10 +3910,13 @@ export function AccountsPage(props: AccountsPageProps) {
       onSwitchOnly={(client) => confirmLaunchSwitch(client, false)}
       onSyncStandaloneAcp={isWindowsRuntime() ? async () => {
         await accountService.syncAntigravityStandaloneAcp(launchAccount.id)
-        controller.setMessage({ text: [
-          controller.t('messages.switched', { email: controller.maskAccountText(launchAccount.email) }),
-          controller.t('antigravityLaunch.standaloneAcpReconnect'),
-        ].join(' ') })
+        controller.setMessage((current) => ({
+          text: [
+            current?.text ?? controller.t('messages.switched', { email: controller.maskAccountText(launchAccount.email) }),
+            controller.t('antigravityLaunch.standaloneAcpReconnect'),
+          ].join(' · '),
+          tone: current?.tone,
+        }))
       } : undefined}
       onPrepareCopy={() => confirmLaunchSwitch('cli', false)} />}
   </>;

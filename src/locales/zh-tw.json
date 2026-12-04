@@ -10430,6 +10430,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "切換 Antigravity 帳號時，自動同步到已選取且已連線的 SSH 主機。",
+      "configured": "已設定 {{count}} 台 SSH 主機",
+      "modalHint": "選擇要跟隨 Antigravity 自動切換帳號的 SSH 主機。",
+      "hosts": "SSH 主機",
+      "selected": "已選取 {{count}} 台",
+      "noHosts": "找不到已連線的 Antigravity SSH 主機。",
+      "offlineHint": "未連線的主機仍會保留設定，重新連線後可在下次切換帳號時自動同步。",
+      "confirmAgain": "重新確認",
+      "limit": "最多可選取 {{count}} 台主機。",
+      "loadFailed": "無法讀取 SSH 同步設定。",
+      "discoveryFailed": "無法取得 SSH 連線狀態，請重新整理後再試。",
+      "saveFailed": "無法儲存 SSH 同步設定。",
+      "stale": "設定已更新，請關閉後重新開啟此視窗。",
+      "targetChanged": "無法驗證所選主機，請重新整理清單並確認主機身分。",
+      "synced": "{{count}} 台 SSH 主機同步成功",
+      "restartHint": "切換會重新啟動所選主機上的 Antigravity 服務，可能中斷該主機上執行中的任務和終端機。",
+      "failed": "無法確認 SSH 帳號切換結果，請先查看對應的視窗再重試。",
+      "status": {
+        "offline": "尚未連線",
+        "changed": "主機身分已變更",
+        "unverified": "無法驗證主機身分"
+      },
+      "outcome": {
+        "reconnect": "{{host}} 的憑證已更新，請回到該 SSH 視窗重新連線。",
+        "unverified": "{{host}} 的憑證已更新，請在該 SSH 視窗確認帳號。",
+        "manualSignIn": "請在 {{host}} 的 SSH 視窗登入所選的 Google 帳號。",
+        "incompatible": "無法確認 {{host}} 的 Antigravity 服務支援自動切換帳號，已略過此主機。",
+        "busy": "{{host}} 的 Antigravity 服務忙碌中，請稍後再試。",
+        "unavailable": "無法確認與 {{host}} 的連線，請檢查該 SSH 視窗後再試。",
+        "failed": "無法確認 {{host}} 的帳號切換結果，請先查看該 SSH 視窗再重試。",
+        "offline": "{{host}} 尚未連線，已略過。",
+        "identityChanged": "{{host}} 的身分已變更或無法驗證，請在 SSH 同步設定中重新確認。",
+        "interrupted": "{{host}} 的同步已中斷，請檢查對應的 SSH 視窗。",
+        "cancelled": "{{host}} 的同步已取消。"
+      }
+    },
     "proxy": {
       "followHint": "使用設定中的全域代理；未啟用時使用預設網路。",
       "independentHint": "只變更這個帳號，優先於全域代理。",

@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next';
 
+export class AntigravityPostSwitchLaunchError extends Error {}
+
 export function formatAntigravitySwitchError(t: TFunction, error: unknown): string {
   const raw = String(error).replace(/^Error:\s*/, '').trim();
   if (raw === 'ANTIGRAVITY_PROXY_RESTART_REQUIRED') return t('antigravity.proxy.restartHint');

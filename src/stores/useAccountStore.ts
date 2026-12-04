@@ -190,6 +190,7 @@ interface AccountState {
     startOAuthLogin: (update?: AccountNoteUpdate) => Promise<Account>;
     reorderAccounts: (accountIds: string[]) => Promise<void>;
     switchAccount: (accountId: string, runtimeTarget?: AntigravityRuntimeTarget, launch?: boolean, inlinePathRecovery?: boolean) => Promise<Account>;
+    switchAccountFromDialog: (accountId: string, runtimeTarget: AntigravityRuntimeTarget, launch: boolean) => Promise<accountService.AntigravitySwitchReport>;
     syncCurrentFromClient: () => Promise<void>;
     updateAccountTags: (accountId: string, tags: string[]) => Promise<Account>;
     updateAccountNotes: (accountId: string, update: string | AccountNoteUpdate) => Promise<Account>;
@@ -488,38 +489,15 @@ export const useAccountStore = create<AccountState>()(
 
     switchAccount: async (accountId, runtimeTarget, launch, inlinePathRecovery) => {
         const target = resolveRuntimeTarget(runtimeTarget);
-        const previousCurrentAccountId = get().currentAccountsByTarget[target]?.id ?? null;
-        try {
-            const account = await accountService.switchAccount(accountId, target, launch, inlinePathRecovery);
-            set((state) => ({
-                currentAccount: account,
-                currentAccountsByTarget: updateCurrentAccountsByTarget(
-                    state.currentAccountsByTarget,
-                    target,
-                    account,
-                ),
-            }));
-            await get().fetchAccounts();
-            await emitCurrentAccountChanged({
-                platformId: target,
-                accountId: account.id,
-                reason: 'switch',
-            });
-            return account;
-        } catch (error) {
-            await get().fetchAccounts();
-            await get().fetchCurrentAccount(target);
-            const nextCurrentAccountId = get().currentAccountsByTarget[target]?.id ?? null;
-            if (previousCurrentAccountId !== nextCurrentAccountId) {
-                await emitCurrentAccountChanged({
-                    platformId: target,
-                    accountId: nextCurrentAccountId,
-                    reason: 'switch',
-                });
-            }
-            throw error;
-        }
+        const { account } = await applyAccountSwitch(target, async () => ({
+            account: await accountService.switchAccount(accountId, target, launch, inlinePathRecovery),
+        }));
+        return account;
     },
+
+    switchAccountFromDialog: (accountId, target, launch) => applyAccountSwitch(
+        target, () => accountService.switchAntigravityAccountFromDialog(accountId, target, launch),
+    ),
 
     syncCurrentFromClient: async () => {
         const target = DEFAULT_ANTIGRAVITY_RUNTIME_TARGET;
@@ -620,6 +598,33 @@ export const useAccountStore = create<AccountState>()(
 ));
 
 const currentTargets = ['antigravity', 'antigravity_ide'] as const;
+
+async function applyAccountSwitch<T extends { account: Account }>(
+    target: AntigravityRuntimeTarget,
+    run: () => Promise<T>,
+): Promise<T> {
+    const store = useAccountStore.getState();
+    const previous = store.currentAccountsByTarget[target]?.id ?? null;
+    try {
+        const result = await run();
+        const { account } = result;
+        useAccountStore.setState((state) => ({
+            currentAccount: account,
+            currentAccountsByTarget: updateCurrentAccountsByTarget(state.currentAccountsByTarget, target, account),
+        }));
+        await store.fetchAccounts();
+        await emitCurrentAccountChanged({ platformId: target, accountId: account.id, reason: 'switch' });
+        return result;
+    } catch (error) {
+        await store.fetchAccounts();
+        await store.fetchCurrentAccount(target);
+        const next = useAccountStore.getState().currentAccountsByTarget[target]?.id ?? null;
+        if (previous !== next) {
+            await emitCurrentAccountChanged({ platformId: target, accountId: next, reason: 'switch' });
+        }
+        throw error;
+    }
+}
 
 export async function refreshAfterAntigravityDeletion() {
   const store = useAccountStore.getState();

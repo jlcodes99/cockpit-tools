@@ -15,6 +15,11 @@ pub fn try_run_antigravity_background_worker() -> Option<i32> {
 }
 
 #[cfg(target_os = "windows")]
+pub fn try_record_antigravity_ssh_host_key_proof() -> Option<i32> {
+    modules::antigravity_ssh::try_record_host_key_proof()
+}
+
+#[cfg(target_os = "windows")]
 pub fn try_run_codex_package_launcher() -> Option<i32> {
     modules::process::codex_package_launcher::try_run()
 }
@@ -826,6 +831,10 @@ pub fn run() {
             commands::account::refresh_all_quotas,
             commands::account::refresh_current_quota,
             commands::account::switch_account,
+            commands::account::switch_antigravity_account_from_dialog,
+            modules::antigravity_ssh::list_antigravity_ssh_targets,
+            modules::antigravity_ssh::get_antigravity_ssh_sync_config,
+            modules::antigravity_ssh::save_antigravity_ssh_sync_config,
             commands::account::antigravity_launch_current,
             commands::account::sync_antigravity_standalone_acp,
             commands::account::cli_launch::switch_antigravity_cli,

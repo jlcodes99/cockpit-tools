@@ -10430,6 +10430,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "Antigravity のアカウント切り替え時に、選択した接続中の SSH ホストへアカウントを同期します。",
+      "configured": "設定済みホスト: {{count}} 台",
+      "modalHint": "Antigravity のアカウント切り替えに合わせて同期する SSH ホストを選択してください。",
+      "hosts": "SSH ホスト",
+      "selected": "{{count}} 台を選択中",
+      "noHosts": "接続中の Antigravity SSH ホストが見つかりません。",
+      "offlineHint": "未接続のホストの設定は保持されます。再接続後、次回のアカウント切り替え時に同期できます。",
+      "confirmAgain": "再確認する",
+      "limit": "最大 {{count}} 台のホストを選択できます。",
+      "loadFailed": "SSH 同期設定を読み込めませんでした。",
+      "discoveryFailed": "SSH 接続を確認できませんでした。一覧を更新して再試行してください。",
+      "saveFailed": "SSH 同期設定を保存できませんでした。",
+      "stale": "設定が変更されました。このウィンドウを開き直してください。",
+      "targetChanged": "選択したホストを検証できませんでした。一覧を更新してホストの識別情報を確認してください。",
+      "synced": "{{count}} 台の SSH ホストを同期しました",
+      "restartHint": "選択した各ホストで Antigravity サービスを再起動します。実行中のエージェントやターミナルが中断されることがあります。",
+      "failed": "SSH のアカウント切り替えを確認できませんでした。再試行する前に SSH ウィンドウを確認してください。",
+      "status": {
+        "offline": "未接続",
+        "changed": "ホストの識別情報が変更されました",
+        "unverified": "ホストの識別情報を検証できません"
+      },
+      "outcome": {
+        "reconnect": "{{host}} の認証情報を更新しました。SSH ウィンドウから再接続してください。",
+        "unverified": "{{host}} の認証情報を更新しました。SSH ウィンドウでアカウントを確認してください。",
+        "manualSignIn": "{{host}} の SSH ウィンドウで選択した Google アカウントにログインしてください。",
+        "incompatible": "{{host}} の Antigravity サービスがアカウントの自動切り替えに対応しているか確認できませんでした。",
+        "busy": "{{host}} の Antigravity サービスは処理中です。少し待ってから再試行してください。",
+        "unavailable": "{{host}} への接続を確認できませんでした。SSH ウィンドウを確認して再試行してください。",
+        "failed": "{{host}} のアカウント切り替えを確認できませんでした。再試行する前に SSH ウィンドウを確認してください。",
+        "offline": "{{host}} は未接続のためスキップしました。",
+        "identityChanged": "{{host}} の識別情報が変更されたか、検証できませんでした。SSH 同期設定で再確認してください。",
+        "interrupted": "{{host}} への同期が中断されました。SSH ウィンドウを確認してください。",
+        "cancelled": "{{host}} への同期を取り消しました。"
+      }
+    },
     "proxy": {
       "followHint": "設定のグローバルプロキシを使用します。無効な場合は既定のネットワークを使用します。",
       "independentHint": "このアカウントのみに適用され、グローバルプロキシより優先されます。",

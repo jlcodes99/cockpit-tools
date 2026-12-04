@@ -27,6 +27,7 @@ pub(crate) mod antigravity_background;
 mod antigravity_cli_quota;
 pub(crate) mod antigravity_composer_status;
 pub mod antigravity_credential;
+pub mod antigravity_ssh;
 #[cfg(windows)]
 pub(crate) mod antigravity_standalone_acp;
 pub mod antigravity_legacy_instance;

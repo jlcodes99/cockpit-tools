@@ -10430,6 +10430,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "Sync the account to selected, connected SSH hosts when switching Antigravity accounts.",
+      "configured": "Configured hosts: {{count}}",
+      "modalHint": "Choose the SSH hosts that should follow your Antigravity account switches.",
+      "hosts": "SSH hosts",
+      "selected": "Selected: {{count}}",
+      "noHosts": "No active Antigravity SSH hosts found.",
+      "offlineHint": "Offline hosts stay configured and can sync on the next account switch after reconnecting.",
+      "confirmAgain": "Confirm again",
+      "limit": "You can select up to {{count}} hosts.",
+      "loadFailed": "Could not load SSH sync settings.",
+      "discoveryFailed": "Could not check SSH connections. Refresh to try again.",
+      "saveFailed": "Could not save SSH sync settings.",
+      "stale": "Settings changed. Reopen this dialog to use the latest configuration.",
+      "targetChanged": "A selected host could not be verified. Refresh the list and confirm its identity.",
+      "synced": "SSH hosts synced: {{count}}",
+      "restartHint": "The Antigravity service on each selected Host will restart. Running agents and terminals there may be interrupted.",
+      "failed": "SSH account switch could not be confirmed. Check the SSH window before retrying.",
+      "status": {
+        "offline": "Offline",
+        "changed": "Identity changed",
+        "unverified": "Identity could not be verified"
+      },
+      "outcome": {
+        "reconnect": "{{host}} credentials updated. Reconnect in its SSH window.",
+        "unverified": "{{host}} credentials updated. Check the account in its SSH window.",
+        "manualSignIn": "Sign in to the selected Google account in the {{host}} SSH window.",
+        "incompatible": "Could not confirm that the Antigravity service on {{host}} supports automatic account switching.",
+        "busy": "The Antigravity service on {{host}} is busy. Try again shortly.",
+        "unavailable": "Could not confirm the active connection to {{host}}. Check its SSH window and try again.",
+        "failed": "Could not confirm the account switch on {{host}}. Check its SSH window before retrying.",
+        "offline": "{{host}} skipped because it is offline.",
+        "identityChanged": "The identity of {{host}} changed or could not be verified. Confirm it again in SSH sync setup.",
+        "interrupted": "Sync to {{host}} was interrupted. Check its SSH window.",
+        "cancelled": "Sync to {{host}} was cancelled."
+      }
+    },
     "proxy": {
       "followHint": "Use the global proxy from Settings; falls back to the default network when disabled.",
       "independentHint": "Applies to this account only and overrides the global proxy.",

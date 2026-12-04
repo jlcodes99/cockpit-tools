@@ -13,6 +13,7 @@ import { CodexProxyDirectHosts } from './codex/CodexProxyDirectHosts';
 import { getPlatformProxyId, PlatformProxySettings } from './PlatformProxySettings';
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import { AntigravityDesktopSettingsFields, readAntigravityDesktopSettings, type AntigravityDesktopSettings } from './antigravity/AntigravityDesktopSettings';
+import { AntigravitySshSyncSettingsControl } from './antigravity/AntigravitySshSyncSettingsControl';
 import { MenuBarLeftClickSetting } from './MenuBarLeftClickSetting';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -2533,6 +2534,7 @@ function StandardQuickSettingsPopover({
                     'antigravityLaunch.quickSwitchSetting',
                   )}
                 </div>
+                <AntigravitySshSyncSettingsControl variant="quick" />
                 <AntigravityDesktopSettingsFields
                   settings={readAntigravityDesktopSettings(config)}
                   variant="quick"

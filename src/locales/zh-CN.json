@@ -10430,6 +10430,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "切换 Antigravity 账号时，自动同步到选中的已连接 SSH 主机。",
+      "configured": "已配置 {{count}} 台 SSH 主机",
+      "modalHint": "选择需要跟随 Antigravity 自动切号的 SSH 主机。",
+      "hosts": "SSH 主机",
+      "selected": "已选择 {{count}} 台",
+      "noHosts": "未发现已连接的 Antigravity SSH 主机。",
+      "offlineHint": "暂未连接的主机会保留配置，恢复连接后可在下次切号时自动同步。",
+      "confirmAgain": "重新确认",
+      "limit": "最多可选择 {{count}} 台主机。",
+      "loadFailed": "无法读取 SSH 同步配置。",
+      "discoveryFailed": "无法获取 SSH 连接状态，请刷新后重试。",
+      "saveFailed": "无法保存 SSH 同步配置。",
+      "stale": "配置已更新，请关闭并重新打开此窗口。",
+      "targetChanged": "无法验证所选主机，请刷新列表并确认主机身份。",
+      "synced": "{{count}} 台 SSH 主机同步成功",
+      "restartHint": "切换会重启所选 Host 上的 Antigravity 服务，可能中断该 Host 上正在运行的任务和终端。",
+      "failed": "未能确认 SSH 切号结果，请先查看对应窗口再重试。",
+      "status": {
+        "offline": "暂未连接",
+        "changed": "主机身份已变化",
+        "unverified": "无法验证主机身份"
+      },
+      "outcome": {
+        "reconnect": "{{host}} 凭据已更新，请回到该 SSH 窗口重新连接。",
+        "unverified": "{{host}} 凭据已更新，请在该 SSH 窗口确认账号。",
+        "manualSignIn": "请在 {{host}} 的 SSH 窗口登录所选 Google 账号。",
+        "incompatible": "无法确认 {{host}} 的 Antigravity 服务兼容自动切号，已跳过该主机。",
+        "busy": "{{host}} 的 Antigravity 服务正忙，请稍后重试。",
+        "unavailable": "无法确认 {{host}} 的活动连接，请检查该 SSH 窗口后重试。",
+        "failed": "未能确认 {{host}} 的切号结果，请先查看该 SSH 窗口再重试。",
+        "offline": "{{host}} 暂未连接，已跳过。",
+        "identityChanged": "{{host}} 的身份已变化或无法验证，请在 SSH 同步配置中重新确认。",
+        "interrupted": "{{host}} 的同步已中断，请检查对应 SSH 窗口。",
+        "cancelled": "{{host}} 的同步已取消。"
+      }
+    },
     "proxy": {
       "followHint": "使用设置中的全局代理；未启用时使用默认网络。",
       "independentHint": "只更改这个账号，优先于全局代理。",

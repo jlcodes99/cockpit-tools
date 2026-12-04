@@ -1,0 +1,106 @@
+.antigravity-ssh-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.codex-ssh-sync-modal-overlay.antigravity-ssh-overlay {
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg-primary) 65%, transparent);
+}
+
+.modal-content.codex-ssh-sync-modal.antigravity-ssh-modal {
+  --ssh-accent: var(--primary);
+  width: min(660px, calc(100vw - 32px)) !important;
+  max-width: min(660px, calc(100vw - 32px)) !important;
+  max-height: min(780px, calc(100dvh - 32px)) !important;
+  box-shadow: var(--shadow-xl);
+}
+
+.antigravity-ssh-modal .modal-body {
+  overscroll-behavior: contain;
+}
+
+.antigravity-ssh-target-toolbar,
+.antigravity-ssh-target-toolbar > div,
+.antigravity-ssh-footer > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.antigravity-ssh-target-toolbar {
+  justify-content: space-between;
+}
+
+.antigravity-ssh-target-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.antigravity-ssh-target-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+.antigravity-ssh-target-list label {
+  display: flex;
+  flex: 1 1 180px;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.antigravity-ssh-target-list label > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.antigravity-ssh-target-list input {
+  flex: 0 0 auto;
+  accent-color: var(--primary);
+}
+
+.antigravity-ssh-target-list input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.antigravity-ssh-target-list input:disabled {
+  opacity: 0.55;
+}
+
+.antigravity-ssh-footer > div {
+  flex-shrink: 0;
+}
+
+@media (max-width: 580px) {
+  .antigravity-ssh-footer > div {
+    width: 100%;
+  }
+  .antigravity-ssh-footer > div > .btn {
+    width: auto;
+    flex: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-content.antigravity-ssh-modal {
+    animation: none;
+  }
+
+  .antigravity-ssh-modal .codex-ssh-sync-modal__close:hover {
+    transform: none;
+  }
+}

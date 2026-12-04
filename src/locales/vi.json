@@ -10430,6 +10430,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "Khi chuyển tài khoản Antigravity, đồng bộ tài khoản với các máy chủ SSH đã chọn đang kết nối.",
+      "configured": "Máy chủ đã cấu hình: {{count}}",
+      "modalHint": "Chọn máy chủ SSH cần đồng bộ khi chuyển tài khoản Antigravity.",
+      "hosts": "Máy chủ SSH",
+      "selected": "Đã chọn: {{count}}",
+      "noHosts": "Không tìm thấy máy chủ SSH Antigravity đang kết nối.",
+      "offlineHint": "Cấu hình của máy chủ ngoại tuyến vẫn được giữ. Sau khi kết nối lại, máy chủ có thể đồng bộ ở lần chuyển tài khoản tiếp theo.",
+      "confirmAgain": "Xác nhận lại",
+      "limit": "Bạn có thể chọn tối đa {{count}} máy chủ.",
+      "loadFailed": "Không thể tải cấu hình đồng bộ SSH.",
+      "discoveryFailed": "Không thể kiểm tra kết nối SSH. Hãy làm mới danh sách rồi thử lại.",
+      "saveFailed": "Không thể lưu cấu hình đồng bộ SSH.",
+      "stale": "Cấu hình đã thay đổi. Hãy mở lại cửa sổ này.",
+      "targetChanged": "Không thể xác minh máy chủ đã chọn. Hãy làm mới danh sách rồi xác nhận danh tính máy chủ.",
+      "synced": "Máy chủ SSH đã đồng bộ: {{count}}",
+      "restartHint": "Dịch vụ Antigravity sẽ khởi động lại trên từng máy chủ đã chọn. Tác nhân và thiết bị đầu cuối đang chạy có thể bị gián đoạn.",
+      "failed": "Không thể xác nhận việc chuyển tài khoản qua SSH. Hãy kiểm tra cửa sổ SSH trước khi thử lại.",
+      "status": {
+        "offline": "Ngoại tuyến",
+        "changed": "Danh tính đã thay đổi",
+        "unverified": "Không thể xác minh danh tính"
+      },
+      "outcome": {
+        "reconnect": "Đã cập nhật thông tin xác thực của {{host}}. Hãy kết nối lại trong cửa sổ SSH tương ứng.",
+        "unverified": "Đã cập nhật thông tin xác thực của {{host}}. Hãy kiểm tra tài khoản trong cửa sổ SSH tương ứng.",
+        "manualSignIn": "Hãy đăng nhập vào tài khoản Google đã chọn trong cửa sổ SSH của {{host}}.",
+        "incompatible": "Không thể xác nhận dịch vụ Antigravity trên {{host}} hỗ trợ tự động chuyển đổi tài khoản.",
+        "busy": "Dịch vụ Antigravity trên {{host}} đang bận. Hãy thử lại sau giây lát.",
+        "unavailable": "Không thể xác nhận kết nối đang hoạt động với {{host}}. Hãy kiểm tra cửa sổ SSH và thử lại.",
+        "failed": "Không thể xác nhận việc chuyển tài khoản trên {{host}}. Hãy kiểm tra cửa sổ SSH trước khi thử lại.",
+        "offline": "Đã bỏ qua {{host}} vì máy chủ đang ngoại tuyến.",
+        "identityChanged": "Danh tính của {{host}} đã thay đổi hoặc không thể xác minh. Hãy xác nhận lại trong cấu hình đồng bộ SSH.",
+        "interrupted": "Đồng bộ với {{host}} đã bị gián đoạn. Hãy kiểm tra cửa sổ SSH tương ứng.",
+        "cancelled": "Đã hủy đồng bộ với {{host}}."
+      }
+    },
     "proxy": {
       "followHint": "Sử dụng proxy toàn cục trong Cài đặt; nếu tắt sẽ dùng mạng mặc định.",
       "independentHint": "Chỉ áp dụng cho tài khoản này và được ưu tiên hơn proxy toàn cục.",

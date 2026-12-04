@@ -10430,6 +10430,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "Synchroniser le compte avec les hôtes SSH connectés et sélectionnés lors d’un changement de compte Antigravity.",
+      "configured": "Hôtes configurés : {{count}}",
+      "modalHint": "Choisissez les hôtes SSH à synchroniser lors d’un changement de compte Antigravity.",
+      "hosts": "Hôtes SSH",
+      "selected": "Sélectionnés : {{count}}",
+      "noHosts": "Aucun hôte SSH Antigravity connecté n’a été trouvé.",
+      "offlineHint": "Les hôtes déconnectés restent configurés. Ils pourront être synchronisés au prochain changement de compte après reconnexion.",
+      "confirmAgain": "Confirmer de nouveau",
+      "limit": "Vous pouvez sélectionner jusqu’à {{count}} hôtes.",
+      "loadFailed": "Impossible de charger les paramètres de synchronisation SSH.",
+      "discoveryFailed": "Impossible de vérifier les connexions SSH. Actualisez la liste et réessayez.",
+      "saveFailed": "Impossible d’enregistrer les paramètres de synchronisation SSH.",
+      "stale": "Les paramètres ont changé. Rouvrez cette fenêtre.",
+      "targetChanged": "Impossible de vérifier un hôte sélectionné. Actualisez la liste et confirmez son identité.",
+      "synced": "Hôtes SSH synchronisés : {{count}}",
+      "restartHint": "Le service Antigravity redémarrera sur chaque hôte sélectionné. Les agents et terminaux actifs peuvent être interrompus.",
+      "failed": "Impossible de confirmer le changement de compte via SSH. Vérifiez la fenêtre SSH avant de réessayer.",
+      "status": {
+        "offline": "Déconnecté",
+        "changed": "Identité modifiée",
+        "unverified": "Impossible de vérifier l’identité"
+      },
+      "outcome": {
+        "reconnect": "Les identifiants de {{host}} ont été mis à jour. Reconnectez-vous depuis sa fenêtre SSH.",
+        "unverified": "Les identifiants de {{host}} ont été mis à jour. Vérifiez le compte dans sa fenêtre SSH.",
+        "manualSignIn": "Connectez-vous au compte Google sélectionné depuis la fenêtre SSH de {{host}}.",
+        "incompatible": "Impossible de confirmer que le service Antigravity sur {{host}} prend en charge le changement automatique de compte.",
+        "busy": "Le service Antigravity de {{host}} est occupé. Réessayez dans un instant.",
+        "unavailable": "Impossible de confirmer la connexion active à {{host}}. Vérifiez sa fenêtre SSH puis réessayez.",
+        "failed": "Impossible de confirmer le changement de compte sur {{host}}. Vérifiez sa fenêtre SSH avant de réessayer.",
+        "offline": "{{host}} a été ignoré car il est déconnecté.",
+        "identityChanged": "L’identité de {{host}} a changé ou n’a pas pu être vérifiée. Confirmez-la de nouveau dans les paramètres de synchronisation SSH.",
+        "interrupted": "La synchronisation avec {{host}} a été interrompue. Vérifiez sa fenêtre SSH.",
+        "cancelled": "La synchronisation avec {{host}} a été annulée."
+      }
+    },
     "proxy": {
       "followHint": "Utilise le proxy global des réglages ; s'il est désactivé, le réseau par défaut est utilisé.",
       "independentHint": "S'applique à ce compte uniquement et prime sur le proxy global.",

@@ -10430,6 +10430,43 @@
     }
   },
   "antigravity": {
+    "ssh": {
+      "description": "Beim Wechsel des Antigravity-Kontos das Konto mit den ausgewählten verbundenen SSH-Hosts synchronisieren.",
+      "configured": "Konfigurierte Hosts: {{count}}",
+      "modalHint": "Wähle die SSH-Hosts aus, die beim Wechsel des Antigravity-Kontos synchronisiert werden sollen.",
+      "hosts": "SSH-Hosts",
+      "selected": "Ausgewählt: {{count}}",
+      "noHosts": "Keine verbundenen Antigravity-SSH-Hosts gefunden.",
+      "offlineHint": "Getrennte Hosts bleiben gespeichert. Nach dem erneuten Verbinden können sie beim nächsten Kontowechsel synchronisiert werden.",
+      "confirmAgain": "Erneut bestätigen",
+      "limit": "Du kannst bis zu {{count}} Hosts auswählen.",
+      "loadFailed": "Die SSH-Synchronisierungseinstellungen konnten nicht geladen werden.",
+      "discoveryFailed": "SSH-Verbindungen konnten nicht geprüft werden. Aktualisiere die Liste und versuche es erneut.",
+      "saveFailed": "Die SSH-Synchronisierungseinstellungen konnten nicht gespeichert werden.",
+      "stale": "Die Einstellungen wurden geändert. Öffne dieses Fenster erneut.",
+      "targetChanged": "Ein ausgewählter Host konnte nicht verifiziert werden. Aktualisiere die Liste und bestätige seine Identität.",
+      "synced": "Synchronisierte SSH-Hosts: {{count}}",
+      "restartHint": "Der Antigravity-Dienst auf jedem ausgewählten Host wird neu gestartet. Laufende Agenten und Terminals können unterbrochen werden.",
+      "failed": "Der SSH-Kontowechsel konnte nicht bestätigt werden. Prüfe vor einem erneuten Versuch das SSH-Fenster.",
+      "status": {
+        "offline": "Nicht verbunden",
+        "changed": "Identität geändert",
+        "unverified": "Identität konnte nicht verifiziert werden"
+      },
+      "outcome": {
+        "reconnect": "Die Zugangsdaten für {{host}} wurden aktualisiert. Stelle die Verbindung im SSH-Fenster erneut her.",
+        "unverified": "Die Zugangsdaten für {{host}} wurden aktualisiert. Prüfe das Konto im SSH-Fenster.",
+        "manualSignIn": "Melde dich im SSH-Fenster von {{host}} beim ausgewählten Google-Konto an.",
+        "incompatible": "Die Unterstützung für den automatischen Kontowechsel konnte beim Antigravity-Dienst auf {{host}} nicht bestätigt werden.",
+        "busy": "Der Antigravity-Dienst auf {{host}} ist ausgelastet. Versuche es gleich noch einmal.",
+        "unavailable": "Die aktive Verbindung zu {{host}} konnte nicht bestätigt werden. Prüfe das SSH-Fenster und versuche es erneut.",
+        "failed": "Der Kontowechsel auf {{host}} konnte nicht bestätigt werden. Prüfe vor einem erneuten Versuch das SSH-Fenster.",
+        "offline": "{{host}} wurde übersprungen, weil der Host nicht verbunden ist.",
+        "identityChanged": "Die Identität von {{host}} hat sich geändert oder konnte nicht verifiziert werden. Bestätige sie erneut in den SSH-Synchronisierungseinstellungen.",
+        "interrupted": "Die Synchronisierung mit {{host}} wurde unterbrochen. Prüfe das SSH-Fenster.",
+        "cancelled": "Die Synchronisierung mit {{host}} wurde abgebrochen."
+      }
+    },
     "proxy": {
       "followHint": "Verwendet den globalen Proxy aus den Einstellungen; bei Deaktivierung wird das Standardnetzwerk genutzt.",
       "independentHint": "Gilt nur für dieses Konto und hat Vorrang vor dem globalen Proxy.",

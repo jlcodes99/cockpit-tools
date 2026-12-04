@@ -21,6 +21,28 @@ pub(crate) async fn switch_account_desktop(
     account_id: String,
     launch_on_switch: bool,
 ) -> Result<models::Account, String> {
+    let (account, launch_error, _permit) =
+        perform_desktop_switch(account_id, launch_on_switch).await?;
+    match launch_error {
+        Some(error) => Err(after_switch_launch_error(
+            AntigravityRuntimeTarget::Legacy,
+            error,
+        )),
+        None => Ok(account),
+    }
+}
+
+async fn perform_desktop_switch(
+    account_id: String,
+    launch_on_switch: bool,
+) -> Result<
+    (
+        models::Account,
+        Option<String>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    String,
+> {
     let permit =
         modules::account::try_begin_antigravity_switch(&modules::account::ANTIGRAVITY_SWITCH_GATE)?;
     if !launch_on_switch {
@@ -42,7 +64,7 @@ pub(crate) async fn switch_account_desktop(
     // Version probes, process control, credential access and disk writes must not
     // occupy a Tokio runtime thread. The blocking worker owns the single-flight
     // permit, so dropping a caller cannot start a competing credential write.
-    let (account, launch_error, _permit) = tokio::task::spawn_blocking(move || {
+    let (account, launch_error, permit) = tokio::task::spawn_blocking(move || {
         let auth_mode = resolve_antigravity_desktop_auth_mode()?;
         if auth_mode == AntigravityDesktopAuthMode::SystemCredential {
             let (account, launch_error) = modules::antigravity_shared_switch::switch(
@@ -122,11 +144,5 @@ pub(crate) async fn switch_account_desktop(
     .map_err(|error| format!("Antigravity 桌面切号任务失败: {}", error))??;
 
     modules::websocket::broadcast_account_switched(&account.id, &account.email);
-    if let Some(error) = launch_error {
-        if error.starts_with("APP_PATH_NOT_FOUND:") {
-            return Err(error.replacen("APP_PATH_NOT_FOUND:", "APP_PATH_MISSING_AFTER_SWITCH:", 1));
-        }
-        return Err(format!("账号已切换，但启动 Antigravity 失败: {}", error));
-    }
-    Ok(account)
+    Ok((account, launch_error, permit))
 }
