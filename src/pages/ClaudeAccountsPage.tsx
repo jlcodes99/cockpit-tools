@@ -51,6 +51,8 @@ import { ModalErrorMessage, useModalErrorState } from '../components/ModalErrorM
 import { ExportJsonModal } from '../components/ExportJsonModal';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
 import { ManualHelpIconButton } from '../components/ManualHelpIconButton';
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
+import { supportsPlatformCliTab } from '../utils/platformCliSkill';
 import { QuickSettingsPopover } from '../components/QuickSettingsPopover';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import { TagEditModal } from '../components/TagEditModal';
@@ -243,7 +245,7 @@ function getClaudeDesktopLoginProgressDetail(
 type ViewMode = 'grid' | 'list';
 type AddTab = 'desktop' | 'desktopGateway' | 'oauth' | 'apikey' | 'import';
 type ClaudeSubPlatform = 'desktop' | 'cli';
-type ClaudePageSection = ClaudeSubPlatform | 'instances';
+type ClaudePageSection = ClaudeSubPlatform | 'instances' | 'commands';
 const DEFAULT_CLAUDE_API_PROVIDER_ID = getDefaultClaudeApiProviderPresetId();
 const DEFAULT_CLAUDE_API_PROVIDER = findClaudeApiProviderPresetById(DEFAULT_CLAUDE_API_PROVIDER_ID);
 const DEFAULT_CLAUDE_DESKTOP_GATEWAY_PROVIDER_ID = getDefaultClaudeDesktopGatewayProviderPresetId();
@@ -2683,6 +2685,10 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     },
   ];
 
+  if (supportsPlatformCliTab()) {
+    claudeTopTabs.push({ key: 'commands', label: t('settings.desktopCli.entry'), icon: <Terminal className="tab-icon" /> });
+  }
+
   const addModalBusy =
     importing ||
     apiKeyImporting ||
@@ -2727,7 +2733,9 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
         </div>
       </div>
 
-      {isInstancesSection ? (
+      {activeSection === 'commands' ? (
+        <PlatformCommandPanel platform="claude_manager" />
+      ) : isInstancesSection ? (
         <ClaudeInstancesContent accountsForSelect={accountsForInstances} />
       ) : (
         <>

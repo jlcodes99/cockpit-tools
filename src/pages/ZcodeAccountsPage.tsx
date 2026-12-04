@@ -1,3 +1,4 @@
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plug, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -252,7 +253,9 @@ export function ZcodeAccountsPage() {
   return (
     <div className="ghcp-accounts-page zcode-accounts-page">
       <PlatformOverviewTabsHeader platform="zcode" active={activeTab} onTabChange={setActiveTab} />
-      {activeTab === 'instances' ? (
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="zcode" />
+      ) : activeTab === 'instances' ? (
         <ZcodeInstancesContent accountsForSelect={accountsForInstances} />
       ) : (
         <CodebuddySuiteAccountsSharedView

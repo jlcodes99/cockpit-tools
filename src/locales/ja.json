@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Skill をコピー",
+      "skillCopyFailed": "Skill をコピーできませんでした。もう一度お試しください。",
+      "entry": "コマンドライン",
+      "usage": "ターミナルでアカウント関連の操作を行う間は、Cockpit Tools を起動したままにしてください。",
+      "windowsUsage": "Cockpit Tools のインストール後、新しいターミナルを開いてください。コマンドの実行中はアプリを起動したままにします。",
+      "notInstalled": "未インストール",
+      "list": "アカウントの一覧",
+      "quota": "利用枠の確認",
+      "creditsAndLimits": "クレジットとレート制限の確認",
+      "launch": "新しい CLI セッションを開始",
+      "accountHint": "ACCOUNT_ID をアカウント一覧の id に置き換えてください。",
+      "desktop": "デスクトップ版",
+      "desktopEffect": "デスクトップ版で使用するアカウントを切り替えます。",
+      "cliEffect": "指定のアカウントで今回の CLI セッションを開始します。",
+      "copyFailed": "コピーに失敗しました。コマンドを選択して手動でコピーしてください。",
+      "platformTitle": "{{platform}} · コマンドライン",
+      "title": "ターミナルコマンド",
+      "install": "cockpit-cli をインストール",
+      "description": "新しいターミナルで cockpit-cli を使用できます。macOS が管理者パスワードを求める場合があります。",
+      "installed": "インストールしました。新しいターミナルで cockpit-cli を実行できます。",
+      "conflict": "cockpit-cli という名前のコマンドがすでにあります。インストールする前に移動または削除してください。",
+      "unavailable": "Cockpit Tools を「アプリケーション」に移動してからコマンドをインストールしてください。"
+    },
     "instanceCleanup": {
       "title": "インスタンスの残存データ削除",
       "description": "管理対象のインスタンスフォルダーを手動でスキャンし、インスタンス設定や実行中のプロセスから参照されていないデータを削除します。自動では削除されません。",

@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Copia Skill",
+      "skillCopyFailed": "Impossibile copiare lo Skill. Riprova.",
+      "entry": "Riga di comando",
+      "usage": "Tieni aperto Cockpit Tools mentre esegui questi comandi per gli account in un terminale.",
+      "windowsUsage": "Dopo aver installato Cockpit Tools, apri un nuovo terminale. Tieni aperta l’app mentre usi i comandi.",
+      "notInstalled": "Non installato",
+      "list": "Elenca gli account",
+      "quota": "Verifica la quota",
+      "creditsAndLimits": "Verifica i crediti e i limiti delle richieste",
+      "launch": "Avvia una sessione CLI",
+      "accountHint": "Sostituisci ACCOUNT_ID con un id nell’elenco degli account.",
+      "desktop": "Desktop",
+      "desktopEffect": "Cambia l’account usato dall’app desktop.",
+      "cliEffect": "Avvia la nuova sessione CLI con l’account indicato.",
+      "copyFailed": "Impossibile copiare il comando. Selezionalo e copialo manualmente.",
+      "platformTitle": "{{platform}} · Riga di comando",
+      "title": "Comando del terminale",
+      "install": "Installa cockpit-cli",
+      "description": "Usa cockpit-cli da un nuovo terminale. macOS potrebbe chiedere la password di amministratore.",
+      "installed": "Installato. Apri un nuovo terminale per usare cockpit-cli.",
+      "conflict": "Esiste già un comando chiamato cockpit-cli. Spostalo o rimuovilo prima di installare questo comando.",
+      "unavailable": "Sposta Cockpit Tools in Applicazioni per installare il comando."
+    },
     "instanceCleanup": {
       "title": "Pulizia istanze",
       "description": "Scansiona manualmente le cartelle delle istanze gestite e rimuovi i dati non referenziati dalle configurazioni delle istanze o dai processi in esecuzione. Nessuna eliminazione automatica.",

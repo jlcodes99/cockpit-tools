@@ -1,6 +1,8 @@
 import { readDurableUiSetting, saveDurableUiSetting } from './durableUiSettings';
 import type { CodexTab } from '../components/CodexOverviewTabsHeader';
 
+import { supportsPlatformCliTab } from './platformCliSkill';
+
 export type CodexTopTabPlacement = 'top' | 'more';
 
 export interface CodexTopLayoutPreference {
@@ -17,6 +19,7 @@ export const CODEX_TOP_LAYOUT_TABS: CodexTab[] = [
   'providers',
   'wakeup',
   'instances',
+  ...(supportsPlatformCliTab() ? ['commands' as const] : []),
   'sessions',
   'proxy',
   'top-layout',

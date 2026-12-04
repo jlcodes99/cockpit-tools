@@ -2,6 +2,7 @@ import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { isProviderProxyPlatform } from '../utils/proxyManagementNavigation';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { CURRENT_ACCOUNT_CHANGED_EVENT, type AccountSyncEventPayload } from '../utils/accountSyncEvents';
 import type { FlowNoticeSettingKey } from '../utils/durableUiSettings';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
@@ -1267,6 +1268,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
         onTabChange={setActiveTab}
         tabs={undefined}
       />
+      {activeTab === 'commands' && <PlatformCommandPanel key={platformId} platform={platformId} />}
 
       {activeTab === 'overview' && (
         <>

@@ -280,8 +280,33 @@ pub async fn inject_codebuddy_cn_to_vscode(
     require_launch: Option<bool>,
     inline_path_recovery: Option<bool>,
 ) -> Result<String, String> {
-    let require_launch = require_launch.unwrap_or(false);
-    let inline_path_recovery = inline_path_recovery.unwrap_or(false);
+    switch_codebuddy_cn_desktop(
+        app,
+        account_id,
+        DesktopSwitchSource::Ui {
+            require_launch: require_launch.unwrap_or(false),
+            inline_path_recovery: inline_path_recovery.unwrap_or(false),
+        },
+    )
+    .await
+}
+
+pub(crate) enum DesktopSwitchSource {
+    Ui { require_launch: bool, inline_path_recovery: bool },
+    CockpitCli,
+}
+
+pub(crate) async fn switch_codebuddy_cn_desktop(
+    app: AppHandle,
+    account_id: String,
+    source: DesktopSwitchSource,
+) -> Result<String, String> {
+    let (require_launch, inline_path_recovery) = match source {
+        DesktopSwitchSource::Ui { require_launch, inline_path_recovery } => {
+            (require_launch, inline_path_recovery)
+        }
+        DesktopSwitchSource::CockpitCli => (true, false),
+    };
     if inline_path_recovery && require_launch {
         tokio::task::spawn_blocking(crate::modules::process::ensure_codebuddy_cn_launch_path_configured)
             .await
@@ -338,6 +363,21 @@ pub async fn inject_codebuddy_cn_to_vscode(
         "codebuddy_cn",
         Some(account_id.as_str()),
     )?;
+
+    // The account is committed even when the client subsequently reports a launch warning.
+    // UI callers already publish their own switch event.
+    if matches!(source, DesktopSwitchSource::CockpitCli) {
+        if let Err(err) = app.emit(
+            "accounts:current-changed",
+            serde_json::json!({
+                "platformId": "codebuddy_cn",
+                "accountId": account_id,
+                "reason": "automation-switch",
+            }),
+        ) {
+            logger::log_warn(&format!("[CodeBuddy CN Switch] 通知界面更新当前账号失败: {err}"));
+        }
+    }
 
     let _ = crate::modules::tray::update_tray_menu(&app);
 

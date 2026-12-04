@@ -468,6 +468,9 @@ npm run tauri build
 
 ### Command line
 
+- On Windows, install the desktop app using the MSI or `setup.exe`. Open a new terminal and run `cockpit-cli --help`.
+- On macOS, drag the app from the DMG into Applications. Open **Command line → Install cockpit-cli** from a supported account page. Then run `cockpit-cli --help` in a new terminal.
+
 Download `cockpit-cli_<version>_linux_<architecture>.tar.gz` from a [GitHub Release](https://github.com/jlcodes99/cockpit-tools/releases) with CLI assets. Choose `x86_64` or `aarch64`, extract the archive, and run `./cockpit-cli list codex --json`. Release builds use Ubuntu 22.04 (x86_64) and Ubuntu 24.04 (aarch64). The CLI requires the system OpenSSL 3 runtime and runs without a desktop environment.
 
 You can also run it from source. Scripts can read JSON from stdout with `--json` and check the nonzero exit code and stderr on failure.

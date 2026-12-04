@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Zkopírovat Skill",
+      "skillCopyFailed": "Skill se nepodařilo zkopírovat. Zkuste to znovu.",
+      "entry": "Příkazový řádek",
+      "usage": "Při používání těchto příkazů pro účty v terminálu nechte Cockpit Tools spuštěné.",
+      "windowsUsage": "Po instalaci Cockpit Tools otevřete nový terminál. Při používání příkazů nechte aplikaci spuštěnou.",
+      "notInstalled": "Nenainstalováno",
+      "list": "Vypsat účty",
+      "quota": "Zkontrolovat kvótu",
+      "creditsAndLimits": "Zkontrolovat kredity a limity požadavků",
+      "launch": "Spustit novou relaci CLI",
+      "accountHint": "Nahraďte ACCOUNT_ID hodnotou id ze seznamu účtů.",
+      "desktop": "Desktop",
+      "desktopEffect": "Přepne účet používaný desktopovou aplikací.",
+      "cliEffect": "Spustí novou relaci CLI se zadaným účtem.",
+      "copyFailed": "Příkaz se nepodařilo zkopírovat. Vyberte jej a zkopírujte ručně.",
+      "platformTitle": "{{platform}} · Příkazový řádek",
+      "title": "Příkaz terminálu",
+      "install": "Nainstalovat cockpit-cli",
+      "description": "Příkaz cockpit-cli můžete používat v novém terminálu. macOS může požádat o heslo správce.",
+      "installed": "Nainstalováno. Otevřete nový terminál a spusťte cockpit-cli.",
+      "conflict": "Příkaz cockpit-cli už existuje. Před instalací ho přesuňte nebo odeberte.",
+      "unavailable": "Přesuňte Cockpit Tools do složky Aplikace a potom nainstalujte příkaz."
+    },
     "instanceCleanup": {
       "title": "Úklid instancí",
       "description": "Ručně prohledejte složky spravovaných instancí a odstraňte data, na která neodkazují konfigurace instancí ani běžící procesy. Nic se nemaže automaticky.",

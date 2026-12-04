@@ -130,6 +130,9 @@ objc2-app-kit = "0.3.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", features = ["async-secret-service", "async-io", "crypto-rust"] }
 
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+cockpit-cli = { path = "../crates/cockpit-cli" }
+
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-process = "2.3.1"
 tauri-plugin-updater = "2.10.0"

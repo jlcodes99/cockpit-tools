@@ -1,3 +1,13 @@
+.codebuddy-accounts-page .page-tabs.filter-tabs {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.codebuddy-accounts-page .page-tabs > .filter-tab {
+  justify-content: center;
+}
+
 .codebuddy-accounts-page .codebuddy-quota-item {
   gap: 8px;
   padding-top: 2px;

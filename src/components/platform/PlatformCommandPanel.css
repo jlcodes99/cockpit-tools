@@ -1,0 +1,157 @@
+.platform-command-panel {
+  box-sizing: border-box;
+  align-self: stretch;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.platform-command-panel h2 {
+  margin: 0;
+  font-size: 20px;
+  color: var(--text-primary);
+}
+
+.platform-command-note,
+.platform-command-install p,
+.platform-command-error {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.platform-command-error {
+  color: var(--text-negative);
+}
+
+.platform-command-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.platform-command-copy-skill {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.platform-command-modes {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-tertiary);
+}
+
+.platform-command-modes button {
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  min-height: 30px;
+  padding: 0 14px;
+}
+
+.platform-command-modes button[aria-pressed='true'] {
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.platform-command-install {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  background: var(--bg-tertiary);
+}
+
+.platform-command-install > div {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.platform-command-install > button {
+  flex-shrink: 0;
+}
+
+.platform-command-install strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.platform-command-install .platform-command-installed {
+  color: var(--text-positive);
+}
+
+.platform-command-install .platform-command-error {
+  color: var(--text-negative);
+}
+
+.platform-command-list {
+  list-style: none;
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+}
+
+.platform-command-list li {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.platform-command-label {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.platform-command-code {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-tertiary);
+}
+
+.platform-command-code code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  direction: ltr;
+  font-family: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.55;
+  user-select: text;
+}
+
+.platform-command-copy {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

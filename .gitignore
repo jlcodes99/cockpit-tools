@@ -52,3 +52,4 @@ docs/plugin-architecture-proposal.md
 .qoder/
 
 sidecars/mihomo/bin/
+src-tauri/windows/generated-cli/

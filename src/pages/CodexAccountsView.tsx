@@ -1,4 +1,5 @@
 import { openProxyManagement } from '../utils/proxyManagementNavigation';
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { CodexDeviceRestrictions } from "../components/codex/CodexDeviceRestrictions";
 import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
 import { useEffect, useMemo, useState } from "react";
@@ -225,6 +226,7 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
         tabs={topLayout.order}
         tabPlacement={topLayout.placement}
       />
+      {activeTab === 'commands' && <PlatformCommandPanel platform="codex" />}
 
       {activeTab === "overview" && <CodexDeviceRestrictions accounts={accounts} maskAccountText={maskAccountText} />}
 

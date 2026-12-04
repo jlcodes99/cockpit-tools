@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Copier le Skill",
+      "skillCopyFailed": "Impossible de copier le Skill. Réessayez.",
+      "entry": "Ligne de commande",
+      "usage": "Laissez Cockpit Tools ouvert pendant l’exécution de ces commandes de compte dans un terminal.",
+      "windowsUsage": "Après avoir installé Cockpit Tools, ouvrez un nouveau terminal. Laissez l’application ouverte pendant l’exécution des commandes.",
+      "notInstalled": "Non installé",
+      "list": "Lister les comptes",
+      "quota": "Consulter le quota",
+      "creditsAndLimits": "Consulter les crédits et les limites de requêtes",
+      "launch": "Démarrer une session CLI",
+      "accountHint": "Remplacez ACCOUNT_ID par un id de la liste des comptes.",
+      "desktop": "Bureau",
+      "desktopEffect": "Change le compte utilisé par l’application de bureau.",
+      "cliEffect": "Démarre la nouvelle session CLI avec le compte indiqué.",
+      "copyFailed": "Impossible de copier la commande. Sélectionnez-la et copiez-la manuellement.",
+      "platformTitle": "{{platform}} · Ligne de commande",
+      "title": "Commande de terminal",
+      "install": "Installer cockpit-cli",
+      "description": "Utilisez cockpit-cli dans un nouveau terminal. macOS peut demander le mot de passe administrateur.",
+      "installed": "Installation terminée. Ouvrez un nouveau terminal pour utiliser cockpit-cli.",
+      "conflict": "Une commande nommée cockpit-cli existe déjà. Déplacez-la ou supprimez-la avant cette installation.",
+      "unavailable": "Déplacez Cockpit Tools dans Applications pour installer la commande."
+    },
     "instanceCleanup": {
       "title": "Nettoyage des instances",
       "description": "Analysez manuellement les dossiers des instances gérées et supprimez les données auxquelles aucune configuration d’instance ni aucun processus actif ne fait référence. Rien n’est supprimé automatiquement.",

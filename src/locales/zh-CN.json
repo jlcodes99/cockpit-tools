@@ -1642,6 +1642,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "复制 Skill",
+      "skillCopyFailed": "复制 Skill 失败，请重试。",
+      "entry": "命令行",
+      "usage": "在终端执行这些账号命令时，请保持 Cockpit Tools 运行。",
+      "windowsUsage": "装好 Cockpit Tools 后打开新终端。执行这些账号命令时，请保持桌面端运行。",
+      "notInstalled": "未安装",
+      "list": "查看账号",
+      "quota": "查询额度",
+      "creditsAndLimits": "查询积分和限流",
+      "launch": "启动新的 CLI 会话",
+      "accountHint": "将 ACCOUNT_ID 替换成账号列表中的 id。",
+      "desktop": "桌面版",
+      "desktopEffect": "切换桌面版当前使用的账号。",
+      "cliEffect": "用指定账号启动新会话，仅对这次启动生效。",
+      "copyFailed": "复制失败，请选中命令后手动复制。",
+      "platformTitle": "{{platform}} · 命令行",
+      "title": "终端命令",
+      "install": "安装 cockpit-cli",
+      "description": "安装后可以在新终端中运行 cockpit-cli。macOS 可能会要求输入管理员密码。",
+      "installed": "已安装。在新终端中即可运行 cockpit-cli。",
+      "conflict": "已存在同名的 cockpit-cli 命令。请先移动或删除它，再安装此命令。",
+      "unavailable": "请将 Cockpit Tools 移到「应用程序」后再安装命令。"
+    },
     "instanceCleanup": {
       "title": "实例残留清理",
       "description": "手动扫描受管实例目录，清理未被实例配置或运行中进程引用的数据。不会自动删除。",

@@ -1477,6 +1477,8 @@ pub fn run() {
             commands::codebuddy_cli::codebuddy_cli_remove_instance,
             commands::codebuddy_cli::codebuddy_cli_launch,
             commands::codebuddy_cli::codebuddy_cli_launch_command,
+            commands::desktop_cli_install::get_desktop_cli_install_status,
+            commands::desktop_cli_install::install_desktop_cli_command,
             commands::codebuddy_session::codebuddy_list_sessions,
             commands::codebuddy_session::codebuddy_list_session_overview,
             commands::codebuddy_session::workbuddy_rebind_workspace,

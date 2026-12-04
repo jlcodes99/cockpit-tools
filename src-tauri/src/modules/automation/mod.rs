@@ -392,11 +392,10 @@ async fn switch(app: AppHandle, platform: Platform, id: String) -> Result<Switch
         }
         Codebuddy => Box::pin(commands::codebuddy::inject_codebuddy_to_vscode(app, id, None)).await,
         CodebuddyCn => {
-            Box::pin(commands::codebuddy_cn::inject_codebuddy_cn_to_vscode(
+            Box::pin(commands::codebuddy_cn::switch_codebuddy_cn_desktop(
                 app,
                 id,
-                Some(true),
-                None,
+                commands::codebuddy_cn::DesktopSwitchSource::CockpitCli,
             ))
             .await
         }

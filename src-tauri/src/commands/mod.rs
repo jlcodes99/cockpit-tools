@@ -34,6 +34,7 @@ mod codex_instance_start_runtime;
 pub mod cursor;
 pub mod cursor_instance;
 pub mod data_transfer;
+pub(crate) mod desktop_cli_install;
 pub mod github_copilot;
 pub mod github_copilot_instance;
 pub mod grok;

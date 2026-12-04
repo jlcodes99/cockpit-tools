@@ -1,6 +1,7 @@
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
 import { useMemo, useCallback, Fragment, useState } from 'react';
 import {
@@ -625,7 +626,9 @@ export function CodebuddyAccountsPage() {
         onTabChange={setActiveTab}
         tabs={['overview', 'sessions', 'instances']}
       />
-      {activeTab === 'instances' ? (
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="codebuddy" />
+      ) : activeTab === 'instances' ? (
         <CodebuddyInstancesContent accountsForSelect={filteredAccounts} />
       ) : activeTab === 'sessions' ? (
         <CodebuddySessionManager platform="intl" accounts={store.accounts as any} />

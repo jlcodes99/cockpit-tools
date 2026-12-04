@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
+import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { ACCOUNTS_CHANGED_EVENT, type AccountSyncEventPayload } from '../utils/accountSyncEvents';
 import { CodebuddySuiteAccountsSharedView, type CodebuddySuiteAccountsPlatformConfig } from '../components/codebuddy-suite/CodebuddySuiteAccountsSharedView';
@@ -77,6 +78,7 @@ const config: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount> = {
 };
 
 export function WorkbuddyAiAccountsPage() {
+  const [activeTab, setActiveTab] = useState<'overview' | 'commands'>('overview');
   const store = useWorkbuddyAiAccountStore();
   const { fetchAccounts } = store;
   useEffect(() => {
@@ -100,14 +102,18 @@ export function WorkbuddyAiAccountsPage() {
 
   return (
     <div className="ghcp-accounts-page workbuddy-accounts-page workbuddy-ai-accounts-page">
-      <PlatformOverviewTabsHeader platform="workbuddy_ai" active="overview" tabs={['overview']} />
-      <CodebuddySuiteAccountsSharedView
-        accounts={store.accounts}
-        loading={store.loading}
-        page={page}
-        platformConfig={config}
-        onRefreshAccounts={store.fetchAccounts}
-      />
+      <PlatformOverviewTabsHeader platform="workbuddy_ai" active={activeTab} onTabChange={setActiveTab} tabs={['overview']} />
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="workbuddy_ai" />
+      ) : (
+        <CodebuddySuiteAccountsSharedView
+          accounts={store.accounts}
+          loading={store.loading}
+          page={page}
+          platformConfig={config}
+          onRefreshAccounts={store.fetchAccounts}
+        />
+      )}
     </div>
   );
 }

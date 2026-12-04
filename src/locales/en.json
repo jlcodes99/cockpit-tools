@@ -1642,6 +1642,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Copy Skill",
+      "skillCopyFailed": "Could not copy the Skill. Try again.",
+      "entry": "Command line",
+      "usage": "Keep Cockpit Tools running while you use these account commands in a terminal.",
+      "windowsUsage": "Open a new terminal after installing Cockpit Tools and keep the app running while using these commands.",
+      "notInstalled": "Not installed",
+      "list": "List accounts",
+      "quota": "Check quota",
+      "creditsAndLimits": "Check credits and rate limits",
+      "launch": "Start a new CLI session",
+      "accountHint": "Replace ACCOUNT_ID with an id from the account list.",
+      "desktop": "Desktop app",
+      "desktopEffect": "Switches the account used by the desktop app.",
+      "cliEffect": "Uses the selected account for the new CLI session.",
+      "copyFailed": "Could not copy the command. Select and copy it manually.",
+      "platformTitle": "{{platform}} · Command line",
+      "title": "Terminal command",
+      "install": "Install cockpit-cli",
+      "description": "Use cockpit-cli from a new terminal. macOS may ask for an administrator password.",
+      "installed": "Installed. Open a new terminal to use cockpit-cli.",
+      "conflict": "A command named cockpit-cli already exists. Move or remove it before installing this one.",
+      "unavailable": "Move Cockpit Tools to Applications to install the command."
+    },
     "instanceCleanup": {
       "title": "Instance cleanup",
       "description": "Manually scan managed instance folders and remove data that is not referenced by instance configurations or running processes. Nothing is deleted automatically.",

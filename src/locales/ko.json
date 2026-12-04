@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Skill 복사",
+      "skillCopyFailed": "Skill을 복사하지 못했습니다. 다시 시도하세요.",
+      "entry": "명령줄",
+      "usage": "터미널에서 계정 명령을 사용할 때 Cockpit Tools를 실행 상태로 두세요.",
+      "windowsUsage": "Cockpit Tools 설치 후 새 터미널을 열고 명령을 사용하는 동안 앱을 실행 상태로 두세요.",
+      "notInstalled": "설치되지 않음",
+      "list": "계정 목록",
+      "quota": "할당량 조회",
+      "creditsAndLimits": "크레딧 및 요청 제한 조회",
+      "launch": "새 CLI 세션 시작",
+      "accountHint": "ACCOUNT_ID를 계정 목록의 id로 바꾸세요.",
+      "desktop": "데스크톱",
+      "desktopEffect": "데스크톱 앱에서 사용하는 계정을 전환합니다.",
+      "cliEffect": "지정된 계정으로 새 CLI 세션을 시작합니다.",
+      "copyFailed": "복사하지 못했습니다. 명령을 선택하여 직접 복사하세요.",
+      "platformTitle": "{{platform}} · 명령줄",
+      "title": "터미널 명령",
+      "install": "cockpit-cli 설치",
+      "description": "새 터미널에서 cockpit-cli를 사용할 수 있습니다. macOS에서 관리자 암호를 요청할 수 있습니다.",
+      "installed": "설치되었습니다. 새 터미널을 열어 cockpit-cli를 사용하세요.",
+      "conflict": "cockpit-cli라는 명령이 이미 있습니다. 설치하기 전에 기존 명령을 이동하거나 제거하세요.",
+      "unavailable": "명령을 설치하려면 Cockpit Tools를 응용 프로그램 폴더로 옮기세요."
+    },
     "instanceCleanup": {
       "title": "인스턴스 잔여 데이터 정리",
       "description": "관리 중인 인스턴스 폴더를 수동으로 검색하여 인스턴스 설정이나 실행 중인 프로세스에서 참조하지 않는 데이터를 삭제합니다. 자동으로 삭제하지 않습니다.",

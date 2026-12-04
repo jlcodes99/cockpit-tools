@@ -1444,6 +1444,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Salin Skill",
+      "skillCopyFailed": "Skill gagal disalin. Coba lagi.",
+      "entry": "Baris perintah",
+      "usage": "Biarkan Cockpit Tools tetap berjalan saat menggunakan perintah akun ini di terminal.",
+      "windowsUsage": "Setelah memasang Cockpit Tools, buka terminal baru. Biarkan aplikasi tetap berjalan saat menggunakan perintah.",
+      "notInstalled": "Belum terpasang",
+      "list": "Lihat daftar akun",
+      "quota": "Lihat kuota",
+      "creditsAndLimits": "Lihat kredit dan batas permintaan",
+      "launch": "Mulai sesi CLI baru",
+      "accountHint": "Ganti ACCOUNT_ID dengan id dari daftar akun.",
+      "desktop": "Desktop",
+      "desktopEffect": "Beralih ke akun yang digunakan aplikasi desktop.",
+      "cliEffect": "Memulai sesi CLI baru dengan akun yang ditentukan.",
+      "copyFailed": "Perintah gagal disalin. Pilih dan salin perintah secara manual.",
+      "platformTitle": "{{platform}} · Baris perintah",
+      "title": "Perintah terminal",
+      "install": "Pasang cockpit-cli",
+      "description": "Gunakan cockpit-cli dari terminal baru. macOS mungkin meminta kata sandi administrator.",
+      "installed": "Sudah terpasang. Buka terminal baru untuk menggunakan cockpit-cli.",
+      "conflict": "Perintah bernama cockpit-cli sudah ada. Pindahkan atau hapus sebelum memasang perintah ini.",
+      "unavailable": "Pindahkan Cockpit Tools ke folder Aplikasi untuk memasang perintah."
+    },
     "instanceCleanup": {
       "title": "Pembersihan instans",
       "description": "Pindai folder instans terkelola secara manual dan hapus data yang tidak dirujuk oleh konfigurasi instans atau proses yang sedang berjalan. Tidak ada penghapusan otomatis.",

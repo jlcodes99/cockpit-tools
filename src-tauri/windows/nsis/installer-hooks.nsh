@@ -39,4 +39,27 @@ Var ShortcutRepairRequired
     Call CreateOrUpdateDesktopShortcut
     StrCpy $UpdateMode 1
   ${EndIf}
+
+  ${If} ${FileExists} "$INSTDIR\bin\cockpit-cli.exe"
+    Push $R9
+    nsExec::ExecToLog '"$INSTDIR\bin\cockpit-cli.exe" --install-shell-path'
+    Pop $R9
+    ${If} $R9 != "0"
+      DetailPrint "Could not add cockpit-cli to the user PATH ($R9)."
+    ${EndIf}
+    Pop $R9
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  ${If} $UpdateMode != 1
+  ${AndIf} ${FileExists} "$INSTDIR\bin\cockpit-cli.exe"
+    Push $R9
+    nsExec::ExecToLog '"$INSTDIR\bin\cockpit-cli.exe" --remove-shell-path'
+    Pop $R9
+    ${If} $R9 != "0"
+      DetailPrint "Could not remove cockpit-cli from the user PATH ($R9)."
+    ${EndIf}
+    Pop $R9
+  ${EndIf}
 !macroend

@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Kopiuj Skill",
+      "skillCopyFailed": "Nie udało się skopiować Skill. Spróbuj ponownie.",
+      "entry": "Wiersz poleceń",
+      "usage": "Pozostaw Cockpit Tools otwarte podczas wykonywania tych poleceń dotyczących konta w terminalu.",
+      "windowsUsage": "Po zainstalowaniu Cockpit Tools otwórz nowy terminal. Pozostaw aplikację otwartą podczas wykonywania poleceń.",
+      "notInstalled": "Nie zainstalowano",
+      "list": "Wyświetl konta",
+      "quota": "Sprawdź limit",
+      "creditsAndLimits": "Sprawdź kredyty i limity żądań",
+      "launch": "Uruchom nową sesję CLI",
+      "accountHint": "Zastąp ACCOUNT_ID identyfikatorem id z listy kont.",
+      "desktop": "Pulpit",
+      "desktopEffect": "Przełącza konto używane przez aplikację komputerową.",
+      "cliEffect": "Uruchamia nową sesję CLI z podanym kontem.",
+      "copyFailed": "Nie udało się skopiować polecenia. Zaznacz je i skopiuj ręcznie.",
+      "platformTitle": "{{platform}} · Wiersz poleceń",
+      "title": "Polecenie terminala",
+      "install": "Zainstaluj cockpit-cli",
+      "description": "Używaj cockpit-cli w nowym terminalu. macOS może poprosić o hasło administratora.",
+      "installed": "Zainstalowano. Otwórz nowy terminal, aby użyć cockpit-cli.",
+      "conflict": "Polecenie o nazwie cockpit-cli już istnieje. Przenieś je lub usuń przed instalacją.",
+      "unavailable": "Przenieś Cockpit Tools do folderu Aplikacje, aby zainstalować polecenie."
+    },
     "instanceCleanup": {
       "title": "Czyszczenie instancji",
       "description": "Ręcznie przeskanuj foldery zarządzanych instancji i usuń dane, do których nie odwołują się konfiguracje instancji ani uruchomione procesy. Nic nie jest usuwane automatycznie.",

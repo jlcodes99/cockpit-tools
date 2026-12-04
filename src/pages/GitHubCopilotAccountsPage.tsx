@@ -1,6 +1,7 @@
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
 import { useState, useMemo, useCallback, Fragment } from 'react';
 import {
@@ -751,44 +752,48 @@ export function GitHubCopilotAccountsPage() {
   return (
     <div className="ghcp-accounts-page">
       <GitHubCopilotOverviewTabsHeader active={activeTab} onTabChange={setActiveTab} />
-      <div className={`ghcp-flow-notice ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} role="note" aria-live="polite">
-        <button
-          type="button"
-          className="ghcp-flow-notice-toggle"
-          onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)}
-          aria-expanded={!isFlowNoticeCollapsed}
-        >
-          <div className="ghcp-flow-notice-title">
-            <CircleAlert size={16} />
-            <span>{t('githubCopilot.flowNotice.title', 'GitHub Copilot 账号管理说明（点击展开/收起）')}</span>
-          </div>
-          <ChevronDown size={16} className={`ghcp-flow-notice-arrow ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} />
-        </button>
-        {!isFlowNoticeCollapsed && (
-          <div className="ghcp-flow-notice-body">
-            <div className="ghcp-flow-notice-desc">
-              {t(
-                'githubCopilot.flowNotice.desc',
-                'Switching accounts requires reading VS Code local auth storage and using the system credential service for decrypt/re-encrypt. Data is processed locally only.',
-              )}
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="github-copilot" />
+      ) : (
+        <div className={`ghcp-flow-notice ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} role="note" aria-live="polite">
+          <button
+            type="button"
+            className="ghcp-flow-notice-toggle"
+            onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)}
+            aria-expanded={!isFlowNoticeCollapsed}
+          >
+            <div className="ghcp-flow-notice-title">
+              <CircleAlert size={16} />
+              <span>{t('githubCopilot.flowNotice.title', 'GitHub Copilot 账号管理说明（点击展开/收起）')}</span>
             </div>
-            <ul className="ghcp-flow-notice-list">
-              <li>
+            <ChevronDown size={16} className={`ghcp-flow-notice-arrow ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} />
+          </button>
+          {!isFlowNoticeCollapsed && (
+            <div className="ghcp-flow-notice-body">
+              <div className="ghcp-flow-notice-desc">
                 {t(
-                  'githubCopilot.flowNotice.reason',
-                  'Permission scope: read VS Code auth database (state.vscdb) and call system credential capability (Windows DPAPI / macOS Keychain / Linux Secret Service) for decrypt/write-back.',
+                  'githubCopilot.flowNotice.desc',
+                  'Switching accounts requires reading VS Code local auth storage and using the system credential service for decrypt/re-encrypt. Data is processed locally only.',
                 )}
-              </li>
-              <li>
-                {t(
-                  'githubCopilot.flowNotice.storage',
-                  'Data scope: local import reads GitHub auth sessions from VS Code, and switching updates the same entries; OAuth, token import, local-import validation, and quota refresh call GitHub official APIs with required auth fields. state.vscdb and system keys are not uploaded.',
-                )}
-              </li>
-            </ul>
-          </div>
-        )}
-      </div>
+              </div>
+              <ul className="ghcp-flow-notice-list">
+                <li>
+                  {t(
+                    'githubCopilot.flowNotice.reason',
+                    'Permission scope: read VS Code auth database (state.vscdb) and call system credential capability (Windows DPAPI / macOS Keychain / Linux Secret Service) for decrypt/write-back.',
+                  )}
+                </li>
+                <li>
+                  {t(
+                    'githubCopilot.flowNotice.storage',
+                    'Data scope: local import reads GitHub auth sessions from VS Code, and switching updates the same entries; OAuth, token import, local-import validation, and quota refresh call GitHub official APIs with required auth fields. state.vscdb and system keys are not uploaded.',
+                  )}
+                </li>
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
 
       {activeTab === 'overview' && (
         <>

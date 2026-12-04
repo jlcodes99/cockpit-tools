@@ -1,6 +1,7 @@
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
 import { useState, useMemo, useCallback, useEffect, useRef, Fragment } from 'react';
 import {
@@ -1325,21 +1326,25 @@ export function WindsurfAccountsPage() {
   return (
     <div className="ghcp-accounts-page windsurf-accounts-page">
       <WindsurfOverviewTabsHeader active={activeTab} onTabChange={setActiveTab} />
-      <div className={`ghcp-flow-notice ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} role="note" aria-live="polite">
-        <button type="button" className="ghcp-flow-notice-toggle" onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)} aria-expanded={!isFlowNoticeCollapsed}>
-          <div className="ghcp-flow-notice-title"><CircleAlert size={16} /><span>{t('windsurf.flowNotice.title', 'Windsurf 账号管理说明（点击展开/收起）')}</span></div>
-          <ChevronDown size={16} className={`ghcp-flow-notice-arrow ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} />
-        </button>
-        {!isFlowNoticeCollapsed && (
-          <div className="ghcp-flow-notice-body">
-            <div className="ghcp-flow-notice-desc">{t('windsurf.flowNotice.desc', 'Switching accounts requires reading VS Code local auth storage and using the system credential service for decrypt/re-encrypt. Data is processed locally only.')}</div>
-            <ul className="ghcp-flow-notice-list">
-              <li>{t('windsurf.flowNotice.reason', 'Permission scope: read VS Code auth database (state.vscdb) and call system credential capability (Windows DPAPI / macOS Keychain / Linux Secret Service) for decrypt/write-back.')}</li>
-              <li>{t('windsurf.flowNotice.storage', 'Data scope: only Windsurf auth-session related entries are read/updated; system secrets are not modified and no key/token is uploaded.')}</li>
-            </ul>
-          </div>
-        )}
-      </div>
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="windsurf" />
+      ) : (
+        <div className={`ghcp-flow-notice ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} role="note" aria-live="polite">
+          <button type="button" className="ghcp-flow-notice-toggle" onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)} aria-expanded={!isFlowNoticeCollapsed}>
+            <div className="ghcp-flow-notice-title"><CircleAlert size={16} /><span>{t('windsurf.flowNotice.title', 'Windsurf 账号管理说明（点击展开/收起）')}</span></div>
+            <ChevronDown size={16} className={`ghcp-flow-notice-arrow ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} />
+          </button>
+          {!isFlowNoticeCollapsed && (
+            <div className="ghcp-flow-notice-body">
+              <div className="ghcp-flow-notice-desc">{t('windsurf.flowNotice.desc', 'Switching accounts requires reading VS Code local auth storage and using the system credential service for decrypt/re-encrypt. Data is processed locally only.')}</div>
+              <ul className="ghcp-flow-notice-list">
+                <li>{t('windsurf.flowNotice.reason', 'Permission scope: read VS Code auth database (state.vscdb) and call system credential capability (Windows DPAPI / macOS Keychain / Linux Secret Service) for decrypt/write-back.')}</li>
+                <li>{t('windsurf.flowNotice.storage', 'Data scope: only Windsurf auth-session related entries are read/updated; system secrets are not modified and no key/token is uploaded.')}</li>
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
 
       {activeTab === 'overview' && (
         <>

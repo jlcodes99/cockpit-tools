@@ -142,6 +142,7 @@ export function resolvePlatformIdFromPage(page: Page | string): PlatformId | nul
     normalized === 'wakeup' ||
     normalized === 'verification' ||
     normalized === 'antigravity-usage' ||
+    normalized === 'antigravity-commands' ||
     normalized === '2fa' ||
     normalized === 'proxies' ||
     normalized === 'instances'

@@ -7,6 +7,7 @@ export type Page =
   | 'overview'
   | 'gemini-desktop'
   | 'antigravity-usage'
+  | 'antigravity-commands'
   | 'codex'
   | 'claude'
   | 'claude-cli'
@@ -47,6 +48,7 @@ export const MAIN_WINDOW_NAVIGABLE_PAGES: readonly Page[] = [
   'overview',
   'gemini-desktop',
   'antigravity-usage',
+  'antigravity-commands',
   'codex',
   'claude',
   'claude-cli',

@@ -1,3 +1,4 @@
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { useMemo, useState } from 'react';
 import { MiniMaxCodeQuota } from '../components/minimax/MiniMaxCodeQuota';
 import { PlatformOverviewTabsHeader, PlatformOverviewTab } from '../components/platform/PlatformOverviewTabsHeader';
@@ -135,7 +136,9 @@ export function MinimaxCodeAccountsPage() {
         onTabChange={setActiveTab}
         tabs={['overview', 'instances']}
       />
-      {activeTab === 'instances' ? (
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="minimaxcode" />
+      ) : activeTab === 'instances' ? (
         <MinimaxCodeInstancesContent accountsForSelect={accountsForInstances} />
       ) : (
         <CodebuddySuiteAccountsSharedView

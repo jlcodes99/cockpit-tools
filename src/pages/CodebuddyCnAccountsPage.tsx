@@ -1,3 +1,4 @@
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { useEffect, useMemo, useState } from 'react';
 import { Crosshair } from 'lucide-react';
 import { PlatformOverviewTabsHeader, PlatformOverviewTab } from '../components/platform/PlatformOverviewTabsHeader';
@@ -213,26 +214,30 @@ export function CodebuddyCnAccountsPage() {
 
   return (
     <div className={`ghcp-accounts-page ${codebuddyCnPlatformConfig.pageClassName}`}>
-      <div className="page-toolbar workbuddy-probe-toolbar">
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => {
-            setProbeAccountId(null);
-            setProbeOpen(true);
-          }}
-        >
-          <Crosshair size={14} aria-hidden="true" />
-          {page.t('workbuddy.modelProbe.open', '批量探测模型')}
-        </button>
-      </div>
       <PlatformOverviewTabsHeader
         platform="codebuddy_cn"
         active={activeTab}
         onTabChange={setActiveTab}
         tabs={['overview', 'sessions', 'instances']}
       />
-      {activeTab === 'instances' ? (
+      {activeTab === 'overview' && (
+        <div className="page-toolbar workbuddy-probe-toolbar">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              setProbeAccountId(null);
+              setProbeOpen(true);
+            }}
+          >
+            <Crosshair size={14} aria-hidden="true" />
+            {page.t('workbuddy.modelProbe.open', '批量探测模型')}
+          </button>
+        </div>
+      )}
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="codebuddy_cn" />
+      ) : activeTab === 'instances' ? (
         <CodebuddyCnInstancesContent accountsForSelect={accountsForInstances} />
       ) : activeTab === 'sessions' ? (
         <CodebuddySessionManager platform="cn" accounts={store.accounts as any} />

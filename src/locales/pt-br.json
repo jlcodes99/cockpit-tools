@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Copiar Skill",
+      "skillCopyFailed": "Não foi possível copiar o Skill. Tente novamente.",
+      "entry": "Linha de comando",
+      "usage": "Mantenha o Cockpit Tools aberto enquanto usa estes comandos de conta no terminal.",
+      "windowsUsage": "Abra um novo terminal após instalar o Cockpit Tools e mantenha o aplicativo aberto ao usar os comandos.",
+      "notInstalled": "Não instalado",
+      "list": "Listar contas",
+      "quota": "Consultar a cota",
+      "creditsAndLimits": "Consultar créditos e limites de solicitações",
+      "launch": "Iniciar uma sessão da CLI",
+      "accountHint": "Substitua ACCOUNT_ID por um id da lista de contas.",
+      "desktop": "Desktop",
+      "desktopEffect": "Altera a conta usada pelo aplicativo para desktop.",
+      "cliEffect": "Inicia a nova sessão da CLI com a conta indicada.",
+      "copyFailed": "Não foi possível copiar o comando. Selecione-o e copie manualmente.",
+      "platformTitle": "{{platform}} · Linha de comando",
+      "title": "Comando no terminal",
+      "install": "Instalar cockpit-cli",
+      "description": "Use cockpit-cli em um novo terminal. O macOS pode pedir a senha de administrador.",
+      "installed": "Instalado. Abra um novo terminal para usar cockpit-cli.",
+      "conflict": "Já existe um comando chamado cockpit-cli. Mova ou remova esse comando antes de instalar.",
+      "unavailable": "Mova o Cockpit Tools para Aplicativos para instalar o comando."
+    },
     "instanceCleanup": {
       "title": "Limpeza de instâncias",
       "description": "Verifique manualmente as pastas de instâncias gerenciadas e remova os dados que não sejam referenciados por configurações de instâncias ou processos em execução. Nada é excluído automaticamente.",

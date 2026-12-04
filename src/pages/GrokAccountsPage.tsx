@@ -1,3 +1,4 @@
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
@@ -1075,7 +1076,9 @@ export function GrokAccountsPage() {
         active={activeTab}
         onTabChange={setActiveTab}
       />
-      {activeTab === "instances" ? (
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="grok" />
+      ) : activeTab === "instances" ? (
         <GrokInstancesContent accountsForSelect={accountsForInstances} />
       ) : (
         <CodebuddySuiteAccountsSharedView

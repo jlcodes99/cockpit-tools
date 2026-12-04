@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Sao chép Skill",
+      "skillCopyFailed": "Không sao chép được Skill. Hãy thử lại.",
+      "entry": "Dòng lệnh",
+      "usage": "Giữ Cockpit Tools chạy khi sử dụng các lệnh tài khoản này trong thiết bị đầu cuối.",
+      "windowsUsage": "Sau khi cài Cockpit Tools, hãy mở thiết bị đầu cuối mới. Giữ ứng dụng chạy khi sử dụng lệnh.",
+      "notInstalled": "Chưa cài đặt",
+      "list": "Liệt kê tài khoản",
+      "quota": "Kiểm tra hạn mức",
+      "creditsAndLimits": "Kiểm tra tín dụng và giới hạn yêu cầu",
+      "launch": "Bắt đầu phiên CLI mới",
+      "accountHint": "Thay ACCOUNT_ID bằng id trong danh sách tài khoản.",
+      "desktop": "Máy tính",
+      "desktopEffect": "Chuyển tài khoản được ứng dụng máy tính sử dụng.",
+      "cliEffect": "Bắt đầu phiên CLI mới bằng tài khoản đã chỉ định.",
+      "copyFailed": "Không sao chép được lệnh. Hãy chọn và sao chép thủ công.",
+      "platformTitle": "{{platform}} · Dòng lệnh",
+      "title": "Lệnh terminal",
+      "install": "Cài đặt cockpit-cli",
+      "description": "Sử dụng cockpit-cli trong một terminal mới. macOS có thể yêu cầu mật khẩu quản trị viên.",
+      "installed": "Đã cài đặt. Mở terminal mới để sử dụng cockpit-cli.",
+      "conflict": "Đã có lệnh tên cockpit-cli. Hãy di chuyển hoặc xóa lệnh đó trước khi cài đặt.",
+      "unavailable": "Di chuyển Cockpit Tools vào thư mục Ứng dụng để cài đặt lệnh."
+    },
     "instanceCleanup": {
       "title": "Dọn dữ liệu phiên bản",
       "description": "Quét thủ công thư mục của các phiên bản được quản lý và xóa dữ liệu không được cấu hình phiên bản hoặc tiến trình đang chạy tham chiếu. Không tự động xóa dữ liệu.",

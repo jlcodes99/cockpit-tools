@@ -265,7 +265,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          npx tauri build --ci --target "${WINDOWS_TARGET}" --bundles "${WINDOWS_BUNDLES}" --config src-tauri/tauri.prebuilt-frontend.conf.json
+          cli_config="$(node scripts/release/prepare_windows_cli.cjs "${WINDOWS_TARGET}")"
+          npx tauri build --ci --target "${WINDOWS_TARGET}" --bundles "${WINDOWS_BUNDLES}" --config src-tauri/tauri.prebuilt-frontend.conf.json --config "${cli_config}"
 
       - name: 📦 Build Windows portable archive
         if: matrix.arch == 'x64'

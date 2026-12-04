@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { useAccountsOverviewFilterState } from '../hooks/useAccountsOverviewFilterState';
 import { useEffect, useMemo, useCallback, useRef, useState, Fragment } from 'react';
 import {
@@ -758,26 +759,30 @@ export function CursorAccountsPage() {
   return (
     <div className="ghcp-accounts-page cursor-accounts-page">
       <CursorOverviewTabsHeader active={activeTab} onTabChange={setActiveTab} />
-      <div className={`ghcp-flow-notice ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} role="note" aria-live="polite">
-        <button type="button" className="ghcp-flow-notice-toggle" onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)} aria-expanded={!isFlowNoticeCollapsed}>
-          <div className="ghcp-flow-notice-title">
-            <CircleAlert size={16} />
-            <span>{t('cursor.flowNotice.title', 'Cursor 账号管理说明（点击展开/收起）')}</span>
-          </div>
-          <ChevronDown size={16} className={`ghcp-flow-notice-arrow ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} />
-        </button>
-        {!isFlowNoticeCollapsed && (
-          <div className="ghcp-flow-notice-body">
-            <div className="ghcp-flow-notice-desc">
-              {t('cursor.flowNotice.desc', 'Manage Cursor accounts by importing from local Cursor installation or pasting JWT tokens. Data is processed locally only.')}
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="cursor" />
+      ) : (
+        <div className={`ghcp-flow-notice ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} role="note" aria-live="polite">
+          <button type="button" className="ghcp-flow-notice-toggle" onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)} aria-expanded={!isFlowNoticeCollapsed}>
+            <div className="ghcp-flow-notice-title">
+              <CircleAlert size={16} />
+              <span>{t('cursor.flowNotice.title', 'Cursor 账号管理说明（点击展开/收起）')}</span>
             </div>
-            <ul className="ghcp-flow-notice-list">
-              <li>{t('cursor.flowNotice.reason', 'Permission scope: read Cursor local auth storage for account import and token injection.')}</li>
-              <li>{t('cursor.flowNotice.storage', 'Data scope: only Cursor auth-session related entries are read/updated; no key/token is uploaded.')}</li>
-            </ul>
-          </div>
-        )}
-      </div>
+            <ChevronDown size={16} className={`ghcp-flow-notice-arrow ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} />
+          </button>
+          {!isFlowNoticeCollapsed && (
+            <div className="ghcp-flow-notice-body">
+              <div className="ghcp-flow-notice-desc">
+                {t('cursor.flowNotice.desc', 'Manage Cursor accounts by importing from local Cursor installation or pasting JWT tokens. Data is processed locally only.')}
+              </div>
+              <ul className="ghcp-flow-notice-list">
+                <li>{t('cursor.flowNotice.reason', 'Permission scope: read Cursor local auth storage for account import and token injection.')}</li>
+                <li>{t('cursor.flowNotice.storage', 'Data scope: only Cursor auth-session related entries are read/updated; no key/token is uploaded.')}</li>
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
 
       {activeTab === 'overview' && (
         <>

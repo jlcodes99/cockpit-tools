@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "Skill kopieren",
+      "skillCopyFailed": "Der Skill konnte nicht kopiert werden. Versuchen Sie es erneut.",
+      "entry": "Kommandozeile",
+      "usage": "Lassen Sie Cockpit Tools geöffnet, während Sie diese Kontobefehle im Terminal ausführen.",
+      "windowsUsage": "Öffnen Sie nach der Installation von Cockpit Tools ein neues Terminal und lassen Sie die App während der Ausführung geöffnet.",
+      "notInstalled": "Nicht installiert",
+      "list": "Konten auflisten",
+      "quota": "Kontingent prüfen",
+      "creditsAndLimits": "Guthaben und Anfragelimits prüfen",
+      "launch": "Neue CLI-Sitzung starten",
+      "accountHint": "Ersetzen Sie ACCOUNT_ID durch eine ID aus der Kontoliste.",
+      "desktop": "Desktop",
+      "desktopEffect": "Wechselt das von der Desktop-App verwendete Konto.",
+      "cliEffect": "Startet die neue CLI-Sitzung mit dem angegebenen Konto.",
+      "copyFailed": "Der Befehl konnte nicht kopiert werden. Wählen Sie ihn aus und kopieren Sie ihn manuell.",
+      "platformTitle": "{{platform}} · Kommandozeile",
+      "title": "Terminalbefehl",
+      "install": "cockpit-cli installieren",
+      "description": "Verwenden Sie cockpit-cli in einem neuen Terminal. macOS fragt möglicherweise nach dem Administratorpasswort.",
+      "installed": "Installiert. Öffnen Sie ein neues Terminal, um cockpit-cli zu verwenden.",
+      "conflict": "Ein Befehl namens cockpit-cli ist bereits vorhanden. Verschieben oder entfernen Sie ihn vor der Installation.",
+      "unavailable": "Verschieben Sie Cockpit Tools in den Ordner „Programme“, um den Befehl zu installieren."
+    },
     "instanceCleanup": {
       "title": "Instanzbereinigung",
       "description": "Verwaltete Instanzordner manuell durchsuchen und Daten entfernen, auf die weder Instanzkonfigurationen noch laufende Prozesse verweisen. Es wird nichts automatisch gelöscht.",

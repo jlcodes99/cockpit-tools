@@ -1,3 +1,4 @@
+import { PlatformCommandPanel } from '../components/platform/PlatformCommandPanel';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Crosshair, Plug, RefreshCw, Sparkles, Terminal } from 'lucide-react';
 import { PlatformOverviewTabsHeader, PlatformOverviewTab } from '../components/platform/PlatformOverviewTabsHeader';
@@ -296,7 +297,9 @@ export function WorkbuddyAccountsPage() {
         onTabChange={setActiveTab}
         tabs={['overview', 'sessions', 'instances']}
       />
-      {activeTab === 'sessions' ? (
+      {activeTab === 'commands' ? (
+        <PlatformCommandPanel platform="workbuddy" />
+      ) : activeTab === 'sessions' ? (
         <CodebuddySessionManager platform="workbuddy" accounts={store.accounts as any} />
       ) : activeTab === 'instances' ? (
         <WorkbuddyInstancesContent accountsForSelect={accountsForInstances} />

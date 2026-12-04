@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="CockpitCliShellPath" Guid="*" Win64="yes">
+        <!-- MSI can reuse the previous per-user NSIS install directory. -->
+        <RegistryValue Root="HKCU" Key="Software\com.jlcodes.cockpit-tools\Shell"
+                       Name="CliBin" Type="string" Value="[INSTALLDIR]bin" KeyPath="yes" />
+        <Environment Id="CockpitCliEnvPath" Name="Path" Value="[INSTALLDIR]bin"
+                     Action="set" Part="last" Permanent="no" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

@@ -1397,6 +1397,30 @@
     }
   },
   "settings": {
+    "desktopCli": {
+      "copySkill": "複製 Skill",
+      "skillCopyFailed": "無法複製 Skill，請再試一次。",
+      "entry": "命令列",
+      "usage": "在終端機執行這些帳號指令時，請保持 Cockpit Tools 執行。",
+      "windowsUsage": "安裝 Cockpit Tools 後請開啟新的終端機。執行這些帳號指令時，請保持桌面版執行。",
+      "notInstalled": "未安裝",
+      "list": "查看帳號",
+      "quota": "查詢額度",
+      "creditsAndLimits": "查詢點數與限流",
+      "launch": "啟動新的 CLI 工作階段",
+      "accountHint": "請將 ACCOUNT_ID 替換為帳號清單中的 id。",
+      "desktop": "桌面版",
+      "desktopEffect": "切換桌面版目前使用的帳號。",
+      "cliEffect": "使用指定帳號啟動新工作階段，只對這次啟動生效。",
+      "copyFailed": "無法複製，請選取指令後手動複製。",
+      "platformTitle": "{{platform}} · 命令列",
+      "title": "終端機指令",
+      "install": "安裝 cockpit-cli",
+      "description": "安裝後可在新的終端機中執行 cockpit-cli。macOS 可能會要求輸入管理員密碼。",
+      "installed": "已安裝。在新的終端機中即可執行 cockpit-cli。",
+      "conflict": "已有同名的 cockpit-cli 指令。請先移動或移除它，再安裝此指令。",
+      "unavailable": "請將 Cockpit Tools 移至「應用程式」後再安裝指令。"
+    },
     "instanceCleanup": {
       "title": "執行個體殘留清理",
       "description": "手動掃描受管執行個體目錄，清理未被執行個體設定或執行中程序參照的資料。不會自動刪除。",

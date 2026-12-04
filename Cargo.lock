@@ -951,6 +951,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cockpit-cli-launcher"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.59.0",
+ "winreg 0.55.0",
+]
+
+[[package]]
 name = "cockpit-core"
 version = "0.1.0"
 dependencies = [
@@ -1019,6 +1027,7 @@ dependencies = [
  "brotli",
  "cbc",
  "chrono",
+ "cockpit-cli",
  "crypto_box",
  "dirs 5.0.1",
  "dotenvy",
