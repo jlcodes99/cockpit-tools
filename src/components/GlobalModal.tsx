@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useGlobalModalStore, type GlobalModalAction } from '../stores/useGlobalModalStore';
 import { useEscClose } from '../hooks/useEscClose';
@@ -40,6 +40,7 @@ export function GlobalModal() {
   const closeModal = useGlobalModalStore((state) => state.closeModal);
 
   const [actionError, setActionError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEscClose(visible, closeModal);
 
@@ -81,7 +82,7 @@ export function GlobalModal() {
   useEnterConfirm(Boolean(visible && modal && enterAction), () => {
     if (!enterAction) return;
     void handleActionClick(enterAction);
-  });
+  }, { dialog: dialogRef });
 
   if (!visible || !modal) return null;
 
@@ -93,7 +94,7 @@ export function GlobalModal() {
 
   return (
     <div className="modal-overlay global-modal-overlay">
-      <div className={modalSizeClass} onClick={(event) => event.stopPropagation()}>
+      <div ref={dialogRef} className={modalSizeClass} onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <h2>{modal.title || t('common.notice')}</h2>
           {modal.showCloseButton !== false && (

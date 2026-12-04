@@ -678,6 +678,7 @@ export function InstancesManager<TAccount extends AccountLike>({
     useState<InstanceProfile | null>(null);
   const [deleteConfirmInstance, setDeleteConfirmInstance] =
     useState<InstanceProfile | null>(null);
+  const deleteConfirmDialogRef = useRef<HTMLDivElement>(null);
   const {
     message: deleteInstanceError,
     scrollKey: deleteInstanceErrorScrollKey,
@@ -1691,6 +1692,7 @@ export function InstancesManager<TAccount extends AccountLike>({
     () => {
       void handleConfirmDelete();
     },
+    { dialog: deleteConfirmDialogRef },
   );
 
   const handleMissingPathError = (error: unknown, instanceId?: string) => {
@@ -2975,7 +2977,7 @@ export function InstancesManager<TAccount extends AccountLike>({
 
       {deleteConfirmInstance && (
         <div className="modal-overlay">
-          <div className="modal" onClick={(event) => event.stopPropagation()}>
+          <div ref={deleteConfirmDialogRef} className="modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <h2>{t("instances.delete.title", "删除实例")}</h2>
               <button
