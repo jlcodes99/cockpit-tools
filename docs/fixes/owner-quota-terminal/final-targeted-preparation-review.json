@@ -1,0 +1,392 @@
+{
+  "reviewedAtUtc": "2026-12-03T14:44:56.330Z",
+  "status": "passed",
+  "scope": "Read-only focused review of all 49 test-attribute-modified files and three final source files; not a recursive post-build tree scan.",
+  "preparationReceiptSha256": "F537703C07FF55773DB76B9D8DF007E9814A6B35A5117EDC22A3E0E3F7F6DEB8",
+  "sourceFingerprint": "5FFFF5837DC82AC4D0A717776795BF971CB0C793C9E3C4CE8FB6C97062269570",
+  "fileCountInPreparationReceipt": 2591,
+  "changedFileCount": 49,
+  "disabledTestAttributes": 243,
+  "retainedTests": [
+    "owner_quota_known_and_unknown_reset_are_terminal_without_rebuild",
+    "owner_quota_confirmed_exhaustion_overrides_stale_snapshot_and_disabled_cooling",
+    "owner_quota_confirmed_backoff_never_invents_an_absolute_reset",
+    "owner_quota_rebuildable_history_keeps_official_backup_route",
+    "owner_quota_short_reset_naturally_recovers_within_wait_budget",
+    "owner_quota_unconfirmed_rate_limit_keeps_official_cooling_semantics",
+    "owner_quota_soft_cooling_does_not_become_usage_exhaustion",
+    "owner_quota_reserved_allowance_and_static_denials_keep_their_own_errors",
+    "owner_quota_queued_exhaustion_rechecks_evidence_and_releases_permits",
+    "owner_quota_all_pool_exhaustion_retains_official_terminal_format",
+    "owner_quota_rebuildable_without_backup_keeps_bounded_cooling_information",
+    "owner_quota_http_terminal_response_preserves_known_and_unknown_reset",
+    "owner_quota_http_verified_mapping_rebuild_reaches_ready_backup",
+    "native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time",
+    "native_cooldown_hints_only_schedule_waits_within_the_retry_budget",
+    "websocket_candidate_with_no_upstream_send_has_no_failure_or_attempt_budget"
+  ],
+  "actualFilesChecked": 51,
+  "allCheckedTargetsAreOnlyPlannedMarkerInsertions": true,
+  "compileWasAlreadyRunning": true,
+  "generatedSchemasOutsideFocusedReview": true,
+  "checks": [
+    {
+      "path": "src-tauri/src/commands/claude.rs",
+      "disabled": 1,
+      "sourceSha256": "C710B2AD762E586343BCD9C661DFA7606CCA80D8B48D4213F7E8BDB9402E4CEF",
+      "targetSha256": "DCBCA71D4C5AED4FBD4D66BECCE6B34D3DA3D463CB6C57FDFE8993A93EE675EE",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/commands/gemini_desktop_accounts.rs",
+      "disabled": 4,
+      "sourceSha256": "EF205ACA86EE1A44678D8483F1B9084EBE5DC4809FAC5324CAA58BAF0F12B701",
+      "targetSha256": "7263BB1058B95F69B031EDD5F9C1B69DAE86FA37F10F1DF85CDE82D596A5953F",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/commands/kiro.rs",
+      "disabled": 1,
+      "sourceSha256": "86A3177959436FA77A8082B4301F24A10179C6A56C1F16B0132C7FD28FC7B7B5",
+      "targetSha256": "64C63FB52A1E7B31ED8AB85838E2A40499D092EB70EE898EBAF6169394582888",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/lib.rs",
+      "disabled": 2,
+      "sourceSha256": "33F0233DFAA91C693CA0BB542998B13DE828C4DE4A119E960537FFC5E8015741",
+      "targetSha256": "620A4CE064C2DBE7E7CC339E4E5451BF100CBADAA09DBF87E77250E5D69CE8A2",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/models/gemini_desktop.rs",
+      "disabled": 4,
+      "sourceSha256": "746BA1205CD3BE940DC86F8529FB891410D58CF1C64C5869AB115D756CEE74FA",
+      "targetSha256": "8963F6A5CEF08BCDAF0360129A566DFD8F2CF1DB13244325D32EC9ADF6C553C7",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/antigravity_cli_quota.rs",
+      "disabled": 4,
+      "sourceSha256": "21CD143C7E12C3D881DFE30B4C3AF95F861F553E361B906DAAC8FBB9746D880D",
+      "targetSha256": "F6C3C313678900E92BCF6F1F9ABE23F8E69D4DB1579D8079E8C04B4096027392",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/antigravity_token_usage/scanner.rs",
+      "disabled": 1,
+      "sourceSha256": "E429A6144B4E597DE02FACA3ED294DA6553E9BB5865BCC53254B31668F139128",
+      "targetSha256": "6A0579DDDC94D50F949D51526751F8DA0BD7B4E6A27F29C3A79B5848AA4652D7",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codebuddy_session_transfer.rs",
+      "disabled": 11,
+      "sourceSha256": "E5EE46C896157BB3259667A1753BE4822E6DF38FFF5BAF89DB6AFE305A5EAA46",
+      "targetSha256": "6FAA1A022473BD74CFB31FB85460E1FD7441B64F07E7129A91969BBA344A2242",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_account_provider.rs",
+      "disabled": 2,
+      "sourceSha256": "ACDE4ED12A7535FCC4712DB5199D4DA3088BA6849ECADB56B472C53212B5363D",
+      "targetSha256": "C79B71DCD3F67815E2903A25FF1F33FBABD2038337A0D79A073E913669DBD615",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/bootstrap_tests.rs",
+      "disabled": 8,
+      "sourceSha256": "3D0D2B745850C20D90247561FD472774AFCC2378BA144A671E8705384921741E",
+      "targetSha256": "0D90CDB628118D18C675BEFAC1B26C5988353A44EFB36C751D6C6992C2691A19",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/bootstrap.rs",
+      "disabled": 4,
+      "sourceSha256": "7A7CDEB5B1DE9D9A9F6F2A57A860841F0A8E4FB24D2180CCEC3D816B621F7299",
+      "targetSha256": "663571A13D0B3C9D553F91D7EFFCEF1F424170FBDF4D1F3A524065C895B9038F",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/cooldown_retry_tests.rs",
+      "disabled": 5,
+      "sourceSha256": "FABA0DB02535B737517780962E58F739F531AA79FCD4D2E60B50D8900A5078FE",
+      "targetSha256": "D4830404A13D81272B8AD4CFF360D307C8A7F7D15C15912D757F1BD8648F11C0",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/cpa_error_envelopes_tests.rs",
+      "disabled": 9,
+      "sourceSha256": "C8A12342B23D31C32C83FB4DCA4E64D4881721EA878A83FE98BDF76DE124DA89",
+      "targetSha256": "C32616953FBA6567B3CFAA43241E6D9FE5B6FAE42E09C29F9F63E1A48AA1F7F2",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/identity_rebuild.rs",
+      "disabled": 2,
+      "sourceSha256": "81B091AC843560BD8EEE5941A7464F8613831E4CD71B3A57A116D280C34FF226",
+      "targetSha256": "0DEB898AF0F2A6AF89CDF278D3B434147430E1945BB2ACA89B2635247AB6BAC3",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/network_recovery_http_tests.rs",
+      "disabled": 12,
+      "sourceSha256": "E070D7155A6993E1E4828E3905CE66EA58DC407E0BAFB6DB6FCCE801EF8C2C2C",
+      "targetSha256": "103C5C5AE21EE33443FBB72DACA12223FC63AC1E877235DBE2044D1808254E4B",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/nonofficial_pre_business_http_tests.rs",
+      "disabled": 2,
+      "sourceSha256": "89E23F121FE5BF6F93B7F9F095E24E68D5C2ED69B72342BBE2320801CD6977A0",
+      "targetSha256": "025CFCF9A0EC6C5E5D7798AADDEA792F8D9DD2CCFE05B5770E81029B74E56E37",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/overload_http_tests.rs",
+      "disabled": 14,
+      "sourceSha256": "4C1D4D382F8D0BF5C9C82AFAF8DBAE52C185A73B6E43D1EEF6CAA2ACDACC7399",
+      "targetSha256": "ED9861913BF0DEF88632F3B9C345FC1080D57E8DA4F33391557A219AD884F5F0",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/overload_safety_tests.rs",
+      "disabled": 7,
+      "sourceSha256": "1E9F8600093DC5F4DC55D352944ABB8F3A90A54694C8C89290808D2E70BCAEE0",
+      "targetSha256": "440B95112AA4E5E50C969EDA10381FBECB822AE84FA43DCDA2633D289F18578E",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/request_fault_tests.rs",
+      "disabled": 2,
+      "sourceSha256": "4D70D36F2C82A87F63A4CEDE2456744F92644BEC36ABD04861A5893D60F49B69",
+      "targetSha256": "D803FC1A54EBBF69667D7F1463B8A5AEB5DE4D4530DBF5611D59420EC990CAFA",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/request_fault_websocket_tests.rs",
+      "disabled": 4,
+      "sourceSha256": "6AD7D1A4E9796291A64C164F2D665A241D4A167A5A98B59C37438A383A16E90A",
+      "targetSha256": "99218A8A8F6445F9C72EDF198CFCBD14D9C94F6FE846DCF2B364B51DED2C874A",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/websocket_continuation_tests.rs",
+      "disabled": 13,
+      "sourceSha256": "90563AB51942E0FA4BC36C9002F0A61F50CBA228F207BA6E0FB61223CBF3B754",
+      "targetSha256": "A8D9CEF881F63F84B295FB44ADC32D6B7ABBF89287FA234E3146511EB80185EA",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/websocket_quota_gate_tests.rs",
+      "disabled": 8,
+      "sourceSha256": "0E3DD57A59AEAA688511E365AF5424358A7A33B0EC8A22EA085217D11EDA83E5",
+      "targetSha256": "DE50215500E64B24C945CCFB0D33E373AD39297C38BE4CECFF569874D42D7A31",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/websocket_retry_tests.rs",
+      "disabled": 22,
+      "sourceSha256": "C6870274836E94056F91B8C34D50D3EDD0004F54C898651F3AA90FE2AE091CCD",
+      "targetSha256": "4D372B294CE7F6ECD98F6931395E870DA75271AE0F704BB2116EFD48F259C60E",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_proxy_country_recovery_tests.rs",
+      "disabled": 4,
+      "sourceSha256": "34D4085A2A0CF3E42DED613EC7274A52E499762D61171FF60A31A2E1F74850C6",
+      "targetSha256": "A1F731F0083AB6A7188CC7884FA7D111FEF05D80BC4D5F254C969323C3AC5B69",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_proxy_dotenv_recovery_tests.rs",
+      "disabled": 11,
+      "sourceSha256": "55D79D43FA2149C80B4240AA584358EA44FBD9CF0A3478EAB851BB7FE546B504",
+      "targetSha256": "234182DF26CBA77A1A6874EA3FB73D40C112A3B8B82EA8C6986D5104D4ADA890",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_proxy_engine_archive.rs",
+      "disabled": 10,
+      "sourceSha256": "DACA5CD7BFFF88D2FA3292E61D31911215C4FF32E3A38100CB350FF779AA8FD7",
+      "targetSha256": "845314B93BF0134CA22A7D892A59CF0A0FAEBCDD6E69E6D5100C08C25B224E77",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_reset_automation_tests.rs",
+      "disabled": 9,
+      "sourceSha256": "B60F63DB3CC15DB360F7A6E639EBBB43A248FFE63C74465557D0AB134B49F041",
+      "targetSha256": "3EE81F7F5BC880B4CA0C965731C9A27F96494E3F48D23F46F12653AA9A1E8F80",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_reset_credit_policy.rs",
+      "disabled": 9,
+      "sourceSha256": "44491DEBC17E83AB8790373870E6B9EA71A314CB98760026A7524A0B5ADDF38E",
+      "targetSha256": "D9D23E4B89772FE8F665C75420724741A0285A67A2766F838174F151ADFD23ED",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_reset_selection_tests.rs",
+      "disabled": 5,
+      "sourceSha256": "3F4641C34964970FB7C7B0571D3CC0DE4FBA50641DC116EA969F830A2144898A",
+      "targetSha256": "C3D70053B159851AD3153A92A7129FED226BAF8410D8D041B10715C1C0DEA957",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_reset_usage_history.rs",
+      "disabled": 6,
+      "sourceSha256": "A05AA3CECBDF3DFCDFB5B8B6A43317BE34FF13755AC1B874A9F47A59DBB18682",
+      "targetSha256": "C346D3568E6540C1F3F0BFC5C9B82499C8F34981F0745D8E121DC3559F1051D8",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_session_history_sanitize.rs",
+      "disabled": 1,
+      "sourceSha256": "D3E42CA70E13CD5D2D553F4E634AE36484F2999C8E5FA88C13F1EF3140338754",
+      "targetSha256": "F2356A7423C52CFDA29B4E5659166FFD26939CD20EE435FFA68EBB309B38A3A5",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/cursor_oauth.rs",
+      "disabled": 2,
+      "sourceSha256": "07D547B4CF8800290455519F245005D65EE7E2A5EFA6687F463B7CF5E4FBBCFC",
+      "targetSha256": "638EF43E26360A7F90342C36BC160D64EAD507299665CD59857A1FA17AF5C47D",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_account.rs",
+      "disabled": 2,
+      "sourceSha256": "6C183E4D1568E208CCE5B8D516C3E102724827DD9714884F1222FF77E586DE74",
+      "targetSha256": "19B1136910DB256B9AE29612E3FC2FF437B57DE179D9CE132283B1E94624BACE",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_crypto.rs",
+      "disabled": 2,
+      "sourceSha256": "9AAED61A1064F6FF93DC6D52BDAAED3DA9F22B13597BF4922C923181F02E5B62",
+      "targetSha256": "3E4A2AF35CDCBD4A90DE91F308EDDAC5D4E316CC5B2E7DFA5702F59FDEB8E778",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_notes.rs",
+      "disabled": 1,
+      "sourceSha256": "BF538EB7304C252CCF1CAE8812772D97353FB2C3A45D4E00869C1A11E8615142",
+      "targetSha256": "B9B925E1FBF8521AA60C6C8156FA224E07627D82399ABB8097E56F3F28783F49",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_oauth.rs",
+      "disabled": 2,
+      "sourceSha256": "2BA6055BCDACC36FD8CAB88EBC97831BDE6D7B53DA91EFA10B30F959459783C2",
+      "targetSha256": "6A7085C71623D5A08CC41AC74D2D1D2F42AECF6F291D99913E2E21C57003D512",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_recycle_bin.rs",
+      "disabled": 4,
+      "sourceSha256": "9C84073E0AA45F0E10E238AA11EB975513D33C670140E75546B201DD853368A9",
+      "targetSha256": "9AA9D71E8AB7B5FCC3D699611F239DFA6CB0C20EE018BEBF07AF9B23CCC892B8",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_switch.rs",
+      "disabled": 6,
+      "sourceSha256": "A38C990651C368A4DCD9AA08B0E7B45720B5D41131E05B42425B9E5F28063A9D",
+      "targetSha256": "2C35D36A7E160331AB57ECE6CFA9CDE236982FD60C4D5B0CF656F5742124C826",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_usage.rs",
+      "disabled": 5,
+      "sourceSha256": "8731C7352C0731B0E145DAE2266202E2475D41E5DC66E745D4286116398C5F0A",
+      "targetSha256": "DAE8C18FE8299401DC1B857D6803BFEFD2629695016C18E13092689FC6054B07",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_windows_native.rs",
+      "disabled": 3,
+      "sourceSha256": "54C6835135642EB6D3BFE48FE5B638B7E8EB7DC0C0D31F67FF2E5CB021BC84BC",
+      "targetSha256": "FDDB3C817B09E87B9DCB1DEBFA74FB2777EEECD64BDB415BCFEC54D55F0D0195",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_windows_session.rs",
+      "disabled": 2,
+      "sourceSha256": "E380827D3A344B76151F67D02749E12C2BC026D54BFB078B9E257908DC00643F",
+      "targetSha256": "4C8C40BBDD58E8C5C13AC600F0E6ABB1CC774AF3E2C469B6CAF35ECC88247DC8",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_windows_web.rs",
+      "disabled": 4,
+      "sourceSha256": "30683D58FA3E575E7A9DC4968E5BD0FA11577CA89F2FE979F127095713154E18",
+      "targetSha256": "7B557917D71F5F09EE3D67A42B4756AC81C18E18A7FB8004A4F5F0A3A89AB764",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/gemini_desktop_windows.rs",
+      "disabled": 2,
+      "sourceSha256": "9C0EAAAD42D8C2B79026A1F9F727B292C2171B2F593224C19F1EFFD5F7B81E23",
+      "targetSha256": "AE8D4B46D175A7AD1F9A3871EF5DD739E9EBE0485F4FEF8A1AF82F906006F1BC",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/minimax_code_oauth.rs",
+      "disabled": 3,
+      "sourceSha256": "8B8F669BB48690C384ECB0CD7FFB5C9D68283F035986D2E203402FC7E01A73DE",
+      "targetSha256": "A596F08893D90B26E59FCD45DBB39CF2D1396C5D9F44EAA3BE50FE1EA79E6F7E",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/platform_account_proxy.rs",
+      "disabled": 1,
+      "sourceSha256": "9B5278911F696E09AD64F50F9EAC9186730E3CE6B451A329E41F8AD01D1808E5",
+      "targetSha256": "B3DB359C05DC7C9132EDEB17330447FECBECCDBF959AF07496D30BDF5314691D",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/tray_gemini_desktop.rs",
+      "disabled": 1,
+      "sourceSha256": "E964E24234A03DB3897F40E513996865E1F0B0F3140B63B14091B76EA40C8195",
+      "targetSha256": "5D32C5D97E8CF9E44230477EA62A0942245105D0FC16A2F396707A4ED13ADFF4",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/tray_layout.rs",
+      "disabled": 2,
+      "sourceSha256": "36BB335D9B395049F84F95979F07B17EE42BAED4D7D869F6C8A4938A4EA45414",
+      "targetSha256": "EFBBDBEEA027B36EDCA8F2C8A8109E2BC20A0BCD66C20E705E6908B07B31205F",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/workbuddy_account.rs",
+      "disabled": 2,
+      "sourceSha256": "AFFFEFF6D2B5B2F98901549E9CB4B05E74BE58DA8570EDF6237FDB5EFC536432",
+      "targetSha256": "D051D4E0ED9211B7FB2CE0CC602F74A4A491CA6F00358CA3A0DFBBE722F5055C",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/workbuddy_oauth.rs",
+      "disabled": 2,
+      "sourceSha256": "EF4F5545D64CB9F8FB0D93FE9E7E75D2BF59850A3061EB5D8A0ED7A471CCFFF0",
+      "targetSha256": "2FAFCF78682FE93804D9250E986B348418C15A0CACAA450043DFE20B34E1DD7B",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_local_access_native_routes.rs",
+      "disabled": 0,
+      "sourceSha256": "BE673A7874B675C596B694FAFEEDEE467C1A5118DAF420447CEF4F461E13B1B3",
+      "targetSha256": "BE673A7874B675C596B694FAFEEDEE467C1A5118DAF420447CEF4F461E13B1B3",
+      "restoredByteIdentically": true
+    },
+    {
+      "path": "src-tauri/src/modules/codex_local_access_native_owner_quota_tests.rs",
+      "disabled": 0,
+      "sourceSha256": "EEB80C1735DEC121DC71F1614D9507290DEFF91EB99468238D727512415DAC37",
+      "targetSha256": "EEB80C1735DEC121DC71F1614D9507290DEFF91EB99468238D727512415DAC37",
+      "restoredByteIdentically": true
+    }
+  ],
+  "failures": []
+}

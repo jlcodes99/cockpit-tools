@@ -1,0 +1,13 @@
+running 11 tests
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_all_pool_exhaustion_retains_official_terminal_format ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_confirmed_backoff_never_invents_an_absolute_reset ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_confirmed_exhaustion_overrides_stale_snapshot_and_disabled_cooling ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_known_and_unknown_reset_are_terminal_without_rebuild ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_queued_exhaustion_rechecks_evidence_and_releases_permits ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_rebuildable_history_keeps_official_backup_route ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_rebuildable_without_backup_keeps_bounded_cooling_information ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_reserved_allowance_and_static_denials_keep_their_own_errors ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_short_reset_naturally_recovers_within_wait_budget ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_soft_cooling_does_not_become_usage_exhaustion ... ok
+test modules::codex_local_access::native_owner_quota_tests::owner_quota_unconfirmed_rate_limit_keeps_official_cooling_semantics ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 201 filtered out; finished in 1.40s

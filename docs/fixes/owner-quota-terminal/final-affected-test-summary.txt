@@ -1,0 +1,29 @@
+Final affected test selection, synthetic isolated fixtures only.
+Test executable SHA256: F8755EF5E19460F208BBACBC6B94E237635485A1C0B0FFD55B8C593BD02B136F
+Runner source fingerprint: DCE0F24257E23F0E90E1B3B3C9CC99FA480D23187EBEB7E3AC00B82E27342478
+The final copy retained full product code and disabled only unrelated test entry points.
+This is 16 unique tests, not a final rerun of all 128 original selected regressions.
+
+Filter: modules::codex_local_access::native_
+Result: 15 passed; 0 failed; 0 ignored; 1 filtered; 2.14s
+Source stable: true
+PASS modules::codex_local_access::native_cooldown_hints_only_schedule_waits_within_the_retry_budget
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_all_pool_exhaustion_retains_official_terminal_format
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_confirmed_backoff_never_invents_an_absolute_reset
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_confirmed_exhaustion_overrides_stale_snapshot_and_disabled_cooling
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_http_terminal_response_preserves_known_and_unknown_reset
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_http_verified_mapping_rebuild_reaches_ready_backup
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_known_and_unknown_reset_are_terminal_without_rebuild
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_queued_exhaustion_rechecks_evidence_and_releases_permits
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_rebuildable_history_keeps_official_backup_route
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_rebuildable_without_backup_keeps_bounded_cooling_information
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_reserved_allowance_and_static_denials_keep_their_own_errors
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_short_reset_naturally_recovers_within_wait_budget
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_soft_cooling_does_not_become_usage_exhaustion
+PASS modules::codex_local_access::native_owner_quota_tests::owner_quota_unconfirmed_rate_limit_keeps_official_cooling_semantics
+PASS modules::codex_local_access::native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time
+
+Filter: modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_candidate_with_no_upstream_send_has_no_failure_or_attempt_budget
+Result: 1 passed; 0 failed; 0 ignored; 15 filtered; 2.14s
+Source stable: true
+PASS modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_candidate_with_no_upstream_send_has_no_failure_or_attempt_budget

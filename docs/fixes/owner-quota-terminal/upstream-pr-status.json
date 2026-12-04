@@ -1,0 +1,46 @@
+{
+  "checkedAtUtc": "2026-12-04T01:35:16.237629+00:00",
+  "source": "GitHub REST pull request endpoint",
+  "pullRequests": [
+    {
+      "number": 3361,
+      "state": "closed",
+      "merged": true,
+      "mergedAt": "2026-12-01T06:45:59Z",
+      "headSha": "1a57c0f747c9e8bdc2ade967cd31ceadf0b7a5f4",
+      "baseSha": "0bf3578b4c708a5dbeb4043cd613fc51d19164a0",
+      "url": "https://github.com/jlcodes99/cockpit-tools/pull/3361",
+      "mergeCommitSha": "57e791e79d3a6f50d24c1f8bbd0ac44e4911ceb5"
+    },
+    {
+      "number": 3381,
+      "state": "open",
+      "merged": false,
+      "mergedAt": null,
+      "headSha": "d10c04ff04e76cb830da74b54404b07b13d85828",
+      "baseSha": "0bf3578b4c708a5dbeb4043cd613fc51d19164a0",
+      "url": "https://github.com/jlcodes99/cockpit-tools/pull/3381",
+      "mergeCommitSha": null
+    },
+    {
+      "number": 3430,
+      "state": "open",
+      "merged": false,
+      "mergedAt": null,
+      "headSha": "900a3416c7eaf9b83f6e0e828816ef8e0c65d4da",
+      "baseSha": "0f25d637ff492724f1ac54b266e5fee844a56a10",
+      "url": "https://github.com/jlcodes99/cockpit-tools/pull/3430",
+      "mergeCommitSha": null
+    },
+    {
+      "number": 3415,
+      "state": "open",
+      "merged": false,
+      "mergedAt": null,
+      "headSha": "3482a51793e6c23414afcd2f5268bf1f57145e97",
+      "baseSha": "0f25d637ff492724f1ac54b266e5fee844a56a10",
+      "url": "https://github.com/jlcodes99/cockpit-tools/pull/3415",
+      "mergeCommitSha": null
+    }
+  ]
+}

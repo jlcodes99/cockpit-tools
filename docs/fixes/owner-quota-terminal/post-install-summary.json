@@ -1,0 +1,35 @@
+{
+  "checkedAtUtc": "2026-12-04T01:28:34.8951942+00:00",
+  "status": "InstalledAndStartupVerified",
+  "sourceCommit": "510e5df1536999ccb2b94f0815a20f9d109b6d60",
+  "installedVersion": "1.5.6 plus this patch",
+  "installedSha256": "E46CCCE9F49AB333DEC09C5C251D385B33A7A63DB3733444E52CDF1013B291C2",
+  "bytes": 189097984,
+  "verifiedFileCount": 25,
+  "requiredBackupsVerified": true,
+  "installationWorkerExited": true,
+  "listenerOwnershipVerified": true,
+  "apiOptionsStatus": 204,
+  "frontend": {
+    "readSucceeded": true,
+    "scriptLoaded": 1,
+    "reactMountStart": 1,
+    "reactMounted": 1,
+    "startupPerf": 18,
+    "frontendErrors": 0,
+    "fileNotFound": 0,
+    "readyTimeout": 0
+  },
+  "configurationRead": false,
+  "configurationChanged": false,
+  "screenCaptureUsed": false,
+  "productionApiInferenceTestSent": false,
+  "rawLogLinesPublished": false,
+  "privateReceiptSha256": "5363E760B533C1EA6653F71835C55B957DE148D43508F1F95752A9AEB807736E",
+  "limits": [
+    "Synthetic quota tests and local startup acceptance do not establish real provider quota recovery or account switching.",
+    "Frontend evidence is scoped log telemetry, not a new screen/DOM inspection.",
+    "StartupPerf is an observed count, not a fixed expected performance threshold.",
+    "This installed executable is based on v1.5.6; a v1.5.7 merged-tree executable was not built or installed."
+  ]
+}

@@ -1,0 +1,523 @@
+{
+  "reviewedAtUtc": "2026-12-04T01:35:16.237629+00:00",
+  "baseCommit": "1b1676bbfd0b7c20c8d0e89c8e5a65eaecaaca6e",
+  "status": "Final 16 affected tests, full Tauri Release, same-EXE isolated WebView, and local installation/startup passed; v1.5.7 merge compatibility checked",
+  "originalCompleteLibraryBuild": {
+    "sourcePruned": false,
+    "artifactSha256": "FE44D0C77D6C3ADDC9E8CDDC84E170145BDAC15C9095F69C38F725C698277146",
+    "sourceFingerprint": "65AD058CA0BD3992ECAC0A2469CAD7232E88F3137D76DC78787E6F72E60459C1",
+    "passed": true
+  },
+  "originalRegressionSelection": {
+    "passed": 127,
+    "ignored": 0,
+    "uniqueSelectedTests": 128,
+    "failed": 1,
+    "wholeLibraryTestExecution": false,
+    "groups": [
+      {
+        "sourceStable": true,
+        "binarySha256": "FE44D0C77D6C3ADDC9E8CDDC84E170145BDAC15C9095F69C38F725C698277146",
+        "passed": 13,
+        "filter": "modules::codex_local_access::native_owner_quota_tests",
+        "sourceFingerprint": "65AD058CA0BD3992ECAC0A2469CAD7232E88F3137D76DC78787E6F72E60459C1",
+        "tests": [
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_all_pool_exhaustion_retains_official_terminal_format",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_confirmed_backoff_never_invents_an_absolute_reset",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_confirmed_exhaustion_overrides_stale_snapshot_and_disabled_cooling",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_http_terminal_response_preserves_known_and_unknown_reset",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_http_verified_mapping_rebuild_reaches_ready_backup",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_known_and_unknown_reset_are_terminal_without_rebuild",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_queued_exhaustion_rechecks_evidence_and_releases_permits",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_rebuildable_history_keeps_official_backup_route",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_rebuildable_without_backup_keeps_bounded_cooling_information",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_reserved_allowance_and_static_denials_keep_their_own_errors",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_short_reset_naturally_recovers_within_wait_budget",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_soft_cooling_does_not_become_usage_exhaustion",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_unconfirmed_rate_limit_keeps_official_cooling_semantics"
+        ],
+        "ignored": 0,
+        "failed": 0
+      },
+      {
+        "sourceStable": true,
+        "binarySha256": "FE44D0C77D6C3ADDC9E8CDDC84E170145BDAC15C9095F69C38F725C698277146",
+        "passed": 47,
+        "filter": "modules::codex_native_api::bootstrap",
+        "sourceFingerprint": "65AD058CA0BD3992ECAC0A2469CAD7232E88F3137D76DC78787E6F72E60459C1",
+        "tests": [
+          "modules::codex_native_api::bootstrap::official_handshake_tests::echoed_counters_and_options_require_an_empty_response_without_execution_evidence",
+          "modules::codex_native_api::bootstrap::official_handshake_tests::echoed_tool_parameter_names_are_declarations_not_execution",
+          "modules::codex_native_api::bootstrap::official_handshake_tests::response_metadata_and_execution_fields_fail_closed",
+          "modules::codex_native_api::bootstrap::official_handshake_tests::response_text_format_is_configuration_but_root_text_and_deltas_are_execution",
+          "modules::codex_native_api::bootstrap::tests::comments_or_partial_json_do_not_spend_the_response_id_hold_budget",
+          "modules::codex_native_api::bootstrap::tests::empty_incomplete_requires_explicit_zero_and_is_not_an_interrupt",
+          "modules::codex_native_api::bootstrap::tests::input_faults_win_over_capacity_and_quota_hints",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_auth_and_quota_do_not_arm_transport_budget",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_can_succeed_before_exhaustion",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_cancel_releases_global_and_account_slots",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_deadline_also_bounds_stalled_replacement_routing",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_deadline_interrupts_retry_waiting_for_headers",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_does_not_truncate_successful_long_stream",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_new_request_gets_a_fresh_budget",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_prefers_an_alternate_after_one_same_account_retry",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_quota_response_clears_timer_before_slow_healthy_route",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_stops_45_candidates_at_shared_failure_cap",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_valid_auth_response_ends_previous_network_episode",
+          "modules::codex_native_api::bootstrap::tests::network_recovery_http_tests::network_recovery_window_is_not_a_healthy_first_attempt_deadline",
+          "modules::codex_native_api::bootstrap::tests::no_replay_after_output_or_handshake_limit",
+          "modules::codex_native_api::bootstrap::tests::nonofficial_pre_business_http_tests::nonofficial_http_late_quota_excludes_all_exhausted_accounts_beyond_credential_budget",
+          "modules::codex_native_api::bootstrap::tests::nonofficial_pre_business_http_tests::nonofficial_http_quota_recovery_for_oauth_and_api_key_long_history",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::bounded_gateway_errors_recover_across_protocols_and_compact",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::capacity_aliases_are_explicit_and_input_faults_take_precedence",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::capacity_does_not_replay_execution_input_faults_long_retry_after_or_revoked_access",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::capacity_exhaustion_keeps_error_and_never_restarts_budget_after_metadata",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::capacity_recovery_window_bounds_a_stalled_retry_with_no_total_request_limit",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::continuous_capacity_cancels_backoff_when_client_disconnects",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::continuous_capacity_hides_rejections_and_counts_every_upstream_attempt",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::continuous_capacity_recovers_after_responsesapi_and_subscription_usage_metadata",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::continuous_capacity_recovers_chatgpt_plan_http_and_sse_overloads",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::continuous_capacity_recovers_large_echoed_handshake_and_compact_requests",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::continuous_capacity_reselects_the_same_owner_after_temporary_contention",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::disconnect_during_capacity_backoff_stops_upstream_retries",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::safety_tests::available_alternate_wins_before_capacity_fallback_for_http_and_sse",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::safety_tests::buffered_gateway_error_recovers_even_when_its_body_contains_output_evidence",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::safety_tests::configured_status_budget_is_retained_before_normal_failover",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::safety_tests::response_configuration_and_tool_declarations_do_not_block_failover",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::safety_tests::same_account_fallback_does_not_pin_a_later_available_alternate",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::safety_tests::sse_execution_and_unknown_tool_state_disable_every_replay",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::safety_tests::tool_started_on_capacity_retry_cannot_trigger_a_third_send",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::shutdown_interrupts_capacity_backoff_without_another_send",
+          "modules::codex_native_api::bootstrap::tests::overload_http_tests::single_account_capacity_recovers_before_and_after_metadata_visibility",
+          "modules::codex_native_api::bootstrap::tests::overload_recovery_rotates_again_after_exhausting_the_first_pool_round",
+          "modules::codex_native_api::bootstrap::tests::published_created_retains_pre_business_recovery_after_visibility_budget",
+          "modules::codex_native_api::bootstrap::tests::same_account_status_budget_recovers_without_rotating_ids",
+          "modules::codex_native_api::bootstrap::tests::zero_tries_all_distinct_accounts_positive_limits_include_first_for_stream_and_json"
+        ],
+        "ignored": 0,
+        "failed": 0
+      },
+      {
+        "sourceStable": true,
+        "binarySha256": "FE44D0C77D6C3ADDC9E8CDDC84E170145BDAC15C9095F69C38F725C698277146",
+        "passed": 2,
+        "filter": "modules::codex_native_api::identity",
+        "sourceFingerprint": "65AD058CA0BD3992ECAC0A2469CAD7232E88F3137D76DC78787E6F72E60459C1",
+        "tests": [
+          "modules::codex_native_api::identity::rebuild::merge_checkpoint_tests::durable_checkpoint_replay_preserves_interleaved_late_exec_notifications",
+          "modules::codex_native_api::identity::rebuild::merge_checkpoint_tests::durable_checkpoint_replay_still_rejects_overlapping_ordinary_or_unproven_results"
+        ],
+        "ignored": 0,
+        "failed": 0
+      },
+      {
+        "sourceStable": true,
+        "binarySha256": "FE44D0C77D6C3ADDC9E8CDDC84E170145BDAC15C9095F69C38F725C698277146",
+        "passed": 7,
+        "filter": "modules::codex_native_api::retry",
+        "sourceFingerprint": "65AD058CA0BD3992ECAC0A2469CAD7232E88F3137D76DC78787E6F72E60459C1",
+        "tests": [
+          "modules::codex_native_api::retry::cooldown_tests::http_429_wait_retries_one_round_with_same_opaque_owner_and_respects_maximum",
+          "modules::codex_native_api::retry::cooldown_tests::http_transport_failover_excludes_only_this_request_but_real_status_marks_account",
+          "modules::codex_native_api::retry::cooldown_tests::model_availability_errors_rotate_but_client_faults_do_not",
+          "modules::codex_native_api::retry::cooldown_tests::oauth_refresh_failure_preserves_original_status_and_safely_rotates",
+          "modules::codex_native_api::retry::cooldown_tests::parity22_runtime_compact_cooldown_matches_default_go_conductor",
+          "modules::codex_native_api::retry::cooldown_tests::request_fault_tests::generic_responses_bad_request_records_only_history_shape_and_provider_trace",
+          "modules::codex_native_api::retry::cooldown_tests::request_fault_tests::request_fault_http_and_native_chat_keep_body_without_refresh_rotation_or_cooling"
+        ],
+        "ignored": 0,
+        "failed": 0
+      },
+      {
+        "sourceStable": true,
+        "binarySha256": "FE44D0C77D6C3ADDC9E8CDDC84E170145BDAC15C9095F69C38F725C698277146",
+        "passed": 56,
+        "filter": "modules::codex_native_api::websocket",
+        "sourceFingerprint": "65AD058CA0BD3992ECAC0A2469CAD7232E88F3137D76DC78787E6F72E60459C1",
+        "tests": [
+          "modules::codex_native_api::websocket::retry_tests::automatic_history_websocket_error_is_terminal_while_connection_stays_open",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::cancelled_continuation_does_not_start_recovery",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::continuation_error_matching_requires_an_exact_unexecuted_rejection",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::invalid_continuation_after_text_or_tool_output_is_never_replayed",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::invalid_continuation_recovers_complete_history_on_new_and_reused_sockets",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::invalid_continuation_recovery_preserves_history_for_the_following_turn",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::invalid_continuation_retry_is_bounded_and_does_not_fail_over",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::invalid_continuation_with_missing_history_preserves_error",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::websocket_long_quota_all_candidates_exhausted_finishes_turn",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::websocket_long_quota_does_not_replay_after_tool_output",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::websocket_quota_failover_preserves_interleaved_exec_notifications",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::websocket_quota_failover_rejects_interleaved_duplicate_results",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::websocket_quota_failover_replays_late_exec_notice_across_a_durable_checkpoint",
+          "modules::codex_native_api::websocket::retry_tests::continuation_tests::websocket_quota_failover_uses_large_connection_checkpoint",
+          "modules::codex_native_api::websocket::retry_tests::cpa_error_envelopes_tests::cpa_error_generic_rate_limit_preserves_status_and_remains_distinct_from_quota",
+          "modules::codex_native_api::websocket::retry_tests::cpa_error_envelopes_tests::cpa_error_model_capacity_and_quota_keep_distinct_retry_hints_and_scope",
+          "modules::codex_native_api::websocket::retry_tests::cpa_error_envelopes_tests::cpa_error_named_metadata_does_not_consume_quota_or_end_the_response",
+          "modules::codex_native_api::websocket::retry_tests::cpa_error_envelopes_tests::cpa_error_named_sse_failure_uses_its_wrapped_error_details",
+          "modules::codex_native_api::websocket::retry_tests::cpa_error_envelopes_tests::cpa_error_plain_non_policy_message_reaches_websocket_client",
+          "modules::codex_native_api::websocket::retry_tests::cpa_error_envelopes_tests::cpa_error_policy_refusal_preserves_message_without_penalizing_accounts",
+          "modules::codex_native_api::websocket::retry_tests::cpa_error_envelopes_tests::cpa_error_sse_named_response_blocks_fallback_on_a_conflicting_generic_type",
+          "modules::codex_native_api::websocket::retry_tests::cpa_error_envelopes_tests::cpa_error_wrapped_capacity_after_websocket_handshake_can_switch",
+          "modules::codex_native_api::websocket::retry_tests::cpa_error_envelopes_tests::cpa_error_wrapped_quota_reaches_websocket_client_when_alternates_fail",
+          "modules::codex_native_api::websocket::retry_tests::first_event_retry_detection_requires_an_error_without_any_output",
+          "modules::codex_native_api::websocket::retry_tests::parity22_runtime_websocket_1009_and_structured_413_match_go_close_frames",
+          "modules::codex_native_api::websocket::retry_tests::parity22_runtime_websocket_generic_413_stays_an_error_without_1009",
+          "modules::codex_native_api::websocket::retry_tests::parity22_runtime_websocket_lite_wire_matches_go_executor",
+          "modules::codex_native_api::websocket::retry_tests::parity22_runtime_wrapped_quota_preserves_go_reset_and_scope_before_failover",
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_candidate_with_no_upstream_send_has_no_failure_or_attempt_budget",
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_delayed_quota_after_published_handshake_switches_for_plain_oauth_long_history",
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_delayed_quota_does_not_move_opaque_continuation_or_remote_tool_owner",
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_delayed_quota_never_replays_business_or_ambiguous_metadata",
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_http_bridge_delayed_quota_switches_but_never_replays_business",
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_late_quota_checks_remaining_candidates_after_reopening",
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_metadata_fence_stays_bounded_after_visible_handshake",
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_old_published_id_cannot_interrupt_replacement_response",
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_published_handshake_accepts_interrupt_and_never_replays_after_it",
+          "modules::codex_native_api::websocket::retry_tests::request_fault_websocket_tests::websocket_handshake_body_classification_precedes_refresh_and_cooling",
+          "modules::codex_native_api::websocket::retry_tests::request_fault_websocket_tests::websocket_numeric_string_error_status_still_retries_before_output",
+          "modules::codex_native_api::websocket::retry_tests::request_fault_websocket_tests::websocket_request_fault_first_event_keeps_original_error_without_account_penalty",
+          "modules::codex_native_api::websocket::retry_tests::request_fault_websocket_tests::websocket_unknown_error_without_status_is_forwarded_without_retry",
+          "modules::codex_native_api::websocket::retry_tests::reused_websocket_turn_is_probed_before_output_and_retains_opaque_owner",
+          "modules::codex_native_api::websocket::retry_tests::websocket_buffered_overload_retries_but_never_after_output",
+          "modules::codex_native_api::websocket::retry_tests::websocket_capacity_error_with_tool_evidence_never_replays",
+          "modules::codex_native_api::websocket::retry_tests::websocket_connect_failures_stop_at_network_recovery_cap",
+          "modules::codex_native_api::websocket::retry_tests::websocket_new_capacity_code_keeps_failover_and_stops_after_backup_tool_output",
+          "modules::codex_native_api::websocket::retry_tests::websocket_refresh_failure_and_payment_can_use_safe_alternate_but_api_keys_do_not_refresh",
+          "modules::codex_native_api::websocket::retry_tests::websocket_refresh_failure_cannot_transfer_known_opaque_owner",
+          "modules::codex_native_api::websocket::retry_tests::websocket_rejected_upgrade_gives_http_fallback_a_new_opening_budget",
+          "modules::codex_native_api::websocket::retry_tests::websocket_retry_429_switches_once_without_spending_send_budget",
+          "modules::codex_native_api::websocket::retry_tests::websocket_retry_first_error_refreshes_same_owner_without_remapping_identity",
+          "modules::codex_native_api::websocket::retry_tests::websocket_retry_network_send_budget_is_independent_of_status_budget",
+          "modules::codex_native_api::websocket::retry_tests::websocket_retry_never_replays_after_response_created",
+          "modules::codex_native_api::websocket::retry_tests::websocket_retry_opaque_continuation_does_not_switch_accounts",
+          "modules::codex_native_api::websocket::retry_tests::websocket_retry_returns_original_unknown_error_without_retrying",
+          "modules::codex_native_api::websocket::retry_tests::websocket_retry_server_status_has_its_own_budget_before_account_switch",
+          "modules::codex_native_api::websocket::retry_tests::websocket_single_account_capacity_reselects_owner_and_releases_permit"
+        ],
+        "ignored": 0,
+        "failed": 1
+      },
+      {
+        "sourceStable": true,
+        "binarySha256": "FE44D0C77D6C3ADDC9E8CDDC84E170145BDAC15C9095F69C38F725C698277146",
+        "passed": 1,
+        "filter": "modules::codex_local_access::native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time",
+        "sourceFingerprint": "65AD058CA0BD3992ECAC0A2469CAD7232E88F3137D76DC78787E6F72E60459C1",
+        "tests": [
+          "modules::codex_local_access::native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time"
+        ],
+        "ignored": 0,
+        "failed": 0
+      },
+      {
+        "sourceStable": true,
+        "binarySha256": "FE44D0C77D6C3ADDC9E8CDDC84E170145BDAC15C9095F69C38F725C698277146",
+        "passed": 1,
+        "filter": "modules::codex_local_access::native_cooldown_hints_only_schedule_waits_within_the_retry_budget",
+        "sourceFingerprint": "65AD058CA0BD3992ECAC0A2469CAD7232E88F3137D76DC78787E6F72E60459C1",
+        "tests": [
+          "modules::codex_local_access::native_cooldown_hints_only_schedule_waits_within_the_retry_budget"
+        ],
+        "ignored": 0,
+        "failed": 0
+      }
+    ]
+  },
+  "ownerBaseline": {
+    "httpBaselineRun": false,
+    "passed": 7,
+    "failedExpectedDifferences": 4,
+    "selectedTests": 11,
+    "actual": [
+      503,
+      "account_cooling"
+    ],
+    "expected": [
+      429,
+      "usage_limit_reached"
+    ],
+    "failureStage": "common status assertion; later baseline assertions not reached"
+  },
+  "websocketCountercheck": {
+    "officialBaseline": {
+      "artifactSha256": "8C699DC125210EB5C7B2CC519CC17E0586E0BAF45496BBF65A05D0B36371CC16",
+      "elapsedSeconds": 2.09,
+      "passed": 0,
+      "failed": 1
+    },
+    "separateWindowsTcpObservation": {
+      "elapsedMs": 2065,
+      "scope": "Independent closed-loopback timing observation, not the Rust fixture terminal",
+      "outcome": "connection refused"
+    },
+    "fixtureUses": "RetryHost, not changed native route selector",
+    "originalPolicyDiagnostic": {
+      "elapsedMs": 2019,
+      "sourceFingerprint": "6D87E79C57E073F60A5E3D13C8F8ECDD1FF889B1BB568B126B8C64759D450836",
+      "sourceStable": true,
+      "artifactSha256": "5BA063055C0E90C9002A966A00C615715E8344D173C809B70AEC3654F968A81C",
+      "totalPolicySeconds": 2,
+      "status": 504,
+      "errorCode": "upstream_total_timeout"
+    },
+    "patchedOriginal": {
+      "artifactSha256": "FE44D0C77D6C3ADDC9E8CDDC84E170145BDAC15C9095F69C38F725C698277146",
+      "elapsedSeconds": 2.06,
+      "passed": 0,
+      "failed": 1
+    },
+    "test": "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_candidate_with_no_upstream_send_has_no_failure_or_attempt_budget",
+    "candidate": {
+      "status": "passed in isolated official-baseline single-test control",
+      "scope": "Only the named test changed in diagnostic baseline copy; complete product code retained",
+      "totalTimeoutSeconds": 10,
+      "localTerminalWaitSeconds": 12,
+      "businessAssertionsRetained": true,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 0,
+      "elapsedSeconds": 2.12,
+      "artifactSha256": "DD9BF82E1FC6E18DD0E89E77C630413B183917A0B064B668DC9F7E2A6983ACB1",
+      "sourceFingerprint": "DEFF5C66DB529E118D7095F65DB7CD4B517EDC67B549A4D5502FEC3BD79D39DE",
+      "sourceStable": true,
+      "formalRepositoryChanged": true,
+      "formalChangeScope": "Only the named WS fixture and two explanatory comments; product routing and 13 owner tests unchanged"
+    }
+  },
+  "diagnosticBuilds": {
+    "originalPolicyTargetedBuildPassed": true,
+    "targetedPreparation": {
+      "allProductCodePreserved": true,
+      "preparationReceiptSha256": "8A4ACAA0597081487CBF84F2AF6D70A0DBDFE8E258D273E7D3828C81979F10C0",
+      "changedFiles": 37,
+      "disabledTestEntries": 144,
+      "independentlyRestoredByteIdentically": true,
+      "retainedWebSocketTests": 57,
+      "fileCount": 2591,
+      "retainedNativeApiTestEntries": 113
+    },
+    "fullLibraryAttempts": [
+      {
+        "rustCompilerErrorDiagnosticCount": 0,
+        "exitCode": 101,
+        "outcome": "resource guard stopped application rustc",
+        "reason": "Available system commit below 1.5 GiB; stopped only this build application compiler",
+        "sourceStable": true,
+        "acceptedArtifactCount": 0,
+        "availableCommitBytes": 1568239616
+      },
+      {
+        "rustCompilerErrorDiagnosticCount": 0,
+        "exitCode": 101,
+        "outcome": "resource guard stopped application rustc",
+        "reason": "Available system commit below 1.5 GiB; stopped only this build application compiler",
+        "sourceStable": true,
+        "acceptedArtifactCount": 0,
+        "availableCommitBytes": 1588670464
+      }
+    ],
+    "widerCandidateBuild": {
+      "outcome": "resource guard stopped application rustc before successful single-test narrowing",
+      "availableCommitBytes": 1228800000,
+      "thresholdGiB": 1.5,
+      "exitCode": 101,
+      "sourceStable": true,
+      "acceptedArtifactCount": 0,
+      "sourceFingerprint": "AC34EFFB6B364AA0EDDC339329E81718EF4C3200E8FF08C011ED5D28E418EA2A"
+    }
+  },
+  "formalRelease": {
+    "status": "passed",
+    "version": "1.5.6",
+    "artifactSha256": "E46CCCE9F49AB333DEC09C5C251D385B33A7A63DB3733444E52CDF1013B291C2",
+    "bytes": 189097984,
+    "resourceFileCount": 24,
+    "totalFileCount": 25,
+    "manifestSha256": "5C6F8529E5FAA306A54A104E38667CB6C4897186D9143AF80A653ED4697F6D73",
+    "buildReceiptSha256": "E165DD88D63C701F2EE0638D017EBBC60D1A8C61156219408D64907D305B3C12",
+    "sourceStable": true,
+    "sourceFingerprint": "7FAD08207AF3BF5A8057DF2CF02E1660482481EA1350D486A73D5AE333D4AA0D",
+    "independentlyVerified25Files": true
+  },
+  "sameExecutableWebView": {
+    "status": "passed",
+    "artifactSha256": "E46CCCE9F49AB333DEC09C5C251D385B33A7A63DB3733444E52CDF1013B291C2",
+    "frontendReceiptSha256": "B09A32E59DE8084628DBA18761180809C4B0585E7A0A9E8C7830747CAB5738BF",
+    "outerReceiptSha256": "63A24BFBC7B6FC5B2691BBCC14BC99A3E09F66F2609B51C961EECB541426DF77",
+    "evidenceSha256": "13C557C7379DE79206D92CDE9CF8D9D11FF60AAF697B6F8C56A5B78AC75970BD",
+    "sameExecutable": true,
+    "frontendReady": true,
+    "consecutiveValidSnapshots": 4,
+    "totalSnapshots": 5,
+    "resourceErrorCount": 0,
+    "fatalErrorCount": 0,
+    "eventLoopExited": true,
+    "testProcessExited": true,
+    "observedOwnedChildrenStillAlive": 0,
+    "actualWebviewDataDirVerified": true,
+    "productionHandlersRegistered": false,
+    "productionPluginsRegistered": false,
+    "productionModified": false,
+    "screenCaptureUsed": false,
+    "limits": [
+      "Exact embedded frontend in minimal isolated WebView; production business API was not exercised.",
+      "Observed descendants exited; this is not proof about unobserved detached processes."
+    ]
+  },
+  "localInstallation": {
+    "status": "InstalledAndStartupVerified",
+    "details": "post-install-summary.json",
+    "installedSha256": "E46CCCE9F49AB333DEC09C5C251D385B33A7A63DB3733444E52CDF1013B291C2",
+    "verifiedFileCount": 25
+  },
+  "containsRawLogs": false,
+  "containsPrivateAccountData": false,
+  "changedSourceFiles": [
+    {
+      "path": "src-tauri/src/modules/codex_local_access_native_routes.rs",
+      "sha256": "BE673A7874B675C596B694FAFEEDEE467C1A5118DAF420447CEF4F461E13B1B3"
+    },
+    {
+      "path": "src-tauri/src/modules/codex_local_access_native_owner_quota_tests.rs",
+      "sha256": "EEB80C1735DEC121DC71F1614D9507290DEFF91EB99468238D727512415DAC37"
+    },
+    {
+      "path": "src-tauri/src/modules/codex_native_api/websocket_quota_gate_tests.rs",
+      "sha256": "0E3DD57A59AEAA688511E365AF5424358A7A33B0EC8A22EA085217D11EDA83E5"
+    }
+  ],
+  "productionTimeoutChanged": false,
+  "finalAffectedTestSelection": {
+    "status": "passed",
+    "selectedTests": 16,
+    "ownerTests": 13,
+    "quotaAndCoolingHelpers": 2,
+    "correctedWebSocketTests": 1,
+    "source": "formal proposed repository, not diagnostic baseline",
+    "preparation": {
+      "fileCount": 2591,
+      "changedFiles": 49,
+      "disabledTestAttributes": 243,
+      "allProductCodePreserved": true,
+      "receiptReportedEveryFileRestoredByteIdentically": true,
+      "receiptSha256": "F537703C07FF55773DB76B9D8DF007E9814A6B35A5117EDC22A3E0E3F7F6DEB8",
+      "independentFocusedFilesChecked": 51,
+      "focusedReviewPassed": true,
+      "reviewScope": "Read-only focused review of all 49 test-attribute-modified files and three final source files; not a recursive post-build tree scan.",
+      "generatedSchemasOutsideFocusedReview": true
+    },
+    "final128TestRerun": false,
+    "passed": 16,
+    "failed": 0,
+    "ignored": 0,
+    "uniqueExecutedTests": 16,
+    "artifactSha256": "F8755EF5E19460F208BBACBC6B94E237635485A1C0B0FFD55B8C593BD02B136F",
+    "sourceFingerprint": "DCE0F24257E23F0E90E1B3B3C9CC99FA480D23187EBEB7E3AC00B82E27342478",
+    "sourceStable": true,
+    "buildPassed": true,
+    "runs": [
+      {
+        "filter": "modules::codex_local_access::native_",
+        "passed": 15,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 1,
+        "elapsedSeconds": 2.14,
+        "artifactSha256": "F8755EF5E19460F208BBACBC6B94E237635485A1C0B0FFD55B8C593BD02B136F",
+        "sourceFingerprint": "DCE0F24257E23F0E90E1B3B3C9CC99FA480D23187EBEB7E3AC00B82E27342478",
+        "sourceStable": true,
+        "exitCode": 0,
+        "tests": [
+          "modules::codex_local_access::native_cooldown_hints_only_schedule_waits_within_the_retry_budget",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_all_pool_exhaustion_retains_official_terminal_format",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_confirmed_backoff_never_invents_an_absolute_reset",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_confirmed_exhaustion_overrides_stale_snapshot_and_disabled_cooling",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_http_terminal_response_preserves_known_and_unknown_reset",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_http_verified_mapping_rebuild_reaches_ready_backup",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_known_and_unknown_reset_are_terminal_without_rebuild",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_queued_exhaustion_rechecks_evidence_and_releases_permits",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_rebuildable_history_keeps_official_backup_route",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_rebuildable_without_backup_keeps_bounded_cooling_information",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_reserved_allowance_and_static_denials_keep_their_own_errors",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_short_reset_naturally_recovers_within_wait_budget",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_soft_cooling_does_not_become_usage_exhaustion",
+          "modules::codex_local_access::native_owner_quota_tests::owner_quota_unconfirmed_rate_limit_keeps_official_cooling_semantics",
+          "modules::codex_local_access::native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time"
+        ]
+      },
+      {
+        "filter": "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_candidate_with_no_upstream_send_has_no_failure_or_attempt_budget",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "filtered": 15,
+        "elapsedSeconds": 2.14,
+        "artifactSha256": "F8755EF5E19460F208BBACBC6B94E237635485A1C0B0FFD55B8C593BD02B136F",
+        "sourceFingerprint": "DCE0F24257E23F0E90E1B3B3C9CC99FA480D23187EBEB7E3AC00B82E27342478",
+        "sourceStable": true,
+        "exitCode": 0,
+        "tests": [
+          "modules::codex_native_api::websocket::retry_tests::quota_gate_tests::websocket_candidate_with_no_upstream_send_has_no_failure_or_attempt_budget"
+        ]
+      }
+    ]
+  },
+  "formalReleaseAttempts": [
+    {
+      "packageOptLevel": 1,
+      "dependencyProfile": "release defaults",
+      "jobs": 1,
+      "packageCodegenUnits": 256,
+      "status": "resource guard stopped application compiler",
+      "sourceStable": true,
+      "sourceFingerprint": "7FAD08207AF3BF5A8057DF2CF02E1660482481EA1350D486A73D5AE333D4AA0D",
+      "exitCode": 1,
+      "acceptedArtifact": false,
+      "availableSystemCommitBytes": 1605685248,
+      "minimumCommitMiB": 1536
+    },
+    {
+      "packageOptLevel": 1,
+      "dependencyProfile": "release defaults",
+      "jobs": 1,
+      "packageCodegenUnits": 256,
+      "status": "resource guard stopped application compiler",
+      "sourceStable": true,
+      "sourceFingerprint": "7FAD08207AF3BF5A8057DF2CF02E1660482481EA1350D486A73D5AE333D4AA0D",
+      "exitCode": 1,
+      "acceptedArtifact": false,
+      "availableSystemCommitBytes": 605118464,
+      "minimumCommitMiB": 1024
+    }
+  ],
+  "currentApplicationBuild": {
+    "status": "passed",
+    "sourceFingerprint": "7FAD08207AF3BF5A8057DF2CF02E1660482481EA1350D486A73D5AE333D4AA0D",
+    "packageOptLevel": 0,
+    "packageCodegenUnits": 256,
+    "jobs": 1,
+    "dependencies": "release defaults",
+    "tauriCustomProtocol": true,
+    "fullBeforeBuildCommand": true,
+    "noBundle": true,
+    "formalSourcePruned": false,
+    "guardMinimumCommitMiB": 1024,
+    "performanceEquivalenceToDefaultOpt3": false,
+    "performanceBenchmarkPerformed": false
+  },
+  "upstreamCompatibility": {
+    "details": "upstream-157-compatibility.json",
+    "upstreamMain": "e1d2fa2d88956ae6f0c5ce728150267ffb50b5e3",
+    "mergeConflict": false,
+    "merged157BuildPerformed": false
+  },
+  "ciCoverage": {
+    "file": ".github/workflows/build-matrix.yml",
+    "addedFilters": [
+      "native_owner_quota_tests::",
+      "native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time",
+      "native_cooldown_hints_only_schedule_waits_within_the_retry_budget"
+    ],
+    "localProductSourceChangedAfterAcceptance": false
+  }
+}

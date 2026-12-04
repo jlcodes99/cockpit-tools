@@ -1,0 +1,64 @@
+{
+  "checkedAtUtc": "2026-12-03T13:56:33.3213683Z",
+  "pullRequest": {
+    "mergeCommitSha": "57e791e79d3a6f50d24c1f8bbd0ac44e4911ceb5",
+    "headSha": "1a57c0f747c9e8bdc2ade967cd31ceadf0b7a5f4",
+    "number": 3361,
+    "merged": true,
+    "mergedAt": "2026-12-01T06:45:59Z",
+    "url": "https://github.com/jlcodes99/cockpit-tools/pull/3361"
+  },
+  "relationship": {
+    "totalCommits": 4,
+    "comparison": "57e791e79d3a6f50d24c1f8bbd0ac44e4911ceb5...1b1676bbfd0b7c20c8d0e89c8e5a65eaecaaca6e",
+    "officialBaseSha": "1b1676bbfd0b7c20c8d0e89c8e5a65eaecaaca6e",
+    "status": "ahead",
+    "aheadBy": 4,
+    "mergeBaseSha": "57e791e79d3a6f50d24c1f8bbd0ac44e4911ceb5",
+    "behindBy": 0
+  },
+  "prCommits": [
+    {
+      "sha": "b84475620c0a89497fba4591a029fa00e8f0ce24",
+      "url": "https://github.com/jlcodes99/cockpit-tools/commit/b84475620c0a89497fba4591a029fa00e8f0ce24",
+      "subject": "fix(native): bound same-account stream recovery after control metadata",
+      "authorLogin": "CLBF5201314"
+    },
+    {
+      "sha": "1cca4f015cf671348abc9a3baa299d7f9bf2291a",
+      "url": "https://github.com/jlcodes99/cockpit-tools/commit/1cca4f015cf671348abc9a3baa299d7f9bf2291a",
+      "subject": "docs: clarify initial upload failure chronology",
+      "authorLogin": "CLBF5201314"
+    },
+    {
+      "sha": "c2e547de88d8a99f19708231a04703d856e73f1a",
+      "url": "https://github.com/jlcodes99/cockpit-tools/commit/c2e547de88d8a99f19708231a04703d856e73f1a",
+      "subject": "test(native): bound concurrent fixture classification without network JSON parsing",
+      "authorLogin": "CLBF5201314"
+    },
+    {
+      "sha": "ce26ba83dc6f90f1864f25b9cd7d678c61dbfd3f",
+      "url": "https://github.com/jlcodes99/cockpit-tools/commit/ce26ba83dc6f90f1864f25b9cd7d678c61dbfd3f",
+      "subject": "docs: record CodeQL fixture hardening and affected regression results",
+      "authorLogin": "CLBF5201314"
+    },
+    {
+      "sha": "8291d86aad242dd8eff3f1bd9c4bdf453bdfd882",
+      "url": "https://github.com/jlcodes99/cockpit-tools/commit/8291d86aad242dd8eff3f1bd9c4bdf453bdfd882",
+      "subject": "docs: record exact release build and isolated WebView acceptance",
+      "authorLogin": "CLBF5201314"
+    },
+    {
+      "sha": "56c1588531b08dd3058819310bad09fd23d2c580",
+      "url": "https://github.com/jlcodes99/cockpit-tools/commit/56c1588531b08dd3058819310bad09fd23d2c580",
+      "subject": "fix(native): recover confirmed-unsent connect failures",
+      "authorLogin": "CLBF5201314"
+    },
+    {
+      "sha": "1a57c0f747c9e8bdc2ade967cd31ceadf0b7a5f4",
+      "url": "https://github.com/jlcodes99/cockpit-tools/commit/1a57c0f747c9e8bdc2ade967cd31ceadf0b7a5f4",
+      "subject": "test(native): use HTTPS in invalid URL metadata fixture",
+      "authorLogin": "CLBF5201314"
+    }
+  ]
+}

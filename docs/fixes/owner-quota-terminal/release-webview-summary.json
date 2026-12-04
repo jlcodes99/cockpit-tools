@@ -1,0 +1,63 @@
+{
+  "reviewedAtUtc": "2026-12-03T15:13:52.167Z",
+  "release": {
+    "status": "passed",
+    "version": "1.5.6",
+    "artifactSha256": "E46CCCE9F49AB333DEC09C5C251D385B33A7A63DB3733444E52CDF1013B291C2",
+    "bytes": 189097984,
+    "resourceFileCount": 24,
+    "totalFileCount": 25,
+    "manifestSha256": "5C6F8529E5FAA306A54A104E38667CB6C4897186D9143AF80A653ED4697F6D73",
+    "buildReceiptSha256": "E165DD88D63C701F2EE0638D017EBBC60D1A8C61156219408D64907D305B3C12",
+    "sourceStable": true,
+    "sourceFingerprint": "7FAD08207AF3BF5A8057DF2CF02E1660482481EA1350D486A73D5AE333D4AA0D",
+    "independentlyVerified25Files": true
+  },
+  "buildProfile": {
+    "status": "passed",
+    "sourceFingerprint": "7FAD08207AF3BF5A8057DF2CF02E1660482481EA1350D486A73D5AE333D4AA0D",
+    "packageOptLevel": 0,
+    "packageCodegenUnits": 256,
+    "jobs": 1,
+    "dependencies": "release defaults",
+    "tauriCustomProtocol": true,
+    "fullBeforeBuildCommand": true,
+    "noBundle": true,
+    "formalSourcePruned": false,
+    "guardMinimumCommitMiB": 1024,
+    "performanceEquivalenceToDefaultOpt3": false,
+    "performanceBenchmarkPerformed": false
+  },
+  "webview": {
+    "status": "passed",
+    "artifactSha256": "E46CCCE9F49AB333DEC09C5C251D385B33A7A63DB3733444E52CDF1013B291C2",
+    "frontendReceiptSha256": "B09A32E59DE8084628DBA18761180809C4B0585E7A0A9E8C7830747CAB5738BF",
+    "outerReceiptSha256": "63A24BFBC7B6FC5B2691BBCC14BC99A3E09F66F2609B51C961EECB541426DF77",
+    "evidenceSha256": "13C557C7379DE79206D92CDE9CF8D9D11FF60AAF697B6F8C56A5B78AC75970BD",
+    "sameExecutable": true,
+    "frontendReady": true,
+    "consecutiveValidSnapshots": 4,
+    "totalSnapshots": 5,
+    "resourceErrorCount": 0,
+    "fatalErrorCount": 0,
+    "eventLoopExited": true,
+    "testProcessExited": true,
+    "observedOwnedChildrenStillAlive": 0,
+    "actualWebviewDataDirVerified": true,
+    "productionHandlersRegistered": false,
+    "productionPluginsRegistered": false,
+    "productionModified": false,
+    "screenCaptureUsed": false,
+    "limits": [
+      "Exact embedded frontend in minimal isolated WebView; production business API was not exercised.",
+      "Observed descendants exited; this is not proof about unobserved detached processes."
+    ]
+  },
+  "installation": {
+    "status": "InstalledAndStartupVerified",
+    "details": "post-install-summary.json",
+    "installedSha256": "E46CCCE9F49AB333DEC09C5C251D385B33A7A63DB3733444E52CDF1013B291C2",
+    "verifiedFileCount": 25
+  },
+  "installationEvidenceReviewedAtUtc": "2026-12-04T01:35:16.237629+00:00"
+}
