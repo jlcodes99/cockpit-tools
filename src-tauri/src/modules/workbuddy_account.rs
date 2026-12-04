@@ -717,6 +717,61 @@ fn apply_refresh_result(
 mod quota_refresh_tests {
     use super::*;
 
+    #[test]
+    fn switch_syncs_top_level_token_with_nested_auth() {
+        // 5.12.1 回归：切号时顶层 accessToken 必须跟随 auth 子对象切换到目标账号，
+        // 否则客户端仍以来源 uid 过滤会话，表现为工作空间与最近对话消失。
+        let account: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
+            "id": "workbuddy-target",
+            "email": "target@example.test",
+            "uid": "target-uid",
+            "access_token": "target-token",
+            "refresh_token": "target-refresh",
+            "token_type": "Bearer",
+            "domain": "target.example",
+            "created_at": 1,
+            "last_used": 1
+        }))
+        .unwrap();
+        let base_session = serde_json::json!({
+            "accessToken": "source-token",
+            "refreshToken": "source-refresh",
+            "tokenType": "Bearer",
+            "domain": "source.example",
+            "sessionState": "source-session",
+            "account": {"uid": "source-uid"},
+            "auth": {"accessToken": "source-token", "sessionState": "source-session"}
+        });
+        let session = build_default_client_auth_session_from_base(&account, Some(&base_session));
+
+        assert_eq!(
+            session.get("accessToken").and_then(Value::as_str),
+            Some("target-token"),
+            "顶层 accessToken 必须是目标账号，5.12.1 按它判定身份"
+        );
+        assert_eq!(
+            session.get("refreshToken").and_then(Value::as_str),
+            Some("target-refresh")
+        );
+        assert_eq!(
+            session.get("domain").and_then(Value::as_str),
+            Some("target.example")
+        );
+        assert_eq!(
+            session.get("auth").unwrap().get("accessToken").and_then(Value::as_str),
+            Some("target-token")
+        );
+        assert_eq!(
+            session.get("account").unwrap().get("uid").and_then(Value::as_str),
+            Some("target-uid")
+        );
+        assert_eq!(
+            session.get("sessionState").and_then(Value::as_str),
+            Some("source-session"),
+            "auth 子对象没有 sessionState 时不应臆造，保留 base 原值"
+        );
+    }
+
     fn fixture() -> (WorkbuddyAccount, WorkbuddyOAuthCompletePayload) {
         let account: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
             "id": "workbuddy-fixture",
@@ -1639,9 +1694,32 @@ fn build_default_client_auth_session_from_base(
     };
     let accounts = merge_current(existing_accounts);
     let all_accounts = merge_current(existing_all_accounts);
+    let auth_value = build_default_auth_value(account);
+    // WorkBuddy 5.12.1+ 按顶层 accessToken 判定当前身份。旧实现只替换 `auth`
+    // 子对象，顶层 token/sessionState 仍停留在来源账号，导致客户端以来源 uid
+    // 过滤 workbuddy.db —— 表现为切号后工作空间与最近对话全部消失。
+    // 这里在写入前把顶层身份字段同步为目标账号，且必须在 insert("auth") 之前
+    // 读取 auth_value，避免所有权移动。
+    let top_level_identity_keys = [
+        "accessToken",
+        "refreshToken",
+        "tokenType",
+        "domain",
+        "sessionState",
+        "scope",
+        "expiresIn",
+        "refreshExpiresIn",
+    ];
+    let top_level_overrides: Vec<(String, Value)> = top_level_identity_keys
+        .iter()
+        .filter_map(|key| auth_value.get(*key).map(|value| (key.to_string(), value.clone())))
+        .collect();
     let mut session = root_obj.cloned().unwrap_or_default();
     session.insert("account".to_string(), account_value);
-    session.insert("auth".to_string(), build_default_auth_value(account));
+    session.insert("auth".to_string(), auth_value);
+    for (key, value) in top_level_overrides {
+        session.insert(key, value);
+    }
     session.insert("accounts".to_string(), Value::Array(accounts));
     session.insert("allAccounts".to_string(), Value::Array(all_accounts));
     Value::Object(session)
@@ -1846,6 +1924,17 @@ fn write_account_to_auth_file(account: &WorkbuddyAccount, auth_file: &Path) -> R
     if written_token != Some(account.access_token.as_str()) {
         return Err(format!(
             "校验 WorkBuddy 登录信息失败，未写入目标账号: {}",
+            auth_file.display()
+        ));
+    }
+    // 5.12.1+ 以顶层 accessToken 判定身份。若顶层仍是来源账号 token，客户端会
+    // 用来源 uid 过滤会话/工作空间，出现「切换后空间与对话都没了」。必须与 auth 一致。
+    let written_top_token = written_json
+        .get("accessToken")
+        .and_then(|value| value.as_str());
+    if written_top_token != Some(account.access_token.as_str()) {
+        return Err(format!(
+            "校验 WorkBuddy 登录信息失败，顶层身份仍是旧账号: {}",
             auth_file.display()
         ));
     }
