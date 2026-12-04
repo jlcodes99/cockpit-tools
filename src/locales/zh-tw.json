@@ -692,7 +692,9 @@
         "timeoutRetry": "更新授權連結",
         "waiting": "等待授權中...",
         "manualCallbackLabel": "手動輸入回呼網址",
-        "manualCallbackPlaceholder": "貼上完整回呼網址，例如：http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "貼上完整回呼網址，例如：http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "微信開發者工具授權登入",
+        "devtoolsDesc": "使用 WeChat 掃描 QR 碼並確認登入，即可新增對應的 CodeBuddy CN 帳號。"
       },
       "refreshAll": "全部刷新",
       "refreshSuccess": "重新整理成功",

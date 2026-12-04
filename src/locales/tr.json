@@ -687,7 +687,9 @@
         "timeoutRetry": "Yetkilendirme bağlantısını yenile",
         "waiting": "Yetkilendirme bekleniyor...",
         "manualCallbackLabel": "Geri çağrı URL'sini manuel gir",
-        "manualCallbackPlaceholder": "Tam geri çağrı URL'sini yapıştırın, örn: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "Tam geri çağrı URL'sini yapıştırın, örn: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "WeChat geliştirici araçlarıyla giriş yap",
+        "devtoolsDesc": "CodeBuddy CN hesabını eklemek için QR kodunu WeChat ile tarayın ve oturum açmayı onaylayın."
       },
       "refreshAll": "Tümünü yenile",
       "refreshSuccess": "Yenilendi",

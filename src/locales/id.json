@@ -699,7 +699,9 @@
         "timeoutRetry": "Segarkan tautan otorisasi",
         "waiting": "Menunggu otorisasi...",
         "manualCallbackLabel": "URL callback manual",
-        "manualCallbackPlaceholder": "Tempel URL callback lengkap, contoh: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "Tempel URL callback lengkap, contoh: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "Masuk dengan alat pengembang WeChat",
+        "devtoolsDesc": "Pindai kode QR dengan WeChat dan konfirmasi proses masuk untuk menambahkan akun CodeBuddy CN."
       },
       "refreshAll": "Segarkan Semua",
       "refreshSuccess": "Berhasil diperbarui",

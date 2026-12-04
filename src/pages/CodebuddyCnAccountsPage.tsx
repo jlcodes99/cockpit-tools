@@ -30,6 +30,12 @@ import { subscribeWorkbuddyProbeStatus } from '../utils/workbuddyProbeStatus';
 
 const CB_FLOW_NOTICE_COLLAPSED_KEY = 'agtools.codebuddycn.flow_notice_collapsed';
 
+const codebuddyCnWxideOauthService = {
+  startLogin: codebuddyCnService.startCodebuddyCnWxideOAuthLogin,
+  completeLogin: codebuddyCnService.completeCodebuddyCnWxideOAuthLogin,
+  cancelLogin: codebuddyCnService.cancelCodebuddyCnWxideOAuthLogin,
+};
+
 function compareQuotaItems(a: CodebuddyOfficialQuotaResource, b: CodebuddyOfficialQuotaResource): number {
   const aAvailable = !!a.unlimited || a.remain > 0;
   const bAvailable = !!b.unlimited || b.remain > 0;
@@ -76,6 +82,7 @@ const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyA
   oauthUrlInputPlaceholderDefault: '可手动输入授权地址',
   oauthWaitingKey: 'codebuddy.oauthWaiting',
   oauthWaitingDefault: '等待授权完成...',
+  showDevtoolsOauth: true,
   tokenDescKey: 'codebuddyCn.tokenDesc',
   tokenDescDefault: '粘贴 CodeBuddy CN 的 access token：',
   importLocalDescKey: 'codebuddyCn.import.localDesc',
@@ -182,6 +189,7 @@ export function CodebuddyCnAccountsPage() {
       completeLogin: codebuddyCnService.completeCodebuddyCnOAuthLogin,
       cancelLogin: codebuddyCnService.cancelCodebuddyCnOAuthLogin,
     },
+    secondaryOauth: codebuddyCnWxideOauthService,
     dataService: {
       importFromJson: codebuddyCnService.importCodebuddyCnFromJson,
       importFromLocal: codebuddyCnService.importCodebuddyCnFromLocal,

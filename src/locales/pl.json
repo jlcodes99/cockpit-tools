@@ -687,7 +687,9 @@
         "timeoutRetry": "Odśwież link autoryzacji",
         "waiting": "Oczekiwanie na autoryzację...",
         "manualCallbackLabel": "Wprowadź ręcznie URL callback",
-        "manualCallbackPlaceholder": "Wklej pełny URL callback, np. http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "Wklej pełny URL callback, np. http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "Zaloguj się przez narzędzia deweloperskie WeChat",
+        "devtoolsDesc": "Zeskanuj kod QR w WeChat i potwierdź logowanie, aby dodać konto CodeBuddy CN."
       },
       "refreshAll": "Odśwież wszystko",
       "refreshSuccess": "Odświeżono",

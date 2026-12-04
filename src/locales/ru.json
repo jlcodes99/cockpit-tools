@@ -692,7 +692,9 @@
         "timeoutRetry": "Обновить ссылку авторизации",
         "waiting": "Ожидание авторизации...",
         "manualCallbackLabel": "Ввести URL callback вручную",
-        "manualCallbackPlaceholder": "Вставьте полный URL callback, например: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "Вставьте полный URL callback, например: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "Войти через инструменты разработчика WeChat",
+        "devtoolsDesc": "Отсканируйте QR-код в WeChat и подтвердите вход, чтобы добавить аккаунт CodeBuddy CN."
       },
       "refreshAll": "Обновить все",
       "refreshSuccess": "Обновлено",

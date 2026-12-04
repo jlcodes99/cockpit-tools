@@ -83,6 +83,7 @@ import {
   readAccountsOverviewFilterStringArray,
 } from "../../utils/accountsOverviewFilterPersistence";
 import { getAccountQuotaUpdatedAtMs } from "../../utils/codebuddy-suite/parser";
+import wxideIcon from "../../assets/icons/wxide.png";
 import "./CodebuddySuiteAccountsSharedView.css";
 
 const FILTER_TYPES_FIELD = "filter_types";
@@ -136,6 +137,7 @@ export interface CodebuddySuiteAccountsPlatformConfig<
   oauthUrlInputPlaceholderDefault: string;
   oauthWaitingKey: string;
   oauthWaitingDefault: string;
+  showDevtoolsOauth?: boolean;
   oauthOpenButtonKey?: string;
   oauthOpenButtonDefault?: string;
   showOauthIncognitoOpenButton?: boolean;
@@ -356,6 +358,8 @@ export function CodebuddySuiteAccountsSharedView<
     oauthManualCallbackSubmitting,
     oauthManualCallbackError,
     oauthSupportsManualCallback,
+    oauthMethod,
+    selectOauthMethod,
     handleSubmitOauthCallbackUrl,
     handleInjectToVSCode,
     handleOpenWebview,
@@ -366,6 +370,9 @@ export function CodebuddySuiteAccountsSharedView<
     formatDate,
     normalizeTag,
   } = page;
+
+  const showDevtoolsOauth = platformConfig.showDevtoolsOauth === true;
+  const isDevtoolsOauth = showDevtoolsOauth && oauthMethod === "secondary";
 
   // Keep the submitted text in state for IPC and error recovery, but keep the
   // native text area empty until the successful import closes the dialog.
@@ -1588,7 +1595,7 @@ export function CodebuddySuiteAccountsSharedView<
                 {platformConfig.showMfaQuickCode !== false && (
                   <MfaQuickCodeSelect />
                 )}
-                {addTab === "oauth" && (
+                {addTab === "oauth" && addStatus !== "success" && (
                   <div className="add-section oauth-section">
                     {platformConfig.oauthProviderControl}
                     {platformConfig.reauthorizingAccount && (
@@ -1604,11 +1611,25 @@ export function CodebuddySuiteAccountsSharedView<
                         </strong>
                       </div>
                     )}
+                    {showDevtoolsOauth && (
+                      <div className="suite-oauth-methods" role="group"
+                        aria-label={t("common.shared.addModal.oauth")}>
+                        <button type="button" className="btn btn-secondary"
+                          aria-pressed={!isDevtoolsOauth} onClick={() => selectOauthMethod("primary")}>
+                          <Globe size={16} aria-hidden="true" />
+                          {t("common.shared.oauth.browserAuth")}
+                        </button>
+                        <button type="button" className="btn btn-secondary"
+                          aria-pressed={isDevtoolsOauth} onClick={() => selectOauthMethod("secondary")}>
+                          <img src={wxideIcon} alt="" width={16} height={16} />
+                          {t("common.shared.oauth.devtoolsLogin")}
+                        </button>
+                      </div>
+                    )}
                     <p className="section-desc">
-                      {t(
-                        platformConfig.oauthDescKey,
-                        platformConfig.oauthDescDefault,
-                      )}
+                      {isDevtoolsOauth
+                        ? t("common.shared.oauth.devtoolsDesc")
+                        : t(platformConfig.oauthDescKey, platformConfig.oauthDescDefault)}
                     </p>
                     {oauthPrepareError ? (
                       <div className="add-status error">
@@ -1620,6 +1641,29 @@ export function CodebuddySuiteAccountsSharedView<
                         >
                           {t("common.shared.oauth.retry", "重新生成授权信息")}
                         </button>
+                      </div>
+                    ) : isDevtoolsOauth && oauthUrl ? (
+                      <div className="suite-devtools-oauth">
+                        {oauthCompleteError ? (
+                          <div className="add-status error">
+                            <CircleAlert size={16} />
+                            <span>{oauthCompleteError}</span>
+                            <button type="button" className="btn btn-sm btn-outline" onClick={handleRetryOauth}>
+                              {t("common.shared.oauth.retry")}
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <img className="suite-devtools-oauth-code" src={oauthUrl}
+                              alt={t("common.shared.oauth.devtoolsLogin")} />
+                            {oauthPolling && (
+                              <div className="add-status loading" role="status">
+                                <RefreshCw size={16} className="loading-spinner" aria-hidden="true" />
+                                <span>{t("common.shared.oauth.waiting")}</span>
+                              </div>
+                            )}
+                          </>
+                        )}
                       </div>
                     ) : oauthUrl ? (
                       <div className="oauth-url-section">
@@ -1806,7 +1850,7 @@ export function CodebuddySuiteAccountsSharedView<
                         </span>
                       </div>
                     )}
-                    <div
+                    {!isDevtoolsOauth && <div
                       className={`oauth-feature-card ${platformConfig.oauthFeatureCardClassName} oauth`}
                     >
                       <p className="feature-title">
@@ -1835,7 +1879,7 @@ export function CodebuddySuiteAccountsSharedView<
                           )}
                         </li>
                       </ul>
-                    </div>
+                    </div>}
                   </div>
                 )}
                 {addTab === "token" && (

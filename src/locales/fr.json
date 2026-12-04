@@ -692,7 +692,9 @@
         "timeoutRetry": "Actualiser le lien d'autorisation",
         "waiting": "En attente d'autorisation...",
         "manualCallbackLabel": "Saisir l'URL de callback manuellement",
-        "manualCallbackPlaceholder": "Collez l'URL de callback complète, par ex. http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "Collez l'URL de callback complète, par ex. http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "Se connecter avec les outils de développement WeChat",
+        "devtoolsDesc": "Scannez le code QR avec WeChat et confirmez la connexion pour ajouter le compte CodeBuddy CN."
       },
       "refreshAll": "Tout rafraîchir",
       "refreshSuccess": "Actualisé",

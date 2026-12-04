@@ -37,3 +37,37 @@
 .suite-account-sync-note {
   margin: 14px 0 0;
 }
+
+.suite-oauth-methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.suite-oauth-methods .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+}
+
+.suite-oauth-methods .btn[aria-pressed="true"] {
+  background: var(--primary-light);
+  border-color: var(--primary);
+  color: var(--text-primary);
+}
+
+.suite-devtools-oauth {
+  display: grid;
+  gap: 12px;
+}
+
+.suite-devtools-oauth-code {
+  display: block;
+  justify-self: center;
+  inline-size: min(100%, 192px);
+  block-size: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+}

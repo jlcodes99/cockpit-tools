@@ -692,7 +692,9 @@
         "timeoutRetry": "인증 링크 새로고침",
         "waiting": "인증 대기 중...",
         "manualCallbackLabel": "수동으로 콜백 URL 입력",
-        "manualCallbackPlaceholder": "전체 콜백 URL을 붙여넣으세요. 예: http://localhost:1455/auth/callback?code=...&state=..."
+        "manualCallbackPlaceholder": "전체 콜백 URL을 붙여넣으세요. 예: http://localhost:1455/auth/callback?code=...&state=...",
+        "devtoolsLogin": "WeChat 개발자 도구로 로그인",
+        "devtoolsDesc": "WeChat으로 QR 코드를 스캔하고 로그인을 확인하면 CodeBuddy CN 계정이 추가됩니다."
       },
       "refreshAll": "전체 새로고침",
       "refreshSuccess": "새로고침 완료",

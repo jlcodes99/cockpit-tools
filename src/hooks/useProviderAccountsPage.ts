@@ -105,7 +105,7 @@ export interface OAuthStartOptions {
 export interface OAuthService {
   startLogin: (options?: OAuthStartOptions) => Promise<OAuthStartResponse>;
   completeLogin: (loginId: string) => Promise<unknown>;
-  cancelLogin: (loginId?: string) => Promise<void>;
+  cancelLogin: (loginId: string) => Promise<void>;
   submitCallbackUrl?: (loginId: string, callbackUrl: string) => Promise<void>;
   openAuthUrl?: (url: string, incognito?: boolean) => Promise<void>;
 }
@@ -164,6 +164,7 @@ export interface ProviderPageConfig<TAccount extends ProviderAccountBase> {
   store: ProviderStoreActions<TAccount>;
   /** OAuth 服务（可选，Codex 等使用自定义 OAuth 流程的平台可不传） */
   oauthService?: OAuthService;
+  secondaryOauth?: OAuthService;
   /** 触发 OAuth 流程的 addTab key，默认 ['oauth'] */
   oauthTabKeys?: string[];
   /** 打开添加弹框时默认选中的页签，默认 'oauth'。 */
@@ -631,6 +632,8 @@ export interface UseProviderAccountsPageReturn {
   oauthManualCallbackError: string | null;
   oauthSupportsManualCallback: boolean;
   prepareOauthUrl: () => void;
+  oauthMethod: 'primary' | 'secondary';
+  selectOauthMethod: (method: 'primary' | 'secondary') => void;
   handleCopyOauthUrl: () => Promise<void>;
   handleCopyOauthUserCode: () => Promise<void>;
   handleRetryOauth: () => void;
@@ -679,6 +682,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     exportFilePrefix,
     store,
     oauthService,
+    secondaryOauth,
     oauthTabKeys: oauthTabKeysConfig,
     defaultAddTab: defaultAddTabConfig,
     oauthAutoPrepare: oauthAutoPrepareConfig,
@@ -1350,7 +1354,9 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   const addTabRef = useRef(addTab);
   const addStatusRef = useRef(addStatus);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
-  const oauthServiceRef = useRef(oauthService);
+  const [oauthMethod, setOauthMethod] = useState<'primary' | 'secondary'>('primary');
+  const oauthMethodRef = useRef(oauthMethod);
+  const oauthAttemptServiceRef = useRef<OAuthService | undefined>(undefined);
 
   const setAddStatus = useCallback((nextStatus: AddModalStatus) => {
     setAddStatusState(nextStatus);
@@ -1363,8 +1369,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     showAddModalRef.current = showAddModal;
     addTabRef.current = addTab;
     addStatusRef.current = addStatus;
-    oauthServiceRef.current = oauthService;
-  }, [showAddModal, addTab, addStatus, oauthService]);
+  }, [showAddModal, addTab, addStatus]);
 
   const cancelPendingOauthLogin = useCallback(
     () => {
@@ -1372,7 +1377,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
       // A start still in flight is cleaned up by its own response. An
       // unscoped cancellation can reach the backend after a newer start.
       if (!loginId) return;
-      oauthServiceRef.current?.cancelLogin(loginId).catch((error) => {
+      oauthAttemptServiceRef.current?.cancelLogin(loginId).catch((error) => {
         console.error(`[${oauthLogPrefix}] 取消 OAuth 授权失败`, {
           loginId,
           error: String(error),
@@ -1384,6 +1389,8 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
   const resetAddModalState = useCallback(() => {
     oauthAttemptSeqRef.current += 1;
+    oauthMethodRef.current = 'primary';
+    setOauthMethod('primary');
     setAddStatus('idle');
     setAddMessage('');
     setTokenInput('');
@@ -1967,10 +1974,12 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     [oauthLogPrefix, t],
   );
 
-  const completeOauthSuccess = useCallback(async () => {
+  const completeOauthSuccess = useCallback(async (attemptSeq: number) => {
     oauthLog('授权完成并保存成功', {
       loginId: oauthLoginIdRef.current,
     });
+    // The backend has saved the account. Keep the attempt busy while refreshing the list.
+    oauthLoginIdRef.current = null;
     await fetchAccounts();
     if (platformId) {
       await emitAccountsChanged({
@@ -1978,12 +1987,11 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
         reason: 'oauth',
       });
     }
+    if (attemptSeq !== oauthAttemptSeqRef.current) return;
     setAddStatus('success');
     setAddMessage(
       config.resolveOauthSuccessMessage?.() ?? t('common.shared.oauth.success', '授权成功'),
     );
-    // 授权完成后不再触发 cancelLogin，避免误关仍需用户手动确认的授权页
-    oauthLoginIdRef.current = null;
     oauthActiveRef.current = false;
     oauthCompletingRef.current = false;
     setOauthUrl(null);
@@ -1999,6 +2007,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     setOauthManualCallbackSubmitting(false);
     setOauthManualCallbackError(null);
     setTimeout(() => {
+      if (attemptSeq !== oauthAttemptSeqRef.current) return;
       setShowAddModal(false);
       resetAddModalState();
     }, 1200);
@@ -2022,12 +2031,15 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   );
 
   const prepareOauthUrl = useCallback(() => {
-    if (!oauthService) return;
+    const isSecondary = oauthMethodRef.current === 'secondary';
+    const service = isSecondary ? secondaryOauth : oauthService;
+    if (!service || addStatusRef.current === 'success') return;
     if (!showAddModalRef.current || !oauthTabKeys.includes(addTabRef.current)) return;
     if (oauthActiveRef.current) return;
     if (oauthCompletingRef.current) return;
     const attemptSeq = ++oauthAttemptSeqRef.current;
     oauthActiveRef.current = true;
+    oauthAttemptServiceRef.current = service;
     setOauthPrepareError(null);
     setOauthCompleteError(null);
     setOauthTimedOut(false);
@@ -2046,11 +2058,11 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
     void (async () => {
       try {
-        const resp = await oauthService.startLogin({ tabKey: addTabRef.current });
+        const resp = await service.startLogin({ tabKey: addTabRef.current });
         started = true;
 
         if (attemptSeq !== oauthAttemptSeqRef.current) {
-          oauthService.cancelLogin(resp.loginId).catch(() => {});
+          service.cancelLogin(resp.loginId).catch(() => {});
           oauthLog('忽略过期 OAuth start 响应', { attemptSeq, loginId: resp.loginId });
           return;
         }
@@ -2071,7 +2083,6 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
         oauthLog('授权信息已就绪并展示在弹框', {
           loginId: resp.loginId,
-          url,
           expiresIn: resp.expiresIn,
           intervalSeconds: resp.intervalSeconds,
           attemptSeq,
@@ -2080,7 +2091,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
         setOauthPolling(true);
         oauthCompletingRef.current = true;
         oauthActiveRef.current = false;
-        await oauthService.completeLogin(resp.loginId);
+        await service.completeLogin(resp.loginId);
 
         if (attemptSeq !== oauthAttemptSeqRef.current) {
           oauthLog('忽略过期 OAuth complete 成功回调', {
@@ -2091,14 +2102,10 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
         }
 
         setOauthPolling(false);
-        oauthCompletingRef.current = false;
-        await completeOauthSuccess();
+        await completeOauthSuccess(attemptSeq);
       } catch (e) {
         if (attemptSeq !== oauthAttemptSeqRef.current) {
-          oauthLog('忽略过期 OAuth 异常回调', {
-            attemptSeq,
-            error: String(e),
-          });
+          oauthLog('忽略过期 OAuth 异常回调', { attemptSeq });
           return;
         }
         if (!started) {
@@ -2114,6 +2121,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     })();
   }, [
     oauthService,
+    secondaryOauth,
     completeOauthSuccess,
     handleOauthCompleteError,
     handleOauthPrepareError,
@@ -2122,15 +2130,26 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     platformKey,
   ]);
 
+  const selectOauthMethod = useCallback((method: 'primary' | 'secondary') => {
+    if (!secondaryOauth || method === oauthMethodRef.current || addStatusRef.current === 'success') {
+      return;
+    }
+    cancelPendingOauthLogin();
+    resetAddModalState();
+    oauthMethodRef.current = method;
+    setOauthMethod(method);
+    prepareOauthUrl();
+  }, [cancelPendingOauthLogin, prepareOauthUrl, resetAddModalState, secondaryOauth]);
+
   // Auto-prepare OAuth when modal opens on oauth tab
   useEffect(() => {
     const shouldAutoPrepare =
       typeof oauthAutoPrepareConfig === 'function'
         ? oauthAutoPrepareConfig(addTab)
         : oauthAutoPrepareConfig !== false;
-    if (!showAddModal || !oauthTabKeys.includes(addTab) || oauthUrl || oauthPrepareError || !shouldAutoPrepare) return;
+    if (!showAddModal || addStatus === 'success' || !oauthTabKeys.includes(addTab) || oauthUrl || oauthPrepareError || !shouldAutoPrepare) return;
     prepareOauthUrl();
-  }, [showAddModal, addTab, oauthUrl, oauthPrepareError, prepareOauthUrl, oauthTabKeys, oauthAutoPrepareConfig]);
+  }, [showAddModal, addStatus, addTab, oauthUrl, oauthPrepareError, prepareOauthUrl, oauthTabKeys, oauthAutoPrepareConfig]);
 
   // Cancel OAuth when modal closes or tab changes
   useEffect(() => {
@@ -2153,7 +2172,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     oauthAttemptSeqRef.current += 1;
     if (loginId) {
       oauthLog('弹框关闭或切换标签，准备取消授权流程', { loginId });
-      oauthService?.cancelLogin(loginId).catch(() => {});
+      oauthAttemptServiceRef.current?.cancelLogin(loginId).catch(() => {});
     }
     oauthActiveRef.current = false;
     oauthLoginIdRef.current = null;
@@ -2175,7 +2194,6 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     showAddModal,
     addTab,
     oauthLog,
-    oauthService,
     oauthTabKeys,
     oauthUrl,
     oauthCallbackUrl,
@@ -2198,7 +2216,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
       const loginId = oauthLoginIdRef.current ?? undefined;
       if (loginId) {
         oauthLog('页面卸载，准备取消授权流程', { loginId });
-        oauthServiceRef.current?.cancelLogin(loginId).catch(() => {});
+        oauthAttemptServiceRef.current?.cancelLogin(loginId).catch(() => {});
       }
       oauthActiveRef.current = false;
       oauthCompletingRef.current = false;
@@ -2208,14 +2226,13 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   );
 
   const handleCopyOauthUrl = useCallback(async () => {
-    if (!oauthUrl) return;
+    if (!oauthUrl || oauthMethodRef.current === 'secondary') return;
     setAddStatus('idle');
     setAddMessage(null);
     try {
       await navigator.clipboard.writeText(oauthUrl);
       oauthLog('已复制授权链接', {
         loginId: oauthLoginIdRef.current,
-        authUrl: oauthUrl,
       });
       setOauthUrlCopied(true);
       window.setTimeout(() => setOauthUrlCopied(false), 1200);
@@ -2255,7 +2272,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     });
     oauthAttemptSeqRef.current += 1;
     if (previousLoginId) {
-      oauthService?.cancelLogin(previousLoginId).catch(() => {});
+      oauthAttemptServiceRef.current?.cancelLogin(previousLoginId).catch(() => {});
     }
     oauthActiveRef.current = false;
     oauthLoginIdRef.current = null;
@@ -2274,10 +2291,11 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     setOauthManualCallbackSubmitting(false);
     setOauthManualCallbackError(null);
     prepareOauthUrl();
-  }, [oauthCompleteError, oauthTimedOut, oauthLog, oauthService, prepareOauthUrl]);
+  }, [oauthCompleteError, oauthTimedOut, oauthLog, prepareOauthUrl]);
 
   const handleRetryOauthComplete = useCallback(() => {
-    if (!oauthService) return;
+    const service = oauthAttemptServiceRef.current;
+    if (!service) return;
     const loginId = oauthLoginIdRef.current;
     if (!loginId) return;
     if (oauthCompletingRef.current) return;
@@ -2298,7 +2316,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     oauthCompletingRef.current = true;
     oauthActiveRef.current = false;
 
-    oauthService
+    service
       .completeLogin(loginId)
       .then(async () => {
         if (attemptSeq !== oauthAttemptSeqRef.current) {
@@ -2306,8 +2324,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
           return;
         }
         setOauthPolling(false);
-        oauthCompletingRef.current = false;
-        await completeOauthSuccess();
+        await completeOauthSuccess(attemptSeq);
       })
       .catch((e) => {
         if (attemptSeq !== oauthAttemptSeqRef.current) {
@@ -2321,7 +2338,6 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
         handleOauthCompleteError(e);
       });
   }, [
-    oauthService,
     oauthLog,
     oauthCompleteError,
     oauthTimedOut,
@@ -2330,10 +2346,9 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   ]);
 
   const handleOpenOauthUrlWithMode = useCallback(async (incognito: boolean) => {
-    if (!oauthUrl) return;
+    if (!oauthUrl || oauthMethodRef.current === 'secondary') return;
     oauthLog('用户点击打开授权链接', {
       loginId: oauthLoginIdRef.current,
-      authUrl: oauthUrl,
       incognito,
     });
     try {
@@ -2358,12 +2373,12 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   );
 
   const oauthSupportsManualCallback = useMemo(
-    () => Boolean(oauthService?.submitCallbackUrl && oauthCallbackUrl),
-    [oauthService, oauthCallbackUrl],
+    () => Boolean(oauthMethod === 'primary' && oauthService?.submitCallbackUrl && oauthCallbackUrl),
+    [oauthMethod, oauthService, oauthCallbackUrl],
   );
 
   const handleSubmitOauthCallbackUrl = useCallback(async () => {
-    if (!oauthService?.submitCallbackUrl) return;
+    if (oauthMethodRef.current === 'secondary' || !oauthService?.submitCallbackUrl) return;
     const loginId = oauthLoginIdRef.current;
     const callbackUrl = oauthManualCallbackInput.trim();
     if (!callbackUrl) return;
@@ -2372,18 +2387,21 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
       return;
     }
 
+    const attemptSeq = oauthAttemptSeqRef.current;
     setOauthManualCallbackSubmitting(true);
     setOauthManualCallbackError(null);
     try {
       await oauthService.submitCallbackUrl(loginId, callbackUrl);
-      if (!oauthCompletingRef.current) {
+      if (attemptSeq === oauthAttemptSeqRef.current && !oauthCompletingRef.current) {
         handleRetryOauthComplete();
       }
     } catch (e) {
-      const msg = String(e).replace(/^Error:\s*/, '');
-      setOauthManualCallbackError(msg);
+      if (attemptSeq === oauthAttemptSeqRef.current) {
+        const msg = String(e).replace(/^Error:\s*/, '');
+        setOauthManualCallbackError(msg);
+      }
     } finally {
-      setOauthManualCallbackSubmitting(false);
+      if (attemptSeq === oauthAttemptSeqRef.current) setOauthManualCallbackSubmitting(false);
     }
   }, [
     oauthService,
@@ -2572,6 +2590,8 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     oauthManualCallbackError,
     oauthSupportsManualCallback,
     prepareOauthUrl,
+    oauthMethod,
+    selectOauthMethod,
     handleCopyOauthUrl,
     handleCopyOauthUserCode,
     handleRetryOauth,

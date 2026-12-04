@@ -250,6 +250,33 @@ pub fn codebuddy_cn_oauth_login_cancel(login_id: Option<String>) -> Result<(), S
 }
 
 #[tauri::command]
+pub async fn codebuddy_cn_wxide_login_start() -> Result<CodebuddyOAuthStartResponse, String> {
+    crate::modules::wxide_oauth::start_login().await
+}
+
+#[tauri::command]
+pub async fn codebuddy_cn_wxide_login_complete(
+    app: AppHandle,
+    login_id: String,
+) -> Result<CodebuddyAccount, String> {
+    let payload = crate::modules::wxide_oauth::complete_login(&login_id).await?;
+    let account = codebuddy_cn_account::upsert_account(payload)?;
+    let account = refresh_codebuddy_cn_account_after_login(account).await;
+    if let Err(error) = codebuddy_cn_account::run_quota_alert_if_needed() {
+        logger::log_warn(&format!(
+            "[QuotaAlert][CodeBuddy CN] 微信扫码登录后预警检查失败: {error}"
+        ));
+    }
+    let _ = crate::modules::tray::update_tray_menu(&app);
+    Ok(account)
+}
+
+#[tauri::command]
+pub fn codebuddy_cn_wxide_login_cancel(login_id: String) -> Result<(), String> {
+    crate::modules::wxide_oauth::cancel_login(&login_id).map(|_| ())
+}
+
+#[tauri::command]
 pub async fn add_codebuddy_cn_account_with_token(
     app: AppHandle,
     access_token: String,
