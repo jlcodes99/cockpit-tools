@@ -454,6 +454,7 @@ fn run_codex_package_activation(
     env: &[(String, String)],
 ) -> Result<u32, String> {
     use codex_package_launcher::PendingReceipt;
+    let helper = process_codex_windows_vcruntime::prepare_package_helper()?;
     let receipt = PendingReceipt::new().map_err(|error| error.to_string())?;
     let request = codex_package_launch_request(
         package,
@@ -464,8 +465,7 @@ fn run_codex_package_activation(
         receipt.path.clone(),
         receipt.nonce.clone(),
     );
-    let helper = std::env::current_exe().map_err(|error| error.to_string())?;
-    let script = build_codex_package_activation_script(&request, &helper)?;
+    let script = build_codex_package_activation_script(&request, &helper.path)?;
     let started = Instant::now();
     let activation = codex_launch_powershell_output(&script);
     if let Ok(output) = &activation {
