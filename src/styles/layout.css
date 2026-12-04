@@ -360,7 +360,7 @@
 
 .nav-item.active {
   background: var(--text-primary);
-  color: white;
+  color: var(--bg-primary);
   box-shadow: 0 8px 16px rgba(15, 23, 42, 0.2);
 }
 
