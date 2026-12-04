@@ -8460,19 +8460,23 @@
     "syncFailed": "Sinkronisasi gagal: {{error}}",
     "syncSuccess": "{{count}} akun berhasil disinkronkan ke WorkBuddy",
     "syncToWorkbuddy": "Sinkronkan ke WorkBuddy",
-    "injectToEditors": "Sisipkan ke editor",
-    "injectConfirm": "Status login akun saat ini akan ditulis ke editor tujuan. Lanjutkan?",
-    "injectHint": "Menulis status login akun saat ini ke editor tujuan tanpa menutupnya. Jendela saat ini tetap memakai akun sebelumnya; mulai ulang editor agar akun baru berlaku (VS Code: dalam 24 jam).",
+    "injectToEditors": "Suntikkan status login",
+    "injectConfirm": "Ini menulis status login akun saat ini ke target. Lanjutkan?",
+    "injectConfirmCli": "Ini menulis status login akun saat ini ke berkas status login global CodeBuddy CLI, sehingga semua proses cbc di mesin ini akan memakai akun tersebut. Lanjutkan?",
+    "injectHint": "Menulis status login akun saat ini ke target (plugin VS Code / IDE JetBrains / CLI) tanpa menutup program yang sedang berjalan. Instans saat ini tetap memakai akun sebelumnya; mulai ulang agar akun baru berlaku (VS Code: dalam 24 jam; cbc: tutup lalu jalankan lagi).",
     "injectToVSCodeExt": "Sisipkan ke plugin VS Code",
     "injectToJetBrains": "Sisipkan ke JetBrains IDE",
+    "injectToCli": "Suntikkan ke CLI (cbc)",
     "injectResult": {
       "vscodeExt": "Status login {{account}} (plugin CodeBuddy untuk VS Code) telah ditulis. {{hint}}.",
       "jetbrains": "Status login {{account}} (JetBrains IDE) telah ditulis. {{hint}}.",
+      "cli": "Status login untuk {{account}} telah ditulis (CodeBuddy CLI). {{hint}}.",
       "unknown": "Status login {{account}} telah ditulis. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "Mulai ulang VS Code agar berlaku, dalam 24 jam",
       "restartIde": "Mulai ulang IDE agar berlaku",
+      "restartCli": "cbc yang baru dijalankan langsung berlaku; cbc yang sedang berjalan harus dimulai ulang, jika tidak penyegaran token akan menimpa injeksi ini",
       "unknown": "Mulai ulang editor agar berlaku"
     }
   },

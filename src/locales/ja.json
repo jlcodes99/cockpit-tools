@@ -8279,19 +8279,23 @@
     "syncFailed": "同期に失敗: {{error}}",
     "syncSuccess": "{{count}} 件のアカウントを WorkBuddy に同期しました",
     "syncToWorkbuddy": "WorkBuddyに同期",
-    "injectToEditors": "エディタに注入",
-    "injectConfirm": "現在のアカウントのログイン状態を対象エディタに書き込みます。続行しますか？",
-    "injectHint": "現在のアカウントのログイン状態を対象エディタに書き込みます（エディタは閉じません）。書き込み後も現在のウィンドウは元のアカウントを使い続けるため、新しいアカウントを有効にするにはエディタの再起動が必要です（VS Code は 24 時間以内）。",
+    "injectToEditors": "ログイン状態を注入",
+    "injectConfirm": "現在のアカウントのログイン状態をターゲットに書き込みます。続行しますか？",
+    "injectConfirmCli": "現在のアカウントのログイン状態を CodeBuddy CLI のグローバルログイン状態ファイルに書き込みます。このマシンのすべての cbc プロセスがこのアカウントに切り替わります。続行しますか？",
+    "injectHint": "現在のアカウントのログイン状態をターゲット（VS Code プラグイン / JetBrains IDE / CLI）に書き込みます。実行中のプログラムは終了しません。書き込み後も現在のインスタンスは元のアカウントを使い続けます。新しいアカウントを反映するには再起動が必要です（VS Code は 24 時間以内、cbc は終了してから起動し直してください）。",
     "injectToVSCodeExt": "VS Code プラグインに注入",
     "injectToJetBrains": "JetBrains IDE に注入",
+    "injectToCli": "CLI（cbc）に注入",
     "injectResult": {
       "vscodeExt": "{{account}}（VS Code CodeBuddy プラグイン）のログイン状態を書き込みました。{{hint}}。",
       "jetbrains": "{{account}}（JetBrains IDE）のログイン状態を書き込みました。{{hint}}。",
+      "cli": "ログイン状態を書き込みました：{{account}}（CodeBuddy CLI）。{{hint}}。",
       "unknown": "{{account}} のログイン状態を書き込みました。{{hint}}。"
     },
     "injectReloadHint": {
       "restartVscode24h": "有効にするには VS Code を再起動してください（24 時間以内）",
       "restartIde": "有効にするには IDE を再起動してください",
+      "restartCli": "新しく起動した cbc はすぐに反映されます。実行中の cbc は再起動が必要です。再起動しない場合、トークン更新時に今回の注入が上書きされます",
       "unknown": "有効にするにはエディタを再起動してください"
     }
   },

@@ -57,6 +57,8 @@ pub(crate) mod client_initialization;
 pub mod codebuddy_account;
 pub(crate) mod codebuddy_cli;
 pub mod codebuddy_cn_account;
+#[path = "../../../crates/cockpit-core/src/modules/codebuddy_cli_auth.rs"]
+pub mod codebuddy_cli_auth;
 pub mod codebuddy_cn_instance;
 pub mod codebuddy_cn_oauth;
 #[path = "../../../crates/cockpit-core/src/modules/codebuddy_ext_session.rs"]

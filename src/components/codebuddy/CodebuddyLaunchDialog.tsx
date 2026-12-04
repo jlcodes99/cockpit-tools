@@ -21,7 +21,7 @@ import '../ClientLaunchDialog.css';
 import './CodebuddyLaunchDialog.css';
 
 type LaunchMode = 'desktop' | 'cli' | 'inject';
-type InjectTarget = 'vscode' | 'jetbrains';
+type InjectTarget = 'vscode' | 'jetbrains' | 'cli';
 
 interface Props {
   account: CodebuddyCliAccountRef;
@@ -32,11 +32,12 @@ interface Props {
   onLaunchDesktop?: () => Promise<void>;
   onInjectVscodeExt?: () => Promise<string>;
   onInjectJetBrains?: () => Promise<string>;
+  onInjectCli?: () => Promise<string>;
   onClose: (launched?: boolean) => void;
 }
 
 export function CodebuddyLaunchDialog({
-  account, accountLabel, plan, planClass, initialMode = 'desktop', onLaunchDesktop, onInjectVscodeExt, onInjectJetBrains, onClose,
+  account, accountLabel, plan, planClass, initialMode = 'desktop', onLaunchDesktop, onInjectVscodeExt, onInjectJetBrains, onInjectCli, onClose,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -68,7 +69,7 @@ export function CodebuddyLaunchDialog({
   const [invalidDirectory, setInvalidDirectory] = useState(false);
   const isCli = mode === 'cli';
   const isInject = mode === 'inject';
-  const canInject = !!(onInjectVscodeExt || onInjectJetBrains);
+  const canInject = !!(onInjectVscodeExt || onInjectJetBrains || onInjectCli);
   const pathTarget = isCli ? 'codebuddy_cli' : account.region === 'china' ? 'codebuddy_cn' : 'codebuddy';
   const disabled = launching || pathSaving;
   const { terminalOptions, selectedTerminal, setSelectedTerminal } = useLaunchTerminalOptions(isCli);
@@ -202,7 +203,12 @@ export function CodebuddyLaunchDialog({
 
   async function runInject() {
     const target = confirmTarget;
-    const action = target === 'vscode' ? onInjectVscodeExt : onInjectJetBrains;
+    const actions: Record<InjectTarget, (() => Promise<string>) | undefined> = {
+      vscode: onInjectVscodeExt,
+      jetbrains: onInjectJetBrains,
+      cli: onInjectCli,
+    };
+    const action = target ? actions[target] : undefined;
     if (disabled || pending.current || !target || !action) return;
     setConfirmTarget(null);
     pending.current = true;
@@ -216,7 +222,8 @@ export function CodebuddyLaunchDialog({
       onClose(true);
     } catch (reason) {
       const code = String(reason).replace(/^Error: /, '');
-      setError(t('messages.actionFailed', { action: t('codebuddyCn.injectToEditors'), error: code }));
+      const label = t(target === 'vscode' ? 'codebuddyCn.injectToVSCodeExt' : target === 'jetbrains' ? 'codebuddyCn.injectToJetBrains' : 'codebuddyCn.injectToCli');
+      setError(t('messages.actionFailed', { action: label, error: code }));
     } finally {
       pending.current = false;
       setLaunching(false);
@@ -302,12 +309,18 @@ export function CodebuddyLaunchDialog({
                   {t('codebuddyCn.injectToJetBrains')}
                 </button>
               )}
+              {onInjectCli && (
+                <button type="button" className="btn btn-primary codebuddy-inject-target" disabled={disabled} onClick={(event) => requestInject('cli', event.currentTarget)}>
+                  {injectTarget === 'cli' ? <RefreshCw size={16} className="loading-spinner" /> : <Terminal size={16} aria-hidden="true" />}
+                  {t('codebuddyCn.injectToCli')}
+                </button>
+              )}
               {confirmTarget && (
                 <section className="codebuddy-inject-confirm" aria-labelledby={confirmHintId}>
                   <strong>
-                    {t(confirmTarget === 'vscode' ? 'codebuddyCn.injectToVSCodeExt' : 'codebuddyCn.injectToJetBrains')}
+                    {t(confirmTarget === 'vscode' ? 'codebuddyCn.injectToVSCodeExt' : confirmTarget === 'jetbrains' ? 'codebuddyCn.injectToJetBrains' : 'codebuddyCn.injectToCli')}
                   </strong>
-                  <p id={confirmHintId}>{t('codebuddyCn.injectConfirm')}</p>
+                  <p id={confirmHintId}>{t(confirmTarget === 'cli' ? 'codebuddyCn.injectConfirmCli' : 'codebuddyCn.injectConfirm')}</p>
                   <div className="codebuddy-inject-confirm-actions">
                     <button type="button" className="btn btn-secondary" onClick={cancelInject}>{t('common.cancel')}</button>
                     <button type="button" className="btn btn-primary" ref={confirmButton} aria-describedby={confirmHintId}

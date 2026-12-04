@@ -118,7 +118,11 @@ function loadDialog(overrides: { rememberedMode?: string; persisted?: Array<[str
 }
 
 function renderInject(
-  handlers: { onInjectVscodeExt?: () => Promise<string>; onInjectJetBrains?: () => Promise<string> } = {},
+  handlers: {
+    onInjectVscodeExt?: () => Promise<string>;
+    onInjectJetBrains?: () => Promise<string>;
+    onInjectCli?: () => Promise<string>;
+  } = {},
   overrides: { rememberedMode?: string; persisted?: Array<[string, unknown]> } = {},
 ) {
   const dialog = loadDialog(overrides);
@@ -222,6 +226,28 @@ test('inject: 选择目标和取消二次确认均不发起注入', () => {
   assert.equal(find(dialog.flush(), 'section'), undefined);
   assert.equal(called, 0);
   assert.deepEqual(closes, []);
+});
+
+test('inject: CLI 目标有自己的按钮与独立的确认文案', async () => {
+  let cliCalls = 0;
+  const { dialog, closes } = renderInject({
+    onInjectVscodeExt: async () => '已注入 VS Code',
+    onInjectCli: async () => { cliCalls += 1; return '已注入 CLI'; },
+  });
+
+  const buttons = injectTargetButtons(dialog.flush());
+  assert.equal(buttons.length, 2, '未传 JetBrains 时应只有 VS Code 与 CLI 两个目标按钮');
+  assert.match(textOf(buttons[1].children), /codebuddyCn\.injectToCli/);
+
+  buttons[1].onClick({ currentTarget: { focus() {} } });
+  const section = find(dialog.flush(), 'section');
+  // CLI 写的是全局登录态文件，确认文案必须单独说明，不能沿用编辑器那套。
+  assert.match(textOf(section.children), /codebuddyCn\.injectConfirmCli/);
+
+  clickConfirmation(dialog.flush());
+  await settlePromises();
+  assert.equal(cliCalls, 1, '确认后应调用 CLI 注入');
+  assert.deepEqual(closes, [true]);
 });
 
 test('inject: 切换到注入模式不会写入 launch_mode（该键只承认 desktop/cli）', async () => {

@@ -394,11 +394,11 @@ pub async fn inject_codebuddy_cn_to_vscode(
 
 /// 申请一次性注入确认令牌（UI 点击注入按钮时调用，随后传给注入命令）。
 ///
-/// 令牌绑定目标（vscode_ext / jetbrains），单次消费，120s 过期。
+/// 令牌绑定目标（vscode_ext / jetbrains / cli），单次消费，120s 过期。
 #[tauri::command]
 pub fn issue_inject_confirm_token(target: String) -> Result<String, String> {
     let target = target.trim();
-    if target != "vscode_ext" && target != "jetbrains" {
+    if target != "vscode_ext" && target != "jetbrains" && target != "cli" {
         return Err(format!("未知注入目标: {target}"));
     }
     let token = crate::modules::inject_confirm_token::issue(target);
@@ -442,6 +442,37 @@ pub async fn inject_codebuddy_cn_to_vscode_ext(
     .map_err(|error| error.to_string())??;
     logger::log_info(&format!(
         "[CodeBuddy CN VSCode Ext] 注入完成: account_id={}, db={}",
+        account_id,
+        outcome.written.join(", ")
+    ));
+    serde_json::to_value(&outcome).map_err(|error| format!("序列化注入结果失败: {error}"))
+}
+
+/// 向 CodeBuddy CLI（cbc）注入账号登录态。
+///
+/// 写的是全局登录态文件（`<CodeBuddyExtension>/Data/Public/auth/*.info`），本机所有
+/// cbc 进程都会用到它——与「以指定账号启动 CLI」的环境变量隔离方案不同。
+/// 编排（构造载荷 → 写盘 → 校验）在 core 的 `codebuddy_inject::inject_cli`，
+/// 本命令只做确认校验与日志。
+///
+/// 与编辑器注入不同，这里**不做服务端探活**：注入的职责只是把登录态写进目标，
+/// 账号在服务端是否还有权限由用户自己判断，工具不该替用户拦。
+#[tauri::command]
+pub async fn inject_codebuddy_cn_to_cli(
+    account_id: String,
+    confirm_token: Option<String>,
+) -> Result<serde_json::Value, String> {
+    crate::modules::inject_confirm_token::consume(
+        confirm_token.as_deref().unwrap_or_default(),
+        "cli",
+    )?;
+    let id = account_id.clone();
+    let outcome =
+        tauri::async_runtime::spawn_blocking(move || crate::modules::codebuddy_inject::inject_cli(&id))
+            .await
+            .map_err(|error| error.to_string())??;
+    logger::log_info(&format!(
+        "[CodeBuddy CN CLI] 注入完成: account_id={}, auth_file={}",
         account_id,
         outcome.written.join(", ")
     ));

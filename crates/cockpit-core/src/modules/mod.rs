@@ -10,6 +10,7 @@ pub mod atomic_write;
 pub mod client_version;
 pub mod codebuddy_account;
 pub mod codebuddy_cn_account;
+pub mod codebuddy_cli_auth;
 pub mod codebuddy_cn_instance;
 pub mod codebuddy_cn_oauth;
 pub mod codebuddy_ext_session;

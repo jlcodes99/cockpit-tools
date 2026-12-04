@@ -8279,19 +8279,23 @@
     "syncFailed": "Sincronizzazione fallita: {{error}}",
     "syncSuccess": "{{count}} account sincronizzato/i con WorkBuddy",
     "syncToWorkbuddy": "Sincronizza con WorkBuddy",
-    "injectToEditors": "Inietta negli editor",
-    "injectConfirm": "Lo stato di accesso dell'account corrente verra scritto nell'editor di destinazione. Continuare?",
-    "injectHint": "Scrive lo stato di accesso dell'account corrente nell'editor di destinazione senza chiuderlo. La finestra corrente continua a usare l'account precedente; riavvia l'editor perche il nuovo account abbia effetto (VS Code: entro 24 ore).",
+    "injectToEditors": "Inietta stato di accesso",
+    "injectConfirm": "Questo scrive lo stato di accesso dell'account corrente nella destinazione. Continuare?",
+    "injectConfirmCli": "Questo scrive lo stato di accesso dell'account corrente nel file globale della CodeBuddy CLI: tutti i processi cbc su questa macchina useranno quell'account. Continuare?",
+    "injectHint": "Scrive lo stato di accesso dell'account corrente nella destinazione (estensione VS Code / IDE JetBrains / CLI) senza chiudere il programma in esecuzione. L'istanza attuale continua a usare l'account precedente; riavviala perché il nuovo account abbia effetto (VS Code: entro 24 ore; cbc: chiudilo e riavvialo).",
     "injectToVSCodeExt": "Inietta nel plugin di VS Code",
     "injectToJetBrains": "Inietta nell'IDE JetBrains",
+    "injectToCli": "Inietta nella CLI (cbc)",
     "injectResult": {
       "vscodeExt": "Stato di accesso di {{account}} (plugin CodeBuddy per VS Code) scritto. {{hint}}.",
       "jetbrains": "Stato di accesso di {{account}} (IDE JetBrains) scritto. {{hint}}.",
+      "cli": "Stato di accesso scritto per {{account}} (CodeBuddy CLI). {{hint}}.",
       "unknown": "Stato di accesso di {{account}} scritto. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "Riavvia VS Code perche abbia effetto, entro 24 ore",
       "restartIde": "Riavvia l'IDE perche abbia effetto",
+      "restartCli": "Un cbc appena avviato lo applica subito; un cbc in esecuzione va riavviato, altrimenti il rinnovo del token sovrascriverà questa iniezione",
       "unknown": "Riavvia l'editor perche abbia effetto"
     }
   },

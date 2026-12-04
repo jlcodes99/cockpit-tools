@@ -8279,19 +8279,23 @@
     "syncFailed": "Synchronizace selhala: {{error}}",
     "syncSuccess": "{{count}} účtů bylo synchronizováno s WorkBuddy",
     "syncToWorkbuddy": "Synchronizovat s WorkBuddy",
-    "injectToEditors": "Vlozit do editoru",
-    "injectConfirm": "Stav prihlaseni aktualniho uctu bude zapsan do ciloveho editoru. Pokracovat?",
-    "injectHint": "Zapise stav prihlaseni aktualniho uctu do ciloveho editoru, aniz by jej zavrel. Aktualni okno nadale pouziva predchozi ucet; aby se novy ucet projevil, restartujte editor (VS Code: do 24 hodin).",
+    "injectToEditors": "Vložit stav přihlášení",
+    "injectConfirm": "Tím se stav přihlášení aktuálního účtu zapíše do cíle. Pokračovat?",
+    "injectConfirmCli": "Tím se stav přihlášení aktuálního účtu zapíše do globálního souboru CodeBuddy CLI a všechny procesy cbc na tomto počítači začnou tento účet používat. Pokračovat?",
+    "injectHint": "Zapíše stav přihlášení aktuálního účtu do cíle (plugin VS Code / IDE JetBrains / CLI) bez ukončení běžícího programu. Aktuální instance stále používá původní účet; pro nový účet je nutný restart (VS Code: do 24 hodin; cbc: ukončete a spusťte znovu).",
     "injectToVSCodeExt": "Vlozit do pluginu VS Code",
     "injectToJetBrains": "Vlozit do JetBrains IDE",
+    "injectToCli": "Vložit do CLI (cbc)",
     "injectResult": {
       "vscodeExt": "Stav prihlaseni {{account}} (plugin CodeBuddy pro VS Code) byl zapsan. {{hint}}.",
       "jetbrains": "Stav prihlaseni {{account}} (JetBrains IDE) byl zapsan. {{hint}}.",
+      "cli": "Stav přihlášení pro {{account}} byl zapsán (CodeBuddy CLI). {{hint}}.",
       "unknown": "Stav prihlaseni {{account}} byl zapsan. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "Restartujte VS Code, aby se zmeny projevily, do 24 hodin",
       "restartIde": "Restartujte IDE, aby se zmeny projevily",
+      "restartCli": "Nově spuštěný cbc to použije hned; běžící cbc je nutné restartovat, jinak obnovení tokenu toto vložení přepíše",
       "unknown": "Restartujte editor, aby se zmeny projevily"
     }
   },

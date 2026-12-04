@@ -8959,19 +8959,23 @@
     "syncFailed": "同步失败: {{error}}",
     "syncSuccess": "成功同步 {{count}} 个账号到 WorkBuddy",
     "syncToWorkbuddy": "同步到 WorkBuddy",
-    "injectToEditors": "注入到编辑器",
-    "injectConfirm": "将把当前账号登录态写入目标编辑器，确认继续？",
-    "injectHint": "将当前账号登录态写入目标编辑器，不会关闭编辑器。写入后当前窗口仍用原账号，需重启编辑器才生效（VS Code 请于 24 小时内完成）。",
+    "injectToEditors": "注入登录态",
+    "injectConfirm": "将把当前账号登录态写入目标，确认继续？",
+    "injectConfirmCli": "将把当前账号登录态写入 CodeBuddy CLI 的全局登录态文件，本机所有 cbc 进程都会改用该账号。确认继续？",
+    "injectHint": "将当前账号登录态写入目标（VS Code 插件 / JetBrains IDE / CLI），不会关闭正在运行的程序。写入后当前实例仍用原账号，需重启才生效（VS Code 请于 24 小时内完成，cbc 请退出后重新启动）。",
     "injectToVSCodeExt": "注入到 VS Code 插件",
     "injectToJetBrains": "注入到 JetBrains IDE",
+    "injectToCli": "注入到 CLI（cbc）",
     "injectResult": {
       "vscodeExt": "已写入登录态：{{account}}（VS Code CodeBuddy 插件）。{{hint}}。",
       "jetbrains": "已写入登录态：{{account}}（JetBrains IDE）。{{hint}}。",
+      "cli": "已写入登录态：{{account}}（CodeBuddy CLI）。{{hint}}。",
       "unknown": "已写入登录态：{{account}}。{{hint}}。"
     },
     "injectReloadHint": {
       "restartVscode24h": "重启 VS Code 生效，需于 24 小时内完成",
       "restartIde": "重启 IDE 生效",
+      "restartCli": "新开的 cbc 立即生效；正在运行的 cbc 需退出重启，否则它刷新令牌时会覆盖本次注入",
       "unknown": "重启编辑器生效"
     }
   },

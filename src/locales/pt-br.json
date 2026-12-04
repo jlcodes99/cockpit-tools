@@ -8279,19 +8279,23 @@
     "syncFailed": "Falha na sincronização: {{error}}",
     "syncSuccess": "{{count}} conta(s) sincronizada(s) com WorkBuddy",
     "syncToWorkbuddy": "Sincronizar com WorkBuddy",
-    "injectToEditors": "Injetar nos editores",
-    "injectConfirm": "O estado de login da conta atual sera gravado no editor de destino. Continuar?",
-    "injectHint": "Grava o estado de login da conta atual no editor de destino sem fecha-lo. A janela atual continua usando a conta anterior; reinicie o editor para que a nova conta tenha efeito (VS Code: em ate 24 horas).",
+    "injectToEditors": "Injetar estado de login",
+    "injectConfirm": "Isto grava o estado de login da conta atual no destino. Continuar?",
+    "injectConfirmCli": "Isto grava o estado de login da conta atual no arquivo global da CodeBuddy CLI, então todos os processos cbc desta máquina passarão a usar essa conta. Continuar?",
+    "injectHint": "Grava o estado de login da conta atual no destino (extensão do VS Code / IDE JetBrains / CLI) sem fechar o programa em execução. A instância atual continua usando a conta anterior; reinicie-a para que a nova conta tenha efeito (VS Code: em 24 horas; cbc: feche e inicie novamente).",
     "injectToVSCodeExt": "Injetar no plugin do VS Code",
     "injectToJetBrains": "Injetar na IDE JetBrains",
+    "injectToCli": "Injetar na CLI (cbc)",
     "injectResult": {
       "vscodeExt": "Estado de login de {{account}} (plugin CodeBuddy do VS Code) gravado. {{hint}}.",
       "jetbrains": "Estado de login de {{account}} (IDE JetBrains) gravado. {{hint}}.",
+      "cli": "Estado de login gravado para {{account}} (CodeBuddy CLI). {{hint}}.",
       "unknown": "Estado de login de {{account}} gravado. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "Reinicie o VS Code para que tenha efeito, em ate 24 horas",
       "restartIde": "Reinicie a IDE para que tenha efeito",
+      "restartCli": "Um cbc recém-iniciado aplica imediatamente; um cbc em execução precisa ser reiniciado, senão a renovação de token sobrescreverá esta injeção",
       "unknown": "Reinicie o editor para que tenha efeito"
     }
   },

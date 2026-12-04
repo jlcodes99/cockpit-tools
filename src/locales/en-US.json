@@ -8959,19 +8959,23 @@
     "syncFailed": "Sync failed: {{error}}",
     "syncSuccess": "{{count}} account(s) synced to WorkBuddy",
     "syncToWorkbuddy": "Sync to WorkBuddy",
-    "injectToEditors": "Inject to editors",
-    "injectConfirm": "This writes the login state of the current account into the target editor. Continue?",
-    "injectHint": "Writes the login state of the current account into the target editor without closing it. The current window keeps using the previous account; restart the editor for the new account to take effect (VS Code: within 24 hours).",
+    "injectToEditors": "Inject login state",
+    "injectConfirm": "This writes the login state of the current account into the target. Continue?",
+    "injectConfirmCli": "This writes the login state of the current account into the CodeBuddy CLI global login state file, so every cbc process on this machine switches to it. Continue?",
+    "injectHint": "Writes the login state of the current account into the target (VS Code plugin / JetBrains IDE / CLI) without closing the running program. The current instance keeps using the previous account; restart it for the new account to take effect (VS Code: within 24 hours; cbc: quit and start it again).",
     "injectToVSCodeExt": "Inject into VS Code plugin",
     "injectToJetBrains": "Inject into JetBrains IDE",
+    "injectToCli": "Inject into CLI (cbc)",
     "injectResult": {
       "vscodeExt": "Wrote the login state for {{account}} (VS Code CodeBuddy plugin). {{hint}}.",
       "jetbrains": "Wrote the login state for {{account}} (JetBrains IDE). {{hint}}.",
+      "cli": "Wrote the login state for {{account}} (CodeBuddy CLI). {{hint}}.",
       "unknown": "Wrote the login state for {{account}}. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "Restart VS Code for it to take effect, within 24 hours",
       "restartIde": "Restart the IDE for it to take effect",
+      "restartCli": "Newly started cbc takes effect immediately; a running cbc must be restarted, otherwise its token refresh will overwrite this injection",
       "unknown": "Restart the editor for it to take effect"
     }
   },

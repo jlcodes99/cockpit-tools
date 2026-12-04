@@ -8279,19 +8279,23 @@
     "syncFailed": "Senkronizasyon başarısız: {{error}}",
     "syncSuccess": "{{count}} hesap WorkBuddy ile senkronize edildi",
     "syncToWorkbuddy": "WorkBuddy ile Senkronize Et",
-    "injectToEditors": "Editorlere enjekte et",
-    "injectConfirm": "Gecerli hesabin oturum durumu hedef duzenleyiciye yazilacak. Devam edilsin mi?",
-    "injectHint": "Gecerli hesabin oturum durumunu duzenleyiciyi kapatmadan hedef duzenleyiciye yazar. Gecerli pencere onceki hesabi kullanmaya devam eder; yeni hesabin etkin olmasi icin duzenleyiciyi yeniden baslatin (VS Code: 24 saat icinde).",
+    "injectToEditors": "Oturum durumunu enjekte et",
+    "injectConfirm": "Bu, geçerli hesabın oturum durumunu hedefe yazar. Devam edilsin mi?",
+    "injectConfirmCli": "Bu, geçerli hesabın oturum durumunu CodeBuddy CLI genel oturum dosyasına yazar; bu makinedeki tüm cbc süreçleri bu hesabı kullanır. Devam edilsin mi?",
+    "injectHint": "Geçerli hesabın oturum durumunu hedefe (VS Code eklentisi / JetBrains IDE / CLI) yazar, çalışan programı kapatmaz. Mevcut örnek eski hesabı kullanmaya devam eder; yeni hesabın geçerli olması için yeniden başlatın (VS Code: 24 saat içinde; cbc: kapatıp yeniden başlatın).",
     "injectToVSCodeExt": "VS Code eklentisine enjekte et",
     "injectToJetBrains": "JetBrains IDE'ye enjekte et",
+    "injectToCli": "CLI'ye (cbc) enjekte et",
     "injectResult": {
       "vscodeExt": "{{account}} (VS Code CodeBuddy eklentisi) icin oturum durumu yazildi. {{hint}}.",
       "jetbrains": "{{account}} (JetBrains IDE) icin oturum durumu yazildi. {{hint}}.",
+      "cli": "{{account}} için oturum durumu yazıldı (CodeBuddy CLI). {{hint}}.",
       "unknown": "{{account}} icin oturum durumu yazildi. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "Etkin olmasi icin VS Code'u yeniden baslatin, 24 saat icinde",
       "restartIde": "Etkin olmasi icin IDE'yi yeniden baslatin",
+      "restartCli": "Yeni başlatılan cbc hemen uygular; çalışan bir cbc yeniden başlatılmalıdır, aksi halde token yenilemesi bu enjeksiyonu üzerine yazar",
       "unknown": "Etkin olmasi icin duzenleyiciyi yeniden baslatin"
     }
   },

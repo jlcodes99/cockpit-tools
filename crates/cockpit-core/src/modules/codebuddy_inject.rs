@@ -20,6 +20,9 @@ pub enum EditorTarget {
     /// JetBrains IDE 内 CodeBuddy 插件（写 secret-storage.xml）。
     #[serde(rename = "jetbrains")]
     Jetbrains,
+    /// CodeBuddy CLI（cbc）：写 `<CodeBuddyExtension>/Data/Public/auth/*.info`。
+    #[serde(rename = "cli")]
+    Cli,
 }
 
 /// 用户需要执行什么才能让新账号生效（稳定代码，文案由前端 i18n 渲染）。
@@ -36,6 +39,10 @@ pub enum ReloadHintCode {
     /// JetBrains：插件启动时读盘，没有刷新节律，重启即生效。
     #[serde(rename = "restart_ide")]
     RestartIde,
+    /// CLI：新进程启动时读盘，所以新开的 cbc 立即生效；但正在运行的 cbc 持有内存里的
+    /// 登录态，刷新 token 时会把原账号写回磁盘，覆盖本次注入。
+    #[serde(rename = "restart_cli")]
+    RestartCli,
 }
 
 impl EditorTarget {
@@ -44,6 +51,7 @@ impl EditorTarget {
         match self {
             EditorTarget::VscodeExt => ReloadHintCode::RestartVscode24h,
             EditorTarget::Jetbrains => ReloadHintCode::RestartIde,
+            EditorTarget::Cli => ReloadHintCode::RestartCli,
         }
     }
 }
@@ -147,6 +155,31 @@ pub fn inject_jetbrains(account_id: &str) -> Result<InjectOutcome, String> {
         written,
         account_label: account_label(&account),
         reload_hint_code: EditorTarget::Jetbrains.reload_hint_code(),
+    })
+}
+
+/// 注入到 CodeBuddy CLI（cbc）。
+///
+/// 写的是全局登录态文件：官方路径硬编码，不吃 `CODEBUDDY_CONFIG_DIR`，所以本机所有
+/// cbc 进程都会用到它。这与「以指定账号启动 CLI」的环境变量隔离方案是两回事。
+pub fn inject_cli(account_id: &str) -> Result<InjectOutcome, String> {
+    let account = load_account(account_id)?;
+    let auth_file =
+        crate::modules::codebuddy_cli_auth::write_account_to_cli_auth_file(&account)?;
+
+    let written = auth_file.to_string_lossy().to_string();
+    tracing_log_info(&format!(
+        "[CodeBuddy Inject] CLI 完成: account_id={}, auth_file={}",
+        account.id, written
+    ));
+
+    Ok(InjectOutcome {
+        ok: true,
+        target: EditorTarget::Cli,
+        count: 1,
+        written: vec![written],
+        account_label: account_label(&account),
+        reload_hint_code: EditorTarget::Cli.reload_hint_code(),
     })
 }
 
@@ -332,5 +365,23 @@ mod tests {
         let payload = serde_json::to_value(&outcome).expect("InjectOutcome 必须可序列化");
         assert_eq!(payload["target"], "jetbrains");
         assert_eq!(payload["reloadHintCode"], "restart_ide");
+    }
+
+    /// CLI：新开的 cbc 立刻读到新账号，正在运行的必须退出重启，否则刷新 token 会覆盖注入。
+    #[test]
+    fn cli_payload_asks_to_restart_a_running_cli() {
+        let outcome = InjectOutcome {
+            ok: true,
+            target: EditorTarget::Cli,
+            count: 1,
+            written: vec!["C:/x/Tencent-Cloud.coding-copilot.info".to_string()],
+            account_label: "test-account".to_string(),
+            reload_hint_code: EditorTarget::Cli.reload_hint_code(),
+        };
+        let payload = serde_json::to_value(&outcome).expect("InjectOutcome 必须可序列化");
+
+        assert_eq!(payload["target"], "cli");
+        assert_eq!(payload["reloadHintCode"], "restart_cli");
+        assert_eq!(payload["count"], 1);
     }
 }

@@ -1519,6 +1519,7 @@ pub fn run() {
             commands::codebuddy_cn::inject_codebuddy_cn_to_vscode,
             commands::codebuddy_cn::issue_inject_confirm_token,
             commands::codebuddy_cn::inject_codebuddy_cn_to_vscode_ext,
+            commands::codebuddy_cn::inject_codebuddy_cn_to_cli,
             commands::codebuddy_cn::sync_codebuddy_cn_to_workbuddy,
             commands::jetbrains::jetbrains_list_targets,
             commands::jetbrains::inject_codebuddy_cn_to_jetbrains,
