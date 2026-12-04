@@ -247,7 +247,6 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
                 value={keywordInput}
                 onChange={(e) => handleKeywordChange(e.target.value)}
                 placeholder={t('codebuddy.sessionManager.searchPlaceholder')}
-                disabled={loading}
               />
             </div>
           </label>
@@ -255,7 +254,7 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
             className="btn btn-secondary codex-session-manager__search-button"
             type="button"
             onClick={handleClearKeyword}
-            disabled={loading || !keywordInput}
+            disabled={!keywordInput}
           >
             <X size={14} />
             {t('codex.sessionManager.search.clear', '清空')}
@@ -265,7 +264,6 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
             value={statusFilter}
             options={statusOptions}
             onChange={setStatusFilter}
-            disabled={loading}
             ariaLabel={t('codebuddy.sessionManager.statusFilter')}
             menuWidth={160}
             menuMaxHeight={220}
