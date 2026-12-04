@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "The active account changed. Select the account to sync again.",
     "standaloneAcpRelativeHome": "Set GEMINI_HOME to an absolute path.",
     "desktopLanguage": "Desktop UI language",
+    "desktopLanguageTooltip": "Changes the desktop interface language locally. This setting sends no requests to Google.",
     "desktopLanguageEnglish": "English",
     "desktopLayout": "Layout",
     "desktopLayoutEngineering": "Software Engineering",
@@ -1698,6 +1699,7 @@
       "autoRefresh": "Antigravity IDE Auto Refresh Quota",
       "codexAutoRefresh": "Codex Auto Refresh Quota",
       "autoRefreshDesc": "Background update frequency",
+      "antigravityAutoRefreshDesc": "Checks quota through Google's API at the selected interval. To stop this polling, turn off auto-refresh and any quota-reset wakeups. Live Quota Capsule sync skips polling for the active account.",
       "codexAutoRefreshDesc": "Background update frequency",
       "autoRefreshDisabled": "Disabled",
       "autoRefreshCustom": "Custom...",
@@ -2878,6 +2880,7 @@
     "refreshFailed": "Refresh failed"
   },
   "wakeup": {
+    "networkNotice": "Running a wakeup task or test sends model requests to Google. This may trigger extra verification or temporary account restrictions.",
     "failureAlert": {
       "title": "Wakeup task failed"
     },

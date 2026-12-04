@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "Etkin hesap değişti. Eşitlenecek hesabı yeniden seçin.",
     "standaloneAcpRelativeHome": "GEMINI_HOME için mutlak bir yol ayarlayın.",
     "desktopLanguage": "Masaüstü arayüz dili",
+    "desktopLanguageTooltip": "Masaüstü uygulamasının arayüz dilini yerel olarak değiştirir, Google’a istek göndermez.",
     "desktopLanguageEnglish": "İngilizce",
     "desktopLayout": "Arayüz düzeni",
     "desktopLayoutEngineering": "Yazılım mühendisliği",
@@ -1455,6 +1456,7 @@
       "autoRefresh": "Antigravity IDE kota otomatik yenileme",
       "codexAutoRefresh": "Codex kota otomatik yenileme",
       "autoRefreshDesc": "Arka plan güncelleme sıklığı",
+      "antigravityAutoRefreshDesc": "Kotayı seçilen aralıkta Google API’si üzerinden sorgular. Sorgulamayı durdurmak için otomatik yenilemeyi ve kota sıfırlanınca uyandırmayı kapatın. Kota göstergesi canlı eşitlenirken etkin hesap sorgulanmaz.",
       "codexAutoRefreshDesc": "Arka plan güncelleme sıklığı",
       "autoRefreshDisabled": "Devre Dışı",
       "autoRefreshCustom": "Özel...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "Yenileme başarısız"
   },
   "wakeup": {
+    "networkNotice": "Uyandırma görevi veya test çalıştırmak Google modellerine istek gönderir. Bu, ek doğrulamaya ya da geçici hesap kısıtlamalarına yol açabilir.",
     "failureAlert": {
       "title": "Uyandırma görevi başarısız"
     },

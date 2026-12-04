@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "활성 계정이 변경되었습니다. 동기화할 계정을 다시 선택하세요.",
     "standaloneAcpRelativeHome": "GEMINI_HOME을 절대 경로로 설정하세요.",
     "desktopLanguage": "데스크톱 표시 언어",
+    "desktopLanguageTooltip": "이 기기에서만 데스크톱 앱의 표시 언어를 변경하며 Google에 요청을 보내지 않습니다.",
     "desktopLanguageEnglish": "영어",
     "desktopLayout": "화면 레이아웃",
     "desktopLayoutEngineering": "소프트웨어 엔지니어링",
@@ -1455,6 +1456,7 @@
       "autoRefresh": "Antigravity IDE 자동 새로고침 할당량",
       "codexAutoRefresh": "Codex 자동 새로고침 할당량",
       "autoRefreshDesc": "백그라운드 업데이트 빈도",
+      "antigravityAutoRefreshDesc": "설정한 간격으로 Google API에서 할당량을 조회합니다. 이 조회를 중단하려면 자동 새로고침과 할당량 초기화 시 깨우기 작업을 끄세요. 할당량 표시가 실시간으로 동기화되면 현재 계정의 정기 조회를 건너뜁니다.",
       "codexAutoRefreshDesc": "백그라운드 업데이트 빈도",
       "autoRefreshDisabled": "비활성화됨",
       "autoRefreshCustom": "사용자 정의...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "새로고침 실패"
   },
   "wakeup": {
+    "networkNotice": "깨우기 작업이나 테스트를 실행하면 Google에 모델 요청을 보냅니다. 추가 인증을 요구하거나 계정이 일시적으로 제한될 수 있습니다.",
     "failureAlert": {
       "title": "깨우기 작업 실패"
     },

@@ -2203,7 +2203,13 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
               {wakeupEnabled ? t('wakeup.statusEnabled') : t('wakeup.statusDisabled')}
             </span>
             <label className="wakeup-switch" onClick={handleToggleWakeup}>
-              <input type="checkbox" checked={wakeupEnabled} readOnly />
+              <input
+                type="checkbox"
+                checked={wakeupEnabled}
+                aria-label={t('wakeup.globalToggle')}
+                aria-describedby="wakeup-network-notice"
+                readOnly
+              />
               <span className="wakeup-slider" />
             </label>
           </div>
@@ -2232,6 +2238,8 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
           </ResponsiveDisclosure>
         </div>
       </div>
+
+      <p className="wakeup-hint" id="wakeup-network-notice">{t('wakeup.networkNotice')}</p>
 
       {notice && (
         <div className={`action-message${notice.tone ? ` ${notice.tone}` : ''}`}>

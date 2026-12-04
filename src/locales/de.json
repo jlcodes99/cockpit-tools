@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "Das aktive Konto hat sich geändert. Wähle das zu synchronisierende Konto erneut aus.",
     "standaloneAcpRelativeHome": "Lege für GEMINI_HOME einen absoluten Pfad fest.",
     "desktopLanguage": "Sprache der Desktop-App",
+    "desktopLanguageTooltip": "Ändert die Sprache der Desktop-Oberfläche lokal. Diese Einstellung sendet keine Anfragen an Google.",
     "desktopLanguageEnglish": "Englisch",
     "desktopLayout": "Layout",
     "desktopLayoutEngineering": "Softwareentwicklung",
@@ -1455,6 +1456,7 @@
       "autoRefresh": "Antigravity IDE-Quote automatisch aktualisieren",
       "codexAutoRefresh": "Codex-Quote automatisch aktualisieren",
       "autoRefreshDesc": "Hintergrundaktualisierungsfrequenz",
+      "antigravityAutoRefreshDesc": "Fragt das Kontingent im gewählten Intervall über die Google-API ab. Um diese Abfragen zu stoppen, deaktiviere die automatische Aktualisierung und Weckaufgaben beim Kontingent-Reset. Bei Live-Synchronisierung der Kontingentanzeige wird das aktive Konto übersprungen.",
       "codexAutoRefreshDesc": "Hintergrundaktualisierungsfrequenz",
       "autoRefreshDisabled": "Deaktiviert",
       "autoRefreshCustom": "Benutzerdefiniert...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "Aktualisierung fehlgeschlagen"
   },
   "wakeup": {
+    "networkNotice": "Weckaufgaben und Tests senden Modellanfragen an Google. Das kann zusätzliche Prüfungen oder vorübergehende Kontoeinschränkungen auslösen.",
     "failureAlert": {
       "title": "Aufweckaufgabe fehlgeschlagen"
     },

@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "当前账号已变更，请重新选择要同步的账号。",
     "standaloneAcpRelativeHome": "请将 GEMINI_HOME 设置为绝对路径。",
     "desktopLanguage": "桌面界面语言",
+    "desktopLanguageTooltip": "仅在本机修改桌面客户端的界面语言，不向 Google 官方接口发起请求。",
     "desktopLanguageEnglish": "英文",
     "desktopLayout": "页面布局",
     "desktopLayoutEngineering": "软件工程",
@@ -1698,6 +1699,7 @@
       "autoRefresh": "Antigravity IDE 自动刷新配额",
       "codexAutoRefresh": "Codex 自动刷新配额",
       "autoRefreshDesc": "后台自动更新频率",
+      "antigravityAutoRefreshDesc": "按设定间隔向 Google 官方接口查询配额。要停止此轮询，请关闭自动刷新和配额重置唤醒任务。额度胶囊实时同步时会跳过当前账号的轮询。",
       "codexAutoRefreshDesc": "后台自动更新频率",
       "autoRefreshDisabled": "禁用",
       "autoRefreshCustom": "自定义...",
@@ -2878,6 +2880,7 @@
     "refreshFailed": "刷新失败"
   },
   "wakeup": {
+    "networkNotice": "运行唤醒任务或测试会向 Google 发起模型请求，可能触发额外验证或临时账号限制。",
     "failureAlert": {
       "title": "唤醒任务失败"
     },

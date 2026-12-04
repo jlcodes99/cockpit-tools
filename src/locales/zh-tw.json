@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "目前帳號已變更，請重新選擇要同步的帳號。",
     "standaloneAcpRelativeHome": "請將 GEMINI_HOME 設為絕對路徑。",
     "desktopLanguage": "桌面介面語言",
+    "desktopLanguageTooltip": "僅在本機變更桌面版的介面語言，不會向 Google 官方 API 傳送請求。",
     "desktopLanguageEnglish": "英文",
     "desktopLayout": "頁面配置",
     "desktopLayoutEngineering": "軟體工程",
@@ -1451,6 +1452,7 @@
       "autoRefresh": "Antigravity IDE 自動刷新配額",
       "codexAutoRefresh": "Codex 自動刷新配額",
       "autoRefreshDesc": "背景自動更新頻率",
+      "antigravityAutoRefreshDesc": "依設定的間隔透過 Google 官方 API 查詢配額。若要停止輪詢，請關閉自動重新整理及配額重設喚醒工作。配額膠囊即時同步時會略過目前帳戶的輪詢。",
       "codexAutoRefreshDesc": "背景自動更新頻率",
       "autoRefreshDisabled": "停用",
       "autoRefreshCustom": "自訂...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "重新整理失敗"
   },
   "wakeup": {
+    "networkNotice": "執行喚醒工作或測試會向 Google 傳送模型請求，可能觸發額外驗證或暫時限制帳戶。",
     "failureAlert": {
       "title": "喚醒任務失敗"
     },

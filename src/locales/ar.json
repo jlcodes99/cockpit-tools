@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "تغير الحساب النشط. اختر الحساب المراد مزامنته مجددًا.",
     "standaloneAcpRelativeHome": "اضبط GEMINI_HOME على مسار مطلق.",
     "desktopLanguage": "لغة واجهة سطح المكتب",
+    "desktopLanguageTooltip": "يغيّر لغة واجهة تطبيق سطح المكتب محليًا فقط، من دون إرسال طلبات إلى Google.",
     "desktopLanguageEnglish": "الإنجليزية",
     "desktopLayout": "تخطيط الواجهة",
     "desktopLayoutEngineering": "هندسة البرمجيات",
@@ -1498,6 +1499,7 @@
       "autoRefresh": "تحديث تلقائي لحصة Antigravity IDE",
       "codexAutoRefresh": "تحديث تلقائي لحصة Codex",
       "autoRefreshDesc": "تردد التحديث التلقائي في الخلفية",
+      "antigravityAutoRefreshDesc": "يتحقق من الحصة عبر واجهة Google على فترات تحددها. لإيقاف هذا الاستعلام الدوري، عطّل التحديث التلقائي ومهام التنشيط عند إعادة ضبط الحصة. عند المزامنة المباشرة لمؤشر الحصة، يُستثنى الحساب النشط من الاستعلام.",
       "codexAutoRefreshDesc": "تردد التحديث التلقائي في الخلفية",
       "autoRefreshDisabled": "معطل",
       "autoRefreshCustom": "مخصص...",
@@ -2680,6 +2682,7 @@
     "refreshFailed": "فشل التحديث"
   },
   "wakeup": {
+    "networkNotice": "يرسل تشغيل مهمة تنشيط أو اختبار طلبات إلى نماذج Google. قد يؤدي ذلك إلى طلب تحقق إضافي أو فرض قيود مؤقتة على الحساب.",
     "failureAlert": {
       "title": "فشلت مهمة التنشيط"
     },

@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "L’account attivo è cambiato. Seleziona di nuovo quello da sincronizzare.",
     "standaloneAcpRelativeHome": "Imposta GEMINI_HOME su un percorso assoluto.",
     "desktopLanguage": "Lingua dell’interfaccia",
+    "desktopLanguageTooltip": "Cambia la lingua dell’interfaccia desktop in locale, senza inviare richieste a Google.",
     "desktopLanguageEnglish": "Inglese",
     "desktopLayout": "Disposizione",
     "desktopLayoutEngineering": "Ingegneria del software",
@@ -1451,6 +1452,7 @@
       "autoRefresh": "Aggiornamento automatico quota Antigravity IDE",
       "codexAutoRefresh": "Aggiornamento automatico quota Codex",
       "autoRefreshDesc": "Frequenza di aggiornamento in background",
+      "antigravityAutoRefreshDesc": "Interroga l’API di Google per la quota all’intervallo scelto. Per fermare i controlli, disattiva l’aggiornamento automatico e le attività di risveglio al ripristino della quota. La sincronizzazione in tempo reale dell’indicatore esclude l’account attivo dai controlli.",
       "codexAutoRefreshDesc": "Frequenza di aggiornamento in background",
       "autoRefreshDisabled": "Disabilitato",
       "autoRefreshCustom": "Personalizzato...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "Aggiornamento non riuscito"
   },
   "wakeup": {
+    "networkNotice": "Avviare un’attività di risveglio o un test invia richieste ai modelli di Google. Ciò può comportare verifiche aggiuntive o limitazioni temporanee dell’account.",
     "failureAlert": {
       "title": "Attività di riattivazione non riuscita"
     },

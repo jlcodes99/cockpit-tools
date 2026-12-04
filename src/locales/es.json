@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "La cuenta activa cambió. Selecciona de nuevo la cuenta que quieres sincronizar.",
     "standaloneAcpRelativeHome": "Configura GEMINI_HOME con una ruta absoluta.",
     "desktopLanguage": "Idioma de la interfaz",
+    "desktopLanguageTooltip": "Cambia localmente el idioma de la aplicación de escritorio sin enviar solicitudes a Google.",
     "desktopLanguageEnglish": "Inglés",
     "desktopLayout": "Diseño de interfaz",
     "desktopLayoutEngineering": "Ingeniería de software",
@@ -1451,6 +1452,7 @@
       "autoRefresh": "Actualización automática de cuota de Antigravity IDE",
       "codexAutoRefresh": "Actualización automática de cuota de Codex",
       "autoRefreshDesc": "Frecuencia de actualización en segundo plano",
+      "antigravityAutoRefreshDesc": "Consulta la cuota en la API de Google con el intervalo elegido. Para detener estas consultas, desactiva la actualización automática y las tareas de activación por restablecimiento de cuota. Si el indicador de cuota sincroniza en tiempo real, se omite la cuenta activa.",
       "codexAutoRefreshDesc": "Frecuencia de actualización en segundo plano",
       "autoRefreshDisabled": "Deshabilitado",
       "autoRefreshCustom": "Personalizado...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "Error al actualizar"
   },
   "wakeup": {
+    "networkNotice": "Ejecutar una tarea de activación o una prueba envía solicitudes a los modelos de Google. Esto puede activar verificaciones adicionales o restricciones temporales en la cuenta.",
     "failureAlert": {
       "title": "Falló la tarea de activación"
     },

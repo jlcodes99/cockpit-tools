@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "Akun aktif berubah. Pilih lagi akun yang ingin disinkronkan.",
     "standaloneAcpRelativeHome": "Atur GEMINI_HOME ke jalur absolut.",
     "desktopLanguage": "Bahasa antarmuka desktop",
+    "desktopLanguageTooltip": "Mengubah bahasa antarmuka aplikasi desktop secara lokal tanpa mengirim permintaan ke Google.",
     "desktopLanguageEnglish": "Inggris",
     "desktopLayout": "Tata letak",
     "desktopLayoutEngineering": "Rekayasa perangkat lunak",
@@ -1502,6 +1503,7 @@
       "autoRefresh": "Penyegaran Otomatis Kuota Antigravity IDE",
       "codexAutoRefresh": "Penyegaran Otomatis Kuota Codex",
       "autoRefreshDesc": "Frekuensi pembaruan latar belakang",
+      "antigravityAutoRefreshDesc": "Memeriksa kuota lewat API Google sesuai interval yang dipilih. Untuk menghentikan pemeriksaan ini, nonaktifkan penyegaran otomatis dan tugas aktivasi saat kuota direset. Akun aktif dilewati saat indikator kuota tersinkron langsung.",
       "codexAutoRefreshDesc": "Frekuensi pembaruan latar belakang",
       "autoRefreshDisabled": "Nonaktif",
       "autoRefreshCustom": "Kustom...",
@@ -2680,6 +2682,7 @@
     "refreshFailed": "Gagal menyegarkan"
   },
   "wakeup": {
+    "networkNotice": "Menjalankan tugas aktivasi atau pengujian mengirim permintaan ke model Google. Hal ini dapat memicu verifikasi tambahan atau pembatasan akun sementara.",
     "failureAlert": {
       "title": "Tugas aktivasi gagal"
     },

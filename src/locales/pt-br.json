@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "A conta ativa mudou. Selecione novamente a conta a sincronizar.",
     "standaloneAcpRelativeHome": "Use um caminho absoluto em GEMINI_HOME.",
     "desktopLanguage": "Idioma da interface",
+    "desktopLanguageTooltip": "Altera localmente o idioma da interface do aplicativo para computador, sem enviar solicitações ao Google.",
     "desktopLanguageEnglish": "Inglês",
     "desktopLayout": "Disposição da interface",
     "desktopLayoutEngineering": "Engenharia de software",
@@ -1455,6 +1456,7 @@
       "autoRefresh": "Atualização automática da cota Antigravity IDE",
       "codexAutoRefresh": "Atualização automática da cota Codex",
       "autoRefreshDesc": "Frequência de atualização em segundo plano",
+      "antigravityAutoRefreshDesc": "Consulta a cota pela API do Google no intervalo escolhido. Para parar as consultas, desative a atualização automática e o despertar na renovação da cota. A conta ativa é ignorada quando o indicador sincroniza em tempo real.",
       "codexAutoRefreshDesc": "Frequência de atualização em segundo plano",
       "autoRefreshDisabled": "Desativado",
       "autoRefreshCustom": "Personalizado...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "Falha ao atualizar"
   },
   "wakeup": {
+    "networkNotice": "Executar uma tarefa de despertar ou um teste envia solicitações aos modelos do Google. Isso pode resultar em verificações adicionais ou restrições temporárias na conta.",
     "failureAlert": {
       "title": "Falha na tarefa de ativação"
     },

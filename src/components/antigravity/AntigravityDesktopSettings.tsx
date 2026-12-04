@@ -50,6 +50,7 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
     {
       key: 'language',
       label: t('antigravityLaunch.desktopLanguage'),
+      tooltip: t('antigravityLaunch.desktopLanguageTooltip'),
       value: settings.antigravity_desktop_chinese_enabled ? 'zh-CN' : 'en',
       options: [
         { value: 'en', label: t('antigravityLaunch.desktopLanguageEnglish') },
@@ -111,7 +112,7 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
         <div className={rowClass} key={field.key}>
           <span
             className={`${labelClass}${field.badge ? ' antigravity-desktop-setting-label-with-badge' : ''}`}
-            title={field.tooltip ? `${field.label} · ${field.badge} · ${field.tooltip}` : field.label}
+            title={[field.label, field.badge, field.tooltip].filter(Boolean).join(' · ')}
           >
             {field.badge ? (
               <>

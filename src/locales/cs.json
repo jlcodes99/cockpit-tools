@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "Aktivní účet se změnil. Vyberte znovu účet k synchronizaci.",
     "standaloneAcpRelativeHome": "Nastavte GEMINI_HOME na absolutní cestu.",
     "desktopLanguage": "Jazyk rozhraní aplikace",
+    "desktopLanguageTooltip": "Mění jazyk rozhraní desktopové aplikace pouze místně, bez odesílání požadavků Googlu.",
     "desktopLanguageEnglish": "Angličtina",
     "desktopLayout": "Rozložení",
     "desktopLayoutEngineering": "Softwarové inženýrství",
@@ -1451,6 +1452,7 @@
       "autoRefresh": "Automatické obnovení kvóty Antigravity IDE",
       "codexAutoRefresh": "Automatické obnovení kvóty Codex",
       "autoRefreshDesc": "Frekvence aktualizace na pozadí",
+      "antigravityAutoRefreshDesc": "Zjišťuje kvótu přes rozhraní API Googlu v nastaveném intervalu. Chcete-li tyto dotazy zastavit, vypněte automatické obnovování i probouzení při obnovení kvóty. Při živé synchronizaci ukazatele kvóty se aktivní účet vynechává.",
       "codexAutoRefreshDesc": "Frekvence aktualizace na pozadí",
       "autoRefreshDisabled": "Zakázáno",
       "autoRefreshCustom": "Vlastní...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "Obnovení se nezdařilo"
   },
   "wakeup": {
+    "networkNotice": "Spuštění úlohy probuzení nebo testu odesílá požadavky na modely Googlu. Může vyvolat dodatečné ověření nebo dočasné omezení účtu.",
     "failureAlert": {
       "title": "Úloha probuzení selhala"
     },

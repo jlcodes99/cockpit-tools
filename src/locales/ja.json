@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "現在のアカウントが変わりました。同期するアカウントを選び直してください。",
     "standaloneAcpRelativeHome": "GEMINI_HOME に絶対パスを設定してください。",
     "desktopLanguage": "デスクトップの表示言語",
+    "desktopLanguageTooltip": "デスクトップアプリの表示言語をローカルで変更します。この設定から Google にリクエストは送信されません。",
     "desktopLanguageEnglish": "英語",
     "desktopLayout": "画面レイアウト",
     "desktopLayoutEngineering": "ソフトウェア開発",
@@ -1455,6 +1456,7 @@
       "autoRefresh": "Antigravity IDE 自動更新クォータ",
       "codexAutoRefresh": "Codex 自動更新クォータ",
       "autoRefreshDesc": "バックグラウンドでの更新頻度",
+      "antigravityAutoRefreshDesc": "設定した間隔で Google の API にクォータを問い合わせます。停止するには、自動更新とクォータリセット時のウェイクアップをオフにしてください。クォータ表示がリアルタイム同期中は、現在のアカウントへの定期問い合わせを省略します。",
       "codexAutoRefreshDesc": "バックグラウンドでの更新頻度",
       "autoRefreshDisabled": "無効",
       "autoRefreshCustom": "カスタム...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "更新に失敗しました"
   },
   "wakeup": {
+    "networkNotice": "ウェイクアップタスクやテストを実行すると、Google にモデルリクエストが送信されます。追加の確認や一時的なアカウント制限が発生する場合があります。",
     "failureAlert": {
       "title": "ウェイクアップタスクに失敗しました"
     },

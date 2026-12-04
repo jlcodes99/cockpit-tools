@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "Aktywne konto się zmieniło. Ponownie wybierz konto do synchronizacji.",
     "standaloneAcpRelativeHome": "Ustaw ścieżkę bezwzględną w GEMINI_HOME.",
     "desktopLanguage": "Język interfejsu",
+    "desktopLanguageTooltip": "Zmienia język interfejsu aplikacji komputerowej lokalnie, bez wysyłania żądań do Google.",
     "desktopLanguageEnglish": "Angielski",
     "desktopLayout": "Układ",
     "desktopLayoutEngineering": "Inżynieria oprogramowania",
@@ -1455,6 +1456,7 @@
       "autoRefresh": "Automatyczne odświeżanie limitu Antigravity IDE",
       "codexAutoRefresh": "Automatyczne odświeżanie limitu Codex",
       "autoRefreshDesc": "Częstotliwość aktualizacji w tle",
+      "antigravityAutoRefreshDesc": "Sprawdza limit przez API Google w ustawionych odstępach. Aby wstrzymać zapytania, wyłącz automatyczne odświeżanie i wybudzanie przy odnowieniu limitu. Gdy wskaźnik limitu synchronizuje się na żywo, aktywne konto jest pomijane.",
       "codexAutoRefreshDesc": "Częstotliwość aktualizacji w tle",
       "autoRefreshDisabled": "Wyłączone",
       "autoRefreshCustom": "Niestandardowe...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "Odświeżanie nie powiodło się"
   },
   "wakeup": {
+    "networkNotice": "Uruchomienie zadania wybudzania lub testu wysyła żądania do modeli Google. Może to skutkować dodatkową weryfikacją lub tymczasowym ograniczeniem konta.",
     "failureAlert": {
       "title": "Zadanie wybudzania nie powiodło się"
     },

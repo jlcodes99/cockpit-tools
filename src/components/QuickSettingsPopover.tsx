@@ -2402,6 +2402,9 @@ function StandardQuickSettingsPopover({
                     onChange={handleRefreshSelectChange}
                   />
                 )}
+                {type === 'antigravity' && (
+                  <div className="qs-hint">{t('settings.general.antigravityAutoRefreshDesc')}</div>
+                )}
               </div>
             </div>
 

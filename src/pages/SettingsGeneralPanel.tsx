@@ -1166,7 +1166,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
               <div className="settings-row">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.autoRefresh')}</div>
-                  <div className="row-desc">{t('settings.general.autoRefreshDesc')}</div>
+                  <div className="row-desc">{t('settings.general.antigravityAutoRefreshDesc')}</div>
                 </div>
                 <div className="row-control">
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>

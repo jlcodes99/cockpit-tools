@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "Tài khoản đang hoạt động đã thay đổi. Hãy chọn lại tài khoản cần đồng bộ.",
     "standaloneAcpRelativeHome": "Hãy đặt GEMINI_HOME thành đường dẫn tuyệt đối.",
     "desktopLanguage": "Ngôn ngữ giao diện máy tính",
+    "desktopLanguageTooltip": "Chỉ đổi ngôn ngữ giao diện ứng dụng trên máy, không gửi yêu cầu đến Google.",
     "desktopLanguageEnglish": "Tiếng Anh",
     "desktopLayout": "Bố cục",
     "desktopLayoutEngineering": "Kỹ thuật phần mềm",
@@ -1455,6 +1456,7 @@
       "autoRefresh": "Tự động làm mới hạn mức Antigravity IDE",
       "codexAutoRefresh": "Tự động làm mới hạn mức Codex",
       "autoRefreshDesc": "Tần suất cập nhật tự động dưới nền",
+      "antigravityAutoRefreshDesc": "Kiểm tra hạn mức qua API của Google theo khoảng thời gian đã đặt. Để dừng truy vấn, hãy tắt tự động làm mới và tác vụ đánh thức khi đặt lại hạn mức. Khi chỉ báo hạn mức đồng bộ trực tiếp, tài khoản đang dùng sẽ được bỏ qua.",
       "codexAutoRefreshDesc": "Tần suất cập nhật tự động dưới nền",
       "autoRefreshDisabled": "Vô hiệu hóa",
       "autoRefreshCustom": "Tùy chỉnh...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "Làm mới thất bại"
   },
   "wakeup": {
+    "networkNotice": "Chạy tác vụ đánh thức hoặc kiểm thử sẽ gửi yêu cầu đến mô hình của Google. Việc này có thể dẫn đến xác minh bổ sung hoặc hạn chế tài khoản tạm thời.",
     "failureAlert": {
       "title": "Tác vụ đánh thức thất bại"
     },

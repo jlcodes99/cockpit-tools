@@ -7,6 +7,7 @@
     "standaloneAcpAccountChanged": "Активный аккаунт изменился. Снова выберите аккаунт для синхронизации.",
     "standaloneAcpRelativeHome": "Укажите абсолютный путь в GEMINI_HOME.",
     "desktopLanguage": "Язык интерфейса",
+    "desktopLanguageTooltip": "Меняет язык интерфейса настольного приложения локально, без отправки запросов в Google.",
     "desktopLanguageEnglish": "Английский",
     "desktopLayout": "Вид интерфейса",
     "desktopLayoutEngineering": "Разработка ПО",
@@ -1455,6 +1456,7 @@
       "autoRefresh": "Автообновление квоты Antigravity IDE",
       "codexAutoRefresh": "Автообновление квоты Codex",
       "autoRefreshDesc": "Частота фонового обновления",
+      "antigravityAutoRefreshDesc": "Запрашивает квоту через API Google с заданным интервалом. Чтобы прекратить опрос, отключите автообновление и пробуждение при сбросе квоты. При синхронизации индикатора квоты в реальном времени опрос активного аккаунта пропускается.",
       "codexAutoRefreshDesc": "Частота фонового обновления",
       "autoRefreshDisabled": "Выключено",
       "autoRefreshCustom": "Настроить...",
@@ -2633,6 +2635,7 @@
     "refreshFailed": "Не удалось обновить"
   },
   "wakeup": {
+    "networkNotice": "Запуск задачи пробуждения или теста отправляет запросы к моделям Google. Это может привести к дополнительной проверке или временным ограничениям аккаунта.",
     "failureAlert": {
       "title": "Ошибка задачи пробуждения"
     },
