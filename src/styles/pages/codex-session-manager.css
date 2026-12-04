@@ -808,6 +808,34 @@
   min-width: 104px;
 }
 
+.codebuddy-session-manager .codebuddy-session-copy-error {
+  color: var(--text-negative);
+  font-size: 12px;
+}
+
+.codebuddy-session-manager .codebuddy-session-copy-value {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: text;
+}
+
+.codebuddy-session-manager .codebuddy-session-copy-value:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.codebuddy-session-manager .codex-session-row__copy-button[aria-disabled="true"] {
+  cursor: progress;
+}
+
 .workbuddy-workspace-rebind {
   display: grid;
   gap: 8px;

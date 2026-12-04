@@ -35,6 +35,7 @@
 - **Codex 会话用量**按实际会话 ID 匹配网关请求性能，将首响耗时和生成速度显示在对应的轮次。 [#3461](https://github.com/jlcodes99/cockpit-tools/pull/3461)
 - **用量图表**在所选范围仅有一个数据分桶时显示可见的数据点。 [#3457](https://github.com/jlcodes99/cockpit-tools/pull/3457)
 - **CodeBuddy 会话搜索**在查询进行时仍可编辑。 [#3456](https://github.com/jlcodes99/cockpit-tools/pull/3456)
+- **CodeBuddy、CodeBuddy 国内版和 WorkBuddy** 在剪贴板写入失败时提示错误，并提供可选中复制的完整会话 ID。 [#3476](https://github.com/jlcodes99/cockpit-tools/pull/3476)
 - **Antigravity Token 用量**在更换用量目录后刷新，并在多次刷新重叠时保持结果与最新筛选条件一致。 [#3453](https://github.com/jlcodes99/cockpit-tools/pull/3453)
 - **确认弹框**按下回车时执行当前获得焦点的操作。 [#3452](https://github.com/jlcodes99/cockpit-tools/pull/3452)
 - **Codex 桌面端**在受影响的版本中也能显示原生下一步预测，并可按 Tab 接受。 [#3438](https://github.com/jlcodes99/cockpit-tools/issues/3438)
