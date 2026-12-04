@@ -26,7 +26,9 @@ pub struct MockState {
     pub snapshot: Option<Result<codex_quota::CodexResetCreditsSnapshot, String>>,
     pub fetch_calls: Vec<(String, String)>,
     pub consume_calls: Vec<ConsumeCall>,
-    pub outcomes: VecDeque<Result<codex_quota::ResetCreditConsumeResponse, String>>,
+    pub(crate) outcomes: VecDeque<
+        Result<codex_quota::ResetCreditConsumeResponse, codex_quota::reset_credit_policy::ResetCreditConsumeError>,
+    >,
     pub after_fetch_account: Option<CodexAccount>,
     pub fetch_entered: Option<std::sync::Arc<tokio::sync::Notify>>,
     pub fetch_release: Option<std::sync::Arc<tokio::sync::Notify>>,

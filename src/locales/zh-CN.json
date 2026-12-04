@@ -7241,6 +7241,7 @@
       "noCredit": "无可用次数",
       "pending": "等待确认",
       "unconfirmed": "结果未确认",
+      "rejected": "请求被拒绝，未使用次数",
       "manual": "手动使用",
       "expiry": "自动使用 · 临期",
       "weekly": "自动使用 · 周额度",

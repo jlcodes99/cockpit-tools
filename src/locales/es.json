@@ -6996,6 +6996,7 @@
       "noCredit": "Sin reinicios disponibles",
       "pending": "Pendiente de confirmación",
       "unconfirmed": "Resultado sin confirmar",
+      "rejected": "Solicitud rechazada; no se usó ninguna tarjeta",
       "manual": "Uso manual",
       "expiry": "Automático · vencimiento",
       "weekly": "Automático · cuota semanal",

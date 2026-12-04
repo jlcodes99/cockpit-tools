@@ -48,6 +48,7 @@ fn main() {
         "fetch_account_reset_credits_checked",
         "parse_reset_credit_consume_response",
         "post_reset_credit_once",
+        "extract_detail_code_from_body",
         "is_unauthorized_error",
         "consume_reset_credit_with_request_id",
     ]

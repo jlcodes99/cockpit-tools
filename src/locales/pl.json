@@ -6996,6 +6996,7 @@
       "noCredit": "Brak dostępnych resetów",
       "pending": "Oczekuje potwierdzenia",
       "unconfirmed": "Wynik niepotwierdzony",
+      "rejected": "Żądanie odrzucone; nie użyto żadnej karty",
       "manual": "Użycie ręczne",
       "expiry": "Automatycznie · termin",
       "weekly": "Automatycznie · limit tygodniowy",

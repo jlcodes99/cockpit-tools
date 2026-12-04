@@ -6996,6 +6996,7 @@
       "noCredit": "사용 가능한 횟수 없음",
       "pending": "확인 대기",
       "unconfirmed": "결과 미확인",
+      "rejected": "요청이 거부됨(카드 미사용)",
       "manual": "수동 사용",
       "expiry": "자동 · 만료 임박",
       "weekly": "자동 · 주간 할당량",

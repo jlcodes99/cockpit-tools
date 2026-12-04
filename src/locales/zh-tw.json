@@ -6996,6 +6996,7 @@
       "noCredit": "無可用次數",
       "pending": "等待確認",
       "unconfirmed": "結果未確認",
+      "rejected": "請求遭拒絕，未使用次數",
       "manual": "手動使用",
       "expiry": "自動使用 · 即將到期",
       "weekly": "自動使用 · 每週額度",

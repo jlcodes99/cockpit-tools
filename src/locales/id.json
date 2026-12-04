@@ -7043,6 +7043,7 @@
       "noCredit": "Tidak ada reset tersedia",
       "pending": "Menunggu konfirmasi",
       "unconfirmed": "Hasil belum terkonfirmasi",
+      "rejected": "Permintaan ditolak; tidak ada kartu yang digunakan",
       "manual": "Penggunaan manual",
       "expiry": "Otomatis · kedaluwarsa",
       "weekly": "Otomatis · kuota mingguan",

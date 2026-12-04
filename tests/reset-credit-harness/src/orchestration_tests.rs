@@ -1,3 +1,4 @@
+use super::codex_quota::reset_credit_policy::ResetCreditConsumeError;
 use super::codex_quota::{
     CodexResetCreditsSnapshot, ResetCreditConsumeOutcome as Outcome,
     ResetCreditConsumeResponse as Response, ResetCreditReceipt,
@@ -219,7 +220,9 @@ async fn ambiguous_failure_retries_original_request_and_card_without_refetching(
         .lock()
         .unwrap()
         .outcomes
-        .push_back(Err("response lost".into()));
+        .push_back(Err(ResetCreditConsumeError::Unconfirmed(
+            "response lost".into(),
+        )));
     assert!(codex_reset_automation::consume_manual("a", "early")
         .await
         .is_err());
@@ -255,6 +258,43 @@ async fn ambiguous_failure_retries_original_request_and_card_without_refetching(
     let history = codex_reset_automation::usage_history("a", None).unwrap();
     assert_eq!(history.records.len(), 1);
     assert_eq!(history.records[0].outcome, "already_redeemed");
+}
+
+#[tokio::test]
+async fn definitive_rejection_settles_pending_and_allows_a_new_manual_selection() {
+    let f = Fixture::new().await;
+    STATE
+        .lock()
+        .unwrap()
+        .outcomes
+        .push_back(Err(ResetCreditConsumeError::Rejected(
+            "selected_credit_unavailable".into(),
+        )));
+    assert!(codex_reset_automation::consume_manual("a", "early")
+        .await
+        .is_err());
+    assert!(f.pending().is_none());
+    let history = codex_reset_automation::usage_history("a", None).unwrap();
+    assert_eq!(history.records[0].outcome, "rejected");
+    assert_eq!(
+        history.records[0].detail.as_deref(),
+        Some("selected_credit_unavailable")
+    );
+
+    STATE.lock().unwrap().snapshot = Some(Ok(snapshot("replacement")));
+    f.outcome(Outcome::Reset);
+    codex_reset_automation::consume_manual("a", "replacement")
+        .await
+        .unwrap();
+    let state = STATE.lock().unwrap();
+    assert_eq!(
+        state.consume_calls[1].credit_id.as_deref(),
+        Some("replacement")
+    );
+    assert_ne!(
+        state.consume_calls[0].request_id,
+        state.consume_calls[1].request_id
+    );
 }
 
 #[tokio::test]

@@ -26,7 +26,7 @@ fn restart_and_ambiguous_outcome_keep_the_exact_durable_pair() {
     })
     .unwrap();
     journal::update_account(&file, "a", |d| {
-        finish_redemption(d, "a", &first, Err("response lost".into()), None)
+        finish_redemption(d, "a", &first, Err(ResetCreditConsumeError::Unconfirmed("response lost".into())), None)
     })
     .unwrap();
     let restored = journal::read(&file, Some("a"), false).unwrap();

@@ -7241,6 +7241,7 @@
       "noCredit": "No credit available",
       "pending": "Awaiting confirmation",
       "unconfirmed": "Outcome unconfirmed",
+      "rejected": "Request rejected; no credit used",
       "manual": "Manual use",
       "expiry": "Automatic · expiry",
       "weekly": "Automatic · weekly quota",

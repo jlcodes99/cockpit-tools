@@ -26,7 +26,8 @@ export function ruleDescriptions(rule: ResetRule, t: TFunction) {
 
 const outcomes: Record<string, string> = {
   granted: 'received', redeemed: 'used', reset: 'used', already_redeemed: 'alreadyRedeemed',
-  nothing_to_reset: 'nothingToReset', no_credit: 'noCredit', pending: 'pending', unconfirmed: 'unconfirmed',
+  nothing_to_reset: 'nothingToReset', no_credit: 'noCredit', pending: 'pending',
+  unconfirmed: 'unconfirmed', rejected: 'rejected',
 };
 const reasons: Record<string, string> = { manual: 'manual', expiry: 'expiry', quota: 'weekly' };
 const legacyReasons: Record<string, string> = {

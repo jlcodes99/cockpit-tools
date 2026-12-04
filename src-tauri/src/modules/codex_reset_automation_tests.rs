@@ -281,7 +281,7 @@ fn legacy_json_automatic_pending_reuses_request_id_and_preserves_original_source
 
     // Another transient failure keeps pending and original context intact.
     update_at(&file, |d| {
-        finish_redemption(d, "a", &adopted, Err("network timeout".into()), None)
+        finish_redemption(d, "a", &adopted, Err(ResetCreditConsumeError::Unconfirmed("network timeout".into())), None)
     })
     .unwrap();
     let mid_history = journal::usage_history(&file, "a", "owner-a", None).unwrap();

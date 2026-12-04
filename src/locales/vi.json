@@ -6996,6 +6996,7 @@
       "noCredit": "Không còn lượt khả dụng",
       "pending": "Đang chờ xác nhận",
       "unconfirmed": "Chưa xác nhận kết quả",
+      "rejected": "Yêu cầu bị từ chối; chưa dùng thẻ nào",
       "manual": "Dùng thủ công",
       "expiry": "Tự động · sắp hết hạn",
       "weekly": "Tự động · hạn mức tuần",

@@ -1,5 +1,6 @@
 //! Manual reset-card redemption and durable local usage history.
 use super::{codex_account, codex_quota, config, logger};
+use codex_quota::reset_credit_policy::ResetCreditConsumeError;
 use codex_quota::{
     reset_credit_policy, CodexResetCreditsSnapshot, ResetCreditConsumeOutcome, ResetCreditReceipt,
 };
@@ -245,7 +246,7 @@ fn finish_redemption(
     d: &mut Document,
     id: &str,
     pending: &Pending,
-    result: Result<ResetCreditConsumeOutcome, String>,
+    result: Result<ResetCreditConsumeOutcome, ResetCreditConsumeError>,
     receipt: Option<ResetCreditReceipt>,
 ) -> Result<(), String> {
     let _current = d
@@ -257,20 +258,22 @@ fn finish_redemption(
                 && current.credit_id == pending.credit_id
         })
         .ok_or_else(|| message("conflict"))?;
-    // A known no-op closes this attempt without marking the card used. An
-    // ambiguous response or transport failure keeps the same idempotency key.
+    // A known no-op or rejection closes the attempt without marking the card used.
+    // An ambiguous response or transport failure keeps the same idempotency key.
     let outcome = match &result {
         Ok(ResetCreditConsumeOutcome::Reset) => "reset",
         Ok(ResetCreditConsumeOutcome::AlreadyRedeemed) => "already_redeemed",
         Ok(ResetCreditConsumeOutcome::NothingToReset) => "nothing_to_reset",
         Ok(ResetCreditConsumeOutcome::NoCredit) => "no_credit",
+        Err(ResetCreditConsumeError::Rejected(_)) => "rejected",
         Err(_) => "unconfirmed",
     };
-    let mut usage =
-        usage_history::UsageUpdate::new(id, pending, outcome, result.as_ref().err().cloned());
+    let settled = outcome != "unconfirmed";
+    let detail = result.err().map(ResetCreditConsumeError::into_message);
+    let mut usage = usage_history::UsageUpdate::new(id, pending, outcome, detail);
     usage.receipt = receipt;
     d.usage_updates.push(usage);
-    if result.is_ok() {
+    if settled {
         d.pending.remove(id);
     }
     Ok(())
@@ -423,7 +426,7 @@ async fn redeem(id: &str, credit_id: &str) -> Result<ManualRedemptionOutcome, St
         ),
     )
     .await
-    .unwrap_or_else(|_| Err(message("timeout")));
+    .unwrap_or_else(|_| Err(message("timeout").into()));
     let id = id.to_string();
     let receipt = result
         .as_ref()
@@ -441,7 +444,7 @@ async fn redeem(id: &str, credit_id: &str) -> Result<ManualRedemptionOutcome, St
         })
     })
     .await?;
-    match result? {
+    match result.map_err(ResetCreditConsumeError::into_message)? {
         ResetCreditConsumeOutcome::NoCredit => Ok(ManualRedemptionOutcome::CreditUnavailable),
         _ if receipt_mismatch => Ok(ManualRedemptionOutcome::ReceiptMismatch),
         outcome => outcome

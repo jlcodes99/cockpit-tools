@@ -6996,6 +6996,7 @@
       "noCredit": "利用可能な回数なし",
       "pending": "確認待ち",
       "unconfirmed": "結果未確認",
+      "rejected": "リクエストが拒否されました（カード未使用）",
       "manual": "手動使用",
       "expiry": "自動・期限間近",
       "weekly": "自動・週間割当",

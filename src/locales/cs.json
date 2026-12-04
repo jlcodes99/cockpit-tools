@@ -6996,6 +6996,7 @@
       "noCredit": "Žádný dostupný reset",
       "pending": "Čeká na potvrzení",
       "unconfirmed": "Výsledek nepotvrzen",
+      "rejected": "Požadavek zamítnut; nebyla použita žádná karta",
       "manual": "Ruční použití",
       "expiry": "Automaticky · vypršení",
       "weekly": "Automaticky · týdenní limit",

@@ -6,6 +6,7 @@ pub(crate) mod reset_credit_policy;
 use crate::modules::{codex_account, codex_agent_identity, logger};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, REFERER, USER_AGENT};
 use reqwest::{Method, StatusCode};
+use reset_credit_policy::ResetCreditConsumeError;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
@@ -1794,7 +1795,7 @@ async fn post_reset_credit_once(
     redeem_request_id: &str,
     expected_identity: &str,
     credit_id: Option<&str>,
-) -> Result<ResetCreditConsumeResponse, String> {
+) -> Result<ResetCreditConsumeResponse, ResetCreditConsumeError> {
     check_reset_identity(account, Some(expected_identity))?;
     let request_body = reset_credit_policy::consume_body(redeem_request_id, credit_id)
         .map_err(|_| crate::modules::codex_reset_automation::message("selectionUnavailable"))?;
@@ -1821,17 +1822,27 @@ async fn post_reset_credit_once(
     ));
 
     if status.is_success() {
-        return parse_reset_credit_consume_response(&body);
+        return Ok(parse_reset_credit_consume_response(&body)?);
     }
 
     let detail_code = extract_detail_code_from_body(&body);
+    let conflict_code = detail_code.clone().or_else(|| {
+        serde_json::from_str::<serde_json::Value>(&body)
+            .ok()?
+            .get("detail")?
+            .as_str()
+            .map(str::to_owned)
+    });
     let mut error_message = format!("主动重置接口返回错误 {}", status);
-    if let Some(code) = detail_code {
+    if let Some(code) = &detail_code {
         error_message.push_str(&format!(" [error_code:{}]", code));
     }
     error_message.push_str(&format!(" [body_len:{}]", body.len()));
     append_http_error_diagnostics(&mut error_message, &headers, &body);
-    Err(error_message)
+    // An unknown conflict may represent an in-flight redemption. Keep its
+    // idempotency key unless the response explicitly identifies a rejected card.
+    let rejection_code = credit_id.and(conflict_code.as_deref()).map(str::trim);
+    Err(ResetCreditConsumeError::from_http_status(status.as_u16(), rejection_code, error_message))
 }
 
 fn is_unauthorized_error(message: &str) -> bool {
@@ -1843,14 +1854,14 @@ pub(crate) async fn consume_reset_credit_with_request_id(
     redeem_request_id: &str,
     expected_identity: &str,
     credit_id: Option<&str>,
-) -> Result<ResetCreditConsumeResponse, String> {
+) -> Result<ResetCreditConsumeResponse, ResetCreditConsumeError> {
     // Validate even in explicit mock mode, without weakening the saved shape.
     reset_credit_policy::consume_body(redeem_request_id, credit_id)
         .map_err(|_| crate::modules::codex_reset_automation::message("selectionUnavailable"))?;
     let mut account = codex_account::prepare_account_for_injection(account_id).await?;
     check_reset_identity(&account, Some(expected_identity))?;
     if account.is_api_key_auth() {
-        return Err("API Key 账号不支持主动重置额度".to_string());
+        return Err("API Key 账号不支持主动重置额度".to_string().into());
     }
     if mock_reset_credits_payload().is_some() {
         logger::log_info(&format!(
@@ -1874,7 +1885,7 @@ pub(crate) async fn consume_reset_credit_with_request_id(
 
     match post_reset_credit_once(&account, redeem_request_id, expected_identity, credit_id).await {
         Ok(outcome) => Ok(outcome),
-        Err(error) if !account.is_agent_identity_auth() && is_unauthorized_error(&error) => {
+        Err(ResetCreditConsumeError::Unauthorized(_)) if !account.is_agent_identity_auth() => {
             refresh_account_tokens(&mut account, "主动重置接口返回 401").await?;
             check_reset_identity(&account, Some(expected_identity))?;
             sync_subscription_expiry_from_current_id_token(&mut account);

@@ -6996,6 +6996,7 @@
       "noCredit": "Nessun ripristino disponibile",
       "pending": "In attesa di conferma",
       "unconfirmed": "Esito non confermato",
+      "rejected": "Richiesta rifiutata; nessuna carta utilizzata",
       "manual": "Uso manuale",
       "expiry": "Automatico · scadenza",
       "weekly": "Automatico · quota settimanale",

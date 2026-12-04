@@ -5,6 +5,7 @@ use super::codex_quota::{
 };
 use super::{codex_account, logger};
 use crate::models::codex::CodexAccount;
+use reset_credit_policy::ResetCreditConsumeError;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -16,6 +17,9 @@ use std::{
 struct StatusCode(u16);
 impl StatusCode {
     const UNAUTHORIZED: Self = Self(401);
+    fn as_u16(self) -> u16 {
+        self.0
+    }
     fn is_success(self) -> bool {
         (200..300).contains(&self.0)
     }
@@ -38,9 +42,6 @@ const RESET_CREDITS_CONSUME_URL: &str =
     "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
 fn get_header_value(_: &(), _: &str) -> String {
     "mock".into()
-}
-fn extract_detail_code_from_body(_: &str) -> Option<String> {
-    None
 }
 fn append_http_error_diagnostics(_: &mut String, _: &(), _: &str) {}
 fn mock_reset_credits_payload() -> Option<Value> {
@@ -190,6 +191,7 @@ async fn post_401_refresh_identity_change_aborts_second_post() {
         consume_reset_credit_with_request_id("a", "req", &identity(), Some("card"))
             .await
             .unwrap_err()
+            .into_message()
             .contains("conflict")
     );
     let state = TRANSPORT.lock().unwrap();
@@ -213,6 +215,7 @@ async fn expired_token_refresh_identity_change_aborts_before_any_post() {
         consume_reset_credit_with_request_id("a", "req", &identity(), Some("card"))
             .await
             .unwrap_err()
+            .into_message()
             .contains("conflict")
     );
     assert!(TRANSPORT.lock().unwrap().post_calls.is_empty());
@@ -234,18 +237,35 @@ async fn legacy_unspecified_request_stays_unspecified_across_401_retry() {
 }
 
 #[tokio::test]
-async fn non401_rejection_never_retries_or_drops_selected_card() {
+async fn post_rejections_settle_only_known_failures_and_never_match_401_in_the_body() {
     let f = Fixture::new().await;
-    f.reply(409, r#"{"detail":"selected_credit_unavailable"}"#);
-    assert!(
-        consume_reset_credit_with_request_id("a", "req", &identity(), Some("card"))
-            .await
-            .is_err()
-    );
+    let cases = [
+        (400, "{}", true),
+        (404, "{}", true),
+        (422, "{}", true),
+        (409, r#"{"detail":"selected_credit_unavailable"}"#, true),
+        (409, r#"{"error":{"code":"credit_expired"}}"#, true),
+        (409, r#"{"detail":{"code":"redeem_in_progress"}}"#, false),
+        (409, r#"{"code":"unknown_credit_unavailable"}"#, false),
+        (503, r#"{"code":"ticket_401"}"#, false),
+    ];
+    for (status, body, rejected) in cases {
+        f.reply(status, body);
+        let result =
+            consume_reset_credit_with_request_id("a", "req", &identity(), Some("card")).await;
+        assert_eq!(
+            matches!(result, Err(ResetCreditConsumeError::Rejected(_))),
+            rejected
+        );
+        assert!(result.is_err());
+    }
     let state = TRANSPORT.lock().unwrap();
-    assert_eq!(state.post_calls.len(), 1);
+    assert_eq!(state.post_calls.len(), cases.len());
     assert_eq!(state.refresh_calls, 0);
-    assert_eq!(state.post_calls[0].0["credit_id"], "card");
+    assert!(state
+        .post_calls
+        .iter()
+        .all(|call| call.0["credit_id"] == "card"));
 }
 
 #[tokio::test]

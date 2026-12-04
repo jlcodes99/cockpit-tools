@@ -2,6 +2,54 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+#[derive(Clone, Debug)]
+pub(crate) enum ResetCreditConsumeError {
+    Unauthorized(String),
+    Rejected(String),
+    Unconfirmed(String),
+}
+
+impl ResetCreditConsumeError {
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            Self::Unauthorized(message) | Self::Rejected(message) | Self::Unconfirmed(message) => {
+                message
+            }
+        }
+    }
+
+    pub(crate) fn from_http_status(status: u16, code: Option<&str>, message: String) -> Self {
+        match status {
+            401 => Self::Unauthorized(message),
+            400 | 404 | 422 => Self::Rejected(message),
+            409 if matches!(
+                code,
+                Some(
+                    "selected_credit_unavailable"
+                        | "credit_unavailable"
+                        | "credit_expired"
+                        | "credit_not_available"
+                        | "credit_not_found"
+                        | "invalid_credit"
+                        | "credit_already_used"
+                        | "credit_already_consumed"
+                        | "no_credit"
+                )
+            ) =>
+            {
+                Self::Rejected(message)
+            }
+            _ => Self::Unconfirmed(message),
+        }
+    }
+}
+
+impl From<String> for ResetCreditConsumeError {
+    fn from(message: String) -> Self {
+        Self::Unconfirmed(message)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ResetCreditCandidate {
     pub(crate) id: String,

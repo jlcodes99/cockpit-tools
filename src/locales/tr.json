@@ -6996,6 +6996,7 @@
       "noCredit": "Kullanılabilir sıfırlama yok",
       "pending": "Doğrulama bekleniyor",
       "unconfirmed": "Sonuç doğrulanmadı",
+      "rejected": "İstek reddedildi; kart kullanılmadı",
       "manual": "Manuel kullanım",
       "expiry": "Otomatik · son kullanım",
       "weekly": "Otomatik · haftalık kota",

@@ -1,4 +1,5 @@
 use crate::models::codex::CodexResetCredit;
+use reset_credit_policy::ResetCreditConsumeError;
 use serde::{Deserialize, Serialize};
 #[path = "../../../src-tauri/src/modules/codex_reset_credit_policy.rs"]
 pub(crate) mod reset_credit_policy;
@@ -73,22 +74,28 @@ pub async fn fetch_account_reset_credits_for_identity(
         .clone()
         .unwrap_or_else(|| Err("No mock snapshot configured".into()))
 }
-pub async fn consume_reset_credit_with_request_id(
+pub(crate) async fn consume_reset_credit_with_request_id(
     id: &str,
     request: &str,
     expected: &str,
     credit: Option<&str>,
-) -> Result<ResetCreditConsumeResponse, String> {
+) -> Result<ResetCreditConsumeResponse, ResetCreditConsumeError> {
     let body = reset_credit_policy::consume_body(request, credit)
         .map_err(|_| super::codex_reset_automation::message("selectionUnavailable"))?;
     let (entered, release) = {
         let mut s = super::STATE.lock().unwrap();
         // Real quota transport performs this identity check before POST as well.
-        let account = s.accounts.get(id).ok_or("missing mock account")?;
+        let account = s
+            .accounts
+            .get(id)
+            .ok_or_else(|| "missing mock account".to_owned())?;
         if super::codex_reset_automation::account_identity(account) != expected {
-            return Err(super::codex_reset_automation::message("conflict"));
+            return Err(super::codex_reset_automation::message("conflict").into());
         }
-        let dir = s.data_dir.clone().ok_or("missing fixture TempDir")?;
+        let dir = s
+            .data_dir
+            .clone()
+            .ok_or_else(|| "missing fixture TempDir".to_owned())?;
         let db = dir.join("codex_reset_journal.sqlite");
         let conn =
             rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -121,5 +128,9 @@ pub async fn consume_reset_credit_with_request_id(
         .unwrap()
         .outcomes
         .pop_front()
-        .unwrap_or_else(|| Err("No mock outcome configured".into()))
+        .unwrap_or_else(|| {
+            Err(ResetCreditConsumeError::Unconfirmed(
+                "No mock outcome configured".into(),
+            ))
+        })
 }
