@@ -27,6 +27,35 @@ pub async fn antigravity_proxy_bind(
     Ok(view)
 }
 #[tauri::command]
+pub async fn antigravity_proxy_bind_direct(
+    account_id: String,
+    url: String,
+    keep_password: Option<bool>,
+) -> Result<View, String> {
+    let _transaction = antigravity_proxy::t3_configuration_guard(&account_id).await?;
+    let checkpoint = antigravity_proxy::t3_binding_checkpoint(&account_id).await?;
+    let view = antigravity_proxy::bind_direct(account_id, url, keep_password.unwrap_or(false)).await?;
+    crate::modules::t3code_provider_bindings::finish_antigravity_proxy_binding(
+        crate::modules::t3code_provider_bindings::sync_antigravity_account_proxy(&view.account_id),
+        || antigravity_proxy::restore_t3_binding(&view.account_id, checkpoint),
+    ).await?;
+    Ok(view)
+}
+#[tauri::command]
+pub async fn antigravity_proxy_set_mode(
+    account_id: String,
+    disabled: bool,
+) -> Result<View, String> {
+    let _transaction = antigravity_proxy::t3_configuration_guard(&account_id).await?;
+    let checkpoint = antigravity_proxy::t3_binding_checkpoint(&account_id).await?;
+    let view = antigravity_proxy::set_mode(account_id, disabled).await?;
+    crate::modules::t3code_provider_bindings::finish_antigravity_proxy_binding(
+        crate::modules::t3code_provider_bindings::sync_antigravity_account_proxy(&view.account_id),
+        || antigravity_proxy::restore_t3_binding(&view.account_id, checkpoint),
+    ).await?;
+    Ok(view)
+}
+#[tauri::command]
 pub async fn antigravity_proxy_clear(account_id: String) -> Result<View, String> {
     let _transaction = antigravity_proxy::t3_configuration_guard(&account_id).await?;
     let view = antigravity_proxy::clear(account_id).await?;

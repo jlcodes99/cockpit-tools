@@ -241,9 +241,9 @@ pub async fn antigravity_legacy_start_instance(
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::antigravity_legacy_instance::load_default_settings()?;
         let default_bind_account_id = resolve_default_account_id(&default_settings);
-        let desktop_proxy = match default_bind_account_id.as_deref() {
-            Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
-            None => None,
+        let launch_proxy = match default_bind_account_id.as_deref() {
+            Some(id) => modules::antigravity_proxy::launch_proxy(id).await?,
+            None => modules::antigravity_proxy::LaunchProxy::Follow,
         };
         let extra_args = modules::process::antigravity_restart_args(
             AntigravityRestartClient::Desktop,
@@ -274,7 +274,7 @@ pub async fn antigravity_legacy_start_instance(
         let pid = modules::process::start_antigravity_legacy_with_args_proxy(
             "",
             &extra_args,
-            desktop_proxy.as_ref(),
+            &launch_proxy,
         )?;
         let _ = modules::antigravity_legacy_instance::update_default_pid(Some(pid))?;
         let running = modules::process::is_pid_running(pid);
@@ -302,9 +302,9 @@ pub async fn antigravity_legacy_start_instance(
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
 
-    let desktop_proxy = match instance.bind_account_id.as_deref() {
-        Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
-        None => None,
+    let launch_proxy = match instance.bind_account_id.as_deref() {
+        Some(id) => modules::antigravity_proxy::launch_proxy(id).await?,
+        None => modules::antigravity_proxy::LaunchProxy::Follow,
     };
     let extra_args = modules::process::antigravity_restart_args(
         AntigravityRestartClient::Desktop,
@@ -339,13 +339,13 @@ pub async fn antigravity_legacy_start_instance(
     let pid = modules::process::start_managed_antigravity_on_macos_for_account(
         &instance.user_data_dir,
         &extra_args,
-        desktop_proxy.as_ref(),
+        &launch_proxy,
     )?;
     #[cfg(not(target_os = "macos"))]
     let pid = modules::process::start_antigravity_legacy_with_args_proxy(
         &instance.user_data_dir,
         &extra_args,
-        desktop_proxy.as_ref(),
+        &launch_proxy,
     )?;
     let updated =
         modules::antigravity_legacy_instance::update_instance_after_start(&instance.id, pid)?;

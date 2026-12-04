@@ -76,8 +76,13 @@
 .codex-proxy-account-mode-option small { margin-top: 4px; color: var(--text-secondary); font-size: 11px; line-height: 1.65; }
 .codex-proxy-account-mode-dot { display: grid; place-items: center; width: 17px; height: 17px; flex: 0 0 17px; border-radius: 50%; border: 1px solid var(--border); color: #fff; }
 .active > .codex-proxy-account-mode-dot { border-color: var(--primary); background: var(--primary); }
-.codex-proxy-account-follow-preview { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 10px; background: var(--bg-secondary); color: var(--primary); }
+.codex-proxy-account-follow-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; border-radius: 10px; background: var(--bg-secondary); color: var(--primary); }
 .codex-proxy-account-follow-preview > div { display: grid; gap: 5px; }
+.ag-proxy-source-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.ag-proxy-source-tabs .btn.active { border-color: var(--primary); color: var(--primary); }
+.codex-proxy-direct-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.62fr); gap: 10px; }
+.ag-proxy-password { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ag-proxy-password > input { flex: 1 1 auto; min-width: 0; }
 .codex-proxy-account-follow-preview span { color: var(--text-secondary); font-size: 11px; }
 .codex-proxy-account-follow-preview strong { font-size: 13px; color: var(--text-primary); overflow-wrap: anywhere; }
 .codex-proxy-account-check-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
@@ -123,6 +128,7 @@
 
 @media (max-width: 600px) {
   .codex-proxy-account-mode-options { grid-template-columns: minmax(0, 1fr); }
+  .codex-proxy-direct-row { grid-template-columns: minmax(0, 1fr); }
   .codex-proxy-accounts-toolbar .codex-proxy-search { max-width: none; }
   .codex-proxy-accounts-row-actions { gap: 4px; }
 }

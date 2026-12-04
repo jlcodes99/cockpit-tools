@@ -294,15 +294,27 @@ pub fn load_account(account_id: &str) -> Result<Account, String> {
     Ok(account)
 }
 
+pub(crate) fn storage_value(account: &Account) -> Result<serde_json::Value, String> {
+    let mut value = serde_json::to_value(account).map_err(|e| format!("序列化账号失败: {}", e))?;
+    if let Some(raw) = account.egress_proxy_url.as_ref() {
+        value
+            .as_object_mut()
+            .ok_or_else(|| "序列化账号失败".to_string())?
+            .insert("egress_proxy_url".into(), serde_json::json!(raw));
+    }
+    Ok(value)
+}
+
 /// 保存账号数据
 pub fn save_account(account: &Account) -> Result<(), String> {
     let accounts_dir = get_accounts_dir()?;
     let account_path = accounts_dir.join(format!("{}.json", account.id));
+    let persisted = storage_value(account)?;
 
     crate::modules::secure_account_storage::write_account_file_preserving_fields(
         &account_path,
         "antigravity",
-        account,
+        &persisted,
         &[(
             "",
             &[
@@ -2307,4 +2319,287 @@ pub async fn prepare_account_for_injection(account_id: &str) -> Result<Account, 
         save_account(&account)?;
     }
     Ok(account)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TestEnvGuard {
+        data_dir: std::path::PathBuf,
+        previous_data_dir: Option<std::ffi::OsString>,
+    }
+
+    impl TestEnvGuard {
+        fn new(prefix: &str) -> Self {
+            let data_dir = std::env::temp_dir().join(format!(
+                "{}-{}-{}",
+                prefix,
+                std::process::id(),
+                chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+            ));
+            let _ = std::fs::remove_dir_all(&data_dir);
+            std::fs::create_dir_all(&data_dir).expect("create test data dir");
+
+            let previous_data_dir = std::env::var_os("COCKPIT_TOOLS_DATA_DIR");
+            std::env::set_var("COCKPIT_TOOLS_DATA_DIR", &data_dir);
+
+            Self {
+                data_dir,
+                previous_data_dir,
+            }
+        }
+    }
+
+    impl Drop for TestEnvGuard {
+        fn drop(&mut self) {
+            match self.previous_data_dir.as_ref() {
+                Some(value) => std::env::set_var("COCKPIT_TOOLS_DATA_DIR", value),
+                None => std::env::remove_var("COCKPIT_TOOLS_DATA_DIR"),
+            }
+            let _ = std::fs::remove_dir_all(&self.data_dir);
+        }
+    }
+
+    static TEST_ENV_LOCK: std::sync::LazyLock<std::sync::Mutex<()>> =
+        std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
+
+    #[test]
+    fn upsert_account_overwrites_existing_same_email_with_new_refresh_token() {
+        let _lock = TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let _guard = TestEnvGuard::new("antigravity-upsert-dedupe-test");
+
+        let token1 = TokenData::new(
+            "access-token-1".to_string(),
+            "refresh-token-1".to_string(),
+            3600,
+            Some("user@example.com".to_string()),
+            Some("proj-1".to_string()),
+            Some("session-1".to_string()),
+        );
+        let first = upsert_account(
+            "user@example.com".to_string(),
+            Some("Original Name".to_string()),
+            token1,
+        )
+        .expect("first add");
+        assert_eq!(load_account_index().unwrap().accounts.len(), 1);
+
+        // 重新导入同一邮箱：新 refresh_token，无 project_id，无 session_id，邮箱大小写不同
+        let token2 = TokenData::new(
+            "access-token-2".to_string(),
+            "refresh-token-2".to_string(),
+            3600,
+            Some("User@Example.com".to_string()),
+            None,
+            None,
+        );
+        let second =
+            upsert_account("User@Example.com".to_string(), None, token2).expect("second upsert");
+
+        // 验证：ID 必须保持一致，卡片数量不能增加
+        assert_eq!(first.id, build_account_storage_id("user@example.com"));
+        assert_eq!(second.id, first.id);
+        let index = load_account_index().unwrap();
+        assert_eq!(index.accounts.len(), 1);
+
+        // 验证：token 已被更新，老授权被覆盖
+        let loaded = load_account(&first.id).expect("load updated account");
+        assert_eq!(loaded.token.refresh_token, "refresh-token-2");
+        assert_eq!(loaded.token.access_token, "access-token-2");
+        // 验证：老账号原有的 project_id 和 session_id 被继承保留，原有名称保留
+        assert_eq!(loaded.token.project_id.as_deref(), Some("proj-1"));
+        assert_eq!(loaded.token.session_id.as_deref(), Some("session-1"));
+        assert_eq!(loaded.name.as_deref(), Some("Original Name"));
+    }
+
+    #[test]
+    fn upsert_account_preserves_legacy_id_and_all_existing_references() {
+        let _lock = TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let _guard = TestEnvGuard::new("antigravity-upsert-legacy-uuid-test");
+
+        let legacy_id = "550e8400-e29b-41d4-a716-446655440000".to_string();
+        let legacy_email = "legacy.user@example.com".to_string();
+        let token_old = TokenData::new(
+            "old-access-token".to_string(),
+            "old-refresh-token".to_string(),
+            3600,
+            Some(legacy_email.clone()),
+            Some("old-proj".to_string()),
+            Some("old-session".to_string()),
+        );
+
+        // 模拟历史老账号落盘（UUID 命名）
+        let mut old_account = Account::new(legacy_id.clone(), legacy_email.clone(), token_old);
+        old_account.name = Some("Old Name".to_string());
+        old_account.notes = Some("Important Note".to_string());
+        save_account(&old_account).expect("save legacy account");
+
+        let mut index = AccountIndex::new();
+        index.accounts.push(AccountSummary {
+            id: legacy_id.clone(),
+            email: legacy_email.clone(),
+            name: Some("Old Name".to_string()),
+            created_at: old_account.created_at,
+            last_used: old_account.last_used,
+        });
+        index.current_account_id = Some(legacy_id.clone());
+        {
+            let _lock = lock_account_index().expect("lock legacy index");
+            save_account_index_locked(&index).expect("save legacy index");
+        }
+
+        // 模拟分组中关联了该旧 UUID
+        let data_dir = get_data_dir().unwrap();
+        let groups_path = data_dir.join("account_groups.json");
+        let initial_groups = serde_json::json!([
+            {
+                "id": "group-alpha",
+                "name": "Alpha Group",
+                "accountIds": [legacy_id.clone()]
+            }
+        ]);
+        std::fs::write(&groups_path, initial_groups.to_string()).expect("write initial groups");
+
+        // 现在新增导入同邮箱的新账号（邮箱包含空格和大小写混合）
+        let token_new = TokenData::new(
+            "new-access-token".to_string(),
+            "new-refresh-token".to_string(),
+            3600,
+            Some("Legacy.User@Example.com ".to_string()),
+            None,
+            None,
+        );
+        let updated = upsert_account(" Legacy.User@Example.com ".to_string(), None, token_new)
+            .expect("upsert account");
+
+        let expected_canonical_id = build_account_storage_id("legacy.user@example.com");
+        assert_eq!(updated.id, legacy_id);
+        assert_eq!(updated.token.refresh_token, "new-refresh-token");
+        assert_eq!(updated.token.project_id.as_deref(), Some("old-proj"));
+        assert_eq!(updated.notes.as_deref(), Some("Important Note"));
+
+        // 旧文件和 ID 保留，不创建替代 ID，已有引用继续可解析。
+        let accounts_dir = get_accounts_dir().unwrap();
+        assert!(accounts_dir.join(format!("{}.json", legacy_id)).exists());
+        assert!(!accounts_dir
+            .join(format!("{}.json", expected_canonical_id))
+            .exists());
+
+        // 索引保持旧 ID，且不会增加重复账号
+        let loaded_index = load_account_index().unwrap();
+        assert_eq!(loaded_index.accounts.len(), 1);
+        assert_eq!(loaded_index.accounts[0].id, legacy_id);
+        assert_eq!(
+            loaded_index.current_account_id.as_deref(),
+            Some(legacy_id.as_str())
+        );
+
+        // 原分组保持不变，不需要迁移
+        let groups_str = std::fs::read_to_string(&groups_path).expect("read groups");
+        let parsed_groups: serde_json::Value = serde_json::from_str(&groups_str).unwrap();
+        let group_account_ids = parsed_groups[0]["accountIds"].as_array().unwrap();
+        assert_eq!(group_account_ids.len(), 1);
+        assert_eq!(group_account_ids[0].as_str(), Some(legacy_id.as_str()));
+    }
+
+    #[test]
+    fn account_serialization_omits_legacy_egress_url_while_storage_preserves_it() {
+        let _lock = TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let _guard = TestEnvGuard::new("antigravity-core-egress-redaction-test");
+
+        let token = TokenData::new(
+            "access-token".to_string(),
+            "refresh-token".to_string(),
+            3600,
+            Some("core.redaction@example.com".to_string()),
+            None,
+            None,
+        );
+        let mut account = Account::new(
+            "core-redaction".to_string(),
+            "core.redaction@example.com".to_string(),
+            token,
+        );
+        account.egress_proxy_url = Some("http://user:TOPSECRET@127.0.0.1:8080".to_string());
+
+        let public = serde_json::to_string(&account).unwrap();
+        assert!(!public.contains("TOPSECRET"));
+        assert!(!public.contains("egress_proxy_url"));
+
+        save_account(&account).unwrap();
+        let reloaded = load_account(&account.id).unwrap();
+        assert_eq!(
+            reloaded.egress_proxy_url.as_deref(),
+            Some("http://user:TOPSECRET@127.0.0.1:8080")
+        );
+    }
+}
+
+#[cfg(test)]
+mod new_antigravity_model_tests {
+    use super::*;
+    #[test]
+    fn new_default_families_do_not_block_legacy_auto_switch_candidates() {
+        let reported = vec![AutoSwitchGroupQuota {
+            id: "claude_45".into(),
+            name: "Claude".into(),
+            percentage: 10,
+        }];
+        let groups = reported_auto_switch_groups(
+            AUTO_SWITCH_SCOPE_ANY_GROUP,
+            default_auto_switch_groups(),
+            &reported,
+        );
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].id, "claude_45");
+        let explicit = reported_auto_switch_groups(
+            AUTO_SWITCH_SCOPE_SELECTED_GROUPS,
+            default_auto_switch_groups(),
+            &reported,
+        );
+        assert!(explicit.iter().any(|group| group.id == "g4_carbon"));
+        assert!(!explicit.iter().any(|group| group.id == "g4_argon"));
+    }
+
+    #[test]
+    fn new_groups_keep_legacy_models_and_separate_new_versions() {
+        let groups = default_auto_switch_groups();
+        assert!(groups.iter().any(|group| group.id == "g3_pro"));
+        let carbon = groups.iter().find(|group| group.id == "g4_carbon").unwrap();
+        assert!(carbon.models.contains(&"gemini-4-carbon-high".into()));
+        assert_eq!(
+            normalize_model_for_group_match("gemini-4-carbon-high"),
+            "gemini-4-carbon"
+        );
+        assert!(!groups.iter().any(|group| group.id == "g4_argon"));
+        assert_eq!(
+            normalize_model_for_group_match("gemini-4-argon-high"),
+            "gemini-4-argon"
+        );
+        assert_ne!(
+            normalize_model_for_group_match("claude-sonnet-4-6"),
+            normalize_model_for_group_match("claude-sonnet-5-5-high")
+        );
+        let flash = groups.iter().find(|group| group.id == "g3_flash").unwrap();
+        assert!(flash.models.contains(&"gemini-4-hydrogen-xhigh".into()));
+        assert_eq!(
+            normalize_model_for_group_match("gemini-4-hydrogen-xhigh"),
+            "gemini-4-hydrogen"
+        );
+        assert_ne!(
+            normalize_model_for_group_match("gemini-3-flash"),
+            normalize_model_for_group_match("gemini-3.8-flash-high")
+        );
+        assert_ne!(
+            normalize_model_for_group_match("gemini-3.8-flash-high"),
+            normalize_model_for_group_match("gemini-4-hydrogen-xhigh")
+        );
+    }
 }

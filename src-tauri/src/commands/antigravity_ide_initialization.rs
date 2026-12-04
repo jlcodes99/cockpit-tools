@@ -78,9 +78,9 @@ pub(crate) async fn initialize_antigravity_ide(instance_id: String) -> Result<()
     })
     .await
     .map_err(|error| error.to_string())??;
-    let desktop_proxy = match profile.bind_account_id.as_deref() {
-        Some(id) => crate::modules::antigravity_proxy::desktop_proxy(id).await?,
-        None => None,
+    let launch_proxy = match profile.bind_account_id.as_deref() {
+        Some(id) => crate::modules::antigravity_proxy::launch_proxy(id).await?,
+        None => crate::modules::antigravity_proxy::LaunchProxy::Follow,
     };
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -95,7 +95,7 @@ pub(crate) async fn initialize_antigravity_ide(instance_id: String) -> Result<()
         let pid = process::start_antigravity_with_args_proxy(
             target_dir.unwrap_or(""),
             &args,
-            desktop_proxy.as_ref(),
+            &launch_proxy,
         )?;
         if default {
             instance::update_default_pid(Some(pid))?;

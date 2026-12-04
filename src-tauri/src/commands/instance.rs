@@ -215,13 +215,13 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::instance::load_default_settings()?;
         let default_bind_account_id = resolve_default_account_id(&default_settings);
-        let desktop_proxy = match default_bind_account_id.as_deref() {
-            Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
-            None => None,
+        let launch_proxy = match default_bind_account_id.as_deref() {
+            Some(id) => modules::antigravity_proxy::launch_proxy(id).await?,
+            None => modules::antigravity_proxy::LaunchProxy::Follow,
         };
         let _initialization = if default_bind_account_id.is_some() && !shared {
             prepare_ide_for_start(&instance_id, default_dir.clone(), None, default_settings.last_pid,
-                &default_settings.extra_args, desktop_proxy.clone()).await?
+                &default_settings.extra_args, launch_proxy.clone()).await?
         } else { None };
         let extra_args = modules::process::antigravity_restart_args(
             AntigravityRestartClient::Ide,
@@ -248,7 +248,7 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
         let pid = modules::process::start_antigravity_with_args_proxy(
             "",
             &extra_args,
-            desktop_proxy.as_ref(),
+            &launch_proxy,
         )?;
         let _ = modules::instance::update_default_pid(Some(pid))?;
         let running = modules::process::is_pid_running(pid);
@@ -275,14 +275,14 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
-    let desktop_proxy = match instance.bind_account_id.as_deref() {
-        Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
-        None => None,
+    let launch_proxy = match instance.bind_account_id.as_deref() {
+        Some(id) => modules::antigravity_proxy::launch_proxy(id).await?,
+        None => modules::antigravity_proxy::LaunchProxy::Follow,
     };
     let _initialization = if instance.bind_account_id.is_some() && !shared {
         prepare_ide_for_start(&instance_id, std::path::PathBuf::from(&instance.user_data_dir),
             Some(modules::instance::get_default_user_data_dir()?), instance.last_pid,
-            &instance.extra_args, desktop_proxy.clone()).await?
+            &instance.extra_args, launch_proxy.clone()).await?
     } else { None };
 
     let extra_args = modules::process::antigravity_restart_args(
@@ -316,7 +316,7 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
     let pid = modules::process::start_antigravity_with_args_proxy(
         &instance.user_data_dir,
         &extra_args,
-        desktop_proxy.as_ref(),
+        &launch_proxy,
     )?;
     let updated = modules::instance::update_instance_after_start(&instance.id, pid)?;
     let running = modules::process::is_pid_running(pid);
@@ -334,7 +334,7 @@ async fn prepare_ide_for_start(
     copy_source: Option<std::path::PathBuf>,
     last_pid: Option<u32>,
     raw_args: &str,
-    desktop_proxy: Option<modules::antigravity_proxy::DesktopProxy>,
+    launch_proxy: modules::antigravity_proxy::LaunchProxy,
 ) -> Result<Option<modules::client_initialization::StartupProgress>, String> {
     let args = modules::process::parse_extra_args(raw_args);
     let directory = (id != DEFAULT_INSTANCE_ID).then(|| root.to_string_lossy().into_owned());
@@ -348,7 +348,7 @@ async fn prepare_ide_for_start(
         move || {
             if modules::process::resolve_antigravity_pid(last_pid, directory.as_deref()).is_none() {
                 modules::process::start_antigravity_with_args_proxy(
-                    directory.as_deref().unwrap_or(""), &args, desktop_proxy.as_ref(),
+                    directory.as_deref().unwrap_or(""), &args, &launch_proxy,
                 )?;
             }
             Ok(())

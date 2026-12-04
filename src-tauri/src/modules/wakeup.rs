@@ -718,13 +718,13 @@ async fn resolve_requested_model_for_official_ls(
         }
     };
 
-    let egress_proxy_url = match await_with_cancel(
+    let client = match await_with_cancel(
         cancel_rx,
-        modules::antigravity_proxy::launch_url(&account.id),
+        modules::antigravity_proxy::http_client(&account.id, 15),
     )
     .await?
     {
-        Ok(url) => url,
+        Ok(client) => client,
         Err(err) => {
             return Err(format!(
                 "requestedModel 严格模式解析失败（解析代理入口失败）: account_id={}, err={}",
@@ -735,9 +735,9 @@ async fn resolve_requested_model_for_official_ls(
 
     let token = match await_with_cancel(
         cancel_rx,
-        modules::oauth::ensure_fresh_token_with_proxy(
+        modules::oauth::ensure_fresh_token_with_http_client(
             &account.token,
-            egress_proxy_url.as_deref(),
+            &client,
         ),
     )
     .await?
@@ -751,8 +751,6 @@ async fn resolve_requested_model_for_official_ls(
         }
     };
 
-    let client =
-        crate::utils::http::create_client_with_proxy(15, egress_proxy_url.as_deref())?;
     let mut last_error: Option<String> = None;
 
     for attempt in 1..=DEFAULT_ATTEMPTS {
@@ -1722,36 +1720,35 @@ pub(crate) async fn trigger_wakeup_direct(
         max_output_tokens,
         format_prompt_for_log(prompt)
     ));
-    let egress_proxy_url = await_with_cancel(
+    let client = await_with_cancel(
         cancel_rx,
-        modules::antigravity_proxy::launch_url(&account.id),
+        modules::antigravity_proxy::http_client(&account.id, 25),
     )
     .await??;
     let mut token = await_with_cancel(
         cancel_rx,
-        modules::oauth::ensure_fresh_token_with_proxy(
+        modules::oauth::ensure_fresh_token_with_http_client(
             &account.token,
-            egress_proxy_url.as_deref(),
+            &client,
         ),
     )
     .await??;
 
-    let (project_id, _, _) = await_with_cancel(
+    let metadata = await_with_cancel(
         cancel_rx,
-        modules::quota::fetch_project_id_for_token_with_proxy(
+        modules::quota::fetch_project_metadata_for_token_with_client(
             &token,
             &account.email,
-            egress_proxy_url.as_deref(),
+            &client,
         ),
     )
-    .await??;
-    if project_id.is_some() {
-        token.project_id = project_id.clone();
+    .await?;
+    if let Some(project_id) = metadata.project_id {
+        token.project_id = Some(project_id);
     }
 
     let token = modules::account::save_refreshed_account_token(&account, token)?.token;
 
-    let client = crate::utils::http::create_client_with_proxy(25, egress_proxy_url.as_deref())?;
     let context = modules::quota::QuotaCloudCodeContext::from_token(&token);
     let body = build_request_body(
         context.preferred_project_id.as_deref(),
@@ -2021,15 +2018,14 @@ fn build_local_fallback_models(accounts: &[crate::models::Account]) -> Vec<Avail
     result
 }
 
-async fn fetch_available_models_for_token_with_proxy(
+async fn fetch_available_models_for_token(
     token: &crate::models::token::TokenData,
-    egress_proxy_url: Option<&str>,
+    client: &reqwest::Client,
 ) -> Result<AvailableModelsResponse, String> {
-    let client = crate::utils::http::create_client_with_proxy(15, egress_proxy_url)?;
     let mut last_error: Option<String> = None;
 
     for attempt in 1..=DEFAULT_ATTEMPTS {
-        let response = available_models_request(&client, token).send().await;
+        let response = available_models_request(client, token).send().await;
 
         match response {
             Ok(res) => {
@@ -2115,8 +2111,8 @@ pub async fn fetch_available_models() -> Result<Vec<AvailableModel>, String> {
 
     let mut last_error: Option<String> = None;
     for account in normal_accounts {
-        let egress_proxy_url = match modules::antigravity_proxy::launch_url(&account.id).await {
-            Ok(url) => url,
+        let client = match modules::antigravity_proxy::http_client(&account.id, 15).await {
+            Ok(client) => client,
             Err(err) => {
                 let message = format!("账号 {} 解析代理入口失败: {}", account.email, err);
                 crate::modules::logger::log_warn(&format!("[Wakeup] {}", message));
@@ -2125,9 +2121,9 @@ pub async fn fetch_available_models() -> Result<Vec<AvailableModel>, String> {
             }
         };
 
-        let token = match modules::oauth::ensure_fresh_token_with_proxy(
+        let token = match modules::oauth::ensure_fresh_token_with_http_client(
             &account.token,
-            egress_proxy_url.as_deref(),
+            &client,
         )
         .await
         .and_then(|token| {
@@ -2144,9 +2140,9 @@ pub async fn fetch_available_models() -> Result<Vec<AvailableModel>, String> {
             }
         };
 
-        match fetch_available_models_for_token_with_proxy(
+        match fetch_available_models_for_token(
             &token,
-            egress_proxy_url.as_deref(),
+            &client,
         )
         .await
         {

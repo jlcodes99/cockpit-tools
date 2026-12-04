@@ -403,3 +403,7 @@ mod antigravity_quota_query_tests {
             .starts_with("https://accounts.google.com/verify"));
     }
 }
+
+#[cfg(test)]
+#[path = "quota_summary_tests.rs"]
+mod summary_tests;

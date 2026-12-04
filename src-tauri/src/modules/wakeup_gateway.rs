@@ -1,3 +1,4 @@
+use crate::modules::antigravity_proxy::LaunchProxy;
 use base64::{engine::general_purpose, Engine as _};
 use chrono::{DateTime, Utc};
 use rcgen::generate_simple_self_signed;
@@ -179,11 +180,11 @@ async fn start_official_ls_cascade_session(
     prepared: PreparedStartContext,
     start_body: &Value,
 ) -> Result<(Value, Arc<OfficialLsCascadeSession>), String> {
-    let (egress_proxy_url, token) = ensure_wakeup_account_token(&prepared.account_id).await?;
+    let (launch_proxy, token) = ensure_wakeup_account_token(&prepared.account_id).await?;
     let mut ls = start_official_ls_process(
         &prepared.account_id,
         &token,
-        egress_proxy_url.as_deref(),
+        &launch_proxy,
     )
     .await?;
     let client = build_official_ls_local_client(30)?;
@@ -1648,16 +1649,9 @@ fn configure_isolated_standalone_gemini_dir(
 fn configure_official_ls_proxy(
     cmd: &mut Command,
     cloud_code_endpoint: &str,
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &LaunchProxy,
 ) -> Result<(), String> {
-    if let Some(raw) = egress_proxy_url
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        reqwest::Proxy::all(raw).map_err(|error| format!("账号独立代理地址无效: {}", error))?;
-    }
-
-    let pairs = crate::modules::process::antigravity_launch_proxy_pairs(egress_proxy_url);
+    let pairs = crate::modules::process::antigravity_launch_proxy_pairs(launch_proxy);
     let has_https_proxy = pairs
         .iter()
         .any(|(key, value)| key.eq_ignore_ascii_case("https_proxy") && !value.trim().is_empty());
@@ -1666,7 +1660,8 @@ fn configure_official_ls_proxy(
     }
 
     #[cfg(target_os = "windows")]
-    if !has_https_proxy
+    if *launch_proxy == LaunchProxy::Follow
+        && !has_https_proxy
         && !std::env::var_os("HTTPS_PROXY").is_some_and(|value| !value.is_empty())
     {
         // The official language server uses Go's HTTP proxy environment.
@@ -1702,7 +1697,7 @@ async fn terminate_ls_child(child: &mut Child) {
 async fn start_official_ls_process(
     account_id: &str,
     token: &crate::models::token::TokenData,
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &LaunchProxy,
 ) -> Result<OfficialLsProcessHandle, String> {
     let (runtime, metadata, standalone_version) = tokio::task::spawn_blocking(|| {
         let runtime = official_ls_runtime()?;
@@ -1740,7 +1735,7 @@ async fn start_official_ls_process(
         &mut cmd,
         isolated_gemini_dir.as_ref().map(|dir| dir.path()),
     );
-    configure_official_ls_proxy(&mut cmd, cloud_code_endpoint, egress_proxy_url)?;
+    configure_official_ls_proxy(&mut cmd, cloud_code_endpoint, launch_proxy)?;
 
     let mut child = cmd
         .spawn()
@@ -1832,20 +1827,17 @@ async fn ensure_wakeup_account_token(
     account_id: &str,
 ) -> Result<
     (
-        Option<String>,
+        LaunchProxy,
         crate::models::token::TokenData,
     ),
     String,
 > {
     let account = crate::modules::account::load_account(account_id)?;
-    let egress_proxy_url = crate::modules::antigravity_proxy::launch_url(&account.id).await?;
-    let token = crate::modules::oauth::ensure_fresh_token_with_proxy(
-        &account.token,
-        egress_proxy_url.as_deref(),
-    )
-    .await?;
+    let launch_proxy = crate::modules::antigravity_proxy::launch_proxy(&account.id).await?;
+    let client = crate::modules::antigravity_proxy::http_client(&account.id, 15).await?;
+    let token = crate::modules::oauth::ensure_fresh_token_with_http_client(&account.token, &client).await?;
     let token = crate::modules::account::save_refreshed_account_token(&account, token)?.token;
-    Ok((egress_proxy_url, token))
+    Ok((launch_proxy, token))
 }
 
 async fn handle_prepare_start_context(body: &[u8]) -> Result<Value, (u16, String)> {

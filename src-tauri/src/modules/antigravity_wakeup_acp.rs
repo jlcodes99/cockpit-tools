@@ -113,7 +113,7 @@ pub(super) async fn wake(
         cancel,
         tokio::time::timeout(
             Duration::from_secs(15),
-            antigravity_proxy::launch_url(&account_id),
+            antigravity_proxy::launch_proxy(&account_id),
         ),
     )
     .await?
@@ -187,7 +187,7 @@ pub(super) async fn wake(
     #[cfg(windows)]
     command.env("TEMP", &tmp).env("TMP", &tmp);
     if let Some(pairs) =
-        crate::commands::account::cli_launch::antigravity_cli_proxy_pairs(proxy.as_deref())
+        crate::commands::account::cli_launch::antigravity_cli_proxy_pairs(&proxy)
     {
         command.envs(pairs);
     }

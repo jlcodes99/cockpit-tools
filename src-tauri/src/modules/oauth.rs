@@ -180,6 +180,15 @@ pub async fn refresh_access_token(refresh_token: &str) -> Result<TokenResponse, 
     refresh_access_token_with_client(refresh_token, None).await
 }
 
+/// Refresh with an already-built client so account-level egress applies to the token endpoint.
+pub async fn refresh_access_token_with_http_client(
+    refresh_token: &str,
+    oauth_client_key: Option<&str>,
+    client: &reqwest::Client,
+) -> Result<TokenResponse, String> {
+    refresh_access_token_at(client, TOKEN_URL, refresh_token, oauth_client_key).await
+}
+
 /// 使用指定 OAuth client 刷新 access_token。
 pub async fn refresh_access_token_with_client(
     refresh_token: &str,
@@ -298,13 +307,13 @@ pub async fn get_user_info(access_token: &str) -> Result<UserInfo, String> {
 pub async fn ensure_fresh_token(
     current_token: &crate::models::TokenData,
 ) -> Result<crate::models::TokenData, String> {
-    ensure_fresh_token_with_proxy(current_token, None).await
+    let client = crate::utils::http::create_platform_client_with_proxy("antigravity", 15, None)?;
+    ensure_fresh_token_with_http_client(current_token, &client).await
 }
 
-/// 检查并在需要时通过可选账号独立代理刷新 Token
-pub async fn ensure_fresh_token_with_proxy(
+pub async fn ensure_fresh_token_with_http_client(
     current_token: &crate::models::TokenData,
-    egress_proxy_url: Option<&str>,
+    client: &reqwest::Client,
 ) -> Result<crate::models::TokenData, String> {
     let now = chrono::Local::now().timestamp();
 
@@ -313,10 +322,10 @@ pub async fn ensure_fresh_token_with_proxy(
     }
 
     crate::modules::logger::log_info("Token 即将过期，正在刷新...");
-    match refresh_access_token_with_client_and_proxy(
+    match refresh_access_token_with_http_client(
         &current_token.refresh_token,
         current_token.oauth_client_key.as_deref(),
-        egress_proxy_url,
+        client,
     )
     .await
     {

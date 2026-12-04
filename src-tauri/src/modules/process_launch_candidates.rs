@@ -1,4 +1,4 @@
-use super::antigravity_proxy::DesktopProxy as AntigravityDesktopProxy;
+use super::antigravity_proxy::LaunchProxy as AntigravityLaunchProxy;
 // Process 模块：Process launch candidate discovery and command execution helpers。
 // 通过 include! 保持原 modules::process 作用域和平台分支行为。
 use crate::modules::config;
@@ -1970,47 +1970,46 @@ pub(crate) fn append_platform_proxy_env_to_open_args(cmd: &mut Command, platform
 }
 
 /// Antigravity 启动代理注入：账号、平台、默认代理依次取值。
-pub fn antigravity_launch_proxy_pairs(egress_proxy_url: Option<&str>) -> Vec<(&'static str, String)> {
-    match egress_proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(url) => account_proxy_env_pairs(url),
-        None => managed_proxy_env_pairs_for_platform(Some("antigravity"), false),
+pub fn antigravity_launch_proxy_pairs(proxy: &AntigravityLaunchProxy) -> Vec<(&'static str, String)> {
+    match proxy {
+        AntigravityLaunchProxy::Follow => managed_proxy_env_pairs_for_platform(Some("antigravity"), false),
+        AntigravityLaunchProxy::Legacy(url) => account_proxy_env_pairs(url),
+        AntigravityLaunchProxy::Entry(port) => account_proxy_env_pairs(&format!("http://127.0.0.1:{port}")),
+        AntigravityLaunchProxy::Direct => [
+            ("http_proxy", ""), ("https_proxy", ""), ("all_proxy", ""),
+            ("HTTP_PROXY", ""), ("HTTPS_PROXY", ""), ("ALL_PROXY", ""),
+            ("no_proxy", "*"), ("NO_PROXY", "*"),
+        ].into_iter().map(|(key, value)| (key, value.to_owned())).collect(),
     }
 }
 
-fn antigravity_desktop_launch_args(
-    extra_args: &[String],
-    proxy: Option<&AntigravityDesktopProxy>,
-) -> Vec<String> {
+fn antigravity_desktop_launch_args(extra_args: &[String], proxy: &AntigravityLaunchProxy) -> Vec<String> {
     let mut args = extra_args.to_vec();
-    let positional_start = args
-        .iter()
-        .position(|arg| arg == "--")
-        .unwrap_or(args.len());
+    let positional_start = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
     let positional_args = args.split_off(positional_start);
     match proxy {
-        Some(AntigravityDesktopProxy::Managed(port)) => {
+        AntigravityLaunchProxy::Entry(port) => {
             append_managed_desktop_proxy_args(&mut args, *port, &[]);
         }
-        Some(AntigravityDesktopProxy::Legacy(url)) => {
-            append_global_electron_proxy_args_from_config(&mut args, true, url, &[]);
+        AntigravityLaunchProxy::Direct => {
+            clear_electron_proxy_args(&mut args);
+            args.push("--no-proxy-server".into());
         }
-        None => append_platform_electron_proxy_override(&mut args, "antigravity"),
+        AntigravityLaunchProxy::Legacy(_) => (),
+        AntigravityLaunchProxy::Follow => append_platform_electron_proxy_override(&mut args, "antigravity"),
     }
     args.extend(positional_args);
     args
 }
 
-fn antigravity_desktop_proxy_env_pairs(
-    proxy: Option<&AntigravityDesktopProxy>,
-) -> Vec<(&'static str, String)> {
+fn antigravity_desktop_proxy_env_pairs(proxy: &AntigravityLaunchProxy) -> Vec<(&'static str, String)> {
     match proxy {
-        Some(AntigravityDesktopProxy::Managed(port)) => managed_desktop_proxy_env_pairs(*port),
-        Some(AntigravityDesktopProxy::Legacy(url)) => account_proxy_env_pairs(url),
-        None => managed_proxy_env_pairs_for_platform(Some("antigravity"), false),
+        AntigravityLaunchProxy::Entry(port) => managed_desktop_proxy_env_pairs(*port),
+        _ => antigravity_launch_proxy_pairs(proxy),
     }
 }
 
-fn apply_antigravity_proxy_env_to_command(cmd: &mut Command, proxy: Option<&AntigravityDesktopProxy>) {
+fn apply_antigravity_proxy_env_to_command(cmd: &mut Command, proxy: &AntigravityLaunchProxy) {
     let pairs = antigravity_desktop_proxy_env_pairs(proxy);
     if pairs.is_empty() {
         return;
@@ -2020,7 +2019,7 @@ fn apply_antigravity_proxy_env_to_command(cmd: &mut Command, proxy: Option<&Anti
 }
 
 #[cfg(target_os = "macos")]
-fn append_antigravity_proxy_env_to_open_args(cmd: &mut Command, proxy: Option<&AntigravityDesktopProxy>) {
+fn append_antigravity_proxy_env_to_open_args(cmd: &mut Command, proxy: &AntigravityLaunchProxy) {
     let pairs = antigravity_desktop_proxy_env_pairs(proxy);
     if pairs.is_empty() {
         return;
@@ -2419,4 +2418,38 @@ fn update_app_path_in_config(app: &str, path: &Path, expected_current: &str) {
         }
         Ok(())
     });
+}
+
+#[cfg(test)]
+mod antigravity_proxy_launch_tests {
+    use super::*;
+
+    #[test]
+    fn account_proxy_preserves_safe_debug_switches_and_positional_arguments() {
+        let args = [
+            "--remote-debugging-address=127.0.0.1",
+            "--remote-debugging-port=9222",
+            "--proxy-pac-url=http://example.invalid/proxy.pac",
+            "--proxy-bypass-list=corp.internal",
+            "--",
+            "/tmp/project",
+        ].map(str::to_owned);
+        let managed = antigravity_desktop_launch_args(&args, &AntigravityLaunchProxy::Entry(41800));
+        assert_eq!(managed, [
+            "--remote-debugging-address=127.0.0.1",
+            "--remote-debugging-port=9222",
+            "--proxy-server=socks5://127.0.0.1:41800",
+            "--proxy-bypass-list=localhost;127.0.0.1;[::1];corp.internal;*.corp.internal",
+            "--",
+            "/tmp/project",
+        ]);
+        let direct = antigravity_desktop_launch_args(&args, &AntigravityLaunchProxy::Direct);
+        assert_eq!(direct, [
+            "--remote-debugging-address=127.0.0.1",
+            "--remote-debugging-port=9222",
+            "--no-proxy-server",
+            "--",
+            "/tmp/project",
+        ]);
+    }
 }

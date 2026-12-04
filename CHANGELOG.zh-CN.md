@@ -16,6 +16,7 @@
 - **CodeBuddy CN** 支持使用微信扫描微信开发者工具登录二维码并确认授权，以添加账号。 [#3405](https://github.com/jlcodes99/cockpit-tools/pull/3405)
 - **Windows 版 Claude Desktop** 支持在默认配置切换本地账号时同步 Claude Code 会话列表。 [#3442](https://github.com/jlcodes99/cockpit-tools/pull/3442)
 - **Codex API 服务**显示已配置 WorkBuddy 账号的实时模型列表，并在后台更新模型目录。 [#3437](https://github.com/jlcodes99/cockpit-tools/pull/3437)
+- **Antigravity** 支持为单个账号配置带认证的代理地址或强制直连。受管出口应用于桌面端和 CLI 启动、OAuth 续期及额度查询。 [#3378](https://github.com/jlcodes99/cockpit-tools/pull/3378)
 
 ### 变更
 

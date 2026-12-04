@@ -147,7 +147,10 @@ pub(super) async fn prepare(
     let (previous, sealed) = effective_state(entry, saved.get(instance_id))?;
     // Install the stable entry, not a one-time engine endpoint. Every connection
     // validates the latest binding; stale/deleted nodes fail at that entry, never direct.
-    let overrides = if antigravity_proxy::has_managed_binding(account_id).await? {
+    let overrides = if antigravity_proxy::is_forced_direct(account_id).await? {
+        Some(process::antigravity_launch_proxy_pairs(&antigravity_proxy::LaunchProxy::Direct)
+            .into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
+    } else if antigravity_proxy::has_managed_binding(account_id).await? {
         let endpoint = codex_proxy_desktop_router::ensure_account_entry(
             &antigravity_proxy::route_id(account_id),
         )
@@ -156,7 +159,7 @@ pub(super) async fn prepare(
         // listener also speaks HTTP CONNECT. T3/ACP must receive its HTTP form.
         let endpoint = antigravity_proxy_env::http_connect_endpoint(&endpoint)?;
         Some(
-            process::antigravity_launch_proxy_pairs(Some(&endpoint))
+            process::account_proxy_env_pairs(&endpoint)
                 .into_iter()
                 .map(|(key, value)| (key.to_owned(), value))
                 .collect(),

@@ -31,10 +31,10 @@ pub(crate) async fn switch_antigravity_cli(
     .await
     .map_err(|_| "ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT".to_string())??;
     // Resolve the stable account entry before credentials or terminal state change.
-    let egress_proxy_url = if launch {
-        modules::antigravity_proxy::launch_url(&account.id).await?
+    let launch_proxy = if launch {
+        modules::antigravity_proxy::launch_proxy(&account.id).await?
     } else {
-        None
+        modules::antigravity_proxy::LaunchProxy::Follow
     };
     let terminal_plan = if launch {
         Some(
@@ -42,7 +42,7 @@ pub(crate) async fn switch_antigravity_cli(
                 working_dir,
                 terminal,
                 custom_command,
-                egress_proxy_url.clone(),
+                launch_proxy.clone(),
             )
             .await?,
         )
@@ -57,7 +57,7 @@ pub(crate) async fn switch_antigravity_cli(
             modules::antigravity_shared_switch::SwitchTarget::Cli,
             false,
             super::super::system::antigravity_ide_uses_shared_credentials(),
-            None,
+            &launch_proxy,
         )?;
         modules::websocket::broadcast_account_switched(&account.id, &account.email);
         modules::websocket::broadcast_data_changed("switch_antigravity_cli");
@@ -81,12 +81,12 @@ pub(crate) async fn launch_antigravity_cli(
     let account = tokio::task::spawn_blocking(modules::account::get_current_account)
         .await
         .map_err(|error| error.to_string())??;
-    let egress_proxy_url = match account {
-        Some(account) => modules::antigravity_proxy::launch_url(&account.id).await?,
-        None => None,
+    let launch_proxy = match account {
+        Some(account) => modules::antigravity_proxy::launch_proxy(&account.id).await?,
+        None => modules::antigravity_proxy::LaunchProxy::Follow,
     };
     let (terminal, plan) =
-        prepare_terminal(working_dir, terminal, custom_command, egress_proxy_url).await?;
+        prepare_terminal(working_dir, terminal, custom_command, launch_proxy).await?;
     tokio::task::spawn_blocking(move || {
         open_terminal(plan, &terminal)
             .map_err(|error| format!("ANTIGRAVITY_CLI_TERMINAL_FAILED: {error}"))
@@ -99,10 +99,10 @@ async fn prepare_terminal(
     working_dir: Option<PathBuf>,
     terminal: Option<String>,
     custom_command: Option<String>,
-    egress_proxy_url: Option<String>,
+    launch_proxy: modules::antigravity_proxy::LaunchProxy,
 ) -> Result<(String, CodexTerminalLaunchPlan), String> {
     tokio::task::spawn_blocking(move || {
-        let command = resolve_command(working_dir, custom_command, egress_proxy_url.as_deref())?;
+        let command = resolve_command(working_dir, custom_command, &launch_proxy)?;
         let terminal =
             terminal.unwrap_or_else(|| modules::config::get_user_config().default_terminal);
         let plan = build_codex_terminal_launch_plan(&command, &terminal)
@@ -117,8 +117,30 @@ async fn prepare_terminal(
 pub(crate) async fn antigravity_cli_launch_command(
     working_dir: Option<PathBuf>,
     custom_command: Option<String>,
+    account_id: Option<String>,
 ) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || resolve_command(working_dir, custom_command, None))
+    let target_account_id = match account_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        Some(id) => Some(id.to_owned()),
+        None => tokio::task::spawn_blocking(modules::account::get_current_account)
+            .await
+            .map_err(|error| error.to_string())??
+            .map(|account| account.id),
+    };
+    let launch_proxy = match target_account_id {
+        Some(id) => modules::antigravity_proxy::launch_proxy(&id).await?,
+        None => modules::antigravity_proxy::LaunchProxy::Follow,
+    };
+    if let modules::antigravity_proxy::LaunchProxy::Legacy(url) = &launch_proxy {
+        let url = url::Url::parse(url).map_err(|_| "ANTIGRAVITY_PROXY_LEGACY_MIGRATE")?;
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("ANTIGRAVITY_PROXY_LEGACY_MIGRATE".into());
+        }
+    }
+    tokio::task::spawn_blocking(move || resolve_command(working_dir, custom_command, &launch_proxy))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -126,7 +148,7 @@ pub(crate) async fn antigravity_cli_launch_command(
 fn resolve_command(
     working_dir: Option<PathBuf>,
     custom_command: Option<String>,
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &modules::antigravity_proxy::LaunchProxy,
 ) -> Result<String, String> {
     let dir = working_dir
         .or_else(dirs::home_dir)
@@ -137,35 +159,16 @@ fn resolve_command(
         &binary,
         &dir,
         custom_command.as_deref(),
-        egress_proxy_url,
+        launch_proxy,
     ))
 }
 
 /// CLI 启动代理：账号、平台、默认代理依次取值。
-pub(crate) fn antigravity_cli_proxy_pairs(egress_proxy_url: Option<&str>) -> Option<Vec<(String, String)>> {
-    let (url, no_proxy) = match egress_proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(url) => (url.to_owned(), String::new()),
-        None => {
-            let config = modules::config::get_user_config();
-            let (url, no_proxy) = config.effective_managed_proxy(Some("antigravity"))?;
-            if url.trim().is_empty() {
-                return None;
-            }
-            (url.trim().to_owned(), no_proxy.to_owned())
-        }
-    };
-    let no_proxy = crate::modules::codex_protocol::merge_local_no_proxy(&no_proxy);
-    let mut pairs = vec![
-        ("https_proxy".to_string(), url.clone()),
-        ("HTTPS_PROXY".to_string(), url.clone()),
-        ("http_proxy".to_string(), url.clone()),
-        ("HTTP_PROXY".to_string(), url),
-    ];
-    if !no_proxy.is_empty() {
-        pairs.push(("no_proxy".to_string(), no_proxy.clone()));
-        pairs.push(("NO_PROXY".to_string(), no_proxy));
-    }
-    Some(pairs)
+pub(crate) fn antigravity_cli_proxy_pairs(
+    proxy: &modules::antigravity_proxy::LaunchProxy,
+) -> Option<Vec<(String, String)>> {
+    let pairs = modules::process::antigravity_launch_proxy_pairs(proxy);
+    (!pairs.is_empty()).then(|| pairs.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
 }
 
 pub(crate) fn find_cli() -> Option<PathBuf> {
@@ -222,13 +225,13 @@ fn build_command_with_proxy(
     binary: &Path,
     dir: &Path,
     custom_command: Option<&str>,
-    egress_proxy_url: Option<&str>,
+    launch_proxy: &modules::antigravity_proxy::LaunchProxy,
 ) -> String {
     build_command_with_env(
         binary,
         dir,
         custom_command,
-        antigravity_cli_proxy_pairs(egress_proxy_url),
+        antigravity_cli_proxy_pairs(launch_proxy),
     )
 }
 
@@ -365,4 +368,176 @@ pub(crate) fn open_terminal(plan: CodexTerminalLaunchPlan, terminal: &str) -> Re
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod proxy_pairs_tests {
+    use super::*;
+    use modules::antigravity_proxy::LaunchProxy;
+
+    #[test]
+    fn antigravity_cli_proxy_pairs_handle_entry_legacy_and_direct() {
+        let entry =
+            antigravity_cli_proxy_pairs(&LaunchProxy::Entry(40123))
+                .unwrap();
+        for key in [
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+        ] {
+            assert!(entry
+                .iter()
+                .any(|(name, value)| name == key && value == "http://127.0.0.1:40123"));
+        }
+        assert!(entry
+            .iter()
+            .any(|(name, value)| name == "NO_PROXY" && value.contains("127.0.0.1")));
+
+        let legacy =
+            antigravity_cli_proxy_pairs(&LaunchProxy::Legacy("socks5://127.0.0.1:19009".into()))
+                .unwrap();
+        assert!(legacy
+            .iter()
+            .any(|(name, value)| name == "ALL_PROXY" && value == "socks5://127.0.0.1:19009"));
+
+        let direct = antigravity_cli_proxy_pairs(&LaunchProxy::Direct).unwrap();
+        for key in [
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+        ] {
+            assert!(direct
+                .iter()
+                .any(|(name, value)| name == key && value.is_empty()));
+        }
+        assert!(direct
+            .iter()
+            .any(|(name, value)| name == "no_proxy" && value == "*"));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use modules::antigravity_proxy::LaunchProxy;
+
+    #[test]
+    fn antigravity_cli_launch_uses_the_selected_working_directory_and_literal_paths() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let dir = sandbox.path().join("working dir ' [*]");
+        std::fs::create_dir(&dir).unwrap();
+        let command = build_command(Path::new("/bin/pwd"), &dir, None);
+        let output = Command::new("/bin/sh")
+            .args(["-c", &command])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let actual = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            Path::new(actual.trim_end()).canonicalize().unwrap(),
+            dir.canonicalize().unwrap()
+        );
+    }
+
+    #[test]
+    fn antigravity_cli_custom_command_runs_in_the_selected_directory() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let dir = sandbox.path().join("project ' with spaces");
+        std::fs::create_dir(&dir).unwrap();
+        let script = "printf '%s\\n' 'quoted argument'\npwd";
+        let command = build_command(Path::new("/bin/false"), &dir, Some(script));
+        let output = Command::new("/bin/sh")
+            .args(["-c", &command])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let (message, path) = stdout.split_once('\n').unwrap();
+        assert_eq!(message, "quoted argument");
+        assert_eq!(
+            Path::new(path.trim_end()).canonicalize().unwrap(),
+            dir.canonicalize().unwrap()
+        );
+    }
+
+    #[test]
+    fn antigravity_cli_node_entry_is_injected_for_both_http_and_https() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let entry = "http://127.0.0.1:40123";
+        let command = build_command_with_proxy(
+            Path::new("/bin/sh"),
+            sandbox.path(),
+            Some("printf '%s\\n' \"$HTTP_PROXY\" \"$HTTPS_PROXY\" \"$ALL_PROXY\" \"$http_proxy\" \"$https_proxy\" \"$all_proxy\""),
+            &LaunchProxy::Entry(40123),
+        );
+        let output = Command::new("/bin/sh")
+            .args(["-c", &command])
+            .env_clear()
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(stdout.lines().collect::<Vec<_>>(), vec![entry; 6]);
+    }
+
+    #[test]
+    fn antigravity_cli_proxy_env_values_are_shell_literals() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let value = "http://user:p'ass;$(printf injected)@127.0.0.1:8080";
+        let command = build_command_with_env(
+            Path::new("/bin/sh"),
+            sandbox.path(),
+            Some("printf '%s' \"$HTTPS_PROXY\""),
+            Some(vec![("HTTPS_PROXY".to_owned(), value.to_owned())]),
+        );
+        let output = Command::new("/bin/sh")
+            .args(["-c", &command])
+            .env_clear()
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), value);
+    }
+
+    #[test]
+    fn antigravity_cli_command_carries_proxy_env_overrides() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let command = build_command_with_proxy(
+            Path::new("/bin/sh"),
+            sandbox.path(),
+            Some("printf '%s\\n' \"$HTTPS_PROXY|$NO_PROXY\""),
+            &LaunchProxy::Legacy("socks5://127.0.0.1:19009".to_owned()),
+        );
+        let output = Command::new("/bin/sh")
+            .args(["-c", &command])
+            .env_clear()
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let (proxy, no_proxy) = stdout.trim_end().split_once('|').unwrap();
+        assert_eq!(proxy, "socks5://127.0.0.1:19009");
+        assert!(no_proxy.contains("127.0.0.1"));
+        assert!(no_proxy.contains("localhost"));
+
+        let direct_command = build_command_with_proxy(
+            Path::new("/bin/sh"),
+            sandbox.path(),
+            Some("printf '%s|%s' \"$HTTPS_PROXY\" \"$NO_PROXY\""),
+            &LaunchProxy::Direct,
+        );
+        let direct_output = Command::new("/bin/sh")
+            .args(["-c", &direct_command])
+            .env("HTTPS_PROXY", "http://inherited.invalid:8080")
+            .output()
+            .unwrap();
+        assert!(direct_output.status.success());
+        assert_eq!(String::from_utf8(direct_output.stdout).unwrap(), "|*");
+    }
 }

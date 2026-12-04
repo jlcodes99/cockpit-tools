@@ -33,32 +33,60 @@ static IO: LazyLock<Arc<tokio::sync::Semaphore>> =
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Setting {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     snapshot: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     reference: Option<super::codex_unified_proxy::Reference>,
+    /// Direct upstream URL including optional userinfo. Stored encrypted, never returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    direct: Option<String>,
+    /// Explicit "no proxy" tombstone. Distinct from an empty setting, which follows the global proxy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    disabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    #[serde(default)]
     revision: u64,
 }
 #[derive(Serialize, Deserialize)]
 struct Store {
+    #[serde(default = "store_version")]
     version: u32,
     targets: BTreeMap<String, Setting>,
+}
+fn store_version() -> u32 {
+    2
 }
 impl Default for Store {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: store_version(),
             targets: BTreeMap::new(),
         }
     }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
     pub account_id: String,
     pub binding: Option<Value>,
     pub error: Option<String>,
     pub legacy_bound: bool,
+    /// Redacted summary of a pre-store URL so the dialog can prefill host/port for migration.
+    pub legacy: Option<Value>,
+    pub disabled: bool,
+    pub direct: bool,
+}
+
+/// Resolved launch exit. `Entry` is the credential-free loopback listener; `Legacy` keeps the
+/// pre-existing env-only URL path for accounts saved by older versions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LaunchProxy {
+    Follow,
+    Direct,
+    Entry(u16),
+    Legacy(String),
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,13 +137,22 @@ fn read() -> Result<Store, String> {
         .join("secure-account-storage.key");
     let store: Store =
         secure_account_storage::read_account_file_readonly(&path, &key).map_err(|_| STORAGE)?;
-    if store.version != 1 || store.targets.len() > 1024 {
+    if !matches!(store.version, 1 | 2) || store.targets.len() > 1024 {
         return Err(STORAGE.into());
     }
     for (id, setting) in &store.targets {
         normalize_id(id).map_err(|_| STORAGE)?;
+        if setting.snapshot.is_some() && setting.direct.is_some() {
+            return Err(STORAGE.into());
+        }
+        if setting.disabled && (setting.snapshot.is_some() || setting.direct.is_some()) {
+            return Err(STORAGE.into());
+        }
+        // Only resource bindings can become stale; a lone error is not a valid record.
+        if setting.error.is_some() && setting.snapshot.is_none() {
+            return Err(STORAGE.into());
+        }
         match (&setting.snapshot, &setting.reference) {
-            (None, None) if setting.error.is_none() => (),
             (Some(raw), Some(reference)) => {
                 let decoded = binding::decode(raw).map_err(|_| STORAGE)?;
                 if decoded.source_id != reference.source_id || decoded.item_id != reference.item_id
@@ -123,7 +160,11 @@ fn read() -> Result<Store, String> {
                     return Err(STORAGE.into());
                 }
             }
+            (None, None) => (),
             _ => return Err(STORAGE.into()),
+        }
+        if let Some(raw) = &setting.direct {
+            validate_stored_direct(raw).map_err(|_| STORAGE)?;
         }
     }
     Ok(store)
@@ -146,6 +187,7 @@ fn mutate<T>(change: impl FnOnce(&mut Store) -> Result<T, String>) -> Result<T, 
         .map_err(|_| STORAGE)?;
     lock.try_lock_exclusive().map_err(|_| "CATALOG_BUSY")?;
     let mut store = read()?;
+    store.version = store_version();
     let result = change(&mut store)?;
     if store.targets.len() > 1024 {
         return Err(STORAGE.into());
@@ -211,15 +253,141 @@ async fn check_reference(setting: &Setting) -> Result<(), String> {
     }
     Ok(())
 }
-fn view(id: String, legacy: bool, setting: Option<&Setting>, error: Option<String>) -> View {
+fn view(
+    id: String,
+    legacy_url: Option<&str>,
+    setting: Option<&Setting>,
+    error: Option<String>,
+) -> View {
+    let binding = match setting {
+        Some(Setting {
+            snapshot: Some(snapshot),
+            ..
+        }) => binding::summary(snapshot),
+        Some(Setting {
+            direct: Some(url), ..
+        }) => direct_summary(url),
+        _ => None,
+    };
+    let legacy = setting
+        .is_none()
+        .then(|| legacy_url.and_then(direct_summary))
+        .flatten();
     View {
         account_id: id,
-        binding: setting
-            .and_then(|s| s.snapshot.as_deref())
-            .and_then(binding::summary),
+        direct: matches!(
+            setting,
+            Some(Setting {
+                direct: Some(_),
+                ..
+            })
+        ),
+        binding,
         error,
-        legacy_bound: setting.is_none() && legacy,
+        legacy_bound: setting.is_none() && legacy_url.is_some(),
+        legacy,
+        disabled: setting.is_some_and(|setting| setting.disabled),
     }
+}
+
+const DIRECT_INVALID: &str = "ANTIGRAVITY_PROXY_DIRECT_INVALID";
+const DIRECT_AUTH_INVALID: &str = "ANTIGRAVITY_PROXY_DIRECT_AUTH_INVALID";
+const ENTRY_UNAVAILABLE: &str = "ANTIGRAVITY_PROXY_ENTRY_UNAVAILABLE";
+
+/// True when the user typed a port. `url` drops ports equal to the scheme default (`:80`,
+/// `:443`), so the parsed URL alone cannot distinguish `http://h:80` from `http://h`.
+fn explicit_port(input: &str) -> bool {
+    let Some((_, rest)) = input.trim().split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let port = if host_port.starts_with('[') {
+        host_port.split_once("]:").map(|(_, port)| port)
+    } else {
+        host_port.rsplit_once(':').map(|(_, port)| port)
+    };
+    port.is_some_and(|port| {
+        !port.is_empty()
+            && port.bytes().all(|byte| byte.is_ascii_digit())
+            && port.parse::<u16>().is_ok_and(|port| port > 0)
+    })
+}
+
+fn check_direct_auth(url: &url::Url) -> Result<(), String> {
+    if url.username().is_empty() && url.password().is_some() {
+        return Err(DIRECT_AUTH_INVALID.into());
+    }
+    Ok(())
+}
+
+/// Account-level direct exits require an explicit port and a username whenever a password exists.
+/// The generic Codex normalizer intentionally allows implied ports for API bindings; a client
+/// egress must not silently become port 80.
+pub(crate) fn normalize_direct_exit(input: &str) -> Result<String, String> {
+    let normalized =
+        super::codex_account_proxy::normalize_direct_proxy(input).map_err(|_| DIRECT_INVALID)?;
+    if !explicit_port(input) {
+        return Err(DIRECT_INVALID.into());
+    }
+    check_direct_auth(&url::Url::parse(&normalized).map_err(|_| DIRECT_INVALID)?)?;
+    Ok(normalized)
+}
+
+/// Stored values are already normalized, so a default port may have been elided.
+fn validate_stored_direct(raw: &str) -> Result<(), String> {
+    let normalized =
+        super::codex_account_proxy::normalize_direct_proxy(raw).map_err(|_| DIRECT_INVALID)?;
+    check_direct_auth(&url::Url::parse(&normalized).map_err(|_| DIRECT_INVALID)?)
+}
+
+/// `keep_password` reuses the saved credential for fields the user left blank: no username
+/// reuses both, a username without password reuses only the password.
+/// Only merges when the destination host still matches the saved host so credentials never leak across servers.
+fn merge_saved_credentials(normalized: &str, saved: Option<&str>) -> Result<String, String> {
+    let Some(saved) = saved.and_then(|raw| url::Url::parse(raw).ok()) else {
+        return Ok(normalized.to_owned());
+    };
+    if saved.username().is_empty() {
+        return Ok(normalized.to_owned());
+    }
+    let mut url = url::Url::parse(normalized).map_err(|_| DIRECT_INVALID)?;
+    if !saved
+        .host_str()
+        .zip(url.host_str())
+        .is_some_and(|(left, right)| left.eq_ignore_ascii_case(right))
+    {
+        return Ok(normalized.to_owned());
+    }
+    // Both values stay percent-encoded: `set_username`/`set_password` never re-encode `%`.
+    if url.username().is_empty() {
+        url.set_username(saved.username())
+            .map_err(|_| DIRECT_INVALID)?;
+        url.set_password(saved.password())
+            .map_err(|_| DIRECT_INVALID)?;
+    } else if url.password().is_none_or(str::is_empty) {
+        url.set_password(saved.password())
+            .map_err(|_| DIRECT_INVALID)?;
+    }
+    let merged = url.to_string();
+    validate_stored_direct(&merged)?;
+    Ok(merged)
+}
+
+/// Public metadata only: scheme, host, port and whether credentials exist.
+fn direct_summary(raw: &str) -> Option<Value> {
+    let url = url::Url::parse(raw).ok()?;
+    if !matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h") {
+        return None;
+    }
+    Some(serde_json::json!({
+        "protocol": url.scheme().to_uppercase(),
+        "server": url.host_str()?,
+        "port": url.port_or_known_default()?,
+        "hasAuth": !url.username().is_empty(),
+    }))
 }
 pub async fn get(account_id: String) -> Result<View, String> {
     let id = normalize_id(&account_id)?;
@@ -228,15 +396,12 @@ pub async fn get(account_id: String) -> Result<View, String> {
         Some(s) => check_reference(s).await.err(),
         None => None,
     };
-    Ok(view(
-        id,
-        account
-            .egress_proxy_url
-            .as_deref()
-            .is_some_and(|v| !v.trim().is_empty()),
-        setting.as_ref(),
-        error,
-    ))
+    let legacy = account
+        .egress_proxy_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    Ok(view(id, legacy, setting.as_ref(), error))
 }
 pub async fn list() -> Result<Vec<View>, String> {
     let ids = io(|| {
@@ -264,10 +429,11 @@ pub(crate) async fn t3_configuration_guard(id: &str)
         .await.map_err(|_| "CATALOG_BUSY".into())
 }
 
-pub(crate) struct T3BindingCheckpoint(Option<Setting>);
+pub(crate) struct T3BindingCheckpoint(Option<Setting>, Option<String>);
 
 pub(crate) async fn t3_binding_checkpoint(id: &str) -> Result<T3BindingCheckpoint, String> {
-    Ok(T3BindingCheckpoint(stored(id).await?.1))
+    let (account, setting) = stored(id).await?;
+    Ok(T3BindingCheckpoint(setting, account.egress_proxy_url))
 }
 
 /// Failed first-time T3 projection must not leave a newly-selected account proxy
@@ -277,10 +443,11 @@ pub(crate) async fn restore_t3_binding(
 ) -> Result<(), String> {
     let _switch = account::try_begin_antigravity_switch(&account::ANTIGRAVITY_SWITCH_GATE)?;
     let id = normalize_id(id)?;
-    let previous = checkpoint.0;
+    let T3BindingCheckpoint(previous, legacy_url) = checkpoint;
     if let Some(setting) = &previous { check_reference(setting).await?; }
     let runtime_id = route_id(&id);
-    let snapshot = previous.as_ref().and_then(|setting| setting.snapshot.clone());
+    let snapshot = previous.as_ref()
+        .and_then(|setting| setting.direct.clone().or_else(|| setting.snapshot.clone()));
     let candidate = super::codex_proxy_runtime::prepare_client_binding(
         &runtime_id, snapshot.as_deref(),
     ).await?;
@@ -303,6 +470,14 @@ pub(crate) async fn restore_t3_binding(
         &runtime_id, snapshot.as_deref(), candidate,
     ).await?;
     drop(guard);
+    if legacy_url.is_some() {
+        io(move || {
+            account::update_account_fields(&id, |account| {
+                account.egress_proxy_url = legacy_url;
+                Ok(())
+            }).map(|_| ())
+        }).await?;
+    }
     Ok(())
 }
 
@@ -345,10 +520,14 @@ pub async fn bind(
     .await
     .map_err(|_| "CATALOG_BUSY")?;
     // Install before the durable write: listener failures leave the previous binding intact.
-    super::codex_proxy_desktop_router::ensure_account_entry(&runtime_id).await?;
+    super::codex_proxy_desktop_router::ensure_account_entry(&runtime_id)
+        .await
+        .map_err(|_| ENTRY_UNAVAILABLE)?;
     let setting = Setting {
         snapshot: Some(snapshot.clone()),
         reference: Some(reference),
+        direct: None,
+        disabled: false,
         error: None,
         revision: 0,
     };
@@ -371,9 +550,81 @@ pub async fn bind(
     super::codex_proxy_runtime::publish_client_binding(&runtime_id, Some(&snapshot), candidate)
         .await?;
     drop(guard);
-    Ok(view(id, false, Some(&returned), None))
+    clear_legacy_url(&id).await;
+    Ok(view(id, None, Some(&returned), None))
 }
-pub async fn clear(account_id: String) -> Result<View, String> {
+/// Bind a direct upstream (HTTP/HTTPS/SOCKS5/SOCKS5H, optional username and password).
+/// No engine is required: the stable loopback entry terminates upstream authentication.
+/// `keep_password` reuses the saved direct credential (or the legacy URL's) for blank fields.
+pub async fn bind_direct(
+    account_id: String,
+    url: String,
+    keep_password: bool,
+) -> Result<View, String> {
+    let _switch = account::try_begin_antigravity_switch(&account::ANTIGRAVITY_SWITCH_GATE)?;
+    let id = normalize_id(&account_id)?;
+    let (account, current) = stored(&id).await?;
+    let mut normalized = normalize_direct_exit(&url)?;
+    if keep_password {
+        let saved = match &current {
+            Some(setting) => setting.direct.clone(),
+            None => account.egress_proxy_url.clone(),
+        };
+        normalized = merge_saved_credentials(&normalized, saved.as_deref())?;
+    }
+    let runtime_id = route_id(&id);
+    let candidate =
+        super::codex_proxy_runtime::prepare_client_binding(&runtime_id, Some(&normalized)).await?;
+    let guard = tokio::time::timeout(
+        Duration::from_secs(10),
+        route_lock(&runtime_id).lock_owned(),
+    )
+    .await
+    .map_err(|_| "CATALOG_BUSY")?;
+    super::codex_proxy_desktop_router::ensure_account_entry(&runtime_id)
+        .await
+        .map_err(|_| ENTRY_UNAVAILABLE)?;
+    let setting = Setting {
+        direct: Some(normalized.clone()),
+        disabled: false,
+        revision: 0,
+        ..Default::default()
+    };
+    let write_id = id.clone();
+    let returned = setting.clone();
+    let guard = io(move || {
+        mutate(|store| {
+            checked_account(&write_id)?;
+            let mut setting = setting;
+            setting.revision = store
+                .targets
+                .get(&write_id)
+                .map_or(1, |s| s.revision.wrapping_add(1));
+            store.targets.insert(write_id, setting);
+            Ok(())
+        })?;
+        Ok(guard)
+    })
+    .await?;
+    super::codex_proxy_runtime::publish_client_binding(&runtime_id, Some(&normalized), candidate)
+        .await?;
+    drop(guard);
+    clear_legacy_url(&id).await;
+    Ok(view(id, None, Some(&returned), None))
+}
+
+/// `disabled=false` restores "follow the global proxy"; `disabled=true` forces a direct launch.
+/// Both write a tombstone so stale credential refreshes cannot resurrect a legacy URL.
+pub async fn set_mode(account_id: String, disabled: bool) -> Result<View, String> {
+    // Forcing direct makes the account "managed" for the no-restart check, exactly like a new
+    // binding, so it must not race that check. Following the global proxy only ever relaxes it.
+    let _switch = if disabled {
+        Some(account::try_begin_antigravity_switch(
+            &account::ANTIGRAVITY_SWITCH_GATE,
+        )?)
+    } else {
+        None
+    };
     let id = normalize_id(&account_id)?;
     stored(&id).await?;
     let runtime_id = route_id(&id);
@@ -392,10 +643,10 @@ pub async fn clear(account_id: String) -> Result<View, String> {
                 .targets
                 .get(&write_id)
                 .map_or(1, |s| s.revision.wrapping_add(1));
-            // Presence is a tombstone for legacy URLs: stale account refreshes cannot resurrect them.
             store.targets.insert(
                 write_id,
                 Setting {
+                    disabled,
                     revision,
                     ..Default::default()
                 },
@@ -407,7 +658,30 @@ pub async fn clear(account_id: String) -> Result<View, String> {
     .await?;
     super::codex_proxy_runtime::publish_client_binding(&runtime_id, None, candidate).await?;
     drop(guard);
-    Ok(view(id, false, Some(&Setting::default()), None))
+    clear_legacy_url(&id).await;
+    Ok(view(
+        id,
+        None,
+        Some(&Setting {
+            disabled,
+            ..Default::default()
+        }),
+        None,
+    ))
+}
+pub async fn clear(account_id: String) -> Result<View, String> {
+    set_mode(account_id, false).await
+}
+
+/// After the encrypted store owns the exit, drop the plaintext-field copy from the account file.
+/// Best effort: the store record already shadows the legacy URL, so a failure is harmless.
+async fn clear_legacy_url(id: &str) {
+    let id = id.to_owned();
+    let result =
+        io(move || account::clear_legacy_egress_proxy_url(&id).map_err(|_| STORAGE.into())).await;
+    if result.is_err() {
+        super::logger::log_warn("[AntigravityProxy] 旧版出口字段清理失败（已被加密存储覆盖）");
+    }
 }
 
 fn projection(id: &str, raw: Option<String>) -> CodexAccount {
@@ -431,51 +705,123 @@ pub(crate) async fn load_route(id: &str) -> Result<CodexAccount, String> {
         return Ok(projection(id, None));
     };
     check_reference(&setting).await?;
-    Ok(projection(id, setting.snapshot))
+    if setting.disabled {
+        return Ok(projection(id, None));
+    }
+    Ok(projection(id, setting.direct.clone().or(setting.snapshot)))
 }
+pub(crate) async fn is_forced_direct(account_id: &str) -> Result<bool, String> {
+    Ok(stored(account_id).await?.1.is_some_and(|setting| setting.disabled))
+}
+
 pub async fn has_managed_binding(account_id: &str) -> Result<bool, String> {
     let (_, setting) = stored(account_id).await?;
-    Ok(setting.is_some_and(|setting| setting.snapshot.is_some() || setting.error.is_some()))
-}
-
-#[derive(Clone)]
-pub(crate) enum DesktopProxy {
-    Legacy(String),
-    Managed(u16),
-}
-
-/// HTTP CONNECT URL used by quota refresh, the CLI and the language server.
-pub async fn launch_url(account_id: &str) -> Result<Option<String>, String> {
-    Ok(desktop_proxy(account_id).await?.map(|proxy| match proxy {
-        DesktopProxy::Legacy(url) => url,
-        DesktopProxy::Managed(port) => format!("http://127.0.0.1:{port}"),
+    // Forced direct differs from following the global proxy, so switching needs a restart too.
+    Ok(setting.is_some_and(|setting| {
+        setting.snapshot.is_some()
+            || setting.direct.is_some()
+            || setting.error.is_some()
+            || setting.disabled
     }))
 }
 
-pub(crate) async fn desktop_proxy(account_id: &str) -> Result<Option<DesktopProxy>, String> {
+/// Resolve how a new client process should leave the host. Errors are returned instead of
+/// falling back to a direct connection, so a broken binding never silently changes the exit.
+pub async fn launch_proxy(account_id: &str) -> Result<LaunchProxy, String> {
     let (account, setting) = stored(account_id).await?;
     let Some(setting) = setting else {
-        return account
+        let legacy = account
             .egress_proxy_url
             .as_deref()
             .map(str::trim)
-            .filter(|v| !v.is_empty())
+            .filter(|value| !value.is_empty())
             .map(super::codex_account_proxy::normalize_direct_proxy)
-            .transpose()
-            .map(|url| url.map(DesktopProxy::Legacy));
+            .transpose()?;
+        return Ok(match legacy {
+            Some(url) => LaunchProxy::Legacy(url),
+            None => LaunchProxy::Follow,
+        });
     };
     check_reference(&setting).await?;
-    if setting.snapshot.is_none() {
-        return Ok(None);
+    if setting.disabled {
+        return Ok(LaunchProxy::Direct);
+    }
+    if setting.snapshot.is_none() && setting.direct.is_none() {
+        return Ok(LaunchProxy::Follow);
     }
     let id = route_id(&account.id);
     super::codex_proxy_runtime::desktop_target(&id)
         .await?
         .ok_or(STALE)?;
     let port = super::codex_proxy_desktop_router::ensure(&id)
-        .await?
+        .await
+        .map_err(|err| {
+            if err == "PROXY_ENTRY_PORT_UNAVAILABLE" {
+                ENTRY_UNAVAILABLE.to_string()
+            } else {
+                err
+            }
+        })?
         .ok_or(STALE)?;
-    Ok(Some(DesktopProxy::Managed(port)))
+    // HTTP CONNECT is supported by both the Go CLI and the desktop's proxy environment.
+    Ok(LaunchProxy::Entry(port))
+}
+
+/// How host-side requests leave for one account, after the binding has been validated.
+#[derive(Debug, PartialEq, Eq)]
+enum HostRoute {
+    /// No record or a follow tombstone: keep reqwest defaults (process env / global proxy).
+    Default,
+    /// Forced direct: ignore every inherited proxy.
+    NoProxy,
+    /// Resource or direct exit: use the account's stable loopback entry.
+    Entry,
+}
+fn host_route(setting: Option<&Setting>) -> HostRoute {
+    match setting {
+        Some(setting) if setting.disabled => HostRoute::NoProxy,
+        Some(setting) if setting.snapshot.is_some() || setting.direct.is_some() => HostRoute::Entry,
+        _ => HostRoute::Default,
+    }
+}
+
+/// Host-side requests (quota, token refresh) share the account's stable entry.
+/// Unbound accounts keep the caller's defaults so the process-level global proxy still applies.
+pub async fn client_builder(
+    account_id: &str,
+    builder: reqwest::ClientBuilder,
+) -> Result<reqwest::ClientBuilder, String> {
+    let id = normalize_id(account_id)?;
+    let (_, setting) = stored(&id).await?;
+    if let Some(setting) = &setting {
+        check_reference(setting).await?;
+    }
+    match host_route(setting.as_ref()) {
+        HostRoute::Default => crate::utils::http::apply_platform_proxy(builder, "antigravity"),
+        HostRoute::NoProxy => Ok(builder.no_proxy()),
+        HostRoute::Entry => {
+            let entry = super::codex_proxy_runtime::ensure(&route_id(&id))
+                .await
+                .map_err(|err| {
+                    if err == "PROXY_ENTRY_PORT_UNAVAILABLE" {
+                        ENTRY_UNAVAILABLE.to_string()
+                    } else {
+                        err
+                    }
+                })?
+                .ok_or(ENTRY_UNAVAILABLE)?;
+            let proxy = reqwest::Proxy::all(entry).map_err(|_| "PROXY_INVALID_URL")?;
+            Ok(builder.no_proxy().proxy(proxy))
+        }
+    }
+}
+
+/// Shared-default HTTP client routed through the account's exit. Errors never fall back.
+pub async fn http_client(account_id: &str, timeout_secs: u64) -> Result<reqwest::Client, String> {
+    client_builder(account_id, reqwest::Client::builder().timeout(Duration::from_secs(timeout_secs)))
+        .await?
+        .build()
+        .map_err(|_| "ANTIGRAVITY_PROXY_CLIENT_FAILED".to_string())
 }
 
 pub async fn dependencies(source_id: &str) -> Result<Vec<Dependency>, String> {
@@ -576,4 +922,66 @@ pub(crate) fn account_deleted(account_id: &str) -> Result<(), String> {
         store.targets.remove(account_id);
         Ok(())
     })
+}
+
+#[cfg(test)]
+#[path = "antigravity_proxy_tests.rs"]
+mod regression_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reserved_identity_is_distinct_and_rejects_path_injection() {
+        assert_eq!(route_target(&route_id("a")), Some("a"));
+        assert_ne!(
+            route_id("a"),
+            super::super::codex_client_proxy::route_id("a")
+        );
+        for id in ["", "../x", "a/b", "a\\b", "a:b", "\n"] {
+            assert!(normalize_id(id).is_err());
+        }
+    }
+    #[test]
+    fn token_free_projection_fences_codex_unified_fallback() {
+        let account = projection("example", None);
+        assert!(account.tokens.access_token.is_empty());
+        assert!(account.tokens.id_token.is_empty());
+        assert!(account.tokens.refresh_token.is_none());
+        assert_eq!(
+            super::super::codex_account_proxy::configured_url(&account).unwrap(),
+            None
+        );
+        assert!(account.egress_proxy_disabled);
+    }
+    #[test]
+    fn tombstone_hides_legacy_bound_state() {
+        let default = Setting::default();
+        assert!(view("a".into(), Some("http://legacy.invalid:1"), None, None).legacy_bound);
+        let cleared = view(
+            "a".into(),
+            Some("http://legacy.invalid:1"),
+            Some(&default),
+            None,
+        );
+        assert!(!cleared.legacy_bound);
+        assert!(cleared.binding.is_none());
+    }
+    #[test]
+    fn view_never_serializes_snapshot_or_legacy_url() {
+        let setting = Setting {
+            snapshot: Some("http://user:TOPSECRET@proxy.invalid:8080".into()),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&view(
+            "a".into(),
+            Some("http://legacy.invalid:1"),
+            Some(&setting),
+            Some(STALE.into()),
+        ))
+        .unwrap();
+        for secret in ["TOPSECRET", "proxy.invalid", "snapshot", "http://"] {
+            assert!(!json.contains(secret));
+        }
+    }
 }

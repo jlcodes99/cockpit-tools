@@ -34,8 +34,9 @@ pub struct Account {
     pub usage_updated_at: Option<i64>,
     pub created_at: i64,
     pub last_used: i64,
-    /// Antigravity 账号自定义出口代理；空 = 跟随设置中的全局代理。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Legacy Antigravity exit URL (may contain credentials). Never serialized to IPC, exports or
+    /// websocket clients; only `modules::account::storage_value` writes it into the encrypted file.
+    #[serde(default, skip_serializing)]
     pub egress_proxy_url: Option<String>,
 }
 

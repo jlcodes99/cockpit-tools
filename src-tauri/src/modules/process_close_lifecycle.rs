@@ -1337,14 +1337,14 @@ pub fn start_antigravity_with_args(
     user_data_dir: &str,
     extra_args: &[String],
 ) -> Result<u32, String> {
-    start_antigravity_with_args_proxy(user_data_dir, extra_args, None)
+    start_antigravity_with_args_proxy(user_data_dir, extra_args, &AntigravityLaunchProxy::Follow)
 }
 
 /// 启动 Antigravity IDE，应用账号代理的 Electron 参数和环境变量。
 pub(crate) fn start_antigravity_with_args_proxy(
     user_data_dir: &str,
     extra_args: &[String],
-    proxy: Option<&AntigravityDesktopProxy>,
+    proxy: &AntigravityLaunchProxy,
 ) -> Result<u32, String> {
     crate::modules::logger::log_info("正在启动 Antigravity IDE...");
 
@@ -1402,12 +1402,10 @@ pub(crate) fn start_antigravity_with_args_proxy(
         }
         apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
         if should_detach_child() {
-            cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+            cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
-        } else {
-            cmd.creation_flags(0x08000000);
         }
         if !user_data_dir.trim().is_empty() {
             cmd.arg("--user-data-dir");
@@ -1465,7 +1463,7 @@ pub(crate) fn start_managed_antigravity_on_macos(
     user_data_dir: &str,
     extra_args: &[String],
 ) -> Result<u32, String> {
-    start_managed_antigravity_on_macos_for_account(user_data_dir, extra_args, None)
+    start_managed_antigravity_on_macos_for_account(user_data_dir, extra_args, &AntigravityLaunchProxy::Follow)
 }
 
 /// 启动受管 Antigravity 实例，应用账号代理的 Electron 参数和环境变量。
@@ -1473,7 +1471,7 @@ pub(crate) fn start_managed_antigravity_on_macos(
 pub(crate) fn start_managed_antigravity_on_macos_for_account(
     user_data_dir: &str,
     extra_args: &[String],
-    proxy: Option<&AntigravityDesktopProxy>,
+    proxy: &AntigravityLaunchProxy,
 ) -> Result<u32, String> {
     crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
         start_managed_antigravity_process(user_data_dir, args, proxy)
@@ -1484,7 +1482,7 @@ pub(crate) fn start_managed_antigravity_on_macos_for_account(
 fn start_managed_antigravity_process(
     user_data_dir: &str,
     extra_args: &[String],
-    proxy: Option<&AntigravityDesktopProxy>,
+    proxy: &AntigravityLaunchProxy,
 ) -> Result<u32, String> {
     let executable = resolve_antigravity_legacy_launch_path()?;
     let launch_args = antigravity_desktop_launch_args(extra_args, proxy);
@@ -1507,14 +1505,14 @@ pub fn start_antigravity_legacy_with_args(
     user_data_dir: &str,
     extra_args: &[String],
 ) -> Result<u32, String> {
-    start_antigravity_legacy_with_args_proxy(user_data_dir, extra_args, None)
+    start_antigravity_legacy_with_args_proxy(user_data_dir, extra_args, &AntigravityLaunchProxy::Follow)
 }
 
 /// 启动 Antigravity 桌面端，应用账号代理的 Electron 参数和环境变量。
 pub(crate) fn start_antigravity_legacy_with_args_proxy(
     user_data_dir: &str,
     extra_args: &[String],
-    proxy: Option<&AntigravityDesktopProxy>,
+    proxy: &AntigravityLaunchProxy,
 ) -> Result<u32, String> {
     crate::modules::antigravity_composer_status::launch(user_data_dir, extra_args, |args| {
         start_antigravity_legacy_process(user_data_dir, args, proxy)
@@ -1524,7 +1522,7 @@ pub(crate) fn start_antigravity_legacy_with_args_proxy(
 fn start_antigravity_legacy_process(
     user_data_dir: &str,
     extra_args: &[String],
-    proxy: Option<&AntigravityDesktopProxy>,
+    proxy: &AntigravityLaunchProxy,
 ) -> Result<u32, String> {
     crate::modules::logger::log_info("正在启动 Antigravity...");
 
@@ -1581,12 +1579,10 @@ fn start_antigravity_legacy_process(
         }
         apply_antigravity_proxy_env_to_command(&mut cmd, proxy);
         if should_detach_child() {
-            cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+            cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
-        } else {
-            cmd.creation_flags(CREATE_NO_WINDOW);
         }
         if user_data_dir.trim().is_empty() {
             cmd.arg("--reuse-window").args(extra_args);

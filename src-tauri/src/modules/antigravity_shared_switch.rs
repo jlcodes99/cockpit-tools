@@ -19,7 +19,7 @@ pub(crate) fn switch(
     target: SwitchTarget,
     launch: bool,
     ide_is_shared: bool,
-    desktop_proxy: Option<&modules::antigravity_proxy::DesktopProxy>,
+    launch_proxy: &modules::antigravity_proxy::LaunchProxy,
 ) -> Result<(Account, Option<String>), String> {
     let ide_is_shared = ide_is_shared || target == SwitchTarget::Ide;
     let desktop_is_shared = target == SwitchTarget::Desktop
@@ -128,7 +128,7 @@ pub(crate) fn switch(
         process::start_antigravity_legacy_with_args_proxy(
             "",
             &args,
-            desktop_proxy,
+            launch_proxy,
         )
             .and_then(|pid| antigravity_legacy_instance::update_default_pid(Some(pid)).map(|_| ()))
             .err()
@@ -144,7 +144,7 @@ pub(crate) fn switch(
         process::start_antigravity_with_args_proxy(
             "",
             &args,
-            desktop_proxy,
+            launch_proxy,
         )
             .and_then(|pid| instance::update_default_pid(Some(pid)).map(|_| ()))
             .err()

@@ -753,6 +753,16 @@ pub async fn fetch_project_metadata_for_token(
     fetch_project_metadata_with_context(&token.access_token, email, &ctx).await
 }
 
+/// Same as [`fetch_project_metadata_for_token`], routed through an account-level client.
+pub async fn fetch_project_metadata_for_token_with_client(
+    token: &TokenData,
+    email: &str,
+    client: &reqwest::Client,
+) -> ProjectMetadataResult {
+    let ctx = QuotaCloudCodeContext::from_token(token);
+    fetch_project_metadata_with_context_and_client(client, &token.access_token, email, &ctx).await
+}
+
 pub async fn fetch_project_id_with_context(
     access_token: &str,
     email: &str,

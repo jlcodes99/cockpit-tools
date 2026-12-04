@@ -158,7 +158,7 @@ fn ide_injection_repairs_unreadable_status_even_after_older_switch_wrote_target_
 }
 
 #[test]
-fn shared_antigravity_switch_updates_profile_and_credentials_together() {
+fn antigravity_shared_switch_updates_profile_and_credentials_together() {
     let (dir, db_path, conn) = profile();
     let previous = account("previous");
     let next = account("next");

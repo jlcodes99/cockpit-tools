@@ -19,13 +19,13 @@ fn cached_legacy_quota(account: &Account, now: i64) -> Option<QuotaData> {
 pub(super) async fn fetch(
     account: &mut Account,
     skip_cache: bool,
-    proxy_url: Option<&str>,
+    client: &reqwest::Client,
 ) -> crate::error::AppResult<QuotaData> {
     use crate::error::AppError;
     use crate::modules::oauth;
 
     let mut expected_token = account.token.clone();
-    let token = match oauth::ensure_fresh_token_with_proxy(&expected_token, proxy_url).await {
+    let token = match oauth::ensure_fresh_token_with_http_client(&expected_token, client).await {
         Ok(t) => t,
         Err(e) => {
             if e.contains("invalid_grant") {
@@ -55,14 +55,11 @@ pub(super) async fn fetch(
         expected_token = account.token.clone();
     }
 
-    let client =
-        crate::utils::http::create_platform_client_with_proxy("antigravity", 15, proxy_url)
-            .map_err(AppError::Account)?;
     let cached_quota = (!skip_cache)
         .then(|| cached_legacy_quota(account, chrono::Utc::now().timestamp()))
         .flatten();
     let (metadata, result) = modules::quota::legacy::fetch_quota_for_token(
-        &client,
+        client,
         &account.token,
         &account.email,
         cached_quota,

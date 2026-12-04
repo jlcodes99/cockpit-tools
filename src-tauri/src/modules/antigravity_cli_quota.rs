@@ -323,7 +323,7 @@ async fn run(
 
 pub(super) async fn fetch(
     account: &Account,
-    proxy_url: Option<&str>,
+    launch_proxy: &super::antigravity_proxy::LaunchProxy,
 ) -> Result<QuotaSnapshot, QuotaError> {
     let _permit = CLI_SLOTS.acquire().await.map_err(|_| QuotaError::Io)?;
     let binary = tokio::task::spawn_blocking(find_cli)
@@ -351,7 +351,7 @@ pub(super) async fn fetch(
         .await
         .map_err(|_| QuotaError::Io)??;
 
-    let proxy = antigravity_cli_proxy_pairs(proxy_url);
+    let proxy = antigravity_cli_proxy_pairs(launch_proxy);
     let mut usage = command(&binary, home.path())?;
     usage
         .args(["usage", "--json"])

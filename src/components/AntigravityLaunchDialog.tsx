@@ -28,6 +28,7 @@ type Action = 'launch' | 'switch' | 'copy';
 
 interface Props {
   initialClient: AntigravityLaunchClient;
+  accountId?: string;
   ideInstanceId?: string;
   ideInstanceHasBoundAccount?: boolean;
   account?: { label: string; badge: ReactNode };
@@ -42,7 +43,7 @@ interface Props {
 }
 
 export function AntigravityLaunchDialog({
-  initialClient, account, ideInstanceId, ideInstanceHasBoundAccount, renderClientDetails, primaryLabel, canSubmit,
+  initialClient, accountId, account, ideInstanceId, ideInstanceHasBoundAccount, renderClientDetails, primaryLabel, canSubmit,
   onClose, onLaunch, onSwitchOnly, onPrepareCopy, onSyncStandaloneAcp,
 }: Props) {
   const { t } = useTranslation();
@@ -117,7 +118,7 @@ export function AntigravityLaunchDialog({
     };
     try {
       if (action === 'copy') {
-        const command = await getAntigravityCliLaunchCommand(options);
+        const command = await getAntigravityCliLaunchCommand(options, accountId);
         if (standaloneAcpRetry !== action) await onPrepareCopy?.();
         if (!await syncAcp()) return;
         previewDurableUiSetting(LAST_DIRECTORY_KEY, workingDir.trim());
