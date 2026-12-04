@@ -37,9 +37,18 @@ fn configure_acp_command(command: &mut Command) {
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
 }
 
-async fn supports_acp(binary: &Path) -> bool {
+enum ProbeOutcome {
+    Supported,
+    Unsupported,
+    /// The probe itself failed (spawn error or the 3s timeout elapsed), so we
+    /// cannot tell whether the CLI supports ACP. Must not be reported as
+    /// "CLI unavailable": cold starts can legitimately exceed the timeout.
+    ProbeFailed,
+}
+
+async fn probe_acp(binary: &Path) -> ProbeOutcome {
     let Ok(mut command) = antigravity_background::command(binary) else {
-        return false;
+        return ProbeOutcome::Unsupported;
     };
     configure_acp_command(&mut command);
     let probe = command
@@ -47,13 +56,20 @@ async fn supports_acp(binary: &Path) -> bool {
         .stdin(Stdio::null())
         .stderr(Stdio::piped())
         .output();
+    let started = Instant::now();
     let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(3), probe).await else {
-        return false;
+        tracing::warn!(
+            target: "wakeup_acp",
+            binary = %binary.display(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "acp probe timed out or failed; cannot confirm ACP support"
+        );
+        return ProbeOutcome::ProbeFailed;
     };
     // agy can print help to stderr when its output is piped.
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    output.status.success()
+    let supported = output.status.success()
         && [
             "--gemini-dir",
             "--app-data-dir",
@@ -61,7 +77,12 @@ async fn supports_acp(binary: &Path) -> bool {
             "--sandbox",
         ]
         .iter()
-        .all(|flag| stdout.contains(flag) || stderr.contains(flag))
+        .all(|flag| stdout.contains(flag) || stderr.contains(flag));
+    if supported {
+        ProbeOutcome::Supported
+    } else {
+        ProbeOutcome::Unsupported
+    }
 }
 
 pub(super) async fn resolve_binary() -> Result<PathBuf, String> {
@@ -89,10 +110,19 @@ pub(super) async fn resolve_binary() -> Result<PathBuf, String> {
     .map_err(|error| error.to_string())?;
 
     let managed = managed.filter(|path| Some(path) != installed.as_ref());
+    let mut probe_failed = false;
     for binary in installed.into_iter().chain(managed) {
-        if supports_acp(&binary).await {
-            return Ok(binary);
+        match probe_acp(&binary).await {
+            ProbeOutcome::Supported => return Ok(binary),
+            ProbeOutcome::Unsupported => {}
+            ProbeOutcome::ProbeFailed => probe_failed = true,
         }
+    }
+    if probe_failed {
+        // A binary exists but the probe timed out or failed (e.g. a cold
+        // start under load). Report a timeout instead of claiming the CLI
+        // is not installed, and the warn log above carries the details.
+        return Err(TIMEOUT.into());
     }
     Err(CLI_UNAVAILABLE.into())
 }
