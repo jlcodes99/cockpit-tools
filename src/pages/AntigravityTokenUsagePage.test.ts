@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
+import type { AntigravityUsageRangePreset, DashboardQueryRequest } from '../types/antigravityTokenUsage';
+
+type Element = { type: unknown; props: Record<string, any> };
+
+function elements(value: unknown): Element[] {
+  if (Array.isArray(value)) return value.flatMap(elements);
+  if (!value || typeof value !== 'object' || !('props' in value)) return [];
+  const element = value as Element;
+  return [element, ...elements(element.props.children)];
+}
+
+function bundle(effectiveDataDir: string, totalDbFiles: number) {
+  return {
+    settings: { effectiveDataDir, isCustomDataDir: effectiveDataDir !== 'default' },
+    summary: {
+      catalog: { models: [], workspaces: [] },
+      kpi: { totalConversations: 0, totalTurns: 0 },
+      scan: { totalDbFiles },
+    },
+  };
+}
+
+const t = (key: string, options?: { dbFiles?: number }) =>
+  options?.dbFiles == null ? key : `${options.dbFiles} DB files`;
+
+type Bundle = ReturnType<typeof bundle>;
+
+function dashboard() {
+  const initial = bundle('previous', 30);
+  const folderChange = deferred<Bundle>();
+  const requests: Array<{ query: DashboardQueryRequest; result: ReturnType<typeof deferred<Bundle>> }> = [];
+  const changes: Array<{ dir: string | null; query: DashboardQueryRequest }> = [];
+  const Dropdown = () => null;
+  const h = loadHookModule(new URL('./AntigravityTokenUsagePage.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t, i18n: { language: 'en' } }) },
+    '@tauri-apps/plugin-dialog': { open: async () => 'selected' },
+    '../components/OverviewTabsHeader': { OverviewTabsHeader: () => null },
+    '../components/SingleSelectDropdown': { SingleSelectDropdown: Dropdown },
+    '../components/antigravity/AntigravityUsageTrend': {},
+    '../components/antigravity/AntigravityActivityHeatmap': {},
+    '../components/usage/UsageShareBar': {},
+    '../hooks/useEscClose': { useEscCloseTopmost() {} },
+    '../services/antigravityTokenUsageService': {
+      useAntigravityUsageRange: () => h.hooks.useState('30d'),
+      hasRecentAntigravityTokenSync: () => true,
+      normalizeAntigravityUsageRange: (value: AntigravityUsageRangePreset) => value,
+      peekCachedAntigravityTokenUsage: (query: DashboardQueryRequest) =>
+        query.preset === '30d' && query.granularity === 'day' ? initial : null,
+      queryAntigravityTokenUsage(query: DashboardQueryRequest) {
+        const result = deferred<Bundle>();
+        if (requests.length === 0) result.resolve(initial);
+        requests.push({ query, result });
+        return result.promise;
+      },
+      setAntigravityTokenUsageDataDir(dir: string | null, query: DashboardQueryRequest) {
+        changes.push({ dir, query });
+        return folderChange.promise;
+      },
+    },
+  }, { window: { setTimeout: () => 0, clearTimeout() {} } });
+  h.render(() => h.exports.AntigravityTokenUsagePage({}));
+  const render = () => elements(h.flush());
+  return {
+    requests, changes, folderChange, close: h.unmount,
+    directory: () => render().find((node) => node.type === 'code')?.props.children,
+    dbFiles: () => render().find((node) => typeof node.props.children === 'string'
+      && node.props.children.endsWith(' DB files'))?.props.children,
+    error: () => render().find((node) => node.props.className === 'ag-token-usage__error')?.props.children,
+    click(action: 'choose' | 'reset') {
+      const button = render().find((node) => node.type === 'button'
+        && node.props.children === `antigravityTokenUsage.dataDir.${action}`);
+      assert.ok(button);
+      assert.equal(button.props.disabled, false);
+      button.props.onClick();
+    },
+    change(filter: 'range' | 'granularity', value: string) {
+      const dropdown = render().find((node) => node.type === Dropdown
+        && node.props.ariaLabel === `antigravityTokenUsage.${filter}.label`);
+      assert.ok(dropdown);
+      dropdown.props.onChange(value);
+      h.flush();
+    },
+  };
+}
+
+test('changing the Antigravity data folder reloads the latest filters and ignores a late old-folder query', async () => {
+  const view = dashboard();
+  await settlePromises();
+  view.click('choose');
+  await settlePromises();
+  assert.equal(view.changes[0].dir, 'selected');
+  assert.equal(view.changes[0].query.preset, '30d');
+  view.change('range', '7d');
+  view.requests[1].result.resolve(bundle('previous', 7));
+  await settlePromises();
+  assert.equal(view.directory(), 'previous');
+  view.change('granularity', 'week');
+
+  view.folderChange.resolve(bundle('selected', 60));
+  await settlePromises();
+  const latest = view.requests[3];
+  assert.ok(latest, 'the new folder must be queried after the scan');
+  assert.equal(latest.query.preset, '7d');
+  assert.equal(latest.query.granularity, 'week');
+  latest.result.resolve(bundle('selected', 14));
+  await settlePromises();
+  view.requests[2].result.resolve(bundle('previous', 5));
+  await settlePromises();
+  assert.equal(view.directory(), 'selected');
+  assert.equal(view.dbFiles(), '14 DB files');
+  view.close();
+});
+
+test('resetting the Antigravity data folder replaces an in-flight result for the same filters', async () => {
+  const view = dashboard();
+  await settlePromises();
+  view.change('range', '7d');
+  view.click('reset');
+  assert.equal(view.changes[0].dir, null);
+  assert.equal(view.changes[0].query.preset, '7d');
+  assert.equal(view.changes[0].query.page, 1);
+  view.folderChange.resolve(bundle('default', 12));
+  await settlePromises();
+  view.requests[1].result.resolve(bundle('previous', 7));
+  await settlePromises();
+  assert.equal(view.directory(), 'default');
+  assert.equal(view.dbFiles(), '12 DB files');
+  view.close();
+});
+
+test('a failed Antigravity folder change preserves a valid pending query and displays the failure', async () => {
+  const view = dashboard();
+  await settlePromises();
+  view.change('range', '7d');
+  view.click('reset');
+  view.folderChange.reject('Folder unavailable');
+  await settlePromises();
+  view.requests[1].result.resolve(bundle('previous', 7));
+  await settlePromises();
+  assert.equal(view.directory(), 'previous');
+  assert.equal(view.dbFiles(), '7 DB files');
+  assert.equal(view.error(), 'Folder unavailable');
+  view.close();
+});

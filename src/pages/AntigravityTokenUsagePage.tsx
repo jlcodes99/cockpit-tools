@@ -336,6 +336,41 @@ export function AntigravityTokenUsagePage({
     await runSync(true);
   }, [runSync, t]);
 
+  const changeDataDir = useCallback(
+    async (customDir: string | null) => {
+      const query = latestQueryRef.current ?? queryPayload;
+      const sVer = ++syncVersionRef.current;
+      setSyncing(true);
+      setError('');
+      try {
+        const res = await setAntigravityTokenUsageDataDir(customDir, {
+          ...query,
+          page: 1,
+        });
+        if (sVer !== syncVersionRef.current) return;
+        const currentQuery = latestQueryRef.current ?? queryPayload;
+        // A read started during the scan may still use the previous folder.
+        queryVersionRef.current++;
+        setPage(1);
+        if (currentQuery === query) {
+          setBundle(res);
+          setLoading(false);
+        } else if (currentQuery.page === 1) {
+          void loadQuery(currentQuery);
+        }
+      } catch (err) {
+        if (sVer === syncVersionRef.current) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (sVer === syncVersionRef.current) {
+          setSyncing(false);
+        }
+      }
+    },
+    [loadQuery, queryPayload],
+  );
+
   const handleChooseDataDir = useCallback(async () => {
     const picked = await openDialog({
       directory: true,
@@ -343,56 +378,8 @@ export function AntigravityTokenUsagePage({
       defaultPath: bundle?.settings.effectiveDataDir || undefined,
     });
     if (!picked || typeof picked !== 'string') return;
-    const qVer = ++queryVersionRef.current;
-    const sVer = ++syncVersionRef.current;
-    setSyncing(true);
-    setError('');
-    try {
-      const res = await setAntigravityTokenUsageDataDir(picked, {
-        ...queryPayload,
-        page: 1,
-      });
-      if (qVer === queryVersionRef.current && sVer === syncVersionRef.current) {
-        setPage(1);
-        setBundle(res);
-        setLoading(false);
-      }
-    } catch (err) {
-      if (sVer === syncVersionRef.current) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    } finally {
-      if (sVer === syncVersionRef.current) {
-        setSyncing(false);
-      }
-    }
-  }, [bundle?.settings.effectiveDataDir, queryPayload]);
-
-  const handleResetDataDir = useCallback(async () => {
-    const qVer = ++queryVersionRef.current;
-    const sVer = ++syncVersionRef.current;
-    setSyncing(true);
-    setError('');
-    try {
-      const res = await setAntigravityTokenUsageDataDir(null, {
-        ...queryPayload,
-        page: 1,
-      });
-      if (qVer === queryVersionRef.current && sVer === syncVersionRef.current) {
-        setPage(1);
-        setBundle(res);
-        setLoading(false);
-      }
-    } catch (err) {
-      if (sVer === syncVersionRef.current) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    } finally {
-      if (sVer === syncVersionRef.current) {
-        setSyncing(false);
-      }
-    }
-  }, [queryPayload]);
+    await changeDataDir(picked);
+  }, [bundle?.settings.effectiveDataDir, changeDataDir]);
 
   const handleToggleRehydrate = useCallback(async () => {
     if (!bundle?.settings) return;
@@ -666,7 +653,7 @@ export function AntigravityTokenUsagePage({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => void handleResetDataDir()}
+                onClick={() => void changeDataDir(null)}
                 disabled={syncing}
               >
                 {t('antigravityTokenUsage.dataDir.reset', 'Reset Default')}
