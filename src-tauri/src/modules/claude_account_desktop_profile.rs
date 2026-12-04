@@ -2406,7 +2406,7 @@ fn restore_verified_outgoing_desktop_snapshot(
     Ok(true)
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn desktop_login_snapshot_revision(profile_dir: &Path) -> Result<Vec<Option<[u8; 32]>>, String> {
     let files = desktop_cookie_path_candidates(profile_dir)
         .into_iter()
@@ -2433,7 +2433,7 @@ fn desktop_login_snapshot_revision(profile_dir: &Path) -> Result<Vec<Option<[u8;
         .collect()
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn write_back_default_desktop_login(
     target_dir: &Path,
     existing_backup: Option<&Path>,

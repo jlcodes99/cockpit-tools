@@ -3009,7 +3009,7 @@ pub fn inject_to_claude_config(
             return Ok(None);
         }
         quit_claude_desktop_for_profile_write()?;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if let Err(error) = get_default_claude_desktop_user_data_dir()
             .and_then(|target_dir| write_back_default_desktop_login(&target_dir, None))
         {
@@ -3037,7 +3037,7 @@ pub fn inject_to_claude_config(
         let target_dir = get_default_claude_desktop_user_data_dir()?;
         quit_claude_desktop_for_profile_write()?;
         let backup = backup_current_desktop_profile(&target_dir)?;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if let Some(backup) = backup {
             if let Err(error) = write_back_default_desktop_login(&target_dir, Some(&backup)) {
                 logger::log_warn(&format!(
@@ -3045,7 +3045,7 @@ pub fn inject_to_claude_config(
                 ));
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let _ = backup;
         restore_default_desktop_gateway_official_config()?;
         restore_desktop_profile_snapshot(&snapshot_dir, &target_dir, account.account_uuid.as_deref())?;
