@@ -322,6 +322,7 @@
       "localProxyUnavailable": "Não foi possível conectar ao proxy local “{{proxy}}”. Verifique se o serviço de proxy está em execução.",
       "directConnection": "Falha ao conectar a {{target}}. Verifique a rede e tente novamente.",
       "directTimeout": "A conexão com {{target}} excedeu o tempo limite. Verifique a rede e tente novamente.",
+      "upstreamPayloadTooLarge": "O servidor de origem rejeitou a solicitação porque o tamanho ({{size}}) excede o limite. Compacte o histórico da conversa ou inicie uma nova e tente novamente.",
       "recoveryExhaustedLargeRequest": "Falhas ou tempos limite repetidos no upstream interromperam as tentativas automáticas para esta solicitação grande ({{size}}). O histórico ou as imagens podem ter excedido o limite de envio ou de resposta; compacte a conversa ou inicie uma nova e tente novamente. Este erro não indica cota esgotada.",
       "proxyLargeRequestTimeout": "O envio desta solicitação grande ({{size}}) para {{target}} pelo proxy “{{proxy}}” atingiu o tempo limite antes da resposta. O histórico ou as imagens podem ser grandes demais para o proxy ou upstream; compacte a conversa, inicie uma nova ou verifique o proxy.",
       "directLargeRequestTimeout": "O envio desta solicitação grande ({{size}}) para {{target}} atingiu o tempo limite antes da resposta. O histórico ou as imagens podem ter excedido o tempo limite de envio ou do upstream; compacte a conversa ou inicie uma nova e tente novamente."

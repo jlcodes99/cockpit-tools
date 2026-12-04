@@ -1,8 +1,8 @@
-//! Give a large native request time to make bounded local send progress.
+//! Give a large HTTP request time to make bounded local send progress.
 //!
 //! Body polling is not a remote acknowledgement or evidence about execution.
 //! It changes only the opening timer, never retry/replay eligibility. Small
-//! bodies and other providers retain their reusable reqwest bodies unchanged.
+//! bodies retain their reusable reqwest bodies unchanged.
 use std::{
     error::Error as _,
     future::Future,
@@ -16,7 +16,7 @@ use axum::http::{header, HeaderValue};
 use hyper::body::{Body as HttpBody, Bytes, Frame, SizeHint};
 use tokio::time::Instant;
 
-use super::deadline::Deadline;
+use super::{connection_error::LARGE_REQUEST_BYTES, deadline::Deadline};
 
 pub(super) const MIN_BYTES: usize = 8 * 1024 * 1024;
 const CHUNK_BYTES: usize = 64 * 1024;
@@ -58,25 +58,30 @@ impl Opening {
         }
     }
 
-    pub(super) fn eligible(request: &reqwest::Request, native: bool) -> bool {
-        native
-            && request
-                .body()
-                .and_then(reqwest::Body::as_bytes)
-                .is_some_and(|bytes| bytes.len() >= MIN_BYTES)
+    pub(super) fn eligible(request: &reqwest::Request) -> bool {
+        request
+            .body()
+            .and_then(reqwest::Body::as_bytes)
+            .is_some_and(|bytes| bytes.len() >= MIN_BYTES)
     }
 
-    /// Preserve reqwest 0.12's default, protocol-proven safe H2 NACK recovery.
-    /// Streaming bodies cannot be cloned by reqwest itself. Only wrapped bodies
-    /// use this adapter; all other requests retain their original client policy.
+    /// Preserve reqwest's protocol-proven H2 NACK recovery for wrapped bodies
+    /// below the large-request cap. Reqwest cannot clone the wrapper itself.
     pub(super) async fn execute(
         &self,
         client: &reqwest::Client,
         mut request: reqwest::Request,
-        native: bool,
     ) -> Result<reqwest::Response, reqwest::Error> {
-        if !Self::eligible(&request, native) {
+        if !Self::eligible(&request) {
             return client.execute(request).await;
+        }
+        // Large bodies use the outer recovery allowance for transport retries.
+        if request
+            .body()
+            .and_then(reqwest::Body::as_bytes)
+            .is_some_and(|bytes| bytes.len() as u64 >= LARGE_REQUEST_BYTES)
+        {
+            return client.execute(self.track(request)).await;
         }
         let original = request
             .try_clone()
@@ -90,7 +95,7 @@ impl Opening {
                 *request.timeout_mut() =
                     timeout.map(|timeout| timeout.saturating_sub(started.elapsed()));
             }
-            match client.execute(self.track(request, true)).await {
+            match client.execute(self.track(request)).await {
                 Err(error) if retry < 2 && protocol_nack(&error) => {
                     request = original.try_clone().expect("unchanged reusable backup");
                 }
@@ -100,11 +105,11 @@ impl Opening {
         unreachable!("the last send always returns")
     }
 
-    pub(super) fn track(&self, mut request: reqwest::Request, native: bool) -> reqwest::Request {
+    pub(super) fn track(&self, mut request: reqwest::Request) -> reqwest::Request {
         let Some(bytes) = request.body().and_then(reqwest::Body::as_bytes) else {
             return request;
         };
-        if !native || bytes.len() < MIN_BYTES {
+        if bytes.len() < MIN_BYTES {
             return request;
         }
         let len = bytes.len() as u64;
@@ -134,8 +139,8 @@ impl Opening {
         if eligible {
             self.run(future).await
         } else {
-            // Keep the original timeout_at readiness semantics for small and
-            // non-native requests, not only their original body representation.
+            // Keep the original timeout_at readiness semantics for bodies
+            // that do not use the progress wrapper.
             super::deadline::timeout_at(self.base, future)
                 .await
                 .map_err(|_| ())
@@ -251,5 +256,56 @@ impl HttpBody for ProgressBody {
 
     fn size_hint(&self) -> SizeHint {
         SizeHint::with_exact(self.remaining)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http_body_util::BodyExt;
+
+    #[tokio::test]
+    async fn third_party_fixed_length_upload_earns_opening_credit() {
+        let client = reqwest::Client::new();
+        let base = Instant::now() + Duration::from_secs(10);
+        let total = Deadline::after(Duration::from_secs(30));
+        let opening = Opening::new(base, total, Duration::from_secs(10));
+        let request = client
+            .post("http://127.0.0.1/v1/chat/completions")
+            .body(vec![0; MIN_BYTES])
+            .build()
+            .unwrap();
+        assert!(Opening::eligible(&request));
+
+        let mut tracked = opening.track(request);
+        assert_eq!(
+            tracked.headers()[header::CONTENT_LENGTH],
+            MIN_BYTES.to_string().as_str()
+        );
+        let body = tracked.body_mut().as_mut().unwrap();
+        assert!(body.as_bytes().is_none());
+        assert_eq!(
+            body.frame()
+                .await
+                .unwrap()
+                .unwrap()
+                .into_data()
+                .unwrap()
+                .len(),
+            CHUNK_BYTES
+        );
+        assert_eq!(opening.deadline(), base);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(
+            body.frame()
+                .await
+                .unwrap()
+                .unwrap()
+                .into_data()
+                .unwrap()
+                .len(),
+            CHUNK_BYTES
+        );
+        assert!(opening.deadline() > base);
     }
 }

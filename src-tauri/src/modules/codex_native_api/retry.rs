@@ -460,6 +460,10 @@ async fn send_inner(
                 &error,
             )
         })?;
+        if let Some(bytes) = request.body().and_then(reqwest::Body::as_bytes) {
+            tracker.network_recovery.observe_request_bytes(bytes.len() as u64);
+            tracker.network_recovery.check()?;
+        }
         let compress = codex_backend
             && !prepared.route.chatgpt_plan
             && !super::http_compression::has_duplicate_inline_images(&body);
@@ -524,9 +528,8 @@ async fn send_inner(
         let mut connect_failed = false;
         let mut recoverable_connect = false;
         let mut connect_failure = None;
-        if let Some(bytes) = request.body().and_then(reqwest::Body::as_bytes) {
-            tracker.network_recovery.observe_request_bytes(bytes.len() as u64);
-        }
+        let mut request_bytes = request.body().and_then(reqwest::Body::as_bytes).map_or(0, <[u8]>::len);
+        tracker.network_recovery.check()?;
         let open_deadline = deadline.cap(attempt_execution.prepare_deadline());
         if tokio::time::Instant::now() >= open_deadline {
             return Err(if tokio::time::Instant::now() >= deadline {
@@ -540,29 +543,28 @@ async fn send_inner(
         }
         let mut inspecting_rejection = false;
         let opening = super::request_upload::Opening::new(open_deadline, deadline, policy.open_timeout);
-        let native_upload = codex_backend && !prepared.route.chatgpt_plan;
-        let progress_opening = super::request_upload::Opening::eligible(&request, native_upload)
-            || plain_request.as_ref().is_some_and(|plain| {
-                super::request_upload::Opening::eligible(plain, native_upload)
-            });
+        let progress_opening = super::request_upload::Opening::eligible(&request)
+            || plain_request.as_ref().is_some_and(super::request_upload::Opening::eligible);
         let result = tokio::select! {
             biased;
             _ = stop.wait() => Err(stopping_error()),
             result = opening.run_if(progress_opening, async {
                 tracker.begin_attempt("http");
                 tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &request);
-                if let Some(bytes) = request.body().and_then(reqwest::Body::as_bytes) { tracker.upstream_request_bytes(bytes.len()); }
+                tracker.upstream_request_bytes(request_bytes);
                 tracker.capability_fallback(prepared.capability_fallback.clone());
                 tracker.payload_with("upstream_request", "http", request.headers(), || body.to_string());
                 tracker.upstream_headers(request.headers());
                 tracker.quota_request_started();
-                let response = opening.execute(&client, request, native_upload).await?;
-                tracker.network_recovery.recovered();
-                tracker.finish_connection_recovery(super::diagnostics::ConnectionRecoveryStopReason::Recovered);
+                let response = opening.execute(&client, request).await?;
                 // Keep decoder/read failures separate from connection failures:
                 // an error body is not permission to replay a dispatched turn.
                 if matches!(response.status().as_u16(), 400 | 415) {
                     if let Some(plain) = plain_request {
+                        if !tracker.network_recovery.is_large_request() {
+                            tracker.network_recovery.recovered();
+                            tracker.finish_connection_recovery(super::diagnostics::ConnectionRecoveryStopReason::Recovered);
+                        }
                         inspecting_rejection = true;
                         let (response, safe) = match super::http_compression::rejected_before_execution(response).await {
                             Ok(result) => result,
@@ -570,13 +572,19 @@ async fn send_inner(
                         };
                         inspecting_rejection = false;
                         if !safe { return Ok(Ok(response)); }
+                        // A compression rejection that requires a full-size
+                        // resend must not replenish an armed recovery budget.
+                        if let Err(error) = tracker.network_recovery.check() {
+                            return Ok(Err(error));
+                        }
+                        request_bytes = plain.body().and_then(reqwest::Body::as_bytes).map_or(0, <[u8]>::len);
                         tracker.attempt_result(response.status().as_u16(), false, Some("compressed_request_rejected"));
                         drop(response);
                         tracker.begin_attempt("http");
                         tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &plain);
-                        if let Some(bytes) = plain.body().and_then(reqwest::Body::as_bytes) { tracker.upstream_request_bytes(bytes.len()); }
+                        tracker.upstream_request_bytes(request_bytes);
                         tracker.upstream_headers(plain.headers());
-                        return opening.execute(&client, plain, native_upload).await.map(Ok);
+                        return opening.execute(&client, plain).await.map(Ok);
                     }
                 }
                 Ok(Ok(response))
@@ -738,6 +746,13 @@ async fn send_inner(
                 });
             }
         };
+        tracker.network_recovery.recovered();
+        tracker.finish_connection_recovery(super::diagnostics::ConnectionRecoveryStopReason::Recovered);
+        if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            tracker.upstream_http_version(response.version());
+            tracker.upstream_response_headers(response.headers());
+            return Err(super::connection_error::payload_too_large(request_bytes as u64));
+        }
         response = super::http_compression::decode_response(response)?;
         tracker.upstream_http_version(response.version());
         tracker.upstream_response_headers(response.headers());
@@ -811,6 +826,7 @@ async fn send_inner(
                 &prepared.route.model,
                 super::grok_errors::applies(&prepared.route),
                 prepared.route.chatgpt_plan,
+                Some(request_bytes as u64),
             )
             .await?;
             if deepseek_responses && inspected.0.status() == StatusCode::BAD_REQUEST
@@ -1444,6 +1460,7 @@ pub(super) async fn inspect_status_error(
     model: &str,
     grok: bool,
     official: bool,
+    request_bytes: Option<u64>,
 ) -> Result<
     (
         reqwest::Response,
@@ -1494,6 +1511,17 @@ pub(super) async fn inspect_status_error(
         }
     }
     let mut value = serde_json::from_slice::<Value>(&bytes).ok();
+    if let Some(request_bytes) = request_bytes {
+        let oversized = match value.as_ref() {
+            Some(value) => super::upstream_errors::payload_too_large(value),
+            None => super::upstream_errors::payload_too_large(&Value::String(
+                String::from_utf8_lossy(&bytes).into_owned(),
+            )),
+        };
+        if oversized {
+            return Err(super::connection_error::payload_too_large(request_bytes));
+        }
+    }
     let normalized_sharing_quota = official && value.as_mut()
         .is_some_and(super::official_fallback::normalize_sharing_quota_error);
     let (normalized_status, grok_wait) = if grok {

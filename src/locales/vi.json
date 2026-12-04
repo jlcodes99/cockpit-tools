@@ -322,6 +322,7 @@
       "localProxyUnavailable": "Không thể kết nối đến proxy cục bộ “{{proxy}}”. Hãy kiểm tra dịch vụ proxy có đang chạy không.",
       "directConnection": "Không thể kết nối đến {{target}}. Hãy kiểm tra mạng và thử lại.",
       "directTimeout": "Kết nối đến {{target}} đã hết thời gian chờ. Hãy kiểm tra mạng và thử lại.",
+      "upstreamPayloadTooLarge": "Máy chủ thượng nguồn đã từ chối yêu cầu vì kích thước ({{size}}) vượt quá giới hạn. Hãy rút gọn lịch sử hội thoại hoặc bắt đầu cuộc hội thoại mới rồi thử lại.",
       "recoveryExhaustedLargeRequest": "Các lỗi hoặc hết thời gian chờ lặp lại từ upstream đã dừng tự động thử lại cho yêu cầu lớn này ({{size}}). Lịch sử hội thoại hoặc dữ liệu hình ảnh quá lớn có thể đã vượt quá thời gian tải lên hoặc chờ phản hồi; hãy nén hội thoại hoặc tạo hội thoại mới rồi thử lại. Lỗi này không có nghĩa là hết hạn mức tài khoản.",
       "proxyLargeRequestTimeout": "Gửi yêu cầu lớn ({{size}}) tới {{target}} qua proxy “{{proxy}}” đã hết thời gian chờ trước khi nhận phản hồi. Lịch sử hoặc hình ảnh quá lớn có thể vượt quá giới hạn của proxy hoặc upstream; hãy nén hội thoại, tạo hội thoại mới hoặc kiểm tra proxy.",
       "directLargeRequestTimeout": "Gửi yêu cầu lớn ({{size}}) tới {{target}} đã hết thời gian chờ trước khi nhận phản hồi. Lịch sử hoặc hình ảnh quá lớn có thể vượt quá thời gian tải lên hoặc xử lý upstream; hãy nén hội thoại hoặc tạo hội thoại mới rồi thử lại."

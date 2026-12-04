@@ -10,21 +10,34 @@ use std::{
 
 use tokio::{sync::watch, time::Instant};
 
+use super::connection_error::LARGE_REQUEST_BYTES;
 use super::contract::{ExecutionPolicy, ServiceError};
 
 pub(super) const CODE: &str = "network_recovery_exhausted";
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 pub(super) const DEFAULT_MAX_FAILURES: u8 = 12;
 pub(super) const MAX_UNSENT_CONNECT_FAILURES: u32 = 32;
+const LARGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const LARGE_REQUEST_MAX_FAILURES: u32 = 2;
 
 #[derive(Clone, Copy, Default)]
 struct State {
+    started: Option<Instant>,
     deadline: Option<Instant>,
     failures: u32,
     transport_failures: u32,
     unsent_connect_failures: u32,
     exhausted: bool,
     last_code: Option<&'static str>,
+}
+
+impl State {
+    fn cap_large_request(&mut self) {
+        if let (Some(started), Some(deadline)) = (self.started, self.deadline) {
+            self.deadline = Some(deadline.min(started + LARGE_REQUEST_TIMEOUT));
+        }
+        self.exhausted |= self.failures >= LARGE_REQUEST_MAX_FAILURES;
+    }
 }
 
 #[derive(Clone)]
@@ -44,11 +57,20 @@ impl Default for Budget {
 
 impl Budget {
     pub(super) fn observe_request_bytes(&self, bytes: u64) {
-        self.request_bytes.fetch_max(bytes, Ordering::Relaxed);
+        let previous = self.request_bytes.fetch_max(bytes, Ordering::Relaxed);
+        if previous < LARGE_REQUEST_BYTES && bytes >= LARGE_REQUEST_BYTES {
+            // A replacement route can serialize a larger body. Shorten an
+            // already-armed window from its original start.
+            self.state.send_modify(State::cap_large_request);
+        }
     }
 
     pub(super) fn request_bytes(&self) -> u64 {
         self.request_bytes.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn is_large_request(&self) -> bool {
+        self.request_bytes() >= LARGE_REQUEST_BYTES
     }
 
     /// Actual HTTP headers end a continuous transport-failure episode. In
@@ -62,31 +84,18 @@ impl Budget {
     /// arm the network timer or consume its failure count. Refreshing a route
     /// must never replace this request-local state.
     pub(super) fn observe(&self, error: &ServiceError, policy: &ExecutionPolicy) {
-        if error.transport_failure_kind().is_none() {
-            return;
-        }
-        self.state.send_modify(|state| {
-            let timeout = if policy.network_recovery_timeout.is_zero() {
-                DEFAULT_TIMEOUT
-            } else {
-                policy.network_recovery_timeout
-            };
-            state
-                .deadline
-                .get_or_insert_with(|| Instant::now() + timeout);
-            state.failures = state.failures.saturating_add(1);
-            state.transport_failures = state.transport_failures.saturating_add(1);
-            state.last_code = Some(error.code);
-            state.exhausted |=
-                state.transport_failures >= u32::from(policy.network_recovery_max_failures.max(1));
-        });
+        self.observe_failure(error, policy, false);
     }
 
     /// The caller must prove both a transient connect failure and no earlier
     /// dispatched request. This is never permission to replay a sent request.
-    /// It shares the original deadline without consuming the ordinary stream /
-    /// unknown-send allowance, which remains unchanged.
+    /// It shares the original deadline. Large requests also share the failure
+    /// cap with stream and unknown-send failures.
     pub(super) fn observe_unsent_connect(&self, error: &ServiceError, policy: &ExecutionPolicy) {
+        self.observe_failure(error, policy, true);
+    }
+
+    fn observe_failure(&self, error: &ServiceError, policy: &ExecutionPolicy, unsent: bool) {
         if error.transport_failure_kind().is_none() {
             return;
         }
@@ -96,13 +105,21 @@ impl Budget {
             } else {
                 policy.network_recovery_timeout
             };
-            state
-                .deadline
-                .get_or_insert_with(|| Instant::now() + timeout);
+            let started = *state.started.get_or_insert_with(Instant::now);
+            state.deadline.get_or_insert_with(|| started + timeout);
             state.failures = state.failures.saturating_add(1);
-            state.unsent_connect_failures = state.unsent_connect_failures.saturating_add(1);
             state.last_code = Some(error.code);
-            state.exhausted |= state.unsent_connect_failures >= MAX_UNSENT_CONNECT_FAILURES;
+            if unsent {
+                state.unsent_connect_failures = state.unsent_connect_failures.saturating_add(1);
+                state.exhausted |= state.unsent_connect_failures >= MAX_UNSENT_CONNECT_FAILURES;
+            } else {
+                state.transport_failures = state.transport_failures.saturating_add(1);
+                state.exhausted |= state.transport_failures
+                    >= u32::from(policy.network_recovery_max_failures.max(1));
+            }
+            if self.is_large_request() {
+                state.cap_large_request();
+            }
         });
     }
 
@@ -162,12 +179,8 @@ impl Budget {
         let state = *self.state.borrow();
         let request_bytes = self.request_bytes();
         let locale = crate::modules::config::get_user_config().language;
-        let large_timeout = request_bytes >= super::connection_error::LARGE_REQUEST_BYTES
-            && (matches!(
-                state.last_code,
-                Some("upstream_connect_timeout" | "upstream_timeout" | "upstream_idle_timeout")
-            ) || state.deadline.is_some_and(|at| Instant::now() >= at));
-        let message = if large_timeout {
+        let large_request = request_bytes >= LARGE_REQUEST_BYTES;
+        let message = if large_request {
             let size = super::connection_error::format_request_size_mb(request_bytes);
             crate::modules::i18n::translate(
                 &locale,
@@ -181,9 +194,56 @@ impl Budget {
             "type": "server_error", "code": CODE,
             "transport_failures": state.failures, "last_error_code": state.last_code,
         });
-        if request_bytes >= super::connection_error::LARGE_REQUEST_BYTES {
+        if large_request {
             details["request_bytes"] = serde_json::json!(request_bytes);
         }
         ServiceError::new(504, CODE, message).with_error_details(details)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_request_shares_the_retry_cap_across_failure_kinds() {
+        let budget = Budget::default();
+        let policy = ExecutionPolicy::default();
+        let failure = ServiceError::new(504, "upstream_connect_timeout", "");
+
+        budget.observe_unsent_connect(&failure, &policy);
+        let start = budget.state.borrow().started.unwrap();
+        budget.observe_request_bytes(LARGE_REQUEST_BYTES);
+        assert_eq!(
+            budget.state.borrow().deadline,
+            Some(start + Duration::from_secs(30))
+        );
+        assert!(budget.check().is_ok());
+        budget.observe(&failure, &policy);
+        let error = budget.check().unwrap_err();
+        assert_eq!(error.code, CODE);
+        assert_eq!(error.response_error.unwrap()["transport_failures"], 2);
+        assert!(!error.credential_scope);
+    }
+
+    #[test]
+    fn oversized_connect_failures_respect_a_shorter_configured_deadline() {
+        let budget = Budget::default();
+        budget.observe_request_bytes(LARGE_REQUEST_BYTES);
+        let policy = ExecutionPolicy {
+            network_recovery_timeout: Duration::from_secs(10),
+            ..Default::default()
+        };
+        let failure = ServiceError::new(504, "upstream_connect_timeout", "");
+
+        budget.observe_unsent_connect(&failure, &policy);
+        let state = *budget.state.borrow();
+        assert_eq!(
+            state.deadline,
+            state.started.map(|at| at + Duration::from_secs(10))
+        );
+        assert!(budget.check().is_ok());
+        budget.observe_unsent_connect(&failure, &policy);
+        assert_eq!(budget.check().unwrap_err().code, CODE);
     }
 }

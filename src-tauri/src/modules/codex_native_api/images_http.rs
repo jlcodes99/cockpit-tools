@@ -749,6 +749,7 @@ impl Execution {
                     &self.selected.image_model,
                     super::super::grok_errors::applies(&self.selected.route),
                     self.selected.route.chatgpt_plan,
+                    None,
                 )
                 .await?;
                 exhausted = inspected.10.as_ref().and_then(super::super::quota_exhaustion::code);

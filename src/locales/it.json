@@ -322,6 +322,7 @@
       "localProxyUnavailable": "Impossibile connettersi al proxy locale «{{proxy}}». Verifica che il servizio proxy sia in esecuzione.",
       "directConnection": "Connessione a {{target}} non riuscita. Controlla la rete e riprova.",
       "directTimeout": "Tempo scaduto per la connessione a {{target}}. Controlla la rete e riprova.",
+      "upstreamPayloadTooLarge": "Il server a monte ha rifiutato la richiesta perché le sue dimensioni ({{size}}) superano il limite. Comprimi la cronologia della conversazione o avviane una nuova, poi riprova.",
       "recoveryExhaustedLargeRequest": "Ripetuti errori o timeout dell'upstream hanno interrotto i tentativi automatici per questa richiesta voluminosa ({{size}}). La cronologia o le immagini potrebbero aver superato il timeout di invio o di attesa della risposta; compatta la conversazione o avviane una nuova e riprova. Questo errore non indica quota esaurita.",
       "proxyLargeRequestTimeout": "L'invio di questa richiesta voluminosa ({{size}}) a {{target}} tramite proxy “{{proxy}}” è andato in timeout prima della risposta. Cronologia o immagini troppo grandi potrebbero aver superato il limite del proxy o dell'upstream; compatta la conversazione, avviane una nuova o controlla il proxy.",
       "directLargeRequestTimeout": "L'invio di questa richiesta voluminosa ({{size}}) a {{target}} è andato in timeout prima della risposta. Cronologia o immagini troppo grandi potrebbero aver superato il timeout di invio o dell'upstream; compatta la conversazione o avviane una nuova e riprova."

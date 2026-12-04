@@ -322,6 +322,7 @@
       "localProxyUnavailable": "无法连接本地代理“{{proxy}}”，请检查代理服务是否运行。",
       "directConnection": "连接 {{target}} 失败，请检查网络后重试。",
       "directTimeout": "连接 {{target}} 超时，请检查网络后重试。",
+      "upstreamPayloadTooLarge": "请求体积（{{size}}）超出上游限制，请求已被拒绝。请压缩会话历史或新开对话后重试。",
       "recoveryExhaustedLargeRequest": "当前请求体积较大（{{size}}），连接上游时多次失败或超时，本次自动重试已停止。可能是历史对话或图片数据过多导致上传或等待响应超时，建议先压缩会话或新开对话后重试；此错误不代表账号额度耗尽。",
       "proxyLargeRequestTimeout": "通过代理“{{proxy}}”向 {{target}} 发送较大请求（{{size}}）超时，可能因历史对话或图片体积过大导致上传或上游处理超时，建议压缩会话、新开对话或检查代理。",
       "directLargeRequestTimeout": "向 {{target}} 发送较大请求（{{size}}）超时，可能因历史对话或图片体积过大导致上传或上游处理超时，建议先压缩会话或新开对话后重试。"

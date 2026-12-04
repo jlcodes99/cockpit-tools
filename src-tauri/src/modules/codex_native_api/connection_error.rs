@@ -1,6 +1,6 @@
 //! Explain local connection failures using the attempted route, without probing
 //! the network or treating a transport failure as an account authorization error.
-use super::contract::{Route, ServiceError};
+use super::contract::{Route, ServiceError, TransportFailureKind};
 use crate::modules::{config, i18n};
 use std::error::Error;
 
@@ -8,6 +8,18 @@ pub(super) const LARGE_REQUEST_BYTES: u64 = 20 * 1024 * 1024;
 
 pub(super) fn format_request_size_mb(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+}
+
+pub(super) fn payload_too_large(request_bytes: u64) -> ServiceError {
+    let size = format_request_size_mb(request_bytes);
+    let message = i18n::translate(
+        &config::get_user_config().language,
+        "common.networkErrors.upstreamPayloadTooLarge",
+        &[("size", &size)],
+    );
+    ServiceError::new(413, super::upstream_errors::REQUEST_SCOPED, message).with_error_details(
+        serde_json::json!({"code": "request_too_large", "request_bytes": request_bytes}),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -27,7 +39,7 @@ pub(super) fn request_with_request_bytes(
     source: &reqwest::Error,
     request_bytes: u64,
 ) -> ServiceError {
-    let error = super::diagnostics::transport_failure(
+    let mut error = super::diagnostics::transport_failure(
         502,
         "upstream_unavailable",
         "Unable to connect to the selected upstream",
@@ -36,6 +48,15 @@ pub(super) fn request_with_request_bytes(
     // Invalid URLs/builders are configuration failures, not network evidence.
     if source.is_builder() {
         return error;
+    }
+    // Reqwest can report a pre-header dispatch failure (such as an H2
+    // stream reset) without the I/O classifications recognized above.
+    // Count it against the large-request cap without granting replay safety.
+    if request_bytes >= LARGE_REQUEST_BYTES
+        && source.is_request()
+        && error.transport_failure.is_none()
+    {
+        error.transport_failure = Some(TransportFailureKind::Network);
     }
     let cause = if source.is_timeout() {
         Cause::Timeout
@@ -179,4 +200,21 @@ fn explain_with_request_bytes(
         ],
     );
     error
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn payload_rejection_includes_the_attempt_size_and_is_request_scoped() {
+        let bytes = 34_707_866;
+        let error = payload_too_large(bytes);
+        assert_eq!(error.status, 413);
+        assert_eq!(error.code, super::super::upstream_errors::REQUEST_SCOPED);
+        assert!(error.message.contains("33.1 MB"), "{error}");
+        assert!(error.transport_failure_kind().is_none());
+        assert!(!error.credential_scope);
+        assert_eq!(error.response_error.unwrap()["request_bytes"], bytes);
+    }
 }

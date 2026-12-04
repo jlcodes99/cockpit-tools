@@ -322,6 +322,7 @@
       "localProxyUnavailable": "無法連線至本機代理「{{proxy}}」，請檢查代理服務是否執行中。",
       "directConnection": "連線至 {{target}} 失敗，請檢查網路後重試。",
       "directTimeout": "連線至 {{target}} 逾時，請檢查網路後重試。",
+      "upstreamPayloadTooLarge": "請求大小（{{size}}）超出上游限制，請求已遭拒絕。請壓縮對話記錄或開啟新對話後再試。",
       "recoveryExhaustedLargeRequest": "目前請求體積較大（{{size}}），連線至上游時多次失敗或逾時，本次自動重試已停止。可能是歷史對話或圖片資料過多導致上傳或等待回應逾時，建議先壓縮會話或開啟新對話後重試；此錯誤不代表帳號額度耗盡。",
       "proxyLargeRequestTimeout": "透過代理「{{proxy}}」向 {{target}} 傳送較大請求（{{size}}）逾時，可能因歷史對話或圖片體積過大導致上傳或上游處理逾時，建議壓縮會話、開啟新對話或檢查代理。",
       "directLargeRequestTimeout": "向 {{target}} 傳送較大請求（{{size}}）逾時，可能因歷史對話或圖片體積過大導致上傳或上游處理逾時，建議先壓縮會話或開啟新對話後重試。"

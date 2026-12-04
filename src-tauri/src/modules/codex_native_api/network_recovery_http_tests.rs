@@ -11,6 +11,7 @@ use tokio::{
 
 const CANDIDATES: usize = 45;
 const WATCHDOG: Duration = Duration::from_secs(5);
+const LARGE_BODY_BYTES: usize = 33 * 1024 * 1024 + 1024 * 1024 / 10;
 
 struct RoutePermit(Arc<AtomicUsize>);
 impl Drop for RoutePermit {
@@ -22,6 +23,7 @@ impl Drop for RoutePermit {
 struct NetworkHost {
     inner: FixtureHost,
     oauth: bool,
+    wire_api: WireApi,
     selections: Mutex<Vec<(usize, bool)>>,
     permits: Arc<AtomicUsize>,
     stall_replacement: AtomicBool,
@@ -74,6 +76,7 @@ impl Host for NetworkHost {
             route.owner_id = format!("owner-{index}");
             route.base_url = format!("{}/{index}", self.inner.base);
             route.chatgpt = self.oauth;
+            route.wire_api = self.wire_api;
             self.permits.fetch_add(1, Ordering::SeqCst);
             route.permit = Some(Arc::new(RoutePermit(self.permits.clone())));
             Ok(route)
@@ -96,6 +99,7 @@ impl Host for NetworkHost {
 enum Reply {
     Disconnect,
     NoHeaders,
+    PayloadTooLargeWithoutBody,
     Json {
         status: u16,
         body: Value,
@@ -158,13 +162,14 @@ async fn read_request(socket: &mut TcpStream) -> std::io::Result<usize> {
         .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
         .map(|(_, value)| value.trim().parse::<usize>().unwrap())
         .unwrap_or(0);
-    while bytes.len() - header_end < length {
-        let mut block = [0u8; 4096];
+    let mut received = bytes.len() - header_end;
+    while received < length {
+        let mut block = [0u8; 32 * 1024];
         let count = socket.read(&mut block).await?;
         if count == 0 {
             return Err(std::io::ErrorKind::UnexpectedEof.into());
         }
-        bytes.extend_from_slice(&block[..count]);
+        received += count;
     }
     Ok(index)
 }
@@ -174,6 +179,11 @@ async fn serve_reply(mut socket: TcpStream, reply: Reply) -> std::io::Result<()>
         Reply::Disconnect => {}
         Reply::NoHeaders => {
             // End when the gateway drops its cancelled/timed-out connection.
+            let mut byte = [0];
+            let _ = socket.read(&mut byte).await?;
+        }
+        Reply::PayloadTooLargeWithoutBody => {
+            socket.write_all(b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 100\r\nRetry-After: 30\r\n\r\n").await?;
             let mut byte = [0];
             let _ = socket.read(&mut byte).await?;
         }
@@ -233,6 +243,15 @@ impl Fixture {
         oauth: bool,
         reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
     ) -> Self {
+        Self::start_with_wire_api(policy, oauth, WireApi::Responses, reply).await
+    }
+
+    async fn start_with_wire_api(
+        policy: ExecutionPolicy,
+        oauth: bool,
+        wire_api: WireApi,
+        reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -279,6 +298,7 @@ impl Fixture {
                 reports: Mutex::new(vec![]),
             },
             oauth,
+            wire_api,
             selections: Mutex::new(vec![]),
             permits: Arc::new(AtomicUsize::new(0)),
             stall_replacement: AtomicBool::new(false),
@@ -308,14 +328,22 @@ impl Fixture {
     }
 
     async fn request(&self, streaming: bool) -> (u16, String) {
-        tokio::time::timeout(WATCHDOG, async {
+        self.request_with_body(
+            json!({"model":"model","input":[],"stream":streaming}),
+            WATCHDOG,
+        )
+        .await
+    }
+
+    async fn request_with_body(&self, body: Value, watchdog: Duration) -> (u16, String) {
+        tokio::time::timeout(watchdog, async {
             let response = reqwest::Client::builder()
                 .no_proxy()
                 .build()
                 .unwrap()
                 .post(format!("http://{}/v1/responses", self.handle.addr))
                 .bearer_auth("synthetic-fixture")
-                .json(&json!({"model":"model","input":[],"stream":streaming}))
+                .json(&body)
                 .send()
                 .await
                 .unwrap();
@@ -422,6 +450,87 @@ async fn network_recovery_stops_45_candidates_at_shared_failure_cap() {
     assert!(reports[0].diagnostics.as_ref().unwrap().payloads.is_empty());
     drop(reports);
     fixture.finish().await;
+}
+
+#[tokio::test]
+async fn network_recovery_retries_33_mb_before_headers_at_most_once() {
+    let fixture = Fixture::start(
+        ExecutionPolicy {
+            send_retries: 12,
+            stream_open_max_attempts: 12,
+            network_recovery_timeout: Duration::from_secs(120),
+            network_recovery_max_failures: 12,
+            ..policy()
+        },
+        false,
+        |_, _| Reply::NoHeaders,
+    )
+    .await;
+    let (status, body) = fixture
+        .request_with_body(
+            json!({"model":"model","input":[{"role":"user","content":"x".repeat(LARGE_BODY_BYTES)}],"stream":true}),
+            Duration::from_secs(10),
+        )
+        .await;
+    exhausted(status, &body, 2);
+    assert!(body.contains("33.1 MB"), "{body}");
+    assert_eq!(*fixture.seen.lock().unwrap(), vec![0, 0]);
+    assert!(fixture.host.inner.failures.lock().unwrap().is_empty());
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn network_recovery_payload_too_large_is_terminal_on_responses_and_chat() {
+    for (wire_api, reply, bytes, size, streaming) in [
+        (
+            WireApi::Responses,
+            Reply::PayloadTooLargeWithoutBody,
+            LARGE_BODY_BYTES,
+            "33.1 MB",
+            true,
+        ),
+        (
+            WireApi::Chat,
+            rejection(400, "request_body_too_large"),
+            8 * 1024 * 1024,
+            "8.0 MB",
+            false,
+        ),
+    ] {
+        let fixture = Fixture::start_with_wire_api(
+            ExecutionPolicy {
+                status_retries: 3,
+                credential_retries: 3,
+                idle_timeout: Duration::from_secs(30),
+                immediate_sse: true,
+                ..policy()
+            },
+            false,
+            wire_api,
+            move |_, _| reply.clone(),
+        )
+        .await;
+        let (status, body) = fixture
+            .request_with_body(
+                json!({"model":"model","input":[{"role":"user","content":"x".repeat(bytes)}],"stream":streaming}),
+                WATCHDOG,
+            )
+            .await;
+        assert_eq!(status, 413, "{body}");
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(value["error"]["code"], "request_too_large", "{body}");
+        assert!(body.contains(size), "{body}");
+        assert_eq!(*fixture.seen.lock().unwrap(), vec![0]);
+        assert!(fixture.host.inner.failures.lock().unwrap().is_empty());
+        fixture.wait_reports(1).await;
+        let reports = fixture.host.inner.reports.lock().unwrap();
+        assert!(!reports[0].credential_scope);
+        let diagnostics = reports[0].diagnostics.as_ref().unwrap();
+        assert!(diagnostics.upstream_request_scoped);
+        assert_eq!(diagnostics.attempts.len(), 1);
+        drop(reports);
+        fixture.finish().await;
+    }
 }
 
 #[tokio::test]

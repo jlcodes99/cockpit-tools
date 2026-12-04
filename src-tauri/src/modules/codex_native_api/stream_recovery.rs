@@ -224,7 +224,7 @@ impl Candidate {
                     total,
                     policy.open_timeout,
                 );
-                let progress = super::request_upload::Opening::eligible(&request, true);
+                let progress = super::request_upload::Opening::eligible(&request);
                 let body_len = request
                     .body()
                     .and_then(reqwest::Body::as_bytes)
@@ -234,7 +234,7 @@ impl Candidate {
                 tracker.upstream_headers(request.headers());
                 tracker.quota_request_started();
                 let keep_candidate = generation + 1 < MAX_REOPENS;
-                let request = opening.track(request, true);
+                let request = opening.track(request);
                 let request = if keep_candidate { request } else { single_dispatch(request) };
                 let response = opening
                     .run_if(progress, prepared.route.client.execute(request))
@@ -256,6 +256,9 @@ impl Candidate {
                             tracker.max_request_bytes(),
                         )
                     })?;
+                if response.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE {
+                    return Err(super::connection_error::payload_too_large(body_len as u64));
+                }
                 let response = super::http_compression::decode_response(response)?;
                 tracker.upstream_http_version(response.version());
                 tracker.upstream_response_headers(response.headers());
