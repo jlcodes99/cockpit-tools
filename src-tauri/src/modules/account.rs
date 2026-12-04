@@ -2953,16 +2953,23 @@ async fn perform_ide_switch(
                 shared: true,
             });
         };
-        if launch {
+        let preserved_debug_args = if launch {
             modules::process::ensure_antigravity_launch_path_configured()?;
             let default_dir_str = default_dir.to_string_lossy().into_owned();
+            let preserved = modules::process::capture_antigravity_restart_debug_args(
+                modules::process::AntigravityRestartClient::Ide,
+                &default_dir_str,
+            );
             modules::process::close_antigravity_instances(
                 &[default_dir_str],
                 20,
                 modules::process::AntigravityCloseMode::Restart,
             )?;
             let _ = modules::instance::update_default_pid(None);
-        }
+            preserved
+        } else {
+            Vec::new()
+        };
         modules::instance::inject_account_to_profile_with_account(&default_dir, &account)?;
         for target_dir in modules::instance::get_all_antigravity_user_data_dirs() {
             if target_dir != default_dir {
@@ -2989,7 +2996,10 @@ async fn perform_ide_switch(
 
         let launch_error = if launch {
             let result = modules::instance::load_default_settings().and_then(|settings| {
-                let args = modules::process::parse_extra_args(&settings.extra_args);
+                let args = modules::process::merge_antigravity_restart_debug_args(
+                    modules::process::parse_extra_args(&settings.extra_args),
+                    preserved_debug_args,
+                );
                 modules::process::start_antigravity_with_args_proxy("", &args, desktop_proxy.as_ref())
             });
             match result {

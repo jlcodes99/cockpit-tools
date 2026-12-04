@@ -57,12 +57,17 @@ pub(crate) async fn switch_account_desktop(
         if launch_on_switch {
             modules::process::ensure_antigravity_legacy_launch_path_configured()?;
         }
+        let preserved_debug_args = std::cell::Cell::new(Vec::new());
         let (account, launch_error) = complete_desktop_switch(
             || {
                 if launch_on_switch {
                     let default_dir = legacy_antigravity_user_data_dir()?
                         .to_string_lossy()
                         .to_string();
+                    preserved_debug_args.set(modules::process::capture_antigravity_restart_debug_args(
+                        modules::process::AntigravityRestartClient::Desktop,
+                        &default_dir,
+                    ));
                     modules::process::close_antigravity_legacy_instances(
                         &[default_dir.clone()],
                         &default_dir,
@@ -91,7 +96,10 @@ pub(crate) async fn switch_account_desktop(
             launch_on_switch,
             || {
                 let settings = modules::antigravity_legacy_instance::load_default_settings()?;
-                let args = modules::process::parse_extra_args(&settings.extra_args);
+                let args = modules::process::merge_antigravity_restart_debug_args(
+                    modules::process::parse_extra_args(&settings.extra_args),
+                    preserved_debug_args.take(),
+                );
                 let pid = modules::process::start_antigravity_legacy_with_args_proxy(
                     "",
                     &args,

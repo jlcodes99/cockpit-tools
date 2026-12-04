@@ -55,6 +55,8 @@ pub(crate) fn switch(
         Vec::new()
     };
 
+    let mut desktop_debug_args = Vec::new();
+    let mut ide_debug_args = Vec::new();
     let mut desktop_closed = false;
     let mut ide_closed = false;
     #[cfg(target_os = "macos")]
@@ -63,6 +65,10 @@ pub(crate) fn switch(
         if desktop_running {
             let dir = modules::antigravity_paths::legacy_default_user_data_dir()?;
             let dir = dir.to_string_lossy().into_owned();
+            desktop_debug_args = process::capture_antigravity_restart_debug_args(
+                process::AntigravityRestartClient::Desktop,
+                &dir,
+            );
             process::close_antigravity_legacy_instances(
                 std::slice::from_ref(&dir),
                 &dir,
@@ -73,9 +79,13 @@ pub(crate) fn switch(
             let _ = antigravity_legacy_instance::update_default_pid(None);
         }
         if ide_running {
-            let dir = instance::get_default_user_data_dir()?;
+            let dir = instance::get_default_user_data_dir()?.to_string_lossy().into_owned();
+            ide_debug_args = process::capture_antigravity_restart_debug_args(
+                process::AntigravityRestartClient::Ide,
+                &dir,
+            );
             process::close_antigravity_instances(
-                &[dir.to_string_lossy().into_owned()],
+                &[dir],
                 20,
                 process::AntigravityCloseMode::Restart,
             )?;
@@ -107,6 +117,7 @@ pub(crate) fn switch(
             .as_ref()
             .map(|settings| process::parse_extra_args(&settings.extra_args))
             .unwrap_or_default();
+        let args = process::merge_antigravity_restart_debug_args(args, desktop_debug_args);
         process::start_antigravity_legacy_with_args_proxy(
             "",
             &args,
@@ -122,6 +133,7 @@ pub(crate) fn switch(
             .as_ref()
             .map(|settings| process::parse_extra_args(&settings.extra_args))
             .unwrap_or_default();
+        let args = process::merge_antigravity_restart_debug_args(args, ide_debug_args);
         process::start_antigravity_with_args_proxy(
             "",
             &args,

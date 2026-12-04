@@ -3,7 +3,7 @@ use rusqlite::Connection;
 use std::path::Path;
 
 use crate::models::{DefaultInstanceSettings, InstanceProfileView};
-use crate::modules;
+use crate::modules::{self, process::AntigravityRestartClient};
 
 const DEFAULT_INSTANCE_ID: &str = "__default__";
 
@@ -212,6 +212,12 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
             prepare_ide_for_start(&instance_id, default_dir.clone(), None, default_settings.last_pid,
                 &default_settings.extra_args, desktop_proxy.clone()).await?
         } else { None };
+        let extra_args = modules::process::antigravity_restart_args(
+            AntigravityRestartClient::Ide,
+            default_dir_str.clone(),
+            modules::process::parse_extra_args(&default_settings.extra_args),
+        )
+        .await;
         if let Some(pid) =
             modules::process::resolve_antigravity_pid(default_settings.last_pid, None)
         {
@@ -227,7 +233,6 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
         if let Some(ref account_id) = default_bind_account_id {
             inject_instance_account(default_dir.clone(), account_id).await?;
         }
-        let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
         let pid = modules::process::start_antigravity_with_args_proxy(
             "",
             &extra_args,
@@ -268,6 +273,12 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
             &instance.extra_args, desktop_proxy.clone()).await?
     } else { None };
 
+    let extra_args = modules::process::antigravity_restart_args(
+        AntigravityRestartClient::Ide,
+        instance.user_data_dir.clone(),
+        modules::process::parse_extra_args(&instance.extra_args),
+    )
+    .await;
     if let Some(pid) =
         modules::process::resolve_antigravity_pid(instance.last_pid, Some(&instance.user_data_dir))
     {
@@ -286,7 +297,6 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
             .await?;
     }
 
-    let extra_args = modules::process::parse_extra_args(&instance.extra_args);
     let pid = modules::process::start_antigravity_with_args_proxy(
         &instance.user_data_dir,
         &extra_args,

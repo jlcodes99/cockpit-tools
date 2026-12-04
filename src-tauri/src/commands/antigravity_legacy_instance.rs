@@ -4,7 +4,7 @@ use base64::{engine::general_purpose, Engine as _};
 use rusqlite::Connection;
 
 use crate::models::{DefaultInstanceSettings, InstanceProfileView};
-use crate::modules;
+use crate::modules::{self, process::AntigravityRestartClient};
 
 const DEFAULT_INSTANCE_ID: &str = "__default__";
 
@@ -245,6 +245,12 @@ pub async fn antigravity_legacy_start_instance(
             Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
             None => None,
         };
+        let extra_args = modules::process::antigravity_restart_args(
+            AntigravityRestartClient::Desktop,
+            default_dir_str.clone(),
+            modules::process::parse_extra_args(&default_settings.extra_args),
+        )
+        .await;
         if let Some(pid) =
             modules::process::resolve_antigravity_legacy_pid(default_settings.last_pid, None)
         {
@@ -265,7 +271,6 @@ pub async fn antigravity_legacy_start_instance(
                 account_id,
             )?;
         }
-        let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
         let pid = modules::process::start_antigravity_legacy_with_args_proxy(
             "",
             &extra_args,
@@ -301,6 +306,12 @@ pub async fn antigravity_legacy_start_instance(
         Some(id) => modules::antigravity_proxy::desktop_proxy(id).await?,
         None => None,
     };
+    let extra_args = modules::process::antigravity_restart_args(
+        AntigravityRestartClient::Desktop,
+        instance.user_data_dir.clone(),
+        modules::process::parse_extra_args(&instance.extra_args),
+    )
+    .await;
     if let Some(pid) = modules::process::resolve_antigravity_legacy_pid(
         instance.last_pid,
         Some(&instance.user_data_dir),
@@ -324,7 +335,6 @@ pub async fn antigravity_legacy_start_instance(
         modules::antigravity_legacy_instance::inject_account_to_profile(&profile_dir, account_id)?;
     }
 
-    let extra_args = modules::process::parse_extra_args(&instance.extra_args);
     #[cfg(target_os = "macos")]
     let pid = modules::process::start_managed_antigravity_on_macos_for_account(
         &instance.user_data_dir,
