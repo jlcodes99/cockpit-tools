@@ -428,6 +428,7 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
                                 dir="ltr"
                                 className="codebuddy-session-copy-value"
                                 aria-label={t('codebuddy.sessionManager.labels.session')}
+                                title={session.conversationId}
                                 value={session.conversationId}
                                 readOnly
                                 spellCheck={false}

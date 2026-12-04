@@ -96,7 +96,7 @@ test('session ID copy waits for the clipboard and offers the full ID on failure'
   expand.props.onClick();
   const copyButton = (index: number) => tree().filter((node) =>
     node.props.className?.startsWith('codex-session-row__copy-button'))[index].props;
-  const hasFallback = () => tree().some((node) =>
+  const fallback = () => tree().find((node) =>
     node.type === 'input' && node.props.readOnly && node.props.value === sessionId);
   const isCopied = () => copyButton(0).className.includes('is-copied');
 
@@ -108,7 +108,12 @@ test('session ID copy waits for the clipboard and offers the full ID on failure'
   writes[0].result.reject(new Error('clipboard access denied'));
   await settlePromises();
   assert.equal(isCopied(), false);
-  assert.ok(hasFallback());
+  const field = fallback();
+  assert.ok(field);
+  assert.equal(field.props.title, sessionId);
+  const select = t.mock.fn();
+  field.props.onFocus({ currentTarget: { select } });
+  assert.equal(select.mock.callCount(), 1);
   assert.ok(tree().some((node) => node.props.role === 'alert' &&
     node.props.children === 'common.shared.export.copyFailed'));
 
@@ -117,7 +122,7 @@ test('session ID copy waits for the clipboard and offers the full ID on failure'
   writes[1].result.resolve();
   await settlePromises();
   assert.equal(isCopied(), true);
-  assert.equal(hasFallback(), false);
+  assert.equal(fallback(), undefined);
   resetFeedback();
   assert.equal(isCopied(), false);
 });
