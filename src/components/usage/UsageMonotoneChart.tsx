@@ -135,6 +135,7 @@ export function UsageMonotoneChart({
         ? PAD.left + plotWidth / 2
         : PAD.left + (hoverIndex / (count - 1)) * plotWidth
       : null;
+  const markerIndex = count === 1 ? 0 : hoverIndex;
 
   const tooltipAlignRight =
     activeX !== null && activeX > PAD.left + plotWidth * 0.58;
@@ -203,7 +204,7 @@ export function UsageMonotoneChart({
               </text>
             ))}
 
-            {paths.map(({ series: s, d }) => (
+            {count > 1 && paths.map(({ series: s, d }) => (
               <path
                 key={s.id}
                 className="usage-editorial-chart__line"
@@ -225,9 +226,9 @@ export function UsageMonotoneChart({
               />
             ) : null}
 
-            {hoverIndex !== null
+            {markerIndex !== null
               ? paths.map(({ series: s, points }) => {
-                  const pt = points[hoverIndex];
+                  const pt = points[markerIndex];
                   if (!pt) return null;
                   return (
                     <circle
