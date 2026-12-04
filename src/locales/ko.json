@@ -8281,19 +8281,23 @@
     "syncFailed": "동기화 실패: {{error}}",
     "syncSuccess": "{{count}}개의 계정이 WorkBuddy에 동기화되었습니다",
     "syncToWorkbuddy": "WorkBuddy에 동기화",
-    "injectToEditors": "편집기에 주입",
-    "injectConfirm": "현재 계정의 로그인 상태를 대상 편집기에 기록합니다. 계속할까요?",
-    "injectHint": "현재 계정의 로그인 상태를 대상 편집기에 기록하며 편집기를 닫지 않습니다. 기록 후에도 현재 창은 이전 계정을 계속 사용하므로 새 계정을 적용하려면 편집기를 다시 시작해야 합니다(VS Code는 24시간 이내).",
+    "injectToEditors": "로그인 상태 주입",
+    "injectConfirm": "현재 계정의 로그인 상태를 대상에 씁니다. 계속할까요?",
+    "injectConfirmCli": "현재 계정의 로그인 상태를 CodeBuddy CLI 전역 로그인 상태 파일에 씁니다. 이 컴퓨터의 모든 cbc 프로세스가 해당 계정으로 전환됩니다. 계속할까요?",
+    "injectHint": "현재 계정의 로그인 상태를 대상(VS Code 플러그인 / JetBrains IDE / CLI)에 씁니다. 실행 중인 프로그램은 종료하지 않습니다. 기록 후에도 현재 인스턴스는 이전 계정을 계속 사용하며, 새 계정을 적용하려면 재시작해야 합니다(VS Code는 24시간 이내, cbc는 종료 후 다시 실행).",
     "injectToVSCodeExt": "VS Code 플러그인에 주입",
     "injectToJetBrains": "JetBrains IDE에 주입",
+    "injectToCli": "CLI(cbc)에 주입",
     "injectResult": {
       "vscodeExt": "{{account}}(VS Code CodeBuddy 플러그인)의 로그인 상태를 기록했습니다. {{hint}}.",
       "jetbrains": "{{account}}(JetBrains IDE)의 로그인 상태를 기록했습니다. {{hint}}.",
+      "cli": "로그인 상태를 기록했습니다: {{account}}(CodeBuddy CLI). {{hint}}.",
       "unknown": "{{account}}의 로그인 상태를 기록했습니다. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "적용하려면 VS Code를 다시 시작하세요(24시간 이내)",
       "restartIde": "적용하려면 IDE를 다시 시작하세요",
+      "restartCli": "새로 실행한 cbc는 즉시 적용됩니다. 실행 중인 cbc는 재시작해야 하며, 그렇지 않으면 토큰 갱신 시 이번 주입을 덮어씁니다",
       "unknown": "적용하려면 편집기를 다시 시작하세요"
     }
   },

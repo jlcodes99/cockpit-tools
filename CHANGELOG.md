@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Antigravity on Windows** can sync an account switch to selected active SSH hosts after verifying each host’s identity. Configure synchronization in General Settings or Antigravity Quick Settings. [#3417](https://github.com/jlcodes99/cockpit-tools/pull/3417)
 - **CodeBuddy CN** can apply the selected account’s sign-in state to the CodeBuddy extension in VS Code and to JetBrains IDEs after confirmation. The change takes effect when the editor restarts. [#3460](https://github.com/jlcodes99/cockpit-tools/pull/3460)
+- **CodeBuddy CN** supports applying the selected account's sign-in state to the CodeBuddy CLI. [#3478](https://github.com/jlcodes99/cockpit-tools/pull/3478)
 - **CodeBuddy CN** can add accounts by scanning a WeChat DevTools sign-in QR code with WeChat and confirming sign-in. [#3405](https://github.com/jlcodes99/cockpit-tools/pull/3405)
 - **Claude Desktop on Windows** can sync the Claude Code session list across local accounts when switching accounts in the default profile. [#3442](https://github.com/jlcodes99/cockpit-tools/pull/3442)
 - **Codex API Service** lists live models from configured WorkBuddy accounts and refreshes their catalogs in the background. [#3437](https://github.com/jlcodes99/cockpit-tools/pull/3437)
@@ -29,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Antigravity scheduled wakeups** show an accurate message and log a warning when the ACP capability check times out. [#3473](https://github.com/jlcodes99/cockpit-tools/issues/3473)
 - **Codex Desktop on Windows** stages the required Visual C++ runtime DLLs for the packaged app’s launch helper so it can start on systems missing those DLLs. [#3466](https://github.com/jlcodes99/cockpit-tools/issues/3466)
+- **CodeBuddy CN** can apply the selected account to VS Code and JetBrains when the billing endpoint refuses the account probe. [#3475](https://github.com/jlcodes99/cockpit-tools/pull/3475)
 - **Antigravity OAuth** prompts for a Google account email in the pending authorization form and its account note dialog. [#3468](https://github.com/jlcodes99/cockpit-tools/pull/3468)
 - **Sidebar** keeps the selected Codex icon and other theme-colored icons visible in dark mode. [#3467](https://github.com/jlcodes99/cockpit-tools/issues/3467)
 - **Codex API Service** ends the WebSocket turn with a quota error when the account that owns the conversation is out of quota and the conversation cannot be safely rebuilt. The error includes the reset time when known. [#3464](https://github.com/jlcodes99/cockpit-tools/pull/3464)

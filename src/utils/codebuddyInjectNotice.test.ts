@@ -55,6 +55,21 @@ test('jetbrains restart hint has no 24h window', () => {
   assert.ok(!notice.includes('24 hours'), 'JetBrains 没有 24 小时刷新节律，不该出现时间窗: ' + notice);
 });
 
+test('cli hint tells the user a running cbc must be restarted', () => {
+  const missing: string[] = [];
+  const t = makeT(loadLocale('en'), missing);
+  const notice = formatInjectNotice(
+    { accountLabel: 'test-account', target: 'cli', reloadHintCode: 'restart_cli' },
+    t,
+  );
+
+  assert.deepEqual(missing, [], '用到的 key 必须都在 en.json 里');
+  assert.ok(notice.includes('test-account'));
+  assert.ok(notice.includes('CodeBuddy CLI'), '提示必须说明目标是 CLI: ' + notice);
+  assert.ok(notice.includes('restarted'), '正在运行的 cbc 必须重启: ' + notice);
+  assert.ok(!notice.includes('{{'), '不能残留未替换的占位符: ' + notice);
+});
+
 test('unknown target and code fall back instead of leaking raw codes', () => {
   const missing: string[] = [];
   const t = makeT(loadLocale('en'), missing);
@@ -76,13 +91,17 @@ test('every locale defines the inject keys used by the formatter', () => {
     'codebuddyCn.injectToEditors',
     'codebuddyCn.injectToVSCodeExt',
     'codebuddyCn.injectToJetBrains',
+    'codebuddyCn.injectToCli',
     'codebuddyCn.injectConfirm',
+    'codebuddyCn.injectConfirmCli',
     'codebuddyCn.injectHint',
     'codebuddyCn.injectResult.vscodeExt',
     'codebuddyCn.injectResult.jetbrains',
+    'codebuddyCn.injectResult.cli',
     'codebuddyCn.injectResult.unknown',
     'codebuddyCn.injectReloadHint.restartVscode24h',
     'codebuddyCn.injectReloadHint.restartIde',
+    'codebuddyCn.injectReloadHint.restartCli',
     'codebuddyCn.injectReloadHint.unknown',
   ];
   const gaps: string[] = [];

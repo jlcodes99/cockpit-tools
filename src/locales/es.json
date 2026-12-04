@@ -8281,19 +8281,23 @@
     "syncFailed": "Error al sincronizar: {{error}}",
     "syncSuccess": "{{count}} cuenta(s) sincronizada(s) con WorkBuddy",
     "syncToWorkbuddy": "Sincronizar con WorkBuddy",
-    "injectToEditors": "Inyectar en editores",
-    "injectConfirm": "Se escribira el estado de sesion de la cuenta actual en el editor de destino. Continuar?",
-    "injectHint": "Escribe el estado de sesion de la cuenta actual en el editor de destino sin cerrarlo. La ventana actual sigue usando la cuenta anterior; reinicia el editor para que la nueva cuenta tenga efecto (VS Code: en un plazo de 24 horas).",
+    "injectToEditors": "Inyectar estado de sesión",
+    "injectConfirm": "Esto escribe el estado de sesión de la cuenta actual en el destino. ¿Continuar?",
+    "injectConfirmCli": "Esto escribe el estado de sesión de la cuenta actual en el archivo global de la CodeBuddy CLI, por lo que todos los procesos cbc de esta máquina usarán esa cuenta. ¿Continuar?",
+    "injectHint": "Escribe el estado de sesión de la cuenta actual en el destino (extensión de VS Code / IDE de JetBrains / CLI) sin cerrar el programa en ejecución. La instancia actual sigue usando la cuenta anterior; reiníciala para que la nueva cuenta surta efecto (VS Code: en 24 horas; cbc: ciérralo y vuelve a iniciarlo).",
     "injectToVSCodeExt": "Inyectar en el complemento de VS Code",
     "injectToJetBrains": "Inyectar en el IDE de JetBrains",
+    "injectToCli": "Inyectar en la CLI (cbc)",
     "injectResult": {
       "vscodeExt": "Se escribio el estado de sesion de {{account}} (complemento CodeBuddy de VS Code). {{hint}}.",
       "jetbrains": "Se escribio el estado de sesion de {{account}} (IDE de JetBrains). {{hint}}.",
+      "cli": "Estado de sesión escrito para {{account}} (CodeBuddy CLI). {{hint}}.",
       "unknown": "Se escribio el estado de sesion de {{account}}. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "Reinicia VS Code para que tenga efecto, en un plazo de 24 horas",
       "restartIde": "Reinicia el IDE para que tenga efecto",
+      "restartCli": "Un cbc recién iniciado lo aplica de inmediato; un cbc en ejecución debe reiniciarse, o su renovación de token sobrescribirá esta inyección",
       "unknown": "Reinicia el editor para que tenga efecto"
     }
   },

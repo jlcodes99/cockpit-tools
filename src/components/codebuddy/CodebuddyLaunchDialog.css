@@ -26,6 +26,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  /* 与模式切换 tab 的 13px 对齐：同一弹窗里的相邻操作控件不该有 1px 字号差。 */
+  font-size: 13px;
 }
 
 .codebuddy-inject-confirm {
@@ -33,6 +35,18 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-secondary);
+  /* body 没有设 font-size，这块原本继承浏览器默认的 16px，
+     是弹窗里唯一一处 16px（其余都在 12–14px），所以整块显得突兀。 */
+  font-size: 13px;
+}
+
+.codebuddy-inject-confirm strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.codebuddy-inject-confirm .btn {
+  font-size: 13px;
 }
 
 .codebuddy-inject-confirm p {

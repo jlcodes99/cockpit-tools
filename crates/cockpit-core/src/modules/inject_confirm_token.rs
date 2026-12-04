@@ -77,6 +77,7 @@ fn intern_target(target: &str) -> Option<&'static str> {
     match target {
         "vscode_ext" => Some("vscode_ext"),
         "jetbrains" => Some("jetbrains"),
+        "cli" => Some("cli"),
         _ => None,
     }
 }

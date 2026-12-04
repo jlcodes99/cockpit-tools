@@ -401,6 +401,66 @@ where
     write_string_atomic_if_hash_matches_internal(path, expected_hash, true, build_content)
 }
 
+/// 仅当磁盘上的当前内容与 `expected_hash` 一致时才原子替换凭据文件，且不创建明文 `.bak`。
+///
+/// 与 `write_string_atomic_if_hash_matches` 的差别只在备份策略：登录态文件是纯凭据，
+/// 不该在磁盘上多留一份明文副本。签名保持一致，因为 `codebuddy_inject.rs` 会被
+/// core 与本 crate 各编译一次。
+pub fn write_secret_string_atomic_if_hash_matches<F>(
+    path: &Path,
+    expected_hash: [u8; 32],
+    build_content: F,
+) -> Result<bool, String>
+where
+    F: FnOnce() -> Result<String, String>,
+{
+    let lock = path_write_lock(path)?;
+    let _guard = lock.lock().map_err(|_| "文件写入锁已损坏".to_string())?;
+    let current = match fs::read(path) {
+        Ok(current) => current,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(format_io_error("读取待替换文件", path, &error)),
+    };
+    let current_hash: [u8; 32] = Sha256::digest(&current).into();
+    if current_hash != expected_hash {
+        return Ok(false);
+    }
+    let content = build_content()?;
+    write_secret_string_atomic_internal(path, &content)?;
+    Ok(true)
+}
+
+/// 仅当目标文件仍不存在时原子落盘凭据，返回是否真的创建了。
+///
+/// 用 `hard_link` 把临时文件挂到目标路径：目标已存在时链接会失败（AlreadyExists），
+/// 所以「不存在才写」是原子的。普通 rename 会静默覆盖别人刚写下的文件——注入登录态时
+/// 那可能是用户刚刚在客户端里完成的登录。
+pub fn write_secret_string_atomic_if_absent(path: &Path, content: &str) -> Result<bool, String> {
+    let lock = path_write_lock(path)?;
+    let _guard = lock.lock().map_err(|_| "文件写入锁已损坏".to_string())?;
+    let parent = path.parent().ok_or("无法定位目标目录")?;
+    fs::create_dir_all(parent).map_err(|e| format_io_error("创建目录", parent, &e))?;
+    let temp_path = build_temp_file_path(parent, path, "secret-absent");
+    if let Err(err) = write_secret_temp_file(&temp_path, content) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(err);
+    }
+    match fs::hard_link(&temp_path, path) {
+        Ok(()) => {
+            let _ = fs::remove_file(&temp_path);
+            Ok(true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_file(&temp_path);
+            Ok(false)
+        }
+        Err(error) => {
+            let _ = fs::remove_file(&temp_path);
+            Err(format_io_error("创建文件", path, &error))
+        }
+    }
+}
+
 /// Restore an already validated snapshot without replacing the recovery backup
 /// with the damaged source, even if writing the replacement fails.
 pub(crate) fn restore_string_atomic_if_hash_matches(

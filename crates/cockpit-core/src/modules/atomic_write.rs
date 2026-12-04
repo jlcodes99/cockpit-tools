@@ -208,6 +208,79 @@ pub(crate) fn write_secret_string_atomic(path: &Path, content: &str) -> Result<(
     result.map_err(|error| format_io_error("保存受保护账号备份", path, &error))
 }
 
+/// 仅当磁盘上的当前内容与 `expected_hash` 一致时才原子替换凭据文件。
+///
+/// 与 `write_secret_string_atomic` 的区别是「比较后写」：调用方先读旧字节算哈希，
+/// 写入前再核对一次，避免覆盖官方客户端在两次读取之间写下的新内容
+/// （CodeBuddy CLI 刷新 token 时会回写自己的登录态文件）。
+/// 文件不存在同样返回 `Ok(false)`：调用方把「没有旧文件」当成一种预期状态处理。
+pub fn write_secret_string_atomic_if_hash_matches<F>(
+    path: &Path,
+    expected_hash: [u8; 32],
+    build_content: F,
+) -> Result<bool, String>
+where
+    F: FnOnce() -> Result<String, String>,
+{
+    use sha2::{Digest, Sha256};
+    let current = match fs::read(path) {
+        Ok(current) => current,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(format_io_error("读取待替换文件", path, &error)),
+    };
+    let current_hash: [u8; 32] = Sha256::digest(&current).into();
+    if current_hash != expected_hash {
+        return Ok(false);
+    }
+    let content = build_content()?;
+    let parent = path.parent().ok_or("无法定位目标目录")?;
+    fs::create_dir_all(parent).map_err(|e| format_io_error("创建目录", parent, &e))?;
+    write_secret_string_atomic(path, &content)?;
+    Ok(true)
+}
+
+/// 仅当目标文件仍不存在时原子落盘凭据，返回是否真的创建了。
+///
+/// 用 `hard_link` 把临时文件挂到目标路径：目标已存在时链接会失败（AlreadyExists），
+/// 所以「不存在才写」是原子的。普通 rename 会静默覆盖别人刚写下的文件——注入登录态时
+/// 那可能是用户刚刚在客户端里完成的登录。
+pub fn write_secret_string_atomic_if_absent(path: &Path, content: &str) -> Result<bool, String> {
+    use std::io::Write;
+    let parent = path.parent().ok_or("无法定位目标目录")?;
+    fs::create_dir_all(parent).map_err(|e| format_io_error("创建目录", parent, &e))?;
+    let temp = build_temp_file_path(parent, path, "secret-absent");
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = (|| {
+        let mut file = options.open(&temp)?;
+        file.write_all(content.as_bytes())?;
+        file.sync_all()
+    })();
+    if let Err(error) = written {
+        let _ = fs::remove_file(&temp);
+        return Err(format_io_error("写入临时文件", &temp, &error));
+    }
+    match fs::hard_link(&temp, path) {
+        Ok(()) => {
+            let _ = fs::remove_file(&temp);
+            Ok(true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_file(&temp);
+            Ok(false)
+        }
+        Err(error) => {
+            let _ = fs::remove_file(&temp);
+            Err(format_io_error("创建文件", path, &error))
+        }
+    }
+}
+
 pub(crate) fn remove_file_if_hash_matches(path: &Path, expected: [u8; 32]) -> Result<bool, String> {
     use sha2::{Digest, Sha256};
     let content = match fs::read(path) {

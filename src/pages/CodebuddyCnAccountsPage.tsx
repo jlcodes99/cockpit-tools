@@ -159,6 +159,14 @@ export function CodebuddyCnAccountsPage() {
     return notice;
   }
 
+  // 注入到 CodeBuddy CLI（cbc）：写全局登录态文件，本机所有 cbc 进程共用。
+  async function handleInjectToCli(accountId: string): Promise<string> {
+    const outcome = await codebuddyCnService.injectCodebuddyCnToCli(accountId);
+    const notice = formatInjectNotice(outcome, page.t);
+    setInjectNotice(notice);
+    return notice;
+  }
+
   // 探测结果变化时刷新卡片上的受限标识
   useEffect(() => subscribeWorkbuddyProbeStatus(() => setProbeVersion((v) => v + 1)), []);
 
@@ -326,6 +334,7 @@ export function CodebuddyCnAccountsPage() {
           onLaunchDesktop={() => launchDesktop(launchAccount.id)}
           onInjectVscodeExt={() => handleInjectToVSCodeExt(launchAccount.id)}
           onInjectJetBrains={hasJetBrainsTarget ? () => handleInjectToJetBrains(launchAccount.id) : undefined}
+          onInjectCli={() => handleInjectToCli(launchAccount.id)}
           onClose={() => setLaunchAccountId(null)}
         />
       )}

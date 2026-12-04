@@ -8281,19 +8281,23 @@
     "syncFailed": "Échec de la synchronisation: {{error}}",
     "syncSuccess": "{{count}} compte(s) synchronisé(s) avec WorkBuddy",
     "syncToWorkbuddy": "Synchroniser avec WorkBuddy",
-    "injectToEditors": "Injecter dans les editeurs",
-    "injectConfirm": "La connexion du compte actuel va etre ecrite dans l'editeur cible. Continuer ?",
-    "injectHint": "Ecrit la connexion du compte actuel dans l'editeur cible sans le fermer. La fenetre actuelle continue d'utiliser le compte precedent ; redemarrez l'editeur pour que le nouveau compte prenne effet (VS Code : sous 24 heures).",
+    "injectToEditors": "Injecter l'état de connexion",
+    "injectConfirm": "Cela écrit l'état de connexion du compte actuel dans la cible. Continuer ?",
+    "injectConfirmCli": "Cela écrit l'état de connexion du compte actuel dans le fichier d'état global de la CodeBuddy CLI : tous les processus cbc de cette machine utiliseront ce compte. Continuer ?",
+    "injectHint": "Écrit l'état de connexion du compte actuel dans la cible (extension VS Code / IDE JetBrains / CLI) sans fermer le programme en cours. L'instance actuelle continue d'utiliser le compte précédent ; redémarrez-la pour que le nouveau compte s'applique (VS Code : dans les 24 heures ; cbc : quittez puis relancez).",
     "injectToVSCodeExt": "Injecter dans le plugin VS Code",
     "injectToJetBrains": "Injecter dans l'IDE JetBrains",
+    "injectToCli": "Injecter dans la CLI (cbc)",
     "injectResult": {
       "vscodeExt": "Connexion de {{account}} (plugin CodeBuddy pour VS Code) ecrite. {{hint}}.",
       "jetbrains": "Connexion de {{account}} (IDE JetBrains) ecrite. {{hint}}.",
+      "cli": "État de connexion écrit pour {{account}} (CodeBuddy CLI). {{hint}}.",
       "unknown": "Connexion de {{account}} ecrite. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "Redemarrez VS Code pour que cela prenne effet, sous 24 heures",
       "restartIde": "Redemarrez l'IDE pour que cela prenne effet",
+      "restartCli": "Un cbc nouvellement lancé l'applique immédiatement ; un cbc en cours d'exécution doit être redémarré, sinon son rafraîchissement de jeton écrasera cette injection",
       "unknown": "Redemarrez l'editeur pour que cela prenne effet"
     }
   },

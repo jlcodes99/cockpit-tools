@@ -8281,19 +8281,23 @@
     "syncFailed": "Đồng bộ thất bại: {{error}}",
     "syncSuccess": "Đã đồng bộ {{count}} tài khoản với WorkBuddy",
     "syncToWorkbuddy": "Đồng bộ tới WorkBuddy",
-    "injectToEditors": "Chen vao trinh soan thao",
-    "injectConfirm": "Trang thai dang nhap cua tai khoan hien tai se duoc ghi vao trinh soan thao dich. Tiep tuc?",
-    "injectHint": "Ghi trang thai dang nhap cua tai khoan hien tai vao trinh soan thao dich ma khong dong no. Cua so hien tai van dung tai khoan cu; hay khoi dong lai trinh soan thao de tai khoan moi co hieu luc (VS Code: trong vong 24 gio).",
+    "injectToEditors": "Tiêm trạng thái đăng nhập",
+    "injectConfirm": "Thao tác này ghi trạng thái đăng nhập của tài khoản hiện tại vào đích. Tiếp tục?",
+    "injectConfirmCli": "Thao tác này ghi trạng thái đăng nhập của tài khoản hiện tại vào tệp trạng thái toàn cục của CodeBuddy CLI, nên mọi tiến trình cbc trên máy này sẽ dùng tài khoản đó. Tiếp tục?",
+    "injectHint": "Ghi trạng thái đăng nhập của tài khoản hiện tại vào đích (plugin VS Code / IDE JetBrains / CLI) mà không đóng chương trình đang chạy. Phiên hiện tại vẫn dùng tài khoản cũ; hãy khởi động lại để tài khoản mới có hiệu lực (VS Code: trong 24 giờ; cbc: thoát rồi chạy lại).",
     "injectToVSCodeExt": "Chen vao plugin VS Code",
     "injectToJetBrains": "Chen vao JetBrains IDE",
+    "injectToCli": "Tiêm vào CLI (cbc)",
     "injectResult": {
       "vscodeExt": "Da ghi trang thai dang nhap cua {{account}} (plugin CodeBuddy cho VS Code). {{hint}}.",
       "jetbrains": "Da ghi trang thai dang nhap cua {{account}} (JetBrains IDE). {{hint}}.",
+      "cli": "Đã ghi trạng thái đăng nhập cho {{account}} (CodeBuddy CLI). {{hint}}.",
       "unknown": "Da ghi trang thai dang nhap cua {{account}}. {{hint}}."
     },
     "injectReloadHint": {
       "restartVscode24h": "Khoi dong lai VS Code de co hieu luc, trong vong 24 gio",
       "restartIde": "Khoi dong lai IDE de co hieu luc",
+      "restartCli": "cbc mới khởi động sẽ áp dụng ngay; cbc đang chạy cần khởi động lại, nếu không việc làm mới token sẽ ghi đè lần tiêm này",
       "unknown": "Khoi dong lai trinh soan thao de co hieu luc"
     }
   },

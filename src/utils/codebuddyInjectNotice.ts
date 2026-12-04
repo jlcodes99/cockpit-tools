@@ -22,6 +22,8 @@ function reloadHint(code: string, t: TFunction): string {
       return t('codebuddyCn.injectReloadHint.restartVscode24h');
     case 'restart_ide':
       return t('codebuddyCn.injectReloadHint.restartIde');
+    case 'restart_cli':
+      return t('codebuddyCn.injectReloadHint.restartCli');
     default:
       return t('codebuddyCn.injectReloadHint.unknown');
   }
@@ -35,6 +37,8 @@ export function formatInjectNotice(outcome: InjectOutcomeLike, t: TFunction): st
       return t('codebuddyCn.injectResult.vscodeExt', values);
     case 'jetbrains':
       return t('codebuddyCn.injectResult.jetbrains', values);
+    case 'cli':
+      return t('codebuddyCn.injectResult.cli', values);
     default:
       return t('codebuddyCn.injectResult.unknown', values);
   }
