@@ -18,9 +18,10 @@ export function CodexApiModelRefreshButton({ onNotice, onError }: Props) {
     onNotice("");
     try {
       const result = await refreshCodexModelData();
-      if (result.modelError && result.priceError) {
+      const modelError = result.modelError || result.workbuddyError;
+      if (modelError && result.priceError) {
         onError(t("codex.apiService.models.refreshFailed"));
-      } else if (result.modelError) {
+      } else if (modelError) {
         onError(t("codex.apiService.models.refreshModelsFailed"));
       } else if (result.priceError) {
         onError(t("codex.apiService.models.refreshPricesFailed"));

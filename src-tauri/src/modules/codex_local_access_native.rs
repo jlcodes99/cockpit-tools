@@ -430,10 +430,16 @@ impl NativeHostBridge {
     async fn collection(
         &self,
     ) -> Result<CodexLocalAccessCollection, native_contract::ServiceError> {
-        match &self.collection_override {
-            Some(collection) => Ok(collection.clone()),
-            None => native_collection().await,
+        let mut collection = match &self.collection_override {
+            Some(collection) => collection.clone(),
+            None => native_collection().await?,
+        };
+        let ids = native_workbuddy::managed_catalog_account_ids(&collection);
+        if !ids.is_empty() {
+            let accounts = self.load_accounts(ids).await?;
+            native_workbuddy::project_managed_catalogs(&mut collection, &accounts);
         }
+        Ok(collection)
     }
 }
 
@@ -694,6 +700,9 @@ fn native_eligible(account: &CodexAccount) -> bool {
         && !codex_account::account_has_remote_api_auth_rejection(account)
         && (account.upstream_grok_account_id.is_none()
             || codex_account::is_grok_upstream_provider(account))
+        && !(codex_account::is_workbuddy_upstream_provider(account)
+            && account.workbuddy_model_catalog_scope.is_some()
+            && account.api_model_catalog.is_empty())
         && native_wire_api(account).is_ok()
 }
 
@@ -1312,7 +1321,9 @@ impl native_contract::Host for NativeHostBridge {
                 workbuddy_delegate_validate_key_scope(&collection, key.unwrap(), config, &config.public_model)?;
                 return Ok(workbuddy_delegate_catalog(config));
             }
-            native_models(self, caller).await
+            native_model_catalog_snapshot(self, caller, &collection, key)
+                .await
+                .map(|(catalog, _)| catalog)
         })
     }
 

@@ -72,6 +72,14 @@ fn resolve_account_file_path(account_id: &str) -> Result<PathBuf, String> {
     Ok(get_accounts_dir()?.join(format!("{}.json", normalized)))
 }
 
+pub(crate) fn with_locked_account<T>(
+    account_id: &str,
+    action: impl FnOnce(Option<WorkbuddyAccount>) -> Result<T, String>,
+) -> Result<T, String> {
+    let path = resolve_account_file_path(account_id)?;
+    crate::modules::atomic_write::with_path_write_lock(&path, || action(load_account(account_id)))
+}
+
 pub fn load_account(account_id: &str) -> Option<WorkbuddyAccount> {
     let account_path = resolve_account_file_path(account_id).ok()?;
     if !account_path.exists() {

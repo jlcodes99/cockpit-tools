@@ -831,11 +831,17 @@ pub(crate) fn load_accounts_for_routing(
     let tombstones_dir = data_dir.join(CODEX_ACCOUNT_TOMBSTONES_DIR);
     let mut decoder = crate::modules::secure_account_storage::AccountFileBatchDecoder::default();
     account_ids.iter().filter_map(move |id| {
-        load_account_from_dirs(id, None, &accounts_dir, &tombstones_dir, |path, content| {
-            decoder.deserialize(path, content)
-        })
+        let mut account = load_account_from_dirs(
+            id,
+            None,
+            &accounts_dir,
+            &tombstones_dir,
+            |path, content| decoder.deserialize(path, content),
+        )
         .ok()
-        .flatten()
+        .flatten()?;
+        hide_stale_workbuddy_model_catalog(&mut account);
+        Some(account)
     })
 }
 
@@ -875,6 +881,17 @@ fn load_account_after_index_repair(account_id: &str) -> Option<CodexAccount> {
 }
 
 fn load_account_with_summary(
+    account_id: &str,
+    summary: Option<&CodexAccountSummary>,
+) -> Result<Option<CodexAccount>, String> {
+    let mut account = load_account_with_unprojected_catalog(account_id, summary)?;
+    if let Some(account) = &mut account {
+        hide_stale_workbuddy_model_catalog(account);
+    }
+    Ok(account)
+}
+
+fn load_account_with_unprojected_catalog(
     account_id: &str,
     summary: Option<&CodexAccountSummary>,
 ) -> Result<Option<CodexAccount>, String> {

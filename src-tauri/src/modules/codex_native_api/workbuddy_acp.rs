@@ -46,6 +46,7 @@ pub(super) async fn open_text_stream(
     // dedicated blocking worker with the request timeout as its budget.
     let load = super::blocking::run_tracked(state, {
         let account_id = prepared.route.account_id.clone();
+        let selected_scope = prepared.route.authorization_scope_fingerprint.clone();
         move || {
             let account = codex_account::load_account(&account_id).ok_or_else(|| {
                 error(
@@ -68,6 +69,17 @@ pub(super) async fn open_text_stream(
                     "The linked WorkBuddy account is unavailable; sign in again",
                 )
             })?;
+            if !codex_account::workbuddy_route_scope_matches(
+                &account,
+                &source,
+                selected_scope.as_deref(),
+            ) {
+                return Err(error(
+                    409,
+                    "workbuddy_model_catalog_scope_changed",
+                    "WorkBuddy identity or enterprise changed; refresh model data before retrying",
+                ));
+            }
             if source.access_token.trim().is_empty()
                 || source
                     .expires_at

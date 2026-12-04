@@ -3428,6 +3428,9 @@ function MainApp() {
     if (payload?.platformId === 'antigravity' && payload.reason === 'wakeup-quota-refresh') {
       void useAccountStore.getState().fetchAccounts({ background: true });
     }
+    if (payload?.platformId === 'codex' && payload.reason === 'model-catalog-refresh') {
+      void useCodexAccountStore.getState().fetchAccounts();
+    }
   }), []);
 
   useEffect(() => subscribeTauriEvent<AccountSyncEventPayload>(CURRENT_ACCOUNT_CHANGED_EVENT, ({ payload }) => {

@@ -71,6 +71,7 @@ struct NativeModelRoutePlan {
     provider: bool,
     automatic: bool,
     gateway: Option<CodexLocalAccessProviderGateway>,
+    managed_workbuddy_catalog: bool,
     xai: bool,
     codex_catalog: NativeRouteCodexCatalog,
 }
@@ -140,6 +141,7 @@ fn native_model_route_plan(
         automatic: key
             .is_none_or(|key| key.model_routing.is_none() && key.provider_gateway.is_none()),
         gateway: None,
+        managed_workbuddy_catalog: key.and_then(native_workbuddy::managed_catalog_account_id).is_some(),
         xai: false,
         codex_catalog: NativeRouteCodexCatalog::default(),
     };
@@ -233,6 +235,25 @@ fn native_model_route_plan(
 }
 
 fn native_plan_account_model(
+    plan: &NativeModelRoutePlan,
+    account: &CodexAccount,
+) -> Option<String> {
+    if plan.managed_workbuddy_catalog
+        && (!codex_account::is_workbuddy_upstream_provider(account)
+            || !account.api_model_catalog.contains(&plan.model))
+    {
+        // The account may have changed since the listener projected the key.
+        return None;
+    }
+    let model = native_resolve_plan_account_model(plan, account)?;
+    if codex_account::is_workbuddy_upstream_provider(account) && model == "workbuddy-default" {
+        codex_account::workbuddy_default_request_model(account)
+    } else {
+        Some(model)
+    }
+}
+
+fn native_resolve_plan_account_model(
     plan: &NativeModelRoutePlan,
     account: &CodexAccount,
 ) -> Option<String> {
@@ -512,6 +533,9 @@ async fn native_account_credentials(
                 native_workbuddy::validate_reference(&account)?;
                 let source = codex_account::workbuddy_upstream_account(&account)
                     .ok_or_else(|| "WorkBuddy account is unavailable".to_string())?;
+                if !codex_account::workbuddy_model_catalog_scope_matches(&account, &source) {
+                    return Err("WORKBUDDY_MODEL_CATALOG_SCOPE_CHANGED".into());
+                }
                 if source.access_token.trim().is_empty()
                     || source
                         .expires_at
@@ -638,6 +662,11 @@ fn native_credential_error(error: &str) -> native_contract::ServiceError {
             503,
             "chatgpt_plan_temporarily_unavailable",
             "ChatGPT plan credentials are temporarily unavailable; retry later",
+        ),
+        "WORKBUDDY_MODEL_CATALOG_SCOPE_CHANGED" => native_error(
+            409,
+            "workbuddy_model_catalog_scope_changed",
+            "WorkBuddy identity or enterprise changed; refresh model data before retrying",
         ),
         _ => native_error(
             401,
@@ -2457,3 +2486,7 @@ fn native_append_image_models(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "codex_local_access_native_workbuddy_route_tests.rs"]
+mod codex_local_access_native_workbuddy_route_tests;

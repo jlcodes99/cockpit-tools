@@ -21,6 +21,16 @@ fn path_write_lock(path: &Path) -> Result<Arc<Mutex<()>>, String> {
         .clone())
 }
 
+/// Hold a file stable while validating it and committing a change to another file.
+pub(crate) fn with_path_write_lock<T>(
+    path: &Path,
+    action: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let lock = path_write_lock(path)?;
+    let _guard = lock.lock().map_err(|_| "文件写入锁已损坏".to_string())?;
+    action()
+}
+
 fn format_io_error(action: &str, path: &Path, err: &std::io::Error) -> String {
     if let Some(error) = crate::modules::windows_operation::format_permission_io_error(
         "write_file",
