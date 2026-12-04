@@ -2386,6 +2386,7 @@
       "success": "OAuth autoryzowane",
       "failed": "Autoryzacja OAuth nie powiodła się: {{error}}",
       "hint": "Zalecamy ukończenie Google OAuth w przeglądarce.",
+      "pendingEmailPlaceholder": "Wpisz e-mail konta Google",
       "start": "Rozpocznij autoryzację OAuth",
       "continue": "Zautoryzowano, kontynuuj",
       "linkLabel": "Link autoryzacji",

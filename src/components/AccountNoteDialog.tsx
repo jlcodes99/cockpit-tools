@@ -146,7 +146,7 @@ export function AccountNoteDialog({
                   type="email"
                   value={activeAccountNoteEmail}
                   onChange={(event) => onEmailChange(event.target.value)}
-                  placeholder={t('codex.pendingAuth.emailPlaceholder', '输入账号邮箱')}
+                  placeholder={t('accounts.oauth.pendingEmailPlaceholder', '输入 Google 账号邮箱')}
                   disabled={savingAccountNote}
                 />
               ) : (

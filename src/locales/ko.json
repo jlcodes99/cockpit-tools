@@ -2386,6 +2386,7 @@
       "success": "OAuth 인증 완료",
       "failed": "OAuth 인증 실패: {{error}}",
       "hint": "브라우저에서 Google OAuth를 완료하는 것을 권장합니다.",
+      "pendingEmailPlaceholder": "Google 계정 이메일 입력",
       "start": "OAuth 인증 시작",
       "continue": "인증 완료, 계속",
       "linkLabel": "인증 링크",
