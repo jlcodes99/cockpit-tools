@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Funziona solo quando Antigravity viene avviato utilizzando Cockpit Tools.",
     "restoreDesktopDefaults": "Ripristina predefiniti del client",
     "desktopSettingsHint": "La disposizione e i permessi locali si applicano all’avvio di Antigravity da Cockpit Tools.",
+    "showCommonSettings": "Mostra impostazioni comuni",
+    "showCommonSettingsHint": "Mostra lingua del desktop, layout, autorizzazioni e indicatore della quota nella panoramica degli account.",
+    "hideCommonSettings": "Chiudi impostazioni comuni",
+    "hideCommonSettingsConfirm": "Le impostazioni comuni saranno nascoste dalla panoramica degli account. Per visualizzarle di nuovo, attiva «Mostra impostazioni comuni» nelle impostazioni rapide in alto a destra.",
     "desktopLanguageChinese": "Cinese semplificato",
     "initializeTitle": "Antigravity IDE deve essere inizializzato",
     "initializeThenSwitch": "Apri l’IDE una volta per poter cambiare account.",
@@ -57,9 +61,7 @@
     "cliMissing": "agy non trovato. Installa la versione ufficiale di Antigravity CLI e riprova.",
     "terminalFailed": "Impossibile preparare il terminale. {{error}}",
     "switchedTerminalFailed": "Account cambiato, ma non è stato possibile aprire il terminale. {{error}}",
-    "quickSwitchSetting": "Si applica al cambio rapido in Antigravity IDE. Nella finestra dell’account puoi scegliere ogni volta se avviare.",
-    "selectInstance": "Seleziona istanza",
-    "namedSwitchOnlyHint": "«Cambia soltanto» salva l’account selezionato per il prossimo avvio di questa istanza."
+    "quickSwitchSetting": "Si applica al cambio rapido in Antigravity IDE. Nella finestra dell’account puoi scegliere ogni volta se avviare."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "Usa il proxy della piattaforma se attivo, altrimenti le impostazioni proxy predefinite."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "Utilizzato",
-      "estimated": "Valore stimato in USD dell’utilizzo registrato per questo account nel periodo di quota corrente."
-    },
     "diagnosticOriginal": "Errore originale",
     "moreActions": "Altre azioni",
     "activeFilters": "Filtri · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "Mostra email"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Account in uso",
-      "empty": "Nessuna istanza desktop usa un account gestito.",
-      "failed": "Impossibile caricare gli account in uso."
-    },
     "title": "Istanze Multiple",
     "subtitle": "Profili isolati per l'esecuzione parallela di più account.",
     "defaultName": "Istanza predefinita",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "Limite 5 h"
     },
     "desktopInstanceUsage": {
-      "main": "In uso nell’istanza principale desktop",
-      "named": "In uso nell’istanza secondaria desktop · {{name}}",
       "mainConflict": "L’istanza principale di Antigravity usa questo account. Seleziona un altro account per l’istanza secondaria.",
       "namedConflict": "Un’istanza secondaria di Antigravity in esecuzione usa questo account. Seleziona un altro account per l’istanza principale."
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "Connessione diretta forzata",
         "route_env": "File .env client",
         "route_environment": "Ambiente ereditato",
-        "route_system": "Proxy Windows",
+        "route_system": "Proxy di sistema",
         "route_network": "Percorso di rete predefinito",
         "route_unknown": "Non ancora determinato",
         "progressCountries": "Previsto: {{expected}} · Rilevato: {{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "Salvate per questo account",
         "source_env": "File .env del client",
         "source_environment": "Variabili ereditate",
-        "source_system": "Proxy di sistema Windows",
+        "source_system": "Proxy di sistema",
         "source_none": "Nessun proxy esplicito rilevato",
         "source_unknown": "Non riconosciuta",
         "hint": "Solo HTTP_PROXY, HTTPS_PROXY, ALL_PROXY e NO_PROXY. Applicate al prossimo avvio da Cockpit con le impostazioni del client; le altre voci .env restano invariate.",

@@ -1,5 +1,26 @@
 use super::*;
 
+#[test]
+fn subscription_lookup_prefers_active_paid_tier_over_current_and_allowed_tiers() {
+    let data: LoadProjectResponse = serde_json::from_value(json!({
+        "paidTier": { "id": "G1_ULTRA_LITE_TIER" },
+        "currentTier": { "id": "free-tier" },
+        "allowedTiers": [{ "id": "g1-ultra-tier", "isDefault": true }]
+    })).unwrap();
+    assert_eq!(data.subscription_tier().as_deref(), Some("G1_ULTRA_LITE_TIER"));
+
+    let data: LoadProjectResponse = serde_json::from_value(json!({
+        "paidTier": { "id": "unknown", "name": "Google AI Ultra 5x" },
+        "currentTier": { "id": "free-tier" }
+    })).unwrap();
+    assert_eq!(data.subscription_tier().as_deref(), Some("Google AI Ultra 5x"));
+
+    let data: LoadProjectResponse = serde_json::from_value(json!({
+        "allowedTiers": [{ "id": "g1-ultra-tier", "isDefault": true }]
+    })).unwrap();
+    assert_eq!(data.subscription_tier(), None);
+}
+
 #[tokio::test]
 async fn model_list_forbidden_uses_quota_summary_and_keeps_ambiguous_denials_retryable() {
     use axum::{http::StatusCode, routing::post, Json, Router};

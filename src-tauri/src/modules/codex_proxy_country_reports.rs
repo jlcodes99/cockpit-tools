@@ -227,7 +227,7 @@ async fn run_check(
     scope: &str,
     prepared_proxy: Option<&CodexLaunchProxy>,
 ) -> Result<Option<CountryCheck>, String> {
-    if !cfg!(windows) {
+    if !cfg!(any(windows, target_os = "macos")) {
         return Ok(None);
     }
     let account = policy_key(bound.unwrap_or("__client__"))?;

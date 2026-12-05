@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Chỉ hoạt động khi Antigravity được khởi chạy bằng Cockpit Tools.",
     "restoreDesktopDefaults": "Khôi phục mặc định của ứng dụng",
     "desktopSettingsHint": "Bố cục và quyền cục bộ được áp dụng khi khởi chạy Antigravity từ Cockpit Tools.",
+    "showCommonSettings": "Hiện cài đặt thường dùng",
+    "showCommonSettingsHint": "Hiện ngôn ngữ, bố cục, quyền và chỉ báo hạn mức trong tổng quan tài khoản.",
+    "hideCommonSettings": "Đóng cài đặt thường dùng",
+    "hideCommonSettingsConfirm": "Các cài đặt thường dùng sẽ được ẩn khỏi tổng quan tài khoản. Để hiện lại, hãy bật “Hiện cài đặt thường dùng” trong phần cài đặt nhanh ở góc trên bên phải.",
     "desktopLanguageChinese": "Tiếng Trung giản thể",
     "initializeTitle": "Antigravity IDE chưa được khởi tạo",
     "initializeThenSwitch": "Mở IDE một lần để có thể chuyển tài khoản.",
@@ -57,9 +61,7 @@
     "cliMissing": "Không tìm thấy agy. Hãy cài Antigravity CLI chính thức và thử lại.",
     "terminalFailed": "Không chuẩn bị được cửa sổ dòng lệnh. {{error}}",
     "switchedTerminalFailed": "Đã đổi tài khoản nhưng không mở được cửa sổ dòng lệnh. {{error}}",
-    "quickSwitchSetting": "Áp dụng khi đổi nhanh tài khoản Antigravity IDE. Trong hộp thoại tài khoản, bạn có thể chọn có mở ứng dụng ở mỗi lần đổi.",
-    "selectInstance": "Chọn phiên bản",
-    "namedSwitchOnlyHint": "«Chỉ chuyển tài khoản» lưu tài khoản đã chọn để áp dụng vào lần khởi động tiếp theo của phiên bản này."
+    "quickSwitchSetting": "Áp dụng khi đổi nhanh tài khoản Antigravity IDE. Trong hộp thoại tài khoản, bạn có thể chọn có mở ứng dụng ở mỗi lần đổi."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "Dùng proxy nền tảng khi được bật, nếu không sẽ theo cài đặt proxy mặc định."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "Đã dùng",
-      "estimated": "Giá trị USD ước tính của mức sử dụng được ghi nhận cho tài khoản này trong kỳ hạn mức hiện tại."
-    },
     "diagnosticOriginal": "Thông báo lỗi gốc",
     "moreActions": "Thao tác khác",
     "activeFilters": "Bộ lọc · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "Hiện email"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Tài khoản đang dùng",
-      "empty": "Không có phiên bản ứng dụng nào đang dùng tài khoản được quản lý.",
-      "failed": "Không thể tải các tài khoản đang dùng."
-    },
     "title": "Nhiều phiên bản",
     "subtitle": "Hồ sơ riêng biệt để chạy song song nhiều tài khoản.",
     "defaultName": "Phiên bản mặc định",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "Giới hạn 5 giờ"
     },
     "desktopInstanceUsage": {
-      "main": "Đang dùng ở phiên bản chính trên máy tính",
-      "named": "Đang dùng ở phiên bản phụ trên máy tính · {{name}}",
       "mainConflict": "Phiên bản Antigravity chính đang dùng tài khoản này. Hãy chọn tài khoản khác cho phiên bản phụ.",
       "namedConflict": "Một phiên bản Antigravity phụ đang chạy dùng tài khoản này. Hãy chọn tài khoản khác cho phiên bản chính."
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "Buộc kết nối trực tiếp",
         "route_env": "Tệp .env phía ứng dụng",
         "route_environment": "Môi trường kế thừa",
-        "route_system": "Proxy Windows",
+        "route_system": "Proxy hệ thống",
         "route_network": "Tuyến mạng mặc định",
         "route_unknown": "Chưa xác định",
         "progressCountries": "Dự kiến: {{expected}} · Ghi nhận: {{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "Đã lưu cho tài khoản này",
         "source_env": "Tệp .env của ứng dụng",
         "source_environment": "Biến môi trường kế thừa",
-        "source_system": "Proxy hệ thống Windows",
+        "source_system": "Proxy hệ thống",
         "source_none": "Không tìm thấy proxy tường minh",
         "source_unknown": "Không nhận diện được",
         "hint": "Chỉ hỗ trợ HTTP_PROXY, HTTPS_PROXY, ALL_PROXY và NO_PROXY. Áp dụng lần khởi chạy tiếp theo từ Cockpit với cài đặt ứng dụng; giữ nguyên các mục .env khác.",

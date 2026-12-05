@@ -1,7 +1,7 @@
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { AccountRecycleBinModal } from '../components/AccountRecycleBinModal';
 import { AccountRecycleJob } from '../components/AccountRecycleJob';
 import { useAccountStore } from '../stores/useAccountStore';
@@ -84,8 +84,6 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     deleting,
     deletingTag,
     displayGroups,
-    desktopUsage,
-    desktopUsageFailed,
     draggedCustomSortAccountId,
     editingAccountNoteId,
     retryAccountNoteRead,
@@ -118,7 +116,6 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     handleImportFromTools,
     handleOAuthComplete,
     handleOAuthStart,
-    handlePendingOAuthComplete,
     handleRefresh,
     handleRefreshAll,
     handleSaveAccountNote,
@@ -202,7 +199,6 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     setTokenInput,
     showAddModal,
     showCustomSortModal,
-    showDesktopUsage,
     showErrorModal,
     showQuotaModal,
     showSwitchHistoryModal,
@@ -252,13 +248,6 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
       })
       .catch(() => undefined);
   };
-  const activeDesktopInstances = desktopUsage?.slice().sort(
-    (left, right) => Number(right.isDefault) - Number(left.isDefault),
-  );
-  const desktopAccountById = useMemo(
-    () => new Map(showDesktopUsage ? accounts.map((account) => [account.id, account] as const) : []),
-    [accounts, showDesktopUsage],
-  );
   const recycleBinButton = (
     <button type="button" className="btn btn-secondary account-overview-recycle" title={t('common.recycleBin.title')} aria-label={t('common.recycleBin.title')} onClick={() => setRecycleBinOpen(true)}>
       <Trash2 size={14} /><span>{t('common.recycleBin.title')}</span>
@@ -292,49 +281,6 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
           onOpenManual={() => onNavigate?.('manual')}
           subtitle={t('overview.subtitle')}
         />
-
-        {showDesktopUsage && (
-          <section className="antigravity-active-accounts" aria-labelledby="antigravity-active-accounts-title">
-            <h2 id="antigravity-active-accounts-title">{t('instances.activeAccounts.title')}</h2>
-            {activeDesktopInstances?.length ? (
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">{t('instances.columns.instance')}</th>
-                    <th scope="col">{t('instances.columns.email')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeDesktopInstances.map(({ instanceId, instanceName, isDefault, accountId }) => {
-                    const name = isDefault ? t('accounts.desktopInstanceUsage.main') : instanceName;
-                    const account = desktopAccountById.get(accountId);
-                    const email = maskAccountText(account?.email) || t('common.unknown');
-                    const tier = getAntigravityTierBadge(account?.quota);
-                    return (
-                      <tr key={instanceId}>
-                        <th scope="row"><span className="antigravity-active-accounts__text" title={name}>{name}</span></th>
-                        <td>
-                          <div className="antigravity-active-accounts__account">
-                            <span className="antigravity-active-accounts__text" title={email}>{email}</span>
-                            <span className={`tier-badge ${tier.className}`} title={tier.rawTier || tier.label}>{tier.label}</span>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            ) : (
-              <p role="status">
-                {desktopUsageFailed
-                  ? t('instances.activeAccounts.failed')
-                  : desktopUsage
-                    ? t('instances.activeAccounts.empty')
-                    : t('common.loading')}
-              </p>
-            )}
-          </section>
-        )}
 
         <AntigravityTokenUsageSummary
           onOpenDetail={() => onNavigate?.('antigravity-usage')}
@@ -753,7 +699,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
               </div>
 
               {addTab === 'oauth' && (
-                <div className="add-panel">
+                <div className="add-panel antigravity-oauth-panel">
                   <div className="codex-pending-oauth-draft antigravity-pending-oauth-draft">
                     <div className="oauth-link">
                       <label>{t('codex.pendingAuth.emailLabel', '待授权账号')}</label>
@@ -793,32 +739,13 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                       </button>
                     ) : null}
                   </div>
-                  <div className="oauth-hint">
-                    <Globe size={18} />
-                    <span>{t('accounts.oauth.hint')}</span>
-                  </div>
-                  <div className="oauth-actions">
-                    <ExternalAuthorizationAction
-                      platform="antigravity"
-                      accountId={pendingOAuthAccount?.id}
-                      label={t('accounts.oauth.start')}
-                      onOpen={handleOAuthStart}
-                      disabled={addStatus === 'loading'}
-                    />
-                    <button
-                      className="btn btn-secondary"
-                      onClick={pendingOAuthAccount ? handlePendingOAuthComplete : handleOAuthComplete}
-                      disabled={!oauthUrl || addStatus === 'loading'}
-                    >
-                      <Check size={16} /> {t('accounts.oauth.continue')}
-                    </button>
-                  </div>
                   <div className="oauth-link">
                     <label>{t('accounts.oauth.linkLabel')}</label>
                     <div className="oauth-link-row">
                       <input
                         type="text"
                         value={oauthUrl || t('accounts.oauth.generatingLink')}
+                        title={oauthUrl || undefined}
                         readOnly
                       />
                       <button
@@ -834,6 +761,23 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                         )}
                       </button>
                     </div>
+                  </div>
+                  <div className="antigravity-oauth-actions">
+                    <ExternalAuthorizationAction
+                      platform="antigravity"
+                      accountId={pendingOAuthAccount?.id}
+                      label={t('accounts.oauth.start')}
+                      onOpen={handleOAuthStart}
+                      disabled={addStatus === 'loading'}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={handleOAuthComplete}
+                      disabled={!oauthUrl || addStatus === 'loading'}
+                    >
+                      <Check size={16} /> {t('accounts.oauth.continue')}
+                    </button>
                   </div>
                   <div className="oauth-link">
                     <label>{t('common.shared.oauth.manualCallbackLabel', '手动输入回调地址')}</label>
@@ -854,7 +798,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                         ) : (
                           <Check size={16} />
                         )}{' '}
-                        {t('accounts.oauth.continue')}
+                        {t('common.confirm')}
                       </button>
                     </div>
                   </div>

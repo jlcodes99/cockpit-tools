@@ -10,6 +10,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.5.9] - 2026-12-05
+
+### Added
+
+- **Codex on macOS** supports using the client's own proxy settings, saving account-specific proxy variables, and checking the exit country before launching from Cockpit Tools.
+
+### Changed
+
+- **Antigravity** shows the two Google OAuth actions as full-width rows in the Add Account dialog, with browser selection attached to the open action.
+- **Antigravity** confirms account addition once the account and notes are saved. Quota refresh runs in the background and updates the account card when it finishes.
+- **Antigravity** lets you hide the Common Settings panel from Account Overview and show it again in Quick Settings or General Settings.
+- **Antigravity** shows Google AI Ultra plans as `ULTRA 5X` and `ULTRA 20X` in account badges.
+- **Antigravity on Windows** aligns Account Overview with macOS by removing the Active Accounts table, per-instance badges, and quota-window cost estimates. Account lists and instance account pickers follow the same sort rules on both systems. Choose a named desktop instance from the Instances page. [#3486](https://github.com/jlcodes99/cockpit-tools/issues/3486)
+
+### Fixed
+
+- **Antigravity** looks up missing subscription badges, including Google AI Ultra 5x, when `agy` returns quota without plan details. [#3487](https://github.com/jlcodes99/cockpit-tools/issues/3487)
+
 ## [1.5.8] - 2026-12-05
 
 ### Added

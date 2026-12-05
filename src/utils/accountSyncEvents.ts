@@ -11,6 +11,7 @@ const ANTIGRAVITY_BACKGROUND_SYNC_REASONS = new Set([
   'automatic-quota-refresh',
   'cdp-quota-sync',
   'local-reset-elapsed',
+  'oauth-quota-refresh',
 ]);
 
 export function shouldSyncAntigravityAccountsOnChangedEvent(

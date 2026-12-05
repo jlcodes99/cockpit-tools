@@ -1,4 +1,4 @@
-//! Recoverable ownership of the proxy portion of CODEX_HOME/.env (Windows).
+//! Recoverable ownership of the proxy portion of CODEX_HOME/.env.
 //! Never move CODEX_HOME or copy auth/history. Recovery material is encrypted,
 //! bounded, and kept outside the client profile; no plaintext .env.bak is made.
 use super::{atomic_write, process::CodexLaunchProxy, secure_account_storage};
@@ -428,7 +428,12 @@ fn transition_with_env(
 
 fn state_path(home: &Path) -> Result<PathBuf, String> {
     let home = fs::canonicalize(home).map_err(|_| ERROR)?;
-    let identity = home.to_string_lossy().replace('\\', "/").to_lowercase();
+    let identity = home.to_string_lossy();
+    let identity = if cfg!(windows) {
+        identity.replace('\\', "/").to_lowercase()
+    } else {
+        identity.into_owned()
+    };
     let hash = format!("{:x}", Sha256::digest(identity.as_bytes()));
     Ok(super::account::get_data_dir()
         .map_err(|_| ERROR)?
@@ -475,14 +480,36 @@ pub(crate) async fn apply_for_launch(
     account: &str,
     proxy: &CodexLaunchProxy,
 ) -> Result<Option<LaunchProjection>, String> {
-    if !cfg!(windows) {
+    if !cfg!(any(windows, target_os = "macos")) {
         return Ok(None);
     }
     let (home, account, proxy) = (home.to_path_buf(), account.to_owned(), proxy.clone());
-    tokio::task::spawn_blocking(move || apply_inner(&home, &account, &proxy))
-        .await
-        .map_err(|_| ERROR)?
+    tokio::task::spawn_blocking(move || {
+        if !projects_desktop_proxy(&home, &account, &proxy)? {
+            return Ok(None);
+        }
+        apply_inner(&home, &account, &proxy)
+    })
+    .await
+    .map_err(|_| ERROR)?
 }
+
+fn projects_desktop_proxy(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<bool, String> {
+    if cfg!(windows) {
+        return Ok(true);
+    }
+    // Once managed, later mode changes must reconcile the previous .env values.
+    // For a guarded managed/direct route, Codex's .env loader must not override
+    // the launch environment with a different proxy after we probe the exit.
+    if cfg!(target_os = "macos") {
+        return Ok(matches!(proxy, CodexLaunchProxy::ClientDefaults)
+            || state_path(home)?.try_exists().map_err(|_| ERROR)?
+            || (matches!(proxy, CodexLaunchProxy::Managed(_) | CodexLaunchProxy::Direct)
+                && super::codex_proxy_launch_guard::policy(account)?.expected_country.is_some()));
+    }
+    Ok(false)
+}
+
 /// Reconcile only profiles whose recovery journal proves this account owns
 /// the injected assignments. The user can reopen Codex without using Cockpit.
 pub(crate) async fn apply_removed_binding(
@@ -490,7 +517,7 @@ pub(crate) async fn apply_removed_binding(
     proxy: CodexLaunchProxy,
     write_guard: tokio::sync::OwnedMutexGuard<()>,
 ) -> Result<(), String> {
-    if !cfg!(windows) {
+    if !cfg!(any(windows, target_os = "macos")) {
         return Ok(());
     }
     tokio::task::spawn_blocking(move || {
@@ -668,6 +695,9 @@ fn write_projection(
 }
 
 pub fn verify(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<(), String> {
+    if !projects_desktop_proxy(home, account, proxy)? {
+        return Ok(());
+    }
     if proxy.dotenv_overrides()?.is_empty()
         && !(matches!(proxy, CodexLaunchProxy::ClientDefaults)
             && super::codex_proxy_env::saved_document(account)?.is_some())

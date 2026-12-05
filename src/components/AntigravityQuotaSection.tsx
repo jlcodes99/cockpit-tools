@@ -1,14 +1,12 @@
 import type { TFunction } from 'i18next';
 import type { AgQuotaDisplayItem } from '../presentation/platformAccountPresentation';
 import { formatResetTimeDisplay, getQuotaClass } from '../utils/account';
-import { QuotaWindowCost } from './QuotaWindowCost';
 
 interface Props {
   items: AgQuotaDisplayItem[];
   modelItems?: AgQuotaDisplayItem[];
   isList?: boolean;
   isNeedsReauth?: boolean;
-  windowCost?: (item: AgQuotaDisplayItem) => number | undefined;
   t: TFunction;
 }
 
@@ -36,7 +34,6 @@ export function AntigravityQuotaSection({
   modelItems = [],
   isList = false,
   isNeedsReauth = false,
-  windowCost,
   t,
 }: Props) {
   if (items.length === 0 && modelItems.length === 0) {
@@ -58,9 +55,6 @@ export function AntigravityQuotaSection({
     const quotaClass = percentage == null ? 'neutral' : getQuotaClass(percentage);
     const fullReset = blockedReason || (item?.resetTime ? formatResetTimeDisplay(item.resetTime, t) : '');
     const shortReset = blockedReason || (fullReset ? compactResetText(fullReset) : '');
-    const amount = item && (BUCKET_KEYS.has(key) || key === 'carbon:weekly')
-      ? windowCost?.(item)
-      : undefined;
 
     return (
       <div
@@ -92,7 +86,6 @@ export function AntigravityQuotaSection({
               {shortReset}
             </span>
           )}
-          <QuotaWindowCost amount={amount} t={t} />
         </div>
       </div>
     );

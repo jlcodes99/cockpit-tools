@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "يعمل فقط عند تشغيل Antigravity باستخدام Cockpit Tools.",
     "restoreDesktopDefaults": "استعادة إعدادات العميل",
     "desktopSettingsHint": "يُطبَّق التخطيط والأذونات المحلية عند تشغيل Antigravity من Cockpit Tools.",
+    "showCommonSettings": "إظهار الإعدادات الشائعة",
+    "showCommonSettingsHint": "اعرض لغة تطبيق سطح المكتب والتخطيط والأذونات وكبسولة الحصة في نظرة عامة على الحسابات.",
+    "hideCommonSettings": "إغلاق الإعدادات الشائعة",
+    "hideCommonSettingsConfirm": "يؤدي هذا إلى إخفاء الإعدادات الشائعة من نظرة عامة على الحسابات. لإظهارها من جديد، فعّل «إظهار الإعدادات الشائعة» من الإعدادات السريعة في أعلى اليمين.",
     "desktopLanguageChinese": "الصينية المبسطة",
     "initializeTitle": "يحتاج Antigravity IDE إلى التهيئة",
     "initializeThenSwitch": "افتح IDE مرة واحدة لتتمكّن من تبديل الحساب.",
@@ -57,9 +61,7 @@
     "cliMissing": "لم يُعثر على agy. ثبّت Antigravity CLI الرسمي وحاول مرة أخرى.",
     "terminalFailed": "تعذّر تجهيز الطرفية. {{error}}",
     "switchedTerminalFailed": "تم تبديل الحساب، لكن تعذّر فتح الطرفية. {{error}}",
-    "quickSwitchSetting": "ينطبق على التبديل السريع في Antigravity IDE. يمكنك اختيار التشغيل في كل مرة من نافذة الحساب.",
-    "selectInstance": "اختيار نسخة",
-    "namedSwitchOnlyHint": "يحفظ خيار «التبديل فقط» الحساب المحدد لاستخدامه عند تشغيل هذه النسخة في المرة القادمة."
+    "quickSwitchSetting": "ينطبق على التبديل السريع في Antigravity IDE. يمكنك اختيار التشغيل في كل مرة من نافذة الحساب."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "يُستخدم وكيل المنصة إن كان مفعّلاً، وإلا تُستخدم إعدادات الوكيل الافتراضية."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "المستخدم",
-      "estimated": "القيمة التقديرية بالدولار للاستخدام المسجل لهذا الحساب خلال فترة الحصة الحالية."
-    },
     "diagnosticOriginal": "نص الخطأ الأصلي",
     "moreActions": "مزيد من الإجراءات",
     "activeFilters": "عوامل التصفية · {{count}}",
@@ -1135,11 +1133,6 @@
     "showSensitive": "إظهار البريد الإلكتروني"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "الحسابات النشطة",
-      "empty": "لا تستخدم أي نسخة من تطبيق سطح المكتب حسابًا مُدارًا.",
-      "failed": "تعذّر تحميل الحسابات النشطة."
-    },
     "title": "مثيلات متعددة",
     "subtitle": "تكوين مستقل لكل مثيل، تشغيل متوازٍ بحسابات متعددة.",
     "defaultName": "المثيل الافتراضي",
@@ -2719,8 +2712,6 @@
       "fiveHourLimit": "حد 5 ساعات"
     },
     "desktopInstanceUsage": {
-      "main": "تستخدمه نسخة سطح المكتب الرئيسية",
-      "named": "تستخدمه نسخة سطح المكتب الثانوية · {{name}}",
       "mainConflict": "تستخدم نسخة Antigravity الرئيسية هذا الحساب. اختر حسابًا آخر للنسخة الثانوية.",
       "namedConflict": "تستخدم نسخة Antigravity ثانوية قيد التشغيل هذا الحساب. اختر حسابًا آخر للنسخة الرئيسية."
     }
@@ -6845,7 +6836,7 @@
         "route_direct": "اتصال مباشر إجباري",
         "route_env": "ملف .env الخاص بالعميل",
         "route_environment": "البيئة الموروثة",
-        "route_system": "وكيل Windows",
+        "route_system": "وكيل النظام",
         "route_network": "مسار الشبكة الافتراضي",
         "route_unknown": "لم يُحدد بعد",
         "progressCountries": "المتوقعة: {{expected}} · المرصودة: {{actual}}",
@@ -6857,7 +6848,7 @@
         "source_saved": "إعدادات محفوظة لهذا الحساب",
         "source_env": "ملف .env للعميل",
         "source_environment": "متغيرات البيئة الموروثة",
-        "source_system": "وكيل نظام Windows",
+        "source_system": "وكيل النظام",
         "source_none": "لم يُكتشف وكيل صريح",
         "source_unknown": "تعذر التعرف",
         "hint": "تُقبل فقط HTTP_PROXY وHTTPS_PROXY وALL_PROXY وNO_PROXY. تُطبق عند التشغيل التالي من Cockpit بإعدادات العميل، مع الحفاظ على بقية إدخالات .env.",

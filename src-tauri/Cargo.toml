@@ -1,6 +1,6 @@
 [package]
 name = "cockpit-tools"
-version = "1.5.8"
+version = "1.5.9"
 description = "Cockpit Tools"
 authors = ["jlcodes"]
 license = "CC-BY-NC-SA-4.0"
@@ -120,6 +120,7 @@ winreg = "0.55"
 junction.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
 mac-notification-sys = "0.6"
 plist = "1.8"
 # ZCode 3.18+ 把 v2 OAuth 凭据密钥保存在系统凭据库（macOS Keychain），导入时需要读取。

@@ -1,40 +1,71 @@
 use crate::models;
 use crate::modules;
+use crate::modules::antigravity_background_quota_refresh::{self, Trigger};
 use tauri::AppHandle;
 
-async fn refresh_account_quota_after_login(account: models::Account) -> models::Account {
-    let mut refreshing_account = account;
-    let account_id = refreshing_account.id.clone();
+async fn save_oauth_account(
+    app: &AppHandle,
+    token_res: modules::oauth::TokenResponse,
+    note_update: modules::account::AccountNoteUpdate,
+) -> Result<models::Account, String> {
+    modules::logger::log_info("OAuth 授权成功，检查 refresh_token...");
 
-    match modules::fetch_quota_with_fresh_token(&mut refreshing_account, true).await {
-        Ok(quota) => {
-            if let Err(e) = modules::update_account_quota(&refreshing_account, quota) {
-                modules::logger::log_warn(&format!(
-                    "OAuth 登录后自动刷新配额写回失败: account_id={}, error={}",
-                    account_id, e
-                ));
-                return refreshing_account;
-            }
+    let refresh_token = token_res.refresh_token.ok_or_else(|| {
+        let msg = "未获取到 Refresh Token。\n\n\
+         可能原因：您之前已授权过此应用\n\n\
+         解决方案：\n\
+         1. 访问 https://myaccount.google.com/permissions\n\
+         2. 撤销 'Antigravity Tools' 的访问权限\n\
+         3. 重新进行 OAuth 授权"
+            .to_string();
+        modules::logger::log_error(&msg);
+        msg
+    })?;
 
-            match modules::load_account(&account_id) {
-                Ok(updated) => updated,
-                Err(e) => {
-                    modules::logger::log_warn(&format!(
-                        "OAuth 登录后自动刷新配额后读取账号失败: account_id={}, error={}",
-                        account_id, e
-                    ));
-                    refreshing_account
-                }
-            }
-        }
-        Err(e) => {
-            modules::logger::log_warn(&format!(
-                "OAuth 登录后自动刷新配额失败: account_id={}, error={}",
-                account_id, e
-            ));
-            refreshing_account
-        }
-    }
+    modules::logger::log_info("获取用户信息...");
+    let user_info = modules::oauth::get_user_info(&token_res.access_token)
+        .await
+        .map_err(|e| {
+            modules::logger::log_error(&format!("获取用户信息失败: {}", e));
+            e
+        })?;
+
+    modules::logger::log_info(&format!(
+        "用户: {} ({})",
+        user_info.email,
+        user_info.name.as_deref().unwrap_or("无名称")
+    ));
+
+    let token_data = models::TokenData::new(
+        token_res.access_token,
+        refresh_token,
+        token_res.expires_in,
+        Some(user_info.email.clone()),
+        None,
+        user_info.id.clone(),
+    )
+    .with_oauth_metadata(token_res.oauth_client_key, token_res.id_token);
+
+    let account = tauri::async_runtime::spawn_blocking(move || {
+        let mut account = modules::upsert_account(
+            user_info.email.clone(),
+            user_info.get_display_name(),
+            token_data,
+        )?;
+        modules::account::apply_account_note_after_oauth(&mut account, note_update)?;
+        Ok::<_, String>(account)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| {
+        modules::logger::log_error(&format!("保存账号失败: {}", e));
+        e
+    })?;
+
+    modules::logger::log_info(&format!("账号添加成功: {}", account.email));
+    modules::websocket::broadcast_data_changed("oauth_login");
+    antigravity_background_quota_refresh::schedule(app, [account.id.clone()], Trigger::OAuth);
+    Ok(account)
 }
 
 #[tauri::command]
@@ -57,56 +88,9 @@ pub async fn start_oauth_login(
             e
         })?;
 
-    modules::logger::log_info("OAuth 授权成功，检查 refresh_token...");
-
-    let refresh_token = token_res.refresh_token.ok_or_else(|| {
-        let msg = "未获取到 Refresh Token。\n\n\
-         可能原因：您之前已授权过此应用\n\n\
-         解决方案：\n\
-         1. 访问 https://myaccount.google.com/permissions\n\
-         2. 撤销 'Antigravity Tools' 的访问权限\n\
-         3. 重新进行 OAuth 授权"
-            .to_string();
-        modules::logger::log_error(&msg);
-        msg
-    })?;
-
-    modules::logger::log_info("获取用户信息...");
-    let user_info = modules::oauth::get_user_info(&token_res.access_token)
-        .await
-        .map_err(|e| {
-            modules::logger::log_error(&format!("获取用户信息失败: {}", e));
-            e
-        })?;
-
-    modules::logger::log_info(&format!(
-        "用户: {} ({})",
-        user_info.email,
-        user_info.name.as_deref().unwrap_or("无名称")
-    ));
-
-    let token_data = models::TokenData::new(
-        token_res.access_token,
-        refresh_token,
-        token_res.expires_in,
-        Some(user_info.email.clone()),
-        None,
-        user_info.id.clone(),
-    )
-    .with_oauth_metadata(token_res.oauth_client_key, token_res.id_token);
-
-    let mut account = modules::upsert_account(
-        user_info.email.clone(),
-        user_info.get_display_name(),
-        token_data,
-    )
-    .map_err(|e| {
-        modules::logger::log_error(&format!("保存账号失败: {}", e));
-        e
-    })?;
-
-    modules::account::apply_account_note_after_oauth(
-        &mut account,
+    save_oauth_account(
+        &app_handle,
+        token_res,
         modules::account::AccountNoteUpdate {
             note,
             two_factor_secret,
@@ -115,15 +99,8 @@ pub async fn start_oauth_login(
             mail_url,
             aux_email,
         },
-    )?;
-    let account = refresh_account_quota_after_login(account).await;
-
-    modules::logger::log_info(&format!("账号添加成功: {}", account.email));
-
-    // 广播数据变更通知
-    modules::websocket::broadcast_data_changed("oauth_login");
-
-    Ok(account)
+    )
+    .await
 }
 
 #[tauri::command]
@@ -145,56 +122,9 @@ pub async fn complete_oauth_login(
             e
         })?;
 
-    modules::logger::log_info("OAuth 授权成功，检查 refresh_token...");
-
-    let refresh_token = token_res.refresh_token.ok_or_else(|| {
-        let msg = "未获取到 Refresh Token。\n\n\
-         可能原因：您之前已授权过此应用\n\n\
-         解决方案：\n\
-         1. 访问 https://myaccount.google.com/permissions\n\
-         2. 撤销 'Antigravity Tools' 的访问权限\n\
-         3. 重新进行 OAuth 授权"
-            .to_string();
-        modules::logger::log_error(&msg);
-        msg
-    })?;
-
-    modules::logger::log_info("获取用户信息...");
-    let user_info = modules::oauth::get_user_info(&token_res.access_token)
-        .await
-        .map_err(|e| {
-            modules::logger::log_error(&format!("获取用户信息失败: {}", e));
-            e
-        })?;
-
-    modules::logger::log_info(&format!(
-        "用户: {} ({})",
-        user_info.email,
-        user_info.name.as_deref().unwrap_or("无名称")
-    ));
-
-    let token_data = models::TokenData::new(
-        token_res.access_token,
-        refresh_token,
-        token_res.expires_in,
-        Some(user_info.email.clone()),
-        None,
-        user_info.id.clone(),
-    )
-    .with_oauth_metadata(token_res.oauth_client_key, token_res.id_token);
-
-    let mut account = modules::upsert_account(
-        user_info.email.clone(),
-        user_info.get_display_name(),
-        token_data,
-    )
-    .map_err(|e| {
-        modules::logger::log_error(&format!("保存账号失败: {}", e));
-        e
-    })?;
-
-    modules::account::apply_account_note_after_oauth(
-        &mut account,
+    save_oauth_account(
+        &app_handle,
+        token_res,
         modules::account::AccountNoteUpdate {
             note,
             two_factor_secret,
@@ -203,13 +133,8 @@ pub async fn complete_oauth_login(
             mail_url,
             aux_email,
         },
-    )?;
-    let account = refresh_account_quota_after_login(account).await;
-
-    modules::logger::log_info(&format!("账号添加成功: {}", account.email));
-    modules::websocket::broadcast_data_changed("oauth_login");
-
-    Ok(account)
+    )
+    .await
 }
 
 #[tauri::command]

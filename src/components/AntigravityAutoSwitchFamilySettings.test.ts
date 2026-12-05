@@ -32,7 +32,7 @@ test('the active quick-settings dialog saves family changes through patch_genera
     './AntigravityAutoSwitchFamilySettings': { AntigravityAutoSwitchFamilySettings: Family },
     './gemini/GeminiDesktopSettingsPanel': { GeminiDesktopSettingsPanel: Empty },
     './PlatformProxySettings': { getPlatformProxyId: () => null, PlatformProxySettings: Empty },
-    './antigravity/AntigravityDesktopSettings': { AntigravityDesktopSettingsFields: Empty, readAntigravityDesktopSettings: () => ({}) },
+    './antigravity/AntigravityDesktopSettings': { AntigravityCommonSettingsVisibility: Empty, AntigravityDesktopSettingsFields: Empty, readAntigravityDesktopSettings: () => ({}) },
     'react-i18next': { useTranslation: () => ({ t }) },
     'react-dom': { createPortal: (node: unknown) => node },
     '@tauri-apps/api/core': { invoke: async (command: string, args: any) => {

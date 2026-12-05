@@ -1,5 +1,8 @@
 //! Optional country gate for launches initiated inside Cockpit only.
 use super::process::CodexLaunchProxy;
+#[cfg(target_os = "macos")]
+#[path = "codex_proxy_macos_system.rs"]
+mod macos_system;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -14,6 +17,13 @@ const DAMAGED: &str = "PROXY_COUNTRY_POLICY_DAMAGED";
 const MAX_POLICY_BYTES: usize = 1024 * 1024;
 const ENDPOINT: &str = "https://chatgpt.com/cdn-cgi/trace";
 static POLICY_LOCK: Mutex<()> = Mutex::new(());
+
+pub(crate) fn system_proxy_for_probe() -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    return macos_system::proxy_for_url(ENDPOINT);
+    #[cfg(not(target_os = "macos"))]
+    Ok(super::codex_local_access::system_proxy_url_for_target(ENDPOINT))
+}
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -233,31 +243,42 @@ fn route_for_check(
             };
             if explicit.is_some() {
                 (explicit, env.get("no_proxy").cloned(), source)
-            } else if let Some(url) =
-                super::codex_local_access::system_proxy_url_for_target(ENDPOINT)
-            {
-                (Some(url), env.get("no_proxy").cloned(), "system")
             } else {
-                (None, env.get("no_proxy").cloned(), "network")
+                let route = system_proxy_for_probe()?;
+                let source = if route.is_some() { "system" } else { "network" };
+                (route, env.get("no_proxy").cloned(), source)
             }
         }
     })
 }
 include!("codex_proxy_country_reports.rs");
-pub fn verify_profile(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<(), String> {
-    if !cfg!(windows) {
-        return Ok(());
-    }
-    super::codex_proxy_dotenv::verify(home, account, proxy)
+pub async fn check_projected_launch(
+    app: &tauri::AppHandle,
+    account: Option<&str>,
+    home: &Path,
+    proxy: &CodexLaunchProxy,
+) -> Result<(), String> {
+    check_launch(app, account, home, Some(proxy)).await?;
+    verify_profile(home, account.unwrap_or("__client__"), proxy).await
 }
-pub fn verify_or_stop(
+
+async fn verify_profile(home: &Path, account: &str, proxy: &CodexLaunchProxy) -> Result<(), String> {
+    let (home, account, proxy) = (home.to_path_buf(), account.to_owned(), proxy.clone());
+    tokio::task::spawn_blocking(move || super::codex_proxy_dotenv::verify(&home, &account, &proxy))
+        .await
+        .map_err(|_| "PROXY_ENV_STORAGE")?
+}
+pub async fn verify_or_stop(
     home: &Path,
     account: &str,
     pid: u32,
     proxy: &CodexLaunchProxy,
 ) -> Result<(), String> {
-    if let Err(error) = verify_profile(home, account, proxy) {
-        super::process::close_pid(pid, 5).map_err(|_| "PROXY_LAUNCH_STOP_FAILED")?;
+    if let Err(error) = verify_profile(home, account, proxy).await {
+        tokio::task::spawn_blocking(move || super::process::close_pid(pid, 5))
+            .await
+            .map_err(|_| "PROXY_LAUNCH_STOP_FAILED")?
+            .map_err(|_| "PROXY_LAUNCH_STOP_FAILED")?;
         return Err(error);
     }
     Ok(())

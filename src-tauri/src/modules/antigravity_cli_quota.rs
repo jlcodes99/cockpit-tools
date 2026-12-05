@@ -292,6 +292,19 @@ fn normalize_usage(bytes: &[u8], stderr: &[u8], success: bool) -> Result<QuotaDa
         .ok_or(QuotaError::UnsupportedResponse)
 }
 
+pub(super) async fn fill_missing_subscription_tier(
+    quota: &mut QuotaData,
+    read_tier: impl std::future::Future<Output = Result<Option<String>, String>>,
+) -> Result<(), String> {
+    if quota.subscription_tier.as_deref().map(str::trim).is_some_and(|tier| {
+        !tier.is_empty() && !tier.eq_ignore_ascii_case("unknown")
+    }) {
+        return Ok(());
+    }
+    quota.subscription_tier = read_tier.await?;
+    Ok(())
+}
+
 fn cli_profile(home: &Path) -> PathBuf {
     home.join(".gemini").join("antigravity-cli")
 }
@@ -629,6 +642,27 @@ mod tests {
         assert_eq!(windows[0].percentage, 72);
         assert_eq!(windows[0].reset_time, "2026-12-03T20:00:00Z");
         assert_eq!(windows[1].summary_exhausted, Some(true));
+    }
+
+    #[tokio::test]
+    async fn successful_cli_usage_fills_missing_subscription_without_replacing_quota() {
+        let payload = json!({
+            "status": "SUCCESS",
+            "command": {"name": "usage", "data": {"description": "Quota", "groups": [
+                {"name": "Gemini", "buckets": [{"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.75}]}
+            ]}}
+        });
+        let mut quota = normalize_usage(payload.to_string().as_bytes(), b"", true).unwrap();
+        assert_eq!(quota.subscription_tier, None);
+
+        assert!(fill_missing_subscription_tier(&mut quota, async { Err("timeout".into()) }).await.is_err());
+        assert_eq!(quota.subscription_tier, None);
+
+        fill_missing_subscription_tier(&mut quota, async { Ok(Some("G1_ULTRA_LITE_TIER".into())) }).await.unwrap();
+        assert_eq!(quota.subscription_tier.as_deref(), Some("G1_ULTRA_LITE_TIER"));
+        assert_eq!(quota.quota_summary_groups.as_ref().unwrap()[0].windows[0].percentage, 75);
+
+        fill_missing_subscription_tier(&mut quota, async { panic!("known tiers do not make another request") }).await.unwrap();
     }
 
     #[test]

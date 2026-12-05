@@ -164,22 +164,23 @@ pub(crate) fn view(account: &str, home: &Path) -> Result<EnvView, String> {
     let environment = super::process::proxy_environment_for_check(
         &super::process::CodexLaunchProxy::ClientDefaults,
     );
-    let (document, source) = if environment.values().any(|v| !v.is_empty()) {
-        (format_variables(&environment), "environment")
-    } else if let Some(url) =
-        super::codex_local_access::system_proxy_url_for_target("https://chatgpt.com/cdn-cgi/trace")
-    {
-        (
-            format!("HTTP_PROXY='{url}'\nHTTPS_PROXY='{url}'\n"),
-            "system",
-        )
+    let (document, source, recognition_failed) = if environment.values().any(|v| !v.is_empty()) {
+        (format_variables(&environment), "environment", false)
     } else {
-        (String::new(), "none")
+        match codex_proxy_launch_guard::system_proxy_for_probe() {
+            Ok(Some(url)) => (
+                format!("HTTP_PROXY='{url}'\nHTTPS_PROXY='{url}'\n"),
+                "system",
+                false,
+            ),
+            Ok(None) => (String::new(), "none", false),
+            Err(_) => (String::new(), "unknown", true),
+        }
     };
     Ok(EnvView {
         document,
         source: source.into(),
         revision: rev,
-        recognition_failed: false,
+        recognition_failed,
     })
 }

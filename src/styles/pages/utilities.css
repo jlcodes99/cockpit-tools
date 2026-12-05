@@ -550,10 +550,21 @@
   border-radius: var(--radius-sm);
 }
 
-.oauth-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
+.antigravity-oauth-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.antigravity-oauth-actions > .btn {
+  min-height: 38px;
+  white-space: normal;
+}
+
+.antigravity-oauth-panel .oauth-link-row input {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .oauth-link label {

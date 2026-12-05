@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Funktioniert nur, wenn Antigravity über Cockpit Tools gestartet wird.",
     "restoreDesktopDefaults": "Clientstandard wiederherstellen",
     "desktopSettingsHint": "Layout und lokale Standardberechtigungen gelten beim Start von Antigravity aus Cockpit Tools.",
+    "showCommonSettings": "Häufige Einstellungen anzeigen",
+    "showCommonSettingsHint": "Zeigt Desktop-Sprache, Layout, Berechtigungen und das Kontingent-Widget in der Kontoübersicht an.",
+    "hideCommonSettings": "Häufige Einstellungen schließen",
+    "hideCommonSettingsConfirm": "Die häufigen Einstellungen werden in der Kontoübersicht ausgeblendet. Über „Häufige Einstellungen anzeigen“ in den Schnelleinstellungen oben rechts kannst du sie wieder einblenden.",
     "desktopLanguageChinese": "Chinesisch (vereinfacht)",
     "initializeTitle": "Antigravity IDE muss initialisiert werden",
     "initializeThenSwitch": "Öffne die IDE einmal, um das Konto wechseln zu können.",
@@ -57,9 +61,7 @@
     "cliMissing": "agy wurde nicht gefunden. Installiere die offizielle Antigravity CLI und versuche es erneut.",
     "terminalFailed": "Das Terminal konnte nicht vorbereitet werden. {{error}}",
     "switchedTerminalFailed": "Das Konto wurde gewechselt, aber das Terminal konnte nicht geöffnet werden. {{error}}",
-    "quickSwitchSetting": "Gilt für den Schnellwechsel in Antigravity IDE. Im Kontodialog kannst du jedes Mal über den Start entscheiden.",
-    "selectInstance": "Instanz auswählen",
-    "namedSwitchOnlyHint": "„Nur wechseln“ speichert das ausgewählte Konto für den nächsten Start dieser Instanz."
+    "quickSwitchSetting": "Gilt für den Schnellwechsel in Antigravity IDE. Im Kontodialog kannst du jedes Mal über den Start entscheiden."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "Wenn aktiviert, wird der Plattform-Proxy verwendet. Sonst gelten die Standard-Proxy-Einstellungen."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "Verbraucht",
-      "estimated": "Geschätzter USD-Wert der erfassten Nutzung dieses Kontos im aktuellen Kontingentzeitraum."
-    },
     "diagnosticOriginal": "Originale Fehlermeldung",
     "moreActions": "Weitere Aktionen",
     "activeFilters": "Filter · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "E-Mails anzeigen"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Aktive Konten",
-      "empty": "Keine Desktop-Instanz verwendet ein verwaltetes Konto.",
-      "failed": "Aktive Konten konnten nicht geladen werden."
-    },
     "title": "Instanzen",
     "subtitle": "Isolierte Profile für den parallelen Betrieb mehrerer Konten.",
     "defaultName": "Standardinstanz",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "5h-Limit"
     },
     "desktopInstanceUsage": {
-      "main": "Von der Desktop-Hauptinstanz verwendet",
-      "named": "Von einer Desktop-Nebeninstanz verwendet · {{name}}",
       "mainConflict": "Die Antigravity-Hauptinstanz verwendet dieses Konto. Wählen Sie ein anderes Konto für die Nebeninstanz.",
       "namedConflict": "Eine laufende Antigravity-Nebeninstanz verwendet dieses Konto. Wählen Sie ein anderes Konto für die Hauptinstanz."
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "Erzwungene Direktverbindung",
         "route_env": "Client-.env-Datei",
         "route_environment": "Geerbte Umgebung",
-        "route_system": "Systemproxy von Windows",
+        "route_system": "Systemproxy",
         "route_network": "Standard-Netzwerkroute",
         "route_unknown": "Noch nicht bestimmt",
         "progressCountries": "Erwartet: {{expected}} · Erkannt: {{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "Für dieses Konto gespeichert",
         "source_env": "Client-.env",
         "source_environment": "Geerbte Umgebungsvariablen",
-        "source_system": "Windows-Systemproxy",
+        "source_system": "Systemproxy",
         "source_none": "Kein expliziter Proxy erkannt",
         "source_unknown": "Nicht erkannt",
         "hint": "Nur HTTP_PROXY, HTTPS_PROXY, ALL_PROXY und NO_PROXY. Gilt beim nächsten Cockpit-Start mit Client-Einstellungen; andere .env-Einträge bleiben erhalten.",

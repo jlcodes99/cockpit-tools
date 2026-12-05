@@ -824,6 +824,24 @@ pub async fn http_client(account_id: &str, timeout_secs: u64) -> Result<reqwest:
         .map_err(|_| "ANTIGRAVITY_PROXY_CLIENT_FAILED".to_string())
 }
 
+pub(super) fn http_client_for_launch_proxy(
+    launch_proxy: &LaunchProxy,
+    timeout_secs: u64,
+) -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder().timeout(Duration::from_secs(timeout_secs));
+    let builder = match launch_proxy {
+        LaunchProxy::Follow => crate::utils::http::apply_platform_proxy(builder, "antigravity")?,
+        LaunchProxy::Direct => builder.no_proxy(),
+        LaunchProxy::Entry(port) => builder.no_proxy().proxy(
+            reqwest::Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|_| "PROXY_INVALID_URL")?,
+        ),
+        LaunchProxy::Legacy(url) => builder.no_proxy().proxy(
+            reqwest::Proxy::all(url.as_str()).map_err(|_| "PROXY_INVALID_URL")?,
+        ),
+    };
+    builder.build().map_err(|_| "ANTIGRAVITY_PROXY_CLIENT_FAILED".into())
+}
+
 pub async fn dependencies(source_id: &str) -> Result<Vec<Dependency>, String> {
     let source_id = source_id.to_owned();
     io(move || {

@@ -10,6 +10,26 @@ fn project(
 }
 
 #[test]
+fn saved_client_proxy_is_applied_only_to_the_intended_account() {
+    let original = "HTTPS_PROXY=http://original.invalid:7890\nKEEP=value\n";
+    let (state, active) = transition_with_env(
+        State::default(),
+        Some(original.into()),
+        "a",
+        &CodexLaunchProxy::ClientDefaults,
+        Some("HTTPS_PROXY=http://saved.invalid:8080\nNO_PROXY=localhost"),
+    ).unwrap();
+    let active_text = active.as_deref().unwrap();
+    assert!(active_text.contains("KEEP=value"));
+    let variables = parse_proxy_variables(active_text).unwrap();
+    assert_eq!(variables["https_proxy"], "http://saved.invalid:8080");
+    assert_eq!(variables["no_proxy"], "localhost");
+
+    let (_, restored) = project(state, active, "b", CodexLaunchProxy::Inherit);
+    assert_eq!(restored.as_deref(), Some(original));
+}
+
+#[test]
 fn changed_managed_block_is_rebuilt_and_other_edits_are_kept() {
     let original = "HTTPS_PROXY=http://client.invalid:7890\nKEEP=before";
     let (state, projected) = project(

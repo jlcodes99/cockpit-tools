@@ -1,6 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
+import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
+import { useEscCloseTopmost } from '../../hooks/useEscClose';
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
+import {
+  ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY,
+  areDurableUiSettingsHydrated,
+  hydrateDurableUiSettings,
+  saveDurableUiSetting,
+} from '../../utils/durableUiSettings';
+import { ModalErrorMessage, useModalErrorState } from '../ModalErrorMessage';
 import { SingleSelectDropdown, type SingleSelectOption } from '../SingleSelectDropdown';
 import './AntigravityDesktopSettings.css';
 
@@ -149,11 +161,97 @@ export function AntigravityDesktopSettingsFields({ settings, onChange, variant, 
   );
 }
 
+function useSaveCommonSettingsVisibility() {
+  const { t } = useTranslation();
+  const [saving, setSaving] = useState(false);
+  const error = useModalErrorState();
+
+  async function save(visible: boolean) {
+    if (saving) return;
+    setSaving(true);
+    error.clear();
+    try {
+      await saveDurableUiSetting(ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY, visible ? '1' : '0');
+    } catch (cause) {
+      error.report(t('quickSettings.error.saveFailed', { error: String(cause) }));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return { saving, error, save };
+}
+
+export function AntigravityCommonSettingsVisibility({ variant }: { variant: 'general' | 'quick' }) {
+  const { t } = useTranslation();
+  const visible = useDurableUiSetting(ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY) !== '0';
+  const { saving, error, save } = useSaveCommonSettingsVisibility();
+  const descId = useId();
+  const quick = variant === 'quick';
+  const label = t('antigravityLaunch.showCommonSettings');
+  const description = t('antigravityLaunch.showCommonSettingsHint');
+
+  return (
+    <>
+      <div className={quick ? 'qs-row' : 'settings-row'}>
+        <div className={quick ? 'qs-row-label' : 'row-label'}>
+          <div className={quick ? undefined : 'row-title'}>{label}</div>
+          {!quick && <div className="row-desc" id={descId}>{description}</div>}
+        </div>
+        <div className={quick ? 'qs-row-control' : 'row-control'}>
+          <label className={quick ? 'qs-switch' : 'switch'}>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label={label}
+              aria-describedby={descId}
+              checked={visible}
+              disabled={saving}
+              onChange={event => void save(event.currentTarget.checked)}
+            />
+            <span className={quick ? 'qs-switch-slider' : 'slider'} />
+          </label>
+        </div>
+      </div>
+      {quick && <div className="qs-hint" id={descId}>{description}</div>}
+      {error.message && <p className="antigravity-common-settings-error" role="alert">{error.message}</p>}
+    </>
+  );
+}
+
 export function AntigravityCommonSettings() {
+  const visible = useDurableUiSetting(ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY) !== '0';
+  const [loaded, setLoaded] = useState(areDurableUiSettingsHydrated);
+  useEffect(() => {
+    if (loaded) return;
+    let disposed = false;
+    void hydrateDurableUiSettings()
+      .catch(cause => console.warn('[UI preferences]', cause))
+      .finally(() => { if (!disposed) setLoaded(true); });
+    return () => { disposed = true; };
+  }, [loaded]);
+
+  return loaded && visible ? <AntigravityCommonSettingsPanel /> : null;
+}
+
+function AntigravityCommonSettingsPanel() {
   const { t } = useTranslation();
   const [settings, setSettings] = useState<AntigravityDesktopSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [showHideConfirm, setShowHideConfirm] = useState(false);
+  const visibility = useSaveCommonSettingsVisibility();
+  const dialog = useRef<HTMLDivElement>(null);
+  const dialogId = useId();
+  const closeLabel = t('antigravityLaunch.hideCommonSettings');
+
+  const closeConfirmation = () => {
+    if (visibility.saving) return;
+    visibility.error.clear();
+    setShowHideConfirm(false);
+  };
+  useEscCloseTopmost(showHideConfirm, closeConfirmation, dialog);
+  useModalFocusTrap(dialog, showHideConfirm);
 
   useEffect(() => {
     let disposed = false;
@@ -203,9 +301,52 @@ export function AntigravityCommonSettings() {
           disabled={!settings || saving}
           onChange={updates => void save(updates)}
         />
+        <button
+          type="button"
+          className="btn btn-secondary icon-only antigravity-common-settings-close"
+          aria-label={closeLabel}
+          title={closeLabel}
+          onClick={() => setShowHideConfirm(true)}
+        >
+          <X size={14} />
+        </button>
       </div>
       {error && <div className="antigravity-common-settings-error" role="alert">{error}</div>}
       {!settings && !error && <div className="antigravity-common-settings-hint" role="status">{t('common.loading')}</div>}
+      {showHideConfirm && createPortal(
+        <div className="modal-overlay">
+          <div
+            ref={dialog}
+            tabIndex={-1}
+            className="modal antigravity-common-settings-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`${dialogId}-title`}
+            aria-describedby={`${dialogId}-description`}
+          >
+            <div className="modal-header">
+              <h2 id={`${dialogId}-title`}>{closeLabel}</h2>
+              <button type="button" className="modal-close" aria-label={t('common.close')}
+                onClick={closeConfirmation} disabled={visibility.saving}>
+                <X />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p id={`${dialogId}-description`}>{t('antigravityLaunch.hideCommonSettingsConfirm')}</p>
+              <ModalErrorMessage message={visibility.error.message} scrollKey={visibility.error.scrollKey} position="bottom" />
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={closeConfirmation} disabled={visibility.saving}>
+                {t('common.cancel')}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => void visibility.save(false)} disabled={visibility.saving}>
+                {t(visibility.saving ? 'common.processing' : 'common.close')}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
     </section>
   );
 }

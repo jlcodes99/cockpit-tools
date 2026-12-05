@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Fonctionne uniquement lorsque Antigravity est lancé à l’aide de Cockpit Tools.",
     "restoreDesktopDefaults": "Rétablir les réglages du client",
     "desktopSettingsHint": "La disposition et les autorisations locales s’appliquent au lancement d’Antigravity depuis Cockpit Tools.",
+    "showCommonSettings": "Afficher les réglages courants",
+    "showCommonSettingsHint": "Affiche la langue, la disposition, les autorisations et la capsule de quota dans la vue des comptes.",
+    "hideCommonSettings": "Fermer les réglages courants",
+    "hideCommonSettingsConfirm": "Les réglages courants seront masqués dans la vue des comptes. Pour les retrouver, activez « Afficher les réglages courants » dans les réglages rapides en haut à droite.",
     "desktopLanguageChinese": "Chinois simplifié",
     "initializeTitle": "Antigravity IDE doit être initialisé",
     "initializeThenSwitch": "Ouvrez une première fois l’IDE pour pouvoir changer de compte.",
@@ -57,9 +61,7 @@
     "cliMissing": "agy est introuvable. Installez la version officielle d’Antigravity CLI, puis réessayez.",
     "terminalFailed": "Impossible de préparer le terminal. {{error}}",
     "switchedTerminalFailed": "Le compte a été changé, mais le terminal ne s’est pas ouvert. {{error}}",
-    "quickSwitchSetting": "S’applique au changement rapide dans Antigravity IDE. La boîte de dialogue du compte permet de choisir à chaque fois.",
-    "selectInstance": "Sélectionner une instance",
-    "namedSwitchOnlyHint": "« Changer uniquement » enregistre le compte sélectionné pour le prochain démarrage de cette instance."
+    "quickSwitchSetting": "S’applique au changement rapide dans Antigravity IDE. La boîte de dialogue du compte permet de choisir à chaque fois."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "Utilise le proxy de la plateforme s’il est activé, sinon les réglages de proxy par défaut."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "Utilisé",
-      "estimated": "Valeur estimée en USD de l’utilisation relevée pour ce compte pendant la période de quota actuelle."
-    },
     "diagnosticOriginal": "Erreur d’origine",
     "moreActions": "Autres actions",
     "activeFilters": "Filtres · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "Afficher les e-mails"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Comptes utilisés",
-      "empty": "Aucune instance de bureau n’utilise de compte géré.",
-      "failed": "Impossible de charger les comptes utilisés."
-    },
     "title": "Instances Multiples",
     "subtitle": "Profils isolés pour l'exécution parallèle de plusieurs comptes.",
     "defaultName": "Instance par défaut",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "Limite 5 h"
     },
     "desktopInstanceUsage": {
-      "main": "Utilisé par l’instance principale du bureau",
-      "named": "Utilisé par l’instance secondaire du bureau · {{name}}",
       "mainConflict": "L’instance principale d’Antigravity utilise ce compte. Choisissez un autre compte pour l’instance secondaire.",
       "namedConflict": "Une instance secondaire d’Antigravity en cours d’exécution utilise ce compte. Choisissez un autre compte pour l’instance principale."
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "Connexion directe imposée",
         "route_env": "Fichier .env client",
         "route_environment": "Environnement hérité",
-        "route_system": "Proxy Windows",
+        "route_system": "Proxy système",
         "route_network": "Trajet réseau par défaut",
         "route_unknown": "Pas encore déterminé",
         "progressCountries": "Attendu : {{expected}} · Observé : {{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "Enregistrées pour ce compte",
         "source_env": "Fichier .env du client",
         "source_environment": "Variables héritées",
-        "source_system": "Proxy système Windows",
+        "source_system": "Proxy système",
         "source_none": "Aucun proxy explicite détecté",
         "source_unknown": "Non reconnue",
         "hint": "Uniquement HTTP_PROXY, HTTPS_PROXY, ALL_PROXY et NO_PROXY. Appliquées au prochain lancement Cockpit avec les réglages du client ; les autres entrées .env sont conservées.",

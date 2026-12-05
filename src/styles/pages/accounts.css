@@ -1335,14 +1335,9 @@
 
 .ag-quota-cell-footer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   min-block-size: 16px;
-  column-gap: 6px;
-}
-
-.ag-quota-cell-footer > .quota-window-chip {
-  grid-column: 2;
 }
 
 .ag-quota-cell-reset {
@@ -1570,67 +1565,4 @@
 .accounts-page .ag-account-proxy-btn:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
-}
-.antigravity-active-accounts {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-
-.antigravity-active-accounts h2,
-.antigravity-active-accounts p {
-  margin: 0;
-  padding: 12px 16px;
-}
-
-.antigravity-active-accounts h2 {
-  font-size: 15px;
-}
-
-.antigravity-active-accounts p,
-.antigravity-active-accounts thead {
-  color: var(--text-secondary);
-}
-
-.antigravity-active-accounts table {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.antigravity-active-accounts th,
-.antigravity-active-accounts td {
-  padding: 10px 16px;
-  border-top: 1px solid var(--border-light);
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-.antigravity-active-accounts th:first-child {
-  width: 40%;
-}
-
-.antigravity-active-accounts__account {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.antigravity-active-accounts__account .tier-badge {
-  flex-shrink: 0;
-}
-
-.antigravity-active-accounts__text {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.antigravity-active-accounts thead {
-  background: var(--bg-tertiary);
 }

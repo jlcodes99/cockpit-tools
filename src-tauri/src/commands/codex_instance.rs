@@ -2674,8 +2674,9 @@ async fn codex_start_instance_internal(
         ensure_codex_instance_start_not_cancelled(&instance_id)?;
         let proxy_account = default_bind_account_id.as_deref().unwrap_or("__client__");
         let mut projection = modules::codex_proxy_dotenv::apply_for_launch(&default_dir, proxy_account, &launch_proxy).await?;
-        let preflight = modules::codex_proxy_launch_guard::check_launch(&app, default_bind_account_id.as_deref(), &default_dir, Some(&launch_proxy))
-            .await.and_then(|()| modules::codex_proxy_launch_guard::verify_profile(&default_dir, proxy_account, &launch_proxy));
+        let preflight = modules::codex_proxy_launch_guard::check_projected_launch(
+            &app, default_bind_account_id.as_deref(), &default_dir, &launch_proxy,
+        ).await;
         check_cancelled_desktop_launch(&instance_id, &mut projection, None).await?;
         preflight?;
         emit_codex_instance_launch_step(
@@ -2727,7 +2728,7 @@ async fn codex_start_instance_internal(
         .and_then(|result| result);
         check_cancelled_desktop_launch(&instance_id, &mut projection, pid.as_ref().ok().copied()).await?;
         let pid = pid?;
-        let verified = modules::codex_proxy_launch_guard::verify_or_stop(&default_dir, proxy_account, pid, &verify_proxy);
+        let verified = modules::codex_proxy_launch_guard::verify_or_stop(&default_dir, proxy_account, pid, &verify_proxy).await;
         check_cancelled_desktop_launch(&instance_id, &mut projection, Some(pid)).await?;
         verified?;
         modules::logger::log_info(&format!(
@@ -3025,8 +3026,9 @@ async fn codex_start_instance_internal(
     ensure_codex_instance_start_not_cancelled(&instance_id)?;
     let proxy_account = instance.bind_account_id.as_deref().unwrap_or("__client__");
     let mut projection = modules::codex_proxy_dotenv::apply_for_launch(instance_dir, proxy_account, &launch_proxy).await?;
-    let preflight = modules::codex_proxy_launch_guard::check_launch(&app, instance.bind_account_id.as_deref(), instance_dir, Some(&launch_proxy))
-        .await.and_then(|()| modules::codex_proxy_launch_guard::verify_profile(instance_dir, proxy_account, &launch_proxy));
+    let preflight = modules::codex_proxy_launch_guard::check_projected_launch(
+        &app, instance.bind_account_id.as_deref(), instance_dir, &launch_proxy,
+    ).await;
     check_cancelled_desktop_launch(&instance_id, &mut projection, None).await?;
     preflight?;
     emit_codex_instance_launch_step(
@@ -3072,7 +3074,7 @@ async fn codex_start_instance_internal(
     .and_then(|result| result);
     check_cancelled_desktop_launch(&instance_id, &mut projection, pid.as_ref().ok().copied()).await?;
     let pid = pid?;
-    let verified = modules::codex_proxy_launch_guard::verify_or_stop(instance_dir, proxy_account, pid, &verify_proxy);
+    let verified = modules::codex_proxy_launch_guard::verify_or_stop(instance_dir, proxy_account, pid, &verify_proxy).await;
     check_cancelled_desktop_launch(&instance_id, &mut projection, Some(pid)).await?;
     verified?;
     modules::logger::log_info(&format!(

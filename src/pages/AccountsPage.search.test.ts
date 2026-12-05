@@ -22,9 +22,7 @@ function renderOverview() {
   const controllerModule = loadHookModule(new URL('./AccountsPage.tsx', import.meta.url), {
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},
-    '../components/AntigravityAccountLaunchDialog': {},
-    '../hooks/useAntigravityDesktopUsage': { useAntigravityDesktopUsage: () => ({ usage: [], failed: false }) },
-    '../hooks/useAntigravityAccountWindowCosts': { useAntigravityAccountWindowCosts: () => () => undefined },
+    '../components/AntigravityLaunchDialog': {},
     '../components/antigravity/AntigravityAccountProxyButton': {},
     '../components/antigravity/AntigravityProxyAccountDialog': {},
     '@tauri-apps/api/core': { invoke: async () => [] },

@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Hanya berfungsi saat Antigravity dijalankan menggunakan Cockpit Tools.",
     "restoreDesktopDefaults": "Pulihkan setelan bawaan klien",
     "desktopSettingsHint": "Tata letak dan izin lokal berlaku saat Antigravity dijalankan dari Cockpit Tools.",
+    "showCommonSettings": "Tampilkan pengaturan umum",
+    "showCommonSettingsHint": "Tampilkan bahasa desktop, tata letak, izin, dan kapsul kuota di ringkasan akun.",
+    "hideCommonSettings": "Tutup pengaturan umum",
+    "hideCommonSettingsConfirm": "Pengaturan umum akan disembunyikan dari ringkasan akun. Untuk menampilkannya kembali, aktifkan “Tampilkan pengaturan umum” di pengaturan cepat di kanan atas.",
     "desktopLanguageChinese": "Tionghoa Sederhana",
     "initializeTitle": "Antigravity IDE perlu diinisialisasi",
     "initializeThenSwitch": "Buka IDE sekali agar dapat beralih akun.",
@@ -57,9 +61,7 @@
     "cliMissing": "agy tidak ditemukan. Instal Antigravity CLI resmi lalu coba lagi.",
     "terminalFailed": "Terminal tidak dapat disiapkan. {{error}}",
     "switchedTerminalFailed": "Akun sudah diganti, tetapi terminal tidak dapat dibuka. {{error}}",
-    "quickSwitchSetting": "Berlaku untuk penggantian cepat di Antigravity IDE. Di dialog akun, Anda dapat memilih untuk menjalankan klien setiap kali mengganti akun.",
-    "selectInstance": "Pilih instans",
-    "namedSwitchOnlyHint": "「Hanya beralih」menyimpan akun yang dipilih untuk digunakan saat instans ini diluncurkan berikutnya."
+    "quickSwitchSetting": "Berlaku untuk penggantian cepat di Antigravity IDE. Di dialog akun, Anda dapat memilih untuk menjalankan klien setiap kali mengganti akun."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "Menggunakan proksi platform jika aktif, atau pengaturan proksi bawaan jika tidak aktif."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "Terpakai",
-      "estimated": "Perkiraan nilai dalam USD untuk penggunaan akun ini yang tercatat selama periode kuota saat ini."
-    },
     "diagnosticOriginal": "Pesan kesalahan asli",
     "moreActions": "Tindakan lainnya",
     "activeFilters": "Filter aktif · {{count}}",
@@ -1135,11 +1133,6 @@
     "showSensitive": "Tampilkan email"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Akun aktif",
-      "empty": "Tidak ada instans desktop yang menggunakan akun terkelola.",
-      "failed": "Akun aktif tidak dapat dimuat."
-    },
     "title": "Instansi",
     "subtitle": "Profil terisolasi untuk operasi multi-akun secara paralel.",
     "defaultName": "Instansi Bawaan",
@@ -2719,8 +2712,6 @@
       "fiveHourLimit": "Batas 5 jam"
     },
     "desktopInstanceUsage": {
-      "main": "Digunakan instans desktop utama",
-      "named": "Digunakan instans desktop sekunder · {{name}}",
       "mainConflict": "Instans utama Antigravity menggunakan akun ini. Pilih akun lain untuk instans sekunder.",
       "namedConflict": "Instans sekunder Antigravity yang sedang berjalan menggunakan akun ini. Pilih akun lain untuk instans utama."
     }
@@ -6845,7 +6836,7 @@
         "route_direct": "Koneksi langsung paksa",
         "route_env": "Berkas .env milik klien",
         "route_environment": "Lingkungan turunan",
-        "route_system": "Proksi Windows",
+        "route_system": "Proksi sistem",
         "route_network": "Jalur jaringan bawaan",
         "route_unknown": "Belum ditentukan",
         "progressCountries": "Diharapkan: {{expected}} · Terdeteksi: {{actual}}",
@@ -6857,7 +6848,7 @@
         "source_saved": "Disimpan untuk akun ini",
         "source_env": "Berkas .env klien",
         "source_environment": "Variabel lingkungan turunan",
-        "source_system": "Proksi sistem Windows",
+        "source_system": "Proksi sistem",
         "source_none": "Proksi eksplisit tidak ditemukan",
         "source_unknown": "Tidak terdeteksi",
         "hint": "Hanya HTTP_PROXY, HTTPS_PROXY, ALL_PROXY dan NO_PROXY. Diterapkan saat peluncuran Cockpit berikutnya dengan pengaturan klien; entri .env lainnya dipertahankan.",

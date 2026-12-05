@@ -2668,6 +2668,15 @@ pub async fn fetch_quota_with_fresh_token(
     quota.credits = credits;
     quota.project_id = account.token.project_id.clone().or(quota.project_id);
     quota.is_gcp_tos = account.token.is_gcp_tos.or(quota.is_gcp_tos);
+    let tier_result = modules::antigravity_cli_quota::fill_missing_subscription_tier(&mut quota, async {
+        let client = modules::antigravity_proxy::http_client_for_launch_proxy(&launch_proxy, 5)?;
+        modules::quota::read_subscription_tier(&client, &account.token).await
+    }).await;
+    if let Err(error) = tier_result {
+        modules::logger::log_warn(&format!(
+            "Antigravity subscription lookup failed: account_id={}, reason={error}", account.id
+        ));
+    }
     Ok(quota)
 }
 

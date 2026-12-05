@@ -7,7 +7,7 @@ import {
 } from './antigravityQuotaReset';
 import { shouldSyncAntigravityAccountsOnChangedEvent } from './accountSyncEvents';
 
-test('shouldSyncAntigravityAccountsOnChangedEvent accepts CDP and local reset sync reasons', () => {
+test('shouldSyncAntigravityAccountsOnChangedEvent accepts Antigravity quota sync reasons', () => {
   assert.equal(
     shouldSyncAntigravityAccountsOnChangedEvent({
       platformId: 'antigravity',
@@ -26,6 +26,13 @@ test('shouldSyncAntigravityAccountsOnChangedEvent accepts CDP and local reset sy
     shouldSyncAntigravityAccountsOnChangedEvent({
       platformId: 'antigravity',
       reason: 'local-reset-elapsed',
+    }),
+    true,
+  );
+  assert.equal(
+    shouldSyncAntigravityAccountsOnChangedEvent({
+      platformId: 'antigravity',
+      reason: 'oauth-quota-refresh',
     }),
     true,
   );

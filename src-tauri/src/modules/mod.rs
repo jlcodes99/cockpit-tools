@@ -23,6 +23,7 @@ pub mod apikey_fun_gemini_cli;
 pub mod apikey_fun_links;
 pub(crate) mod apikey_fun_vault;
 pub(crate) mod antigravity_background;
+pub(crate) mod antigravity_background_quota_refresh;
 pub(crate) mod antigravity_cli_install;
 mod antigravity_cli_quota;
 pub(crate) mod antigravity_composer_status;

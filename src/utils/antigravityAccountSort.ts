@@ -118,7 +118,6 @@ export interface AntigravityAccountSortOptions {
   sortDirection: AntigravitySortDirection;
   displayGroups: DisplayGroup[];
   currentAccountId?: string | null;
-  activeAccountIds?: ReadonlySet<string>;
   customSortOrderIndex?: Map<string, number> | null;
 }
 
@@ -136,18 +135,11 @@ export const createAntigravityAccountComparator = ({
   sortDirection,
   displayGroups,
   currentAccountId,
-  activeAccountIds,
   customSortOrderIndex,
 }: AntigravityAccountSortOptions) => {
   const normalizedSortBy = normalizeAntigravitySortBy(sortBy);
 
   return (a: Account, b: Account) => {
-    const activeFirstDiff = Number(activeAccountIds?.has(b.id) ?? false)
-      - Number(activeAccountIds?.has(a.id) ?? false);
-    if (activeFirstDiff !== 0) {
-      return activeFirstDiff;
-    }
-
     if (normalizedSortBy === 'custom') {
       const aIndex = customSortOrderIndex?.get(a.id) ?? Number.MAX_SAFE_INTEGER;
       const bIndex = customSortOrderIndex?.get(b.id) ?? Number.MAX_SAFE_INTEGER;

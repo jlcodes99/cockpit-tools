@@ -86,6 +86,20 @@
   background: var(--bg-hover);
 }
 
+.antigravity-common-settings-controls .antigravity-common-settings-close.btn {
+  flex: 0 0 auto;
+  width: var(--compact-select-height);
+  height: var(--compact-select-height);
+  margin-inline-start: auto;
+}
+
+.antigravity-common-settings-confirm .modal-body p {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 .antigravity-common-settings-error,
 .antigravity-common-settings-hint {
   margin-block-start: 8px;

@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Yalnızca Antigravity, Cockpit Tools kullanılarak başlatıldığında çalışır.",
     "restoreDesktopDefaults": "İstemci varsayılanlarını geri yükle",
     "desktopSettingsHint": "Düzen ve yerel izinler, Antigravity Cockpit Tools üzerinden başlatıldığında uygulanır.",
+    "showCommonSettings": "Sık kullanılan ayarları göster",
+    "showCommonSettingsHint": "Masaüstü dilini, düzeni, izinleri ve kota kapsülünü hesap görünümünde gösterir.",
+    "hideCommonSettings": "Sık kullanılan ayarları kapat",
+    "hideCommonSettingsConfirm": "Sık kullanılan ayarlar hesap görünümünde gizlenir. Yeniden göstermek için sağ üstteki hızlı ayarlarda “Sık kullanılan ayarları göster” seçeneğini açın.",
     "desktopLanguageChinese": "Basitleştirilmiş Çince",
     "initializeTitle": "Antigravity IDE henüz başlatılmadı",
     "initializeThenSwitch": "Hesap değiştirmek için IDE’yi bir kez açın.",
@@ -57,9 +61,7 @@
     "cliMissing": "agy bulunamadı. Resmî Antigravity CLI’ı kurup yeniden deneyin.",
     "terminalFailed": "Terminal hazırlanamadı. {{error}}",
     "switchedTerminalFailed": "Hesap değiştirildi ancak terminal açılamadı. {{error}}",
-    "quickSwitchSetting": "Antigravity IDE hızlı geçişi için geçerlidir. Hesap penceresinde istemciyi başlatıp başlatmamayı her seferinde seçebilirsiniz.",
-    "selectInstance": "Örnek seç",
-    "namedSwitchOnlyHint": "“Yalnızca değiştir”, seçilen hesabı bu örneğin bir sonraki başlatılışında kullanılmak üzere kaydeder."
+    "quickSwitchSetting": "Antigravity IDE hızlı geçişi için geçerlidir. Hesap penceresinde istemciyi başlatıp başlatmamayı her seferinde seçebilirsiniz."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "Etkinse platformun vekil sunucusunu, aksi hâlde varsayılan vekil sunucu ayarlarını kullanır."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "Kullanılan",
-      "estimated": "Bu hesabın mevcut kota döneminde kaydedilen kullanımının tahmini ABD doları değeri."
-    },
     "diagnosticOriginal": "Özgün hata iletisi",
     "moreActions": "Diğer işlemler",
     "activeFilters": "Filtreler · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "E-postaları göster"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Kullanımdaki hesaplar",
-      "empty": "Hiçbir masaüstü örneği yönetilen bir hesap kullanmıyor.",
-      "failed": "Kullanımdaki hesaplar yüklenemedi."
-    },
     "title": "Çoklu Oturum",
     "subtitle": "Birden fazla hesabın paralel çalışması için izole edilmiş profiller.",
     "defaultName": "Varsayılan oturum",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "5 sa. sınır"
     },
     "desktopInstanceUsage": {
-      "main": "Ana masaüstü örneği kullanıyor",
-      "named": "İkincil masaüstü örneği kullanıyor · {{name}}",
       "mainConflict": "Ana Antigravity örneği bu hesabı kullanıyor. İkincil örnek için başka bir hesap seçin.",
       "namedConflict": "Çalışan bir ikincil Antigravity örneği bu hesabı kullanıyor. Ana örnek için başka bir hesap seçin."
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "Zorunlu doğrudan bağlantı",
         "route_env": "İstemcinin .env dosyası",
         "route_environment": "Devralınan ortam",
-        "route_system": "Windows vekili",
+        "route_system": "Sistem proxy’si",
         "route_network": "Varsayılan ağ rotası",
         "route_unknown": "Henüz belirlenmedi",
         "progressCountries": "Beklenen: {{expected}} · Algılanan: {{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "Bu hesap için kaydedildi",
         "source_env": "İstemci .env dosyası",
         "source_environment": "Devralınan değişkenler",
-        "source_system": "Windows sistem vekili",
+        "source_system": "Sistem proxy’si",
         "source_none": "Açık bir vekil algılanmadı",
         "source_unknown": "Algılanamadı",
         "hint": "Yalnızca HTTP_PROXY, HTTPS_PROXY, ALL_PROXY ve NO_PROXY. Cockpit üzerinden istemci ayarlarıyla bir sonraki başlatmada uygulanır; diğer .env girdileri korunur.",

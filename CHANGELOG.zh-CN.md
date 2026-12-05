@@ -10,6 +10,24 @@
 
 ## [Unreleased]
 
+## [1.5.9] - 2026-12-05
+
+### 新增
+
+- **macOS 版 Codex** 支持使用客户端原代理设置、按账号保存代理变量，以及从 Cockpit Tools 启动前检查出口国家。
+
+### 变更
+
+- **Antigravity** 添加账号弹框中的「开始 OAuth 授权」和「我已授权，继续」上下排列，各占整行，浏览器选择位于开始授权按钮右侧。
+- **Antigravity** 授权后保存账号和备注即可显示添加成功。配额在后台刷新，完成后自动更新账号卡片。
+- **Antigravity** 可关闭账号总览里的常用功能，并在右上角快速设置或通用设置中重新打开。
+- **Antigravity** 账号套餐标识将 Google AI Ultra 两档显示为 `ULTRA 5X` 和 `ULTRA 20X`。
+- **Windows 版 Antigravity** 账号总览与 macOS 对齐，去掉「在用账号」表格、实例用号标记及配额旁的费用估算。账号列表和多开账号选择器采用相同的排序规则。桌面副实例可在「应用多开」页选择和启动。 [#3486](https://github.com/jlcodes99/cockpit-tools/issues/3486)
+
+### 修复
+
+- **Antigravity** 在 `agy` 返回配额但缺少套餐信息时查询实际套餐，修复 Google AI Ultra 5x 等账号的套餐标识显示为横线的问题。 [#3487](https://github.com/jlcodes99/cockpit-tools/issues/3487)
+
 ## [1.5.8] - 2026-12-05
 
 ### 新增

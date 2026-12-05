@@ -1,7 +1,7 @@
 import { AntigravityAutoSwitchFamilySettings } from '../components/AntigravityAutoSwitchFamilySettings';
 import { QoderLaunchPathFields } from '../components/QoderCnLaunchDialog';
 import { PlatformLaunchPathField } from '../components/PlatformLaunchPathField';
-import { AntigravityDesktopSettingsFields } from '../components/antigravity/AntigravityDesktopSettings';
+import { AntigravityCommonSettingsVisibility, AntigravityDesktopSettingsFields } from '../components/antigravity/AntigravityDesktopSettings';
 import { AntigravitySshSyncSettingsControl } from '../components/antigravity/AntigravitySshSyncSettingsControl';
 import { LaunchPathSettingsButton } from '../components/LaunchPathSettingsButton';
 import { MenuBarLeftClickSetting } from '../components/MenuBarLeftClickSetting';
@@ -1262,6 +1262,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
 
               <AntigravitySshSyncSettingsControl />
               <div className="settings-row"><PlatformLaunchPathField target="antigravity_legacy" /></div>
+              <AntigravityCommonSettingsVisibility variant="general" />
               <AntigravityDesktopSettingsFields
                 settings={antigravityDesktopSettings}
                 variant="general"

@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Only works when Antigravity is launched using Cockpit Tools.",
     "restoreDesktopDefaults": "Restore client defaults",
     "desktopSettingsHint": "Layout and default local permissions are applied when Antigravity is launched from Cockpit Tools.",
+    "showCommonSettings": "Show common settings",
+    "showCommonSettingsHint": "Show desktop language, layout, permissions, and Quota Capsule on Account Overview.",
+    "hideCommonSettings": "Close common settings",
+    "hideCommonSettingsConfirm": "This hides common settings from Account Overview. To show them again, turn on “Show common settings” in Quick Settings at the top right.",
     "desktopLanguageChinese": "Simplified Chinese",
     "initializeTitle": "Antigravity IDE needs initialization",
     "initializeThenSwitch": "Open the IDE once to enable account switching.",
@@ -57,9 +61,7 @@
     "cliMissing": "agy was not found. Install the official Antigravity CLI and try again.",
     "terminalFailed": "Could not prepare the terminal. {{error}}",
     "switchedTerminalFailed": "Account switched, but the terminal could not open. {{error}}",
-    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time.",
-    "selectInstance": "Select instance",
-    "namedSwitchOnlyHint": "Switch only saves the selected account for the next time this instance launches."
+    "quickSwitchSetting": "Applies to Antigravity IDE quick switching. The account dialog lets you choose each time."
   },
   "pelican": {
     "caseKinds": {
@@ -236,10 +238,6 @@
   },
   "common": {
     "diagnosticOriginal": "Original error",
-    "quotaWindowCost": {
-      "label": "Used",
-      "estimated": "Estimated USD value of recorded usage attributed to this account in the current quota window."
-    },
     "moreActions": "More actions",
     "activeFilters": "Filters · {{count}}",
     "commonSettings": "Common settings",
@@ -1333,11 +1331,6 @@
     "showSensitive": "Show emails"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Active accounts",
-      "empty": "No desktop instances are using a managed account.",
-      "failed": "Could not load active accounts."
-    },
     "title": "Instances",
     "subtitle": "Isolated profiles for multi-account parallel runs.",
     "defaultName": "Default Instance",
@@ -2573,8 +2566,6 @@
       }
     },
     "desktopInstanceUsage": {
-      "main": "Desktop main instance",
-      "named": "Desktop secondary · {{name}}",
       "mainConflict": "The main Antigravity instance uses this account. Select another account for the secondary instance.",
       "namedConflict": "A running secondary Antigravity instance uses this account. Select another account for the main instance."
     },
@@ -7043,7 +7034,7 @@
         "route_direct": "Explicit direct route",
         "route_env": "Client .env",
         "route_environment": "Inherited environment",
-        "route_system": "Windows system proxy",
+        "route_system": "System proxy",
         "route_network": "Default network route",
         "route_unknown": "Not resolved",
         "progressCountries": "Expected: {{expected}} · Observed: {{actual}}",
@@ -7055,7 +7046,7 @@
         "source_saved": "Saved for this account",
         "source_env": "Client .env",
         "source_environment": "Inherited environment",
-        "source_system": "Windows system proxy",
+        "source_system": "System proxy",
         "source_none": "No explicit proxy recognized",
         "source_unknown": "Not recognized",
         "hint": "Only HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and NO_PROXY are accepted. Save applies on the next Cockpit launch using client settings; other .env entries are preserved.",

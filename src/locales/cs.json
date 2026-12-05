@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Funguje pouze tehdy, když je Antigravity spuštěna pomocí Cockpit Tools.",
     "restoreDesktopDefaults": "Obnovit výchozí nastavení klienta",
     "desktopSettingsHint": "Rozložení a místní oprávnění se použijí při spuštění Antigravity z Cockpit Tools.",
+    "showCommonSettings": "Zobrazit běžná nastavení",
+    "showCommonSettingsHint": "V přehledu účtů zobrazí jazyk aplikace, rozložení, oprávnění a kapsli kvóty.",
+    "hideCommonSettings": "Zavřít běžná nastavení",
+    "hideCommonSettingsConfirm": "Běžná nastavení se v přehledu účtů skryjí. Znovu je zobrazíte v rychlém nastavení vpravo nahoře volbou „Zobrazit běžná nastavení“.",
     "desktopLanguageChinese": "Zjednodušená čínština",
     "initializeTitle": "Antigravity IDE vyžaduje inicializaci",
     "initializeThenSwitch": "Spusťte IDE jednou a poté můžete přepnout účet.",
@@ -57,9 +61,7 @@
     "cliMissing": "agy nebyl nalezen. Nainstalujte oficiální Antigravity CLI a zkuste to znovu.",
     "terminalFailed": "Terminál se nepodařilo připravit. {{error}}",
     "switchedTerminalFailed": "Účet byl přepnut, ale terminál se nepodařilo otevřít. {{error}}",
-    "quickSwitchSetting": "Platí pro rychlé přepínání v Antigravity IDE. V dialogu účtu lze pokaždé zvolit, zda se má klient spustit.",
-    "selectInstance": "Vybrat instanci",
-    "namedSwitchOnlyHint": "„Pouze přepnout“ uloží vybraný účet pro příští spuštění této instance."
+    "quickSwitchSetting": "Platí pro rychlé přepínání v Antigravity IDE. V dialogu účtu lze pokaždé zvolit, zda se má klient spustit."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "Použije se proxy platformy, pokud je zapnutá, jinak výchozí nastavení proxy."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "Využito",
-      "estimated": "Odhadovaná hodnota zaznamenaného využití tohoto účtu v aktuálním období kvóty v USD."
-    },
     "diagnosticOriginal": "Původní znění chyby",
     "moreActions": "Další akce",
     "activeFilters": "Filtry · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "Zobrazit e-maily"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Používané účty",
-      "empty": "Žádná instance aplikace nepoužívá spravovaný účet.",
-      "failed": "Používané účty se nepodařilo načíst."
-    },
     "title": "Více instancí",
     "subtitle": "Izolované profily pro paralelní provoz více účtů.",
     "defaultName": "Výchozí instance",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "5h limit"
     },
     "desktopInstanceUsage": {
-      "main": "Používá hlavní desktopová instance",
-      "named": "Používá vedlejší desktopová instance · {{name}}",
       "mainConflict": "Hlavní instance Antigravity používá tento účet. Vyberte jiný účet pro vedlejší instanci.",
       "namedConflict": "Spuštěná vedlejší instance Antigravity používá tento účet. Vyberte jiný účet pro hlavní instanci."
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "Vynucené přímé spojení",
         "route_env": "Klientský soubor .env",
         "route_environment": "Zděděné prostředí",
-        "route_system": "Proxy Windows",
+        "route_system": "Systémový proxy server",
         "route_network": "Výchozí síťová trasa",
         "route_unknown": "Dosud neurčeno",
         "progressCountries": "Očekáváno: {{expected}} · Zjištěno: {{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "Uloženo pro tento účet",
         "source_env": "Soubor .env klienta",
         "source_environment": "Zděděné proměnné",
-        "source_system": "Systémová proxy Windows",
+        "source_system": "Systémový proxy server",
         "source_none": "Nenalezena výslovná proxy",
         "source_unknown": "Nerozpoznáno",
         "hint": "Pouze HTTP_PROXY, HTTPS_PROXY, ALL_PROXY a NO_PROXY. Použijí se při příštím spuštění z Cockpitu s nastavením klienta; ostatní položky .env zůstanou zachovány.",

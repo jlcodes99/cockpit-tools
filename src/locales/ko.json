@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Cockpit Tools를 사용하여 Antigravity를 실행한 경우에만 작동합니다.",
     "restoreDesktopDefaults": "클라이언트 기본값 복원",
     "desktopSettingsHint": "Cockpit Tools에서 Antigravity를 실행할 때 레이아웃과 기본 로컬 권한이 적용됩니다.",
+    "showCommonSettings": "자주 쓰는 설정 표시",
+    "showCommonSettingsHint": "계정 개요에 데스크톱 언어, 레이아웃, 권한, 할당량 캡슐을 표시합니다.",
+    "hideCommonSettings": "자주 쓰는 설정 닫기",
+    "hideCommonSettingsConfirm": "계정 개요에서 자주 쓰는 설정을 숨깁니다. 오른쪽 위 빠른 설정에서 ‘자주 쓰는 설정 표시’를 켜면 다시 표시됩니다.",
     "desktopLanguageChinese": "중국어 간체",
     "initializeTitle": "Antigravity IDE가 아직 초기화되지 않았습니다",
     "initializeThenSwitch": "IDE를 한 번 열면 계정을 전환할 수 있습니다.",
@@ -57,9 +61,7 @@
     "cliMissing": "agy를 찾을 수 없습니다. 공식 Antigravity CLI를 설치한 후 다시 시도하세요.",
     "terminalFailed": "터미널을 준비하지 못했습니다. {{error}}",
     "switchedTerminalFailed": "계정은 전환되었지만 터미널을 열지 못했습니다. {{error}}",
-    "quickSwitchSetting": "Antigravity IDE 빠른 전환에 적용됩니다. 계정 대화 상자에서는 실행 여부를 매번 선택할 수 있습니다.",
-    "selectInstance": "인스턴스 선택",
-    "namedSwitchOnlyHint": "「계정 전환만」은 선택한 계정을 저장하며 다음에 이 인스턴스를 시작할 때 적용됩니다."
+    "quickSwitchSetting": "Antigravity IDE 빠른 전환에 적용됩니다. 계정 대화 상자에서는 실행 여부를 매번 선택할 수 있습니다."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "플랫폼 프록시가 켜져 있으면 해당 프록시를 사용하고, 꺼져 있으면 기본 프록시 설정을 따릅니다."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "사용량",
-      "estimated": "현재 할당량 기간에 이 계정으로 기록된 사용량의 추정 미 달러 금액입니다."
-    },
     "diagnosticOriginal": "오류 원문",
     "moreActions": "추가 작업",
     "activeFilters": "필터 · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "이메일 표시"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "사용 중인 계정",
-      "empty": "관리되는 계정을 사용하는 데스크톱 인스턴스가 없습니다.",
-      "failed": "사용 중인 계정을 불러오지 못했습니다."
-    },
     "title": "다중 인스턴스",
     "subtitle": "다중 계정 병렬 실행을 위한 격리된 프로필.",
     "defaultName": "기본 인스턴스",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "5시간 한도"
     },
     "desktopInstanceUsage": {
-      "main": "데스크톱 기본 인스턴스에서 사용 중",
-      "named": "데스크톱 보조 인스턴스에서 사용 중 · {{name}}",
       "mainConflict": "기본 Antigravity 인스턴스가 이 계정을 사용 중입니다. 보조 인스턴스에는 다른 계정을 선택하세요.",
       "namedConflict": "실행 중인 보조 Antigravity 인스턴스가 이 계정을 사용 중입니다. 기본 인스턴스에는 다른 계정을 선택하세요."
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "직접 연결 강제",
         "route_env": "클라이언트 .env 파일",
         "route_environment": "상속된 환경",
-        "route_system": "Windows 프록시",
+        "route_system": "시스템 프록시",
         "route_network": "기본 네트워크 경로",
         "route_unknown": "아직 확인되지 않음",
         "progressCountries": "예상: {{expected}} · 실제: {{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "이 계정에 저장된 설정",
         "source_env": "클라이언트 .env",
         "source_environment": "상속된 환경 변수",
-        "source_system": "Windows 시스템 프록시",
+        "source_system": "시스템 프록시",
         "source_none": "명시적 프록시를 찾지 못함",
         "source_unknown": "인식하지 못함",
         "hint": "HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY만 지원합니다. 다음에 Cockpit에서 클라이언트 설정으로 시작할 때 적용하며 .env의 다른 항목은 보존합니다.",

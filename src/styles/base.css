@@ -348,15 +348,3 @@ html[data-theme-color="oled"][data-theme="dark"] {
 html[data-theme-color="oled"] body {
   background: var(--bg-primary);
 }
-.quota-window-chip {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--bg-tertiary) 88%, var(--border));
-  color: var(--text-secondary);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}

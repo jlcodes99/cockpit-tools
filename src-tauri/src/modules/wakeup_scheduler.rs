@@ -15,8 +15,6 @@ const RESET_TRIGGER_COOLDOWN_MS: i64 = 10 * 60 * 1000;
 const RESET_SAFETY_MARGIN_MS: i64 = 2 * 60 * 1000;
 const WAKEUP_TASKS_FILE: &str = "wakeup_tasks.json";
 
-#[path = "antigravity_wakeup_quota_refresh.rs"]
-mod quota_refresh;
 #[path = "antigravity_wakeup_store.rs"]
 mod store;
 static RULES_LOCK: Mutex<()> = Mutex::new(());
@@ -1710,7 +1708,11 @@ async fn run_task_with_models(
         records: history,
     };
     let _ = app.emit("wakeup://task-result", payload);
-    quota_refresh::schedule(app, successful_accounts);
+    modules::antigravity_background_quota_refresh::schedule(
+        app,
+        successful_accounts,
+        modules::antigravity_background_quota_refresh::Trigger::Wakeup,
+    );
 }
 
 #[derive(Debug, Clone, Serialize)]

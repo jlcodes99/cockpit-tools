@@ -39,12 +39,15 @@ export interface AntigravityTierBadge {
   rawTier?: string;
 }
 
+const ANTIGRAVITY_ULTRA_5X = { tier: 'ULTRA', label: 'ULTRA 5X', className: 'ultra' } as const;
+const ANTIGRAVITY_ULTRA_20X = { tier: 'ULTRA', label: 'ULTRA 20X', className: 'ultra' } as const;
+
 const ANTIGRAVITY_TIER_DEFINITIONS: Record<string, Omit<AntigravityTierBadge, 'rawTier'>> = {
-  'g1-ultra-lite-tier': { tier: 'ULTRA', label: 'ULTRA LITE', className: 'ultra' },
-  'g1-ultra-lite': { tier: 'ULTRA', label: 'ULTRA LITE', className: 'ultra' },
-  'ultra-lite': { tier: 'ULTRA', label: 'ULTRA LITE', className: 'ultra' },
-  'g1-ultra-tier': { tier: 'ULTRA', label: 'ULTRA', className: 'ultra' },
-  'g1-ultra': { tier: 'ULTRA', label: 'ULTRA', className: 'ultra' },
+  'g1-ultra-lite-tier': ANTIGRAVITY_ULTRA_5X,
+  'g1-ultra-lite': ANTIGRAVITY_ULTRA_5X,
+  'ultra-lite': ANTIGRAVITY_ULTRA_5X,
+  'g1-ultra-tier': ANTIGRAVITY_ULTRA_20X,
+  'g1-ultra': ANTIGRAVITY_ULTRA_20X,
   'gcp-ge-ultra-tier': { tier: 'ULTRA', label: 'ULTRA', className: 'ultra' },
   'ws-ai-ultra-business-tier': { tier: 'ULTRA', label: 'ULTRA', className: 'ultra' },
   'ultra-tier': { tier: 'ULTRA', label: 'ULTRA', className: 'ultra' },
@@ -102,7 +105,8 @@ const ANTIGRAVITY_TIER_DEFINITIONS: Record<string, Omit<AntigravityTierBadge, 'r
 };
 
 const ANTIGRAVITY_TIER_FALLBACK_PATTERNS: Array<[RegExp, Omit<AntigravityTierBadge, 'rawTier'>]> = [
-  [/^ultra-lite$|(?:^|-)ultra-lite(?:-|$)/, { tier: 'ULTRA', label: 'ULTRA LITE', className: 'ultra' }],
+  [/(?:^|-)ultra-(?:lite|5x)(?:-|$)/, ANTIGRAVITY_ULTRA_5X],
+  [/(?:^|-)ultra-20x(?:-|$)/, ANTIGRAVITY_ULTRA_20X],
   [/(?:^|-)ultra(?:-|$)/, { tier: 'ULTRA', label: 'ULTRA', className: 'ultra' }],
   [/(?:^|-)pro(?:-|$)/, { tier: 'PRO', label: 'PRO', className: 'pro' }],
   [/(?:^|-)plus(?:-|$)/, { tier: 'PRO', label: 'PLUS', className: 'plus' }],

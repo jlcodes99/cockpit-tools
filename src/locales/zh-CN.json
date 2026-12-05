@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "仅在使用 Cockpit Tools 启动 Antigravity 时生效。",
     "restoreDesktopDefaults": "恢复客户端默认",
     "desktopSettingsHint": "从 Cockpit Tools 启动 Antigravity 桌面版时，应用布局和本机默认权限。",
+    "showCommonSettings": "显示常用功能",
+    "showCommonSettingsHint": "在账号总览显示桌面语言、布局、权限和额度胶囊。",
+    "hideCommonSettings": "关闭常用功能",
+    "hideCommonSettingsConfirm": "关闭后，账号总览会隐藏这块。可在右上角的快速设置中重新开启「显示常用功能」。",
     "desktopLanguageChinese": "简体中文",
     "initializeTitle": "Antigravity IDE 尚未初始化",
     "initializeThenSwitch": "先打开 IDE，初始化后即可切号。",
@@ -57,9 +61,7 @@
     "cliMissing": "未找到 agy，请安装官方 Antigravity CLI 后重试。",
     "terminalFailed": "无法准备终端。{{error}}",
     "switchedTerminalFailed": "账号已切换，但终端未打开。{{error}}",
-    "quickSwitchSetting": "适用于 Antigravity IDE 快捷切号。通过账号弹框切换时，每次可单独选择是否启动。",
-    "selectInstance": "选择实例",
-    "namedSwitchOnlyHint": "「仅切号」会保存所选账号，下次启动该实例时生效。"
+    "quickSwitchSetting": "适用于 Antigravity IDE 快捷切号。通过账号弹框切换时，每次可单独选择是否启动。"
   },
   "pelican": {
     "caseKinds": {
@@ -236,10 +238,6 @@
   },
   "common": {
     "diagnosticOriginal": "错误原文",
-    "quotaWindowCost": {
-      "label": "已用",
-      "estimated": "按当前额度窗口内可归属到此账号的用量记录估算美元价值。"
-    },
     "moreActions": "更多操作",
     "activeFilters": "筛选 · {{count}}",
     "commonSettings": "常用设置",
@@ -1333,11 +1331,6 @@
     "showSensitive": "显示邮箱"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "在用账号",
-      "empty": "暂无桌面实例正在使用已管理的账号。",
-      "failed": "读取在用账号失败。"
-    },
     "title": "应用多开",
     "subtitle": "多实例独立配置，多账号并行运行。",
     "defaultName": "默认实例",
@@ -2573,8 +2566,6 @@
       }
     },
     "desktopInstanceUsage": {
-      "main": "桌面主实例使用中",
-      "named": "桌面副实例使用中 · {{name}}",
       "mainConflict": "主实例正在使用此账号，请为副实例选择其他账号。",
       "namedConflict": "有运行中的副实例在使用此账号，请为主实例选择其他账号。"
     },
@@ -7043,7 +7034,7 @@
         "route_direct": "强制直连",
         "route_env": "客户端 .env",
         "route_environment": "继承的环境变量",
-        "route_system": "Windows 系统代理",
+        "route_system": "系统代理",
         "route_network": "默认网络出口",
         "route_unknown": "尚未确定",
         "progressCountries": "预期：{{expected}} · 实际：{{actual}}",
@@ -7055,7 +7046,7 @@
         "source_saved": "此账号已保存的设置",
         "source_env": "客户端 .env",
         "source_environment": "继承的环境变量",
-        "source_system": "Windows 系统代理",
+        "source_system": "系统代理",
         "source_none": "未识别到显式代理",
         "source_unknown": "未能识别",
         "hint": "仅支持 HTTP_PROXY、HTTPS_PROXY、ALL_PROXY、NO_PROXY。保存后，在 Cockpit 下次以“使用客户端原设置”启动此账号时应用；保留 .env 中的其他内容。",

@@ -978,8 +978,9 @@ export function useAutoRefresh() {
       await store.fetchAccounts({ background: true, fresh: true });
       if (disposed) return;
       const selected = getAntigravityRuntimeTarget();
-      await store.fetchCurrentAccount(selected === 'antigravity' ? 'antigravity_ide' : 'antigravity');
-      if (!disposed) await store.fetchCurrentAccount(getAntigravityRuntimeTarget());
+      const options = payload.reason === 'oauth-quota-refresh' ? { fresh: true } : undefined;
+      await store.fetchCurrentAccount(selected === 'antigravity' ? 'antigravity_ide' : 'antigravity', options);
+      if (!disposed) await store.fetchCurrentAccount(getAntigravityRuntimeTarget(), options);
     });
     return () => {
       disposed = true;

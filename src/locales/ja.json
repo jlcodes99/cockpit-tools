@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Cockpit Tools から Antigravity を起動した場合のみ動作します。",
     "restoreDesktopDefaults": "クライアントの初期設定に戻す",
     "desktopSettingsHint": "Cockpit Tools から Antigravity を起動すると、レイアウトとローカルの既定権限が適用されます。",
+    "showCommonSettings": "よく使う設定を表示",
+    "showCommonSettingsHint": "アカウント概要にデスクトップの言語、レイアウト、権限、クォータカプセルを表示します。",
+    "hideCommonSettings": "よく使う設定を閉じる",
+    "hideCommonSettingsConfirm": "アカウント概要のよく使う設定を非表示にします。再表示するには、右上のクイック設定で「よく使う設定を表示」をオンにしてください。",
     "desktopLanguageChinese": "簡体字中国語",
     "initializeTitle": "Antigravity IDE は未初期化です",
     "initializeThenSwitch": "IDE を一度起動すると、アカウントを切り替えられます。",
@@ -57,9 +61,7 @@
     "cliMissing": "agy が見つかりません。公式の Antigravity CLI をインストールして再試行してください。",
     "terminalFailed": "ターミナルを準備できませんでした。{{error}}",
     "switchedTerminalFailed": "アカウントは切り替わりましたが、ターミナルを開けませんでした。{{error}}",
-    "quickSwitchSetting": "Antigravity IDE のクイック切り替えに適用します。アカウントのダイアログでは毎回、起動するか選べます。",
-    "selectInstance": "インスタンスを選択",
-    "namedSwitchOnlyHint": "「切り替えのみ」は選択したアカウントを保存し、このインスタンスを次回起動したときに反映します。"
+    "quickSwitchSetting": "Antigravity IDE のクイック切り替えに適用します。アカウントのダイアログでは毎回、起動するか選べます。"
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "プラットフォームのプロキシが有効な場合はそれを使用し、それ以外は既定のプロキシ設定に従います。"
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "使用済み",
-      "estimated": "現在の割り当て期間にこのアカウントで記録された使用量の推定米ドル額。"
-    },
     "diagnosticOriginal": "エラー原文",
     "moreActions": "その他の操作",
     "activeFilters": "絞り込み · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "メールを表示"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "使用中のアカウント",
-      "empty": "管理対象のアカウントを使用しているデスクトップインスタンスはありません。",
-      "failed": "使用中のアカウントを読み込めませんでした。"
-    },
     "title": "マルチインスタンス",
     "subtitle": "複数アカウントの並列実行に向けた独立した設定管理（プロファイル）。",
     "defaultName": "デフォルトインスタンス",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "5時間上限"
     },
     "desktopInstanceUsage": {
-      "main": "デスクトップのメインインスタンスで使用中",
-      "named": "デスクトップのサブインスタンスで使用中 · {{name}}",
       "mainConflict": "Antigravity のメインインスタンスがこのアカウントを使用中です。サブインスタンスには別のアカウントを選択してください。",
       "namedConflict": "実行中の Antigravity サブインスタンスがこのアカウントを使用中です。メインインスタンスには別のアカウントを選択してください。"
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "直接接続を強制",
         "route_env": "クライアント .env ファイル",
         "route_environment": "継承された環境",
-        "route_system": "Windows のプロキシ",
+        "route_system": "システムプロキシ",
         "route_network": "既定のネットワーク経路",
         "route_unknown": "未確定",
         "progressCountries": "予定：{{expected}} · 検出：{{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "このアカウントの保存済み設定",
         "source_env": "クライアントの .env",
         "source_environment": "継承された環境変数",
-        "source_system": "Windows システムプロキシ",
+        "source_system": "システムプロキシ",
         "source_none": "明示的なプロキシは未検出",
         "source_unknown": "検出できません",
         "hint": "HTTP_PROXY、HTTPS_PROXY、ALL_PROXY、NO_PROXY のみ対応。次回 Cockpit からクライアント設定で起動するときに適用し、.env の他の項目は保持します。",

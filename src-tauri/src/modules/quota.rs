@@ -472,6 +472,11 @@ struct LoadProjectResponse {
 }
 
 impl LoadProjectResponse {
+    fn subscription_tier(&self) -> Option<String> {
+        self.paid_tier.as_ref().and_then(Tier::resolved_identifier)
+            .or_else(|| self.current_tier.as_ref().and_then(Tier::resolved_identifier))
+    }
+
     fn current_gcp_tos(&self) -> Option<bool> {
         let current = self.current_tier.as_ref()?;
         current.uses_gcp_tos.or_else(|| {
@@ -518,7 +523,7 @@ impl Tier {
         .into_iter()
         .flatten()
         .map(str::trim)
-        .find(|value| !value.is_empty())
+        .find(|value| !value.is_empty() && !value.eq_ignore_ascii_case("unknown"))
         .map(str::to_string)
     }
 }
@@ -722,6 +727,51 @@ pub struct ProjectMetadataResult {
     pub is_gcp_tos: Option<bool>,
 }
 
+fn load_code_assist_request(
+    client: &reqwest::Client,
+    base_url: &str,
+    access_token: &str,
+    project_id: Option<&str>,
+    user_agent: &str,
+    api_client: &str,
+) -> reqwest::RequestBuilder {
+    client
+        .post(format!("{base_url}/{LOAD_CODE_ASSIST_PATH}"))
+        .bearer_auth(access_token)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::USER_AGENT, user_agent)
+        .header("x-goog-api-client", api_client)
+        .header(reqwest::header::ACCEPT, "*/*")
+        .header(reqwest::header::ACCEPT_ENCODING, "gzip, deflate, br")
+        .json(&build_load_code_assist_payload(project_id))
+}
+
+/// Read the active paid/current tier without onboarding the account or querying legacy quota.
+pub(super) async fn read_subscription_tier(
+    client: &reqwest::Client,
+    token: &TokenData,
+) -> Result<Option<String>, String> {
+    let ctx = QuotaCloudCodeContext::from_token(token);
+    let response = load_code_assist_request(
+        client,
+        &resolve_cloud_code_base_url(&ctx),
+        &token.access_token,
+        ctx.preferred_project_id.as_deref(),
+        &load_code_assist_user_agent(),
+        &load_code_assist_x_goog_api_client(),
+    )
+    .send()
+    .await
+    .map_err(|error| error.without_url().to_string())?
+    .error_for_status()
+    .map_err(|error| error.without_url().to_string())?;
+    let data: LoadProjectResponse = response
+        .json()
+        .await
+        .map_err(|error| error.without_url().to_string())?;
+    Ok(data.subscription_tier())
+}
+
 /// 获取项目 ID、订阅类型和积分信息（优先使用 token 中的 project_id / is_gcp_tos 上下文）
 pub async fn fetch_project_id_for_token(
     token: &TokenData,
@@ -825,19 +875,9 @@ async fn fetch_project_metadata_with_context_and_client(
             x_goog_api_client
         ));
 
-        let response = client
-            .post(format!("{}/{}", base_url, LOAD_CODE_ASSIST_PATH))
-            .bearer_auth(access_token)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .header(reqwest::header::USER_AGENT, &ua)
-            .header("x-goog-api-client", &x_goog_api_client)
-            .header(reqwest::header::ACCEPT, "*/*")
-            .header(reqwest::header::ACCEPT_ENCODING, "gzip, deflate, br")
-            .json(&build_load_code_assist_payload(
-                preferred_project_id.as_deref(),
-            ))
-            .send()
-            .await;
+        let response = load_code_assist_request(
+            client, &base_url, access_token, preferred_project_id.as_deref(), &ua, &x_goog_api_client,
+        ).send().await;
 
         match response {
             Ok(res) => {

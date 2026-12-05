@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "僅在使用 Cockpit Tools 啟動 Antigravity 時生效。",
     "restoreDesktopDefaults": "還原用戶端預設",
     "desktopSettingsHint": "從 Cockpit Tools 啟動 Antigravity 桌面版時，會套用版面配置和本機預設權限。",
+    "showCommonSettings": "顯示常用功能",
+    "showCommonSettingsHint": "在帳號總覽顯示桌面語言、版面配置、權限和配額膠囊。",
+    "hideCommonSettings": "關閉常用功能",
+    "hideCommonSettingsConfirm": "關閉後，帳號總覽會隱藏這個區塊。可在右上角的快速設定中重新開啟「顯示常用功能」。",
     "desktopLanguageChinese": "簡體中文",
     "initializeTitle": "Antigravity IDE 尚未初始化",
     "initializeThenSwitch": "先開啟 IDE，初始化後即可切換帳號。",
@@ -57,9 +61,7 @@
     "cliMissing": "找不到 agy，請安裝官方 Antigravity CLI 後再試。",
     "terminalFailed": "無法準備終端機。{{error}}",
     "switchedTerminalFailed": "帳號已切換，但終端機未開啟。{{error}}",
-    "quickSwitchSetting": "適用於 Antigravity IDE 快速切換帳號。在帳號對話框中，每次都可選擇是否啟動。",
-    "selectInstance": "選擇執行個體",
-    "namedSwitchOnlyHint": "「僅切換帳號」會儲存所選帳號，下次啟動此執行個體時生效。"
+    "quickSwitchSetting": "適用於 Antigravity IDE 快速切換帳號。在帳號對話框中，每次都可選擇是否啟動。"
   },
   "pelican": {
     "caseKinds": {
@@ -236,10 +238,6 @@
   },
   "common": {
     "diagnosticOriginal": "錯誤原文",
-    "quotaWindowCost": {
-      "label": "已用",
-      "estimated": "依目前額度視窗內可歸屬到此帳號的用量紀錄估算美元價值。"
-    },
     "moreActions": "更多操作",
     "activeFilters": "篩選 · {{count}}",
     "commonSettings": "常用設定",
@@ -1088,11 +1086,6 @@
     "showSensitive": "顯示電子郵件"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "使用中的帳號",
-      "empty": "目前沒有桌面執行個體使用受管理的帳號。",
-      "failed": "無法讀取使用中的帳號。"
-    },
     "title": "多實例管理",
     "subtitle": "為多個帳號分配獨立的環境配置，實現多開並行。",
     "defaultName": "默認實例",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "5 小時限額"
     },
     "desktopInstanceUsage": {
-      "main": "桌面主執行個體使用中",
-      "named": "桌面次要執行個體使用中 · {{name}}",
       "mainConflict": "主執行個體正在使用此帳號，請為次要執行個體選擇其他帳號。",
       "namedConflict": "有執行中的次要執行個體正在使用此帳號，請為主執行個體選擇其他帳號。"
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "強制直連",
         "route_env": "用戶端 .env",
         "route_environment": "繼承的環境變數",
-        "route_system": "Windows 系統代理",
+        "route_system": "系統代理",
         "route_network": "預設網路出口",
         "route_unknown": "尚未確定",
         "progressCountries": "預期：{{expected}} · 實際：{{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "此帳號已儲存的設定",
         "source_env": "用戶端 .env",
         "source_environment": "繼承的環境變數",
-        "source_system": "Windows 系統代理",
+        "source_system": "系統代理",
         "source_none": "未識別到明確的代理",
         "source_unknown": "無法識別",
         "hint": "僅支援 HTTP_PROXY、HTTPS_PROXY、ALL_PROXY、NO_PROXY。儲存後，在 Cockpit 下次以「使用用戶端原設定」啟動此帳號時套用；保留 .env 中的其他內容。",

@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Funciona apenas quando o Antigravity é iniciado usando o Cockpit Tools.",
     "restoreDesktopDefaults": "Restaurar padrões do cliente",
     "desktopSettingsHint": "A disposição e as permissões locais são aplicadas ao iniciar o Antigravity pelo Cockpit Tools.",
+    "showCommonSettings": "Mostrar ajustes comuns",
+    "showCommonSettingsHint": "Mostra idioma, layout, permissões e cápsula de cota na visão geral das contas.",
+    "hideCommonSettings": "Fechar ajustes comuns",
+    "hideCommonSettingsConfirm": "Os ajustes comuns ficarão ocultos na visão geral das contas. Para exibi-los novamente, ative “Mostrar ajustes comuns” nos ajustes rápidos no canto superior direito.",
     "desktopLanguageChinese": "Chinês simplificado",
     "initializeTitle": "O Antigravity IDE precisa ser inicializado",
     "initializeThenSwitch": "Abra o IDE uma vez para poder trocar de conta.",
@@ -57,9 +61,7 @@
     "cliMissing": "O agy não foi encontrado. Instale a Antigravity CLI oficial e tente novamente.",
     "terminalFailed": "Não foi possível preparar o terminal. {{error}}",
     "switchedTerminalFailed": "A conta foi trocada, mas o terminal não pôde ser aberto. {{error}}",
-    "quickSwitchSetting": "Aplica-se à troca rápida do Antigravity IDE. No diálogo da conta, você pode escolher se deseja iniciar a cada troca.",
-    "selectInstance": "Selecionar instância",
-    "namedSwitchOnlyHint": "«Apenas alternar» salva a conta selecionada para a próxima vez que esta instância for iniciada."
+    "quickSwitchSetting": "Aplica-se à troca rápida do Antigravity IDE. No diálogo da conta, você pode escolher se deseja iniciar a cada troca."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "Usa o proxy da plataforma quando ativado e as configurações de proxy padrão nos demais casos."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "Utilizado",
-      "estimated": "Valor estimado em USD do uso registrado desta conta no período atual da cota."
-    },
     "diagnosticOriginal": "Erro original",
     "moreActions": "Mais ações",
     "activeFilters": "Filtros · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "Mostrar e-mails"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Contas em uso",
-      "empty": "Nenhuma instância de desktop usa uma conta gerenciada.",
-      "failed": "Não foi possível carregar as contas em uso."
-    },
     "title": "Múltiplas Instâncias",
     "subtitle": "Perfis isolados para execução paralela de várias contas.",
     "defaultName": "Instância padrão",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "Limite de 5 h"
     },
     "desktopInstanceUsage": {
-      "main": "Em uso na instância principal de desktop",
-      "named": "Em uso na instância secundária de desktop · {{name}}",
       "mainConflict": "A instância principal do Antigravity usa esta conta. Selecione outra conta para a instância secundária.",
       "namedConflict": "Uma instância secundária do Antigravity em execução usa esta conta. Selecione outra conta para a instância principal."
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "Conexão direta forçada",
         "route_env": "Arquivo .env cliente",
         "route_environment": "Ambiente herdado",
-        "route_system": "Proxy do Windows",
+        "route_system": "Proxy do sistema",
         "route_network": "Rota de rede padrão",
         "route_unknown": "Ainda não determinado",
         "progressCountries": "Esperado: {{expected}} · Observado: {{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "Salvas para esta conta",
         "source_env": "Arquivo .env do cliente",
         "source_environment": "Variáveis herdadas",
-        "source_system": "Proxy do sistema Windows",
+        "source_system": "Proxy do sistema",
         "source_none": "Nenhum proxy explícito reconhecido",
         "source_unknown": "Não reconhecida",
         "hint": "Apenas HTTP_PROXY, HTTPS_PROXY, ALL_PROXY e NO_PROXY. Aplicadas no próximo início pelo Cockpit com as configurações do cliente; as outras entradas .env são preservadas.",

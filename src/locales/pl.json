@@ -23,6 +23,10 @@
     "desktopQuotaCapsuleEnabledTooltip": "Działa tylko wtedy, gdy Antigravity jest uruchamiana za pomocą Cockpit Tools.",
     "restoreDesktopDefaults": "Przywróć ustawienia domyślne klienta",
     "desktopSettingsHint": "Układ i domyślne uprawnienia lokalne są stosowane przy uruchamianiu Antigravity z Cockpit Tools.",
+    "showCommonSettings": "Pokaż częste ustawienia",
+    "showCommonSettingsHint": "Wyświetla język aplikacji, układ, uprawnienia i wskaźnik limitu w przeglądzie kont.",
+    "hideCommonSettings": "Zamknij częste ustawienia",
+    "hideCommonSettingsConfirm": "Częste ustawienia znikną z przeglądu kont. Aby je przywrócić, włącz „Pokaż częste ustawienia” w szybkich ustawieniach w prawym górnym rogu.",
     "desktopLanguageChinese": "Chiński uproszczony",
     "initializeTitle": "Antigravity IDE wymaga inicjalizacji",
     "initializeThenSwitch": "Otwórz IDE raz, aby móc przełączyć konto.",
@@ -57,9 +61,7 @@
     "cliMissing": "Nie znaleziono agy. Zainstaluj oficjalny Antigravity CLI i spróbuj ponownie.",
     "terminalFailed": "Nie można przygotować terminala. {{error}}",
     "switchedTerminalFailed": "Konto zostało przełączone, ale nie udało się otworzyć terminala. {{error}}",
-    "quickSwitchSetting": "Dotyczy szybkiego przełączania w Antigravity IDE. W oknie konta można za każdym razem wybrać, czy uruchomić klienta.",
-    "selectInstance": "Wybierz instancję",
-    "namedSwitchOnlyHint": "„Tylko przełącz” zapisuje wybrane konto do użycia przy następnym uruchomieniu tej instancji."
+    "quickSwitchSetting": "Dotyczy szybkiego przełączania w Antigravity IDE. W oknie konta można za każdym razem wybrać, czy uruchomić klienta."
   },
   "pelican": {
     "caseKinds": {
@@ -235,10 +237,6 @@
     "inheritsPlatformHint": "Korzysta z proxy platformy, gdy jest włączone, lub z domyślnych ustawień proxy."
   },
   "common": {
-    "quotaWindowCost": {
-      "label": "Wykorzystano",
-      "estimated": "Szacunkowa wartość w USD zarejestrowanego wykorzystania konta w bieżącym okresie limitu."
-    },
     "diagnosticOriginal": "Oryginalny komunikat błędu",
     "moreActions": "Więcej działań",
     "activeFilters": "Filtry · {{count}}",
@@ -1088,11 +1086,6 @@
     "showSensitive": "Pokaż e-maile"
   },
   "instances": {
-    "activeAccounts": {
-      "title": "Używane konta",
-      "empty": "Żadna instancja aplikacji nie używa zarządzanego konta.",
-      "failed": "Nie udało się wczytać używanych kont."
-    },
     "title": "Wiele instancji",
     "subtitle": "Izolowane profile do równoległej pracy wielu kont.",
     "defaultName": "Instancja domyślna",
@@ -2672,8 +2665,6 @@
       "fiveHourLimit": "Limit 5 godz."
     },
     "desktopInstanceUsage": {
-      "main": "Używane przez główną instancję na komputerze",
-      "named": "Używane przez dodatkową instancję na komputerze · {{name}}",
       "mainConflict": "Główna instancja Antigravity używa tego konta. Wybierz inne konto dla dodatkowej instancji.",
       "namedConflict": "Uruchomiona dodatkowa instancja Antigravity używa tego konta. Wybierz inne konto dla głównej instancji."
     }
@@ -6798,7 +6789,7 @@
         "route_direct": "Wymuszone połączenie bezpośrednie",
         "route_env": "Plik .env aplikacji klienckiej",
         "route_environment": "Odziedziczone środowisko",
-        "route_system": "Proxy Windows",
+        "route_system": "Systemowy serwer proxy",
         "route_network": "Domyślna trasa sieciowa",
         "route_unknown": "Jeszcze nie ustalono",
         "progressCountries": "Oczekiwany: {{expected}} · Wykryty: {{actual}}",
@@ -6810,7 +6801,7 @@
         "source_saved": "Zapisane dla tego konta",
         "source_env": "Plik .env klienta",
         "source_environment": "Odziedziczone zmienne",
-        "source_system": "Systemowe proxy Windows",
+        "source_system": "Systemowy serwer proxy",
         "source_none": "Nie wykryto jawnego proxy",
         "source_unknown": "Nie rozpoznano",
         "hint": "Tylko HTTP_PROXY, HTTPS_PROXY, ALL_PROXY i NO_PROXY. Zostaną użyte przy następnym uruchomieniu z Cockpitu z ustawieniami klienta; pozostałe wpisy .env zostaną zachowane.",

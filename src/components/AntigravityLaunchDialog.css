@@ -77,23 +77,3 @@
 .antigravity-launch-acp-option input:disabled {
   cursor: not-allowed;
 }
-
-.antigravity-account-instances {
-  display: grid;
-  gap: 6px;
-  margin: 14px 0 0;
-  padding: 10px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-  min-width: 0;
-  max-height: 240px;
-  overflow-y: auto;
-}
-
-.antigravity-account-instances legend { font-size: 13px; }
-.antigravity-account-instance { display: flex; align-items: center; gap: 8px; padding: 8px; cursor: pointer; }
-.antigravity-account-instance input { flex-shrink: 0; accent-color: var(--primary); }
-.antigravity-account-instance input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.antigravity-account-instances:disabled .antigravity-account-instance { cursor: default; color: var(--text-muted); }
-.antigravity-account-instance-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.antigravity-account-instance .instance-status { flex-shrink: 0; font-size: 12px; }

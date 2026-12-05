@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "cockpit-tools"
-version = "1.5.8"
+version = "1.5.9"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -1020,6 +1020,7 @@ dependencies = [
  "brotli",
  "cbc",
  "chrono",
+ "core-foundation 0.10.1",
  "crypto_box",
  "dirs 5.0.1",
  "dotenvy",

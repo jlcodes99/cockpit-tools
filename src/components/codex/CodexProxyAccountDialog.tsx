@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { isWindowsRuntime } from '../../utils/windowsOperationError';
+import { isPlatformRuntimeSupported } from '../../utils/platformRuntimeSupport';
 import { Activity, Check, RefreshCw, Server, ShieldCheck, StickyNote, TriangleAlert, X } from 'lucide-react';
 import type { CodexAccount } from '../../types/codex';
 import { proxySummary } from '../../utils/codexProxyPresentation';
@@ -38,7 +39,7 @@ export function CodexProxyAccountDialog({ accountId, initialTab, initialMode, on
   const editor = useCodexProxyExitEditor(accountId);
   const { catalog, catalogLoading, catalogError, reloadCatalog, acceptCatalog, unified, unifiedErrorKey, reloadUnified, goSection } = useCodexProxyWorkspace();
   const resolveName = useCodexProxyAccountName();
-  const supportsLaunchPolicy = isWindowsRuntime();
+  const supportsLaunchPolicy = isWindowsRuntime() || isPlatformRuntimeSupported('macos-only');
   const [tab, setTab] = useState(initialTab);
   const [mode, setMode] = useState<'follow' | 'independent' | 'disabled' | 'client'>(() => initialMode ?? (editor.clientDefaults ? 'client' : editor.proxyDisabled ? 'disabled' : editor.bound ? 'independent' : 'follow'));
   const [envRevision, setEnvRevision] = useState(0);
