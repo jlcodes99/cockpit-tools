@@ -4,17 +4,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 macro_rules! platforms {
-    ($($variant:ident => $name:literal),+ $(,)?) => {
+    ($($(#[$attribute:meta])* $variant:ident => $name:literal),+ $(,)?) => {
         #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
         pub enum AccountPlatform {
-            $(#[serde(rename = $name)] $variant),+
+            $($(#[$attribute])* #[serde(rename = $name)] $variant),+
         }
 
         impl AccountPlatform {
-            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+            pub const ALL: &'static [Self] = &[$($(#[$attribute])* Self::$variant),+];
 
             pub fn as_str(self) -> &'static str {
-                match self { $(Self::$variant => $name),+ }
+                match self { $($(#[$attribute])* Self::$variant => $name),+ }
             }
         }
     };
@@ -23,6 +23,9 @@ macro_rules! platforms {
 platforms! {
     Antigravity => "antigravity",
     AntigravityIde => "antigravity_ide",
+    #[cfg(target_os = "macos")]
+    GeminiDesktop => "gemini_desktop",
+    T3Code => "t3code",
     Codex => "codex",
     Claude => "claude_manager",
     Zed => "zed",
@@ -49,6 +52,18 @@ pub const VERSION: u32 = 1;
 pub const REQUEST_TYPE: &str = "request.automation";
 pub const RESPONSE_TYPE: &str = "response.automation";
 pub const CODEBUDDY_CN_CLI_TARGET: &str = "codebuddy_cn_cli";
+pub const CLIENT_ACTIONS_FEATURE: &str = "client_actions_v1";
+
+impl AccountPlatform {
+    fn requires_client_actions(self) -> bool {
+        match self {
+            #[cfg(target_os = "macos")]
+            Self::GeminiDesktop => true,
+            Self::T3Code => true,
+            _ => false,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
@@ -57,6 +72,7 @@ pub const CODEBUDDY_CN_CLI_TARGET: &str = "codebuddy_cn_cli";
     rename_all_fields = "camelCase"
 )]
 pub enum Operation {
+    Health,
     Platforms,
     List {
         platform: AccountPlatform,
@@ -77,6 +93,22 @@ pub enum Operation {
         platform: AccountPlatform,
         account_id: String,
     },
+    SwitchAndStart {
+        platform: AccountPlatform,
+        account_id: String,
+    },
+    CodexDefaultStatus,
+    T3CodeInstances,
+    T3CodeProviders {
+        t3_instance_id: Option<String>,
+        driver: Option<String>,
+    },
+    T3CodeSwitchProvider {
+        t3_instance_id: Option<String>,
+        driver: String,
+        provider_instance_id: Option<String>,
+        account_id: String,
+    },
     LaunchCodebuddyCnCli {
         account_id: String,
     },
@@ -87,6 +119,24 @@ pub enum Operation {
     ApiRemove {
         account_ids: Vec<String>,
     },
+}
+
+impl Operation {
+    pub fn required_feature(&self) -> Option<&'static str> {
+        let required = match self {
+            Self::Health
+            | Self::SwitchAndStart { .. }
+            | Self::CodexDefaultStatus
+            | Self::T3CodeInstances
+            | Self::T3CodeProviders { .. }
+            | Self::T3CodeSwitchProvider { .. } => true,
+            Self::List { platform }
+            | Self::Quota { platform, .. }
+            | Self::Switch { platform, .. } => platform.requires_client_actions(),
+            _ => false,
+        };
+        required.then_some(CLIENT_ACTIONS_FEATURE)
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]

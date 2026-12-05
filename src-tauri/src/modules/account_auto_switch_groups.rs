@@ -81,17 +81,6 @@ impl AutoSwitchGroups {
             .map_or((threshold, windows), |value| (value, None))
     }
 
-    pub(super) fn candidate_thresholds(
-        &self,
-        id: &str,
-        threshold: i32,
-        windows: Option<super::AutoSwitchWindowThresholds>,
-    ) -> (i32, Option<super::AutoSwitchWindowThresholds>) {
-        // Explicit rules must pick an account above the trigger boundary.
-        self.family_threshold(id)
-            .map_or((threshold, windows), |value| (value + 1, None))
-    }
-
     fn family_threshold(&self, id: &str) -> Option<i32> {
         let family = match &self.source {
             GroupSource::Legacy(groups) => {
@@ -731,8 +720,9 @@ mod tests {
     }
 
     #[test]
-    fn family_candidate_must_be_above_its_trigger_boundary_legacy_equality_is_preserved() {
+    fn candidate_must_be_above_family_and_legacy_trigger_boundaries() {
         let boundary = family_account("boundary", 0.4, 0.8, 0.8);
+        let above = family_account("above", 0.41, 0.8, 0.8);
         let mut cfg = crate::modules::config::UserConfig::default();
         cfg.auto_switch_claude_threshold = Some(40);
         let groups = configured_groups(&boundary, &cfg);
@@ -752,24 +742,24 @@ mod tests {
             &boundary, "current", 20, &groups, false, 0, None
         ));
         assert!(can_be_auto_switch_candidate(
-            &family_account("above", 0.41, 0.8, 0.8),
-            "current",
-            20,
-            &groups,
-            false,
-            0,
-            None
+            &above, "current", 20, &groups, false, 0, None
         ));
         let legacy = configured_groups(&boundary, &crate::modules::config::UserConfig::default());
-        assert!(can_be_auto_switch_candidate(
+        assert!(!can_be_auto_switch_candidate(
             &boundary, "current", 40, &legacy, false, 0, None
+        ));
+        assert!(can_be_auto_switch_candidate(
+            &above, "current", 40, &legacy, false, 0, None
         ));
         let windows = Some(AutoSwitchWindowThresholds {
             five_hour: 40,
             weekly: 40,
         });
-        assert!(can_be_auto_switch_candidate(
+        assert!(!can_be_auto_switch_candidate(
             &boundary, "current", 0, &legacy, false, 0, windows
+        ));
+        assert!(can_be_auto_switch_candidate(
+            &above, "current", 0, &legacy, false, 0, windows
         ));
     }
 

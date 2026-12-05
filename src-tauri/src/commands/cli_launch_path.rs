@@ -283,6 +283,9 @@ pub(crate) async fn save_cli_launch_path(app: String, path: String) -> Result<()
     })
     .await
     .map_err(|error| error.to_string())??;
+    if platform == "antigravity_cli" {
+        crate::modules::antigravity_cli_install::invalidate_probe_cache();
+    }
     crate::modules::t3code_provider_bindings::launch_paths::sync_saved_cli_path(&platform);
     Ok(())
 }

@@ -199,7 +199,19 @@ pub(crate) async fn run(app: AppHandle) {
                     .map(|_| true)
             }
             RefreshJob::Current => {
-                refresh_current_quota_for_target(app.clone(), runtime_target, true).await
+                let current =
+                    refresh_current_quota_for_target(app.clone(), runtime_target, true).await;
+                #[cfg(target_os = "windows")]
+                let current = {
+                    let named = super::super::antigravity_legacy_instance::refresh_running_named_quotas().await;
+                    if let Err(error) = &named {
+                        modules::logger::log_warn(&format!(
+                            "[Antigravity AutoRefresh] 刷新副实例额度失败: {error}"
+                        ));
+                    }
+                    current.map(|changed| changed || named.unwrap_or(false))
+                };
+                current
             }
         };
         schedule.finish(Instant::now(), &job);

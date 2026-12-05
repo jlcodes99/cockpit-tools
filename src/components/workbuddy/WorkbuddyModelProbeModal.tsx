@@ -15,6 +15,7 @@ import type { WorkbuddyAccount } from '../../types/workbuddy';
 import { getWorkbuddyAccountDisplayEmail } from '../../types/workbuddy';
 import { buildCodebuddyAccountPresentation, buildWorkbuddyAccountPresentation } from '../../presentation/platformAccountPresentation';
 import { useEscCloseTopmost } from '../../hooks/useEscClose';
+import { DiagnosticText } from '../DiagnosticDialog';
 import {
   fetchCodebuddyCnCloudModels,
   fetchWorkbuddyCloudModels,
@@ -341,6 +342,9 @@ export function WorkbuddyModelProbeModal({
     return { accountId, model, account, cell: cells[activeCell] };
   }, [activeCell, batch, cells]);
   const activeStatus = activePair ? statusMeta(activePair.cell?.status ?? 'pending') : null;
+  const activePlan = activePair && planBadges.get(activePair.accountId);
+  const activeMessage = activePair?.cell?.result?.message;
+  const activeError = activePair?.cell?.error;
   const ActiveIcon = activeStatus?.icon;
 
   return (
@@ -384,17 +388,22 @@ export function WorkbuddyModelProbeModal({
                   <div className="wb-probe-detail-head">
                     <div className="wb-probe-detail-identity">
                       <h3 id="workbuddy-probe-result-model" title={activePair.model}>{activePair.model}</h3>
-                      <span title={activePair.account ? displayEmail(activePair.account) : activePair.accountId}>
-                        {activePair.account ? displayEmail(activePair.account) : activePair.accountId}
-                      </span>
+                      <div className="wb-probe-detail-account">
+                        <span title={activePair.account ? displayEmail(activePair.account) : activePair.accountId}>
+                          {activePair.account ? displayEmail(activePair.account) : activePair.accountId}
+                        </span>
+                        {activePlan && <span className={`tier-badge account-picker-plan ${activePlan.className}`}>{activePlan.label}</span>}
+                      </div>
                     </div>
                     <span className={`wb-probe-status ${activeStatus.className}`}>
                       <ActiveIcon size={15} aria-hidden="true" />
                       {t(`workbuddy.modelProbe.${activeStatus.key}`)}
                     </span>
                   </div>
-                  {activePair.cell?.result?.message && <p>{diagnostic(activePair.cell.result.message)}</p>}
-                  {activePair.cell?.error && <p>{diagnostic(activePair.cell.error)}</p>}
+                  {activeMessage && <p className="wb-probe-detail-message">{diagnostic(activeMessage)}</p>}
+                  {activeError && activeError !== activeMessage && (
+                    <DiagnosticText label={t('common.diagnosticOriginal')} text={diagnostic(activeError)} />
+                  )}
                   {activePair.cell?.result?.reply && (
                     <div className="wb-probe-response">
                       <h4>{t('workbuddy.modelProbe.reply', { defaultValue: 'Model reply' })}</h4>

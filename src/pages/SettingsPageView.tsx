@@ -5,6 +5,7 @@ import { UnlockFireworksOverlay } from '../components/UnlockFireworksOverlay';
 import { SettingsAccountTransferSection } from '../components/SettingsAccountTransferSection';
 import { SettingsWebdavSyncSection } from '../components/SettingsWebdavSyncSection';
 import { SettingsInstanceCleanupSection } from '../components/SettingsInstanceCleanupSection';
+import { SettingsDesktopCliSection } from '../components/SettingsDesktopCliSection';
 import { AntigravityMenuBarQuotaSelect } from '../components/AntigravityMenuBarQuotaSelect';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import './settings/Settings.css';
@@ -439,6 +440,8 @@ export function SettingsPageView(props: SettingsPageViewProps) {
                 {t('settings.about.slogan')}
               </p>
             </div>
+
+            <SettingsDesktopCliSection />
 
             <div className="credits-list">
               <button className="credit-item" onClick={() => openLink('https://github.com/jlcodes99')}>

@@ -1,6 +1,8 @@
 pub mod account;
 pub(crate) mod cli_launch_path;
+pub(crate) mod desktop_cli;
 pub mod announcement;
+pub mod antigravity_cli_install;
 pub mod antigravity_legacy_instance;
 pub mod antigravity_proxy;
 pub mod platform_account_proxy;

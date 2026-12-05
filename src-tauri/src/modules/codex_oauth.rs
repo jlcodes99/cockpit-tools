@@ -797,6 +797,45 @@ fn official_client_stable_id() -> String {
     }
 }
 
+#[path = "codex_browser.rs"]
+mod browser;
+pub(crate) use browser::{list_browsers, validate_custom_browser, BrowserApplication};
+
+fn browser_authorization_url(pending: &OAuthState, login_id: &str) -> Result<String, String> {
+    if pending.login_id != login_id
+        || pending.expires_at <= now_timestamp()
+        || pending.code.is_some()
+        || pending.device_auth_id.is_some()
+        || pending.proxy_required
+    {
+        return Err("CODEX_PRIVATE_BROWSER_SESSION_INVALID".into());
+    }
+    Ok(pending.auth_url.clone())
+}
+
+pub(crate) fn open_oauth_browser(login_id: &str, browser_id: &str) -> Result<(), String> {
+    hydrate_oauth_state_if_missing();
+    let auth_url = {
+        let state = OAUTH_STATE.lock().map_err(|_| "CODEX_BROWSER_OPEN_FAILED")?;
+        let pending = state.as_ref().ok_or("CODEX_PRIVATE_BROWSER_SESSION_INVALID")?;
+        browser_authorization_url(pending, login_id)?
+    };
+    let link = browser::web_url(&auth_url)?;
+    if link.scheme() != "https"
+        || link.host_str() != Some("chatgpt.com")
+        || link.path() != "/codex/desktop-auth"
+    {
+        return Err("CODEX_PRIVATE_BROWSER_SESSION_INVALID".into());
+    }
+    browser::open_browser(browser_id, &link)
+}
+
+pub(crate) fn open_browser_link(browser_id: &str, link: &str) -> Result<(), String> {
+    browser::open_browser(browser_id, &browser::web_url(link)?)
+}
+
+pub(crate) use browser::web_url as validate_browser_link;
+
 /// 将授权地址包装成官方桌面使用的 hosted login 地址。
 fn hosted_auth_url(auth_url: &str) -> String {
     format!(
@@ -804,6 +843,26 @@ fn hosted_auth_url(auth_url: &str) -> String {
         OFFICIAL_HOSTED_AUTH_ENDPOINT,
         urlencoding::encode(auth_url)
     )
+}
+
+#[cfg(test)]
+#[test]
+fn explicit_browser_uses_only_the_active_browser_login() {
+    let mut state: OAuthState = serde_json::from_value(serde_json::json!({
+        "login_id": "active", "auth_url": hosted_auth_url("https://auth.openai.com/oauth/authorize"),
+        "redirect_uri": "http://localhost:1455/auth/callback",
+        "code_verifier": "test", "state": "state", "port": 1455, "expires_at": now_timestamp() + 60,
+    })).unwrap();
+    assert_eq!(browser_authorization_url(&state, "active").unwrap(), state.auth_url);
+    assert!(browser_authorization_url(&state, "another").is_err());
+    state.device_auth_id = Some("device".to_string());
+    assert!(browser_authorization_url(&state, "active").is_err());
+    state.device_auth_id = None;
+    state.proxy_required = true;
+    assert!(browser_authorization_url(&state, "active").is_err());
+    state.proxy_required = false;
+    state.expires_at = 0;
+    assert!(browser_authorization_url(&state, "active").is_err());
 }
 
 fn authorize_url_matches_pending(url: &Url, pending: &OAuthState) -> bool {

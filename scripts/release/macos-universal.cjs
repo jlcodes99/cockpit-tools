@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const { parseArgs } = require('./inject-dmg-readme.cjs');
 
 const TARGETS = { 'aarch64-apple-darwin': 'arm64', 'x86_64-apple-darwin': 'x86_64' };
-const FILES = ['cockpit-tools'];
+const FILES = ['cockpit-tools', 'cockpit-cli'];
 
 function sha256(file) {
   const hash = crypto.createHash('sha256');
@@ -47,7 +47,7 @@ function stageInputs(options, run = lipo) {
   if (JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'))).version !== info.version) {
     throw new Error('Input version differs from package.json');
   }
-  const sources = [path.join(repoRoot, 'target', target, 'release', FILES[0])];
+  const sources = FILES.map((name) => path.join(repoRoot, 'target', target, 'release', name));
   for (const source of sources) requireArchitectures(source, [TARGETS[target]], run);
   fs.mkdirSync(outputDir, { recursive: true });
   if (fs.readdirSync(outputDir).length) throw new Error(`Input directory is not empty: ${outputDir}`);
@@ -84,7 +84,7 @@ function mergeInputs(options, run = lipo) {
   const releaseDir = path.join(targetDir, 'universal-apple-darwin/release');
   fs.mkdirSync(releaseDir, { recursive: true });
   const work = fs.mkdtempSync(path.join(releaseDir, '.merge-'));
-  const outputs = [path.join(releaseDir, FILES[0])];
+  const outputs = FILES.map((name) => path.join(releaseDir, name));
   try {
     // Check the merged host and each original slice before publishing it.
     for (const name of FILES) {

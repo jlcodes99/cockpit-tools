@@ -123,7 +123,6 @@ pub async fn codex_local_access_save_accounts(
     image_generation_account_policies: Option<
         HashMap<String, CodexLocalAccessImageGenerationPolicy>,
     >,
-    official_account_bindings: Option<HashMap<String, String>>,
     session_identity_mapping_enabled: Option<bool>,
 ) -> Result<CodexLocalAccessState, String> {
     codex_local_access::save_local_access_accounts_with_official_bindings(
@@ -134,7 +133,7 @@ pub async fn codex_local_access_save_accounts(
         session_affinity,
         session_affinity_ttl_ms,
         image_generation_account_policies,
-        official_account_bindings,
+        Some(HashMap::new()),
         session_identity_mapping_enabled,
     )
     .await

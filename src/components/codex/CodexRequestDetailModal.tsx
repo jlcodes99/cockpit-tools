@@ -20,6 +20,7 @@ import { CodexRequestIdentityHeaders } from './CodexRequestIdentityHeaders';
 import { formatTrafficBytes } from '../../utils/codexProxyTraffic';
 import './CodexRequestIdentityHeaders.css';
 import './CodexRequestDiagnostics.css';
+import { DiagnosticStatus, DiagnosticText } from '../DiagnosticDialog';
 
 const historyShapeFields = ['inputItems', 'messages', 'toolCalls', 'toolOutputs', 'compactionItems', 'hasPreviousResponse', 'hasCompactionControl'] as const;
 const historyRejectionFlags = ['compactionRequest', 'rebuiltHistory', 'recoveredContinuation'] as const;
@@ -103,6 +104,7 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
     ...(detail?.attempts.map((attempt) => attempt.upstreamRequestBytes ?? 0) ?? []),
   ) || null;
   const overloadRetry = detail?.attempts.filter((attempt) => attempt.overloadRetry).pop()?.overloadRetry;
+  const hasOutcomeDetails = Boolean(overloadRetry || (!event.success && (detail || event.errorCategory)));
   const tierLabel = (tier: string) => {
     const key = requestedServiceTierLabelKey(tier);
     return key ? t(key) : tier;
@@ -124,6 +126,30 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
         <button type="button" className="modal-close" aria-label={t('common.close')} onClick={onClose}><X size={20} /></button>
       </div>
       <div className="modal-body codex-request-detail-body">
+        <div className="codex-request-detail-outcome">
+          <DiagnosticStatus
+            title={t(event.success ? 'codex.localAccess.requestLogSuccess' : 'codex.localAccess.requestLogFailed')}
+            success={event.success}
+          >
+            {hasOutcomeDetails && (
+              <div className="codex-request-outcome-meta">
+                {!event.success && <>
+                  {detail && <span>{t('codex.requestDiagnostics.errorSource')} <strong>{t(`codex.requestDiagnostics.sources.${requestDiagnosticErrorSource(detail)}`)}</strong></span>}
+                  {detail?.failurePhase && <span>{t('codex.requestDiagnostics.failurePhase')} <strong>{t(requestDiagnosticPhaseKey(detail.failurePhase))}</strong></span>}
+                  {event.errorCategory && <code>{event.errorCategory}</code>}
+                </>}
+                {overloadRetry && <>
+                  <span>{t('codex.requestDiagnostics.overloadRetry')} <strong>{overloadRetry.retry}</strong></span>
+                  <span>{t('codex.requestDiagnostics.overloadRecovery')} <strong>{overloadRetry.recoveryMs} ms</strong></span>
+                </>}
+              </div>
+            )}
+          </DiagnosticStatus>
+          {!event.success && event.errorMessage && (
+            <DiagnosticText label={t('common.diagnosticOriginal')} text={event.errorMessage} />
+          )}
+          <CodexRequestTimeoutHint event={event} requestBytes={recordedRequestBytes} onOpenSettings={onOpenTimeoutSettings} />
+        </div>
         <div className="codex-request-detail-id">
           <span>{t('common.requestId')}</span><code>{event.requestId}</code>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copy(event.requestId)}><Copy size={12} />{t('common.copy')}</button>
@@ -145,10 +171,6 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
               ['toolsBytes', requestSize.toolsBytes], ['instructionsBytes', requestSize.instructionsBytes],
             ] as const).map(([key, bytes]) => <div className="codex-request-metric" key={key}><span>{t(`codex.requestDiagnostics.${key}`)}</span><strong>{formatTrafficBytes(bytes)}</strong></div>)}
             {upstreamSize?.upstreamRequestBytes != null && <div className="codex-request-metric"><span>{t('codex.requestDiagnostics.upstreamPayload', { sequence: upstreamSize.sequence })}</span><strong>{formatTrafficBytes(upstreamSize.upstreamRequestBytes)}</strong></div>}
-            {overloadRetry && <>
-              <div className="codex-request-metric"><span>{t('codex.requestDiagnostics.overloadRetry')}</span><strong>{overloadRetry.retry}</strong></div>
-              <div className="codex-request-metric"><span>{t('codex.requestDiagnostics.overloadRecovery')}</span><strong>{overloadRetry.recoveryMs} ms</strong></div>
-            </>}
           </div>
           <p className="codex-request-diagnostics-hint">{t('codex.requestDiagnostics.requestSizeHint')}</p>
         </section>}
@@ -174,15 +196,7 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
             <p className="codex-request-diagnostics-hint">{t('codex.apiService.models.pricingDesc')}</p>
           </>}
         </section>
-        {detail?.failurePhase && <div className="codex-request-detail-failure"><span>{t('codex.requestDiagnostics.failurePhase')}</span><strong>{t(requestDiagnosticPhaseKey(detail.failurePhase))}</strong></div>}
-        {event.success === false && <section className="codex-request-detail-section codex-request-error-evidence" aria-labelledby="codex-request-error-title">
-          <h4 id="codex-request-error-title"><XCircle size={16} aria-hidden="true" />{t('codex.localAccess.requestLogFailed')}</h4>
-          <p>{t('codex.requestDiagnostics.errorSource')}: <strong>{t(`codex.requestDiagnostics.sources.${requestDiagnosticErrorSource(detail)}`)}</strong></p>
-          {event.errorCategory && <code>{event.errorCategory}</code>}
-          {event.errorMessage && <p>{event.errorMessage}</p>}
-          <p className="codex-request-diagnostics-hint">{t('codex.requestDiagnostics.toolExecutionHint')}</p>
-        </section>}
-        <CodexRequestTimeoutHint event={event} requestBytes={recordedRequestBytes} onOpenSettings={onOpenTimeoutSettings} />
+        {!event.success && <p className="codex-request-diagnostics-hint">{t('codex.requestDiagnostics.toolExecutionHint')}</p>}
         {loading && <p className="codex-request-diagnostics-hint" role="status">{t('common.loading')}</p>}
         {!loading && !detail && !error && <p>{t('codex.requestDiagnostics.unavailable')}</p>}
         {detail && <>

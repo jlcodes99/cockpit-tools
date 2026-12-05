@@ -2041,6 +2041,9 @@ fn try_get_cached_account_for_routing(account_id: &str) -> Option<CodexAccount> 
 /// Prepare a direct background request without consulting API Service state.
 /// A still-valid access token remains usable when only refresh authorization failed.
 async fn prepare_direct_codex_account(account_id: &str) -> Result<CodexAccount, String> {
+    if is_hidden_chatgpt_plan_member(account_id) {
+        return Err("CHATGPT_PLAN_REAUTH_REQUIRED".into());
+    }
     if let Some(account) = codex_account::load_account(account_id).filter(|account| {
         account.requires_reauth
             && !account.is_api_key_auth()
@@ -2296,7 +2299,7 @@ pub struct CodexOfficialWakeupChatResult {
     pub http_status: u16,
 }
 
-/// API 直连唤醒：优先使用所选账号绑定的独立官方授权，未绑定时使用原 Codex 凭据。
+/// API 直连唤醒使用所选账号的 Codex 凭据。
 /// 不需要 Codex CLI，也不经过本地 API 服务进程。
 pub async fn run_official_wakeup_chat(
     account_id: &str,

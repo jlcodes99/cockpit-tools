@@ -14,6 +14,7 @@ mod accounts;
 mod codebuddy_credits;
 mod quotas;
 mod rate_limits;
+mod t3code;
 
 pub(super) async fn proxy_account_matches_scope(platform: &str, id: &str) -> Result<bool, String> {
     let unsupported = || "PROXY_ACCOUNT_UNSUPPORTED".to_owned();
@@ -64,13 +65,14 @@ impl Failure {
     fn host(error: String) -> Self {
         let prefix = error.split(':').next().unwrap_or_default();
         match prefix {
-            "account_not_found" | "WORKBUDDY_AI_ACCOUNT_NOT_FOUND" => {
+            "account_not_found" | "WORKBUDDY_AI_ACCOUNT_NOT_FOUND" | "GEMINI_ACCOUNT_NOT_FOUND" => {
                 Self::new("account_not_found", "common.automation.accountNotFound")
             }
             "APP_PATH_NOT_FOUND" => Self::new(prefix, "common.automation.appPathMissing"),
             "APP_PATH_MISSING_AFTER_SWITCH" => {
                 Self::new(prefix, "common.automation.appPathMissingAfterSwitch")
             }
+            "CODEX_SWITCH_AUTH_REQUIRED" => Self::new(prefix, "codex.switchAuth.reauthorizeTitle"),
             _ if error.starts_with("API Key 账号不支持刷新配额") => {
                 Self::new("quota_unsupported", "common.automation.quotaUnsupported")
             }
@@ -175,6 +177,14 @@ pub(super) async fn handle(request: Request, authorized: bool) -> Reply {
 
 async fn execute(command: Operation) -> Result<Value, Failure> {
     match command {
+        Operation::Health => Ok(json!({
+            "connected": true, "protocolVersion": VERSION,
+            "targets": Platform::ALL.iter().map(|&platform| json!({
+                "id": platform, "launch": launch_behavior(platform),
+            })).chain(std::iter::once(json!({
+                "id": CODEBUDDY_CN_CLI_TARGET, "launch": "terminal",
+            }))).collect::<Vec<_>>(),
+        })),
         Operation::Platforms => Ok(json!(Platform::ALL
             .iter()
             .map(|p| p.as_str())
@@ -194,25 +204,30 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
         Operation::Switch {
             platform,
             account_id,
+        } => switch_target(platform, account_id, false).await,
+        Operation::SwitchAndStart {
+            platform,
+            account_id,
+        } => switch_target(platform, account_id, true).await,
+        Operation::CodexDefaultStatus => {
+            let profile = codex_default_profile().await?;
+            Ok(
+                json!({"instanceId": profile.id, "boundAccountId": profile.bind_account_id,
+                "running": profile.running, "launchMode": profile.launch_mode}),
+            )
+        }
+        Operation::T3CodeInstances => t3code::instances().await,
+        Operation::T3CodeProviders {
+            t3_instance_id,
+            driver,
+        } => t3code::list_providers(t3_instance_id, driver.as_deref()).await,
+        Operation::T3CodeSwitchProvider {
+            t3_instance_id,
+            driver,
+            provider_instance_id,
+            account_id,
         } => {
-            check_id(&account_id)?;
-            let group = match platform {
-                Platform::AntigravityIde => Platform::Antigravity,
-                _ => platform,
-            };
-            let index = Platform::ALL
-                .iter()
-                .position(|p| *p == group)
-                .expect("registered platform");
-            let _guard = SWITCHES[index]
-                .try_lock()
-                .map_err(|_| Failure::new("switch_busy", "common.automation.switchBusy"))?;
-            accounts::lookup(platform, account_id.clone(), |_| ()).await?;
-            let effect = Box::pin(switch(app()?, platform, account_id.clone())).await?;
-            Ok(json!({
-                "platform": platform, "accountId": account_id,
-                "effect": effect.kind, "warnings": effect.warnings
-            }))
+            t3code::switch_provider(t3_instance_id, driver, provider_instance_id, account_id).await
         }
         Operation::LaunchCodebuddyCnCli { account_id } => {
             check_id(&account_id)?;
@@ -311,6 +326,70 @@ struct SwitchEffect {
     warnings: Vec<&'static str>,
 }
 
+fn launch_behavior(platform: Platform) -> &'static str {
+    use Platform::*;
+    match platform {
+        Antigravity | AntigravityIde | Codex | Copilot | QoderCn => "optional",
+        #[cfg(target_os = "macos")]
+        GeminiDesktop => "optional",
+        Claude => "depends_on_account",
+        Grok => "terminal",
+        _ => "native",
+    }
+}
+
+async fn codex_default_profile(
+) -> Result<commands::codex_instance::CodexInstanceProfileView, Failure> {
+    commands::codex_instance::codex_list_instances(Some(true))
+        .await
+        .map_err(Failure::host)?
+        .into_iter()
+        .find(|instance| instance.is_default)
+        .ok_or_else(|| Failure::new("instance_not_found", "common.automation.operationFailed"))
+}
+
+async fn switch_target(
+    platform: Platform,
+    account_id: String,
+    launch: bool,
+) -> Result<Value, Failure> {
+    check_id(&account_id)?;
+    let group = match platform {
+        Platform::AntigravityIde => Platform::Antigravity,
+        _ => platform,
+    };
+    let index = Platform::ALL
+        .iter()
+        .position(|p| *p == group)
+        .expect("registered platform");
+    let _guard = SWITCHES[index]
+        .try_lock()
+        .map_err(|_| Failure::new("switch_busy", "common.automation.switchBusy"))?;
+    let claude_desktop = accounts::lookup(platform, account_id.clone(), |account| {
+        use crate::models::claude::ClaudeAuthMode::{DesktopGateway, DesktopOAuth};
+        matches!(account, accounts::StoredAccount::Claude(account)
+            if matches!(account.auth_mode, DesktopGateway | DesktopOAuth))
+    })
+    .await?;
+    let effect = Box::pin(switch(
+        app()?,
+        platform,
+        account_id.clone(),
+        launch,
+        claude_desktop,
+    ))
+    .await?;
+    Ok(json!({"platform": platform, "accountId": account_id,
+        "effect": effect.kind, "warnings": effect.warnings}))
+}
+
+fn launch_effect(kind: &'static str) -> SwitchEffect {
+    SwitchEffect {
+        kind,
+        warnings: Vec::new(),
+    }
+}
+
 fn switch_effect(platform: Platform, message: &str) -> Result<SwitchEffect, Failure> {
     use Platform::*;
     let mut warnings = Vec::new();
@@ -342,14 +421,33 @@ fn switch_effect(platform: Platform, message: &str) -> Result<SwitchEffect, Fail
     Ok(SwitchEffect { kind, warnings })
 }
 
-async fn switch(app: AppHandle, platform: Platform, id: String) -> Result<SwitchEffect, Failure> {
+async fn switch(
+    app: AppHandle,
+    platform: Platform,
+    id: String,
+    launch: bool,
+    claude_desktop: bool,
+) -> Result<SwitchEffect, Failure> {
     use Platform::*;
+    let launches_client = match platform {
+        Antigravity | Codex => launch,
+        AntigravityIde => {
+            launch || {
+                let settings = config::get_user_config();
+                settings.antigravity_launch_on_switch
+                    && !settings.antigravity_dual_switch_no_restart_enabled
+            }
+        }
+        Copilot => launch || config::get_user_config().ghcp_launch_on_switch,
+        Claude => claude_desktop,
+        _ => launch_behavior(platform) == "native",
+    };
     let result = match platform {
         Antigravity => Box::pin(commands::account::switch_account(
             app,
             id,
             Some("antigravity".into()),
-            Some(false),
+            Some(launch),
             Some(true),
         ))
         .await
@@ -358,26 +456,79 @@ async fn switch(app: AppHandle, platform: Platform, id: String) -> Result<Switch
             app,
             id,
             Some("antigravity_ide".into()),
-            None,
+            launch.then_some(true),
             Some(true),
         ))
         .await
         .map(|_| String::new()),
-        Codex => Box::pin(commands::codex::switch_codex_account(
-            app,
-            id,
-            None,
-            None,
-            Some(false),
-            Some(true),
-        ))
-        .await
-        .map(|_| String::new()),
+        #[cfg(target_os = "macos")]
+        GeminiDesktop => {
+            let switched = commands::gemini_desktop::switch_gemini_desktop_account(app, id, launch)
+                .await
+                .map_err(Failure::host)?;
+            let mut effect = launch_effect(if switched.launched {
+                "client_started"
+            } else {
+                "client_credentials_applied"
+            });
+            if switched.launch_error.is_some() {
+                effect.warnings.push("client_launch_failed");
+            }
+            return Ok(effect);
+        }
+        T3Code => Box::pin(commands::t3code::switch_t3code(app, id, true)).await,
+        Codex => {
+            let mode = if launch {
+                Some(
+                    blocking(|| {
+                        super::codex_instance::load_default_settings()
+                            .map(|settings| settings.launch_mode)
+                    })
+                    .await?,
+                )
+            } else {
+                None
+            };
+            Box::pin(commands::codex::switch_codex_account(
+                app,
+                id,
+                None,
+                None,
+                Some(launch),
+                Some(true),
+            ))
+            .await
+            .map_err(Failure::host)?;
+            return Ok(launch_effect(match mode {
+                Some(crate::models::InstanceLaunchMode::Cli) => "cli_launch_dispatched",
+                Some(crate::models::InstanceLaunchMode::App) => "client_started",
+                None => "client_credentials_applied",
+            }));
+        }
+        Claude if launch && !claude_desktop => {
+            let directory = blocking(|| {
+                super::claude_instance::load_default_settings()?
+                    .working_dir
+                    .or_else(|| {
+                        dirs::home_dir().and_then(|path| path.into_os_string().into_string().ok())
+                    })
+                    .ok_or_else(|| "CLAUDE_WORKING_DIRECTORY_UNAVAILABLE".to_string())
+            })
+            .await?;
+            commands::claude::switch_claude_account(app.clone(), id.clone())
+                .await
+                .map_err(Failure::host)?;
+            blocking(move || {
+                commands::claude::claude_execute_cli_launch_command(app, id, directory, None)
+            })
+            .await?;
+            return Ok(launch_effect("cli_launch_dispatched"));
+        }
         Claude => Box::pin(commands::claude::switch_claude_account(app, id)).await,
         Zed => Box::pin(commands::zed::inject_zed_account(app, id)).await,
         Copilot => {
             Box::pin(commands::github_copilot::switch_github_copilot(
-                app, id, true,
+                app, id, true, launch,
             ))
             .await
         }
@@ -385,12 +536,29 @@ async fn switch(app: AppHandle, platform: Platform, id: String) -> Result<Switch
         Kiro => Box::pin(commands::kiro::switch_kiro(app, id, true)).await,
         Cursor => Box::pin(commands::cursor::inject_cursor_account(app, id)).await,
         Grok => {
-            return switch_effect(
-                platform,
-                &blocking(move || commands::grok::switch_grok_account(app, id)).await?,
-            )
+            let launch_id = id.clone();
+            let message = blocking(move || commands::grok::switch_grok_account(app, id)).await?;
+            let effect = switch_effect(platform, &message)?;
+            if launch {
+                commands::grok_instance::grok_execute_instance_launch_command(
+                    "__default__".into(),
+                    None,
+                    None,
+                    None,
+                    Some(launch_id),
+                )
+                .await
+                .map_err(Failure::host)?;
+                return Ok(launch_effect("cli_launch_dispatched"));
+            }
+            return Ok(effect);
         }
-        Codebuddy => Box::pin(commands::codebuddy::inject_codebuddy_to_vscode(app, id, None)).await,
+        Codebuddy => {
+            Box::pin(commands::codebuddy::inject_codebuddy_to_vscode(
+                app, id, None,
+            ))
+            .await
+        }
         CodebuddyCn => {
             Box::pin(commands::codebuddy_cn::inject_codebuddy_cn_to_vscode(
                 app,
@@ -401,12 +569,31 @@ async fn switch(app: AppHandle, platform: Platform, id: String) -> Result<Switch
             .await
         }
         Qoder => Box::pin(commands::qoder::inject_qoder_account(app, id)).await,
-        QoderCn => Box::pin(commands::qoder_cn::inject_qoder_cn_account(app, id)).await,
+        QoderCn => {
+            let client = if cfg!(windows) { "desktop" } else { "cli" };
+            let start = launch
+                || (cfg!(windows)
+                    && blocking(|| Ok(super::process::resolve_qoder_cn_launch_path().is_ok()))
+                        .await?);
+            let result = Box::pin(commands::qoder_cn::inject_qoder_cn_native(
+                app,
+                id,
+                client.into(),
+                Some(start),
+                None,
+                None,
+            ))
+            .await
+            .map_err(Failure::host)?;
+            return Ok(launch_effect(match (result.relaunched, client) {
+                (true, "cli") => "cli_launch_dispatched",
+                (true, _) => "client_started",
+                (false, _) => "client_credentials_applied",
+            }));
+        }
         Zcode => {
-            return switch_effect(
-                platform,
-                &blocking(move || commands::zcode::switch_zcode(app, id, true)).await?,
-            )
+            blocking(move || commands::zcode::switch_zcode(app, id, true)).await?;
+            return Ok(launch_effect("client_started"));
         }
         Trae | TraeSolo | TraeCn | TraeSoloCn => {
             Box::pin(commands::trae::switch_trae(
@@ -428,5 +615,24 @@ async fn switch(app: AppHandle, platform: Platform, id: String) -> Result<Switch
             .await
         }
     };
-    switch_effect(platform, &result.map_err(Failure::host)?)
+    let message = match result {
+        Ok(message) => message,
+        Err(error)
+            if launches_client
+                && (error.starts_with("APP_PATH_MISSING_AFTER_SWITCH:")
+                    || error.starts_with("账号已切换，但启动 ")
+                    || error.starts_with("T3 Code 账号已切换，但默认实例启动失败:")) =>
+        {
+            return Ok(SwitchEffect {
+                kind: "client_credentials_applied",
+                warnings: vec!["client_launch_failed"],
+            });
+        }
+        Err(error) => return Err(Failure::host(error)),
+    };
+    let mut effect = switch_effect(platform, &message)?;
+    if launches_client && !effect.warnings.contains(&"client_launch_failed") {
+        effect.kind = "client_started";
+    }
+    Ok(effect)
 }

@@ -113,15 +113,48 @@ fn load_collection_for_runtime_from_path(
     };
     if !parsed.native_gateway_default_migrated
         || parsed.gateway_mode != CodexLocalAccessGatewayMode::Native
+        || has_active_chatgpt_plan_members(&parsed)
     {
         // Only cold runtime initialization may migrate. Catalog and import reads
         // must not modify the configuration underlying their revision snapshots.
-        return migrate_native_gateway_default_on_disk(path).map(Some);
+        return migrate_gateway_defaults_on_disk(path).map(Some);
     }
     Ok(Some(parsed))
 }
 
-fn migrate_native_gateway_default_on_disk(
+fn has_active_chatgpt_plan_members(collection: &CodexLocalAccessCollection) -> bool {
+    !crate::modules::chatgpt_plan::AUTHORIZATION_ENABLED
+        && (!collection.official_account_bindings.is_empty()
+            || collection.account_ids.iter().any(|id| {
+                is_hidden_chatgpt_plan_member(id) && !collection.paused_account_ids.contains(id)
+            }))
+}
+
+fn apply_codex_local_only(collection: &mut CodexLocalAccessCollection) -> Result<bool, String> {
+    if !has_active_chatgpt_plan_members(collection) {
+        return Ok(false);
+    }
+    for id in std::mem::take(&mut collection.official_account_bindings).into_keys() {
+        if let Some(policy) = collection.chatgpt_plan_codex_image_policies.remove(&id) {
+            collection.image_generation_account_policies.insert(id, policy);
+        }
+    }
+    // A projection without an original Codex member has no local credential.
+    // Keep its ID and scopes intact so pausing it cannot broaden a client key.
+    for id in &collection.account_ids {
+        if is_hidden_chatgpt_plan_member(id) && !collection.paused_account_ids.contains(id) {
+            collection.paused_account_ids.push(id.clone());
+        }
+    }
+    collection.chatgpt_plan_service_revision = collection
+        .chatgpt_plan_service_revision
+        .checked_add(1)
+        .ok_or("CHATGPT_PLAN_SERVICE_CHANGED")?;
+    collection.updated_at = now_ms();
+    Ok(true)
+}
+
+fn migrate_gateway_defaults_on_disk(
     path: &Path,
 ) -> Result<CodexLocalAccessCollection, String> {
     let mut loaded = None;
@@ -136,10 +169,72 @@ fn migrate_native_gateway_default_on_disk(
         } else {
             current.to_string()
         };
-        loaded = Some(serde_json::from_str(&content).map_err(|error| error.to_string())?);
-        Ok(content)
+        let mut next: CodexLocalAccessCollection =
+            serde_json::from_str(&content).map_err(|error| error.to_string())?;
+        if !apply_codex_local_only(&mut next)? {
+            loaded = Some(next);
+            return Ok(content);
+        }
+        let mut document: Value = serde_json::from_str(&content).map_err(|error| error.to_string())?;
+        let updated = serde_json::to_value(&next).map_err(|error| error.to_string())?;
+        let fields = document.as_object_mut().ok_or("Invalid API service configuration")?;
+        for key in [
+            "officialAccountBindings", "pausedAccountIds", "imageGenerationAccountPolicies",
+            "chatgptPlanCodexImagePolicies", "chatgptPlanServiceRevision", "updatedAt",
+        ] {
+            match updated.get(key) {
+                Some(value) => { fields.insert(key.into(), value.clone()); }
+                None => { fields.remove(key); }
+            }
+        }
+        loaded = Some(next);
+        serde_json::to_string_pretty(&document).map_err(|error| error.to_string())
     })?;
     loaded.ok_or_else(|| "API service configuration is missing".to_string())
+}
+
+#[cfg(test)]
+#[test]
+fn old_official_members_switch_to_local_without_losing_membership_or_scopes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("collection.json");
+    let persisted = json!({
+        "enabled": true, "port": 53823, "apiKey": "fixture",
+        "accountIds": ["source", "other", "chatgpt_plan_legacy"],
+        "apiKeys": [{"id": "scoped", "label": "Scoped", "key": "fixture-scope", "accountIds": ["chatgpt_plan_legacy"]}],
+        "createdAt": 0, "updatedAt": 0,
+        "nativeGatewayDefaultMigrated": true, "gatewayMode": "native",
+        "officialAccountBindings": {"source": "registration"},
+        "officialAccountSourceIds": {"chatgpt_plan_legacy": "source"},
+        "pausedAccountIds": ["other"],
+        "imageGenerationAccountPolicies": {"source": "disabled"},
+        "chatgptPlanCodexImagePolicies": {"source": "enabled"},
+        "chatgptPlanServiceRevision": 5,
+        "futureField": {"value": "keep"}
+    });
+    std::fs::write(&path, persisted.to_string()).unwrap();
+    let loaded = load_collection_for_runtime_from_path(&path).unwrap().unwrap();
+    assert_eq!(loaded.account_ids, ["source", "other", "chatgpt_plan_legacy"]);
+    assert_eq!(loaded.paused_account_ids, ["other", "chatgpt_plan_legacy"]);
+    assert_eq!(active_service_account_ids(&loaded, loaded.account_ids.clone()), ["source"]);
+    assert_eq!(
+        service_member_snapshot(&loaded).iter().map(|member| member.mode.as_str()).collect::<Vec<_>>(),
+        ["codex", "codex"],
+    );
+    assert_eq!(loaded.official_account_source_ids["chatgpt_plan_legacy"], "source");
+    assert!(loaded.official_account_bindings.is_empty());
+    assert_eq!(loaded.chatgpt_plan_service_revision, 6);
+    assert_eq!(
+        loaded.image_generation_account_policies["source"],
+        CodexLocalAccessImageGenerationPolicy::Enabled,
+    );
+    let converted = std::fs::read_to_string(&path).unwrap();
+    let document: Value = serde_json::from_str(&converted).unwrap();
+    assert_eq!(document["futureField"], persisted["futureField"]);
+    assert_eq!(document["apiKey"], persisted["apiKey"]);
+    assert_eq!(document["apiKeys"], persisted["apiKeys"]);
+    load_collection_for_runtime_from_path(&path).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), converted);
 }
 
 fn save_collection_to_disk(collection: &CodexLocalAccessCollection) -> Result<(), String> {
@@ -1417,6 +1512,9 @@ fn local_access_ineligible_reason(account: &CodexAccount) -> Option<&'static str
         || (!account.is_api_key_auth() && !local_access_account_has_oauth_token(account))
     {
         return Some("pending_oauth");
+    }
+    if is_hidden_chatgpt_plan_member(&account.id) {
+        return Some("reauth_required");
     }
     // ChatGPT Web Session 仅支持查额，禁止加入 API 服务。
     if account.is_web_session_auth() {

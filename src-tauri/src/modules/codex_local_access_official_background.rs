@@ -9,6 +9,9 @@ struct OfficialBackgroundAuthorization {
 async fn prepare_official_background_authorization(
     account_id: &str,
 ) -> Result<Option<OfficialBackgroundAuthorization>, String> {
+    if !crate::modules::chatgpt_plan::AUTHORIZATION_ENABLED {
+        return Ok(None);
+    }
     timeout(Duration::from_secs(90), async {
         let mut registrations = crate::modules::chatgpt_plan::list_accounts()
             .await?

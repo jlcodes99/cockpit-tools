@@ -55,6 +55,7 @@ import { useMfaCountdown } from '../hooks/useMfaCountdown'
 import { useEnterConfirm } from '../hooks/useEnterConfirm'
 import { AntigravityGcpTosBadge } from '../components/AntigravityGcpTosBadge'
 import { AntigravityQuotaSection } from '../components/AntigravityQuotaSection'
+import { AntigravityAgyQuotaNotice, shouldShowCardAgyQuotaError } from '../components/antigravity/AntigravityAgyQuotaNotice'
 import { QuotaWindowCost } from '../components/QuotaWindowCost'
 import { isAntigravityAccountCostWindow, useAntigravityAccountWindowCosts } from '../hooks/useAntigravityAccountWindowCosts'
 import { useAntigravityRecycleJob } from '../hooks/useAntigravityRecycleJob'
@@ -2735,6 +2736,10 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     )
   }
 
+  const renderAgyQuotaNotice = (account: Account) => (
+    <AntigravityAgyQuotaNotice check={account.agy_quota_check} openDetails={() => setShowErrorModal(account.id)} />
+  )
+
   const renderAccountTags = (account: Account) => {
     const tags = (account.tags ?? []).map((tag) => tag.trim()).filter(Boolean)
     if (tags.length === 0) return null
@@ -2764,6 +2769,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       const quotaError = account.quota_error
       const hasValidModels = Boolean(account.quota?.models && account.quota.models.length > 0)
       const isSpuriousSubscriptionError =
+        (!account.agy_quota_check?.error || account.agy_quota_check.fallback_succeeded) &&
         hasValidModels &&
         (quotaError?.reason === 'SUBSCRIPTION_REQUIRED' ||
           Boolean(quotaError?.message?.includes('valid license')))
@@ -2940,7 +2946,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
           {accountTags && <div className="card-tags">{accountTags}</div>}
           <div className="card-footer antigravity-card-footer">
-            <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
+            {renderAgyQuotaNotice(account)}
+            <div className="antigravity-agy-quota-refresh-meta">
+              <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
+              {account.agy_quota_check?.fallback_succeeded && account.quota?.queried_with_agy === false && (
+                <span>{t('accounts.agyQuota.legacySource')}</span>
+              )}
+            </div>
             <div className="card-actions">
               {isPendingAntigravityAccount(account) && (
                 <button
@@ -2952,7 +2964,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <Globe size={14} />
                 </button>
               )}
-              {(hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
+              {(shouldShowCardAgyQuotaError(account.agy_quota_check) || hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
                 <button
                   className="card-action-btn is-danger"
                   onClick={() =>
@@ -3257,6 +3269,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               <Play size={12} />
             </button>
             <div className={styles.antigravityAccountMeta}>
+              {renderAgyQuotaNotice(account)}
               {renderDesktopUsage(account.id)}
               {showAccountWindowCosts && getQuotaDisplayItems(account).filter(isAntigravityAccountCostWindow).map((item) => {
                 const amount = accountWindowCost(account.id, item)
@@ -3418,6 +3431,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       const quotaError = account.quota_error
       const hasValidModels = Boolean(account.quota?.models && account.quota.models.length > 0)
       const isSpuriousSubscriptionError =
+        (!account.agy_quota_check?.error || account.agy_quota_check.fallback_succeeded) &&
         hasValidModels &&
         (quotaError?.reason === 'SUBSCRIPTION_REQUIRED' ||
           Boolean(quotaError?.message?.includes('valid license')))
@@ -3587,6 +3601,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   {t('common.shared.credits.availableAiCredits', 'Available AI Credits')}: {availableCreditsDisplay}
                 </span>
               </div>}
+              {renderAgyQuotaNotice(account)}
             </div>
           </td>
           <td>
@@ -3601,7 +3616,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <Globe size={16} />
                 </button>
               )}
-              {(hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
+              {(shouldShowCardAgyQuotaError(account.agy_quota_check) || hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
                 <button
                   className="action-btn is-danger"
                   onClick={() =>

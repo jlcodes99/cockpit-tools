@@ -717,6 +717,86 @@ fn apply_refresh_result(
 mod quota_refresh_tests {
     use super::*;
 
+    #[test]
+    fn switch_syncs_top_level_token_with_nested_auth() {
+        // 5.12.1 回归：切号时顶层 accessToken 必须跟随 auth 子对象切换到目标账号，
+        // 否则客户端仍以来源 uid 过滤会话，表现为工作空间与最近对话消失。
+        let account: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
+            "id": "workbuddy-target",
+            "email": "target@example.test",
+            "uid": "target-uid",
+            "access_token": "target-token",
+            "refresh_token": "target-refresh",
+            "token_type": "Bearer",
+            "domain": "target.example",
+            "created_at": 1,
+            "last_used": 1
+        }))
+        .unwrap();
+        let base_session = serde_json::json!({
+            "accessToken": "source-token",
+            "access_token": "source-uid+source-legacy-token",
+            "refreshToken": "source-refresh",
+            "tokenType": "Bearer",
+            "domain": "source.example",
+            "uid": "source-uid",
+            "email": "source@example.test",
+            "expires_at": 42,
+            "sessionState": "source-session",
+            "account": {"uid": "source-uid"},
+            "auth": {"accessToken": "source-token", "sessionState": "source-session"}
+        });
+        let session = build_default_client_auth_session_from_base(&account, Some(&base_session));
+
+        assert_eq!(
+            session.get("accessToken").and_then(Value::as_str),
+            Some("target-token"),
+            "顶层 accessToken 必须是目标账号，5.12.1 按它判定身份"
+        );
+        assert_eq!(
+            session.get("refreshToken").and_then(Value::as_str),
+            Some("target-refresh")
+        );
+        assert_eq!(
+            session.get("domain").and_then(Value::as_str),
+            Some("target.example")
+        );
+        assert_eq!(
+            session.get("auth").unwrap().get("accessToken").and_then(Value::as_str),
+            Some("target-token")
+        );
+        assert_eq!(
+            session.get("account").unwrap().get("uid").and_then(Value::as_str),
+            Some("target-uid")
+        );
+        assert!(session.get("sessionState").is_none());
+        let access_token = parse_local_access_token(&session).unwrap();
+        assert_eq!(access_token, "target-uid+target-token");
+        let (uid, token) = extract_local_workbuddy_token_parts(&access_token).unwrap();
+        let imported = build_local_import_payload(token, Some(session), uid);
+        assert_eq!(imported.access_token, "target-token");
+        assert_eq!(imported.uid.as_deref(), Some("target-uid"));
+        assert_eq!(imported.email, "target@example.test");
+        assert_eq!(imported.expires_at, None);
+    }
+
+    #[test]
+    fn switch_does_not_add_top_level_tokens_to_nested_session() {
+        let (account, _) = fixture();
+        let base_session = serde_json::json!({
+            "token": null,
+            "accessToken": "",
+            "refreshToken": null,
+            "auth": {"accessToken": "source-token", "refreshToken": "source-refresh"},
+            "account": {"uid": "source-uid"}
+        });
+        let session = build_default_client_auth_session_from_base(&account, Some(&base_session));
+        assert!(session.get("token").is_none());
+        assert!(session.get("accessToken").is_none());
+        assert!(session.get("refreshToken").is_none());
+        assert_eq!(parse_local_access_token(&session).as_deref(), Some("fixture"));
+    }
+
     fn fixture() -> (WorkbuddyAccount, WorkbuddyOAuthCompletePayload) {
         let account: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
             "id": "workbuddy-fixture",
@@ -1639,9 +1719,75 @@ fn build_default_client_auth_session_from_base(
     };
     let accounts = merge_current(existing_accounts);
     let all_accounts = merge_current(existing_all_accounts);
+    let auth_value = build_default_auth_value(account);
     let mut session = root_obj.cloned().unwrap_or_default();
+    // Existing desktop files can expose identity fields at the root as well
+    // as under auth. Keep that file layout without introducing new token copies.
+    for (key, field) in [
+        ("accessToken", "accessToken"),
+        ("access_token", "accessToken"),
+        ("token", "accessToken"),
+        ("refreshToken", "refreshToken"),
+        ("refresh_token", "refreshToken"),
+        ("tokenType", "tokenType"),
+        ("token_type", "tokenType"),
+        ("domain", "domain"),
+        ("sessionState", "sessionState"),
+        ("scope", "scope"),
+        ("expiresAt", "expiresAt"),
+        ("expires_at", "expiresAt"),
+        ("refreshExpiresAt", "refreshExpiresAt"),
+        ("expiresIn", "expiresIn"),
+        ("refreshExpiresIn", "refreshExpiresIn"),
+        ("lastRefreshTime", "lastRefreshTime"),
+    ] {
+        let Some(previous) = session.remove(key) else {
+            continue;
+        };
+        if matches!(field, "accessToken" | "refreshToken")
+            && previous.as_str().is_none_or(|token| token.trim().is_empty())
+        {
+            continue;
+        }
+        let value = auth_value
+            .get(field)
+            .or_else(|| account.auth_raw.as_ref().and_then(|raw| raw.get(key)));
+        if let Some(value) = value {
+            let legacy_prefix = field == "accessToken"
+                && previous.as_str().is_some_and(|token| token.contains('+'));
+            let value = match (legacy_prefix, account_value["uid"].as_str(), value.as_str()) {
+                (true, Some(uid), Some(token)) => Value::String(format!("{uid}+{token}")),
+                _ => value.clone(),
+            };
+            session.insert(key.to_string(), value);
+        }
+    }
+    for (key, field) in [
+        ("uid", "uid"),
+        ("nickname", "nickname"),
+        ("name", "nickname"),
+        ("enterpriseId", "enterpriseId"),
+        ("enterprise_id", "enterpriseId"),
+        ("enterpriseName", "enterpriseName"),
+        ("enterprise_name", "enterpriseName"),
+    ] {
+        if session.remove(key).is_some() {
+            if let Some(value) = account_value.get(field) {
+                session.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    if session.remove("email").is_some() {
+        if let Some(email) = account_value["email"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| normalize_email_identity(Some(&account.email)))
+        {
+            session.insert("email".to_string(), Value::String(email));
+        }
+    }
     session.insert("account".to_string(), account_value);
-    session.insert("auth".to_string(), build_default_auth_value(account));
+    session.insert("auth".to_string(), auth_value);
     session.insert("accounts".to_string(), Value::Array(accounts));
     session.insert("allAccounts".to_string(), Value::Array(all_accounts));
     Value::Object(session)
@@ -1772,7 +1918,8 @@ fn write_account_to_auth_file(account: &WorkbuddyAccount, auth_file: &Path) -> R
             .as_ref()
             .is_some_and(workbuddy_auth_crypto::contains_encrypted_wrapper);
     let mut decoded_account = account.clone();
-    let decoded_existing = if encrypt {
+    let decoded_existing;
+    let base_session = if encrypt {
         workbuddy_auth_crypto::prepare()?;
         decoded_account.auth_raw = account
             .auth_raw
@@ -1790,21 +1937,23 @@ fn write_account_to_auth_file(account: &WorkbuddyAccount, auth_file: &Path) -> R
                     .map(|decoded| decoded["account"].clone())
             })
             .transpose()?;
-        existing_json
+        decoded_existing = existing_json
             .as_ref()
             .map(workbuddy_auth_crypto::decode_session)
-            .transpose()?
+            .transpose()?;
+        decoded_existing.as_ref()
     } else {
-        existing_json
+        existing_json.as_ref()
     };
-    let session = match decoded_existing.as_ref() {
+    let session = match base_session {
         Some(existing) => {
             build_default_client_auth_session_from_base(&decoded_account, Some(existing))
         }
         None => build_default_client_auth_session(&decoded_account),
     };
     let session = if encrypt {
-        workbuddy_auth_crypto::encode_session(&session)?
+        let template = existing_json.as_ref().or(account.auth_raw.as_ref());
+        workbuddy_auth_crypto::encode_session(&session, template)?
     } else {
         session
     };
@@ -1843,7 +1992,13 @@ fn write_account_to_auth_file(account: &WorkbuddyAccount, auth_file: &Path) -> R
         .get("auth")
         .and_then(|auth| auth.get("accessToken"))
         .and_then(|value| value.as_str());
-    if written_token != Some(account.access_token.as_str()) {
+    let root_tokens_match = ["accessToken", "access_token", "token"].into_iter().all(|field| {
+        written_json.get(field).is_none_or(|token| {
+            token.as_str().and_then(normalize_local_workbuddy_token).as_deref()
+                == Some(account.access_token.as_str())
+        })
+    });
+    if written_token != Some(account.access_token.as_str()) || !root_tokens_match {
         return Err(format!(
             "校验 WorkBuddy 登录信息失败，未写入目标账号: {}",
             auth_file.display()

@@ -177,13 +177,14 @@ pub async fn inject_github_copilot_to_vscode(
     app: AppHandle,
     account_id: String,
 ) -> Result<String, String> {
-    switch_github_copilot(app, account_id, false).await
+    switch_github_copilot(app, account_id, false, false).await
 }
 
 pub(crate) async fn switch_github_copilot(
     app: AppHandle,
     account_id: String,
     write_without_launch: bool,
+    force_launch: bool,
 ) -> Result<String, String> {
     logger::log_info(&format!("开始切换 GitHub Copilot 账号: {}", account_id));
     let account = github_copilot_account::load_account(&account_id)
@@ -194,7 +195,8 @@ pub(crate) async fn switch_github_copilot(
     ));
 
     let user_config = config::get_user_config();
-    if write_without_launch && !user_config.ghcp_launch_on_switch {
+    let launch_on_switch = force_launch || user_config.ghcp_launch_on_switch;
+    if write_without_launch && !launch_on_switch {
         let target_id = account_id.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let dir = crate::modules::github_copilot_instance::get_default_vscode_user_data_dir()?;
@@ -255,7 +257,7 @@ pub(crate) async fn switch_github_copilot(
         logger::log_info("已关闭 OpenCode 自动重启");
     }
 
-    let launch_warning = if user_config.ghcp_launch_on_switch {
+    let launch_warning = if launch_on_switch {
         match crate::commands::github_copilot_instance::github_copilot_start_instance(
             "__default__".to_string(),
         )

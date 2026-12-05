@@ -29,6 +29,16 @@ fn merge_desktop_config_token(snapshot_path: &Path, target_path: &Path) -> Resul
 
 // Missing login state in a snapshot means absent, not "keep the previous account".
 fn is_desktop_login_state_path(item: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    if let Some(cookie) = item
+        .strip_prefix("Default/Network/")
+        .or_else(|| item.strip_prefix("Default/"))
+    {
+        return matches!(
+            cookie,
+            "Cookies" | "Cookies-journal" | "Cookies-wal" | "Cookies-shm"
+        );
+    }
     matches!(
         item,
         "config.json.bak"
@@ -86,8 +96,12 @@ fn recover_desktop_profile_transaction(target: &Path, transaction: &Path) -> Res
         for item in CLAUDE_DESKTOP_PROFILE_ITEMS {
             let saved = transaction.join("rollback").join(item);
             if saved.exists() {
-                remove_path_if_exists(&target.join(item))?;
-                fs::rename(saved, target.join(item)).map_err(|e| e.to_string())?;
+                let destination = target.join(item);
+                remove_path_if_exists(&destination)?;
+                if let Some(parent) = destination.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::rename(saved, destination).map_err(|e| e.to_string())?;
             } else if journal.get("applying").and_then(Value::as_bool) == Some(true)
                 && !originals.iter().any(|v| v.as_str() == Some(item))
             {
@@ -170,7 +184,11 @@ fn restore_desktop_profile_transaction(
                     || staged.join(item).exists()
                     || is_desktop_login_state_path(item))
             {
-                fs::rename(&path, rollback.join(item)).map_err(|e| e.to_string())?;
+                let saved = rollback.join(item);
+                if let Some(parent) = saved.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::rename(&path, saved).map_err(|e| e.to_string())?;
             }
         }
         journal["applying"] = json!(true);
@@ -203,4 +221,78 @@ fn restore_desktop_profile_transaction(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod desktop_login_write_back_tests {
+    use super::*;
+
+    #[test]
+    fn write_back_keeps_snapshot_for_other_account_or_changed_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("outgoing");
+        let snapshot = dir.path().join("saved");
+        let db_path = default_desktop_cookies_path(&backup);
+        fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        fs::create_dir_all(&snapshot).unwrap();
+        fs::write(snapshot.join("config.json"), b"{}").unwrap();
+        let db = Connection::open(db_path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE cookies(name TEXT, host_key TEXT, value TEXT, encrypted_value BLOB);
+             INSERT INTO cookies VALUES ('sessionKey', '.claude.ai', 'test-session', NULL),
+                                        ('lastActiveOrg', '.claude.ai', 'test-org', NULL);",
+        )
+        .unwrap();
+        drop(db);
+        let account = serde_json::from_value(json!({
+            "id": "saved-account",
+            "email": "saved@example.test",
+            "auth_mode": "desktop_oauth",
+            "created_at": 1,
+            "last_used": 1
+        }))
+        .unwrap();
+
+        assert!(!restore_verified_outgoing_desktop_snapshot(
+            &account,
+            &backup,
+            &snapshot,
+            &json!({"email": "other@example.test"}),
+            || panic!("another account's backup must never be considered for write-back"),
+        )
+        .unwrap());
+        assert!(!restore_verified_outgoing_desktop_snapshot(
+            &account,
+            &backup,
+            &snapshot,
+            &json!({"email": "saved@example.test"}),
+            || Ok(false),
+        )
+        .unwrap());
+        assert_eq!(fs::read(snapshot.join("config.json")).unwrap(), b"{}");
+        assert!(!default_desktop_cookies_path(&snapshot).exists());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_nested_cookie_snapshot_rolls_back_and_replaces_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        let target = dir.path().join("target");
+        let relative = "Default/Network/Cookies";
+        for (profile, content) in [(&source, b"new"), (&target, b"old")] {
+            let path = profile.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        let error = restore_desktop_profile_transaction(&source, &target, None, |staged, live| {
+            apply_desktop_profile_snapshot(staged, live)?;
+            Err("test failure".to_string())
+        });
+        assert_eq!(error.unwrap_err(), "test failure");
+        assert_eq!(fs::read(target.join(relative)).unwrap(), b"old");
+        restore_desktop_profile_transaction(&source, &target, None, apply_desktop_profile_snapshot)
+            .unwrap();
+        assert_eq!(fs::read(target.join(relative)).unwrap(), b"new");
+    }
 }

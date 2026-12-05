@@ -577,6 +577,8 @@ export function CodebuddySuiteAccountsSharedView<
   const renderUsageInfo = useCallback(
     (account: TAccount) => {
       const usage = platformConfig.getUsage(account);
+      const planBadge = resolvePlanKey(account);
+      const badgeClass = platformConfig.getPlanBadgeClass?.(planBadge, account) || resolveTierBadgeClass(planBadge);
       return (
         <DosageNotifyUsageStatus
           usage={usage}
@@ -584,6 +586,8 @@ export function CodebuddySuiteAccountsSharedView<
           accountLabel={maskAccountText(
             platformConfig.getDisplayEmail(account),
           )}
+          accountBadge={<span className={`diagnostic-dialog-badge tier-badge account-picker-plan ${badgeClass}`}
+            title={platformConfig.getPlanBadgeTitle?.(account) || planBadge}>{planBadge}</span>}
           normalText={t(`${platformConfig.usagePrefix}.usageNormal`, "正常")}
           abnormalText={t(
             `${platformConfig.usagePrefix}.usageAbnormal`,
@@ -598,13 +602,11 @@ export function CodebuddySuiteAccountsSharedView<
             "用量状态详情",
           )}
           accountText={t("common.shared.columns.account", "账号")}
-          confirmText={t("common.confirm", "确认")}
-          closeText={t("common.close", "关闭")}
           classPrefix={platformConfig.usagePrefix}
         />
       );
     },
-    [locale, maskAccountText, platformConfig, t],
+    [locale, maskAccountText, platformConfig, resolvePlanKey, resolveTierBadgeClass, t],
   );
 
   const getQuotaUpdatedAtMs = platformConfig.getQuotaUpdatedAtMs ?? getAccountQuotaUpdatedAtMs;

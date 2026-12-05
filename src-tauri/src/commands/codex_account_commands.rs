@@ -842,9 +842,13 @@ async fn stop_default_codex_runtime_before_auth_commit(
 /// 列出所有 Codex 账号
 #[tauri::command]
 pub async fn list_codex_accounts() -> Result<Vec<CodexAccount>, String> {
-    tauri::async_runtime::spawn_blocking(codex_account::list_accounts_checked)
-        .await
-        .map_err(|error| format!("读取 Codex 账号后台任务失败: {}", error))?
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut accounts = codex_account::list_accounts_checked()?;
+        accounts.retain(|account| !codex_account::is_chatgpt_plan_account(account));
+        Ok(accounts)
+    })
+    .await
+    .map_err(|error| format!("读取 Codex 账号后台任务失败: {}", error))?
 }
 
 /// 获取当前激活的 Codex 账号
@@ -2575,6 +2579,43 @@ pub async fn codex_oauth_open_incognito_browser(auth_url: String) -> Result<(), 
             logger::log_warn(&format!("Codex private browser worker failed: {error}"));
             "CODEX_PRIVATE_BROWSER_LAUNCH_FAILED".to_string()
         })?
+}
+
+#[tauri::command]
+pub(crate) async fn codex_list_browsers() -> Result<Vec<codex_oauth::BrowserApplication>, String> {
+    tauri::async_runtime::spawn_blocking(codex_oauth::list_browsers)
+        .await
+        .map_err(|_| "CODEX_BROWSER_LIST_FAILED".into())
+}
+
+#[tauri::command]
+pub(crate) async fn codex_validate_custom_browser(path: String) -> Result<codex_oauth::BrowserApplication, String> {
+    tauri::async_runtime::spawn_blocking(move || codex_oauth::validate_custom_browser(&path))
+        .await
+        .map_err(|_| "CODEX_BROWSER_INVALID_PROGRAM")?
+}
+
+#[tauri::command]
+pub(crate) async fn codex_oauth_open_browser(login_id: String, browser_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || codex_oauth::open_oauth_browser(&login_id, &browser_id))
+        .await
+        .map_err(|_| "CODEX_BROWSER_OPEN_FAILED")?
+}
+
+#[tauri::command]
+pub(crate) async fn codex_open_browser_link(
+    app_handle: AppHandle,
+    browser_id: Option<String>,
+    link: String,
+) -> Result<(), String> {
+    if let Some(browser_id) = browser_id {
+        return tauri::async_runtime::spawn_blocking(move || codex_oauth::open_browser_link(&browser_id, &link))
+            .await
+            .map_err(|_| "CODEX_BROWSER_OPEN_FAILED")?;
+    }
+    let url = codex_oauth::validate_browser_link(&link)?;
+    app_handle.opener().open_url(url.as_str(), None::<&str>)
+        .map_err(|_| "CODEX_BROWSER_OPEN_FAILED".into())
 }
 
 /// OAuth：浏览器授权完成后按 loginId 完成登录

@@ -2,7 +2,6 @@
 .codex-request-payload-row > strong { font-size: 13px; }
 .codex-request-payload-row .single-select-dropdown { width: 128px; max-width: 100%; }
 .codex-request-diagnostics-hint { color: var(--text-secondary); font-size: 12px; line-height: 1.6; margin: 8px 0; overflow-wrap: anywhere; }
-.codex-request-error-evidence > p, .codex-request-error-evidence > code { overflow-wrap: anywhere; white-space: pre-wrap; }
 .codex-request-payload-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
 /* Request details use a compact summary and separate diagnostic sections. */
 .codex-request-detail-overlay { z-index: 12040; padding: 16px; overflow-y: auto; align-items: safe center; }
@@ -22,19 +21,24 @@
 .codex-request-detail-heading h3 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.4; }
 .codex-request-detail-icon { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 10px; color: var(--primary); background: var(--primary-light); }
 .codex-request-detail-body { flex: 1 1 auto; min-height: 0; padding: 20px 24px 24px; overflow-y: auto; font-size: 13px; }
-.codex-request-detail-id { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 16px; }
+.codex-request-detail-outcome { display: grid; gap: 12px; margin-bottom: 16px; min-width: 0; }
+.codex-request-detail-outcome .diagnostic-dialog-evidence pre { margin: 8px 0 0; }
+.codex-request-outcome-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.codex-request-outcome-meta > :is(span, code) { min-width: 0; overflow-wrap: anywhere; }
+.codex-request-outcome-meta span { color: var(--text-secondary); }
+.codex-request-outcome-meta strong { color: var(--text-primary); }
+.codex-request-detail-id { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 16px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
 .codex-request-detail-id > span { color: var(--text-secondary); font-size: 12px; }
 .codex-request-detail-id code { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
 .codex-request-detail-id .btn { margin-left: auto; }
-.codex-request-detail-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.codex-request-metric { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-secondary); }
+.codex-request-detail-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr)); gap: 1px; padding: 1px; overflow: hidden; border-radius: var(--radius-md); background: var(--border); }
+.codex-request-metric { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; background: var(--bg-secondary); }
 .codex-request-metric > span { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
 .codex-request-metric > span svg { flex-shrink: 0; }
 .codex-request-metric strong { font-size: 22px; font-weight: 650; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .codex-request-metric .codex-output-speed { white-space: normal; }
 .codex-request-detail-explanation { display: flex; align-items: flex-start; gap: 7px; margin: 12px 0 20px; }
 .codex-request-detail-explanation svg { flex-shrink: 0; margin-top: 3px; }
-.codex-request-detail-failure { display: flex; flex-wrap: wrap; gap: 8px; color: var(--danger); margin-bottom: 16px; }
 .codex-request-detail-section + .codex-request-detail-section { margin-top: 24px; }
 .codex-request-detail-section h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 13px; font-weight: 650; }
 .codex-request-detail-section h4 > svg { color: var(--text-secondary); flex-shrink: 0; }
@@ -74,7 +78,7 @@
 @media (max-width: 560px) {
   .codex-request-detail-modal .modal-header { padding: 14px 16px; }
   .codex-request-detail-body { padding: 16px; }
-  .codex-request-detail-summary { grid-template-columns: 1fr; gap: 8px; }
+  .codex-request-detail-summary { grid-template-columns: 1fr; }
   .codex-request-metric { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 12px; }
   .codex-request-metric strong { font-size: 18px; }
   .codex-request-attempts li { padding: 12px; gap: 8px; }

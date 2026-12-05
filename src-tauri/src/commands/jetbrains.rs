@@ -38,8 +38,6 @@ pub async fn inject_codebuddy_cn_to_jetbrains(
         confirm_token.as_deref().unwrap_or_default(),
         "jetbrains",
     )?;
-    // 写盘前先确认登录态在服务端仍然有效。
-    super::codebuddy_cn::probe_editor_injection_account(&account_id).await;
     let id = account_id.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         modules::codebuddy_inject::inject_jetbrains(&id)
@@ -50,5 +48,6 @@ pub async fn inject_codebuddy_cn_to_jetbrains(
         "[CodeBuddy CN JetBrains] 注入完成: account_id={}, count={}",
         account_id, outcome.count
     ));
+    super::codebuddy_cn::schedule_editor_injection_probe(account_id);
     serde_json::to_value(&outcome).map_err(|error| format!("序列化注入结果失败: {error}"))
 }

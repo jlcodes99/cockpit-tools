@@ -116,7 +116,7 @@ pub async fn claim_qoder_cn_checkin(
 #[serde(rename_all = "camelCase")]
 pub struct QoderCnSwitchOutcome {
     account_id: String,
-    relaunched: bool,
+    pub(crate) relaunched: bool,
 }
 
 #[tauri::command]

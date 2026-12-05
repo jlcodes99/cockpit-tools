@@ -5,14 +5,12 @@ import { CodexApiModelRefreshButton } from "../components/codex/CodexApiModelRef
 import { appendClaudeCodeModelAliases } from "../utils/codexServiceModelAliases";
 import { ModalErrorMessage } from "../components/ModalErrorMessage";
 import { CodexKeyBudgetEditor, CodexKeyBudgetSummary } from '../components/codex/CodexKeyBudgetEditor';
-import { requestCodexOfficialAuthorizationManagement } from "../utils/codexAccountServiceNavigation";
 import { useChatGptPlanOverview } from "../hooks/useChatGptPlanOverview";
 import { CodexServiceAccountDetails } from "../components/codex/CodexServiceAccountDetails";
 import { codexServiceDisplayRows } from "../utils/chatgptPlanOverview";
 import { countCodexServiceSourceAccounts } from "../utils/codexServiceMemberView";
 import { aggregateCodexServiceAccountStats, codexServiceAccountSources } from "../utils/codexServiceAccountStats";
 import { summarizeAccountPoolHealth } from "../components/codex/codexLocalAccessModalModel";
-import { CodexServiceMemberAuthorization } from "../components/codex/CodexServiceMemberAuthorization";
 import { CodexPoolAccountConcurrency } from "../components/codex/CodexPoolAccountConcurrency";
 import { CodexPoolQuotaFloor } from "../components/codex/CodexPoolQuotaFloor";
 import { CodexLongContextRateInputs } from "../components/codex/CodexLongContextRateInputs";
@@ -1858,7 +1856,6 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                           <CodexPoolAccountConcurrency disabled={busy} value={collection.accountConcurrencyLimits?.[account.id] ?? null}
                             onSave={async (value) => setState(await codexLocalAccessService.updateCodexLocalAccessAccountConcurrencyLimit(account.id, value))} />
                         )}
-                        <CodexServiceMemberAuthorization account={account} accounts={localAccessAccounts} grants={planGrants.accounts} memberIds={collection?.accountIds ?? []} pausedAccountIds={collection?.pausedAccountIds} />
                         <button
                           type="button"
                           className="folder-icon-btn"
@@ -3780,9 +3777,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
         onRecoverAll={handleRecoverAccounts}
         onReauthorize={(accountId) => {
           setHealthModalOpen(false);
-          const account = localAccessAccounts.find((item) => item.id === accountId);
-          if (account && (isCodexChatgptPlanAccount(account) || collection?.officialAccountBindings?.[account.id])) requestCodexOfficialAuthorizationManagement();
-          else requestCodexOpenAddAccount({ targetAccountId: accountId, tab: "tempLogin" });
+          requestCodexOpenAddAccount({ targetAccountId: accountId, tab: "tempLogin" });
         }}
       />
 

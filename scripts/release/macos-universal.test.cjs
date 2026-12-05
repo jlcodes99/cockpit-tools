@@ -6,7 +6,7 @@ const test = require('node:test');
 const { stageInputs, mergeInputs } = require('./macos-universal.cjs');
 
 const targets = { 'aarch64-apple-darwin': 'arm64', 'x86_64-apple-darwin': 'x86_64' };
-const files = ['cockpit-tools'];
+const files = ['cockpit-tools', 'cockpit-cli'];
 
 function fakeLipo(args) {
   const read = (file) => JSON.parse(fs.readFileSync(file));
@@ -35,8 +35,8 @@ function fixture(t) {
   fs.writeFileSync(path.join(repoRoot, 'package.json'), JSON.stringify({ version: '1.2.3' }));
   const options = { repoRoot, version: '1.2.3', commit: 'a'.repeat(40), runId: '12345', inputsDir: path.join(repoRoot, 'inputs') };
   for (const [target, arch] of Object.entries(targets)) {
-    const host = path.join(repoRoot, 'target', target, 'release', files[0]);
-    for (const file of [host]) {
+    for (const name of files) {
+      const file = path.join(repoRoot, 'target', target, 'release', name);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, JSON.stringify({ arch, value: path.basename(file) }));
     }
@@ -45,10 +45,10 @@ function fixture(t) {
   return options;
 }
 
-test('merges the exact host slices without invoking a compiler', (t) => {
+test('merges the exact host and CLI slices without invoking a compiler', (t) => {
   const options = fixture(t);
   const outputs = mergeInputs(options, fakeLipo);
-  assert.equal(outputs.length, 1);
+  assert.deepEqual(outputs.map((file) => path.basename(file)), files);
   for (const output of outputs) {
     assert.deepEqual(fakeLipo(['-archs', output]).split(' ').sort(), ['arm64', 'x86_64']);
     if (process.platform !== 'win32') assert.equal(fs.statSync(output).mode & 0o777, 0o755);

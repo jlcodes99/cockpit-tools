@@ -64,6 +64,11 @@ function listFilesRecursive(rootDir) {
 
 function collectPortableFiles({ releaseDir, executablePath }) {
   const files = [{ sourcePath: executablePath, archivePath: path.basename(executablePath) }];
+  const cli = path.join(releaseDir, 'cockpit-cli.exe');
+  if (!fs.statSync(cli, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Bundled CLI not found in ${releaseDir}`);
+  }
+  files.push({ sourcePath: cli, archivePath: 'cockpit-cli-bundled.exe' });
 
   // Tauri places externalBin and bundle resources in this directory. Keep the
   // directory name because the runtime resolves it relative to the executable.

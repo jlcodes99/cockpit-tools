@@ -2616,6 +2616,12 @@ pub fn inject_to_claude_config(
         {
             logger::log_warn(&format!("[Claude Switch] 回写原账号登录态失败: {error}"));
         }
+        #[cfg(target_os = "windows")]
+        if let Err(error) = get_default_claude_desktop_user_data_dir()
+            .and_then(|target_dir| queue_windows_desktop_login_write_back(&target_dir, None))
+        {
+            logger::log_warn(&format!("[Claude Switch] 无法安排原账号登录态回写: {error}"));
+        }
         write_default_desktop_gateway_profile(&account)?;
         crate::modules::claude_instance::ensure_claude_launch_path_configured()?;
         launch_default_claude_desktop()?;
@@ -2646,7 +2652,15 @@ pub fn inject_to_claude_config(
                 ));
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        if let Some(backup) = backup {
+            if let Err(error) = queue_windows_desktop_login_write_back(&target_dir, Some(backup)) {
+                logger::log_warn(&format!(
+                    "[Claude Switch] 无法安排原账号登录态回写，已保留切换前备份: {error}"
+                ));
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let _ = backup;
         restore_default_desktop_gateway_official_config()?;
         restore_desktop_profile_snapshot(&snapshot_dir, &target_dir, account.account_uuid.as_deref())?;

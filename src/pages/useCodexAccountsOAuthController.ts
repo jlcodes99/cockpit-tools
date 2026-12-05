@@ -17,6 +17,7 @@ import { emitAccountsChanged } from "../utils/accountSyncEvents";
 import { resolveCodexModelProviderAccountName } from "../utils/codexModelProviderAccountName";
 import { CODEX_CUSTOM_SORT_RESTORED_EVENT, readCodexCustomSortActive, readCodexCustomSortOrder } from "../utils/codexAccountOverview";
 import { shouldDefaultReauthProxy, oauthProxyUseAfterStart, oauthStartProxyArgs } from "../utils/codexOAuthReauthProxy";
+import { useCodexBrowserPreference } from "../hooks/useCodexBrowserPreference";
 import { usePlatformRuntimeSupport } from "../hooks/usePlatformRuntimeSupport";
 import { CODEX_API_PROVIDER_CUSTOM_ID, COCKPIT_API_PROVIDER_ID, COCKPIT_API_PROVIDER_NAME, DEEPSEEK_API_PROVIDER_ID, codexApiProviderPresetVisionSupport, findCodexApiProviderPresetById, isCockpitApiProviderBaseUrl } from "../utils/codexProviderPresets";
 import { isApiKeyFunProviderBaseUrl } from "../utils/apikeyFunLinks";
@@ -119,6 +120,16 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   const pendingOAuthNoteFormRef = useRef(pendingOAuthNoteForm);
   pendingOAuthNoteFormRef.current = pendingOAuthNoteForm;
   const [oauthUrl, setOauthUrl] = useState<string | null>(null);
+  const [oauthSelectedError, setOauthSelectedError] = useState<string | null>(null);
+  const [openingBrowserLoginId, setOpeningChromeLoginId] = useState<string | null>(null);
+  const openingBrowserLogin = useRef<string | null>(null);
+  const oauthSelectedActive = showAddModal && addTab === "oauth";
+  const { browser, remember, select, setRemember, rememberNewAccount } = useCodexBrowserPreference(
+    oauthSelectedActive,
+    reauthTargetAccountId || null,
+    () => setOauthSelectedError(t("codex.oauth.browser.saveFailed")),
+  );
+  useEffect(() => { setOauthSelectedError(null); }, [oauthSelectedActive, reauthTargetAccountId, oauthUrl]);
   const [oauthProxyEnabled, setOauthProxyEnabled] = useState(false);
   const [oauthProxyInput, setOauthProxyInput] = useState("");
   const [oauthProxyReady, setOauthProxyReady] = useState(false);
@@ -1145,6 +1156,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             }
           }
         }
+        if (oauthMethod === "browser" && !oauthProxyEnabled) rememberNewAccount(account.id);
         oauthLog("授权完成并保存成功", { loginId: oauthLoginIdRef.current });
         if (account) {
           // OAuth 回调已经返回后端刚保存的账号快照，先立即合并到 UI，
@@ -1313,6 +1325,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         assignCodexAccountsToTargetGroup,
         applyAccountSnapshot,
         buildPendingOAuthNoteUpdate,
+        oauthMethod,
+        oauthProxyEnabled,
+        rememberNewAccount,
         fetchAccounts,
         fetchCurrentAccount,
         reloadLocalAccessState,
@@ -1903,6 +1918,43 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       }
     };
   
+    const openOauthBrowser = async (browserId: string | null) => {
+      const loginId = oauthLoginIdRef.current;
+      if (!loginId || openingBrowserLogin.current === loginId) return;
+      openingBrowserLogin.current = loginId;
+      setOpeningChromeLoginId(loginId);
+      setOauthSelectedError(null);
+      try {
+        if (browserId) {
+          await codexService.openCodexOAuthBrowser(loginId, browserId);
+        } else if (oauthUrl) {
+          await codexService.openCodexBrowserLink(null, oauthUrl);
+        }
+      } catch (error) {
+        if (oauthLoginIdRef.current !== loginId) return;
+        setOauthSelectedError(t(codexService.codexBrowserErrorKey(error)));
+      } finally {
+        if (openingBrowserLogin.current === loginId) {
+          openingBrowserLogin.current = null;
+          setOpeningChromeLoginId(null);
+        }
+      }
+    };
+
+    const oauthSelectedBrowser = {
+      browser, remember, error: oauthSelectedError,
+      opening: openingBrowserLoginId !== null && openingBrowserLoginId === oauthLoginIdRef.current,
+      select(next: codexService.CodexBrowser | null) {
+        setOauthSelectedError(null);
+        select(next);
+      },
+      setRemember(next: boolean) {
+        setOauthSelectedError(null);
+        setRemember(next);
+      },
+      open: openOauthBrowser,
+    };
+
     const handleOpenOauthIncognitoWindow = async () => {
       if (!oauthUrl) return;
       setAddStatus("idle");
@@ -2184,6 +2236,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     oauthCallbackSubmitting,
     oauthCompletingRef,
     oauthLoginIdRef,
+    oauthSelectedBrowser,
     oauthMethod,
     oauthProxyEnabled,
     oauthProxyInput,

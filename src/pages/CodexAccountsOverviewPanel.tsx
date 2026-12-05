@@ -1,6 +1,5 @@
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
-import { requestCodexOfficialAuthorizationManagement } from "../utils/codexAccountServiceNavigation";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { CodexResetHistory } from '../components/codex/CodexResetHistory';
 import { CodexResetCreditPicker, CodexResetCreditTarget } from '../components/codex/CodexResetCreditPicker';
@@ -1947,9 +1946,23 @@ export function CodexAccountsOverviewPanel(
                     </strong>
                   </div>
                   {resetCreditConfirmLoading ? (
-                    <div className="codex-reset-credit-confirm-empty" role="status">
-                      <RefreshCw size={14} className="loading-spinner" />
-                      <span>{t("common.loading", "加载中...")}</span>
+                    <div
+                      className="codex-reset-credit-loading-section"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <div className="codex-reset-credit-loading-label">
+                        {t("codex.quota.resetCreditChooseCard")}
+                      </div>
+                      <div className="codex-reset-credit-loading-card">
+                        <span className="codex-reset-credit-loading-icon" aria-hidden="true">
+                          <RefreshCw size={14} className="loading-spinner" />
+                        </span>
+                        <div className="codex-reset-credit-loading-copy">
+                          <strong>{t("common.loading", "加载中...")}</strong>
+                          <span className="codex-reset-credit-skeleton-bar is-wide" aria-hidden="true" />
+                        </div>
+                      </div>
                     </div>
                   ) : resetCreditConfirmSnapshot ? (
                     <CodexResetCreditPicker
@@ -1970,41 +1983,56 @@ export function CodexAccountsOverviewPanel(
                     position="bottom"
                   />
                   <CodexResetHistory key={resetCreditConfirmAccount.id} accountId={resetCreditConfirmAccount.id}>
-                    {resetCreditConfirmSnapshot?.snapshot && (
-                      <div className="codex-reset-credit-confirm-details-title">
-                        {t("codex.quota.resetCreditDetailsTitle", "重置次数明细")}
-                      </div>
-                    )}
-                    {resetCreditConfirmSnapshot?.snapshot?.credits.map((credit, index) => (
-                        <div
-                          className="codex-reset-credit-confirm-detail"
-                          key={
-                            credit.id || `${credit.status || "credit"}-${index}`
-                          }
-                        >
-                          <span
-                            className={`codex-reset-credit-confirm-detail-status ${getResetCreditStatusTone(credit)}`}
-                          >
-                            {getResetCreditStatusLabel(credit)}
-                          </span>
-                          <span>
-                            {t("codex.quota.resetCreditGrantedAt", "发放")}：
-                            <strong>
-                              {formatResetCreditAbsoluteTime(credit.granted_at)}
-                            </strong>
-                          </span>
-                          <span>
-                            {t("codex.quota.resetCreditExpiresAt", "到期")}：
-                            <strong>
-                              {formatResetCreditTime(credit.expires_at)}
-                            </strong>
-                          </span>
+                    {resetCreditConfirmLoading ? (
+                      <div className="codex-reset-credit-details-skeleton" aria-hidden="true">
+                        <div className="codex-reset-credit-confirm-details-title">
+                          {t("codex.quota.resetCreditDetailsTitle", "重置次数明细")}
                         </div>
-                    ))}
-                    {resetCreditConfirmSnapshot?.snapshot?.credits.length === 0 && (
-                      <div className="codex-reset-credit-confirm-empty">
-                        {t("codex.quota.resetCreditNoRecords", "暂无重置记录")}
+                        <div className="codex-reset-credit-detail-skeleton-row">
+                          <span className="codex-reset-credit-skeleton-pill" />
+                          <span className="codex-reset-credit-skeleton-bar" />
+                          <span className="codex-reset-credit-skeleton-bar is-short" />
+                        </div>
                       </div>
+                    ) : (
+                      <>
+                        {resetCreditConfirmSnapshot?.snapshot && (
+                          <div className="codex-reset-credit-confirm-details-title">
+                            {t("codex.quota.resetCreditDetailsTitle", "重置次数明细")}
+                          </div>
+                        )}
+                        {resetCreditConfirmSnapshot?.snapshot?.credits.map((credit, index) => (
+                          <div
+                            className="codex-reset-credit-confirm-detail"
+                            key={
+                              credit.id || `${credit.status || "credit"}-${index}`
+                            }
+                          >
+                            <span
+                              className={`codex-reset-credit-confirm-detail-status ${getResetCreditStatusTone(credit)}`}
+                            >
+                              {getResetCreditStatusLabel(credit)}
+                            </span>
+                            <span>
+                              {t("codex.quota.resetCreditGrantedAt", "发放")}：
+                              <strong>
+                                {formatResetCreditAbsoluteTime(credit.granted_at)}
+                              </strong>
+                            </span>
+                            <span>
+                              {t("codex.quota.resetCreditExpiresAt", "到期")}：
+                              <strong>
+                                {formatResetCreditTime(credit.expires_at)}
+                              </strong>
+                            </span>
+                          </div>
+                        ))}
+                        {resetCreditConfirmSnapshot?.snapshot?.credits.length === 0 && (
+                          <div className="codex-reset-credit-confirm-empty">
+                            {t("codex.quota.resetCreditNoRecords", "暂无重置记录")}
+                          </div>
+                        )}
+                      </>
                     )}
                   </CodexResetHistory>
                 </div>
@@ -2967,8 +2995,7 @@ export function CodexAccountsOverviewPanel(
               const account = accounts.find((item) => item.id === accountId);
               if (!account) return;
               setShowLocalAccessHealthModal(false);
-              if (isCodexChatgptPlanAccount(account) || localAccessCollection?.officialAccountBindings?.[accountId]) requestCodexOfficialAuthorizationManagement();
-              else openCodexAddModal("tempLogin", account);
+              openCodexAddModal("tempLogin", account);
             }}
           />
 

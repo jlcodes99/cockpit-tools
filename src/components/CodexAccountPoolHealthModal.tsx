@@ -240,6 +240,7 @@ export function CodexAccountPoolHealthModal({
       accountHealth.map((health) => [health.accountId, health]),
     );
     return accountIds.flatMap((accountId) => {
+      if (accountId.startsWith("chatgpt_plan_")) return [];
       const account = accountsById.get(accountId);
       const health = healthById.get(accountId) ?? null;
       const kind = issueKindForHealth(account, health, Boolean(officialAccountBindings?.[accountId]));

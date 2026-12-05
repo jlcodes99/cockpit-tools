@@ -3,6 +3,7 @@
   flex: 0 0 auto;
   gap: 6px;
   width: 100%;
+  max-width: 420px;
   min-width: 0;
   margin: 0;
   padding: 0;

@@ -1,0 +1,305 @@
+.antigravity-cli-guide-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.antigravity-cli-guide-banner-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.antigravity-cli-guide-banner-icon {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--primary-light);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.antigravity-cli-guide-banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.antigravity-cli-guide-banner-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.antigravity-cli-guide-banner-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.antigravity-cli-guide-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.antigravity-cli-guide-status-pill.is-ready {
+  color: var(--text-positive);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+}
+
+.antigravity-cli-guide-status-pill.is-warning {
+  color: var(--text-caution);
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+}
+
+.antigravity-cli-guide-status-pill.is-busy {
+  color: var(--text-info);
+  background: var(--primary-light);
+}
+
+.antigravity-cli-guide-banner-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.antigravity-cli-guide-banner-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  max-width: 420px;
+}
+
+.antigravity-cli-guide-progress-track {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--bg-tertiary);
+  overflow: hidden;
+}
+
+.antigravity-cli-guide-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  transition: width 0.2s ease;
+}
+
+.antigravity-cli-guide-progress-fill.is-indeterminate {
+  width: 38%;
+}
+
+.antigravity-cli-guide-progress-meta {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.antigravity-cli-guide-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.antigravity-cli-guide-dismiss.btn {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Modal */
+.modal.antigravity-cli-install-modal {
+  width: min(620px, calc(100vw - 32px));
+  max-width: 620px;
+  max-height: min(680px, calc(100vh - 48px));
+  display: flex;
+  flex-direction: column;
+}
+
+.modal.antigravity-cli-install-modal .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.antigravity-cli-install-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.antigravity-cli-install-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.antigravity-cli-install-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-light);
+}
+
+.antigravity-cli-install-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.antigravity-cli-install-summary-item.is-wide {
+  grid-column: 1 / -1;
+}
+
+.antigravity-cli-install-summary-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.antigravity-cli-install-summary-value {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.antigravity-cli-install-summary-value.is-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.antigravity-cli-install-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.antigravity-cli-install-section + .antigravity-cli-install-section {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-light);
+}
+
+.antigravity-cli-install-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.antigravity-cli-install-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.antigravity-cli-install-section-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.antigravity-cli-install-primary-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.antigravity-cli-install-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+}
+
+.antigravity-cli-install-progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.antigravity-cli-install-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.antigravity-cli-details-setup-action {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .antigravity-cli-guide-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .antigravity-cli-guide-banner-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .antigravity-cli-install-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

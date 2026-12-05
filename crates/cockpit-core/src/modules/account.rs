@@ -268,7 +268,11 @@ pub fn load_account(account_id: &str) -> Result<Account, String> {
                         || e.message.contains("valid license")
                 })
                 .unwrap_or(false);
-            if is_spurious {
+            let fallback_failed = account
+                .agy_quota_check
+                .as_ref()
+                .is_some_and(|check| check.error.is_some() && !check.fallback_succeeded);
+            if is_spurious && !fallback_failed {
                 account.quota_error = None;
                 if account.disabled_reason.as_deref() == Some("subscription_required") {
                     account.disabled_reason = None;
@@ -556,6 +560,7 @@ pub fn upsert_account(
             account.disabled_reason = None;
         }
         account.quota_error = None;
+        account.agy_quota_check = None;
         account.update_last_used();
         account
     } else {

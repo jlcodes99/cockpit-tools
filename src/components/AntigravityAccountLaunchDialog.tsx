@@ -35,7 +35,7 @@ export function AntigravityAccountLaunchDialog({ onLaunch, onSwitchOnly, ...prop
   }, [enabled, retry]);
   const targetId = (client: AntigravityLaunchClient) => enabled && client === 'antigravity' ? selectedId : undefined;
   return <AntigravityLaunchDialog key={selectedId} {...props}
-    canSubmit={(client) => props.canSubmit?.(client) !== false && (!enabled || client !== 'antigravity'
+    canSubmit={(client) => props.canSubmit?.(client) !== false && (!enabled || client !== 'antigravity' || selectedId === '__default__'
       || (!loading && !failure && instances.some((item) => item.id === selectedId)))}
     renderClientDetails={(client, disabled) => <>
       {props.renderClientDetails?.(client, disabled)}
@@ -45,7 +45,9 @@ export function AntigravityAccountLaunchDialog({ onLaunch, onSwitchOnly, ...prop
         {instances.map((instance) => <label key={instance.id} className="antigravity-account-instance">
           <input type="radio" name="antigravity-account-instance" value={instance.id}
             checked={selectedId === instance.id} onChange={() => setSelectedId(instance.id)} />
-          <span className="antigravity-account-instance-name">{instance.isDefault ? t('instances.defaultName') : instance.name}</span>
+          <span className="antigravity-account-instance-name" title={instance.isDefault ? t('instances.defaultName') : instance.name}>
+            {instance.isDefault ? t('instances.defaultName') : instance.name}
+          </span>
           <span className={instance.running ? 'instance-status running' : 'instance-status stopped'}>
             {t(instance.running ? 'instances.status.running' : 'instances.status.stopped')}
           </span>

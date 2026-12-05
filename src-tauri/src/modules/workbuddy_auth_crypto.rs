@@ -436,7 +436,20 @@ fn decode_field(value: &mut Value, name: &str, key: &OfficialKey) -> Result<(), 
     Ok(())
 }
 
-fn decode_with_key(value: &mut Value, key: &OfficialKey) -> Result<(), String> {
+const ROOT_TOKEN_FIELDS: &[&str] = &[
+    "accessToken",
+    "access_token",
+    "token",
+    "refreshToken",
+    "refresh_token",
+];
+
+fn decode_with_key(value: &mut Value, key: &OfficialKey, international: bool) -> Result<(), String> {
+    if !international {
+        for &name in ROOT_TOKEN_FIELDS {
+            decode_field(value, name, key)?;
+        }
+    }
     if let Some(auth) = value.get_mut("auth") {
         for name in ["accessToken", "refreshToken"] {
             decode_field(auth, name, key)?;
@@ -488,7 +501,7 @@ pub(super) fn decode_for_edition(value: &Value, international: bool) -> Result<V
     let mut decoded = value.clone();
     if contains_encrypted_wrapper(value) {
         let key = cached_key(international)?;
-        if let Err(error) = decode_with_key(&mut decoded, &key) {
+        if let Err(error) = decode_with_key(&mut decoded, &key, international) {
             if error == KEY_MISMATCH {
                 invalidate_key(international, &key);
             }
@@ -539,8 +552,26 @@ fn encode_with_key(value: &Value, key: &OfficialKey) -> Result<Value, String> {
     Ok(encoded)
 }
 
-pub(crate) fn encode_session(value: &Value) -> Result<Value, String> {
-    encode_for_edition(value, false)
+fn encode_domestic_session(
+    value: &Value,
+    template: Option<&Value>,
+    key: &OfficialKey,
+) -> Result<Value, String> {
+    let mut encoded = encode_with_key(value, key)?;
+    // Preserve the persisted layout: mixed-format desktop files already
+    // expose a root token, while wrapped root values must remain wrapped.
+    if let Some(template) = template {
+        for &name in ROOT_TOKEN_FIELDS {
+            if template.get(name).is_some_and(contains_encrypted_wrapper) {
+                encode_field(&mut encoded, name, key)?;
+            }
+        }
+    }
+    Ok(encoded)
+}
+
+pub(crate) fn encode_session(value: &Value, template: Option<&Value>) -> Result<Value, String> {
+    encode_domestic_session(value, template, cached_key(false)?.as_ref())
 }
 
 pub(super) fn encode_for_edition(value: &Value, international: bool) -> Result<Value, String> {
@@ -633,8 +664,30 @@ mod tests {
         let original = json!({ "auth": { "accessToken": "test-token" } });
         let mut encrypted = encode_with_key(&original, &key).unwrap();
         assert!(contains_encrypted_wrapper(&encrypted));
-        decode_with_key(&mut encrypted, &key).unwrap();
+        decode_with_key(&mut encrypted, &key, false).unwrap();
         assert_eq!(encrypted, original);
+    }
+
+    #[test]
+    fn domestic_session_preserves_root_token_encoding_without_adding_copies() {
+        let key = OfficialKey::new([42; 32]);
+        let updated = json!({
+            "accessToken": "target-access",
+            "auth": {"accessToken": "target-access", "refreshToken": "target-refresh"}
+        });
+        let mixed = json!({"accessToken": "source"});
+        let mut wrapped = json!({"accessToken": key.seal("source").unwrap()});
+        let mut encoded = encode_domestic_session(&updated, Some(&mixed), &key).unwrap();
+        assert_eq!(encoded["accessToken"], "target-access");
+        assert!(encoded["auth"]["accessToken"].get("$wbEncrypted").is_some());
+        assert!(encoded.get("refreshToken").is_none());
+        encoded = encode_domestic_session(&updated, Some(&wrapped), &key).unwrap();
+        assert!(encoded["accessToken"].get("$wbEncrypted").is_some());
+        assert!(encoded.get("refreshToken").is_none());
+        decode_with_key(&mut wrapped, &key, false).unwrap();
+        assert_eq!(wrapped["accessToken"], "source");
+        decode_with_key(&mut encoded, &key, false).unwrap();
+        assert_eq!(encoded, updated);
     }
 
     #[test]

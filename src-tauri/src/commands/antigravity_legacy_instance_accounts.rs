@@ -1,17 +1,13 @@
 use std::collections::HashSet;
 use std::future::Future;
-use std::time::Duration;
-
-use tauri::{AppHandle, Emitter};
-use tokio::time::MissedTickBehavior;
+use tauri::Emitter;
 
 use super::{start_named_instance, DesktopAccountUsage, DEFAULT_INSTANCE_ID};
 use crate::models::{Account, InstanceProfile, InstanceStore};
 use crate::modules::{self, antigravity_credential, antigravity_desktop_isolation, process};
 
 static AUTO_SWITCH_BATCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-const NAMED_QUOTA_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
-
+#[derive(Clone)]
 pub(super) struct AutomaticSwitch {
     previous_account_id: String,
     pub(super) account_id: String,
@@ -192,28 +188,7 @@ pub(crate) fn emit_usage_changed() {
     }
 }
 
-pub(crate) async fn run_named_quota_refresh(app: AppHandle) {
-    let mut tick = tokio::time::interval(NAMED_QUOTA_REFRESH_INTERVAL);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    loop {
-        tick.tick().await;
-        if !modules::process_memory::background_work_allowed()
-            || modules::config::get_user_config().auto_refresh_minutes <= 0
-            || !modules::tray_layout::is_platform_enabled("antigravity")
-        {
-            continue;
-        }
-        match refresh_running_named_quotas().await {
-            Ok(false) => {}
-            Ok(true) => super::super::account::auto_refresh::emit_accounts_changed(&app),
-            Err(error) => modules::logger::log_warn(&format!(
-                "[Antigravity Instance] 读取运行中的副实例失败: {error}"
-            )),
-        }
-    }
-}
-
-async fn refresh_running_named_quotas() -> Result<bool, String> {
+pub(crate) async fn refresh_running_named_quotas() -> Result<bool, String> {
     let usage = tokio::task::spawn_blocking(running_named_accounts)
         .await
         .map_err(|error| error.to_string())??;

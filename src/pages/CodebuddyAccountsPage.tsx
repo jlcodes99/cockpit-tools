@@ -432,22 +432,22 @@ export function CodebuddyAccountsPage() {
 
   const renderUsageInfo = useCallback((account: CodebuddyAccount) => {
     const usage = getCodebuddyUsage(account);
+    const planBadge = resolvePlanKey(account);
     return (
       <DosageNotifyUsageStatus
         usage={usage}
         locale={locale}
         accountLabel={maskAccountText(getCodebuddyAccountDisplayEmail(account))}
+        accountBadge={<span className={`diagnostic-dialog-badge tier-badge account-picker-plan ${getCodebuddyTierBadgeClass(planBadge)}`}>{planBadge}</span>}
         normalText={t('codebuddy.usageNormal', '正常')}
         abnormalText={t('codebuddy.usageAbnormal', '异常')}
         viewDetailText={t('codebuddy.usageViewDetail', '查看详情')}
         detailTitle={t('codebuddy.usageDetailTitle', '用量状态详情')}
         accountText={t('common.shared.columns.account', '账号')}
-        confirmText={t('common.confirm', '确认')}
-        closeText={t('common.close', '关闭')}
         classPrefix="codebuddy"
       />
     );
-  }, [locale, maskAccountText, t]);
+  }, [locale, maskAccountText, resolvePlanKey, t]);
 
   const renderQuotaQuerySection = useCallback((account: CodebuddyAccount, variant: 'card' | 'table') => {
     const model = getCodebuddyOfficialQuotaModel(account);

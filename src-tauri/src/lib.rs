@@ -480,10 +480,6 @@ pub fn run() {
             tauri::async_runtime::spawn(modules::codex_proxy_catalog::auto_refresh_loop());
             tauri::async_runtime::spawn(commands::account::auto_refresh::run(app.handle().clone()));
             tauri::async_runtime::spawn(modules::account_usage_attribution::run());
-            #[cfg(target_os = "windows")]
-            tauri::async_runtime::spawn(commands::antigravity_legacy_instance::run_named_quota_refresh(
-                app.handle().clone(),
-            ));
             modules::codex_reset_automation::schedule_migration();
             tauri::async_runtime::spawn(modules::codex_subscription_refresh::run());
             tauri::async_runtime::spawn(modules::codex_proxy_desktop_router::restore_on_startup());
@@ -850,6 +846,9 @@ pub fn run() {
             commands::account::update_account_tags,
             commands::account::update_account_notes,
             commands::account::update_account_note,
+            commands::antigravity_cli_install::antigravity_cli_install_status,
+            commands::antigravity_cli_install::antigravity_cli_install_start,
+            commands::antigravity_cli_install::antigravity_cli_install_cancel,
             commands::antigravity_proxy::antigravity_proxy_list,
             commands::platform_account_proxy::platform_account_proxy_list,
             commands::platform_account_proxy::platform_account_proxy_get,
@@ -1047,6 +1046,11 @@ pub fn run() {
             commands::cli_launch_path::get_platform_launch_path,
             commands::cli_launch_path::scan_platform_launch_paths,
             commands::cli_launch_path::save_cli_launch_path,
+            commands::desktop_cli::desktop_cli_status,
+            commands::desktop_cli::desktop_cli_install,
+            commands::desktop_cli::desktop_cli_add_to_path,
+            commands::desktop_cli::desktop_cli_mcp_config,
+            commands::desktop_cli::desktop_cli_export_skill,
             commands::system::launch_opencode_current,
             commands::system::validate_codex_app_path,
             commands::system::set_claude_app_scan_roots,
@@ -1218,23 +1222,12 @@ pub fn run() {
             commands::codex::refresh_all_codex_quotas,
             commands::codex::refresh_current_codex_quota,
             commands::codex::codex_oauth_login_start,
-            commands::chatgpt_plan::chatgpt_plan_start_login,
-            commands::chatgpt_plan::chatgpt_plan_poll_login,
-            commands::chatgpt_plan::chatgpt_plan_cancel_login,
-            commands::chatgpt_plan::chatgpt_plan_submit_callback_url,
-            commands::chatgpt_plan::chatgpt_plan_open_incognito_window,
             commands::chatgpt_plan::chatgpt_plan_list_accounts,
-            commands::chatgpt_plan::chatgpt_plan_list_models,
-            commands::chatgpt_plan::chatgpt_plan_verify,
-            commands::chatgpt_plan::chatgpt_plan_check_authorization,
-            commands::chatgpt_plan::chatgpt_plan_bind_account,
-            commands::chatgpt_plan::chatgpt_plan_disconnect,
-            commands::chatgpt_plan_service::chatgpt_plan_join,
-            commands::chatgpt_plan_service::chatgpt_plan_set_service_mode,
-            commands::chatgpt_plan_service::chatgpt_plan_unbind_account,
-            commands::chatgpt_plan_service::chatgpt_plan_release_authorization,
-            commands::chatgpt_plan_service::chatgpt_plan_remove_from_service,
             commands::codex::codex_oauth_device_auth_start,
+            commands::codex::codex_list_browsers,
+            commands::codex::codex_validate_custom_browser,
+            commands::codex::codex_oauth_open_browser,
+            commands::codex::codex_open_browser_link,
             commands::codex::codex_oauth_open_incognito_window,
             commands::codex::codex_oauth_open_incognito_browser,
             commands::codex::codex_oauth_login_completed,

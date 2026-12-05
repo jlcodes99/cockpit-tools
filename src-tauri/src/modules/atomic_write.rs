@@ -416,18 +416,27 @@ where
 {
     let lock = path_write_lock(path)?;
     let _guard = lock.lock().map_err(|_| "文件写入锁已损坏".to_string())?;
-    let current = match fs::read(path) {
-        Ok(current) => current,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(format_io_error("读取待替换文件", path, &error)),
-    };
-    let current_hash: [u8; 32] = Sha256::digest(&current).into();
-    if current_hash != expected_hash {
-        return Ok(false);
-    }
     let content = build_content()?;
-    write_secret_string_atomic_internal(path, &content)?;
-    Ok(true)
+    let parent = path.parent().ok_or("无法定位目标目录")?;
+    fs::create_dir_all(parent).map_err(|e| format_io_error("创建目录", parent, &e))?;
+    let temp = build_temp_file_path(parent, path, "secret-compare");
+    let result = (|| {
+        write_secret_temp_file(&temp, &content)?;
+        let current = match fs::read(path) {
+            Ok(current) => current,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(format_io_error("读取待替换文件", path, &error)),
+        };
+        if <[u8; 32]>::from(Sha256::digest(current)) != expected_hash {
+            return Ok(false);
+        }
+        fs::rename(&temp, path).map_err(|error| format_io_error("替换私有文件", path, &error))?;
+        Ok(true)
+    })();
+    if !matches!(result, Ok(true)) {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
 /// 仅当目标文件仍不存在时原子落盘凭据，返回是否真的创建了。

@@ -31,7 +31,7 @@ function setup(windows = true, list = async (): Promise<any[]> => [
 
 test('account picker lists every Desktop profile below client choices and explicitly targets named launch/switch', async () => {
   const state = setup();
-  assert.equal(state.props().canSubmit('antigravity'), false);
+  assert.equal(state.props().canSubmit('antigravity'), true);
   assert.equal(state.props().canSubmit('cli'), true);
   await settlePromises();
   const props = state.props();
@@ -58,11 +58,14 @@ test('account picker lists every Desktop profile below client choices and explic
   assert.equal(findAll(state.props().renderClientDetails('cli', false), 'input').length, 0);
 });
 
-test('failed instance enumeration blocks Desktop only and retry loads a real target', async () => {
+test('failed instance enumeration leaves the default launch available and retry loads named targets', async () => {
   let tries = 0;
-  const state = setup(true, async () => { if (!tries++) throw 'storage unavailable'; return [{ id: '__default__', isDefault: true }]; });
+  const state = setup(true, async () => {
+    if (!tries++) throw 'storage unavailable';
+    return [{ id: '__default__', isDefault: true }, { id: 'worker', name: 'Worker' }];
+  });
   await settlePromises();
-  assert.equal(state.props().canSubmit('antigravity'), false);
+  assert.equal(state.props().canSubmit('antigravity'), true);
   assert.equal(state.props().canSubmit('antigravity_ide'), true);
   const details = state.props().renderClientDetails('antigravity', false);
   assert.ok(findAll(details, 'div').some((div) => div.role === 'alert'));
@@ -70,6 +73,8 @@ test('failed instance enumeration blocks Desktop only and retry loads a real tar
   state.props();
   await settlePromises();
   assert.equal(state.props().canSubmit('antigravity'), true);
+  assert.ok(findAll(state.props().renderClientDetails('antigravity', false), 'input')
+    .some((input) => input.value === 'worker'));
   assert.equal(state.calls(), 2);
 });
 
@@ -88,5 +93,5 @@ test('closing an in-flight picker discards its enumeration result', async () => 
   state.mock.unmount();
   pending.resolve([{ id: '__default__' }]);
   await settlePromises();
-  assert.equal(state.props().canSubmit('antigravity'), false);
+  assert.equal(findAll(state.props().renderClientDetails('antigravity', false), 'input').length, 0);
 });

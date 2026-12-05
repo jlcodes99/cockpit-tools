@@ -12,7 +12,7 @@ mod instance_accounts;
 #[cfg(target_os = "windows")]
 pub(crate) use instance_accounts::{
     active_accounts, check_main_account_available, emit_usage_changed, run_named_auto_switches,
-    run_named_quota_refresh, running_named_account_ids,
+    refresh_running_named_quotas, running_named_account_ids,
 };
 
 const DEFAULT_INSTANCE_ID: &str = "__default__";
@@ -397,11 +397,6 @@ async fn start_named_instance(
     }
     let instance = &selected;
 
-    let bound_account_id = instance.bind_account_id.as_deref();
-    #[cfg(target_os = "windows")]
-    let bound_account_id =
-        instance_accounts::validate_named_start(&store, instance, automatic.as_ref())?;
-
     if !launch {
         let updated = modules::antigravity_legacy_instance::update_instance(
             modules::antigravity_legacy_instance::UpdateInstanceParams {
@@ -417,6 +412,21 @@ async fn start_named_instance(
         let initialized = is_profile_initialized(&updated.user_data_dir);
         return Ok(InstanceProfileView::from_profile(updated, running, initialized));
     }
+
+    #[cfg(not(target_os = "windows"))]
+    let bound_account_id = instance.bind_account_id.clone();
+    #[cfg(target_os = "windows")]
+    let bound_account_id = {
+        let instance = instance.clone();
+        let store = store.clone();
+        let automatic = automatic.clone();
+        tokio::task::spawn_blocking(move || {
+            instance_accounts::validate_named_start(&store, &instance, automatic.as_ref())
+                .map(|account| account.map(str::to_owned))
+        })
+        .await
+        .map_err(|error| error.to_string())??
+    };
 
     let default_dir = modules::antigravity_legacy_instance::get_default_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();
@@ -463,11 +473,11 @@ async fn start_named_instance(
         .await
         .map_err(|error| error.to_string())??
     };
-    let launch_proxy = match bound_account_id {
+    let launch_proxy = match bound_account_id.as_deref() {
         Some(id) => modules::antigravity_proxy::launch_proxy(id).await?,
         None => modules::antigravity_proxy::LaunchProxy::Follow,
     };
-    let account = match bound_account_id {
+    let account = match bound_account_id.as_deref() {
         Some(id) => Some(modules::prepare_account_for_injection(id).await?),
         None => None,
     };
@@ -475,25 +485,33 @@ async fn start_named_instance(
     if automatic.is_some() && isolation.is_none() {
         return Err("当前 Antigravity 版本未启用独立登录目录".into());
     }
-    let running_pid = modules::process::resolve_antigravity_legacy_pid(
-        instance.last_pid,
-        Some(&instance.user_data_dir),
-    );
+    let stopping = instance.clone();
     #[cfg(target_os = "windows")]
-    if automatic.is_some() && running_pid.is_none() {
-        return Err("Antigravity 副实例已停止，跳过自动切号".into());
-    }
-    if let Some(pid) = running_pid {
-        modules::process::close_pid(pid, 20)?;
-        let _ = modules::antigravity_legacy_instance::update_instance_pid(&instance.id, None)?;
-    }
-    modules::process::close_antigravity_legacy_instances(
-        &[instance.user_data_dir.clone()],
-        &default_dir_str,
-        20,
-        modules::process::AntigravityCloseMode::Restart,
-    )?;
-    let _ = modules::antigravity_legacy_instance::update_instance_pid(&instance.id, None)?;
+    let automatic_start = automatic.is_some();
+    tokio::task::spawn_blocking(move || {
+        let running_pid = modules::process::resolve_antigravity_legacy_pid(
+            stopping.last_pid,
+            Some(&stopping.user_data_dir),
+        );
+        #[cfg(target_os = "windows")]
+        if automatic_start && running_pid.is_none() {
+            return Err("Antigravity 副实例已停止，跳过自动切号".into());
+        }
+        if let Some(pid) = running_pid {
+            modules::process::close_pid(pid, 20)?;
+            let _ = modules::antigravity_legacy_instance::update_instance_pid(&stopping.id, None)?;
+        }
+        modules::process::close_antigravity_legacy_instances(
+            &[stopping.user_data_dir],
+            &default_dir_str,
+            20,
+            modules::process::AntigravityCloseMode::Restart,
+        )?;
+        let _ = modules::antigravity_legacy_instance::update_instance_pid(&stopping.id, None)?;
+        Ok::<_, String>(())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
 
     #[cfg(target_os = "windows")]
     let pid = {

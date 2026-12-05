@@ -405,19 +405,26 @@ pub fn issue_inject_confirm_token(target: String) -> Result<String, String> {
     Ok(token)
 }
 
-/// 注入前的登录态探活。只写日志，不阻断注入：
-/// 注入是把本地登录态写进编辑器插件，账号此刻能否调通上游与本机写盘无关。
-pub(super) async fn probe_editor_injection_account(account_id: &str) {
-    crate::modules::platform_account_proxy::with_route("codebuddy_cn", account_id, async {
-        crate::modules::codebuddy_inject::probe_account_liveness(
-            account_id,
-            crate::utils::http::account_proxy_builder(),
+/// 明确确认的本地注入完成后，后台记录服务端诊断。
+pub(super) fn schedule_editor_injection_probe(account_id: String) {
+    tauri::async_runtime::spawn(async move {
+        let result = crate::modules::platform_account_proxy::with_route(
+            "codebuddy_cn",
+            &account_id,
+            async {
+                crate::modules::codebuddy_inject::probe_account_liveness(
+                    &account_id,
+                    crate::utils::http::account_proxy_builder(),
+                )
+                .await;
+                Ok::<(), String>(())
+            },
         )
         .await;
-        // with_route 要求 async 块返回 Result；探活本身不产生错误。
-        Ok::<(), String>(())
-    })
-    .await;
+        if let Err(error) = result {
+            logger::log_warn(&format!("[CodeBuddy CN] 跳过注入后的账号探测: {error}"));
+        }
+    });
 }
 
 /// 向 VS Code 内 CodeBuddy 扩展（tencent-cloud.coding-copilot）注入账号登录态。
@@ -436,8 +443,6 @@ pub async fn inject_codebuddy_cn_to_vscode_ext(
         confirm_token.as_deref().unwrap_or_default(),
         "vscode_ext",
     )?;
-    // 写盘前先确认登录态在服务端仍然有效，避免「注入成功但插件一调 API 就登出」。
-    probe_editor_injection_account(&account_id).await;
     let id = account_id.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         crate::modules::codebuddy_inject::inject_vscode_ext(&id, user_data_dir.as_deref())
@@ -449,6 +454,7 @@ pub async fn inject_codebuddy_cn_to_vscode_ext(
         account_id,
         outcome.written.join(", ")
     ));
+    schedule_editor_injection_probe(account_id);
     serde_json::to_value(&outcome).map_err(|error| format!("序列化注入结果失败: {error}"))
 }
 

@@ -1,0 +1,151 @@
+.modal.diagnostic-dialog {
+  width: min(700px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.diagnostic-dialog .modal-header,
+.diagnostic-dialog .modal-footer {
+  flex: none;
+  padding: 16px 24px;
+}
+
+.diagnostic-dialog .modal-footer {
+  flex-wrap: wrap;
+}
+
+.diagnostic-dialog-heading,
+.diagnostic-dialog-identity,
+.diagnostic-dialog-status h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.diagnostic-dialog-heading h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-dialog-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 34px;
+  block-size: 34px;
+  color: var(--warning);
+  border: 1px solid color-mix(in srgb, var(--warning) 38%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 9%, var(--bg-secondary));
+}
+
+.diagnostic-dialog .diagnostic-dialog-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 20px 24px;
+  overflow-y: auto;
+}
+
+.diagnostic-dialog-subject {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+}
+
+.diagnostic-dialog-identity {
+  max-width: 100%;
+}
+
+.diagnostic-dialog-subject-label,
+.diagnostic-dialog-context {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.diagnostic-dialog-subject-label {
+  flex: none;
+  max-width: 38%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.diagnostic-dialog-identity > strong {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+
+.diagnostic-dialog-identity > .diagnostic-dialog-badge {
+  flex: none;
+}
+
+.diagnostic-dialog-status {
+  --diagnostic-status-color: var(--warning);
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--diagnostic-status-color) 38%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--diagnostic-status-color) 8%, var(--bg-secondary));
+}
+
+.diagnostic-dialog-status.is-success {
+  --diagnostic-status-color: var(--success);
+}
+
+.diagnostic-dialog-status h3,
+.diagnostic-dialog-evidence h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.diagnostic-dialog-status h3 svg {
+  flex: none;
+  color: var(--diagnostic-status-color);
+}
+
+.diagnostic-dialog-status-text {
+  padding-inline-start: 26px;
+  margin-top: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-dialog-evidence pre {
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: 12px/1.65 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .diagnostic-dialog .modal-header,
+  .diagnostic-dialog .modal-footer,
+  .diagnostic-dialog .diagnostic-dialog-content {
+    padding-inline: 16px;
+  }
+}

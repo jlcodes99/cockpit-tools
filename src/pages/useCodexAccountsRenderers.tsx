@@ -1,3 +1,4 @@
+import { CodexAccountBrowserDialog } from "../components/codex/CodexAccountBrowserDialog";
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { CodexWorkbuddyCredits } from '../components/codex/CodexWorkbuddyCredits';
 import { codexWorkbuddySourceId, resolveCodexWorkbuddySource } from '../utils/codexWorkbuddyCredits';
@@ -16,14 +17,13 @@ import { useCodexCardReorder } from "../hooks/useCodexCardReorder";
 import { codexWakeupResultLabel, useCodexAccountWakeupResults } from "../hooks/useCodexAccountWakeupResults";
 import { mergeCodexCardOrder } from "../utils/codexCardOrder";
 import { writeCodexCustomSortActive, writeCodexCustomSortOrder } from "../utils/codexAccountOverview";
-import { RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, ExternalLink, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints } from "lucide-react";
+import { Globe, RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, ExternalLink, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints } from "lucide-react";
 import { AccountLastUsed } from '../components/AccountLastUsed';
-import { isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexChatCompletionsApiKeyAccount, isCodexNewApiAccount } from "../types/codex";
+import { isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexChatCompletionsApiKeyAccount, isCodexNewApiAccount, type CodexAccount } from "../types/codex";
 import { isVerboseCodexQuotaErrorMessage, summarizeCodexQuotaErrorMessage } from "../utils/codexQuotaError";
 import { getCodexAccountRefreshFeedback, type CodexAccountRefreshMessage } from "../utils/codexQuotaRefreshFeedback";
 import { CodexQuotaMiniRows } from "../components/codex/CodexQuotaMiniRows";
 import { CodexAccountProxyButton } from "../components/codex/CodexAccountProxyButton";
-import { CodexAccountOfficialBadge } from "../components/codex/CodexOfficialBadge";
 import { CodexServiceEmptyMembers } from "../components/codex/CodexServiceEmptyMembers";
 import { chatGptPlanSourceMemberIds } from "../utils/chatgptPlanOverview";
 import { apiServiceProxyAccount } from "../services/codexProxyTargetService";
@@ -446,6 +446,23 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       writeCodexCustomSortActive(true);
     },
   });
+  const [accountBrowserTarget, setAccountBrowserTarget] = useState<{ id: string; label: string } | null>(null);
+  const renderAccountBrowserAction = (account: CodexAccount, className: string) => {
+    if (isCodexApiKeyAccount(account) || isCodexAgentIdentityAccount(account)) return null;
+    const label = t("codex.oauth.browser.accountAction");
+    return (
+      <button type="button" className={className} title={label} aria-label={label}
+        onClick={() => setAccountBrowserTarget({ id: account.id, label: maskAccountText(resolvePresentation(account).displayName) })}>
+        <Globe size={14} />
+      </button>
+    );
+  };
+
+  const renderAccountBrowserDialog = () => accountBrowserTarget && (
+    <CodexAccountBrowserDialog key={accountBrowserTarget.id} accountId={accountBrowserTarget.id}
+      accountLabel={accountBrowserTarget.label} onClose={() => setAccountBrowserTarget(null)} />
+  );
+
   const renderCompactRows = (
       items: typeof filteredAccounts,
       groupKey?: string,
@@ -513,7 +530,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               )}
               <CodexDeviceRestrictionBadge accountId={account.id} />
             </div>
-            <CodexAccountOfficialBadge account={account} grants={planOverview.accounts} memberIds={localAccessAccountIdSet} />
             <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
             <div className="codex-compact-quotas">
               {codexWorkbuddySourceId(account) ? renderWorkbuddyCredits(account, true) : isApiKeyAccount ? (
@@ -555,6 +571,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               )}
             </div>
             <div className="codex-compact-actions">
+              {renderAccountBrowserAction(account, "codex-compact-note-btn")}
               {renderResetCreditControls(account)}
               <CodexSpeedControl scope="account" account={account} compact disabled={!!switching}
                 onError={(text) => setMessage(text ? { text, tone: "error" } : null)} />
@@ -851,7 +868,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       <Link2 size={11} />
                     )}
                     {t("codex.localAccess.removeAction", "移除 API 服务")}
-                    <CodexAccountOfficialBadge account={account} grants={planOverview.accounts} memberIds={localAccessAccountIdSet} />
                   </button>
                 )}
                 {!isInLocalAccess && canAddToLocalAccess && (
@@ -864,7 +880,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   >
                     <Link2 size={11} />
                     {t("codex.localAccess.entryAction", "添加至 API 服务")}
-                    <CodexAccountOfficialBadge account={account} grants={planOverview.accounts} memberIds={localAccessAccountIdSet} />
                   </button>
                 )}
                 {!isApiKeyAccount && renderAccountNoteButton(account)}
@@ -951,6 +966,10 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       hasQuotaError &&
                       renderQuotaErrorInline({
                         accountName: presentation.displayName,
+                        accountContext: {
+                          id: account.id,
+                          timestamp: isRefreshTokenNotice ? account.token_updated_at : account.quota_error?.timestamp,
+                        },
                         displayText: accountIssueDisplayText,
                         rawMessage: accountIssueMeta.rawMessage,
                         isVerbose: accountIssueMeta.isVerbose,
@@ -1088,6 +1107,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       </button>
                     )}
                   <ResponsiveDisclosure variant="card">
+                    {renderAccountBrowserAction(account, "card-action-btn")}
                     {isNewApiAccount && (
                       <button
                         className="card-action-btn"
@@ -2058,10 +2078,8 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                           <Link2 size={11} />
                         )}
                         {t("codex.localAccess.removeAction", "移除 API 服务")}
-                    <CodexAccountOfficialBadge account={account} grants={planOverview.accounts} memberIds={localAccessAccountIdSet} />
                       </button>
                     )}
-                    {!isInLocalAccess && <CodexAccountOfficialBadge account={account} grants={planOverview.accounts} memberIds={localAccessAccountIdSet} />}
                     {!isApiKeyAccount && renderAccountNoteButton(account)}
                     {resetCreditControls}
                     <CodexAccountProxyButton account={account} />
@@ -2218,6 +2236,10 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     hasQuotaError &&
                     renderQuotaErrorInline({
                       accountName: presentation.displayName,
+                      accountContext: {
+                        id: account.id,
+                        timestamp: isRefreshTokenNotice ? account.token_updated_at : account.quota_error?.timestamp,
+                      },
                       displayText: accountIssueDisplayText,
                       rawMessage: accountIssueMeta.rawMessage,
                       isVerbose: accountIssueMeta.isVerbose,
@@ -2302,6 +2324,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     </button>
                   )}
                 <ResponsiveDisclosure variant="row">
+                  {renderAccountBrowserAction(account, "action-btn")}
                   {renderAddLocalAccessAccountButton(account, "action-btn")}
                   {isNewApiAccount && (
                     <button
@@ -3097,6 +3120,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     handleViewExternalImportAccounts,
     hasGroupEntryCards,
     inlineFolderCards,
+    renderAccountBrowserDialog,
     renderApiKeyUsageDetailModal,
     renderCockpitApiServicePanel,
     renderCompactRows,

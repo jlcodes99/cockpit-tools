@@ -2,6 +2,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { prepareCockpitCliBundle } = require('./cockpit-cli-bundle.cjs');
 
 const repoRoot = path.resolve(__dirname, '..');
 const cargoBinPath = path.join(os.homedir(), '.cargo', 'bin');
@@ -67,15 +68,19 @@ function runFinal(command, args, options = {}) {
   process.exit(typeof result.status === 'number' ? result.status : 1);
 }
 
+const tauriArgs = process.argv.slice(2);
+const windows = process.platform === 'win32';
+
 function runTauriDirect() {
-  run('npm.cmd', ['run', 'sync-version'], { shell: process.platform === 'win32' });
-  runFinal('npx.cmd', ['tauri', ...process.argv.slice(2)], { shell: process.platform === 'win32' });
+  const extension = windows ? '.cmd' : '';
+  run(`npm${extension}`, ['run', 'sync-version'], { shell: windows });
+  const args = prepareCockpitCliBundle({
+    args: tauriArgs, platform: process.platform, repoRoot, run, toolchainOptions: withToolchainPaths(),
+  });
+  runFinal(process.execPath, [path.join(repoRoot, 'node_modules', '@tauri-apps', 'cli', 'tauri.js'), ...args]);
 }
 
-if (process.platform !== 'win32') {
-  run('npm', ['run', 'sync-version']);
-  runFinal('npx', ['tauri', ...process.argv.slice(2)]);
-}
+if (!windows || process.env.CI || process.env.COCKPIT_TAURI_VCVARS_READY) runTauriDirect();
 
 const vcvarsCandidates = [
   'C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Auxiliary\\Build\\vcvars64.bat',
@@ -92,7 +97,6 @@ if (!vcvars64Path) {
 
 const tempScriptPath = path.join(os.tmpdir(), `cockpit-tools-tauri-${process.pid}.cmd`);
 const tauriCliPath = path.join(repoRoot, 'node_modules', '.bin', 'tauri.cmd');
-const tauriArgs = process.argv.slice(2);
 
 if (!fs.existsSync(tauriCliPath)) {
   console.warn('Local tauri CLI not found, falling back to the existing shell environment.');
@@ -110,15 +114,19 @@ const scriptBody = [
   `set "PATH=${cargoBinPath};%PATH%"`,
   `call "${vcvars64Path}"`,
   'if errorlevel 1 exit /b %errorlevel%',
-  'call npm.cmd run sync-version',
-  'if errorlevel 1 exit /b %errorlevel%',
-  `call "${tauriCliPath}" ${quotedArgs.join(' ')}`.trim(),
+  'set "COCKPIT_TAURI_VCVARS_READY=1"',
+  `"${process.execPath}" "${__filename}" ${quotedArgs.join(' ')}`.trim(),
 ].join('\r\n');
 
 fs.writeFileSync(tempScriptPath, scriptBody);
 
+let result;
 try {
-  runFinal('cmd.exe', ['/d', '/c', tempScriptPath]);
+  result = spawnSync('cmd.exe', ['/d', '/c', tempScriptPath], {
+    cwd: repoRoot, stdio: 'inherit', ...withToolchainPaths(),
+  });
 } finally {
   fs.rmSync(tempScriptPath, { force: true });
 }
+if (result.error) throw result.error;
+process.exit(result.status ?? 1);

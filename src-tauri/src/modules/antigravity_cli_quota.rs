@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
@@ -11,13 +11,19 @@ use tokio::process::Command;
 use tokio::sync::Semaphore;
 
 use crate::commands::account::cli_launch::{antigravity_cli_proxy_pairs, find_cli};
+use crate::models::account::AgyQuotaError;
 use crate::models::{Account, CreditInfo, QuotaData, TokenData};
 
 use super::t3code_provider_bindings::antigravity_identity::{parse_identity, FORCE_PROFILE_TOKEN};
 
-const MINIMUM_VERSION: (u32, u32, u32) = (1, 5, 22);
+pub(crate) const MINIMUM_VERSION: (u32, u32, u32) = (1, 5, 22);
 const OUTPUT_LIMIT: u64 = 256 * 1024;
+const REGION_REJECTION: &str = "your current account is not eligible for antigravity, because it is not currently available in your location";
 static CLI_SLOTS: Semaphore = Semaphore::const_new(3);
+static OAUTH_SECRET_PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"ya29\.[A-Za-z0-9._-]+|1//[A-Za-z0-9._/-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
+        .expect("valid OAuth diagnostic redaction pattern")
+});
 
 const CREDITS_ARGS: [&str; 6] = [
     "-p",
@@ -31,10 +37,12 @@ const CREDITS_ARGS: [&str; 6] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum QuotaError {
     CliRequired,
+    CliOutdated,
     AuthRequired,
     InvalidGrant,
     VerificationRequired,
     SubscriptionRequired,
+    RegionIneligible,
     IdentityMismatch,
     Io,
     Timeout,
@@ -46,15 +54,27 @@ impl QuotaError {
     pub(super) fn code(self) -> &'static str {
         match self {
             Self::CliRequired => "ANTIGRAVITY_QUOTA_CLI_REQUIRED",
+            Self::CliOutdated => "ANTIGRAVITY_QUOTA_CLI_OUTDATED",
             Self::AuthRequired => "ANTIGRAVITY_QUOTA_AUTH_REQUIRED",
             Self::InvalidGrant => "invalid_grant",
             Self::VerificationRequired => "VALIDATION_REQUIRED",
             Self::SubscriptionRequired => "SUBSCRIPTION_REQUIRED",
+            Self::RegionIneligible => "ANTIGRAVITY_QUOTA_CLI_REGION_INELIGIBLE",
             Self::IdentityMismatch => "ANTIGRAVITY_QUOTA_CLI_IDENTITY_MISMATCH",
             Self::Io => "ANTIGRAVITY_QUOTA_CLI_IO",
             Self::Timeout => "ANTIGRAVITY_QUOTA_CLI_TIMEOUT",
             Self::UnsupportedResponse => "ANTIGRAVITY_QUOTA_CLI_INVALID_RESPONSE",
             Self::Failed => "ANTIGRAVITY_QUOTA_CLI_FAILED",
+        }
+    }
+}
+
+impl From<QuotaError> for AgyQuotaError {
+    fn from(kind: QuotaError) -> Self {
+        Self {
+            reason: kind.code().to_owned(),
+            detail: None,
+            exit_code: None,
         }
     }
 }
@@ -105,18 +125,28 @@ struct UsageBucket {
     disabled: bool,
 }
 
-fn version_compatible(bytes: &[u8]) -> bool {
-    let Ok(version) = std::str::from_utf8(bytes) else {
-        return false;
-    };
-    let mut parts = version.trim().trim_start_matches('v').split('.');
-    let version = (|| {
-        let major = parts.next()?.parse().ok()?;
-        let minor = parts.next()?.parse().ok()?;
-        let patch = parts.next()?.parse().ok()?;
-        parts.next().is_none().then_some((major, minor, patch))
-    })();
-    version.is_some_and(|current| current >= MINIMUM_VERSION)
+pub(crate) fn parse_cli_version(bytes: &[u8]) -> Option<(String, (u32, u32, u32))> {
+    let raw = std::str::from_utf8(bytes).ok()?;
+    let trimmed = raw
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())?
+        .trim_start_matches("agy ")
+        .trim_start_matches('v')
+        .trim();
+    let core = trimmed.split(['-', '+', ' ']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((format!("{major}.{minor}.{patch}"), (major, minor, patch)))
+}
+
+pub(crate) fn version_compatible(bytes: &[u8]) -> bool {
+    parse_cli_version(bytes).is_some_and(|(_, current)| current >= MINIMUM_VERSION)
 }
 
 fn command_data<T: DeserializeOwned>(
@@ -145,8 +175,11 @@ fn command_data<T: DeserializeOwned>(
                 || message.contains("subscription required")
             {
                 QuotaError::SubscriptionRequired
+            } else if message.contains(REGION_REJECTION) {
+                QuotaError::RegionIneligible
             } else if message.contains("authentication required")
                 || message.contains("not authenticated")
+                || message.contains("you are not logged into antigravity")
             {
                 QuotaError::AuthRequired
             } else if success {
@@ -161,6 +194,59 @@ fn command_data<T: DeserializeOwned>(
         .filter(|command| command.name.trim_start_matches('/') == expected)
         .map(|command| command.data)
         .ok_or(QuotaError::UnsupportedResponse)
+}
+
+fn command_failure(
+    kind: QuotaError,
+    exit_code: Option<i32>,
+    stdout: &[u8],
+    stderr: &[u8],
+    token: &TokenData,
+    proxy_url: Option<&str>,
+) -> AgyQuotaError {
+    let stderr = String::from_utf8_lossy(stderr);
+    let payload = serde_json::from_slice::<CliOutput<Value>>(stdout).ok();
+    let mut lines = stderr.lines().rev().map(str::trim);
+    let region_detail = (kind == QuotaError::RegionIneligible)
+        .then(|| {
+            lines
+                .clone()
+                .find(|line| line.to_ascii_lowercase().contains(REGION_REJECTION))
+        })
+        .flatten();
+    let detail = region_detail
+        .or_else(|| {
+            lines
+                .clone()
+                .find(|line| line.starts_with("Error:") || line.starts_with("AGY_ERROR:"))
+        })
+        .or_else(|| payload.as_ref()?.error.as_deref())
+        .or_else(|| lines.find(|line| !line.is_empty()))
+        .map(|detail| {
+            let mut safe = detail.to_owned();
+            for secret in [
+                Some(token.access_token.as_str()),
+                Some(token.refresh_token.as_str()),
+                token.id_token.as_deref(),
+                proxy_url,
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|secret| !secret.is_empty())
+            {
+                safe = safe.replace(secret, "[REDACTED]");
+            }
+            OAUTH_SECRET_PATTERN
+                .replace_all(&safe, "[REDACTED]")
+                .chars()
+                .take(1200)
+                .collect()
+        });
+    AgyQuotaError {
+        reason: kind.code().to_owned(),
+        detail,
+        exit_code,
+    }
 }
 
 fn normalize_usage(bytes: &[u8], stderr: &[u8], success: bool) -> Result<QuotaData, QuotaError> {
@@ -208,6 +294,47 @@ fn normalize_usage(bytes: &[u8], stderr: &[u8], success: bool) -> Result<QuotaDa
 
 fn cli_profile(home: &Path) -> PathBuf {
     home.join(".gemini").join("antigravity-cli")
+}
+
+fn create_profile_home() -> io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("cockpit-agy-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{CStr, OsStr};
+        use std::os::unix::ffi::OsStrExt;
+
+        // Finder and terminal launchers may hand us a session TMPDIR that is
+        // removed while Cockpit keeps running. Use macOS's per-user temp root.
+        let mut path = [0_u8; libc::PATH_MAX as usize];
+        let len = unsafe {
+            libc::confstr(
+                libc::_CS_DARWIN_USER_TEMP_DIR,
+                path.as_mut_ptr().cast(),
+                path.len(),
+            )
+        };
+        if len == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let path = path
+            .get(..len)
+            .and_then(|bytes| CStr::from_bytes_with_nul(bytes).ok())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid macOS temporary directory",
+                )
+            })?;
+        builder.tempdir_in(Path::new(OsStr::from_bytes(path.to_bytes())))
+    }
+    #[cfg(not(target_os = "macos"))]
+    builder.tempdir()
 }
 
 fn write_account_profile(root: &Path, account: &Account) -> Result<(), QuotaError> {
@@ -277,6 +404,9 @@ fn command(binary: &Path, home: &Path) -> Result<Command, QuotaError> {
         .current_dir(home)
         .env("HOME", home)
         .env("USERPROFILE", home)
+        .env("TMPDIR", home)
+        .env("TMP", home)
+        .env("TEMP", home)
         .env("GEMINI_HOME", home.join(".gemini"))
         .env(FORCE_PROFILE_TOKEN, "1")
         .env("AGY_CLI_NONINTERACTIVE_HEADLESS", "1")
@@ -324,26 +454,39 @@ async fn run(
 pub(super) async fn fetch(
     account: &Account,
     launch_proxy: &super::antigravity_proxy::LaunchProxy,
-) -> Result<QuotaSnapshot, QuotaError> {
+) -> Result<QuotaSnapshot, AgyQuotaError> {
     let _permit = CLI_SLOTS.acquire().await.map_err(|_| QuotaError::Io)?;
     let binary = tokio::task::spawn_blocking(find_cli)
         .await
         .map_err(|_| QuotaError::Io)?
         .ok_or(QuotaError::CliRequired)?;
-    let home = tokio::task::spawn_blocking(tempfile::tempdir)
+    let home = tokio::task::spawn_blocking(create_profile_home)
         .await
         .map_err(|_| QuotaError::Io)?
-        .map_err(|_| QuotaError::Io)?;
-    let (status, version, _) = run(
+        .map_err(|error| AgyQuotaError {
+            detail: Some(error.to_string()),
+            ..QuotaError::Io.into()
+        })?;
+    let (status, version, stderr) = run(
         command(&binary, home.path())?.arg("--version"),
         Duration::from_secs(4),
     )
     .await?;
-    if !status.success() || !version_compatible(&version) {
-        return Err(QuotaError::CliRequired);
+    if !status.success() {
+        return Err(command_failure(
+            QuotaError::Io,
+            status.code(),
+            &version,
+            &stderr,
+            &account.token,
+            None,
+        ));
+    }
+    if !version_compatible(&version) {
+        return Err(QuotaError::CliOutdated.into());
     }
     if account.pending_oauth || account.token.refresh_token.trim().is_empty() {
-        return Err(QuotaError::AuthRequired);
+        return Err(QuotaError::AuthRequired.into());
     }
     let base = home.path().to_owned();
     let snapshot_account = account.clone();
@@ -352,12 +495,26 @@ pub(super) async fn fetch(
         .map_err(|_| QuotaError::Io)??;
 
     let proxy = antigravity_cli_proxy_pairs(launch_proxy);
+    let applied_proxy = proxy
+        .iter()
+        .flatten()
+        .find_map(|(name, value)| (name == "https_proxy").then_some(value.as_str()));
     let mut usage = command(&binary, home.path())?;
     usage
         .args(["usage", "--json"])
         .envs(proxy.iter().flatten().cloned());
     let (status, stdout, stderr) = run(&mut usage, Duration::from_secs(30)).await?;
-    let mut quota = normalize_usage(&stdout, &stderr, status.success())?;
+    let mut quota = normalize_usage(&stdout, &stderr, status.success()).map_err(|kind| {
+        command_failure(
+            kind,
+            status.code(),
+            &stdout,
+            &stderr,
+            &account.token,
+            applied_proxy,
+        )
+    })?;
+    quota.queried_with_agy = Some(true);
     let email = account.email.clone();
     let profile = cli_profile(home.path());
     let stored = account.token.clone();
@@ -415,6 +572,46 @@ mod tests {
     }
 
     #[test]
+    fn quota_command_uses_its_own_temp_directory() {
+        let home = Path::new("quota-profile");
+        let command = command(Path::new("agy"), home).unwrap();
+        let env: std::collections::HashMap<_, _> = command.as_std().get_envs().collect();
+        for key in ["TMPDIR", "TMP", "TEMP"] {
+            assert_eq!(
+                env.get(std::ffi::OsStr::new(key)),
+                Some(&Some(home.as_os_str()))
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn quota_profile_survives_deleted_inherited_tmpdir() {
+        const PROBE: &str = "COCKPIT_TEST_AGY_MISSING_TMPDIR";
+        if std::env::var_os(PROBE).is_some() {
+            let missing_dir = std::env::temp_dir();
+            assert!(!missing_dir.exists());
+            let home = create_profile_home().unwrap();
+            assert!(home.path().is_dir());
+            assert!(!home.path().starts_with(&missing_dir));
+            return;
+        }
+
+        let fixture = create_profile_home().unwrap();
+        let test_name = module_path!().split_once("::").unwrap().1;
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                &format!("{test_name}::quota_profile_survives_deleted_inherited_tmpdir"),
+            ])
+            .env(PROBE, "1")
+            .env("TMPDIR", fixture.path().join("removed-session"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
     fn parses_the_cli_command_and_ignores_unknown_or_disabled_buckets() {
         let payload = json!({
             "status": "SUCCESS",
@@ -447,6 +644,46 @@ mod tests {
             normalize_usage(b"", b"authentication required", false),
             Err(QuotaError::AuthRequired)
         ));
+    }
+
+    #[test]
+    fn region_rejection_preserves_the_official_stderr_and_exit_code() {
+        let official = "Error: Eligibility check failed: Your current account is not eligible for Antigravity, because it is not currently available in your location.";
+        let stderr = format!("warning: CLI startup message\n{official}\n");
+        let token = TokenData::new("access".into(), "refresh".into(), 3600, None, None, None);
+        let kind = normalize_usage(b"", stderr.as_bytes(), false).unwrap_err();
+        assert_eq!(kind, QuotaError::RegionIneligible);
+        let failure = command_failure(kind, Some(1), b"", stderr.as_bytes(), &token, None);
+        assert_eq!(failure.detail.as_deref(), Some(official));
+        assert_eq!(failure.exit_code, Some(1));
+        assert_eq!(
+            normalize_usage(b"", b"Error: Eligibility check failed", false).unwrap_err(),
+            QuotaError::Failed
+        );
+    }
+
+    #[test]
+    fn diagnostic_does_not_store_account_credentials() {
+        let token = TokenData::new(
+            "secret-access".into(),
+            "secret-refresh".into(),
+            3600,
+            None,
+            None,
+            None,
+        );
+        let failure = command_failure(
+            QuotaError::Failed,
+            Some(1),
+            b"",
+            b"Error: token=secret-access, renewed=ya29.new-access-credential\n",
+            &token,
+            None,
+        );
+        assert_eq!(
+            failure.detail.as_deref(),
+            Some("Error: token=[REDACTED], renewed=[REDACTED]")
+        );
     }
 
     #[test]

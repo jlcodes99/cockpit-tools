@@ -466,6 +466,8 @@ npm run tauri build
 
 ### 命令行
 
+macOS 和 Windows 桌面包随附 `cockpit-cli`。打开 **设置 → 关于 → 命令行工具**，选择 **安装命令**，按需 **加入 PATH**，再打开一个新终端。设置页可复制验证命令。
+
 从带有 CLI 附件的 [GitHub Release](https://github.com/jlcodes99/cockpit-tools/releases) 下载 `cockpit-cli_<版本>_linux_<架构>.tar.gz`。按机器选择 `x86_64` 或 `aarch64`，解压后运行 `./cockpit-cli list codex --json`。发布构建使用 Ubuntu 22.04（x86_64）和 Ubuntu 24.04（aarch64），运行需要系统提供 OpenSSL 3 运行库，无需桌面环境。
 
 也可以从源码运行。脚本可用 `--json` 读取标准输出，失败时检查非零退出码和标准错误。
@@ -497,12 +499,27 @@ cockpit-cli api-service remove "服务成员账号ID" --json
 
 - `account platforms` 列出可用目标 ID。`account list` 返回账号 ID、显示信息、原始套餐和标签。额度与切号使用所选目标的精确账号 ID。
 - `account quota` 读取已保存的额度。支持实时刷新的账号可加 `--refresh`。结果的 `quota.status` 为 `available`、`stale`、`failed` 或 `unavailable`，`quota.data` 随平台变化。上游未提供额度时保留未知状态。
-- `account switch` 复用各平台的默认客户端切号流程，部分平台会启动或重启客户端。Codex 和 Antigravity 桌面版的外部切号只应用凭据。Grok 使用独立目录时返回 `account_profile_prepared`。客户端凭据已写入但后续操作出现问题时，可检查返回的 `warnings` 或错误码。
+- `account switch <目标> <账号 ID> --json` 复用目标客户端的切号流程。加 `--launch` 可明确要求启动或重启，例如 `cockpit-cli account switch codex <账号 ID> --launch --json`。省略时使用该平台原有行为。用 `cockpit-cli account codex-status --json` 查看默认 Codex 实例的绑定和运行状态。通过返回的 `effect`、`warnings` 或错误码核对结果。
+- `cockpit-cli t3code instances --json` 列出 T3 Code 实例。`cockpit-cli t3code providers --json` 查看默认实例的提供方绑定、可选账号和缓存额度。`cockpit-cli t3code switch antigravity <账号 ID> --json` 修改默认 Antigravity 提供方账号。用 `--instance` 指定 T3 Code 实例，或用 `--provider` 指定提供方实例。已有并行提供方的账号可以排队设为默认。
 - `codebuddy_cn` 和 `codebuddy_cn_cli` 的 `account list` 都列出所有已保存的国内站账号，每个账号附带缓存积分摘要。两个目标的 `account quota` 都返回同一格式的积分包明细，`platform` 为 `codebuddy_cn`，`--refresh` 可刷新数据。`quota.data` 包含剩余积分、24 小时内到期的积分和最近已知到期时间。时间戳以毫秒为单位。`unlimited: true` 表示额度不限，`expiryComplete: false` 表示到期数据不全。
 - 两种查询的 `rateLimit` 来自 Cockpit 已有的模型探测结果和关联的本地 WorkBuddy 日志。每条记录包括模型（已知时）、预计恢复时间 `resetAtMs` 和确认恢复时间 `recoveredAtMs`。`reset_elapsed` 表示已到预计恢复时间，仍待确认。`not_observed` 表示没有近期记录，`unavailable` 表示暂时无法读取。查询不会发起模型探测。
 - `account switch codebuddy_cn_cli` 需要本机已安装 CodeBuddy Code CLI，且运行支持该目标的新版 Cockpit 桌面端。命令使用列表中的账号 ID，在 Cockpit 配置的终端里启动国内站 CLI。账号选择只对这次启动生效。返回 `cli_launch_dispatched` 表示启动命令已交给终端。
 - `api-service members` 列出全局 API 服务成员，包含成员账号 ID、来源账号 ID、接入方式和暂停状态。`add` 通过现有本地接入规则加入已保存的 Codex 账号，返回新增 ID 和跳过原因。`remove` 使用成员列表中的 `accountId`，返回实际移出的成员 ID，保留原账号。
 - 新命令在标准输出返回 JSON，`--json` 时使用单行格式。失败通过非零退出码和标准错误返回。旧的顶层 `list` 和 `switch` 仍可用于其原有平台的无桌面操作。
+
+#### 本机 MCP 与技能
+
+安装命令行工具后，可用 **复制接入提示词** 一起配置 MCP 和 Skill，也可分别复制各自的提示词。把提示词交给同一台电脑上的 AI 客户端执行。调用 MCP 的 `check_connection` 或运行 `cockpit-cli doctor --json`，可验证与当前数据配置下的 Cockpit 桌面端的连接。
+
+在 macOS 或 Windows 的 **设置 → 关于 → 命令行工具** 安装或更新命令，然后复制 **Codex 配置** 或 **MCP JSON** 到客户端。也可以手动配置本机 MCP 客户端启动 `cockpit-cli mcp`，使用 CLI 的绝对路径。例如在 Codex 中：
+
+```bash
+codex mcp add cockpit-tools -- "/绝对路径/cockpit-cli" mcp
+```
+
+账号操作使用同机、同用户、同数据目录的 Cockpit 桌面端。工具沿用现有 CLI 的结果，可查询平台、账号、已保存的额度，按需请求实时刷新，切换账号，以及查询、添加和移出 Codex API 服务成员。`list_platforms` 可查看 CLI 自身支持的目标。切号可能启动或重启相应客户端，工具会返回执行结果和警告。
+
+选择 **导出技能** 保存 `SKILL.md`，或运行 `cockpit-cli skill` 获取同一份 [cockpit-local 技能](skills/cockpit-local/SKILL.md)。将文件放进 AI 客户端使用的 `cockpit-local` 技能目录。技能可以使用已连接的 MCP，也可以通过 CLI 的 `--json` 参数调用同一组操作。
 
 ---
 

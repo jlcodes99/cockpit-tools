@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+use crate::models::account::AgyQuotaCheck;
 use crate::models::{Account, AccountIndex, AccountSummary, QuotaData, QuotaErrorInfo, TokenData};
 use crate::models::quota::QuotaSummaryGroup;
 use crate::modules;
@@ -407,6 +408,10 @@ fn load_account_if_present(account_id: &str) -> Result<Option<Account>, String> 
     // 若账号已有可用模型配额，但残留了由 retrieveUserQuotaSummary 产生的假性 SUBSCRIPTION_REQUIRED 错误，自动修复
     if let Some(ref q) = account.quota {
         if !q.models.is_empty() {
+            let fallback_failed = account
+                .agy_quota_check
+                .as_ref()
+                .is_some_and(|check| check.error.is_some() && !check.fallback_succeeded);
             let is_spurious = account
                 .quota_error
                 .as_ref()
@@ -415,7 +420,7 @@ fn load_account_if_present(account_id: &str) -> Result<Option<Account>, String> 
                         || e.message.contains("valid license")
                 })
                 .unwrap_or(false);
-            if is_spurious {
+            if is_spurious && !fallback_failed {
                 account.quota_error = None;
                 if account.disabled_reason.as_deref() == Some("subscription_required") {
                     account.disabled_reason = None;
@@ -946,6 +951,7 @@ pub fn upsert_account(
             account.disabled_reason = None;
         }
         account.quota_error = None;
+        account.agy_quota_check = None;
         account.update_last_used();
         account
     } else {
@@ -1104,10 +1110,11 @@ pub fn update_account_quota(queried: &Account, quota: QuotaData) -> Result<(), S
     if !same_oauth_credentials(&account.token, &queried.token) {
         return Err("Antigravity OAuth credentials changed during quota refresh".to_owned());
     }
-    if account
-        .quota
-        .as_ref()
-        .is_some_and(|stored| stored.last_updated > quota.last_updated)
+    if quota_check_is_newer(&account, queried.agy_quota_check.as_ref())
+        || account
+            .quota
+            .as_ref()
+            .is_some_and(|stored| stored.last_updated > quota.last_updated)
     {
         return Ok(());
     }
@@ -1188,6 +1195,7 @@ fn save_quota_after_wakeup(queried: &Account, quota: QuotaData) -> Result<(), St
         || latest.storage_generation != queried.storage_generation
         || !same_oauth_credentials(&latest.token, &queried.token)
         || latest.token.project_id != queried.token.project_id
+        || quota_check_is_newer(&latest, queried.agy_quota_check.as_ref())
         || latest.quota.as_ref().is_some_and(|stored| stored.last_updated > quota.last_updated)
     {
         return Ok(());
@@ -1882,7 +1890,7 @@ fn can_be_auto_switch_candidate(
     if !group_quotas
         .iter()
         .all(|group| {
-            let (threshold, windows) = monitored_groups.candidate_thresholds(&group.id, threshold, windows);
+            let (threshold, windows) = monitored_groups.thresholds(&group.id, threshold, windows);
             group_is_switch_ready(group, threshold, windows)
         })
     {
@@ -2544,14 +2552,21 @@ fn same_oauth_credentials(left: &TokenData, right: &TokenData) -> bool {
         && left.oauth_client_key == right.oauth_client_key
 }
 
+fn quota_check_is_newer(account: &Account, incoming: Option<&AgyQuotaCheck>) -> bool {
+    account.agy_quota_check.as_ref().is_some_and(|saved| {
+        incoming.is_some_and(|incoming| saved.started_at > incoming.started_at)
+    })
+}
+
 async fn merge_quota_refresh_state(
     account: &mut Account,
     expected_token: &TokenData,
+    finished_check: Option<AgyQuotaCheck>,
 ) -> crate::error::AppResult<()> {
     let mut pending = account.clone();
     let expected = expected_token.clone();
     *account = tokio::task::spawn_blocking(move || {
-        merge_quota_refresh_state_blocking(&mut pending, &expected)?;
+        merge_quota_refresh_state_blocking(&mut pending, &expected, finished_check)?;
         Ok::<_, crate::error::AppError>(pending)
     })
     .await
@@ -2562,6 +2577,7 @@ async fn merge_quota_refresh_state(
 fn merge_quota_refresh_state_blocking(
     account: &mut Account,
     expected_token: &TokenData,
+    finished_check: Option<AgyQuotaCheck>,
 ) -> crate::error::AppResult<()> {
     use crate::error::AppError;
 
@@ -2577,6 +2593,9 @@ fn merge_quota_refresh_state_blocking(
             "Antigravity OAuth credentials changed during quota refresh".to_owned(),
         ));
     }
+    if quota_check_is_newer(&latest, finished_check.as_ref()) {
+        return Err(AppError::Account("ANTIGRAVITY_QUOTA_REFRESH_SUPERSEDED".into()));
+    }
     if latest.token.project_id != expected_token.project_id {
         account.token.project_id = latest.token.project_id.clone();
     }
@@ -2584,10 +2603,13 @@ fn merge_quota_refresh_state_blocking(
         account.token.is_gcp_tos = latest.token.is_gcp_tos;
     }
     latest.token = account.token.clone();
-    latest.quota_error = account.quota_error.clone();
-    latest.disabled = account.disabled;
-    latest.disabled_at = account.disabled_at;
-    latest.disabled_reason = account.disabled_reason.clone();
+    if let Some(check) = finished_check {
+        latest.agy_quota_check = Some(check);
+        latest.quota_error = account.quota_error.clone();
+        latest.disabled = account.disabled;
+        latest.disabled_at = account.disabled_at;
+        latest.disabled_reason = account.disabled_reason.clone();
+    }
     save_account(&latest).map_err(AppError::Account)?;
     *account = latest;
     Ok(())
@@ -2596,15 +2618,57 @@ fn merge_quota_refresh_state_blocking(
 #[path = "account_legacy_quota.rs"]
 mod legacy_quota;
 
-/// 使用已保存的账号授权，通过旧版接口刷新 Antigravity 额度。
+/// 优先使用 agy 刷新额度，CLI 失败时保留诊断并走旧版接口。
 pub async fn fetch_quota_with_fresh_token(
     account: &mut Account,
     skip_cache: bool,
 ) -> crate::error::AppResult<QuotaData> {
-    let client = modules::antigravity_proxy::http_client(&account.id, 15)
+    let started_at = chrono::Utc::now().timestamp_micros();
+    let launch_proxy = modules::antigravity_proxy::launch_proxy(&account.id)
         .await
         .map_err(crate::error::AppError::Account)?;
-    legacy_quota::fetch(account, skip_cache, &client).await
+    let snapshot = match modules::antigravity_cli_quota::fetch(account, &launch_proxy).await {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            modules::logger::log_warn(&format!(
+                "Antigravity CLI quota refresh failed: account_id={}, reason={}",
+                account.id, error.reason
+            ));
+            let check = AgyQuotaCheck {
+                started_at,
+                error: Some(error),
+                fallback_succeeded: false,
+            };
+            return legacy_quota::fetch(account, skip_cache, check).await;
+        }
+    };
+
+    let expected_token = account.token.clone();
+    if let Some(token) = snapshot.renewed_token {
+        account.token = token;
+    }
+    if account.is_invalid_grant_disabled()
+        || matches!(
+            account.disabled_reason.as_deref(),
+            Some("verification_required" | "subscription_required")
+        )
+    {
+        account.clear_disabled();
+    }
+    account.quota_error = None;
+    let check = AgyQuotaCheck {
+        started_at,
+        error: None,
+        fallback_succeeded: false,
+    };
+    merge_quota_refresh_state(account, &expected_token, Some(check)).await?;
+    let mut quota = snapshot.quota;
+    let credits = std::mem::take(&mut quota.credits);
+    merge_preserved_quota_metadata(&mut quota, account.quota.as_ref());
+    quota.credits = credits;
+    quota.project_id = account.token.project_id.clone().or(quota.project_id);
+    quota.is_gcp_tos = account.token.is_gcp_tos.or(quota.is_gcp_tos);
+    Ok(quota)
 }
 
 /// 内部切换账号函数（供 WebSocket 调用）

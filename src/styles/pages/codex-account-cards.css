@@ -1293,13 +1293,153 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 64px;
+  width: 100%;
+  max-width: 420px;
+  min-height: 56px;
+  padding: 14px 16px;
+  box-sizing: border-box;
   border: 1px dashed color-mix(in srgb, var(--text-muted) 28%, var(--border-light));
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--bg-tertiary) 64%, transparent);
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.codex-reset-credit-confirm-details .codex-reset-credit-confirm-empty {
+  max-width: none;
+  min-height: 48px;
+  padding: 12px;
+}
+
+.codex-reset-credit-loading-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+  text-align: start;
+}
+
+.codex-reset-credit-loading-label {
+  color: var(--text-primary);
+  font-size: 13px;
   font-weight: 700;
+}
+
+.codex-reset-credit-loading-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 11px 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary) 4%, var(--bg-secondary)) 0%,
+    var(--bg-secondary) 100%
+  );
+}
+
+.codex-reset-credit-loading-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg-tertiary));
+  color: var(--primary);
+}
+
+.codex-reset-credit-loading-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.codex-reset-credit-loading-copy strong {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.codex-reset-credit-details-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.codex-reset-credit-detail-skeleton-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 2px;
+}
+
+.codex-reset-credit-skeleton-pill,
+.codex-reset-credit-skeleton-bar {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--text-muted) 16%, var(--bg-tertiary));
+}
+
+.codex-reset-credit-skeleton-pill {
+  height: 20px;
+  width: 48px;
+}
+
+.codex-reset-credit-skeleton-bar {
+  height: 9px;
+  width: 82%;
+}
+
+.codex-reset-credit-skeleton-bar.is-wide {
+  width: 62%;
+}
+
+.codex-reset-credit-skeleton-bar.is-short {
+  width: 68%;
+}
+
+.codex-reset-credit-skeleton-pill::after,
+.codex-reset-credit-skeleton-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--bg-surface) 65%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: codexResetCreditShimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes codexResetCreditShimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codex-reset-credit-skeleton-pill::after,
+  .codex-reset-credit-skeleton-bar::after {
+    animation: none;
+  }
 }
 
 @media (max-width: 560px) {
@@ -1457,9 +1597,23 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 }
 
 [data-theme="dark"] .codex-reset-credit-confirm-empty {
-  border-color: rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.42);
-  color: #94a3b8;
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
+  color: var(--text-secondary);
+}
+
+[data-theme="dark"] .codex-reset-credit-loading-card {
+  border-color: var(--border);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary) 14%, var(--bg-secondary)) 0%,
+    color-mix(in srgb, var(--bg-secondary) 76%, transparent) 100%
+  );
+}
+
+[data-theme="dark"] .codex-reset-credit-loading-icon {
+  background: color-mix(in srgb, var(--primary) 20%, var(--bg-tertiary));
+  color: var(--text-info);
 }
 
 [data-theme="dark"] .codex-reset-credit-confirm-action {
@@ -1542,70 +1696,6 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 .codex-accounts-page .quota-error-inline .quota-error-action {
   flex: 0 0 auto;
   align-self: center;
-}
-
-.codex-quota-error-detail-modal {
-  width: min(720px, calc(100vw - 32px));
-  max-height: min(80vh, 720px);
-  display: flex;
-  flex-direction: column;
-}
-
-.codex-quota-error-detail-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.codex-quota-error-detail-account {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  word-break: break-word;
-}
-
-.codex-quota-error-detail-summary {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 11px 12px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border));
-  background: color-mix(in srgb, var(--primary) 6%, var(--bg-secondary));
-  color: var(--text-primary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.codex-quota-error-detail-summary svg {
-  flex: 0 0 auto;
-  margin-top: 2px;
-  color: color-mix(in srgb, var(--primary) 72%, var(--text-secondary));
-}
-
-.codex-quota-error-detail-summary span {
-  min-width: 0;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-}
-
-.codex-quota-error-detail-text {
-  margin: 0;
-  padding: 12px;
-  max-height: min(52vh, 480px);
-  overflow: auto;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
 }
 
 .codex-accounts-page .quota-error-inline.quota-refresh-notice {

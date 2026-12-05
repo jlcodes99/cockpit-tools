@@ -10,8 +10,13 @@
 
 ## [Unreleased]
 
+## [1.5.8] - 2026-12-05
+
 ### 新增
 
+- **本机 MCP、CLI 与技能**支持查询账号、读取或刷新额度、切号并启动客户端，以及管理 Codex API 服务成员。还可查看默认 Codex 实例状态，并按额度选择 T3 Code 内提供方的账号。在「设置 → 关于 → 命令行工具」可复制合并接入提示词，配置后验证桌面连接，也可分别复制提示词、复制 MCP 配置或导出技能。
+- **命令行工具**加入「设置 → 关于」。macOS 和 Windows 用户可安装 `cockpit-cli`、加入 PATH，并复制命令验证与桌面端的连接。
+- **Codex** 支持按账号记住浏览器。从账号菜单打开 ChatGPT 官网或授权链接，也可在 OAuth 弹框选择浏览器。也可通过程序路径添加自定义浏览器。 [#3469](https://github.com/jlcodes99/cockpit-tools/issues/3469)
 - **Windows 版 Antigravity** 支持在校验主机身份后，将切号同步到所选的在线 SSH 主机。可在通用设置或 Antigravity 快捷设置中配置。 [#3417](https://github.com/jlcodes99/cockpit-tools/pull/3417)
 - **Windows 版 Antigravity** 支持副实例独立登录和按额度自动切号，展示各实例的实际账号，并将副实例本地数据纳入用量统计。 [#3414](https://github.com/jlcodes99/cockpit-tools/pull/3414)
 - **CodeBuddy CN** 支持在确认后将所选账号的登录状态写入 VS Code 的 CodeBuddy 扩展和 JetBrains IDE，重启编辑器后生效。 [#3460](https://github.com/jlcodes99/cockpit-tools/pull/3460)
@@ -23,15 +28,22 @@
 
 ### 变更
 
+- **Codex API 服务**隐藏独立的 ChatGPT 官方授权入口。已有成员统一使用本地 Codex 凭据，仅有独立授权的旧条目将暂停。
+- **错误与状态详情**在 Antigravity、Codex、CodeBuddy、CodeBuddy CN 和 WorkBuddy 中分组显示账号、状态与错误信息。Codex 请求详情优先显示请求结果。
+- **Antigravity 额度刷新**优先用 `agy`，失败时改用旧接口；未安装或版本过旧时在账号总览顶部提供一键安装与路径配置引导（内置单飞去重、跨进程排他锁、SHA-512 校验与超时防卡死保护），不再在每张账号卡片重复报错。即使旧接口成功返回额度，单账号仍可打开错误详情查看并复制地区资格不符等 CLI 错误原文。
 - **Antigravity** 说明桌面语言切换仅在本机生效、配额自动刷新何时请求 Google 接口，以及运行唤醒任务可能带来的账号风控。 [#3380](https://github.com/jlcodes99/cockpit-tools/issues/3380)
 - **Antigravity** 的额度胶囊实时同步期间会暂停当前账号的自动轮询，实时同步停止后按刷新设置恢复后台轮询。 [#3459](https://github.com/jlcodes99/cockpit-tools/pull/3459)
 - **Trae 国内版和 SOLO** 的账号卡片与表格显示积分制套餐的剩余积分总额。 [#3441](https://github.com/jlcodes99/cockpit-tools/pull/3441)
 
 ### 修复
 
+- **WorkBuddy** 切号时同步已有的顶层登录字段，让 WorkBuddy 5.12.1 加载正确的工作空间和最近会话。 [#3482](https://github.com/jlcodes99/cockpit-tools/pull/3482)
+- **Windows 版 Claude Desktop** 从账号页切号时，在后台验证并保存切出账号已刷新的登录态。 [#3479](https://github.com/jlcodes99/cockpit-tools/pull/3479)
+- **Antigravity 自动切号**只选择额度严格高于配置阈值的账号，避免切到刚好达到阈值的账号后立即再次触发切换。
 - **Antigravity 定时唤醒**在 ACP 能力探测超时时显示准确的提示，并记录超时日志。 [#3473](https://github.com/jlcodes99/cockpit-tools/issues/3473)
+- **macOS 额度菜单**可在其他应用的全屏空间打开。 [#3470](https://github.com/jlcodes99/cockpit-tools/pull/3470)
 - **Windows 版 Codex 桌面端**为打包版应用的启动助手准备所需的 Visual C++ 运行库 DLL，使其在缺少这些 DLL 的系统上也能启动。 [#3466](https://github.com/jlcodes99/cockpit-tools/issues/3466)
-- **CodeBuddy 国内版**在计费接口拒绝账号探测时，仍可将所选账号写入 VS Code 和 JetBrains。 [#3475](https://github.com/jlcodes99/cockpit-tools/pull/3475)
+- **CodeBuddy 国内版**确认后直接将所选账号写入 VS Code 和 JetBrains，计费接口探测改在后台执行。 [#3475](https://github.com/jlcodes99/cockpit-tools/pull/3475)
 - **Antigravity OAuth** 的待授权表单与账号备注弹框均提示输入 Google 账号邮箱。 [#3468](https://github.com/jlcodes99/cockpit-tools/pull/3468)
 - **侧边栏**在深色模式下保持选中态的 Codex 等随主题变色的图标清晰可见。 [#3467](https://github.com/jlcodes99/cockpit-tools/issues/3467)
 - **Codex API 服务**在会话所属账号额度耗尽且无法安全重建会话时，以额度错误结束当前 WebSocket 轮次，并在已知时提供重置时间。 [#3464](https://github.com/jlcodes99/cockpit-tools/pull/3464)
@@ -44,7 +56,7 @@
 - **确认弹框**按下回车时执行当前获得焦点的操作。 [#3452](https://github.com/jlcodes99/cockpit-tools/pull/3452)
 - **Antigravity Token 用量**的活跃热图显示完整一年，选中无用量日期后仍可使用日期筛选。 [#3477](https://github.com/jlcodes99/cockpit-tools/pull/3477)
 - **Codex 桌面端**在受影响的版本中也能显示原生下一步预测，并可按 Tab 接受。 [#3438](https://github.com/jlcodes99/cockpit-tools/issues/3438)
-- **Codex 重置卡**在服务明确拒绝兑换后释放预留积分，并在重置历史中显示拒绝结果。 [#3431](https://github.com/jlcodes99/cockpit-tools/pull/3431)
+- **Codex 重置卡**在服务明确拒绝兑换后释放预留积分，并在重置历史中显示拒绝结果；重置确认弹框在读取可用卡片时保持完整的卡片与明细占位布局。 [#3431](https://github.com/jlcodes99/cockpit-tools/pull/3431)
 - **Antigravity** 忽略账号搜索词首尾的空格，并让 Token 用量结果及刷新状态与所选时段一致。 [#3429](https://github.com/jlcodes99/cockpit-tools/pull/3429)
 - **Antigravity** 在 Cockpit 重启 IDE 或桌面客户端时保留经验证的本机回环调试参数。 [#3404](https://github.com/jlcodes99/cockpit-tools/pull/3404)
 - **WorkBuddy** 显示加密密钥加载失败的原因，并提示使用不受支持的 5.11 版本的用户升级至 5.12.0 或更高版本。 [#3372](https://github.com/jlcodes99/cockpit-tools/issues/3372)

@@ -106,6 +106,22 @@ const CLAUDE_DESKTOP_PROFILE_ITEMS: &[&str] = &[
     "Cookies-journal",
     "Cookies-wal",
     "Cookies-shm",
+    #[cfg(target_os = "windows")]
+    "Default/Cookies",
+    #[cfg(target_os = "windows")]
+    "Default/Cookies-journal",
+    #[cfg(target_os = "windows")]
+    "Default/Cookies-wal",
+    #[cfg(target_os = "windows")]
+    "Default/Cookies-shm",
+    #[cfg(target_os = "windows")]
+    "Default/Network/Cookies",
+    #[cfg(target_os = "windows")]
+    "Default/Network/Cookies-journal",
+    #[cfg(target_os = "windows")]
+    "Default/Network/Cookies-wal",
+    #[cfg(target_os = "windows")]
+    "Default/Network/Cookies-shm",
     "Network",
     "DIPS",
     "DIPS-wal",
@@ -123,6 +139,8 @@ const CLAUDE_DESKTOP_PROFILE_ITEMS: &[&str] = &[
 ];
 static CLAUDE_ACCOUNT_INDEX_LOCK: std::sync::LazyLock<Mutex<()>> =
     std::sync::LazyLock::new(|| Mutex::new(()));
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) static CLAUDE_DESKTOP_SWITCH_LOCK: Mutex<()> = Mutex::new(());
 static CLAUDE_PENDING_DESKTOP_LOGIN: std::sync::LazyLock<
     Mutex<Option<PendingClaudeDesktopLoginState>>,
 > = std::sync::LazyLock::new(|| Mutex::new(None));

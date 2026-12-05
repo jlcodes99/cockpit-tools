@@ -2,7 +2,6 @@ import { useCodexLocalAccessPortRecovery } from "../components/codex/CodexLocalA
 import { summarizeAccountPoolHealth } from "../components/codex/codexLocalAccessModalModel";
 import { reuseCodexServiceJoin } from "../utils/codexServiceJoin";
 import { listChatGptPlanAccounts, chatGptPlanErrorKey } from "../services/chatgptPlanService";
-import { CodexAccountOfficialBadge } from "../components/codex/CodexOfficialBadge";
 import { isCodexChatgptPlanAccount } from "../types/codex";
 import { canChooseCodexServiceAuthorization } from "../utils/codexAccountServiceNavigation";
 import { useChatGptPlanOverview } from "../hooks/useChatGptPlanOverview";
@@ -10,8 +9,8 @@ import { chatGptPlanSourceMemberIds } from "../utils/chatgptPlanOverview";
 import { getCodexAccountQuotaError } from "../utils/codexProxyRuntimeError";
 import { summarizeCodexInstanceGateways } from "../utils/codexInstanceGatewaySummary";
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { createPortal } from "react-dom";
-import { RefreshCw, X, CircleAlert, Info, Link2 } from "lucide-react";
+import { DiagnosticDialog, DiagnosticStatus, DiagnosticText } from "../components/DiagnosticDialog";
+import { RefreshCw, CircleAlert, Info, Link2 } from "lucide-react";
 import * as codexService from "../services/codexService";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { presentWindowsOperationError } from "../utils/windowsOperationDialog";
@@ -277,12 +276,15 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
         summary?: string,
         reauthorizeAccountId?: string,
         title?: string,
+        accountContext?: { id: string; timestamp?: number },
       ) => {
         const text = message.trim();
         if (!text) return;
         const normalizedSummary = summary?.trim();
         setQuotaErrorDetail({
           accountName: accountName.trim() || t("common.unknown", "未知"),
+          accountId: accountContext?.id,
+          timestamp: accountContext?.timestamp,
           title: title?.trim() || undefined,
           summary:
             normalizedSummary && normalizedSummary !== text
@@ -298,6 +300,7 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
     const renderQuotaErrorInline = useCallback(
       (options: {
         accountName: string;
+        accountContext: { id: string; timestamp?: number };
         displayText: string;
         rawMessage: string;
         isVerbose: boolean;
@@ -311,6 +314,7 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
       }) => {
         const {
           accountName,
+          accountContext,
           displayText,
           rawMessage,
           isVerbose,
@@ -352,6 +356,7 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
                     detailSummary,
                     detailReauthorizeAccountId,
                     detailTitle,
+                    accountContext,
                   )
                 }
                 title={t("codex.quotaError.viewDetails", "查看详情")}
@@ -377,87 +382,36 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
   
     const renderQuotaErrorDetailModal = () => {
       if (!quotaErrorDetail) return null;
-      const clipboardText = quotaErrorDetail.summary
-        ? `${quotaErrorDetail.summary}\n\n${quotaErrorDetail.message}`
-        : quotaErrorDetail.message;
-      return createPortal(
-        <div className="modal-overlay">
-          <div
-            className="modal-content codex-quota-error-detail-modal"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h3>
-                {quotaErrorDetail.title ||
-                  t("codex.quotaError.detailTitle", "错误详情")}
-              </h3>
-              <button
-                type="button"
-                className="modal-close"
-                onClick={() => setQuotaErrorDetail(null)}
-                aria-label={t("common.close", "关闭")}
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="modal-body codex-quota-error-detail-body">
-              <div className="codex-quota-error-detail-account">
-                {quotaErrorDetail.accountName}
-              </div>
-              {quotaErrorDetail.summary && (
-                <div className="codex-quota-error-detail-summary">
-                  <Info size={16} />
-                  <span>{quotaErrorDetail.summary}</span>
-                </div>
-              )}
-              <pre className="codex-quota-error-detail-text">
-                {quotaErrorDetail.message}
-              </pre>
-            </div>
-            <div className="modal-footer">
-              {quotaErrorDetail.reauthorizeAccountId && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    const account = codexAccountsRef.current.find(
-                      (item) => item.id === quotaErrorDetail.reauthorizeAccountId,
-                    );
-                    setQuotaErrorDetail(null);
-                    if (account) {
-                      openCodexAddModal("oauth", account);
-                    }
-                  }}
-                >
-                  {t("common.reauthorize", "重新授权")}
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  void navigator.clipboard
-                    ?.writeText(clipboardText)
-                    .catch(() => undefined);
-                }}
-              >
-                {t("common.copy", "复制")}
-              </button>
-              <button
-                type="button"
-                className={`btn ${
-                  quotaErrorDetail.reauthorizeAccountId
-                    ? "btn-secondary"
-                    : "btn-primary"
-                }`}
-                onClick={() => setQuotaErrorDetail(null)}
-              >
-                {t("common.close", "关闭")}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body,
+      const { accountId, accountName, message, timestamp, title, reauthorizeAccountId } = quotaErrorDetail;
+      const account = accountId ? codexAccountsRef.current.find((item) => item.id === accountId) : undefined;
+      const plan = account && buildCodexAccountPresentation(account, t);
+      const status = quotaErrorDetail.summary || summarizeCodexQuotaErrorMessage(message);
+      const canReauthorize = reauthorizeAccountId && codexAccountsRef.current.some((item) => item.id === reauthorizeAccountId);
+      const close = () => setQuotaErrorDetail(null);
+      return (
+        <DiagnosticDialog
+          title={title || t("codex.quotaError.detailTitle")}
+          subjectLabel={accountId ? t("common.shared.columns.account") : undefined}
+          subject={accountName}
+          badge={plan && <span className={`diagnostic-dialog-badge tier-badge codex-account-plan-badge ${plan.planClass}`}>{plan.planLabel}</span>}
+          context={timestamp && timestamp > 0
+            ? <>{t("modals.errors.time")} <time>{new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp).toLocaleString()}</time></>
+            : undefined}
+          copyText={status === message ? message : `${status}\n\n${message}`}
+          primaryAction={canReauthorize ? (
+            <button type="button" className="btn btn-primary" onClick={() => {
+              const target = codexAccountsRef.current.find((item) => item.id === reauthorizeAccountId);
+              close();
+              if (target) openCodexAddModal("oauth", target);
+            }}>
+              {t("common.reauthorize")}
+            </button>
+          ) : undefined}
+          onClose={close}
+        >
+          <DiagnosticStatus title={t("common.failed")}>{status}</DiagnosticStatus>
+          {status !== message && <DiagnosticText label={t("common.diagnosticOriginal")} text={message} />}
+        </DiagnosticDialog>
       );
     };
   
@@ -1105,7 +1059,6 @@ export function useCodexAccountsLocalAccessController(context: Pick<ReturnType<t
           ) : (
             <Link2 size={iconSize} />
           )}
-          <CodexAccountOfficialBadge account={account} grants={planOverview.accounts} memberIds={localAccessAccountIdSet} />
         </button>
       );
     };

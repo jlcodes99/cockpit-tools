@@ -185,6 +185,15 @@ pub fn write_string_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 pub(crate) fn write_secret_string_atomic(path: &Path, content: &str) -> Result<(), String> {
+    replace_secret_file(path, content, None).map(|_| ())
+}
+
+fn replace_secret_file(
+    path: &Path,
+    content: &str,
+    expected_hash: Option<[u8; 32]>,
+) -> Result<bool, String> {
+    use sha2::{Digest, Sha256};
     use std::io::Write;
     let parent = path.parent().ok_or("无法定位目标目录")?;
     let temp = build_temp_file_path(parent, path, "secret");
@@ -200,9 +209,20 @@ pub(crate) fn write_secret_string_atomic(path: &Path, content: &str) -> Result<(
         file.write_all(content.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&temp, path)
+        if let Some(expected) = expected_hash {
+            let current = match fs::read(path) {
+                Ok(current) => current,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+                Err(error) => return Err(error),
+            };
+            if <[u8; 32]>::from(Sha256::digest(current)) != expected {
+                return Ok(false);
+            }
+        }
+        fs::rename(&temp, path)?;
+        Ok(true)
     })();
-    if result.is_err() {
+    if !matches!(result, Ok(true)) {
         let _ = fs::remove_file(&temp);
     }
     result.map_err(|error| format_io_error("保存受保护账号备份", path, &error))
@@ -211,8 +231,8 @@ pub(crate) fn write_secret_string_atomic(path: &Path, content: &str) -> Result<(
 /// 仅当磁盘上的当前内容与 `expected_hash` 一致时才原子替换凭据文件。
 ///
 /// 与 `write_secret_string_atomic` 的区别是「比较后写」：调用方先读旧字节算哈希，
-/// 写入前再核对一次，避免覆盖官方客户端在两次读取之间写下的新内容
-/// （CodeBuddy CLI 刷新 token 时会回写自己的登录态文件）。
+/// 临时文件准备完毕后再核对旧文件。官方客户端不共享 Cockpit 的写锁，
+/// 因此该检查只能检测替换前已发生的更新。
 /// 文件不存在同样返回 `Ok(false)`：调用方把「没有旧文件」当成一种预期状态处理。
 pub fn write_secret_string_atomic_if_hash_matches<F>(
     path: &Path,
@@ -222,21 +242,10 @@ pub fn write_secret_string_atomic_if_hash_matches<F>(
 where
     F: FnOnce() -> Result<String, String>,
 {
-    use sha2::{Digest, Sha256};
-    let current = match fs::read(path) {
-        Ok(current) => current,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(format_io_error("读取待替换文件", path, &error)),
-    };
-    let current_hash: [u8; 32] = Sha256::digest(&current).into();
-    if current_hash != expected_hash {
-        return Ok(false);
-    }
     let content = build_content()?;
     let parent = path.parent().ok_or("无法定位目标目录")?;
     fs::create_dir_all(parent).map_err(|e| format_io_error("创建目录", parent, &e))?;
-    write_secret_string_atomic(path, &content)?;
-    Ok(true)
+    replace_secret_file(path, &content, Some(expected_hash))
 }
 
 /// 仅当目标文件仍不存在时原子落盘凭据，返回是否真的创建了。

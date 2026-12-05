@@ -484,7 +484,10 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
           description: accountIssue.displayText,
           actionLabel: t("common.detail", "详情"),
           onAction: () => {
-            openQuotaErrorDetail(accountName, accountIssue.rawMessage);
+            openQuotaErrorDetail(accountName, accountIssue.rawMessage, accountIssue.displayText, undefined, undefined, {
+              id: account.id,
+              timestamp: account.requires_reauth ? account.token_updated_at : account.quota_error?.timestamp,
+            });
           },
         });
       }

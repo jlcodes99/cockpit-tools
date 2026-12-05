@@ -4,7 +4,6 @@ import { useWorkbuddyAiAccountStore } from './stores/useWorkbuddyAiAccountStore'
 import { useZcodeAccountStore } from './stores/useZcodeAccountStore';
 import { useT3codeAccountStore } from './stores/useT3codeAccountStore';
 import { hydrateDurableUiSettings } from './utils/durableUiSettings';
-import { CodexAccountServiceHost } from './components/codex/CodexAccountServiceHost';
 import { AppBackground } from './components/AppBackground';
 import { LinuxWindowTitlebar } from './components/layout/LinuxWindowTitlebar';
 import { CodexPathRecoveryDialog } from './components/codex/CodexPathRecoveryDialog';
@@ -3978,7 +3977,6 @@ function MainApp() {
             <SettingsPage />
           </VisibleBootPage>
         </Suspense>
-        <CodexAccountServiceHost activePage={page === 'codex' || page === 'codex-api-service'} />
       </div>
     </div>
   );

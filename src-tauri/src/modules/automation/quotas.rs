@@ -83,6 +83,29 @@ pub(super) fn snapshot(account: StoredAccount) -> QuotaSnapshot {
             QuotaSnapshot::new(a.usage_updated_at.or_else(|| quota.map(|q| q.last_updated)),
                 a.quota_error.is_some() || quota.is_some_and(|q| q.quota_summary_stale || q.is_forbidden), data)
         }
+        #[cfg(target_os = "macos")]
+        StoredAccount::GeminiDesktop(a) => {
+            let usage = a.usage.as_ref();
+            let window = |window: Option<&models::gemini_desktop::GeminiUsageWindow>| {
+                window.map(|window| json!({
+                    "usedPercent": window.pct_used, "resetAt": window.refreshes_at,
+                    "remaining": window.remaining, "cap": window.cap,
+                }))
+            };
+            QuotaSnapshot::new(
+                usage.map(|usage| usage.fetched_at),
+                usage.is_some_and(|usage| usage.error_message.is_some()),
+                usage.map(|usage| json!({
+                    "fiveHour": window(usage.five_hour.as_ref()),
+                    "weekly": window(usage.weekly.as_ref()),
+                    "overageCreditsRemaining": usage.overage_credits.as_ref().and_then(|credits| credits.credits_remaining),
+                })).unwrap_or(Value::Null),
+            )
+        }
+        StoredAccount::T3Code(a) => status!(a, json!({
+            "total": a.quota_total, "used": a.quota_used,
+            "remaining": a.quota_remaining, "resetAt": a.quota_reset_at,
+        })),
         StoredAccount::Codex(a) => {
             let data = a.quota.as_ref().map(|q| codex_quota(q, a.is_api_key_auth())).unwrap_or(Value::Null);
             let provider_failed = a.quota.as_ref().and_then(|q| q.raw_data.as_ref())
@@ -340,6 +363,9 @@ fn minimax_quota(raw: &Value) -> Value {
 pub(super) async fn refresh(app: AppHandle, platform: Platform, id: String) -> Result<(), Failure> {
     use Platform::*;
     let result = match platform {
+        #[cfg(target_os = "macos")]
+        GeminiDesktop => commands::gemini_desktop_accounts::refresh_gemini_desktop_account(app, id).await.map(|_| ()),
+        T3Code => commands::t3code::refresh_t3code_account(app, id).await.map(|_| ()),
         Antigravity | AntigravityIde => commands::account::fetch_account_quota(id)
             .await
             .map(|_| ())

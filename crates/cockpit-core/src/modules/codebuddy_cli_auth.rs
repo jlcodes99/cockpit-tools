@@ -10,6 +10,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Map, Value};
@@ -24,6 +25,7 @@ pub const CLI_AUTH_FILE_NAME: &str = "Tencent-Cloud.coding-copilot.info";
 
 /// 账号库里 `domain` 为空时的兜底域名（导入账号常见，CodeBuddy CN）。
 const DEFAULT_DOMAIN: &str = "www.codebuddy.cn";
+static AUTH_WRITE_GATE: Mutex<()> = Mutex::new(());
 
 /// 定位 cbc 登录态所在目录。
 pub fn cli_auth_dir() -> Result<PathBuf, String> {
@@ -214,11 +216,16 @@ pub(crate) fn write_account_to_auth_file_at(
     if account.access_token.trim().is_empty() {
         return Err("账号缺少访问令牌，无法注入 CodeBuddy CLI".to_string());
     }
+    let _guard = AUTH_WRITE_GATE
+        .lock()
+        .map_err(|_| "CodeBuddy CLI 登录态写入锁已损坏".to_string())?;
 
     let marker_path = logout_marker_path(auth_file);
-    let marker_hash_before: Option<[u8; 32]> = fs::read(&marker_path)
-        .ok()
-        .map(|bytes| Sha256::digest(&bytes).into());
+    let marker_hash = match fs::read(&marker_path) {
+        Ok(bytes) => Some(Sha256::digest(bytes).into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("读取 CodeBuddy CLI 登出标记失败: {error}")),
+    };
 
     let existing = match fs::read(auth_file) {
         Ok(bytes) => Some(bytes),
@@ -245,6 +252,7 @@ pub(crate) fn write_account_to_auth_file_at(
     }
 
     let content = build_cli_auth_json(account, existing_text);
+    let injected_hash = Sha256::digest(content.as_bytes()).into();
     if let Some(existing_bytes) = existing.as_deref() {
         // cbc 刷新 token 时会回写这个文件：写入前再核对一次旧字节，避免覆盖掉它刚写下的新内容。
         let expected: [u8; 32] = Sha256::digest(existing_bytes).into();
@@ -269,17 +277,7 @@ pub(crate) fn write_account_to_auth_file_at(
         }
     }
 
-    if let Some(expected) = marker_hash_before {
-        // 标记删不掉或已被 cbc 改写，cbc 启动时就不会恢复 session。必须报错，
-        // 否则界面会提示「已生效」而实际仍是登出态。
-        let removed = atomic_write::remove_file_if_hash_matches(&marker_path, expected)
-            .map_err(|error| format!("清理 CodeBuddy CLI 登出标记失败: {error}"))?;
-        if !removed && marker_path.exists() {
-            return Err(
-                "CodeBuddy CLI 登出标记在注入期间被更新，已停止注入，请重试".to_string(),
-            );
-        }
-    }
+    finish_logout_marker(auth_file, &marker_path, marker_hash, injected_hash, existing_text)?;
 
     let written = fs::read_to_string(auth_file)
         .map_err(|error| format!("校验 CodeBuddy CLI 登录信息失败: {error}"))?;
@@ -304,6 +302,40 @@ pub(crate) fn write_account_to_auth_file_at(
     }
 
     Ok(())
+}
+
+fn finish_logout_marker(
+    auth_file: &Path,
+    marker_path: &Path,
+    marker_hash: Option<[u8; 32]>,
+    injected_hash: [u8; 32],
+    previous_auth: Option<&str>,
+) -> Result<(), String> {
+    let cleanup = (|| {
+        if let Some(hash) = marker_hash {
+            atomic_write::remove_file_if_hash_matches(marker_path, hash)
+                .map_err(|error| format!("清理 CodeBuddy CLI 登出标记失败: {error}"))?;
+        }
+        match fs::symlink_metadata(marker_path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("检查 CodeBuddy CLI 登出标记失败: {error}")),
+            Ok(_) => Err("CodeBuddy CLI 登出标记在注入期间被更新".to_string()),
+        }
+    })();
+    let Err(error) = cleanup else {
+        return Ok(());
+    };
+    let restored = match previous_auth {
+        Some(previous) => atomic_write::write_secret_string_atomic_if_hash_matches(
+            auth_file, injected_hash, || Ok(previous.to_owned()),
+        ),
+        None => atomic_write::remove_file_if_hash_matches(auth_file, injected_hash),
+    };
+    match restored {
+        Ok(true) => Err(format!("{error}；已恢复注入前的登录文件状态")),
+        Ok(false) => Err(format!("{error}；登录文件已被其他程序更新，保留当前内容")),
+        Err(restore_error) => Err(format!("{error}；登录文件可能已写入，恢复失败: {restore_error}")),
+    }
 }
 
 #[cfg(test)]
@@ -483,6 +515,58 @@ mod tests {
 
         assert!(!written, "哈希不匹配时不能写入");
         assert_eq!(fs::read_to_string(&auth_file).expect("读回"), "original");
+    }
+
+    #[test]
+    fn update_while_preparing_the_replacement_keeps_the_newer_file() {
+        let temp = TestDir::new();
+        let auth_file = temp.auth_file();
+        fs::write(&auth_file, "original").unwrap();
+        let written = atomic_write::write_secret_string_atomic_if_hash_matches(
+            &auth_file,
+            Sha256::digest(b"original").into(),
+            || {
+                fs::write(&auth_file, "newer").unwrap();
+                Ok("replacement".into())
+            },
+        )
+        .unwrap();
+        assert!(!written);
+        assert_eq!(fs::read_to_string(&auth_file).unwrap(), "newer");
+    }
+
+    #[test]
+    fn changed_logout_marker_restores_only_our_own_write() {
+        let temp = TestDir::new();
+        let auth_file = temp.auth_file();
+        let marker = logout_marker_path(&auth_file);
+        let marker_hash = Some(Sha256::digest(b"before").into());
+        let injected_hash = Sha256::digest(b"ours").into();
+        fs::write(&marker, "new marker").unwrap();
+
+        fs::write(&auth_file, "ours").unwrap();
+        let error = finish_logout_marker(&auth_file, &marker, marker_hash, injected_hash, Some("original"))
+            .unwrap_err();
+        assert!(error.contains("已恢复"));
+        assert_eq!(fs::read_to_string(&auth_file).unwrap(), "original");
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "new marker");
+
+        fs::write(&auth_file, "newer").unwrap();
+        let error = finish_logout_marker(&auth_file, &marker, marker_hash, injected_hash, Some("original"))
+            .unwrap_err();
+        assert!(error.contains("保留当前内容"));
+        assert_eq!(fs::read_to_string(&auth_file).unwrap(), "newer");
+    }
+
+    #[test]
+    fn failed_logout_marker_read_leaves_auth_unchanged() {
+        let temp = TestDir::new();
+        let auth_file = temp.auth_file();
+        fs::write(&auth_file, "{}").unwrap();
+        fs::create_dir(logout_marker_path(&auth_file)).unwrap();
+        let error = write_account_to_auth_file_at(&sample_account(), &auth_file).unwrap_err();
+        assert!(error.contains("读取 CodeBuddy CLI 登出标记失败"));
+        assert_eq!(fs::read_to_string(&auth_file).unwrap(), "{}");
     }
 
     #[test]

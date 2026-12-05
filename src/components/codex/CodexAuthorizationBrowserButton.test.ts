@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { isValidElement, type ReactElement } from 'react';
+import { deferred, loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
+import type { CodexBrowser } from '../../services/codexService';
+
+function elements(node: unknown): ReactElement<Record<string, any>>[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement<Record<string, any>>(node)) return [];
+  return [node, ...elements(node.props.children)];
+}
+
+test('the Browser menu loads on demand, takes Escape first, and does not open authorization on selection', async (t) => {
+  let pending = deferred<CodexBrowser[]>();
+  const chrome = { id: 'chrome', name: 'Google Chrome' };
+  let browser: CodexBrowser | null = null;
+  let loads = 0;
+  let authorizations = 0;
+  let focused = 0;
+  let escape: (() => void) | undefined;
+  const buttonNode = {
+    parentElement: null,
+    getBoundingClientRect: () => ({ left: 405, width: 42, top: 452, bottom: 494 }),
+    focus: () => { focused++; },
+  };
+  const window = Object.assign(new EventTarget(), {
+    innerWidth: 480, innerHeight: 600, getComputedStyle: () => ({ zIndex: '10000' }),
+    setTimeout, clearTimeout,
+  });
+  const document = Object.assign(new EventTarget(), { body: {} });
+  const translate = (key: string) => key;
+  const CustomBrowserEditor = () => null;
+  const h = loadHookModule(new URL('./CodexAuthorizationBrowserButton.tsx', import.meta.url), {
+    'react-dom': { createPortal: (view: unknown) => view },
+    'react-i18next': { useTranslation: () => ({ t: translate }) },
+    '../../hooks/useEscClose': { useEscCloseTopmost(open: boolean, close: () => void) { escape = open ? close : undefined; } },
+    '../../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
+    '../../hooks/useDurableUiSetting': { useDurableUiSetting: () => null },
+    '../../utils/durableUiSettings': { CODEX_CUSTOM_BROWSERS_KEY: 'custom-browsers' },
+    './CodexCustomBrowserEditor': {
+      CodexCustomBrowserEditor: CustomBrowserEditor,
+      parseCustomBrowsers: () => [],
+    },
+    '../../services/codexService': {
+      listCodexBrowsers() { loads++; return pending.promise; },
+    },
+  }, { window, document, Node: class {} });
+  t.after(h.unmount);
+  const render = () => {
+    const view = h.exports.CodexAuthorizationBrowserButton({
+      label: 'Open', busy: false, browser, remember: false,
+      onSelect: (next: CodexBrowser | null) => { browser = next; },
+      onRemember() {}, onOpenAuthorization() { authorizations++; },
+    });
+    const nodes = elements(view);
+    nodes.find((node) => node.props['aria-haspopup'] === 'dialog')!.props.ref.current = buttonNode;
+    return view;
+  };
+  h.render(render);
+  const find = (match: (node: ReactElement<Record<string, any>>) => boolean) => elements(h.flush()).find(match);
+  const arrow = () => find((node) => node.props['aria-haspopup'] === 'dialog')!.props;
+  const menu = () => find((node) => node.props.role === 'dialog');
+  assert.equal(loads, 0);
+  assert.equal(arrow()['aria-expanded'], false);
+
+  arrow().onClick();
+  assert.ok(menu());
+  assert.equal(loads, 1);
+  assert.ok(menu()!.props.style.bottom > 0, 'the narrow viewport places the menu above the button');
+  pending.resolve([chrome]);
+  await settlePromises();
+  const radios = elements(menu()).filter((node) => node.props.type === 'radio');
+  assert.equal(radios.length, 2);
+  radios[1].props.onChange();
+  assert.equal(browser, chrome);
+  assert.equal(authorizations, 0);
+
+  assert.ok(escape);
+  escape();
+  assert.equal(menu(), undefined);
+  assert.equal(focused, 1);
+  find((node) => typeof node.props.className === 'string' && node.props.className.includes('codex-oauth-browser-submit'))!.props.onClick();
+  assert.equal(authorizations, 1);
+
+  pending = deferred<CodexBrowser[]>();
+  arrow().onClick();
+  h.flush();
+  pending.reject('CODEX_BROWSER_LIST_FAILED');
+  await settlePromises();
+  const menuNodes = elements(menu());
+  assert.equal(menuNodes.find((node) => node.props.role === 'alert')?.props.children,
+    'codex.oauth.browser.loadFailed');
+  assert.equal(menuNodes.filter((node) => node.props.type === 'radio').length, 1);
+  assert.equal(authorizations, 1);
+  find(node => node.props.children?.includes?.('codex.oauth.browser.custom'))!.props.onClick();
+  const custom = { id: 'custom:/Applications/Portable.app', name: 'Portable' };
+  const editor = find(node => node.type === CustomBrowserEditor);
+  assert.ok(editor);
+  editor.props.onSave(custom);
+  assert.equal(browser, custom);
+  assert.equal(authorizations, 1, 'saving a custom path only selects it');
+
+});

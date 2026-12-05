@@ -265,7 +265,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          npx tauri build --ci --target "${WINDOWS_TARGET}" --bundles "${WINDOWS_BUNDLES}" --config src-tauri/tauri.prebuilt-frontend.conf.json
+          node scripts/tauri.cjs build --ci --target "${WINDOWS_TARGET}" --bundles "${WINDOWS_BUNDLES}" --config src-tauri/tauri.prebuilt-frontend.conf.json
 
       - name: 📦 Build Windows portable archive
         if: matrix.arch == 'x64'
@@ -1086,7 +1086,7 @@ jobs:
           if grep -Ei 'not found|lib(gtk|gdk|webkit|javascriptcoregtk|ayatana|appindicator)' "${smoke_dir}/dependencies"; then
             exit 1
           fi
-          env -u DISPLAY -u WAYLAND_DISPLAY "${smoke_dir}/cockpit-cli" --version
+          test "$(env -u DISPLAY -u WAYLAND_DISPLAY "${smoke_dir}/cockpit-cli" --version)" = "cockpit-cli ${VERSION}"
           env -u DISPLAY -u WAYLAND_DISPLAY \
             HOME="${smoke_dir}/home" \
             COCKPIT_TOOLS_DATA_DIR="${smoke_dir}/accounts" \

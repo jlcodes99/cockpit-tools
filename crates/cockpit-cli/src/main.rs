@@ -5,9 +5,12 @@ use serde::Serialize;
 use tabled::{Table, Tabled};
 
 mod automation;
+mod mcp;
+
+const SKILL: &str = include_str!("../../../skills/cockpit-local/SKILL.md");
 
 #[derive(Parser)]
-#[command(author, version, about = "Cockpit Tools CLI")]
+#[command(author, version = env!("COCKPIT_CLI_VERSION"), about = "Cockpit Tools CLI")]
 struct Cli {
     /// Emit machine-readable JSON on stdout for successful commands
     #[arg(long, global = true)]
@@ -58,10 +61,21 @@ enum Commands {
         #[command(subcommand)]
         command: automation::AccountCommand,
     },
+    /// Verify the connection to Cockpit and list desktop switch capabilities
+    Doctor,
+    /// List T3 Code instances and switch provider accounts inside T3 Code
+    T3code {
+        #[command(subcommand)]
+        command: automation::T3CodeCommand,
+    },
     ApiService {
         #[command(subcommand)]
         command: automation::ApiServiceCommand,
     },
+    /// Serve Cockpit tools to a local MCP client over standard input and output
+    Mcp,
+    /// Print the Cockpit Agent Skill as a SKILL.md file
+    Skill,
 }
 
 #[derive(Serialize, Tabled)]
@@ -203,7 +217,17 @@ async fn main() -> anyhow::Result<()> {
             );
         }
         Some(Commands::Account { command }) => automation::run_account(command, cli.json).await?,
-        Some(Commands::ApiService { command }) => automation::run_api_service(command, cli.json).await?,
+        Some(Commands::Doctor) => {
+            use cockpit_core::modules::automation_protocol::Operation;
+            automation::run_operation(Operation::Health, cli.json).await?;
+        }
+        Some(Commands::T3code { command }) => automation::run_operation(command.into(), cli.json).await?,
+        Some(Commands::ApiService { command }) => {
+            automation::run_api_service(command, cli.json).await?
+        }
+        Some(Commands::Mcp) => mcp::serve().await?,
+        Some(Commands::Skill) if cli.json => println!("{}", serde_json::to_string(SKILL)?),
+        Some(Commands::Skill) => print!("{SKILL}"),
         None if cli.json => bail!("Specify a command for JSON output."),
         None => println!("Welcome to Cockpit CLI! Use --help for commands."),
     }

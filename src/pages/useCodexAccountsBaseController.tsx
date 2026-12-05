@@ -357,6 +357,8 @@ export function useCodexAccountsBaseController() {
     >(null);
     const [quotaErrorDetail, setQuotaErrorDetail] = useState<{
       accountName: string;
+      accountId?: string;
+      timestamp?: number;
       title?: string;
       summary?: string;
       reauthorizeAccountId?: string;

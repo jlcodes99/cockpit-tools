@@ -578,6 +578,62 @@ input:checked + .slider:before {
   padding: 24px 0;
 }
 
+.settings-desktop-cli.settings-group {
+  margin-bottom: 0;
+}
+
+.settings-desktop-cli-integration {
+  flex-wrap: wrap;
+}
+
+.settings-desktop-cli-info {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.settings-desktop-cli-info p,
+.settings-desktop-cli-info h3 {
+  margin: 0;
+}
+
+.settings-desktop-cli-status,
+.settings-desktop-cli-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-desktop-cli-status {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings-desktop-cli-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-desktop-cli-info code {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.settings-desktop-cli-error {
+  margin: 0;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border-light);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
 .about-logo-section {
   display: flex;
   flex-direction: column;

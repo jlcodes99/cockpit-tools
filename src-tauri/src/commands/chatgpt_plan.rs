@@ -38,6 +38,9 @@ pub async fn chatgpt_plan_open_incognito_window(
 #[tauri::command]
 pub async fn chatgpt_plan_list_accounts(
 ) -> Result<Vec<crate::modules::chatgpt_plan_service::ChatgptPlanServiceAccount>, String> {
+    if !chatgpt_plan::AUTHORIZATION_ENABLED {
+        return Ok(Vec::new());
+    }
     crate::modules::chatgpt_plan_service::list_accounts().await
 }
 

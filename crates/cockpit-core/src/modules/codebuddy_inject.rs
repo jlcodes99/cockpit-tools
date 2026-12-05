@@ -183,20 +183,20 @@ pub fn inject_cli(account_id: &str) -> Result<InjectOutcome, String> {
     })
 }
 
-/// 注入前的登录态探活结果。**只用于日志，不参与「是否注入」的决策。**
+/// 注入后的登录态诊断结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProbeVerdict {
     /// 探活通过。
     Alive,
     /// 服务端明确不认这个 token。
     TokenRejected,
-    /// 凭证有效，但探活用的计费接口拒绝了这次请求（常见于上游风控封禁）。
+    /// 计费接口拒绝了探测请求，其他接口的权限未知。
     ResourceForbidden,
     /// 问不出结论：限流、超时、5xx、接口变更。
     Inconclusive,
 }
 
-/// 注入前的登录态探活。
+/// 注入后的登录态探活。
 ///
 /// 只做记录，**不影响注入是否执行**。注入的本质是把本地保存的登录态写进编辑器
 /// 的插件存储；这个账号此刻能不能调通上游，是另一回事，跟本机写盘无关。
@@ -224,7 +224,7 @@ pub async fn probe_account_liveness(
         ProbeVerdict::Alive => "探活通过",
         ProbeVerdict::TokenRejected => "服务端拒绝该 token（401），注入后编辑器可能要求重新登录",
         ProbeVerdict::ResourceForbidden => {
-            "计费接口拒绝（403，常见于上游风控封禁），token 仍可用于补全"
+            "计费接口拒绝（403），其他接口权限未知"
         }
         ProbeVerdict::Inconclusive => "探活无结论（限流/超时/5xx），不代表登录态失效",
     };
@@ -244,7 +244,7 @@ pub async fn probe_account_liveness(
 
 /// 把探活的状态码翻译成判定。
 ///
-/// 401 只表示「这个 token 被服务端拒绝」，同样不阻止注入，仅作日志线索。
+/// 401 表示服务端拒绝这次诊断请求，编辑器可能需要重新登录。
 fn classify_probe_status(status: Option<u16>) -> ProbeVerdict {
     match status {
         Some(code) if (200..300).contains(&code) => ProbeVerdict::Alive,

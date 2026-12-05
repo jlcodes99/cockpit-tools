@@ -468,6 +468,8 @@ npm run tauri build
 
 ### Command line
 
+The macOS and Windows desktop packages include `cockpit-cli`. Go to **Settings → About → Command-line tools**, select **Install command**, and use **Add to PATH** if needed. Open a new terminal and run the verification command shown in settings.
+
 Download `cockpit-cli_<version>_linux_<architecture>.tar.gz` from a [GitHub Release](https://github.com/jlcodes99/cockpit-tools/releases) with CLI assets. Choose `x86_64` or `aarch64`, extract the archive, and run `./cockpit-cli list codex --json`. Release builds use Ubuntu 22.04 (x86_64) and Ubuntu 24.04 (aarch64). The CLI requires the system OpenSSL 3 runtime and runs without a desktop environment.
 
 You can also run it from source. Scripts can read JSON from stdout with `--json` and check the nonzero exit code and stderr on failure.
@@ -499,12 +501,27 @@ cockpit-cli api-service remove "service-member-account-id" --json
 
 - `account platforms` lists the supported target IDs. `account list` returns account IDs, display details, original plan names, and tags. Use an exact account ID from the selected target for quota and switching.
 - `account quota` reads saved quota data. Use `--refresh` for accounts that support live refresh. The response has a `quota.status` of `available`, `stale`, `failed`, or `unavailable`. The fields in `quota.data` depend on the platform.
-- `account switch` runs the platform's default-client switch, which may start or restart that client. For Codex and Antigravity Desktop, the automation command applies credentials without launching. Grok returns `account_profile_prepared` when it prepares an isolated account directory. Check `warnings` or the error code for issues with follow-up operations.
+- `account switch <target> <account ID> --json` runs the target client's normal account switch. Add `--launch` to explicitly start or restart it, for example `cockpit-cli account switch codex <account ID> --launch --json`. Run `cockpit-cli account codex-status --json` to verify the default Codex instance's binding and running state. Check the returned `effect`, `warnings`, or error code.
+- `cockpit-cli t3code instances --json` lists T3 Code instances. `cockpit-cli t3code providers --json` shows the default instance's provider bindings, eligible accounts, and cached quota. `cockpit-cli t3code switch antigravity <account ID> --json` changes the default Antigravity provider account. Use `--instance` for a named T3 Code instance or `--provider` for a provider instance. An account already bound to a parallel provider can be queued for promotion.
 - `account list` for either `codebuddy_cn` or `codebuddy_cn_cli` lists all saved Chinese-site accounts with cached credit summaries. Both targets return the same `account quota` response with `platform` set to `codebuddy_cn`. Use `--refresh` to fetch fresh data. `quota.data` includes the remaining credits, the credits expiring within 24 hours, and the next known expiry in epoch milliseconds. `unlimited: true` means the account has unlimited quota. `expiryComplete: false` means expiry data is incomplete.
 - Both queries include `rateLimit` from existing model probe results and associated local WorkBuddy logs. Entries include the model when known, the expected reset time `resetAtMs`, and the confirmed recovery time `recoveredAtMs`. `reset_elapsed` means the expected reset time passed and recovery is pending confirmation. `not_observed` means there are no recent records. `unavailable` means the records could not be read. Queries do not trigger a model probe.
 - `account switch codebuddy_cn_cli` requires CodeBuddy Code CLI to be installed and a running Cockpit desktop version that supports this target. Use an account ID from the list to launch the Chinese-site CLI in Cockpit's configured terminal. The selection applies to that launch only. `cli_launch_dispatched` means the launch command was handed to the terminal.
 - `api-service members` returns the global member list with member and source IDs, routing mode, and paused status. `add` adds saved Codex accounts under the existing local access rules and reports added IDs and skip reasons. `remove` takes the member's `accountId`, reports the IDs it removed, and keeps the saved accounts.
 - The new commands write JSON to stdout. Use `--json` for compact, single-line output. Failures use a nonzero exit code and stderr. The original top-level `list` and `switch` retain their existing standalone platform support.
+
+#### Local MCP and Agent Skill
+
+After installing the CLI, use **Copy setup prompt** to configure MCP and the Skill together in an AI client on the same computer. The individual setup prompts are also available. `check_connection` in MCP or `cockpit-cli doctor --json` verifies the connection to the Cockpit desktop app for the configured data profile.
+
+On macOS or Windows, install or update the command under **Settings → About → Command-line tools**, then copy the **Codex MCP** or **MCP JSON** configuration into your client. To configure a local MCP client manually, launch `cockpit-cli mcp` using the absolute path to the CLI. For example, in Codex:
+
+```bash
+codex mcp add cockpit-tools -- "/absolute/path/to/cockpit-cli" mcp
+```
+
+Account operations use the Cockpit desktop app running on the same machine, under the same OS user and data profile. The tools list platforms and accounts, read stored quota, request live refreshes, switch accounts, and list, add or remove Codex API Service members. `list_platforms` also works against the CLI's own supported target list. Switches can start or restart clients and return the actual effect and warnings.
+
+Select **Export skill** to save `SKILL.md`, or run `cockpit-cli skill` to get the same [cockpit-local skill](skills/cockpit-local/SKILL.md). Save the file in a `cockpit-local` skill directory used by your client. The skill can use the connected MCP server or invoke the equivalent CLI commands with `--json`.
 
 ---
 

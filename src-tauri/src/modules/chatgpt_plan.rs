@@ -1,5 +1,7 @@
 //! Independent, opt-in ChatGPT plan registrations. These credentials never
 //! enter Codex auth.json, account switching, or the existing OAuth client.
+
+pub(crate) const AUTHORIZATION_ENABLED: bool = false;
 #[path = "chatgpt_plan_binding.rs"]
 mod binding;
 #[path = "chatgpt_plan_http.rs"]
@@ -84,6 +86,9 @@ async fn access_snapshot(
     require_binding: bool,
     expected_source: Option<&str>,
 ) -> Result<(String, String), String> {
+    if !AUTHORIZATION_ENABLED {
+        return Err("CHATGPT_PLAN_REAUTH_REQUIRED".into());
+    }
     let observed_revision = storage::read(id).await?.revision;
     let _guard = storage::lock(id).await?;
     let mut record = storage::read(id).await?;

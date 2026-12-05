@@ -1,9 +1,12 @@
+fn is_hidden_chatgpt_plan_member(id: &str) -> bool {
+    !crate::modules::chatgpt_plan::AUTHORIZATION_ENABLED
+        && id.starts_with(codex_account::CHATGPT_PLAN_ACCOUNT_PREFIX)
+}
+
 // Membership is durable user intent; routability is a separate, reversible state.
 fn service_account_paused(collection: &CodexLocalAccessCollection, id: &str) -> bool {
-    collection
-        .paused_account_ids
-        .iter()
-        .any(|paused| paused == id)
+    is_hidden_chatgpt_plan_member(id)
+        || collection.paused_account_ids.iter().any(|paused| paused == id)
 }
 
 fn active_service_account_ids(
@@ -35,6 +38,7 @@ fn service_member_snapshot(
     collection
         .account_ids
         .iter()
+        .filter(|id| !is_hidden_chatgpt_plan_member(id))
         .map(
             |id| crate::models::codex_local_access::CodexLocalAccessServiceMember {
                 source_account_id: collection

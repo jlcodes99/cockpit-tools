@@ -1,14 +1,11 @@
 import { useRefreshSafeDraft } from "../hooks/useRefreshSafeDraft";
 import { CodexSessionIdentityMappingControl } from "./codex/CodexSessionIdentityMappingControl";
-import { CodexMemberAccessMode } from './codex/CodexMemberAccessMode';
 import { canChooseCodexServiceAuthorization } from '../utils/codexAccountServiceNavigation';
-import { useCodexServiceMemberDraft } from "../hooks/useCodexServiceMemberDraft";
 import { chatGptPlanErrorKey } from "../services/chatgptPlanService";
 import { useChatGptPlanOverview } from "../hooks/useChatGptPlanOverview";
 import { useCodexMemberAuthorizationSync } from "../hooks/useCodexMemberAuthorizationSync";
 import { codexServiceDisplayRows, codexServiceRelatedEndpointIds, getCodexServicePlanFilterKey, codexServiceOriginalAccounts } from "../utils/chatgptPlanOverview";
 import { CODEX_ACCOUNT_SERVICE_APPLIED, type CodexAccountServiceApplied } from "../utils/codexAccountServiceNavigation";
-import { CodexServiceMemberAuthorization } from "./codex/CodexServiceMemberAuthorization";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatCodexGatewayModeError } from "../utils/codexGatewayError";
 import {
@@ -59,7 +56,6 @@ import type {
 } from "../types/codexLocalAccess";
 import { buildCodexServiceMemberView, filterCodexServiceMemberView, getCodexServiceMemberName } from "../utils/codexServiceMemberView";
 import { aggregateCodexServiceAccountStats } from "../utils/codexServiceAccountStats";
-import { CodexOfficialAuthorizationEntry } from "./codex/CodexOfficialAuthorizationEntry";
 import { scrollElementTo } from "../utils/reducedMotion";
 import {
   buildCodexAccountPresentation,
@@ -325,7 +321,6 @@ export function CodexLocalAccessModal({
     memberSaveInFlight.current = false;
     setMemberSavePending(false);
   }, [isOpen, mode]);
-  const [officialAccountBindings, setOfficialAccountBindings] = useState<Record<string, string>>({});
   // 跨平台成员：Grok 平台已登录账号（默认与 Codex 一起展示）。
   const [grokMemberAccounts, setGrokMemberAccounts] = useState<GrokAccount[] | null>(null);
   const [grokMemberLoading, setGrokMemberLoading] = useState(false);
@@ -441,15 +436,8 @@ export function CodexLocalAccessModal({
   );
 
   const planGrants = useChatGptPlanOverview(collection?.accountIds, collection?.officialAccountBindings);
-  const { addMembers: addMemberRows, prepareSave: prepareMemberSave, chooseMode: chooseMemberMode, modeFor: memberModeFor, busy: memberJoinBusy } = useCodexServiceMemberDraft({
-    active: isOpen && mode === "members", accounts, collection, selected, setSelected, grants: planGrants.accounts, bindings: officialAccountBindings,
-    setBindings: setOfficialAccountBindings,
-    markDirty: () => setMembersDraftDirty(true),
-    reportError: (failure) => setError(t(chatGptPlanErrorKey(failure))),
-    clearError: () => setError(""),
-  });
   const membersInteractionDisabled =
-    actionBusy || memberSavePending || memberJoinBusy || !accountsLoaded || Boolean(grokMemberBusyId);
+    actionBusy || memberSavePending || !accountsLoaded || Boolean(grokMemberBusyId);
   const completeLocalAccessAccounts = useMemo(() => codexServiceOriginalAccounts(accounts, collection?.accountIds), [accounts, collection?.accountIds]);
   const localAccessAccounts = completeLocalAccessAccounts;
   useCodexMemberAuthorizationSync(isOpen && mode === "members", collection, setSelected, setImageGenerationPolicies, setCustomRoutingDraft);
@@ -550,7 +538,6 @@ export function CodexLocalAccessModal({
       setSessionAffinity(initialSessionAffinity);
       setSessionAffinityTtlSeconds(String(initialSessionAffinityTtlSeconds));
       setImageGenerationPolicies(collection?.imageGenerationAccountPolicies ?? {});
-      setOfficialAccountBindings(collection?.officialAccountBindings ?? {});
       setCustomRoutingDraft(() => {
         const ruleMap = new Map(
           (collection?.customRoutingRules ?? []).map((rule) => [
@@ -983,7 +970,6 @@ export function CodexLocalAccessModal({
       sessionAffinityTtlSeconds !== String(initialSessionAffinityTtlSeconds) ||
       !areSetsEqual(currentBackupAccountIds, initialBackupAccountIds) ||
       !areSetsEqual(currentPreferredAccountIds, initialPreferredAccountIds) ||
-      JSON.stringify(officialAccountBindings) !== JSON.stringify(collection?.officialAccountBindings ?? {}) ||
       JSON.stringify(imageGenerationPolicies) !==
         JSON.stringify(collection?.imageGenerationAccountPolicies ?? {}),
     [
@@ -1002,8 +988,6 @@ export function CodexLocalAccessModal({
       sessionAffinityTtlSeconds,
       selected,
       imageGenerationPolicies,
-      officialAccountBindings,
-      collection?.officialAccountBindings,
     ],
   );
 
@@ -1381,8 +1365,8 @@ export function CodexLocalAccessModal({
       });
       return;
     }
-    const ids = await addMemberRows(codexRows.filter((account) =>
-      !legacyGrokBindings.has(account.id) || !isMemberRowSelected(account)));
+    const ids = codexRows.filter((account) =>
+      !legacyGrokBindings.has(account.id) || !isMemberRowSelected(account)).map((account) => account.id);
     setMembersDraftDirty(true);
     setSelected((prev) => new Set([...prev, ...ids]));
     for (const grokAccount of grokRows) {
@@ -1434,7 +1418,7 @@ export function CodexLocalAccessModal({
       return;
     }
     if (!isCodexLocalAccessEligibleAccount(account)) return;
-    const ids = await addMemberRows([account]);
+    const ids = [account.id];
     if (ids.length) { setMembersDraftDirty(true); setSelected((prev) => new Set([...prev, ...ids])); }
   };
 
@@ -1464,8 +1448,6 @@ export function CodexLocalAccessModal({
     memberSaveInFlight.current = true;
     setMemberSavePending(true);
     try {
-      // Official membership is persisted before account metadata is refreshed.
-      // Never silently drop the new endpoint while its store refresh is pending.
       const selectedIds = Array.from(selected);
       const isPersistedPausedMember = (id: string) =>
         collection?.pausedAccountIds?.includes(id) && collection.accountIds.includes(id);
@@ -1473,10 +1455,7 @@ export function CodexLocalAccessModal({
         !localAccessAccountById.has(id) && !isPersistedPausedMember(id),
       );
       if (missingIds.length > 0) {
-        const messageKey = missingIds.some((id) => id.startsWith("chatgpt_plan_"))
-          ? "chatgptPlan.officialFlow.memberSyncPending"
-          : "codex.localAccess.noEligibleAccountsSelected";
-        throw new Error(t(messageKey));
+        throw new Error(t("codex.localAccess.noEligibleAccountsSelected"));
       }
       const filtered = selectedIds.filter((accountId) => {
         if (isPersistedPausedMember(accountId)) return true;
@@ -1498,8 +1477,6 @@ export function CodexLocalAccessModal({
           false;
         return isPreferred;
       });
-      const preparedBindings = await prepareMemberSave(filtered, officialAccountBindings);
-      if (!preparedBindings) return;
       await onSaveAccounts({
         accountIds: filtered,
         restrictFreeAccounts,
@@ -1508,7 +1485,7 @@ export function CodexLocalAccessModal({
         sessionIdentityMappingEnabled,
         sessionAffinity,
         sessionAffinityTtlMs: parsedSessionAffinityTtlSeconds * 1000,
-        officialAccountBindings: preparedBindings,
+        officialAccountBindings: {},
         imageGenerationAccountPolicies: Object.fromEntries(
           filtered.flatMap((accountId) => {
             const account = localAccessAccountById.get(accountId);
@@ -1642,7 +1619,7 @@ export function CodexLocalAccessModal({
     if (!checked && !isCodexLocalAccessEligibleAccount(account)) return;
     const ids = checked
       ? memberEndpointIds(account).filter((id) => selected.has(id))
-      : await addMemberRows([account]);
+      : [account.id];
     if (!ids.length) return;
     setMembersDraftDirty(true);
     if (!checked) setSelected((prev) => new Set([...prev, ...ids]));
@@ -3005,7 +2982,6 @@ export function CodexLocalAccessModal({
                   </div>
                 </div>
 
-                <div className="codex-official-member-hint"><p>{t("chatgptPlan.officialFlow.addListHint")}</p><CodexOfficialAuthorizationEntry disabled={membersInteractionDisabled} />{memberJoinBusy && <span role="status">{t("common.processing")}</span>}</div>
                 <div className="group-account-toolbar">
                   <div className="group-account-search">
                     <Search size={16} className="group-account-search-icon" />
@@ -3248,8 +3224,6 @@ export function CodexLocalAccessModal({
                               >
                                 {memberLabel}
                               </button>
-                                {isChatGptAccount && <CodexMemberAccessMode value={memberModeFor(rowAccountId)} disabled={membersInteractionDisabled}
-                                  onChange={(value) => { void chooseMemberMode(rowAccountId, value); }} />}
                               </div>
                               <span
                                 className="codex-local-access-member-priority-slot"
@@ -3293,12 +3267,10 @@ export function CodexLocalAccessModal({
                                   </>
                                 ) : null}
                               </span>
-                              <CodexServiceMemberAuthorization account={account} accounts={accounts} grants={planGrants.accounts} memberIds={collection?.accountIds ?? []} pausedAccountIds={collection?.pausedAccountIds} />
                               <span className="codex-local-access-member-plan">
                                 {!isJoinUnsupported && (
                                   <CodexMemberImagePolicy
                                     account={account}
-                                    official={memberModeFor(rowAccountId) === "official"}
                                     value={imageGenerationPolicies[rowAccountId]}
                                     disabled={
                                       membersInteractionDisabled ||
@@ -3391,9 +3363,7 @@ export function CodexLocalAccessModal({
                   onClick={() => void handleSaveMembers()}
                   disabled={membersInteractionDisabled || !selectionDirty}
                 >
-                  {memberJoinBusy
-                    ? t("common.processing")
-                    : saving || memberSavePending
+                  {saving || memberSavePending
                     ? t("common.saving")
                     : t("codex.localAccess.modal.save", "保存集合")}
                 </button>

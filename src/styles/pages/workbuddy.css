@@ -81,16 +81,6 @@
   text-decoration: underline;
 }
 
-.workbuddy-accounts-page .quota-error-detail {
-  white-space: pre-wrap;
-  word-break: break-word;
-  line-height: 1.4;
-}
-
-.workbuddy-accounts-page .workbuddy-usage-detail-modal {
-  max-width: 560px;
-}
-
 .workbuddy-accounts-page .workbuddy-quota-query-modal {
   max-width: 720px;
 }
@@ -1086,16 +1076,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wb-probe-detail-identity > span {
+.wb-probe-detail-account {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wb-probe-detail-account > span:first-child {
   color: var(--text-secondary);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wb-probe-detail > p {
+.wb-probe-detail-account > .tier-badge { flex: none; }
+.wb-probe-detail > .wb-probe-detail-message {
   margin: 0;
-  color: var(--text-secondary);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;

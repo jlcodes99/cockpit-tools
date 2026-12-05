@@ -21,6 +21,7 @@ test('the active quick-settings dialog saves family changes through patch_genera
     ['./MenuBarLeftClickSetting', 'MenuBarLeftClickSetting'], ['./AntigravityClientIcon', 'AntigravityClientTabs'],
     ['./AutoSwitchAccountScopeSelector', 'AutoSwitchAccountScopeSelector'], ['./codex/CodexAccountPlanBadge', 'CodexAccountPlanBadge'],
     ['./AntigravityMenuBarQuotaSelect', 'AntigravityMenuBarQuotaSelect'], ['./codex/CodexSshSyncSettingsControl', 'CodexSshSyncSettingsControl'],
+    ['./antigravity/AntigravitySshSyncSettingsControl', 'AntigravitySshSyncSettingsControl'],
     ['./codex/CodexContextManagementControl', 'CodexContextManagementControl'], ['./codex/CodexExperimentalModelEditor', 'CodexExperimentalModelEditor'],
   ].map(([path, name]) => [path, { [name]: Empty }]));
   let stored: Record<string, unknown> = { auto_switch_enabled: true, auto_switch_threshold: 20, auto_refresh_minutes: 5,
@@ -47,9 +48,14 @@ test('the active quick-settings dialog saves family changes through patch_genera
     '../services/groupService': { getDisplayGroups: async () => [] },
     '../stores/useRemoteConfigStore': { useRemoteConfigStore: () => null },
     '../hooks/usePlatformRuntimeSupport': { usePlatformRuntimeSupport: () => false },
+    '../hooks/useAntigravityQuotaCapsuleSyncStatus': { useAntigravityQuotaCapsuleSyncStatus: () => null },
     '../hooks/useEscClose': { useEscClose: () => {} },
     '../utils/claudeQuotaDisplayPreference': { setClaudeQuotaDisplayRemainingEnabled: () => {} },
-    '../utils/currentAccountRefresh': { buildDefaultCurrentAccountRefreshMinutesMap: () => ({ antigravity: 1 }), loadCurrentAccountRefreshMinutesMap: () => ({ antigravity: 1 }) },
+    '../utils/currentAccountRefresh': {
+      buildDefaultCurrentAccountRefreshMinutesMap: () => ({ antigravity: 1 }),
+      loadCurrentAccountRefreshMinutesMap: () => ({ antigravity: 1 }),
+      resolveCurrentAccountRefreshDescription: () => '',
+    },
   });
   const events = new EventTarget();
   const h = loadHookModule(new URL('./QuickSettingsPopover.tsx', import.meta.url), imports, { window: events, document: { body: {} }, CustomEvent, console });
