@@ -483,7 +483,12 @@ pub fn run() {
             tauri::async_runtime::spawn(modules::account_usage_attribution::run());
             modules::codex_reset_automation::schedule_migration();
             tauri::async_runtime::spawn(modules::codex_subscription_refresh::run());
-            tauri::async_runtime::spawn(modules::codex_proxy_desktop_router::restore_on_startup());
+            tauri::async_runtime::spawn(async {
+                modules::codex_proxy_desktop_router::restore_on_startup().await;
+                // T3 providers also need their stable entries after a host restart,
+                // independently of whether composer UI injection is enabled.
+                modules::t3code_provider_bindings::schedule_codex_proxy_sync();
+            });
             tauri::async_runtime::spawn(modules::ssh_server::run_api_service_sync());
 
             // 启动 WebSocket 服务（使用 Tauri 的 async runtime）

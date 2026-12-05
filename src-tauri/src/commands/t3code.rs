@@ -205,6 +205,7 @@ pub async fn get_t3code_api_service_quota() -> Option<Vec<T3CodeQuotaWindowView>
 #[tauri::command]
 pub fn t3code_sync_provider_launch_paths(t3_instance_id: Option<String>) {
     t3code_provider_bindings::launch_paths::schedule_sync(t3_instance_id.as_deref());
+    t3code_provider_bindings::schedule_codex_proxy_sync();
 }
 
 #[tauri::command]

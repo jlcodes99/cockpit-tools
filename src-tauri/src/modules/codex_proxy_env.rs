@@ -124,6 +124,7 @@ pub(crate) fn save(account: &str, document: &str, previous_revision: &str) -> Re
         atomic_write::write_secret_string_atomic(&path()?, &raw).map_err(|_| STORAGE)?;
     }
     codex_proxy_launch_guard::invalidate_report(account);
+    super::t3code_provider_bindings::schedule_codex_proxy_sync();
     Ok(())
 }
 pub(crate) fn view(account: &str, home: &Path) -> Result<EnvView, String> {

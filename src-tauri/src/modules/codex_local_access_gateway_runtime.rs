@@ -1118,6 +1118,7 @@ pub async fn activate_local_access_for_dir(
         .clone()
         .ok_or_else(|| "API 服务集合尚未创建".to_string())?;
     write_local_access_profile_takeover(profile_dir, &collection, None, true).await?;
+    crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
     Ok(state)
 }
 
