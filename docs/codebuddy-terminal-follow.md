@@ -20,7 +20,7 @@ The hook uses `Start-Process -NoNewWindow -Wait -PassThru` because a GUI-subsyst
 
 Profile changes are confined to the `cockpit-codebuddy-follow` marker block. UTF-8 and BOM-marked UTF-16LE/BE profiles retain their encoding. Read/decode errors and unterminated blocks fail closed instead of overwriting unknown content. Writes use the existing atomic-write helper.
 
-The pointer records the executable that published the last selection. After changing the application location or moving from a debug build to an installed build, the next explicit account switch in the desired build refreshes that path. Reinstalling the hook is not needed when the data root is unchanged.
+The pointer records the executable that published the last selection, and the hook follows it only while that path still exists; otherwise bare invocations fall back to the original CLI. After moving the application or switching from a debug build to an installed build, an explicit account switch in the desired build republishes the path. Reinstalling the hook block is not needed while the data root is unchanged.
 
 ## Regression checks
 
