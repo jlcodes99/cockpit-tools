@@ -1215,22 +1215,23 @@ fn probe_desktop_web_profile_with_decrypted_cookies_and_launch_state(
         Ok(export) => export,
         Err(error) => return (Err(error), false),
     };
-    let probe_root = match get_desktop_login_root_dir() {
-        Ok(dir) => dir.join(format!("cookie_probe_{}", generate_random_url_token(18))),
+    let probe = match get_desktop_login_root_dir().and_then(|root| {
+        tempfile::Builder::new()
+            .prefix(CLAUDE_COOKIE_PROBE_PREFIX)
+            .tempdir_in(root)
+            .map_err(|error| format!("创建 Claude Cookie 探测目录失败: {error}"))
+    }) {
+        Ok(probe) => probe,
         Err(error) => return (Err(error), false),
     };
-    let user_data_dir = probe_root.join("profile");
+    let user_data_dir = probe.path().join("profile");
     let status_file = user_data_dir.join(CLAUDE_DESKTOP_AUTH_STATUS_FILE);
     let export_file = user_data_dir.join(CLAUDE_DESKTOP_AUTH_EXPORT_FILE);
-    let cookie_file = probe_root.join(CLAUDE_DESKTOP_COOKIE_EXPORT_FILE);
-    if let Err(e) = fs::create_dir_all(&user_data_dir) {
-        return (
-            Err(format!("创建 Claude Cookie 探测目录失败: {}", e)),
-            false,
-        );
-    }
+    let cookie_file = probe.path().join(CLAUDE_DESKTOP_COOKIE_EXPORT_FILE);
     let mut launched_electron = false;
     let result = (|| {
+        fs::create_dir(&user_data_dir)
+            .map_err(|error| format!("创建 Claude Cookie 探测 profile 失败: {error}"))?;
         write_desktop_cookie_probe_file(&cookie_file, &cookie_export)?;
         let helper_pid = launch_platform_desktop_auth_helper_with_args(
             &user_data_dir,
@@ -1256,7 +1257,9 @@ fn probe_desktop_web_profile_with_decrypted_cookies_and_launch_state(
         terminate_desktop_auth_helper(Some(helper_pid));
         result
     })();
-    let _ = remove_path_if_exists(&probe_root);
+    if let Err(error) = probe.close() {
+        logger::log_warn(&format!("[Claude Auth] 清理 Cookie 探测目录失败: {error}"));
+    }
     (result, launched_electron)
 }
 
@@ -3084,9 +3087,15 @@ fn download_electron_runtime_zip(
     }
     let total_bytes = response.content_length();
 
-    let temp_path = zip_path.with_extension("zip.part");
-    let mut temp_file = File::create(&temp_path)
-        .map_err(|e| format!("创建 Electron runtime 临时文件失败: {}", e))?;
+    let download_dir = zip_path
+        .parent()
+        .ok_or_else(|| "无法定位 Electron runtime 下载目录".to_string())?;
+    let (mut temp_file, temp_path) = tempfile::Builder::new()
+        .prefix(".electron-download.")
+        .suffix(".part")
+        .tempfile_in(download_dir)
+        .map_err(|error| format!("创建 Electron runtime 临时文件失败: {error}"))?
+        .into_parts();
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 1024 * 256];
     let mut downloaded: u64 = 0;
@@ -3147,18 +3156,15 @@ fn download_electron_runtime_zip(
     );
     let actual = hex_encode(&hasher.finalize());
     if !actual.eq_ignore_ascii_case(asset.sha256) {
-        let _ = fs::remove_file(&temp_path);
         return Err(format!(
             "Electron runtime 校验失败: expected={}, actual={}",
             asset.sha256, actual
         ));
     }
 
-    if zip_path.exists() {
-        let _ = fs::remove_file(zip_path);
-    }
-    fs::rename(&temp_path, zip_path)
-        .map_err(|e| format!("保存 Electron runtime 缓存失败: {}", e))?;
+    temp_path
+        .persist(zip_path)
+        .map_err(|error| format!("保存 Electron runtime 缓存失败: {error}"))?;
     logger::log_info(&format!(
         "[Claude Auth] Electron runtime 下载完成: path={}, bytes={}",
         zip_path.display(),
@@ -3196,25 +3202,30 @@ fn extract_electron_runtime_zip(
         .parent()
         .ok_or_else(|| format!("无法定位 Electron runtime 目录: {}", runtime_dir.display()))?;
     fs::create_dir_all(parent).map_err(|e| format!("创建 Electron runtime 目录失败: {}", e))?;
-    let staging_dir = parent.join(format!(
-        ".{}.extracting.{}",
-        asset.platform_key,
-        std::process::id()
-    ));
-    let _ = remove_path_if_exists(&staging_dir);
-    fs::create_dir_all(&staging_dir)
-        .map_err(|e| format!("创建 Electron runtime 解压目录失败: {}", e))?;
+    let staging = tempfile::Builder::new()
+        .prefix(&format!(".{}.extracting.", asset.platform_key))
+        .tempdir_in(parent)
+        .map_err(|error| format!("创建 Electron runtime 解压目录失败: {error}"))?;
+    let staging_dir = staging.path();
 
-    let archive_file =
-        File::open(zip_path).map_err(|e| format!("打开 Electron runtime 压缩包失败: {}", e))?;
+    let archive_file = match File::open(zip_path) {
+        Ok(file) => file,
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && missing_electron_runtime_file(asset, runtime_dir).is_none() =>
+        {
+            // Another Cockpit process finished installing and removed the archive.
+            return Ok(());
+        }
+        Err(error) => return Err(format!("打开 Electron runtime 压缩包失败: {error}")),
+    };
     let mut archive = zip::ZipArchive::new(archive_file)
         .map_err(|e| format!("解析 Electron runtime 压缩包失败: {}", e))?;
     archive
-        .extract(&staging_dir)
+        .extract(staging_dir)
         .map_err(|e| format!("解压 Electron runtime 失败: {}", e))?;
 
-    if let Some(missing) = missing_electron_runtime_file(asset, &staging_dir) {
-        let _ = remove_path_if_exists(&staging_dir);
+    if let Some(missing) = missing_electron_runtime_file(asset, staging_dir) {
         return Err(format!(
             "Electron runtime 解压后缺少组件: {}",
             missing.display()
@@ -3229,10 +3240,16 @@ fn extract_electron_runtime_zip(
     }
 
     if runtime_dir.exists() {
+        if missing_electron_runtime_file(asset, runtime_dir).is_none() {
+            return Ok(());
+        }
         remove_path_if_exists(runtime_dir)?;
     }
-    fs::rename(&staging_dir, runtime_dir)
-        .map_err(|e| format!("保存 Electron runtime 解压目录失败: {}", e))?;
+    if let Err(error) = fs::rename(staging_dir, runtime_dir) {
+        if missing_electron_runtime_file(asset, runtime_dir).is_some() {
+            return Err(format!("保存 Electron runtime 解压目录失败: {error}"));
+        }
+    }
     emit_desktop_login_progress(progress, "runtime-ready", Some(86.0), None, None);
     Ok(())
 }
@@ -3255,7 +3272,9 @@ fn ensure_electron_runtime_in_root(
 ) -> Result<PathBuf, String> {
     let runtime_dir = root.join(asset.platform_key);
     let executable = runtime_dir.join(asset.executable_relative);
+    let zip_path = root.join(asset.file_name);
     if missing_electron_runtime_file(asset, &runtime_dir).is_none() {
+        remove_installed_electron_archive(&zip_path);
         logger::log_info(&format!(
             "[Claude Auth] 使用已缓存 Electron runtime: {}",
             executable.display()
@@ -3264,9 +3283,9 @@ fn ensure_electron_runtime_in_root(
         return Ok(executable);
     }
 
-    let zip_path = root.join(asset.file_name);
     download_electron_runtime_zip(asset, &zip_path, progress)?;
     extract_electron_runtime_zip(asset, &zip_path, &runtime_dir, progress)?;
+    remove_installed_electron_archive(&zip_path);
     logger::log_info(&format!(
         "[Claude Auth] Electron runtime 已准备: {}",
         executable.display()

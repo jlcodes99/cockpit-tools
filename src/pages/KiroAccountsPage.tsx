@@ -1,3 +1,4 @@
+import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
@@ -173,7 +174,7 @@ export function KiroAccountsPage() {
     oauthPrepareError, oauthCompleteError, oauthPolling, oauthTimedOut,
     oauthManualCallbackInput, setOauthManualCallbackInput,
     oauthManualCallbackSubmitting, oauthManualCallbackError, oauthSupportsManualCallback,
-    handleCopyOauthUrl, handleCopyOauthUserCode, handleRetryOauth, handleOpenOauthUrl,
+    handleCopyOauthUrl, handleCopyOauthUserCode, handleRetryOauth,
     handleSubmitOauthCallbackUrl,
     prepareOauthUrl,
     handleInjectToVSCode,
@@ -1313,7 +1314,7 @@ export function KiroAccountsPage() {
                       {oauthMeta && (
                         <p className="oauth-hint">{t('common.shared.oauth.meta', '授权有效期：{{expires}}s；轮询间隔：{{interval}}s', { expires: oauthMeta.expiresIn, interval: oauthMeta.intervalSeconds })}</p>
                       )}
-                      <button className="btn btn-primary btn-full" onClick={handleOpenOauthUrl}><Globe size={16} />{t('common.shared.oauth.openBrowser', '在浏览器中打开')}</button>
+                      <ExternalAuthorizationAction platform="kiro" url={oauthUrl} />
                       {oauthSupportsManualCallback && (
                         <div className="oauth-link">
                           <label>{t('common.shared.oauth.manualCallbackLabel', '手动输入回调地址')}</label>

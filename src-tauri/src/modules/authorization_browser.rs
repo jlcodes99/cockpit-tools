@@ -3,11 +3,50 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use url::Url;
 
-const UNAVAILABLE: &str = "CODEX_BROWSER_UNAVAILABLE";
-const OPEN_FAILED: &str = "CODEX_BROWSER_OPEN_FAILED";
+#[cfg(target_os = "linux")]
+pub(super) fn find_binary_in_path(name: &str) -> Option<std::path::PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    std::env::split_paths(&path_var)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn expand_windows_env_vars(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after_start = &rest[start + 1..];
+        if let Some(end) = after_start.find('%') {
+            let var_name = &after_start[..end];
+            if !var_name.is_empty() {
+                if let Some(val) = std::env::var_os(var_name) {
+                    out.push_str(&val.to_string_lossy());
+                    rest = &after_start[end + 1..];
+                    continue;
+                }
+            }
+            out.push('%');
+            out.push_str(var_name);
+            out.push('%');
+            rest = &after_start[end + 1..];
+        } else {
+            out.push('%');
+            out.push_str(after_start);
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+const UNAVAILABLE: &str = "AUTHORIZATION_BROWSER_UNAVAILABLE";
+const OPEN_FAILED: &str = "AUTHORIZATION_BROWSER_OPEN_FAILED";
 
 const CUSTOM_PREFIX: &str = "custom:";
-const INVALID_PROGRAM: &str = "CODEX_BROWSER_INVALID_PROGRAM";
+const INVALID_PROGRAM: &str = "AUTHORIZATION_BROWSER_INVALID_PROGRAM";
 
 #[derive(Serialize)]
 pub(crate) struct BrowserApplication {
@@ -87,7 +126,7 @@ fn installed_application(id: &str) -> Option<PathBuf> {
         .filter_map(|hive| {
             let key = RegKey::predef(hive).open_subkey(&key).ok()?;
             let path = key.get_value::<String, _>("").ok()?;
-            Some(PathBuf::from(super::expand_windows_env_vars(
+            Some(PathBuf::from(expand_windows_env_vars(
                 path.trim_matches('"'),
             )))
         });
@@ -122,7 +161,7 @@ fn installed_application(id: &str) -> Option<PathBuf> {
     };
     commands
         .iter()
-        .find_map(|name| super::find_binary_in_path(name).filter(|path| path.is_absolute()))
+        .find_map(|name| find_binary_in_path(name).filter(|path| path.is_absolute()))
 }
 
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
@@ -213,13 +252,13 @@ pub(crate) fn validate_custom_browser(raw: &str) -> Result<BrowserApplication, S
 }
 
 pub(crate) fn web_url(raw: &str) -> Result<Url, String> {
-    let url = Url::parse(raw.trim()).map_err(|_| "CODEX_BROWSER_INVALID_LINK")?;
+    let url = Url::parse(raw.trim()).map_err(|_| "AUTHORIZATION_BROWSER_INVALID_LINK")?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
     {
-        return Err("CODEX_BROWSER_INVALID_LINK".into());
+        return Err("AUTHORIZATION_BROWSER_INVALID_LINK".into());
     }
     Ok(url)
 }
@@ -282,6 +321,46 @@ pub(super) fn open_browser(id: &str, url: &Url) -> Result<(), String> {
         let _ = child.wait();
     });
     Ok(())
+}
+
+pub(crate) async fn open_link(
+    app: &tauri::AppHandle,
+    browser_id: Option<String>,
+    link: &str,
+) -> Result<(), String> {
+    let url = web_url(link)?;
+    if let Some(id) = browser_id {
+        return tauri::async_runtime::spawn_blocking(move || open_browser(&id, &url))
+            .await
+            .map_err(|_| OPEN_FAILED)?;
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|_| OPEN_FAILED.into())
+}
+
+#[tauri::command]
+pub(crate) async fn authorization_list_browsers() -> Result<Vec<BrowserApplication>, String> {
+    tauri::async_runtime::spawn_blocking(list_browsers)
+        .await
+        .map_err(|_| "AUTHORIZATION_BROWSER_LIST_FAILED".into())
+}
+
+#[tauri::command]
+pub(crate) async fn authorization_validate_browser(path: String) -> Result<BrowserApplication, String> {
+    tauri::async_runtime::spawn_blocking(move || validate_custom_browser(&path))
+        .await
+        .map_err(|_| INVALID_PROGRAM)?
+}
+
+#[tauri::command]
+pub(crate) async fn authorization_open_link(
+    app_handle: tauri::AppHandle,
+    browser_id: Option<String>,
+    link: String,
+) -> Result<(), String> {
+    open_link(&app_handle, browser_id, &link).await
 }
 
 #[cfg(test)]

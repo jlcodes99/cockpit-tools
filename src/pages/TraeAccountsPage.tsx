@@ -1,3 +1,4 @@
+import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { isProviderProxyPlatform } from '../utils/proxyManagementNavigation';
@@ -397,7 +398,6 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
     oauthSupportsManualCallback,
     handleCopyOauthUrl,
     handleRetryOauth,
-    handleOpenOauthUrl,
     handleSubmitOauthCallbackUrl,
     isFlowNoticeCollapsed,
     setIsFlowNoticeCollapsed,
@@ -1826,10 +1826,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                               })}
                             </p>
                           )}
-                          <button className="btn btn-primary btn-full" onClick={handleOpenOauthUrl}>
-                            <Globe size={16} />
-                            {t('common.shared.oauth.openBrowser', '在浏览器中打开')}
-                          </button>
+                          <ExternalAuthorizationAction platform={platformId} url={oauthUrl} />
                           {oauthSupportsManualCallback && (
                             <div className="oauth-link">
                               <label>{t('common.shared.oauth.manualCallbackLabel', '手动输入回调地址')}</label>

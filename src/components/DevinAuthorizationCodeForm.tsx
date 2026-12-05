@@ -1,5 +1,6 @@
-import { openUrl } from '@tauri-apps/plugin-opener';
-import { Check, Globe, RefreshCw } from 'lucide-react';
+import { ExternalAuthorizationAction } from './authorization/ExternalAuthorizationAction';
+import { openAuthorizationLink } from '../services/authorizationBrowserService';
+import { Check, RefreshCw } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addWindsurfAccountWithDevinCode } from '../services/windsurfService';
@@ -30,15 +31,11 @@ export function DevinAuthorizationCodeForm({ onAuthorized }: { onAuthorized: () 
   const [codeRejected, setCodeRejected] = useState(false);
   const error = useModalErrorState();
 
-  async function openAuthorizationPage() {
+  async function openAuthorizationPage(browserId: string | null) {
     error.clear();
     setCodeRejected(false);
     setAuthorized(false);
-    try {
-      await openUrl(authorizationUrl);
-    } catch {
-      error.report(t('windsurf.devinAuth.openFailed'));
-    }
+    await openAuthorizationLink(browserId, authorizationUrl);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -83,9 +80,8 @@ export function DevinAuthorizationCodeForm({ onAuthorized }: { onAuthorized: () 
     <form className="add-section" aria-busy={submitting} onSubmit={(event) => void submit(event)}>
       <p className="section-desc">{t('windsurf.devinAuth.desc')}</p>
       <AuthorizationLinkField key={authorizationUrl} url={authorizationUrl} disabled={submitting} />
-      <button className="btn btn-secondary btn-full" type="button" disabled={submitting} onClick={() => void openAuthorizationPage()}>
-        <Globe size={16} />{t('common.shared.oauth.openBrowser')}
-      </button>
+      <ExternalAuthorizationAction platform="devin" variant="secondary"
+        disabled={submitting} onOpen={openAuthorizationPage} />
       <div className="oauth-url-section">
         <label className="oauth-url-label" htmlFor={inputId}>{t('windsurf.devinAuth.codeLabel')}</label>
         <div className="oauth-url-box windsurf-devin-code-input">

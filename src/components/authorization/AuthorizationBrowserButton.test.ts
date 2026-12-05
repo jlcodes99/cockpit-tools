@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isValidElement, type ReactElement } from 'react';
 import { deferred, loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
-import type { CodexBrowser } from '../../services/codexService';
+import type { AuthorizationBrowser } from '../../services/authorizationBrowserService';
 
 function elements(node: unknown): ReactElement<Record<string, any>>[] {
   if (Array.isArray(node)) return node.flatMap(elements);
@@ -11,9 +11,9 @@ function elements(node: unknown): ReactElement<Record<string, any>>[] {
 }
 
 test('the Browser menu loads on demand, takes Escape first, and does not open authorization on selection', async (t) => {
-  let pending = deferred<CodexBrowser[]>();
+  let pending = deferred<AuthorizationBrowser[]>();
   const chrome = { id: 'chrome', name: 'Google Chrome' };
-  let browser: CodexBrowser | null = null;
+  let browser: AuthorizationBrowser | null = null;
   let loads = 0;
   let authorizations = 0;
   let focused = 0;
@@ -30,26 +30,26 @@ test('the Browser menu loads on demand, takes Escape first, and does not open au
   const document = Object.assign(new EventTarget(), { body: {} });
   const translate = (key: string) => key;
   const CustomBrowserEditor = () => null;
-  const h = loadHookModule(new URL('./CodexAuthorizationBrowserButton.tsx', import.meta.url), {
+  const h = loadHookModule(new URL('./AuthorizationBrowserButton.tsx', import.meta.url), {
     'react-dom': { createPortal: (view: unknown) => view },
     'react-i18next': { useTranslation: () => ({ t: translate }) },
     '../../hooks/useEscClose': { useEscCloseTopmost(open: boolean, close: () => void) { escape = open ? close : undefined; } },
     '../../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
     '../../hooks/useDurableUiSetting': { useDurableUiSetting: () => null },
-    '../../utils/durableUiSettings': { CODEX_CUSTOM_BROWSERS_KEY: 'custom-browsers' },
-    './CodexCustomBrowserEditor': {
-      CodexCustomBrowserEditor: CustomBrowserEditor,
+    '../../utils/durableUiSettings': { CUSTOM_BROWSERS_KEY: 'custom-browsers' },
+    './CustomBrowserEditor': {
+      CustomBrowserEditor: CustomBrowserEditor,
       parseCustomBrowsers: () => [],
     },
-    '../../services/codexService': {
-      listCodexBrowsers() { loads++; return pending.promise; },
+    '../../services/authorizationBrowserService': {
+      listAuthorizationBrowsers() { loads++; return pending.promise; },
     },
   }, { window, document, Node: class {} });
   t.after(h.unmount);
   const render = () => {
-    const view = h.exports.CodexAuthorizationBrowserButton({
+    const view = h.exports.AuthorizationBrowserButton({
       label: 'Open', busy: false, browser, remember: false,
-      onSelect: (next: CodexBrowser | null) => { browser = next; },
+      onSelect: (next: AuthorizationBrowser | null) => { browser = next; },
       onRemember() {}, onOpenAuthorization() { authorizations++; },
     });
     const nodes = elements(view);
@@ -79,20 +79,20 @@ test('the Browser menu loads on demand, takes Escape first, and does not open au
   escape();
   assert.equal(menu(), undefined);
   assert.equal(focused, 1);
-  find((node) => typeof node.props.className === 'string' && node.props.className.includes('codex-oauth-browser-submit'))!.props.onClick();
+  find((node) => typeof node.props.className === 'string' && node.props.className.includes('authorization-browser-submit'))!.props.onClick();
   assert.equal(authorizations, 1);
 
-  pending = deferred<CodexBrowser[]>();
+  pending = deferred<AuthorizationBrowser[]>();
   arrow().onClick();
   h.flush();
-  pending.reject('CODEX_BROWSER_LIST_FAILED');
+  pending.reject('AUTHORIZATION_BROWSER_LIST_FAILED');
   await settlePromises();
   const menuNodes = elements(menu());
   assert.equal(menuNodes.find((node) => node.props.role === 'alert')?.props.children,
-    'codex.oauth.browser.loadFailed');
+    'common.shared.authorizationBrowser.loadFailed');
   assert.equal(menuNodes.filter((node) => node.props.type === 'radio').length, 1);
   assert.equal(authorizations, 1);
-  find(node => node.props.children?.includes?.('codex.oauth.browser.custom'))!.props.onClick();
+  find(node => node.props.children?.includes?.('common.shared.authorizationBrowser.custom'))!.props.onClick();
   const custom = { id: 'custom:/Applications/Portable.app', name: 'Portable' };
   const editor = find(node => node.type === CustomBrowserEditor);
   assert.ok(editor);

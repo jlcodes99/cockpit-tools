@@ -811,6 +811,24 @@
         "inProgress": "Bağlanıyor…",
         "success": "Codex'e bağlanıldı",
         "failed": "Codex'e bağlanılamadı: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Özel tarayıcı…",
+        "programPath": "Tarayıcı programının yolu",
+        "chooseProgram": "Tarayıcı uygulamasını seç",
+        "invalidProgram": "Mevcut bir uygulama veya çalıştırılabilir dosya seçin.",
+        "pickerFailed": "Dosya seçici açılamadı.",
+        "choose": "Tarayıcı seç",
+        "open": "{{name}} ile aç",
+        "systemDefault": "Varsayılan tarayıcı",
+        "remember": "Bu hesap için hatırla",
+        "empty": "Desteklenen tarayıcı bulunamadı.",
+        "loadFailed": "Yüklü tarayıcılar alınamadı.",
+        "missing": "Seçili tarayıcı kullanılamıyor. Başka bir tarayıcı seçin.",
+        "saveFailed": "Tarayıcı seçimi kaydedilemedi.",
+        "invalidLink": "Geçerli bir HTTP veya HTTPS bağlantısı girin.",
+        "rememberPlatform": "Bu platform için hatırla",
+        "launchFailed": "Tarayıcı açılamadı. Tekrar deneyin."
       }
     },
     "sessionSharing": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Depolama özeti",
+      "estimated": "Tahmini kullanım",
+      "available": "Boş disk alanı {{size}}",
+      "updated": "Tarama zamanı {{date}}",
+      "partial": "Tarama tamamlanmadı. Şu ana kadar ölçülen boyutlar gösteriliyor.",
+      "host": "Cockpit Tools verileri",
+      "worktrees": "Çalışma ağaçları",
+      "sessions": "Oturumlar",
+      "runtimes": "Çalışma ortamları",
+      "caches": "Önbellekler",
+      "other": "Diğer",
+      "deletedEstimate": "Tahmini silinen boyut {{size}}",
+      "freeSpaceChange": "Boş disk alanındaki değişim {{size}}"
+    },
     "instanceCleanup": {
       "title": "Örnek temizliği",
       "description": "Yönetilen örnek klasörlerini elle tarayın ve örnek yapılandırmaları veya çalışan işlemler tarafından başvurulmayan verileri silin. Hiçbir veri otomatik silinmez.",
@@ -3468,25 +3501,6 @@
       "accessToken": "Erişim jetonu"
     },
     "oauth": {
-      "browser": {
-        "custom": "Özel tarayıcı…",
-        "programPath": "Tarayıcı programının yolu",
-        "chooseProgram": "Tarayıcı uygulamasını seç",
-        "invalidProgram": "Mevcut bir uygulama veya çalıştırılabilir dosya seçin.",
-        "pickerFailed": "Dosya seçici açılamadı.",
-        "choose": "Tarayıcı seç",
-        "open": "{{name}} ile aç",
-        "systemDefault": "Varsayılan tarayıcı",
-        "remember": "Bu hesap için hatırla",
-        "empty": "Desteklenen tarayıcı bulunamadı.",
-        "loadFailed": "Yüklü tarayıcılar alınamadı.",
-        "missing": "Seçili tarayıcı kullanılamıyor. Başka bir tarayıcı seçin.",
-        "saveFailed": "Tarayıcı seçimi kaydedilemedi.",
-        "accountAction": "Web sayfasını aç",
-        "openHomepage": "ChatGPT sitesini aç",
-        "linkPlaceholder": "Bağlantıyı yapıştırın veya ChatGPT için boş bırakın",
-        "invalidLink": "Geçerli bir HTTP veya HTTPS bağlantısı girin."
-      },
       "desc": "Aşağıdaki butona tıklayın ve tarayıcıda OpenAI yetkilendirmesini tamamlayın",
       "trialGuideTitle": "Deneme kaydı ipuçları",
       "trialGuideDesc": "Yeni hesap hazırlarken uzun süre erişebileceğiniz bir Gmail adresini tercih edin; hesap kalıcılığı ve sonraki doğrulamalar için daha uygundur.",
@@ -3511,8 +3525,7 @@
         "normal": "Normal Mod",
         "incognito": "Gizli Mod",
         "unavailable": "Gizli modu destekleyen tarayıcı bulunamadı.",
-        "sessionInvalid": "Oturum açma bağlantısının süresi doldu. Yenileyip tekrar deneyin.",
-        "launchFailed": "Tarayıcı açılamadı. Tekrar deneyin."
+        "sessionInvalid": "Oturum açma bağlantısının süresi doldu. Yenileyip tekrar deneyin."
       }
     },
     "token": {

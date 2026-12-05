@@ -816,6 +816,24 @@
         "inProgress": "Wird verbunden…",
         "success": "Mit Codex verbunden",
         "failed": "Verbindung mit Codex fehlgeschlagen: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Eigener Browser…",
+        "programPath": "Pfad zum Browserprogramm",
+        "chooseProgram": "Browserprogramm auswählen",
+        "invalidProgram": "Wählen Sie eine vorhandene App oder ausführbare Datei.",
+        "pickerFailed": "Die Dateiauswahl konnte nicht geöffnet werden.",
+        "choose": "Browser auswählen",
+        "open": "In {{name}} öffnen",
+        "systemDefault": "Standardbrowser des Systems",
+        "remember": "Für dieses Konto merken",
+        "empty": "Keine unterstützten Browser gefunden.",
+        "loadFailed": "Installierte Browser konnten nicht geladen werden.",
+        "missing": "Der gewählte Browser ist nicht verfügbar. Bitte erneut auswählen.",
+        "saveFailed": "Browserauswahl konnte nicht gespeichert werden.",
+        "invalidLink": "Einen gültigen HTTP- oder HTTPS-Link eingeben.",
+        "rememberPlatform": "Auswahl für diese Plattform merken",
+        "launchFailed": "Der Browser konnte nicht geöffnet werden. Versuchen Sie es erneut."
       }
     },
     "topRightAd": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Speicherübersicht",
+      "estimated": "Geschätzte Belegung",
+      "available": "Freier Speicherplatz {{size}}",
+      "updated": "Geprüft am {{date}}",
+      "partial": "Die Prüfung ist unvollständig. Angezeigt werden die bisher gemessenen Größen.",
+      "host": "Cockpit Tools-Daten",
+      "worktrees": "Arbeitsbäume",
+      "sessions": "Sitzungen",
+      "runtimes": "Laufzeitumgebungen",
+      "caches": "Zwischenspeicher",
+      "other": "Sonstiges",
+      "deletedEstimate": "Geschätzte gelöschte Größe {{size}}",
+      "freeSpaceChange": "Änderung des freien Speicherplatzes {{size}}"
+    },
     "instanceCleanup": {
       "title": "Instanzbereinigung",
       "description": "Verwaltete Instanzordner manuell durchsuchen und Daten entfernen, auf die weder Instanzkonfigurationen noch laufende Prozesse verweisen. Es wird nichts automatisch gelöscht.",
@@ -3468,25 +3501,6 @@
       "accessToken": "Zugriffstoken"
     },
     "oauth": {
-      "browser": {
-        "custom": "Eigener Browser…",
-        "programPath": "Pfad zum Browserprogramm",
-        "chooseProgram": "Browserprogramm auswählen",
-        "invalidProgram": "Wählen Sie eine vorhandene App oder ausführbare Datei.",
-        "pickerFailed": "Die Dateiauswahl konnte nicht geöffnet werden.",
-        "choose": "Browser auswählen",
-        "open": "In {{name}} öffnen",
-        "systemDefault": "Standardbrowser des Systems",
-        "remember": "Für dieses Konto merken",
-        "empty": "Keine unterstützten Browser gefunden.",
-        "loadFailed": "Installierte Browser konnten nicht geladen werden.",
-        "missing": "Der gewählte Browser ist nicht verfügbar. Bitte erneut auswählen.",
-        "saveFailed": "Browserauswahl konnte nicht gespeichert werden.",
-        "accountAction": "Webseite öffnen",
-        "openHomepage": "ChatGPT-Webseite öffnen",
-        "linkPlaceholder": "Link einfügen oder für ChatGPT leer lassen",
-        "invalidLink": "Einen gültigen HTTP- oder HTTPS-Link eingeben."
-      },
       "desc": "Klicke unten und schließe die OpenAI-Autorisierung im Browser ab",
       "trialGuideTitle": "Tipps zur Testregistrierung",
       "trialGuideDesc": "Für ein neues Konto empfiehlt sich eine langfristig erreichbare Gmail-Adresse; das ist stabiler für Kontobestand und spätere Verifizierung.",
@@ -3511,8 +3525,7 @@
         "normal": "Normaler Modus",
         "incognito": "Inkognitomodus",
         "unavailable": "Kein Browser mit Privatmodus gefunden.",
-        "sessionInvalid": "Der Anmeldelink ist abgelaufen. Aktualisieren Sie ihn und versuchen Sie es erneut.",
-        "launchFailed": "Der Browser konnte nicht geöffnet werden. Versuchen Sie es erneut."
+        "sessionInvalid": "Der Anmeldelink ist abgelaufen. Aktualisieren Sie ihn und versuchen Sie es erneut."
       }
     },
     "token": {

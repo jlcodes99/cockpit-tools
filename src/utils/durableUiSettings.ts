@@ -18,8 +18,9 @@ export const FLOATING_CARD_PLATFORM_STORAGE_KEY = 'agtools.floating_card.platfor
 export const ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY = 'agtools.antigravity.launch_client.v1';
 export const CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY = 'agtools.codebuddy_cn.launch_mode.v1';
 export const T3CODE_PLATFORM_ORDER_STORAGE_KEY = 'agtools.t3code.platform_order.v1';
-export const CODEX_CUSTOM_BROWSERS_KEY = 'agtools.codex.custom_browsers.v1';
+export const CUSTOM_BROWSERS_KEY = 'agtools.codex.custom_browsers.v1';
 export const CODEX_ACCOUNT_BROWSER_PREFIX = 'agtools.codex.account_browser.v1.';
+export const AUTHORIZATION_BROWSER_PREFIX = 'agtools.authorization_browser.v1.';
 const topLayout = (value: string) => {
   try {
     const parsed = JSON.parse(value);
@@ -54,7 +55,7 @@ type SettingSpec = {
 };
 
 const settings = {
-  [CODEX_CUSTOM_BROWSERS_KEY]: { valid: jsonArrayOrNull, portable: false },
+  [CUSTOM_BROWSERS_KEY]: { valid: jsonArrayOrNull, portable: false },
   [FLOATING_CARD_PLATFORM_STORAGE_KEY]: {
     valid: (value: string) => ALL_PLATFORM_IDS.includes(value as PlatformId),
     portable: false,
@@ -216,10 +217,11 @@ export type ActiveGroupSettingKey = `agtools.group_tab_active.${string}`;
 export type FlowNoticeSettingKey = `agtools.${string}.flow_notice_collapsed`;
 type InstanceSortFieldKey = `agtools.${string}.instances.sort_field`;
 type InstanceSortDirectionKey = `agtools.${string}.instances.sort_direction`;
+export type AuthorizationBrowserSettingKey = `${typeof AUTHORIZATION_BROWSER_PREFIX}${string}`;
 type CodexAccountBrowserKey = `${typeof CODEX_ACCOUNT_BROWSER_PREFIX}${string}`;
 export type DurableUiSettingKey =
   FixedSettingKey | PageSizeSettingKey | OverviewFilterValueKey | ActiveGroupSettingKey | FlowNoticeSettingKey
-  | InstanceSortFieldKey | InstanceSortDirectionKey | CodexAccountBrowserKey;
+  | InstanceSortFieldKey | InstanceSortDirectionKey | CodexAccountBrowserKey | AuthorizationBrowserSettingKey;
 type SettingKey = DurableUiSettingKey;
 const fixedKeys = Object.keys(settings) as FixedSettingKey[];
 export const PAGE_SIZE_PREFERENCE_CHANGED_EVENT = 'agtools:page-size-preference-changed';
@@ -240,7 +242,7 @@ const FLOW_NOTICE_PATTERN = /^agtools\.[a-z0-9_]+\.flow_notice_collapsed$/;
 const FLOW_NOTICE_SPEC: SettingSpec = { valid: bool };
 const INSTANCE_SORT_FIELD_SPEC: SettingSpec = { valid: value => value === 'createdAt' || value === 'lastLaunchedAt' };
 const INSTANCE_SORT_DIRECTION_SPEC: SettingSpec = { valid: value => value === 'asc' || value === 'desc' };
-const CODEX_ACCOUNT_BROWSER_SPEC: SettingSpec = {
+const AUTHORIZATION_BROWSER_SPEC: SettingSpec = {
   valid: value => value === 'null' || jsonObject(value),
   portable: false,
 };
@@ -271,8 +273,8 @@ const LEGACY_ANTIGRAVITY_SORT_FIELDS = {
 
 function settingFor(key: string): SettingSpec | undefined {
   if (Object.prototype.hasOwnProperty.call(settings, key)) return settings[key as FixedSettingKey];
-  if (key.startsWith(CODEX_ACCOUNT_BROWSER_PREFIX) && key.length > CODEX_ACCOUNT_BROWSER_PREFIX.length) {
-    return CODEX_ACCOUNT_BROWSER_SPEC;
+  if ([CODEX_ACCOUNT_BROWSER_PREFIX, AUTHORIZATION_BROWSER_PREFIX].some(prefix => key.startsWith(prefix) && key.length > prefix.length)) {
+    return AUTHORIZATION_BROWSER_SPEC;
   }
   if (/^agtools\.[a-z0-9_]+\.accounts_page_size$/.test(key) || key === 'codex-image-account-picker-page-size') {
     return PAGE_SIZE_SPEC;

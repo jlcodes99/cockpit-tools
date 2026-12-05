@@ -5,6 +5,7 @@ include!("claude_account_core_storage.rs");
 include!("claude_account_oauth_provider.rs");
 include!("claude_account_cookie_snapshot.rs");
 include!("claude_account_desktop_profile.rs");
+include!("claude_account_desktop_maintenance.rs");
 include!("claude_account_desktop_restore.rs");
 include!("claude_account_desktop_plan.rs");
 include!("claude_account_desktop_auth.rs");

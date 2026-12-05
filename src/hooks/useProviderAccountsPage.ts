@@ -638,7 +638,6 @@ export interface UseProviderAccountsPageReturn {
   handleCopyOauthUserCode: () => Promise<void>;
   handleRetryOauth: () => void;
   handleRetryOauthComplete: () => void;
-  handleOpenOauthUrl: () => Promise<void>;
   handleOpenOauthUrlWithMode: (incognito: boolean) => Promise<void>;
   handleSubmitOauthCallbackUrl: () => Promise<void>;
 
@@ -2367,11 +2366,6 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     }
   }, [oauthUrl, oauthLog, oauthService, t]);
 
-  const handleOpenOauthUrl = useCallback(
-    () => handleOpenOauthUrlWithMode(false),
-    [handleOpenOauthUrlWithMode],
-  );
-
   const oauthSupportsManualCallback = useMemo(
     () => Boolean(oauthMethod === 'primary' && oauthService?.submitCallbackUrl && oauthCallbackUrl),
     [oauthMethod, oauthService, oauthCallbackUrl],
@@ -2596,7 +2590,6 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     handleCopyOauthUserCode,
     handleRetryOauth,
     handleRetryOauthComplete,
-    handleOpenOauthUrl,
     handleOpenOauthUrlWithMode,
     handleSubmitOauthCallbackUrl,
     handleInjectToVSCode,

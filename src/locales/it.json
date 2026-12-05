@@ -816,6 +816,24 @@
         "inProgress": "Connessione…",
         "success": "Connesso a Codex",
         "failed": "Connessione a Codex non riuscita: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Browser personalizzato…",
+        "programPath": "Percorso del browser",
+        "chooseProgram": "Scegli l’app del browser",
+        "invalidProgram": "Scegli un’app o un eseguibile esistente.",
+        "pickerFailed": "Impossibile aprire la selezione dei file.",
+        "choose": "Scegli browser",
+        "open": "Apri in {{name}}",
+        "systemDefault": "Browser predefinito",
+        "remember": "Ricorda per questo account",
+        "empty": "Nessun browser supportato trovato.",
+        "loadFailed": "Impossibile caricare i browser installati.",
+        "missing": "Il browser selezionato non è disponibile. Scegline un altro.",
+        "saveFailed": "Impossibile salvare il browser scelto.",
+        "invalidLink": "Inserisci un link HTTP o HTTPS valido.",
+        "rememberPlatform": "Ricorda per questa piattaforma",
+        "launchFailed": "Impossibile aprire il browser. Riprova."
       }
     },
     "topRightAd": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Panoramica dello spazio",
+      "estimated": "Utilizzo stimato",
+      "available": "Spazio libero su disco {{size}}",
+      "updated": "Scansione del {{date}}",
+      "partial": "Scansione incompleta. Sono mostrate le dimensioni misurate finora.",
+      "host": "Dati di Cockpit Tools",
+      "worktrees": "Alberi di lavoro",
+      "sessions": "Sessioni",
+      "runtimes": "Ambienti di esecuzione",
+      "caches": "Cache locali",
+      "other": "Altro",
+      "deletedEstimate": "Dimensione rimossa stimata {{size}}",
+      "freeSpaceChange": "Variazione dello spazio libero su disco {{size}}"
+    },
     "instanceCleanup": {
       "title": "Pulizia istanze",
       "description": "Scansiona manualmente le cartelle delle istanze gestite e rimuovi i dati non referenziati dalle configurazioni delle istanze o dai processi in esecuzione. Nessuna eliminazione automatica.",
@@ -3468,25 +3501,6 @@
       "accessToken": "Token di accesso"
     },
     "oauth": {
-      "browser": {
-        "custom": "Browser personalizzato…",
-        "programPath": "Percorso del browser",
-        "chooseProgram": "Scegli l’app del browser",
-        "invalidProgram": "Scegli un’app o un eseguibile esistente.",
-        "pickerFailed": "Impossibile aprire la selezione dei file.",
-        "choose": "Scegli browser",
-        "open": "Apri in {{name}}",
-        "systemDefault": "Browser predefinito",
-        "remember": "Ricorda per questo account",
-        "empty": "Nessun browser supportato trovato.",
-        "loadFailed": "Impossibile caricare i browser installati.",
-        "missing": "Il browser selezionato non è disponibile. Scegline un altro.",
-        "saveFailed": "Impossibile salvare il browser scelto.",
-        "accountAction": "Apri pagina web",
-        "openHomepage": "Apri il sito di ChatGPT",
-        "linkPlaceholder": "Incolla un link o lascia vuoto per ChatGPT",
-        "invalidLink": "Inserisci un link HTTP o HTTPS valido."
-      },
       "desc": "Fai clic sotto e completa l'autorizzazione OpenAI nel browser",
       "trialGuideTitle": "Suggerimenti per la prova",
       "trialGuideDesc": "Per preparare un nuovo account, è preferibile usare un indirizzo Gmail accessibile nel tempo: aiuta la conservazione dell’account e le verifiche successive.",
@@ -3511,8 +3525,7 @@
         "normal": "Modalità normale",
         "incognito": "Modalità privata",
         "unavailable": "Nessun browser con modalità privata trovato.",
-        "sessionInvalid": "Il link di accesso è scaduto. Aggiornalo e riprova.",
-        "launchFailed": "Impossibile aprire il browser. Riprova."
+        "sessionInvalid": "Il link di accesso è scaduto. Aggiornalo e riprova."
       }
     },
     "token": {

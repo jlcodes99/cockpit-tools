@@ -2,16 +2,16 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { FolderOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { validateCodexCustomBrowser, type CodexBrowser } from '../../services/codexService';
+import { validateCustomBrowser, type AuthorizationBrowser } from '../../services/authorizationBrowserService';
 import {
-  CODEX_CUSTOM_BROWSERS_KEY, hydrateDurableUiSettings, readDurableUiSetting, saveDurableUiSetting,
+  CUSTOM_BROWSERS_KEY, hydrateDurableUiSettings, readDurableUiSetting, saveDurableUiSetting,
 } from '../../utils/durableUiSettings';
 
-export function parseCustomBrowsers(value: string | null): CodexBrowser[] {
+export function parseCustomBrowsers(value: string | null): AuthorizationBrowser[] {
   try {
     const parsed: unknown = value ? JSON.parse(value) : null;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is CodexBrowser =>
+    return parsed.filter((item): item is AuthorizationBrowser =>
       typeof item?.id === 'string' && item.id.startsWith('custom:') &&
       typeof item.name === 'string' && Boolean(item.name.trim()));
   } catch {
@@ -19,8 +19,8 @@ export function parseCustomBrowsers(value: string | null): CodexBrowser[] {
   }
 }
 
-export function CodexCustomBrowserEditor({ onSave, onBack }: {
-  onSave: (browser: CodexBrowser) => void;
+export function CustomBrowserEditor({ onSave, onBack }: {
+  onSave: (browser: AuthorizationBrowser) => void;
   onBack: () => void;
 }) {
   const { t } = useTranslation();
@@ -51,7 +51,7 @@ export function CodexCustomBrowserEditor({ onSave, onBack }: {
       await action();
     } catch (reason) {
       if (active.current) {
-        setError(String(reason).replace(/^Error:\s*/, '') === 'CODEX_BROWSER_INVALID_PROGRAM'
+        setError(String(reason).replace(/^Error:\s*/, '') === 'AUTHORIZATION_BROWSER_INVALID_PROGRAM'
           ? 'invalidProgram' : failure);
       }
     } finally {
@@ -61,36 +61,36 @@ export function CodexCustomBrowserEditor({ onSave, onBack }: {
   };
 
   const choose = () => run(async () => {
-    const selected = await open({ multiple: false, directory: false, title: t('codex.oauth.browser.programPath') });
+    const selected = await open({ multiple: false, directory: false, title: t('common.shared.authorizationBrowser.programPath') });
     if (active.current && typeof selected === 'string') setPath(selected);
   }, 'pickerFailed');
 
   const save = () => run(async () => {
-    const browser = await validateCodexCustomBrowser(path.trim());
+    const browser = await validateCustomBrowser(path.trim());
     await hydrateDurableUiSettings();
     if (!active.current) return;
-    const saved = parseCustomBrowsers(readDurableUiSetting(CODEX_CUSTOM_BROWSERS_KEY));
+    const saved = parseCustomBrowsers(readDurableUiSetting(CUSTOM_BROWSERS_KEY));
     if (!saved.some(item => item.id === browser.id)) {
-      await saveDurableUiSetting(CODEX_CUSTOM_BROWSERS_KEY, JSON.stringify([...saved, browser]), true);
+      await saveDurableUiSetting(CUSTOM_BROWSERS_KEY, JSON.stringify([...saved, browser]), true);
     }
     if (active.current) onSave(browser);
   }, 'saveFailed');
 
   return (
-    <div className="codex-custom-browser-editor">
-      <label htmlFor={field}>{t('codex.oauth.browser.programPath')}</label>
-      <div className="codex-custom-browser-field">
-        <input id={field} ref={input} className="codex-account-browser-link"
+    <div className="authorization-custom-browser-editor">
+      <label htmlFor={field}>{t('common.shared.authorizationBrowser.programPath')}</label>
+      <div className="authorization-custom-browser-field">
+        <input id={field} ref={input} className="authorization-browser-input"
           value={path} disabled={busy} title={path} aria-invalid={error === 'invalidProgram'}
           aria-describedby={error ? `${field}-error` : undefined}
           onChange={event => { setPath(event.currentTarget.value); setError(null); }} />
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void choose()}
-          aria-label={t('codex.oauth.browser.chooseProgram')} title={t('codex.oauth.browser.chooseProgram')}>
+          aria-label={t('common.shared.authorizationBrowser.chooseProgram')} title={t('common.shared.authorizationBrowser.chooseProgram')}>
           <FolderOpen size={16} />
         </button>
       </div>
-      {error && <p id={`${field}-error`} role="alert">{t(`codex.oauth.browser.${error}`)}</p>}
-      <div className="codex-custom-browser-actions">
+      {error && <p id={`${field}-error`} role="alert">{t(`common.shared.authorizationBrowser.${error}`)}</p>}
+      <div className="authorization-custom-browser-actions">
         <button type="button" className="btn btn-secondary" onClick={onBack}>{t('common.back')}</button>
         <button type="button" className="btn btn-primary" disabled={busy || !path.trim()} onClick={() => void save()}>
           {t(busy ? 'common.loading' : 'common.save')}

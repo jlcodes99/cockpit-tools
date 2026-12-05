@@ -635,31 +635,8 @@ export async function startCodexOAuthLogin(
   });
 }
 
-export interface CodexBrowser { id: string; name: string }
-
-export function listCodexBrowsers(): Promise<CodexBrowser[]> {
-  return invoke('codex_list_browsers');
-}
-
-export function validateCodexCustomBrowser(path: string): Promise<CodexBrowser> {
-  return invoke('codex_validate_custom_browser', { path });
-}
-
 export function openCodexOAuthBrowser(loginId: string, browserId: string): Promise<void> {
   return invoke('codex_oauth_open_browser', { loginId, browserId });
-}
-
-export function openCodexBrowserLink(browserId: string | null, link: string): Promise<void> {
-  return invoke('codex_open_browser_link', { browserId, link });
-}
-
-export function codexBrowserErrorKey(error: unknown): string {
-  switch (String(error).replace(/^Error:\s*/, '')) {
-    case 'CODEX_BROWSER_UNAVAILABLE': return 'codex.oauth.browser.missing';
-    case 'CODEX_BROWSER_INVALID_LINK': return 'codex.oauth.browser.invalidLink';
-    case 'CODEX_PRIVATE_BROWSER_SESSION_INVALID': return 'codex.oauth.browserMode.sessionInvalid';
-    default: return 'codex.oauth.browserMode.launchFailed';
-  }
 }
 
 /** 官方 Codex device-auth 流程：返回设备码并在后端轮询授权结果 */

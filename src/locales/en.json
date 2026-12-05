@@ -823,6 +823,24 @@
         "inProgress": "Connecting…",
         "success": "Connected to Codex",
         "failed": "Failed to connect to Codex: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Custom browser…",
+        "programPath": "Browser application path",
+        "chooseProgram": "Choose a browser application",
+        "invalidProgram": "Choose an existing application or executable.",
+        "pickerFailed": "Could not open the file picker.",
+        "choose": "Choose a browser",
+        "open": "Open in {{name}}",
+        "systemDefault": "System default browser",
+        "remember": "Remember for this account",
+        "empty": "No supported browsers found.",
+        "loadFailed": "Could not load installed browsers.",
+        "missing": "The selected browser is unavailable. Choose another browser.",
+        "saveFailed": "Could not save the browser choice.",
+        "invalidLink": "Enter a valid HTTP or HTTPS link.",
+        "rememberPlatform": "Remember for this platform",
+        "launchFailed": "Could not open the browser. Try again."
       }
     },
     "appName": "Cockpit Tools",
@@ -1664,6 +1682,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Storage overview",
+      "estimated": "Estimated usage",
+      "available": "Free disk space {{size}}",
+      "updated": "Scanned {{date}}",
+      "partial": "The scan was incomplete. Sizes shown are the amounts measured so far.",
+      "host": "Cockpit Tools data",
+      "worktrees": "Worktrees",
+      "sessions": "Sessions",
+      "runtimes": "Runtimes",
+      "caches": "Caches",
+      "other": "Other",
+      "deletedEstimate": "Estimated removed size {{size}}",
+      "freeSpaceChange": "Change in free disk space {{size}}"
+    },
     "instanceCleanup": {
       "title": "Instance cleanup",
       "description": "Manually scan managed instance folders and remove data that is not referenced by instance configurations or running processes. Nothing is deleted automatically.",
@@ -3781,25 +3814,6 @@
       "accessToken": "Access token"
     },
     "oauth": {
-      "browser": {
-        "custom": "Custom browser…",
-        "programPath": "Browser application path",
-        "chooseProgram": "Choose a browser application",
-        "invalidProgram": "Choose an existing application or executable.",
-        "pickerFailed": "Could not open the file picker.",
-        "choose": "Choose a browser",
-        "open": "Open in {{name}}",
-        "systemDefault": "System default browser",
-        "remember": "Remember for this account",
-        "empty": "No supported browsers found.",
-        "loadFailed": "Could not load installed browsers.",
-        "missing": "The selected browser is unavailable. Choose another browser.",
-        "saveFailed": "Could not save the browser choice.",
-        "accountAction": "Open web page",
-        "openHomepage": "Open ChatGPT website",
-        "linkPlaceholder": "Paste a link, or leave blank for ChatGPT",
-        "invalidLink": "Enter a valid HTTP or HTTPS link."
-      },
       "desc": "Click the button below and complete OpenAI authorization in your browser",
       "trialGuideTitle": "Trial signup tips",
       "trialGuideDesc": "When preparing a new account, prefer a Gmail address you can keep long term; it tends to make retention and later verification easier.",
@@ -3824,8 +3838,7 @@
         "normal": "Non-Incognito Mode",
         "incognito": "Incognito Mode",
         "unavailable": "No browser with private mode was found.",
-        "sessionInvalid": "The sign-in link expired. Refresh it and try again.",
-        "launchFailed": "Could not open the browser. Try again."
+        "sessionInvalid": "The sign-in link expired. Refresh it and try again."
       }
     },
     "token": {

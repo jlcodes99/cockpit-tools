@@ -109,6 +109,7 @@ pub(crate) mod codex_continuity_worker;
 pub mod codex_api_identity;
 pub mod codex_managed_model_catalog_version;
 pub mod codex_oauth;
+pub mod authorization_browser;
 pub(crate) mod codex_provider_protocol;
 pub(crate) mod codex_provider_discovered_models;
 pub mod codex_pelican;
@@ -191,6 +192,7 @@ pub mod jetbrains_inject;
 pub mod import;
 pub mod instance;
 pub mod instance_storage_cleanup;
+pub mod storage_overview;
 pub mod instance_directory_ownership;
 #[path = "../../../crates/cockpit-core/src/modules/instance_registry.rs"]
 pub(crate) mod instance_registry;

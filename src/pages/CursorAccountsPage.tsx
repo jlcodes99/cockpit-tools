@@ -1,3 +1,4 @@
+import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { useTranslation } from 'react-i18next';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
@@ -202,7 +203,7 @@ export function CursorAccountsPage() {
     handleInjectToVSCode,
     oauthUrl, oauthUrlCopied, oauthUserCode, oauthUserCodeCopied, oauthPolling, oauthTimedOut, oauthPrepareError, oauthCompleteError,
     oauthMeta,
-    handleCopyOauthUrl, handleCopyOauthUserCode, handleRetryOauth, handleOpenOauthUrl,
+    handleCopyOauthUrl, handleCopyOauthUserCode, handleRetryOauth,
     isFlowNoticeCollapsed, setIsFlowNoticeCollapsed,
     currentAccountId,
     formatDate, normalizeTag,
@@ -1107,10 +1108,7 @@ export function CursorAccountsPage() {
                           })}
                         </p>
                       )}
-                      <button className="btn btn-primary btn-full" onClick={handleOpenOauthUrl}>
-                        <Globe size={16} />
-                        {t('common.shared.oauth.openBrowser', '在浏览器中打开')}
-                      </button>
+                      <ExternalAuthorizationAction platform="cursor" url={oauthUrl} />
                       {oauthPolling && (
                         <div className="add-status loading">
                           <RefreshCw size={16} className="loading-spinner" />

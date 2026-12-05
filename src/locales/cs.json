@@ -811,6 +811,24 @@
         "inProgress": "Připojování…",
         "success": "Připojeno k Codex",
         "failed": "Nepodařilo se připojit k Codex: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Vlastní prohlížeč…",
+        "programPath": "Cesta k prohlížeči",
+        "chooseProgram": "Vybrat aplikaci prohlížeče",
+        "invalidProgram": "Vyberte existující aplikaci nebo spustitelný soubor.",
+        "pickerFailed": "Výběr souboru se nepodařilo otevřít.",
+        "choose": "Vybrat prohlížeč",
+        "open": "Otevřít v aplikaci {{name}}",
+        "systemDefault": "Výchozí prohlížeč systému",
+        "remember": "Zapamatovat pro tento účet",
+        "empty": "Nenalezen žádný podporovaný prohlížeč.",
+        "loadFailed": "Nainstalované prohlížeče se nepodařilo načíst.",
+        "missing": "Vybraný prohlížeč není dostupný. Vyberte jiný.",
+        "saveFailed": "Výběr prohlížeče se nepodařilo uložit.",
+        "invalidLink": "Zadejte platný odkaz HTTP nebo HTTPS.",
+        "rememberPlatform": "Zapamatovat volbu pro tuto platformu",
+        "launchFailed": "Prohlížeč se nepodařilo otevřít. Zkuste to znovu."
       }
     },
     "sessionSharing": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Přehled úložiště",
+      "estimated": "Odhad využití",
+      "available": "Volné místo na disku {{size}}",
+      "updated": "Čas kontroly {{date}}",
+      "partial": "Kontrola nebyla dokončena. Zobrazeny jsou dosud změřené hodnoty.",
+      "host": "Data Cockpit Tools",
+      "worktrees": "Pracovní stromy",
+      "sessions": "Relace",
+      "runtimes": "Běhová prostředí",
+      "caches": "Mezipaměti",
+      "other": "Ostatní",
+      "deletedEstimate": "Odhad odstraněné velikosti {{size}}",
+      "freeSpaceChange": "Změna volného místa na disku {{size}}"
+    },
     "instanceCleanup": {
       "title": "Úklid instancí",
       "description": "Ručně prohledejte složky spravovaných instancí a odstraňte data, na která neodkazují konfigurace instancí ani běžící procesy. Nic se nemaže automaticky.",
@@ -3468,25 +3501,6 @@
       "accessToken": "Přístupový token"
     },
     "oauth": {
-      "browser": {
-        "custom": "Vlastní prohlížeč…",
-        "programPath": "Cesta k prohlížeči",
-        "chooseProgram": "Vybrat aplikaci prohlížeče",
-        "invalidProgram": "Vyberte existující aplikaci nebo spustitelný soubor.",
-        "pickerFailed": "Výběr souboru se nepodařilo otevřít.",
-        "choose": "Vybrat prohlížeč",
-        "open": "Otevřít v aplikaci {{name}}",
-        "systemDefault": "Výchozí prohlížeč systému",
-        "remember": "Zapamatovat pro tento účet",
-        "empty": "Nenalezen žádný podporovaný prohlížeč.",
-        "loadFailed": "Nainstalované prohlížeče se nepodařilo načíst.",
-        "missing": "Vybraný prohlížeč není dostupný. Vyberte jiný.",
-        "saveFailed": "Výběr prohlížeče se nepodařilo uložit.",
-        "accountAction": "Otevřít webovou stránku",
-        "openHomepage": "Otevřít web ChatGPT",
-        "linkPlaceholder": "Vložte odkaz, nebo nechte prázdné pro ChatGPT",
-        "invalidLink": "Zadejte platný odkaz HTTP nebo HTTPS."
-      },
       "desc": "Klikněte níže a dokončete autorizaci OpenAI v prohlížeči",
       "trialGuideTitle": "Tipy pro zkušební registraci",
       "trialGuideDesc": "Při přípravě nového účtu dejte přednost adrese Gmail s dlouhodobým přístupem; lépe se hodí pro udržení účtu i pozdější ověření.",
@@ -3511,8 +3525,7 @@
         "normal": "Běžný režim",
         "incognito": "Anonymní režim",
         "unavailable": "Nebyl nalezen prohlížeč s anonymním režimem.",
-        "sessionInvalid": "Platnost přihlašovacího odkazu vypršela. Obnovte jej a zkuste to znovu.",
-        "launchFailed": "Prohlížeč se nepodařilo otevřít. Zkuste to znovu."
+        "sessionInvalid": "Platnost přihlašovacího odkazu vypršela. Obnovte jej a zkuste to znovu."
       }
     },
     "token": {

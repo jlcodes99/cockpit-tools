@@ -1,4 +1,3 @@
-import { CodexAccountBrowserDialog } from "../components/codex/CodexAccountBrowserDialog";
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { CodexWorkbuddyCredits } from '../components/codex/CodexWorkbuddyCredits';
 import { codexWorkbuddySourceId, resolveCodexWorkbuddySource } from '../utils/codexWorkbuddyCredits';
@@ -17,9 +16,9 @@ import { useCodexCardReorder } from "../hooks/useCodexCardReorder";
 import { codexWakeupResultLabel, useCodexAccountWakeupResults } from "../hooks/useCodexAccountWakeupResults";
 import { mergeCodexCardOrder } from "../utils/codexCardOrder";
 import { writeCodexCustomSortActive, writeCodexCustomSortOrder } from "../utils/codexAccountOverview";
-import { Globe, RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, ExternalLink, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints } from "lucide-react";
+import { RefreshCw, Upload, Trash2, X, Power, Database, Copy, Check, Play, RotateCw, CircleAlert, Info, Calendar, Tag, Eye, EyeOff, FileText, ExternalLink, Pencil, FolderPlus, ChevronRight, Wrench, Terminal, Link2, Waypoints } from "lucide-react";
 import { AccountLastUsed } from '../components/AccountLastUsed';
-import { isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexChatCompletionsApiKeyAccount, isCodexNewApiAccount, type CodexAccount } from "../types/codex";
+import { isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexChatCompletionsApiKeyAccount, isCodexNewApiAccount } from "../types/codex";
 import { isVerboseCodexQuotaErrorMessage, summarizeCodexQuotaErrorMessage } from "../utils/codexQuotaError";
 import { getCodexAccountRefreshFeedback, type CodexAccountRefreshMessage } from "../utils/codexQuotaRefreshFeedback";
 import { CodexQuotaMiniRows } from "../components/codex/CodexQuotaMiniRows";
@@ -446,22 +445,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       writeCodexCustomSortActive(true);
     },
   });
-  const [accountBrowserTarget, setAccountBrowserTarget] = useState<{ id: string; label: string } | null>(null);
-  const renderAccountBrowserAction = (account: CodexAccount, className: string) => {
-    if (isCodexApiKeyAccount(account) || isCodexAgentIdentityAccount(account)) return null;
-    const label = t("codex.oauth.browser.accountAction");
-    return (
-      <button type="button" className={className} title={label} aria-label={label}
-        onClick={() => setAccountBrowserTarget({ id: account.id, label: maskAccountText(resolvePresentation(account).displayName) })}>
-        <Globe size={14} />
-      </button>
-    );
-  };
-
-  const renderAccountBrowserDialog = () => accountBrowserTarget && (
-    <CodexAccountBrowserDialog key={accountBrowserTarget.id} accountId={accountBrowserTarget.id}
-      accountLabel={accountBrowserTarget.label} onClose={() => setAccountBrowserTarget(null)} />
-  );
 
   const renderCompactRows = (
       items: typeof filteredAccounts,
@@ -571,7 +554,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               )}
             </div>
             <div className="codex-compact-actions">
-              {renderAccountBrowserAction(account, "codex-compact-note-btn")}
               {renderResetCreditControls(account)}
               <CodexSpeedControl scope="account" account={account} compact disabled={!!switching}
                 onError={(text) => setMessage(text ? { text, tone: "error" } : null)} />
@@ -1107,7 +1089,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       </button>
                     )}
                   <ResponsiveDisclosure variant="card">
-                    {renderAccountBrowserAction(account, "card-action-btn")}
                     {isNewApiAccount && (
                       <button
                         className="card-action-btn"
@@ -2324,7 +2305,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     </button>
                   )}
                 <ResponsiveDisclosure variant="row">
-                  {renderAccountBrowserAction(account, "action-btn")}
                   {renderAddLocalAccessAccountButton(account, "action-btn")}
                   {isNewApiAccount && (
                     <button
@@ -3120,7 +3100,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     handleViewExternalImportAccounts,
     hasGroupEntryCards,
     inlineFolderCards,
-    renderAccountBrowserDialog,
     renderApiKeyUsageDetailModal,
     renderCockpitApiServicePanel,
     renderCompactRows,

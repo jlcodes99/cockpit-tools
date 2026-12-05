@@ -1,3 +1,4 @@
+import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
@@ -34,7 +35,6 @@ import {
 } from 'lucide-react';
 import { AccountLastUsed } from '../components/AccountLastUsed';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { TagEditModal } from '../components/TagEditModal';
@@ -1244,20 +1244,6 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
   // Keep a stable ref to avoid putting handlePrepareOauth in useEffect deps
   handlePrepareOauthRef.current = handlePrepareOauth;
 
-  const handleOpenOauthUrl = useCallback(async () => {
-    if (!oauthUrl) return;
-    try {
-      logQoderOauthUi('link:open-browser', { urlLength: oauthUrl.length });
-      await openUrl(oauthUrl);
-    } catch (error) {
-      logQoderOauthUi('link:open-browser-failed', { error: String(error) });
-      const msg = String(error);
-      setOauthError(msg);
-      setAddStatus('error');
-      setAddMessage(t('common.shared.oauth.failed', '授权失败') + ': ' + msg);
-    }
-  }, [oauthUrl, t]);
-
   const handleCopyOauthUrl = useCallback(async () => {
     if (!oauthUrl) return;
     try {
@@ -2289,10 +2275,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                           {oauthUrlCopied ? <Check size={16} /> : <Copy size={16} />}
                         </button>
                       </div>
-                      <button className="btn btn-primary btn-full" onClick={() => void handleOpenOauthUrl()}>
-                        <Globe size={16} />
-                        {t('common.shared.oauth.openBrowser', '在浏览器中打开')}
-                      </button>
+                      <ExternalAuthorizationAction platform={platformId} url={oauthUrl} />
                       {oauthCompleting && (
                         <div className="add-status loading">
                           <RefreshCw size={16} className="loading-spinner" />

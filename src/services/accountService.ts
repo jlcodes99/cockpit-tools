@@ -75,8 +75,8 @@ export async function refreshAllQuotas(
     return await invoke('refresh_all_quotas', { trigger, runtimeTarget: getAntigravityRuntimeTarget() });
 }
 
-export async function startOAuthLogin(update?: AccountNoteUpdate): Promise<Account> {
-    return await invoke('start_oauth_login', { ...(update ?? {}) });
+export async function startOAuthLogin(update?: AccountNoteUpdate, browserId?: string | null): Promise<Account> {
+    return await invoke('start_oauth_login', { ...(update ?? {}), browserId });
 }
 
 export async function prepareOAuthUrl(): Promise<string> {

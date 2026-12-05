@@ -816,6 +816,24 @@
         "inProgress": "Conectando…",
         "success": "Conectado con Codex",
         "failed": "No se pudo conectar con Codex: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Navegador personalizado…",
+        "programPath": "Ruta del navegador",
+        "chooseProgram": "Elegir la aplicación del navegador",
+        "invalidProgram": "Elige una aplicación o un ejecutable existente.",
+        "pickerFailed": "No se pudo abrir el selector de archivos.",
+        "choose": "Elegir navegador",
+        "open": "Abrir en {{name}}",
+        "systemDefault": "Navegador predeterminado",
+        "remember": "Recordar para esta cuenta",
+        "empty": "No se encontraron navegadores compatibles.",
+        "loadFailed": "No se pudieron cargar los navegadores instalados.",
+        "missing": "El navegador elegido no está disponible. Elige otro.",
+        "saveFailed": "No se pudo guardar el navegador elegido.",
+        "invalidLink": "Introduce un enlace HTTP o HTTPS válido.",
+        "rememberPlatform": "Recordar en esta plataforma",
+        "launchFailed": "No se pudo abrir el navegador. Inténtalo de nuevo."
       }
     },
     "topRightAd": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Resumen de almacenamiento",
+      "estimated": "Uso estimado",
+      "available": "Espacio libre en disco {{size}}",
+      "updated": "Análisis del {{date}}",
+      "partial": "El análisis quedó incompleto. Se muestran los tamaños medidos hasta ahora.",
+      "host": "Datos de Cockpit Tools",
+      "worktrees": "Árboles de trabajo",
+      "sessions": "Sesiones",
+      "runtimes": "Entornos de ejecución",
+      "caches": "Cachés",
+      "other": "Otros",
+      "deletedEstimate": "Tamaño eliminado estimado {{size}}",
+      "freeSpaceChange": "Cambio del espacio libre en disco {{size}}"
+    },
     "instanceCleanup": {
       "title": "Limpieza de instancias",
       "description": "Analiza manualmente las carpetas de instancias administradas y elimina los datos que no estén referenciados por configuraciones de instancias ni procesos en ejecución. No se elimina nada automáticamente.",
@@ -3468,25 +3501,6 @@
       "accessToken": "Token de acceso"
     },
     "oauth": {
-      "browser": {
-        "custom": "Navegador personalizado…",
-        "programPath": "Ruta del navegador",
-        "chooseProgram": "Elegir la aplicación del navegador",
-        "invalidProgram": "Elige una aplicación o un ejecutable existente.",
-        "pickerFailed": "No se pudo abrir el selector de archivos.",
-        "choose": "Elegir navegador",
-        "open": "Abrir en {{name}}",
-        "systemDefault": "Navegador predeterminado",
-        "remember": "Recordar para esta cuenta",
-        "empty": "No se encontraron navegadores compatibles.",
-        "loadFailed": "No se pudieron cargar los navegadores instalados.",
-        "missing": "El navegador elegido no está disponible. Elige otro.",
-        "saveFailed": "No se pudo guardar el navegador elegido.",
-        "accountAction": "Abrir página web",
-        "openHomepage": "Abrir el sitio de ChatGPT",
-        "linkPlaceholder": "Pega un enlace o deja en blanco para ChatGPT",
-        "invalidLink": "Introduce un enlace HTTP o HTTPS válido."
-      },
       "desc": "Haz clic abajo y completa la autorización en el navegador",
       "trialGuideTitle": "Consejos de registro de prueba",
       "trialGuideDesc": "Al preparar una cuenta nueva, conviene usar un Gmail al que puedas acceder a largo plazo; ayuda a conservar la cuenta y verificarla después.",
@@ -3511,8 +3525,7 @@
         "normal": "Modo normal",
         "incognito": "Modo privado",
         "unavailable": "No se encontró un navegador con modo privado.",
-        "sessionInvalid": "El enlace de inicio de sesión caducó. Actualízalo e inténtalo de nuevo.",
-        "launchFailed": "No se pudo abrir el navegador. Inténtalo de nuevo."
+        "sessionInvalid": "El enlace de inicio de sesión caducó. Actualízalo e inténtalo de nuevo."
       }
     },
     "token": {

@@ -14,9 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **Settings → Data Management** shows estimated storage use for Cockpit Tools and its managed instances, with a breakdown for worktrees, sessions, runtimes, and caches. Instance cleanup reports the estimated size removed and the change in available disk space.
+- **Account authorization** lets you choose a browser for external sign-in links across platforms, including Qoder and Qoder CN. Add a custom browser by selecting its application or entering its path. Remember the choice for the account when known, or for the platform when adding an account. [#3469](https://github.com/jlcodes99/cockpit-tools/issues/3469)
 - **Local MCP, CLI, and Agent Skill** let AI clients list accounts, read or refresh quota, switch and launch clients, and manage Codex API Service members. They can check the default Codex instance and use quota to choose a provider account inside T3 Code. Settings → About → Command-line tools provides a combined setup prompt that checks the desktop connection, plus separate prompts, raw MCP configuration, and Skill export.
 - **Command-line tools** in Settings → About lets macOS and Windows users install `cockpit-cli`, add it to PATH, and copy a command that checks the connection to the desktop app.
-- **Codex** can remember a browser per account. Open ChatGPT or an authorization link from the account menu, and choose a browser in the OAuth dialog. Add a custom browser by choosing its application or entering its path. [#3469](https://github.com/jlcodes99/cockpit-tools/issues/3469)
 - **Antigravity on Windows** can sync an account switch to selected active SSH hosts after verifying each host’s identity. Configure synchronization in General Settings or Antigravity Quick Settings. [#3417](https://github.com/jlcodes99/cockpit-tools/pull/3417)
 - **Antigravity on Windows** supports isolated accounts and quota-based auto-switch for named desktop instances, shows which accounts are running, and includes their local data in Token Usage. [#3414](https://github.com/jlcodes99/cockpit-tools/pull/3414)
 - **CodeBuddy CN** can apply the selected account’s sign-in state to the CodeBuddy extension in VS Code and to JetBrains IDEs after confirmation. The change takes effect when the editor restarts. [#3460](https://github.com/jlcodes99/cockpit-tools/pull/3460)
@@ -37,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Claude Desktop** removes retired sign-in probe files and discards the Electron download archive once the login component is ready.
 - **WorkBuddy** updates the existing top-level login fields when switching accounts, so WorkBuddy 5.12.1 can load the correct workspaces and recent conversations. [#3482](https://github.com/jlcodes99/cockpit-tools/pull/3482)
 - **Claude Desktop on Windows** verifies and saves the outgoing account’s refreshed login in the background during a switch from the accounts page. [#3479](https://github.com/jlcodes99/cockpit-tools/pull/3479)
 - **Antigravity auto-switch** picks a replacement account whose quota is above the configured threshold, avoiding an immediate second switch at the threshold.

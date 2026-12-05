@@ -39,6 +39,8 @@ pub struct CleanupFailure {
 pub struct CleanupResult {
     pub deleted: Vec<String>,
     pub failed: Vec<CleanupFailure>,
+    #[serde(rename = "freeSpaceChangeBytes")]
+    pub free_space_change_bytes: Option<i64>,
 }
 
 struct PlatformRoot {
@@ -528,7 +530,7 @@ fn protected(path: &Path, protection: &Protection) -> bool {
         .any(|value| value.contains(text.as_ref()))
 }
 
-fn is_link(metadata: &fs::Metadata) -> bool {
+pub(super) fn is_link(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -717,7 +719,7 @@ pub fn scan_orphan_instance_dirs() -> Result<Vec<OrphanInstanceDir>, String> {
     Ok(rows)
 }
 
-fn remove_directory_bounded(
+pub(super) fn remove_directory_bounded(
     path: &Path,
     deadline: Instant,
     max_entries: usize,
@@ -773,7 +775,9 @@ struct CleanupContext {
 }
 
 pub fn delete_orphan_instance_dirs(paths: Vec<String>) -> Result<CleanupResult, String> {
-    delete_selected(paths, || {
+    let data = modules::account::get_data_dir()?;
+    let before = fs2::available_space(&data).ok();
+    let mut result = delete_selected(paths, || {
         let (roots, defaults) = roots_and_defaults()?;
         Ok(CleanupContext {
             data: modules::account::get_data_dir()?,
@@ -781,7 +785,11 @@ pub fn delete_orphan_instance_dirs(paths: Vec<String>) -> Result<CleanupResult, 
             defaults,
             process_text: process_references()?,
         })
-    })
+    })?;
+    if let (Some(before), Ok(after)) = (before, fs2::available_space(&data)) {
+        result.free_space_change_bytes = i64::try_from(i128::from(after) - i128::from(before)).ok();
+    }
+    Ok(result)
 }
 
 fn delete_selected(

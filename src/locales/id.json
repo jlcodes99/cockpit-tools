@@ -823,6 +823,24 @@
         "inProgress": "Menghubungkan…",
         "success": "Terhubung ke Codex",
         "failed": "Gagal terhubung ke Codex: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Browser kustom…",
+        "programPath": "Lokasi aplikasi browser",
+        "chooseProgram": "Pilih aplikasi browser",
+        "invalidProgram": "Pilih aplikasi atau berkas yang dapat dijalankan.",
+        "pickerFailed": "Pemilih berkas tidak dapat dibuka.",
+        "choose": "Pilih browser",
+        "open": "Buka di {{name}}",
+        "systemDefault": "Browser bawaan sistem",
+        "remember": "Ingat untuk akun ini",
+        "empty": "Tidak ada browser yang didukung.",
+        "loadFailed": "Daftar browser terpasang tidak dapat dimuat.",
+        "missing": "Browser pilihan tidak tersedia. Pilih browser lain.",
+        "saveFailed": "Pilihan browser tidak dapat disimpan.",
+        "invalidLink": "Masukkan tautan HTTP atau HTTPS yang valid.",
+        "rememberPlatform": "Ingat pilihan untuk platform ini",
+        "launchFailed": "Browser tidak dapat dibuka. Coba lagi."
       }
     },
     "appName": "Cockpit Tools​",
@@ -1466,6 +1484,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Ringkasan penyimpanan",
+      "estimated": "Perkiraan penggunaan",
+      "available": "Ruang disk kosong {{size}}",
+      "updated": "Dipindai {{date}}",
+      "partial": "Pemindaian belum selesai. Ukuran yang ditampilkan adalah hasil sementara.",
+      "host": "Data Cockpit Tools",
+      "worktrees": "Pohon kerja",
+      "sessions": "Sesi",
+      "runtimes": "Lingkungan eksekusi",
+      "caches": "Tembolok",
+      "other": "Lainnya",
+      "deletedEstimate": "Perkiraan ukuran yang dihapus {{size}}",
+      "freeSpaceChange": "Perubahan ruang disk kosong {{size}}"
+    },
     "instanceCleanup": {
       "title": "Pembersihan instans",
       "description": "Pindai folder instans terkelola secara manual dan hapus data yang tidak dirujuk oleh konfigurasi instans atau proses yang sedang berjalan. Tidak ada penghapusan otomatis.",
@@ -3518,25 +3551,6 @@
       "accessToken": "Token akses"
     },
     "oauth": {
-      "browser": {
-        "custom": "Browser kustom…",
-        "programPath": "Lokasi aplikasi browser",
-        "chooseProgram": "Pilih aplikasi browser",
-        "invalidProgram": "Pilih aplikasi atau berkas yang dapat dijalankan.",
-        "pickerFailed": "Pemilih berkas tidak dapat dibuka.",
-        "choose": "Pilih browser",
-        "open": "Buka di {{name}}",
-        "systemDefault": "Browser bawaan sistem",
-        "remember": "Ingat untuk akun ini",
-        "empty": "Tidak ada browser yang didukung.",
-        "loadFailed": "Daftar browser terpasang tidak dapat dimuat.",
-        "missing": "Browser pilihan tidak tersedia. Pilih browser lain.",
-        "saveFailed": "Pilihan browser tidak dapat disimpan.",
-        "accountAction": "Buka halaman web",
-        "openHomepage": "Buka situs ChatGPT",
-        "linkPlaceholder": "Tempel tautan atau kosongkan untuk membuka ChatGPT",
-        "invalidLink": "Masukkan tautan HTTP atau HTTPS yang valid."
-      },
       "desc": "Klik tombol di bawah ini dan selesaikan otorisasi OpenAI di peramban Anda",
       "trialGuideTitle": "Tips daftar uji coba",
       "trialGuideDesc": "Saat menyiapkan akun baru, utamakan alamat Gmail yang bisa diakses jangka panjang agar akun lebih mudah dipertahankan dan diverifikasi lagi.",
@@ -3561,8 +3575,7 @@
         "normal": "Mode Biasa",
         "incognito": "Mode Penyamaran",
         "unavailable": "Tidak ditemukan browser dengan mode privat.",
-        "sessionInvalid": "Tautan masuk kedaluwarsa. Perbarui tautan dan coba lagi.",
-        "launchFailed": "Browser tidak dapat dibuka. Coba lagi."
+        "sessionInvalid": "Tautan masuk kedaluwarsa. Perbarui tautan dan coba lagi."
       }
     },
     "token": {

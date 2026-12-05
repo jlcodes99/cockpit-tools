@@ -816,6 +816,24 @@
         "inProgress": "接続中…",
         "success": "Codex に接続しました",
         "failed": "Codex への接続に失敗しました: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "カスタムブラウザー…",
+        "programPath": "ブラウザーアプリのパス",
+        "chooseProgram": "ブラウザーアプリを選択",
+        "invalidProgram": "既存のアプリまたは実行ファイルを選択してください。",
+        "pickerFailed": "ファイル選択画面を開けませんでした。",
+        "choose": "ブラウザーを選択",
+        "open": "{{name}} で開く",
+        "systemDefault": "システムの既定ブラウザー",
+        "remember": "このアカウントの選択を記憶",
+        "empty": "対応するブラウザーが見つかりません。",
+        "loadFailed": "インストール済みのブラウザーを取得できませんでした。",
+        "missing": "選択したブラウザーは利用できません。別のブラウザーを選択してください。",
+        "saveFailed": "ブラウザーの選択を保存できませんでした。",
+        "invalidLink": "有効な HTTP または HTTPS リンクを入力してください。",
+        "rememberPlatform": "このプラットフォームで選択を記憶",
+        "launchFailed": "ブラウザーを開けませんでした。もう一度お試しください。"
       }
     },
     "topRightAd": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "ストレージの概要",
+      "estimated": "使用量の推定",
+      "available": "ディスクの空き容量 {{size}}",
+      "updated": "スキャン日時 {{date}}",
+      "partial": "スキャンが完了していません。計測済みの容量を表示しています。",
+      "host": "Cockpit Tools のデータ",
+      "worktrees": "作業ツリー",
+      "sessions": "セッション",
+      "runtimes": "ランタイム",
+      "caches": "キャッシュ",
+      "other": "その他",
+      "deletedEstimate": "削除した容量の推定 {{size}}",
+      "freeSpaceChange": "ディスクの空き容量の変化 {{size}}"
+    },
     "instanceCleanup": {
       "title": "インスタンスの残存データ削除",
       "description": "管理対象のインスタンスフォルダーを手動でスキャンし、インスタンス設定や実行中のプロセスから参照されていないデータを削除します。自動では削除されません。",
@@ -3468,25 +3501,6 @@
       "accessToken": "アクセストークン"
     },
     "oauth": {
-      "browser": {
-        "custom": "カスタムブラウザー…",
-        "programPath": "ブラウザーアプリのパス",
-        "chooseProgram": "ブラウザーアプリを選択",
-        "invalidProgram": "既存のアプリまたは実行ファイルを選択してください。",
-        "pickerFailed": "ファイル選択画面を開けませんでした。",
-        "choose": "ブラウザーを選択",
-        "open": "{{name}} で開く",
-        "systemDefault": "システムの既定ブラウザー",
-        "remember": "このアカウントの選択を記憶",
-        "empty": "対応するブラウザーが見つかりません。",
-        "loadFailed": "インストール済みのブラウザーを取得できませんでした。",
-        "missing": "選択したブラウザーは利用できません。別のブラウザーを選択してください。",
-        "saveFailed": "ブラウザーの選択を保存できませんでした。",
-        "accountAction": "ウェブページを開く",
-        "openHomepage": "ChatGPT の公式サイトを開く",
-        "linkPlaceholder": "リンクを貼り付けるか、空欄で ChatGPT を開く",
-        "invalidLink": "有効な HTTP または HTTPS リンクを入力してください。"
-      },
       "desc": "下のボタンをクリックしてブラウザで OpenAI 認可を完了してください",
       "trialGuideTitle": "試用登録のヒント",
       "trialGuideDesc": "新しいアカウントを準備する場合は、長期的に利用できる Gmail を優先すると、アカウント維持や後日の確認が安定しやすくなります。",
@@ -3511,8 +3525,7 @@
         "normal": "通常モード",
         "incognito": "シークレットモード",
         "unavailable": "プライベートモードに対応するブラウザーが見つかりません。",
-        "sessionInvalid": "ログインリンクの有効期限が切れました。更新して再試行してください。",
-        "launchFailed": "ブラウザーを開けませんでした。もう一度お試しください。"
+        "sessionInvalid": "ログインリンクの有効期限が切れました。更新して再試行してください。"
       }
     },
     "token": {

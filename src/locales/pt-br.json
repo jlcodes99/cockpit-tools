@@ -816,6 +816,24 @@
         "inProgress": "Conectando…",
         "success": "Conectado ao Codex",
         "failed": "Falha ao conectar ao Codex: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Navegador personalizado…",
+        "programPath": "Caminho do navegador",
+        "chooseProgram": "Escolher o aplicativo do navegador",
+        "invalidProgram": "Escolha um aplicativo ou executável existente.",
+        "pickerFailed": "Não foi possível abrir o seletor de arquivos.",
+        "choose": "Escolher navegador",
+        "open": "Abrir no {{name}}",
+        "systemDefault": "Navegador padrão do sistema",
+        "remember": "Lembrar para esta conta",
+        "empty": "Nenhum navegador compatível encontrado.",
+        "loadFailed": "Não foi possível carregar os navegadores instalados.",
+        "missing": "O navegador escolhido está indisponível. Escolha outro.",
+        "saveFailed": "Não foi possível salvar o navegador escolhido.",
+        "invalidLink": "Insira um link HTTP ou HTTPS válido.",
+        "rememberPlatform": "Lembrar nesta plataforma",
+        "launchFailed": "Não foi possível abrir o navegador. Tente de novo."
       }
     },
     "topRightAd": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Visão geral do armazenamento",
+      "estimated": "Uso estimado",
+      "available": "Espaço livre em disco {{size}}",
+      "updated": "Verificado em {{date}}",
+      "partial": "A verificação ficou incompleta. São exibidos os tamanhos medidos até agora.",
+      "host": "Dados do Cockpit Tools",
+      "worktrees": "Árvores de trabalho",
+      "sessions": "Sessões",
+      "runtimes": "Ambientes de execução",
+      "caches": "Caches locais",
+      "other": "Outros",
+      "deletedEstimate": "Tamanho removido estimado {{size}}",
+      "freeSpaceChange": "Variação do espaço livre em disco {{size}}"
+    },
     "instanceCleanup": {
       "title": "Limpeza de instâncias",
       "description": "Verifique manualmente as pastas de instâncias gerenciadas e remova os dados que não sejam referenciados por configurações de instâncias ou processos em execução. Nada é excluído automaticamente.",
@@ -3468,25 +3501,6 @@
       "accessToken": "Token de acesso"
     },
     "oauth": {
-      "browser": {
-        "custom": "Navegador personalizado…",
-        "programPath": "Caminho do navegador",
-        "chooseProgram": "Escolher o aplicativo do navegador",
-        "invalidProgram": "Escolha um aplicativo ou executável existente.",
-        "pickerFailed": "Não foi possível abrir o seletor de arquivos.",
-        "choose": "Escolher navegador",
-        "open": "Abrir no {{name}}",
-        "systemDefault": "Navegador padrão do sistema",
-        "remember": "Lembrar para esta conta",
-        "empty": "Nenhum navegador compatível encontrado.",
-        "loadFailed": "Não foi possível carregar os navegadores instalados.",
-        "missing": "O navegador escolhido está indisponível. Escolha outro.",
-        "saveFailed": "Não foi possível salvar o navegador escolhido.",
-        "accountAction": "Abrir página da web",
-        "openHomepage": "Abrir o site do ChatGPT",
-        "linkPlaceholder": "Cole um link ou deixe em branco para abrir o ChatGPT",
-        "invalidLink": "Insira um link HTTP ou HTTPS válido."
-      },
       "desc": "Clique abaixo e conclua a autorização OpenAI no navegador",
       "trialGuideTitle": "Dicas de cadastro de teste",
       "trialGuideDesc": "Ao preparar uma nova conta, prefira um Gmail com acesso de longo prazo; isso ajuda na permanência da conta e em verificações futuras.",
@@ -3511,8 +3525,7 @@
         "normal": "Modo normal",
         "incognito": "Modo anônimo",
         "unavailable": "Nenhum navegador com modo privado foi encontrado.",
-        "sessionInvalid": "O link de acesso expirou. Atualize-o e tente de novo.",
-        "launchFailed": "Não foi possível abrir o navegador. Tente de novo."
+        "sessionInvalid": "O link de acesso expirou. Atualize-o e tente de novo."
       }
     },
     "token": {

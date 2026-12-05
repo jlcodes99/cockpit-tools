@@ -371,6 +371,7 @@ pub fn run() {
             // 存储全局 AppHandle
             let _ = APP_HANDLE.set(app.handle().clone());
             modules::codex_quota_history::start_maintenance();
+            modules::claude_account::start_desktop_storage_maintenance();
 
             if let Err(err) = modules::app_lifecycle::install_system_shutdown_listener() {
                 logger::log_warn(&format!("[Lifecycle] 安装系统关机监听失败: {}", err));
@@ -1224,10 +1225,10 @@ pub fn run() {
             commands::codex::codex_oauth_login_start,
             commands::chatgpt_plan::chatgpt_plan_list_accounts,
             commands::codex::codex_oauth_device_auth_start,
-            commands::codex::codex_list_browsers,
-            commands::codex::codex_validate_custom_browser,
+            modules::authorization_browser::authorization_list_browsers,
+            modules::authorization_browser::authorization_validate_browser,
             commands::codex::codex_oauth_open_browser,
-            commands::codex::codex_open_browser_link,
+            modules::authorization_browser::authorization_open_link,
             commands::codex::codex_oauth_open_incognito_window,
             commands::codex::codex_oauth_open_incognito_browser,
             commands::codex::codex_oauth_login_completed,
@@ -1953,6 +1954,9 @@ pub fn run() {
             commands::codex_instance::codex_execute_instance_launch_command,
             // Instance Commands
             commands::instance::get_instance_defaults,
+            commands::instance_storage_cleanup::read_cached_storage_overview,
+            commands::instance_storage_cleanup::refresh_storage_overview,
+            commands::instance_storage_cleanup::cancel_storage_overview_scan,
             commands::instance_storage_cleanup::scan_orphan_instance_dirs,
             commands::instance_storage_cleanup::delete_orphan_instance_dirs,
             commands::instance::list_instances,

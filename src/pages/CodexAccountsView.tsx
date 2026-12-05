@@ -109,7 +109,6 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
     overviewLayoutMode,
     prepareCodexCliLaunch,
     resolveBoundOAuthAccount,
-    renderAccountBrowserDialog,
     renderApiKeyUsageDetailModal,
     renderCockpitApiServicePanel,
     renderQuotaErrorDetailModal,
@@ -935,7 +934,6 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
 
       {renderCockpitApiServicePanel()}
       {renderApiKeyUsageDetailModal()}
-      {renderAccountBrowserDialog()}
       {renderQuotaErrorDetailModal()}
 
       {activeTab === "overview" && (

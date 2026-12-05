@@ -823,6 +823,24 @@
         "inProgress": "接入中…",
         "success": "已接入 Codex",
         "failed": "接入 Codex 失败：{{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "自定义浏览器…",
+        "programPath": "浏览器程序路径",
+        "chooseProgram": "选择浏览器程序",
+        "invalidProgram": "请选择现有的应用或可执行文件。",
+        "pickerFailed": "无法打开文件选择器。",
+        "choose": "选择浏览器",
+        "open": "用 {{name}} 打开",
+        "systemDefault": "系统默认浏览器",
+        "remember": "记住此账号的选择",
+        "empty": "未找到支持的浏览器。",
+        "loadFailed": "无法获取已安装的浏览器。",
+        "missing": "所选浏览器不可用，请重新选择。",
+        "saveFailed": "无法保存浏览器选择。",
+        "invalidLink": "请输入有效的 HTTP 或 HTTPS 链接。",
+        "rememberPlatform": "记住此平台的选择",
+        "launchFailed": "无法打开浏览器，请重试。"
       }
     },
     "appName": "Cockpit Tools",
@@ -1664,6 +1682,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "存储总览",
+      "estimated": "估算占用",
+      "available": "磁盘剩余 {{size}}",
+      "updated": "扫描于 {{date}}",
+      "partial": "扫描未完成，显示已统计的占用。",
+      "host": "Cockpit Tools 数据",
+      "worktrees": "工作区",
+      "sessions": "会话",
+      "runtimes": "运行时",
+      "caches": "缓存",
+      "other": "其他",
+      "deletedEstimate": "估算已删除 {{size}}",
+      "freeSpaceChange": "磁盘可用空间变化 {{size}}"
+    },
     "instanceCleanup": {
       "title": "实例残留清理",
       "description": "手动扫描受管实例目录，清理未被实例配置或运行中进程引用的数据。不会自动删除。",
@@ -3781,25 +3814,6 @@
       "accessToken": "访问令牌"
     },
     "oauth": {
-      "browser": {
-        "custom": "自定义浏览器…",
-        "programPath": "浏览器程序路径",
-        "chooseProgram": "选择浏览器程序",
-        "invalidProgram": "请选择现有的应用或可执行文件。",
-        "pickerFailed": "无法打开文件选择器。",
-        "choose": "选择浏览器",
-        "open": "用 {{name}} 打开",
-        "systemDefault": "系统默认浏览器",
-        "remember": "记住此账号的选择",
-        "empty": "未找到支持的浏览器。",
-        "loadFailed": "无法获取已安装的浏览器。",
-        "missing": "所选浏览器不可用，请重新选择。",
-        "saveFailed": "无法保存浏览器选择。",
-        "accountAction": "打开网页",
-        "openHomepage": "打开 ChatGPT 官网",
-        "linkPlaceholder": "粘贴链接，留空则打开官网",
-        "invalidLink": "请输入有效的 HTTP 或 HTTPS 链接。"
-      },
       "desc": "点击下方按钮，在浏览器中完成 OpenAI 账号 OAuth 授权。",
       "trialGuideTitle": "试用注册提示",
       "trialGuideDesc": "准备新账号时，建议优先使用长期可访问的 Gmail 邮箱，账号留存和后续验证会更稳。",
@@ -3824,8 +3838,7 @@
         "normal": "非无痕模式",
         "incognito": "无痕模式",
         "unavailable": "未找到支持无痕模式的浏览器。",
-        "sessionInvalid": "授权链接已失效，请刷新后重试。",
-        "launchFailed": "无法打开浏览器，请重试。"
+        "sessionInvalid": "授权链接已失效，请刷新后重试。"
       }
     },
     "token": {

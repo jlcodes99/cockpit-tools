@@ -438,23 +438,15 @@ pub async fn submit_oauth_callback_url(
 /// 启动 OAuth 流程并等待回调
 pub async fn start_oauth_flow(
     app_handle: tauri::AppHandle,
+    browser_id: Option<String>,
 ) -> Result<oauth::TokenResponse, String> {
     let auth_url = ensure_oauth_flow_prepared(&app_handle).await?;
-
-    use tauri_plugin_opener::OpenerExt;
-    app_handle
-        .opener()
-        .open_url(&auth_url, None::<String>)
-        .map_err(|e| {
-            cancel_oauth_flow();
-            format!("无法打开浏览器: {}", e)
-        })?;
 
     let (code_rx, redirect_uri) = {
         let mut lock = get_oauth_flow_state()
             .lock()
             .map_err(|_| "OAuth 状态锁被污染".to_string())?;
-        let Some(state) = lock.as_mut() else {
+        let Some(state) = lock.as_mut().filter(|state| state.auth_url == auth_url) else {
             return Err("OAuth 状态不存在".to_string());
         };
         let rx = state
@@ -463,6 +455,15 @@ pub async fn start_oauth_flow(
             .ok_or_else(|| "OAuth 授权已在进行中".to_string())?;
         (rx, state.redirect_uri.clone())
     };
+
+    if let Err(error) = super::authorization_browser::open_link(&app_handle, browser_id, &auth_url).await {
+        if let Ok(mut lock) = get_oauth_flow_state().lock() {
+            if let Some(state) = lock.as_mut().filter(|state| state.auth_url == auth_url) {
+                state.code_rx = Some(code_rx);
+            }
+        }
+        return Err(error);
+    }
 
     let callback_result = timeout(OAUTH_FLOW_WAIT_TIMEOUT, code_rx).await;
     let code = match callback_result {

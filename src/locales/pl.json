@@ -811,6 +811,24 @@
         "inProgress": "Łączenie…",
         "success": "Połączono z Codex",
         "failed": "Nie udało się połączyć z Codex: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Własna przeglądarka…",
+        "programPath": "Ścieżka do przeglądarki",
+        "chooseProgram": "Wybierz aplikację przeglądarki",
+        "invalidProgram": "Wybierz istniejącą aplikację lub plik wykonywalny.",
+        "pickerFailed": "Nie udało się otworzyć okna wyboru pliku.",
+        "choose": "Wybierz przeglądarkę",
+        "open": "Otwórz w {{name}}",
+        "systemDefault": "Domyślna przeglądarka",
+        "remember": "Zapamiętaj dla tego konta",
+        "empty": "Nie znaleziono obsługiwanych przeglądarek.",
+        "loadFailed": "Nie udało się wczytać zainstalowanych przeglądarek.",
+        "missing": "Wybrana przeglądarka jest niedostępna. Wybierz inną.",
+        "saveFailed": "Nie udało się zapisać wyboru przeglądarki.",
+        "invalidLink": "Wpisz prawidłowy link HTTP lub HTTPS.",
+        "rememberPlatform": "Zapamiętaj wybór dla tej platformy",
+        "launchFailed": "Nie udało się otworzyć przeglądarki. Spróbuj ponownie."
       }
     },
     "sessionSharing": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Przegląd pamięci masowej",
+      "estimated": "Szacowane użycie",
+      "available": "Wolne miejsce na dysku {{size}}",
+      "updated": "Skan z {{date}}",
+      "partial": "Skanowanie nie zostało ukończone. Wyświetlane są dotychczasowe pomiary.",
+      "host": "Dane Cockpit Tools",
+      "worktrees": "Drzewa robocze",
+      "sessions": "Sesje",
+      "runtimes": "Środowiska uruchomieniowe",
+      "caches": "Pamięci podręczne",
+      "other": "Inne",
+      "deletedEstimate": "Szacowana wielkość usuniętych danych {{size}}",
+      "freeSpaceChange": "Zmiana wolnego miejsca na dysku {{size}}"
+    },
     "instanceCleanup": {
       "title": "Czyszczenie instancji",
       "description": "Ręcznie przeskanuj foldery zarządzanych instancji i usuń dane, do których nie odwołują się konfiguracje instancji ani uruchomione procesy. Nic nie jest usuwane automatycznie.",
@@ -3468,25 +3501,6 @@
       "accessToken": "Token dostępu"
     },
     "oauth": {
-      "browser": {
-        "custom": "Własna przeglądarka…",
-        "programPath": "Ścieżka do przeglądarki",
-        "chooseProgram": "Wybierz aplikację przeglądarki",
-        "invalidProgram": "Wybierz istniejącą aplikację lub plik wykonywalny.",
-        "pickerFailed": "Nie udało się otworzyć okna wyboru pliku.",
-        "choose": "Wybierz przeglądarkę",
-        "open": "Otwórz w {{name}}",
-        "systemDefault": "Domyślna przeglądarka",
-        "remember": "Zapamiętaj dla tego konta",
-        "empty": "Nie znaleziono obsługiwanych przeglądarek.",
-        "loadFailed": "Nie udało się wczytać zainstalowanych przeglądarek.",
-        "missing": "Wybrana przeglądarka jest niedostępna. Wybierz inną.",
-        "saveFailed": "Nie udało się zapisać wyboru przeglądarki.",
-        "accountAction": "Otwórz stronę",
-        "openHomepage": "Otwórz stronę ChatGPT",
-        "linkPlaceholder": "Wklej link lub pozostaw puste, aby otworzyć ChatGPT",
-        "invalidLink": "Wpisz prawidłowy link HTTP lub HTTPS."
-      },
       "desc": "Kliknij poniżej i zakończ autoryzację OpenAI w przeglądarce",
       "trialGuideTitle": "Wskazówki rejestracji próbnej",
       "trialGuideDesc": "Przy tworzeniu nowego konta najlepiej użyć Gmaila z długoterminowym dostępem; ułatwia to utrzymanie konta i późniejszą weryfikację.",
@@ -3511,8 +3525,7 @@
         "normal": "Tryb zwykły",
         "incognito": "Tryb prywatny",
         "unavailable": "Nie znaleziono przeglądarki z trybem prywatnym.",
-        "sessionInvalid": "Link logowania wygasł. Odśwież go i spróbuj ponownie.",
-        "launchFailed": "Nie udało się otworzyć przeglądarki. Spróbuj ponownie."
+        "sessionInvalid": "Link logowania wygasł. Odśwież go i spróbuj ponownie."
       }
     },
     "token": {

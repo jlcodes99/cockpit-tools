@@ -797,9 +797,7 @@ fn official_client_stable_id() -> String {
     }
 }
 
-#[path = "codex_browser.rs"]
-mod browser;
-pub(crate) use browser::{list_browsers, validate_custom_browser, BrowserApplication};
+use super::authorization_browser as browser;
 
 fn browser_authorization_url(pending: &OAuthState, login_id: &str) -> Result<String, String> {
     if pending.login_id != login_id
@@ -816,7 +814,7 @@ fn browser_authorization_url(pending: &OAuthState, login_id: &str) -> Result<Str
 pub(crate) fn open_oauth_browser(login_id: &str, browser_id: &str) -> Result<(), String> {
     hydrate_oauth_state_if_missing();
     let auth_url = {
-        let state = OAUTH_STATE.lock().map_err(|_| "CODEX_BROWSER_OPEN_FAILED")?;
+        let state = OAUTH_STATE.lock().map_err(|_| "AUTHORIZATION_BROWSER_OPEN_FAILED")?;
         let pending = state.as_ref().ok_or("CODEX_PRIVATE_BROWSER_SESSION_INVALID")?;
         browser_authorization_url(pending, login_id)?
     };
@@ -829,12 +827,6 @@ pub(crate) fn open_oauth_browser(login_id: &str, browser_id: &str) -> Result<(),
     }
     browser::open_browser(browser_id, &link)
 }
-
-pub(crate) fn open_browser_link(browser_id: &str, link: &str) -> Result<(), String> {
-    browser::open_browser(browser_id, &browser::web_url(link)?)
-}
-
-pub(crate) use browser::web_url as validate_browser_link;
 
 /// 将授权地址包装成官方桌面使用的 hosted login 地址。
 fn hosted_auth_url(auth_url: &str) -> String {
@@ -1089,37 +1081,6 @@ fn windows_default_browser_prog_id() -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
-fn expand_windows_env_vars(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(start) = rest.find('%') {
-        out.push_str(&rest[..start]);
-        let after_start = &rest[start + 1..];
-        if let Some(end) = after_start.find('%') {
-            let var_name = &after_start[..end];
-            if !var_name.is_empty() {
-                if let Some(val) = std::env::var_os(var_name) {
-                    out.push_str(&val.to_string_lossy());
-                    rest = &after_start[end + 1..];
-                    continue;
-                }
-            }
-            out.push('%');
-            out.push_str(var_name);
-            out.push('%');
-            rest = &after_start[end + 1..];
-        } else {
-            out.push('%');
-            out.push_str(after_start);
-            rest = "";
-            break;
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-#[cfg(target_os = "windows")]
 fn windows_prog_id_executable(prog_id: &str) -> Option<std::path::PathBuf> {
     let trimmed_id = prog_id.trim();
     if trimmed_id.is_empty() {
@@ -1142,7 +1103,7 @@ fn windows_prog_id_executable(prog_id: &str) -> Option<std::path::PathBuf> {
         let trimmed = value.trim();
         (!trimmed.is_empty()).then_some(trimmed)
     })?;
-    let expanded = expand_windows_env_vars(command_line);
+    let expanded = browser::expand_windows_env_vars(command_line);
     parse_windows_command_executable(&expanded).filter(|path| path.is_file())
 }
 
@@ -1396,14 +1357,6 @@ fn linux_browser_names(desktop_id: &str) -> &[&str] {
 }
 
 #[cfg(target_os = "linux")]
-fn find_binary_in_path(name: &str) -> Option<std::path::PathBuf> {
-    let path_var = std::env::var_os("PATH")?;
-    std::env::split_paths(&path_var)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
-}
-
-#[cfg(target_os = "linux")]
 fn open_linux_private_browser(
     auth_url: &str,
 ) -> Result<(std::path::PathBuf, PrivateBrowserKind), String> {
@@ -1424,13 +1377,13 @@ fn open_linux_private_browser(
         .and_then(|desktop_id| {
             linux_browser_names(&desktop_id).iter().find_map(|binary| {
                 let kind = PrivateBrowserKind::from_system_identifier(binary)?;
-                find_binary_in_path(binary).map(|path| (path, kind))
+                browser::find_binary_in_path(binary).map(|path| (path, kind))
             })
         })
         .or_else(|| {
             candidates
                 .iter()
-                .find_map(|(binary, kind)| find_binary_in_path(binary).map(|path| (path, *kind)))
+                .find_map(|(binary, kind)| browser::find_binary_in_path(binary).map(|path| (path, *kind)))
         })
         .ok_or_else(|| "CODEX_PRIVATE_BROWSER_UNAVAILABLE".to_string())?;
 

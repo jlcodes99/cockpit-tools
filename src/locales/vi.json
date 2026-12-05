@@ -811,6 +811,24 @@
         "inProgress": "Đang kết nối…",
         "success": "Đã kết nối với Codex",
         "failed": "Không thể kết nối với Codex: {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Trình duyệt tùy chỉnh…",
+        "programPath": "Đường dẫn ứng dụng trình duyệt",
+        "chooseProgram": "Chọn ứng dụng trình duyệt",
+        "invalidProgram": "Hãy chọn ứng dụng hoặc tệp thực thi hiện có.",
+        "pickerFailed": "Không mở được hộp thoại chọn tệp.",
+        "choose": "Chọn trình duyệt",
+        "open": "Mở bằng {{name}}",
+        "systemDefault": "Trình duyệt mặc định",
+        "remember": "Ghi nhớ cho tài khoản này",
+        "empty": "Không tìm thấy trình duyệt được hỗ trợ.",
+        "loadFailed": "Không tải được danh sách trình duyệt đã cài.",
+        "missing": "Trình duyệt đã chọn không khả dụng. Hãy chọn trình duyệt khác.",
+        "saveFailed": "Không lưu được lựa chọn trình duyệt.",
+        "invalidLink": "Nhập liên kết HTTP hoặc HTTPS hợp lệ.",
+        "rememberPlatform": "Ghi nhớ cho nền tảng này",
+        "launchFailed": "Không thể mở trình duyệt. Hãy thử lại."
       }
     },
     "sessionSharing": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Tổng quan lưu trữ",
+      "estimated": "Mức sử dụng ước tính",
+      "available": "Dung lượng đĩa còn trống {{size}}",
+      "updated": "Thời điểm quét {{date}}",
+      "partial": "Quét chưa hoàn tất. Chỉ hiển thị kích thước đã đo được.",
+      "host": "Dữ liệu Cockpit Tools",
+      "worktrees": "Cây làm việc",
+      "sessions": "Phiên",
+      "runtimes": "Môi trường thực thi",
+      "caches": "Bộ nhớ đệm",
+      "other": "Khác",
+      "deletedEstimate": "Kích thước đã xóa ước tính {{size}}",
+      "freeSpaceChange": "Thay đổi dung lượng đĩa còn trống {{size}}"
+    },
     "instanceCleanup": {
       "title": "Dọn dữ liệu phiên bản",
       "description": "Quét thủ công thư mục của các phiên bản được quản lý và xóa dữ liệu không được cấu hình phiên bản hoặc tiến trình đang chạy tham chiếu. Không tự động xóa dữ liệu.",
@@ -3468,25 +3501,6 @@
       "accessToken": "Token truy cập"
     },
     "oauth": {
-      "browser": {
-        "custom": "Trình duyệt tùy chỉnh…",
-        "programPath": "Đường dẫn ứng dụng trình duyệt",
-        "chooseProgram": "Chọn ứng dụng trình duyệt",
-        "invalidProgram": "Hãy chọn ứng dụng hoặc tệp thực thi hiện có.",
-        "pickerFailed": "Không mở được hộp thoại chọn tệp.",
-        "choose": "Chọn trình duyệt",
-        "open": "Mở bằng {{name}}",
-        "systemDefault": "Trình duyệt mặc định",
-        "remember": "Ghi nhớ cho tài khoản này",
-        "empty": "Không tìm thấy trình duyệt được hỗ trợ.",
-        "loadFailed": "Không tải được danh sách trình duyệt đã cài.",
-        "missing": "Trình duyệt đã chọn không khả dụng. Hãy chọn trình duyệt khác.",
-        "saveFailed": "Không lưu được lựa chọn trình duyệt.",
-        "accountAction": "Mở trang web",
-        "openHomepage": "Mở trang ChatGPT",
-        "linkPlaceholder": "Dán liên kết hoặc để trống để mở ChatGPT",
-        "invalidLink": "Nhập liên kết HTTP hoặc HTTPS hợp lệ."
-      },
       "desc": "Nhấn nút bên dưới và hoàn tất ủy quyền OpenAI trong trình duyệt",
       "trialGuideTitle": "Mẹo đăng ký dùng thử",
       "trialGuideDesc": "Khi chuẩn bị tài khoản mới, nên ưu tiên Gmail có thể truy cập lâu dài để tài khoản ổn định hơn và dễ xác minh về sau.",
@@ -3511,8 +3525,7 @@
         "normal": "Chế độ thường",
         "incognito": "Chế độ ẩn danh",
         "unavailable": "Không tìm thấy trình duyệt có chế độ riêng tư.",
-        "sessionInvalid": "Liên kết đăng nhập đã hết hạn. Hãy làm mới và thử lại.",
-        "launchFailed": "Không thể mở trình duyệt. Hãy thử lại."
+        "sessionInvalid": "Liên kết đăng nhập đã hết hạn. Hãy làm mới và thử lại."
       }
     },
     "token": {

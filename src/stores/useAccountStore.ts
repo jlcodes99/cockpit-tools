@@ -187,7 +187,7 @@ interface AccountState {
     setCurrentAccount: (accountId: string, runtimeTarget?: AntigravityRuntimeTarget) => Promise<void>;
     refreshQuota: (accountId: string, runtimeTarget?: AntigravityRuntimeTarget) => Promise<void>;
     refreshAllQuotas: (trigger?: 'auto' | 'manual') => Promise<RefreshStats>;
-    startOAuthLogin: (update?: AccountNoteUpdate) => Promise<Account>;
+    startOAuthLogin: (update?: AccountNoteUpdate, browserId?: string | null) => Promise<Account>;
     reorderAccounts: (accountIds: string[]) => Promise<void>;
     switchAccount: (accountId: string, runtimeTarget?: AntigravityRuntimeTarget, launch?: boolean, inlinePathRecovery?: boolean) => Promise<Account>;
     switchAccountFromDialog: (accountId: string, runtimeTarget: AntigravityRuntimeTarget, launch: boolean) => Promise<accountService.AntigravitySwitchReport>;
@@ -472,8 +472,8 @@ export const useAccountStore = create<AccountState>()(
         return stats;
     },
 
-    startOAuthLogin: async (update?: AccountNoteUpdate) => {
-        const account = await accountService.startOAuthLogin(update);
+    startOAuthLogin: async (update?: AccountNoteUpdate, browserId?: string | null) => {
+        const account = await accountService.startOAuthLogin(update, browserId);
         await get().fetchAccounts();
         await emitAccountsChanged({
             platformId: 'antigravity',

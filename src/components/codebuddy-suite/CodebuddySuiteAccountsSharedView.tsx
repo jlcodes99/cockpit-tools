@@ -1,3 +1,4 @@
+import { ExternalAuthorizationAction } from '../authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../codex/ProviderAccountProxyButton';
 import { isProviderProxyPlatform } from '../../utils/proxyManagementNavigation';
@@ -1711,51 +1712,27 @@ export function CodebuddySuiteAccountsSharedView<
                             )}
                           </p>
                         )}
-                        <div
-                          className={
-                            platformConfig.showOauthIncognitoOpenButton
-                              ? "zcode-oauth-window-actions"
-                              : undefined
-                          }
-                        >
-                          <button
-                            className="btn btn-primary btn-full"
-                            onClick={() =>
-                              void handleOpenOauthUrlWithMode(false)
-                            }
-                          >
-                            <Globe size={16} />
-                            {platformConfig.showOauthIncognitoOpenButton
-                              ? t(
-                                  "common.shared.oauth.normalWindow",
-                                  "打开授权窗口",
-                                )
-                              : platformConfig.oauthOpenButtonKey
-                                ? t(
-                                    platformConfig.oauthOpenButtonKey,
-                                    platformConfig.oauthOpenButtonDefault ??
-                                      "打开授权窗口",
-                                  )
-                                : t(
-                                    "common.shared.oauth.openBrowser",
-                                    "在浏览器中打开",
-                                  )}
-                          </button>
-                          {platformConfig.showOauthIncognitoOpenButton && (
-                            <button
-                              className="btn btn-secondary btn-full"
-                              onClick={() =>
-                                void handleOpenOauthUrlWithMode(true)
-                              }
-                            >
-                              <ShieldCheck size={16} />
-                              {t(
-                                "common.shared.oauth.incognitoWindow",
-                                "打开无痕授权窗口",
-                              )}
+                        <ExternalAuthorizationAction
+                          platform={platformKey}
+                          url={oauthUrl}
+                          label={!platformConfig.showOauthIncognitoOpenButton && platformConfig.oauthOpenButtonKey
+                            ? t(platformConfig.oauthOpenButtonKey, platformConfig.oauthOpenButtonDefault ?? t("common.shared.oauth.openBrowser"))
+                            : undefined}
+                        />
+                        {platformConfig.showOauthIncognitoOpenButton && (
+                          <div className="zcode-oauth-window-actions">
+                            <button type="button" className="btn btn-secondary btn-full"
+                              onClick={() => void handleOpenOauthUrlWithMode(false)}>
+                              <Globe size={16} />
+                              {t("common.shared.oauth.normalWindow")}
                             </button>
-                          )}
-                        </div>
+                            <button type="button" className="btn btn-secondary btn-full"
+                              onClick={() => void handleOpenOauthUrlWithMode(true)}>
+                              <ShieldCheck size={16} />
+                              {t("common.shared.oauth.incognitoWindow")}
+                            </button>
+                          </div>
+                        )}
                         {oauthPolling && (
                           <div className="add-status loading">
                             <RefreshCw size={16} className="loading-spinner" />

@@ -40,6 +40,7 @@ async fn refresh_account_quota_after_login(account: models::Account) -> models::
 #[tauri::command]
 pub async fn start_oauth_login(
     app_handle: AppHandle,
+    browser_id: Option<String>,
     note: Option<String>,
     two_factor_secret: Option<String>,
     account_password: Option<String>,
@@ -49,7 +50,7 @@ pub async fn start_oauth_login(
 ) -> Result<models::Account, String> {
     modules::logger::log_info("开始 OAuth 授权流程...");
 
-    let token_res = modules::oauth_server::start_oauth_flow(app_handle.clone())
+    let token_res = modules::oauth_server::start_oauth_flow(app_handle.clone(), browser_id)
         .await
         .map_err(|e| {
             modules::logger::log_error(&format!("OAuth 流程失败: {}", e));

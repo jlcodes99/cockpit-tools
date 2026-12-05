@@ -1,3 +1,4 @@
+import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { useMemo, useState } from 'react';
@@ -118,7 +119,6 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     handleOAuthComplete,
     handleOAuthStart,
     handlePendingOAuthComplete,
-    handlePendingOAuthStart,
     handleRefresh,
     handleRefreshAll,
     handleSaveAccountNote,
@@ -798,13 +798,13 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                     <span>{t('accounts.oauth.hint')}</span>
                   </div>
                   <div className="oauth-actions">
-                    <button
-                      className="btn btn-primary"
-                      onClick={pendingOAuthAccount ? handlePendingOAuthStart : handleOAuthStart}
+                    <ExternalAuthorizationAction
+                      platform="antigravity"
+                      accountId={pendingOAuthAccount?.id}
+                      label={t('accounts.oauth.start')}
+                      onOpen={handleOAuthStart}
                       disabled={addStatus === 'loading'}
-                    >
-                      <Globe size={16} /> {t('accounts.oauth.start')}
-                    </button>
+                    />
                     <button
                       className="btn btn-secondary"
                       onClick={pendingOAuthAccount ? handlePendingOAuthComplete : handleOAuthComplete}

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { UnlockFireworksOverlay } from '../components/UnlockFireworksOverlay';
 import { SettingsAccountTransferSection } from '../components/SettingsAccountTransferSection';
 import { SettingsWebdavSyncSection } from '../components/SettingsWebdavSyncSection';
-import { SettingsInstanceCleanupSection } from '../components/SettingsInstanceCleanupSection';
+import { SettingsStorageOverviewSection } from '../components/SettingsStorageOverviewSection';
 import { SettingsDesktopCliSection } from '../components/SettingsDesktopCliSection';
 import { AntigravityMenuBarQuotaSelect } from '../components/AntigravityMenuBarQuotaSelect';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
@@ -131,7 +131,7 @@ export function SettingsPageView(props: SettingsPageViewProps) {
 
         {(dataVisited || activeTab === 'data') && (
           <div hidden={activeTab !== 'data'}>
-            <SettingsInstanceCleanupSection />
+            <SettingsStorageOverviewSection />
             <SettingsAccountTransferSection />
             <SettingsWebdavSyncSection />
           </div>

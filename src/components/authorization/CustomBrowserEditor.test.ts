@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isValidElement, type ReactElement } from 'react';
 import { loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
-import type { CodexBrowser } from '../../services/codexService';
+import type { AuthorizationBrowser } from '../../services/authorizationBrowserService';
 
 function elements(node: unknown): ReactElement<Record<string, any>>[] {
   if (Array.isArray(node)) return node.flatMap(elements);
@@ -13,21 +13,21 @@ function elements(node: unknown): ReactElement<Record<string, any>>[] {
 test('custom browsers validate, persist and select only after Save', async (t) => {
   const path = '/Applications/Portable Browser.app';
   const browser = { id: `custom:${path}`, name: 'Portable Browser' };
-  const selected: CodexBrowser[] = [];
+  const selected: AuthorizationBrowser[] = [];
   const validations: string[] = [];
   const writes: string[] = [];
-  const h = loadHookModule(new URL('./CodexCustomBrowserEditor.tsx', import.meta.url), {
+  const h = loadHookModule(new URL('./CustomBrowserEditor.tsx', import.meta.url), {
     '@tauri-apps/plugin-dialog': { open: async () => path },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
-    '../../services/codexService': {
-      async validateCodexCustomBrowser(value: string) {
+    '../../services/authorizationBrowserService': {
+      async validateCustomBrowser(value: string) {
         validations.push(value);
-        if (value !== path) throw 'CODEX_BROWSER_INVALID_PROGRAM';
+        if (value !== path) throw 'AUTHORIZATION_BROWSER_INVALID_PROGRAM';
         return browser;
       },
     },
     '../../utils/durableUiSettings': {
-      CODEX_CUSTOM_BROWSERS_KEY: 'custom-browsers',
+      CUSTOM_BROWSERS_KEY: 'custom-browsers',
       async hydrateDurableUiSettings() {},
       readDurableUiSetting: () => writes[writes.length - 1] ?? null,
       async saveDurableUiSetting(key: string, value: string) {
@@ -37,8 +37,8 @@ test('custom browsers validate, persist and select only after Save', async (t) =
     },
   });
   t.after(h.unmount);
-  h.render(() => h.exports.CodexCustomBrowserEditor({
-    onSave: (value: CodexBrowser) => selected.push(value),
+  h.render(() => h.exports.CustomBrowserEditor({
+    onSave: (value: AuthorizationBrowser) => selected.push(value),
     onBack() {},
   }));
   const find = (predicate: (node: ReactElement<Record<string, any>>) => boolean) =>
@@ -54,7 +54,7 @@ test('custom browsers validate, persist and select only after Save', async (t) =
   assert.equal(input().props['aria-invalid'], true);
   assert.equal(writes.length, 0);
 
-  find(node => node.props['aria-label'] === 'codex.oauth.browser.chooseProgram').props.onClick();
+  find(node => node.props['aria-label'] === 'common.shared.authorizationBrowser.chooseProgram').props.onClick();
   await settlePromises();
   assert.equal(input().props.value, path);
   assert.equal(validations.length, 1);

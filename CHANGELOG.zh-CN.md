@@ -14,9 +14,10 @@
 
 ### 新增
 
+- **设置 → 数据管理**可查看 Cockpit Tools 和各受管实例的估算占用，按工作区、会话、运行时和缓存展开明细。清理实例后可分别查看估算删除体积和磁盘可用空间变化。
+- **账号授权**支持在 Qoder、Qoder 国区及其他平台打开授权链接时选择浏览器。可选择应用或填写路径来添加自定义浏览器，也可按已有账号或添加账号时所选的平台记住选择。 [#3469](https://github.com/jlcodes99/cockpit-tools/issues/3469)
 - **本机 MCP、CLI 与技能**支持查询账号、读取或刷新额度、切号并启动客户端，以及管理 Codex API 服务成员。还可查看默认 Codex 实例状态，并按额度选择 T3 Code 内提供方的账号。在「设置 → 关于 → 命令行工具」可复制合并接入提示词，配置后验证桌面连接，也可分别复制提示词、复制 MCP 配置或导出技能。
 - **命令行工具**加入「设置 → 关于」。macOS 和 Windows 用户可安装 `cockpit-cli`、加入 PATH，并复制命令验证与桌面端的连接。
-- **Codex** 支持按账号记住浏览器。从账号菜单打开 ChatGPT 官网或授权链接，也可在 OAuth 弹框选择浏览器。也可通过程序路径添加自定义浏览器。 [#3469](https://github.com/jlcodes99/cockpit-tools/issues/3469)
 - **Windows 版 Antigravity** 支持在校验主机身份后，将切号同步到所选的在线 SSH 主机。可在通用设置或 Antigravity 快捷设置中配置。 [#3417](https://github.com/jlcodes99/cockpit-tools/pull/3417)
 - **Windows 版 Antigravity** 支持副实例独立登录和按额度自动切号，展示各实例的实际账号，并将副实例本地数据纳入用量统计。 [#3414](https://github.com/jlcodes99/cockpit-tools/pull/3414)
 - **CodeBuddy CN** 支持在确认后将所选账号的登录状态写入 VS Code 的 CodeBuddy 扩展和 JetBrains IDE，重启编辑器后生效。 [#3460](https://github.com/jlcodes99/cockpit-tools/pull/3460)
@@ -37,6 +38,7 @@
 
 ### 修复
 
+- **Claude Desktop** 会清理失效的登录探测文件，并在登录组件可用后移除 Electron 下载压缩包。
 - **WorkBuddy** 切号时同步已有的顶层登录字段，让 WorkBuddy 5.12.1 加载正确的工作空间和最近会话。 [#3482](https://github.com/jlcodes99/cockpit-tools/pull/3482)
 - **Windows 版 Claude Desktop** 从账号页切号时，在后台验证并保存切出账号已刷新的登录态。 [#3479](https://github.com/jlcodes99/cockpit-tools/pull/3479)
 - **Antigravity 自动切号**只选择额度严格高于配置阈值的账号，避免切到刚好达到阈值的账号后立即再次触发切换。

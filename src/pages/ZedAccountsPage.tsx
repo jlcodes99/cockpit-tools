@@ -1,3 +1,4 @@
+import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
@@ -329,7 +330,6 @@ export function ZedAccountsPage() {
     handleCopyOauthUrl,
     handleRetryOauth,
     handleRetryOauthComplete,
-    handleOpenOauthUrl,
     handleSubmitOauthCallbackUrl,
     handleInjectToVSCode,
     isFlowNoticeCollapsed,
@@ -1449,10 +1449,7 @@ export function ZedAccountsPage() {
                           })}
                         </p>
                       ) : null}
-                      <button className="btn btn-primary btn-full" onClick={handleOpenOauthUrl}>
-                        <Globe size={16} />
-                        {t('common.shared.oauth.openBrowser', '在浏览器中打开')}
-                      </button>
+                      <ExternalAuthorizationAction platform="zed" url={oauthUrl} />
                       {oauthSupportsManualCallback && (
                         <div className="oauth-link">
                           <label>{t('common.shared.oauth.manualCallbackLabel', '手动输入回调地址')}</label>

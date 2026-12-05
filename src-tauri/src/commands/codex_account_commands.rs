@@ -2582,40 +2582,10 @@ pub async fn codex_oauth_open_incognito_browser(auth_url: String) -> Result<(), 
 }
 
 #[tauri::command]
-pub(crate) async fn codex_list_browsers() -> Result<Vec<codex_oauth::BrowserApplication>, String> {
-    tauri::async_runtime::spawn_blocking(codex_oauth::list_browsers)
-        .await
-        .map_err(|_| "CODEX_BROWSER_LIST_FAILED".into())
-}
-
-#[tauri::command]
-pub(crate) async fn codex_validate_custom_browser(path: String) -> Result<codex_oauth::BrowserApplication, String> {
-    tauri::async_runtime::spawn_blocking(move || codex_oauth::validate_custom_browser(&path))
-        .await
-        .map_err(|_| "CODEX_BROWSER_INVALID_PROGRAM")?
-}
-
-#[tauri::command]
 pub(crate) async fn codex_oauth_open_browser(login_id: String, browser_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || codex_oauth::open_oauth_browser(&login_id, &browser_id))
         .await
-        .map_err(|_| "CODEX_BROWSER_OPEN_FAILED")?
-}
-
-#[tauri::command]
-pub(crate) async fn codex_open_browser_link(
-    app_handle: AppHandle,
-    browser_id: Option<String>,
-    link: String,
-) -> Result<(), String> {
-    if let Some(browser_id) = browser_id {
-        return tauri::async_runtime::spawn_blocking(move || codex_oauth::open_browser_link(&browser_id, &link))
-            .await
-            .map_err(|_| "CODEX_BROWSER_OPEN_FAILED")?;
-    }
-    let url = codex_oauth::validate_browser_link(&link)?;
-    app_handle.opener().open_url(url.as_str(), None::<&str>)
-        .map_err(|_| "CODEX_BROWSER_OPEN_FAILED".into())
+        .map_err(|_| "AUTHORIZATION_BROWSER_OPEN_FAILED")?
 }
 
 /// OAuth：浏览器授权完成后按 loginId 完成登录

@@ -816,6 +816,24 @@
         "inProgress": "Connexion…",
         "success": "Connecté à Codex",
         "failed": "Échec de la connexion à Codex : {{error}}"
+      },
+      "authorizationBrowser": {
+        "custom": "Navigateur personnalisé…",
+        "programPath": "Chemin du navigateur",
+        "chooseProgram": "Choisir une application de navigation",
+        "invalidProgram": "Choisissez une application ou un exécutable existant.",
+        "pickerFailed": "Impossible d’ouvrir le sélecteur de fichiers.",
+        "choose": "Choisir un navigateur",
+        "open": "Ouvrir dans {{name}}",
+        "systemDefault": "Navigateur par défaut",
+        "remember": "Mémoriser pour ce compte",
+        "empty": "Aucun navigateur compatible trouvé.",
+        "loadFailed": "Impossible de charger les navigateurs installés.",
+        "missing": "Le navigateur sélectionné est indisponible. Choisissez-en un autre.",
+        "saveFailed": "Impossible d’enregistrer le navigateur choisi.",
+        "invalidLink": "Saisissez un lien HTTP ou HTTPS valide.",
+        "rememberPlatform": "Mémoriser pour cette plateforme",
+        "launchFailed": "Impossible d’ouvrir le navigateur. Réessayez."
       }
     },
     "topRightAd": {
@@ -1419,6 +1437,21 @@
     }
   },
   "settings": {
+    "storageOverview": {
+      "title": "Aperçu du stockage",
+      "estimated": "Utilisation estimée",
+      "available": "Espace disque libre {{size}}",
+      "updated": "Analyse du {{date}}",
+      "partial": "L’analyse est incomplète. Les tailles affichées correspondent aux mesures disponibles.",
+      "host": "Données de Cockpit Tools",
+      "worktrees": "Arbres de travail",
+      "sessions": "Sessions",
+      "runtimes": "Environnements d’exécution",
+      "caches": "Caches locaux",
+      "other": "Autres",
+      "deletedEstimate": "Taille supprimée estimée {{size}}",
+      "freeSpaceChange": "Variation de l’espace disque libre {{size}}"
+    },
     "instanceCleanup": {
       "title": "Nettoyage des instances",
       "description": "Analysez manuellement les dossiers des instances gérées et supprimez les données auxquelles aucune configuration d’instance ni aucun processus actif ne fait référence. Rien n’est supprimé automatiquement.",
@@ -3468,25 +3501,6 @@
       "accessToken": "Jeton d’accès"
     },
     "oauth": {
-      "browser": {
-        "custom": "Navigateur personnalisé…",
-        "programPath": "Chemin du navigateur",
-        "chooseProgram": "Choisir une application de navigation",
-        "invalidProgram": "Choisissez une application ou un exécutable existant.",
-        "pickerFailed": "Impossible d’ouvrir le sélecteur de fichiers.",
-        "choose": "Choisir un navigateur",
-        "open": "Ouvrir dans {{name}}",
-        "systemDefault": "Navigateur par défaut",
-        "remember": "Mémoriser pour ce compte",
-        "empty": "Aucun navigateur compatible trouvé.",
-        "loadFailed": "Impossible de charger les navigateurs installés.",
-        "missing": "Le navigateur sélectionné est indisponible. Choisissez-en un autre.",
-        "saveFailed": "Impossible d’enregistrer le navigateur choisi.",
-        "accountAction": "Ouvrir une page web",
-        "openHomepage": "Ouvrir le site de ChatGPT",
-        "linkPlaceholder": "Collez un lien ou laissez vide pour ChatGPT",
-        "invalidLink": "Saisissez un lien HTTP ou HTTPS valide."
-      },
       "desc": "Cliquez ci-dessous et terminez l'autorisation OpenAI dans le navigateur",
       "trialGuideTitle": "Conseils d’inscription d’essai",
       "trialGuideDesc": "Pour préparer un nouveau compte, privilégiez une adresse Gmail accessible durablement afin de faciliter la conservation du compte et les vérifications ultérieures.",
@@ -3511,8 +3525,7 @@
         "normal": "Mode normal",
         "incognito": "Mode privé",
         "unavailable": "Aucun navigateur avec un mode privé n’a été trouvé.",
-        "sessionInvalid": "Le lien de connexion a expiré. Actualisez-le et réessayez.",
-        "launchFailed": "Impossible d’ouvrir le navigateur. Réessayez."
+        "sessionInvalid": "Le lien de connexion a expiré. Actualisez-le et réessayez."
       }
     },
     "token": {

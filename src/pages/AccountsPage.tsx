@@ -1,3 +1,4 @@
+import { browserErrorKey } from '../services/authorizationBrowserService';
 import { openProxyManagement } from '../utils/proxyManagementNavigation'
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
@@ -1704,15 +1705,20 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       }
     } catch (e) {
       setAddStatus('error')
+      const reason = String(e).replace(/^Error:\s*/, '')
       setAddMessage(
-        t('messages.actionFailed', { action: label, error: String(e) })
+        t('messages.actionFailed', {
+          action: label,
+          error: reason.startsWith('AUTHORIZATION_BROWSER_') ? t(browserErrorKey(reason)) : String(e),
+        })
       )
     }
   }
 
-  const handleOAuthStart = async () => {
+  const handleOAuthStart = async (browserId: string | null) => {
     await runModalAction(t('modals.import.oauthAction'), async () => {
-      const account = await startOAuthLogin(buildAntigravityAccountNoteUpdate(oauthAccountNoteForm))
+      const start = pendingOAuthAccount ? accountService.startOAuthLogin : startOAuthLogin
+      const account = await start(buildAntigravityAccountNoteUpdate(oauthAccountNoteForm), browserId)
       await fetchAccounts()
       await fetchCurrentAccount(antigravityRuntimeTarget)
       await assignAccountsToAddTargetGroup([account])
@@ -1776,16 +1782,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     } finally {
       setSavingPendingOAuthAccount(false)
     }
-  }
-
-  const handlePendingOAuthStart = async () => {
-    if (!pendingOAuthAccount) return
-    await runModalAction(t('modals.import.oauthAction'), async () => {
-      const account = await accountService.startOAuthLogin(buildAntigravityAccountNoteUpdate(oauthAccountNoteForm))
-      await fetchAccounts()
-      await fetchCurrentAccount(antigravityRuntimeTarget)
-      await assignAccountsToAddTargetGroup([account])
-    })
   }
 
   const handlePendingOAuthComplete = async () => {
@@ -3842,7 +3838,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     handleOAuthComplete,
     handleOAuthStart,
     handlePendingOAuthComplete,
-    handlePendingOAuthStart,
     handleRefresh,
     handleRefreshAll,
     handleRemoveFromGroup,
