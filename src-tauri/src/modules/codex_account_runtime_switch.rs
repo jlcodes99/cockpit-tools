@@ -941,6 +941,7 @@ async fn commit_account_switch_locked(
             let updated_account = switch_account_with_prepared(account_id, account)?;
             let codex_home = get_codex_home();
             activate_provider_gateway_after_switch_if_needed(&codex_home, &updated_account, None).await?;
+            crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
             Ok(updated_account)
         }
         PreparedCodexAccountSwitch::ApiKeyWithOauth {
@@ -986,6 +987,7 @@ async fn commit_account_switch_locked(
             )
             .await?;
 
+            crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
             Ok(updated_account)
         }
     }

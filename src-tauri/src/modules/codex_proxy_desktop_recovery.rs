@@ -192,5 +192,7 @@ pub async fn restore_account_entry(account_id: &str) -> Result<(), String> {
         .into_iter()
         .find(|target| target.account_id == account_id)
         .ok_or("PROXY_ENTRY_NOT_RUNNING")?;
-    restore_target(&target).await
+    restore_target(&target).await?;
+    crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
+    Ok(())
 }
