@@ -14,19 +14,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
-- **Codex on macOS** supports using the client's own proxy settings, saving account-specific proxy variables, and checking the exit country before launching from Cockpit Tools.
+- **Codex on macOS** adds support in the account proxy dialog for using the client's own proxy settings, saving per-account proxy environment variables, and checking the exit country before launching from Cockpit Tools. When using the macOS system proxy, the check follows its bypass and PAC rules for the destination.
 
 ### Changed
 
-- **Antigravity** shows the two Google OAuth actions as full-width rows in the Add Account dialog, with browser selection attached to the open action.
+- **Antigravity** puts the authorization link above the actions in the Add Account dialog. Each Google OAuth action gets its own row, with browser selection beside the open action. A separate confirmation button sits beside the field for pasting callback URLs.
 - **Antigravity** confirms account addition once the account and notes are saved. Quota refresh runs in the background and updates the account card when it finishes.
 - **Antigravity** lets you hide the Common Settings panel from Account Overview and show it again in Quick Settings or General Settings.
 - **Antigravity** shows Google AI Ultra plans as `ULTRA 5X` and `ULTRA 20X` in account badges.
-- **Antigravity on Windows** aligns Account Overview with macOS by removing the Active Accounts table, per-instance badges, and quota-window cost estimates. Account lists and instance account pickers follow the same sort rules on both systems. Choose a named desktop instance from the Instances page. [#3486](https://github.com/jlcodes99/cockpit-tools/issues/3486)
+- **Antigravity on Windows** aligns Account Overview with macOS by removing the Active Accounts table, per-instance badges, and quota-window cost estimates. Account lists and instance account pickers follow the same sort rules on both systems.
+- **Antigravity** uses the same Switch and Launch dialog in Account Overview and Dashboard for the main desktop instance, IDE, and CLI. Choose an account for a named desktop instance and launch it from the Instances page. [#3486](https://github.com/jlcodes99/cockpit-tools/issues/3486)
 
 ### Fixed
 
-- **Antigravity** looks up missing subscription badges, including Google AI Ultra 5x, when `agy` returns quota without plan details. [#3487](https://github.com/jlcodes99/cockpit-tools/issues/3487)
+- **Antigravity** looks up the subscription through the account's configured route when `agy` returns quota without plan details. It prefers an active paid tier and keeps the quota already returned, so accounts such as Google AI Ultra 5x show the correct badge. [#3487](https://github.com/jlcodes99/cockpit-tools/issues/3487)
 
 ## [1.5.8] - 2026-12-05
 
