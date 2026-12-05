@@ -322,6 +322,10 @@ pub async fn inject_codebuddy_to_vscode(
         "codebuddy",
         Some(account_id.as_str()),
     )?;
+    crate::modules::codebuddy_terminal_follow::sync_current_account(
+        crate::modules::codebuddy_cli::Region::International,
+        Some(account_id.as_str()),
+    );
 
     let _ = crate::modules::tray::update_tray_menu(&app);
 

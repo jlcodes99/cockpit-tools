@@ -8371,6 +8371,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "Terminal hesap takibi",
+    "followHint": "İsteğe bağlı: PowerShell’de bağımsız değişken olmadan çalıştırılan codebuddy, Cockpit’te seçilen hesabı kullanır. Bağımsız değişkenli çağrılar asıl CLI’yi kullanmaya devam eder. Kancayı kaldırmak için istediğiniz zaman devre dışı bırakabilirsiniz.",
+    "followInstall": "Terminal hesap takibini etkinleştir",
+    "followUninstall": "Terminal hesap takibini devre dışı bırak",
+    "followEnabled": "Terminal hesap takibi etkin",
+    "followDisabled": "Terminal hesap takibi etkin değil",
     "launchTitle": "{{app}}’yi başlat",
     "launchDesktop": "Masaüstü uygulamasını başlat",
     "recheck": "Tekrar denetle",

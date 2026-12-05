@@ -8371,6 +8371,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "Terminal folgt der Kontoauswahl",
+    "followHint": "Optional: Der Befehl codebuddy ohne Argumente in PowerShell verwendet das in Cockpit ausgewählte Konto. Aufrufe mit Argumenten verwenden weiterhin die ursprüngliche CLI. Durch Deaktivieren wird der Hook jederzeit entfernt.",
+    "followInstall": "Kontoübernahme im Terminal aktivieren",
+    "followUninstall": "Kontoübernahme im Terminal deaktivieren",
+    "followEnabled": "Kontoübernahme im Terminal aktiviert",
+    "followDisabled": "Kontoübernahme im Terminal nicht aktiviert",
     "launchTitle": "{{app}} starten",
     "launchDesktop": "Desktop-App starten",
     "recheck": "Erneut prüfen",

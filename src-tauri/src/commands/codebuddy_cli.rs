@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde::Serialize;
+
 use crate::modules::codebuddy_cli::{self, AccountRef, Instance, InstanceDraft, LaunchTarget};
+use crate::modules::codebuddy_terminal_follow as terminal_follow;
 
 #[tauri::command]
 pub(crate) async fn codebuddy_cli_available() -> Result<bool, String> {
@@ -180,4 +183,165 @@ fn open_terminal(command: &str, terminal: Option<String>) -> Result<(), String> 
         drop(child);
     }
     Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TerminalFollowStatus {
+    pointer_path: Option<String>,
+    pointer_present: bool,
+    profile_paths: Vec<String>,
+    installed_profile_paths: Vec<String>,
+}
+
+/// Candidate PowerShell profile paths (CurrentUserAllHosts for both
+/// Windows PowerShell 5.1 and PowerShell 7+). Only absolute candidates whose
+/// parent directory already exists (or is creatable under Documents) apply.
+fn terminal_follow_profile_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(documents) = dirs::document_dir() {
+        paths.push(documents.join("WindowsPowerShell").join("profile.ps1"));
+        paths.push(documents.join("PowerShell").join("profile.ps1"));
+    }
+    paths
+}
+
+fn profile_block_state(path: &Path) -> (bool, Option<String>) {
+    match terminal_follow::read_profile_preserving(path) {
+        Ok((content, _)) => {
+            let installed = content.contains(terminal_follow::PROFILE_BLOCK_START);
+            (installed, Some(path.to_string_lossy().to_string()))
+        }
+        Err(_) => (false, None),
+    }
+}
+
+fn read_pointer_state() -> (Option<String>, bool) {
+    let Ok(data_dir) = crate::modules::account::get_data_dir() else {
+        return (None, false);
+    };
+    let path = terminal_follow::pointer_path(&data_dir);
+    let present = path.is_file();
+    (
+        Some(path.to_string_lossy().to_string()),
+        present,
+    )
+}
+
+#[tauri::command]
+pub(crate) async fn codebuddy_cli_terminal_follow_status()
+-> Result<TerminalFollowStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let (pointer_path, pointer_present) = read_pointer_state();
+        let mut profile_paths = Vec::new();
+        let mut installed = Vec::new();
+        for path in terminal_follow_profile_paths() {
+            let (is_installed, display) = profile_block_state(&path);
+            profile_paths.push(display.unwrap_or_else(|| path.to_string_lossy().to_string()));
+            if is_installed {
+                installed.push(path.to_string_lossy().to_string());
+            }
+        }
+        Ok(TerminalFollowStatus {
+            pointer_path,
+            pointer_present,
+            profile_paths,
+            installed_profile_paths: installed,
+        })
+    })
+    .await
+    .map_err(|_| "storageError")?
+}
+
+#[tauri::command]
+pub(crate) async fn codebuddy_cli_terminal_follow_install() -> Result<TerminalFollowStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let block = {
+            let Ok(data_dir) = crate::modules::account::get_data_dir() else {
+                return Err("storageError".to_string());
+            };
+            terminal_follow::profile_block(&terminal_follow::pointer_path(&data_dir))
+        };
+        for path in terminal_follow_profile_paths() {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|_| "storageError")?;
+            }
+            // Fail-closed: a missing file is a new document; anything else
+            // (read failure, non-decodable encoding, unterminated managed
+            // block) aborts install instead of destroying user content.
+            let (existing, encoding) = terminal_follow::read_profile_preserving(&path)
+                .map_err(|code| code.to_string())?;
+            let Some(updated) = terminal_follow::apply_profile_block(&existing, &block) else {
+                return Err("profileMarkerCorrupt".to_string());
+            };
+            if updated != existing {
+                terminal_follow::write_profile_preserving(&path, &updated, encoding)
+                    .map_err(|code| code.to_string())?;
+            }
+        }
+        // Install is not a switch: a valid existing pointer (i.e. the user's
+        // last explicit choice) is never rewritten. Without one, publish only
+        // from an unambiguous single-region selection; two regions with
+        // recorded currents wait for the next explicit switch.
+        if let Some((region, id)) = terminal_follow::pointer_restore_decision(
+            crate::modules::provider_current_state::get_current_account_id("codebuddy")
+                .unwrap_or(None)
+                .as_deref(),
+            crate::modules::provider_current_state::get_current_account_id("codebuddy_cn")
+                .unwrap_or(None)
+                .as_deref(),
+            terminal_follow::pointer_is_valid(),
+        ) {
+            terminal_follow::sync_current_account(region, Some(&id));
+        }
+        codebuddy_cli_terminal_follow_status_inner()
+    })
+    .await
+    .map_err(|_| "storageError")?
+}
+
+#[tauri::command]
+pub(crate) async fn codebuddy_cli_terminal_follow_uninstall()
+-> Result<TerminalFollowStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        for path in terminal_follow_profile_paths() {
+            let (existing, encoding) = match terminal_follow::read_profile_preserving(&path) {
+                Ok(pair) => pair,
+                // NotFound means no profile yet; anything else fails closed.
+                Err("profileReadFailed") | Err("profileEncodingUnsupported") => {
+                    return Err("profileReadFailed".to_string());
+                }
+                Err(_) => continue,
+            };
+            let Some(updated) = terminal_follow::remove_profile_block(&existing) else {
+                return Err("profileMarkerCorrupt".to_string());
+            };
+            if updated != existing {
+                terminal_follow::write_profile_preserving(&path, &updated, encoding)
+                    .map_err(|code| code.to_string())?;
+            }
+        }
+        codebuddy_cli_terminal_follow_status_inner()
+    })
+    .await
+    .map_err(|_| "storageError")?
+}
+
+fn codebuddy_cli_terminal_follow_status_inner() -> Result<TerminalFollowStatus, String> {
+    let (pointer_path, pointer_present) = read_pointer_state();
+    let mut profile_paths = Vec::new();
+    let mut installed = Vec::new();
+    for path in terminal_follow_profile_paths() {
+        let (is_installed, display) = profile_block_state(&path);
+        profile_paths.push(display.unwrap_or_else(|| path.to_string_lossy().to_string()));
+        if is_installed {
+            installed.push(path.to_string_lossy().to_string());
+        }
+    }
+    Ok(TerminalFollowStatus {
+        pointer_path,
+        pointer_present,
+        profile_paths,
+        installed_profile_paths: installed,
+    })
 }

@@ -9081,7 +9081,13 @@
       "launchFailed": "CodeBuddy CLI 启动失败。",
       "terminalFailed": "无法打开终端。",
       "terminalUnsupported": "请在通用设置中选择受支持的终端。macOS 可用 Terminal、iTerm2 或 Ghostty。"
-    }
+    },
+    "followTitle": "终端跟随账号",
+    "followHint": "可选开启：开启后，PowerShell 里直接输入 codebuddy 会自动跟随 Cockpit 当前选中的账号；带参数的调用仍走原 CLI。可随时关闭以移除该钩子。",
+    "followInstall": "开启终端跟随",
+    "followUninstall": "关闭终端跟随",
+    "followEnabled": "终端跟随已开启",
+    "followDisabled": "终端跟随未开启"
   },
   "codebuddyCn": {
     "title": "CodeBuddy CN 账号管理",
