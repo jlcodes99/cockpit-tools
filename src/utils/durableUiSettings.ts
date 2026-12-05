@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { CODEX_PELICAN_MAX_PROMPT_LENGTH } from '../types/codexPelican';
 import { ALL_PLATFORM_IDS, type PlatformId } from '../types/platform';
 import { readClassicPlatformSections } from './sideNavPlatformEntries';
 import {
@@ -20,6 +21,7 @@ export const ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY = 'agtools.antigravity.comm
 export const CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY = 'agtools.codebuddy_cn.launch_mode.v1';
 export const T3CODE_PLATFORM_ORDER_STORAGE_KEY = 'agtools.t3code.platform_order.v1';
 export const CUSTOM_BROWSERS_KEY = 'agtools.codex.custom_browsers.v1';
+export const CODEX_PELICAN_PINNED_PROMPT_KEY = 'agtools.codex.pelican.pinned_prompt.v1';
 export const CODEX_ACCOUNT_BROWSER_PREFIX = 'agtools.codex.account_browser.v1.';
 export const AUTHORIZATION_BROWSER_PREFIX = 'agtools.authorization_browser.v1.';
 const topLayout = (value: string) => {
@@ -57,6 +59,10 @@ type SettingSpec = {
 
 const settings = {
   [CUSTOM_BROWSERS_KEY]: { valid: jsonArrayOrNull, portable: false },
+  [CODEX_PELICAN_PINNED_PROMPT_KEY]: {
+    valid: value => value === '' || (value.length <= CODEX_PELICAN_MAX_PROMPT_LENGTH && value.trim().length > 0),
+    portable: false,
+  },
   [FLOATING_CARD_PLATFORM_STORAGE_KEY]: {
     valid: (value: string) => ALL_PLATFORM_IDS.includes(value as PlatformId),
     portable: false,

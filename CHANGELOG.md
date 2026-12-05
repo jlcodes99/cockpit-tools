@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Codex account tests** can pin a custom question. Selecting Custom or restarting the app restores the pinned text. [#3493](https://github.com/jlcodes99/cockpit-tools/issues/3493)
+
 ## [1.5.9] - 2026-12-05
 
 ### Added

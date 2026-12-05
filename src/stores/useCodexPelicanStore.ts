@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { CODEX_PELICAN_DEFAULT_MODEL, CODEX_PELICAN_DEFAULT_PROMPT, isPelicanRunning, type CodexPelicanBatch, type CodexPelicanRequest } from '../types/codexPelican';
+import { CODEX_PELICAN_DEFAULT_MODEL, isPelicanRunning, type CodexPelicanBatch, type CodexPelicanRequest } from '../types/codexPelican';
 import * as service from '../services/codexPelicanService';
 import { mergePelicanSnapshot } from '../components/codex/pelican/pelicanState';
 import type { CodexPelicanProviderTarget } from '../types/codexPelican';
@@ -14,7 +14,7 @@ interface PelicanState {
   selectedAccountIds: string[];
   sourceMode: 'accounts' | 'providers';
   providerTargets: CodexPelicanProviderTarget[];
-  draft: Omit<CodexPelicanRequest, 'accountIds' | 'providerTargets'>;
+  draft: Pick<CodexPelicanRequest, 'model' | 'effort' | 'concurrency'> & { prompt?: string };
   dismissedIds: Set<string>;
   starting: boolean;
   startSnapshots: Map<string, CodexPelicanBatch>;
@@ -41,7 +41,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
   selectedAccountIds: [],
   sourceMode: 'accounts',
   providerTargets: [],
-  draft: { prompt: CODEX_PELICAN_DEFAULT_PROMPT, model: CODEX_PELICAN_DEFAULT_MODEL, effort: 'medium', concurrency: 3 },
+  draft: { model: CODEX_PELICAN_DEFAULT_MODEL, effort: 'medium', concurrency: 3 },
   dismissedIds: new Set(),
   starting: false,
   startSnapshots: new Map(),
