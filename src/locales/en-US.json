@@ -9042,6 +9042,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "Terminal account following",
+    "followHint": "Opt-in: lets a plain 'codebuddy' command in PowerShell follow the account selected in Cockpit. Bare invocations follow; explicit arguments still go to the real CLI. Disable at any time to remove the hook.",
+    "followInstall": "Enable terminal following",
+    "followUninstall": "Disable terminal following",
+    "followEnabled": "Terminal following enabled",
+    "followDisabled": "Terminal following not enabled",
     "launchTitle": "Launch {{app}}",
     "launchDesktop": "Launch Desktop",
     "recheck": "Check again",

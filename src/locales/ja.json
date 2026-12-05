@@ -8362,6 +8362,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "ターミナルのアカウント連動",
+    "followHint": "任意設定：PowerShell で引数なしの codebuddy を実行すると、Cockpit で選択したアカウントを使用します。引数付きの呼び出しは従来の CLI を使用します。いつでも無効にしてフックを削除できます。",
+    "followInstall": "ターミナル連動を有効化",
+    "followUninstall": "ターミナル連動を無効化",
+    "followEnabled": "ターミナル連動は有効です",
+    "followDisabled": "ターミナル連動は無効です",
     "launchTitle": "{{app}} を起動",
     "launchDesktop": "デスクトップ版を起動",
     "recheck": "再確認",

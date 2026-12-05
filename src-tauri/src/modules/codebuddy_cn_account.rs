@@ -785,6 +785,18 @@ pub fn remove_account(account_id: &str) -> Result<(), String> {
     index.accounts.retain(|item| item.id != account_id);
     save_account_index(&index)?;
     delete_account_file(account_id)?;
+    // Only clear the pointer when the deleted account is the exact one the
+    // pointer selected (region + id). Deleting the *other* region's current
+    // account must not disturb the user's terminal-follow selection.
+    if crate::modules::codebuddy_terminal_follow::pointer_points_to(
+        crate::modules::codebuddy_cli::Region::China,
+        account_id,
+    ) {
+        let _ = crate::modules::codebuddy_terminal_follow::sync_current_account(
+            crate::modules::codebuddy_cli::Region::China,
+            None,
+        );
+    }
     Ok(())
 }
 
@@ -1383,6 +1395,9 @@ pub fn sync_account_to_default_client(account_id: &str) -> Result<(), String> {
 }
 
 pub(crate) fn resolve_current_account_id(accounts: &[CodebuddyAccount]) -> Option<String> {
+    // Read-only resolution: the terminal-follow pointer is only written by
+    // explicit switch sites (inject_codebuddy_cn_to_vscode) and deletion of
+    // the pointer-selected account.
     crate::modules::provider_current_state::resolve_existing_current_account_id(
         "codebuddy_cn",
         accounts.iter().map(|account| account.id.as_str()),

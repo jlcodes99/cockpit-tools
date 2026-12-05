@@ -8392,7 +8392,13 @@
       "launchFailed": "無法啟動 CodeBuddy CLI。",
       "terminalFailed": "無法開啟終端機。",
       "terminalUnsupported": "請在一般設定選擇支援的終端機。macOS 可用 Terminal、iTerm2 或 Ghostty。"
-    }
+    },
+    "followTitle": "終端跟隨帳號",
+    "followHint": "可選開啟：開啟後，PowerShell 裡直接輸入 codebuddy 會自動跟隨 Cockpit 目前選中的帳號；帶參數的呼叫仍走原 CLI。可隨時關閉以移除該鉤子。",
+    "followInstall": "開啟終端跟隨",
+    "followUninstall": "關閉終端跟隨",
+    "followEnabled": "終端跟隨已開啟",
+    "followDisabled": "終端跟隨未開啟"
   },
   "codebuddyCn": {
     "title": "CodeBuddy CN 帳號管理",

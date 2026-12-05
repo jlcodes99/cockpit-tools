@@ -8543,6 +8543,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "Terminal mengikuti akun",
+    "followHint": "Opsional: perintah codebuddy tanpa argumen di PowerShell menggunakan akun yang dipilih di Cockpit. Pemanggilan dengan argumen tetap menggunakan CLI asli. Nonaktifkan kapan saja untuk menghapus hook.",
+    "followInstall": "Aktifkan terminal mengikuti akun",
+    "followUninstall": "Nonaktifkan terminal mengikuti akun",
+    "followEnabled": "Terminal mengikuti akun diaktifkan",
+    "followDisabled": "Terminal mengikuti akun belum diaktifkan",
     "launchTitle": "Jalankan {{app}}",
     "launchDesktop": "Jalankan aplikasi desktop",
     "recheck": "Periksa lagi",

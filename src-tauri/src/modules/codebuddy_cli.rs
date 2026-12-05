@@ -14,6 +14,10 @@ pub(crate) const RUN_ARG: &str = "--cockpit-codebuddy-cli";
 pub(super) const INSTANCES_FILE: &str = "codebuddy_cli_instances.json";
 const WORKING_DIR_FILE: &str = "working-dir.json";
 
+#[cfg(test)]
+#[path = "codebuddy_cli_selection_tests.rs"]
+mod selection_tests;
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Region {
@@ -28,6 +32,110 @@ impl Region {
             Self::China => "codebuddy_cn_accounts",
         }
     }
+}
+
+/// 把刚选中的账号写成本机 cbc 的默认登录态。
+///
+/// cbc 的登录态路径由官方 `getBasePath()` 固定，不受 `CODEBUDDY_CONFIG_DIR` 影响；
+/// 裸 `codebuddy`、带参回落、直接运行原生程序以及 Orca 的 `codebuddy --acp` 都读它。
+/// 只有 Cockpit 自己的终端跟随 / CLI profile 启动会额外传 `CODEBUDDY_AUTH_TOKEN`。
+/// 因此每次显式切号同步这一份文件，才能让所有入口默认使用同一账号与地区。
+///
+/// 写入沿用 merge 语义并保留 cbc 私有字段；遇到无法解析的既有文件会拒绝覆盖
+/// （宁可让切号带警告，也不破坏用户未知的登录数据）。
+// The lock covers both eligibility and IO. Remember the last attempted selection
+// even if pointer publication fails, so an old on-disk pointer cannot authorize
+// an old account's refresh after a failed switch in this process.
+#[derive(Default)]
+struct DefaultCliSelection(std::sync::Mutex<Option<AccountRef>>);
+
+impl DefaultCliSelection {
+    fn select(
+        &self,
+        selected: AccountRef,
+        publish: impl FnOnce() -> Result<(), String>,
+        write: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut current = self.0.lock().map_err(|_| "CLI selection lock poisoned")?;
+        *current = Some(selected);
+        publish()?;
+        write()
+    }
+
+    fn refresh(
+        &self,
+        selected: &AccountRef,
+        points_to: impl FnOnce() -> bool,
+        write: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let current = self.0.lock().map_err(|_| "CLI selection lock poisoned")?;
+        if current.as_ref().is_none_or(|current| current == selected) && points_to() {
+            write()?;
+        }
+        Ok(())
+    }
+}
+
+static DEFAULT_AUTH_SELECTION: DefaultCliSelection = DefaultCliSelection(std::sync::Mutex::new(None));
+
+pub(crate) fn select_default_cli_account(
+    account: &CodebuddyAccount,
+    region: Region,
+) -> Result<(), String> {
+    DEFAULT_AUTH_SELECTION.select(
+        AccountRef { region, account_id: account.id.clone() },
+        || {
+            let dir = crate::modules::account::get_data_dir()?;
+            crate::modules::codebuddy_terminal_follow::publish_current_account(
+                &dir, region, Some(&account.id),
+            )
+        },
+        || sync_default_cli_auth(account, region),
+    )
+}
+
+pub(crate) fn refresh_selected_cli_account(
+    account: &CodebuddyAccount,
+    region: Region,
+) -> Result<(), String> {
+    DEFAULT_AUTH_SELECTION.refresh(
+        &AccountRef { region, account_id: account.id.clone() },
+        || crate::modules::codebuddy_terminal_follow::pointer_points_to(region, &account.id),
+        || sync_default_cli_auth(account, region),
+    )
+}
+
+fn sync_default_cli_auth(
+    account: &CodebuddyAccount,
+    region: Region,
+) -> Result<(), String> {
+    let default_domain = match region {
+        Region::International => crate::modules::codebuddy_cli_auth::DEFAULT_DOMAIN_INTERNATIONAL,
+        Region::China => crate::modules::codebuddy_cli_auth::DEFAULT_DOMAIN_CN,
+    };
+    let mut last_error = String::new();
+    for attempt in 0..2 {
+        match crate::modules::codebuddy_cli_auth::write_account_to_cli_auth_file_with_default_domain(
+            account,
+            default_domain,
+        ) {
+            Ok(_) => {
+                crate::modules::logger::log_info(&format!(
+                    "[CodeBuddy CLI] 默认登录态已同步: region={region:?}"
+                ));
+                return Ok(());
+            }
+            Err(error) => {
+                last_error = error;
+                if attempt == 0 {
+                    crate::modules::logger::log_warn(
+                        "[CodeBuddy CLI] 默认登录态同步失败，重试一次",
+                    );
+                }
+            }
+        }
+    }
+    Err(last_error)
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

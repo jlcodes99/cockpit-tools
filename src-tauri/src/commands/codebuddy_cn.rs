@@ -327,6 +327,24 @@ pub async fn inject_codebuddy_cn_to_vscode(
         account_id
     ));
 
+    // 原生 cbc 与 Orca 的 ACP 启动都读这份全局登录态；切号时同步它，终端跟随
+    // 指针只负责 Cockpit 自己的无参包装器。写入失败不回滚切号，但必须显式告知。
+    let cli_auth_warning = crate::modules::codebuddy_cli::select_default_cli_account(
+        &account,
+        crate::modules::codebuddy_cli::Region::China,
+    )
+    .err();
+    if let Some(error) = cli_auth_warning.as_deref() {
+        logger::log_warn(&format!(
+            "[CodeBuddy CN Switch] 同步 CLI 默认登录态失败: {}",
+            error
+        ));
+    }
+    let with_cli_warning = |message: String| match cli_auth_warning.as_deref() {
+        Some(error) => format!("{message}（CLI 默认登录态同步失败: {error}）"),
+        None => message,
+    };
+
     if let Err(err) = crate::modules::codebuddy_cn_instance::update_default_settings(
         Some(Some(account_id.clone())),
         None,
@@ -377,9 +395,12 @@ pub async fn inject_codebuddy_cn_to_vscode(
             err
         ));
         if require_launch {
-            Err(err)
+            Err(with_cli_warning(err))
         } else {
-            Ok(format!("切换完成，但 CodeBuddy CN 启动失败: {}", err))
+            Ok(with_cli_warning(format!(
+                "切换完成，但 CodeBuddy CN 启动失败: {}",
+                err
+            )))
         }
     } else {
         logger::log_info(&format!(
@@ -388,7 +409,7 @@ pub async fn inject_codebuddy_cn_to_vscode(
             account.email,
             started_at.elapsed().as_millis()
         ));
-        Ok(format!("切换完成: {}", account.email))
+        Ok(with_cli_warning(format!("切换完成: {}", account.email)))
     }
 }
 

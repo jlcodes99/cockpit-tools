@@ -8362,6 +8362,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "Terminal śledzi wybrane konto",
+    "followHint": "Opcjonalnie: polecenie codebuddy bez argumentów w PowerShell używa konta wybranego w Cockpit. Wywołania z argumentami nadal używają oryginalnego CLI. Wyłącz tę opcję w dowolnym momencie, aby usunąć hook.",
+    "followInstall": "Włącz śledzenie konta w terminalu",
+    "followUninstall": "Wyłącz śledzenie konta w terminalu",
+    "followEnabled": "Śledzenie konta w terminalu włączone",
+    "followDisabled": "Śledzenie konta w terminalu niewłączone",
     "launchTitle": "Uruchom {{app}}",
     "launchDesktop": "Uruchom aplikację komputerową",
     "recheck": "Sprawdź ponownie",

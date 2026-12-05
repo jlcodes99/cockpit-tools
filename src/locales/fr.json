@@ -8362,6 +8362,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "Suivi du compte dans le terminal",
+    "followHint": "Facultatif : la commande codebuddy sans argument dans PowerShell utilise le compte sélectionné dans Cockpit. Les appels avec arguments utilisent toujours la CLI d’origine. Désactivez cette option à tout moment pour retirer le hook.",
+    "followInstall": "Activer le suivi dans le terminal",
+    "followUninstall": "Désactiver le suivi dans le terminal",
+    "followEnabled": "Suivi dans le terminal activé",
+    "followDisabled": "Suivi dans le terminal non activé",
     "launchTitle": "Lancer {{app}}",
     "launchDesktop": "Lancer l’application de bureau",
     "recheck": "Vérifier à nouveau",
