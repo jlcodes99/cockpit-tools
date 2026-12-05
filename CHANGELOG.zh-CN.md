@@ -10,6 +10,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **Codex 模型测智**支持固定自定义题目。再次选择「自定义」或重启应用后，会恢复已固定的题目。[#3493](https://github.com/jlcodes99/cockpit-tools/issues/3493)
+
 ## [1.5.9] - 2026-12-05
 
 ### 新增
