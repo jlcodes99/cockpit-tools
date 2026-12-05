@@ -24,7 +24,10 @@ use crate::modules::codebuddy_ext_session::build_account_obj;
 pub const CLI_AUTH_FILE_NAME: &str = "Tencent-Cloud.coding-copilot.info";
 
 /// 账号库里 `domain` 为空时的兜底域名（导入账号常见，CodeBuddy CN）。
-const DEFAULT_DOMAIN: &str = "www.codebuddy.cn";
+pub const DEFAULT_DOMAIN_CN: &str = "www.codebuddy.cn";
+/// 国际版账号库里 `domain` 为空时的兜底域名（官方 product.json 的 externalDomain）。
+pub const DEFAULT_DOMAIN_INTERNATIONAL: &str = "www.codebuddy.ai";
+const DEFAULT_DOMAIN: &str = DEFAULT_DOMAIN_CN;
 static AUTH_WRITE_GATE: Mutex<()> = Mutex::new(());
 
 /// 定位 cbc 登录态所在目录。
@@ -126,11 +129,24 @@ fn setdefault(map: &mut Map<String, Value>, key: &str, value: Value) {
 /// 顶层只有 `account` / `auth` / `accounts` 三键——扩展插件载荷里的 `id` / `token` /
 /// `converted` 不属于这个文件。以既有内容为底保留 cbc 的私有键，只覆盖账号身份与令牌。
 pub fn build_cli_auth_json(account: &CodebuddyAccount, existing: Option<&str>) -> String {
+    build_cli_auth_json_with_default_domain(account, existing, DEFAULT_DOMAIN)
+}
+
+/// 与 [`build_cli_auth_json`] 相同，但允许调用方指定账号缺少 `domain` 时的兜底域名。
+///
+/// 国际版与国内版共用同一个 cbc 登录态文件，区域由 `auth.domain` 决定；账号库里
+/// 偶尔会缺 `domain`（导入账号），此时必须由切换入口按地区给出正确兜底，不能
+/// 一律落到国内域名。账号自带 `domain` 时始终优先。
+pub fn build_cli_auth_json_with_default_domain(
+    account: &CodebuddyAccount,
+    existing: Option<&str>,
+    default_domain: &str,
+) -> String {
     let domain = account
         .domain
         .clone()
         .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_DOMAIN.to_string());
+        .unwrap_or_else(|| default_domain.to_string());
     let access_token = account.access_token.clone();
     let refresh_token = account.refresh_token.clone().unwrap_or_default();
     let token_type = account
@@ -202,8 +218,16 @@ pub fn build_cli_auth_json(account: &CodebuddyAccount, existing: Option<&str>) -
 
 /// 把账号写进本机默认的 cbc 登录态文件。
 pub fn write_account_to_cli_auth_file(account: &CodebuddyAccount) -> Result<PathBuf, String> {
+    write_account_to_cli_auth_file_with_default_domain(account, DEFAULT_DOMAIN)
+}
+
+/// 把账号写进本机默认的 cbc 登录态文件，并指定缺失 `domain` 时的地区兜底。
+pub fn write_account_to_cli_auth_file_with_default_domain(
+    account: &CodebuddyAccount,
+    default_domain: &str,
+) -> Result<PathBuf, String> {
     let auth_file = cli_auth_file_path()?;
-    write_account_to_auth_file_at(account, &auth_file)?;
+    write_account_to_auth_file_at_with_default_domain(account, &auth_file, default_domain)?;
     Ok(auth_file)
 }
 
@@ -211,6 +235,14 @@ pub fn write_account_to_cli_auth_file(account: &CodebuddyAccount) -> Result<Path
 pub(crate) fn write_account_to_auth_file_at(
     account: &CodebuddyAccount,
     auth_file: &Path,
+) -> Result<(), String> {
+    write_account_to_auth_file_at_with_default_domain(account, auth_file, DEFAULT_DOMAIN)
+}
+
+pub(crate) fn write_account_to_auth_file_at_with_default_domain(
+    account: &CodebuddyAccount,
+    auth_file: &Path,
+    default_domain: &str,
 ) -> Result<(), String> {
     // 没有令牌就没有可注入的东西；放行只会让后续的回读校验恒真通过。
     if account.access_token.trim().is_empty() {
@@ -251,7 +283,7 @@ pub(crate) fn write_account_to_auth_file_at(
         }
     }
 
-    let content = build_cli_auth_json(account, existing_text);
+    let content = build_cli_auth_json_with_default_domain(account, existing_text, default_domain);
     let injected_hash = Sha256::digest(content.as_bytes()).into();
     if let Some(existing_bytes) = existing.as_deref() {
         // cbc 刷新 token 时会回写这个文件：写入前再核对一次旧字节，避免覆盖掉它刚写下的新内容。
@@ -444,6 +476,46 @@ mod tests {
         let value: Value =
             serde_json::from_str(&build_cli_auth_json(&sample_account(), None)).expect("合法 JSON");
         assert_eq!(value["auth"]["domain"], json!("www.codebuddy.cn"));
+    }
+
+    #[test]
+    fn international_fallback_domain_is_used_when_the_account_has_none() {
+        let value: Value = serde_json::from_str(&build_cli_auth_json_with_default_domain(
+            &sample_account(),
+            None,
+            DEFAULT_DOMAIN_INTERNATIONAL,
+        ))
+        .expect("合法 JSON");
+        assert_eq!(value["auth"]["domain"], json!("www.codebuddy.ai"));
+    }
+
+    #[test]
+    fn explicit_account_domain_wins_over_the_regional_fallback() {
+        let mut account = sample_account();
+        account.domain = Some("www.codebuddy.cn".to_string());
+        let value: Value = serde_json::from_str(&build_cli_auth_json_with_default_domain(
+            &account,
+            None,
+            DEFAULT_DOMAIN_INTERNATIONAL,
+        ))
+        .expect("合法 JSON");
+        assert_eq!(value["auth"]["domain"], json!("www.codebuddy.cn"));
+    }
+
+    #[test]
+    fn write_path_uses_the_regional_default_domain() {
+        let temp = TestDir::new();
+        let auth_file = temp.auth_file();
+        write_account_to_auth_file_at_with_default_domain(
+            &sample_account(),
+            &auth_file,
+            DEFAULT_DOMAIN_INTERNATIONAL,
+        )
+        .expect("写入登录态");
+        let value: Value =
+            serde_json::from_str(&fs::read_to_string(&auth_file).expect("读取登录态"))
+                .expect("合法 JSON");
+        assert_eq!(value["auth"]["domain"], json!("www.codebuddy.ai"));
     }
 
     #[test]
