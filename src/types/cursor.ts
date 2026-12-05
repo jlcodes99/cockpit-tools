@@ -151,6 +151,10 @@ function resolveCursorPlanLabel(account: CursorAccount): string {
       return 'X Ultra';
     case 'super':
       return 'Super';
+    case 'plus':
+      return 'Plus';
+    case 'premium':
+      return 'Premium';
     default:
       return label;
   }
