@@ -6264,7 +6264,9 @@
       "serverList": "服务器列表",
       "serverListLead": "选择同步目标（可多选）",
       "serverCount": "{{count}} 台",
-      "autoSyncBadge": "自动同步"
+      "autoSyncBadge": "自动同步",
+      "builtinOpenaiRelay": "兼容旧会话（内置 openai 中转）",
+      "builtinOpenaiRelayHint": "同步第三方 API Key 时保留内置 openai 供应商并把请求指向中转地址，旧会话不再 401；切回 ChatGPT 会自动清除。"
     },
     "accounts": {
       "showRelayQuota": "显示中转额度",

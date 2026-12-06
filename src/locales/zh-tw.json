@@ -6019,7 +6019,9 @@
       "serverList": "伺服器",
       "serverListLead": "選擇同步目標（可複選）",
       "serverCount": "{{count}} 台",
-      "autoSyncBadge": "汽車"
+      "autoSyncBadge": "汽車",
+      "builtinOpenaiRelay": "相容舊會話（內建 openai 中轉）",
+      "builtinOpenaiRelayHint": "同步第三方 API Key 時保留內建 openai 供應商並把請求指向中轉位址，舊會話不再 401；切回 ChatGPT 會自動清除。"
     },
     "accounts": {
       "showRelayQuota": "顯示中轉額度",

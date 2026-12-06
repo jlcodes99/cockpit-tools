@@ -6066,7 +6066,9 @@
       "serverList": "Server",
       "serverListLead": "Pilih target sinkronisasi (bisa lebih dari satu)",
       "serverCount": "{{count}} server",
-      "autoSyncBadge": "Mobil"
+      "autoSyncBadge": "Mobil",
+      "builtinOpenaiRelay": "Keep existing chats working (built-in openai relay)",
+      "builtinOpenaiRelayHint": "When syncing a third-party API key, keep the built-in openai provider and point it at the relay so existing chats stop returning 401. Switching back to ChatGPT clears it."
     },
     "accounts": {
       "showRelayQuota": "Tampilkan kuota relay",

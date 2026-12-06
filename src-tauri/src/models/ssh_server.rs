@@ -66,6 +66,11 @@ pub struct SshServer {
     pub codex_home: String,
     pub auth: SshAuthConfig,
     pub sync_on_codex_switch: bool,
+    /// #3491: project API-key accounts onto Codex's built-in `openai` provider
+    /// (keep `model_provider = "openai"` and set `openai_base_url` to the relay)
+    /// so existing remote chats that recorded the built-in provider keep working.
+    #[serde(default)]
+    pub builtin_openai_relay: bool,
     pub created_at: i64,
     pub updated_at: i64,
     pub last_sync: Option<SshCodexSyncStatus>,
