@@ -136,6 +136,10 @@ async fn owner_quota_known_and_unknown_reset_are_terminal_without_rebuild() {
             .unwrap();
         assert_terminal_owner(&error, reset);
         assert_eq!(error.retry_after.is_some(), known);
+        assert_eq!(
+            error.owner_quota.as_ref().unwrap().backup_available,
+            backup_ready
+        );
         assert!(
             host.gates.lock().unwrap().is_empty(),
             "unavailable owner must not reach admission"

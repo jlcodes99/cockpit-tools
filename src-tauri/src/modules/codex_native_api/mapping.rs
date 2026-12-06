@@ -434,6 +434,39 @@ async fn prepare_excluding_inner(
             )
             .with_error_details(serde_json::json!({"retryable": false})));
         }
+        Err(error)
+            if websocket
+                && requested_rebuild
+                && rebuild_plan.is_none()
+                && partial_owner.is_none()
+                && request.target_account_id.is_none()
+                && request.capability_fallback_from.is_none()
+                && error
+                    .owner_quota
+                    .as_ref()
+                    .is_some_and(|quota| quota.backup_available)
+                && body["previous_response_id"]
+                    .as_str()
+                    .is_some_and(|id| !id.trim().is_empty())
+                && body["generate"] != false
+                && body["background"] != true
+                && body["conversation"].is_null()
+                && body["conversation_id"].is_null()
+                && !incoming.contains_key("conversation_id")
+                && super::output_error::is_codex_client(incoming) =>
+        {
+            // Codex can resend complete input when the response anchor is unavailable.
+            // Retain owner-quota evidence so an open socket can try its validated
+            // checkpoint before asking the client to resend.
+            let mut retry = ServiceError::new(
+                400,
+                "previous_response_not_found",
+                "The previous response belongs to an account that has reached its usage limit. Resend the full conversation input without previous_response_id.",
+            )
+            .with_upstream_not_sent(true);
+            retry.owner_quota = error.owner_quota;
+            return Err(retry);
+        }
         Err(error) => return Err(error),
     };
     // DeepSeek's Responses API is stateless. Reuse the verified HTTP checkpoint

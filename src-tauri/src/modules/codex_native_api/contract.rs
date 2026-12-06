@@ -246,6 +246,8 @@ pub(crate) struct OwnerQuotaRejection {
     pub wait: Option<Duration>,
     /// The original routing decision would have allowed a binding fallback.
     pub binding_unavailable: bool,
+    /// Another eligible account passed the current quota and cooldown checks.
+    pub backup_available: bool,
 }
 
 #[derive(Clone, Debug)]
