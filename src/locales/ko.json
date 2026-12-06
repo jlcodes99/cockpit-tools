@@ -10300,6 +10300,88 @@
       "fileOps": "파일 읽기/쓰기",
       "commands": "명령 실행",
       "subagents": "서브에이전트"
+    },
+    "tabs": {
+      "usage": "세션 사용량",
+      "calibration": "할당량 용량 보정"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "등급 범위",
+        "accountLabel": "계정",
+        "auto": "자동 (가장 활성화된 등급)",
+        "all": "전체 등급",
+        "allAccounts": "등급 내 모든 계정",
+        "resolved": "적용 범위: {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "사용자 지정 시작"
+      },
+      "actions": {
+        "toggleMask": "계정 이메일 가리기/표시",
+        "mask": "이메일 가리기",
+        "unmask": "이메일 표시"
+      },
+      "empty": {
+        "title": "아직 기록된 할당량 관측 내역이 없습니다",
+        "desc": "IDE를 사용하는 동안 Cockpit Tools에서 Antigravity 계정 할당량을 새로고침하면 소모율과 로컬 토큰 사용량을 연결해 추정할 수 있습니다."
+      },
+      "attribution": {
+        "attributed": "데스크톱 세션 소유 구간을 기준으로 계정별 토큰 비용을 정확히 귀속했습니다.",
+        "localPool": "이 기기의 전체 Antigravity 세션 로그를 합산합니다. 최고 정확도를 위해 실제로 할당량을 소모하는 등급으로 필터링하세요."
+      },
+      "confidence": {
+        "high": "높은 신뢰도",
+        "medium": "보통 신뢰도",
+        "low": "표본 부족",
+        "lowHint": "이 구간의 소모량이 적습니다(주간 {{weeklyDrop}}% / 5시간 {{h5Drop}}%). 주간 할당량을 15% 이상 소모할 때까지 정수 반올림 편차가 클 수 있습니다."
+      },
+      "era": {
+        "custom": "사용자 지정 구간",
+        "current": "주기 {{index}} (현재)",
+        "historical": "주기 {{index}}",
+        "now": "현재"
+      },
+      "kpi": {
+        "weeklyPool": "계정당 100% 주간 풀 추정 가치",
+        "projectedFrom5h": "5h×4 추정: {{usd}}",
+        "h5Pool": "계정당 100% 5시간 풀 추정 가치",
+        "ratio5hWeekly": "5시간 / 주간 소모 비율: {{ratio}}×",
+        "no5hRatio": "5시간 소모 표본 없음",
+        "windowSpend": "구간 사용액 및 할당량 감소",
+        "dropSummary": "주간 -{{weekly}}% · 5h -{{h5}}% · {{turns}}턴",
+        "cacheMix": "프롬프트 캐시 적중률 및 구성",
+        "mixObserved": "실측 비율 ({{tokens}})",
+        "mixFallback": "기준 비율 (캐시 90% / 입력 9% / 출력 1%)"
+      },
+      "sections": {
+        "modelCapacity": "모델별 등가 토큰 용량",
+        "modelCapacityHint": "시점별 공식 단가와 실제 캐시 구성을 반영한 가중 추정치",
+        "cycleHistory": "초기화 주기별 보정 기록",
+        "cycleCount": "{{count}}개 주기 감지됨",
+        "accounts": "계정 및 할당량 관측 내역",
+        "accountCount": "범위 내 {{count}}개 / 전체 {{total}}개"
+      },
+      "columns": {
+        "model": "모델",
+        "blendedRate": "가중 단가 $/1M",
+        "weeklyCapacity": "계정당 100% 주간",
+        "h5Capacity": "계정당 100% 5시간",
+        "remainingWeekly": "예상 잔여량 (범위 합계)",
+        "cycle": "주기",
+        "window": "시간 구간",
+        "drops": "주간 / 5시간 감소",
+        "geminiSpend": "Gemini API 환산액",
+        "weeklyUsd": "100% 주간 USD",
+        "h5Usd": "100% 5시간 USD",
+        "confidence": "신뢰도",
+        "account": "계정",
+        "tier": "등급",
+        "h5Remaining": "5시간 잔여",
+        "weeklyRemaining": "주간 잔여",
+        "resetAt": "주간 초기화",
+        "windowDrop": "구간 감소"
+      }
     }
   },
   "t3code": {

@@ -35,6 +35,7 @@ function dashboard(initial = bundle('previous', 30)) {
   const changes: Array<{ dir: string | null; query: DashboardQueryRequest }> = [];
   const Dropdown = () => null;
   const Heatmap = () => null;
+  const Calibration = () => null;
   const h = loadHookModule(new URL('./AntigravityTokenUsagePage.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t, i18n: { language: 'en' } }) },
     '@tauri-apps/plugin-dialog': { open: async () => 'selected' },
@@ -42,6 +43,7 @@ function dashboard(initial = bundle('previous', 30)) {
     '../components/SingleSelectDropdown': { SingleSelectDropdown: Dropdown },
     '../components/antigravity/AntigravityUsageTrend': {},
     '../components/antigravity/AntigravityActivityHeatmap': { AntigravityActivityHeatmap: Heatmap },
+    '../components/antigravity/AntigravityQuotaCalibration': { AntigravityQuotaCalibration: Calibration },
     '../components/usage/UsageShareBar': {},
     '../hooks/useEscClose': { useEscCloseTopmost() {} },
     '../services/antigravityTokenUsageService': {
@@ -72,6 +74,16 @@ function dashboard(initial = bundle('previous', 30)) {
       && node.props.children.endsWith(' DB files'))?.props.children,
     error: () => render().find((node) => node.props.className === 'ag-token-usage__error')?.props.children,
     heatmap: () => render().find((node) => node.type === Heatmap)?.props,
+    calibration: () => render().find((node) => node.type === Calibration),
+    switchTab(tab: 'usage' | 'calibration') {
+      const key = `antigravityTokenUsage.tabs.${tab}`;
+      const button = render().find((node) => node.type === 'button'
+        && node.props.role === 'tab'
+        && node.props.children === key);
+      assert.ok(button);
+      button.props.onClick();
+      h.flush();
+    },
     click(action: 'choose' | 'reset') {
       const button = render().find((node) => node.type === 'button'
         && node.props.children === `antigravityTokenUsage.dataDir.${action}`);
@@ -180,4 +192,17 @@ test('the annual heatmap stays available when a date or the current range has no
   view.change('range', '7d');
   assert.equal(view.latestRequest().query.preset, '7d');
   assert.equal(view.latestRequest().query.from, undefined);
+});
+
+test('switching between Session Usage and Quota Capacity tabs toggles the calibration view', async (t) => {
+  const view = dashboard();
+  t.after(view.close);
+  await settlePromises();
+  assert.equal(view.calibration(), undefined);
+
+  view.switchTab('calibration');
+  assert.ok(view.calibration());
+
+  view.switchTab('usage');
+  assert.equal(view.calibration(), undefined);
 });

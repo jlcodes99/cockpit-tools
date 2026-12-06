@@ -375,3 +375,110 @@ export interface DashboardBundleResponse {
   conversations: ConversationListResponse;
   settings: AntigravityTokenUsageSettings;
 }
+
+export type QuotaCalibrationTierFilter = 'auto' | 'all' | 'pro' | 'ultra' | 'free';
+export type QuotaCalibrationConfidence = 'high' | 'medium' | 'low';
+export type QuotaCalibrationAttributionMode = 'attributed' | 'local_pool';
+
+export interface QuotaCalibrationRequest {
+  tier?: string;
+  accountId?: string;
+  sinceMs?: number;
+  untilMs?: number;
+}
+
+export interface QuotaCalibrationAccountSummary {
+  accountId: string;
+  email: string;
+  tier: string;
+  inScope: boolean;
+  weeklyRemaining: number | null;
+  weeklyResetAt: number | null;
+  h5Remaining: number | null;
+  h5ResetAt: number | null;
+  thirdPartyRemaining: number | null;
+  thirdPartyResetAt: number | null;
+  latestObservedAt: number;
+}
+
+export interface QuotaResetEvent {
+  eventStartMs: number;
+  eventEndMs: number;
+  accountCount: number;
+}
+
+export interface QuotaModelCapacity {
+  modelId: string;
+  displayName: string;
+  blendedUsdPerMillion: number;
+  weeklyTokens: number | null;
+  h5Tokens: number | null;
+  estimatedRemainingWeeklyTokens: number | null;
+  estimatedRemainingH5Tokens: number | null;
+}
+
+export interface QuotaCalibrationModelBreakdown {
+  modelId: string;
+  displayName: string;
+  turns: number;
+  totalTokens: number;
+  costUsd: number;
+}
+
+export interface QuotaCalibrationAccountDrop {
+  accountId: string;
+  email: string;
+  tier: string;
+  weeklyDrop: number;
+  h5Drop: number;
+  thirdPartyDrop: number;
+  startWeekly: number | null;
+  endWeekly: number | null;
+  start5h: number | null;
+  end5h: number | null;
+}
+
+export interface QuotaCalibrationEra {
+  id: string;
+  index: number;
+  isCurrent: boolean;
+  startMs: number;
+  endMs: number;
+  weeklyDrop: number;
+  h5Drop: number;
+  thirdPartyDrop: number;
+  ratio5hToWeekly: number | null;
+  geminiTurns: number;
+  thirdPartyTurns: number;
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cacheHitPct: number;
+  geminiCostUsd: number;
+  thirdPartyCostUsd: number;
+  estWeeklyUsd: number | null;
+  est5hUsd: number | null;
+  projWeeklyFrom5hUsd: number | null;
+  bestWeeklyUsd: number | null;
+  best5hUsd: number | null;
+  mixIsObserved: boolean;
+  confidence: QuotaCalibrationConfidence | string;
+  modelCapacities: QuotaModelCapacity[];
+  byModel: QuotaCalibrationModelBreakdown[];
+  perAccount: QuotaCalibrationAccountDrop[];
+}
+
+export interface QuotaCalibrationResponse {
+  generatedAtMs: number;
+  hasQuotaHistory: boolean;
+  resolvedTier: string;
+  selectedAccountId: string | null;
+  attributionMode: QuotaCalibrationAttributionMode | string;
+  availableTiers: string[];
+  accounts: QuotaCalibrationAccountSummary[];
+  resetEvents: QuotaResetEvent[];
+  eras: QuotaCalibrationEra[];
+  customWindow: QuotaCalibrationEra | null;
+}

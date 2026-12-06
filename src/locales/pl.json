@@ -10300,6 +10300,88 @@
       "fileOps": "Pliki O/Z",
       "commands": "Polecenia",
       "subagents": "Subagenci"
+    },
+    "tabs": {
+      "usage": "Zużycie sesji",
+      "calibration": "Pojemność limitu"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "Zakres planu",
+        "accountLabel": "Konto",
+        "auto": "Auto (Najaktywniejszy plan)",
+        "all": "Wszystkie plany",
+        "allAccounts": "Wszystkie konta w planie",
+        "resolved": "Zakres: {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "Własny początek"
+      },
+      "actions": {
+        "toggleMask": "Ukryj adresy e-mail kont",
+        "mask": "Ukryj e-maile",
+        "unmask": "Pokaż e-maile"
+      },
+      "empty": {
+        "title": "Brak zarejestrowanej historii obserwacji limitów",
+        "desc": "Odświeżaj konta Antigravity w Cockpit Tools podczas pracy w IDE, aby powiązać spadki limitów z lokalnym zużyciem tokenów."
+      },
+      "attribution": {
+        "attributed": "Koszt tokenów jest przypisywany do kont na podstawie przedziałów sesji desktopowych.",
+        "localPool": "Lokalne logi tokenów są łączone dla wszystkich sesji na tym urządzeniu; wybierz aktywnie używany plan dla najwyższej dokładności."
+      },
+      "confidence": {
+        "high": "Wysoka pewność",
+        "medium": "Średnia pewność",
+        "low": "Mała próba",
+        "lowHint": "Spadek w tym oknie jest mały ({{weeklyDrop}}% tyg. / {{h5Drop}}% 5h). Zaokrąglanie do pełnych procentów zwiększa rozrzut do czasu zużycia ≥15% limitu."
+      },
+      "era": {
+        "custom": "Własne okno",
+        "current": "Cykl {{index}} (Bieżący)",
+        "historical": "Cykl {{index}}",
+        "now": "Teraz"
+      },
+      "kpi": {
+        "weeklyPool": "Szac. 100% puli tyg. / konto",
+        "projectedFrom5h": "Ref. 5h×4: {{usd}}",
+        "h5Pool": "Szac. 100% puli 5h / konto",
+        "ratio5hWeekly": "Stosunek spadku 5h / tyg.: {{ratio}}×",
+        "no5hRatio": "Brak próby 5h",
+        "windowSpend": "Koszt i spadek limitu w oknie",
+        "dropSummary": "-{{weekly}}% tyg. · -{{h5}}% 5h · {{turns}} tur",
+        "cacheMix": "Trafienia pamięci podręcznej i miks",
+        "mixObserved": "Miks rzeczywisty ({{tokens}})",
+        "mixFallback": "Miks wzorcowy (90% cache / 9% wej. / 1% wyj.)"
+      },
+      "sections": {
+        "modelCapacity": "Równoważna pojemność tokenów wg modelu",
+        "modelCapacityHint": "Oficjalne stawki zależne od czasu, ważone bieżącą strukturą cache",
+        "cycleHistory": "Historia kalibracji cykli resetu",
+        "cycleCount": "Wykryto {{count}} cykle(-i)",
+        "accounts": "Konta i obserwacje limitów",
+        "accountCount": "{{count}} w zakresie / {{total}} łącznie"
+      },
+      "columns": {
+        "model": "Model AI",
+        "blendedRate": "Śr. stawka $/1M",
+        "weeklyCapacity": "100% tyg. / konto",
+        "h5Capacity": "100% 5h / konto",
+        "remainingWeekly": "Szac. pozostało (zakres)",
+        "cycle": "Cykl",
+        "window": "Okno czasowe",
+        "drops": "Spadek tyg. / 5h",
+        "geminiSpend": "Koszt API Gemini",
+        "weeklyUsd": "100% tyg. USD",
+        "h5Usd": "100% 5h w USD",
+        "confidence": "Pewność",
+        "account": "Konto",
+        "tier": "Plan",
+        "h5Remaining": "Pozostało 5h",
+        "weeklyRemaining": "Pozostało tyg.",
+        "resetAt": "Reset tygodniowy",
+        "windowDrop": "Spadek w oknie"
+      }
     }
   },
   "t3code": {

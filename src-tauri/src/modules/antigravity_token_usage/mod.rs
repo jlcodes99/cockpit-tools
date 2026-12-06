@@ -11,20 +11,26 @@
 //!   coalesces concurrent or back-to-back incremental `sync_token_usage(false)` requests within
 //!   `RECENT_SCAN_REUSE_WINDOW`.
 
+mod account_cost;
 pub mod aggregator;
 pub mod audit;
 pub mod models;
 pub mod pricing;
 pub mod protobuf;
+pub mod quota_calibration;
 pub mod rehydrate;
 pub mod scanner;
 pub mod types;
-mod account_cost;
-pub(crate) use account_cost::{observe_desktop_usage, query_account_window_costs, AccountWindowCost, AccountWindow};
+pub(crate) use account_cost::{
+    observe_desktop_usage, query_account_window_costs, AccountWindow, AccountWindowCost,
+};
+pub use quota_calibration::{
+    analyze_quota_capacity, QuotaCalibrationRequest, QuotaCalibrationResponse,
+};
 
-use std::fs::{self, File};
 #[cfg(target_os = "windows")]
 use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -42,8 +48,8 @@ use self::scanner::{
     build_conversation_detail, get_default_antigravity_data_dir, AntigravityScanner,
 };
 use self::types::{
-    AntigravityRehydrateStatus, AntigravityTokenUsageSettings, ClientSourceKind, ConversationDetailResponse,
-    DashboardBundleResponse, DashboardQueryRequest, ScanResult,
+    AntigravityRehydrateStatus, AntigravityTokenUsageSettings, ClientSourceKind,
+    ConversationDetailResponse, DashboardBundleResponse, DashboardQueryRequest, ScanResult,
 };
 
 const STORAGE_SUBDIR: &str = "antigravity_token_usage";
@@ -92,7 +98,8 @@ fn create_cli_scanner(
 
 fn scan_with_companions(state: &mut ScannerState, rebuild: bool) -> ScanResult {
     if state.cli_scanner.is_none() {
-        state.cli_scanner = create_cli_scanner(state.custom_data_dir.as_deref(), &state.storage_dir);
+        state.cli_scanner =
+            create_cli_scanner(state.custom_data_dir.as_deref(), &state.storage_dir);
     }
     let mut primary = state.scanner.scan(rebuild, state.cli_scanner.is_none());
     #[cfg(target_os = "windows")]
@@ -111,7 +118,10 @@ fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResul
     let instances = match antigravity_legacy_instance::load_instance_store() {
         Ok(store) => store.instances,
         Err(error) => {
-            primary.scan.warnings.push(format!("Antigravity instance data: {error}"));
+            primary
+                .scan
+                .warnings
+                .push(format!("Antigravity instance data: {error}"));
             return;
         }
     };
@@ -125,7 +135,10 @@ fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResul
             Ok(Some(path)) => path,
             Ok(None) => continue,
             Err(error) => {
-                primary.scan.warnings.push(format!("{}: {error}", instance.name));
+                primary
+                    .scan
+                    .warnings
+                    .push(format!("{}: {error}", instance.name));
                 continue;
             }
         };
@@ -136,7 +149,10 @@ fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResul
         let canonical = match root.canonicalize() {
             Ok(path) => path,
             Err(error) => {
-                primary.scan.warnings.push(format!("{}: {error}", root.display()));
+                primary
+                    .scan
+                    .warnings
+                    .push(format!("{}: {error}", root.display()));
                 continue;
             }
         };
@@ -151,9 +167,15 @@ fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResul
                 true,
             )
         });
-        merge_companion_scan(primary, scanner.scan(rebuild, false), ClientSourceKind::Desktop);
+        merge_companion_scan(
+            primary,
+            scanner.scan(rebuild, false),
+            ClientSourceKind::Desktop,
+        );
     }
-    state.instance_scanners.retain(|path, _| active_scanners.contains(path));
+    state
+        .instance_scanners
+        .retain(|path, _| active_scanners.contains(path));
 }
 
 static SNAPSHOT_STORE: OnceLock<RwLock<Option<SnapshotEntry>>> = OnceLock::new();

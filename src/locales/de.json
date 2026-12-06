@@ -10300,6 +10300,88 @@
       "fileOps": "Dateien L/S",
       "commands": "Befehle",
       "subagents": "Subagenten"
+    },
+    "tabs": {
+      "usage": "Sitzungsnutzung",
+      "calibration": "Kontingentkapazität"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "Tarifbereich",
+        "accountLabel": "Konto",
+        "auto": "Auto (Aktivster Tarif)",
+        "all": "Alle Tarife",
+        "allAccounts": "Alle Konten im Tarif",
+        "resolved": "Bereich: {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "Benutzerdefinierter Start"
+      },
+      "actions": {
+        "toggleMask": "Konto-E-Mails maskieren",
+        "mask": "E-Mails maskieren",
+        "unmask": "E-Mails zeigen"
+      },
+      "empty": {
+        "title": "Noch keine Kontingent-Beobachtungen erfasst",
+        "desc": "Aktualisieren Sie Ihre Antigravity-Konten während der IDE-Nutzung in Cockpit Tools, um Kontingentrückgänge mit dem lokalen Token-Verbrauch abzugleichen."
+      },
+      "attribution": {
+        "attributed": "Token-Ausgaben werden anhand von Desktop-Sitzungszeiträumen je Konto zugeordnet.",
+        "localPool": "Lokale Token-Protokolle werden über alle Antigravity-Sitzungen auf diesem Gerät zusammengefasst; wählen Sie für höchste Genauigkeit den aktiv genutzten Tarif."
+      },
+      "confidence": {
+        "high": "Hohe Konfidenz",
+        "medium": "Mittlere Konfidenz",
+        "low": "Kleine Stichprobe",
+        "lowHint": "Der Kontingentrückgang in diesem Fenster ist gering ({{weeklyDrop}}% wöchentlich / {{h5Drop}}% 5h). Ganzzahlige Rundung kann Schwankungen verstärken, bis ≥15% verbraucht sind."
+      },
+      "era": {
+        "custom": "Benutzerdefiniertes Fenster",
+        "current": "Zyklus {{index}} (Aktuell)",
+        "historical": "Zyklus {{index}}",
+        "now": "Jetzt"
+      },
+      "kpi": {
+        "weeklyPool": "Gesch. 100%-Wochenpool / Konto",
+        "projectedFrom5h": "5h×4 Ref.: {{usd}}",
+        "h5Pool": "Gesch. 100%-5h-Pool / Konto",
+        "ratio5hWeekly": "5h- / Wochen-Verhältnis: {{ratio}}×",
+        "no5hRatio": "Keine 5h-Stichprobe verfügbar",
+        "windowSpend": "Fensterausgaben & Kontingentabnahme",
+        "dropSummary": "-{{weekly}}% Woche · -{{h5}}% 5h · {{turns}} Züge",
+        "cacheMix": "Cache-Trefferquote & Mix",
+        "mixObserved": "Beobachteter Mix ({{tokens}})",
+        "mixFallback": "Referenzmix (90% Cache / 9% Eingabe / 1% Ausgabe)"
+      },
+      "sections": {
+        "modelCapacity": "Äquivalente Modell-Token-Kapazität",
+        "modelCapacityHint": "Zeitabhängige offizielle Preise, gewichtet nach aktiver Cache-Struktur",
+        "cycleHistory": "Kalibrierungsverlauf der Reset-Zyklen",
+        "cycleCount": "{{count}} erkannte Zyklen",
+        "accounts": "Konten & Kontingent-Beobachtungen",
+        "accountCount": "{{count}} im Bereich / {{total}} gesamt"
+      },
+      "columns": {
+        "model": "Modell",
+        "blendedRate": "Mischpreis $/1M",
+        "weeklyCapacity": "100% Woche / Konto",
+        "h5Capacity": "100% 5h / Konto",
+        "remainingWeekly": "Gesch. Verbleibend (Bereich)",
+        "cycle": "Zyklus",
+        "window": "Zeitfenster",
+        "drops": "Wochen- / 5h-Abnahme",
+        "geminiSpend": "Gemini-API-Wert",
+        "weeklyUsd": "100% Woche USD",
+        "h5Usd": "100% 5h (USD)",
+        "confidence": "Konfidenz",
+        "account": "Konto",
+        "tier": "Tarif",
+        "h5Remaining": "5h verbleibend",
+        "weeklyRemaining": "Woche verbleibend",
+        "resetAt": "Wöchentlicher Reset",
+        "windowDrop": "Fensterabnahme"
+      }
     }
   },
   "t3code": {

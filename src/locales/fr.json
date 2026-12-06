@@ -10300,6 +10300,88 @@
       "fileOps": "Fichiers L/É",
       "commands": "Commandes",
       "subagents": "Sous-agents"
+    },
+    "tabs": {
+      "usage": "Utilisation des sessions",
+      "calibration": "Capacité de quota"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "Plage d'offre",
+        "accountLabel": "Compte",
+        "auto": "Auto (Offre la plus active)",
+        "all": "Toutes les offres",
+        "allAccounts": "Tous les comptes de l'offre",
+        "resolved": "Périmètre : {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "Début personnalisé"
+      },
+      "actions": {
+        "toggleMask": "Masquer les e-mails des comptes",
+        "mask": "Masquer les e-mails",
+        "unmask": "Afficher les e-mails"
+      },
+      "empty": {
+        "title": "Aucun historique d'observation de quota",
+        "desc": "Actualisez vos comptes Antigravity dans Cockpit Tools tout en utilisant l'IDE afin de corréler les baisses de quota avec la consommation locale de tokens."
+      },
+      "attribution": {
+        "attributed": "La dépense en tokens est attribuée par compte selon les plages de session desktop.",
+        "localPool": "Les journaux locaux de tokens sont mutualisés sur cet appareil ; filtrez sur l'offre qui consomme activement le quota pour plus de précision."
+      },
+      "confidence": {
+        "high": "Confiance élevée",
+        "medium": "Confiance moyenne",
+        "low": "Échantillon faible",
+        "lowHint": "La baisse sur cette fenêtre est faible ({{weeklyDrop}}% hebdo / {{h5Drop}}% 5h). L'arrondi entier amplifie la variance tant que <15% du quota hebdomadaire est consommé."
+      },
+      "era": {
+        "custom": "Fenêtre personnalisée",
+        "current": "Cycle {{index}} (Actuel)",
+        "historical": "Cycle {{index}}",
+        "now": "Maintenant"
+      },
+      "kpi": {
+        "weeklyPool": "Quota hebdo 100% est. / compte",
+        "projectedFrom5h": "Réf. 5h×4 : {{usd}}",
+        "h5Pool": "Quota 5h 100% est. / compte",
+        "ratio5hWeekly": "Ratio baisse 5h / hebdo : {{ratio}}×",
+        "no5hRatio": "Échantillon 5h indisponible",
+        "windowSpend": "Dépense & baisse sur la fenêtre",
+        "dropSummary": "-{{weekly}}% hebdo · -{{h5}}% 5h · {{turns}} tours",
+        "cacheMix": "Taux de cache et répartition",
+        "mixObserved": "Répartition observée ({{tokens}})",
+        "mixFallback": "Répartition de réf. (90% cache / 9% ent. / 1% sor.)"
+      },
+      "sections": {
+        "modelCapacity": "Capacité équivalente en tokens par modèle",
+        "modelCapacityHint": "Tarifs officiels horodatés pondérés par la structure de cache active",
+        "cycleHistory": "Historique de calibration par cycle de réinitialisation",
+        "cycleCount": "{{count}} cycles détectés",
+        "accounts": "Comptes et observations de quota",
+        "accountCount": "{{count}} inclus / {{total}} au total"
+      },
+      "columns": {
+        "model": "Modèle",
+        "blendedRate": "Tarif pondéré $/1M",
+        "weeklyCapacity": "100% hebdo / compte",
+        "h5Capacity": "100% 5h / compte",
+        "remainingWeekly": "Restant est. (périmètre)",
+        "cycle": "Cycle",
+        "window": "Fenêtre temporelle",
+        "drops": "Baisse hebdo / 5h",
+        "geminiSpend": "Dépense API Gemini",
+        "weeklyUsd": "USD hebdo 100%",
+        "h5Usd": "USD 5h 100%",
+        "confidence": "Confiance",
+        "account": "Compte",
+        "tier": "Offre",
+        "h5Remaining": "Restant 5h",
+        "weeklyRemaining": "Restant hebdo",
+        "resetAt": "Réinitialisation hebdo",
+        "windowDrop": "Baisse fenêtre"
+      }
     }
   },
   "t3code": {

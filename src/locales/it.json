@@ -10300,6 +10300,88 @@
       "fileOps": "File L/S",
       "commands": "Comandi",
       "subagents": "Subagenti"
+    },
+    "tabs": {
+      "usage": "Utilizzo sessioni",
+      "calibration": "Capacità quota"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "Ambito piano",
+        "accountLabel": "Account",
+        "auto": "Auto (Piano più attivo)",
+        "all": "Tutti i piani",
+        "allAccounts": "Tutti gli account del piano",
+        "resolved": "Ambito: {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "Inizio personalizzato"
+      },
+      "actions": {
+        "toggleMask": "Maschera email account",
+        "mask": "Maschera email",
+        "unmask": "Mostra email"
+      },
+      "empty": {
+        "title": "Nessuna osservazione di quota registrata",
+        "desc": "Aggiorna i tuoi account Antigravity in Cockpit Tools mentre usi l'IDE per correlare i cali di quota con il consumo locale di token."
+      },
+      "attribution": {
+        "attributed": "La spesa di token è attribuita per account tramite gli intervalli delle sessioni desktop.",
+        "localPool": "I log locali dei token sono aggregati tra le sessioni su questo dispositivo; filtra sul piano effettivamente usato per la massima precisione."
+      },
+      "confidence": {
+        "high": "Alta affidabilità",
+        "medium": "Affidabilità media",
+        "low": "Campione ridotto",
+        "lowHint": "Il calo in questa finestra è ridotto ({{weeklyDrop}}% settimanale / {{h5Drop}}% 5h). L'arrotondamento intero può amplificare la varianza finché non si consuma ≥15%."
+      },
+      "era": {
+        "custom": "Finestra personalizzata",
+        "current": "Ciclo {{index}} (Attuale)",
+        "historical": "Ciclo {{index}}",
+        "now": "Ora"
+      },
+      "kpi": {
+        "weeklyPool": "Pool settimanale 100% stim. / account",
+        "projectedFrom5h": "Rif. 5h×4: {{usd}}",
+        "h5Pool": "Pool 5h 100% stim. / account",
+        "ratio5hWeekly": "Rapporto calo 5h / sett.: {{ratio}}×",
+        "no5hRatio": "Campione 5h non disponibile",
+        "windowSpend": "Spesa e calo quota nella finestra",
+        "dropSummary": "-{{weekly}}% sett. · -{{h5}}% 5h · {{turns}} turni",
+        "cacheMix": "Hit rate cache e composizione",
+        "mixObserved": "Composizione osservata ({{tokens}})",
+        "mixFallback": "Composizione rif. (90% cache / 9% in / 1% out)"
+      },
+      "sections": {
+        "modelCapacity": "Capacità equivalente in token per modello",
+        "modelCapacityHint": "Tariffe ufficiali temporali ponderate sulla struttura di cache attiva",
+        "cycleHistory": "Storico calibrazione cicli di reset",
+        "cycleCount": "{{count}} cicli rilevati",
+        "accounts": "Account e osservazioni quota",
+        "accountCount": "{{count}} nell'ambito / {{total}} totali"
+      },
+      "columns": {
+        "model": "Modello",
+        "blendedRate": "Tariffa media $/1M",
+        "weeklyCapacity": "100% settimanale / account",
+        "h5Capacity": "100% 5h / account",
+        "remainingWeekly": "Rimanente stim. (ambito)",
+        "cycle": "Ciclo",
+        "window": "Finestra temporale",
+        "drops": "Calo sett. / 5h",
+        "geminiSpend": "Spesa API Gemini",
+        "weeklyUsd": "USD sett. 100%",
+        "h5Usd": "USD 5h 100%",
+        "confidence": "Affidabilità",
+        "account": "Account",
+        "tier": "Piano",
+        "h5Remaining": "Rimanente 5h",
+        "weeklyRemaining": "Rimanente sett.",
+        "resetAt": "Reset settimanale",
+        "windowDrop": "Calo finestra"
+      }
     }
   },
   "t3code": {

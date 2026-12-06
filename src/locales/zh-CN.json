@@ -10601,6 +10601,88 @@
       "fileOps": "文件读 / 写",
       "commands": "命令执行",
       "subagents": "子代理调用"
+    },
+    "tabs": {
+      "usage": "会话用量",
+      "calibration": "配额容量测算"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "套餐范围",
+        "accountLabel": "账号筛选",
+        "auto": "自动（最活跃套餐）",
+        "all": "全部套餐",
+        "allAccounts": "当前套餐全部账号",
+        "resolved": "当前范围：{{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "自定义起始时间"
+      },
+      "actions": {
+        "toggleMask": "隐藏或显示账号邮箱",
+        "mask": "脱敏邮箱",
+        "unmask": "显示邮箱"
+      },
+      "empty": {
+        "title": "暂无配额观测历史",
+        "desc": "在使用 Antigravity 期间于 Cockpit Tools 中刷新账号配额，即可将配额扣减与本地 Token 消耗关联测算。"
+      },
+      "attribution": {
+        "attributed": "当前窗口的 Token 消耗已按桌面实例归属时段精确拆分至对应账号。",
+        "localPool": "当前窗口按本机全部 Antigravity 会话汇总计算；建议将套餐范围筛选为实际消耗配额的层级以获得最准确结果。"
+      },
+      "confidence": {
+        "high": "高置信度",
+        "medium": "中等置信度",
+        "low": "样本偏少",
+        "lowHint": "当前窗口累计扣减较少（周 {{weeklyDrop}}% / 5h {{h5Drop}}%），百分比整数取整误差会放大波动；消耗达 ≥15% 周额度后结果更稳定。"
+      },
+      "era": {
+        "custom": "自定义窗口",
+        "current": "周期 {{index}}（当前）",
+        "historical": "周期 {{index}}",
+        "now": "当前"
+      },
+      "kpi": {
+        "weeklyPool": "单号 100% 周池等效价值",
+        "projectedFrom5h": "5h×4 推算：{{usd}}",
+        "h5Pool": "单号 100% 5h 池等效价值",
+        "ratio5hWeekly": "5h / 周扣减比：{{ratio}}×",
+        "no5hRatio": "暂无 5h 扣减样本",
+        "windowSpend": "窗口等效消耗与扣减",
+        "dropSummary": "周 -{{weekly}}% · 5h -{{h5}}% · {{turns}} 轮",
+        "cacheMix": "缓存命中率与计费结构",
+        "mixObserved": "实测结构（{{tokens}}）",
+        "mixFallback": "参考结构（90% 缓存 / 9% 输入 / 1% 输出）"
+      },
+      "sections": {
+        "modelCapacity": "等效模型 Token 容量估算",
+        "modelCapacityHint": "按时序官网定价与当前缓存结构加权折算",
+        "cycleHistory": "重置周期校准对比",
+        "cycleCount": "共识别 {{count}} 个周期",
+        "accounts": "账号配额观测明细",
+        "accountCount": "范围内 {{count}} 个 / 共 {{total}} 个"
+      },
+      "columns": {
+        "model": "模型",
+        "blendedRate": "加权单价 $/1M",
+        "weeklyCapacity": "单号 100% 周容量",
+        "h5Capacity": "单号 100% 5h 容量",
+        "remainingWeekly": "当前范围预计剩余",
+        "cycle": "周期",
+        "window": "统计时间窗",
+        "drops": "周 / 5h 扣减",
+        "geminiSpend": "Gemini 等效支出",
+        "weeklyUsd": "100% 周池美元",
+        "h5Usd": "100% 5h 池美元",
+        "confidence": "置信度",
+        "account": "账号",
+        "tier": "套餐",
+        "h5Remaining": "5h 剩余",
+        "weeklyRemaining": "周剩余",
+        "resetAt": "周重置时间",
+        "windowDrop": "窗口内扣减"
+      }
     }
   },
   "antigravity": {

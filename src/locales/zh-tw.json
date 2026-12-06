@@ -10300,6 +10300,88 @@
       "fileOps": "檔案讀 / 寫",
       "commands": "命令執行",
       "subagents": "子代理呼叫"
+    },
+    "tabs": {
+      "usage": "工作階段用量",
+      "calibration": "配額容量測算"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "方案範圍",
+        "accountLabel": "帳號篩選",
+        "auto": "自動（最活躍方案）",
+        "all": "全部方案",
+        "allAccounts": "目前方案全部帳號",
+        "resolved": "目前範圍：{{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "自訂起始時間"
+      },
+      "actions": {
+        "toggleMask": "隱藏或顯示帳號電子郵件",
+        "mask": "遮罩郵件",
+        "unmask": "顯示郵件"
+      },
+      "empty": {
+        "title": "尚無配額觀測歷史記錄",
+        "desc": "在使用 Antigravity 期間於 Cockpit Tools 中重新整理帳號配額，即可將配額扣減與本機 Token 消耗關聯測算。"
+      },
+      "attribution": {
+        "attributed": "目前視窗的 Token 消耗已依桌面執行個體歸屬時段精確對應至各帳號。",
+        "localPool": "目前視窗依本機所有 Antigravity 工作階段彙總計算；建議將方案範圍篩選為實際消耗配額的層級以提升準確度。"
+      },
+      "confidence": {
+        "high": "高可信度",
+        "medium": "中等可信度",
+        "low": "樣本偏少",
+        "lowHint": "目前視窗累計扣減較少（週 {{weeklyDrop}}% / 5h {{h5Drop}}%），百分比整數四捨五入誤差會放大波動；消耗達 ≥15% 週額度後結果更穩定。"
+      },
+      "era": {
+        "custom": "自訂視窗",
+        "current": "週期 {{index}}（目前）",
+        "historical": "週期 {{index}}",
+        "now": "現在"
+      },
+      "kpi": {
+        "weeklyPool": "單帳號 100% 週池等效價值",
+        "projectedFrom5h": "5h×4 推算：{{usd}}",
+        "h5Pool": "單帳號 100% 5h 池等效價值",
+        "ratio5hWeekly": "5h / 週扣減比：{{ratio}}×",
+        "no5hRatio": "尚無 5h 扣減樣本",
+        "windowSpend": "視窗等效消耗與扣減",
+        "dropSummary": "週 -{{weekly}}% · 5h -{{h5}}% · {{turns}} 輪",
+        "cacheMix": "快取命中率與計費結構",
+        "mixObserved": "實測結構（{{tokens}}）",
+        "mixFallback": "參考結構（90% 快取 / 9% 輸入 / 1% 輸出）"
+      },
+      "sections": {
+        "modelCapacity": "等效模型 Token 容量估算",
+        "modelCapacityHint": "依時序官方定價與目前快取結構加權換算",
+        "cycleHistory": "重設週期校準對比",
+        "cycleCount": "共偵測 {{count}} 個週期",
+        "accounts": "帳號配額觀測明細",
+        "accountCount": "範圍內 {{count}} 個 / 共 {{total}} 個"
+      },
+      "columns": {
+        "model": "模型",
+        "blendedRate": "加權單價 $/1M",
+        "weeklyCapacity": "單帳號 100% 週容量",
+        "h5Capacity": "單帳號 100% 5h 容量",
+        "remainingWeekly": "目前範圍預估剩餘",
+        "cycle": "週期",
+        "window": "統計時間窗",
+        "drops": "週 / 5h 扣減",
+        "geminiSpend": "Gemini 等效支出",
+        "weeklyUsd": "100% 週池美元",
+        "h5Usd": "100% 5h 池美元",
+        "confidence": "可信度",
+        "account": "帳號",
+        "tier": "方案",
+        "h5Remaining": "5h 剩餘",
+        "weeklyRemaining": "週剩餘",
+        "resetAt": "週重設時間",
+        "windowDrop": "視窗內扣減"
+      }
     }
   },
   "t3code": {
