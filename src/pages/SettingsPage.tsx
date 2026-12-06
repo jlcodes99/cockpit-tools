@@ -825,6 +825,8 @@ export function useSettingsPageController() {
   const generalSaveTimerRef = useRef<number | null>(null);
   const generalSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const generalSaveInFlightRef = useRef(false);
+  const generalSaveNotificationPendingRef = useRef(false);
+  const generalSaveBlockedByInputRef = useRef(false);
   const pendingExternalConfigReloadRef = useRef(false);
   const skipNextGeneralSaveRef = useRef(false);
   const generalStateRevisionRef = useRef(0);
@@ -832,6 +834,33 @@ export function useSettingsPageController() {
   const generalConfigLoadInFlightRef = useRef(false);
   const hasHydratedGeneralConfigRef = useRef(false);
   const persistedGeneralPayloadRef = useRef<Record<string, unknown> | null>(null);
+
+  const hasPendingGeneralEdit = () =>
+    generalSaveTimerRef.current !== null ||
+    generalSaveInFlightRef.current ||
+    generalSaveBlockedByInputRef.current;
+
+  const reloadGeneralConfigWhenIdle = () => {
+    if (
+      pendingExternalConfigReloadRef.current &&
+      !hasPendingGeneralEdit() &&
+      !generalConfigLoadInFlightRef.current
+    ) {
+      pendingExternalConfigReloadRef.current = false;
+      void loadGeneralConfig();
+    }
+  };
+
+  const finishGeneralSave = () => {
+    if (hasPendingGeneralEdit()) {
+      return;
+    }
+    if (generalSaveNotificationPendingRef.current) {
+      generalSaveNotificationPendingRef.current = false;
+      dispatchSettingsConfigUpdated(configUpdateSource);
+    }
+    reloadGeneralConfigWhenIdle();
+  };
   
   const [appVersion, setAppVersion] = useState('');
   const [updateChecking, setUpdateChecking] = useState(false);
@@ -1073,6 +1102,12 @@ export function useSettingsPageController() {
   }, [generalLoaded, language, theme]);
 
   useEffect(() => {
+    if (generalLoaded) {
+      document.documentElement.setAttribute('data-theme-color', themeColor);
+    }
+  }, [generalLoaded, themeColor]);
+
+  useEffect(() => {
     if (!generalLoaded) {
       return;
     }
@@ -1096,7 +1131,7 @@ export function useSettingsPageController() {
       generalSaveTimerRef.current = null;
     }
 
-    if (
+    generalSaveBlockedByInputRef.current =
       !autoRefresh.trim() ||
       !codexAutoRefresh.trim() ||
       !claudeAutoRefresh.trim() ||
@@ -1117,8 +1152,9 @@ export function useSettingsPageController() {
       !traeSoloCnAutoRefresh.trim() ||
       !zedAutoRefresh.trim() ||
       !cursorAutoRefresh.trim() ||
-      !grokAutoRefresh.trim()
-    ) {
+      !grokAutoRefresh.trim();
+    if (generalSaveBlockedByInputRef.current) {
+      generalStateRevisionRef.current += 1;
       return;
     }
 
@@ -1386,51 +1422,61 @@ export function useSettingsPageController() {
       persistedGeneralPayloadRef.current = payload;
       return;
     }
-    const updates = Object.fromEntries(
-      Object.entries(payload).filter(
-        ([key, value]) =>
-          !areGeneralConfigPayloadValuesEqual(value, persistedPayload[key]),
-      ),
-    );
-    if (Object.keys(updates).length === 0) {
+    const payloadEntries = Object.entries(payload);
+    if (
+      !generalSaveInFlightRef.current &&
+      payloadEntries.every(([key, value]) =>
+        areGeneralConfigPayloadValuesEqual(value, persistedPayload[key]),
+      )
+    ) {
+      finishGeneralSave();
       return;
     }
-    generalStateRevisionRef.current += 1;
+    const saveRevision = ++generalStateRevisionRef.current;
 
-    generalSaveTimerRef.current = window.setTimeout(async () => {
+    generalSaveTimerRef.current = window.setTimeout(() => {
       generalSaveTimerRef.current = null;
       generalSaveInFlightRef.current = true;
       const operation = generalSaveQueueRef.current.then(async () => {
+        // The preceding write can change which fields differ from disk.
+        const saved = persistedGeneralPayloadRef.current ?? persistedPayload;
+        const updates = Object.fromEntries(
+          payloadEntries.filter(
+            ([key, value]) => !areGeneralConfigPayloadValuesEqual(value, saved[key]),
+          ),
+        );
         try {
+          if (Object.keys(updates).length === 0) {
+            return;
+          }
           await invoke('patch_general_config', { updates });
-          persistedGeneralPayloadRef.current = {
-            ...(persistedGeneralPayloadRef.current ?? {}),
-            ...updates,
-          };
-          dispatchSettingsConfigUpdated(configUpdateSource);
+          persistedGeneralPayloadRef.current = { ...saved, ...updates };
+          // Let consumers reload once the newest local edit has been applied.
+          generalSaveNotificationPendingRef.current = true;
         } catch (err) {
+          // Native side effects can fail after these settings were saved.
+          const confirmed = { ...saved };
+          for (const key of Object.keys(updates)) {
+            delete confirmed[key];
+          }
+          persistedGeneralPayloadRef.current = confirmed;
           console.error('保存通用配置失败:', err);
           const message = String(err) === 'common.configSaveTimeout' ? t('common.configSaveTimeout') : String(err);
           alert(`${t('settings.network.saveFailed').replace('{error}', message)}`);
-          if (generalSaveQueueRef.current === operation) {
+          if (
+            generalSaveQueueRef.current === operation &&
+            generalStateRevisionRef.current === saveRevision
+          ) {
             await loadGeneralConfig();
           }
         } finally {
           if (generalSaveQueueRef.current === operation) {
             generalSaveInFlightRef.current = false;
-            if (
-              pendingExternalConfigReloadRef.current &&
-              generalSaveTimerRef.current === null &&
-              !generalConfigLoadInFlightRef.current
-            ) {
-              pendingExternalConfigReloadRef.current = false;
-              void loadGeneralConfig();
-            }
+            finishGeneralSave();
           }
         }
       });
       generalSaveQueueRef.current = operation;
-      await operation;
     }, 300);
 
     return undefined;
@@ -1613,21 +1659,6 @@ export function useSettingsPageController() {
     return () => window.removeEventListener(CURRENT_ACCOUNT_REFRESH_PREFERENCES_CHANGED_EVENT, reload);
   }, [currentAccountRefreshCustomMode]);
 
-  useEffect(() => {
-    const handleLanguageUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<{ language?: string }>).detail;
-      if (!detail?.language) {
-        return;
-      }
-      setLanguage(normalizeLanguage(detail.language));
-    };
-
-    window.addEventListener('general-language-updated', handleLanguageUpdated);
-    return () => {
-      window.removeEventListener('general-language-updated', handleLanguageUpdated);
-    };
-  }, []);
-
   // 监听外部配置更新（如 QuickSettingsPopover 保存后同步）
   useEffect(() => {
     const handleConfigUpdated = (event: Event) => {
@@ -1635,21 +1666,27 @@ export function useSettingsPageController() {
       if (detail?.source === configUpdateSource) {
         return;
       }
-      if (
-        generalSaveTimerRef.current !== null ||
-        generalSaveInFlightRef.current ||
-        generalConfigLoadInFlightRef.current
-      ) {
-        pendingExternalConfigReloadRef.current = true;
+      pendingExternalConfigReloadRef.current = true;
+      reloadGeneralConfigWhenIdle();
+    };
+    const handleLanguageSyncRequested = (event: Event) => {
+      const detail = (event as CustomEvent<{ language?: string }>).detail;
+      if (!detail?.language || normalizeLanguage(detail.language) === language) {
         return;
       }
-      void loadGeneralConfig();
+      // An earlier write's notification may describe a superseded language.
+      event.preventDefault();
+      pendingExternalConfigReloadRef.current = true;
+      generalSaveNotificationPendingRef.current = true;
+      finishGeneralSave();
     };
     window.addEventListener('config-updated', handleConfigUpdated);
+    window.addEventListener('general-language-sync-requested', handleLanguageSyncRequested);
     return () => {
       window.removeEventListener('config-updated', handleConfigUpdated);
+      window.removeEventListener('general-language-sync-requested', handleLanguageSyncRequested);
     };
-  }, [configUpdateSource]);
+  }, [configUpdateSource, language]);
 
   // Serialize updater preference saves so the two toggles cannot overwrite each other.
   useEffect(() => {
@@ -2012,14 +2049,7 @@ export function useSettingsPageController() {
         return;
       }
       generalConfigLoadInFlightRef.current = false;
-      if (
-        pendingExternalConfigReloadRef.current &&
-        generalSaveTimerRef.current === null &&
-        !generalSaveInFlightRef.current
-      ) {
-        pendingExternalConfigReloadRef.current = false;
-        void loadGeneralConfig();
-      }
+      reloadGeneralConfigWhenIdle();
     }
   };
 
