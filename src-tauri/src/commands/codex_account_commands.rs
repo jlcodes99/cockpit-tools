@@ -2677,6 +2677,7 @@ pub fn add_codex_account_from_workbuddy(
         &workbuddy_account_id,
         account_name,
     )?;
+    crate::modules::codex_workbuddy_models::schedule_after_link(account.id.clone());
     codex_account::load_account(&account.id)
         .ok_or_else(|| "账号保存后无法读取".to_string())
 }

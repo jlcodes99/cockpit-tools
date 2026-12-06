@@ -218,6 +218,31 @@ fn native_model_route_plan(
     Ok(plan)
 }
 
+fn validate_native_upstream_url(
+    account: &CodexAccount,
+    base_url: &str,
+) -> Result<(), native_contract::ServiceError> {
+    if codex_account::is_workbuddy_upstream_provider(account) {
+        return Ok(());
+    }
+    let parsed = Url::parse(base_url)
+        .map_err(|_| native_error(400, "invalid_upstream", "Upstream URL is invalid"))?;
+    if !matches!(parsed.scheme(), "https" | "http")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(native_error(
+            400,
+            "invalid_upstream",
+            "Upstream URL must be an HTTP(S) base URL without credentials or query",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod native_provider_routes_tests {
     use super::*;
@@ -242,6 +267,39 @@ mod native_provider_routes_tests {
         account.api_wire_api = Some("chat_completions".into());
         account
     }
+    fn workbuddy_account() -> CodexAccount {
+        let mut account = CodexAccount::new_api_key(
+            "workbuddy".into(),
+            "workbuddy@example.invalid".into(),
+            String::new(),
+            crate::models::codex::CodexApiProviderMode::Custom,
+            Some(crate::modules::codex_account::WORKBUDDY_ACP_BASE_URL.into()),
+            Some(crate::modules::codex_account::WORKBUDDY_ACP_PROVIDER_KIND.into()),
+            Some("WorkBuddy".into()),
+            vec!["deepseek-v4.1-flash".into()],
+        );
+        account.api_credential_kind = Some(
+            crate::modules::codex_account::WORKBUDDY_ACP_PROVIDER_KIND.into(),
+        );
+        account.api_credential_ref = Some("workbuddy-source".into());
+        account
+    }
+
+    #[test]
+    fn workbuddy_acp_internal_url_is_accepted_by_native_route_validation() {
+        assert!(validate_native_upstream_url(
+            &workbuddy_account(),
+            crate::modules::codex_account::WORKBUDDY_ACP_BASE_URL,
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn ordinary_native_routes_still_reject_non_http_upstreams() {
+        let error = validate_native_upstream_url(&provider(), "vendor-acp://native").unwrap_err();
+        assert_eq!(error.code, "invalid_upstream");
+    }
+
     fn oauth() -> CodexAccount {
         CodexAccount::new(
             "oauth".into(),
@@ -967,7 +1025,14 @@ fn native_catalog(
                 {
                     continue;
                 }
-                candidates.extend(account.api_model_catalog.iter().cloned());
+                let account_models = if codex_account::is_workbuddy_upstream_provider(account) {
+                    codex_account::normalize_workbuddy_model_catalog(
+                        account.api_model_catalog.clone(),
+                    )
+                } else {
+                    account.api_model_catalog.clone()
+                };
+                candidates.extend(account_models);
                 if native_is_chatgpt_plan_account(account) && account.api_model_catalog.is_empty() {
                     candidates.extend(api_service_supported_codex_model_ids());
                 }
@@ -2190,21 +2255,7 @@ async fn native_route_for_reserved_account(
     for value in headers.values_mut() {
         value.set_sensitive(true);
     }
-    let parsed = Url::parse(&base_url)
-        .map_err(|_| native_error(400, "invalid_upstream", "Upstream URL is invalid"))?;
-    if !matches!(parsed.scheme(), "https" | "http")
-        || parsed.host_str().is_none()
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.query().is_some()
-        || parsed.fragment().is_some()
-    {
-        return Err(native_error(
-            400,
-            "invalid_upstream",
-            "Upstream URL must be an HTTP(S) base URL without credentials or query",
-        ));
-    }
+    validate_native_upstream_url(&account, &base_url)?;
     let profile_account = account.clone();
     let profile_permit = NATIVE_ACCOUNT_IO
         .clone()

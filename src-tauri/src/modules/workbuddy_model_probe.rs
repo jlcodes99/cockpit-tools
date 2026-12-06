@@ -514,6 +514,57 @@ pub async fn fetch_cn_cloud_models(
     .await
 }
 
+fn parse_cloud_models(parsed: &Value) -> Result<Vec<WorkbuddyCloudModel>, String> {
+    if let Some(error) = parse_acp_post_error(&parsed.to_string()) {
+        return Err(error);
+    }
+    let payload = parsed
+        .get("data")
+        .filter(|data| data.is_object())
+        .unwrap_or(parsed);
+    let models = payload
+        .get("models")
+        .and_then(Value::as_array)
+        .ok_or("WORKBUDDY_PROBE_INVALID_RESPONSE")?;
+    let mut out: Vec<WorkbuddyCloudModel> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in models {
+        let id = entry
+            .get("id")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string();
+        if id.is_empty() || !seen.insert(id.clone()) {
+            continue;
+        }
+        out.push(WorkbuddyCloudModel {
+            id,
+            name: entry
+                .get("name")
+                .and_then(|value| value.as_str())
+                .map(|value| value.to_string()),
+            credits: entry
+                .get("credits")
+                .and_then(|value| value.as_str())
+                .map(|value| value.to_string()),
+            description: entry
+                .get("descriptionZh")
+                .or_else(|| entry.get("description"))
+                .and_then(|value| value.as_str())
+                .map(|value| value.to_string()),
+            supports_images: entry
+                .get("supportsImages")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false),
+            is_default: entry
+                .get("isDefault")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false),
+        });
+    }
+    Ok(out)
+}
+
 async fn fetch_cloud_models_for(
     base: &str,
     account: &ProbeAccount<'_>,
@@ -548,54 +599,7 @@ async fn fetch_cloud_models_for(
         .json()
         .await
         .map_err(|error| error.without_url().to_string())?;
-    if let Some(error) = parse_acp_post_error(&parsed.to_string()) {
-        return Err(error);
-    }
-    let payload = parsed
-        .get("data")
-        .filter(|data| data.is_object())
-        .unwrap_or(&parsed);
-    let models = payload
-        .get("models")
-        .and_then(Value::as_array)
-        .ok_or("WORKBUDDY_PROBE_INVALID_RESPONSE")?;
-    let mut out: Vec<WorkbuddyCloudModel> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for entry in models {
-        let id = entry
-            .get("id")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string();
-        if id.is_empty() || !seen.insert(id.clone()) {
-            continue;
-        }
-        out.push(WorkbuddyCloudModel {
-            id,
-            name: entry
-                .get("name")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string()),
-            credits: entry
-                .get("credits")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string()),
-            description: entry
-                .get("descriptionZh")
-                .or_else(|| entry.get("description"))
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string()),
-            supports_images: entry
-                .get("supportsImages")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false),
-            is_default: entry
-                .get("isDefault")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false),
-        });
-    }
-    Ok(out)
+    parse_cloud_models(&parsed)
 }
 
 #[cfg(test)]

@@ -46,7 +46,7 @@ mod tests {
             Some(crate::modules::codex_account::WORKBUDDY_ACP_BASE_URL.into()),
             Some("workbuddy_acp".into()),
             Some("WorkBuddy".into()),
-            vec!["workbuddy-default".into()],
+            vec!["chosen-model".into()],
         );
         let source: WorkbuddyAccount = serde_json::from_value(serde_json::json!({
             "id":"workbuddy-source",

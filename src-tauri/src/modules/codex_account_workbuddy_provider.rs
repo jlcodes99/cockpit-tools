@@ -4,7 +4,6 @@
 pub(crate) const WORKBUDDY_ACP_PROVIDER_KIND: &str = "workbuddy_acp";
 pub(crate) const WORKBUDDY_NATIVE_PROVIDER: &str = "workbuddy_acp";
 pub(crate) const WORKBUDDY_ACP_BASE_URL: &str = "workbuddy-acp://native";
-pub(crate) const WORKBUDDY_PROVIDER_MODEL_CATALOG: &[&str] = &["workbuddy-default"];
 
 pub(crate) fn is_workbuddy_upstream_provider(account: &CodexAccount) -> bool {
     account.is_api_key_auth()
@@ -31,11 +30,49 @@ pub(crate) fn build_workbuddy_provider_account_id(workbuddy_account_id: &str) ->
     )
 }
 
-pub(crate) fn workbuddy_provider_model_catalog() -> Vec<String> {
-    WORKBUDDY_PROVIDER_MODEL_CATALOG
-        .iter()
-        .map(|model| (*model).to_string())
+pub(crate) fn normalize_workbuddy_model_catalog(models: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    models
+        .into_iter()
+        .map(|model| model.trim().to_string())
+        .filter(|model| !model.is_empty() && model != "workbuddy-default")
+        .filter(|model| seen.insert(model.clone()))
         .collect()
+}
+
+pub(crate) fn load_workbuddy_catalog_refresh_account(id: &str) -> Result<CodexAccount, String> {
+    load_account(id)
+        .filter(|account| {
+            is_workbuddy_upstream_provider(account)
+                && account.api_base_url.as_deref() == Some(WORKBUDDY_ACP_BASE_URL)
+        })
+        .ok_or_else(|| "WORKBUDDY_MODEL_CATALOG_ACCOUNT_UNAVAILABLE".to_string())
+}
+
+/// Commit only a fetched WorkBuddy directory. A concurrent account edit wins.
+pub(crate) fn save_workbuddy_provider_model_catalog(
+    expected: &CodexAccount,
+    models: Vec<String>,
+) -> Result<(), String> {
+    let models = normalize_workbuddy_model_catalog(models);
+    if models.is_empty() {
+        return Err("WORKBUDDY_MODEL_CATALOG_EMPTY".to_string());
+    }
+    let _guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "WORKBUDDY_MODEL_CATALOG_SAVE_FAILED".to_string())?;
+    let mut current = load_account(&expected.id)
+        .ok_or_else(|| "WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED".to_string())?;
+    if !is_workbuddy_upstream_provider(&current)
+        || current.api_base_url.as_deref() != Some(WORKBUDDY_ACP_BASE_URL)
+        || current.api_credential_ref != expected.api_credential_ref
+        || current.token_generation != expected.token_generation
+        || current.api_model_catalog != expected.api_model_catalog
+    {
+        return Err("WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED".to_string());
+    }
+    current.api_model_catalog = models;
+    save_account_with_tombstone_guard(&current)
 }
 
 pub(crate) fn upsert_workbuddy_provider_account(
@@ -70,7 +107,7 @@ pub(crate) fn upsert_workbuddy_provider_account(
             Some(WORKBUDDY_ACP_BASE_URL.to_string()),
             Some("workbuddy_acp".to_string()),
             Some("WorkBuddy".to_string()),
-            workbuddy_provider_model_catalog(),
+            Vec::new(),
         )
     });
     account.auth_mode = CodexAuthMode::Apikey;
@@ -80,7 +117,7 @@ pub(crate) fn upsert_workbuddy_provider_account(
     account.api_provider_id = Some("workbuddy_acp".to_string());
     account.api_provider_name = Some("WorkBuddy".to_string());
     account.api_base_url = Some(WORKBUDDY_ACP_BASE_URL.to_string());
-    account.api_model_catalog = workbuddy_provider_model_catalog();
+    account.api_model_catalog = normalize_workbuddy_model_catalog(account.api_model_catalog.clone());
     account.api_wire_api = Some("responses".to_string());
     account.api_auth_scheme = Some("workbuddy_acp".to_string());
     account.api_supports_websockets = false;
@@ -137,10 +174,15 @@ mod workbuddy_provider_tests {
     }
 
     #[test]
-    fn provider_catalog_is_text_only() {
+    fn provider_catalog_filters_placeholder_and_duplicates() {
         assert_eq!(
-            workbuddy_provider_model_catalog(),
-            vec!["workbuddy-default"]
+            normalize_workbuddy_model_catalog(vec![
+                " workbuddy-default ".into(),
+                "model-a".into(),
+                "model-a".into(),
+                "model-b".into(),
+            ]),
+            vec!["model-a", "model-b"]
         );
     }
 }

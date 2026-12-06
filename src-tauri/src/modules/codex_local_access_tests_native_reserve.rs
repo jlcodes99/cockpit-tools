@@ -10,6 +10,45 @@ fn native_reserve_account(allowed: bool) -> CodexAccount {
 }
 
 #[test]
+fn native_catalog_exposes_real_workbuddy_ids_and_filters_placeholder() {
+    let mut account = CodexAccount::new_api_key(
+        "workbuddy-pool".into(),
+        "fixture@example.invalid".into(),
+        String::new(),
+        CodexApiProviderMode::Custom,
+        Some(crate::modules::codex_account::WORKBUDDY_ACP_BASE_URL.into()),
+        Some(crate::modules::codex_account::WORKBUDDY_ACP_PROVIDER_KIND.into()),
+        Some("WorkBuddy".into()),
+        vec![
+            "workbuddy-default".into(),
+            "real-workbuddy-model".into(),
+            "real-workbuddy-model".into(),
+            "another-workbuddy-model".into(),
+        ],
+    );
+    account.api_credential_kind = Some(
+        crate::modules::codex_account::WORKBUDDY_ACP_PROVIDER_KIND.into(),
+    );
+    account.api_credential_ref = Some("workbuddy-source".into());
+    let mut collection = native_test_collection();
+    collection.account_ids = vec![account.id.clone()];
+
+    let catalog = native_catalog(&collection, None, &[account]).unwrap();
+    let ids = catalog["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["id"].as_str())
+        .collect::<Vec<_>>();
+    assert!(ids.contains(&"real-workbuddy-model"));
+    assert!(ids.contains(&"another-workbuddy-model"));
+    assert!(
+        !ids.contains(&"workbuddy-default"),
+        "unexpected WorkBuddy catalog IDs: {ids:?}"
+    );
+}
+
+#[test]
 fn native_reserve_dispatch_requires_confirmed_entitlement_and_keeps_other_quota_guards() {
     let collection = native_test_collection();
     let account = native_reserve_account(true);

@@ -11,7 +11,16 @@ pub async fn codex_local_access_get_state() -> Result<CodexLocalAccessState, Str
 
 #[tauri::command]
 pub async fn codex_local_access_refresh_model_data() -> crate::modules::codex_model_catalog::RefreshReport {
-    crate::modules::codex_model_catalog::refresh().await
+    let (report, workbuddy_result) = tokio::join!(
+        crate::modules::codex_model_catalog::refresh(),
+        crate::modules::codex_workbuddy_models::refresh_all(),
+    );
+    if let Err(error) = workbuddy_result {
+        crate::modules::logger::log_warn(&format!(
+            "[WorkBuddy] Model catalog refresh failed; existing catalogs were preserved: {error}"
+        ));
+    }
+    report
 }
 
 #[tauri::command]

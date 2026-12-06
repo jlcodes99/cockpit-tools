@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn canonical_events_have_created_delta_and_completed() {
-        let body = format_response_events("workbuddy-default", "hello");
+        let body = format_response_events("chosen-model", "hello");
         assert!(body.contains("response.created"));
         assert!(body.contains("response.output_text.delta"));
         assert!(body.contains("response.completed"));

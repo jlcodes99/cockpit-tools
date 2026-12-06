@@ -555,6 +555,9 @@ fn mixed_model_catalog_definitions(
 }
 
 fn provider_gateway_models_for_account(account: &CodexAccount) -> Vec<String> {
+    if codex_account::is_workbuddy_upstream_provider(account) {
+        return codex_account::normalize_workbuddy_model_catalog(account.api_model_catalog.clone());
+    }
     if let Some(catalog)=remote_catalog_for_account(account) {
         return catalog["models"].as_array().into_iter().flatten().filter_map(|m|m["slug"].as_str().map(str::to_owned)).collect();
     }

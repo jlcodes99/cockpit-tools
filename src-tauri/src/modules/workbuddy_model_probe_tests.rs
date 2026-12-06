@@ -33,6 +33,20 @@ async fn server(
         calls: Default::default(),
     };
     let app = Router::new()
+        .route(
+            "/console/enterprises/personal/models",
+            get(|| async {
+                Json(json!({
+                    "data": {
+                        "models": [
+                            {"id": "real-workbuddy-model", "name": "Real WorkBuddy", "isDefault": true},
+                            {"id": "real-workbuddy-model"},
+                            {"id": "another-workbuddy-model"}
+                        ]
+                    }
+                }))
+            }),
+        )
         .route("/console/as/conversations/", post(|State(state): State<Fixture>, Json(body): Json<Value>| async move {
             state.calls.lock().unwrap().push("create".into());
             assert_eq!(body["model"], "chosen-model");
@@ -101,6 +115,28 @@ async fn server(
 fn account() -> crate::models::workbuddy::WorkbuddyAccount {
     serde_json::from_value(json!({"id":"fixture","email":"synthetic@example.invalid",
         "access_token":"synthetic-access-token","uid":"synthetic-user","created_at":0,"last_used":0})).unwrap()
+}
+
+#[tokio::test]
+async fn cloud_model_catalog_returns_real_ids_and_deduplicates() {
+    let models = parse_cloud_models(&json!({
+        "data": {
+            "models": [
+                {"id": "real-workbuddy-model", "name": "Real WorkBuddy", "isDefault": true},
+                {"id": "real-workbuddy-model"},
+                {"id": "another-workbuddy-model"}
+            ]
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        models
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>(),
+        ["real-workbuddy-model", "another-workbuddy-model"]
+    );
+    assert!(models[0].is_default);
 }
 
 #[tokio::test]
