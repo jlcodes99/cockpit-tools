@@ -53,6 +53,7 @@
 
 .legendItem {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   font-size: 12px;
@@ -95,6 +96,9 @@
 
 .legendName {
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Grid Layout */
@@ -147,11 +151,14 @@
   max-height: none;
 }
 
+.antigravityCard .quota {
+  max-width: 100%;
+}
+
 .quotaGroupName {
   color: var(--text-secondary);
   font-family: var(--font-sans);
   font-weight: 500;
-  max-width: 9em;
   overflow: hidden;
   text-overflow: ellipsis;
 }

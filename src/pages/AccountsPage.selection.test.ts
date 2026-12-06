@@ -25,6 +25,7 @@ function renderOverview() {
   const controllerModule = loadHookModule(new URL('./AccountsPage.tsx', import.meta.url), {
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},
+    '../components/antigravity/AntigravityCompactQuotas': {},
     '../components/AntigravityLaunchDialog': {},
     '../components/antigravity/AntigravityAccountProxyButton': {},
     '../components/antigravity/AntigravityProxyAccountDialog': {},

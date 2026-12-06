@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Antigravity** compact account cards show each quota pool's 5-hour and weekly remaining percentages. The legend includes newly reported pools, and accounts with only model data show each model's own reading. [#3488](https://github.com/jlcodes99/cockpit-tools/issues/3488)
+
 ## [1.5.9] - 2026-12-05
 
 ### Added
