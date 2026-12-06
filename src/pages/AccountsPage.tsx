@@ -2200,13 +2200,18 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     }
   }
 
-  const handleExport = async () => {
-    const ids = selected.size > 0 ? Array.from(selected) : filteredAccounts.map((account) => account.id)
+  const startAccountsExport = async (ids: string[], fileNameBase?: string) => {
     if (ids.length === 0) return
+    exportSensitiveRefreshSeqRef.current += 1
     exportAccountIdsRef.current = ids
     includeExportSensitiveNotesRef.current = false
     setIncludeExportSensitiveNotes(false)
-    await exportModal.startExport(ids)
+    await exportModal.startExport(ids, fileNameBase)
+  }
+
+  const handleExport = async () => {
+    const ids = selected.size > 0 ? Array.from(selected) : filteredAccounts.map((account) => account.id)
+    await startAccountsExport(ids)
   }
 
   const exportSelectionCount = selected.size
@@ -3003,10 +3008,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     const baseName = account.email.includes('@')
       ? account.email.slice(0, account.email.indexOf('@'))
       : account.email
-    exportAccountIdsRef.current = [account.id]
-    includeExportSensitiveNotesRef.current = false
-    setIncludeExportSensitiveNotes(false)
-    await exportModal.startExport([account.id], baseName)
+    await startAccountsExport([account.id], baseName)
   }
 
   // 渲染紧凑视图 - 只显示邮箱和配额百分比
