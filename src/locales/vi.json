@@ -6020,8 +6020,8 @@
       "serverListLead": "Chọn đích đồng bộ (có thể chọn nhiều đích)",
       "serverCount": "{{count}} máy chủ",
       "autoSyncBadge": "Tự động",
-      "builtinOpenaiRelay": "Keep existing chats working (built-in openai relay)",
-      "builtinOpenaiRelayHint": "When syncing a third-party API key, keep the built-in openai provider and point it at the relay so existing chats stop returning 401. Switching back to ChatGPT clears it."
+      "builtinOpenaiRelay": "Các chat hiện có vẫn hoạt động (relay openai tích hợp)",
+      "builtinOpenaiRelayHint": "Khi đồng bộ khóa API của bên thứ ba, giữ nguyên nhà cung cấp openai tích hợp và trỏ về relay để các chat hiện có không còn trả về 401. Quay lại ChatGPT sẽ xóa cài đặt này."
     },
     "accounts": {
       "showRelayQuota": "Hiện hạn mức relay",

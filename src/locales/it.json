@@ -6020,8 +6020,8 @@
       "serverListLead": "Scegli le destinazioni della sincronizzazione (selezione multipla)",
       "serverCount": "{{count}} server",
       "autoSyncBadge": "Automatico",
-      "builtinOpenaiRelay": "Keep existing chats working (built-in openai relay)",
-      "builtinOpenaiRelayHint": "When syncing a third-party API key, keep the built-in openai provider and point it at the relay so existing chats stop returning 401. Switching back to ChatGPT clears it."
+      "builtinOpenaiRelay": "Le chat esistenti continuano a funzionare (relay openai integrato)",
+      "builtinOpenaiRelayHint": "Durante la sincronizzazione di una chiave API di terze parti, mantiene il fornitore openai integrato puntandolo sul relay, così le chat esistenti smettono di restituire 401. Tornando a ChatGPT l'impostazione viene rimossa."
     },
     "accounts": {
       "showRelayQuota": "Mostra quota relay",

@@ -6067,8 +6067,8 @@
       "serverListLead": "اختر أهداف المزامنة (يمكن تحديد عدة أهداف)",
       "serverCount": "{{count}} خادم",
       "autoSyncBadge": "آلي",
-      "builtinOpenaiRelay": "Keep existing chats working (built-in openai relay)",
-      "builtinOpenaiRelayHint": "When syncing a third-party API key, keep the built-in openai provider and point it at the relay so existing chats stop returning 401. Switching back to ChatGPT clears it."
+      "builtinOpenaiRelay": "إبقاء المحادثات الحالية تعمل (ترحيل openai المدمج)",
+      "builtinOpenaiRelayHint": "عند مزامنة مفتاح API تابع لجهة خارجية، يُبقي على المزوّد openai المدمج ويوجّهه إلى الترحيل حتى تتوقف المحادثات الحالية عن إرجاع 401. وتُمسح الإعدادات عند العودة إلى ChatGPT."
     },
     "accounts": {
       "showRelayQuota": "إظهار حصة الترحيل",

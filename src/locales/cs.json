@@ -6020,8 +6020,8 @@
       "serverListLead": "Vyberte cíle synchronizace (lze vybrat více)",
       "serverCount": "{{count}} serverů",
       "autoSyncBadge": "Automaticky",
-      "builtinOpenaiRelay": "Keep existing chats working (built-in openai relay)",
-      "builtinOpenaiRelayHint": "When syncing a third-party API key, keep the built-in openai provider and point it at the relay so existing chats stop returning 401. Switching back to ChatGPT clears it."
+      "builtinOpenaiRelay": "Stávající chaty zůstávají funkční (vestavěný openai relay)",
+      "builtinOpenaiRelayHint": "Při synchronizaci klíče API třetí strany zachová vestavěného poskytovatele openai a nasměruje jej na relay, aby stávající chaty nevracely chybu 401. Při přepnutí zpět na ChatGPT se nastavení vymaže."
     },
     "accounts": {
       "showRelayQuota": "Zobrazit relay kvótu",
