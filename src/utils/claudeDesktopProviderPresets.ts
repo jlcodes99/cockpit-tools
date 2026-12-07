@@ -876,6 +876,20 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       { supports1m: true },
     ),
   },
+  {
+    id: 'brocoding',
+    name: 'Brocoding',
+    baseUrls: ['https://brocod.ing'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://brocod.ing',
+    apiKeyUrl: 'https://brocod.ing/keys',
+    modelMappings: roleMappedRoutes(
+      'claude-sonnet-5.5',
+      'claude-opus-5.5',
+      'claude-haiku-5.5',
+    ),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {
