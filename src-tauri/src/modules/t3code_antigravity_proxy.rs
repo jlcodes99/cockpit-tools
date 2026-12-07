@@ -1,14 +1,15 @@
-//! Account-scoped T3 projection. Only loopback ingress is exported; backups are sealed.
+//! Shared account-scoped T3 projection for Antigravity and Codex.
+//! Only loopback ingress is exported; backups are sealed.
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
 use super::{
     antigravity_proxy_env::{self, ProxyEnvironmentState},
-    bindings_meta_path, live, load_persisted_bindings, persist_provider_entry,
+    bindings_meta_path, live, persist_provider_entry,
     read_t3_settings_json, reserve_provider_write, resolve_t3_running_for_instance,
     save_provider_binding, t3code_account, t3code_app_injection, t3code_instance,
-    PersistedBindingsMap, PersistedProviderBinding, DRIVER_ANTIGRAVITY,
+    PersistedBindingsMap, PersistedProviderBinding, DRIVER_ANTIGRAVITY, DRIVER_CODEX,
 };
 use crate::modules::{
     antigravity_proxy, codex_proxy_desktop_router, process, secure_account_storage,
@@ -16,6 +17,10 @@ use crate::modules::{
 
 const STATE_ERROR: &str = "T3_ANTIGRAVITY_PROXY_STATE_INVALID";
 const SYNC_ERROR: &str = "T3_ANTIGRAVITY_PROXY_SYNC_FAILED";
+
+pub(super) fn supports(driver: &str) -> bool {
+    matches!(driver, DRIVER_ANTIGRAVITY | DRIVER_CODEX)
+}
 
 pub(super) struct Prepared {
     pub environment: Option<Value>,
@@ -38,7 +43,7 @@ fn effective_state(
     entry: &Map<String, Value>,
     binding: Option<&PersistedProviderBinding>,
 ) -> Result<(Option<ProxyEnvironmentState>, Option<String>), String> {
-    let Some(binding) = binding.filter(|binding| binding.driver == DRIVER_ANTIGRAVITY) else {
+    let Some(binding) = binding.filter(|binding| supports(&binding.driver)) else {
         return Ok((None, None));
     };
     if binding.proxy_environment_recovery.len() > 1 {
@@ -86,7 +91,7 @@ pub(super) fn stage_binding(
     previous_entry: &Map<String, Value>,
     mut desired: PersistedProviderBinding,
 ) -> Result<PersistedProviderBinding, String> {
-    if desired.driver != DRIVER_ANTIGRAVITY {
+    if !supports(&desired.driver) {
         return Ok(desired);
     }
     let saved = checked_bindings(state_dir)?;
@@ -147,7 +152,9 @@ pub(super) async fn prepare(
     let (previous, sealed) = effective_state(entry, saved.get(instance_id))?;
     // Install the stable entry, not a one-time engine endpoint. Every connection
     // validates the latest binding; stale/deleted nodes fail at that entry, never direct.
-    let overrides = if antigravity_proxy::is_forced_direct(account_id).await? {
+    let overrides = if entry.get("driver").and_then(Value::as_str) == Some(DRIVER_CODEX) {
+        super::codex_proxy::overrides(account_id).await?
+    } else if antigravity_proxy::is_forced_direct(account_id).await? {
         Some(process::antigravity_launch_proxy_pairs(&antigravity_proxy::LaunchProxy::Direct)
             .into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
     } else if antigravity_proxy::has_managed_binding(account_id).await? {
@@ -186,7 +193,11 @@ pub(super) async fn prepare(
             } else {
                 Some(
                     secure_account_storage::serialize_account_file(
-                        "t3-antigravity-proxy-environment",
+                        if entry.get("driver").and_then(Value::as_str) == Some(DRIVER_CODEX) {
+                            "t3-codex-proxy-environment"
+                        } else {
+                            "t3-antigravity-proxy-environment"
+                        },
                         &state,
                     )
                     .map_err(|_| STATE_ERROR)?,
@@ -207,7 +218,12 @@ pub(super) fn ensure_entry_unchanged(
     expected: &Value,
 ) -> Result<(), String> {
     let settings = read_t3_settings_json(state_dir)?;
-    if settings["providerInstances"].get(id) != Some(expected) {
+    let actual = settings["providerInstances"].get(id);
+    // T3 synthesizes its enabled Codex default when there is no disk entry.
+    // Accept only the exact fallback captured by ProviderControl::switch.
+    let implicit_codex = id == DRIVER_CODEX && actual.is_none()
+        && expected == &serde_json::json!({"driver": DRIVER_CODEX, "enabled": true, "config": {}});
+    if actual != Some(expected) && !implicit_codex {
         return Err(SYNC_ERROR.into());
     }
     Ok(())
@@ -216,14 +232,19 @@ pub(super) fn ensure_entry_unchanged(
 pub(super) async fn is_current(
     state_dir: &Path,
     instance_id: &str,
+    driver: &str,
     account_id: &str,
 ) -> Result<bool, String> {
     let settings = read_t3_settings_json(state_dir)?;
+    let fallback = serde_json::json!({"driver": driver, "enabled": true});
     let entry = settings["providerInstances"]
         .get(instance_id)
+        .or_else(|| (instance_id == DRIVER_CODEX && driver == DRIVER_CODEX).then_some(&fallback))
         .and_then(Value::as_object)
         .ok_or(STATE_ERROR)?;
-    let prepared = prepare(state_dir, instance_id, account_id, entry).await?;
+    let mut with_driver = entry.clone();
+    with_driver.entry("driver").or_insert_with(|| Value::String(driver.into()));
+    let prepared = prepare(state_dir, instance_id, account_id, &with_driver).await?;
     let bindings = checked_bindings(state_dir)?;
     Ok(entry.get("environment") == prepared.environment.as_ref()
         && bindings
@@ -274,49 +295,66 @@ async fn sync_state(
     }
     let _reservation = reserve_provider_write(state_dir)?;
     let bindings = checked_bindings(state_dir)?;
+    let bindings = bindings.into_iter().filter(|(_, binding)| {
+        binding.driver == DRIVER_ANTIGRAVITY && !binding.unlinked
+            && account_filter.is_none_or(|account| binding.account_id == account)
+    }).collect();
+    sync_entries(t3_id, state_dir, bindings, allow_live).await
+}
+
+/// Caller owns the per-state-directory write reservation. Reuse the same live
+/// transaction/recovery path for both drivers, not a second settings writer.
+pub(super) async fn sync_entries(
+    t3_id: &str,
+    state_dir: &Path,
+    bindings: PersistedBindingsMap,
+    allow_live: bool,
+) -> Result<(), String> {
     let settings = read_t3_settings_json(state_dir)?;
     for (id, mut binding) in bindings {
-        if binding.driver != DRIVER_ANTIGRAVITY
-            || binding.unlinked
-            || account_filter.is_some_and(|account| binding.account_id != account)
-        {
-            continue;
-        }
         // T3 recreates missing built-ins; a project can enable that implicit
         // Antigravity entry without any environment. Never silently skip it.
-        if id == DRIVER_ANTIGRAVITY
+        if binding.driver == DRIVER_ANTIGRAVITY && id == DRIVER_ANTIGRAVITY
             && settings["providerInstances"].get(&id).is_none()
             && has_project_enable(&settings, &id)
             && antigravity_proxy::has_managed_binding(&binding.account_id).await?
         {
             return Err(SYNC_ERROR.into());
         }
-        let Some(previous) = settings["providerInstances"]
-            .get(&id)
-            .filter(|entry| entry["driver"] == DRIVER_ANTIGRAVITY)
-        else {
-            continue;
+        let existing = settings["providerInstances"].get(&id);
+        let fallback = serde_json::json!({"driver": DRIVER_CODEX, "enabled": true});
+        let previous = match existing {
+            Some(entry) if entry["driver"] == binding.driver
+                || (id == binding.driver && entry.get("driver").is_none()) => entry,
+            None if id == DRIVER_CODEX && binding.driver == DRIVER_CODEX => &fallback,
+            _ => continue,
         };
         let Some(original) = previous.as_object() else {
             return Err(STATE_ERROR.into());
         };
-        let prepared = prepare(state_dir, &id, &binding.account_id, original).await?;
+        let mut original_with_driver = original.clone();
+        original_with_driver.entry("driver").or_insert_with(|| Value::String(binding.driver.clone()));
+        let prepared = prepare(state_dir, &id, &binding.account_id, &original_with_driver).await?;
         let mut next = original.clone();
         apply(&mut next, &prepared);
         binding.proxy_environment = prepared.sealed_state;
+        if existing.is_none() && prepared.overrides.is_none() && next == *original {
+            continue;
+        }
         if &next == original {
             // Node changes use the same stable ingress. Don't interrupt an ACP
             // session merely to rewrite an identical environment.
-            if load_persisted_bindings(state_dir)
-                .get(&id)
-                .and_then(|saved| saved.proxy_environment.as_ref())
-                != binding.proxy_environment.as_ref()
+            let saved = checked_bindings(state_dir)?;
+            if saved.get(&id).is_some_and(|saved| saved.account_id != binding.account_id)
+                || saved.get(&id).and_then(|saved| saved.proxy_environment.as_ref())
+                    != binding.proxy_environment.as_ref()
                 || !binding.proxy_environment_recovery.is_empty()
             {
                 save_provider_binding(state_dir, &id, finish_binding(binding))?;
             }
             continue;
         }
+        next.entry("driver").or_insert_with(|| Value::String(binding.driver.clone()));
         // A project can enable a globally disabled provider. A running T3 must
         // always accept changed settings through live control, never an offline write.
         if allow_live && resolve_t3_running_for_instance(t3_id) {
@@ -325,14 +363,16 @@ async fn sync_state(
                 .provider_instances
                 .iter()
                 .find(|provider| {
-                    provider.instance_id == id && provider.driver == DRIVER_ANTIGRAVITY
+                    provider.instance_id == id && provider.driver == binding.driver
                 })
                 .ok_or(SYNC_ERROR)?;
             let mut control = live::ProviderControl::connect(t3_id, state_dir)
                 .await?
                 .ok_or(SYNC_ERROR)?;
             control.prepare_switch(state_dir, provider).await?;
-            ensure_entry_unchanged(state_dir, &id, previous)?;
+            if read_t3_settings_json(state_dir)?["providerInstances"].get(&id) != existing {
+                return Err(SYNC_ERROR.into());
+            }
             binding.live_generation = None;
             binding = stage_binding(state_dir, &id, original, binding)?;
             save_provider_binding(state_dir, &id, binding.clone())?;
@@ -353,7 +393,12 @@ async fn sync_state(
             }
         } else {
             binding.live_generation = None;
-            persist_provider_entry(state_dir, &id, Value::Object(next), Some(binding))?;
+            let entry = if binding.driver == DRIVER_CODEX {
+                live::with_generation(Value::Object(next), &uuid::Uuid::new_v4().to_string())?
+            } else {
+                Value::Object(next)
+            };
+            persist_provider_entry(state_dir, &id, entry, Some(binding))?;
         }
         t3code_app_injection::forget_provider_status(t3_id, &id);
     }

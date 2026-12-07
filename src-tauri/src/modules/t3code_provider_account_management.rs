@@ -168,7 +168,7 @@ fn save_edits(state_dir: &Path, edits: &[ProviderEdit]) -> Result<(), String> {
     save_persisted_bindings(state_dir, &bindings)?;
     if let Err(error) = write_t3_settings_json(state_dir, &settings) {
         if edits.iter().any(|edit| matches!(edit,
-            ProviderEdit::Upsert { binding, .. } if binding.driver == super::DRIVER_ANTIGRAVITY)) {
+            ProviderEdit::Upsert { binding, .. } if super::antigravity_proxy::supports(&binding.driver))) {
             return Err(error);
         }
         return match save_persisted_bindings(state_dir, &previous) {
@@ -179,7 +179,7 @@ fn save_edits(state_dir: &Path, edits: &[ProviderEdit]) -> Result<(), String> {
     let mut finalized = false;
     for edit in edits {
         if let ProviderEdit::Upsert { id, binding, .. } = edit {
-            if binding.driver == super::DRIVER_ANTIGRAVITY {
+            if super::antigravity_proxy::supports(&binding.driver) {
                 if let Some(staged) = bindings.get_mut(id) {
                     *staged = super::antigravity_proxy::finish_binding(staged.clone());
                     finalized = true;
@@ -838,7 +838,7 @@ pub async fn remove_provider_instance(
         // unlink its Cockpit account so the platform can accept another one.
         let settings = read_t3_settings_json(&state_dir)?;
         let mut entry = default_entry(&settings["providerInstances"], &row.driver)?;
-        if row.driver == super::DRIVER_ANTIGRAVITY {
+        if super::antigravity_proxy::supports(&row.driver) {
             super::antigravity_proxy::clear_owned(
                 &state_dir, instance_id, entry.as_object_mut()
                     .ok_or_else(|| live::message("switchTargetChanged"))?,

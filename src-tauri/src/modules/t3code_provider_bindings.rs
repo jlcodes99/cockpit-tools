@@ -34,6 +34,9 @@ pub(super) mod extensions;
 pub(super) mod antigravity_identity;
 #[path = "t3code_antigravity_proxy_env.rs"]
 mod antigravity_proxy_env;
+#[path = "t3code_codex_proxy.rs"]
+mod codex_proxy;
+pub(crate) use codex_proxy::schedule as schedule_codex_proxy_sync;
 #[path = "t3code_antigravity_proxy.rs"]
 mod antigravity_proxy;
 pub(crate) use antigravity_proxy::sync_account as sync_antigravity_account_proxy;
@@ -1661,8 +1664,8 @@ pub async fn switch_provider_instance_account(
         && provider.bound_updated_at.is_some()
         && !provider.needs_repair
         && (!running || provider.binding_applied_live)
-        && (driver != DRIVER_ANTIGRAVITY || antigravity_proxy::is_current(
-            &state_dir, provider_instance_id, cockpit_account_id,
+        && (!antigravity_proxy::supports(driver) || antigravity_proxy::is_current(
+            &state_dir, provider_instance_id, driver, cockpit_account_id,
         ).await?)
     {
         return Ok(provider_switch_result(workspace, enabled, running));
@@ -1923,15 +1926,15 @@ fn persist_provider_entry(
     let Some(binding) = binding else {
         return write_t3_settings_json(state_dir, &settings);
     };
-    let is_antigravity = binding.driver == DRIVER_ANTIGRAVITY;
+    let owns_proxy = antigravity_proxy::supports(&binding.driver);
     let staged = antigravity_proxy::stage_binding(state_dir, instance_id, &original, binding)?;
-    let mut bindings = if is_antigravity { antigravity_proxy::checked_bindings(state_dir)? }
+    let mut bindings = if owns_proxy { antigravity_proxy::checked_bindings(state_dir)? }
         else { load_persisted_bindings(state_dir) };
     let previous = bindings.insert(instance_id.to_owned(), staged.clone());
     // Write-ahead snapshots remain recoverable even if publication is interrupted.
     save_persisted_bindings(state_dir, &bindings)?;
     if let Err(error) = write_t3_settings_json(state_dir, &settings) {
-        if is_antigravity { return Err(error); }
+        if owns_proxy { return Err(error); }
         if let Some(previous) = previous { bindings.insert(instance_id.to_owned(), previous); }
         else { bindings.remove(instance_id); }
         return match save_persisted_bindings(state_dir, &bindings) {
@@ -1939,7 +1942,7 @@ fn persist_provider_entry(
             Err(restore_error) => Err(format!("{error}\n{restore_error}")),
         };
     }
-    if is_antigravity {
+    if owns_proxy {
         bindings.insert(instance_id.to_owned(), antigravity_proxy::finish_binding(staged));
         save_persisted_bindings(state_dir, &bindings)?;
     }
@@ -1983,7 +1986,7 @@ fn save_provider_binding(
     instance_id: &str,
     binding: PersistedProviderBinding,
 ) -> Result<(), String> {
-    let mut bindings = if binding.driver == DRIVER_ANTIGRAVITY {
+    let mut bindings = if antigravity_proxy::supports(&binding.driver) {
         antigravity_proxy::checked_bindings(state_dir)?
     } else { load_persisted_bindings(state_dir) };
     bindings.insert(instance_id.to_owned(), binding);
@@ -2045,10 +2048,10 @@ async fn write_provider_account(
     let mut routing = Map::new();
     // Resolve before credential preparation/verification so proxy failures cannot
     // become a new unproxied provider. Other drivers never enter this path.
-    let proxy = if driver == DRIVER_ANTIGRAVITY {
-        let fallback = json!({"driver": DRIVER_ANTIGRAVITY, "config": {"authMethod": "oauth-personal"}});
-        let entry = prepared_entry.unwrap_or_else(|| fallback.as_object().expect("fixture object"));
-        Some(antigravity_proxy::prepare(state_dir, &instance_id, &account_id, entry).await?)
+    let proxy = if antigravity_proxy::supports(&driver) {
+        let mut entry = entry_obj.cloned().unwrap_or_default();
+        entry.entry("driver").or_insert_with(|| json!(driver));
+        Some(antigravity_proxy::prepare(state_dir, &instance_id, &account_id, &entry).await?)
     } else {
         None
     };
@@ -2858,6 +2861,7 @@ pub async fn prepare_before_t3_launch(t3_instance_id: Option<&str>) -> Result<()
         crate::modules::logger::log_warn(&format!("[T3 Code] Could not apply saved default accounts before launch: {error}"));
     }
     antigravity_proxy::before_launch(&resolved_t3_id, &state_dir).await?;
+    codex_proxy::before_launch(&resolved_t3_id, &state_dir).await?;
     let isolation = tokio::task::spawn_blocking({
         let state_dir = state_dir.clone();
         move || {

@@ -397,7 +397,7 @@ impl ProviderControl {
                 .filter(|entry| entry["driver"] == driver && entry["enabled"] != false)
                 .ok_or_else(|| message("switchTargetChanged"))?;
             let snapshot = rollback::ProviderProfileSnapshot::capture(&dir, &id, &driver, oauth)?;
-            let bindings = if driver == super::DRIVER_ANTIGRAVITY {
+            let bindings = if super::antigravity_proxy::supports(&driver) {
                 super::antigravity_proxy::checked_bindings(&dir)?
             } else { super::load_persisted_bindings(&dir) };
             Ok::<_, String>((previous, snapshot, bindings.get(&id).cloned()))
@@ -435,7 +435,7 @@ impl ProviderControl {
             if let Some(entry) = entry.as_object_mut() {
                 antigravity_identity::isolate_personal_account(entry);
             }
-            if provider.driver == super::DRIVER_ANTIGRAVITY {
+            if super::antigravity_proxy::supports(&provider.driver) {
                 super::antigravity_proxy::ensure_entry_unchanged(state_dir, &provider.instance_id, &previous)?;
                 binding = super::antigravity_proxy::stage_binding(
                     state_dir, &provider.instance_id, previous.as_object().expect("provider entry"), binding,
@@ -477,12 +477,12 @@ impl ProviderControl {
                     .reload_entry_by_id(&provider.instance_id, previous)
                     .await
                     .is_ok();
-            let metadata_restored = if provider.driver == super::DRIVER_ANTIGRAVITY
+            let metadata_restored = if super::antigravity_proxy::supports(&provider.driver)
                 && credentials_restored && runtime_restored {
                 super::antigravity_proxy::restore_binding(
                     state_dir, &provider.instance_id, previous_binding,
                 ).is_ok()
-            } else { provider.driver != super::DRIVER_ANTIGRAVITY };
+            } else { !super::antigravity_proxy::supports(&provider.driver) };
             return Err(if credentials_restored && runtime_restored && metadata_restored {
                 error
             } else {

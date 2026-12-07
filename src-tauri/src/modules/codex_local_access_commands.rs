@@ -1667,7 +1667,9 @@ pub async fn update_local_access_bound_oauth_account(
         &next_collection,
     )
     .await?;
-    snapshot_state().await
+    let state = snapshot_state().await?;
+    crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
+    Ok(state)
 }
 
 pub async fn clear_local_access_stats() -> Result<CodexLocalAccessState, String> {
@@ -1978,6 +1980,9 @@ pub async fn set_local_access_enabled(enabled: bool) -> Result<CodexLocalAccessS
     }
     drop(runtime);
     emit_local_access_state_updated();
+    if result.is_ok() {
+        crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
+    }
     result
 }
 
@@ -1989,6 +1994,7 @@ pub async fn restore_local_access_gateway() {
         logger::log_codex_api_warn(&format!("[CodexLocalAccess] 初始化失败: {}", err));
     } else {
         schedule_monthly_token_alert_check();
+        crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
     }
 }
 
