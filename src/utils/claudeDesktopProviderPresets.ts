@@ -861,6 +861,21 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       { supports1m: true },
     ),
   },
+  {
+    id: 'impact-relay',
+    name: 'Impact Relay',
+    baseUrls: ['https://api.impact-relay.com'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://impact-relay.com',
+    apiKeyUrl: 'https://impact-relay.com/api-keys',
+    modelMappings: roleMappedRoutes(
+      'claude-sonnet-5-5',
+      'claude-opus-5-5',
+      'claude-haiku-5-5',
+      { supports1m: true },
+    ),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {

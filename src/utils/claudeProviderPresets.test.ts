@@ -75,3 +75,24 @@ test("Morse Claude Desktop preset maps the desktop roles locally", () => {
   );
   assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m === true));
 });
+
+test("Impact Relay Claude Code preset maps every role to an Impact Relay model", () => {
+  const preset = findClaudeApiProviderPresetById("impact-relay");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://api.impact-relay.com"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "claude-sonnet-5-5");
+  assert.deepEqual(preset.modelCatalog, ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]);
+});
+
+test("Impact Relay Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("impact-relay");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
+  );
+  assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m === true));
+});

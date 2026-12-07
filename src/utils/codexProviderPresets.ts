@@ -514,6 +514,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://trymorse.ai/inference",
     apiKeyUrl: "https://console.trymorse.ai",
   },
+  {
+    id: "impact-relay",
+    name: "Impact Relay",
+    baseUrls: ["https://api.impact-relay.com/v1"],
+    modelCatalog: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra"],
+    website: "https://impact-relay.com/",
+    apiKeyUrl: "https://impact-relay.com/api-keys",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {

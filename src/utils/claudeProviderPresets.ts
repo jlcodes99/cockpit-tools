@@ -641,6 +641,17 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek/deepseek-v4-pro-0813',
     }),
   }),
+  createClaudeApiProviderPreset({
+    id: 'impact-relay',
+    name: 'Impact Relay',
+    baseUrl: 'https://api.impact-relay.com',
+    website: 'https://impact-relay.com',
+    apiKeyUrl: 'https://impact-relay.com/api-keys',
+    extraEnv: modelEnv('claude-sonnet-5-5', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5',
+    }),
+  }),
 ];
 
 export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [
