@@ -38,6 +38,23 @@ fn parse_switch(arg: &str) -> Option<(String, Option<&str>)> {
     Some((name, value))
 }
 
+#[cfg(target_os = "windows")]
+pub(super) fn has_profile_override(args: &[String]) -> bool {
+    switches(args)
+        .iter()
+        .filter_map(|arg| parse_switch(arg))
+        .any(|(name, _)| name == "user-data-dir")
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+fn taskbar_grouping_respects_profiles_and_the_positional_separator() {
+    assert!(has_profile_override(&["--user-data-dir=C:\\Named".into()]));
+    assert!(has_profile_override(&["/USER-DATA-DIR".into(), "C:\\Named".into()]));
+    assert!(!has_profile_override(&["--".into(), "--user-data-dir=file".into()]));
+    assert!(!has_profile_override(&["--remote-debugging-port=4567".into()]));
+}
+
 fn has_explicit_debug_or_profile(args: &[String]) -> bool {
     switches(args)
         .iter()
