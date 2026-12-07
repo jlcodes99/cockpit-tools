@@ -2,7 +2,7 @@ import { ExternalAuthorizationAction } from '../components/authorization/Externa
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { useState } from 'react';
-import { AccountRecycleBinModal } from '../components/AccountRecycleBinModal';
+import { AccountRecycleBinButton, AccountRecycleBinModal } from '../components/AccountRecycleBinModal';
 import { AccountRecycleJob } from '../components/AccountRecycleJob';
 import { useAccountStore } from '../stores/useAccountStore';
 import { emitAccountsChanged } from '../utils/accountSyncEvents';
@@ -248,11 +248,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
       })
       .catch(() => undefined);
   };
-  const recycleBinButton = (
-    <button type="button" className="btn btn-secondary account-overview-recycle" title={t('common.recycleBin.title')} aria-label={t('common.recycleBin.title')} onClick={() => setRecycleBinOpen(true)}>
-      <Trash2 size={14} /><span>{t('common.recycleBin.title')}</span>
-    </button>
-  );
+  const recycleBinButton = <AccountRecycleBinButton onOpen={() => setRecycleBinOpen(true)} />;
 
   return (
     <>

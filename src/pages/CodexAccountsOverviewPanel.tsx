@@ -33,7 +33,7 @@ import type { CodexAccountsViewProps } from "./CodexAccountsView";
 import { CodexAddAccountDialog } from "./CodexAddAccountDialog";
 import { useCodexPelicanStore } from "../stores/useCodexPelicanStore";
 import { AccountRecycleJob } from "../components/AccountRecycleJob";
-import { AccountRecycleBinModal } from "../components/AccountRecycleBinModal";
+import { AccountRecycleBinButton, AccountRecycleBinModal } from "../components/AccountRecycleBinModal";
 import { emitAccountsChanged } from "../utils/accountSyncEvents";
 import { PELICAN_GROUPS_CHANGED } from "../components/codex/pelican/PelicanResults";
 import { filterCodexSavedProviders } from "./codexAccountsControllerModel";
@@ -388,11 +388,7 @@ export function CodexAccountsOverviewPanel(
   const resetCreditDialogRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap(resetCreditDialogRef, Boolean(resetCreditConfirmAccount));
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
-  const recycleBinButton = (
-    <button type="button" className="btn btn-secondary account-overview-recycle" title={t("common.recycleBin.title")} aria-label={t("common.recycleBin.title")} onClick={() => setRecycleBinOpen(true)}>
-      <Trash2 size={14} /><span>{t("common.recycleBin.title")}</span>
-    </button>
-  );
+  const recycleBinButton = <AccountRecycleBinButton onOpen={() => setRecycleBinOpen(true)} />;
   useEffect(() => {
     const reload = () => { void reloadCodexGroups(); };
     window.addEventListener(PELICAN_GROUPS_CHANGED, reload);

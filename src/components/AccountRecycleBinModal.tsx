@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { ModalErrorMessage, useModalErrorState } from './ModalErrorMessage';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import * as service from '../services/accountRecycleBinService';
 import { getAntigravityTierBadge } from '../utils/account';
 import './AccountRecycleBinModal.css';
@@ -17,6 +18,21 @@ interface Props {
   maskAccountText: (value: string) => string;
 }
 type Confirmation = { kind: 'delete'; account: service.RecycledAccount } | { kind: 'empty'; ids: string[] };
+
+export function AccountRecycleBinButton({ onOpen }: { onOpen: () => void }) {
+  const { t } = useTranslation();
+  const title = t('common.recycleBin.title');
+  return (
+    <button type="button" className="btn btn-secondary account-overview-recycle" title={title} aria-label={title}
+      onClick={(event) => {
+        // WebKit doesn't focus buttons on pointer clicks. Give the dialog its return target.
+        event.currentTarget.focus();
+        onOpen();
+      }}>
+      <Trash2 size={14} /><span>{title}</span>
+    </button>
+  );
+}
 
 export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored, maskAccountText }: Props) {
   const { t } = useTranslation();
@@ -30,11 +46,17 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
   const busyRef = useRef(false);
   const sequence = useRef(0);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelConfirmation = () => {
+    dialogRef.current?.focus();
+    setConfirmation(null);
+    error.clear();
+  };
   useModalScrollLock(true);
   useEscCloseTopmost(true, () => {
-    if (confirmation && !busy) { setConfirmation(null); error.clear(); }
+    if (confirmation && !busy) cancelConfirmation();
     else onClose();
   }, dialogRef);
+  useModalFocusTrap(dialogRef, true);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; sequence.current += 1; };
@@ -61,6 +83,8 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
   const execute = async (action: () => Promise<void | boolean>, removedIds: string[], restored = false) => {
     if (busyRef.current) return;
     busyRef.current = true;
+    // Move focus before the pending operation disables its button.
+    dialogRef.current?.focus();
     setBusy(true);
     setExported(false);
     error.clear();
@@ -118,7 +142,8 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
   };
   return createPortal(
     <div className="modal-overlay account-recycle-bin-overlay">
-      <div ref={dialogRef} className="modal account-recycle-bin-modal" role="dialog" aria-modal="true" aria-labelledby="account-recycle-bin-title" aria-busy={busy || loading}>
+      <div ref={dialogRef} className="modal account-recycle-bin-modal" role="dialog" aria-modal="true"
+        aria-labelledby="account-recycle-bin-title" aria-busy={busy || loading} tabIndex={-1}>
         <div className="modal-header">
           <div className="account-recycle-bin-heading"><span className="account-recycle-bin-icon"><Trash2 size={19} /></span><h2 id="account-recycle-bin-title">{t('common.recycleBin.title')}</h2></div>
           <button type="button" className="btn btn-secondary icon-only" onClick={onClose} aria-label={t('common.close')}><X size={18} /></button>
@@ -173,7 +198,10 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
         <div className="modal-footer">
           {busy && <span className="account-recycle-bin-progress" role="status"><Loader2 size={14} className="spin" />{t('common.processing')}</span>}
           {confirmation ? <>
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { error.clear(); setExported(false); setConfirmation(null); }}>{t('common.cancel')}</button>
+            <button key="cancel-confirmation" type="button" className="btn btn-secondary" autoFocus disabled={busy}
+              onClick={() => { setExported(false); cancelConfirmation(); }}>
+              {t('common.cancel')}
+            </button>
             <button type="button" className="btn btn-danger" disabled={busy} onClick={() => confirm()}>{t(confirmation.kind === 'empty' ? 'common.recycleBin.emptyBin' : 'common.recycleBin.deletePermanently')}</button>
             {canExport && (
               <button type="button" className="btn btn-primary" disabled={busy} onClick={() => confirm(true)}><Download size={14} />{t(confirmation.kind === 'empty' ? 'common.recycleBin.exportAndEmpty' : 'common.recycleBin.exportAndDelete')}</button>
