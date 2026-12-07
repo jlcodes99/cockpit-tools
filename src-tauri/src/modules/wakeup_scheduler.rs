@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
+use chrono::{DateTime, Datelike, Local, LocalResult, NaiveDate, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
@@ -635,31 +635,51 @@ fn next_run_time(
     } else if schedule.repeat_mode == "interval" {
         let start_minutes = parse_time_to_minutes(&schedule.interval_start_time).unwrap_or(7 * 60);
         let end_minutes = parse_time_to_minutes(&schedule.interval_end_time).unwrap_or(22 * 60);
-        let interval = schedule.interval_hours.max(1);
+        let interval = chrono::Duration::hours(i64::from(schedule.interval_hours.max(1)));
+        let crosses_midnight = start_minutes > end_minutes;
+        let first_day_offset = if crosses_midnight { -1 } else { 0 };
+        let after_date = after.date_naive();
+        let mut next_run: Option<DateTime<Local>> = None;
 
-        for day_offset in 0..7 {
-            let base_date = after + chrono::Duration::days(day_offset);
-            let Some(window_start) = build_datetime_from_minutes(base_date, start_minutes) else {
+        for day_offset in first_day_offset..7 {
+            let Some(base_date) = after_date.checked_add_signed(chrono::Duration::days(day_offset))
+            else {
                 continue;
             };
-            let Some(mut window_end) = build_datetime_from_minutes(base_date, end_minutes) else {
+            let Some(window_start) = build_datetime_from_minutes(base_date, start_minutes).single()
+            else {
                 continue;
             };
-            if start_minutes > end_minutes {
-                window_end += chrono::Duration::days(1);
+            if next_run.is_some_and(|next| next <= window_start) {
+                break;
             }
+            let window_end = if crosses_midnight {
+                build_datetime_from_minutes(base_date.succ_opt()?, end_minutes)
+                    .earliest()
+                    .or_else(|| {
+                        // A missing end during a spring-forward gap uses the old offset,
+                        // advancing by the gap as the JavaScript preview does.
+                        build_datetime_from_minutes(base_date, end_minutes)
+                            .single()
+                            .and_then(|end| end.checked_add_signed(chrono::Duration::days(1)))
+                    })
+            } else {
+                build_datetime_from_minutes(base_date, end_minutes).single()
+            };
+            let Some(window_end) = window_end else {
+                continue;
+            };
 
             let mut candidate = window_start;
             while candidate <= window_end {
                 if candidate > after {
-                    results.push(candidate);
-                    if !results.is_empty() {
-                        return results.into_iter().min();
-                    }
+                    next_run = Some(next_run.map_or(candidate, |next| candidate.min(next)));
+                    break;
                 }
-                candidate += chrono::Duration::hours(interval as i64);
+                candidate += interval;
             }
         }
+        return next_run;
     }
     None
 }
@@ -681,13 +701,52 @@ fn build_datetime_from_date(date: DateTime<Local>, time: &str) -> Option<DateTim
     Local.from_local_datetime(&naive).single()
 }
 
-fn build_datetime_from_minutes(date: DateTime<Local>, minutes: i32) -> Option<DateTime<Local>> {
-    let normalized = minutes.rem_euclid(24 * 60);
-    let h = (normalized / 60) as u32;
-    let m = (normalized % 60) as u32;
-    let naive_date = date.date_naive();
-    let naive = naive_date.and_hms_opt(h, m, 0)?;
-    Local.from_local_datetime(&naive).single()
+fn build_datetime_from_minutes(date: NaiveDate, minutes: i32) -> LocalResult<DateTime<Local>> {
+    let h = (minutes / 60) as u32;
+    let m = (minutes % 60) as u32;
+    match date.and_hms_opt(h, m, 0) {
+        Some(naive) => Local.from_local_datetime(&naive),
+        None => LocalResult::None,
+    }
+}
+
+#[cfg(test)]
+mod interval_schedule_tests {
+    use super::*;
+
+    fn schedule(start: &str, end: &str) -> ScheduleConfigNormalized {
+        normalize_schedule(
+            serde_json::from_value(serde_json::json!({
+                "repeatMode": "interval",
+                "intervalStartTime": start,
+                "intervalEndTime": end,
+                "intervalHours": 2,
+                "selectedModels": [],
+                "selectedAccounts": []
+            }))
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn finds_the_remaining_run_in_yesterdays_overnight_window() {
+        let interval = schedule("22:00", "02:00");
+        let after_midnight = Local.with_ymd_and_hms(2026, 1, 1, 0, 1, 0).unwrap();
+        let window_end = Local.with_ymd_and_hms(2026, 1, 1, 2, 0, 0).unwrap();
+        let next_window = Local.with_ymd_and_hms(2026, 1, 1, 22, 0, 0).unwrap();
+
+        assert_eq!(next_run_time(&interval, after_midnight), Some(window_end));
+        assert_eq!(next_run_time(&interval, window_end), Some(next_window));
+    }
+
+    #[test]
+    fn equal_interval_bounds_run_once_per_day() {
+        let interval = schedule("10:00", "10:00");
+        let after = Local.with_ymd_and_hms(2026, 1, 1, 10, 1, 0).unwrap();
+        let next_day = Local.with_ymd_and_hms(2026, 1, 2, 10, 0, 0).unwrap();
+
+        assert_eq!(next_run_time(&interval, after), Some(next_day));
+    }
 }
 
 #[derive(Debug, Clone)]
