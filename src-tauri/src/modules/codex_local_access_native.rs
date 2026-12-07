@@ -1403,12 +1403,15 @@ impl native_contract::Host for NativeHostBridge {
         Box::pin(async move {
             let collection = self.collection().await?;
             let key = native_caller_key(&collection, caller)?;
-            if route
-                .authorization_scope_fingerprint
-                .as_deref()
-                .is_some_and(|scope| {
-                    native_official_scope_fingerprint(&collection, caller) != scope
-                })
+            // WorkBuddy stores its tenant scope on the same route field but
+            // validates it independently in the ACP adapter before sending.
+            if (route.chatgpt_plan || route.official_fallback_registration_id.is_some())
+                && route
+                    .authorization_scope_fingerprint
+                    .as_deref()
+                    .is_some_and(|scope| {
+                        native_official_scope_fingerprint(&collection, caller) != scope
+                    })
             {
                 return Err(native_error(
                     409,
