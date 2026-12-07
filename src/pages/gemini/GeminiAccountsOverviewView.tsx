@@ -745,6 +745,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
         <AccountSelectionToolbar
           selectedCount={controller.selectedIds.length}
           allSelected={controller.allPaginatedSelected}
+          hasSelectedInScope={controller.paginatedIds.some((id) => controller.selected.has(id))}
           disabled={controller.paginatedIds.length === 0}
           onToggleSelectAll={controller.toggleSelectAllPage}
           onClearSelection={controller.clearSelection}

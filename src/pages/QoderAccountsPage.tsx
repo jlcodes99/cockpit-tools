@@ -2149,6 +2149,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
             <AccountSelectionToolbar
               selectedCount={selected.size}
               allSelected={allSelected}
+              hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
               disabled={paginatedIds.length === 0}
               onToggleSelectAll={toggleSelectAll}
               onClearSelection={() => setSelected(new Set())}

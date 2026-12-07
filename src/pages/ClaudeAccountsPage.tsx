@@ -2859,6 +2859,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
             <AccountSelectionToolbar
               selectedCount={selectedVisibleIds.length}
               allSelected={isAllFilteredSelected}
+              hasSelectedInScope={selectedVisibleIds.length > 0}
               disabled={filteredIds.length === 0}
               onToggleSelectAll={toggleSelectAllFiltered}
               onClearSelection={clearSelection}
