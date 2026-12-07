@@ -117,6 +117,37 @@ function enumerateDayRange(sinceDay: string, untilDay: string): string[] {
   return days;
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+const ROLLING_HOURS = 24;
+const ZONED_ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function hourlyChartPeriods(periods: Iterable<string>): string[] {
+  const observed = [...periods].sort();
+  if (observed.length < 2 || observed.length > ROLLING_HOURS) return observed;
+
+  const byTime = new Map<number, string>();
+  for (const period of observed) {
+    const time = ZONED_ISO_TIME.test(period) ? Date.parse(period) : NaN;
+    if (!Number.isFinite(time) || byTime.has(time)) return observed;
+    byTime.set(time, period);
+  }
+
+  // T3 Code's rolling buckets share a one-hour grid anchored to the request's
+  // start instant. Only fill gaps between reported buckets on that grid.
+  const times = [...byTime.keys()].sort((left, right) => left - right);
+  const first = times[0];
+  const last = times[times.length - 1];
+  if (last - first >= ROLLING_HOURS * HOUR_MS || times.some(time => (time - first) % HOUR_MS !== 0)) {
+    return observed;
+  }
+
+  const result: string[] = [];
+  for (let time = first; time <= last; time += HOUR_MS) {
+    result.push(byTime.get(time) ?? new Date(time).toISOString());
+  }
+  return result;
+}
+
 export function aggregateT3CodeUsage(
   summary: T3CodeUsageSummary | null,
   options: {
@@ -372,7 +403,7 @@ export function aggregateT3CodeUsage(
     .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens);
 
   const periodKeys = options.hourly
-    ? [...dayMap.keys()].sort()
+    ? hourlyChartPeriods(dayMap.keys())
     : (() => {
         const enumerated = enumerateDayRange(summary.sinceDay, summary.untilDay);
         if (enumerated.length > 0) return enumerated;
