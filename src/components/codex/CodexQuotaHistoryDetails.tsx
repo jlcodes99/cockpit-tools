@@ -25,14 +25,18 @@ export function CodexQuotaHistoryDetails({ history, onlyChanges, onOnlyChangesCh
     const previous = points[index - 1];
     return {
       point,
-      isBaseline: index === 0,
+      // A reading can appear or disappear without a numeric difference.
+      changed: !previous
+        || point.shortRemaining !== previous.shortRemaining
+        || point.weeklyRemaining !== previous.weeklyRemaining,
       shortChange: difference(point.shortRemaining, previous?.shortRemaining),
       weeklyChange: difference(point.weeklyRemaining, previous?.weeklyRemaining),
     };
   }).reverse(), [points]);
-  const visibleRows = useMemo(() => onlyChanges
-    ? rows.filter(({ isBaseline, shortChange, weeklyChange }) => isBaseline || Boolean(shortChange || weeklyChange))
-    : rows, [rows, onlyChanges]);
+  const visibleRows = useMemo(
+    () => onlyChanges ? rows.filter(({ changed }) => changed) : rows,
+    [rows, onlyChanges],
+  );
   const totalPages = Math.max(1, Math.ceil(visibleRows.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const start = (currentPage - 1) * pageSize;
