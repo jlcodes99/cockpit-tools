@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 @MainActor
-final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDelegate {
+final class NativeMenuPopoverController: NSObject, ObservableObject {
     static let shared = NativeMenuPopoverController()
 
     @Published private(set) var snapshot: NativeMenuSnapshot?
@@ -11,24 +11,47 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
     @Published private(set) var viewedAccountIds: [String: String] = [:]
     @Published private(set) var refreshingPlatformId: String?
     @Published private(set) var refreshingAccountId: String?
-    @Published private(set) var renderRevision: Int = 0
+    @Published private(set) var isContentScrollable: Bool = false
+
+    private static let statusItemToggleSuppressionWindow: TimeInterval = 0.35
 
     private weak var statusItem: NSStatusItem?
-    private var menu: NSMenu?
-    private var accountMenuItem: NSMenuItem?
+    private var panel: NativeMenuFloatingPanel?
+    private var lastAnchorScreenRect: NSRect?
+    private var lastAnchorScreen: NativeMenuScreenGeometry?
+    private var suppressToggleUntil: Date?
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
+    private var localKeyMonitor: Any?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var appObservers: [NSObjectProtocol] = []
     private var refreshStartedAt: Date?
     private var clearRefreshTask: Task<Void, Never>?
 
-    func toggle(snapshotJSON: String, statusItemPointer: UnsafeMutableRawPointer) {
-        guard let snapshot = self.decodeSnapshot(from: snapshotJSON) else { return }
+    var isPanelVisible: Bool {
+        self.panel?.isVisible ?? false
+    }
 
+    func toggle(snapshotJSON: String, statusItemPointer: UnsafeMutableRawPointer) {
         let statusItem = Unmanaged<NSStatusItem>.fromOpaque(statusItemPointer).takeUnretainedValue()
         self.statusItem = statusItem
-        // 右键打开：若配置了菜单栏额度平台，强制选中该平台与当前账号。
+
+        if self.consumeToggleSuppressionIfActive() {
+            self.clearStatusItemHighlightSoon()
+            return
+        }
+
+        if self.isPanelVisible {
+            self.closePanel()
+            return
+        }
+
+        guard let snapshot = self.decodeSnapshot(from: snapshotJSON) else { return }
+
+        // 打开面板：若配置了菜单栏额度平台，强制选中该平台与当前账号。
         self.apply(snapshot: snapshot, preferSnapshotSelection: snapshot.shouldPreferSelectedPlatform)
-        self.ensureMenu()
-        self.rebuildMenu()
-        self.presentMenu()
+        self.ensurePanel()
+        self.presentPanel()
     }
 
     func selectPlatform(id: String) {
@@ -43,9 +66,7 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
         {
             self.viewedAccountIds[id] = initialAccountId
         }
-        self.bumpRenderRevision()
-        self.rebuildMenu()
-        self.refreshVisibleMenuDisplay()
+        self.resizeVisiblePanelIfNeeded()
     }
 
     func moveViewedAccount(delta: Int) {
@@ -58,7 +79,7 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
         let total = platform.cards.count
         let nextIndex = (currentIndex + delta + total) % total
         self.viewedAccountIds[platform.id] = platform.cards[nextIndex].id
-        self.updateAccountSection()
+        self.resizeVisiblePanelIfNeeded()
     }
 
     func jumpToRecommendedAccount() {
@@ -69,7 +90,7 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
             return
         }
         self.viewedAccountIds[platform.id] = recommendedId
-        self.updateAccountSection()
+        self.resizeVisiblePanelIfNeeded()
     }
 
     func jumpBackToCurrentAccount() {
@@ -80,7 +101,7 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
             return
         }
         self.viewedAccountIds[platform.id] = currentId
-        self.updateAccountSection()
+        self.resizeVisiblePanelIfNeeded()
     }
 
     func dispatch(action: NativeRustAction) {
@@ -97,33 +118,25 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
             )
         case .switchAccount:
             guard let platform = self.selectedPlatform, let viewedCard = self.viewedCard else { return }
-            self.closeMenu()
+            self.closePanel()
             dispatchRustMenuAction(action: "switch", platformId: platform.id, accountId: viewedCard.id)
         case .openDetails:
             guard let platform = self.selectedPlatform else { return }
-            self.closeMenu()
+            self.closePanel()
             dispatchRustMenuAction(action: "open_details", platformId: platform.id)
         case .viewAllAccounts:
             guard let platform = self.selectedPlatform else { return }
-            self.closeMenu()
+            self.closePanel()
             dispatchRustMenuAction(action: "view_all_accounts", platformId: platform.id)
         case .openCockpitTools:
-            self.closeMenu()
+            self.closePanel()
             dispatchRustMenuAction(action: "open_cockpit_tools")
         case .settings:
-            self.closeMenu()
+            self.closePanel()
             dispatchRustMenuAction(action: "settings")
         case .quit:
-            self.closeMenu()
+            self.closePanel()
             dispatchRustMenuAction(action: "quit")
-        }
-    }
-
-    func menuDidClose(_: NSMenu) {
-        self.clearStatusItemHighlight()
-        // 弹出系统菜单后状态栏按钮 frame 可能变化，重新对齐 tray-icon 点击层。
-        if let button = self.statusItem?.button {
-            syncTrayClickTargetFrameSoon(for: button)
         }
     }
 
@@ -165,24 +178,35 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
         self.refreshingPlatformId == platformId && self.refreshingAccountId == accountId
     }
 
-    @objc private func handleOpenDetails(_: Any?) {
-        self.dispatch(action: .openDetails)
+    func update(snapshotJSON: String) {
+        guard let snapshot = self.decodeSnapshot(from: snapshotJSON) else { return }
+        // 面板已打开时的增量刷新：保留用户正在浏览的平台/账号。
+        self.apply(snapshot: snapshot, preferSnapshotSelection: false)
+        self.finishRefreshIfNeeded()
+        self.resizeVisiblePanelIfNeeded()
     }
 
-    @objc private func handleOpenCockpitTools(_: Any?) {
-        self.dispatch(action: .openCockpitTools)
+    func closePanel() {
+        self.removeDismissMonitors()
+        if let panel = self.panel, panel.isVisible {
+            panel.orderOut(nil)
+        }
+        self.clearStatusItemHighlight()
+        if let button = self.statusItem?.button {
+            syncTrayClickTargetFrameSoon(for: button)
+        }
     }
 
-    @objc private func handleViewAllAccounts(_: Any?) {
-        self.dispatch(action: .viewAllAccounts)
+    func markStatusItemDismissal(at now: Date = Date()) {
+        self.suppressToggleUntil = now.addingTimeInterval(Self.statusItemToggleSuppressionWindow)
     }
 
-    @objc private func handleSettings(_: Any?) {
-        self.dispatch(action: .settings)
-    }
-
-    @objc private func handleQuit(_: Any?) {
-        self.dispatch(action: .quit)
+    func consumeToggleSuppressionIfActive(at now: Date = Date()) -> Bool {
+        guard let suppressUntil = self.suppressToggleUntil else {
+            return false
+        }
+        self.suppressToggleUntil = nil
+        return now < suppressUntil
     }
 
     private func decodeSnapshot(from json: String) -> NativeMenuSnapshot? {
@@ -194,17 +218,7 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
         }
     }
 
-    func update(snapshotJSON: String) {
-        guard let snapshot = self.decodeSnapshot(from: snapshotJSON) else { return }
-        // 菜单已打开时的增量刷新：保留用户正在浏览的平台/账号。
-        self.apply(snapshot: snapshot, preferSnapshotSelection: false)
-        self.bumpRenderRevision()
-        self.finishRefreshIfNeeded()
-        self.rebuildMenu()
-        self.refreshVisibleMenuDisplay()
-    }
-
-    private func apply(snapshot: NativeMenuSnapshot, preferSnapshotSelection: Bool) {
+    func apply(snapshot: NativeMenuSnapshot, preferSnapshotSelection: Bool) {
         self.snapshot = snapshot
 
         let validPlatformIds = Set(snapshot.platforms.map(\.id))
@@ -217,7 +231,7 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
 
         var nextViewedAccountIds = self.viewedAccountIds
         for platform in snapshot.platforms {
-            // 打开菜单且需要跟随菜单栏配置时：该平台强制回到「当前账号」。
+            // 打开面板且需要跟随菜单栏配置时：该平台强制回到「当前账号」。
             if preferSnapshotSelection, platform.id == snapshot.selected_platform_id {
                 if let currentId = platform.currentOrFirstAccountId {
                     nextViewedAccountIds[platform.id] = currentId
@@ -243,131 +257,245 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
         self.viewedAccountIds = nextViewedAccountIds
     }
 
-    private func ensureMenu() {
-        guard self.menu == nil else { return }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        menu.delegate = self
-        self.menu = menu
+    private func ensurePanel() {
+        guard self.panel == nil else { return }
+        let panel = NativeMenuFloatingPanel(rootView: NativeMenuPanelRootView(controller: self))
+        panel.onRequestClose = { [weak self] in
+            self?.closePanel()
+        }
+        self.panel = panel
     }
 
-    private func rebuildMenu() {
-        guard let menu else {
-            return
-        }
-        self.accountMenuItem = nil
-        menu.removeAllItems()
-
-        guard let snapshot else {
+    private func presentPanel() {
+        guard let panel = self.panel, let button = self.statusItem?.button else {
             return
         }
 
-        if !snapshot.platforms.isEmpty {
-            menu.addItem(self.makeHostingItem(
-                NativeMenuSwitcherSectionView(controller: self, snapshot: snapshot)
-            ))
+        let screens = NSScreen.screens.map {
+            NativeMenuScreenGeometry(frame: $0.frame, visibleFrame: $0.visibleFrame)
+        }
+        let candidateFrames = NSApp.windows
+            .filter { $0.isVisible && NSStringFromClass(type(of: $0)).contains("StatusBarWindow") }
+            .map(\.frame)
+
+        guard let resolved = NativeMenuPanelLayout.resolveAnchorRect(
+            buttonRect: self.currentStatusButtonScreenRect(),
+            candidateStatusWindowFrames: candidateFrames,
+            mouseLocation: NSEvent.mouseLocation,
+            screens: screens,
+            fallbackButtonWidth: button.bounds.width,
+            fallbackButtonHeight: button.bounds.height,
+            systemMenuBarThickness: NSStatusBar.system.thickness
+        ) else {
+            return
         }
 
-        if let platform = self.selectedPlatform {
-            menu.addItem(.separator())
-            let accountMenuItem = self.makeHostingItem(
-                NativeMenuAccountSectionView(
-                    controller: self,
-                    platform: platform,
-                    strings: snapshot.strings
+        let contentHeight = self.measurePanelContentHeight()
+        let layout = NativeMenuPanelLayout.panelFrame(
+            anchorRect: resolved.anchorRect,
+            contentHeight: contentHeight,
+            isRightToLeft: button.userInterfaceLayoutDirection == .rightToLeft,
+            screen: resolved.screen,
+            systemMenuBarThickness: NSStatusBar.system.thickness
+        )
+
+        self.isContentScrollable = layout.isScrollable
+        self.lastAnchorScreenRect = resolved.anchorRect
+        self.lastAnchorScreen = resolved.screen
+
+        self.clearStatusItemHighlightSoon()
+        panel.setFrame(layout.frame, display: true)
+        panel.orderFrontRegardless()
+        panel.invalidateShadow()
+        self.installDismissMonitors()
+        DispatchQueue.main.async { [weak self, weak panel] in
+            guard let self, let panel, self.panel === panel, panel.isVisible else {
+                return
+            }
+            panel.makeKey()
+        }
+    }
+
+    private func resizeVisiblePanelIfNeeded() {
+        guard let panel = self.panel, panel.isVisible else {
+            return
+        }
+
+        let screenGeometry: NativeMenuScreenGeometry
+        if let screen = panel.screen ?? NSScreen.main {
+            screenGeometry = NativeMenuScreenGeometry(frame: screen.frame, visibleFrame: screen.visibleFrame)
+        } else if let fallback = self.lastAnchorScreen {
+            screenGeometry = fallback
+        } else {
+            return
+        }
+
+        let contentHeight = self.measurePanelContentHeight()
+        let layout = NativeMenuPanelLayout.resizedFrame(
+            currentFrame: panel.frame,
+            contentHeight: contentHeight,
+            screen: screenGeometry
+        )
+        self.isContentScrollable = layout.isScrollable
+        if panel.frame != layout.frame {
+            panel.setFrame(layout.frame, display: true)
+            panel.invalidateShadow()
+        }
+    }
+
+    private func measurePanelContentHeight() -> CGFloat {
+        let controller = NSHostingController(rootView: NativeMenuPanelContentView(controller: self))
+        let size = controller.sizeThatFits(in: CGSize(
+            width: NativeMenuPanelMetrics.width,
+            height: .greatestFiniteMagnitude
+        ))
+        return ceil(size.height)
+    }
+
+    private func currentStatusButtonScreenRect() -> NSRect? {
+        guard let button = self.statusItem?.button, let window = button.window else {
+            return nil
+        }
+        let rectInWindow = button.convert(button.bounds, to: nil)
+        return window.convertToScreen(rectInWindow)
+    }
+
+    private func installDismissMonitors() {
+        self.removeDismissMonitors()
+
+        self.globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleOutsidePointerEvent(screenPoint: NSEvent.mouseLocation, eventWindowNumber: nil)
+            }
+        }
+
+        self.localMouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] event in
+            let eventWindowNumber = event.windowNumber
+            MainActor.assumeIsolated {
+                guard let self, let panel = self.panel, panel.isVisible else {
+                    return
+                }
+                if eventWindowNumber == panel.windowNumber {
+                    return
+                }
+                self.handleOutsidePointerEvent(
+                    screenPoint: NSEvent.mouseLocation,
+                    eventWindowNumber: eventWindowNumber
                 )
-            )
-            self.accountMenuItem = accountMenuItem
-            menu.addItem(accountMenuItem)
-            menu.addItem(.separator())
-
-            menu.addItem(self.makeActionMenuItem(
-                title: snapshot.strings.open_details,
-                systemName: "arrow.up.forward.app",
-                action: #selector(self.handleOpenDetails(_:))
-            ))
-            menu.addItem(self.makeActionMenuItem(
-                title: snapshot.strings.view_all_accounts,
-                systemName: "person.2",
-                action: #selector(self.handleViewAllAccounts(_:))
-            ))
+            }
+            return event
         }
 
-        if !menu.items.isEmpty {
-            menu.addItem(.separator())
+        self.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            let isEscape = event.keyCode == 53
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.isPanelVisible, isEscape else {
+                    return false
+                }
+                self.closePanel()
+                return true
+            }
+            return handled ? nil : event
         }
-        menu.addItem(self.makeActionMenuItem(
-            title: snapshot.strings.open_cockpit_tools,
-            systemName: "macwindow",
-            action: #selector(self.handleOpenCockpitTools(_:))
-        ))
-        menu.addItem(self.makeActionMenuItem(
-            title: snapshot.strings.settings,
-            systemName: "gearshape",
-            action: #selector(self.handleSettings(_:))
-        ))
-        menu.addItem(self.makeActionMenuItem(
-            title: snapshot.strings.quit,
-            systemName: "power",
-            action: #selector(self.handleQuit(_:))
-        ))
+
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        self.workspaceObservers = [
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.closePanel()
+                }
+            },
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.closePanel()
+                }
+            },
+        ]
+
+        let appCenter = NotificationCenter.default
+        self.appObservers = [
+            appCenter.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.closePanel()
+                }
+            },
+            appCenter.addObserver(
+                forName: NSWindow.didBecomeKeyNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                MainActor.assumeIsolated {
+                    guard let self, let panel = self.panel, panel.isVisible else {
+                        return
+                    }
+                    if let keyWindow = notification.object as? NSWindow, keyWindow !== panel {
+                        self.closePanel()
+                    }
+                }
+            },
+        ]
     }
 
-    private func updateAccountSection() {
-        guard let menu, let accountMenuItem, accountMenuItem.menu === menu,
-              let hosting = accountMenuItem.view as? MenuHostingView<NativeMenuAccountSectionView>,
-              let snapshot, let platform = self.selectedPlatform
-        else {
-            self.rebuildMenu()
-            self.refreshVisibleMenuDisplay()
+    private func removeDismissMonitors() {
+        if let monitor = self.globalMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            self.globalMouseMonitor = nil
+        }
+        if let monitor = self.localMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            self.localMouseMonitor = nil
+        }
+        if let monitor = self.localKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            self.localKeyMonitor = nil
+        }
+
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for observer in self.workspaceObservers {
+            workspaceCenter.removeObserver(observer)
+        }
+        self.workspaceObservers.removeAll()
+
+        let appCenter = NotificationCenter.default
+        for observer in self.appObservers {
+            appCenter.removeObserver(observer)
+        }
+        self.appObservers.removeAll()
+    }
+
+    private func handleOutsidePointerEvent(screenPoint: NSPoint, eventWindowNumber: Int?) {
+        guard let panel = self.panel, panel.isVisible else {
+            return
+        }
+        if panel.frame.contains(screenPoint) {
             return
         }
 
-        let content = NativeMenuAccountSectionView(
-            controller: self,
-            platform: platform,
-            strings: snapshot.strings
-        )
-        let height = self.hostingHeight(for: content)
-        if hosting.frame.height != height {
-            hosting.setFrameSize(NSSize(width: NativeMenuLayout.width, height: height))
-            menu.itemChanged(accountMenuItem)
-            menu.update()
-        }
-    }
+        let statusWindowNumber = self.statusItem?.button?.window?.windowNumber
+        let clickedStatusButton = (eventWindowNumber != nil && eventWindowNumber == statusWindowNumber)
+            || NativeMenuPanelLayout.isPoint(screenPoint, insideStatusButtonRect: self.currentStatusButtonScreenRect())
+            || NativeMenuPanelLayout.isPoint(screenPoint, insideStatusButtonRect: self.lastAnchorScreenRect)
 
-    private func refreshVisibleMenuDisplay() {
-        guard let menu else {
-            return
+        if clickedStatusButton {
+            self.markStatusItemDismissal()
         }
-        menu.update()
-        for item in menu.items {
-            menu.itemChanged(item)
-            item.view?.needsLayout = true
-            item.view?.layoutSubtreeIfNeeded()
-            item.view?.needsDisplay = true
-            item.view?.displayIfNeeded()
-        }
-    }
-
-    private func presentMenu() {
-        guard let menu, let button = self.statusItem?.button, button.window != nil else {
-            return
-        }
-
-        self.clearStatusItemHighlight()
-        let bounds = button.bounds
-        let anchor = NSPoint(
-            x: button.userInterfaceLayoutDirection == .rightToLeft ? bounds.maxX : bounds.minX,
-            y: button.isFlipped ? bounds.maxY : bounds.minY
-        )
-        // Keep the menu attached to the clicked button's space, including fullscreen spaces.
-        menu.popUp(positioning: nil, at: anchor, in: button)
-    }
-
-    private func closeMenu() {
-        self.menu?.cancelTrackingWithoutAnimation()
-        self.clearStatusItemHighlight()
+        self.closePanel()
     }
 
     private func clearStatusItemHighlight() {
@@ -379,40 +507,11 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
         button.displayIfNeeded()
     }
 
-    private func makeHostingItem<Content: View>(_ view: Content) -> NSMenuItem {
-        let item = NSMenuItem()
-        item.view = self.makeHostingView(view)
-        item.isEnabled = false
-        return item
-    }
-
-    private func makeHostingView<Content: View>(_ view: Content) -> NSView {
-        let hosting = MenuHostingView(rootView: view)
-        hosting.frame = NSRect(
-            origin: .zero,
-            size: NSSize(width: NativeMenuLayout.width, height: self.hostingHeight(for: view))
-        )
-        return hosting
-    }
-
-    private func hostingHeight<Content: View>(for view: Content) -> CGFloat {
-        let controller = NSHostingController(rootView: view)
-        let size = controller.sizeThatFits(in: CGSize(
-            width: NativeMenuLayout.width,
-            height: .greatestFiniteMagnitude
-        ))
-        return ceil(size.height)
-    }
-
-    private func makeActionMenuItem(title: String, systemName: String, action: Selector) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        item.target = self
-        if let image = NSImage(systemSymbolName: systemName, accessibilityDescription: nil) {
-            image.isTemplate = true
-            image.size = NSSize(width: 16, height: 16)
-            item.image = image
+    private func clearStatusItemHighlightSoon() {
+        self.clearStatusItemHighlight()
+        DispatchQueue.main.async { [weak self] in
+            self?.clearStatusItemHighlight()
         }
-        return item
     }
 
     private func beginRefresh(platformId: String, accountId: String?) {
@@ -420,8 +519,6 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
         self.refreshStartedAt = Date()
         self.refreshingPlatformId = platformId
         self.refreshingAccountId = accountId
-        self.bumpRenderRevision()
-        self.refreshVisibleMenuDisplay()
     }
 
     private func finishRefreshIfNeeded() {
@@ -450,21 +547,9 @@ final class NativeMenuPopoverController: NSObject, ObservableObject, NSMenuDeleg
                 self.refreshingPlatformId = nil
                 self.refreshingAccountId = nil
                 self.refreshStartedAt = nil
-                self.bumpRenderRevision()
-                self.rebuildMenu()
-                self.refreshVisibleMenuDisplay()
+                self.resizeVisiblePanelIfNeeded()
             }
         }
-    }
-
-    private func bumpRenderRevision() {
-        self.renderRevision &+= 1
-    }
-}
-
-private final class MenuHostingView<Content: View>: NSHostingView<Content> {
-    override var allowsVibrancy: Bool {
-        true
     }
 }
 

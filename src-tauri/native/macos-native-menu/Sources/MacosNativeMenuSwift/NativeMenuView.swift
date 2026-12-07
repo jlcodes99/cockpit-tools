@@ -137,7 +137,6 @@ struct NativeMenuAccountSectionView: View {
                 }
             }
         }
-        .id(self.controller.renderRevision)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
     }
