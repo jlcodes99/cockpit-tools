@@ -19,6 +19,21 @@ interface Props {
 }
 type Confirmation = { kind: 'delete'; account: service.RecycledAccount } | { kind: 'empty'; ids: string[] };
 
+export function AccountRecycleBinButton({ onOpen }: { onOpen: () => void }) {
+  const { t } = useTranslation();
+  const title = t('common.recycleBin.title');
+  return (
+    <button type="button" className="btn btn-secondary account-overview-recycle" title={title} aria-label={title}
+      onClick={(event) => {
+        // WebKit doesn't focus buttons on pointer clicks. Give the dialog its return target.
+        event.currentTarget.focus();
+        onOpen();
+      }}>
+      <Trash2 size={14} /><span>{title}</span>
+    </button>
+  );
+}
+
 export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored, maskAccountText }: Props) {
   const { t } = useTranslation();
   const [accounts, setAccounts] = useState<service.RecycledAccount[]>([]);

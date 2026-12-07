@@ -11,7 +11,7 @@ function buttons(node: ReactNode): ReactElement<ButtonProps>[] {
   return node.type === 'button' ? [node] : buttons(node.props.children);
 }
 
-test('the recycle bin traps focus on opening and focuses Cancel when confirming an empty bin action', async () => {
+test('the recycle bin traps focus on opening and focuses Cancel before clearing the bin', async () => {
   let focusRef: object | undefined;
   const t = (key: string) => key;
   const errorState = { clear() {}, report() {} };
@@ -55,4 +55,14 @@ test('the recycle bin traps focus on opening and focuses Cancel when confirming 
   cancel.props.onClick();
   assert.equal(returnedToDialog, true);
   h.unmount();
+});
+
+test('opening the recycle bin by pointer gives the dialog a focus return target', () => {
+  const h = loadHookModule(new URL('./AccountRecycleBinModal.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+  });
+  const events: string[] = [];
+  const button = h.render(() => h.exports.AccountRecycleBinButton({ onOpen: () => events.push('open') }));
+  button.props.onClick({ currentTarget: { focus: () => events.push('focus') } });
+  assert.deepEqual(events, ['focus', 'open']);
 });
