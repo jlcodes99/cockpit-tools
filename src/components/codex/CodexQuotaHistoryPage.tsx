@@ -6,6 +6,7 @@ import { SingleSelectDropdown } from "../SingleSelectDropdown";
 import { CodexQuotaHistoryDetails } from "./CodexQuotaHistoryDetails";
 import { CodexQuotaHistorySettings } from "./CodexQuotaHistorySettings";
 import { CodexAccountPlanBadge } from "./CodexAccountPlanBadge";
+import { useLocalCalendarRollover } from "../../hooks/useLocalCalendarRollover";
 import { useCodexAccountStore } from "../../stores/useCodexAccountStore";
 import { isCodexApiKeyAccount, type CodexAccount } from "../../types/codex";
 import { subscribeTauriEvent } from "../../utils/tauriEventListener";
@@ -36,7 +37,8 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
   const [view, setView] = useState<"chart" | "details">("chart");
   const [onlyChanges, setOnlyChanges] = useState(true);
   const [period, setPeriod] = useState<QuotaHistoryPreset>("today");
-  const [offset, setOffset] = useState(0);
+  // Keep browsed ranges anchored to their selected date across calendar rollovers.
+  const [historicalStart, setHistoricalStart] = useState<number>();
   const [customRange, setCustomRange] = useState<{ from: number; to: number }>();
   const [dateInputs, setDateInputs] = useState({ start: "", end: "" });
   const [interval, setInterval] = useState(5);
@@ -51,10 +53,11 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
     ?? eligible.find((account) => account.id === defaultAccountId)
     ?? eligible.find((account) => account.id === currentAccountId) ?? eligible[0];
   const accountId = selectedAccount?.id;
-  const { from, to } = customRange ?? quotaHistoryDateRange(period, offset);
-  const customDraft = quotaHistoryCustomRange(dateInputs.start, dateInputs.end);
+  useLocalCalendarRollover(!!accountId);
   const now = Date.now();
-  const includesCurrent = customRange ? from <= now && now < to : offset === 0;
+  const { from, to } = customRange ?? quotaHistoryDateRange(period, 0, new Date(historicalStart ?? now));
+  const customDraft = quotaHistoryCustomRange(dateInputs.start, dateInputs.end);
+  const includesCurrent = from <= now && now < to;
   const key = JSON.stringify([accountId, selectedAccount?.created_at, selectedAccount?.user_id,
     selectedAccount?.account_id, selectedAccount?.organization_id, from, to, interval, retry]);
 
@@ -165,7 +168,7 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
               {PERIODS.map((value) => (
                 <button type="button" key={value} className="codex-quota-history__control"
                   aria-pressed={!customRange && period === value}
-                  onClick={() => { setCustomRange(undefined); setPeriod(value); setOffset(0); }}>
+                  onClick={() => { setCustomRange(undefined); setPeriod(value); setHistoricalStart(undefined); }}>
                   {value === "today" ? t("codex.localAccess.statsRange.daily")
                     : value === "thisWeek" ? t("codex.localAccess.statsRange.weekly")
                     : t("codex.localAccess.statsRange.monthly")}
@@ -181,13 +184,14 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
             <div className="codex-quota-history__range" data-custom={!!customRange}>
               {!customRange && (
                 <button type="button" className="codex-quota-history__control" aria-label={t("pagination.prev")}
-                  onClick={() => setOffset((value) => value - 1)}>
+                  onClick={() => setHistoricalStart(quotaHistoryDateRange(period, -1, new Date(from)).from)}>
                   <ChevronLeft size={16} />
                 </button>)}
               <span>{rangeLabel}</span>
               {!customRange && (
                 <button type="button" className="codex-quota-history__control" aria-label={t("pagination.next")}
-                  disabled={offset === 0} onClick={() => setOffset((value) => Math.min(0, value + 1))}>
+                  disabled={historicalStart === undefined}
+                  onClick={() => setHistoricalStart(to < quotaHistoryDateRange(period, 0).from ? to : undefined)}>
                   <ChevronRight size={16} />
                 </button>)}
             </div>
