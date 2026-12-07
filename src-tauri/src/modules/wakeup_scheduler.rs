@@ -8,15 +8,24 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 use tokio::time::sleep;
 
-use crate::modules;
+use crate::{
+    models::{quota::ModelQuota, Account},
+    modules::{
+        self,
+        codex_wakeup_confirmation::{dispatch_with_confirmation, ConfirmationDetails},
+    },
+};
 
 const DEFAULT_PROMPT: &str = "hi";
-const RESET_TRIGGER_COOLDOWN_MS: i64 = 10 * 60 * 1000;
+const DEFAULT_RESET_COOLDOWN_MINUTES: i32 = 10;
 const RESET_SAFETY_MARGIN_MS: i64 = 2 * 60 * 1000;
 const WAKEUP_TASKS_FILE: &str = "wakeup_tasks.json";
 
 #[path = "antigravity_wakeup_store.rs"]
 mod store;
+#[cfg(test)]
+#[path = "antigravity_wakeup_scheduler_tests.rs"]
+mod tests;
 static RULES_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,6 +82,8 @@ pub struct ScheduleConfig {
     pub wake_on_reset: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weekly_reset_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_reset_cooldown_minutes: Option<i32>,
     pub custom_prompt: Option<String>,
     pub max_output_tokens: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -111,6 +122,7 @@ pub struct ScheduleConfigNormalized {
     pub crontab: Option<String>,
     pub wake_on_reset: bool,
     pub weekly_reset_only: bool,
+    pub quota_reset_cooldown_minutes: i32,
     pub custom_prompt: Option<String>,
     pub max_output_tokens: i32,
     pub transport_mode: Option<modules::wakeup::WakeupTransportMode>,
@@ -134,7 +146,44 @@ struct ResetState {
 
 enum WakeupTargets {
     Models(Vec<String>),
-    WeeklyReset(HashMap<String, (String, String)>),
+    Reset(ResetPlan),
+}
+
+struct ResetPlan {
+    pairs: HashMap<String, (String, String)>,
+    state: ResetState,
+    cooldown_ms: Option<i64>,
+}
+
+impl ResetPlan {
+    fn target_is_current(&self, key: &str, account: &Account) -> bool {
+        let Some((id, model)) = self.pairs.get(key) else {
+            return false;
+        };
+        if *id != account.id {
+            return false;
+        }
+        if self.cooldown_ms.is_none() {
+            return true;
+        }
+        quota_for_model(account, model).is_some_and(|quota| {
+            quota.percentage >= 100
+                && self.state.last_reset_trigger_timestamps.get(key) == Some(&quota.reset_time)
+        })
+    }
+}
+
+impl WakeupTargets {
+    fn model_for_account<'a>(&'a self, key: &'a str, account_id: &str) -> Option<&'a str> {
+        match self {
+            Self::Models(_) => Some(key),
+            Self::Reset(plan) => plan
+                .pairs
+                .get(key)
+                .filter(|(id, _)| id == account_id)
+                .map(|(_, model)| model.as_str()),
+        }
+    }
 }
 
 #[derive(Default, Clone)]
@@ -365,6 +414,14 @@ fn normalize_schedule(raw: ScheduleConfig) -> ScheduleConfigNormalized {
         .confirm_timeout_minutes
         .filter(|&v| v >= 1 && v <= 60)
         .unwrap_or(5);
+    let wake_on_reset = raw.wake_on_reset.unwrap_or(false);
+    let weekly_reset_only = raw.weekly_reset_only.unwrap_or(false);
+    let quota_reset_cooldown_minutes = raw
+        .quota_reset_cooldown_minutes
+        .filter(|&minutes| {
+            wake_on_reset && !weekly_reset_only && minutes >= DEFAULT_RESET_COOLDOWN_MINUTES
+        })
+        .unwrap_or(DEFAULT_RESET_COOLDOWN_MINUTES);
     ScheduleConfigNormalized {
         repeat_mode: raw.repeat_mode,
         daily_times,
@@ -376,8 +433,9 @@ fn normalize_schedule(raw: ScheduleConfig) -> ScheduleConfigNormalized {
         selected_models: raw.selected_models,
         selected_accounts: raw.selected_accounts,
         crontab: raw.crontab,
-        wake_on_reset: raw.wake_on_reset.unwrap_or(false),
-        weekly_reset_only: raw.weekly_reset_only.unwrap_or(false),
+        wake_on_reset,
+        weekly_reset_only,
+        quota_reset_cooldown_minutes,
         custom_prompt: raw.custom_prompt,
         max_output_tokens,
         transport_mode: raw.transport_mode,
@@ -929,63 +987,105 @@ fn normalize_max_tokens(value: i32) -> u32 {
     }
 }
 
-fn should_trigger_on_reset(
-    state: &mut ResetState,
+fn quota_reset_window_available(
+    state: &ResetState,
+    pair_key: &str,
     model_key: &str,
     reset_at: &str,
-    remaining_percent: i32,
+    now: i64,
+    cooldown_ms: i64,
 ) -> bool {
-    if remaining_percent < 100 {
-        state
-            .last_reset_remaining
-            .insert(model_key.to_string(), remaining_percent);
-        return false;
-    }
-
-    let now = chrono::Utc::now().timestamp_millis();
-    if let Some(last_reset_at) = state.last_reset_trigger_timestamps.get(model_key) {
-        if let Ok(last_reset_time) =
-            DateTime::parse_from_rfc3339(last_reset_at).map(|dt| dt.timestamp_millis())
+    // Older versions sent a model's claim to every selected account. Honor it
+    // until this account and model have a claim of their own.
+    let key = if state.last_reset_trigger_timestamps.contains_key(pair_key) {
+        pair_key
+    } else {
+        model_key
+    };
+    if let Some(last_reset_at) = state.last_reset_trigger_timestamps.get(key) {
+        if last_reset_at == reset_at
+            || DateTime::parse_from_rfc3339(last_reset_at).is_ok_and(|last_reset_time| {
+                now < last_reset_time.timestamp_millis() + RESET_SAFETY_MARGIN_MS
+            })
         {
-            let safe_time = last_reset_time + RESET_SAFETY_MARGIN_MS;
-            if now < safe_time {
-                state
-                    .last_reset_remaining
-                    .insert(model_key.to_string(), remaining_percent);
-                return false;
-            }
-        }
-    }
-
-    if let Some(last_trigger_at) = state.last_reset_trigger_at.get(model_key) {
-        if now - *last_trigger_at < RESET_TRIGGER_COOLDOWN_MS {
-            state
-                .last_reset_remaining
-                .insert(model_key.to_string(), remaining_percent);
             return false;
         }
     }
-
-    if state.last_reset_trigger_timestamps.get(model_key) == Some(&reset_at.to_string()) {
-        state
-            .last_reset_remaining
-            .insert(model_key.to_string(), remaining_percent);
-        return false;
-    }
-
-    state
-        .last_reset_remaining
-        .insert(model_key.to_string(), remaining_percent);
-    true
-}
-
-fn mark_reset_triggered(state: &mut ResetState, model_key: &str, reset_at: &str) {
-    state
-        .last_reset_trigger_timestamps
-        .insert(model_key.to_string(), reset_at.to_string());
     state
         .last_reset_trigger_at
-        .insert(model_key.to_string(), chrono::Utc::now().timestamp_millis());
+        .get(key)
+        .is_none_or(|last_trigger_at| now.saturating_sub(*last_trigger_at) >= cooldown_ms)
+}
+
+fn selected_accounts<'a>(accounts: &'a [Account], emails: &[String]) -> Vec<&'a Account> {
+    let mut seen = HashSet::new();
+    emails
+        .iter()
+        .filter_map(|email| {
+            accounts
+                .iter()
+                .find(|account| account.email.eq_ignore_ascii_case(email))
+        })
+        .filter(|account| seen.insert(account.id.as_str()))
+        .collect()
+}
+
+fn quota_for_model<'a>(account: &'a Account, model: &str) -> Option<&'a ModelQuota> {
+    account
+        .quota
+        .as_ref()
+        .filter(|quota| !quota.quota_data_stale && !quota.is_forbidden)?
+        .models
+        .iter()
+        .find(|item| item.name == model)
+}
+
+fn plan_quota_reset(
+    accounts: &[&Account],
+    models: &[String],
+    mut state: ResetState,
+    now: i64,
+    cooldown_ms: i64,
+) -> ResetPlan {
+    let mut pairs = HashMap::new();
+    for account in accounts {
+        for model in models {
+            let Some(quota) = quota_for_model(account, model) else {
+                continue;
+            };
+            // Keep these claims separate from both the old model-only keys
+            // and the account/model keys used for weekly boundaries.
+            let key = serde_json::json!(["quota_reset", account.id, model]).to_string();
+            state
+                .last_reset_remaining
+                .insert(key.clone(), quota.percentage);
+            if quota.percentage >= 100
+                && quota_reset_window_available(
+                    &state,
+                    &key,
+                    model,
+                    &quota.reset_time,
+                    now,
+                    cooldown_ms,
+                )
+            {
+                mark_reset_triggered(&mut state, &key, &quota.reset_time, now);
+                pairs.insert(key, (account.id.clone(), model.clone()));
+            }
+        }
+    }
+    ResetPlan {
+        pairs,
+        state,
+        cooldown_ms: Some(cooldown_ms),
+    }
+}
+
+fn mark_reset_triggered(state: &mut ResetState, key: &str, reset_at: &str, now: i64) {
+    state
+        .last_reset_trigger_timestamps
+        .insert(key.to_string(), reset_at.to_string());
+    state.last_reset_trigger_at.insert(key.to_string(), now);
 }
 
 struct WeeklyResetTarget {
@@ -996,7 +1096,7 @@ struct WeeklyResetTarget {
 }
 
 fn observe_weekly_resets(
-    accounts: &[crate::models::Account],
+    accounts: &[Account],
     schedule: &ScheduleConfigNormalized,
     reset: &mut ResetState,
     now: i64,
@@ -1109,23 +1209,33 @@ async fn handle_weekly_reset_task(app: &AppHandle, task: &WakeupTask, now: i64, 
         }
         let mut pairs = HashMap::new();
         for (key, target) in due {
-            mark_reset_triggered(&mut reset, &key, &target.completed_boundary.to_string());
+            mark_reset_triggered(
+                &mut reset,
+                &key,
+                &target.completed_boundary.to_string(),
+                now,
+            );
             if let Some(boundary) = target.next_boundary {
                 reset.weekly_reset_boundaries.insert(key.clone(), boundary);
             }
             pairs.insert(key, (target.account_id, target.model));
         }
-        Ok::<_, String>(Some((WakeupTargets::WeeklyReset(pairs), reset)))
+        Ok::<_, String>(Some(ResetPlan {
+            pairs,
+            state: reset,
+            cooldown_ms: None,
+        }))
     })
     .await
     .map_err(|error| error.to_string())
     .and_then(|result| result);
     match plan {
-        Ok(Some((targets, reset))) => {
+        Ok(Some(plan)) => {
             let app = app.clone();
             let task = task.clone();
             tauri::async_runtime::spawn(async move {
-                run_task_with_models(&app, &task, "quota_reset", targets, None, Some(reset)).await;
+                run_task_with_models(&app, &task, "quota_reset", WakeupTargets::Reset(plan), None)
+                    .await;
             });
         }
         Ok(None) => {}
@@ -1234,74 +1344,33 @@ async fn handle_quota_reset_task(app: &AppHandle, task: &WakeupTask, now: DateTi
         Err(_) => return,
     };
 
-    let selected_accounts: Vec<_> = task
-        .schedule
-        .selected_accounts
-        .iter()
-        .filter_map(|email| {
-            accounts
-                .iter()
-                .find(|acc| acc.email.eq_ignore_ascii_case(email))
-        })
-        .collect();
-
-    if selected_accounts.is_empty() {
-        return;
-    }
-
-    let (models_to_trigger, candidate) = {
+    let selected = selected_accounts(&accounts, &task.schedule.selected_accounts);
+    let plan = {
         let mut guard = lock_or_recover(state(), "wakeup state lock");
-        let mut reset_state = guard
+        let reset = guard
             .reset_states
             .get(&task.id)
             .cloned()
             .unwrap_or_default();
-
-        let mut models_to_trigger: HashSet<String> = HashSet::new();
-        for model_id in &task.schedule.selected_models {
-            for account in &selected_accounts {
-                let quota_models = account
-                    .quota
-                    .as_ref()
-                    .map(|q| q.models.as_slice())
-                    .unwrap_or(&[]);
-                if let Some(quota) = quota_models.iter().find(|item| item.name == *model_id) {
-                    if should_trigger_on_reset(
-                        &mut reset_state,
-                        model_id,
-                        &quota.reset_time,
-                        quota.percentage,
-                    ) {
-                        models_to_trigger.insert(model_id.clone());
-                        mark_reset_triggered(&mut reset_state, model_id, &quota.reset_time);
-                    }
-                }
-            }
+        let plan = plan_quota_reset(
+            &selected,
+            &task.schedule.selected_models,
+            reset,
+            now.timestamp_millis(),
+            i64::from(task.schedule.quota_reset_cooldown_minutes) * 60_000,
+        );
+        if plan.pairs.is_empty() {
+            guard.reset_states.insert(task.id.clone(), plan.state);
+            return;
         }
-        if models_to_trigger.is_empty() {
-            guard
-                .reset_states
-                .insert(task.id.clone(), reset_state.clone());
-        }
-        (models_to_trigger, reset_state)
+        plan
     };
 
-    if !models_to_trigger.is_empty() {
-        let app_handle = app.clone();
-        let task_clone = task.clone();
-        let models = models_to_trigger.into_iter().collect::<Vec<_>>();
-        tauri::async_runtime::spawn(async move {
-            run_task_with_models(
-                &app_handle,
-                &task_clone,
-                "quota_reset",
-                WakeupTargets::Models(models),
-                None,
-                Some(candidate),
-            )
-            .await;
-        });
-    }
+    let app = app.clone();
+    let task = task.clone();
+    tauri::async_runtime::spawn(async move {
+        run_task_with_models(&app, &task, "quota_reset", WakeupTargets::Reset(plan), None).await;
+    });
 }
 
 async fn run_task(app: &AppHandle, task: &WakeupTask, trigger_source: &str, due_at: Option<i64>) {
@@ -1350,7 +1419,6 @@ async fn run_task(app: &AppHandle, task: &WakeupTask, trigger_source: &str, due_
         trigger_source,
         WakeupTargets::Models(task.schedule.selected_models.clone()),
         due_at,
-        None,
     )
     .await;
 }
@@ -1429,7 +1497,6 @@ pub async fn execute_pending_confirmation(app: &AppHandle, task_id: &str) -> Res
             &pending.trigger_source,
             WakeupTargets::Models(pending.task.schedule.selected_models.clone()),
             pending.due_at,
-            None,
         )
         .await;
     }
@@ -1496,35 +1563,33 @@ async fn run_task_with_models(
     app: &AppHandle,
     task: &WakeupTask,
     trigger_source: &str,
-    targets: WakeupTargets,
+    mut targets: WakeupTargets,
     due_at: Option<i64>,
-    reset: Option<ResetState>,
 ) {
-    let mut keys = match &targets {
-        WakeupTargets::Models(models) => models.clone(),
-        WakeupTargets::WeeklyReset(pairs) => pairs.keys().cloned().collect(),
-    };
-    if keys.is_empty() {
-        return;
-    }
-
     let accounts = match modules::list_accounts() {
         Ok(list) => list,
         Err(_) => return,
     };
 
-    let selected_accounts: Vec<_> = task
-        .schedule
-        .selected_accounts
-        .iter()
-        .filter_map(|email| {
-            accounts
-                .iter()
-                .find(|acc| acc.email.eq_ignore_ascii_case(email))
-        })
-        .collect();
+    let selected = selected_accounts(&accounts, &task.schedule.selected_accounts);
 
-    if selected_accounts.is_empty() {
+    if selected.is_empty() {
+        return;
+    }
+    let mut keys = match &targets {
+        WakeupTargets::Models(models) => models.clone(),
+        WakeupTargets::Reset(plan) => plan
+            .pairs
+            .keys()
+            .filter(|key| {
+                selected
+                    .iter()
+                    .any(|account| plan.target_is_current(key, account))
+            })
+            .cloned()
+            .collect(),
+    };
+    if keys.is_empty() {
         return;
     }
 
@@ -1554,12 +1619,16 @@ async fn run_task_with_models(
             }
         }
         let claimed_at = chrono::Utc::now().timestamp_millis();
+        let plan = match &mut targets {
+            WakeupTargets::Models(_) => None,
+            WakeupTargets::Reset(plan) => Some(plan),
+        };
         let claimed = wakeup_store()?.claim(
             &expected.id,
             expected.last_run_at,
             due_at,
             claimed_at,
-            reset.as_ref(),
+            plan,
             &mut keys,
         )?;
         if !claimed {
@@ -1567,15 +1636,15 @@ async fn run_task_with_models(
         }
         let mut guard = lock_or_recover(state(), "wakeup state lock");
         guard.last_claim_at.insert(expected.id.clone(), claimed_at);
-        if let Some(reset) = reset {
-            guard.reset_states.insert(expected.id, reset);
+        if let WakeupTargets::Reset(plan) = &targets {
+            guard.reset_states.insert(expected.id, plan.state.clone());
         }
-        Ok::<_, String>(Some((claimed_at, keys)))
+        Ok::<_, String>(Some((claimed_at, keys, targets)))
     })
     .await
     .map_err(|error| error.to_string())
     .and_then(|result| result);
-    let (claimed_at, keys) = match result {
+    let (claimed_at, keys, targets) = match result {
         Ok(Some(run)) => run,
         Ok(None) => return,
         Err(error) => {
@@ -1598,17 +1667,71 @@ async fn run_task_with_models(
         .unwrap_or_else(|| DEFAULT_PROMPT.to_string());
     let max_tokens = normalize_max_tokens(task.schedule.max_output_tokens);
 
+    let refreshed_accounts = match &targets {
+        WakeupTargets::Reset(plan)
+            if plan.cooldown_ms.is_some() && task.execution_mode == "confirm" =>
+        {
+            let mut accounts = HashSet::new();
+            let mut models = Vec::new();
+            for (account, model) in keys.iter().filter_map(|key| plan.pairs.get(key)) {
+                accounts.insert(account);
+                models.push(model.as_str());
+            }
+            models.sort_unstable();
+            models.dedup();
+            let details = ConfirmationDetails {
+                task_name: task.name.clone(),
+                account_count: accounts.len(),
+                model: Some(models.join(", ")),
+                prompt: Some(prompt.clone()),
+                timeout: Duration::from_secs(task.confirm_timeout_minutes as u64 * 60),
+            };
+            // Claim before prompting so that cancellation or expiry cannot
+            // prompt again for the same reset window on the next tick.
+            if let Err(error) =
+                dispatch_with_confirmation(app, details, None, async { Ok(()) }).await
+            {
+                modules::logger::log_info(&format!("[WakeupTasks] 重置唤醒未获确认: {error}"));
+                return;
+            }
+            match modules::list_accounts() {
+                Ok(accounts) => Some(accounts),
+                Err(error) => {
+                    modules::logger::log_warn(&format!(
+                        "[WakeupTasks] 确认后读取账号失败: {error}"
+                    ));
+                    return;
+                }
+            }
+        }
+        _ => None,
+    };
+    let selected = refreshed_accounts
+        .as_deref()
+        .map(|accounts| selected_accounts(accounts, &task.schedule.selected_accounts))
+        .unwrap_or(selected);
+
     let mut history: Vec<modules::wakeup_history::WakeupHistoryItem> = Vec::new();
     let mut successful_accounts = HashSet::new();
-    for account in &selected_accounts {
+    'accounts: for account in selected {
         for key in &keys {
-            let model = match &targets {
-                WakeupTargets::Models(_) => key,
-                WakeupTargets::WeeklyReset(pairs) => match pairs.get(key) {
-                    Some((id, model)) if *id == account.id => model,
-                    _ => continue,
-                },
+            let Some(model) = targets.model_for_account(key, &account.id) else {
+                continue;
             };
+            if let WakeupTargets::Reset(plan) = &targets {
+                if !plan.target_is_current(key, account) {
+                    continue;
+                }
+                if plan.cooldown_ms.is_some()
+                    && (!modules::tray_layout::is_platform_enabled("antigravity")
+                        || !task_rule_is_current(
+                            &lock_or_recover(state(), "wakeup state lock"),
+                            task,
+                        ))
+                {
+                    break 'accounts;
+                }
+            }
             let started = chrono::Utc::now();
             let result = modules::wakeup::trigger_wakeup(
                 &account.id,
@@ -1653,7 +1776,7 @@ async fn run_task_with_models(
                 trigger_source: trigger_source.to_string(),
                 task_name: Some(task.name.clone()),
                 account_email: account.email.clone(),
-                model_id: model.clone(),
+                model_id: model.to_owned(),
                 prompt: Some(prompt.clone()),
                 success,
                 status: if success {
@@ -1667,6 +1790,9 @@ async fn run_task_with_models(
         }
     }
 
+    if history.is_empty() {
+        return;
+    }
     let executed_at = chrono::Utc::now().timestamp_millis();
     let id = task.id.clone();
     let completion = tauri::async_runtime::spawn_blocking(move || {

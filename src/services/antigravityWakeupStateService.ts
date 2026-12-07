@@ -23,6 +23,7 @@ export interface ScheduleConfig {
   crontab?: string;
   wakeOnReset?: boolean;
   weeklyResetOnly?: boolean;
+  quotaResetCooldownMinutes?: number;
   customPrompt?: string;
   maxOutputTokens?: number;
   transportMode?: WakeupTransportMode;
