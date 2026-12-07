@@ -44,6 +44,11 @@ const ANALYSIS = 'codex.sessionUsage.analysis';
 type UsageTab = 'requests' | 'model' | 'instance' | 'project';
 type UsageSort = 'totalTokens' | 'requestCount' | 'estimatedCostUsd';
 
+function getCompleteSessionUsageCost(report: CodexSessionUsageReport | null) {
+  // The backend sum includes only models with known prices.
+  if (report?.byModel.some((row) => row.estimatedCostUsd == null)) return undefined;
+  return report?.totals.estimatedCostUsd;
+}
 
 function TokenAmount({
   value,
@@ -280,6 +285,7 @@ export function CodexSessionUsageSummary({
   const trusted = hasTrustedSessionUsageCache(report);
   const status = resolveSessionUsageSummaryStatus(loadState, trusted);
   const totals = report?.totals;
+  const referenceCost = getCompleteSessionUsageCost(report);
   const metrics = [
     [
       t('codex.sessionUsage.summary.input', '输入'),
@@ -314,9 +320,11 @@ export function CodexSessionUsageSummary({
     ],
     [
       t('codex.sessionUsage.summary.cost', '费用'),
-      trusted
-        ? formatSessionUsageCostUsd(totals?.estimatedCostUsd)
+      trusted && referenceCost != null
+        ? formatSessionUsageCostUsd(referenceCost)
         : SESSION_USAGE_SUMMARY_PENDING,
+      undefined,
+      trusted ? t(referenceCost == null ? `${ANALYSIS}.unpriced` : `${ANALYSIS}.costHelp`) : undefined,
     ],
   ] as const;
 
@@ -337,8 +345,8 @@ export function CodexSessionUsageSummary({
           ) : null}
         </div>
         <div className="codex-session-usage-summary__metrics">
-          {metrics.map(([label, value, isTotal]) => (
-            <span key={label} className="codex-session-usage-summary__metric" data-total={isTotal}>
+          {metrics.map(([label, value, isTotal, title]) => (
+            <span key={label} className="codex-session-usage-summary__metric" data-total={isTotal} title={title}>
               <em>{label}</em>
               <strong className={trusted ? undefined : 'is-pending'}>{value}</strong>
             </span>
@@ -593,7 +601,8 @@ export function CodexSessionUsagePanel({
   };
 
   const totals = report?.totals;
-  const missingPrice = report?.byModel.some((row) => row.estimatedCostUsd == null);
+  const referenceCost = getCompleteSessionUsageCost(report);
+  const costText = referenceCost != null ? formatSessionUsageCostUsd(referenceCost) : undefined;
   const hasData = (totals?.requestCount ?? 0) > 0;
 
   const tokenTypeShareSegments = useMemo<UsageShareSegment[]>(() => {
@@ -863,8 +872,8 @@ export function CodexSessionUsagePanel({
           </div>
           <div>
             <dt>{t(`${ANALYSIS}.referenceCost`)}</dt>
-            <dd title={t(missingPrice ? `${ANALYSIS}.unpriced` : `${ANALYSIS}.costHelp`)}>
-              {!totals || missingPrice ? '—' : formatSessionUsageCostUsd(totals.estimatedCostUsd)}
+            <dd title={t(totals && costText == null ? `${ANALYSIS}.unpriced` : `${ANALYSIS}.costHelp`)}>
+              {costText ?? '—'}
             </dd>
           </div>
           {([
@@ -891,11 +900,7 @@ export function CodexSessionUsagePanel({
               {modelShareSegments.length > 0 ? (
                 <UsageShareBar
                   title={t('codex.sessionUsage.tables.modelName')}
-                  aside={
-                    totals && !missingPrice
-                      ? formatSessionUsageCostUsd(totals.estimatedCostUsd)
-                      : undefined
-                  }
+                  aside={costText}
                   segments={modelShareSegments}
                   formatValue={(value) => formatSessionUsageTokensShort(value, lang, 1)}
                 />

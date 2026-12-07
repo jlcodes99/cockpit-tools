@@ -80,6 +80,46 @@ function detailView(h: ReturnType<ReturnType<typeof sessionUsageHarness>>) {
   };
 }
 
+const costCases = [
+  { name: 'priced usage', modelCosts: [0.125, 0.25], total: 0.375, expected: '$0.3750' },
+  { name: 'mixed pricing', modelCosts: [0.125, undefined], total: 0.125, expected: '—' },
+  { name: 'unpriced usage', modelCosts: [undefined], total: 0, expected: '—' },
+  { name: 'known zero cost', modelCosts: [0], total: 0, expected: '$0.0000' },
+];
+
+for (const { name, modelCosts, total, expected } of costCases) {
+  test(`session list and usage detail show the same reference cost for ${name}`, async (t) => {
+    const report = usageReport(modelCosts.length);
+    report.totals.estimatedCostUsd = total;
+    report.byModel = modelCosts.map((estimatedCostUsd, index) => ({
+      key: `model-${index}`, label: `Model ${index}`, estimatedCostUsd,
+      inputTokens: 1, cachedInputTokens: 0, outputTokens: 0, totalTokens: 1, requestCount: 1,
+    }));
+    const createHarness = sessionUsageHarness(async (command) => command === 'codex_query_session_usage'
+      ? report : { report, errors: [] });
+    const summary = createHarness();
+    const detail = createHarness();
+    t.after(summary.unmount);
+    t.after(detail.unmount);
+    summary.render(() => summary.exports.CodexSessionUsageSummary({ onOpenDetail() {} }));
+    detail.render(() => detail.exports.CodexSessionUsagePanel());
+    await settlePromises();
+
+    const metric = nodes(summary.flush()).find((node) =>
+      node.props?.className === 'codex-session-usage-summary__metric' &&
+      node.props.children[0].props.children === 'codex.sessionUsage.summary.cost',
+    );
+    const reference = nodes(detail.flush()).find((node) =>
+      node.type === 'div' &&
+      node.props.children?.[0]?.props?.children === 'codex.sessionUsage.analysis.referenceCost',
+    );
+    assert.equal(reference?.props.children[1].props.children, expected);
+    assert.equal(metric?.props.children[1].props.children, expected);
+    assert.equal(metric?.props.title, expected === '—'
+      ? 'codex.sessionUsage.analysis.unpriced' : 'codex.sessionUsage.analysis.costHelp');
+  });
+}
+
 test('usage detail shows its cache and shares the list scan when opened during scanning', async () => {
   const scan = deferred<{ report: CodexSessionUsageReport; errors: string[] }>();
   const cached = deferred<CodexSessionUsageReport>();
