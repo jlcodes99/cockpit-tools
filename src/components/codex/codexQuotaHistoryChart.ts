@@ -23,26 +23,27 @@ export function quotaHistoryDateInput(time: number): string {
 export function quotaHistoryCustomRange(start: string, end: string) {
   const from = new Date(`${start}T00:00:00`).getTime();
   const lastDay = new Date(`${end}T00:00:00`);
-  const to = lastDay.setDate(lastDay.getDate() + 1);
+  const to = lastDay.setHours(24, 0, 0, 0);
   return from >= 0 && from < to ? { from, to } : undefined;
 }
 
 export function quotaHistoryDateRange(period: QuotaHistoryPreset, offset: number, now = new Date()) {
-  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const to = new Date(from);
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const day = now.getDate();
+  let from: Date;
+  let to: Date;
   if (period === "today") {
-    from.setDate(from.getDate() + offset);
-    to.setTime(from.getTime());
-    to.setDate(to.getDate() + 1);
+    const startDay = day + offset;
+    from = new Date(year, month, startDay);
+    to = new Date(year, month, startDay + 1);
   } else if (period === "thisWeek") {
-    from.setDate(from.getDate() - ((from.getDay() + 6) % 7) + offset * 7);
-    to.setTime(from.getTime());
-    to.setDate(to.getDate() + 7);
+    const monday = day - ((now.getDay() + 6) % 7) + offset * 7;
+    from = new Date(year, month, monday);
+    to = new Date(year, month, monday + 7);
   } else {
-    from.setDate(1);
-    from.setMonth(from.getMonth() + offset);
-    to.setTime(from.getTime());
-    to.setMonth(to.getMonth() + 1);
+    from = new Date(year, month + offset, 1);
+    to = new Date(year, month + offset + 1, 1);
   }
   return { from: from.getTime(), to: to.getTime() };
 }
