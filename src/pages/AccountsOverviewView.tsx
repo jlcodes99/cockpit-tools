@@ -517,6 +517,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
           <AccountSelectionToolbar
             selectedCount={selected.size}
             allSelected={allPaginatedSelected}
+            hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
             disabled={paginatedIds.length === 0}
             onToggleSelectAll={toggleSelectAll}
             onClearSelection={() => setSelected(new Set())}
