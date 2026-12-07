@@ -7,7 +7,8 @@
   align-items: safe center;
   justify-content: center;
   overflow-y: auto;
-  z-index: 9999;
+  /* A native close request can arrive while another dialog is open. */
+  z-index: 15000;
   animation: fadeIn 0.2s ease;
 }
 
