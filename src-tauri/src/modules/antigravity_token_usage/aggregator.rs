@@ -8,7 +8,9 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, Datelike, Days, FixedOffset, Local, NaiveDate, Utc};
+use chrono::{
+    DateTime, Datelike, Days, FixedOffset, Local, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc,
+};
 
 use super::models::format_model_display_name;
 use super::pricing::estimate_exact_cost_usd_at;
@@ -25,8 +27,6 @@ use super::types::{
 };
 
 const MAX_ZERO_FILL_BUCKETS: i64 = 400;
-/// Proleptic Gregorian days from 0001-01-01 (`num_days_from_ce() == 1`) to 1970-01-01.
-const UNIX_EPOCH_CE_DAYS: i32 = 719_163;
 
 #[inline]
 fn round2(val: f64) -> f64 {
@@ -48,23 +48,45 @@ fn compute_share_percent(part_exact: u64, total_exact: u64, part_est: u64, total
     }
 }
 
-pub fn get_default_tz_offset_minutes() -> i32 {
-    Local::now().offset().local_minus_utc() / 60
+struct UsageCalendar<'a> {
+    offset_at: &'a dyn Fn(&NaiveDateTime) -> FixedOffset,
+    // The catalog, heatmap and filtered trend all visit the same UTC minute slots.
+    slots: HashMap<i64, (NaiveDate, u32)>,
 }
 
-#[inline]
-fn minute_slot_to_local_date(minute_slot: i64, tz_offset_minutes: i32) -> Option<NaiveDate> {
-    let local_days = (minute_slot + tz_offset_minutes as i64).div_euclid(1_440);
-    let ce_days = UNIX_EPOCH_CE_DAYS.checked_add(i32::try_from(local_days).ok()?)?;
-    NaiveDate::from_num_days_from_ce_opt(ce_days)
-}
-
-#[inline]
-fn ms_to_local_date(ms: i64, tz_offset_minutes: i32) -> Option<NaiveDate> {
-    if ms <= 0 {
-        return None;
+impl UsageCalendar<'_> {
+    fn local_time(&self, instant: DateTime<Utc>) -> Option<NaiveDateTime> {
+        let utc = instant.naive_utc();
+        utc.checked_add_offset((self.offset_at)(&utc))
     }
-    minute_slot_to_local_date(ms.div_euclid(60_000), tz_offset_minutes)
+
+    fn slot(&mut self, slot: i64) -> Option<(NaiveDate, u32)> {
+        if let Some(value) = self.slots.get(&slot) {
+            return Some(*value);
+        }
+        let instant = DateTime::from_timestamp(slot.checked_mul(60)?, 0)?;
+        let local = self.local_time(instant)?;
+        let date_hour = (local.date(), local.hour());
+        self.slots.insert(slot, date_hour);
+        Some(date_hour)
+    }
+
+    fn epoch_date(&self, ms: i64) -> Option<NaiveDate> {
+        if ms <= 0 {
+            return None;
+        }
+        self.local_time(DateTime::from_timestamp_millis(ms)?)
+            .map(|local| local.date())
+    }
+
+    fn iso_date(&self, value: &str) -> Option<NaiveDate> {
+        let value = value.trim();
+        let instant = match DateTime::parse_from_rfc3339(value) {
+            Ok(time) => time,
+            Err(_) => DateTime::parse_from_rfc3339(&normalize_timestamp(value)?).ok()?,
+        };
+        self.local_time(instant.to_utc()).map(|local| local.date())
+    }
 }
 
 fn parse_preset(raw: Option<&str>) -> DatePreset {
@@ -140,56 +162,34 @@ fn parse_ymd_date(raw: Option<&str>) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(&s[..10], "%Y-%m-%d").ok()
 }
 
-fn iso_to_local_date(iso_str: &str, tz: &FixedOffset) -> Option<NaiveDate> {
-    if iso_str.trim().is_empty() {
-        return None;
-    }
-    if let Ok(dt) = DateTime::parse_from_rfc3339(iso_str.trim()) {
-        return Some(dt.with_timezone(tz).date_naive());
-    }
-    let norm = normalize_timestamp(iso_str)?;
-    let dt = DateTime::parse_from_rfc3339(&norm).ok()?;
-    Some(dt.with_timezone(tz).date_naive())
-}
-
 #[inline]
 fn conv_fallback_local_date(
     conv: &ScannedConversation,
-    tz_offset_minutes: i32,
-    tz: &FixedOffset,
+    calendar: &UsageCalendar<'_>,
 ) -> Option<NaiveDate> {
     conv.last_modified_ms
-        .and_then(|ms| ms_to_local_date(ms, tz_offset_minutes))
-        .or_else(|| {
-            if conv.summary.last_modified_time.is_empty() {
-                None
-            } else {
-                iso_to_local_date(&conv.summary.last_modified_time, tz)
-            }
-        })
-        .or_else(|| {
-            conv.created_at_ms
-                .and_then(|ms| ms_to_local_date(ms, tz_offset_minutes))
-        })
+        .and_then(|ms| calendar.epoch_date(ms))
+        .or_else(|| calendar.iso_date(&conv.summary.last_modified_time))
+        .or_else(|| conv.created_at_ms.and_then(|ms| calendar.epoch_date(ms)))
         .or_else(|| {
             conv.summary
                 .created_at
                 .as_deref()
-                .and_then(|s| iso_to_local_date(s, tz))
+                .and_then(|date| calendar.iso_date(date))
         })
 }
 
 #[inline]
-fn group_local_date(
+fn group_local_bucket(
     group: &ResolvedTurnGroup,
     conv: &ScannedConversation,
-    tz_offset_minutes: i32,
-    tz: &FixedOffset,
-) -> Option<NaiveDate> {
+    calendar: &mut UsageCalendar<'_>,
+) -> Option<(NaiveDate, Option<u32>)> {
     group
         .minute_slot
-        .and_then(|slot| minute_slot_to_local_date(slot, tz_offset_minutes))
-        .or_else(|| conv_fallback_local_date(conv, tz_offset_minutes, tz))
+        .and_then(|slot| calendar.slot(slot))
+        .map(|(date, hour)| (date, Some(hour)))
+        .or_else(|| conv_fallback_local_date(conv, calendar).map(|date| (date, None)))
 }
 
 fn conversation_source<'a>(
@@ -257,8 +257,7 @@ fn paginate_usage_activity(
 
 fn build_catalog(
     conversations: &[ScannedConversation],
-    tz_offset_minutes: i32,
-    tz: &FixedOffset,
+    calendar: &mut UsageCalendar<'_>,
 ) -> FilterOptionsCatalog {
     let mut model_counts: HashMap<String, (String, usize)> = HashMap::new();
     let mut ws_counts: HashMap<String, (String, String, usize)> = HashMap::new();
@@ -315,12 +314,12 @@ fn build_catalog(
         ws_entry.2 += 1;
 
         if conv.turn_groups.is_empty() {
-            if let Some(d) = conv_fallback_local_date(conv, tz_offset_minutes, tz) {
+            if let Some(d) = conv_fallback_local_date(conv, calendar) {
                 update_minmax(d);
             }
         } else {
             for g in &conv.turn_groups {
-                if let Some(d) = group_local_date(g, conv, tz_offset_minutes, tz) {
+                if let Some((d, _)) = group_local_bucket(g, conv, calendar) {
                     update_minmax(d);
                 }
             }
@@ -418,7 +417,7 @@ fn last_day_of_month(year: i32, month: u32) -> NaiveDate {
 fn make_bucket_meta(
     date: NaiveDate,
     granularity: TimeGranularity,
-    hour: Option<i64>,
+    hour: Option<u32>,
 ) -> (String, String, String, String) {
     match granularity {
         TimeGranularity::Hour => {
@@ -641,12 +640,25 @@ pub fn aggregate_dashboard(
     query: Option<&DashboardQueryRequest>,
     now: DateTime<Utc>,
 ) -> AggregatedDashboardBundle {
-    let tz_offset_minutes = query
+    let fixed_offset = query
         .and_then(|q| q.tz_offset_minutes)
-        .unwrap_or_else(get_default_tz_offset_minutes)
-        .clamp(-840, 840);
-    let tz = FixedOffset::east_opt(tz_offset_minutes * 60)
-        .unwrap_or_else(|| FixedOffset::east_opt(0).unwrap());
+        .and_then(|minutes| FixedOffset::east_opt(minutes.clamp(-840, 840) * 60));
+    let offset_at =
+        |utc: &NaiveDateTime| fixed_offset.unwrap_or_else(|| Local.offset_from_utc_datetime(utc));
+    aggregate_dashboard_with_calendar(scan_result, query, now, &offset_at)
+}
+
+fn aggregate_dashboard_with_calendar(
+    scan_result: &ScanResult,
+    query: Option<&DashboardQueryRequest>,
+    now: DateTime<Utc>,
+    offset_at: &dyn Fn(&NaiveDateTime) -> FixedOffset,
+) -> AggregatedDashboardBundle {
+    let mut calendar = UsageCalendar {
+        offset_at,
+        slots: HashMap::new(),
+    };
+    let now_offset = offset_at(&now.naive_utc());
 
     let preset = parse_preset(query.and_then(|q| q.preset.as_deref()));
     let requested_granularity = parse_granularity(query.and_then(|q| q.granularity.as_deref()));
@@ -670,7 +682,7 @@ pub fn aggregate_dashboard(
         .to_string();
     let search_lower = search_filter.to_lowercase();
 
-    let today_local = now.with_timezone(&tz).date_naive();
+    let today_local = now.with_timezone(&now_offset).date_naive();
     let (from_date, to_date) = match preset {
         DatePreset::Today => (Some(today_local), Some(today_local)),
         DatePreset::Days7 => (
@@ -706,7 +718,7 @@ pub fn aggregate_dashboard(
     } else {
         requested_granularity
     };
-    let catalog = build_catalog(&scan_result.conversations, tz_offset_minutes, &tz);
+    let catalog = build_catalog(&scan_result.conversations, &mut calendar);
 
     let has_date_or_model_filter =
         from_date.is_some() || to_date.is_some() || !model_filter.is_empty();
@@ -758,8 +770,8 @@ pub fn aggregate_dashboard(
     }
     let mut model_aggs: HashMap<String, ModelAgg> = HashMap::with_capacity(32);
     let mut buckets: BTreeMap<String, BucketAccumulator> = BTreeMap::new();
-    let mut date_bucket_cache = HashMap::<(NaiveDate, Option<i64>), String>::with_capacity(128);
-    let mut matching_groups: Vec<(&ResolvedTurnGroup, Option<NaiveDate>)> = Vec::with_capacity(64);
+    let mut date_bucket_cache = HashMap::<(NaiveDate, Option<u32>), String>::with_capacity(128);
+    let mut matching_groups = Vec::with_capacity(64);
     let mut activity_groups = Vec::new();
 
     for (conv_idx, conv) in scan_result.conversations.iter().enumerate() {
@@ -789,7 +801,7 @@ pub fn aggregate_dashboard(
                 continue;
             }
             if from_date.is_some() || to_date.is_some() {
-                let Some(conv_d) = conv_fallback_local_date(conv, tz_offset_minutes, &tz) else {
+                let Some(conv_d) = conv_fallback_local_date(conv, &calendar) else {
                     continue;
                 };
                 if from_date.is_some_and(|f| conv_d < f) || to_date.is_some_and(|t| conv_d > t) {
@@ -815,7 +827,7 @@ pub fn aggregate_dashboard(
             if !model_filter.is_empty() && g.model_id != model_filter {
                 continue;
             }
-            let Some(d) = group_local_date(g, conv, tz_offset_minutes, &tz) else {
+            let Some((d, _)) = group_local_bucket(g, conv, &mut calendar) else {
                 continue;
             };
             if heatmap_min_date.is_some_and(|min_d| d < min_d) || d > today_local {
@@ -859,16 +871,16 @@ pub fn aggregate_dashboard(
             if !model_filter.is_empty() && g.model_id != model_filter {
                 continue;
             }
-            let d_opt = group_local_date(g, conv, tz_offset_minutes, &tz);
+            let local_bucket = group_local_bucket(g, conv, &mut calendar);
             if from_date.is_some() || to_date.is_some() {
-                let Some(d) = d_opt else {
+                let Some((d, _)) = local_bucket else {
                     continue;
                 };
                 if from_date.is_some_and(|f| d < f) || to_date.is_some_and(|to| d > to) {
                     continue;
                 }
             }
-            matching_groups.push((g, d_opt));
+            matching_groups.push((g, local_bucket));
             if usage_page.is_some() {
                 activity_groups.push((conv_idx, g));
             }
@@ -963,7 +975,7 @@ pub fn aggregate_dashboard(
         }
         total_steps = total_steps.saturating_add(item.step_count);
 
-        for &(g, d_opt) in &matching_groups {
+        for &(g, local_bucket) in &matching_groups {
             let g_turns = g.exact_turn_count + g.estimated_turn_count;
             let (g_cost_usd, g_savings_usd) = if g.exact_turn_count > 0 {
                 estimate_exact_cost_usd_at(&g.model_id, &g.exact, g.max_ts_ms)
@@ -1012,17 +1024,14 @@ pub fn aggregate_dashboard(
                     .saturating_add(g.estimated.total_tokens);
             }
 
-            if let Some(d) = d_opt {
+            if let Some((d, local_hour)) = local_bucket {
                 active_day_set.insert(d);
                 min_turn_date = Some(min_turn_date.map_or(d, |cur| cur.min(d)));
                 max_turn_date = Some(max_turn_date.map_or(d, |cur| cur.max(d)));
 
-                let hour = if granularity == TimeGranularity::Hour {
-                    g.minute_slot
-                        .map(|slot| (slot + i64::from(tz_offset_minutes)).rem_euclid(1_440) / 60)
-                } else {
-                    None
-                };
+                let hour = (granularity == TimeGranularity::Hour)
+                    .then_some(local_hour)
+                    .flatten();
                 let date_hour = (d, hour);
                 let bucket_key = if let Some(k) = date_bucket_cache.get(&date_hour) {
                     k.as_str()
@@ -1289,7 +1298,7 @@ pub fn aggregate_dashboard(
         kind: kind_filter,
         search: search_filter,
         source: source_filter.to_string(),
-        tz_offset_minutes,
+        tz_offset_minutes: now_offset.local_minus_utc() / 60,
     };
 
     let max_daily_tok = daily_heatmap_map
@@ -1519,6 +1528,160 @@ mod tests {
             dynamic_enum_map: HashMap::new(),
             conversations: vec![conv],
             index_by_id,
+        }
+    }
+
+    fn utc(timestamp: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(timestamp).unwrap().to_utc()
+    }
+
+    // The two 2026 Eastern Time transitions keep the test independent of the machine's time zone.
+    fn eastern_2026_offset(instant: &NaiveDateTime) -> FixedOffset {
+        let spring = utc("2026-03-08T07:00:00Z").naive_utc();
+        let fall = utc("2026-11-01T06:00:00Z").naive_utc();
+        let hours_west = if (spring..fall).contains(instant) {
+            4
+        } else {
+            5
+        };
+        FixedOffset::west_opt(hours_west * 3_600).unwrap()
+    }
+
+    fn scan_with_turn_times(timestamps: &[&str]) -> ScanResult {
+        let mut scan = sample_scan();
+        let conv = &mut scan.conversations[0];
+        let sample = conv.turn_groups[0].clone();
+        conv.turn_groups = timestamps
+            .iter()
+            .map(|timestamp| {
+                let ts = utc(timestamp).timestamp_millis();
+                ResolvedTurnGroup {
+                    minute_slot: Some(ts.div_euclid(60_000)),
+                    max_ts_ms: Some(ts),
+                    ..sample.clone()
+                }
+            })
+            .collect();
+        conv.summary.turn_count = timestamps.len();
+        conv.summary.exact_turn_count = timestamps.len();
+        conv.summary.exact = ExactTokenTotals::default();
+        for group in &conv.turn_groups {
+            conv.summary.exact.add_assign(&group.exact);
+        }
+        scan
+    }
+
+    #[test]
+    fn historical_dates_agree_across_catalog_heatmap_trend_and_filter() {
+        let scan = scan_with_turn_times(&["2026-01-15T04:30:00Z", "2026-07-15T04:30:00Z"]);
+        let now = utc("2026-12-07T04:30:00Z");
+        let query = DashboardQueryRequest {
+            preset: Some("all".into()),
+            ..Default::default()
+        };
+        let summary =
+            aggregate_dashboard_with_calendar(&scan, Some(&query), now, &eastern_2026_offset)
+                .summary;
+        assert_eq!(summary.filters.tz_offset_minutes, -300);
+        assert_eq!(summary.catalog.min_date.as_deref(), Some("2026-01-14"));
+        assert_eq!(summary.catalog.max_date.as_deref(), Some("2026-07-15"));
+        assert_eq!(
+            summary
+                .time_series
+                .iter()
+                .filter(|b| b.exact.total_tokens > 0)
+                .map(|b| b.bucket_key.as_str())
+                .collect::<Vec<_>>(),
+            ["2026-01-14", "2026-07-15"]
+        );
+        assert_eq!(
+            summary
+                .heatmap
+                .iter()
+                .map(|d| d.date.as_str())
+                .collect::<Vec<_>>(),
+            ["2026-01-14", "2026-07-15"]
+        );
+        let mut custom = DashboardQueryRequest {
+            preset: Some("custom".into()),
+            granularity: Some("hour".into()),
+            from: Some("2026-07-15".into()),
+            to: Some("2026-07-15".into()),
+            usage_page: Some(1),
+            ..Default::default()
+        };
+        let result =
+            aggregate_dashboard_with_calendar(&scan, Some(&custom), now, &eastern_2026_offset);
+        assert_eq!(result.filtered_conversations.len(), 1);
+        assert_eq!(result.filtered_conversations[0].exact.total_tokens, 375);
+        assert_eq!(result.summary.kpi.exact.total_tokens, 375);
+        assert_eq!(result.summary.time_series[0].bucket_key, "2026-07-15T00");
+        assert_eq!(result.summary.time_series[0].exact.total_tokens, 375);
+        assert_eq!(result.summary.usage_activity.unwrap().total_items, 1);
+
+        // The explicit contract still uses the caller's offset even in summer.
+        custom.tz_offset_minutes = Some(-300);
+        assert_eq!(
+            aggregate_dashboard(&scan, Some(&custom), now)
+                .summary
+                .kpi
+                .exact
+                .total_tokens,
+            0
+        );
+    }
+
+    #[test]
+    fn repeated_wall_clock_hour_counts_both_turns_and_today_uses_the_local_date() {
+        let scan = scan_with_turn_times(&["2026-11-01T05:30:00Z", "2026-11-01T06:30:00Z"]);
+        let now = utc("2026-11-02T04:30:00Z");
+        let query = DashboardQueryRequest {
+            preset: Some("today".into()),
+            granularity: Some("hour".into()),
+            ..Default::default()
+        };
+        let summary =
+            aggregate_dashboard_with_calendar(&scan, Some(&query), now, &eastern_2026_offset)
+                .summary;
+        assert_eq!(summary.filters.from.as_deref(), Some("2026-11-01"));
+        assert_eq!(summary.filters.to.as_deref(), Some("2026-11-01"));
+        assert_eq!(summary.time_series.len(), 24);
+        assert_eq!(summary.time_series[1].bucket_key, "2026-11-01T01");
+        assert_eq!(summary.time_series[1].exact.total_tokens, 750);
+        assert_eq!(summary.heatmap[0].total_tokens, 750);
+    }
+
+    #[test]
+    fn fallback_timestamps_get_the_historical_date_without_inventing_a_turn_hour() {
+        let mut scan = sample_scan();
+        let observed = utc("2026-07-15T04:30:00Z");
+        let now = utc("2026-12-07T04:30:00Z");
+        let query = DashboardQueryRequest {
+            preset: Some("custom".into()),
+            granularity: Some("hour".into()),
+            from: Some("2026-07-15".into()),
+            to: Some("2026-07-15".into()),
+            ..Default::default()
+        };
+        for (epoch_ms, text) in [
+            (Some(observed.timestamp_millis()), ""),
+            (None, "2026-07-15T00:30:00-04:00"),
+            (None, "2026-07-15 04:30:00 +0000 UTC"),
+        ] {
+            let conv = &mut scan.conversations[0];
+            conv.last_modified_ms = epoch_ms;
+            conv.summary.last_modified_time = text.into();
+            conv.created_at_ms = None;
+            conv.summary.created_at = None;
+            conv.turn_groups[0].minute_slot = None;
+            conv.turn_groups[0].max_ts_ms = None;
+            let summary =
+                aggregate_dashboard_with_calendar(&scan, Some(&query), now, &eastern_2026_offset)
+                    .summary;
+            assert_eq!(summary.kpi.exact.total_tokens, 375);
+            let bucket = summary.time_series.last().unwrap();
+            assert_eq!(bucket.bucket_key, "2026-07-15T~");
+            assert_eq!(bucket.exact.total_tokens, 375);
         }
     }
 
