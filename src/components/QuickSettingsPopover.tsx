@@ -3258,10 +3258,6 @@ function StandardQuickSettingsPopover({
                       </div>
 
                       <div className="qs-hint">
-                        {t(
-                          'quickSettings.autoSwitch.hint',
-                          '当任意模型配额低于阈值时，自动切换到配额最高的账号。'
-                        )}
                         <div>
                           {t('codex.thresholds.windowHint')}
                         </div>
