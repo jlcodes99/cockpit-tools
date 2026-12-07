@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { X, Minimize2, LogOut } from 'lucide-react';
-import { useEscClose } from '../hooks/useEscClose';
+import { useEscCloseTopmost } from '../hooks/useEscClose';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import './CloseConfirmDialog.css';
 
 interface CloseConfirmDialogProps {
@@ -15,9 +16,13 @@ export function CloseConfirmDialog({ trayVisible, onClose }: CloseConfirmDialogP
   const [rememberChoice, setRememberChoice] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const dialogRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
 
-  useEscClose(true, onClose);
+  useEscCloseTopmost(true, onClose, dialogRef);
+  useModalFocusTrap(dialogRef, true);
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
   }, [error]);
@@ -39,14 +44,23 @@ export function CloseConfirmDialog({ trayVisible, onClose }: CloseConfirmDialogP
 
   return (
     <div className="close-dialog-overlay">
-      <div className="close-dialog" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="close-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <button type="button" className="close-dialog-x" aria-label={t('common.close')} onClick={onClose}>
           <X size={18} />
         </button>
         
-        <h2 className="close-dialog-title">{t('closeDialog.title')}</h2>
+        <h2 id={titleId} className="close-dialog-title">{t('closeDialog.title')}</h2>
         <div className="modal-body close-dialog-body">
-          <p className="close-dialog-desc">{t('closeDialog.description')}</p>
+          <p id={descriptionId} className="close-dialog-desc">{t('closeDialog.description')}</p>
           <div className="close-dialog-options">
             <button
               type="button"
