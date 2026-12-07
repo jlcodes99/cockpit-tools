@@ -514,6 +514,15 @@ async fn run_daemon_restart_command(
 ) -> Result<u32, String> {
     use std::process::Stdio;
 
+    // Give a daemon restarted from the GUI the same search directories as CLI detection.
+    #[cfg(target_os = "macos")]
+    if !command.as_std().get_envs().any(|(key, _)| key == "PATH") {
+        let dirs = crate::modules::codex_wakeup::collect_runtime_search_dirs();
+        if let Ok(path) = std::env::join_paths(dirs) {
+            command.env("PATH", path);
+        }
+    }
+
     // Codex owns the graceful drain and startup deadlines. Killing this
     // command before the drain finishes can leave the old daemon stopped
     // without starting the replacement.
@@ -542,4 +551,56 @@ async fn run_daemon_restart_command(
         return Err(RESTART_UNCONFIRMED.into());
     }
     Ok(result.pid)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::run_daemon_restart_command;
+
+    #[tokio::test]
+    async fn restart_preserves_macos_path_and_adds_cli_search_dirs() {
+        const CHILD: &str = "COCKPIT_TEST_CODEX_DAEMON_GUI_PATH";
+        const GUI_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+        if std::env::var_os(CHILD).is_some() {
+            let mut command = tokio::process::Command::new("/bin/sh");
+            command.args([
+                "-c",
+                r#"
+case "$PATH" in
+    /usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:*)
+        printf '{"status":"restarted","pid":42}\n'
+        ;;
+    *)
+        exit 1
+        ;;
+esac
+"#,
+            ]);
+            assert_eq!(
+                run_daemon_restart_command(command, &std::env::temp_dir()).await,
+                Ok(42)
+            );
+            return;
+        }
+
+        // Run the test in a separate process so its PATH cannot affect other tests.
+        let output = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "modules::codex_cli_daemon::tests::restart_preserves_macos_path_and_adds_cli_search_dirs",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("PATH", GUI_PATH)
+            .output()
+            .await
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "isolated daemon restart test failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
