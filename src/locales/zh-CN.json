@@ -3193,6 +3193,7 @@
       "acpTokenLimit": "ACP 使用 CLI 的输出限制。",
       "transportClientless": "无客户端唤醒",
       "modelSelect": "模型选择",
+      "targetNotListed": "不在当前列表中",
       "modelHint": "同一配额组建议只选一个模型，多模型会依次触发。",
       "modelsEmpty": "暂无推荐模型",
       "accountSelect": "账号选择",

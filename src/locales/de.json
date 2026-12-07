@@ -2948,6 +2948,7 @@
       "acpTokenLimit": "ACP verwendet das Ausgabelimit der CLI.",
       "transportClientless": "Ohne Client",
       "modelSelect": "Modellauswahl",
+      "targetNotListed": "Derzeit nicht gelistet",
       "modelHint": "Im selben Quotengruppe nur ein Modell wählen. Mehrere Modelle werden nacheinander ausgelöst.",
       "modelsEmpty": "Keine empfohlenen Modelle",
       "accountSelect": "Kontenauswahl",
