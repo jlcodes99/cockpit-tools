@@ -214,9 +214,10 @@ fn environment_block(command: &Command) -> io::Result<Option<Vec<u16>>> {
         .collect();
     for (key, value) in command.get_envs() {
         let key = EnvKey(wide_value(key)?);
-        vars.remove(&key);
         if let Some(value) = value {
             vars.insert(key, value.to_os_string());
+        } else {
+            vars.remove(&key);
         }
     }
     let mut block = Vec::new();
@@ -340,7 +341,7 @@ mod tests {
             "--remote-debugging-port=4567",
             "",
             r#"with "quotes" and a final slash\"#,
-            r#"two slashes before a \"quote"#,
+            r#"two slashes before a \\"quote"#,
             "中文.txt",
         ];
         let mut line = Vec::new();
