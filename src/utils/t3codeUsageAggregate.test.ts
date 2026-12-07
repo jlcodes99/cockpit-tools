@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { T3CodeUsageBucket, T3CodeUsageSummary } from '../types/t3codeUsage';
-import { aggregateT3CodeUsage } from './t3codeUsageAggregate';
+import type { T3CodeUsageBucket, T3CodeUsageSource, T3CodeUsageSummary } from '../types/t3codeUsage';
+import { aggregateT3CodeUsage, isSourcePathWithinT3StateDir } from './t3codeUsageAggregate';
 
 function bucket(day: string, hourStart: string | undefined, tokens: number, provider = 'codex'): T3CodeUsageBucket {
   return {
@@ -14,13 +14,68 @@ function bucket(day: string, hourStart: string | undefined, tokens: number, prov
   };
 }
 
-function aggregate(buckets: T3CodeUsageBucket[], hourly = true) {
-  const summary: T3CodeUsageSummary = {
+function usageSummary(buckets: T3CodeUsageBucket[], sources: T3CodeUsageSource[] = []): T3CodeUsageSummary {
+  return {
     contractVersion: 4, readAt: '2026-12-05T06:37:15.125Z', timeZone: 'UTC',
-    sinceDay: '2026-12-04', untilDay: '2026-12-05', buckets, sources: [],
+    sinceDay: '2026-12-04', untilDay: '2026-12-05', buckets, sources,
   };
-  return aggregateT3CodeUsage(summary, { providerFilter: 'all', sourceScope: 'all', hourly });
 }
+
+function aggregate(buckets: T3CodeUsageBucket[], hourly = true) {
+  return aggregateT3CodeUsage(usageSummary(buckets), { providerFilter: 'all', sourceScope: 'all', hourly });
+}
+
+test('T3 directory scope counts usage and sessions from the exact POSIX directory tree', () => {
+  const fixtures = [
+    { sourcePath: '/data/T3/codex', tokens: 100, sessions: 1 },
+    { sourcePath: '/data/t3/codex', tokens: 200, sessions: 2 },
+    { sourcePath: '/data/T3-backup/codex', tokens: 400, sessions: 4 },
+  ];
+  const buckets = fixtures.map(({ sourcePath, tokens }) => ({
+    ...bucket('2026-12-05', undefined, tokens), sourcePath,
+  }));
+  const sources: T3CodeUsageSource[] = fixtures.map(({ sourcePath, sessions }) => ({
+    fingerprint: { hostId: 'fixture', provider: 'codex', resolvedHomePath: sourcePath, volumeId: 'fixture' },
+    status: 'ok', scannedFiles: sessions, skippedFiles: 0, malformedRecords: sessions,
+    distinctSessions: sessions, message: null,
+  }));
+  const report = usageSummary(buckets, sources);
+  const options = { providerFilter: 'all', stateDir: '/data/T3/', hourly: false };
+
+  const scoped = aggregateT3CodeUsage(report, { ...options, sourceScope: 't3_only' });
+  assert.equal(scoped.totals.totalTokens, 100);
+  assert.equal(scoped.totalCostUsd, 1);
+  assert.equal(scoped.totalRecords, 1);
+  assert.equal(scoped.totalSessions, 1);
+  assert.equal(scoped.malformedRecords, 1);
+
+  const all = aggregateT3CodeUsage(report, { ...options, sourceScope: 'all' });
+  assert.equal(all.totals.totalTokens, 700);
+  assert.equal(all.totalCostUsd, 7);
+  assert.equal(all.totalRecords, 3);
+  assert.equal(all.totalSessions, 7);
+  assert.equal(all.malformedRecords, 7);
+});
+
+test('directory scope recognizes POSIX roots and preserves literal backslashes and spaces', () => {
+  assert.equal(isSourcePathWithinT3StateDir('/data/T3', '/data/T3/'), true);
+  assert.equal(isSourcePathWithinT3StateDir('/data/T3/codex', '/'), true);
+  assert.equal(isSourcePathWithinT3StateDir('/data/T3\\codex', '/data/T3'), false);
+  assert.equal(isSourcePathWithinT3StateDir('/data/T3 /codex', '/data/T3 '), true);
+  assert.equal(isSourcePathWithinT3StateDir('/data/T3/codex', '/data/T3 '), false);
+  assert.equal(isSourcePathWithinT3StateDir(undefined, '/data/T3'), false);
+});
+
+test('directory scope accepts equivalent drive and UNC paths from Windows', () => {
+  assert.equal(isSourcePathWithinT3StateDir('c:/DATA/T3/codex', 'C:\\Data\\t3\\'), true);
+  assert.equal(isSourcePathWithinT3StateDir('c:/DATA/T3-backup/codex', 'C:\\Data\\t3\\'), false);
+  assert.equal(isSourcePathWithinT3StateDir('C:\\Data\\T3\\codex', 'c:/'), true);
+  assert.equal(isSourcePathWithinT3StateDir('D:\\Data\\T3\\codex', 'c:/'), false);
+  assert.equal(isSourcePathWithinT3StateDir('//nas/Share/T3/codex', '\\\\NAS\\SHARE\\t3\\'), true);
+  assert.equal(isSourcePathWithinT3StateDir('//nas/share/T3/codex', '//nas/share-other/T3'), false);
+  assert.equal(isSourcePathWithinT3StateDir('\\\\?\\C:\\DATA\\T3\\codex', 'C:\\Data\\t3'), true);
+  assert.equal(isSourcePathWithinT3StateDir('\\\\?\\UNC\\NAS\\Share\\T3\\codex', '//nas/share/t3'), true);
+});
 
 test('the 24-hour chart fills missing hours between reported buckets on the original time grid', () => {
   const first = '2026-12-04T23:37:15.125Z';

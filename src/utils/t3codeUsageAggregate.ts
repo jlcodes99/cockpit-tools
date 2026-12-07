@@ -72,8 +72,18 @@ export interface T3CodeAggregatedUsage {
   accessRequests: T3CodeUsageAccessRequest[];
 }
 
-export function normalizePathForScope(raw: string): string {
-  return raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+function isWindowsScopePath(path: string): boolean {
+  return /^[a-z]:[\\/]|^[\\/]{2}[^\\/]+[\\/][^\\/]/i.test(path);
+}
+
+function normalizePathForScope(raw: string, windows: boolean): string {
+  // The usage RPC can report the same Windows directory with a verbatim path prefix.
+  const path = windows
+    ? raw.replace(/\\/g, '/').toLowerCase()
+      .replace(/^\/\/\?\/unc\//, '//')
+      .replace(/^\/\/\?\/(?=[a-z]:\/)/, '')
+    : raw;
+  return path.replace(/\/+$/, '') || '/';
 }
 
 export function isSourcePathWithinT3StateDir(
@@ -81,13 +91,13 @@ export function isSourcePathWithinT3StateDir(
   stateDir: string | undefined,
 ): boolean {
   if (!sourcePath || !stateDir) return false;
-  const normalizedSource = normalizePathForScope(sourcePath);
-  const normalizedState = normalizePathForScope(stateDir);
-  if (!normalizedSource || !normalizedState) return false;
-  return (
-    normalizedSource === normalizedState ||
-    normalizedSource.startsWith(`${normalizedState}/`)
-  );
+  const windows = isWindowsScopePath(stateDir);
+  if (windows !== isWindowsScopePath(sourcePath)) return false;
+
+  const normalizedSource = normalizePathForScope(sourcePath, windows);
+  const normalizedState = normalizePathForScope(stateDir, windows);
+  const descendantPrefix = normalizedState === '/' ? '/' : normalizedState + '/';
+  return normalizedSource === normalizedState || normalizedSource.startsWith(descendantPrefix);
 }
 
 /**
