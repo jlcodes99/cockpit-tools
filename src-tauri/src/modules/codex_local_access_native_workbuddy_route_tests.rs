@@ -34,6 +34,51 @@ fn legacy_provider_key(account: &CodexAccount) -> CodexLocalAccessApiKey {
     })).unwrap()
 }
 
+#[tokio::test]
+async fn workbuddy_request_preparation_preserves_provider_and_official_scope_checks() {
+    let mut account = linked_account();
+    account.workbuddy_model_catalog_scope = Some("fixture-workbuddy-tenant-scope".into());
+    let mut route = native_workbuddy::route(
+        &account,
+        codex_account::WORKBUDDY_ACP_BASE_URL,
+        "chosen-model".into(),
+        None,
+    )
+    .unwrap();
+    let mut host = NativeHostBridge::for_collection(collection());
+    host.account_overrides.insert(account.id.clone(), account);
+    let caller = native_contract::Caller {
+        id: NATIVE_PRIMARY_CALLER.into(),
+        label: "fixture".into(),
+    };
+    let headers = axum::http::HeaderMap::new();
+    let body = json!({"model":"chosen-model","input":"hello"});
+    let prepared = native_contract::Host::prepare_body(
+        &host, &caller, &route, &headers, body.clone(), false, false,
+    )
+    .await
+    .expect("WorkBuddy tenant scope is checked by its own adapter");
+    assert_eq!(prepared["model"], "chosen-model");
+    assert_eq!(
+        route.authorization_scope_fingerprint.as_deref(),
+        Some("fixture-workbuddy-tenant-scope")
+    );
+
+    route.base_url = "https://example.invalid/v1".into();
+    route.authorization_scope_fingerprint = Some("stale-official-scope".into());
+    for is_plan in [true, false] {
+        route.chatgpt_plan = is_plan;
+        route.official_fallback_registration_id = (!is_plan).then(|| "fixture-grant".into());
+        let error = native_contract::Host::prepare_body(
+            &host, &caller, &route, &headers, body.clone(), false, false,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.status, 409);
+        assert_eq!(error.code, "official_fallback_authorization_changed");
+    }
+}
+
 #[test]
 fn workbuddy_refreshed_directory_is_selectable_and_preserves_exact_upstream_ids() {
     let mut account = linked_account();
