@@ -8368,6 +8368,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "Terminal theo tài khoản đã chọn",
+    "followHint": "Tùy chọn: lệnh codebuddy không có đối số trong PowerShell sử dụng tài khoản được chọn trong Cockpit. Lệnh có đối số vẫn sử dụng CLI gốc. Có thể tắt bất cứ lúc nào để gỡ hook.",
+    "followInstall": "Bật terminal theo tài khoản",
+    "followUninstall": "Tắt terminal theo tài khoản",
+    "followEnabled": "Đã bật terminal theo tài khoản",
+    "followDisabled": "Chưa bật terminal theo tài khoản",
     "launchTitle": "Khởi chạy {{app}}",
     "launchDesktop": "Khởi chạy ứng dụng máy tính",
     "recheck": "Kiểm tra lại",

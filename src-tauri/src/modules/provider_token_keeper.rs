@@ -646,6 +646,22 @@ async fn refresh_due_codebuddy_accounts() -> bool {
                         ));
                     }
                 }
+                // 刷新的 token 可能已轮换；只有该账号仍是终端跟随指针记录的最后一次
+                // 显式选择时才回写全局 CLI 登录态，避免另一地区的保活覆盖当前选择。
+                if crate::modules::codebuddy_terminal_follow::pointer_points_to(
+                    crate::modules::codebuddy_cli::Region::International,
+                    &updated.id,
+                ) {
+                    if let Err(err) = crate::modules::codebuddy_cli::refresh_selected_cli_account(
+                        &updated,
+                        crate::modules::codebuddy_cli::Region::International,
+                    ) {
+                        logger::log_warn(&format!(
+                            "[TokenKeeper][CodeBuddy] CLI 默认登录态回写失败: error={}",
+                            err
+                        ));
+                    }
+                }
                 logger::log_info(&format!(
                     "[TokenKeeper][CodeBuddy] Token 保活成功: account_id={}, email={}",
                     updated.id, updated.email
@@ -708,6 +724,21 @@ async fn refresh_due_codebuddy_cn_accounts() -> bool {
                         logger::log_warn(&format!(
                             "[TokenKeeper][CodeBuddyCN] 当前本地登录回写失败: account_id={}, error={}",
                             updated.id, err
+                        ));
+                    }
+                }
+                // 同国际版：仅当该账号仍是最后一次显式选择时回写全局 CLI 登录态。
+                if crate::modules::codebuddy_terminal_follow::pointer_points_to(
+                    crate::modules::codebuddy_cli::Region::China,
+                    &updated.id,
+                ) {
+                    if let Err(err) = crate::modules::codebuddy_cli::refresh_selected_cli_account(
+                        &updated,
+                        crate::modules::codebuddy_cli::Region::China,
+                    ) {
+                        logger::log_warn(&format!(
+                            "[TokenKeeper][CodeBuddyCN] CLI 默认登录态回写失败: error={}",
+                            err
                         ));
                     }
                 }

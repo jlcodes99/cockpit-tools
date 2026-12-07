@@ -8368,6 +8368,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "Il terminale segue l’account",
+    "followHint": "Facoltativo: il comando codebuddy senza argomenti in PowerShell usa l’account selezionato in Cockpit. Le chiamate con argomenti continuano a usare la CLI originale. Disattiva l’opzione in qualsiasi momento per rimuovere l’hook.",
+    "followInstall": "Attiva il monitoraggio dell’account",
+    "followUninstall": "Disattiva il monitoraggio dell’account",
+    "followEnabled": "Monitoraggio dell’account attivato",
+    "followDisabled": "Monitoraggio dell’account non attivato",
     "launchTitle": "Avvia {{app}}",
     "launchDesktop": "Avvia l’app desktop",
     "recheck": "Verifica di nuovo",

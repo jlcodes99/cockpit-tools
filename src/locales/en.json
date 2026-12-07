@@ -9078,7 +9078,13 @@
       "launchFailed": "CodeBuddy CLI failed to start.",
       "terminalFailed": "Could not open the terminal.",
       "terminalUnsupported": "Choose a supported terminal in General Settings. On macOS use Terminal, iTerm2, or Ghostty."
-    }
+    },
+    "followTitle": "Terminal account following",
+    "followHint": "Opt-in: lets a plain 'codebuddy' command in PowerShell follow the account selected in Cockpit. Bare invocations follow; explicit arguments still go to the real CLI. Disable at any time to remove the hook.",
+    "followInstall": "Enable terminal following",
+    "followUninstall": "Disable terminal following",
+    "followEnabled": "Terminal following enabled",
+    "followDisabled": "Terminal following not enabled"
   },
   "codebuddyCn": {
     "title": "CodeBuddy CN Account",

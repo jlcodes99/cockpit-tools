@@ -8368,6 +8368,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "터미널 계정 연동",
+    "followHint": "선택 사항: PowerShell에서 인수 없이 codebuddy를 실행하면 Cockpit에서 선택한 계정을 사용합니다. 인수가 있는 호출은 기존 CLI를 사용합니다. 언제든지 비활성화하여 후크를 제거할 수 있습니다.",
+    "followInstall": "터미널 계정 연동 활성화",
+    "followUninstall": "터미널 계정 연동 비활성화",
+    "followEnabled": "터미널 계정 연동이 활성화됨",
+    "followDisabled": "터미널 계정 연동이 비활성화됨",
     "launchTitle": "{{app}} 실행",
     "launchDesktop": "데스크톱 앱 실행",
     "recheck": "다시 확인",

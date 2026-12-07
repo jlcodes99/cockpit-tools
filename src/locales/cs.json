@@ -8368,6 +8368,12 @@
     }
   },
   "codebuddyCli": {
+    "followTitle": "Sledování účtu v terminálu",
+    "followHint": "Volitelné: příkaz codebuddy bez argumentů v PowerShellu použije účet vybraný v Cockpitu. Volání s argumenty nadále používají původní CLI. Vypnutím kdykoli odeberete tento hook.",
+    "followInstall": "Zapnout sledování účtu",
+    "followUninstall": "Vypnout sledování účtu",
+    "followEnabled": "Sledování účtu je zapnuté",
+    "followDisabled": "Sledování účtu není zapnuté",
     "launchTitle": "Spustit {{app}}",
     "launchDesktop": "Spustit desktopovou aplikaci",
     "recheck": "Zkontrolovat znovu",

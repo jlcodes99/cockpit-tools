@@ -9,7 +9,7 @@ import { useLaunchTerminalOptions } from '../../hooks/useLaunchTerminalOptions';
 import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
 import { CliLaunchFields } from '../CliLaunchFields';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
-import { getCodebuddyCliLaunchCommand, getCodebuddyCliWorkingDir, launchCodebuddyCli, type CodebuddyCliAccountRef, type CodebuddyCliLaunchTarget } from '../../services/codebuddyCliService';
+import { getCodebuddyCliLaunchCommand, getCodebuddyCliWorkingDir, getCodebuddyCliTerminalFollowStatus, installCodebuddyCliTerminalFollow, uninstallCodebuddyCliTerminalFollow, launchCodebuddyCli, type CodebuddyCliAccountRef, type CodebuddyCliLaunchTarget } from '../../services/codebuddyCliService';
 import { readMissingLaunchPathApp } from '../../utils/appLaunchPath';
 import { presentWindowsOperationError } from '../../utils/windowsOperationDialog';
 import { CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY, previewDurableUiSetting } from '../../utils/durableUiSettings';
@@ -66,6 +66,8 @@ export function CodebuddyLaunchDialog({
   const [pathSaving, setPathSaving] = useState(false);
   const [pathRecovery, setPathRecovery] = useState<{ copy: boolean; revision: number }>();
   const [error, setError] = useState<string>();
+  const [followStatus, setFollowStatus] = useState<Awaited<ReturnType<typeof getCodebuddyCliTerminalFollowStatus>>>();
+  const [followBusy, setFollowBusy] = useState(false);
   const [invalidDirectory, setInvalidDirectory] = useState(false);
   const isCli = mode === 'cli';
   const isInject = mode === 'inject';
@@ -91,6 +93,34 @@ export function CodebuddyLaunchDialog({
   useEffect(() => {
     if (confirmTarget) confirmButton.current?.focus();
   }, [confirmTarget]);
+
+  // Terminal-follow is opt-in: load its status for display; nothing is
+  // installed automatically.
+  useEffect(() => {
+    if (!isCli) return;
+    let active = true;
+    void getCodebuddyCliTerminalFollowStatus()
+      .then((status) => { if (active) setFollowStatus(status); })
+      .catch(() => { if (active) setFollowStatus(undefined); });
+    return () => { active = false; };
+  }, [isCli]);
+
+  async function toggleTerminalFollow() {
+    if (followBusy) return;
+    setFollowBusy(true);
+    setError(undefined);
+    try {
+      const installed = (followStatus?.installedProfilePaths.length ?? 0) > 0;
+      const status = installed
+        ? await uninstallCodebuddyCliTerminalFollow()
+        : await installCodebuddyCliTerminalFollow();
+      setFollowStatus(status);
+    } catch (reason) {
+      setError(t('messages.actionFailed', { action: t('codebuddyCli.followTitle'), error: String(reason) }));
+    } finally {
+      setFollowBusy(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -292,6 +322,27 @@ export function CodebuddyLaunchDialog({
                 customCommand={customCommand} commandPlaceholder="codebuddy"
                 onCustomCommandChange={(value) => { setCustomCommand(value); setCommandCopied(false); setError(undefined); }}
                 disabled={disabled} />
+            </div>
+          )}
+          {isCli && (
+            <div className="codebuddy-launch-follow">
+              <p className="client-launch-hint">{t('codebuddyCli.followHint')}</p>
+              <div className="codebuddy-follow-row">
+                <span aria-live="polite">
+                  {followStatus
+                    ? t((followStatus.installedProfilePaths.length ?? 0) > 0 ? 'codebuddyCli.followEnabled' : 'codebuddyCli.followDisabled')
+                    : t('common.loading')}
+                </span>
+                {followStatus && (
+                  <button type="button" className="btn btn-secondary" disabled={followBusy}
+                    onClick={() => void toggleTerminalFollow()}>
+                    {followBusy
+                      ? <RefreshCw size={14} className="loading-spinner" />
+                      : null}
+                    {t((followStatus.installedProfilePaths.length ?? 0) > 0 ? 'codebuddyCli.followUninstall' : 'codebuddyCli.followInstall')}
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {isInject && (
