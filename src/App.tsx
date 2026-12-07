@@ -2719,6 +2719,13 @@ function MainApp() {
       if (!nextLanguage || nextLanguage === getCurrentLanguage()) {
         return;
       }
+      const request = new CustomEvent('general-language-sync-requested', {
+        cancelable: true,
+        detail: { language: nextLanguage },
+      });
+      if (!window.dispatchEvent(request)) {
+        return;
+      }
       void changeLanguage(nextLanguage);
       window.dispatchEvent(new CustomEvent('general-language-updated', { detail: { language: nextLanguage } }));
     }).then((fn) => { unlisten = fn; });

@@ -17,9 +17,6 @@ export function ThemeColorSetting({ value, onChange }: {
       value: key, label: t(`settings.general.themeColor${label}`),
     }))}
     ariaLabel={t('settings.general.themeColor')}
-    onChange={(next) => {
-      onChange(next);
-      document.documentElement.setAttribute('data-theme-color', next);
-    }}
+    onChange={onChange}
   />;
 }
