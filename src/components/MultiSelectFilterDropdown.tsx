@@ -35,9 +35,10 @@ export function MultiSelectFilterDropdown({
 }: MultiSelectFilterDropdownProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   useEscCloseTopmost(open, () => {
     setOpen(false);
-    rootRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    triggerRef.current?.focus();
   }, rootRef);
   const selectedCount = selectedValues.length;
   const { panelPlacement, panelRef, scrollContainerStyle } = useDropdownPanelPlacement(
@@ -65,12 +66,22 @@ export function MultiSelectFilterDropdown({
   }, [open]);
 
   return (
-    <div className="tag-filter multi-filter account-filter-surface" ref={rootRef}>
+    <div
+      className="tag-filter multi-filter account-filter-surface"
+      ref={rootRef}
+      onBlur={(event) => {
+        if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          setOpen(false);
+        }
+      }}
+    >
       <button
+        ref={triggerRef}
         type="button"
         className={`tag-filter-btn ${selectedCount > 0 ? 'active' : ''}`}
         onClick={() => setOpen((prev) => !prev)}
         aria-label={ariaLabel}
+        aria-expanded={open}
       >
         <Filter size={14} />
         {selectedCount > 0 ? `${filterLabel}(${selectedCount})` : allLabel}
@@ -106,7 +117,14 @@ export function MultiSelectFilterDropdown({
           {selectedCount > 0 && (
             <>
               <div className="tag-filter-divider" />
-              <button type="button" className="tag-filter-clear" onClick={onClear}>
+              <button
+                type="button"
+                className="tag-filter-clear"
+                onClick={(event) => {
+                  onClear();
+                  if (document.activeElement === event.currentTarget) triggerRef.current?.focus();
+                }}
+              >
                 {clearLabel}
               </button>
             </>
