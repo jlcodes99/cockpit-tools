@@ -29,9 +29,10 @@ mod ssh_reconnect;
 pub(crate) async fn refresh_ssh_connection(
     server: &crate::models::ssh_server::SshServer,
     account: &CodexAccount,
+    bundle: &codex_account::CodexAccountProjectionBundle,
     wait_for_desktop: bool,
 ) -> Result<bool, String> {
-    ssh_reconnect::refresh(server, account, wait_for_desktop).await
+    ssh_reconnect::refresh(server, account, bundle, wait_for_desktop).await
 }
 
 pub(crate) fn remote_key_session_metrics(conn: &rusqlite::Connection, key: &str,

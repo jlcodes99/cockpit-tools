@@ -553,11 +553,14 @@ async fn project_remote_profile(
 async fn refresh_remote_client(
     server: &SshServer,
     account: &CodexAccount,
+    bundle: &codex_account::CodexAccountProjectionBundle,
     wait_for_desktop: bool,
 ) -> Option<String> {
     match crate::modules::codex_app_injection::refresh_ssh_connection(
-        server, account, wait_for_desktop,
-    ).await {
+        server, account, bundle, wait_for_desktop,
+    )
+    .await
+    {
         Ok(true) => {
             logger::log_info(&format!(
                 "[Codex SSH] 客户端连接已重连并确认凭据: server_id={}", server.id,
@@ -577,15 +580,18 @@ async fn sync_account_to_server(
 ) -> SshCodexSyncResult {
     let synced_at = now_timestamp();
     let status = match project_remote_profile(&server, account, api_route).await {
-        Ok(bundle) => SshCodexSyncStatus {
-            account_id: bundle.account_id,
-            account_email: bundle.account_email,
-            token_generation: bundle.token_generation,
-            bundle_hash: bundle.bundle_hash,
-            synced_at,
-            verified: true,
-            error: refresh_remote_client(&server, account, wait_for_desktop).await,
-        },
+        Ok(bundle) => {
+            let error = refresh_remote_client(&server, account, &bundle, wait_for_desktop).await;
+            SshCodexSyncStatus {
+                account_id: bundle.account_id,
+                account_email: bundle.account_email,
+                token_generation: bundle.token_generation,
+                bundle_hash: bundle.bundle_hash,
+                synced_at,
+                verified: true,
+                error,
+            }
+        }
         Err(error) => SshCodexSyncStatus {
             account_id: account.id.clone(),
             account_email: account.email.clone(),

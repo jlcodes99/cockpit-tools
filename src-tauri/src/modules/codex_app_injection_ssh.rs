@@ -1,7 +1,9 @@
 //! One-shot SSH reconnect over the default profile's existing loopback channel.
 //! No new-document hooks: reconnect happens only after a verified auth write.
 use super::*;
+use crate::models::codex::CodexAuthFile;
 use crate::models::ssh_server::SshServer;
+use crate::modules::codex_account::CodexAccountProjectionBundle;
 use crate::modules::ssh_server_desktop_state as desktop_state;
 use crate::modules::ssh_server_identity as identity;
 
@@ -116,7 +118,74 @@ async fn desktop_availability(
         .unwrap_or(DesktopAvailability::Starting))
 }
 
-fn request_script(host: &str, account: &CodexAccount, request_id: &str) -> String {
+struct ReconnectRequest {
+    id: String,
+    identity: ReconnectIdentity,
+}
+
+struct ReconnectIdentity {
+    auth_kind: Option<&'static str>,
+    email: Option<String>,
+    account_id: Option<String>,
+}
+
+fn projected_chatgpt_identity(
+    bundle: &CodexAccountProjectionBundle,
+) -> Result<Option<ReconnectIdentity>, String> {
+    let file_content = |name: &str| {
+        bundle
+            .files
+            .iter()
+            .find(|file| file.relative_path == name)
+            .map(|file| file.content.as_str())
+    };
+    let auth = file_content("auth.json").ok_or("projected_auth_unavailable")?;
+    let auth: CodexAuthFile = serde_json::from_str(auth).map_err(|_| "projected_auth_invalid")?;
+    if auth.auth_mode.as_deref() != Some("chatgpt") {
+        return Ok(None);
+    }
+    // A provider that does not require OpenAI auth omits the account in account/read.
+    let config = file_content("config.toml").ok_or("projected_config_unavailable")?;
+    let config = crate::modules::codex_config_format::read_codex_config_doc_from_str(config)
+        .map_err(|_| "projected_config_invalid")?;
+    let provider = config
+        .get("model_provider")
+        .and_then(toml_edit::Item::as_str)
+        .unwrap_or("openai");
+    let requires_auth = config
+        .get("model_providers")
+        .and_then(|providers| providers.get(provider))
+        .and_then(|provider| provider.get("requires_openai_auth"))
+        .and_then(toml_edit::Item::as_bool)
+        .unwrap_or(provider == "openai");
+    if !requires_auth {
+        return Ok(None);
+    }
+    let tokens = auth.tokens.ok_or("projected_auth_invalid")?;
+    let claims = codex_account::decode_jwt_payload(&tokens.id_token)
+        .map_err(|_| "projected_auth_invalid")?;
+    let email = claims
+        .email
+        .or_else(|| claims.profile_data.and_then(|profile| profile.email))
+        .filter(|email| !email.trim().is_empty());
+    Ok(Some(ReconnectIdentity {
+        auth_kind: Some("chatgpt"),
+        email,
+        account_id: tokens.account_id,
+    }))
+}
+
+fn reconnect_request(
+    account: &CodexAccount,
+    bundle: &CodexAccountProjectionBundle,
+    id: String,
+) -> Result<ReconnectRequest, String> {
+    if account.is_api_key_auth() && account.bound_oauth_account_id.is_some() {
+        // The routing account and the uploaded login can belong to different accounts.
+        if let Some(identity) = projected_chatgpt_identity(bundle)? {
+            return Ok(ReconnectRequest { id, identity });
+        }
+    }
     let oauth = !account.is_api_key_auth()
         && !account.is_agent_identity_auth()
         && !account.is_web_session_auth();
@@ -127,9 +196,25 @@ fn request_script(host: &str, account: &CodexAccount, request_id: &str) -> Strin
     } else {
         None
     };
-    let request = json!({"hostId":host,"requestId":request_id,
-        "email":oauth.then_some(&account.email),"authKind":auth_kind,
-        "accountId":account.account_id,"timeoutMs":30000});
+    Ok(ReconnectRequest {
+        id,
+        identity: ReconnectIdentity {
+            auth_kind,
+            email: oauth.then(|| account.email.clone()),
+            account_id: account.account_id.clone(),
+        },
+    })
+}
+
+fn request_script(host: &str, request: &ReconnectRequest) -> String {
+    let request = json!({
+        "hostId": host,
+        "requestId": request.id,
+        "email": request.identity.email,
+        "authKind": request.identity.auth_kind,
+        "accountId": request.identity.account_id,
+        "timeoutMs": 30000,
+    });
     SCRIPT.replace("__COCKPIT_SSH_RECONNECT__", &request.to_string())
 }
 
@@ -196,7 +281,7 @@ async fn try_refresh(
     profile: &Path,
     server: &SshServer,
     account: &CodexAccount,
-    request_id: &str,
+    request: &ReconnectRequest,
     expected_owner: Option<&str>,
 ) -> Result<RefreshAttempt, String> {
     let pages: Vec<_> = query_targets(client, port)
@@ -223,7 +308,7 @@ async fn try_refresh(
     let Some(host) = matching_host(&state, server).await? else {
         return Ok(RefreshAttempt::NoEnabledConnection);
     };
-    let script = request_script(&host, account, request_id);
+    let script = request_script(&host, request);
     for url in pages {
         if refresh_page(&url, &script, account).await? {
             return Ok(RefreshAttempt::Confirmed);
@@ -245,6 +330,7 @@ async fn projected_owner(profile: &Path) -> Option<String> {
 pub(super) async fn refresh(
     server: &SshServer,
     account: &CodexAccount,
+    bundle: &CodexAccountProjectionBundle,
     wait_for_desktop: bool,
 ) -> Result<bool, String> {
     let mut waiting_on = "desktop_startup";
@@ -255,7 +341,7 @@ pub(super) async fn refresh(
             .no_proxy()
             .build()
             .map_err(|_| "bridge_unavailable")?;
-        let request_id = uuid::Uuid::new_v4().to_string();
+        let request = reconnect_request(account, bundle, uuid::Uuid::new_v4().to_string())?;
         loop {
             if !current(account) {
                 return Err("ssh_sync_superseded".into());
@@ -271,7 +357,7 @@ pub(super) async fn refresh(
                         &profile,
                         server,
                         account,
-                        &request_id,
+                        &request,
                         expected_owner.as_deref(),
                     )
                     .await?
@@ -287,4 +373,128 @@ pub(super) async fn refresh(
     })
     .await;
     result.map_err(|_| format!("{waiting_on}_timeout"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::codex::{CodexAuthMode, CodexTokens};
+    use crate::modules::codex_account::CodexProjectionFile;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+    fn api_key_account() -> CodexAccount {
+        let mut account = CodexAccount::new(
+            "api-account".into(),
+            "relay@example.invalid".into(),
+            CodexTokens {
+                id_token: String::new(),
+                access_token: String::new(),
+                refresh_token: None,
+            },
+        );
+        account.auth_mode = CodexAuthMode::Apikey;
+        account.bound_oauth_account_id = Some("oauth-account".into());
+        account
+    }
+
+    fn oauth_auth_file(claims: Value) -> Value {
+        let claims = URL_SAFE_NO_PAD.encode(claims.to_string());
+        json!({
+            "auth_mode": "chatgpt",
+            "tokens": {
+                "id_token": format!("header.{claims}.signature"),
+                "access_token": "synthetic-access-token",
+                "refresh_token": "synthetic-refresh-token",
+                "account_id": "oauth-workspace",
+            }
+        })
+    }
+
+    fn projection(
+        account: &CodexAccount,
+        auth: Value,
+        config: &str,
+    ) -> CodexAccountProjectionBundle {
+        CodexAccountProjectionBundle {
+            account_id: account.id.clone(),
+            account_email: account.email.clone(),
+            token_generation: 0,
+            bundle_hash: String::new(),
+            files: [
+                ("auth.json", auth.to_string()),
+                ("config.toml", config.into()),
+            ]
+            .into_iter()
+            .map(|(relative_path, content)| CodexProjectionFile {
+                relative_path: relative_path.into(),
+                content,
+                mode: 0o600,
+                sha256: String::new(),
+            })
+            .collect(),
+        }
+    }
+
+    #[test]
+    fn reconnect_uses_the_projected_oauth_identity_for_a_bound_api_key() {
+        let account = api_key_account();
+        let bundle = projection(
+            &account,
+            oauth_auth_file(json!({"email": "oauth@example.invalid"})),
+            "model_provider = 'relay'\n[model_providers.relay]\nrequires_openai_auth = true\n",
+        );
+
+        let request = reconnect_request(&account, &bundle, "request".into()).unwrap();
+        assert_eq!(request.identity.auth_kind, Some("chatgpt"));
+        assert_eq!(
+            request.identity.email.as_deref(),
+            Some("oauth@example.invalid")
+        );
+        assert_eq!(
+            request.identity.account_id.as_deref(),
+            Some("oauth-workspace")
+        );
+    }
+
+    #[test]
+    fn reconnect_accepts_an_oauth_projection_with_no_email_claim() {
+        let account = api_key_account();
+        let bundle = projection(&account, oauth_auth_file(json!({})), "");
+
+        let request = reconnect_request(&account, &bundle, "request".into()).unwrap();
+        assert_eq!(request.identity.auth_kind, Some("chatgpt"));
+        assert_eq!(request.identity.email, None);
+        assert_eq!(
+            request.identity.account_id.as_deref(),
+            Some("oauth-workspace")
+        );
+    }
+
+    #[test]
+    fn reconnect_expects_api_key_when_the_projection_falls_back_to_api_key_auth() {
+        let account = api_key_account();
+        let bundle = projection(
+            &account,
+            json!({"auth_mode": "apikey", "OPENAI_API_KEY": "fixture-key"}),
+            "",
+        );
+
+        let request = reconnect_request(&account, &bundle, "request".into()).unwrap();
+        assert_eq!(request.identity.auth_kind, Some("apiKey"));
+        assert_eq!(request.identity.email, None);
+    }
+
+    #[test]
+    fn reconnect_allows_the_existing_account_check_for_providers_without_openai_auth() {
+        let account = api_key_account();
+        let bundle = projection(
+            &account,
+            oauth_auth_file(json!({"email": "oauth@example.invalid"})),
+            "model_provider = 'relay'\n[model_providers.relay]\nrequires_openai_auth = false\n",
+        );
+
+        let request = reconnect_request(&account, &bundle, "request".into()).unwrap();
+        assert_eq!(request.identity.auth_kind, Some("apiKey"));
+        assert_eq!(request.identity.email, None);
+    }
 }
