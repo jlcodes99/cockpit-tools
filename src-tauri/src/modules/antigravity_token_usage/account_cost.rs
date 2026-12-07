@@ -142,7 +142,7 @@ pub(crate) fn query_account_window_costs(
             let Some(owner) = owner_at(root_spans, from, to) else {
                 continue;
             };
-            let cost = pricing::estimate_exact_cost_usd(&turn.model_id, &turn.exact).0;
+            let cost = pricing::estimate_exact_cost_usd_at(&turn.model_id, &turn.exact, Some(to)).0;
             for key in window_keys {
                 if let Some((start, amount)) = amounts.get_mut(&(owner, *key)) {
                     if from >= *start {

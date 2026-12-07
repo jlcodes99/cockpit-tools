@@ -10306,6 +10306,88 @@
       "fileOps": "Arquivos L/G",
       "commands": "Comandos",
       "subagents": "Subagentes"
+    },
+    "tabs": {
+      "usage": "Uso de sessões",
+      "calibration": "Capacidade da cota"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "Escopo do plano",
+        "accountLabel": "Conta",
+        "auto": "Auto (Plano mais ativo)",
+        "all": "Todos os planos",
+        "allAccounts": "Todas as contas do plano",
+        "resolved": "Escopo: {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "Início personalizado"
+      },
+      "actions": {
+        "toggleMask": "Ocultar e-mails das contas",
+        "mask": "Ocultar e-mails",
+        "unmask": "Mostrar e-mails"
+      },
+      "empty": {
+        "title": "Nenhum histórico de cota registrado ainda",
+        "desc": "Atualize suas contas Antigravity no Cockpit Tools enquanto usa a IDE para correlacionar quedas de cota com o consumo local de tokens."
+      },
+      "attribution": {
+        "attributed": "O consumo de tokens é atribuído por conta usando intervalos de sessão no desktop.",
+        "localPool": "Os registros locais de tokens são agrupados entre sessões no dispositivo; filtre pelo plano em uso para maior precisão."
+      },
+      "confidence": {
+        "high": "Alta confiança",
+        "medium": "Confiança média",
+        "low": "Amostra baixa",
+        "lowHint": "A queda nesta janela é pequena ({{weeklyDrop}}% semanal / {{h5Drop}}% 5h). O arredondamento inteiro pode ampliar variações até consumir ≥15% da cota semanal."
+      },
+      "era": {
+        "custom": "Janela personalizada",
+        "current": "Ciclo {{index}} (Atual)",
+        "historical": "Ciclo {{index}}",
+        "now": "Agora"
+      },
+      "kpi": {
+        "weeklyPool": "Pool semanal 100% est. / conta",
+        "projectedFrom5h": "Ref. 5h×4: {{usd}}",
+        "h5Pool": "Pool 5h 100% est. / conta",
+        "ratio5hWeekly": "Proporção queda 5h / semanal: {{ratio}}×",
+        "no5hRatio": "Amostra de 5h indisponível",
+        "windowSpend": "Gasto e queda na janela",
+        "dropSummary": "-{{weekly}}% sem. · -{{h5}}% 5h · {{turns}} turnos",
+        "cacheMix": "Acerto de cache e proporção",
+        "mixObserved": "Proporção observada ({{tokens}})",
+        "mixFallback": "Proporção padrão (90% cache / 9% ent. / 1% saí.)"
+      },
+      "sections": {
+        "modelCapacity": "Capacidade equivalente de tokens por modelo",
+        "modelCapacityHint": "Tarifas oficiais temporais ponderadas pela estrutura de cache ativa",
+        "cycleHistory": "Histórico de calibração por ciclo de reinício",
+        "cycleCount": "{{count}} ciclos detectados",
+        "accounts": "Contas e observações de cota",
+        "accountCount": "{{count}} no escopo / {{total}} total"
+      },
+      "columns": {
+        "model": "Modelo",
+        "blendedRate": "Tarifa média $/1M",
+        "weeklyCapacity": "100% semanal / conta",
+        "h5Capacity": "100% 5h / conta",
+        "remainingWeekly": "Restante est. (escopo)",
+        "cycle": "Ciclo",
+        "window": "Janela de tempo",
+        "drops": "Queda sem. / 5h",
+        "geminiSpend": "Gasto API Gemini",
+        "weeklyUsd": "USD semanal 100%",
+        "h5Usd": "USD 5h 100%",
+        "confidence": "Confiança",
+        "account": "Conta",
+        "tier": "Plano",
+        "h5Remaining": "Restante 5h",
+        "weeklyRemaining": "Restante semanal",
+        "resetAt": "Reinício semanal",
+        "windowDrop": "Queda na janela"
+      }
     }
   },
   "t3code": {

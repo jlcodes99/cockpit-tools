@@ -7,6 +7,8 @@ import type {
   ConversationDetailResponse,
   DashboardBundleResponse,
   DashboardQueryRequest,
+  QuotaCalibrationRequest,
+  QuotaCalibrationResponse,
 } from '../types/antigravityTokenUsage';
 
 export const ANTIGRAVITY_TOKEN_USAGE_RANGE_STORAGE_KEY =
@@ -305,4 +307,13 @@ export async function setAntigravityRehydrateEnabled(
     }
   });
   return status;
+}
+
+export async function analyzeAntigravityQuotaCapacity(
+  request?: QuotaCalibrationRequest,
+): Promise<QuotaCalibrationResponse> {
+  return await invoke<QuotaCalibrationResponse>(
+    'antigravity_analyze_quota_capacity',
+    { request },
+  );
 }

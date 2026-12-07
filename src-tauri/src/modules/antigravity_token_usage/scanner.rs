@@ -36,7 +36,7 @@ use super::models::{
     canonicalize_model_id, format_model_display_name, is_builtin_enum_u64, resolve_model_info,
     ModelResolutionInput, ResolvedModelInfo,
 };
-use super::pricing::estimate_exact_cost_usd;
+use super::pricing::estimate_exact_cost_usd_at;
 use super::protobuf::{
     estimate_tokens_from_bytes, extract_readable_utf8_bytes, format_utc_ms, format_utc_secs_nanos,
     parse_gen_metadata_proto, parse_gen_metadata_slim, parse_step_metadata_proto,
@@ -1210,15 +1210,24 @@ fn foreign_summary_ids(root: &Path, candidates: &HashSet<&str>) -> HashSet<Strin
         }
     }
     for (directory, artifacts) in [
-        (root.join("brain"), &[".system_generated/logs/transcript.jsonl"][..]),
-        (root.join(".token-monitor/rpc-cache/v1"), &["usage.jsonl", "manifest.json"][..]),
+        (
+            root.join("brain"),
+            &[".system_generated/logs/transcript.jsonl"][..],
+        ),
+        (
+            root.join(".token-monitor/rpc-cache/v1"),
+            &["usage.jsonl", "manifest.json"][..],
+        ),
     ] {
         if let Ok(entries) = std::fs::read_dir(directory) {
             for entry in entries.flatten() {
                 let name = entry.file_name();
                 let Some(id) = name.to_str() else { continue };
-                if candidates.contains(id) && !found.contains(id)
-                    && artifacts.iter().any(|name| entry.path().join(name).is_file())
+                if candidates.contains(id)
+                    && !found.contains(id)
+                    && artifacts
+                        .iter()
+                        .any(|name| entry.path().join(name).is_file())
                 {
                     found.insert(id.to_owned());
                 }
@@ -1964,8 +1973,9 @@ pub fn build_conversation_detail(
                 });
             }
         }
+        let ts_ms = rt.timestamp.as_deref().and_then(parse_timestamp_ms);
         let (estimated_cost_usd, cache_savings_usd) = if rt.is_exact {
-            estimate_exact_cost_usd(&resolved.model_id, &rt.exact)
+            estimate_exact_cost_usd_at(&resolved.model_id, &rt.exact, ts_ms)
         } else {
             (0.0, 0.0)
         };
@@ -3067,18 +3077,31 @@ impl AntigravityScanner {
         all_ids.extend(db_files.keys().cloned());
         all_ids.extend(rpc_sessions.keys().cloned());
         all_ids.extend(transcript_only_files.keys().cloned());
-        let foreign_root = single_source.then(|| other_antigravity_root(&self.data_dir)).flatten();
+        let foreign_root = single_source
+            .then(|| other_antigravity_root(&self.data_dir))
+            .flatten();
         let foreign_ids = foreign_root.map(|root| {
-            let candidates = summary_rows.keys()
+            let candidates = summary_rows
+                .keys()
                 .filter(|id| !all_ids.contains(*id))
                 .map(String::as_str)
                 .collect();
             foreign_summary_ids(&root, &candidates)
         });
-        all_ids.extend(summary_rows.keys().filter(|id| {
-            foreign_ids.as_ref().is_none_or(|foreign| !foreign.contains(*id))
-        }).cloned());
-        let client_source = if self.data_dir.file_name().and_then(|name| name.to_str())
+        all_ids.extend(
+            summary_rows
+                .keys()
+                .filter(|id| {
+                    foreign_ids
+                        .as_ref()
+                        .is_none_or(|foreign| !foreign.contains(*id))
+                })
+                .cloned(),
+        );
+        let client_source = if self
+            .data_dir
+            .file_name()
+            .and_then(|name| name.to_str())
             .is_some_and(|name| name.eq_ignore_ascii_case("antigravity-cli"))
         {
             ClientSourceKind::Cli
@@ -3379,6 +3402,10 @@ impl AntigravityScanner {
                     exact_turn_count += cg.exact_turn_count;
                     conv_exact.add_assign(&cg.exact);
                     slice.exact.add_assign(&cg.exact);
+                    let (c, s) =
+                        estimate_exact_cost_usd_at(&resolved.model_id, &cg.exact, cg.max_ts_ms);
+                    slice.estimated_cost_usd += c;
+                    slice.cache_savings_usd += s;
                 }
                 if cg.estimated_turn_count > 0 {
                     estimated_turn_count += cg.estimated_turn_count;
@@ -3408,11 +3435,10 @@ impl AntigravityScanner {
             let mut conv_cost_usd = 0.0f64;
             let mut conv_savings_usd = 0.0f64;
             for slice in &mut model_breakdown {
-                let (c, s) = estimate_exact_cost_usd(&slice.model_id, &slice.exact);
-                slice.estimated_cost_usd = c;
-                slice.cache_savings_usd = s;
-                conv_cost_usd += c;
-                conv_savings_usd += s;
+                slice.estimated_cost_usd = (slice.estimated_cost_usd * 10_000.0).round() / 10_000.0;
+                slice.cache_savings_usd = (slice.cache_savings_usd * 10_000.0).round() / 10_000.0;
+                conv_cost_usd += slice.estimated_cost_usd;
+                conv_savings_usd += slice.cache_savings_usd;
             }
             conv_cost_usd = (conv_cost_usd * 10_000.0).round() / 10_000.0;
             conv_savings_usd = (conv_savings_usd * 10_000.0).round() / 10_000.0;
@@ -3718,24 +3744,36 @@ mod source_tests {
         std::fs::copy(&db_path, secondary_dbs.join("conv-1.db")).unwrap();
         std::fs::copy(&db_path, secondary_dbs.join("conv-2.db")).unwrap();
         let mut secondary_scanner = AntigravityScanner::new(
-            Some(secondary.clone()), tmp.path().join("secondary-cache"), true,
+            Some(secondary.clone()),
+            tmp.path().join("secondary-cache"),
+            true,
         );
         let mut aggregate = res2;
         crate::modules::antigravity_token_usage::audit::merge_companion_scan(
-            &mut aggregate, secondary_scanner.scan(false, false), ClientSourceKind::Desktop,
+            &mut aggregate,
+            secondary_scanner.scan(false, false),
+            ClientSourceKind::Desktop,
         );
 
         assert_eq!(aggregate.conversations.len(), 2);
-        assert_eq!(aggregate.scan.instance_data_dirs, [secondary.to_string_lossy()]);
+        assert_eq!(
+            aggregate.scan.instance_data_dirs,
+            [secondary.to_string_lossy()]
+        );
         assert!(aggregate.companion_data_dirs.get("conv-1").is_none());
         let query = super::super::types::DashboardQueryRequest {
             preset: Some("all".into()),
             ..Default::default()
         };
-        let dashboard = super::super::aggregator::aggregate_dashboard(&aggregate, Some(&query), Utc::now());
+        let dashboard =
+            super::super::aggregator::aggregate_dashboard(&aggregate, Some(&query), Utc::now());
         assert_eq!(dashboard.summary.kpi.exact.total_tokens, 10_600);
         assert_eq!(
-            build_conversation_detail(&aggregate, "conv-2").unwrap().turns[0].exact.total_tokens,
+            build_conversation_detail(&aggregate, "conv-2")
+                .unwrap()
+                .turns[0]
+                .exact
+                .total_tokens,
             5300
         );
         assert!(!secondary.join("scan-cache-v3.json").exists());
@@ -3754,7 +3792,8 @@ mod source_tests {
                ('cli-only', 'CLI', '', 0, '', ''),
                ('both', 'Shared', '', 0, '', ''),
                ('summary-only', 'Unknown source', '', 0, '', '');",
-        ).unwrap();
+        )
+        .unwrap();
     }
 
     fn write_conversation(root: &Path, id: &str, with_usage: bool) {
@@ -3763,7 +3802,8 @@ mod source_tests {
             "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER,
                                  metadata BLOB, step_payload BLOB);
              CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);",
-        ).unwrap();
+        )
+        .unwrap();
         if with_usage {
             let mut usage = encode_varint_field(1, 1427);
             usage.extend(encode_varint_field(2, 100));
@@ -3772,7 +3812,8 @@ mod source_tests {
             db.execute(
                 "INSERT INTO steps VALUES (0, 15, 1, ?1, ?2)",
                 rusqlite::params![metadata, b"reply"],
-            ).unwrap();
+            )
+            .unwrap();
         }
     }
 
@@ -3787,7 +3828,8 @@ mod source_tests {
         write_conversation(&cli, "cli-only", true);
         write_conversation(&desktop, "both", true);
         write_conversation(&cli, "both", true);
-        let mut desktop = AntigravityScanner::new(Some(desktop), sandbox.path().join("desktop-cache"), false);
+        let mut desktop =
+            AntigravityScanner::new(Some(desktop), sandbox.path().join("desktop-cache"), false);
         let mut cli = AntigravityScanner::new(Some(cli), sandbox.path().join("cli-cache"), false);
 
         let desktop_only = desktop.scan(true, true);
@@ -3805,7 +3847,12 @@ mod source_tests {
         assert!(cli_only.index_by_id.contains_key("summary-only"));
 
         let mut merged = desktop.scan(true, false);
-        assert_eq!(merged.conversations[merged.index_by_id["cli-only"]].summary.turn_count, 0);
+        assert_eq!(
+            merged.conversations[merged.index_by_id["cli-only"]]
+                .summary
+                .turn_count,
+            0
+        );
         merge_companion_scan(&mut merged, cli.scan(true, false), ClientSourceKind::Cli);
         let merged_cli = &merged.conversations[merged.index_by_id["cli-only"]];
         assert_eq!(merged_cli.summary.client_source, ClientSourceKind::Cli);

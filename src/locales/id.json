@@ -10306,6 +10306,88 @@
       "fileOps": "File B/T",
       "commands": "Perintah",
       "subagents": "Subagen"
+    },
+    "tabs": {
+      "usage": "Penggunaan Sesi",
+      "calibration": "Kapasitas Kuota"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "Cakupan Paket",
+        "accountLabel": "Akun",
+        "auto": "Otomatis (Paket paling aktif)",
+        "all": "Semua paket",
+        "allAccounts": "Semua akun dalam paket",
+        "resolved": "Cakupan: {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "Mulai Kustom"
+      },
+      "actions": {
+        "toggleMask": "Sembunyikan email akun",
+        "mask": "Samarkan Email",
+        "unmask": "Tampilkan Email"
+      },
+      "empty": {
+        "title": "Belum ada riwayat observasi kuota",
+        "desc": "Segarkan akun Antigravity Anda di Cockpit Tools saat menggunakan IDE agar penurunan kuota dapat dikorelasikan dengan konsumsi token lokal."
+      },
+      "attribution": {
+        "attributed": "Penggunaan token dikaitkan per akun berdasarkan rentang sesi desktop.",
+        "localPool": "Log token lokal digabungkan di seluruh sesi perangkat ini; filter ke paket yang aktif digunakan untuk akurasi tertinggi."
+      },
+      "confidence": {
+        "high": "Akurasi tinggi",
+        "medium": "Akurasi sedang",
+        "low": "Sampel kecil",
+        "lowHint": "Penurunan pada jendela ini kecil ({{weeklyDrop}}% mingguan / {{h5Drop}}% 5j). Pembulatan bilangan bulat dapat memperbesar variasi hingga ≥15% kuota mingguan terpakai."
+      },
+      "era": {
+        "custom": "Jendela kustom",
+        "current": "Siklus {{index}} (Saat ini)",
+        "historical": "Siklus {{index}}",
+        "now": "Sekarang"
+      },
+      "kpi": {
+        "weeklyPool": "Est. Nilai Kuota Mingguan 100% / Akun",
+        "projectedFrom5h": "Ref. 5j×4: {{usd}}",
+        "h5Pool": "Est. Nilai Kuota 5j 100% / Akun",
+        "ratio5hWeekly": "Rasio turun 5j / mingguan: {{ratio}}×",
+        "no5hRatio": "Sampel 5j tidak tersedia",
+        "windowSpend": "Pengeluaran & Penurunan Kuota",
+        "dropSummary": "-{{weekly}}% mingguan · -{{h5}}% 5j · {{turns}} giliran",
+        "cacheMix": "Rasio Cache & Komposisi",
+        "mixObserved": "Komposisi terukur ({{tokens}})",
+        "mixFallback": "Komposisi acuan (90% cache / 9% masuk / 1% keluar)"
+      },
+      "sections": {
+        "modelCapacity": "Kapasitas Token Setara per Model",
+        "modelCapacityHint": "Tarif resmi berbasis waktu yang ditimbang struktur cache aktif",
+        "cycleHistory": "Riwayat Kalibrasi Siklus Reset",
+        "cycleCount": "{{count}} siklus terdeteksi",
+        "accounts": "Akun & Observasi Kuota",
+        "accountCount": "{{count}} dalam cakupan / {{total}} total"
+      },
+      "columns": {
+        "model": "Model AI",
+        "blendedRate": "Tarif Campuran $/1M",
+        "weeklyCapacity": "100% Mingguan / Akun",
+        "h5Capacity": "100% 5j / Akun",
+        "remainingWeekly": "Est. Sisa (Cakupan)",
+        "cycle": "Siklus",
+        "window": "Rentang Waktu",
+        "drops": "Turun Mingguan / 5j",
+        "geminiSpend": "Biaya API Gemini",
+        "weeklyUsd": "100% Mingguan USD",
+        "h5Usd": "100% 5j USD",
+        "confidence": "Kepercayaan",
+        "account": "Akun",
+        "tier": "Paket",
+        "h5Remaining": "Sisa 5j",
+        "weeklyRemaining": "Sisa Mingguan",
+        "resetAt": "Reset Mingguan",
+        "windowDrop": "Turun di Jendela"
+      }
     }
   },
   "t3code": {

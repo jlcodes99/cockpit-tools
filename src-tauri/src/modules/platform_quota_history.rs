@@ -75,7 +75,7 @@ pub(crate) fn antigravity_metrics(quota: &QuotaData) -> Vec<Metric> {
         .collect()
 }
 
-fn history_path() -> Result<std::path::PathBuf, String> {
+pub(crate) fn history_path() -> Result<std::path::PathBuf, String> {
     Ok(account::get_data_dir()?.join("platform-quota-history-v1.sqlite"))
 }
 

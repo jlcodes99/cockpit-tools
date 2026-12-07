@@ -10607,6 +10607,88 @@
       "fileOps": "File R / W",
       "commands": "Commands",
       "subagents": "Subagents"
+    },
+    "tabs": {
+      "usage": "Session Usage",
+      "calibration": "Quota Capacity"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "Tier Scope",
+        "accountLabel": "Account",
+        "auto": "Auto (Most active tier)",
+        "all": "All tiers",
+        "allAccounts": "All accounts in tier",
+        "resolved": "Scope: {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "Custom Start"
+      },
+      "actions": {
+        "toggleMask": "Mask account emails",
+        "mask": "Mask Emails",
+        "unmask": "Show Emails"
+      },
+      "empty": {
+        "title": "No quota observation history recorded yet",
+        "desc": "Refresh your Antigravity accounts in Cockpit Tools while using the IDE so quota drops can be correlated against local token consumption."
+      },
+      "attribution": {
+        "attributed": "Token spend is attributed per account using desktop session ownership spans.",
+        "localPool": "Local token logs are pooled across Antigravity sessions on this device; filter to the tier actively consuming quota for highest accuracy."
+      },
+      "confidence": {
+        "high": "High confidence",
+        "medium": "Medium confidence",
+        "low": "Low sample",
+        "lowHint": "Sample drop in this window is small ({{weeklyDrop}}% weekly / {{h5Drop}}% 5h). Integer percentage rounding can amplify variance until ≥15% weekly quota is consumed."
+      },
+      "era": {
+        "custom": "Custom window",
+        "current": "Cycle {{index}} (Current)",
+        "historical": "Cycle {{index}}",
+        "now": "Now"
+      },
+      "kpi": {
+        "weeklyPool": "Est. 100% Weekly Pool / Account",
+        "projectedFrom5h": "5h×4 ref: {{usd}}",
+        "h5Pool": "Est. 100% 5h Pool / Account",
+        "ratio5hWeekly": "5h / Weekly drop ratio: {{ratio}}×",
+        "no5hRatio": "5h drop sample unavailable",
+        "windowSpend": "Window Spend & Quota Drop",
+        "dropSummary": "-{{weekly}}% weekly · -{{h5}}% 5h · {{turns}} turns",
+        "cacheMix": "Prompt Cache Hit & Mix",
+        "mixObserved": "Observed mix ({{tokens}})",
+        "mixFallback": "Reference mix (90% cache / 9% in / 1% out)"
+      },
+      "sections": {
+        "modelCapacity": "Equivalent Model Token Capacity",
+        "modelCapacityHint": "Time-aware official rates weighted by active cache structure",
+        "cycleHistory": "Reset Cycle Calibration History",
+        "cycleCount": "{{count}} detected cycles",
+        "accounts": "Accounts & Quota Observations",
+        "accountCount": "{{count}} in scope / {{total}} total"
+      },
+      "columns": {
+        "model": "Model",
+        "blendedRate": "Blended $/1M",
+        "weeklyCapacity": "100% Weekly / Account",
+        "h5Capacity": "100% 5h / Account",
+        "remainingWeekly": "Est. Remaining (Scope)",
+        "cycle": "Cycle",
+        "window": "Time Window",
+        "drops": "Weekly / 5h Drop",
+        "geminiSpend": "Gemini API Spend",
+        "weeklyUsd": "100% Weekly USD",
+        "h5Usd": "100% 5h USD",
+        "confidence": "Confidence",
+        "account": "Account",
+        "tier": "Tier",
+        "h5Remaining": "5h Remaining",
+        "weeklyRemaining": "Weekly Remaining",
+        "resetAt": "Weekly Reset",
+        "windowDrop": "Window Drop"
+      }
     }
   },
   "antigravity": {

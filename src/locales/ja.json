@@ -10306,6 +10306,88 @@
       "fileOps": "ファイル読/書",
       "commands": "コマンド実行",
       "subagents": "サブエージェント"
+    },
+    "tabs": {
+      "usage": "セッション使用量",
+      "calibration": "クォータ容量試算"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "プラン範囲",
+        "accountLabel": "アカウント",
+        "auto": "自動（最もアクティブなプラン）",
+        "all": "すべてのプラン",
+        "allAccounts": "プラン内の全アカウント",
+        "resolved": "対象範囲：{{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "カスタム開始日時"
+      },
+      "actions": {
+        "toggleMask": "メールアドレスを隠す/表示",
+        "mask": "メールを隠す",
+        "unmask": "メールを表示"
+      },
+      "empty": {
+        "title": "クォータ観測履歴がまだありません",
+        "desc": "IDE の使用中に Cockpit Tools でアカウントのクォータを更新すると、消費率とローカルのトークン消費量を相関させて容量を試算できます。"
+      },
+      "attribution": {
+        "attributed": "デスクトップセッションの帰属情報に基づき、アカウント別にトークン消費を集計しています。",
+        "localPool": "この端末の Antigravity セッション全体を合算しています。精度を高めるには実際に使用中のプランを選択してください。"
+      },
+      "confidence": {
+        "high": "高信頼度",
+        "medium": "中信頼度",
+        "low": "サンプル少",
+        "lowHint": "この期間の消費量が少ないため（週間 {{weeklyDrop}}% / 5h {{h5Drop}}%）、整数丸め誤差が大きく出ます。週間 15% 以上消費すると安定します。"
+      },
+      "era": {
+        "custom": "カスタム期間",
+        "current": "サイクル {{index}}（現在）",
+        "historical": "サイクル {{index}}",
+        "now": "現在"
+      },
+      "kpi": {
+        "weeklyPool": "1アカウントあたり100%週間枠価値",
+        "projectedFrom5h": "5h×4 換算：{{usd}}",
+        "h5Pool": "1アカウントあたり100% 5時間枠価値",
+        "ratio5hWeekly": "5h / 週間消費比：{{ratio}}×",
+        "no5hRatio": "5時間枠のサンプルなし",
+        "windowSpend": "期間内の消費額とクォータ減少",
+        "dropSummary": "週 -{{weekly}}% · 5h -{{h5}}% · {{turns}} ターン",
+        "cacheMix": "キャッシュヒット率と構成比",
+        "mixObserved": "実測比率（{{tokens}}）",
+        "mixFallback": "基準比率（90% キャッシュ / 9% 入力 / 1% 出力）"
+      },
+      "sections": {
+        "modelCapacity": "モデル別等価トークン容量",
+        "modelCapacityHint": "時点別公式単価と実際のキャッシュ比率に基づく加重試算",
+        "cycleHistory": "リセットサイクル別比較履歴",
+        "cycleCount": "{{count}} サイクル検出",
+        "accounts": "アカウント別クォータ観測",
+        "accountCount": "対象 {{count}} 件 / 全 {{total}} 件"
+      },
+      "columns": {
+        "model": "モデル",
+        "blendedRate": "加重単価 $/1M",
+        "weeklyCapacity": "100% 週間 / アカウント",
+        "h5Capacity": "100% 5時間 / アカウント",
+        "remainingWeekly": "推定残量（対象計）",
+        "cycle": "サイクル",
+        "window": "集計期間",
+        "drops": "週間 / 5h 減少",
+        "geminiSpend": "Gemini 換算額",
+        "weeklyUsd": "100% 週間 USD",
+        "h5Usd": "100% 5時間 (USD)",
+        "confidence": "信頼度",
+        "account": "アカウント",
+        "tier": "プラン",
+        "h5Remaining": "5h 残量",
+        "weeklyRemaining": "週間残量",
+        "resetAt": "週間リセット",
+        "windowDrop": "期間内減少"
+      }
     }
   },
   "t3code": {

@@ -10306,6 +10306,88 @@
       "fileOps": "Tệp Đọc/Ghi",
       "commands": "Lệnh chạy",
       "subagents": "Tác tử phụ"
+    },
+    "tabs": {
+      "usage": "Mức dùng phiên",
+      "calibration": "Dung lượng hạn mức"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "Phạm vi gói",
+        "accountLabel": "Tài khoản",
+        "auto": "Tự động (Gói hoạt động nhất)",
+        "all": "Tất cả gói",
+        "allAccounts": "Tất cả tài khoản trong gói",
+        "resolved": "Phạm vi: {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "Bắt đầu tùy chọn"
+      },
+      "actions": {
+        "toggleMask": "Ẩn hoặc hiện email tài khoản",
+        "mask": "Ẩn email",
+        "unmask": "Hiện email"
+      },
+      "empty": {
+        "title": "Chưa có lịch sử quan sát hạn mức",
+        "desc": "Hãy làm mới tài khoản Antigravity trong Cockpit Tools khi đang dùng IDE để đối chiếu mức giảm hạn mức với lượng token cục bộ."
+      },
+      "attribution": {
+        "attributed": "Chi phí token được phân bổ theo từng tài khoản dựa trên khoảng thời gian phiên desktop.",
+        "localPool": "Nhật ký token cục bộ được gộp chung trên thiết bị này; hãy lọc theo gói đang tiêu thụ hạn mức để đạt độ chính xác cao nhất."
+      },
+      "confidence": {
+        "high": "Độ tin cậy cao",
+        "medium": "Độ tin cậy trung bình",
+        "low": "Mẫu còn ít",
+        "lowHint": "Mức giảm trong cửa sổ này còn nhỏ (tuần {{weeklyDrop}}% / 5h {{h5Drop}}%). Làm tròn số nguyên có thể làm tăng sai số cho đến khi dùng ≥15% hạn mức tuần."
+      },
+      "era": {
+        "custom": "Cửa sổ tùy chọn",
+        "current": "Chu kỳ {{index}} (Hiện tại)",
+        "historical": "Chu kỳ {{index}}",
+        "now": "Hiện tại"
+      },
+      "kpi": {
+        "weeklyPool": "Ước tính quỹ tuần 100% / tài khoản",
+        "projectedFrom5h": "Tham chiếu 5h×4: {{usd}}",
+        "h5Pool": "Ước tính quỹ 5h 100% / tài khoản",
+        "ratio5hWeekly": "Tỷ lệ giảm 5h / tuần: {{ratio}}×",
+        "no5hRatio": "Chưa có mẫu giảm 5h",
+        "windowSpend": "Chi phí & mức giảm trong cửa sổ",
+        "dropSummary": "-{{weekly}}% tuần · -{{h5}}% 5h · {{turns}} lượt",
+        "cacheMix": "Tỷ lệ trúng bộ nhớ đệm & cơ cấu",
+        "mixObserved": "Cơ cấu thực tế ({{tokens}})",
+        "mixFallback": "Cơ cấu chuẩn (90% đệm / 9% vào / 1% ra)"
+      },
+      "sections": {
+        "modelCapacity": "Dung lượng token quy đổi theo mô hình",
+        "modelCapacityHint": "Đơn giá chính thức theo thời điểm tính theo tỷ lệ bộ nhớ đệm hiện tại",
+        "cycleHistory": "Lịch sử hiệu chỉnh theo chu kỳ đặt lại",
+        "cycleCount": "Phát hiện {{count}} chu kỳ",
+        "accounts": "Tài khoản & quan sát hạn mức",
+        "accountCount": "{{count}} trong phạm vi / {{total}} tổng"
+      },
+      "columns": {
+        "model": "Mô hình",
+        "blendedRate": "Đơn giá gộp $/1M",
+        "weeklyCapacity": "100% tuần / tài khoản",
+        "h5Capacity": "100% 5h / tài khoản",
+        "remainingWeekly": "Ước tính còn lại (phạm vi)",
+        "cycle": "Chu kỳ",
+        "window": "Khung thời gian",
+        "drops": "Giảm tuần / 5h",
+        "geminiSpend": "Chi phí API Gemini",
+        "weeklyUsd": "USD tuần 100%",
+        "h5Usd": "USD 5h 100%",
+        "confidence": "Độ tin cậy",
+        "account": "Tài khoản",
+        "tier": "Gói",
+        "h5Remaining": "Còn lại 5h",
+        "weeklyRemaining": "Còn lại tuần",
+        "resetAt": "Đặt lại tuần",
+        "windowDrop": "Giảm trong cửa sổ"
+      }
     }
   },
   "t3code": {

@@ -10306,6 +10306,88 @@
       "fileOps": "Dosya O/Y",
       "commands": "Komutlar",
       "subagents": "Alt Ajanlar"
+    },
+    "tabs": {
+      "usage": "Oturum Kullanımı",
+      "calibration": "Kota Kapasitesi"
+    },
+    "calibration": {
+      "scope": {
+        "tierLabel": "Plan Kapsamı",
+        "accountLabel": "Hesap",
+        "auto": "Otomatik (En aktif plan)",
+        "all": "Tüm planlar",
+        "allAccounts": "Plandaki tüm hesaplar",
+        "resolved": "Kapsam: {{tier}}"
+      },
+      "filters": {
+        "sinceLabel": "Özel Başlangıç"
+      },
+      "actions": {
+        "toggleMask": "Hesap e-postalarını maskele",
+        "mask": "E-postaları Gizle",
+        "unmask": "E-postaları Göster"
+      },
+      "empty": {
+        "title": "Henüz kota gözlem geçmişi kaydedilmedi",
+        "desc": "Kota düşüşlerini yerel belirteç tüketimiyle ilişkilendirmek için IDE kullanırken Cockpit Tools üzerinden Antigravity hesaplarınızı yenileyin."
+      },
+      "attribution": {
+        "attributed": "Belirteç harcaması masaüstü oturum aralıklarına göre hesap bazında ayrıştırıldı.",
+        "localPool": "Yerel belirteç günlükleri bu cihazdaki tüm Antigravity oturumlarından toplanır; en yüksek doğruluk için aktif tüketen planı seçin."
+      },
+      "confidence": {
+        "high": "Yüksek güven",
+        "medium": "Orta güven",
+        "low": "Düşük örneklem",
+        "lowHint": "Bu aralıktaki düşüş küçük (haftalık {{weeklyDrop}}% / 5s {{h5Drop}}%). Haftalık kotanın en az %15'i tüketilene kadar tam sayı yuvarlama sapmayı büyütebilir."
+      },
+      "era": {
+        "custom": "Özel aralık",
+        "current": "Döngü {{index}} (Güncel)",
+        "historical": "Döngü {{index}}",
+        "now": "Şimdi"
+      },
+      "kpi": {
+        "weeklyPool": "Tahmini %100 Haftalık Havuz / Hesap",
+        "projectedFrom5h": "5s×4 ref: {{usd}}",
+        "h5Pool": "Tahmini %100 5s Havuz / Hesap",
+        "ratio5hWeekly": "5s / Haftalık düşüş oranı: {{ratio}}×",
+        "no5hRatio": "5 saatlik örneklem yok",
+        "windowSpend": "Aralık Harcaması ve Kota Düşüşü",
+        "dropSummary": "-{{weekly}}% hafta · -{{h5}}% 5s · {{turns}} tur",
+        "cacheMix": "Önbellek İsabeti ve Dağılım",
+        "mixObserved": "Gözlemlenen dağılım ({{tokens}})",
+        "mixFallback": "Referans dağılım (%90 önbellek / %9 girdi / %1 çıktı)"
+      },
+      "sections": {
+        "modelCapacity": "Modele Göre Eşdeğer Belirteç Kapasitesi",
+        "modelCapacityHint": "Etkin önbellek yapısına göre ağırlıklandırılmış zamana duyarlı resmi fiyatlar",
+        "cycleHistory": "Sıfırlama Döngüsü Kalibrasyon Geçmişi",
+        "cycleCount": "{{count}} döngü algılandı",
+        "accounts": "Hesaplar ve Kota Gözlemleri",
+        "accountCount": "Kapsamda {{count}} / Toplam {{total}}"
+      },
+      "columns": {
+        "model": "Yapay Zeka Modeli",
+        "blendedRate": "Karma $/1M",
+        "weeklyCapacity": "%100 Haftalık / Hesap",
+        "h5Capacity": "%100 5s / Hesap",
+        "remainingWeekly": "Tahmini Kalan (Kapsam)",
+        "cycle": "Döngü",
+        "window": "Zaman Aralığı",
+        "drops": "Haftalık / 5s Düşüş",
+        "geminiSpend": "Gemini API Tutarı",
+        "weeklyUsd": "%100 Haftalık USD",
+        "h5Usd": "%100 5s USD",
+        "confidence": "Güven",
+        "account": "Hesap",
+        "tier": "Plan",
+        "h5Remaining": "Kalan 5s",
+        "weeklyRemaining": "Kalan Haftalık",
+        "resetAt": "Haftalık Sıfırlama",
+        "windowDrop": "Aralık Düşüşü"
+      }
     }
   },
   "t3code": {
