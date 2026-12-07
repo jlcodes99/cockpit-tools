@@ -307,6 +307,7 @@ struct RetryHost {
     refreshable: AtomicBool,
     refresh_fails: AtomicBool,
     owner_quota_exhausted: AtomicBool,
+    owner_quota_backup_available: AtomicBool,
     owner_quota_rejections: AtomicUsize,
     passthrough: AtomicBool,
     reasoning_budgets: Mutex<Vec<Option<super::super::execution::Execution>>>,
@@ -339,7 +340,11 @@ impl Host for RetryHost {
             if owner_quota_exhausted && request.preferred_account_id.as_deref() == Some("a") {
                 self.owner_quota_rejections.fetch_add(1, Ordering::Relaxed);
                 let mut error = ServiceError::new(429, "usage_limit_reached", "Fixture owner quota exhausted");
-                error.owner_quota = Some(OwnerQuotaRejection { wait: None, binding_unavailable: false });
+                error.owner_quota = Some(OwnerQuotaRejection {
+                    wait: None,
+                    binding_unavailable: false,
+                    backup_available: self.owner_quota_backup_available.load(Ordering::Acquire),
+                });
                 return Err(error);
             }
             let account = request.preferred_account_id.as_deref().unwrap_or_else(|| {
@@ -557,6 +562,7 @@ impl Fixture {
             refreshable: AtomicBool::new(true),
             refresh_fails: AtomicBool::new(false),
             owner_quota_exhausted: AtomicBool::new(false),
+            owner_quota_backup_available: AtomicBool::new(true),
             owner_quota_rejections: AtomicUsize::new(0),
             passthrough: AtomicBool::new(true),
             reasoning_budgets: Mutex::new(Vec::new()),
