@@ -996,7 +996,10 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
             ) : null}
           </>
         }
-        onClose={exportModal.closeModal}
+        onClose={() => {
+          exportSensitiveRefreshSeqRef.current += 1
+          exportModal.closeModal()
+        }}
         onToggleHidden={exportModal.toggleHidden}
         onCopyJson={exportModal.copyJson}
         onSaveJson={exportModal.saveJson}

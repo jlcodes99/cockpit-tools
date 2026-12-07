@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
 import { openPath } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
@@ -72,6 +72,7 @@ export function useExportJsonModal(options: UseExportJsonModalOptions): UseExpor
   const [downloadsDir, setDownloadsDir] = useState<string | null>(null);
   const [pathCopied, setPathCopied] = useState(false);
   const [defaultFileName, setDefaultFileName] = useState(() => buildExportFileName(exportFilePrefix));
+  const exportRequestRef = useRef(0);
 
   const resolveDefaultExportPath = useCallback(async (fileName: string) => {
     const userAgent = navigator.userAgent.toLowerCase();
@@ -138,12 +139,15 @@ export function useExportJsonModal(options: UseExportJsonModalOptions): UseExpor
   const startExport = useCallback(
     async (ids: string[], fileNameBase?: string) => {
       if (!ids.length) return;
+      const request = ++exportRequestRef.current;
       setPreparing(true);
       try {
         if (!downloadsDir) {
           await loadDownloadsDir();
         }
+        if (request !== exportRequestRef.current) return;
         const json = await exportJsonByIds(ids);
+        if (request !== exportRequestRef.current) return;
         const safeBaseName = sanitizeFileBaseName(fileNameBase, exportFilePrefix);
         setDefaultFileName(buildExportFileName(safeBaseName));
         setJsonContent(json);
@@ -153,15 +157,17 @@ export function useExportJsonModal(options: UseExportJsonModalOptions): UseExpor
         setPathCopied(false);
         setShowModal(true);
       } catch (error) {
-        onError?.(error);
+        if (request === exportRequestRef.current) onError?.(error);
       } finally {
-        setPreparing(false);
+        if (request === exportRequestRef.current) setPreparing(false);
       }
     },
     [downloadsDir, exportFilePrefix, exportJsonByIds, loadDownloadsDir, onError],
   );
 
   const closeModal = useCallback(() => {
+    exportRequestRef.current += 1;
+    setPreparing(false);
     setShowModal(false);
     setHidden(true);
     setCopied(false);
