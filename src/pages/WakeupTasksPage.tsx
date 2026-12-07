@@ -36,6 +36,7 @@ import {
 } from '../utils/accountFilters';
 import { getAccountGroups, type AccountGroup } from '../services/accountGroupService';
 import { formatGoogleValidationUrl } from '../utils/googleValidationUrl';
+import { calculateNextIntervalRuns } from '../utils/antigravityWakeupSchedule';
 import {
   isPrivacyModeEnabledByDefault,
   maskSensitiveValue,
@@ -306,31 +307,7 @@ const calculateNextRuns = (config: ScheduleConfig, count: number, now = new Date
   } else if (config.repeatMode === 'interval') {
     const startMinutes = parseTimeToMinutes(config.intervalStartTime, 7 * 60);
     const endMinutes = parseTimeToMinutes(config.intervalEndTime, 22 * 60);
-    const intervalHours = Math.max(1, config.intervalHours || 4);
-    const intervalMs = intervalHours * 60 * 60 * 1000;
-
-    for (let dayOffset = 0; dayOffset < 7 && results.length < count; dayOffset += 1) {
-      const baseDate = new Date(now);
-      baseDate.setDate(baseDate.getDate() + dayOffset);
-
-      const windowStart = new Date(baseDate);
-      windowStart.setHours(Math.floor(startMinutes / 60), startMinutes % 60, 0, 0);
-      const windowEnd = new Date(baseDate);
-      windowEnd.setHours(Math.floor(endMinutes / 60), endMinutes % 60, 0, 0);
-      if (startMinutes > endMinutes) {
-        windowEnd.setDate(windowEnd.getDate() + 1);
-      }
-
-      for (
-        let candidate = new Date(windowStart);
-        candidate <= windowEnd && results.length < count;
-        candidate = new Date(candidate.getTime() + intervalMs)
-      ) {
-        if (candidate > now) {
-          results.push(new Date(candidate));
-        }
-      }
-    }
+    return calculateNextIntervalRuns(startMinutes, endMinutes, config.intervalHours || 4, count, now);
   }
 
   return results.slice(0, count);
