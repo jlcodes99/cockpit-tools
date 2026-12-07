@@ -10398,6 +10398,24 @@
         "resetAt": "週重設時間",
         "windowDrop": "視窗內扣減"
       }
+    },
+    "forecast": {
+      "title": "Antigravity 配額預測",
+      "basis": "Pro 帳號 · Gemini 4 Hydrogen 等效 Token",
+      "assumptions": "根據最近 14 個完整本地日內可歸屬至帳號的 Gemini 用量估算。假設需求平均分布，每個配額時段只計入已回報的下一次重設。",
+      "demand": "預估需求",
+      "covered": "預估可涵蓋用量",
+      "statusCovered": "已知配額可涵蓋",
+      "statusUnknown": "後續配額未知",
+      "statusGap": "預估配額缺口",
+      "todaySlots": "今日各時段",
+      "needHistory": "需要更多可歸屬至 Pro 帳號的用量，以及兩個配額時段的變化紀錄，才能估算需求及可涵蓋用量。",
+      "needQuota": "目前沒有 Pro 帳號的 5 小時與每週配額讀值。",
+      "failed": "無法載入配額預測資料。",
+      "splits": "各帳號預估分擔量",
+      "resets": "已回報的重設",
+      "missingAccounts": "部分帳號的配額時段無法確認。",
+      "shortReset": "5 小時配額重設"
     }
   },
   "t3code": {

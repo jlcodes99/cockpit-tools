@@ -10398,6 +10398,24 @@
         "resetAt": "Reset Mingguan",
         "windowDrop": "Turun di Jendela"
       }
+    },
+    "forecast": {
+      "title": "Perkiraan kuota Antigravity",
+      "basis": "Akun Pro · token setara Gemini 4 Hydrogen",
+      "assumptions": "Perkiraan ini memakai data penggunaan Gemini yang dapat dikaitkan dengan akun selama 14 hari penuh terakhir menurut waktu setempat. Kebutuhan dianggap tersebar merata, dan tiap periode kuota hanya memperhitungkan reset berikutnya yang dilaporkan.",
+      "demand": "Perkiraan kebutuhan",
+      "covered": "Perkiraan cakupan",
+      "statusCovered": "Dapat dipenuhi dengan kuota yang diketahui",
+      "statusUnknown": "Kuota mendatang belum diketahui",
+      "statusGap": "Perkiraan kekurangan",
+      "todaySlots": "Hari ini menurut rentang waktu",
+      "needHistory": "Diperlukan lebih banyak data penggunaan yang dapat dikaitkan dengan akun Pro dan pengamatan perubahan di kedua periode kuota untuk memperkirakan kebutuhan dan cakupan.",
+      "needQuota": "Data kuota 5 jam dan kuota mingguan terkini untuk akun Pro tidak tersedia.",
+      "failed": "Data perkiraan kuota tidak dapat dimuat.",
+      "splits": "Perkiraan kontribusi per akun",
+      "resets": "Reset yang dilaporkan",
+      "missingAccounts": "Beberapa periode kuota akun tidak dapat dikonfirmasi.",
+      "shortReset": "Reset kuota 5 jam"
     }
   },
   "t3code": {

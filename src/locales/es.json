@@ -10398,6 +10398,24 @@
         "resetAt": "Reinicio semanal",
         "windowDrop": "Caída en ventana"
       }
+    },
+    "forecast": {
+      "title": "Pronóstico de cuota de Antigravity",
+      "basis": "Cuentas Pro · tokens equivalentes a Gemini 4 Hydrogen",
+      "assumptions": "El cálculo usa el consumo de Gemini que se pudo atribuir a una cuenta durante los últimos 14 días completos según la hora local. Supone una demanda uniforme y solo tiene en cuenta el próximo reinicio registrado de cada ventana de cuota.",
+      "demand": "Demanda estimada",
+      "covered": "Cobertura estimada",
+      "statusCovered": "Puede cubrirse con la cuota conocida",
+      "statusUnknown": "Cuota futura desconocida",
+      "statusGap": "Déficit estimado",
+      "todaySlots": "Hoy por franja horaria",
+      "needHistory": "Para estimar la demanda y la cobertura hacen falta más datos de consumo atribuible a cuentas Pro y cambios observados en ambas ventanas de cuota.",
+      "needQuota": "No hay lecturas actuales de las cuotas de 5 horas ni de las semanales de las cuentas Pro.",
+      "failed": "No se pudieron cargar los datos del pronóstico de cuota.",
+      "splits": "Contribución estimada por cuenta",
+      "resets": "Reinicios registrados",
+      "missingAccounts": "No se pudieron confirmar algunas ventanas de cuota de las cuentas.",
+      "shortReset": "Reinicio de la cuota de 5 horas"
     }
   },
   "t3code": {

@@ -10398,6 +10398,24 @@
         "resetAt": "Đặt lại tuần",
         "windowDrop": "Giảm trong cửa sổ"
       }
+    },
+    "forecast": {
+      "title": "Dự báo hạn mức Antigravity",
+      "basis": "Tài khoản Pro · token quy đổi theo Gemini 4 Hydrogen",
+      "assumptions": "Ước tính dựa trên lượng sử dụng Gemini có thể gắn với tài khoản trong 14 ngày trọn vẹn gần nhất theo giờ địa phương. Nhu cầu được giả định phân bổ đều và mỗi khung hạn mức chỉ tính lần đặt lại tiếp theo đã được ghi nhận.",
+      "demand": "Nhu cầu ước tính",
+      "covered": "Lượng có thể đáp ứng (ước tính)",
+      "statusCovered": "Đáp ứng được bằng hạn mức đã biết",
+      "statusUnknown": "Chưa rõ hạn mức trong tương lai",
+      "statusGap": "Thiếu hụt ước tính",
+      "todaySlots": "Hôm nay theo khung giờ",
+      "needHistory": "Cần thêm dữ liệu sử dụng gắn được với tài khoản Pro và ghi nhận thay đổi ở cả hai khung hạn mức để ước tính nhu cầu và khả năng đáp ứng.",
+      "needQuota": "Chưa có số liệu hiện tại về hạn mức 5 giờ và hạn mức tuần của các tài khoản Pro.",
+      "failed": "Không tải được dữ liệu dự báo hạn mức.",
+      "splits": "Mức đóng góp ước tính của từng tài khoản",
+      "resets": "Các lần đặt lại đã ghi nhận",
+      "missingAccounts": "Không xác nhận được một số khung hạn mức của tài khoản.",
+      "shortReset": "Đặt lại hạn mức 5 giờ"
     }
   },
   "t3code": {

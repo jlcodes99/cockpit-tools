@@ -10398,6 +10398,24 @@
         "resetAt": "주간 초기화",
         "windowDrop": "구간 감소"
       }
+    },
+    "forecast": {
+      "title": "Antigravity 할당량 예측",
+      "basis": "Pro 계정 · Gemini 4 Hydrogen 환산 토큰",
+      "assumptions": "현지 시간 기준으로 오늘을 제외한 최근 14일 동안 계정에 귀속할 수 있는 Gemini 사용량을 바탕으로 추정합니다. 수요는 균등하다고 가정하며, 각 할당량 기간에는 보고된 다음 초기화만 반영합니다.",
+      "demand": "예상 수요",
+      "covered": "예상 충당량",
+      "statusCovered": "확인된 할당량으로 충당 가능",
+      "statusUnknown": "향후 할당량 미확인",
+      "statusGap": "예상 부족량",
+      "todaySlots": "오늘의 시간대별 내역",
+      "needHistory": "수요와 충당량을 추정하려면 Pro 계정에 귀속할 수 있는 사용량과 두 할당량 기간의 변화 기록이 더 필요합니다.",
+      "needQuota": "Pro 계정의 현재 5시간 및 주간 할당량 측정값이 없습니다.",
+      "failed": "할당량 예측 데이터를 불러오지 못했습니다.",
+      "splits": "계정별 예상 분담량",
+      "resets": "보고된 초기화",
+      "missingAccounts": "일부 계정의 할당량 기간을 확인하지 못했습니다.",
+      "shortReset": "5시간 할당량 초기화"
     }
   },
   "t3code": {

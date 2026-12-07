@@ -10398,6 +10398,24 @@
         "resetAt": "Réinitialisation hebdo",
         "windowDrop": "Baisse fenêtre"
       }
+    },
+    "forecast": {
+      "title": "Prévision de quota Antigravity",
+      "basis": "Comptes Pro · jetons en équivalent Gemini 4 Hydrogen",
+      "assumptions": "L’estimation repose sur l’utilisation de Gemini attribuable à un compte au cours des 14 derniers jours complets, en heure locale. Elle suppose une demande uniforme et ne tient compte que de la prochaine réinitialisation signalée pour chaque fenêtre de quota.",
+      "demand": "Demande estimée",
+      "covered": "Couverture estimée",
+      "statusCovered": "Quota connu suffisant",
+      "statusUnknown": "Quota futur inconnu",
+      "statusGap": "Déficit estimé",
+      "todaySlots": "Aujourd’hui par plage horaire",
+      "needHistory": "Il faut davantage de données d’utilisation attribuables aux comptes Pro et des variations observées dans les deux fenêtres de quota pour estimer la demande et sa couverture.",
+      "needQuota": "Aucun relevé actuel n’est disponible pour les quotas de 5 heures et les quotas hebdomadaires des comptes Pro.",
+      "failed": "Impossible de charger les données de prévision du quota.",
+      "splits": "Contributions estimées par compte",
+      "resets": "Réinitialisations signalées",
+      "missingAccounts": "Certaines fenêtres de quota n’ont pas pu être confirmées.",
+      "shortReset": "Réinitialisation du quota de 5 h"
     }
   },
   "t3code": {

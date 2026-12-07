@@ -10398,6 +10398,24 @@
         "resetAt": "Haftalık Sıfırlama",
         "windowDrop": "Aralık Düşüşü"
       }
+    },
+    "forecast": {
+      "title": "Antigravity kota tahmini",
+      "basis": "Pro hesaplar · Gemini 4 Hydrogen eşdeğeri belirteçler",
+      "assumptions": "Tahmin, yerel saate göre son 14 tam günde hesaplarla ilişkilendirilebilen Gemini kullanımına dayanır. Talebin eşit dağıldığı varsayılır ve her kota dönemi için yalnızca bildirilen bir sonraki sıfırlama hesaba katılır.",
+      "demand": "Tahmini talep",
+      "covered": "Tahmini karşılanan miktar",
+      "statusCovered": "Bilinen kotayla karşılanabilir",
+      "statusUnknown": "Gelecekteki kota bilinmiyor",
+      "statusGap": "Tahmini açık",
+      "todaySlots": "Bugün zaman aralıklarına göre",
+      "needHistory": "Talep ve karşılanabilecek miktarı tahmin etmek için Pro hesaplarla ilişkilendirilebilen daha fazla kullanım verisi ve her iki kota dönemindeki değişikliklere ilişkin gözlemler gerekir.",
+      "needQuota": "Pro hesaplarının güncel 5 saatlik ve haftalık kota değerleri kullanılamıyor.",
+      "failed": "Kota tahmini verileri yüklenemedi.",
+      "splits": "Hesapların tahmini katkıları",
+      "resets": "Bildirilen sıfırlamalar",
+      "missingAccounts": "Bazı hesapların kota dönemleri doğrulanamadı.",
+      "shortReset": "5 saatlik kota sıfırlaması"
     }
   },
   "t3code": {
