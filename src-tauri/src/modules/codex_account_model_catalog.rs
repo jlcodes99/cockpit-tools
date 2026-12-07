@@ -2580,7 +2580,7 @@ fn write_api_provider_to_config_toml(
     base_dir: &Path,
     provider_config: &ApiProviderConfig,
 ) -> Result<(), String> {
-    write_api_provider_to_config_toml_with_options(base_dir, provider_config, true)
+    write_api_provider_to_config_toml_with_options(base_dir, provider_config, true, false)
 }
 
 /// 本次账号投影应写的官方登录方式。以写入 auth.json 的凭据归属为准：
@@ -2784,6 +2784,7 @@ fn write_api_provider_to_config_toml_with_options(
     base_dir: &Path,
     provider_config: &ApiProviderConfig,
     cleanup_managed_model_catalog: bool,
+    cleanup_api_service_overrides: bool,
 ) -> Result<(), String> {
     let config_path = get_config_toml_path(base_dir);
     let normalized = provider_config.base_url.clone();
@@ -2799,6 +2800,12 @@ fn write_api_provider_to_config_toml_with_options(
         crate::modules::codex_config_format::read_codex_config_doc_from_str(&existing)
             .map_err(|e| format!("解析 config.toml 失败: {}", e))?
     };
+
+    if cleanup_api_service_overrides {
+        crate::modules::codex_local_access::remove_api_service_overrides_for_account_switch(
+            base_dir, &mut doc,
+        );
+    }
 
     match provider_config.mode {
         CodexApiProviderMode::OpenaiBuiltin => {
@@ -3669,6 +3676,7 @@ fn write_api_key_bearer_provider_override_to_config_toml(
     // false → 纯 API Key，配合 actor 走 bearer 生图。
     require_openai_auth: bool,
     wire_api: &str,
+    cleanup_api_service_overrides: bool,
 ) -> Result<(), String> {
     // This is the compatibility path for runtimes that need a bearer distinct from auth.json or
     // provider-only capabilities that Codex's built-in `openai` entry cannot be configured with.
@@ -3696,6 +3704,12 @@ fn write_api_key_bearer_provider_override_to_config_toml(
         crate::modules::codex_config_format::read_codex_config_doc_from_str(&existing)
             .map_err(|e| format!("解析 config.toml 失败: {}", e))?
     };
+
+    if cleanup_api_service_overrides {
+        crate::modules::codex_local_access::remove_api_service_overrides_for_account_switch(
+            base_dir, &mut doc,
+        );
+    }
 
     // A custom compatibility provider owns its endpoint. Drop any URL left by the previously
     // active built-in OpenAI relay so two accounts' routing state cannot coexist.
@@ -3782,6 +3796,7 @@ fn write_api_key_builtin_openai_to_config_toml(
         base_dir,
         &builtin_openai_config,
         cleanup_managed_model_catalog,
+        true,
     )
 }
 
@@ -3844,6 +3859,9 @@ fn write_deepseek_official_responses_runtime_to_dir(
             .map_err(|e| format!("解析 config.toml 失败: {}", e))?
     };
 
+    crate::modules::codex_local_access::remove_api_service_overrides_for_account_switch(
+        base_dir, &mut doc,
+    );
     // 记录写入前的 model / model_provider / provider 表，切回官方账号时按同一份快照还原。
     record_provider_override_snapshot(&doc, base_dir, DEEPSEEK_PROVIDER_ID);
     doc["model"] = value(selected_model.as_str());
@@ -3947,5 +3965,6 @@ fn write_api_key_runtime_provider_to_config_toml(
         supports_image,
         oauth_bound || !supports_image,
         wire_api,
+        !crate::modules::codex_local_access::is_local_access_runtime_account_id(&account.id),
     )
 }

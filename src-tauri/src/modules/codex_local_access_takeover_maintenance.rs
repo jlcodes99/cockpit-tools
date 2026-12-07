@@ -33,6 +33,13 @@ struct TakeoverOwnership {
     managed_realtime_ws_base_url: Option<String>,
 }
 
+fn recorded_takeover_realtime_base(profile_dir: &Path) -> Option<String> {
+    let path = profile_dir.join(TAKEOVER_OWNERSHIP_FILE);
+    let content = read_optional_profile_file(&path).ok()??;
+    let record: TakeoverOwnership = serde_json::from_str(&content).ok()?;
+    record.managed_realtime_ws_base_url
+}
+
 // A different loopback address may be a user's own voice server. Only a value
 // recorded while it was managed may follow a provider that has already moved.
 fn profile_has_managed_realtime_sideband(

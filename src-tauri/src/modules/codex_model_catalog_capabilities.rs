@@ -34,6 +34,10 @@ fn managed_catalog_url(doc: &toml_edit::Document) -> Option<String> {
         return None;
     }
     let base = doc.get("model_providers")?.get(API_PROVIDER)?.get("base_url")?.as_str()?;
+    api_service_catalog_url(base)
+}
+
+fn api_service_catalog_url(base: &str) -> Option<String> {
     let url = reqwest::Url::parse(base).ok()?;
     if !matches!(url.scheme(), "http" | "https")
         || !matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
@@ -43,6 +47,31 @@ fn managed_catalog_url(doc: &toml_edit::Document) -> Option<String> {
         return None;
     }
     Some(format!("{}/models", url.as_str().trim_end_matches('/')))
+}
+
+pub(crate) fn matches_api_service_catalog_url(catalog_url: &str, base: &str) -> bool {
+    let Some(expected) = api_service_catalog_url(base) else {
+        return false;
+    };
+    if catalog_url == expected {
+        return true;
+    }
+    let Some(catalog_base) = catalog_url.strip_suffix("/models") else {
+        return false;
+    };
+    if api_service_catalog_url(catalog_base).as_deref() != Some(catalog_url) {
+        return false;
+    }
+    // Compare equivalent loopback hosts, but require the same scheme, port and path.
+    let Ok(mut actual) = reqwest::Url::parse(catalog_url) else {
+        return false;
+    };
+    reqwest::Url::parse(&expected).is_ok_and(|expected| {
+        matches!(actual.host_str(), Some("localhost" | "127.0.0.1"))
+            && matches!(expected.host_str(), Some("localhost" | "127.0.0.1"))
+            && actual.set_host(expected.host_str()).is_ok()
+            && actual == expected
+    })
 }
 
 pub(crate) fn uses_dynamic_api_service_catalog(doc: &toml_edit::Document) -> bool {

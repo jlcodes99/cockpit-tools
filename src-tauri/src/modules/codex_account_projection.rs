@@ -772,19 +772,26 @@ fn write_auth_value_to_configured_store(
 }
 
 pub fn write_auth_file_to_dir(base_dir: &Path, account: &CodexAccount) -> Result<(), String> {
-    write_auth_file_to_dir_with_after_commit(base_dir, account, || {})
+    write_auth_file_to_dir_with_after_commit(base_dir, account, || {}, true)
 }
 
 fn write_auth_file_to_dir_with_after_commit(
     base_dir: &Path,
     account: &CodexAccount,
     after_commit: impl FnOnce(),
+    cleanup_api_service_overrides: bool,
 ) -> Result<(), String> {
     // Inspect the previous auth before replacing it: this compatibility policy
     // applies only to OAuth -> OAuth, never to an old API Service/key route.
     let existing_auth = read_configured_codex_auth_value(base_dir).ok().flatten();
     let bridge_url = external_bridge::preserved_url(base_dir, account, existing_auth.as_ref());
-    write_auth_file_to_dir_with_after_commit_and_bridge(base_dir, account, after_commit, bridge_url)
+    write_auth_file_to_dir_with_after_commit_and_bridge(
+        base_dir,
+        account,
+        after_commit,
+        bridge_url,
+        cleanup_api_service_overrides,
+    )
 }
 
 fn write_auth_file_to_dir_with_after_commit_and_bridge(
@@ -792,6 +799,7 @@ fn write_auth_file_to_dir_with_after_commit_and_bridge(
     account: &CodexAccount,
     after_commit: impl FnOnce(),
     bridge_url: Option<String>,
+    cleanup_api_service_overrides: bool,
 ) -> Result<(), String> {
     reject_workbuddy_client_injection(account)?;
     let auth_path = base_dir.join("auth.json");
@@ -833,7 +841,12 @@ fn write_auth_file_to_dir_with_after_commit_and_bridge(
             provider_id: None,
             provider_name: None,
         };
-        write_api_provider_to_config_toml_with_options(base_dir, &provider_config, false)?;
+        write_api_provider_to_config_toml_with_options(
+            base_dir,
+            &provider_config,
+            false,
+            cleanup_api_service_overrides,
+        )?;
         provider_config
     };
 
@@ -896,7 +909,9 @@ pub(crate) fn write_prepared_account_bundle_to_dir(
 ) -> Result<(), String> {
     write_bundle_with_cli_daemon_notice(
         base_dir,
-        |credentials_changed| write_prepared_account_bundle(base_dir, account, credentials_changed),
+        |credentials_changed| {
+            write_prepared_account_bundle(base_dir, account, credentials_changed, true)
+        },
         |complete| notify_after_account_bundle_write(base_dir, account, complete),
     )
 }
@@ -951,11 +966,17 @@ fn write_prepared_account_bundle(
     base_dir: &Path,
     account: &CodexAccount,
     credentials_changed: &std::cell::Cell<bool>,
+    cleanup_api_service_overrides: bool,
 ) -> Result<(), String> {
     reject_chatgpt_plan_client_injection(account)?;
     reject_workbuddy_client_injection(account)?;
     let account = resolve_account_for_bundle_write(base_dir, account)?;
-    write_auth_file_to_dir_with_after_commit(base_dir, &account, || credentials_changed.set(true))?;
+    write_auth_file_to_dir_with_after_commit(
+        base_dir,
+        &account,
+        || credentials_changed.set(true),
+        cleanup_api_service_overrides,
+    )?;
     write_managed_projection_to_dir(base_dir, &account)?;
     sync_or_cleanup_managed_model_catalog_for_dir(base_dir, &account)?;
     Ok(())
@@ -1083,7 +1104,15 @@ pub(crate) fn write_api_key_account_bundle_with_oauth_to_dir(
     write_bundle_with_cli_daemon_notice(
         base_dir,
         |credentials_changed| {
-            write_prepared_account_bundle(base_dir, oauth_account, credentials_changed)?;
+            // The OAuth projection is intermediate when binding a local API Service key.
+            write_prepared_account_bundle(
+                base_dir,
+                oauth_account,
+                credentials_changed,
+                !crate::modules::codex_local_access::is_local_access_runtime_account_id(
+                    &api_key_account.id,
+                ),
+            )?;
             let provider_config =
                 write_api_key_provider_override_to_config_toml(base_dir, api_key_account)?;
             // Provider 归 API Key 账号，凭据及其刷新链归绑定的 OAuth 账号。
