@@ -4,9 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { useCodexAccountStore } from '../../../stores/useCodexAccountStore';
 import { useCodexPelicanStore } from '../../../stores/useCodexPelicanStore';
 import { getCodexWakeupState } from '../../../services/codexWakeupService';
+import { useDurableUiSetting } from '../../../hooks/useDurableUiSetting';
+import { CODEX_PELICAN_PINNED_PROMPT_KEY, saveDurableUiSetting } from '../../../utils/durableUiSettings';
 import { isCodexApiKeyAccount, isCodexWebSessionAccount } from '../../../types/codex';
 import type { CodexWakeupModelPreset } from '../../../types/codexWakeup';
-import { CODEX_PELICAN_MAX_CONCURRENCY } from '../../../types/codexPelican';
+import { CODEX_PELICAN_DEFAULT_PROMPT, CODEX_PELICAN_MAX_CONCURRENCY, CODEX_PELICAN_MAX_PROMPT_LENGTH } from '../../../types/codexPelican';
 import { SingleSelectDropdown } from '../../SingleSelectDropdown';
 import { ModalErrorMessage, useModalErrorState } from '../../ModalErrorMessage';
 import { pelicanError } from './pelicanUtils';
@@ -27,7 +29,9 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
   const [selected, setSelected] = useState(() => new Set(initialIds));
   const draft = useCodexPelicanStore(state => state.draft);
   const updateDraft = useCodexPelicanStore(state => state.updateDraft);
-  const {model, prompt, effort} = draft;
+  const {model, effort} = draft;
+  const pinnedPrompt = useDurableUiSetting(CODEX_PELICAN_PINNED_PROMPT_KEY);
+  const prompt = draft.prompt ?? (pinnedPrompt || CODEX_PELICAN_DEFAULT_PROMPT);
   const setModel = (model: string) => updateDraft({model});
   const setPrompt = (prompt: string) => updateDraft({prompt});
   const setEffort = (effort: string) => updateDraft({effort});
@@ -89,6 +93,21 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
   };
 
   const currentBenchmark = pelicanBenchmark(prompt);
+  const isPinned = Boolean(pinnedPrompt) && pinnedPrompt === prompt;
+  const togglePinnedPrompt = async () => {
+    if (busy || !prompt.trim()) return;
+    fieldChanged();
+    setBusy(true);
+    try {
+      // Unpinning the default keeps its text in the current draft.
+      if (isPinned) setPrompt(prompt);
+      await saveDurableUiSetting(CODEX_PELICAN_PINNED_PROMPT_KEY, isPinned ? '' : prompt);
+    } catch {
+      error.set(t('pelican.savePromptFailed'));
+    } finally {
+      setBusy(false);
+    }
+  };
   const benchmarkOptions = PELICAN_BENCHMARK_IDS.map((value) => ({ value, label: pelicanBenchmarkLabel(value, t) }));
   if (!PELICAN_BENCHMARK_IDS.includes(currentBenchmark)) {
     benchmarkOptions.splice(benchmarkOptions.length - 1, 0, { value: currentBenchmark, label: `${pelicanBenchmarkLabel(currentBenchmark, t)} · ${t('pelican.legacyCase')}` });
@@ -100,12 +119,17 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
     <label>{t('pelican.benchmark')}
       <SingleSelectDropdown value={currentBenchmark} ariaLabel={t('pelican.benchmark')} disabled={busy}
         options={benchmarkOptions}
-        onChange={(value) => { setPrompt(PELICAN_BENCHMARKS[value as PelicanBenchmark]); fieldChanged(); }} />
+        onChange={(value) => { setPrompt(value === 'custom' ? pinnedPrompt ?? '' : PELICAN_BENCHMARKS[value as PelicanBenchmark]); fieldChanged(); }} />
     </label>
     <label>{t('pelican.prompt')}
-      <textarea data-field="prompt" value={prompt} rows={4} maxLength={100000} disabled={busy} aria-invalid={fieldError === 'prompt'} onChange={(event) => { setPrompt(event.target.value); fieldChanged(); }} />
+      <textarea data-field="prompt" value={prompt} rows={4} maxLength={CODEX_PELICAN_MAX_PROMPT_LENGTH} disabled={busy} aria-invalid={fieldError === 'prompt'} onChange={(event) => { setPrompt(event.target.value); fieldChanged(); }} />
     </label>
     {fieldError === 'prompt' && <span className="pelican-field-error" role="alert">{t('pelican.required')}</span>}
+    {currentBenchmark === 'custom' && <div className="pelican-actions">
+      <button type="button" className="btn btn-secondary" disabled={busy || !prompt.trim()} onClick={() => void togglePinnedPrompt()}>
+        {isPinned ? t('pelican.unpinPrompt') : pinnedPrompt ? t('pelican.replacePinnedPrompt') : t('pelican.pinPrompt')}
+      </button>
+    </div>}
     <PelicanReference prompt={prompt} />
     <div className="pelican-fields">
       {!providerMode && <label>{t('pelican.model')}

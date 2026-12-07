@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Codex account tests** can pin a custom question. Selecting Custom or restarting the app restores the pinned text. [#3493](https://github.com/jlcodes99/cockpit-tools/issues/3493)
+
 ### Fixed
 
 - **Antigravity** compact account cards show each quota pool's 5-hour and weekly remaining percentages. The legend includes newly reported pools, and accounts with only model data show each model's own reading. [#3488](https://github.com/jlcodes99/cockpit-tools/issues/3488)

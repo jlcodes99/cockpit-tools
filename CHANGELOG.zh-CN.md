@@ -10,6 +10,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **Codex 模型测智**支持固定自定义题目。再次选择「自定义」或重启应用后，会恢复已固定的题目。[#3493](https://github.com/jlcodes99/cockpit-tools/issues/3493)
+
 ### 修复
 
 - **Antigravity** 账号紧凑视图按额度池分别显示 5 小时和每周的剩余百分比。图例会列出新上报的额度池，只有模型数据的账号会显示各模型自己的剩余额度。[#3488](https://github.com/jlcodes99/cockpit-tools/issues/3488)
