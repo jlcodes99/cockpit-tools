@@ -30,4 +30,8 @@ include!("codex_account_import.rs");
 #[path = "codex_ssh_relay_projection_tests.rs"]
 mod ssh_relay_projection_tests;
 
+#[cfg(test)]
+#[path = "codex_account_api_service_switch_tests.rs"]
+mod api_service_switch_tests;
+
 include!("codex_account_mutations_quota.rs");

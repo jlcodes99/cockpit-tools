@@ -134,6 +134,10 @@ pub(crate) fn is_cockpit_managed_local_access_config(config_text: &str) -> bool 
     else {
         return false;
     };
+    is_cockpit_managed_local_access_doc(&doc)
+}
+
+fn is_cockpit_managed_local_access_doc(doc: &Document) -> bool {
     doc.get("model_provider")
         .and_then(|item| item.as_str())
         .map(str::trim)
@@ -409,27 +413,89 @@ fn is_loopback_realtime_sideband_url(base: &str) -> bool {
 }
 
 fn has_managed_realtime_sideband_override(doc: &Document) -> bool {
-    if doc
-        .get("experimental_realtime_webrtc_call_base_url")
-        .is_some()
-    {
-        return false;
-    }
-    let base_url = doc
-        .get("model_providers")
+    doc.get("model_providers")
         .and_then(|item| item.get(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID))
         .and_then(|item| item.get("base_url"))
-        .and_then(|item| item.as_str());
-    let sideband_url = doc
-        .get("experimental_realtime_ws_base_url")
-        .and_then(|item| item.as_str());
-    match (base_url, sideband_url) {
-        (Some(base), Some(sideband))
-            if base.trim_end_matches('/') == sideband.trim_end_matches('/') =>
-        {
-            is_loopback_realtime_sideband_url(base)
+        .and_then(|item| item.as_str())
+        .is_some_and(|base| managed_realtime_sideband_matches(doc, base))
+}
+
+fn managed_realtime_sideband_matches(doc: &Document, base: &str) -> bool {
+    doc.get("experimental_realtime_webrtc_call_base_url").is_none()
+        && is_loopback_realtime_sideband_url(base)
+        && doc
+            .get("experimental_realtime_ws_base_url")
+            .and_then(|item| item.as_str())
+            .is_some_and(|sideband| sideband.trim_end_matches('/') == base.trim_end_matches('/'))
+}
+
+pub(crate) fn remove_api_service_overrides_for_account_switch(profile_dir: &Path, doc: &mut Document) {
+    use crate::modules::codex_model_catalog_capabilities as catalog;
+    use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
+
+    let owned_discovery = catalog::remove_managed_api_service_discovery(doc);
+    let Some(provider) = doc
+        .get("model_providers")
+        .and_then(|providers| providers.get(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID))
+        .and_then(|item| item.as_table())
+    else {
+        return;
+    };
+    let Some(base_url) = provider.get("base_url").and_then(|item| item.as_str()) else {
+        return;
+    };
+    let was_managed = is_cockpit_managed_local_access_doc(doc)
+        && is_loopback_realtime_sideband_url(base_url);
+    let legacy_base = if !was_managed
+        && doc.get("model_provider").and_then(|item| item.as_str())
+            == Some(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID)
+        && !is_loopback_realtime_sideband_url(base_url)
+        && (owned_discovery || provider_header_value(provider, CLIENT_SERVICE_TIER_HEADER)
+            .as_ref()
+            .and_then(toml_edit::Value::as_str)
+            == Some(CLIENT_SERVICE_TIER_VALUE))
+    {
+        // Older versions could replace the provider's base before doing any cleanup.
+        // The takeover record can still identify that profile's former loopback endpoint.
+        recorded_takeover_realtime_base(profile_dir)
+    } else {
+        None
+    };
+    let previous_base = if was_managed {
+        base_url
+    } else if let Some(base) = legacy_base.as_deref() {
+        base
+    } else {
+        return;
+    };
+    let remove_catalog = api_service_catalog_matches_provider(provider, previous_base);
+    let remove_sideband = managed_realtime_sideband_matches(doc, previous_base)
+        || (was_managed && profile_has_managed_realtime_sideband(profile_dir, doc).unwrap_or(false));
+    if remove_sideband {
+        doc.remove("experimental_realtime_ws_base_url");
+    }
+    let provider = doc["model_providers"][CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID]
+        .as_table_mut()
+        .expect("checked API Service provider table");
+    if remove_catalog {
+        provider.remove("model_catalog_url");
+    }
+    if let Some(headers) = provider.get_mut("http_headers").and_then(|item| item.as_table_like_mut()) {
+        let owned_keys: Vec<_> = headers
+            .iter()
+            .filter(|(key, item)| {
+                key.eq_ignore_ascii_case(CLIENT_SERVICE_TIER_HEADER)
+                    && item.as_str() == Some(CLIENT_SERVICE_TIER_VALUE)
+            })
+            .map(|(key, _)| key.to_owned())
+            .collect();
+        let removed_header = !owned_keys.is_empty();
+        for key in owned_keys {
+            headers.remove(&key);
         }
-        _ => false,
+        if removed_header && headers.is_empty() {
+            provider.remove("http_headers");
+        }
     }
 }
 
@@ -445,6 +511,24 @@ pub(crate) fn has_managed_voice_gateway_config(config_text: &str) -> bool {
 }
 
 const LOCAL_ACCESS_CLIENT_RETRY_KEYS: [&str; 2] = ["request_max_retries", "stream_max_retries"];
+
+fn api_service_catalog_matches_provider(provider: &toml_edit::Table, base: &str) -> bool {
+    provider
+        .get("model_catalog_url")
+        .and_then(|item| item.as_str())
+        .is_some_and(|url| {
+            crate::modules::codex_model_catalog_capabilities::matches_api_service_catalog_url(
+                url, base,
+            )
+        })
+}
+
+fn provider_uses_api_service_catalog(provider: &toml_edit::Table) -> bool {
+    provider
+        .get("base_url")
+        .and_then(|item| item.as_str())
+        .is_some_and(|base| api_service_catalog_matches_provider(provider, base))
+}
 
 fn managed_local_access_client_retry_value(key: &str, _supports_websockets: bool) -> i64 {
     match key {
@@ -545,6 +629,9 @@ fn remove_codex_local_access_config_with_realtime_ownership(
             // keep the provider definition for history replay, but never leave
             // the temporary credential active after detaching the takeover.
             let _ = provider.remove("experimental_bearer_token");
+            if provider_uses_api_service_catalog(provider) {
+                provider.remove("model_catalog_url");
+            }
             for key in LOCAL_ACCESS_CLIENT_RETRY_KEYS {
                 if is_managed_local_access_client_retry_value(provider, key) {
                     let _ = provider.remove(key);
@@ -691,6 +778,11 @@ fn restore_config_toml_from_takeover_backup_with_realtime_ownership(
             .collect();
         let restore_realtime_sideband = has_managed_realtime_sideband_override(&current_doc)
             || managed_realtime_sideband;
+        let restore_catalog_url = current_doc
+            .get("model_providers")
+            .and_then(|providers| providers.get(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID))
+            .and_then(|item| item.as_table())
+            .is_some_and(provider_uses_api_service_catalog);
         let cleaned = remove_codex_local_access_config_with_realtime_ownership(
             &crate::modules::codex_config_format::codex_config_doc_to_string(&mut current_doc),
             restore_realtime_sideband,
@@ -742,6 +834,11 @@ fn restore_config_toml_from_takeover_backup_with_realtime_ownership(
             ] {
                 if let Some(item) = backup_provider.get(key) {
                     provider[key] = item.clone();
+                }
+            }
+            if restore_catalog_url {
+                if let Some(item) = backup_provider.get("model_catalog_url") {
+                    provider["model_catalog_url"] = item.clone();
                 }
             }
             for header_name in [
@@ -1325,4 +1422,60 @@ fn restore_takeover_profiles_after_disable_with_projects(
     }
 
     Ok(project_state_deferred)
+}
+
+
+#[cfg(test)]
+mod api_service_detach_catalog_tests {
+    use super::*;
+
+    #[test]
+    fn detach_drops_only_the_managed_dynamic_catalog_url() {
+        let active = r#"
+model_provider = "codex_local_access"
+
+[model_providers.codex_local_access]
+base_url = "http://127.0.0.1:4714/v1"
+model_catalog_url = "http://localhost:4714/v1/models"
+"#;
+        let detached = remove_codex_local_access_config(active).unwrap();
+        let doc = detached.parse::<Document>().unwrap();
+        assert!(doc["model_providers"]["codex_local_access"]
+            .get("model_catalog_url")
+            .is_none());
+
+        let custom = active.replace("localhost:4714", "localhost:9933");
+        let detached = remove_codex_local_access_config(&custom).unwrap();
+        let doc = detached.parse::<Document>().unwrap();
+        assert_eq!(
+            doc["model_providers"]["codex_local_access"]["model_catalog_url"].as_str(),
+            Some("http://localhost:9933/v1/models")
+        );
+    }
+
+    #[test]
+    fn detach_restores_the_previous_catalog_url_from_backup() {
+        let active = r#"
+model_provider = "codex_local_access"
+
+[model_providers.codex_local_access]
+base_url = "http://127.0.0.1:4714/v1"
+model_catalog_url = "http://127.0.0.1:4714/v1/models"
+"#;
+        let backup = r#"
+model_provider = "codex_local_access"
+
+[model_providers.codex_local_access]
+base_url = "https://relay.example.test/v1"
+model_catalog_url = "https://relay.example.test/codex-models"
+"#;
+        let restored = restore_config_toml_from_takeover_backup(Some(active), Some(backup))
+            .unwrap()
+            .unwrap();
+        let doc = restored.parse::<Document>().unwrap();
+        assert_eq!(
+            doc["model_providers"]["codex_local_access"]["model_catalog_url"].as_str(),
+            Some("https://relay.example.test/codex-models")
+        );
+    }
 }
