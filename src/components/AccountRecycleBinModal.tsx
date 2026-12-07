@@ -83,6 +83,8 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
   const execute = async (action: () => Promise<void | boolean>, removedIds: string[], restored = false) => {
     if (busyRef.current) return;
     busyRef.current = true;
+    // Move focus before the pending operation disables its button.
+    dialogRef.current?.focus();
     setBusy(true);
     setExported(false);
     error.clear();
