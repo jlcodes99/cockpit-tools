@@ -2996,6 +2996,7 @@
       "acpTokenLimit": "ACP memakai batas output CLI.",
       "transportClientless": "Tanpa klien",
       "modelSelect": "Pilihan model",
+      "targetNotListed": "Saat ini tidak tercantum",
       "modelHint": "Untuk grup kuota yang sama, pilih satu model. Beberapa model dipicu secara berurutan.",
       "modelsEmpty": "Tidak ada model yang direkomendasikan",
       "accountSelect": "Pilihan akun",

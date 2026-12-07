@@ -2949,6 +2949,7 @@
       "acpTokenLimit": "ACP には CLI の出力上限が適用されます。",
       "transportClientless": "クライアントなし",
       "modelSelect": "モデル選択",
+      "targetNotListed": "現在の一覧にありません",
       "modelHint": "同じクォータグループでは 1 つのモデルを推奨。複数選択すると順に実行されます。",
       "modelsEmpty": "おすすめモデルがありません",
       "accountSelect": "アカウント選択",

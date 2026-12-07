@@ -3194,6 +3194,7 @@
       "acpTokenLimit": "ACP uses the CLI’s output limit.",
       "transportClientless": "Clientless wakeup",
       "modelSelect": "Model selection",
+      "targetNotListed": "Not currently listed",
       "modelHint": "For the same quota group, choose one model. Multiple models trigger in sequence.",
       "modelsEmpty": "No recommended models",
       "accountSelect": "Account selection",

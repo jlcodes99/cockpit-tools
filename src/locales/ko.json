@@ -2949,6 +2949,7 @@
       "acpTokenLimit": "ACP는 CLI의 출력 한도를 사용합니다.",
       "transportClientless": "클라이언트 없이",
       "modelSelect": "모델 선택",
+      "targetNotListed": "현재 목록에 없음",
       "modelHint": "같은 할당량 그룹에서는 하나의 모델을 추천합니다. 여러 모델은 순차 실행됩니다.",
       "modelsEmpty": "추천 모델 없음",
       "accountSelect": "계정 선택",

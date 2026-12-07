@@ -2949,6 +2949,7 @@
       "acpTokenLimit": "ACP usa el límite de salida de la CLI.",
       "transportClientless": "Sin cliente",
       "modelSelect": "Selección de modelos",
+      "targetNotListed": "No figura en la lista actual",
       "modelHint": "En el mismo grupo de cuota, elige un modelo. Varios modelos se activan en secuencia.",
       "modelsEmpty": "No hay modelos recomendados",
       "accountSelect": "Selección de cuentas",
