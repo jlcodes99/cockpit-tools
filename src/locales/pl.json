@@ -10394,6 +10394,24 @@
         "resetAt": "Reset tygodniowy",
         "windowDrop": "Spadek w oknie"
       }
+    },
+    "forecast": {
+      "title": "Prognoza limitu Antigravity",
+      "basis": "Konta Pro · tokeny w przeliczeniu na Gemini 4 Hydrogen",
+      "assumptions": "Szacunek opiera się na użyciu Gemini, które można przypisać do kont, z ostatnich 14 pełnych dni według czasu lokalnego. Zakłada równomierne zużycie i uwzględnia tylko najbliższy zgłoszony reset dla każdego okresu limitu.",
+      "demand": "Szacowane zapotrzebowanie",
+      "covered": "Szacowane pokrycie",
+      "statusCovered": "Znany limit pozwala pokryć zapotrzebowanie",
+      "statusUnknown": "Przyszły limit nieznany",
+      "statusGap": "Szacowany niedobór",
+      "todaySlots": "Dziś według przedziałów czasowych",
+      "needHistory": "Do oszacowania zapotrzebowania i jego pokrycia potrzeba więcej danych o użyciu przypisanym do kont Pro oraz obserwacji zmian w obu okresach limitu.",
+      "needQuota": "Brak aktualnych danych o limitach 5-godzinnych i tygodniowych dla kont Pro.",
+      "failed": "Nie udało się wczytać danych prognozy limitu.",
+      "splits": "Szacowany udział poszczególnych kont",
+      "resets": "Zgłoszone resety",
+      "missingAccounts": "Nie udało się potwierdzić okresów limitu dla niektórych kont.",
+      "shortReset": "Reset limitu 5-godzinnego"
     }
   },
   "t3code": {

@@ -1,4 +1,5 @@
 import { AntigravityLaunchDialog } from '../components/AntigravityLaunchDialog';
+import { AntigravityQuotaForecast } from '../components/antigravity/AntigravityQuotaForecast';
 import * as antigravityLaunchService from '../services/accountService';
 import {
   getRecommendedCodebuddyAccount,
@@ -3967,6 +3968,10 @@ export function DashboardPage({
         })}
 
       </div>}
+
+      {!showAllAccounts && visibleDashboardCardIds.includes('antigravity') && (
+        <AntigravityQuotaForecast accounts={agAccounts} maskAccountText={maskAccountText} />
+      )}
 
       {showAllAccounts ? (
         <DashboardAllAccounts accounts={allAccountCards} loading={prefetchLoading || agAccountsLoading} />

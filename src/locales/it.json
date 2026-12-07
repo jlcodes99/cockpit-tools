@@ -10394,6 +10394,24 @@
         "resetAt": "Reset settimanale",
         "windowDrop": "Calo finestra"
       }
+    },
+    "forecast": {
+      "title": "Previsione della quota Antigravity",
+      "basis": "Account Pro · token equivalenti a Gemini 4 Hydrogen",
+      "assumptions": "La stima si basa sull’utilizzo di Gemini attribuibile agli account negli ultimi 14 giorni completi, secondo l’ora locale. Presuppone un fabbisogno uniforme e considera, per ogni finestra di quota, solo il prossimo reset segnalato.",
+      "demand": "Fabbisogno stimato",
+      "covered": "Copertura stimata",
+      "statusCovered": "Copertura possibile con la quota nota",
+      "statusUnknown": "Quota futura sconosciuta",
+      "statusGap": "Carenza stimata",
+      "todaySlots": "Oggi per fascia oraria",
+      "needHistory": "Per stimare il fabbisogno e la copertura servono più dati di utilizzo attribuibili agli account Pro e variazioni osservate in entrambe le finestre di quota.",
+      "needQuota": "Per gli account Pro non sono disponibili rilevazioni aggiornate delle quote a 5 ore e settimanali.",
+      "failed": "Impossibile caricare i dati della previsione della quota.",
+      "splits": "Contributi stimati per account",
+      "resets": "Reset segnalati",
+      "missingAccounts": "Non è stato possibile confermare alcune finestre di quota degli account.",
+      "shortReset": "Reset della quota a 5 ore"
     }
   },
   "t3code": {

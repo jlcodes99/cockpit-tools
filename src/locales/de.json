@@ -10394,6 +10394,24 @@
         "resetAt": "Wöchentlicher Reset",
         "windowDrop": "Fensterabnahme"
       }
+    },
+    "forecast": {
+      "title": "Antigravity-Kontingentprognose",
+      "basis": "Pro-Konten · Token-Äquivalente für Gemini 4 Hydrogen",
+      "assumptions": "Die Schätzung basiert auf der zuordenbaren Gemini-Nutzung der letzten 14 vollständigen Tage in Ortszeit. Sie geht von einem gleichmäßigen Bedarf aus und berücksichtigt je Kontingentfenster nur den nächsten gemeldeten Reset.",
+      "demand": "Geschätzter Bedarf",
+      "covered": "Voraussichtlich gedeckter Bedarf",
+      "statusCovered": "Mit bekanntem Kontingent abdeckbar",
+      "statusUnknown": "Künftiges Kontingent unbekannt",
+      "statusGap": "Geschätzte Unterdeckung",
+      "todaySlots": "Heute nach Zeitfenster",
+      "needHistory": "Für die Schätzung von Bedarf und Deckung werden mehr zuordenbare Nutzungsdaten von Pro-Konten und beobachtete Änderungen in beiden Kontingentfenstern benötigt.",
+      "needQuota": "Für Pro-Konten sind keine aktuellen Messwerte für das 5-Stunden- und das Wochenkontingent verfügbar.",
+      "failed": "Die Daten für die Kontingentprognose konnten nicht geladen werden.",
+      "splits": "Geschätzte Beiträge je Konto",
+      "resets": "Gemeldete Resets",
+      "missingAccounts": "Für einige Konten konnten die Kontingentfenster nicht bestätigt werden.",
+      "shortReset": "Reset des 5-Stunden-Kontingents"
     }
   },
   "t3code": {

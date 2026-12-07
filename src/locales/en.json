@@ -10695,6 +10695,24 @@
         "resetAt": "Weekly Reset",
         "windowDrop": "Window Drop"
       }
+    },
+    "forecast": {
+      "title": "Antigravity quota forecast",
+      "basis": "Pro accounts · Gemini 4 Hydrogen-equivalent tokens",
+      "assumptions": "Uses attributable Gemini usage from the last 14 full local days. The estimate spreads demand evenly and uses only the next reset reported for each quota window.",
+      "demand": "Estimated demand",
+      "covered": "Estimated covered amount",
+      "statusCovered": "Covered with known quota",
+      "statusUnknown": "Future quota unknown",
+      "statusGap": "Estimated shortfall",
+      "todaySlots": "Today by time window",
+      "needHistory": "More attributable Pro usage and observed changes in both quota windows are needed to estimate demand and coverage.",
+      "needQuota": "Current 5-hour and weekly readings are unavailable for the Pro accounts.",
+      "failed": "Could not load quota forecast data.",
+      "splits": "Estimated account contributions",
+      "resets": "Reported resets",
+      "missingAccounts": "Some account windows could not be confirmed.",
+      "shortReset": "5-hour reset"
     }
   },
   "antigravity": {

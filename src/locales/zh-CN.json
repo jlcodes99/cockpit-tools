@@ -10695,6 +10695,24 @@
         "resetAt": "周重置时间",
         "windowDrop": "窗口内扣减"
       }
+    },
+    "forecast": {
+      "title": "Antigravity 配额预测",
+      "basis": "Pro 账号 · Gemini 4 Hydrogen 等价 Token",
+      "assumptions": "根据最近 14 个完整本地日期内可归属的 Gemini 用量估算。需求均匀分布，每个配额窗口只计入已报告的下一次重置。",
+      "demand": "预计需求",
+      "covered": "预计可覆盖量",
+      "statusCovered": "已知配额可覆盖",
+      "statusUnknown": "后续配额未知",
+      "statusGap": "预计配额缺口",
+      "todaySlots": "今日分段",
+      "needHistory": "需要更多可归属的 Pro 用量及两个配额窗口的变化记录，才能估算需求和覆盖量。",
+      "needQuota": "暂无 Pro 账号的当前 5 小时和周配额记录。",
+      "failed": "无法加载配额预测数据。",
+      "splits": "预计分担账号",
+      "resets": "已知重置",
+      "missingAccounts": "部分账号的配额窗口无法确认。",
+      "shortReset": "5 小时配额重置"
     }
   },
   "antigravity": {

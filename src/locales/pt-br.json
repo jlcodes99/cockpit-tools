@@ -10394,6 +10394,24 @@
         "resetAt": "Reinício semanal",
         "windowDrop": "Queda na janela"
       }
+    },
+    "forecast": {
+      "title": "Previsão de cota do Antigravity",
+      "basis": "Contas Pro · tokens equivalentes a Gemini 4 Hydrogen",
+      "assumptions": "A estimativa usa o consumo do Gemini que pode ser atribuído a contas nos últimos 14 dias completos no horário local. Ela pressupõe que a demanda se distribui uniformemente e considera apenas o próximo reinício informado para cada janela de cota.",
+      "demand": "Demanda estimada",
+      "covered": "Cobertura estimada",
+      "statusCovered": "A cota conhecida pode cobrir a demanda",
+      "statusUnknown": "Cota futura desconhecida",
+      "statusGap": "Déficit estimado",
+      "todaySlots": "Hoje por faixa horária",
+      "needHistory": "Para estimar a demanda e a cobertura, são necessários mais dados de consumo atribuível a contas Pro e registros de mudanças nas duas janelas de cota.",
+      "needQuota": "Não há leituras atuais das cotas de 5 horas e semanais das contas Pro.",
+      "failed": "Não foi possível carregar os dados da previsão de cota.",
+      "splits": "Contribuições estimadas por conta",
+      "resets": "Reinícios informados",
+      "missingAccounts": "Não foi possível confirmar algumas janelas de cota das contas.",
+      "shortReset": "Reinício da cota de 5 horas"
     }
   },
   "t3code": {
