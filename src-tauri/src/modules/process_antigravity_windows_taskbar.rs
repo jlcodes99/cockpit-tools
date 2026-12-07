@@ -140,7 +140,7 @@ pub(super) fn spawn_with_app_id(
                     .as_ref()
                     .map_or(std::ptr::null(), |path| path.as_ptr()),
             ),
-            &startup.StartupInfo,
+            std::ptr::from_ref(&startup).cast::<STARTUPINFOW>(),
             &mut info,
         )
         .map_err(io::Error::other)?;
