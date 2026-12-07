@@ -9,7 +9,7 @@ export function useEscClose(isOpen: boolean, onClose: () => void) {
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
         onCloseRef.current();
       }
@@ -22,7 +22,7 @@ export function useEscClose(isOpen: boolean, onClose: () => void) {
 let topmostCloseHandlerCount = 0;
 
 function closeTopmost(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return;
+  if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
   const top = topModal(window);
   if (!top) return;
   event.preventDefault();

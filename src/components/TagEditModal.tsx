@@ -368,6 +368,7 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
                     if (error) setError('');
                   }}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       handleGlobalRename();
@@ -408,6 +409,7 @@ export const TagEditModal = ({ isOpen, initialTags, initialNotes, availableTags 
                   if (error) setError('');
                 }}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     addTag(inputValue);
