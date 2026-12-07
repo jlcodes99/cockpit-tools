@@ -652,6 +652,18 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5',
     }),
   }),
+  createClaudeApiProviderPreset({
+    id: 'infer',
+    name: 'Infer by Flow7',
+    baseUrl: 'https://infer.flow7.org',
+    website: 'https://infer.flow7.org',
+    apiKeyUrl: 'https://infer.flow7.org/app#/keys',
+    extraEnv: modelEnv('infer/claude-sonnet-5-5:low-cost', {
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'infer/claude-opus-5-5:low-cost',
+    }, {
+      CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
+    }),
+  }),
 ];
 
 export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [

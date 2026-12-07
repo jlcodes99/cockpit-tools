@@ -96,3 +96,26 @@ test("Impact Relay Claude Desktop preset maps the desktop roles locally", () => 
   );
   assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m === true));
 });
+
+test("Infer Claude Code preset maps every role to an Infer model", () => {
+  const preset = findClaudeApiProviderPresetById("infer");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://infer.flow7.org"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "infer/claude-sonnet-5-5:low-cost");
+  assert.equal(preset.extraEnv?.ANTHROPIC_DEFAULT_HAIKU_MODEL, "infer/claude-sonnet-5-5:low-cost");
+  assert.equal(preset.extraEnv?.ANTHROPIC_DEFAULT_OPUS_MODEL, "infer/claude-opus-5-5:low-cost");
+  assert.equal(preset.extraEnv?.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS, "1");
+  assert.deepEqual(preset.modelCatalog, ["infer/claude-sonnet-5-5:low-cost", "infer/claude-opus-5-5:low-cost"]);
+});
+
+test("Infer Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("infer");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["infer/claude-sonnet-5-5:low-cost", "infer/claude-opus-5-5:low-cost", "infer/claude-sonnet-5-5:low-cost"],
+  );
+});

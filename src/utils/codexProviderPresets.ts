@@ -522,6 +522,18 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://impact-relay.com/",
     apiKeyUrl: "https://impact-relay.com/api-keys",
   },
+  {
+    id: "infer",
+    name: "Infer by Flow7",
+    baseUrls: ["https://infer.flow7.org/v1"],
+    modelCatalog: [
+      "infer/gpt-6.2-sol:low-cost",
+      "infer/gpt-6.2-astra:low-cost",
+      "infer/gpt-6.1-terra:low-cost",
+    ],
+    website: "https://infer.flow7.org",
+    apiKeyUrl: "https://infer.flow7.org/app#/keys",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {
