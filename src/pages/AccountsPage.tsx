@@ -57,6 +57,8 @@ import { useMfaCountdown } from '../hooks/useMfaCountdown'
 import { useEnterConfirm } from '../hooks/useEnterConfirm'
 import { AntigravityGcpTosBadge } from '../components/AntigravityGcpTosBadge'
 import { AntigravityQuotaSection } from '../components/AntigravityQuotaSection'
+import { AntigravityCompactQuotas } from '../components/antigravity/AntigravityCompactQuotas'
+import { buildAntigravityCompactQuotas } from '../presentation/antigravityCompactQuota'
 import { AntigravityAgyQuotaNotice, shouldShowCardAgyQuotaError } from '../components/antigravity/AntigravityAgyQuotaNotice'
 import { useAntigravityRecycleJob } from '../hooks/useAntigravityRecycleJob'
 import { emitAccountsChanged, isAntigravityDeletionRefresh } from '../utils/accountSyncEvents'
@@ -65,11 +67,8 @@ import {
 } from '../services/platformGroupService'
 import { usePlatformAccountGroups } from '../hooks/usePlatformAccountGroups'
 import {
-  GroupSettings,
   DisplayGroup,
   getDisplayGroups,
-  calculateOverallQuota,
-  calculateGroupQuota,
   updateGroupOrder
 } from '../services/groupService'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -85,10 +84,7 @@ import {
   normalizeAntigravitySortBy,
   normalizeAntigravitySortDirection,
 } from '../utils/antigravityAccountSort'
-import {
-  resolveEffectiveAntigravityQuota,
-  scheduleNextAntigravityQuotaReset,
-} from '../utils/antigravityQuotaReset'
+import { scheduleNextAntigravityQuotaReset } from '../utils/antigravityQuotaReset'
 import {
   mergeIdListsPreferExisting,
   subscribeUserMemory,
@@ -704,24 +700,16 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     }
   }, [antigravitySeamlessSwitchUnlocked, showSwitchHistoryModal, switchHistoryClearConfirmOpen])
 
-  // 获取账号的配额数据 (modelId -> percentage)
-  const getAccountQuotas = (account: Account): Record<string, number> => {
-    const quotas: Record<string, number> = {}
-    const effectiveQuota = resolveEffectiveAntigravityQuota(
-      account.quota,
-      Date.now(),
-      Boolean(account.disabled),
-    )
-    if (effectiveQuota?.models) {
-      for (const model of effectiveQuota.models) {
-        quotas[model.name] = model.percentage
-      }
-    }
-    return quotas
-  }
-
   const getQuotaDisplayItems = (account: Account) =>
     getAntigravityQuotaDisplayItems(account, displayGroups)
+
+  const compactQuotas = useMemo(
+    () => buildAntigravityCompactQuotas(viewMode === 'compact' ? accounts : [], displayGroups),
+    [accounts, displayGroups, quotaResetTick, viewMode],
+  )
+  const compactGroupIds = [...new Set([
+    ...compactGroupOrder, ...displayGroups.map(group => group.id), ...compactQuotas.legend.keys(),
+  ])]
 
   const getAvailableAICreditsDisplay = (account: Account): string => {
     const credits = account.quota?.credits || []
@@ -1222,11 +1210,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         }
       }
       const order = parse('compactGroupOrder')
-      const ids = displayGroups.map(group => group.id)
-      const validOrder = Array.isArray(order)
-        ? [...new Set(order.filter((id): id is string => typeof id === 'string' && ids.includes(id)))]
-        : []
-      setCompactGroupOrder([...validOrder, ...ids.filter(id => !validOrder.includes(id))])
+      setCompactGroupOrder(Array.isArray(order) ? order.filter(id => typeof id === 'string') : [])
       setGroupColors(parse('compactGroupColors') ?? {})
       const hidden = parse('compactHiddenGroups')
       setHiddenGroups(new Set(Array.isArray(hidden) ? hidden.filter(id => typeof id === 'string') : []))
@@ -1234,15 +1218,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     reload()
     window.addEventListener('agtools:compact-groups-changed', reload)
     return () => window.removeEventListener('agtools:compact-groups-changed', reload)
-  }, [displayGroups])
-
-  // 获取按紧凑模式排序后的分组
-  const getOrderedDisplayGroups = () => {
-    if (compactGroupOrder.length === 0) return displayGroups
-    return compactGroupOrder
-      .map((id) => displayGroups.find((g) => g.id === id))
-      .filter((g): g is DisplayGroup => g !== undefined)
-  }
+  }, [])
 
   // 获取模型颜色索引
   const getGroupColorIndex = (groupId: string, fallbackIndex: number) => {
@@ -1291,7 +1267,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const handleDragMove = (targetGroupId: string) => {
     if (!draggedGroupId || draggedGroupId === targetGroupId) return
 
-    const newOrder = [...compactGroupOrder]
+    const newOrder = [...compactGroupIds]
     const draggedIndex = newOrder.indexOf(draggedGroupId)
     const targetIndex = newOrder.indexOf(targetGroupId)
 
@@ -1303,11 +1279,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }
 
   const handleDragEnd = async () => {
-    if (draggedGroupId && compactGroupOrder.length > 0) {
-      // Persist order to backend and localStorage
+    if (draggedGroupId) {
       try {
-        await updateGroupOrder(compactGroupOrder)
-        await saveDurableUiSetting('compactGroupOrder', JSON.stringify(compactGroupOrder))
+        await saveDurableUiSetting('compactGroupOrder', JSON.stringify(compactGroupIds))
+        const modelGroupIds = new Set(displayGroups.map(group => group.id))
+        if (modelGroupIds.has(draggedGroupId)) {
+          await updateGroupOrder(compactGroupIds.filter(id => modelGroupIds.has(id)))
+        }
       } catch (e) {
         console.error('Failed to save group order:', e)
       }
@@ -3012,27 +2990,15 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     await startAccountsExport([account.id], baseName)
   }
 
-  // 渲染紧凑视图 - 只显示邮箱和配额百分比
-	  const renderCompactView = () => {
-    // 获取排序后的分组
-    const orderedGroups = getOrderedDisplayGroups()
-    // 过滤隐藏的分组用于显示配额
-    const visibleGroups = orderedGroups.filter((g) => !hiddenGroups.has(g.id))
-
-    // 构建分组配置用于计算综合配额
-    const groupSettings: GroupSettings = {
-      groupMappings: {},
-      groupNames: {},
-      groupOrder: orderedGroups.map((g) => g.id),
-      updatedAt: 0,
-      updatedBy: 'desktop'
-    }
-    for (const group of orderedGroups) {
-      groupSettings.groupNames[group.id] = group.name
-      for (const modelId of group.models) {
-        groupSettings.groupMappings[modelId] = group.id
-      }
-    }
+  const renderCompactView = () => {
+    const orderedGroups = compactGroupIds.flatMap(id => {
+      const name = compactQuotas.legend.get(id)
+      return name ? [{ id, name }] : []
+    })
+    const visibleGroups = orderedGroups.flatMap(({ id }, index) => {
+      const color = colorOptions[getGroupColorIndex(id, index % colorOptions.length)] ?? colorOptions[0]
+      return hiddenGroups.has(id) ? [] : [{ id, color: color.color }]
+    })
 
     const renderCompactCards = (items: Account[]) =>
       items.map((account) => {
@@ -3040,8 +3006,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         const tierBadge = getAntigravityTierBadge(account.quota)
         const credits = getAvailableAICreditsDisplay(account)
         const creditsText = credits === '' ? '' : `${t('common.shared.credits.availableAiCredits')}: ${credits}`
-        const quotas = getAccountQuotas(account)
-        const overallQuota = calculateOverallQuota(quotas)
         const isSelected = selected.has(account.id)
         const isDisabled = account.disabled
         const isForbidden = Boolean(account.quota?.is_forbidden)
@@ -3060,32 +3024,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
         if (isDisabled) statusHints.push(disabledTitle || t('accounts.status.disabled'))
         if (isForbidden) statusHints.push(forbiddenTitle)
         const statusTitle = statusHints.join(' / ')
-
-        // 获取可见分组的配额（按排序后的顺序，排除隐藏的和无配额数据的）
-        const groupQuotas = visibleGroups
-          .map((group) => {
-            const colorIdx = getGroupColorIndex(
-              group.id,
-              orderedGroups.findIndex((g) => g.id === group.id) % 8
-            )
-            const percentage = calculateGroupQuota(
-              group.id,
-              quotas,
-              groupSettings
-            )
-            return {
-              id: group.id,
-              name: group.name,
-              percentage,
-              color: colorOptions[colorIdx]?.color || colorOptions[0].color
-            }
-          })
-          .filter((gq) => gq.percentage !== null) as Array<{
-            id: string
-            name: string
-            percentage: number
-            color: string
-          }>
 
         const isSwitching = switching === account.id
 
@@ -3123,30 +3061,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             <span className={`tier-badge ${tierBadge.className}`} title={tierBadge.rawTier || tierBadge.label}>
               {tierBadge.label}
             </span>
-            <div className={styles.quotas}>
-              {groupQuotas.length > 0 ? (
-                groupQuotas.map((gq) => (
-                  <span
-                    key={gq.id}
-                    className={`${styles.quota} ${gq.percentage >= 50 ? styles.quotaHigh : gq.percentage >= 20 ? styles.quotaMedium : styles.quotaLow}`}
-                    title={gq.name}
-                  >
-                    <span
-                      className={styles.dot}
-                      style={{ background: gq.color }}
-                    />
-                    <span className={styles.quotaGroupName}>{gq.name}</span>
-                    {gq.percentage}%
-                  </span>
-                ))
-              ) : (
-                <span
-                  className={`${styles.quota} ${overallQuota >= 50 ? styles.quotaHigh : overallQuota >= 20 ? styles.quotaMedium : styles.quotaLow}`}
-                >
-                  {overallQuota}%
-                </span>
-              )}
-            </div>
+            <AntigravityCompactQuotas
+              groups={visibleGroups}
+              items={compactQuotas.byAccount.get(account.id)}
+              t={t}
+            />
             <button
               type="button"
               className={`${styles.noteBtn} ${hasAntigravityAccountNoteDetails(account) ? styles.noteBtnActive : ''}`}
@@ -3201,7 +3120,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               onMouseLeave={handleDragEnd}
             >
               {orderedGroups.map((group, index) => {
-                const colorIdx = getGroupColorIndex(group.id, index % 8)
+                const colorIdx = getGroupColorIndex(group.id, index % colorOptions.length)
                 const isHidden = hiddenGroups.has(group.id)
                 const isPickerOpen = showColorPicker === group.id
 
@@ -3232,7 +3151,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                       />
                     </span>
 
-                    <span className={styles.legendName}>{group.name}</span>
+                    <span className={styles.legendName} title={group.name}>{group.name}</span>
 
                     {/* 显示/隐藏切换 */}
                     <button
@@ -3304,7 +3223,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 const groupId = showColorPicker
                 const currentColorIdx = getGroupColorIndex(
                   groupId,
-                  orderedGroups.findIndex((g) => g.id === groupId) % 8
+                  orderedGroups.findIndex((g) => g.id === groupId) % colorOptions.length
                 )
                 return (
                   <span
