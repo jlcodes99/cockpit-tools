@@ -26,6 +26,7 @@ export interface SshServer {
   codex_home: string;
   auth: SshAuthConfig;
   sync_on_codex_switch: boolean;
+  builtin_openai_relay: boolean;
   created_at: number;
   updated_at: number;
   last_sync: SshCodexSyncStatus | null;
@@ -45,4 +46,5 @@ export interface SshServerDraft {
   codex_home?: string;
   auth: SshAuthConfig;
   sync_on_codex_switch?: boolean;
+  builtin_openai_relay?: boolean;
 }

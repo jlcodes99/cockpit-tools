@@ -6070,7 +6070,9 @@
       "serverList": "الخوادم",
       "serverListLead": "اختر أهداف المزامنة (يمكن تحديد عدة أهداف)",
       "serverCount": "{{count}} خادم",
-      "autoSyncBadge": "آلي"
+      "autoSyncBadge": "آلي",
+      "builtinOpenaiRelay": "إبقاء المحادثات الحالية تعمل (ترحيل openai المدمج)",
+      "builtinOpenaiRelayHint": "عند مزامنة مفتاح API تابع لجهة خارجية، يُبقي على المزوّد openai المدمج ويوجّهه إلى الترحيل حتى تتوقف المحادثات الحالية عن إرجاع 401. وتُمسح الإعدادات عند العودة إلى ChatGPT."
     },
     "accounts": {
       "showRelayQuota": "إظهار حصة الترحيل",

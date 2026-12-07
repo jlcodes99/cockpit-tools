@@ -1163,6 +1163,7 @@ fn prepare_remote_projection_config(
     config_path: &Path,
     account: &CodexAccount,
     existing_config_toml: Option<&str>,
+    builtin_openai_relay: bool,
 ) -> Result<(), String> {
     if crate::modules::codex_local_access::is_local_access_runtime_account_id(&account.id) {
         let mut config = crate::modules::codex_config_format::read_codex_config_doc_from_str(
@@ -1180,7 +1181,66 @@ fn prepare_remote_projection_config(
     } else if let Some(existing_config) = existing_config_toml {
         return crate::modules::atomic_write::write_string_atomic(config_path, existing_config);
     }
+    let _ = builtin_openai_relay;
     Ok(())
+}
+
+/// #3491: after an SSH sync to a third-party API-key account, existing remote
+/// chats still record Codex's built-in `openai` provider and resume against
+/// https://api.openai.com/v1/responses with 401 invalid_api_key. Servers with
+/// `builtin_openai_relay` keep the built-in provider id and point
+/// `openai_base_url` at the relay instead of writing a custom provider entry,
+/// so old chats keep working (verified workaround from the issue report).
+/// Switching back to a ChatGPT account removes the relay URL again.
+fn apply_builtin_openai_relay_projection(
+    base_dir: &Path,
+    account: &CodexAccount,
+) -> Result<bool, String> {
+    if !account.is_api_key_auth() || account_uses_deepseek_cdp_injection(account) {
+        return Ok(false);
+    }
+    if is_deepseek_official_runtime_access(account) {
+        return Ok(false);
+    }
+    // API-key accounts bound to a live OAuth login project OAuth tokens into
+    // auth.json; the built-in provider would send those to the relay. Keep the
+    // standard bearer-provider projection for them.
+    if let Some(oauth) = load_optional_bound_oauth_account_for_api_key(account)? {
+        if !oauth.tokens.id_token.trim().is_empty() {
+            return Ok(false);
+        }
+    }
+    let provider_config = infer_api_provider_config(
+        account.api_base_url.as_deref(),
+        Some(account.api_provider_mode.clone()),
+        account.api_provider_id.as_deref(),
+        account.api_provider_name.as_deref(),
+    );
+    let Some(base_url) = provider_config.base_url.clone() else {
+        return Ok(false);
+    };
+    if is_default_openai_base_url(&base_url) {
+        return Ok(false);
+    }
+
+    let config_path = get_config_toml_path(base_dir);
+    let existing = fs::read_to_string(&config_path).unwrap_or_default();
+    let mut doc = if existing.trim().is_empty() {
+        Document::new()
+    } else {
+        crate::modules::codex_config_format::read_codex_config_doc_from_str(&existing)
+            .map_err(|e| format!("解析 config.toml 失败: {}", e))?
+    };
+    // The built-in `openai` provider owns the endpoint here. Drop any custom
+    // provider reference left by the previously active projection so two
+    // accounts' routing state cannot coexist. The synced auth.json carries this
+    // account's OPENAI_API_KEY, which the built-in provider sends as bearer.
+    let _ = doc.remove(CODEX_CONFIG_MODEL_PROVIDER_KEY);
+    doc[CODEX_CONFIG_OPENAI_BASE_URL_KEY] = value(base_url.as_str());
+    migrate_retired_chatgpt_default_in_doc(base_dir, &mut doc);
+    let content = crate::modules::codex_config_format::codex_config_doc_to_string(&mut doc);
+    crate::modules::atomic_write::write_string_atomic(&config_path, &content)?;
+    Ok(true)
 }
 
 fn project_remote_api_service_catalog(profile: &Path, config_path: &Path, catalog: &str) -> Result<(), String> {
@@ -1213,6 +1273,7 @@ pub(crate) fn build_projection_bundle_for_remote(
     account: &CodexAccount,
     existing_config_toml: Option<&str>,
     api_service_catalog: Option<&str>,
+    builtin_openai_relay: bool,
 ) -> Result<CodexAccountProjectionBundle, String> {
     let temp_dir = tempfile::Builder::new()
         .prefix("cockpit-codex-remote-bundle-")
@@ -1220,8 +1281,16 @@ pub(crate) fn build_projection_bundle_for_remote(
         .map_err(|e| format!("创建远程投影临时目录失败: {}", e))?;
     let profile = temp_dir.path();
     let config_path = profile.join(CODEX_CONFIG_FILE_NAME);
-    prepare_remote_projection_config(&config_path, account, existing_config_toml)?;
+    prepare_remote_projection_config(
+        &config_path,
+        account,
+        existing_config_toml,
+        builtin_openai_relay,
+    )?;
     write_account_bundle_to_dir(profile, account)?;
+    if builtin_openai_relay {
+        apply_builtin_openai_relay_projection(profile, account)?;
+    }
     let mut paths = vec!["auth.json", CODEX_CONFIG_FILE_NAME, CODEX_AUTH_PROJECTION_FILE_NAME];
     if let Some(catalog) = api_service_catalog {
         project_remote_api_service_catalog(profile, &config_path, catalog)?;

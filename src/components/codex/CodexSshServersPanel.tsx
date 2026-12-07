@@ -33,6 +33,7 @@ interface FormState {
   authKind: 'agent' | 'private_key_file';
   privateKeyPath: string;
   syncOnSwitch: boolean;
+  builtinOpenaiRelay: boolean;
 }
 
 const emptyForm: FormState = {
@@ -44,6 +45,7 @@ const emptyForm: FormState = {
   authKind: 'agent',
   privateKeyPath: '',
   syncOnSwitch: true,
+  builtinOpenaiRelay: false,
 };
 
 function formFromServer(server: SshServer): FormState {
@@ -57,6 +59,7 @@ function formFromServer(server: SshServer): FormState {
     authKind: server.auth.kind,
     privateKeyPath: server.auth.kind === 'private_key_file' ? server.auth.path : '',
     syncOnSwitch: server.sync_on_codex_switch,
+    builtinOpenaiRelay: server.builtin_openai_relay,
   };
 }
 
@@ -74,6 +77,7 @@ function draftFromForm(form: FormState): SshServerDraft {
     codex_home: form.codexHome.trim() || '~/.codex',
     auth,
     sync_on_codex_switch: form.syncOnSwitch,
+    builtin_openai_relay: form.builtinOpenaiRelay,
   };
 }
 
@@ -411,6 +415,33 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
                   checked={form.syncOnSwitch}
                   onChange={(event) =>
                     setForm({ ...form, syncOnSwitch: event.target.checked })
+                  }
+                />
+                <span className="codex-ssh-panel__switch-slider" />
+              </span>
+            </label>
+
+            <label className="codex-ssh-panel__switch-card">
+              <span className="codex-ssh-panel__switch-copy">
+                <strong>
+                  {t(
+                    'codex.ssh.builtinOpenaiRelay',
+                    '兼容旧会话（内置 openai 中转）',
+                  )}
+                </strong>
+                <em>
+                  {t(
+                    'codex.ssh.builtinOpenaiRelayHint',
+                    '同步第三方 API Key 时保留内置 openai 供应商并把请求指向中转地址，旧会话不再 401；切回 ChatGPT 会自动清除。',
+                  )}
+                </em>
+              </span>
+              <span className="codex-ssh-panel__switch">
+                <input
+                  type="checkbox"
+                  checked={form.builtinOpenaiRelay}
+                  onChange={(event) =>
+                    setForm({ ...form, builtinOpenaiRelay: event.target.checked })
                   }
                 />
                 <span className="codex-ssh-panel__switch-slider" />

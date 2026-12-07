@@ -6023,7 +6023,9 @@
       "serverList": "サーバー",
       "serverListLead": "同期先を選択（複数選択可）",
       "serverCount": "{{count}} 台",
-      "autoSyncBadge": "自動"
+      "autoSyncBadge": "自動",
+      "builtinOpenaiRelay": "既存チャットを維持（内蔵 openai 中継）",
+      "builtinOpenaiRelayHint": "サードパーティ API Key の同期時に内蔵 openai プロバイダーを維持し中継 URL 向けにすることで、既存チャットの 401 を解消します。ChatGPT に戻すと自動的にクリアされます。"
     },
     "accounts": {
       "showRelayQuota": "中継枠を表示",

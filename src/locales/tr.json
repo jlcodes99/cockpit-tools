@@ -6023,7 +6023,9 @@
       "serverList": "Sunucular",
       "serverListLead": "Senkronizasyon hedeflerini seçin (birden fazla seçilebilir)",
       "serverCount": "{{count}} sunucu",
-      "autoSyncBadge": "Otomatik"
+      "autoSyncBadge": "Otomatik",
+      "builtinOpenaiRelay": "Mevcut sohbetler çalışmaya devam eder (yerleşik openai aktarımı)",
+      "builtinOpenaiRelayHint": "Üçüncü taraf bir API anahtarı eşitlenirken yerleşik openai sağlayıcısı korunur ve aktarıma yönlendirilir; böylece mevcut sohbetler artık 401 döndürmez. ChatGPT'ye geri dönüldüğünde ayar temizlenir."
     },
     "accounts": {
       "showRelayQuota": "Röle kotasını göster",

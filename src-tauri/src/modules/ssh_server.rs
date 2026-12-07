@@ -541,6 +541,7 @@ async fn project_remote_profile(
         account,
         existing_config.as_deref(),
         catalog.as_deref(),
+        server.builtin_openai_relay,
     )
     .map_err(|e| format!("codex_bundle_failed: {}", sanitize_error(e)))?;
     ensure_sync_target(server, account, api_route).await?;

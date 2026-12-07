@@ -26,4 +26,8 @@ include!("codex_account_projection.rs");
 include!("codex_account_runtime_switch.rs");
 include!("codex_account_import.rs");
 
+#[cfg(test)]
+#[path = "codex_ssh_relay_projection_tests.rs"]
+mod ssh_relay_projection_tests;
+
 include!("codex_account_mutations_quota.rs");

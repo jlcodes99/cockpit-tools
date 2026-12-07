@@ -6023,7 +6023,9 @@
       "serverList": "Serwery",
       "serverListLead": "Wybierz cele synchronizacji (można wybrać kilka)",
       "serverCount": "{{count}} serwerów",
-      "autoSyncBadge": "Automatyczny"
+      "autoSyncBadge": "Automatyczny",
+      "builtinOpenaiRelay": "Istniejące czaty nadal działają (wbudowany relay openai)",
+      "builtinOpenaiRelayHint": "Podczas synchronizacji klucza API innej firmy zachowuje wbudowanego dostawcę openai i kieruje go na relay, dzięki czemu istniejące czaty przestają zwracać błąd 401. Powrót do ChatGPT czyści to ustawienie."
     },
     "accounts": {
       "showRelayQuota": "Pokaż limit relay",

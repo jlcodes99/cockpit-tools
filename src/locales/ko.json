@@ -6023,7 +6023,9 @@
       "serverList": "서버",
       "serverListLead": "동기화 대상 선택(여러 개 선택 가능)",
       "serverCount": "{{count}}대",
-      "autoSyncBadge": "자동"
+      "autoSyncBadge": "자동",
+      "builtinOpenaiRelay": "기존 채팅 호환 (내장 openai 릴레이)",
+      "builtinOpenaiRelayHint": "서드파티 API Key 동기화 시 내장 openai 공급자를 유지하고 릴레이 URL을 가리켜 기존 채팅의 401 오류를 방지합니다. ChatGPT로 전환하면 자동으로 지워집니다."
     },
     "accounts": {
       "showRelayQuota": "중계 한도 표시",
