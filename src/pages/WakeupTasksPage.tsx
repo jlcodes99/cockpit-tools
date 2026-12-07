@@ -1,3 +1,9 @@
+import {
+  DEFAULT_QUOTA_RESET_COOLDOWN_MINUTES,
+  MAX_QUOTA_RESET_COOLDOWN_MINUTES,
+  isValidQuotaResetCooldownMinutes,
+  normalizeQuotaResetCooldownMinutes,
+} from '../utils/wakeupQuotaResetCooldown';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -656,6 +662,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   } = useModalErrorState('');
   const [formTimeWindowEnabled, setFormTimeWindowEnabled] = useState(false);
   const [formWeeklyResetOnly, setFormWeeklyResetOnly] = useState(false);
+  const [formQuotaResetCooldownMinutes, setFormQuotaResetCooldownMinutes] = useState(String(DEFAULT_QUOTA_RESET_COOLDOWN_MINUTES));
   const [formTimeWindowStart, setFormTimeWindowStart] = useState('09:00');
   const [formTimeWindowEnd, setFormTimeWindowEnd] = useState('18:00');
   const [formFallbackTimes, setFormFallbackTimes] = useState<string[]>(['07:00']);
@@ -1498,7 +1505,9 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
       return `${t('wakeup.triggerSource.startup')} +${schedule.startupDelayMinutes}${t('settings.general.minutes')}`;
     }
     if (schedule.wakeOnReset) {
-      return t(schedule.weeklyResetOnly ? 'wakeup.form.weeklyQuotaResetOnly' : 'wakeup.format.quotaReset');
+      return schedule.weeklyResetOnly
+        ? t('wakeup.form.weeklyQuotaResetOnly')
+        : t('wakeup.format.quotaResetCooldown', { minutes: normalizeQuotaResetCooldownMinutes(schedule.quotaResetCooldownMinutes) });
     }
     if (schedule.crontab) {
       return t('wakeup.format.crontab', { expr: schedule.crontab });
@@ -1566,6 +1575,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     setFormConfirmTimeoutMinutes(5);
     setFormTimeWindowEnabled(false);
     setFormWeeklyResetOnly(false);
+    setFormQuotaResetCooldownMinutes(String(DEFAULT_QUOTA_RESET_COOLDOWN_MINUTES));
     setFormTimeWindowStart('09:00');
     setFormTimeWindowEnd('18:00');
     setFormFallbackTimes(['07:00']);
@@ -1611,6 +1621,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     setFormStartupDelayMinutes(String(startupDelayMinutes > 0 ? startupDelayMinutes : 1));
     setFormTimeWindowEnabled(Boolean(schedule.timeWindowEnabled));
     setFormWeeklyResetOnly(Boolean(schedule.weeklyResetOnly));
+    setFormQuotaResetCooldownMinutes(String(normalizeQuotaResetCooldownMinutes(schedule.quotaResetCooldownMinutes)));
     setFormTimeWindowStart(schedule.timeWindowStart || '09:00');
     setFormTimeWindowEnd(schedule.timeWindowEnd || '18:00');
     setFormFallbackTimes(schedule.fallbackTimes?.length ? [...schedule.fallbackTimes] : ['07:00']);
@@ -1920,6 +1931,13 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
   const handleSaveTask = async () => {
     if (savingTask) return;
     clearFormError();
+    if (formTriggerMode === 'quota_reset' && !formWeeklyResetOnly &&
+      !isValidQuotaResetCooldownMinutes(Number(formQuotaResetCooldownMinutes))) {
+      reportFormError(t('wakeup.form.quotaResetCooldownInvalid', {
+        min: DEFAULT_QUOTA_RESET_COOLDOWN_MINUTES, max: MAX_QUOTA_RESET_COOLDOWN_MINUTES,
+      }));
+      return;
+    }
     const name = formName.trim();
     if (!name) {
       reportFormError(t('wakeup.notice.nameRequired'));
@@ -2005,6 +2023,8 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
       crontab: formTriggerMode === 'crontab' ? formCrontab.trim() : undefined,
       wakeOnReset: formTriggerMode === 'quota_reset',
       weeklyResetOnly: formTriggerMode === 'quota_reset' && formWeeklyResetOnly ? true : undefined,
+      quotaResetCooldownMinutes: formTriggerMode === 'quota_reset' && !formWeeklyResetOnly
+        ? Number(formQuotaResetCooldownMinutes) : undefined,
       startupDelayMinutes,
       customPrompt: formCustomPrompt.trim() || undefined,
       maxOutputTokens: normalizeMaxOutputTokens(formMaxOutputTokens, 0),
@@ -3128,6 +3148,28 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                     </div>
                     <p className="wakeup-hint">{t('wakeup.form.weeklyQuotaResetHint')}</p>
                   </div>
+                  {!formWeeklyResetOnly && (
+                    <div className="wakeup-form-group">
+                      <label htmlFor="wakeup-quota-reset-cooldown">{t('wakeup.form.quotaResetCooldownLabel')}</label>
+                      <div className="wakeup-inline-row">
+                        <input
+                          id="wakeup-quota-reset-cooldown"
+                          className="wakeup-input wakeup-input-small"
+                          type="number"
+                          min={DEFAULT_QUOTA_RESET_COOLDOWN_MINUTES}
+                          max={MAX_QUOTA_RESET_COOLDOWN_MINUTES}
+                          step={1}
+                          value={formQuotaResetCooldownMinutes}
+                          onChange={(event) => setFormQuotaResetCooldownMinutes(event.target.value)}
+                          aria-describedby="wakeup-quota-reset-cooldown-hint"
+                        />
+                        <span>{t('settings.general.minutes')}</span>
+                      </div>
+                      <p id="wakeup-quota-reset-cooldown-hint" className="wakeup-hint">
+                        {t('wakeup.form.quotaResetCooldownHint', { min: DEFAULT_QUOTA_RESET_COOLDOWN_MINUTES })}
+                      </p>
+                    </div>
+                  )}
                   <div className="wakeup-form-group">
                     <div className="wakeup-form-row">
                       <label>{t('wakeup.form.timeWindowEnabled')}</label>

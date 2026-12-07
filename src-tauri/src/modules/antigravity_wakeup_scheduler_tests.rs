@@ -1,0 +1,210 @@
+use super::*;
+use crate::models::{QuotaData, TokenData};
+
+const COOLDOWN_MS: i64 = 600_000;
+const FIRST_WINDOW: &str = "2026-12-07T11:00:00Z";
+const NEXT_WINDOW: &str = "2026-12-07T16:00:00Z";
+
+fn now() -> i64 {
+    DateTime::parse_from_rfc3339("2026-12-07T12:00:00Z")
+        .unwrap()
+        .timestamp_millis()
+}
+
+fn account(id: &str, models: &[(&str, i32, &str)]) -> Account {
+    let mut account = Account::new(
+        id.to_owned(),
+        format!("{id}@example.invalid"),
+        TokenData::new(String::new(), String::new(), 0, None, None, None),
+    );
+    let mut quota = QuotaData::new();
+    for &(model, remaining, reset_time) in models {
+        quota.add_model(model.to_owned(), None, remaining, reset_time.to_owned());
+    }
+    account.quota = Some(quota);
+    account
+}
+
+fn plan(accounts: &[&Account], state: ResetState, now: i64) -> ResetPlan {
+    plan_quota_reset(
+        accounts,
+        &["flash".into(), "pro".into()],
+        state,
+        now,
+        COOLDOWN_MS,
+    )
+}
+
+#[test]
+fn quota_reset_targets_only_matching_account_models() {
+    let first = account(
+        "first",
+        &[("flash", 100, NEXT_WINDOW), ("pro", 40, NEXT_WINDOW)],
+    );
+    let second = account(
+        "second",
+        &[("flash", 70, NEXT_WINDOW), ("pro", 100, NEXT_WINDOW)],
+    );
+    let mut stale = account("stale", &[("flash", 100, NEXT_WINDOW)]);
+    stale.quota.as_mut().unwrap().quota_data_stale = true;
+    let plan = plan(&[&first, &second, &stale], ResetState::default(), now());
+    let targets = WakeupTargets::Reset(plan);
+    let WakeupTargets::Reset(plan) = &targets else {
+        unreachable!();
+    };
+    let mut pairs: Vec<_> = plan.pairs.values().cloned().collect();
+    pairs.sort();
+    assert_eq!(
+        pairs,
+        [
+            ("first".into(), "flash".into()),
+            ("second".into(), "pro".into())
+        ]
+    );
+
+    for (key, (account, model)) in &plan.pairs {
+        let other = if account == "first" {
+            "second"
+        } else {
+            "first"
+        };
+        assert_eq!(
+            targets.model_for_account(key, account),
+            Some(model.as_str())
+        );
+        assert_eq!(targets.model_for_account(key, other), None);
+    }
+
+    let first_key = plan
+        .pairs
+        .iter()
+        .find(|(_, (account, _))| account == "first")
+        .unwrap()
+        .0;
+    assert!(plan.target_is_current(first_key, &first));
+    assert!(!plan.target_is_current(
+        first_key,
+        &account("first", &[("flash", 100, FIRST_WINDOW)])
+    ));
+    assert!(!plan.target_is_current(first_key, &account("first", &[("flash", 40, NEXT_WINDOW)])));
+}
+
+#[test]
+fn quota_reset_cooldown_and_legacy_markers_survive_restart() {
+    let first = account("first", &[("flash", 100, NEXT_WINDOW)]);
+    let second = account("second", &[("flash", 100, FIRST_WINDOW)]);
+    let legacy = serde_json::json!({
+        "last_reset_trigger_timestamps": {"flash": FIRST_WINDOW},
+        "last_reset_trigger_at": {"flash": now() - COOLDOWN_MS},
+        "last_reset_remaining": {"flash": 100}
+    });
+    let state: ResetState = serde_json::from_value(legacy).unwrap();
+    assert!(plan(&[&first], state.clone(), now() - 1).pairs.is_empty());
+    let first_plan = plan(&[&first, &second], state, now());
+    assert_eq!(
+        first_plan.pairs.values().cloned().collect::<Vec<_>>(),
+        [("first".into(), "flash".into())]
+    );
+
+    let restarted =
+        serde_json::from_str(&serde_json::to_string(&first_plan.state).unwrap()).unwrap();
+    let second = account("second", &[("flash", 100, NEXT_WINDOW)]);
+    let next_plan = plan(&[&first, &second], restarted, now() + 1);
+    assert_eq!(
+        next_plan.pairs.values().cloned().collect::<Vec<_>>(),
+        [("second".into(), "flash".into())]
+    );
+}
+
+#[test]
+fn quota_reset_claim_retries_only_when_the_transaction_did_not_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store::WakeupStore::new(dir.path().join(WAKEUP_TASKS_FILE));
+    store.load().unwrap();
+    let database =
+        rusqlite::Connection::open(dir.path().join("antigravity_wakeup_state.sqlite")).unwrap();
+    database
+        .execute_batch(
+            "CREATE TRIGGER fail_claim BEFORE INSERT ON task_runtime
+         BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+        )
+        .unwrap();
+    let first = account("first", &[("flash", 100, FIRST_WINDOW)]);
+    let first_plan = plan(&[&first], ResetState::default(), now());
+    let mut candidate = plan(&[&first], ResetState::default(), now());
+    let mut keys = candidate.pairs.keys().cloned().collect();
+    assert!(store
+        .claim("task", None, None, now(), Some(&mut candidate), &mut keys)
+        .is_err());
+    database.execute_batch("DROP TRIGGER fail_claim;").unwrap();
+
+    let mut candidate = first_plan;
+    assert!(store
+        .claim("task", None, None, now(), Some(&mut candidate), &mut keys)
+        .unwrap());
+    // Simulate a transport failure after claiming, then reopen the store.
+    let reopened = store::WakeupStore::new(dir.path().join(WAKEUP_TASKS_FILE));
+    let mut stale = plan(&[&first], ResetState::default(), now() + 1);
+    let mut duplicate = stale.pairs.keys().cloned().collect();
+    assert!(!reopened
+        .claim(
+            "task",
+            None,
+            None,
+            now() + 1,
+            Some(&mut stale),
+            &mut duplicate
+        )
+        .unwrap());
+    assert!(duplicate.is_empty());
+
+    let refreshed = account("first", &[("flash", 100, NEXT_WINDOW)]);
+    let mut stale = plan(&[&refreshed], ResetState::default(), now() + COOLDOWN_MS);
+    let mut next_keys = stale.pairs.keys().cloned().collect::<Vec<_>>();
+    let mut too_soon = next_keys.clone();
+    // Claim rechecks persisted cooldown even when the planning snapshot is stale.
+    assert!(!reopened
+        .claim(
+            "task",
+            None,
+            None,
+            now() + COOLDOWN_MS - 1,
+            Some(&mut stale),
+            &mut too_soon
+        )
+        .unwrap());
+    assert!(reopened
+        .claim(
+            "task",
+            None,
+            None,
+            now() + COOLDOWN_MS,
+            Some(&mut stale),
+            &mut next_keys
+        )
+        .unwrap());
+}
+
+#[test]
+fn quota_reset_cooldown_applies_only_to_ordinary_reset_tasks() {
+    for (wake_on_reset, weekly_only, input, minutes) in [
+        (true, false, None, 10),
+        (true, false, Some(9), 10),
+        (true, false, Some(30), 30),
+        (true, true, Some(30), 10),
+        (false, false, Some(30), 10),
+    ] {
+        let mut schedule = serde_json::json!({
+            "repeatMode": "daily",
+            "selectedModels": ["flash"],
+            "selectedAccounts": ["first@example.invalid"],
+            "wakeOnReset": wake_on_reset,
+            "weeklyResetOnly": weekly_only
+        });
+        if let Some(input) = input {
+            schedule["quotaResetCooldownMinutes"] = input.into();
+        }
+        let schedule = normalize_schedule(serde_json::from_value(schedule).unwrap());
+        assert_eq!(schedule.quota_reset_cooldown_minutes, minutes);
+    }
+}

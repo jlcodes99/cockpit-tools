@@ -1,10 +1,11 @@
-use super::{PersistedWakeupState, ResetState, WakeupTaskInput};
+use super::{
+    quota_reset_window_available, PersistedWakeupState, ResetPlan, ResetState, WakeupTaskInput,
+};
 use crate::modules::{
     atomic_write, background_maintenance as maintenance,
     legacy_json_input::{read_array_batch, ArrayCursor, Input, ReadError},
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
-use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs::{self, File},
@@ -181,8 +182,8 @@ impl WakeupStore {
         previous_run: Option<i64>,
         due_at: Option<i64>,
         now: i64,
-        reset: Option<&ResetState>,
-        models: &mut Vec<String>,
+        plan: Option<&mut ResetPlan>,
+        keys: &mut Vec<String>,
     ) -> Result<bool, String> {
         let mut conn = self.open()?;
         let tx = conn
@@ -198,40 +199,49 @@ impl WakeupStore {
         }) {
             return Ok(false);
         }
-        let reset = if let Some(candidate) = reset {
+        let mut merged_reset = None;
+        if let Some(plan) = plan.as_ref() {
+            let candidate = &plan.state;
             let mut merged = stored.reset;
-            models.retain(|model| {
-                let Some(window) = candidate.last_reset_trigger_timestamps.get(model) else {
+            keys.retain(|key| {
+                let Some(window) = candidate.last_reset_trigger_timestamps.get(key) else {
                     return false;
                 };
-                if merged.last_reset_trigger_timestamps.get(model) == Some(window) {
+                let Some((_, model)) = plan.pairs.get(key) else {
+                    return false;
+                };
+                if let Some(cooldown_ms) = plan.cooldown_ms {
+                    if !quota_reset_window_available(&merged, key, model, window, now, cooldown_ms)
+                    {
+                        return false;
+                    }
+                } else if merged.last_reset_trigger_timestamps.get(key) == Some(window) {
                     return false;
                 }
                 merged
                     .last_reset_trigger_timestamps
-                    .insert(model.clone(), window.clone());
-                if let Some(at) = candidate.last_reset_trigger_at.get(model) {
-                    merged.last_reset_trigger_at.insert(model.clone(), *at);
+                    .insert(key.clone(), window.clone());
+                merged.last_reset_trigger_at.insert(key.clone(), now);
+                if let Some(remaining) = candidate.last_reset_remaining.get(key) {
+                    merged.last_reset_remaining.insert(key.clone(), *remaining);
                 }
-                if let Some(remaining) = candidate.last_reset_remaining.get(model) {
-                    merged
-                        .last_reset_remaining
-                        .insert(model.clone(), *remaining);
-                }
-                if let Some(boundary) = candidate.weekly_reset_boundaries.get(model) {
+                if let Some(boundary) = candidate.weekly_reset_boundaries.get(key) {
                     merged
                         .weekly_reset_boundaries
-                        .insert(model.clone(), *boundary);
+                        .insert(key.clone(), *boundary);
                 }
                 true
             });
-            if models.is_empty() {
+            if keys.is_empty() {
                 return Ok(false);
             }
-            Some(serde_json::to_string(&merged).map_err(error)?)
-        } else {
-            None
-        };
+            merged_reset = Some(merged);
+        }
+        let reset = merged_reset
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(error)?;
         tx.execute(
             "INSERT INTO task_runtime(task_id,last_run_at,last_claim_at,reset) VALUES (?1,?2,?3,?4)
              ON CONFLICT(task_id) DO UPDATE SET last_run_at=excluded.last_run_at,
@@ -239,6 +249,9 @@ impl WakeupStore {
             params![id, last_run, now, reset],
         ).map_err(error)?;
         tx.commit().map_err(error)?;
+        if let (Some(plan), Some(merged)) = (plan, merged_reset) {
+            plan.state = merged;
+        }
         Ok(true)
     }
 
