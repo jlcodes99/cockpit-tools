@@ -560,11 +560,10 @@ async fn switch(
             .await
         }
         CodebuddyCn => {
-            Box::pin(commands::codebuddy_cn::inject_codebuddy_cn_to_vscode(
+            Box::pin(commands::codebuddy_cn::switch_codebuddy_cn_desktop(
                 app,
                 id,
-                Some(true),
-                None,
+                commands::codebuddy_cn::DesktopSwitchSource::CockpitCli,
             ))
             .await
         }
