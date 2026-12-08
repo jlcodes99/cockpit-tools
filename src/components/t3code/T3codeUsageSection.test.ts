@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deferred, loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
-import type { T3CodeUsageQuery, T3CodeUsageResponse } from '../../types/t3codeUsage';
+import type {
+  T3CodeUsageProviderKind,
+  T3CodeUsageQuery,
+  T3CodeUsageResponse,
+} from '../../types/t3codeUsage';
 
-function report(instanceId: string, tokens: number): T3CodeUsageResponse {
+function report(
+  instanceId: string,
+  tokens: number,
+  provider: T3CodeUsageProviderKind = 'codex',
+): T3CodeUsageResponse {
   return {
     instanceId,
     stateDir: `/fixture/${instanceId}`,
@@ -20,7 +28,7 @@ function report(instanceId: string, tokens: number): T3CodeUsageResponse {
       untilDay: '2026-11-29',
       sources: [],
       buckets: [{
-        day: '2026-11-29', provider: 'codex', model: 'fixture',
+        day: '2026-11-29', provider, model: 'fixture',
         totals: {
           uncachedInputTokens: tokens, cachedInputTokens: 0, cacheCreationTokens: 0,
           outputTokens: 0, reasoningTokens: 0,
@@ -34,7 +42,10 @@ function report(instanceId: string, tokens: number): T3CodeUsageResponse {
 type Node = {
   type?: string;
   props?: {
+    ariaLabel?: string;
     children?: unknown;
+    value?: string;
+    onChange?: (value: string) => void;
     onClick?: () => void;
     role?: string;
     title?: string;
@@ -71,8 +82,18 @@ function usagePanel(invoke: (query: T3CodeUsageQuery) => Promise<T3CodeUsageResp
     onSelectTarget() {}, onStartT3: async () => {},
   }));
   const refreshButton = () => find((node) => node.props?.title === 'common.refresh')?.props;
+  const providerDropdown = () => find((node) =>
+    node.props?.ariaLabel === 't3code.usageStats.provider',
+  )?.props;
   return {
     selectTarget(id: string) { targetId = id; h.flush(); },
+    selectProvider(provider: string) {
+      const onChange = providerDropdown()?.onChange;
+      assert.ok(onChange);
+      onChange(provider);
+      h.flush();
+    },
+    selectedProvider: () => providerDropdown()?.value,
     selectSevenDays() {
       const button = find((node) => node.type === 'button' && node.props?.children === 't3code.usageStats.range.7d');
       assert.ok(button?.props?.onClick);
@@ -147,5 +168,33 @@ test('an obsolete cache read cannot restart loading after a newer selection fini
   assert.equal(panel.tokens(), '45');
   assert.equal(panel.refreshDisabled(), false);
   assert.deepEqual(liveQueries, ['second']);
+  panel.unmount();
+});
+
+test('reports fall back to all providers when the selected provider is absent', async () => {
+  const panel = usagePanel(async (query) => {
+    if (query.instanceId === 'second') return report('second', 45, 'claude');
+    if (query.rangeDays === 7) return report('first', 27, 'claude');
+    return report('first', 120);
+  });
+  await settlePromises();
+  panel.selectProvider('codex');
+  assert.equal(panel.selectedProvider(), 'codex');
+  assert.equal(panel.tokens(), '120');
+
+  panel.selectTarget('second');
+  await settlePromises();
+  assert.equal(panel.selectedProvider(), 'all');
+  assert.equal(panel.tokens(), '45');
+
+  panel.selectTarget('first');
+  await settlePromises();
+  assert.equal(panel.selectedProvider(), 'codex');
+  assert.equal(panel.tokens(), '120');
+
+  panel.selectSevenDays();
+  await settlePromises();
+  assert.equal(panel.selectedProvider(), 'all');
+  assert.equal(panel.tokens(), '27');
   panel.unmount();
 });

@@ -63,6 +63,7 @@ export interface T3CodeAggregatedUsage {
   totalRecords: number;
   malformedRecords: number;
   hasRefreshingSources: boolean;
+  activeProviderFilter: string;
   availableProviders: T3CodeUsageProviderKind[];
   providers: T3CodeProviderSummaryRow[];
   periodKeys: string[];
@@ -177,6 +178,7 @@ export function aggregateT3CodeUsage(
     totalRecords: 0,
     malformedRecords: 0,
     hasRefreshingSources: false,
+    activeProviderFilter: 'all',
     availableProviders: [],
     providers: [],
     periodKeys: [],
@@ -200,19 +202,23 @@ export function aggregateT3CodeUsage(
     }
   }
 
+  const activeProviderFilter = allProviderSet.has(options.providerFilter)
+    ? options.providerFilter
+    : 'all';
+
   const matchesScope = (path: string | undefined) =>
     options.sourceScope === 'all' || isSourcePathWithinT3StateDir(path, options.stateDir);
 
   const filteredSources = summary.sources.filter(
     (source) =>
-      (options.providerFilter === 'all' ||
-        source.fingerprint.provider === options.providerFilter) &&
+      (activeProviderFilter === 'all' ||
+        source.fingerprint.provider === activeProviderFilter) &&
       matchesScope(source.fingerprint.resolvedHomePath),
   );
 
   const filteredBuckets: T3CodeUsageBucket[] = summary.buckets.filter(
     (bucket) =>
-      (options.providerFilter === 'all' || bucket.provider === options.providerFilter) &&
+      (activeProviderFilter === 'all' || bucket.provider === activeProviderFilter) &&
       matchesScope(bucket.sourcePath),
   );
 
@@ -470,6 +476,7 @@ export function aggregateT3CodeUsage(
     totalRecords,
     malformedRecords,
     hasRefreshingSources,
+    activeProviderFilter,
     availableProviders: [...allProviderSet].sort(),
     providers,
     periodKeys,

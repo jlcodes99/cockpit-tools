@@ -429,7 +429,7 @@ export function T3codeUsageSection({
               />
             ) : null}
             <SingleSelectDropdown variant="compact"
-              value={providerFilter}
+              value={aggregated.activeProviderFilter}
               options={providerOptions}
               ariaLabel={t('t3code.usageStats.provider', '提供方')}
               onChange={setProviderFilter}
