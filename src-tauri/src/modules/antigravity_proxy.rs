@@ -684,7 +684,7 @@ async fn clear_legacy_url(id: &str) {
     }
 }
 
-fn projection(id: &str, raw: Option<String>) -> CodexAccount {
+fn projection(id: &str, raw: Option<String>, disabled: bool) -> CodexAccount {
     let mut account = CodexAccount::new(
         route_id(id),
         "antigravity-proxy@local.invalid".into(),
@@ -694,21 +694,32 @@ fn projection(id: &str, raw: Option<String>) -> CodexAccount {
             id_token: String::new(),
         },
     );
-    // Explicitly disabled means 'no route' internally, NOT a direct launch. It fences Codex unified fallback.
-    account.egress_proxy_disabled = raw.is_none();
+    // Follow must leave the unified Cockpit proxy available as the next fallback;
+    // only an explicit direct mode fences that fallback.
+    account.egress_proxy_disabled = disabled;
     account.egress_proxy_url = raw;
     account
 }
 pub(crate) async fn load_route(id: &str) -> Result<CodexAccount, String> {
-    let (_, setting) = stored(id).await?;
+    let (account, setting) = stored(id).await?;
     let Some(setting) = setting else {
-        return Ok(projection(id, None));
+        let legacy = account
+            .egress_proxy_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        return Ok(projection(id, legacy, false));
     };
     check_reference(&setting).await?;
     if setting.disabled {
-        return Ok(projection(id, None));
+        return Ok(projection(id, None, true));
     }
-    Ok(projection(id, setting.direct.clone().or(setting.snapshot)))
+    Ok(projection(
+        id,
+        setting.direct.clone().or(setting.snapshot),
+        false,
+    ))
 }
 pub(crate) async fn is_forced_direct(account_id: &str) -> Result<bool, String> {
     Ok(stored(account_id).await?.1.is_some_and(|setting| setting.disabled))
@@ -725,6 +736,20 @@ pub async fn has_managed_binding(account_id: &str) -> Result<bool, String> {
     }))
 }
 
+/// Resolve the Cockpit-wide unified exit for an account that follows the default policy.
+/// The runtime returns either a credential-free loopback entry or an explicitly direct URL.
+async fn unified_proxy_url(account_id: &str) -> Result<Option<String>, String> {
+    super::codex_proxy_runtime::ensure(&route_id(account_id))
+        .await
+        .map_err(|err| {
+            if err == "PROXY_ENTRY_PORT_UNAVAILABLE" {
+                ENTRY_UNAVAILABLE.to_string()
+            } else {
+                err
+            }
+        })
+}
+
 /// Resolve how a new client process should leave the host. Errors are returned instead of
 /// falling back to a direct connection, so a broken binding never silently changes the exit.
 pub async fn launch_proxy(account_id: &str) -> Result<LaunchProxy, String> {
@@ -739,7 +764,10 @@ pub async fn launch_proxy(account_id: &str) -> Result<LaunchProxy, String> {
             .transpose()?;
         return Ok(match legacy {
             Some(url) => LaunchProxy::Legacy(url),
-            None => LaunchProxy::Follow,
+            None => match unified_proxy_url(&account.id).await? {
+                Some(url) => LaunchProxy::Legacy(url),
+                None => LaunchProxy::Follow,
+            },
         });
     };
     check_reference(&setting).await?;
@@ -747,7 +775,10 @@ pub async fn launch_proxy(account_id: &str) -> Result<LaunchProxy, String> {
         return Ok(LaunchProxy::Direct);
     }
     if setting.snapshot.is_none() && setting.direct.is_none() {
-        return Ok(LaunchProxy::Follow);
+        return Ok(match unified_proxy_url(&account.id).await? {
+            Some(url) => LaunchProxy::Legacy(url),
+            None => LaunchProxy::Follow,
+        });
     }
     let id = route_id(&account.id);
     super::codex_proxy_runtime::desktop_target(&id)
@@ -770,7 +801,7 @@ pub async fn launch_proxy(account_id: &str) -> Result<LaunchProxy, String> {
 /// How host-side requests leave for one account, after the binding has been validated.
 #[derive(Debug, PartialEq, Eq)]
 enum HostRoute {
-    /// No record or a follow tombstone: keep reqwest defaults (process env / global proxy).
+    /// No record or a follow setting: try the Cockpit-wide unified exit, then caller defaults.
     Default,
     /// Forced direct: ignore every inherited proxy.
     NoProxy,
@@ -792,12 +823,24 @@ pub async fn client_builder(
     builder: reqwest::ClientBuilder,
 ) -> Result<reqwest::ClientBuilder, String> {
     let id = normalize_id(account_id)?;
-    let (_, setting) = stored(&id).await?;
+    let (account, setting) = stored(&id).await?;
     if let Some(setting) = &setting {
         check_reference(setting).await?;
     }
     match host_route(setting.as_ref()) {
-        HostRoute::Default => crate::utils::http::apply_platform_proxy(builder, "antigravity"),
+        HostRoute::Default => {
+            let has_legacy = account
+                .egress_proxy_url
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty());
+            if !has_legacy {
+                if let Some(proxy) = unified_proxy_url(&id).await? {
+                    let proxy = reqwest::Proxy::all(proxy).map_err(|_| "PROXY_INVALID_URL")?;
+                    return Ok(builder.no_proxy().proxy(proxy));
+                }
+            }
+            crate::utils::http::apply_platform_proxy(builder, "antigravity")
+        }
         HostRoute::NoProxy => Ok(builder.no_proxy()),
         HostRoute::Entry => {
             let entry = super::codex_proxy_runtime::ensure(&route_id(&id))
@@ -961,16 +1004,12 @@ mod tests {
         }
     }
     #[test]
-    fn token_free_projection_fences_codex_unified_fallback() {
-        let account = projection("example", None);
+    fn token_free_projection_leaves_unified_fallback_for_follow() {
+        let account = projection("example", None, false);
         assert!(account.tokens.access_token.is_empty());
         assert!(account.tokens.id_token.is_empty());
         assert!(account.tokens.refresh_token.is_none());
-        assert_eq!(
-            super::super::codex_account_proxy::configured_url(&account).unwrap(),
-            None
-        );
-        assert!(account.egress_proxy_disabled);
+        assert!(!account.egress_proxy_disabled);
     }
     #[test]
     fn tombstone_hides_legacy_bound_state() {

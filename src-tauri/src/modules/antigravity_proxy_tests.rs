@@ -679,6 +679,23 @@ fn account_serialization_never_exposes_the_legacy_url_but_storage_keeps_it() {
     );
 }
 
+#[test]
+fn follow_projection_keeps_unified_proxy_fallback_open() {
+    let follow = projection("follow", None, false);
+    assert!(!follow.egress_proxy_disabled);
+    assert!(follow.egress_proxy_url.is_none());
+
+    let legacy = projection("legacy", Some("http://127.0.0.1:8080".into()), false);
+    assert!(!legacy.egress_proxy_disabled);
+    assert_eq!(
+        legacy.egress_proxy_url.as_deref(),
+        Some("http://127.0.0.1:8080")
+    );
+
+    let direct = projection("direct", None, true);
+    assert!(direct.egress_proxy_disabled);
+}
+
 #[tokio::test]
 async fn host_requests_follow_the_resolved_exit_and_fail_closed_when_stale() {
     let follow = Setting::default();
