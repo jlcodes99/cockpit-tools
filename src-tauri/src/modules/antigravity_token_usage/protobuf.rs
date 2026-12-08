@@ -65,12 +65,40 @@ pub struct ParsedGenMetadataProto {
 pub struct SlimUsageProto {
     pub model_enum: Option<u64>,
     pub api_provider: Option<u64>,
+    pub message_id_hash: Option<(u64, u64)>,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub thinking_tokens: u64,
     pub cache_read_tokens: u64,
     pub cache_write_tokens: u64,
     pub total_tokens: u64,
+}
+
+#[inline]
+fn splitmix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+/// Computes a deterministic 128-bit digest of a trimmed `message_id` without heap allocations.
+pub fn hash_message_id(message_id: &str) -> Option<(u64, u64)> {
+    let trimmed = message_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut h1: u64 = 0xcbf2_9ce4_8422_2325 ^ (bytes.len() as u64);
+    let mut h2: u64 =
+        0x517c_c1b7_2722_0a95 ^ ((bytes.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    for (idx, &b) in bytes.iter().enumerate() {
+        h1 ^= b as u64;
+        h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
+        h2 = h2.wrapping_add((b as u64).wrapping_mul((idx as u64).wrapping_add(1)));
+        h2 = h2.rotate_left(13).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    Some((splitmix64(h1), splitmix64(h2)))
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -625,6 +653,7 @@ pub fn try_parse_slim_usage_proto(buf: &[u8]) -> Option<SlimUsageProto> {
     let mut cache_write_tokens: u64 = 0;
     let mut cache_read_tokens: u64 = 0;
     let mut api_provider: Option<u64> = None;
+    let mut message_id_hash: Option<(u64, u64)> = None;
     let mut thinking_tokens: u64 = 0;
     let mut response_output_tokens: Option<u64> = None;
     let mut saw_recognized = false;
@@ -658,8 +687,11 @@ pub fn try_parse_slim_usage_proto(buf: &[u8]) -> Option<SlimUsageProto> {
                 api_provider = Some(v);
             }
         }
-        (7, ProtoWireValue::Bytes(_)) => {
+        (7, ProtoWireValue::Bytes(b)) => {
             saw_recognized = true;
+            if let Ok(s) = std::str::from_utf8(b) {
+                message_id_hash = hash_message_id(s);
+            }
         }
         (9, ProtoWireValue::Varint(v)) => {
             saw_recognized = true;
@@ -690,6 +722,7 @@ pub fn try_parse_slim_usage_proto(buf: &[u8]) -> Option<SlimUsageProto> {
     Some(SlimUsageProto {
         model_enum,
         api_provider,
+        message_id_hash,
         input_tokens,
         output_tokens,
         thinking_tokens,
