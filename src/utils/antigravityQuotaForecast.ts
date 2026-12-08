@@ -116,7 +116,12 @@ function readAccountWindows(account: Account, now: number) {
     return summaries.find((window) => keyFor(window.id, window.period) === key)
       ?? quota.models.find((model) => keyFor(model.name) === key);
   };
-  return { weekly: readWindow(find('weekly'), now), short: readWindow(find('5h'), now) };
+  return {
+    weekly: readWindow(find('weekly'), now),
+    short: readWindow(find('5h'), now),
+    // The reading is still valid at the five-hour cutoff.
+    expiresAt: Math.floor(observedAt + MAX_QUOTA_AGE_MS) + 1,
+  };
 }
 
 function nextBindingReset(budget: Budget) {
@@ -160,6 +165,7 @@ export function buildAntigravityQuotaForecast(
   let confirmedAccounts = 0;
   let unconfirmedAccounts = false;
   let unknownResets = false;
+  let nextRefreshAt = nextForecastMidnight(now);
 
   for (const account of accounts) {
     if (account.disabled || account.pending_oauth || account.quota?.is_forbidden) continue;
@@ -169,6 +175,7 @@ export function buildAntigravityQuotaForecast(
       continue;
     }
     const windows = readAccountWindows(account, now);
+    if (windows) nextRefreshAt = Math.min(nextRefreshAt, windows.expiresAt);
     for (const kind of ['weekly', 'short'] as const) {
       const at = windows?.[kind].resetAt;
       if (at != null) resets.push({ accountId: account.id, kind, at });
@@ -242,5 +249,9 @@ export function buildAntigravityQuotaForecast(
     const status = covered === null ? 'unknown' : slots.every((slot) => slot.status === 'covered') ? 'covered' : confirmedGap ? 'gap' : 'unknown';
     return { from, to, expected, covered, status, resets: dayResets, contributions, slots };
   });
-  return { days, confirmedAccounts, unconfirmedAccounts, dailyDemand: estimate?.daily ?? null };
+  const nextSlotEnd = days[0].slots[0]?.to ?? nextRefreshAt;
+  return {
+    days, confirmedAccounts, unconfirmedAccounts, dailyDemand: estimate?.daily ?? null,
+    nextRefreshAt: Math.min(nextRefreshAt, nextSlotEnd),
+  };
 }

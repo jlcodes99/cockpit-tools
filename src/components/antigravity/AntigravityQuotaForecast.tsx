@@ -39,12 +39,17 @@ function ForecastBody({ accounts, maskAccountText }: Props) {
   const { sinceMs, untilMs } = quotaForecastHistoryRange(now);
   const requestKey = `${sinceMs}:${untilMs}:${reload}`;
   const current = result?.requestKey === requestKey ? result : undefined;
+  const forecast = current?.data ? buildAntigravityQuotaForecast(current.data, accounts, now) : null;
+  const nextRefreshAt = forecast?.nextRefreshAt ?? nextForecastMidnight(now);
 
   useEffect(() => {
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') setObservedTime(Date.now());
     };
-    const timer = window.setTimeout(() => setObservedTime(Date.now()), Math.max(1, nextForecastMidnight(now) - Date.now()));
+    const timer = window.setTimeout(
+      () => setObservedTime(Date.now()),
+      Math.max(1, nextRefreshAt - Date.now()),
+    );
     document.addEventListener('visibilitychange', refreshWhenVisible);
     window.addEventListener('focus', refreshWhenVisible);
     return () => {
@@ -52,7 +57,7 @@ function ForecastBody({ accounts, maskAccountText }: Props) {
       document.removeEventListener('visibilitychange', refreshWhenVisible);
       window.removeEventListener('focus', refreshWhenVisible);
     };
-  }, [now]);
+  }, [nextRefreshAt, now]);
 
   useEffect(() => {
     let active = true;
@@ -64,7 +69,6 @@ function ForecastBody({ accounts, maskAccountText }: Props) {
     return () => { active = false; };
   }, [requestKey, sinceMs, untilMs]);
 
-  const forecast = current?.data ? buildAntigravityQuotaForecast(current.data, accounts, now) : null;
   const date = new Intl.DateTimeFormat(lang, { weekday: 'short', month: 'short', day: 'numeric' });
   const time = new Intl.DateTimeFormat(lang, { hour: 'numeric', minute: '2-digit' });
   const compact = new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 });
