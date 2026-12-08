@@ -652,6 +652,17 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5',
     }),
   }),
+  createClaudeApiProviderPreset({
+    id: 'topxai',
+    name: 'TopxAI',
+    baseUrl: 'https://api.topxai.xyz',
+    website: 'https://api.topxai.xyz',
+    apiKeyUrl: 'https://api.topxai.xyz/keys',
+    extraEnv: modelEnv('topx-arc', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'topx-pip',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'topx-orb',
+    }),
+  }),
 ];
 
 export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [
