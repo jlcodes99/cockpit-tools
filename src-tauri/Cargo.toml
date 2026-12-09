@@ -21,6 +21,7 @@ swift-rs = { version = "1.0.7", features = ["build"] }
 dotenvy = "0.15.7"
 hyper = { version = "1", features = ["server", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["test-util"] }
 
 [dependencies]
 # Inspect reqwest's typed HTTP/2 keepalive failures without parsing error text.
