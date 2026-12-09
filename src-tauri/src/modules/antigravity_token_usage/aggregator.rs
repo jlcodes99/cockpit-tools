@@ -1495,6 +1495,7 @@ mod tests {
                 estimated: TurnEstimatedTotals::default(),
             }],
             children: Vec::new(),
+            exact_turn_refs: Vec::new(),
         };
 
         let mut index_by_id = HashMap::new();
@@ -1519,6 +1520,7 @@ mod tests {
             dynamic_enum_map: HashMap::new(),
             conversations: vec![conv],
             index_by_id,
+            seen_message_hashes: HashSet::new(),
         }
     }
 

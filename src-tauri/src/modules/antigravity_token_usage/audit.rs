@@ -9,10 +9,12 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::models::resolve_model_context_limit;
+use super::models::{format_model_display_name, resolve_model_context_limit};
+use super::pricing::estimate_exact_cost_usd_at;
 use super::scanner::{decode_workspace_uris, UNASSIGNED_WORKSPACE_KEY};
 use super::types::{
-    ChildConversationRef, ClientSourceKind, ConversationContextAudit, ConversationKind, DataSourceKind, ScanResult,
+    ChildConversationRef, ClientSourceKind, ConversationContextAudit, ConversationKind,
+    ConversationModelSlice, DataSourceKind, ExactTokenTotals, ScanResult, ScannedConversation,
     ToolCallSummary, TurnUsageRecord,
 };
 
@@ -75,6 +77,170 @@ pub fn infer_workspace_from_transcript(transcript_path: &Path) -> Option<(String
     None
 }
 
+fn sub_assign_exact(dst: &mut ExactTokenTotals, delta: &ExactTokenTotals) {
+    dst.input_tokens = dst.input_tokens.saturating_sub(delta.input_tokens);
+    dst.output_tokens = dst.output_tokens.saturating_sub(delta.output_tokens);
+    dst.thinking_tokens = dst.thinking_tokens.saturating_sub(delta.thinking_tokens);
+    dst.cache_read_tokens = dst.cache_read_tokens.saturating_sub(delta.cache_read_tokens);
+    dst.cache_write_tokens = dst
+        .cache_write_tokens
+        .saturating_sub(delta.cache_write_tokens);
+    dst.total_tokens = dst.total_tokens.saturating_sub(delta.total_tokens);
+}
+
+fn deduplicate_companion_conversation(
+    conv: &mut ScannedConversation,
+    seen: &mut HashSet<(u64, u64)>,
+) {
+    if conv
+        .exact_turn_refs
+        .iter()
+        .all(|r| !seen.contains(&r.msg_hash))
+    {
+        seen.extend(conv.exact_turn_refs.iter().map(|r| r.msg_hash));
+        return;
+    }
+
+    let old_models: Vec<(String, String)> = conv
+        .model_breakdown
+        .iter()
+        .map(|s| (s.model_id.clone(), s.api_provider.clone()))
+        .collect();
+
+    let mut kept_refs = Vec::with_capacity(conv.exact_turn_refs.len());
+    let mut dropped: Vec<(Option<i64>, String, String, ExactTokenTotals)> = Vec::new();
+    let mut kept_model_ids: Vec<String> = Vec::with_capacity(conv.exact_turn_refs.len());
+    let mut kept_max_ts_by_bucket: HashMap<(Option<i64>, String, String), i64> = HashMap::new();
+
+    for r in conv.exact_turn_refs.drain(..) {
+        let Some((model_id, api_provider)) = old_models.get(r.model_slice_idx) else {
+            continue;
+        };
+        let minute_slot = r.ts_ms.map(|ms| ms.div_euclid(60_000));
+        if seen.insert(r.msg_hash) {
+            if let Some(ms) = r.ts_ms {
+                kept_max_ts_by_bucket
+                    .entry((minute_slot, model_id.clone(), api_provider.clone()))
+                    .and_modify(|prev| *prev = (*prev).max(ms))
+                    .or_insert(ms);
+            }
+            kept_model_ids.push(model_id.clone());
+            kept_refs.push(r);
+        } else {
+            dropped.push((r.ts_ms, model_id.clone(), api_provider.clone(), r.exact));
+        }
+    }
+
+    for (ts_ms, model_id, api_provider, exact) in dropped {
+        let minute_slot = ts_ms.map(|ms| ms.div_euclid(60_000));
+        if let Some(g) = conv.turn_groups.iter_mut().find(|g| {
+            g.exact_turn_count > 0
+                && g.minute_slot == minute_slot
+                && g.model_id == model_id
+                && g.api_provider == api_provider
+        }) {
+            g.exact_turn_count = g.exact_turn_count.saturating_sub(1);
+            sub_assign_exact(&mut g.exact, &exact);
+            if g.estimated_turn_count == 0 {
+                g.max_ts_ms = kept_max_ts_by_bucket
+                    .get(&(minute_slot, model_id, api_provider))
+                    .copied();
+            }
+        }
+    }
+    conv.turn_groups
+        .retain(|g| g.exact_turn_count > 0 || g.estimated_turn_count > 0);
+
+    let mut conv_exact = ExactTokenTotals::default();
+    let mut exact_turn_count = 0usize;
+    let mut estimated_turn_count = 0usize;
+    let mut slices_by_model: HashMap<String, ConversationModelSlice> = HashMap::new();
+
+    for g in &conv.turn_groups {
+        let group_turns = g.exact_turn_count + g.estimated_turn_count;
+        let slice = slices_by_model
+            .entry(g.model_id.clone())
+            .or_insert_with(|| ConversationModelSlice {
+                model_id: g.model_id.clone(),
+                model_display_name: g.model_display_name.clone(),
+                api_provider: g.api_provider.clone(),
+                turn_count: 0,
+                exact: ExactTokenTotals::default(),
+                estimated_total_tokens: 0,
+                estimated_cost_usd: 0.0,
+                cache_savings_usd: 0.0,
+            });
+        slice.turn_count += group_turns;
+        if g.exact_turn_count > 0 {
+            exact_turn_count += g.exact_turn_count;
+            conv_exact.add_assign(&g.exact);
+            slice.exact.add_assign(&g.exact);
+            let (c, s) = estimate_exact_cost_usd_at(&g.model_id, &g.exact, g.max_ts_ms);
+            slice.estimated_cost_usd += c;
+            slice.cache_savings_usd += s;
+        }
+        if g.estimated_turn_count > 0 {
+            estimated_turn_count += g.estimated_turn_count;
+            slice.estimated_total_tokens = slice
+                .estimated_total_tokens
+                .saturating_add(g.estimated.total_tokens);
+        }
+    }
+
+    let mut model_breakdown: Vec<ConversationModelSlice> = slices_by_model.into_values().collect();
+    let mut conv_cost_usd = 0.0f64;
+    let mut conv_savings_usd = 0.0f64;
+    for slice in &mut model_breakdown {
+        slice.estimated_cost_usd = (slice.estimated_cost_usd * 10_000.0).round() / 10_000.0;
+        slice.cache_savings_usd = (slice.cache_savings_usd * 10_000.0).round() / 10_000.0;
+        conv_cost_usd += slice.estimated_cost_usd;
+        conv_savings_usd += slice.cache_savings_usd;
+    }
+    model_breakdown.sort_by(|a, b| {
+        b.exact
+            .total_tokens
+            .cmp(&a.exact.total_tokens)
+            .then_with(|| b.estimated_total_tokens.cmp(&a.estimated_total_tokens))
+            .then_with(|| b.turn_count.cmp(&a.turn_count))
+            .then_with(|| a.model_id.cmp(&b.model_id))
+    });
+
+    let slice_idx_by_model: HashMap<&str, usize> = model_breakdown
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.model_id.as_str(), i))
+        .collect();
+    for (r, m_id) in kept_refs.iter_mut().zip(kept_model_ids.iter()) {
+        if let Some(&new_idx) = slice_idx_by_model.get(m_id.as_str()) {
+            r.model_slice_idx = new_idx;
+        }
+    }
+    conv.exact_turn_refs = kept_refs;
+
+    if !model_breakdown.is_empty() {
+        conv.summary.primary_model_id = model_breakdown[0].model_id.clone();
+        conv.summary.primary_model_display_name = model_breakdown[0].model_display_name.clone();
+        conv.summary.models = model_breakdown.iter().map(|s| s.model_id.clone()).collect();
+        conv.summary.model_display_names = model_breakdown
+            .iter()
+            .map(|s| s.model_display_name.clone())
+            .collect();
+    } else {
+        conv.summary.primary_model_id = "unknown".to_string();
+        conv.summary.primary_model_display_name = format_model_display_name("unknown");
+        conv.summary.models.clear();
+        conv.summary.model_display_names.clear();
+    }
+
+    conv.model_breakdown = model_breakdown;
+    conv.summary.exact = conv_exact;
+    conv.summary.exact_turn_count = exact_turn_count;
+    conv.summary.estimated_turn_count = estimated_turn_count;
+    conv.summary.turn_count = exact_turn_count + estimated_turn_count;
+    conv.summary.estimated_cost_usd = (conv_cost_usd * 10_000.0).round() / 10_000.0;
+    conv.summary.cache_savings_usd = (conv_savings_usd * 10_000.0).round() / 10_000.0;
+}
+
 /// Keep one copy of each conversation, preferring the copy with more usage evidence.
 pub(super) fn merge_companion_scan(
     primary: &mut ScanResult,
@@ -107,7 +273,11 @@ pub(super) fn merge_companion_scan(
             if conv.summary.preview.is_empty() {
                 conv.summary.preview.clone_from(&desktop.preview);
             }
+            for old_ref in &primary.conversations[index].exact_turn_refs {
+                primary.seen_message_hashes.remove(&old_ref.msg_hash);
+            }
         }
+        deduplicate_companion_conversation(&mut conv, &mut primary.seen_message_hashes);
         if is_cli {
             conv.summary.client_source = ClientSourceKind::Cli;
         }

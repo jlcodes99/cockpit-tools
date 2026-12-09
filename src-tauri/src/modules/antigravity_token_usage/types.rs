@@ -3,7 +3,7 @@
 //! and guarantees zero double-counting of `thinking_tokens`.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -560,6 +560,14 @@ pub struct ResolvedTurnGroup {
     pub estimated: TurnEstimatedTotals,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExactTurnRef {
+    pub ts_ms: Option<i64>,
+    pub model_slice_idx: usize,
+    pub msg_hash: (u64, u64),
+    pub exact: ExactTokenTotals,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScannedConversation {
     pub summary: ConversationSummaryItem,
@@ -569,6 +577,7 @@ pub struct ScannedConversation {
     pub turn_groups: Vec<ResolvedTurnGroup>,
     pub model_breakdown: Vec<ConversationModelSlice>,
     pub children: Vec<ChildConversationRef>,
+    pub exact_turn_refs: Vec<ExactTurnRef>,
 }
 
 #[derive(Debug, Clone)]
@@ -579,6 +588,7 @@ pub struct ScanResult {
     pub dynamic_enum_map: HashMap<String, String>,
     pub conversations: Vec<ScannedConversation>,
     pub index_by_id: HashMap<String, usize>,
+    pub seen_message_hashes: HashSet<(u64, u64)>,
 }
 
 #[derive(Debug, Clone)]
