@@ -7,6 +7,7 @@
     "dev": "vite",
     "test": "node scripts/run_node_tests.cjs",
     "test:scrollbars": "node scripts/test-scrollbars-browser.cjs",
+    "test:web": "cargo build --locked --package cockpit-cli && node scripts/test-headless-web.cjs",
     "test:rust": "cargo test --package cockpit-tools --lib",
     "clean:rust:debug": "cargo clean --profile dev",
     "test:all": "npm test && npm run test:release && npm run test:rust",

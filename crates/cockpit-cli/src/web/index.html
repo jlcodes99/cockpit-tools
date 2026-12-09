@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>Cockpit Tools · Web</title>
+    <link rel="stylesheet" href="/style.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/" aria-label="Cockpit Tools home"><span class="brand-mark" aria-hidden="true">C</span> Cockpit Tools <span class="badge">WEB</span></a>
+      <button id="disconnect" class="quiet" hidden>Disconnect</button>
+    </header>
+    <main>
+      <section id="login" class="login panel" aria-labelledby="login-title">
+        <span class="eyebrow">YOUR ACCOUNTS, IN YOUR BROWSER</span>
+        <h1 id="login-title">Connect to Cockpit.</h1>
+        <p>Manage the accounts saved on your server. Enter the access token shown when you started Cockpit.</p>
+        <form id="connect-form">
+          <label for="token">Server access token</label>
+          <input id="token" name="token" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste your access token">
+          <button type="submit" class="primary">Connect</button>
+        </form>
+        <p class="hint">The token stays in this tab's memory. Reconnect after reloading the page.</p>
+      </section>
+      <section id="workspace" hidden aria-labelledby="workspace-title">
+        <div class="heading"><div><span class="eyebrow">SERVER WORKSPACE</span><h1 id="workspace-title">Your accounts.</h1><p>One place to manage your developer tools.</p></div><button id="reload">Reload list</button></div>
+        <nav id="platforms" aria-label="Account platform">
+          <button data-platform="codex" aria-pressed="true">Codex</button>
+          <button data-platform="cursor" aria-pressed="false">Cursor</button>
+          <button data-platform="copilot" aria-pressed="false">GitHub Copilot</button>
+        </nav>
+        <div class="workspace-grid">
+          <section class="accounts-panel panel" aria-label="Saved accounts">
+            <div class="list-heading"><h2>Saved accounts <span id="count" class="badge">0</span></h2><input id="search" type="search" aria-label="Filter accounts" placeholder="Search email or tags"></div>
+            <p id="warning" class="warning" hidden></p>
+            <div id="accounts" aria-live="polite"></div>
+          </section>
+          <aside class="panel import-panel" aria-labelledby="import-title">
+            <span class="eyebrow">BRING YOUR ACCOUNTS</span><h2 id="import-title">Import accounts</h2>
+            <p>Choose an account JSON file from your computer, or paste JSON exported by Cockpit. Codex also accepts its auth.json format.</p>
+            <form id="import-form">
+              <label for="import-file">Account file</label><input id="import-file" type="file" accept=".json,application/json">
+              <label for="import-json">Account JSON</label><textarea id="import-json" rows="8" spellcheck="false" placeholder="Paste account JSON" required></textarea>
+              <button class="primary" type="submit">Import to server</button>
+            </form>
+            <p class="hint">Imports are saved to the server's Cockpit profile. Maximum file size: 1 MiB.</p>
+          </aside>
+        </div>
+        <p class="footnote">Switching updates the default client profile on the server under the user running Cockpit. Cursor must be installed there; Copilot switching requires the desktop app. Quota figures show remaining capacity from the last refresh.</p>
+      </section>
+      <div id="status" role="status" aria-live="polite" hidden></div>
+    </main>
+    <footer>COCKPIT TOOLS <span>Local accounts. Browser access.</span></footer>
+    <template id="account-template">
+      <article class="account">
+        <div class="account-top"><div class="identity"><h3></h3><p class="account-id"></p></div><span class="plan badge"></span></div>
+        <div class="tags"></div><div class="quotas"></div>
+        <div class="account-bottom"><small class="updated"></small><div class="actions"><button data-action="refresh">Refresh quota</button><button data-action="switch">Use account</button></div></div>
+      </article>
+    </template>
+  </body>
+</html>

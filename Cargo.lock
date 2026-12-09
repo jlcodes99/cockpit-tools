@@ -946,8 +946,10 @@ dependencies = [
  "serde_json",
  "tabled",
  "tempfile",
+ "tiny_http",
  "tokio",
  "tokio-tungstenite 0.26.2",
+ "urlencoding",
  "uuid",
 ]
 

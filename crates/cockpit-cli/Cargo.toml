@@ -17,6 +17,8 @@ tabled = "0.15"
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 uuid.workspace = true
+tiny_http.workspace = true
+urlencoding = "2.1"
 rmcp = { version = "3.12.1", default-features = false, features = ["macros", "server", "transport-io"] }
 
 [build-dependencies]

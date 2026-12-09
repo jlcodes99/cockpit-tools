@@ -6,6 +6,7 @@ use tabled::{Table, Tabled};
 
 mod automation;
 mod mcp;
+mod web;
 
 const SKILL: &str = include_str!("../../../skills/cockpit-local/SKILL.md");
 
@@ -40,6 +41,8 @@ impl Platform {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Run the browser UI without a desktop environment (loopback only)
+    Serve(web::ServeArgs),
     /// List saved account IDs, email addresses, plans and tags
     List {
         #[arg(value_enum, ignore_case = true)]
@@ -168,6 +171,12 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Some(Commands::Serve(args)) => {
+            if cli.json {
+                bail!("The browser server does not support --json.");
+            }
+            web::serve(args).await?;
+        }
         Some(Commands::List { platform }) => {
             let accounts = list_accounts(platform)?;
             if cli.json {

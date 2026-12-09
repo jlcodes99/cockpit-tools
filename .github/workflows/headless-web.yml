@@ -1,0 +1,47 @@
+name: Headless browser UI
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/cockpit-cli/**'
+      - 'crates/cockpit-core/**'
+      - 'src-tauri/src/**'
+      - 'scripts/test-headless-web.cjs'
+      - 'package.json'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/headless-web.yml'
+  push:
+    branches: [main, feature/headless-web-ui]
+    paths:
+      - 'crates/cockpit-cli/**'
+      - 'crates/cockpit-core/**'
+      - 'src-tauri/src/**'
+      - 'scripts/test-headless-web.cjs'
+      - 'package.json'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/headless-web.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install headless build dependencies
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
+      - name: Test the standalone CLI and HTTP server without a display
+        run: env -u DISPLAY -u WAYLAND_DISPLAY cargo test --locked --package cockpit-cli
+      - name: Test browser interactions without a display
+        env:
+          HEADLESS_WEB_BROWSER: google-chrome
+        run: env -u DISPLAY -u WAYLAND_DISPLAY node scripts/test-headless-web.cjs

@@ -470,6 +470,12 @@ npm run tauri build
 
 ### Command line
 
+For a browser interface on a headless Linux server, build this branch's CLI and run
+`cockpit-cli serve`. It includes account listing, JSON import, quota refresh, and
+supported default-profile switching for Codex and Cursor, plus GitHub Copilot
+account management. See [the headless browser UI guide](docs/headless-web.md) for
+setup, SSH access, and the feature limits of this initial interface.
+
 The macOS and Windows desktop packages include `cockpit-cli`. Go to **Settings → About → Command-line tools**, select **Install command**, and use **Add to PATH** if needed. Open a new terminal and run the verification command shown in settings.
 
 Download `cockpit-cli_<version>_linux_<architecture>.tar.gz` from a [GitHub Release](https://github.com/jlcodes99/cockpit-tools/releases) with CLI assets. Choose `x86_64` or `aarch64`, extract the archive, and run `./cockpit-cli list codex --json`. Release builds use Ubuntu 22.04 (x86_64) and Ubuntu 24.04 (aarch64). The CLI requires the system OpenSSL 3 runtime and runs without a desktop environment.
