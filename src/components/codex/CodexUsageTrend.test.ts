@@ -39,3 +39,64 @@ test('keeps the request trend flat between two equally quiet days after a spike'
   const quietDayY = previous[previous.length - 1];
   assert.deepEqual([last[1], last[3], last[5]], [quietDayY, quietDayY, quietDayY]);
 });
+
+test('clamps every cubic control point within each unequal segment and skips degenerate single-point paths', () => {
+  const chart = loadHookModule(new URL('./CodexUsageTrend.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
+    '../usage/usageMonotoneMath': usageMonotoneMath,
+    '../../utils/codexSessionUsageFormat': usageFormat,
+  });
+
+  for (const sequence of [
+    [2, 95, 8, 40, 3],
+    [80, 5, 60, 4, 55],
+  ]) {
+    const points: UsageTrendPoint[] = sequence.map((requestCount, index) => ({
+      bucketStart: Date.UTC(2026, 11, index + 1),
+      usage: { totalTokens: requestCount, requestCount, estimatedCostUsd: requestCount / 100 },
+    }));
+    const selectRequests = findRequestToggle(
+      chart.render(() => chart.exports.CodexUsageTrend({ points, labels: { requestCount: 'Requests' } })),
+    );
+    assert.ok(selectRequests);
+    selectRequests();
+
+    const markup = renderToStaticMarkup(chart.flush());
+    const path = markup.match(/class="codex-usage-trend__line" d="([^"]+)"/)?.[1];
+    assert.ok(path);
+    const segments = path.split(' C ');
+    const startCoords = segments[0]?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+    assert.ok(startCoords?.length === 2);
+    let prevY = startCoords[1];
+    for (const seg of segments.slice(1)) {
+      const nums = seg.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+      assert.ok(nums?.length === 6);
+      const [, c1y, , c2y, , nextY] = nums;
+      const low = Math.min(prevY, nextY);
+      const high = Math.max(prevY, nextY);
+      assert.ok(c1y >= low && c1y <= high, `c1y ${c1y} outside [${low}, ${high}]`);
+      assert.ok(c2y >= low && c2y <= high, `c2y ${c2y} outside [${low}, ${high}]`);
+      prevY = nextY;
+    }
+    chart.unmount();
+  }
+
+  const singleChart = loadHookModule(new URL('./CodexUsageTrend.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
+    '../usage/usageMonotoneMath': usageMonotoneMath,
+    '../../utils/codexSessionUsageFormat': usageFormat,
+  });
+  const singlePoint: UsageTrendPoint[] = [{
+    bucketStart: Date.UTC(2026, 11, 1),
+    usage: { totalTokens: 12, requestCount: 12, estimatedCostUsd: 0.12 },
+  }];
+  const selectSingleRequests = findRequestToggle(
+    singleChart.render(() => singleChart.exports.CodexUsageTrend({ points: singlePoint, labels: { requestCount: 'Requests' } })),
+  );
+  assert.ok(selectSingleRequests);
+  selectSingleRequests();
+  const singleMarkup = renderToStaticMarkup(singleChart.flush());
+  assert.equal(singleMarkup.includes('codex-usage-trend__line'), false);
+  assert.equal(singleMarkup.includes('codex-usage-trend__point'), true);
+  singleChart.unmount();
+});

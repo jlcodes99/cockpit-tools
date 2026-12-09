@@ -14,7 +14,8 @@ test('the active quick-settings dialog saves family changes through patch_genera
   const Family = () => null;
   const imports: Record<string, unknown> = Object.fromEntries([
     ['./QoderCnLaunchDialog', 'QoderLaunchPathFields'], ['./PlatformLaunchPathField', 'PlatformLaunchPathField'],
-    ['./t3code/T3codeNativeSettings', 'T3codeNativeSettingsPanel'], ['./codex/CodexAppEnhancementSettings', 'CodexAppEnhancementSettings'],
+    ['./t3code/T3codeNativeSettings', 'T3codeNativeSettingsPanel'], ['./orca/OrcaNativeSettings', 'OrcaNativeSettingsPanel'],
+    ['./codex/CodexAppEnhancementSettings', 'CodexAppEnhancementSettings'],
     ['./CodexRefreshPlanScopeControl', 'CodexRefreshPlanScopeControl'], ['./codex/CodexRequestPayloadSetting', 'CodexRequestPayloadSetting'],
     ['./codex/CodexQuotaRecoverySettings', 'CodexQuotaRecoverySettings'], ['./codex/CodexQuotaHistorySettings', 'CodexQuotaHistorySettings'],
     ['./codex/CodexProxyDirectHosts', 'CodexProxyDirectHosts'], ['./SingleSelectDropdown', 'SingleSelectDropdown'],

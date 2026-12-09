@@ -11,6 +11,8 @@ use crate::models::codebuddy::CodebuddyAccount;
 use crate::modules::{account, atomic_write, secure_account_storage};
 
 pub(crate) const RUN_ARG: &str = "--cockpit-codebuddy-cli";
+pub(crate) const FOLLOW_POINTER_ARG: &str = "--follow-pointer";
+pub(crate) const FOLLOW_FALLTHROUGH_EXIT_CODE: i32 = 125;
 pub(super) const INSTANCES_FILE: &str = "codebuddy_cli_instances.json";
 const WORKING_DIR_FILE: &str = "working-dir.json";
 
@@ -575,13 +577,15 @@ pub(crate) fn detect_cli() -> Option<PathBuf> {
         })
 }
 
-pub(crate) fn run_from_terminal(encoded: &str) -> Result<i32, String> {
+fn attach_parent_console_if_needed() {
     #[cfg(target_os = "windows")]
     unsafe {
         use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }
-    let request = LaunchRequest::decode(encoded)?;
+}
+
+fn run_launch_request(request: LaunchRequest) -> Result<i32, String> {
     let command = find_cli()
         .ok_or_else(|| String::from("cliMissing"))
         .and_then(|binary| request.cli_command(&binary));
@@ -623,6 +627,49 @@ pub(crate) fn run_from_terminal(encoded: &str) -> Result<i32, String> {
             Err(_) => report_terminal_error(&request.language, "launchFailed"),
         })
     }
+}
+
+pub(crate) fn run_from_terminal(encoded: &str) -> Result<i32, String> {
+    attach_parent_console_if_needed();
+    let request = LaunchRequest::decode(encoded)?;
+    run_launch_request(request)
+}
+
+pub(crate) fn run_follow_pointer_from_terminal(pointer_file: &Path) -> i32 {
+    attach_parent_console_if_needed();
+    let Some(pointer) = super::codebuddy_terminal_follow::read_valid_pointer(pointer_file) else {
+        return FOLLOW_FALLTHROUGH_EXIT_CODE;
+    };
+    if read_account(
+        &pointer.data_dir,
+        &AccountRef {
+            region: pointer.region,
+            account_id: pointer.account_id.clone(),
+        },
+    )
+    .is_err()
+    {
+        return FOLLOW_FALLTHROUGH_EXIT_CODE;
+    }
+    let working_dir = std::env::current_dir()
+        .ok()
+        .filter(|dir| valid_working_dir(dir))
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| pointer.data_dir.clone());
+    let language = pointer.language.clone();
+    let request = LaunchRequest {
+        data_dir: pointer.data_dir,
+        account: AccountRef {
+            region: pointer.region,
+            account_id: pointer.account_id,
+        },
+        working_dir,
+        instance_id: None,
+        language: pointer.language,
+        custom_command: None,
+    };
+    run_launch_request(request)
+        .unwrap_or_else(|error| report_terminal_error(&language, &error))
 }
 
 pub(crate) fn report_terminal_error(lang: &str, code: &str) -> i32 {

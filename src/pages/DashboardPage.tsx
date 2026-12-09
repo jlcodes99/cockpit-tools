@@ -58,10 +58,10 @@ import {
 import type { QoderAccount } from '../types/qoder';
 import type { ZcodeAccount } from '../types/zcode';
 import { T3codeDashboardCard } from '../components/t3code/T3codeDashboardCard';
+import { OrcaDashboardCard } from '../components/orca/OrcaDashboardCard';
 import {
   TraeAccount,
   getTraeAccountPlatformId,
-  getTraeUsage,
 } from '../types/trae';
 import {
   WorkbuddyAccount,
@@ -84,7 +84,7 @@ import { GeminiDashboardAccountContent, GeminiDashboardCard } from '../component
 import { useGeminiAccountStore } from '../stores/useGeminiAccountStore';
 import { GrokAccount, getGrokUsage } from '../types/grok';
 import { ClaudeAccount } from '../types/claude';
-import { ZedAccount, getZedUsage } from '../types/zed';
+import { ZedAccount } from '../types/zed';
 import {
   isCodexApiKeyAccount,
   isCodexChatCompletionsApiKeyAccount,
@@ -147,146 +147,22 @@ import * as traeService from '../services/traeService';
 import type { TraePlatformId } from '../services/traeService';
 import { DashboardAllAccounts, dashboardAccountCards } from './DashboardAllAccounts';
 import { prefetchDashboardAccounts } from './dashboardAccountPrefetch';
+import {
+  buildEmptyTraeCurrentIdsByPlatform,
+  getZedRecommendationScore,
+  isTraeSuitePlatform,
+  normalizeDashboardCardPlatformId,
+  pickRecommendedTraeAccount,
+  resolveDashboardCodexApiUsageMode,
+  resolveDashboardCurrentAccount,
+  toFiniteNumber,
+  TRAE_SUITE_DASHBOARD_PLATFORM_IDS,
+} from './dashboardAccountHelpers';
 
 interface DashboardPageProps {
   onNavigate: (page: Page) => void;
   onOpenPlatformLayout: () => void;
   onEasterEggTriggerClick: () => void;
-}
-
-function normalizeDashboardCardPlatformId(platformId: PlatformId): PlatformId {
-  return platformId === 'antigravity_ide' ? 'antigravity' : platformId;
-}
-
-function isTraeSuitePlatform(platformId: PlatformId): boolean {
-  return (
-    platformId === 'trae' ||
-    platformId === 'trae_solo' ||
-    platformId === 'trae_cn' ||
-    platformId === 'trae_solo_cn'
-  );
-}
-
-const TRAE_SUITE_DASHBOARD_PLATFORM_IDS: TraePlatformId[] = [
-  'trae',
-  'trae_solo',
-  'trae_cn',
-  'trae_solo_cn',
-];
-
-function buildEmptyTraeCurrentIdsByPlatform(): Record<TraePlatformId, string | null> {
-  return {
-    trae: null,
-    trae_solo: null,
-    trae_cn: null,
-    trae_solo_cn: null,
-  };
-}
-
-function pickRecommendedTraeAccount(accounts: TraeAccount[], currentId?: string | null): TraeAccount | null {
-  if (accounts.length <= 1) return null;
-  const others = accounts.filter((account) => account.id !== currentId);
-  if (others.length === 0) return null;
-
-  const getScore = (account: TraeAccount) => {
-    const usage = getTraeUsage(account);
-    const usedPercent = usage.usedPercent ?? 101;
-    return {
-      remaining: 100 - usedPercent,
-      freshness: account.last_used || account.created_at || 0,
-    };
-  };
-
-  return others.reduce((best, candidate) => {
-    const bestScore = getScore(best);
-    const candidateScore = getScore(candidate);
-    if (candidateScore.remaining !== bestScore.remaining) {
-      return candidateScore.remaining > bestScore.remaining ? candidate : best;
-    }
-    return candidateScore.freshness > bestScore.freshness ? candidate : best;
-  });
-}
-
-function toFiniteNumber(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function resolveDashboardCodexApiUsageMode(
-  summary?: ModelProviderUsageSummary | null,
-): 'new_api' | 'sub2api' | 'deepseek' | null {
-  if (!summary) return null;
-  if (
-    summary.mode === 'new_api' ||
-    summary.mode === 'sub2api' ||
-    summary.mode === 'deepseek'
-  ) {
-    return summary.mode;
-  }
-  if (
-    typeof summary.todayRequests === 'number' ||
-    typeof summary.todayTotalTokens === 'number'
-  ) {
-    return 'sub2api';
-  }
-  const detailKeys = new Set((summary.details ?? []).map((item) => item.key));
-  if (
-    detailKeys.has('todayRequests') ||
-    detailKeys.has('todayTokens') ||
-    detailKeys.has('remaining')
-  ) {
-    return 'sub2api';
-  }
-  if (
-    detailKeys.has('totalGranted') ||
-    detailKeys.has('totalAvailable') ||
-    detailKeys.has('expiresAt')
-  ) {
-    return 'new_api';
-  }
-  return null;
-}
-
-function resolveDashboardCurrentAccount<T extends { id: string }>(
-  accounts: T[],
-  currentId: string | null | undefined,
-  currentAccount?: T | null,
-): T | null {
-  const normalizedCurrentId = currentId?.trim();
-  if (normalizedCurrentId) {
-    const matched = accounts.find((account) => account.id === normalizedCurrentId);
-    if (matched) return matched;
-    if (currentAccount?.id === normalizedCurrentId) return currentAccount;
-  }
-  return accounts[0] ?? null;
-}
-
-function getZedRecommendationScore(account: ZedAccount): { remainingPercent: number; freshness: number } {
-  const usage = getZedUsage(account);
-  const remainingValues: number[] = [];
-
-  if (
-    usage.remainingCompletions != null &&
-    usage.totalCompletions != null &&
-    usage.totalCompletions > 0
-  ) {
-    remainingValues.push((usage.remainingCompletions / usage.totalCompletions) * 100);
-  }
-
-  if (
-    usage.remainingChat != null &&
-    usage.totalChat != null &&
-    usage.totalChat > 0
-  ) {
-    remainingValues.push((usage.remainingChat / usage.totalChat) * 100);
-  }
-
-  return {
-    remainingPercent:
-      remainingValues.length > 0
-        ? remainingValues.reduce((sum, value) => sum + value, 0) / remainingValues.length
-        : -1,
-    freshness: account.last_used || account.created_at || 0,
-  };
 }
 
 interface DashboardCardCollapseState {
@@ -2832,6 +2708,7 @@ export function DashboardPage({
     qoder_cn: stats.qoder_cn,
     zcode: stats.zcode,
     t3code: stats.t3code,
+    orca: 0,
     trae: stats.trae,
     trae_solo: stats.trae_solo,
     trae_cn: stats.trae_cn,
@@ -2882,11 +2759,13 @@ export function DashboardPage({
         defaultPlatformId && entryPlatformIds.includes(defaultPlatformId)
           ? defaultPlatformId
           : entryPlatformIds[0];
-      // Account cards need a real account platform; service-only platforms are skipped.
+      // Account cards need a real account platform or Orca provider aggregator; service-only platforms are skipped.
+      const hasDashboardCard = (candidate: PlatformId) =>
+        isAccountPlatform(candidate) || candidate === 'orca';
       const platformId =
-        preferredPlatformId && isAccountPlatform(preferredPlatformId)
+        preferredPlatformId && hasDashboardCard(preferredPlatformId)
           ? preferredPlatformId
-          : entryPlatformIds.find((candidate) => isAccountPlatform(candidate));
+          : entryPlatformIds.find((candidate) => hasDashboardCard(candidate));
       if (!platformId) {
         continue;
       }
@@ -2930,6 +2809,16 @@ export function DashboardPage({
   );
 
   const renderPlatformCard = (platformId: PlatformId) => {
+    if (platformId === 'orca') {
+      return (
+        <OrcaDashboardCard
+          key={platformId}
+          maskAccountText={maskAccountText}
+          hideCardButton={renderHideCardButton(platformId)}
+          onNavigate={onNavigate}
+        />
+      );
+    }
     if (!isAccountPlatform(platformId)) {
       return null;
     }

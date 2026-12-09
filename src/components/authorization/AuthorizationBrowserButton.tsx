@@ -6,6 +6,7 @@ import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { listAuthorizationBrowsers, type AuthorizationBrowser } from '../../services/authorizationBrowserService';
 import { dropdownLayer, dropdownPlacement, type DropdownPlacement } from '../../utils/dropdownPlacement';
+import { containsWithScrollbar } from '../../utils/scrollbarContainment';
 
 import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
 import { CUSTOM_BROWSERS_KEY } from '../../utils/durableUiSettings';
@@ -51,7 +52,7 @@ export function AuthorizationBrowserButton({
   useLayoutEffect(() => {
     if (!open || unavailable) return;
     const reposition = (event?: Event) => {
-      if (event?.target instanceof Node && panel.current?.contains(event.target)) return;
+      if (event?.target instanceof Node && containsWithScrollbar(panel.current, event.target)) return;
       const trigger = anchor.current;
       if (!trigger) return;
       const layers = [];
@@ -66,7 +67,8 @@ export function AuthorizationBrowserButton({
     };
     const dismissOutside = (event: PointerEvent) => {
       if (event.target instanceof Node
-        && !anchor.current?.contains(event.target) && !panel.current?.contains(event.target)) {
+        && !containsWithScrollbar(anchor.current, event.target)
+        && !containsWithScrollbar(panel.current, event.target)) {
         setOpen(false);
       }
     };

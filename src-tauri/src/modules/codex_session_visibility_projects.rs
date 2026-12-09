@@ -193,6 +193,9 @@ fn repair_session_visibility_for_instances_with_options(
             instances.clone(),
             automatic_start,
         ) {
+            // SQLite backup ran out of space before repair writes. Leave both
+            // repair stages deferred and pass the warning to the launch dialog.
+            Ok(summary) if summary.local_project_recovery_deferred => return Ok(summary),
             Ok(summary) => summary,
             Err(error) if automatic_start && can_defer_launch_snapshot_error(&error) => {
                 provider_error = Some(error);

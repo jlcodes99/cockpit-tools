@@ -4,6 +4,7 @@ import { isPlatformAvailable } from '../types/platform';
 import { QoderLaunchPathFields } from './QoderCnLaunchDialog';
 import { PlatformLaunchPathField } from './PlatformLaunchPathField';
 import { T3codeNativeSettingsPanel } from './t3code/T3codeNativeSettings';
+import { OrcaNativeSettingsPanel } from './orca/OrcaNativeSettings';
 import { CodexAppEnhancementSettings } from './codex/CodexAppEnhancementSettings';
 import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
 import { CodexRefreshPlanScopeControl } from './CodexRefreshPlanScopeControl';
@@ -159,6 +160,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   qoder_cn_app_path: string;
   zcode_app_path: string;
   t3code_app_path: string;
+  orca_app_path: string;
   trae_app_path: string;
   trae_solo_app_path: string;
   trae_cn_app_path: string;
@@ -271,6 +273,7 @@ type StandardQuickSettingsType =
   | 'qoder_cn'
   | 'zcode'
   | 't3code'
+  | 'orca'
   | 'trae'
   | 'trae_solo'
   | 'trae_cn'
@@ -295,6 +298,7 @@ type AppPathTarget =
   | 'qoder_cn'
   | 'zcode'
   | 't3code'
+  | 'orca'
   | 'trae'
   | 'trae_solo'
   | 'trae_cn'
@@ -389,6 +393,8 @@ const getAppPathKeyForTarget = (target: AppPathTarget): keyof GeneralConfig => {
       return 'zcode_app_path';
     case 't3code':
       return 't3code_app_path';
+    case 'orca':
+      return 'orca_app_path';
     case 'trae':
       return 'trae_app_path';
     case 'trae_solo':
@@ -446,6 +452,8 @@ const getCurrentAccountRefreshPlatformForType = (
       return 'zcode';
     case 't3code':
       return 't3code';
+    case 'orca':
+      return null;
     case 'trae':
       return 'trae';
     case 'trae_solo':
@@ -1118,6 +1126,8 @@ function StandardQuickSettingsPopover({
           return 'ZCode';
         case 't3code':
           return 'T3 Code';
+        case 'orca':
+          return 'Orca';
         case 'trae':
           return 'Trae';
         case 'trae_solo':
@@ -1286,6 +1296,7 @@ function StandardQuickSettingsPopover({
         return t('quickSettings.refreshInterval', '配额自动刷新');
       case 'zcode':
       case 't3code':
+      case 'orca':
         return t('quickSettings.refreshInterval', '配额自动刷新');
       case 'trae':
       case 'trae_solo':
@@ -1336,6 +1347,8 @@ function StandardQuickSettingsPopover({
         return config.zcode_app_path || '';
       case 't3code':
         return config.t3code_app_path || '';
+      case 'orca':
+        return config.orca_app_path || '';
       case 'trae':
         return config.trae_app_path;
       case 'trae_solo':
@@ -1385,6 +1398,8 @@ function StandardQuickSettingsPopover({
         return t('quickSettings.zcode.appPath', 'ZCode 启动路径');
       case 't3code':
         return t('settings.general.t3codeAppPath');
+      case 'orca':
+        return t('settings.general.orcaAppPath');
       case 'trae':
         return t('quickSettings.trae.appPath', 'Trae 路径');
       case 'trae_solo':
@@ -1433,6 +1448,8 @@ function StandardQuickSettingsPopover({
         return 'zcode';
       case 't3code':
         return 't3code';
+      case 'orca':
+        return 'orca';
       case 'trae':
         return 'trae';
       case 'trae_solo':
@@ -2360,7 +2377,16 @@ function StandardQuickSettingsPopover({
                 <T3codeNativeSettingsPanel compact />
               </div>
             )}
-            {type !== 't3code' && type !== 'workbuddy_ai' && <>
+            {type === 'orca' && (
+              <div className="qs-section">
+                <div className="qs-section-header">
+                  <Settings size={15} />
+                  <span>{t('orca.nativeSettings.sectionTitle')}</span>
+                </div>
+                <OrcaNativeSettingsPanel compact />
+              </div>
+            )}
+            {type !== 't3code' && type !== 'orca' && type !== 'workbuddy_ai' && <>
             {/* ─── Refresh Interval ─── */}
             <div className="qs-section">
               <div className="qs-section-header">
@@ -2670,6 +2696,19 @@ function StandardQuickSettingsPopover({
                         onClick={() => {
                           setAppLaunchCandidates([]);
                           saveConfig({ t3code_app_path: '' });
+                        }}
+                        disabled={pathDetecting || !getAppPath().trim()}
+                        title={t('common.clear', '清除')}
+                      >
+                        {t('common.clear', '清除')}
+                      </button>
+                    )}
+                    {type === 'orca' && (
+                      <button
+                        className="qs-btn"
+                        onClick={() => {
+                          setAppLaunchCandidates([]);
+                          saveConfig({ orca_app_path: '' });
                         }}
                         disabled={pathDetecting || !getAppPath().trim()}
                         title={t('common.clear', '清除')}
@@ -3750,7 +3789,7 @@ function StandardQuickSettingsPopover({
                 </div>
               </div>
             )}
-            {type !== 'antigravity' && type !== 'zcode' && type !== 't3code' && type !== 'workbuddy_ai' && (
+            {type !== 'antigravity' && type !== 'zcode' && type !== 't3code' && type !== 'orca' && type !== 'workbuddy_ai' && (
               <div className="qs-section qs-section--highlight">
                 <div className="qs-section-header">
                   <Zap size={15} />

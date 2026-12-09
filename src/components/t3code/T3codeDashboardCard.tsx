@@ -97,6 +97,9 @@ export function T3codeDashboardCard({
       return <div className="empty-slot">{emptyText}</div>;
     }
     const spec = getT3codePlatformSpec(instance.driver);
+    const authExpired = workspace?.extraAccounts?.[instance.driver]?.some(
+      (account) => account.id === instance.boundAccountId && account.authExpired,
+    );
     const displayEmail = instance.boundIsApiService
       ? gatewayName
       : maskAccountText(instance.boundAccountEmail || instance.displayName);
@@ -140,6 +143,14 @@ export function T3codeDashboardCard({
         </div>
 
         <div className="account-mini-quotas">
+          {authExpired && (
+            <div className="mini-quota-row-stacked">
+              <span className="quota-value critical" title={t('common.shared.quota.authExpiredHint')}>
+                {t('common.shared.quota.authExpired')}
+              </span>
+              {windows.length > 0 && <span className="mini-reset-time">{t('common.shared.quota.cachedData')}</span>}
+            </div>
+          )}
           {windows.length > 0 ? (
             windows.map((win) => {
               const { label, value, percent } = formatT3codeQuotaWindow(instance.driver, win, t);

@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "Das Konto wurde gewechselt. Schließen und öffnen Sie die Antigravity-Desktop-App, damit der Wechsel wirksam wird.",
     "standaloneAcp": "Eigenständiges ACP / IDE-Plugin synchronisieren",
     "standaloneAcpReconnect": "Verbinde das eigenständige ACP erneut, um dieses Konto in neuen Sitzungen zu verwenden.",
     "standaloneAcpFailed": "Konto gewechselt, aber die ACP-Synchronisierung ist fehlgeschlagen. {{error}}",
@@ -160,7 +161,7 @@
     "prompt": "Prompt",
     "pinPrompt": "Eigene Frage anheften",
     "replacePinnedPrompt": "Angeheftete Frage ersetzen",
-    "unpinPrompt": "Frage lösen",
+    "unpinPrompt": "Anheftung aufheben",
     "savePromptFailed": "Die eigene Frage konnte nicht gespeichert werden. Bitte erneut versuchen.",
     "accounts": "Testkonten",
     "accountHelp": "Tests senden Prompts und verbrauchen das Kontingent jedes Kontos. API-Schlüssel und Konten mit reiner Websitzung sind ausgeschlossen.",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "API-Dienst nicht verfügbar. Bitte erneut versuchen.",
       "tierAdjusted": "Auf Standard angepasst",
       "averageCache": "Mittlere Cache-Treffer",
-      "ownerQuotaExhausted": "Das ursprüngliche Konto hat sein Kontingent ausgeschöpft. Warte auf die Zurücksetzung oder starte einen neuen Chat mit einem Konto mit verfügbarem Kontingent."
+      "ownerQuotaExhausted": "Das ursprüngliche Konto hat sein Kontingent ausgeschöpft. Warte auf die Zurücksetzung oder starte einen neuen Chat mit einem Konto mit verfügbarem Kontingent.",
+      "ownerQuotaResendInput": "Die vorherige Antwort gehört zu einem Konto, das sein Nutzungslimit erreicht hat. Sende die vollständige Konversationseingabe ohne previous_response_id erneut."
     },
     "apiKeyAccount": "API-Key-Konto",
     "status": "Zustand",
@@ -450,6 +452,8 @@
       "actionFailed": "Aktion zur Massenlöschung fehlgeschlagen: {{error}}"
     },
     "recycleBin": {
+      "allPlans": "Alle Tarife",
+      "matchCount": "{{visible}} von {{total}} angezeigt",
       "loadTimeout": "Zeitüberschreitung beim Lesen des Papierkorbs. Aktualisieren Sie die Ansicht.",
       "refreshFailed": "Konto wiederhergestellt, aber die Kontenliste konnte nicht aktualisiert werden. Laden Sie sie erneut.",
       "moveStarted": "{{count}} Konten werden in den Papierkorb verschoben",
@@ -768,6 +772,9 @@
         "unlimited": "Unbegrenztes Kontingent",
         "leftPercent": "{{value}} % übrig",
         "weeklyLimitReached": "Wochenlimit erreicht",
+        "authExpired": "Anmeldung abgelaufen",
+        "authExpiredHint": "Erneut autorisieren, um fortzufahren.",
+        "cachedData": "Zuletzt erfolgreich geladene Daten",
         "cachedRefreshFailed": "Aktualisierung fehlgeschlagen; letzte erfolgreiche Daten werden angezeigt",
         "lastSuccessfulQuery": "Letzter Erfolg: {{time}}",
         "cachedNeedsReauth": "⚠️ Web-Verifizierung erforderlich zum Fortfahren (unten zwischengespeicherte Daten)"
@@ -1854,7 +1861,10 @@
       "qoderCnPathReset": "Auf Standard zurücksetzen",
       "antigravityLaunchOnSwitch": "Antigravity IDE beim Wechsel starten",
       "antigravityLaunchOnSwitchDesc": "Wenn deaktiviert, schreibt der Wechsel nur die Standard-Kontodaten von Antigravity IDE und schließt, startet oder startet die App nicht neu.",
-      "qoderCnAutoRefresh": "Qoder CN Auto-Aktualisierung"
+      "qoderCnAutoRefresh": "Qoder CN Auto-Aktualisierung",
+      "orcaTitle": "Orca-Einstellungen",
+      "orcaAppPath": "Orca-Startpfad",
+      "orcaAppPathDesc": "Leer lassen, um den Standardpfad zu verwenden"
     },
     "network": {
       "apiTitle": "Antigravity-Cockpit-API",
@@ -2265,32 +2275,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "Verbindung zu Google unterbrochen",
+      "queryFailed": "agy-Abfrage fehlgeschlagen",
+      "cliDiagnostic": "CLI-Laufzeit",
+      "cliOutput": "CLI-Fehlerausgabe",
+      "legacySource": "Kontingent aus der älteren Schnittstelle",
+      "diagnosticVersion": "agy-Version: {{value}}",
+      "diagnosticPath": "Programmdatei: {{value}}",
+      "diagnosticConfiguredPath": "Konfigurierte Programmdatei: {{value}}",
+      "diagnosticProxy": "Proxy-Quelle: {{value}}",
+      "proxySource": {
+        "account": "Konto-Proxy",
+        "cockpit": "Plattform- oder Standard-Proxy von Cockpit",
+        "direct": "Direktverbindung",
+        "inherited": "Vom System oder Prozess übernommen",
+        "provider": "Anbieterumgebung in T3 Code"
+      },
       "regionIneligible": "Region nicht berechtigt",
-      "regionExplanation": "Dieses Konto ist nicht berechtigt, da Antigravity an deinem Standort noch nicht verfügbar ist.",
       "cliRequired": "CLI nicht installiert",
       "cliOutdated": "CLI ist veraltet",
-      "authRequired": "CLI-Anmeldung erforderlich",
-      "subscriptionRequired": "Aktives Abo erforderlich",
-      "identityMismatch": "CLI-Konto stimmt nicht überein",
-      "cliIo": "CLI konnte nicht ausgeführt werden",
-      "cliTimeout": "CLI-Zeitlimit erreicht",
-      "invalidResponse": "Ungültige CLI-Antwort",
-      "cliFailed": "agy-Abfrage fehlgeschlagen",
-      "details": "Details anzeigen",
-      "exitCode": "Exit-Code {{code}}",
-      "originalError": "Originalfehler",
-      "legacyQuotaShown": "Kontingent von der älteren API wird angezeigt.",
-      "legacyFailed": "Fehler der älteren API",
-      "legacyEmpty": "Die ältere API hat kein Kontingent zurückgegeben.",
-      "legacySource": "Ältere API",
       "install": {
         "bannerMissingTitle": "Antigravity CLI (agy) für offizielle Kontingente empfohlen",
         "bannerOutdatedTitle": "agy v{{current}} ist veraltet (v{{minimum}}+ erforderlich)",
-        "bannerDesc": "Das offizielle agy erkennt Regionsberechtigung, Abo-Status und geteilte Kontingentfenster präzise. Ohne agy wird automatisch die alte API genutzt.",
+        "bannerDesc": "Kontingente lassen sich auch ohne agy aktualisieren.",
         "installAction": "agy installieren",
         "upgradeAction": "agy aktualisieren",
         "configureAction": "Pfad festlegen",
-        "setupFromErrorAction": "agy installieren / einrichten",
         "dismissAction": "Ausblenden",
         "installingShort": "Installiere...",
         "modalTitle": "Antigravity CLI (agy) installieren & einrichten",
@@ -3216,7 +3226,8 @@
       "check": "Status prüfen",
       "notRunning": "Die Zielinstanz wurde noch nicht erkannt. Prüfen Sie später erneut oder schließen Sie diesen Dialog vor einem neuen Startversuch.",
       "checkFailed": "Der Betriebsstatus konnte nicht gelesen werden. Bitte später erneut prüfen.",
-      "maintenanceDeferred": "Ein Teil der Sitzungswartung ist noch offen. Der Verlauf bleibt erhalten; später in der Sitzungsverwaltung erneut versuchen."
+      "maintenanceDeferred": "Ein Teil der Sitzungswartung ist noch offen. Der Verlauf bleibt erhalten; später in der Sitzungsverwaltung erneut versuchen.",
+      "maintenanceBackupDiskFull": "Die automatische Sitzungsreparatur wurde verschoben, weil der Speicherplatz für die Datenbanksicherung nicht ausreicht. Geben Sie Speicherplatz frei und versuchen Sie es in der Sitzungsverwaltung erneut."
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex konnte die Korrektur des Guardian-Budgets nicht bestätigen. Prüfe die Guardian-Einstellungen dieser Instanz ({{path}}) und versuche es erneut.",
@@ -4664,6 +4675,7 @@
         "indexingProjects": "Frühere Projekte werden indexiert…",
         "noResults": "Keine Einträge entsprechen den Filtern",
         "unpriced": "Für einen Teil der Nutzung fehlen Modellpreise",
+        "noModelPricing": "Modellpreise fehlen",
         "costHelp": "Schätzung anhand der Modell-API-Preise",
         "page": "Seite {{page}}"
       },
@@ -6029,7 +6041,7 @@
       "serverListLead": "Synchronisierungsziele auswählen (Mehrfachauswahl möglich)",
       "serverCount": "{{count}} Server",
       "autoSyncBadge": "Automatisch",
-      "builtinOpenaiRelay": "Bestehende Chats bleiben funktionsfähig (integriertes OpenAI-Relay)",
+      "builtinOpenaiRelay": "Chat-Kompatibilität (OpenAI-Relay)",
       "builtinOpenaiRelayHint": "Behält beim Synchronisieren eines Drittanbieter-API-Keys den integrierten OpenAI-Anbieter bei und richtet ihn auf das Relay aus, damit bestehende Chats keinen 401-Fehler mehr liefern. Beim Zurückwechseln zu ChatGPT wird der Eintrag entfernt."
     },
     "accounts": {
@@ -8374,7 +8386,7 @@
   },
   "codebuddyCli": {
     "followTitle": "Terminal folgt der Kontoauswahl",
-    "followHint": "Optional: Der Befehl codebuddy ohne Argumente in PowerShell verwendet das in Cockpit ausgewählte Konto. Aufrufe mit Argumenten verwenden weiterhin die ursprüngliche CLI. Durch Deaktivieren wird der Hook jederzeit entfernt.",
+    "followHint": "Optional: Der Befehl codebuddy ohne Argumente im Terminal verwendet das in Cockpit ausgewählte Konto. Aufrufe mit Argumenten verwenden weiterhin die ursprüngliche CLI. Durch Deaktivieren wird der Hook jederzeit entfernt.",
     "followInstall": "Kontoübernahme im Terminal aktivieren",
     "followUninstall": "Kontoübernahme im Terminal deaktivieren",
     "followEnabled": "Kontoübernahme im Terminal aktiviert",
@@ -10538,6 +10550,11 @@
       "modelsReady": "Verfügbare Modelle · {{count}}",
       "authRequired": "Autorisierung erforderlich",
       "runtimePending": "T3 Code wird eingerichtet",
+      "modelRefreshFailed": "Modellaktualisierung fehlgeschlagen",
+      "modelRefreshInterrupted": "T3 Code hat die Modellaktualisierung unterbrochen. Erneut versuchen.",
+      "modelRefreshTimedOut": "Zeitlimit für die Modellaktualisierung in T3 Code erreicht. Erneut versuchen.",
+      "modelRefreshRejected": "T3 Code konnte die Modellaktualisierung nicht abschließen. Erneut versuchen.",
+      "modelsUnverified": "Modelle nicht bestätigt",
       "runtimeNotFound": "{{app}} fehlt",
       "runtimeError": "Laufzeit nicht verfügbar",
       "runtimeExplicitPath": "Prüfe den benutzerdefinierten Programmpfad dieses Anbieters in den Einstellungen für Agentenanbieter in T3 Code.",
@@ -10783,5 +10800,111 @@
     "tokensByType": "Token nach Typ",
     "uncachedInput": "Ungecachete Eingabe",
     "other": "Sonstige"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "Codex-Anbieter aktualisieren?",
+      "reason": "Orca verwendet OpenAI, um ChatGPT-Konten und ihre Kontingente zu synchronisieren.",
+      "customProvider": "Benutzerdefinierter Anbieter",
+      "description": "Clients mit der Standardkonfiguration von Codex verwenden OpenAI. Die aktuelle Anmeldung bleibt erhalten.",
+      "addAction": "Ändern und hinzufügen",
+      "syncAction": "Ändern und synchronisieren",
+      "remember": "Beim Synchronisieren von Orca aus Cockpit automatisch OpenAI verwenden",
+      "configChanged": "Die Codex-Konfiguration wurde während des Speicherns geändert. Versuche es erneut.",
+      "updatedLaunchFailed": "Die Codex-Konfiguration wurde aktualisiert, aber Orca konnte nicht starten.",
+      "unconfirmed": "Die Codex-Konfiguration wurde aktualisiert, aber Orca hat das Konto noch nicht bestätigt."
+    },
+    "flowNotice": {
+      "title": "Orca-Multi-Plattform-Synchronisierung",
+      "desc": "Verwendet lokal in Cockpit gespeicherte Konten aus 11 Plattformen ohne externen Upload und erstellt isolierte Profile sowie CLI-Wrapper unter Orca userData.",
+      "isolation": "Orca synchronisiert verwaltete Antigravity-, Codex- und Claude-Code-Konten über die Kontoschnittstelle. Andere Agenten nutzen eigene Starteinstellungen.",
+      "modes": "Verwenden Sie integrierte Chat- und Terminalagenten oder importieren Sie lokale Codex- und Claude-Code-Konten aus Orca."
+    },
+    "overview": {
+      "searchPlaceholder": "Plattform, Konto oder Tarif suchen...",
+      "rpcConnected": "RPC verbunden",
+      "noPlatformsAvailable": "Keine passenden Plattformen oder verknüpften Konten",
+      "sharedCodebuddySlot": "Geteilter CodeBuddy-Slot",
+      "sharedCodebuddySlotDesc": "Orca teilt sich einen codebuddy-Slot für CodeBuddy und CodeBuddy CN; das Aktivieren wechselt den aktiven Standard.",
+      "activeTag": "Aktiv",
+      "useInOrca": "Aktivieren",
+      "removeConfirmDesc": "{{name}} aus der Orca-Liste entfernen? Das Konto in Cockpit bleibt erhalten."
+    },
+    "modes": {
+      "nativeChat": "Nativer Chat",
+      "acpChat": "ACP-Chat",
+      "terminalCli": "Terminal-CLI"
+    },
+    "status": {
+      "isolatedCodex": "Isolierte Anmeldung",
+      "isolatedCodexDesc": "Neue Codex-Chats und -Terminals in Orca verwenden dieses Cockpit-Konto. Wählen Sie hier das Standardkonto.",
+      "liveActive": "Live aktiv",
+      "readyOnLaunch": "Synchronisierung ausstehend",
+      "standby": "Bereitstehend",
+      "cliNotDetected": "CLI fehlt",
+      "cliNotDetectedDesc": "CLI-Programm wurde im Standardpfad nicht gefunden. Bitte unter Laufzeit einen Befehlspfad angeben."
+    },
+    "nativeSettings": {
+      "sectionTitle": "Orca-Arbeitsbereich",
+      "defaultSurface": "Standard-Oberfläche",
+      "defaultSurfaceDesc": "Legt fest, ob neue Sitzungen im Chat-Bereich oder als Terminal-Tab starten.",
+      "surfaceChat": "Chat-Bereich",
+      "surfaceTerminal": "Terminal-Tab",
+      "defaultAgent": "Standard-Agent",
+      "defaultAgentDesc": "Bevorzugter integrierter Agent beim Öffnen eines neuen Orca-Arbeitsbereichs.",
+      "agentAuto": "Orca-Standard folgen"
+    },
+    "platformOrder": {
+      "button": "Reihenfolge",
+      "title": "Plattform-Reihenfolge",
+      "hint": "Ziehen oder Pfeiltasten nutzen, um die 11 Plattformgruppen neu anzuordnen.",
+      "saveFailed": "Reihenfolge konnte nicht gespeichert werden: {{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "Laufzeit",
+      "title": "Laufzeit-Einstellungen",
+      "commandPath": "Benutzerdefinierter CLI- / Binärpfad",
+      "commandPathDesc": "Leer lassen, um das offizielle CLI oder den Cockpit-Wrapper automatisch zu erkennen.",
+      "commandPathPlaceholder": "Leer lassen für Automatik",
+      "extraArgs": "Zusätzliche Startargumente",
+      "extraArgsDesc": "Werden durch Leerzeichen getrennt an den Startbefehl angehängt.",
+      "extraEnv": "Zusätzliche Umgebungsvariablen",
+      "extraEnvDesc": "Werden über die von Cockpit verwalteten Konto- und Proxy-Variablen gelegt.",
+      "addEnv": "Variable hinzufügen"
+    },
+    "localImport": {
+      "button": "Aus Orca importieren",
+      "buttonDesc": "Lokale Ordner codex-accounts und claude-profiles von Orca prüfen und fehlende Konten importieren.",
+      "successSummary": "Aus Orca importiert: Codex +{{codex}}, Claude +{{claude}} ({{skipped}} vorhandene übersprungen).",
+      "allExisting": "Alle {{skipped}} lokalen Codex-/Claude-Profile aus Orca sind bereits in Cockpit vorhanden.",
+      "empty": "Keine importierbaren Codex- oder Claude-Profile in den lokalen Orca-Daten gefunden."
+    },
+    "dashboard": {
+      "primaryAgent": "Primärer Agent",
+      "secondaryAgent": "Weiterer Agent",
+      "noActiveProviders": "Kein aktiver Orca-Anbieter",
+      "noMoreProviders": "Kein weiterer aktiver Agent",
+      "manageProviders": "Orca-Anbieter verwalten"
+    },
+    "messages": {
+      "selectionNotConfirmed": "Orca konnte das Zielkonto nicht bestätigen.",
+      "accountUnavailable": "Dieses Cockpit-Konto wurde nicht gefunden.",
+      "bindingRemoved": "Verknüpfung entfernt.",
+      "appliedLive": "Per lokalem RPC sofort mit laufendem Orca synchronisiert.",
+      "restartRequired": "Gespeichert; Orca neu starten, um die Änderung anzuwenden.",
+      "savedForNextLaunch": "Verknüpfung in Cockpit gespeichert. Sie wird synchronisiert, sobald Orca verbunden ist.",
+      "restartBanner": "Orca läuft ohne aktive RPC-Übernahme für diese Änderung. Bitte Orca neu starten.",
+      "launchedSuccess": "Orca mit aktuellen Zuordnungen gestartet.",
+      "restartedSuccess": "Orca mit aktualisierten Zuordnungen neu gestartet."
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "Nur Orca-Ordner",
+      "loadingTitle": "Lokale Orca-Nutzungsstatistik wird gelesen…",
+      "emptyDesc": "Keine lokalen Token-Einträge im gewählten Zeitraum gefunden. Starten Sie eine Sitzung in Orca und aktualisieren Sie.",
+      "notRunningTitle": "Orca wird derzeit nicht ausgeführt",
+      "notRunningDesc": "Starten Sie Orca und führen Sie Sitzungen aus, um Token und Referenzkosten lokal auszuwerten.",
+      "startOrca": "Orca starten",
+      "offlineCachedNotice": "Zeigt die zuletzt gescannte Nutzungsaufnahme ({{time}})."
+    }
   }
 }

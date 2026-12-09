@@ -46,7 +46,50 @@
 .account-recycle-bin-modal .btn-danger:disabled { background: transparent; color: var(--text-negative); }
 .account-recycle-bin-modal .btn.icon-only { width: 30px; height: 30px; padding: 0; flex-shrink: 0; }
 .account-recycle-bin-description { margin: 0 0 14px; color: var(--text-secondary); font-size: 12px; line-height: 1.65; }
-.account-recycle-bin-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 12px; color: var(--text-secondary); }
+.account-recycle-bin-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 180px);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.account-recycle-bin-filters .search-box { width: auto; min-width: 0; }
+.account-recycle-bin-filters .search-box input,
+.account-recycle-bin-plan-filter select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.account-recycle-bin-filters .search-box input { padding: 0; padding-inline: 32px 10px; }
+.account-recycle-bin-filters .search-icon { left: auto; inset-inline-start: 10px; pointer-events: none; }
+.account-recycle-bin-plan-filter { position: relative; min-width: 0; }
+.account-recycle-bin-plan-filter select {
+  appearance: none;
+  padding-inline: 10px 30px;
+  cursor: pointer;
+}
+.account-recycle-bin-plan-filter svg {
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.account-recycle-bin-plan-filter select:hover { border-color: var(--text-muted); }
+.account-recycle-bin-plan-filter select:focus-visible,
+.account-recycle-bin-filters .search-box input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-light);
+}
+.account-recycle-bin-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; margin-bottom: 10px; font-size: 12px; color: var(--text-secondary); }
 .account-recycle-bin-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 .account-recycle-bin-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 12px; border-bottom: 1px solid var(--border); }
 .account-recycle-bin-row:last-child { border-bottom: 0; }
@@ -76,4 +119,7 @@
 @media (max-height: 600px) {
   .account-recycle-bin-modal .modal-header,
   .account-recycle-bin-modal .modal-footer { padding-top: 10px; padding-bottom: 10px; }
+}
+@media (max-width: 460px) {
+  .account-recycle-bin-filters { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "Účet byl přepnut. Změna se projeví po zavření a opětovném otevření aplikace Antigravity.",
     "standaloneAcp": "Synchronizovat samostatné ACP / doplněk IDE",
     "standaloneAcpReconnect": "Znovu připojte samostatné ACP, aby nové relace používaly tento účet.",
     "standaloneAcpFailed": "Účet se přepnul, ale synchronizace ACP selhala. {{error}}",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "Služba API není dostupná. Zkuste to znovu.",
       "tierAdjusted": "Upraveno na standardní",
       "averageCache": "Průměr zásahů mezipaměti",
-      "ownerQuotaExhausted": "Původní účet vyčerpal kvótu. Počkejte na její obnovení nebo zahajte novou konverzaci s účtem, který má kvótu k dispozici."
+      "ownerQuotaExhausted": "Původní účet vyčerpal kvótu. Počkejte na její obnovení nebo zahajte novou konverzaci s účtem, který má kvótu k dispozici.",
+      "ownerQuotaResendInput": "Předchozí odpověď patří účtu, který dosáhl limitu využití. Odešlete znovu celý vstup konverzace bez previous_response_id."
     },
     "apiKeyAccount": "Účet API Key",
     "status": "Stav",
@@ -450,6 +452,8 @@
       "actionFailed": "Akce hromadného mazání selhala: {{error}}"
     },
     "recycleBin": {
+      "allPlans": "Všechna předplatná",
+      "matchCount": "Zobrazeno {{visible}} z {{total}}",
       "loadTimeout": "Čas pro načtení koše vypršel. Obnovte zobrazení a zkuste to znovu.",
       "refreshFailed": "Účet byl obnoven, ale seznam se nepodařilo aktualizovat. Načtěte seznam účtů znovu.",
       "moveStarted": "Zahájeno přesouvání účtů ({{count}}) do koše",
@@ -763,6 +767,9 @@
         "unlimited": "Neomezená kvóta",
         "leftPercent": "Zbývá {{value}} %",
         "weeklyLimitReached": "Týdenní limit vyčerpán",
+        "authExpired": "Přihlášení vypršelo",
+        "authExpiredHint": "Pro pokračování obnovte autorizaci.",
+        "cachedData": "Poslední úspěšně načtené údaje",
         "cachedRefreshFailed": "Aktualizace selhala; zobrazují se poslední úspěšná data",
         "lastSuccessfulQuery": "Poslední úspěch: {{time}}",
         "cachedNeedsReauth": "⚠️ Pro pokračování je vyžadováno webové ověření (níže jsou data z mezipaměti)"
@@ -1854,7 +1861,10 @@
       "qoderCnPathReset": "Obnovit výchozí",
       "antigravityLaunchOnSwitch": "Spustit Antigravity IDE při přepnutí",
       "antigravityLaunchOnSwitchDesc": "Po vypnutí přepnutí pouze zapíše data výchozího účtu Antigravity IDE a aplikaci nezavře, nespustí ani nerestartuje.",
-      "qoderCnAutoRefresh": "Automatické obnovení kvóty Qoder CN"
+      "qoderCnAutoRefresh": "Automatické obnovení kvóty Qoder CN",
+      "orcaTitle": "Nastavení Orca",
+      "orcaAppPath": "Spouštěcí cesta Orca",
+      "orcaAppPathDesc": "Ponechte prázdné pro výchozí instalační cestu"
     },
     "network": {
       "apiTitle": "Antigravity Cockpit API​",
@@ -2265,32 +2275,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "Připojení ke Googlu přerušeno",
+      "queryFailed": "Dotaz agy selhal",
+      "cliDiagnostic": "Prostředí CLI",
+      "cliOutput": "Chybový výstup CLI",
+      "legacySource": "Zobrazuje se kvóta ze staršího rozhraní",
+      "diagnosticVersion": "Verze agy: {{value}}",
+      "diagnosticPath": "Spustitelný soubor: {{value}}",
+      "diagnosticConfiguredPath": "Nastavený spustitelný soubor: {{value}}",
+      "diagnosticProxy": "Zdroj proxy: {{value}}",
+      "proxySource": {
+        "account": "Proxy účtu",
+        "cockpit": "Proxy platformy nebo výchozí proxy Cockpit",
+        "direct": "Přímé připojení",
+        "inherited": "Převzato ze systému nebo procesu",
+        "provider": "Prostředí poskytovatele T3 Code"
+      },
       "regionIneligible": "Oblast není podporována",
-      "regionExplanation": "Tento účet není způsobilý, protože Antigravity ve vaší oblasti zatím není dostupné.",
       "cliRequired": "CLI není nainstalované",
       "cliOutdated": "CLI je zastaralé",
-      "authRequired": "CLI vyžaduje přihlášení",
-      "subscriptionRequired": "Je nutné aktivní předplatné",
-      "identityMismatch": "Účet CLI nesouhlasí",
-      "cliIo": "CLI se nepodařilo spustit",
-      "cliTimeout": "Vypršel časový limit CLI",
-      "invalidResponse": "Neplatná odpověď CLI",
-      "cliFailed": "Dotaz agy selhal",
-      "details": "Podrobnosti",
-      "exitCode": "Návratový kód {{code}}",
-      "originalError": "Původní chyba",
-      "legacyQuotaShown": "Zobrazuje se kvóta ze staršího API.",
-      "legacyFailed": "Chyba staršího API",
-      "legacyEmpty": "Starší API nevrátilo kvótu.",
-      "legacySource": "Starší API",
       "install": {
         "bannerMissingTitle": "Doporučujeme nainstalovat Antigravity CLI (agy) pro oficiální kvóty",
         "bannerOutdatedTitle": "agy v{{current}} je zastaralé (vyžadováno v{{minimum}}+)",
-        "bannerDesc": "Oficiální agy přesně ověřuje dostupnost regionu, předplatné a sdílená okna kvót. Bez něj se automaticky použije starší API.",
+        "bannerDesc": "Kvóty můžete obnovovat i bez instalace agy.",
         "installAction": "Nainstalovat agy",
         "upgradeAction": "Aktualizovat agy",
         "configureAction": "Nastavit cestu",
-        "setupFromErrorAction": "Nainstalovat / nastavit agy",
         "dismissAction": "Skrýt",
         "installingShort": "Instalace...",
         "modalTitle": "Instalace a nastavení Antigravity CLI (agy)",
@@ -3216,7 +3226,8 @@
       "check": "Ověřit stav",
       "notRunning": "Cílová instance zatím nebyla nalezena. Zkuste kontrolu později, nebo před dalším spuštěním zavřete tento dialog.",
       "checkFailed": "Stav spuštění nelze načíst. Zkuste kontrolu později.",
-      "maintenanceDeferred": "Část údržby není dokončena. Historie zůstala zachována; zkuste to později ve správě relací."
+      "maintenanceDeferred": "Část údržby není dokončena. Historie zůstala zachována; zkuste to později ve správě relací.",
+      "maintenanceBackupDiskFull": "Automatická oprava relací byla odložena kvůli nedostatku místa pro zálohu databáze. Uvolněte místo a zkuste opravu znovu ve správě relací."
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex nemohl ověřit opravu rozpočtu Guardian. Zkontrolujte nastavení Guardian pro tuto instanci ({{path}}) a zkuste to znovu.",
@@ -4664,6 +4675,7 @@
         "indexingProjects": "Indexují se starší projekty…",
         "noResults": "Filtrům neodpovídají žádné záznamy",
         "unpriced": "Pro část využití chybí ceny modelů",
+        "noModelPricing": "Chybí ceny modelů",
         "costHelp": "Odhad podle cen API modelu",
         "page": "Strana {{page}}"
       },
@@ -6029,7 +6041,7 @@
       "serverListLead": "Vyberte cíle synchronizace (lze vybrat více)",
       "serverCount": "{{count}} serverů",
       "autoSyncBadge": "Automaticky",
-      "builtinOpenaiRelay": "Stávající chaty zůstávají funkční (vestavěný openai relay)",
+      "builtinOpenaiRelay": "Kompatibilita chatů (vestavěný openai relay)",
       "builtinOpenaiRelayHint": "Při synchronizaci klíče API třetí strany zachová vestavěného poskytovatele openai a nasměruje jej na relay, aby stávající chaty nevracely chybu 401. Při přepnutí zpět na ChatGPT se nastavení vymaže."
     },
     "accounts": {
@@ -8374,7 +8386,7 @@
   },
   "codebuddyCli": {
     "followTitle": "Sledování účtu v terminálu",
-    "followHint": "Volitelné: příkaz codebuddy bez argumentů v PowerShellu použije účet vybraný v Cockpitu. Volání s argumenty nadále používají původní CLI. Vypnutím kdykoli odeberete tento hook.",
+    "followHint": "Volitelné: příkaz codebuddy bez argumentů v terminálu použije účet vybraný v Cockpitu. Volání s argumenty nadále používají původní CLI. Vypnutím kdykoli odeberete tento hook.",
     "followInstall": "Zapnout sledování účtu",
     "followUninstall": "Vypnout sledování účtu",
     "followEnabled": "Sledování účtu je zapnuté",
@@ -10538,6 +10550,11 @@
       "modelsReady": "Dostupné modely · {{count}}",
       "authRequired": "Vyžaduje autorizaci",
       "runtimePending": "T3 Code se nastavuje",
+      "modelRefreshFailed": "Obnovení modelů selhalo",
+      "modelRefreshInterrupted": "T3 Code přerušil obnovení modelů. Zkuste to znovu.",
+      "modelRefreshTimedOut": "Vypršel čas na obnovení modelů v T3 Code. Zkuste to znovu.",
+      "modelRefreshRejected": "T3 Code nedokončil obnovení modelů. Zkuste to znovu.",
+      "modelsUnverified": "Modely neověřeny",
       "runtimeNotFound": "Chybí {{app}}",
       "runtimeError": "Běhové prostředí není dostupné",
       "runtimeExplicitPath": "Zkontrolujte vlastní cestu ke spustitelnému souboru tohoto poskytovatele v nastavení poskytovatelů agentů v T3 Code.",
@@ -10783,5 +10800,111 @@
     "tokensByType": "Tokeny podle typu",
     "uncachedInput": "Necachovaný vstup",
     "other": "Ostatní"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "Aktualizovat poskytovatele Codex?",
+      "reason": "Orca používá OpenAI k synchronizaci účtů ChatGPT a jejich limitů.",
+      "customProvider": "Vlastní poskytovatel",
+      "description": "Klienti s výchozím nastavením Codex začnou používat OpenAI. Stávající přihlášení bude zachováno.",
+      "addAction": "Aktualizovat a přidat",
+      "syncAction": "Aktualizovat a synchronizovat",
+      "remember": "Při synchronizaci Orca z Cockpit automaticky použít OpenAI",
+      "configChanged": "Nastavení Codex se během ukládání změnilo. Zkuste to znovu.",
+      "updatedLaunchFailed": "Nastavení Codex bylo aktualizováno, ale Orca se nepodařilo spustit.",
+      "unconfirmed": "Nastavení Codex bylo aktualizováno, ale Orca účet ještě nepotvrdila."
+    },
+    "flowNotice": {
+      "title": "Multiplatformní synchronizace Orca",
+      "desc": "Lokálně využívá účty 11 platforem uložené v Cockpitu bez odesílání přihlašovacích údajů ven a vytváří izolované profily i CLI wrappery v userData Orca.",
+      "isolation": "Orca synchronizuje spravované účty Antigravity, Codex a Claude Code přes rozhraní účtů. Ostatní agenti používají vlastní nastavení spuštění.",
+      "modes": "Používejte vestavěné agenty pro chat a terminál nebo importujte místní účty Codex a Claude Code z Orca."
+    },
+    "overview": {
+      "searchPlaceholder": "Hledat platformu, účet nebo tarif...",
+      "rpcConnected": "RPC aktivní",
+      "noPlatformsAvailable": "Žádné odpovídající platformy ani propojené účty",
+      "sharedCodebuddySlot": "Sdílený slot CodeBuddy",
+      "sharedCodebuddySlotDesc": "Orca sdílí jeden slot codebuddy pro CodeBuddy i CodeBuddy CN; aktivace jednoho přepne výchozí účet.",
+      "activeTag": "Aktivní",
+      "useInOrca": "Použít v Orca",
+      "removeConfirmDesc": "Odebrat {{name}} ze seznamu Orca? Původní účet v Cockpitu zůstane zachován."
+    },
+    "modes": {
+      "nativeChat": "Nativní chat",
+      "acpChat": "ACP chat",
+      "terminalCli": "Terminál CLI"
+    },
+    "status": {
+      "isolatedCodex": "Oddělené přihlášení",
+      "isolatedCodexDesc": "Nové chaty a terminály Codex v Orca používají tento účet Cockpit. Výchozí účet vyberte zde.",
+      "liveActive": "Živě aktivní",
+      "readyOnLaunch": "Čeká na synchronizaci",
+      "standby": "Záložní",
+      "cliNotDetected": "CLI chybí",
+      "cliNotDetectedDesc": "Spustitelný soubor CLI nebyl nalezen. Zadejte cestu v Nastavení běhu."
+    },
+    "nativeSettings": {
+      "sectionTitle": "Předvolby prostoru Orca",
+      "defaultSurface": "Výchozí rozhraní",
+      "defaultSurfaceDesc": "Zvolte, zda se nové relace otevřou v panelu chatu nebo na kartě terminálu.",
+      "surfaceChat": "Panel chatu",
+      "surfaceTerminal": "Karta terminálu",
+      "defaultAgent": "Výchozí agent",
+      "defaultAgentDesc": "Upřednostněný vestavěný agent při otevření nového prostoru Orca.",
+      "agentAuto": "Výchozí Orca"
+    },
+    "platformOrder": {
+      "button": "Pořadí",
+      "title": "Pořadí platforem",
+      "hint": "Přetažením nebo šipkami upravte pořadí 11 skupin platforem.",
+      "saveFailed": "Uložení pořadí selhalo: {{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "Běh",
+      "title": "Nastavení běhu",
+      "commandPath": "Vlastní cesta k CLI / binárce",
+      "commandPathDesc": "Ponechte prázdné pro automatickou detekci oficiálního CLI nebo wrapperu Cockpitu.",
+      "commandPathPlaceholder": "Prázdné pro autodetekci",
+      "extraArgs": "Další argumenty spuštění",
+      "extraArgsDesc": "Připojí se na konec spouštěcího příkazu agenta (oddělené mezerou).",
+      "extraEnv": "Další proměnné prostředí",
+      "extraEnvDesc": "Sloučí se nad proměnné účtu a proxy spravované Cockpitem.",
+      "addEnv": "Přidat proměnnou"
+    },
+    "localImport": {
+      "button": "Import z Orca",
+      "buttonDesc": "Prohledá lokální složky codex-accounts a claude-profiles v Orca a naimportuje chybějící účty.",
+      "successSummary": "Naimportováno z Orca: Codex +{{codex}}, Claude +{{claude}} (přeskočeno existujících: {{skipped}}).",
+      "allExisting": "Všech {{skipped}} lokálních profilů Codex/Claude z Orca již v Cockpitu existuje.",
+      "empty": "V lokálních datech Orca nebyly nalezeny žádné profily Codex ani Claude k importu."
+    },
+    "dashboard": {
+      "primaryAgent": "Hlavní agent",
+      "secondaryAgent": "Další agent",
+      "noActiveProviders": "Žádný aktivní poskytovatel Orca",
+      "noMoreProviders": "Žádný další aktivní agent",
+      "manageProviders": "Spravovat Orca"
+    },
+    "messages": {
+      "selectionNotConfirmed": "Orca nemohla potvrdit cílový účet.",
+      "accountUnavailable": "Tento účet Cockpit se nepodařilo najít.",
+      "bindingRemoved": "Propojení bylo odebráno.",
+      "appliedLive": "Okamžitě synchronizováno s běžícím Orca přes lokální RPC.",
+      "restartRequired": "Uloženo; pro použití změn restartujte Orca.",
+      "savedForNextLaunch": "Propojení je uloženo v Cockpit. Synchronizuje se po připojení Orca.",
+      "restartBanner": "Orca běží bez aktivního RPC přenosu pro tuto změnu. Restartujte Orca pro použití vazby.",
+      "launchedSuccess": "Orca spuštěna s aktuálními vazbami.",
+      "restartedSuccess": "Orca restartována s aktualizovanými vazbami."
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "Jen složka Orca",
+      "loadingTitle": "Načítání lokálních statistik využití Orca…",
+      "emptyDesc": "V tomto období nebyly nalezeny žádné lokální záznamy tokenů. Spusťte relaci v Orca a klikněte na Obnovit.",
+      "notRunningTitle": "Orca právě neběží",
+      "notRunningDesc": "Spusťte Orca a relace agentů pro lokální sledování tokenů a orientačních nákladů.",
+      "startOrca": "Spustit Orca",
+      "offlineCachedNotice": "Zobrazuje se poslední naskenovaný snímek využití ({{time}})."
+    }
   }
 }

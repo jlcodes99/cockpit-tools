@@ -168,6 +168,13 @@ export function promoteT3codeProviderAccount(params: {
   return invoke('promote_t3code_provider_account', params);
 }
 
+export function retryT3codeProviderModels(params: {
+  t3InstanceId: string | null;
+  providerInstanceId: string;
+}): Promise<void> {
+  return invoke('retry_t3code_provider_models', params);
+}
+
 export function refreshT3codeProviderAccountQuota(params: {
   t3InstanceId: string | null;
   providerInstanceId: string;

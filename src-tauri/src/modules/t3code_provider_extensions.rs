@@ -477,6 +477,7 @@ fn build_workbuddy_family_view(
         region: None,
         plan_badge_kind: None,
         auth_mode: "oauth".to_string(),
+        auth_expired: false,
         is_api_service: false,
         workspace_id: acc.enterprise_id,
         quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
@@ -521,6 +522,7 @@ fn build_codebuddy_family_view(
         region: None,
         plan_badge_kind: None,
         auth_mode: "oauth".to_string(),
+        auth_expired: acc.status.as_deref() == Some("expired"),
         is_api_service: false,
         workspace_id: acc.enterprise_id,
         quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
@@ -623,6 +625,7 @@ fn build_grok_view(acc: GrokAccountView) -> T3CodeBindableAccountView {
         } else {
             "oauth".to_string()
         },
+        auth_expired: false,
         is_api_service: false,
         workspace_id: acc.team_id,
         quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
@@ -701,6 +704,7 @@ fn build_minimaxcode_view(acc: MinimaxCodeAccount) -> Option<T3CodeBindableAccou
         region: acc.region,
         plan_badge_kind: None,
         auth_mode: "oauth".to_string(),
+        auth_expired: false,
         is_api_service: false,
         workspace_id: None,
         quota_updated_at: normalize_quota_timestamp(acc.usage_updated_at),
@@ -715,52 +719,47 @@ fn build_minimaxcode_view(acc: MinimaxCodeAccount) -> Option<T3CodeBindableAccou
 }
 
 pub fn build_all_extra_bindable_accounts() -> HashMap<String, Vec<T3CodeBindableAccountView>> {
-    let mut map = HashMap::with_capacity(EXTENDED_ACCOUNT_PLATFORMS.len());
+    build_extra_bindable_accounts(EXTENDED_ACCOUNT_PLATFORMS)
+}
 
-    let wb_accounts = workbuddy_account::list_accounts()
-        .into_iter()
-        .filter_map(|acc| build_workbuddy_family_view(PLATFORM_WORKBUDDY, acc))
-        .collect::<Vec<_>>();
-    map.insert(PLATFORM_WORKBUDDY.to_string(), wb_accounts);
-
-    let wb_ai_accounts = workbuddy_ai_account::list()
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|acc| build_workbuddy_family_view(PLATFORM_WORKBUDDY_AI, acc))
-        .collect::<Vec<_>>();
-    map.insert(PLATFORM_WORKBUDDY_AI.to_string(), wb_ai_accounts);
-
-    let cb_accounts = codebuddy_account::list_accounts()
-        .into_iter()
-        .filter_map(|acc| build_codebuddy_family_view(PLATFORM_CODEBUDDY, acc))
-        .collect::<Vec<_>>();
-    map.insert(PLATFORM_CODEBUDDY.to_string(), cb_accounts);
-
-    let cb_cn_accounts = codebuddy_cn_account::list_accounts()
-        .into_iter()
-        .filter_map(|acc| build_codebuddy_family_view(PLATFORM_CODEBUDDY_CN, acc))
-        .collect::<Vec<_>>();
-    map.insert(PLATFORM_CODEBUDDY_CN.to_string(), cb_cn_accounts);
-
-    let grok_accounts = grok_account::list_accounts_checked()
-        .unwrap_or_default()
-        .into_iter()
-        .map(build_grok_view)
-        .collect::<Vec<_>>();
-    map.insert(PLATFORM_GROK.to_string(), grok_accounts);
-
-    let mm_accounts = minimax_code_account::list_accounts()
-        .into_iter()
-        .filter_map(build_minimaxcode_view)
-        .collect::<Vec<_>>();
-    map.insert(PLATFORM_MINIMAXCODE.to_string(), mm_accounts);
-    for platform in [PLATFORM_QODER, PLATFORM_QODER_CN] {
-        if let Some(provider) = QoderProvider::from_platform(platform) {
-            map.insert(platform.to_string(), provider.list_accounts());
-        }
-    }
-
-    map
+pub(crate) fn build_extra_bindable_accounts(
+    platforms: &[&str],
+) -> HashMap<String, Vec<T3CodeBindableAccountView>> {
+    platforms
+        .iter()
+        .filter_map(|&platform| {
+            let accounts = match platform {
+                PLATFORM_WORKBUDDY => workbuddy_account::list_accounts()
+                    .into_iter()
+                    .filter_map(|account| build_workbuddy_family_view(platform, account))
+                    .collect(),
+                PLATFORM_WORKBUDDY_AI => workbuddy_ai_account::list()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|account| build_workbuddy_family_view(platform, account))
+                    .collect(),
+                PLATFORM_CODEBUDDY => codebuddy_account::list_accounts()
+                    .into_iter()
+                    .filter_map(|account| build_codebuddy_family_view(platform, account))
+                    .collect(),
+                PLATFORM_CODEBUDDY_CN => codebuddy_cn_account::list_accounts()
+                    .into_iter()
+                    .filter_map(|account| build_codebuddy_family_view(platform, account))
+                    .collect(),
+                PLATFORM_GROK => grok_account::list_accounts_checked()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(build_grok_view)
+                    .collect(),
+                PLATFORM_MINIMAXCODE => minimax_code_account::list_accounts()
+                    .into_iter()
+                    .filter_map(build_minimaxcode_view)
+                    .collect(),
+                _ => QoderProvider::from_platform(platform)?.list_accounts(),
+            };
+            Some((platform.to_string(), accounts))
+        })
+        .collect()
 }
 
 pub fn detect_extended_bound_account(
@@ -897,7 +896,7 @@ fn candidate_search_dirs(extra_home_subdirs: &[&str]) -> Vec<PathBuf> {
     dirs
 }
 
-fn resolve_cli_binary(
+pub(crate) fn resolve_cli_binary(
     name: &str,
     extra_home_subdirs: &[&str],
     allow_windows_cmd: bool,
@@ -923,7 +922,7 @@ fn resolve_cli_binary(
     None
 }
 
-fn resolve_workbuddy_domestic_executable() -> Result<PathBuf, String> {
+pub(crate) fn resolve_workbuddy_domestic_executable() -> Result<PathBuf, String> {
     let cfg_path = config::get_user_config().workbuddy_app_path;
     let trimmed = cfg_path.trim();
 
@@ -987,7 +986,7 @@ fn resolve_workbuddy_domestic_executable() -> Result<PathBuf, String> {
     }
 }
 
-fn resolve_workbuddy_ai_executable() -> Result<PathBuf, String> {
+pub(crate) fn resolve_workbuddy_ai_executable() -> Result<PathBuf, String> {
     let cfg_path = config::get_user_config().workbuddy_ai_app_path;
     let trimmed = cfg_path.trim();
     if !trimmed.is_empty() {
@@ -1000,7 +999,7 @@ fn resolve_workbuddy_ai_executable() -> Result<PathBuf, String> {
     })
 }
 
-fn resolve_workbuddy_unpacked_cli(electron_exe: &Path) -> Result<PathBuf, String> {
+pub(crate) fn resolve_workbuddy_unpacked_cli(electron_exe: &Path) -> Result<PathBuf, String> {
     let exe_dir = electron_exe
         .parent()
         .ok_or_else(|| "WorkBuddy 可执行文件路径无效".to_string())?;
@@ -1016,7 +1015,7 @@ fn resolve_workbuddy_unpacked_cli(electron_exe: &Path) -> Result<PathBuf, String
         .ok_or_else(|| "未找到 WorkBuddy 内置 ACP CLI 组件，请升级客户端后重试".to_string())
 }
 
-fn write_private_file(path: &Path, content: &str) -> Result<(), String> {
+pub(crate) fn write_private_file(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
         restrict_dir(parent);
@@ -1027,7 +1026,7 @@ fn write_private_file(path: &Path, content: &str) -> Result<(), String> {
 }
 
 #[cfg(unix)]
-fn write_executable_script(path: &Path, content: &str) -> Result<(), String> {
+pub(crate) fn write_executable_script(path: &Path, content: &str) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     write_private_file(path, content)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o700))
@@ -1044,7 +1043,7 @@ fn resolve_node_host_for_wrapper() -> Result<(PathBuf, bool), String> {
     Ok((t3_exe, true))
 }
 
-const WORKBUDDY_NODE_LAUNCHER_JS: &str = r#"const { mkdirSync, readFileSync } = require('node:fs');
+pub(crate) const WORKBUDDY_NODE_LAUNCHER_JS: &str = r#"const { mkdirSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { StringDecoder } = require('node:string_decoder');

@@ -95,7 +95,10 @@ export function AntigravityQuotaSection({
     ? PAID_BUCKET_WINDOWS
     : FREE_BUCKET_WINDOWS;
   const presentFamilies = new Set(
-    items.map((item) => item.key.split(':')[0]).filter(Boolean),
+    items
+      .filter((item) => BUCKET_KEYS.has(item.key))
+      .map((item) => item.key.split(':')[0])
+      .filter(Boolean),
   );
   const targetWindows = bucketWindows.filter((window) =>
     presentFamilies.has(window.key.split(':')[0]),

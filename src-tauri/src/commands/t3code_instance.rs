@@ -155,6 +155,7 @@ pub async fn t3code_delete_instance(instance_id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn t3code_start_instance(instance_id: String) -> Result<InstanceProfileView, String> {
+    let _launch = modules::t3code_provider_bindings::reserve_t3_launch(&instance_id).await?;
     let stop_id = instance_id.clone();
     tokio::task::spawn_blocking(move || stop_and_inject_before_start(&stop_id))
         .await

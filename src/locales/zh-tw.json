@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "帳號已切換。請關閉並重新開啟 Antigravity 桌面版，讓新帳號生效。",
     "standaloneAcp": "同步獨立 ACP / IDE 外掛",
     "standaloneAcpReconnect": "重新連線獨立 ACP 後，新工作階段將使用這個帳號。",
     "standaloneAcpFailed": "用戶端帳號已切換，但獨立 ACP 同步失敗。{{error}}",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "API 服務暫時無法使用，請重試。",
       "tierAdjusted": "已調整為標準",
       "averageCache": "平均快取命中率",
-      "ownerQuotaExhausted": "原帳號的額度已用盡。請等待額度重設，或使用還有額度的帳號開始新對話。"
+      "ownerQuotaExhausted": "原帳號的額度已用盡。請等待額度重設，或使用還有額度的帳號開始新對話。",
+      "ownerQuotaResendInput": "上一輪回應所屬帳號已達使用上限，請移除 previous_response_id 後重新傳送完整對話輸入。"
     },
     "apiKeyAccount": "API Key 帳號",
     "status": "狀態",
@@ -450,6 +452,8 @@
       "actionFailed": "批量刪除操作失敗：{{error}}"
     },
     "recycleBin": {
+      "allPlans": "所有方案",
+      "matchCount": "顯示 {{visible}} / 共 {{total}} 個帳號",
       "loadTimeout": "讀取回收筒逾時，請重新整理再試。",
       "refreshFailed": "帳號已還原，但帳號清單重新整理失敗，請重新載入清單。",
       "moveStarted": "已開始移至回收筒（{{count}} 個帳號）",
@@ -768,6 +772,9 @@
         "unlimited": "無限額度",
         "leftPercent": "剩餘 {{value}}%",
         "weeklyLimitReached": "週額度已用盡",
+        "authExpired": "登入已失效",
+        "authExpiredHint": "請重新授權後繼續使用。",
+        "cachedData": "上次成功的資料",
         "cachedRefreshFailed": "刷新失敗，以下為上次成功資料",
         "lastSuccessfulQuery": "上次成功：{{time}}",
         "cachedNeedsReauth": "⚠️ 帳號需完成網頁驗證以繼續使用（以下為上次成功數據）"
@@ -1854,7 +1861,10 @@
       "qoderCnPathReset": "重設預設",
       "antigravityLaunchOnSwitch": "切換時啟動 Antigravity IDE",
       "antigravityLaunchOnSwitchDesc": "關閉後切號只寫入 Antigravity IDE 預設帳號資料，不會關閉、啟動或重啟應用程式。",
-      "qoderCnAutoRefresh": "Qoder CN 自動刷新配額"
+      "qoderCnAutoRefresh": "Qoder CN 自動刷新配額",
+      "orcaTitle": "Orca 設定",
+      "orcaAppPath": "Orca 啟動路徑",
+      "orcaAppPathDesc": "留空則使用預設安裝路徑"
     },
     "network": {
       "apiTitle": "反重力駕駛艙 API",
@@ -2265,32 +2275,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "連線至 Google 時中斷",
+      "queryFailed": "agy 查詢失敗",
+      "cliDiagnostic": "CLI 執行資訊",
+      "cliOutput": "CLI 錯誤輸出",
+      "legacySource": "目前顯示舊介面回傳的額度",
+      "diagnosticVersion": "agy 版本：{{value}}",
+      "diagnosticPath": "執行路徑：{{value}}",
+      "diagnosticConfiguredPath": "執行個體設定路徑：{{value}}",
+      "diagnosticProxy": "Proxy 來源：{{value}}",
+      "proxySource": {
+        "account": "帳號代理",
+        "cockpit": "Cockpit 平台或預設代理",
+        "direct": "直接連線",
+        "inherited": "繼承系統或程序環境",
+        "provider": "T3 Code 供應商環境"
+      },
       "regionIneligible": "地區資格不符",
-      "regionExplanation": "目前帳號不符合 Antigravity 使用資格，因為你所在的位置尚未開放 Antigravity。",
       "cliRequired": "未安裝 CLI",
       "cliOutdated": "CLI 版本過舊",
-      "authRequired": "CLI 需要登入",
-      "subscriptionRequired": "需要有效訂閱",
-      "identityMismatch": "CLI 登入帳號不符",
-      "cliIo": "CLI 執行失敗",
-      "cliTimeout": "CLI 查詢逾時",
-      "invalidResponse": "CLI 回應無效",
-      "cliFailed": "agy 查詢失敗",
-      "details": "詳細資料",
-      "exitCode": "結束代碼 {{code}}",
-      "originalError": "官方原文",
-      "legacyQuotaShown": "目前顯示舊版介面傳回的額度。",
-      "legacyFailed": "舊版介面錯誤",
-      "legacyEmpty": "舊版介面未傳回額度。",
-      "legacySource": "舊版介面",
       "install": {
         "bannerMissingTitle": "建議安裝 Antigravity CLI (agy) 查詢官方額度",
         "bannerOutdatedTitle": "偵測到 agy v{{current}} 版本過舊（需 v{{minimum}}+）",
-        "bannerDesc": "安裝官方 agy 可準確識別地區資格、訂閱狀態與模型共享額度視窗；未安裝時自動改用舊介面兜底。",
+        "bannerDesc": "可以略過安裝，額度仍可正常重新整理。",
         "installAction": "一鍵安裝",
         "upgradeAction": "一鍵升級",
         "configureAction": "設定路徑",
-        "setupFromErrorAction": "安裝 / 設定 agy",
         "dismissAction": "暫不提示",
         "installingShort": "安裝中...",
         "modalTitle": "安裝與設定 Antigravity CLI (agy)",
@@ -3216,7 +3226,8 @@
       "check": "檢查狀態",
       "notRunning": "尚未偵測到目標執行個體。請稍後檢查，或關閉此視窗後重試啟動。",
       "checkFailed": "暫時無法讀取執行狀態，請稍後重試檢查。",
-      "maintenanceDeferred": "部分對話維護尚未完成，已保留歷史記錄，稍後可在對話管理中重試。"
+      "maintenanceDeferred": "部分對話維護尚未完成，已保留歷史記錄，稍後可在對話管理中重試。",
+      "maintenanceBackupDiskFull": "工作階段資料庫的備份空間不足，已暫緩自動修復。釋出空間後，可在「工作階段管理」中重試。"
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex 無法驗證 Guardian 預算修復。請檢查此執行個體實際使用的 Guardian 設定（{{path}}），然後再試一次。",
@@ -4796,6 +4807,7 @@
         "indexingProjects": "正在補齊歷史專案歸屬…",
         "noResults": "沒有符合篩選條件的記錄",
         "unpriced": "部分用量缺少模型定價",
+        "noModelPricing": "缺少模型定價",
         "costHelp": "依模型 API 單價估算",
         "page": "第 {{page}} 頁"
       },
@@ -8405,7 +8417,7 @@
       "terminalUnsupported": "請在一般設定選擇支援的終端機。macOS 可用 Terminal、iTerm2 或 Ghostty。"
     },
     "followTitle": "終端跟隨帳號",
-    "followHint": "可選開啟：開啟後，PowerShell 裡直接輸入 codebuddy 會自動跟隨 Cockpit 目前選中的帳號；帶參數的呼叫仍走原 CLI。可隨時關閉以移除該鉤子。",
+    "followHint": "可選開啟：開啟後，終端機裡直接輸入 codebuddy 會自動跟隨 Cockpit 目前選中的帳號；帶參數的呼叫仍走原 CLI。可隨時關閉以移除該鉤子。",
     "followInstall": "開啟終端跟隨",
     "followUninstall": "關閉終端跟隨",
     "followEnabled": "終端跟隨已開啟",
@@ -10538,6 +10550,11 @@
       "modelsReady": "模型可用 · {{count}}",
       "authRequired": "需要授權",
       "runtimePending": "T3 Code 設定中",
+      "modelRefreshFailed": "模型重新整理失敗",
+      "modelRefreshInterrupted": "T3 Code 中斷了模型重新整理，請重試。",
+      "modelRefreshTimedOut": "等待 T3 Code 重新整理模型逾時，請重試。",
+      "modelRefreshRejected": "T3 Code 未完成模型重新整理，請重試。",
+      "modelsUnverified": "模型待驗證",
       "runtimeNotFound": "缺少 {{app}}",
       "runtimeError": "執行環境無法使用",
       "runtimeExplicitPath": "請到 T3 Code 的「代理程式提供者」設定檢查此提供者的自訂路徑。",
@@ -10783,5 +10800,111 @@
     "tokensByType": "依類型分布",
     "uncachedInput": "未快取輸入",
     "other": "其他"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "更新 Codex 供應商？",
+      "reason": "Orca 需要 OpenAI 官方供應商來同步 ChatGPT 帳號和額度。",
+      "customProvider": "自訂供應商",
+      "description": "使用預設設定的 Codex 將改用 OpenAI，現有登入會保留。",
+      "addAction": "更新設定並新增",
+      "syncAction": "更新設定並同步",
+      "remember": "以後從 Cockpit 同步 Orca 時，自動將供應商改為 OpenAI",
+      "configChanged": "Codex 設定剛被修改，請重試。",
+      "updatedLaunchFailed": "Codex 設定已更新，但 Orca 啟動失敗。",
+      "unconfirmed": "Codex 設定已更新，Orca 尚未確認該帳號。"
+    },
+    "flowNotice": {
+      "title": "Orca 多平台帳號聯動說明",
+      "desc": "直接複用 Cockpit 本機已儲存的 11 個平台帳號，不向外部上傳憑證；依綁定項在 Orca userData 下建立獨立隔離目錄與 CLI 啟動包裝器。",
+      "isolation": "Antigravity、Codex 和 Claude Code 的受管帳號透過 Orca 的帳號介面同步，其他代理使用各自的啟動設定。",
+      "modes": "支援 Orca 內建聊天和終端代理，也可以匯入本機 Orca 的 Codex 與 Claude Code 帳號。"
+    },
+    "overview": {
+      "searchPlaceholder": "搜尋平台、帳號或方案...",
+      "rpcConnected": "RPC 已連線",
+      "noPlatformsAvailable": "暫無符合的平台或已關聯帳號",
+      "sharedCodebuddySlot": "共用 CodeBuddy 槽位",
+      "sharedCodebuddySlotDesc": "Orca 內建單一 codebuddy 槽位，CodeBuddy 國際版與國內版共用該預設啟用位，啟用其一會自動切換。",
+      "activeTag": "目前啟用",
+      "useInOrca": "設為啟用",
+      "removeConfirmDesc": "確定從 Orca 關聯清單移除 {{name}} 嗎？Cockpit 中的原始帳號不會被刪除。"
+    },
+    "modes": {
+      "nativeChat": "原生對話",
+      "acpChat": "ACP 對話",
+      "terminalCli": "終端機 CLI"
+    },
+    "status": {
+      "isolatedCodex": "獨立登入",
+      "isolatedCodexDesc": "Orca 的新 Codex 對話和終端使用此 Cockpit 帳號。請在這裡選擇預設帳號。",
+      "liveActive": "已熱更新",
+      "readyOnLaunch": "等待同步",
+      "standby": "候選中",
+      "cliNotDetected": "未偵測到 CLI",
+      "cliNotDetectedDesc": "預設路徑未偵測到對應 CLI 執行檔，可在「執行參數」中手動指定命令路徑。"
+    },
+    "nativeSettings": {
+      "sectionTitle": "Orca 工作區偏好",
+      "defaultSurface": "預設互動介面",
+      "defaultSurfaceDesc": "設定新建 Orca 代理工作階段時預設開啟對話面板或終端機分頁。",
+      "surfaceChat": "對話面板",
+      "surfaceTerminal": "終端機分頁",
+      "defaultAgent": "預設工作區代理",
+      "defaultAgentDesc": "開啟新工作區時優先選取的 Orca 內建代理。",
+      "agentAuto": "跟隨 Orca 預設"
+    },
+    "platformOrder": {
+      "button": "平台排序",
+      "title": "平台顯示順序",
+      "hint": "拖曳或使用上下箭頭調整 Orca 頁面中 11 個平台分組的排列順序。",
+      "saveFailed": "儲存平台順序失敗：{{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "執行參數",
+      "title": "執行參數設定",
+      "commandPath": "自訂 CLI / 執行檔路徑",
+      "commandPathDesc": "留空則自動偵測官方 CLI 或使用 Cockpit 隔離啟動包裝器。",
+      "commandPathPlaceholder": "留空自動偵測預設路徑",
+      "extraArgs": "附加啟動參數",
+      "extraArgsDesc": "附加至 Orca 代理啟動命令末端（以空白分隔）。",
+      "extraEnv": "附加環境變數",
+      "extraEnvDesc": "在 Cockpit 託管憑證與代理環境變數之上合併注入。",
+      "addEnv": "新增變數"
+    },
+    "localImport": {
+      "button": "從 Orca 匯入",
+      "buttonDesc": "掃描本機 Orca 的 codex-accounts 與 claude-profiles 目錄，將未收錄帳號匯入 Cockpit。",
+      "successSummary": "已從本機 Orca 匯入：Codex +{{codex}}、Claude +{{claude}}（略過已存在 {{skipped}} 項）。",
+      "allExisting": "本機 Orca 中的 {{skipped}} 個 Codex/Claude 設定皆已存在於 Cockpit。",
+      "empty": "未在本機 Orca 資料目錄中發現可匯入的 Codex 或 Claude 帳號設定。"
+    },
+    "dashboard": {
+      "primaryAgent": "主啟用代理",
+      "secondaryAgent": "次啟用代理",
+      "noActiveProviders": "暫未啟用 Orca 關聯平台",
+      "noMoreProviders": "暫無更多啟用代理",
+      "manageProviders": "管理 Orca 關聯帳號"
+    },
+    "messages": {
+      "selectionNotConfirmed": "Orca 未確認目標帳號。",
+      "accountUnavailable": "找不到此 Cockpit 帳號。",
+      "bindingRemoved": "已移除關聯。",
+      "appliedLive": "已透過本機 RPC 即時同步至執行中的 Orca。",
+      "restartRequired": "已寫入 Orca 設定，重新啟動 Orca 後生效。",
+      "savedForNextLaunch": "繫結已儲存在 Cockpit。Orca 連線後會同步。",
+      "restartBanner": "偵測到 Orca 正在執行但本次變更未能透過 RPC 熱套用，請重新啟動 Orca 使最新綁定生效。",
+      "launchedSuccess": "已依目前關聯設定啟動 Orca。",
+      "restartedSuccess": "已重新啟動 Orca 並套用最新關聯設定。"
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "僅 Orca 目錄",
+      "loadingTitle": "正在讀取 Orca 本機用量統計…",
+      "emptyDesc": "目前時間範圍內未發現本機工作階段 Token 紀錄，在 Orca 中執行代理對話後點擊重新整理即可更新。",
+      "notRunningTitle": "Orca 目前未執行",
+      "notRunningDesc": "啟動 Orca 並執行代理對話後，即可在本機統計多平台 Token 與參考費用。",
+      "startOrca": "啟動 Orca",
+      "offlineCachedNotice": "目前顯示上次掃描的本機用量快照（{{time}}）。"
+    }
   }
 }

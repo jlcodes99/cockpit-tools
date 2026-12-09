@@ -1588,38 +1588,36 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 </button>
                 <button
                   className="card-action-btn"
+                  onClick={() => setShowTagModal(account.id)}
+                  title={t('accounts.tagButton', '编辑标签')}
+                  disabled={isInjecting || deleting}
+                >
+                  <Tag size={14} />
+                </button>
+                <button
+                  className="card-action-btn"
                   onClick={() => void handleRefresh(account.id)}
                   title={t('common.refresh', '刷新')}
                   disabled={isRefreshing || isInjecting || deleting}
                 >
                   <RefreshCw size={14} className={isRefreshing ? 'loading-spinner' : ''} />
                 </button>
-                <ResponsiveDisclosure variant="card">
-                  <button
-                    className="card-action-btn"
-                    onClick={() => setShowTagModal(account.id)}
-                    title={t('accounts.tagButton', '编辑标签')}
-                    disabled={isInjecting || deleting}
-                  >
-                    <Tag size={14} />
-                  </button>
-                  <button
-                    className="card-action-btn export-btn"
-                    onClick={() => void handleExportByIds([account.id], getQoderAccountDisplayEmail(account))}
-                    title={t('accounts.actions.export', '导出')}
-                    disabled={exportModal.preparing || exportModal.saving}
-                  >
-                    <Upload size={14} />
-                  </button>
-                  <button
-                    className="card-action-btn danger"
-                    onClick={() => void handleDeleteAccounts([account.id])}
-                    title={t('accounts.actions.delete', '删除')}
-                    disabled={deleting}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </ResponsiveDisclosure>
+                <button
+                  className="card-action-btn export-btn"
+                  onClick={() => void handleExportByIds([account.id], getQoderAccountDisplayEmail(account))}
+                  title={t('accounts.actions.export', '导出')}
+                  disabled={exportModal.preparing || exportModal.saving}
+                >
+                  <Upload size={14} />
+                </button>
+                <button
+                  className="card-action-btn danger"
+                  onClick={() => void handleDeleteAccounts([account.id])}
+                  title={t('accounts.actions.delete', '删除')}
+                  disabled={deleting}
+                >
+                  <Trash2 size={14} />
+                </button>
               </div>
             </div>
           </div>

@@ -637,17 +637,27 @@ async fn run_auto_switch_for_runtime_target(
     modules::account::run_auto_switch_if_needed(current_id, &excluded, |account_id, reason| async move {
         match target {
             AntigravityRuntimeTarget::Legacy => {
-                switch_account(
+                let report = switch_account_inner(
                     app.clone(),
                     account_id,
-                    Some("antigravity".into()),
+                    AntigravityRuntimeTarget::Legacy,
                     Some(true),
-                    None,
+                    false,
+                    false,
                 )
-                .await
+                .await?;
+                match report.launch_error {
+                    Some(error) if report.desktop_restart_required => {
+                        Ok((report.account, Some(error)))
+                    }
+                    Some(error) => Err(error),
+                    None => Ok((report.account, None)),
+                }
             }
             AntigravityRuntimeTarget::Ide => {
-                modules::account::execute_ide_auto_switch(account_id, reason).await
+                modules::account::execute_ide_auto_switch(account_id, reason)
+                    .await
+                    .map(|account| (account, None))
             }
         }
     })
@@ -680,11 +690,25 @@ fn after_switch_launch_error(runtime_target: AntigravityRuntimeTarget, error: St
     if error.starts_with("APP_PATH_NOT_FOUND:") {
         return error.replacen("APP_PATH_NOT_FOUND:", "APP_PATH_MISSING_AFTER_SWITCH:", 1);
     }
+    if is_antigravity_desktop_restart_required(&error) {
+        let notice = modules::i18n::translate(
+            &modules::config::get_user_config().language,
+            "antigravityLaunch.desktopRestartRequired",
+            &[],
+        );
+        return error.replace(modules::antigravity_shared_switch::DESKTOP_RESTART_REQUIRED, &notice);
+    }
     let client = match runtime_target {
         AntigravityRuntimeTarget::Legacy => "Antigravity",
         AntigravityRuntimeTarget::Ide => "Antigravity IDE",
     };
     format!("账号已切换，但启动 {client} 失败: {error}")
+}
+
+fn is_antigravity_desktop_restart_required(error: &str) -> bool {
+    error
+        .lines()
+        .any(|line| line == modules::antigravity_shared_switch::DESKTOP_RESTART_REQUIRED)
 }
 
 #[tauri::command]
@@ -761,6 +785,8 @@ pub struct AntigravitySwitchReport {
     ssh_results: Vec<modules::antigravity_ssh::SwitchResult>,
     ssh_error: bool,
     launch_error: Option<String>,
+    #[serde(skip)]
+    desktop_restart_required: bool,
 }
 
 #[tauri::command]
@@ -830,6 +856,7 @@ async fn switch_account_inner(
             return result.map(|account| AntigravitySwitchReport {
                 account,
                 launch_error: None,
+                desktop_restart_required: false,
                 ssh_results: Vec::new(),
                 ssh_error: false,
             });
@@ -862,6 +889,9 @@ async fn switch_account_inner(
         }
     };
 
+    let desktop_restart_required = launch_error
+        .as_deref()
+        .is_some_and(is_antigravity_desktop_restart_required);
     let launch_error = launch_error.map(|error| {
         if !inline_path_recovery {
             let target = if error == "APP_PATH_NOT_FOUND:antigravity_legacy" {
@@ -895,6 +925,7 @@ async fn switch_account_inner(
     Ok(AntigravitySwitchReport {
         account,
         launch_error,
+        desktop_restart_required,
         ssh_error: ssh.is_err(),
         ssh_results: ssh.unwrap_or_default(),
     })

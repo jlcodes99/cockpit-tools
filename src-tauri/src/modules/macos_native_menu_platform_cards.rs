@@ -673,6 +673,7 @@
         match platform {
             PlatformId::Antigravity => build_antigravity_cards(lang),
             PlatformId::T3Code => build_t3code_cards(lang),
+            PlatformId::Orca => build_orca_cards(lang),
             PlatformId::Codex => build_codex_cards(lang),
             PlatformId::Claude => build_claude_cards(lang, true),
             PlatformId::GitHubCopilot => build_ghcp_cards(lang),
@@ -2416,6 +2417,11 @@
 
     fn build_t3code_cards(lang: &str) -> (Vec<AccountCard>, Option<String>, Option<String>) {
         let summaries = modules::t3code_provider_bindings::list_default_tray_provider_summaries();
+        build_t3code_cards_from_summaries(&summaries, lang)
+    }
+
+    fn build_orca_cards(lang: &str) -> (Vec<AccountCard>, Option<String>, Option<String>) {
+        let summaries = modules::orca::list_orca_tray_summaries();
         build_t3code_cards_from_summaries(&summaries, lang)
     }
 

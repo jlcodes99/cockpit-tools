@@ -2,13 +2,13 @@
 
 ## Scope and use
 
-In the CodeBuddy or CodeBuddy CN launch dialog, choose CLI mode and enable **Terminal account following**. This is opt-in: opening the dialog only reads status. Enabling installs a managed function into the current user's all-hosts profiles for Windows PowerShell and PowerShell. Open a new PowerShell session after enabling it.
+In the CodeBuddy or CodeBuddy CN launch dialog, choose CLI mode and enable **Terminal account following**. This is opt-in: opening the dialog only reads status. Enabling installs a managed function into the current user's shell profiles (`WindowsPowerShell/profile.ps1` and `PowerShell/profile.ps1` on Windows; `~/.zshrc` and existing `~/.bashrc` / `~/.bash_profile` on macOS; `~/.bashrc` and existing `~/.zshrc` on Linux). Open a new terminal session after enabling it.
 
 - `codebuddy` without arguments follows the account most recently selected explicitly in Cockpit, across the international and China regions.
 - Calls with arguments, such as `codebuddy --version` or `codebuddy login`, continue to use the original CLI entry point. That CLI reads the same default account written by the switch, so it resolves the same identity and region; the managed function is not involved.
 - Missing or malformed pointer files fall back to the original CLI.
 - Existing CLI sessions retain the account they started with; only new invocations follow subsequent selections.
-- Disable terminal following in the same dialog to remove the managed profile block. CMD integration is not included. Runtime verification is Windows-only; macOS and Linux behavior has not been validated.
+- Disable terminal following in the same dialog to remove the managed profile block. Windows `cmd.exe` integration is not included.
 
 ## Native launch consistency
 
@@ -26,7 +26,7 @@ A switch affects new processes only. Running CLI or ACP sessions cached their id
 
 Cockpit publishes `codebuddy_terminal_current.json` under its selected data root. The pointer contains the region, an opaque account reference, data directory, executable path, language, and schema version. It contains no access tokens or contact information. The managed PowerShell function builds an encoded launch request; Cockpit resolves the credential through its existing launch path.
 
-An explicit switch publishes its selection and synchronizes native CLI auth before awaiting desktop startup. A later desktop launch failure does not undo that CLI selection. Read-only page and tray queries never rewrite it. Removing an account clears the pointer only when both its region and account reference match. Installing the hook preserves a valid pointer. With no valid pointer, installation restores a selection only when exactly one region has a recorded current account; ambiguous two-region state waits for an explicit switch.
+An explicit switch publishes its selection and synchronizes native CLI auth after Cockpit persists the authoritative current account selection (so an aborted switch never leaves the CLI pointing at an uncommitted account). Read-only page and tray queries never rewrite it. Removing an account clears the pointer only when both its region and account reference match. Installing the hook preserves a valid pointer. With no valid pointer, installation restores a selection only when exactly one region has a recorded current account; ambiguous two-region state waits for an explicit switch.
 
 The hook uses `Start-Process -NoNewWindow -Wait -PassThru` because a GUI-subsystem executable invoked directly from PowerShell can return before its interactive child finishes. The hook waits and propagates the child exit code through `$LASTEXITCODE`.
 

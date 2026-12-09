@@ -19,9 +19,6 @@ pub(crate) mod codex_package_launcher;
 include!("process_codex_app_server.rs");
 #[cfg(target_os = "macos")]
 include!("process_antigravity_macos.rs");
-#[cfg(target_os = "windows")]
-#[path = "process_antigravity_windows_taskbar.rs"]
-mod antigravity_windows_taskbar;
 include!("process_detection_matching.rs");
 #[cfg(target_os = "windows")]
 #[path = "process_codex_probe_cache.rs"]

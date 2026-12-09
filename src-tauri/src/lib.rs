@@ -25,12 +25,22 @@ pub fn try_run_codex_package_launcher() -> Option<i32> {
 }
 
 pub fn try_run_codebuddy_cli() -> Option<i32> {
-    use modules::codebuddy_cli::{run_from_terminal, RUN_ARG};
+    use modules::codebuddy_cli::{
+        run_follow_pointer_from_terminal, run_from_terminal, FOLLOW_POINTER_ARG, RUN_ARG,
+    };
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() != Some(std::ffi::OsStr::new(RUN_ARG)) {
         return None;
     }
     let result = match args.next().and_then(|arg| arg.into_string().ok()) {
+        Some(arg) if arg == FOLLOW_POINTER_ARG => match args.next() {
+            Some(pointer_path) => {
+                return Some(run_follow_pointer_from_terminal(std::path::Path::new(
+                    &pointer_path,
+                )));
+            }
+            None => Err("launchFailed".into()),
+        },
         Some(encoded) => run_from_terminal(&encoded),
         None => Err("launchFailed".into()),
     };
@@ -175,7 +185,7 @@ fn should_preserve_main_window_for_menu_bar_refresh(
     is_macos && menu_bar_quota_enabled
 }
 
-fn has_enabled_periodic_account_refresh(config: &modules::config::UserConfig) -> bool {
+pub(crate) fn has_enabled_periodic_account_refresh(config: &modules::config::UserConfig) -> bool {
     [
         config.codex_auto_refresh_minutes,
         config.zed_auto_refresh_minutes,
@@ -235,6 +245,10 @@ fn apply_startup_minimized(app: &tauri::AppHandle) {
         (window.minimize(), "最小化")
     };
 
+    #[cfg(target_os = "windows")]
+    if result.is_ok() {
+        modules::process_memory::sync_main_webview_memory_target(app);
+    }
     match result {
         Ok(()) => logger::log_info(&format!("[Window] 启动后已自动{}主窗口", action_label)),
         Err(err) => logger::log_warn(&format!("[Window] 启动后自动最小化失败: {}", err)),
@@ -759,6 +773,10 @@ pub fn run() {
                                     ));
                                 }
                             } else {
+                                #[cfg(target_os = "windows")]
+                                modules::process_memory::sync_main_webview_memory_target(
+                                    window.app_handle(),
+                                );
                                 let _ = modules::tray::update_tray_menu(window.app_handle());
                                 if preserve_for_menu_bar {
                                     info!("[Window] 主窗口已隐藏到托盘，保留 WebView 以刷新菜单栏额度");
@@ -777,6 +795,10 @@ pub fn run() {
                                 err
                             ));
                             let _ = window.hide();
+                            #[cfg(target_os = "windows")]
+                            modules::process_memory::sync_main_webview_memory_target(
+                                window.app_handle(),
+                            );
                             modules::process_memory::trim_idle_process_memory();
                         } else {
                             info!("[Window] 窗口已关闭到托盘");
@@ -796,10 +818,20 @@ pub fn run() {
             }
             WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
                 if window.label() == "main" {
+                    #[cfg(target_os = "windows")]
+                    if matches!(event, WindowEvent::Resized(_)) {
+                        modules::process_memory::sync_main_webview_memory_target(
+                            window.app_handle(),
+                        );
+                    }
                     modules::main_window_state::capture_and_save_from_window_handle_debounced(
                         window,
                     );
                 }
+            }
+            #[cfg(target_os = "windows")]
+            WindowEvent::Focused(true) if window.label() == "main" => {
+                modules::process_memory::sync_main_webview_memory_target(window.app_handle());
             }
             _ => {}
         })
@@ -1773,7 +1805,23 @@ pub fn run() {
             commands::t3code::upsert_t3code_provider_instance,
             commands::t3code::remove_t3code_provider_instance,
             commands::t3code::refresh_t3code_provider_account_quota,
+            commands::t3code::retry_t3code_provider_models,
             commands::t3code::get_t3code_usage_summary,
+            // Orca Commands
+            commands::orca::get_orca_workspace,
+            commands::orca::get_orca_api_service_quota,
+            commands::orca::add_orca_provider_account,
+            commands::orca::activate_orca_provider_binding,
+            commands::orca::switch_orca_provider_binding_account,
+            commands::orca::remove_orca_provider_binding,
+            commands::orca::update_orca_agent_runtime,
+            commands::orca::refresh_orca_binding_quota,
+            commands::orca::get_orca_native_settings,
+            commands::orca::update_orca_native_settings,
+            commands::orca::orca_start_or_restart,
+            commands::orca::orca_launch_current,
+            commands::orca::import_accounts_from_local_orca,
+            commands::orca::get_orca_usage_summary,
             // T3 Code Instance Commands
             commands::t3code_instance::t3code_get_instance_defaults,
             commands::t3code_instance::t3code_list_instances,

@@ -1350,8 +1350,8 @@ button.ag-heatmap-cell:hover {
 }
 
 .ag-cal-badge.is-high {
-  background: color-mix(in srgb, var(--success, #16a34a) 14%, transparent);
-  color: var(--success, #16a34a);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
 }
 
 .ag-cal-badge.is-medium {
@@ -1362,27 +1362,6 @@ button.ag-heatmap-cell:hover {
 .ag-cal-badge.is-low {
   background: color-mix(in srgb, var(--warning) 16%, transparent);
   color: var(--warning);
-}
-
-.ag-cal-tier-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.ag-cal-tier-pill.is-pro {
-  background: color-mix(in srgb, var(--primary) 14%, transparent);
-  color: var(--primary);
-}
-
-.ag-cal-tier-pill.is-ultra {
-  background: color-mix(in srgb, var(--text-purple, #8b5cf6) 16%, transparent);
-  color: var(--text-purple, #8b5cf6);
 }
 
 .ag-cal-row-active td {

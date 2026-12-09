@@ -392,6 +392,7 @@ export interface QuotaCalibrationAccountSummary {
   accountId: string;
   email: string;
   tier: string;
+  subscriptionTier?: string | null;
   inScope: boolean;
   weeklyRemaining: number | null;
   weeklyResetAt: number | null;
@@ -430,6 +431,7 @@ export interface QuotaCalibrationAccountDrop {
   accountId: string;
   email: string;
   tier: string;
+  subscriptionTier?: string | null;
   weeklyDrop: number;
   h5Drop: number;
   thirdPartyDrop: number;

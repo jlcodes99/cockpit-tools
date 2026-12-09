@@ -32,6 +32,7 @@ export interface T3codeResolvedRowStatus {
   title?: string;
   needsRestart: boolean;
   pathTarget?: PlatformLaunchPathTarget;
+  canRetryModels?: boolean;
 }
 
 export function getT3codeRuntimePathTarget(driver: T3CodeDriverKind): PlatformLaunchPathTarget | undefined {
@@ -276,12 +277,29 @@ export function resolveProviderRowStatus(
       pathTarget,
     };
   }
+  if (t3Running && instance.modelRefreshError) {
+    return {
+      tone: 'warning',
+      text: t('t3code.providerWorkspace.modelRefreshFailed'),
+      title: instance.modelRefreshError,
+      needsRestart: false,
+      canRetryModels: true,
+    };
+  }
+  const antigravity = instance.driver === 'antigravity';
+  const unverified: T3codeResolvedRowStatus = {
+    tone: 'warning',
+    text: t('t3code.providerWorkspace.modelsUnverified'),
+    needsRestart: false,
+    canRetryModels: true,
+  };
   const bootTime = t3StartedAt ? Date.parse(t3StartedAt) : undefined;
   const boundAt = instance.boundUpdatedAt;
   const bindingSinceBoot = Boolean(boundAt && (bootTime === undefined || !Number.isFinite(bootTime) || boundAt * 1000 >= bootTime));
   if (t3Running && instance.bindingAppliedLive &&
       (runtime?.source === 'staged' || (runtime && isRuntimeOlderThanBinding(runtime, instance.boundUpdatedAt)))) {
-    return { tone: 'pending', text: t('t3code.providerWorkspace.runtimePending'), needsRestart: false };
+    return antigravity ? unverified :
+      { tone: 'pending', text: t('t3code.providerWorkspace.runtimePending'), needsRestart: false };
   }
   if (t3Running && instance.driver === 'antigravity' && runtime?.authStatus === 'authenticated') {
     if (runtime.authUsesKeyring || (runtime.accountEmail && instance.boundAccountEmail &&
@@ -289,7 +307,7 @@ export function resolveProviderRowStatus(
       return { tone: 'warning', text: t('t3code.overview.accountMismatch'), needsRestart: Boolean(runtime.authUsesKeyring) };
     }
     if (!runtime.accountEmail) {
-      return { tone: 'pending', text: t('t3code.providerWorkspace.runtimePending'), needsRestart: false };
+      return unverified;
     }
   }
   if (instance.needsRepair) {
@@ -300,6 +318,7 @@ export function resolveProviderRowStatus(
     };
   }
   if (runtime?.source === 'staged') {
+    if (antigravity && t3Running && !bindingSinceBoot) return unverified;
     if (!t3Running || !bindingSinceBoot) {
       return {
         tone: 'pending',
@@ -371,6 +390,7 @@ export function resolveProviderRowStatus(
         pathTarget: pathTarget === 'codebuddy_cli' ? pathTarget : undefined,
       };
     }
+    if (antigravity) return unverified;
     if (!instance.bindingAppliedLive && bindingSinceBoot &&
         (!runtime?.checkedAt || isRuntimeOlderThanBinding(runtime, boundAt))) {
       return {
@@ -475,6 +495,7 @@ export interface T3codeQuotaSectionProps {
   speedTokPerSec?: number;
   cacheHitPercent?: number;
   compact?: boolean;
+  cached?: boolean;
   allowQuotaOverflow?: boolean;
   emptyLabel?: string;
 }
@@ -487,6 +508,7 @@ export function T3codeQuotaSection({
   speedTokPerSec,
   cacheHitPercent,
   compact = false,
+  cached = false,
   allowQuotaOverflow = false,
   emptyLabel,
 }: T3codeQuotaSectionProps) {
@@ -494,6 +516,7 @@ export function T3codeQuotaSection({
   const maxItems = driver === 'antigravity' ? undefined : compact ? 2 : 4;
   const visibleWindows = pickSummaryWindows(driver, windows, maxItems, quotaSummaryGroups);
   const providerQuotaText = providerQuota ? formatCodexProviderQuota(providerQuota, t) : null;
+  const cachedLabel = cached ? t('common.shared.quota.cachedData') : null;
   const hasTelemetry =
     (typeof speedTokPerSec === 'number' && speedTokPerSec > 0) ||
     (typeof cacheHitPercent === 'number' && cacheHitPercent >= 0);
@@ -509,6 +532,7 @@ export function T3codeQuotaSection({
 
   return (
     <div className={`t3code-quota-list${compact ? ' is-compact' : ''}`}>
+      {cachedLabel && <span className="t3code-quota-reset" title={cachedLabel}>{cachedLabel}</span>}
       {visibleWindows.map((window) => {
         const { label: fullLabel, value, percent } = formatT3codeQuotaWindow(driver, window, t, allowQuotaOverflow);
         const weekly = t('settings.general.codexAppUiInjectionWeeklyLabel');

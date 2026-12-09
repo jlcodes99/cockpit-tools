@@ -1,4 +1,5 @@
 import type { CodexProviderQuotaDisplay } from '../utils/codexProviderPoolQuota';
+import type { AgyCliDiagnostic } from './account';
 import type {
   CodebuddySuiteAccountBase,
   CodebuddyUsage,
@@ -72,6 +73,7 @@ export interface T3CodeBindableAccountView {
   planBadge: string;
   planBadgeKind?: string;
   authMode: string;
+  authExpired?: boolean;
   isApiService: boolean;
   workspaceId?: string;
   windows: T3CodeQuotaWindowView[];
@@ -86,6 +88,7 @@ export interface T3CodeBindableAccountView {
 export interface T3CodeProviderRuntimeView {
   instanceId: string;
   installed?: boolean;
+  version?: string;
   accountEmail?: string;
   workspaceId?: string;
   authStatus?: string;
@@ -117,6 +120,8 @@ export interface T3CodeProviderInstanceView {
   boundUpdatedAt?: number;
   bindingAppliedLive?: boolean;
   modelRefreshPending?: boolean;
+  modelRefreshError?: string;
+  agyCli?: AgyCliDiagnostic;
   pendingDefault?: {
     state: 'waiting' | 'restartRequired' | 'failed';
     error?: string;

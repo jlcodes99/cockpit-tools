@@ -12,9 +12,9 @@ import {
   getCodebuddyOfficialQuotaModel,
   getCodebuddyPlanBadge,
   getCodebuddyTierBadgeClass,
-  getCodebuddyUsage,
   getCodebuddyQuotaCategoryGroups,
 } from '../types/codebuddy';
+import { getUsage as getCodebuddyUsage } from '../utils/codebuddy-suite/quota-model';
 import { useProviderAccountsPage } from '../hooks/useProviderAccountsPage';
 import { useWorkbuddyProbeAutoRecheck } from '../hooks/useWorkbuddyProbeAutoRecheck';
 import { CodebuddySuiteAccountsSharedView, type CodebuddySuiteAccountsPlatformConfig } from '../components/codebuddy-suite/CodebuddySuiteAccountsSharedView';
@@ -99,7 +99,8 @@ const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyA
   getDisplayEmail: (account) => getCodebuddyAccountDisplayEmail(account),
   getPlanBadge: (account) => getCodebuddyPlanBadge(account),
   getPlanBadgeClass: getCodebuddyTierBadgeClass,
-  getUsage: (account) => getCodebuddyUsage(account),
+  getUsage: getCodebuddyUsage,
+  isAuthExpired: (account) => account.status === 'expired',
   getQuotaGroups: (account, t) => getCodebuddyQuotaCategoryGroups(account, t).map((group) => ({
     ...group,
     items: [...group.items].sort(compareQuotaItems),
@@ -206,6 +207,9 @@ export function CodebuddyCnAccountsPage() {
       injectToVSCode: codebuddyCnService.injectCodebuddyCnToVSCode,
     },
     getDisplayEmail: (account) => getCodebuddyAccountDisplayEmail(account),
+    isAccountAuthExpired: (accountId) => useCodebuddyCnAccountStore.getState().accounts.some(
+      (account) => account.id === accountId && account.status === 'expired',
+    ),
   });
 
   const launchAccount = store.accounts.find((account) => account.id === launchAccountId);

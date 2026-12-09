@@ -1716,9 +1716,7 @@ async fn native_select_route_once(
                     native_error(
                         409,
                         "official_fallback_authorization_changed",
-                        &format!(
-                            "Selected official authorization changed before preparation (selected account {source_id})"
-                        ),
+                        "Selected official authorization changed before preparation",
                     )
                     .with_local_rejected_account(source_id.clone())
                 })?,

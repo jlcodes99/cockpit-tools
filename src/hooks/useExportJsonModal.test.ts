@@ -5,11 +5,18 @@ import type { useExportJsonModal } from './useExportJsonModal';
 
 function renderExport() {
   const requests = new Map<string, ReturnType<typeof deferred<string>>>();
+  const saveDialogs: Array<{ defaultPath: string; result: ReturnType<typeof deferred<string | null>> }> = [];
+  let deferSaveDialog = false;
   const writes: { path: string; content: string }[] = [];
   const errors: unknown[] = [];
   const harness = loadHookModule(new URL('./useExportJsonModal.ts', import.meta.url), {
     '@tauri-apps/plugin-dialog': {
-      save: async ({ defaultPath }: { defaultPath: string }) => `C:/Downloads/${defaultPath}`,
+      save: async ({ defaultPath }: { defaultPath: string }) => {
+        if (!deferSaveDialog) return `C:/Downloads/${defaultPath}`;
+        const result = deferred<string | null>();
+        saveDialogs.push({ defaultPath, result });
+        return result.promise;
+      },
     },
     '@tauri-apps/plugin-opener': { openPath: async () => {} },
     '@tauri-apps/api/core': {
@@ -32,7 +39,8 @@ function renderExport() {
     onError: error => errors.push(error),
   }));
   return {
-    state, requests, writes, errors,
+    state, requests, writes, errors, saveDialogs,
+    setDeferSaveDialog(value: boolean) { deferSaveDialog = value; },
     start(id: string) {
       return state().startExport([id], id);
     },
@@ -90,4 +98,33 @@ test('closing the export dialog discards pending preparation', async () => {
   assert.equal(state().preparing, false);
   assert.equal(state().showModal, false);
   assert.equal(state().jsonContent, '["first"]');
+});
+
+test('a slow file save from a closed export cannot overwrite a newer export dialog', async () => {
+  const { state, start, requests, saveDialogs, setDeferSaveDialog } = renderExport();
+  setDeferSaveDialog(true);
+  const first = start('first');
+  await settlePromises();
+  requests.get('first')!.resolve('["first"]');
+  await first;
+
+  const firstSave = state().saveJson();
+  await settlePromises();
+  assert.equal(state().saving, true);
+  assert.equal(saveDialogs.length, 1);
+
+  state().closeModal();
+  assert.equal(state().saving, false);
+
+  const second = start('second');
+  await settlePromises();
+  requests.get('second')!.resolve('["second"]');
+  await second;
+
+  saveDialogs[0].result.resolve(`C:/Downloads/${saveDialogs[0].defaultPath}`);
+  await firstSave;
+  assert.equal(state().showModal, true);
+  assert.equal(state().jsonContent, '["second"]');
+  assert.equal(state().savedPath, null);
+  assert.equal(state().saving, false);
 });

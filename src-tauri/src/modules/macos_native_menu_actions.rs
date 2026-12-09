@@ -254,6 +254,25 @@ async fn refresh_all_t3code_providers_for_menu() -> Result<i32, String> {
     }
 }
 
+async fn refresh_all_orca_providers_for_menu() -> Result<i32, String> {
+    let summaries = tokio::task::spawn_blocking(modules::orca::list_orca_tray_summaries)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut refreshed = 0;
+    let mut last_error: Option<String> = None;
+    for summary in summaries {
+        match modules::orca::refresh_orca_binding_quota(&summary.instance_id).await {
+            Ok(_) => refreshed += 1,
+            Err(err) => last_error = Some(err),
+        }
+    }
+    if refreshed > 0 {
+        Ok(refreshed)
+    } else {
+        Err(last_error.unwrap_or_else(|| "没有可刷新的 Orca 关联账号".to_string()))
+    }
+}
+
 fn spawn_refresh(platform: PlatformId, account_id: Option<String>) {
     let Some(app) = crate::get_app_handle().cloned() else {
         return;
@@ -281,6 +300,10 @@ fn spawn_refresh(platform: PlatformId, account_id: Option<String>) {
                 .map(|_| 0)
             }
             (PlatformId::T3Code, None) => refresh_all_t3code_providers_for_menu().await,
+            (PlatformId::Orca, Some(binding_id)) => modules::orca::refresh_orca_binding_quota(&binding_id)
+                .await
+                .map(|_| 0),
+            (PlatformId::Orca, None) => refresh_all_orca_providers_for_menu().await,
             (PlatformId::Codex, Some(account_id))
                 if modules::codex_instance::is_api_service_bind_account_id(&account_id) =>
             {
@@ -470,6 +493,10 @@ fn spawn_switch_account(platform: PlatformId, account_id: String) {
             PlatformId::T3Code => modules::floating_card_window::show_main_window_and_navigate(
                 &app,
                 PlatformId::T3Code.nav_target(),
+            ),
+            PlatformId::Orca => modules::floating_card_window::show_main_window_and_navigate(
+                &app,
+                PlatformId::Orca.nav_target(),
             ),
             PlatformId::Codex
                 if modules::codex_instance::is_api_service_bind_account_id(&account_id) =>

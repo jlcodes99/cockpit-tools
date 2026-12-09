@@ -7,7 +7,7 @@ English · [Portuguese (BR)](README.pt-br.md) · [한국어](README.ko.md) · [�
 [![GitHub release](https://img.shields.io/github/v/release/jlcodes99/cockpit-tools?style=flat)](https://github.com/jlcodes99/cockpit-tools/releases)
 [![GitHub issues](https://img.shields.io/github/issues/jlcodes99/cockpit-tools)](https://github.com/jlcodes99/cockpit-tools/issues)
 
-A **universal AI IDE account management tool**, currently supporting **Antigravity IDE**, **Codex**, **GitHub Copilot**, **Windsurf**, **Kiro**, **Cursor**, **Grok CLI**, **CodeBuddy**, **CodeBuddy CN**, **Qoder**, **Qoder CN**, **Trae**, **TraeWork**, **Trae CN**, **TraeWork CN**, **Zed**, **ZCode**, and **WorkBuddy AI**, with multi-instance parallel workflows.
+A **universal AI IDE account management tool**, currently supporting **Antigravity IDE**, **Codex**, **GitHub Copilot**, **Windsurf**, **Kiro**, **Cursor**, **Grok CLI**, **CodeBuddy**, **CodeBuddy CN**, **Qoder**, **Qoder CN**, **Trae**, **TraeWork**, **Trae CN**, **TraeWork CN**, **Zed**, **ZCode**, **T3 Code**, **Orca**, and **WorkBuddy AI**, with multi-instance parallel workflows.
 
 > Designed to help users efficiently manage multiple AI IDE accounts, this tool supports one-click switching, quota monitoring, wake-up tasks, and multi-instance parallel runs, helping you fully utilize resources from different accounts.
 
@@ -18,6 +18,8 @@ A **universal AI IDE account management tool**, currently supporting **Antigravi
 **Gemini Desktop** (macOS only) supports sign-in, quota and AI credit tracking, account switching and launch, and JSON import and export for account notes.
 
 **T3 Code** offers one overview for linked provider accounts. Add, remove, or set a default account and check its subscription and available quota. When T3 Code is running, the composer can show the current account's quota.
+
+**Orca** supports default-instance provider account bindings across nine supported platforms (including the local Codex API Service), workspace and per-agent runtime overrides, account proxy synchronization, importing local Orca Codex and Claude Code profiles, local Token Usage analytics, and Dashboard / system tray quota views.
 
 **Languages**: Supports 18 languages
 

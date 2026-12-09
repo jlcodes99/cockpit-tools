@@ -81,13 +81,13 @@ function detailView(h: ReturnType<ReturnType<typeof sessionUsageHarness>>) {
 }
 
 const costCases = [
-  { name: 'priced usage', modelCosts: [0.125, 0.25], total: 0.375, expected: '$0.3750' },
-  { name: 'mixed pricing', modelCosts: [0.125, undefined], total: 0.125, expected: '—' },
-  { name: 'unpriced usage', modelCosts: [undefined], total: 0, expected: '—' },
-  { name: 'known zero cost', modelCosts: [0], total: 0, expected: '$0.0000' },
+  { name: 'priced usage', modelCosts: [0.125, 0.25], total: 0.375, expected: '$0.3750', expectedTitle: 'codex.sessionUsage.analysis.costHelp' },
+  { name: 'mixed pricing', modelCosts: [0.125, undefined], total: 0.125, expected: '—', expectedTitle: 'codex.sessionUsage.analysis.unpriced' },
+  { name: 'unpriced usage', modelCosts: [undefined], total: 0, expected: '—', expectedTitle: 'codex.sessionUsage.analysis.noModelPricing' },
+  { name: 'known zero cost', modelCosts: [0], total: 0, expected: '$0.0000', expectedTitle: 'codex.sessionUsage.analysis.costHelp' },
 ];
 
-for (const { name, modelCosts, total, expected } of costCases) {
+for (const { name, modelCosts, total, expected, expectedTitle } of costCases) {
   test(`session list and usage detail show the same reference cost for ${name}`, async (t) => {
     const report = usageReport(modelCosts.length);
     report.totals.estimatedCostUsd = total;
@@ -114,9 +114,9 @@ for (const { name, modelCosts, total, expected } of costCases) {
       node.props.children?.[0]?.props?.children === 'codex.sessionUsage.analysis.referenceCost',
     );
     assert.equal(reference?.props.children[1].props.children, expected);
+    assert.equal(reference?.props.children[1].props.title, expectedTitle);
     assert.equal(metric?.props.children[1].props.children, expected);
-    assert.equal(metric?.props.title, expected === '—'
-      ? 'codex.sessionUsage.analysis.unpriced' : 'codex.sessionUsage.analysis.costHelp');
+    assert.equal(metric?.props.title, expectedTitle);
   });
 }
 

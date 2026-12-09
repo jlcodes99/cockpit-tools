@@ -282,12 +282,6 @@
   gap: 8px;
 }
 
-.antigravity-cli-details-setup-action {
-  margin-top: 4px;
-  display: flex;
-  align-items: center;
-}
-
 @media (max-width: 720px) {
   .antigravity-cli-guide-banner {
     flex-direction: column;

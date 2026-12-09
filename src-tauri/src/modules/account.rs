@@ -2227,7 +2227,7 @@ async fn run_auto_switch_if_needed_inner<F, Fut>(
 ) -> Result<Option<Account>, String>
 where
     F: FnOnce(String, modules::antigravity_switch_history::AntigravityAutoSwitchReason) -> Fut,
-    Fut: std::future::Future<Output = Result<Account, String>>,
+    Fut: std::future::Future<Output = Result<(Account, Option<String>), String>>,
 {
     let cfg = crate::modules::config::get_user_config();
     if !cfg.auto_switch_enabled {
@@ -2336,7 +2336,7 @@ where
 
     let target = &candidates[0];
     modules::logger::log_info(&format!(
-        "[AutoSwitch] 触发自动切号: current_id={}, target_id={}, threshold={}%, windows={:?}, credits_enabled={}, credits_threshold={}, current_credits={:?}, scope={}, rule={}",
+        "[AutoSwitch] 触发自动切号: current_id={}, target_id={}, threshold={}%, windows={:?}, credits_enabled={}, credits_threshold={}, current_credits={:?}, scope={}, rule={}, hit_groups={:?}",
         current_id,
         target.id,
         threshold,
@@ -2345,10 +2345,11 @@ where
         credits_threshold,
         trigger_context.current_credits_remaining,
         scope_mode,
-        trigger_context.rule
+        trigger_context.rule,
+        trigger_context.hit_groups
     ));
 
-    let switched = switch(target.id.clone(), reason_snapshot).await?;
+    let (switched, restart_notice) = switch(target.id.clone(), reason_snapshot).await?;
     let switched = account_with_effective_quota_now(&switched);
     if notify_main_switch {
         modules::websocket::broadcast_data_changed("auto_switch");
@@ -2358,6 +2359,7 @@ where
             &switched,
             &monitored_groups,
             &trigger_context,
+            restart_notice.as_deref(),
         );
     }
     Ok(Some(switched))
@@ -2393,7 +2395,7 @@ pub(crate) async fn run_auto_switch_if_needed<F, Fut>(
 ) -> Result<Option<Account>, String>
 where
     F: FnOnce(String, modules::antigravity_switch_history::AntigravityAutoSwitchReason) -> Fut,
-    Fut: std::future::Future<Output = Result<Account, String>>,
+    Fut: std::future::Future<Output = Result<(Account, Option<String>), String>>,
 {
     let Some(_guard) = AutoSwitchGuard::acquire(&AUTO_SWITCH_IN_PROGRESS) else {
         modules::logger::log_info("[AutoSwitch] 自动切号进行中，跳过本次检查");
@@ -2414,8 +2416,13 @@ where
     F: FnOnce(String, modules::antigravity_switch_history::AntigravityAutoSwitchReason) -> Fut,
     Fut: std::future::Future<Output = Result<Account, String>>,
 {
-    run_auto_switch_if_needed_inner(Some(current_account_id), excluded_account_ids, false, switch)
-        .await
+    run_auto_switch_if_needed_inner(
+        Some(current_account_id),
+        excluded_account_ids,
+        false,
+        |id, reason| async move { switch(id, reason).await.map(|account| (account, None)) },
+    )
+    .await
 }
 
 /// 批量刷新所有账号配额

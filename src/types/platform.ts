@@ -20,6 +20,7 @@ export type PlatformId =
   | 'qoder_cn'
   | 'zcode'
   | 't3code'
+  | 'orca'
   | 'trae'
   | 'trae_solo'
   | 'trae_cn'
@@ -39,6 +40,7 @@ const PLATFORM_IDS: PlatformId[] = [
   'antigravity',
   'antigravity_ide',
   't3code',
+  'orca',
   'zed',
   'github-copilot',
   'windsurf',
@@ -63,7 +65,7 @@ const PLATFORM_IDS: PlatformId[] = [
 export const ALL_PLATFORM_IDS = PLATFORM_IDS.filter(isPlatformAvailable);
 
 /** Platforms that do not own account lists (service / feature pages). */
-export const ACCOUNTLESS_PLATFORM_IDS: readonly PlatformId[] = ['codex_api_service'];
+export const ACCOUNTLESS_PLATFORM_IDS: readonly PlatformId[] = ['codex_api_service', 'orca'];
 
 export function isAccountPlatform(platformId: PlatformId): boolean {
   return !ACCOUNTLESS_PLATFORM_IDS.includes(platformId);
@@ -100,6 +102,7 @@ export const PLATFORM_PAGE_MAP: Record<PlatformId, Page> = {
   qoder_cn: 'qoder-cn',
   zcode: 'zcode',
   t3code: 't3code',
+  orca: 'orca',
   trae: 'trae',
   trae_solo: 'trae-solo',
   trae_cn: 'trae-cn',

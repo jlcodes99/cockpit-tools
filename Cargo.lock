@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "cockpit-tools"
-version = "1.5.9"
+version = "1.5.10"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -1103,7 +1103,9 @@ dependencies = [
  "url",
  "urlencoding",
  "uuid",
+ "webview2-com",
  "windows 0.58.0",
+ "windows-core 0.61.2",
  "winreg 0.55.0",
  "wry",
  "yawc",

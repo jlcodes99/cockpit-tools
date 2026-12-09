@@ -12,6 +12,7 @@ pub const PLATFORM_ANTIGRAVITY: &str = "antigravity";
 #[cfg(target_os = "macos")]
 pub const PLATFORM_GEMINI_DESKTOP: &str = "gemini_desktop";
 pub const PLATFORM_T3CODE: &str = "t3code";
+pub const PLATFORM_ORCA: &str = "orca";
 pub const PLATFORM_CODEX: &str = "codex";
 pub const PLATFORM_CLAUDE_MANAGER: &str = "claude_manager";
 pub const PLATFORM_ZED: &str = "zed";
@@ -39,6 +40,7 @@ pub const SUPPORTED_PLATFORM_IDS: &[&str] = &[
     #[cfg(target_os = "macos")]
     PLATFORM_GEMINI_DESKTOP,
     PLATFORM_T3CODE,
+    PLATFORM_ORCA,
     PLATFORM_ZED,
     PLATFORM_GITHUB_COPILOT,
     PLATFORM_WINDSURF,
@@ -70,6 +72,7 @@ const MIGRATED_TRAY_PLATFORM_IDS: &[&str] = &[
     PLATFORM_GEMINI_DESKTOP,
     PLATFORM_CLAUDE_MANAGER,
     PLATFORM_T3CODE,
+    PLATFORM_ORCA,
     PLATFORM_ZED,
     PLATFORM_KIRO,
     PLATFORM_CURSOR,
@@ -168,6 +171,7 @@ fn normalize_platform_id(id: &str) -> Option<&'static str> {
         #[cfg(target_os = "macos")]
         PLATFORM_GEMINI_DESKTOP | "gemini-desktop" => Some(PLATFORM_GEMINI_DESKTOP),
         PLATFORM_T3CODE => Some(PLATFORM_T3CODE),
+        PLATFORM_ORCA => Some(PLATFORM_ORCA),
         PLATFORM_CODEX => Some(PLATFORM_CODEX),
         PLATFORM_ZED => Some(PLATFORM_ZED),
         PLATFORM_GITHUB_COPILOT => Some(PLATFORM_GITHUB_COPILOT),

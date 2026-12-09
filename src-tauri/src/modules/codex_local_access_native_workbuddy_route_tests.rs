@@ -83,8 +83,8 @@ async fn workbuddy_request_preparation_preserves_provider_and_official_scope_che
         );
         assert!(error.upstream_not_sent);
         assert!(
-            error.message.contains("workbuddy-route-fixture"),
-            "the rejection message must attribute the selected account: {}",
+            !error.message.contains("workbuddy-route-fixture"),
+            "the public rejection message must not include the internal account ID: {}",
             error.message
         );
     }

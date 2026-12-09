@@ -852,29 +852,28 @@ fn resolve_expected_antigravity_legacy_launch_path_for_match() -> Option<String>
     Some(normalized)
 }
 
+pub(crate) const ANTIGRAVITY_DESKTOP_PROBE_FAILED: &str = "ANTIGRAVITY_DESKTOP_PROBE_FAILED:";
+
 #[cfg(target_os = "windows")]
 fn collect_antigravity_legacy_process_entries_from_powershell(
     expected_exe_path: &str,
-) -> Vec<(u32, Option<String>)> {
+) -> Result<Vec<(u32, Option<String>)>, String> {
     let mut result = Vec::new();
-    let script =
-        build_windows_path_filtered_process_probe_script("Antigravity.exe", expected_exe_path);
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'; {}",
+        build_windows_path_filtered_process_probe_script("Antigravity.exe", expected_exe_path)
+    );
     let output = powershell_output_with_timeout(
         &["-NoProfile", "-Command", &script],
         WINDOWS_PROCESS_PROBE_TIMEOUT,
     );
-    let output = match output {
-        Ok(value) => value,
-        Err(err) => {
-            crate::modules::logger::log_warn(&format!(
-                "[AG Legacy Probe] PowerShell 进程探测失败: {}",
-                err
-            ));
-            return result;
-        }
-    };
+    let output =
+        output.map_err(|err| format!("{ANTIGRAVITY_DESKTOP_PROBE_FAILED} {err}"))?;
     if !output.status.success() {
-        return result;
+        return Err(format!(
+            "{ANTIGRAVITY_DESKTOP_PROBE_FAILED} PowerShell exited with {}",
+            output.status
+        ));
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     for line in stdout.lines() {
@@ -895,7 +894,7 @@ fn collect_antigravity_legacy_process_entries_from_powershell(
         let dir = extract_user_data_dir_from_command_line(cmdline);
         result.push((pid, dir));
     }
-    result
+    Ok(result)
 }
 
 #[cfg(any(test, target_os = "windows"))]
@@ -924,6 +923,48 @@ mod windows_antigravity_legacy_process_tests {
     use super::*;
 
     #[test]
+    fn desktop_restart_distinguishes_absence_from_probe_failure_before_and_after_close() {
+        type ProbeResult = Result<Vec<(u32, Option<String>)>, String>;
+        let run = |initial: ProbeResult, remaining: ProbeResult, expected_closed| {
+            let closed = std::cell::Cell::new(false);
+            let result = close_managed_instances_common(
+                "AG Legacy Close",
+                "close",
+                "no targets",
+                "not running",
+                "Antigravity",
+                "close failed",
+                &["default".to_owned()],
+                20,
+                |pids, _| {
+                    assert_eq!(pids, [42]);
+                    closed.set(true);
+                    Ok(())
+                },
+                || initial.clone(),
+                |entries, _| entries.iter().map(|entry| entry.0).collect(),
+                |_| remaining.clone(),
+                None,
+                None,
+                None,
+            );
+            assert_eq!(closed.get(), expected_closed);
+            result
+        };
+        let probe_failed = format!("{ANTIGRAVITY_DESKTOP_PROBE_FAILED} timed out");
+        assert_eq!(run(Ok(Vec::new()), Ok(Vec::new()), false), Ok(()));
+        assert_eq!(run(Ok(vec![(42, None)]), Ok(Vec::new()), true), Ok(()));
+        assert_eq!(
+            run(Err(probe_failed.clone()), Ok(Vec::new()), false),
+            Err(probe_failed.clone())
+        );
+        assert_eq!(
+            run(Ok(vec![(42, None)]), Err(probe_failed.clone()), true),
+            Err(probe_failed)
+        );
+    }
+
+    #[test]
     fn node_sidecars_never_match_either_desktop_profile() {
         let main = r#""C:\Program Files\Antigravity\Antigravity.exe" --reuse-window"#;
         let named = r#""C:\Program Files\Antigravity\Antigravity.exe" "--user-data-dir=C:\Users\me\Second Profile""#;
@@ -948,8 +989,24 @@ mod windows_antigravity_legacy_process_tests {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn try_collect_antigravity_legacy_process_entries(
+) -> Result<Vec<(u32, Option<String>)>, String> {
+    let expected = resolve_expected_antigravity_legacy_launch_path_for_match()
+        .ok_or_else(|| format!("{ANTIGRAVITY_DESKTOP_PROBE_FAILED} missing desktop launch path"))?;
+    collect_antigravity_legacy_process_entries_from_powershell(&expected)
+}
+
 pub fn collect_antigravity_legacy_process_entries() -> Vec<(u32, Option<String>)> {
+    #[cfg(target_os = "windows")]
+    return try_collect_antigravity_legacy_process_entries().unwrap_or_else(|err| {
+        crate::modules::logger::log_warn(&format!("[AG Legacy Probe] {err}"));
+        Vec::new()
+    });
+
+    #[cfg(not(target_os = "windows"))]
     let expected_launch = resolve_expected_antigravity_legacy_launch_path_for_match();
+    #[cfg(not(target_os = "windows"))]
     if expected_launch.is_none() {
         return Vec::new();
     }
@@ -965,14 +1022,6 @@ pub fn collect_antigravity_legacy_process_entries() -> Vec<(u32, Option<String>)
             );
         }
         return Vec::new();
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let expected = expected_launch
-            .as_deref()
-            .expect("expected launch path must exist");
-        return collect_antigravity_legacy_process_entries_from_powershell(expected);
     }
 
     #[cfg(target_os = "linux")]
@@ -3769,9 +3818,9 @@ fn close_managed_instances_common<CollectEntries, SelectMainPids, CollectRemaini
     detail_logger: Option<fn(&[u32])>,
 ) -> Result<(), String>
 where
-    CollectEntries: Fn() -> Vec<(u32, Option<String>)>,
+    CollectEntries: Fn() -> Result<Vec<(u32, Option<String>)>, String>,
     SelectMainPids: Fn(&[(u32, Option<String>)], &HashSet<String>) -> Vec<u32>,
-    CollectRemainingEntries: Fn(&HashSet<String>) -> Vec<(u32, Option<String>)>,
+    CollectRemainingEntries: Fn(&HashSet<String>) -> Result<Vec<(u32, Option<String>)>, String>,
 {
     crate::modules::logger::log_info(start_message);
 
@@ -3791,7 +3840,7 @@ where
         timeout_secs
     ));
 
-    let entries = collect_entries();
+    let entries = collect_entries()?;
     crate::modules::logger::log_info(&format!(
         "[{}] collected_entries={}",
         log_prefix,
@@ -3840,7 +3889,7 @@ where
         ));
     }
 
-    let mut remaining_entries = collect_remaining_entries(&target_dirs);
+    let mut remaining_entries = collect_remaining_entries(&target_dirs)?;
     if !remaining_entries.is_empty() {
         let remaining_pids = collect_remaining_pids(&remaining_entries);
         crate::modules::logger::log_warn(&format!(
@@ -3863,7 +3912,7 @@ where
                     log_prefix, err
                 ));
             }
-            remaining_entries = collect_remaining_entries(&target_dirs);
+            remaining_entries = collect_remaining_entries(&target_dirs)?;
         }
     }
 

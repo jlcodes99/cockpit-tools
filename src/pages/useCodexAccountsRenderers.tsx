@@ -1057,6 +1057,44 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                       <Terminal size={14} />
                     )}
                   </button>
+                  {isNewApiAccount && (
+                    <button
+                      className="card-action-btn"
+                      onClick={() => setCockpitApiPanelAccountId(account.id)}
+                      title={t("codex.cockpitApi.servicePanel", "服务面板")}
+                    >
+                      <Database size={14} />
+                    </button>
+                  )}
+                  <button
+                    className="card-action-btn"
+                    onClick={() => openTagModal(account.id)}
+                    title={t("accounts.editTags", "编辑标签")}
+                  >
+                    <Tag size={14} />
+                  </button>
+                  {!isApiKeyAccount && !isNewApiAccount && (
+                    <button
+                      className={`card-action-btn ${hasCodexAccountNoteDetails(account) ? "active" : ""}`}
+                      onClick={() => openAccountNoteModal(account)}
+                      title={
+                        getCodexAccountNoteTitle(account, "") ||
+                        t("codex.accountNote.emptyTitle", "填写账号备注")
+                      }
+                      aria-label={t("codex.accountNote.title", "账号备注")}
+                    >
+                      <FileText size={14} />
+                    </button>
+                  )}
+                  {isApiKeyAccount && !isNewApiAccount && (
+                    <button
+                      className="card-action-btn"
+                      onClick={() => openApiKeyCredentialsModal(account)}
+                      title={t("instances.actions.edit", "编辑")}
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  )}
                   <button
                     className={`card-action-btn ${!isCurrent ? "success" : ""}`}
                     onClick={() => handleSwitch(account.id)}
@@ -1088,65 +1126,25 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                         />
                       </button>
                     )}
-                  <ResponsiveDisclosure variant="card">
-                    {isNewApiAccount && (
-                      <button
-                        className="card-action-btn"
-                        onClick={() => setCockpitApiPanelAccountId(account.id)}
-                        title={t("codex.cockpitApi.servicePanel", "服务面板")}
-                      >
-                        <Database size={14} />
-                      </button>
-                    )}
-                    <button
-                      className="card-action-btn"
-                      onClick={() => openTagModal(account.id)}
-                      title={t("accounts.editTags", "编辑标签")}
-                    >
-                      <Tag size={14} />
-                    </button>
-                    {!isApiKeyAccount && !isNewApiAccount && (
-                      <button
-                        className={`card-action-btn ${hasCodexAccountNoteDetails(account) ? "active" : ""}`}
-                        onClick={() => openAccountNoteModal(account)}
-                        title={
-                          getCodexAccountNoteTitle(account, "") ||
-                          t("codex.accountNote.emptyTitle", "填写账号备注")
-                        }
-                        aria-label={t("codex.accountNote.title", "账号备注")}
-                      >
-                        <FileText size={14} />
-                      </button>
-                    )}
-                    {isApiKeyAccount && !isNewApiAccount && (
-                      <button
-                        className="card-action-btn"
-                        onClick={() => openApiKeyCredentialsModal(account)}
-                        title={t("instances.actions.edit", "编辑")}
-                      >
-                        <Pencil size={14} />
-                      </button>
-                    )}
-                    <button
-                      className="card-action-btn export-btn"
-                      onClick={() =>
-                        handleExportByIds(
-                          [account.id],
-                          resolveSingleExportBaseName(account),
-                        )
-                      }
-                      title={t("common.shared.export.title", "导出")}
-                    >
-                      <Upload size={14} />
-                    </button>
-                    <button
-                      className="card-action-btn danger"
-                      onClick={() => handleDelete(account.id)}
-                      title={t("common.recycleBin.move")}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </ResponsiveDisclosure>
+                  <button
+                    className="card-action-btn export-btn"
+                    onClick={() =>
+                      handleExportByIds(
+                        [account.id],
+                        resolveSingleExportBaseName(account),
+                      )
+                    }
+                    title={t("common.shared.export.title", "导出")}
+                  >
+                    <Upload size={14} />
+                  </button>
+                  <button
+                    className="card-action-btn danger"
+                    onClick={() => handleDelete(account.id)}
+                    title={t("common.recycleBin.move")}
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </div>
               </div>
             </div>
@@ -1690,6 +1688,14 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   <div className="card-actions">
                     <button
                       className="card-action-btn"
+                      onClick={openLocalAccessMemberPicker}
+                      title={t("common.shared.addAccount", "添加账号")}
+                      disabled={localAccessBusy}
+                    >
+                      <FolderPlus size={14} />
+                    </button>
+                    <button
+                      className="card-action-btn"
                       onClick={() => void handleLaunchLocalAccessCli()}
                       title={t("common.cliQuickLaunch", "CLI 快速启动")}
                       disabled={
@@ -1706,6 +1712,22 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     </button>
                     <button
                       className="card-action-btn"
+                      onClick={openLocalAccessPanel}
+                      title={t("codex.localAccess.dashboardAction", "服务面板")}
+                      disabled={localAccessBusy}
+                    >
+                      <Database size={14} />
+                    </button>
+                    <button
+                      className="card-action-btn"
+                      onClick={openCodexApiServicePage}
+                      title={t("codex.apiService.openPage", "进入 API 服务")}
+                      disabled={localAccessBusy}
+                    >
+                      <ExternalLink size={14} />
+                    </button>
+                    <button
+                      className="card-action-btn"
                       onClick={() => void handleQuickRefreshLocalAccessQuota()}
                       title={t("common.shared.refreshQuota", "刷新配额")}
                       disabled={localAccessBusy || !localAccessCollection}
@@ -1715,111 +1737,85 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                         className={localAccessRefreshing ? "loading-spinner" : ""}
                       />
                     </button>
-                    <ResponsiveDisclosure variant="card">
-                      <button
-                        className="card-action-btn"
-                        onClick={openLocalAccessMemberPicker}
-                        title={t("common.shared.addAccount", "添加账号")}
-                        disabled={localAccessBusy}
-                      >
-                        <FolderPlus size={14} />
-                      </button>
-                      <button
-                        className="card-action-btn"
-                        onClick={openLocalAccessPanel}
-                        title={t("codex.localAccess.dashboardAction", "服务面板")}
-                        disabled={localAccessBusy}
-                      >
-                        <Database size={14} />
-                      </button>
-                      <button
-                        className="card-action-btn"
-                        onClick={openCodexApiServicePage}
-                        title={t("codex.apiService.openPage", "进入 API 服务")}
-                        disabled={localAccessBusy}
-                      >
-                        <ExternalLink size={14} />
-                      </button>
-                      <div className="codex-import-api-service-guide-anchor">
-                        {importApiServiceGuideCount !== null &&
-                          !batchImportOpen &&
-                          !externalImportProgress.visible && (
-                            <div
-                              className="codex-local-access-gateway-guide codex-import-api-service-anchor-guide"
-                              role="dialog"
-                              aria-label={t(
+                    <div className="codex-import-api-service-guide-anchor">
+                      {importApiServiceGuideCount !== null &&
+                        !batchImportOpen &&
+                        !externalImportProgress.visible && (
+                          <div
+                            className="codex-local-access-gateway-guide codex-import-api-service-anchor-guide"
+                            role="dialog"
+                            aria-label={t(
+                              "codex.importApiService.guideTitle",
+                              "账号已加入 API 服务",
+                            )}
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              className="codex-local-access-gateway-guide-close"
+                              onClick={() => setImportApiServiceGuideCount(null)}
+                              aria-label={t("common.close", "关闭")}
+                            >
+                              <X size={12} />
+                            </button>
+                            <div className="codex-local-access-gateway-guide-title">
+                              {t(
                                 "codex.importApiService.guideTitle",
                                 "账号已加入 API 服务",
                               )}
-                              onClick={(event) => event.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                className="codex-local-access-gateway-guide-close"
-                                onClick={() => setImportApiServiceGuideCount(null)}
-                                aria-label={t("common.close", "关闭")}
-                              >
-                                <X size={12} />
-                              </button>
-                              <div className="codex-local-access-gateway-guide-title">
-                                {t(
-                                  "codex.importApiService.guideTitle",
-                                  "账号已加入 API 服务",
-                                )}
-                              </div>
-                              <p>
-                                {t(
-                                  "codex.importApiService.guideDescription",
-                                  "已将 {{count}} 个账号加入 API 服务。点击“启动 API 服务”即可切换并使用。",
-                                ).replace(
-                                  "{{count}}",
-                                  String(importApiServiceGuideCount),
-                                )}
-                              </p>
-                              <button
-                                type="button"
-                                className="codex-local-access-gateway-guide-action"
-                                onClick={() => setImportApiServiceGuideCount(null)}
-                              >
-                                {t("codex.importApiService.later", "稍后")}
-                              </button>
                             </div>
-                          )}
-                        <button
-                          className="card-action-btn success"
-                          onClick={() => {
-                            setImportApiServiceGuideCount(null);
-                            restoreLaunchPreviewInstanceId(
-                              CODEX_LAUNCH_PREVIEW_API_SERVICE_CARD_KEY,
-                            );
-                            setLocalAccessLaunchPreviewOpen(true);
-                          }}
-                          title={t(
-                            "codex.localAccess.activateAction",
-                            "启动 API 服务",
-                          )}
-                          disabled={localAccessBusy || !localAccessCollection}
-                        >
-                          {localAccessStarting ? (
-                            <RefreshCw size={14} className="loading-spinner" />
-                          ) : (
-                            <Play size={14} />
-                          )}
-                        </button>
-                      </div>
+                            <p>
+                              {t(
+                                "codex.importApiService.guideDescription",
+                                "已将 {{count}} 个账号加入 API 服务。点击“启动 API 服务”即可切换并使用。",
+                              ).replace(
+                                "{{count}}",
+                                String(importApiServiceGuideCount),
+                              )}
+                            </p>
+                            <button
+                              type="button"
+                              className="codex-local-access-gateway-guide-action"
+                              onClick={() => setImportApiServiceGuideCount(null)}
+                            >
+                              {t("codex.importApiService.later", "稍后")}
+                            </button>
+                          </div>
+                        )}
                       <button
-                        className={`card-action-btn ${localAccessCollection?.enabled ? "" : "success"}`}
-                        onClick={() => void handleQuickToggleLocalAccessEnabled()}
-                        title={
-                          localAccessCollection?.enabled
-                            ? t("codex.localAccess.disableService", "停用服务")
-                            : t("codex.localAccess.enableService", "启用服务")
-                        }
+                        className="card-action-btn success"
+                        onClick={() => {
+                          setImportApiServiceGuideCount(null);
+                          restoreLaunchPreviewInstanceId(
+                            CODEX_LAUNCH_PREVIEW_API_SERVICE_CARD_KEY,
+                          );
+                          setLocalAccessLaunchPreviewOpen(true);
+                        }}
+                        title={t(
+                          "codex.localAccess.activateAction",
+                          "启动 API 服务",
+                        )}
                         disabled={localAccessBusy || !localAccessCollection}
                       >
-                        <Power size={14} />
+                        {localAccessStarting ? (
+                          <RefreshCw size={14} className="loading-spinner" />
+                        ) : (
+                          <Play size={14} />
+                        )}
                       </button>
-                    </ResponsiveDisclosure>
+                    </div>
+                    <button
+                      className={`card-action-btn ${localAccessCollection?.enabled ? "" : "success"}`}
+                      onClick={() => void handleQuickToggleLocalAccessEnabled()}
+                      title={
+                        localAccessCollection?.enabled
+                          ? t("codex.localAccess.disableService", "停用服务")
+                          : t("codex.localAccess.enableService", "启用服务")
+                      }
+                      disabled={localAccessBusy || !localAccessCollection}
+                    >
+                      <Power size={14} />
+                    </button>
                   </div>
                 </div>
               </div>

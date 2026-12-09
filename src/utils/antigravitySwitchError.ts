@@ -23,5 +23,5 @@ export function formatAntigravitySwitchError(t: TFunction, error: unknown): stri
   if (terminal) return t(terminal[1] ? 'antigravityLaunch.switchedTerminalFailed' : 'antigravityLaunch.terminalFailed', { error: terminal[2] });
   const partial = /^ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED:\s*([\s\S]*)$/.exec(raw);
   if (partial) return t('messages.antigravitySwitchStateSaveFailed', { error: partial[1] });
-  return String(error);
+  return error instanceof AntigravityPostSwitchLaunchError ? error.message : String(error);
 }

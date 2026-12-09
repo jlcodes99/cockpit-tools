@@ -1194,24 +1194,24 @@ fn prepare_remote_projection_config(
     existing_config_toml: Option<&str>,
     builtin_openai_relay: bool,
 ) -> Result<(), String> {
+    let _ = builtin_openai_relay;
+    let mut config = crate::modules::codex_config_format::read_codex_config_doc_from_str(
+        existing_config_toml.unwrap_or_default(),
+    )
+    .map_err(|_| "无法解析远端 Codex 配置")?;
+    // The remote app-server must always read the uploaded auth.json even if the remote host
+    // has an OS keyring, and local temporary bundle building must never touch the host keychain (#3495).
+    config[CODEX_CONFIG_CLI_AUTH_CREDENTIALS_STORE_KEY] = value("file");
     if crate::modules::codex_local_access::is_local_access_runtime_account_id(&account.id) {
-        let mut config = crate::modules::codex_config_format::read_codex_config_doc_from_str(
-            existing_config_toml.unwrap_or_default(),
-        ).map_err(|_| "无法解析远端 Codex 配置")?;
-        // The remote app-server must read the uploaded auth.json even if it has a keyring.
-        config[CODEX_CONFIG_CLI_AUTH_CREDENTIALS_STORE_KEY] = value("file");
-        if let Some(providers) = config.get_mut(CODEX_CONFIG_MODEL_PROVIDERS_KEY)
+        if let Some(providers) = config
+            .get_mut(CODEX_CONFIG_MODEL_PROVIDERS_KEY)
             .and_then(|entry| entry.as_table_like_mut())
         {
             providers.remove(CODEX_RUNTIME_MODEL_PROVIDER_ID);
         }
-        let config = crate::modules::codex_config_format::codex_config_doc_to_string(&mut config);
-        return crate::modules::atomic_write::write_string_atomic(config_path, &config);
-    } else if let Some(existing_config) = existing_config_toml {
-        return crate::modules::atomic_write::write_string_atomic(config_path, existing_config);
     }
-    let _ = builtin_openai_relay;
-    Ok(())
+    let config = crate::modules::codex_config_format::codex_config_doc_to_string(&mut config);
+    crate::modules::atomic_write::write_string_atomic(config_path, &config)
 }
 
 /// #3491: after an SSH sync to a third-party API-key account, existing remote
@@ -1225,10 +1225,21 @@ fn apply_builtin_openai_relay_projection(
     base_dir: &Path,
     account: &CodexAccount,
 ) -> Result<bool, String> {
-    if !account.is_api_key_auth() || account_uses_deepseek_cdp_injection(account) {
+    if !account.is_api_key_auth()
+        || crate::modules::codex_local_access::is_local_access_runtime_account_id(&account.id)
+        || crate::modules::codex_local_access::account_requires_provider_gateway(account)
+        || account_uses_deepseek_cdp_injection(account)
+        || is_deepseek_official_runtime_access(account)
+    {
         return Ok(false);
     }
-    if is_deepseek_official_runtime_access(account) {
+    let wire_api = account
+        .api_wire_api
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(CODEX_PROVIDER_WIRE_API);
+    if !wire_api.eq_ignore_ascii_case(CODEX_PROVIDER_WIRE_API) {
         return Ok(false);
     }
     // API-key accounts bound to a live OAuth login project OAuth tokens into
@@ -1261,10 +1272,13 @@ fn apply_builtin_openai_relay_projection(
             .map_err(|e| format!("解析 config.toml 失败: {}", e))?
     };
     // The built-in `openai` provider owns the endpoint here. Drop any custom
-    // provider reference left by the previously active projection so two
-    // accounts' routing state cannot coexist. The synced auth.json carries this
-    // account's OPENAI_API_KEY, which the built-in provider sends as bearer.
+    // provider reference and managed bearer-provider block left by the
+    // preceding bundle write so duplicate routing/bearer state cannot coexist.
+    crate::modules::codex_local_access::remove_api_service_overrides_for_account_switch(
+        base_dir, &mut doc,
+    );
     let _ = doc.remove(CODEX_CONFIG_MODEL_PROVIDER_KEY);
+    remove_managed_api_key_model_providers_from_doc(&mut doc);
     doc[CODEX_CONFIG_OPENAI_BASE_URL_KEY] = value(base_url.as_str());
     migrate_retired_chatgpt_default_in_doc(base_dir, &mut doc);
     let content = crate::modules::codex_config_format::codex_config_doc_to_string(&mut doc);

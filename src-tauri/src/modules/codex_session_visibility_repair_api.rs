@@ -39,6 +39,70 @@ pub fn can_defer_launch_snapshot_error(error: &str) -> bool {
         && !error.contains("CODEX_DESKTOP_STATE_PREPARATION_FAILED")
 }
 
+fn handle_visibility_backup_error(
+    error: SessionVisibilityBackupError,
+    automatic_start: bool,
+    instance_count: usize,
+) -> Result<CodexSessionVisibilityRepairSummary, String> {
+    match error {
+        SessionVisibilityBackupError::SqliteDiskFull(detail) if automatic_start => {
+            modules::logger::log_warn(&format!(
+                "[Codex Session Visibility] automatic repair deferred before writes: {detail}"
+            ));
+            let message = modules::i18n::translate(
+                &modules::config::get_user_config().language,
+                "codex.launchConfirmation.maintenanceBackupDiskFull",
+                &[],
+            );
+            Ok(CodexSessionVisibilityRepairSummary {
+                instance_count,
+                local_project_recovery_deferred: true,
+                local_project_recovery_deferred_message: Some(message),
+                ..Default::default()
+            })
+        }
+        error => Err(error.into_message()),
+    }
+}
+
+#[cfg(test)]
+mod visibility_backup_failure_tests {
+    use super::*;
+
+    #[test]
+    fn only_automatic_repair_defers_a_full_sqlite_backup() {
+        let sqlite_backup_error = |code| {
+            SessionVisibilityBackupError::from_sqlite_copy(
+                Path::new("state_5.sqlite"),
+                Path::new("backups/state_5.sqlite"),
+                rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None),
+            )
+        };
+        let summary =
+            handle_visibility_backup_error(sqlite_backup_error(rusqlite::ffi::SQLITE_FULL), true, 1)
+                .unwrap();
+        assert!(summary.local_project_recovery_deferred);
+        assert!(summary.local_project_recovery_deferred_message.is_some());
+        assert_eq!(summary.mutated_instance_count, 0);
+        assert!(summary.backup_dirs.is_empty());
+
+        assert!(handle_visibility_backup_error(
+            sqlite_backup_error(rusqlite::ffi::SQLITE_FULL),
+            false,
+            1,
+        )
+        .is_err());
+        assert!(handle_visibility_backup_error(
+            sqlite_backup_error(rusqlite::ffi::SQLITE_IOERR),
+            true,
+            1,
+        )
+        .is_err());
+        let unrelated_error = "database or disk is full".to_owned().into();
+        assert!(handle_visibility_backup_error(unrelated_error, true, 1).is_err());
+    }
+}
+
 fn acquire_session_visibility_repair_lock() -> Result<MutexGuard<'static, ()>, String> {
     SESSION_VISIBILITY_REPAIR_LOCK
         .try_lock()
@@ -899,7 +963,7 @@ fn repair_provider_visibility_for_instances_with_options(
             total_instances,
             Some(instance),
         );
-        let backup_dir = backup_instance_files(
+        let backup_dir = match backup_instance_files(
             &instance.data_dir,
             &rollout_changes,
             sqlite_rows_to_update > 0
@@ -910,7 +974,12 @@ fn repair_provider_visibility_for_instances_with_options(
             &instance.id,
             &target_provider,
             options,
-        )?;
+        ) {
+            Ok(path) => path,
+            Err(error) => {
+                return handle_visibility_backup_error(error, automatic_start, total_instances)
+            }
+        };
         let backup_dir_string = backup_dir.to_string_lossy().to_string();
 
         report_repair_progress(

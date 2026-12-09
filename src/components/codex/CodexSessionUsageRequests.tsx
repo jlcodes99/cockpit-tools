@@ -147,7 +147,7 @@ export function CodexSessionUsageRequests({
                       <td className="codex-session-usage__col-output">{token(row.outputTokens)}</td>
                       <td className="codex-session-usage__col-firstResponse">{formatFirstResponseMs(row.firstResponseMs)}</td>
                       <td className="codex-session-usage__col-tps">{formatTpsRate(row.tokensPerSecond, t)}</td>
-                      <td className="codex-session-usage__col-cost" title={row.estimatedCostUsd == null ? t(`${prefix}.unpriced`) : undefined}>
+                      <td className="codex-session-usage__col-cost" title={row.estimatedCostUsd == null ? t(`${prefix}.noModelPricing`) : undefined}>
                         {row.estimatedCostUsd == null ? '—' : formatSessionUsageCostUsd(row.estimatedCostUsd)}
                       </td>
                     </tr>

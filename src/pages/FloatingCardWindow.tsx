@@ -254,6 +254,7 @@ function resolveInstanceStoreApi(platformId: PlatformId): FloatingCardInstanceSt
       return useZcodeInstanceStore.getState();
     case 't3code':
       return useT3codeInstanceStore.getState();
+    case 'orca':
     case 'zed':
       return null;
   }

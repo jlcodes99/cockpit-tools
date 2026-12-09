@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 #[path = "../../../crates/cockpit-core/src/models/antigravity_agy_quota.rs"]
 mod agy_quota;
-pub(crate) use agy_quota::{AgyQuotaCheck, AgyQuotaError};
+pub(crate) use agy_quota::{AgyCliDiagnostic, AgyProxySource, AgyQuotaCheck, AgyQuotaError};
 
 /// 账号数据结构
 #[derive(Debug, Clone, Serialize, Deserialize)]

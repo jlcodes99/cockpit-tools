@@ -50,6 +50,11 @@ function getCompleteSessionUsageCost(report: CodexSessionUsageReport | null) {
   return report?.totals.estimatedCostUsd;
 }
 
+function resolveUnpricedSessionUsageTitleKey(report: CodexSessionUsageReport | null): string {
+  const hasPricedModel = report?.byModel.some((row) => row.estimatedCostUsd != null) ?? false;
+  return hasPricedModel ? `${ANALYSIS}.unpriced` : `${ANALYSIS}.noModelPricing`;
+}
+
 function TokenAmount({
   value,
   lang,
@@ -223,7 +228,7 @@ function UsageBreakdownTable({
                   <TokenAmount value={row.totalTokens} lang={lang} />
                 </td>
                 <td>{formatSessionUsageCount(row.requestCount)}</td>
-                {showEstimatedCost ? <td title={row.estimatedCostUsd == null ? t(`${ANALYSIS}.unpriced`) : undefined}>
+                {showEstimatedCost ? <td title={row.estimatedCostUsd == null ? t(`${ANALYSIS}.noModelPricing`) : undefined}>
                   {row.estimatedCostUsd == null ? '—' : formatSessionUsageCostUsd(row.estimatedCostUsd)}
                 </td> : null}
               </tr>
@@ -324,7 +329,9 @@ export function CodexSessionUsageSummary({
         ? formatSessionUsageCostUsd(referenceCost)
         : SESSION_USAGE_SUMMARY_PENDING,
       undefined,
-      trusted ? t(referenceCost == null ? `${ANALYSIS}.unpriced` : `${ANALYSIS}.costHelp`) : undefined,
+      trusted
+        ? t(referenceCost == null ? resolveUnpricedSessionUsageTitleKey(report) : `${ANALYSIS}.costHelp`)
+        : undefined,
     ],
   ] as const;
 
@@ -872,7 +879,7 @@ export function CodexSessionUsagePanel({
           </div>
           <div>
             <dt>{t(`${ANALYSIS}.referenceCost`)}</dt>
-            <dd title={t(totals && costText == null ? `${ANALYSIS}.unpriced` : `${ANALYSIS}.costHelp`)}>
+            <dd title={t(totals && costText == null ? resolveUnpricedSessionUsageTitleKey(report) : `${ANALYSIS}.costHelp`)}>
               {costText ?? '—'}
             </dd>
           </div>

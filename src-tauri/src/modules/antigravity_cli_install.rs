@@ -42,7 +42,6 @@ const CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 const INSTALL_DEADLINE: Duration = Duration::from_secs(180);
 const MISSING_CACHE_TTL: Duration = Duration::from_secs(2);
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
-const MAX_DOWNLOAD_BYTES: u64 = 160 * 1024 * 1024;
 const MAX_EXTRACTED_BYTES: u64 = 256 * 1024 * 1024;
 const PROGRESS_REPORT_STEP_BYTES: u64 = 64 * 1024;
 const PUBLISH_RENAME_ATTEMPTS: u32 = 10;
@@ -675,9 +674,6 @@ async fn download_and_hash_payload(
         return Err("ANTIGRAVITY_CLI_DOWNLOAD_FAILED".into());
     }
     let total = response.content_length().filter(|len| *len > 0);
-    if total.is_some_and(|len| len > MAX_DOWNLOAD_BYTES) {
-        return Err("ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE".into());
-    }
 
     control.update(|status| {
         status.phase = "downloading".to_owned();
@@ -706,9 +702,6 @@ async fn download_and_hash_payload(
         };
         let bytes = chunk.map_err(|_| "ANTIGRAVITY_CLI_DOWNLOAD_FAILED".to_owned())?;
         received = received.saturating_add(bytes.len() as u64);
-        if received > MAX_DOWNLOAD_BYTES {
-            return Err("ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE".into());
-        }
         hasher.update(&bytes);
         tokio::io::AsyncWriteExt::write_all(&mut file, &bytes)
             .await
@@ -1100,6 +1093,56 @@ mod tests {
     use super::*;
     use flate2::write::GzEncoder;
     use flate2::Compression;
+
+    #[tokio::test]
+    async fn download_accepts_payload_over_the_previous_size_limit() {
+        use axum::body::{Body, Bytes};
+        use axum::http::{header::CONTENT_LENGTH, Response};
+        use axum::{routing::get, Router};
+
+        let chunk = Bytes::from(vec![0x42; 1024 * 1024]);
+        let chunk_count = 161;
+        let content_length = chunk.len() * chunk_count;
+        let mut hasher = Sha512::new();
+        for _ in 0..chunk_count {
+            hasher.update(&chunk);
+        }
+        let expected = format!("{:x}", hasher.finalize());
+        let handler = move || {
+            let chunks = std::iter::repeat_n(chunk.clone(), chunk_count)
+                .map(Ok::<_, std::convert::Infallible>);
+            async move {
+                Response::builder()
+                    .header(CONTENT_LENGTH, content_length)
+                    .body(Body::from_stream(futures_util::stream::iter(chunks)))
+                    .unwrap()
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, Router::new().route("/", get(handler)))
+                .await
+                .unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("agy.bin");
+        let result = download_and_hash_payload(
+            &reqwest::Client::builder().no_proxy().build().unwrap(),
+            format!("http://{address}").parse().unwrap(),
+            &expected,
+            &destination,
+            &InstallControl::new("large-download-test".to_owned()),
+        )
+        .await;
+        server.abort();
+
+        result.unwrap();
+        assert_eq!(
+            fs::metadata(destination).unwrap().len(),
+            content_length as u64
+        );
+    }
 
     #[test]
     fn manifest_validation_enforces_https_allowed_hosts_sha512_and_minimum_version() {

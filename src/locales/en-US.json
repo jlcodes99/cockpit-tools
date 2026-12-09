@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "Account switched. Close and reopen the Antigravity desktop app to apply the change.",
     "standaloneAcp": "Sync standalone ACP / IDE plugin",
     "standaloneAcpReconnect": "Reconnect standalone ACP to use this account in new sessions.",
     "standaloneAcpFailed": "Client account switched, but standalone ACP sync failed. {{error}}",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "API service unavailable. Please retry.",
       "tierAdjusted": "Adjusted to Standard",
       "averageCache": "Average cache hits",
-      "ownerQuotaExhausted": "The original account has run out of quota. Wait for its quota to reset or start a new conversation with an account that has quota."
+      "ownerQuotaExhausted": "The original account has run out of quota. Wait for its quota to reset or start a new conversation with an account that has quota.",
+      "ownerQuotaResendInput": "The previous response belongs to an account that has reached its usage limit. Resend the full conversation input without previous_response_id."
     },
     "apiKeyAccount": "API Key account",
     "status": "Status",
@@ -450,6 +452,8 @@
       "actionFailed": "Batch delete action failed: {{error}}"
     },
     "recycleBin": {
+      "allPlans": "All plans",
+      "matchCount": "Showing {{visible}} of {{total}}",
       "loadTimeout": "Reading the recycle bin timed out. Refresh to retry.",
       "refreshFailed": "Account restored, but the account list could not be refreshed. Reload the account list.",
       "moveStarted": "Started moving {{count}} accounts to the recycle bin",
@@ -775,6 +779,9 @@
         "unlimited": "Unlimited",
         "leftPercent": "{{value}}% left",
         "weeklyLimitReached": "Weekly limit reached",
+        "authExpired": "Sign-in expired",
+        "authExpiredHint": "Authorize again to continue.",
+        "cachedData": "Last successful data",
         "cachedRefreshFailed": "Refresh failed; showing the last successful data",
         "cachedNeedsReauth": "⚠️ Web verification required to continue (cached data below)",
         "lastSuccessfulQuery": "Last successful: {{time}}"
@@ -2093,7 +2100,10 @@
       "qoderCnPathReset": "Reset to default",
       "antigravityLaunchOnSwitch": "Launch Antigravity IDE on switch",
       "antigravityLaunchOnSwitchDesc": "When off, switching only writes the default Antigravity account data and will not close, launch, or restart the app.",
-      "qoderCnAutoRefresh": "Qoder CN Auto Refresh"
+      "qoderCnAutoRefresh": "Qoder CN Auto Refresh",
+      "orcaTitle": "Orca Settings",
+      "orcaAppPath": "Orca Launch Path",
+      "orcaAppPathDesc": "Leave blank to use the default installation path"
     },
     "tabs": {
       "general": "General",
@@ -2510,32 +2520,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "Connection to Google interrupted",
+      "queryFailed": "agy query failed",
+      "cliDiagnostic": "CLI runtime",
+      "cliOutput": "CLI error output",
+      "legacySource": "Showing quota from the legacy endpoint",
+      "diagnosticVersion": "agy version: {{value}}",
+      "diagnosticPath": "Executable: {{value}}",
+      "diagnosticConfiguredPath": "Configured executable: {{value}}",
+      "diagnosticProxy": "Proxy source: {{value}}",
+      "proxySource": {
+        "account": "Account proxy",
+        "cockpit": "Cockpit platform or default proxy",
+        "direct": "Direct",
+        "inherited": "Inherited from the system or process",
+        "provider": "T3 Code provider environment"
+      },
       "regionIneligible": "Region ineligible",
-      "regionExplanation": "This account is not eligible because Antigravity is not available in your location yet.",
       "cliRequired": "CLI not installed",
       "cliOutdated": "CLI needs an update",
-      "authRequired": "CLI sign-in required",
-      "subscriptionRequired": "Active subscription required",
-      "identityMismatch": "CLI account mismatch",
-      "cliIo": "CLI could not run",
-      "cliTimeout": "CLI timed out",
-      "invalidResponse": "Invalid CLI response",
-      "cliFailed": "agy query failed",
-      "details": "Details",
-      "exitCode": "Exit code {{code}}",
-      "originalError": "Original error",
-      "legacyQuotaShown": "Showing quota from the legacy API.",
-      "legacyFailed": "Legacy API error",
-      "legacyEmpty": "The legacy API returned no quota.",
-      "legacySource": "Legacy API",
       "install": {
         "bannerMissingTitle": "Install Antigravity CLI (agy) for official quota",
         "bannerOutdatedTitle": "agy v{{current}} is outdated (v{{minimum}}+ required)",
-        "bannerDesc": "Official agy reports accurate region eligibility, subscription status, and shared quota windows. Without it, Cockpit falls back to the legacy API.",
+        "bannerDesc": "You can refresh quotas without installing agy.",
         "installAction": "Install agy",
         "upgradeAction": "Update agy",
         "configureAction": "Configure path",
-        "setupFromErrorAction": "Install or configure agy",
         "dismissAction": "Dismiss",
         "installingShort": "Installing...",
         "modalTitle": "Install & Configure Antigravity CLI (agy)",
@@ -3461,7 +3471,8 @@
       "check": "Check status",
       "notRunning": "The target instance has not been detected. Check again later, or close this dialog before retrying the launch.",
       "checkFailed": "The running status could not be read. Please check again later.",
-      "maintenanceDeferred": "Some session maintenance could not finish. History was preserved; retry later from Session Management."
+      "maintenanceDeferred": "Some session maintenance could not finish. History was preserved; retry later from Session Management.",
+      "maintenanceBackupDiskFull": "Automatic session repair was deferred because there was not enough space for the database backup. Free up space and retry from Session Management."
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex could not verify the Guardian budget repair. Check the Guardian settings applied to this instance ({{path}}) and try again.",
@@ -5613,6 +5624,7 @@
         "indexingProjects": "Indexing historical projects…",
         "noResults": "No records match these filters",
         "unpriced": "Some usage has no model pricing",
+        "noModelPricing": "No model pricing available",
         "costHelp": "Estimated from model API prices",
         "page": "Page {{page}}"
       },
@@ -6274,7 +6286,7 @@
       "serverListLead": "Select sync targets (multiple allowed)",
       "serverCount": "{{count}}",
       "autoSyncBadge": "Auto",
-      "builtinOpenaiRelay": "Keep existing chats working (built-in openai relay)",
+      "builtinOpenaiRelay": "Existing chat compatibility (openai relay)",
       "builtinOpenaiRelayHint": "When syncing a third-party API key, keep the built-in openai provider and point it at the relay so existing chats stop returning 401. Switching back to ChatGPT clears it."
     },
     "accounts": {
@@ -8717,6 +8729,11 @@
       "modelsReady": "Models available · {{count}}",
       "authRequired": "Authorization required",
       "runtimePending": "Configuring T3 Code",
+      "modelRefreshFailed": "Model refresh failed",
+      "modelRefreshInterrupted": "T3 Code interrupted the model refresh. Try again.",
+      "modelRefreshTimedOut": "Timed out waiting for T3 Code to refresh models. Try again.",
+      "modelRefreshRejected": "T3 Code could not complete the model refresh. Try again.",
+      "modelsUnverified": "Models unverified",
       "runtimeNotFound": "{{app}} missing",
       "runtimeError": "Runtime unavailable",
       "runtimeExplicitPath": "Check this provider’s custom executable path in T3 Code’s Agent Providers settings.",
@@ -9054,7 +9071,7 @@
   },
   "codebuddyCli": {
     "followTitle": "Terminal account following",
-    "followHint": "Opt-in: lets a plain 'codebuddy' command in PowerShell follow the account selected in Cockpit. Bare invocations follow; explicit arguments still go to the real CLI. Disable at any time to remove the hook.",
+    "followHint": "Opt-in: lets a plain 'codebuddy' command in the terminal follow the account selected in Cockpit. Bare invocations follow; explicit arguments still go to the real CLI. Disable at any time to remove the hook.",
     "followInstall": "Enable terminal following",
     "followUninstall": "Disable terminal following",
     "followEnabled": "Terminal following enabled",
@@ -10783,5 +10800,111 @@
     "tokensByType": "Tokens by Type",
     "uncachedInput": "Uncached Input",
     "other": "Other"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "Update the Codex provider?",
+      "reason": "Orca uses OpenAI to sync ChatGPT accounts and their quotas.",
+      "customProvider": "Custom provider",
+      "description": "Clients using the default Codex configuration will use OpenAI. The current login is kept.",
+      "addAction": "Update and add",
+      "syncAction": "Update and sync",
+      "remember": "Automatically use OpenAI when syncing Orca from Cockpit",
+      "configChanged": "The Codex configuration changed while it was being saved. Try again.",
+      "updatedLaunchFailed": "The Codex configuration was updated, but Orca could not start.",
+      "unconfirmed": "The Codex configuration was updated, but Orca has not confirmed the account yet."
+    },
+    "flowNotice": {
+      "title": "Orca Multi-Platform Provider Sync",
+      "desc": "Reuses accounts already saved in Cockpit across 11 platforms without uploading credentials externally. Isolated per-binding profiles and CLI wrappers are written under Orca userData.",
+      "isolation": "Orca syncs managed Antigravity, Codex, and Claude Code accounts through its account interface. Other agents use their own launch settings.",
+      "modes": "Use Orca’s built-in chat and terminal agents, or import local Orca Codex and Claude Code accounts."
+    },
+    "overview": {
+      "searchPlaceholder": "Search platform, account, or plan...",
+      "rpcConnected": "RPC Live",
+      "noPlatformsAvailable": "No matching platforms or bound accounts",
+      "sharedCodebuddySlot": "Shared CodeBuddy Slot",
+      "sharedCodebuddySlotDesc": "Orca shares one built-in codebuddy slot between CodeBuddy and CodeBuddy CN; activating one switches the active default for that slot.",
+      "activeTag": "Active in Orca",
+      "useInOrca": "Use in Orca",
+      "removeConfirmDesc": "Remove {{name}} from the Orca provider list? The original account in Cockpit will not be deleted."
+    },
+    "modes": {
+      "nativeChat": "Native Chat",
+      "acpChat": "ACP Chat",
+      "terminalCli": "Terminal CLI"
+    },
+    "status": {
+      "isolatedCodex": "Isolated sign-in",
+      "isolatedCodexDesc": "New Orca Codex chats and terminals use this Cockpit account. Choose the default account here.",
+      "liveActive": "Live Synced",
+      "readyOnLaunch": "Pending sync",
+      "standby": "Standby",
+      "cliNotDetected": "CLI Missing",
+      "cliNotDetectedDesc": "Target CLI binary was not detected in default paths. Configure a custom command path in Runtime Settings."
+    },
+    "nativeSettings": {
+      "sectionTitle": "Orca Workspace Preferences",
+      "defaultSurface": "Default Agent Surface",
+      "defaultSurfaceDesc": "Choose whether new Orca agent sessions open in the chat panel or terminal tab.",
+      "surfaceChat": "Chat Panel",
+      "surfaceTerminal": "Terminal Tab",
+      "defaultAgent": "Default Workspace Agent",
+      "defaultAgentDesc": "Preferred built-in agent selected when opening a new Orca workspace.",
+      "agentAuto": "Follow Orca Default"
+    },
+    "platformOrder": {
+      "button": "Platform Order",
+      "title": "Platform Display Order",
+      "hint": "Drag or use the arrow buttons to reorder the 11 platform groups on the Orca page.",
+      "saveFailed": "Failed to save platform order: {{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "Runtime",
+      "title": "Runtime Settings",
+      "commandPath": "Custom CLI / Binary Path",
+      "commandPathDesc": "Leave blank to auto-detect the official CLI or Cockpit isolated wrapper.",
+      "commandPathPlaceholder": "Leave blank for auto-detection",
+      "extraArgs": "Extra Launch Arguments",
+      "extraArgsDesc": "Appended to Orca agent launch arguments (space-separated).",
+      "extraEnv": "Extra Environment Variables",
+      "extraEnvDesc": "Merged on top of Cockpit managed account and proxy environment variables.",
+      "addEnv": "Add Variable"
+    },
+    "localImport": {
+      "button": "Import from Orca",
+      "buttonDesc": "Scan local Orca codex-accounts and claude-profiles directories and import missing accounts into Cockpit.",
+      "successSummary": "Imported from Orca: Codex +{{codex}}, Claude +{{claude}} (skipped {{skipped}} existing).",
+      "allExisting": "All {{skipped}} local Orca Codex/Claude profiles already exist in Cockpit.",
+      "empty": "No importable Codex or Claude profiles were found in local Orca userData."
+    },
+    "dashboard": {
+      "primaryAgent": "Active Agent",
+      "secondaryAgent": "Next Active Agent",
+      "noActiveProviders": "No active Orca provider bound",
+      "noMoreProviders": "No additional active agent",
+      "manageProviders": "Manage Orca Providers"
+    },
+    "messages": {
+      "selectionNotConfirmed": "Orca could not confirm the target account.",
+      "accountUnavailable": "This Cockpit account could not be found.",
+      "bindingRemoved": "Binding removed.",
+      "appliedLive": "Synced live to running Orca via local RPC.",
+      "restartRequired": "Saved to Orca profile; restart Orca to apply changes.",
+      "savedForNextLaunch": "Binding saved in Cockpit. It will sync when Orca connects.",
+      "restartBanner": "Orca is running without an active RPC session for this change. Restart Orca to apply the latest provider binding.",
+      "launchedSuccess": "Orca launched with current provider bindings.",
+      "restartedSuccess": "Orca restarted with updated provider bindings."
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "Orca Directory Only",
+      "loadingTitle": "Reading local Orca usage statistics…",
+      "emptyDesc": "No local session token records were found in this date range. Run an agent session in Orca and click Refresh.",
+      "notRunningTitle": "Orca is not running",
+      "notRunningDesc": "Start Orca and run agent sessions to track multi-provider tokens and reference costs locally.",
+      "startOrca": "Start Orca",
+      "offlineCachedNotice": "Showing the last scanned usage snapshot ({{time}})."
+    }
   }
 }

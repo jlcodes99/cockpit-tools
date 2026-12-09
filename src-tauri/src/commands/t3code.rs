@@ -90,6 +90,7 @@ pub(crate) async fn switch_t3code(
     account_id: String,
     report_launch_failure: bool,
 ) -> Result<String, String> {
+    let _launch = t3code_provider_bindings::reserve_t3_launch("__default__").await?;
     let app_for_stop = app.clone();
     let id_for_stop = account_id.clone();
     let (account, extra_args) = tokio::task::spawn_blocking(move || -> Result<_, String> {
@@ -155,6 +156,7 @@ pub(crate) async fn switch_t3code(
 
 #[tauri::command]
 pub async fn t3code_launch_current() -> Result<(), String> {
+    let _launch = t3code_provider_bindings::reserve_t3_launch("__default__").await?;
     t3code_provider_bindings::prepare_before_t3_launch(Some("__default__")).await?;
     tokio::task::spawn_blocking(|| {
         let settings = t3code_instance::load_default_settings()?;
@@ -322,6 +324,14 @@ pub async fn remove_t3code_provider_instance(
     .await?;
     let _ = tray::update_tray_menu(&app);
     Ok(view)
+}
+
+#[tauri::command]
+pub async fn retry_t3code_provider_models(
+    t3_instance_id: Option<String>,
+    provider_instance_id: String,
+) -> Result<(), String> {
+    t3code_provider_bindings::retry_provider_models(t3_instance_id, provider_instance_id).await
 }
 
 #[tauri::command]

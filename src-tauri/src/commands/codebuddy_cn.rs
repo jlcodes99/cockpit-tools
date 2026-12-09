@@ -356,24 +356,6 @@ pub(crate) async fn switch_codebuddy_cn_desktop(
         account_id
     ));
 
-    // 原生 cbc 与 Orca 的 ACP 启动都读这份全局登录态；切号时同步它，终端跟随
-    // 指针只负责 Cockpit 自己的无参包装器。写入失败不回滚切号，但必须显式告知。
-    let cli_auth_warning = crate::modules::codebuddy_cli::select_default_cli_account(
-        &account,
-        crate::modules::codebuddy_cli::Region::China,
-    )
-    .err();
-    if let Some(error) = cli_auth_warning.as_deref() {
-        logger::log_warn(&format!(
-            "[CodeBuddy CN Switch] 同步 CLI 默认登录态失败: {}",
-            error
-        ));
-    }
-    let with_cli_warning = |message: String| match cli_auth_warning.as_deref() {
-        Some(error) => format!("{message}（CLI 默认登录态同步失败: {error}）"),
-        None => message,
-    };
-
     if let Err(err) = crate::modules::codebuddy_cn_instance::update_default_settings(
         Some(Some(account_id.clone())),
         None,
@@ -428,6 +410,23 @@ pub(crate) async fn switch_codebuddy_cn_desktop(
         }
     }
 
+    // Commit CLI pointer & default login state only AFTER Cockpit's authoritative switch succeeds,
+    // and execute file I/O off the async runtime thread.
+    let cli_account = account.clone();
+    if let Ok(Err(error)) = tauri::async_runtime::spawn_blocking(move || {
+        crate::modules::codebuddy_cli::select_default_cli_account(
+            &cli_account,
+            crate::modules::codebuddy_cli::Region::China,
+        )
+    })
+    .await
+    {
+        logger::log_warn(&format!(
+            "[CodeBuddy CN Switch] 同步 CLI 默认登录态失败: {}",
+            error
+        ));
+    }
+
     let _ = crate::modules::tray::update_tray_menu(&app);
 
     if let Some(err) = launch_warning {
@@ -439,12 +438,9 @@ pub(crate) async fn switch_codebuddy_cn_desktop(
             err
         ));
         if require_launch {
-            Err(with_cli_warning(err))
+            Err(err)
         } else {
-            Ok(with_cli_warning(format!(
-                "切换完成，但 CodeBuddy CN 启动失败: {}",
-                err
-            )))
+            Ok(format!("切换完成，但 CodeBuddy CN 启动失败: {}", err))
         }
     } else {
         logger::log_info(&format!(
@@ -453,7 +449,7 @@ pub(crate) async fn switch_codebuddy_cn_desktop(
             account.email,
             started_at.elapsed().as_millis()
         ));
-        Ok(with_cli_warning(format!("切换完成: {}", account.email)))
+        Ok(format!("切换完成: {}", account.email))
     }
 }
 

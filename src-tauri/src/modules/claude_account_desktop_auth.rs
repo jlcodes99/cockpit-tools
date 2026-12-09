@@ -517,14 +517,18 @@ fn import_desktop_profile_snapshot(
 
 pub fn import_cli_from_local() -> Result<ClaudeAccount, String> {
     let config_dir = get_default_claude_code_config_dir()?;
-    let credentials_raw = read_claude_code_credentials(&config_dir);
+    import_cli_from_config_dir(&config_dir)
+}
+
+pub fn import_cli_from_config_dir(config_dir: &Path) -> Result<ClaudeAccount, String> {
+    let credentials_raw = read_claude_code_credentials(config_dir);
     if credentials_oauth(&credentials_raw).is_none() {
         return Err(
             "未找到本机 Claude Code 登录信息，请先在 Claude Code 完成 OAuth 登录。".to_string(),
         );
     }
 
-    let config_path = get_claude_code_global_config_path(&config_dir)?;
+    let config_path = get_claude_code_global_config_path(config_dir)?;
     let config_raw = read_config_file(&config_path)?
         .ok_or_else(|| format!("未找到本机 Claude Code 配置文件: {}", config_path.display()))?;
     if config_oauth_account(&config_raw).is_none() {

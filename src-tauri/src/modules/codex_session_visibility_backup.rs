@@ -310,11 +310,44 @@ fn remove_sqlite_sidecar_files(db_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug)]
+enum SessionVisibilityBackupError {
+    SqliteDiskFull(String),
+    Other(String),
+}
+
+impl From<String> for SessionVisibilityBackupError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+impl SessionVisibilityBackupError {
+    fn from_sqlite_copy(source: &Path, destination: &Path, error: rusqlite::Error) -> Self {
+        let message = format!(
+            "备份 SQLite 会话库失败 ({} -> {}): {error}",
+            source.display(),
+            destination.display()
+        );
+        if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
+            Self::SqliteDiskFull(message)
+        } else {
+            Self::Other(message)
+        }
+    }
+
+    fn into_message(self) -> String {
+        match self {
+            Self::SqliteDiskFull(message) | Self::Other(message) => message,
+        }
+    }
+}
+
 fn backup_sqlite_databases(
     data_dir: &Path,
     backup_dir: &Path,
     options: CodexSessionVisibilityRepairOptions,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, SessionVisibilityBackupError> {
     let mut backed_up = Vec::new();
     for db_path in sqlite_candidate_paths_for_options(data_dir, options) {
         if !db_path.exists() {
@@ -357,12 +390,7 @@ fn backup_sqlite_databases(
         connection
             .execute("VACUUM main INTO ?1", [backup_target.as_str()])
             .map_err(|error| {
-                format!(
-                    "备份 SQLite 会话库失败 ({} -> {}): {}",
-                    db_path.display(),
-                    backup_db_path.display(),
-                    error
-                )
+                SessionVisibilityBackupError::from_sqlite_copy(&db_path, &backup_db_path, error)
             })?;
         backed_up.push(relative.to_string_lossy().replace('\\', "/"));
     }
@@ -439,7 +467,7 @@ fn backup_instance_files(
     instance_id: &str,
     target_provider: &str,
     options: CodexSessionVisibilityRepairOptions,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, SessionVisibilityBackupError> {
     let scope = modules::backup_storage::scope_for_path(data_dir);
     let backup_dir = modules::backup_storage::behavior_backup_dir(
         "codex",
@@ -468,10 +496,11 @@ fn backup_instance_files(
         // to restore them and can leave an entire SQLite copy on disk.
         if let Err(cleanup_error) = fs::remove_dir_all(&backup_dir) {
             if cleanup_error.kind() != std::io::ErrorKind::NotFound {
-                return Err(format!(
-                    "{error}\n清理未完成的会话修复备份失败 ({}): {cleanup_error}",
+                return Err(SessionVisibilityBackupError::Other(format!(
+                    "{}\n清理未完成的会话修复备份失败 ({}): {cleanup_error}",
+                    error.into_message(),
                     backup_dir.display()
-                ));
+                )));
             }
         }
         return Err(error);
@@ -490,7 +519,7 @@ fn write_instance_backup(
     instance_id: &str,
     target_provider: &str,
     options: CodexSessionVisibilityRepairOptions,
-) -> Result<(), String> {
+) -> Result<(), SessionVisibilityBackupError> {
     let backed_up_files: Vec<String> = Vec::new();
     let mut rollout_timestamps = Vec::new();
     let mut sqlite_backup_files = Vec::new();

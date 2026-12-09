@@ -180,7 +180,8 @@ export interface CodebuddySuiteAccountsPlatformConfig<
   getPlanBadgeTitle?: (account: TAccount) => string | null;
   getPlanBadgeClass?: (planBadge: string, account: TAccount) => string;
   getSearchText?: (account: TAccount) => string;
-  getUsage: (account: TAccount) => CodebuddyUsage;
+  getUsage: (account: TAccount, authExpiredHint?: string) => CodebuddyUsage;
+  isAuthExpired?: (account: TAccount) => boolean;
   getQuotaGroups: (
     account: TAccount,
     t: (key: string, defaultValue?: string) => string,
@@ -577,7 +578,8 @@ export function CodebuddySuiteAccountsSharedView<
 
   const renderUsageInfo = useCallback(
     (account: TAccount) => {
-      const usage = platformConfig.getUsage(account);
+      const authExpired = platformConfig.isAuthExpired?.(account);
+      const usage = platformConfig.getUsage(account, authExpired ? t('common.shared.quota.authExpiredHint') : undefined);
       const planBadge = resolvePlanKey(account);
       const badgeClass = platformConfig.getPlanBadgeClass?.(planBadge, account) || resolveTierBadgeClass(planBadge);
       return (
@@ -590,10 +592,9 @@ export function CodebuddySuiteAccountsSharedView<
           accountBadge={<span className={`diagnostic-dialog-badge tier-badge account-picker-plan ${badgeClass}`}
             title={platformConfig.getPlanBadgeTitle?.(account) || planBadge}>{planBadge}</span>}
           normalText={t(`${platformConfig.usagePrefix}.usageNormal`, "正常")}
-          abnormalText={t(
-            `${platformConfig.usagePrefix}.usageAbnormal`,
-            "异常",
-          )}
+          abnormalText={authExpired
+            ? t('common.shared.quota.authExpired')
+            : t(`${platformConfig.usagePrefix}.usageAbnormal`, "异常")}
           viewDetailText={t(
             `${platformConfig.usagePrefix}.usageViewDetail`,
             "查看详情",
@@ -624,7 +625,8 @@ export function CodebuddySuiteAccountsSharedView<
         t as (key: string, defaultValue?: string) => string,
       );
       const hasQuotaData = quotaSummary != null || platformConfig.hasQuotaData(account, groups);
-      const refreshFailed = !!account.quota_query_last_error?.trim();
+      const authExpired = platformConfig.isAuthExpired?.(account);
+      const refreshFailed = !authExpired && !!account.quota_query_last_error?.trim();
       const reauthorizationReason =
         platformConfig.getReauthorizationReason?.(account) || null;
       const shouldShowQuota = hasQuotaData;
@@ -637,10 +639,9 @@ export function CodebuddySuiteAccountsSharedView<
             `${platformConfig.quotaPrefix}.quotaQuery.empty`,
             "暂无可用配额数据",
           );
-      const cachedWarningText = t(
-        "common.shared.quota.cachedRefreshFailed",
-        "刷新失败，以下为上次成功数据",
-      );
+      const cachedWarningText = authExpired
+        ? t('common.shared.quota.cachedData')
+        : t('common.shared.quota.cachedRefreshFailed');
       const updatedAtMs = getQuotaUpdatedAtMs(account);
       const updatedAtText = updatedAtMs != null
         ? formatQuotaDateTime(updatedAtMs)
@@ -670,7 +671,7 @@ export function CodebuddySuiteAccountsSharedView<
               <span className="quota-name">
                 {t(`${platformConfig.usagePrefix}.usage`, "用量状态")}
               </span>
-              {!hasQuotaData && !refreshFailed && platformConfig.usageUnavailableText
+              {!hasQuotaData && !refreshFailed && !authExpired && platformConfig.usageUnavailableText
                 ? <span>{platformConfig.usageUnavailableText}</span>
                 : renderUsageInfo(account)}
             </div>
@@ -691,7 +692,7 @@ export function CodebuddySuiteAccountsSharedView<
                 {platformConfig.renderQuotaAction?.(account)}
               </div>
             )}
-            {refreshFailed && hasQuotaData && (
+            {(authExpired || refreshFailed) && hasQuotaData && (
               <div className={`quota-cache-warning ${variant === "table" ? "table" : ""}`} role="status">
                 <CircleAlert size={14} />
                 <div className="quota-cache-warning-content">
@@ -825,6 +826,13 @@ export function CodebuddySuiteAccountsSharedView<
               </button>
               <button
                 className="card-action-btn"
+                onClick={() => openTagModal(account.id)}
+                title={t("accounts.editTags", "编辑标签")}
+              >
+                <Tag size={14} />
+              </button>
+              <button
+                className="card-action-btn"
                 onClick={() => handleRefresh(account.id)}
                 disabled={refreshing === account.id}
                 title={t("common.shared.refreshQuota", "刷新")}
@@ -834,44 +842,35 @@ export function CodebuddySuiteAccountsSharedView<
                   className={refreshing === account.id ? "loading-spinner" : ""}
                 />
               </button>
-              <ResponsiveDisclosure variant="card">
+              <button
+                className="card-action-btn export-btn"
+                onClick={() => handleExportByIds([account.id])}
+                title={t("common.shared.export.title", "导出")}
+              >
+                <Upload size={14} />
+              </button>
+              {handleOpenWebview && (
                 <button
                   className="card-action-btn"
-                  onClick={() => openTagModal(account.id)}
-                  title={t("accounts.editTags", "编辑标签")}
+                  onClick={() => handleOpenWebview(account.id)}
+                  disabled={webviewing === account.id}
+                  title={t("common.shared.webSession.open")}
                 >
-                  <Tag size={14} />
+                  {webviewing === account.id ? (
+                    <RefreshCw size={14} className="loading-spinner" />
+                  ) : (
+                    <Globe size={14} />
+                  )}
                 </button>
-                <button
-                  className="card-action-btn export-btn"
-                  onClick={() => handleExportByIds([account.id])}
-                  title={t("common.shared.export.title", "导出")}
-                >
-                  <Upload size={14} />
-                </button>
-                {handleOpenWebview && (
-                  <button
-                    className="card-action-btn"
-                    onClick={() => handleOpenWebview(account.id)}
-                    disabled={webviewing === account.id}
-                    title={t("common.shared.webSession.open")}
-                  >
-                    {webviewing === account.id ? (
-                      <RefreshCw size={14} className="loading-spinner" />
-                    ) : (
-                      <Globe size={14} />
-                    )}
-                  </button>
-                )}
-                {platformConfig.renderCardActionExtra?.(account)}
-                <button
-                  className="card-action-btn danger"
-                  onClick={() => handleDelete(account.id)}
-                  title={t("common.delete", "删除")}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </ResponsiveDisclosure>
+              )}
+              {platformConfig.renderCardActionExtra?.(account)}
+              <button
+                className="card-action-btn danger"
+                onClick={() => handleDelete(account.id)}
+                title={t("common.delete", "删除")}
+              >
+                <Trash2 size={14} />
+              </button>
             </div>
           </div>
         </div>

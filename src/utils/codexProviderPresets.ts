@@ -519,7 +519,7 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     name: "Impact Relay",
     baseUrls: ["https://api.impact-relay.com/v1"],
     modelCatalog: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra"],
-    website: "https://impact-relay.com/",
+    website: "https://impact-relay.com",
     apiKeyUrl: "https://impact-relay.com/api-keys",
   },
   {

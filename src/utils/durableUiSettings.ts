@@ -20,6 +20,7 @@ export const ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY = 'agtools.antigravity.launch
 export const ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY = 'agtools.antigravity.common_settings_visible.v1';
 export const CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY = 'agtools.codebuddy_cn.launch_mode.v1';
 export const T3CODE_PLATFORM_ORDER_STORAGE_KEY = 'agtools.t3code.platform_order.v1';
+export const ORCA_PLATFORM_ORDER_STORAGE_KEY = 'agtools.orca.platform_order.v1';
 export const CUSTOM_BROWSERS_KEY = 'agtools.codex.custom_browsers.v1';
 export const CODEX_PELICAN_PINNED_PROMPT_KEY = 'agtools.codex.pelican.pinned_prompt.v1';
 export const CODEX_ACCOUNT_BROWSER_PREFIX = 'agtools.codex.account_browser.v1.';
@@ -85,6 +86,11 @@ const settings = {
     valid: value => value !== 'null' && jsonArrayOrNull(value),
     portable: false,
   },
+  [ORCA_PLATFORM_ORDER_STORAGE_KEY]: {
+    valid: value => value !== 'null' && jsonArrayOrNull(value),
+    portable: false,
+  },
+  'agtools.orca.flow_notice_collapsed': { valid: bool },
   'agtools.codex_show_code_review_quota': {
     valid: bool, event: 'agtools:codex-code-review-quota-visibility-changed', detail: (value: string | null) => value === '1',
   },

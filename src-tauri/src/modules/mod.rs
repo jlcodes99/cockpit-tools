@@ -34,6 +34,7 @@ pub(crate) mod antigravity_standalone_acp;
 pub mod antigravity_legacy_instance;
 #[cfg(target_os = "windows")]
 pub(crate) mod antigravity_desktop_isolation;
+pub(crate) mod antigravity_window_identity;
 pub mod antigravity_paths;
 pub mod antigravity_proxy;
 pub(crate) mod platform_account_proxy;
@@ -314,6 +315,7 @@ pub mod zcode_oauth;
 pub mod zed_account;
 pub mod zed_instance;
 pub mod zed_oauth;
+pub mod orca;
 
 // 重新导出常用函数
 pub use account::*;

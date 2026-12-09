@@ -62,6 +62,13 @@
   cursor: not-allowed;
 }
 
+.single-select-dropdown-leading-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .single-select-dropdown-value {
   min-width: 0;
   flex: 1;

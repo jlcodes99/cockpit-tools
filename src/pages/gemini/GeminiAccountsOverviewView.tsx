@@ -42,6 +42,7 @@ import {
   getGeminiTierBadge,
 } from '../../presentation/geminiAccountPresentation';
 import type { GeminiDesktopAccount } from '../../types/geminiDesktop';
+import { containsWithScrollbar } from '../../utils/scrollbarContainment';
 import { GEMINI_NO_TAG, GEMINI_UNKNOWN_PLAN } from './geminiAccountOverviewModel';
 import type { GeminiAccountsController } from './useGeminiAccountsController';
 
@@ -142,7 +143,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
   useEffect(() => {
     if (!showTagFilter) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (tagFilterRef.current?.contains(event.target as Node)) return;
+      if (event.target instanceof Node && containsWithScrollbar(tagFilterRef.current, event.target)) return;
       setShowTagFilter(false);
     };
     const timer = window.setTimeout(() => document.addEventListener('mousedown', onPointerDown), 0);

@@ -59,17 +59,22 @@ export function buildMonotoneSvgPath(
   }
 
   const tangents = computeMonotoneTangents(points);
-  const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
   let path = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
 
   for (let i = 0; i < points.length - 1; i += 1) {
     const p0 = points[i];
     const p1 = points[i + 1];
+    const segmentMinY = Math.max(minY, Math.min(p0.y, p1.y));
+    const segmentMaxY = Math.min(maxY, Math.max(p0.y, p1.y));
+    const clampSegmentY = (y: number) =>
+      segmentMinY <= segmentMaxY
+        ? Math.max(segmentMinY, Math.min(segmentMaxY, y))
+        : Math.max(minY, Math.min(maxY, y));
     const dx = (p1.x - p0.x) / 3;
     const c1x = p0.x + dx;
-    const c1y = clampY(p0.y + tangents[i] * dx);
+    const c1y = clampSegmentY(p0.y + tangents[i] * dx);
     const c2x = p1.x - dx;
-    const c2y = clampY(p1.y - tangents[i + 1] * dx);
+    const c2y = clampSegmentY(p1.y - tangents[i + 1] * dx);
     path += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
   }
 

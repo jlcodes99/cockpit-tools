@@ -23,6 +23,7 @@ export type Page =
   | 'qoder-cn'
   | 'zcode'
   | 't3code'
+  | 'orca'
   | 'trae'
   | 'trae-solo'
   | 'trae-cn'
@@ -63,6 +64,7 @@ export const MAIN_WINDOW_NAVIGABLE_PAGES: readonly Page[] = [
   'qoder-cn',
   'zcode',
   't3code',
+  'orca',
   'trae',
   'trae-solo',
   'trae-cn',

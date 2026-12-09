@@ -51,6 +51,8 @@ type Node = {
     title?: string;
     disabled?: boolean;
     items?: { id: string; title?: string }[];
+    labels?: string[];
+    tooltipLabels?: string[];
   };
 };
 
@@ -100,6 +102,13 @@ function usagePanel(invoke: (query: T3CodeUsageQuery) => Promise<T3CodeUsageResp
       button.props.onClick();
       h.flush();
     },
+    selectTwentyFourHours() {
+      const button = find((node) => node.type === 'button' && node.props?.children === 't3code.usageStats.range.24h');
+      assert.ok(button?.props?.onClick);
+      button.props.onClick();
+      h.flush();
+    },
+    chart: () => find((node) => node.type === 'usage-chart')?.props,
     tokens: () => find((node) => node.type === 'usage-totals')?.props?.items
       ?.find((item) => item.id === 'processed')?.title,
     hasError: () => Boolean(find((node) => node.props?.role === 'alert')),
@@ -169,6 +178,104 @@ test('an obsolete cache read cannot restart loading after a newer selection fini
   assert.equal(panel.refreshDisabled(), false);
   assert.deepEqual(liveQueries, ['second']);
   panel.unmount();
+});
+
+test('24-hour chart tooltips include time zone context across fall-back duplicate hours', async () => {
+  const panel = usagePanel(async (query) => {
+    const base = report('first', 50);
+    if (query.rangeDays !== 1) return base;
+    return {
+      ...base,
+      summary: {
+        ...base.summary!,
+        contractVersion: 4,
+        timeZone: 'America/New_York',
+        sinceDay: '2026-11-01',
+        untilDay: '2026-11-01',
+        buckets: [
+          {
+            ...base.summary!.buckets[0],
+            day: '2026-11-01',
+            hourStart: '2026-11-01T01:37:15.125-04:00',
+          },
+          {
+            ...base.summary!.buckets[0],
+            day: '2026-11-01',
+            hourStart: '2026-11-01T02:37:15.125-05:00',
+          },
+        ],
+      },
+    };
+  });
+  await settlePromises();
+  panel.selectTwentyFourHours();
+  await settlePromises();
+
+  const chart = panel.chart();
+  assert.deepEqual(chart?.labels, ['01:37', '01:37', '02:37']);
+  assert.equal(chart?.tooltipLabels?.length, 3);
+  assert.notEqual(chart?.tooltipLabels?.[0], chart?.tooltipLabels?.[1]);
+  panel.unmount();
+});
+
+test('customSource adapter routes queries and scope labels to Orca usage service', async () => {
+  const queries: T3CodeUsageQuery[] = [];
+  const t = (key: string) => key;
+  const h = loadHookModule(new URL('./T3codeUsageSection.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t, i18n: { language: 'en' } }) },
+    '../SingleSelectDropdown': { SingleSelectDropdown: 'usage-filter' },
+    '../usage/UsageMonotoneChart': { UsageMonotoneChart: 'usage-chart' },
+    '../usage/UsageShareBar': { UsageShareBar: 'usage-share', usageGrayscaleTone: () => 'grey' },
+    '../usage/UsageTotalsStrip': { UsageTotalsStrip: 'usage-totals' },
+    '../../services/t3codeUsageService': {
+      buildT3codeUsageQuery: (instanceId: string, rangeDays: 1 | 7 | 30 | 90, opts?: { cacheOnly?: boolean; provisional?: boolean }) => ({
+        instanceId,
+        rangeDays,
+        cacheOnly: opts?.cacheOnly ?? false,
+        provisional: opts?.provisional ?? false,
+      }),
+      peekT3codeUsageCache: () => { throw new Error('must not call default T3 cache'); },
+      getT3codeUsageSummary: async () => { throw new Error('must not call default T3 summary'); },
+    },
+    '../../services/t3codeInstanceService': {},
+  });
+  h.render(() => h.exports.T3codeUsageSection({
+    targetId: '__default__',
+    instanceOptions: [],
+    t3Running: false,
+    onSelectTarget() {},
+    onStartT3: async () => {},
+    customSource: {
+      peekCache: () => null,
+      getSummary: async (query: T3CodeUsageQuery) => {
+        queries.push(query);
+        return report('__default__', 880);
+      },
+      scopeOnlyLabel: 'orca.usageStats.scopeOrcaOnly',
+      loadingTitle: 'orca.usageStats.loadingTitle',
+      emptyTitle: 't3code.usageStats.emptyTitle',
+      emptyDesc: 'orca.usageStats.emptyDesc',
+      notRunningTitle: 'orca.usageStats.notRunningTitle',
+      notRunningDesc: 'orca.usageStats.notRunningDesc',
+      startLabel: 'orca.usageStats.startOrca',
+      offlineCachedNotice: () => 'orca.usageStats.offlineCachedNotice',
+    },
+  }));
+  await settlePromises();
+  const treeNodes = nodes(h.flush());
+  const totals = treeNodes.find((node) => node.type === 'usage-totals')?.props?.items;
+  assert.equal(totals?.find((item) => item.id === 'processed')?.title, '880');
+  const scopeFilter = treeNodes.find(
+    (node) =>
+      node.type === 'usage-filter' &&
+      (node.props as { options?: { value: string; label: string }[] })?.options?.some(
+        (opt) => opt.value === 't3_only',
+      ),
+  );
+  const scopeOpts = (scopeFilter?.props as { options?: { value: string; label: string }[] })?.options ?? [];
+  assert.equal(scopeOpts.find((opt) => opt.value === 't3_only')?.label, 'orca.usageStats.scopeOrcaOnly');
+  assert.equal(queries.length >= 2, true);
+  h.unmount();
 });
 
 test('reports fall back to all providers when the selected provider is absent', async () => {

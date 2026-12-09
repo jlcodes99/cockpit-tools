@@ -292,6 +292,22 @@ export function useT3codeWorkspaceController() {
     }
   }, [refreshingAll, loading, busyInstanceId, restarting, targetId, loadApiServiceQuota]);
 
+  const retryProviderModels = useCallback(async (instance: T3CodeProviderInstanceView) => {
+    setBusyInstanceId(instance.instanceId);
+    setMessage(null);
+    try {
+      await service.retryT3codeProviderModels({
+        t3InstanceId: targetId === DEFAULT_T3_INSTANCE ? null : targetId,
+        providerInstanceId: instance.instanceId,
+      });
+      await loadWorkspace(targetId, true);
+    } catch (error) {
+      setMessage({ tone: 'error', text: String(error) });
+    } finally {
+      setBusyInstanceId(null);
+    }
+  }, [targetId, loadWorkspace]);
+
   const handleStartOrRestart = useCallback(async () => {
     if (restarting || busyInstanceId) return;
     setRestarting(true);
@@ -421,6 +437,7 @@ export function useT3codeWorkspaceController() {
     loadWorkspace,
     loadApiServiceQuota,
     handleRefreshAll,
+    retryProviderModels,
     handleStartOrRestart,
     addProviderAccount,
     switchProviderAccount,

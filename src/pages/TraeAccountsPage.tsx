@@ -1046,6 +1046,13 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 </button>
                 <button
                   className="card-action-btn"
+                  onClick={() => openTagModal(account.id)}
+                  title={t('accounts.editTags', '编辑标签')}
+                >
+                  <Tag size={14} />
+                </button>
+                <button
+                  className="card-action-btn"
                   onClick={() => handleRefresh(account.id)}
                   disabled={refreshing === account.id}
                   title={t('common.refresh', '刷新')}
@@ -1055,31 +1062,22 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     className={refreshing === account.id ? 'loading-spinner' : ''}
                   />
                 </button>
-                <ResponsiveDisclosure variant="card">
-                  <button
-                    className="card-action-btn"
-                    onClick={() => openTagModal(account.id)}
-                    title={t('accounts.editTags', '编辑标签')}
-                  >
-                    <Tag size={14} />
-                  </button>
-                  <button
-                    className="card-action-btn export-btn"
-                    onClick={() =>
-                      handleExportByIds([account.id], resolveSingleExportBaseName(account))
-                    }
-                    title={t('common.shared.export.title', '导出')}
-                  >
-                    <Upload size={14} />
-                  </button>
-                  <button
-                    className="card-action-btn danger"
-                    onClick={() => handleDelete(account.id)}
-                    title={t('common.delete', '删除')}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </ResponsiveDisclosure>
+                <button
+                  className="card-action-btn export-btn"
+                  onClick={() =>
+                    handleExportByIds([account.id], resolveSingleExportBaseName(account))
+                  }
+                  title={t('common.shared.export.title', '导出')}
+                >
+                  <Upload size={14} />
+                </button>
+                <button
+                  className="card-action-btn danger"
+                  onClick={() => handleDelete(account.id)}
+                  title={t('common.delete', '删除')}
+                >
+                  <Trash2 size={14} />
+                </button>
               </div>
             </div>
           </div>

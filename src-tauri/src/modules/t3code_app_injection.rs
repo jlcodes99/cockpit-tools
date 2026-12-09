@@ -92,6 +92,7 @@ fn provider_statuses() -> &'static Mutex<HashMap<String, ProviderStatus>> {
 }
 
 pub(super) fn forget_provider_status(instance_id: &str, provider_id: &str) {
+    t3code_provider_bindings::live::forget_model_refresh(instance_id, provider_id);
     if let Ok(mut statuses) = provider_statuses().lock() {
         if let Some((_, rows)) = statuses.get_mut(instance_id) {
             rows.retain(|status| status.instance_id != provider_id);
@@ -492,6 +493,8 @@ fn build_composer_injection_script(state: Value, locale: &str) -> String {
         "unknownPlan": i18n::translate(locale, "common.unknown", &[]),
         "noQuota": i18n::translate(locale, "t3code.quotaQuery.empty", &[]),
         "identityPending": i18n::translate(locale, "t3code.providerWorkspace.runtimePending", &[]),
+        "modelRefreshFailed": i18n::translate(locale, "t3code.providerWorkspace.modelRefreshFailed", &[]),
+        "modelsUnverified": i18n::translate(locale, "t3code.providerWorkspace.modelsUnverified", &[]),
         "accountMismatch": i18n::translate(locale, "t3code.overview.accountMismatch", &[]),
         "credits": i18n::translate(locale, "accounts.credits.label", &[]),
         "speed": i18n::translate(locale, "common.codexUsage.speed", &[]),
@@ -1222,10 +1225,8 @@ async fn run_injection_loop(
                     if provider.driver == t3code_provider_bindings::DRIVER_ANTIGRAVITY
                         && provider.enabled
                         && provider.bound_account_id.is_some()
-                        && !t3code_provider_bindings::live::model_refresh_pending(
-                            &state_dir,
-                            &provider.instance_id,
-                        )
+                        && !provider.model_refresh_pending
+                        && provider.model_refresh_error.is_none()
                         && !status.iter().any(|row| {
                             row.instance_id == provider.instance_id
                                 && row.auth_status.as_deref() == Some("authenticated")

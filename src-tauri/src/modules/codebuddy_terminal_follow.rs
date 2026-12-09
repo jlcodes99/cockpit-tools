@@ -65,6 +65,39 @@ fn pointer_in_dir_points_to(data_dir: &Path, region: Region, account_id: &str) -
     pointer.region == region && pointer.account_id == account_id
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ValidatedPointer {
+    pub region: Region,
+    pub account_id: String,
+    pub data_dir: PathBuf,
+    pub executable: PathBuf,
+    pub language: String,
+}
+
+pub(crate) fn read_valid_pointer(pointer_file: &Path) -> Option<ValidatedPointer> {
+    let raw = std::fs::read_to_string(pointer_file).ok()?;
+    let pointer = serde_json::from_str::<Pointer>(&raw).ok()?;
+    if pointer.version != 1
+        || pointer.account_id.is_empty()
+        || pointer.account_id.contains('\\')
+        || pointer.account_id.contains('/')
+        || pointer.data_dir.trim().is_empty()
+    {
+        return None;
+    }
+    Some(ValidatedPointer {
+        region: pointer.region,
+        account_id: pointer.account_id,
+        data_dir: PathBuf::from(pointer.data_dir),
+        executable: PathBuf::from(pointer.executable),
+        language: if pointer.language.trim().is_empty() {
+            "en".to_string()
+        } else {
+            pointer.language
+        },
+    })
+}
+
 /// True when a pointer file exists and parses as a valid v1 pointer.
 pub(crate) fn pointer_is_valid() -> bool {
     match super::account::get_data_dir() {
@@ -74,10 +107,7 @@ pub(crate) fn pointer_is_valid() -> bool {
 }
 
 fn pointer_in_dir_is_valid(data_dir: &Path) -> bool {
-    std::fs::read_to_string(pointer_path(data_dir))
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Pointer>(&raw).ok())
-        .is_some_and(|pointer| pointer.version == 1 && !pointer.account_id.is_empty())
+    read_valid_pointer(&pointer_path(data_dir)).is_some()
 }
 
 /// Decides whether install may publish a pointer from authoritative state.
@@ -165,6 +195,54 @@ fn log_pointer_change(region: Region, account_id: Option<&str>) {
 
 fn escape_single_quotes(value: &str) -> String {
     value.replace('\'', "''")
+}
+
+fn escape_posix_single_quotes(value: &str) -> String {
+    value.replace('\'', "'\"'\"'")
+}
+
+/// Build the managed POSIX shell (`zsh` / `bash`) profile block for macOS and Linux.
+/// Bare interactive `codebuddy` delegates to `--cockpit-codebuddy-cli --follow-pointer <pointer>`;
+/// exit code `125` indicates a missing/malformed pointer and falls through to `command codebuddy`.
+pub(crate) fn posix_profile_block(pointer_path: &Path, executable_path: &Path) -> String {
+    let pointer = escape_posix_single_quotes(&pointer_path.to_string_lossy());
+    let executable = escape_posix_single_quotes(&executable_path.to_string_lossy());
+    format!(
+        r#"{start}
+# Published by Cockpit. Tracks the account selected in Cockpit so a plain
+# 'codebuddy' command follows it. Credentials stay inside Cockpit's secure
+# storage. Remove with Cockpit's terminal-follow uninstall or delete this block.
+codebuddy() {{
+    if [ "$#" -eq 0 ] && [ -f '{pointer}' ] && [ -x '{executable}' ]; then
+        '{executable}' --cockpit-codebuddy-cli --follow-pointer '{pointer}'
+        set -- "$?"
+        if [ "$1" -ne {fallthrough} ]; then
+            return "$1"
+        fi
+        shift
+    fi
+    command codebuddy "$@"
+}}
+{end}
+"#,
+        start = PROFILE_BLOCK_START,
+        end = PROFILE_BLOCK_END,
+        pointer = pointer,
+        executable = executable,
+        fallthrough = super::codebuddy_cli::FOLLOW_FALLTHROUGH_EXIT_CODE,
+    )
+}
+
+pub(crate) fn host_profile_block(pointer_path: &Path, executable_path: &Path) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = executable_path;
+        profile_block(pointer_path)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        posix_profile_block(pointer_path, executable_path)
+    }
 }
 
 /// Build the managed PowerShell profile block. The hook only follows the
@@ -669,5 +747,42 @@ mod terminal_follow_tests {
         assert!(value.get("customCommand").is_none());
         // The hook payload must stay secret-free by construction.
         assert!(!hook_json.to_ascii_lowercase().contains("token"));
+    }
+
+    #[test]
+    fn posix_profile_block_escapes_paths_and_roundtrips_cleanly() {
+        let pointer = PathBuf::from("/Users/o'brien/.cockpit_tools/codebuddy_terminal_current.json");
+        let exe = PathBuf::from("/Applications/Cockpit Tools.app/Contents/MacOS/cockpit-tools");
+        let block = posix_profile_block(&pointer, &exe);
+        assert!(block.contains(PROFILE_BLOCK_START));
+        assert!(block.contains(PROFILE_BLOCK_END));
+        assert!(block.contains("/Users/o'\"'\"'brien/"));
+        assert!(block.contains("--cockpit-codebuddy-cli --follow-pointer"));
+        assert!(!block.to_ascii_lowercase().contains("token"));
+
+        let existing = "export PATH=\"$HOME/.local/bin:$PATH\"\n";
+        let combined = apply_profile_block(existing, &block).unwrap();
+        assert_eq!(combined.matches(PROFILE_BLOCK_START).count(), 1);
+        assert_eq!(remove_profile_block(&combined), Some(existing.to_string()));
+    }
+
+    #[test]
+    fn read_valid_pointer_validates_schema_and_rejects_corrupt_or_traversal_ids() {
+        let dir = fixture_dir();
+        let ptr_path = pointer_path(&dir);
+        assert!(read_valid_pointer(&ptr_path).is_none());
+
+        publish_current_account(&dir, Region::China, Some("acct-cn-42")).unwrap();
+        let valid = read_valid_pointer(&ptr_path).expect("published pointer must validate");
+        assert_eq!(valid.region, Region::China);
+        assert_eq!(valid.account_id, "acct-cn-42");
+
+        std::fs::write(
+            &ptr_path,
+            r#"{"version":1,"region":"china","accountId":"../bad","dataDir":"/tmp","executable":"/bin/echo","language":"zh-CN"}"#,
+        )
+        .unwrap();
+        assert!(read_valid_pointer(&ptr_path).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

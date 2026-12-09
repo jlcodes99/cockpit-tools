@@ -1419,10 +1419,7 @@ impl native_contract::Host for NativeHostBridge {
                 return Err(native_error(
                     409,
                     "official_fallback_authorization_changed",
-                    &format!(
-                        "API key or model authorization changed before sending (selected account {})",
-                        route.account_id
-                    ),
+                    "API key or model authorization changed before sending",
                 )
                 .with_local_rejected_account(route.account_id.clone()));
             }

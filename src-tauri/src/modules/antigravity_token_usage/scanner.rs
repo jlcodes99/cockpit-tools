@@ -2811,23 +2811,16 @@ impl AntigravityScanner {
         let Ok(serialized) = serde_json::to_vec(&payload) else {
             return;
         };
-        let dest = self.cache_file_path();
-        let tmp = self.cache_dir.join(format!(
-            ".scan-cache-v4.tmp-{}-{}",
-            std::process::id(),
-            Utc::now().timestamp_subsec_nanos()
-        ));
-        if std::fs::write(&tmp, serialized).is_ok() {
-            if std::fs::rename(&tmp, &dest).is_err() {
-                let _ = std::fs::remove_file(&dest);
-                let _ = std::fs::rename(&tmp, &dest);
-            }
-            let _ = std::fs::remove_file(&tmp);
-            for legacy in self.legacy_cache_file_paths() {
-                if legacy.exists() {
-                    let _ = std::fs::remove_file(legacy);
-                }
-            }
+        if let Err(error) =
+            crate::modules::atomic_write::write_bytes_atomic(&self.cache_file_path(), &serialized)
+        {
+            crate::modules::logger::log_warn(&format!(
+                "[Antigravity Token Usage] 写入扫描缓存失败: {error}"
+            ));
+            return;
+        }
+        for legacy in self.legacy_cache_file_paths() {
+            let _ = std::fs::remove_file(legacy);
         }
     }
 

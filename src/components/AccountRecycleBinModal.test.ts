@@ -5,10 +5,14 @@ import { loadHookModule, settlePromises } from '../../tests/helpers/reactHookHar
 
 type ButtonProps = { children?: ReactNode; onClick(): void; autoFocus?: boolean };
 
-function buttons(node: ReactNode): ReactElement<ButtonProps>[] {
-  if (Array.isArray(node)) return node.flatMap(buttons);
-  if (!isValidElement<ButtonProps>(node)) return [];
-  return node.type === 'button' ? [node] : buttons(node.props.children);
+function elements<Props extends { children?: ReactNode }>(node: ReactNode, type: string): ReactElement<Props>[] {
+  if (Array.isArray(node)) return node.flatMap((child) => elements<Props>(child, type));
+  if (!isValidElement<Props>(node)) return [];
+  return node.type === type ? [node] : elements<Props>(node.props.children, type);
+}
+
+function buttons(node: ReactNode) {
+  return elements<ButtonProps>(node, 'button');
 }
 
 test('the recycle bin traps focus on opening and focuses Cancel before clearing the bin', async () => {
@@ -65,4 +69,75 @@ test('opening the recycle bin by pointer gives the dialog a focus return target'
   const button = h.render(() => h.exports.AccountRecycleBinButton({ onOpen: () => events.push('open') }));
   button.props.onClick({ currentTarget: { focus: () => events.push('focus') } });
   assert.deepEqual(events, ['focus', 'open']);
+});
+
+test('search combines with plan filtering while export and clear still target the entire bin', async () => {
+  const t = (key: string, options?: Record<string, number>) => options ? `${key} ${Object.values(options).join('/')}` : key;
+  const errorState = { clear() {}, report() {} };
+  const records = [
+    { id: 'one', account_id: 'a1', email: 'one@example.test', account_name: 'Studio', plan_type: 'PLUS', deleted_at: 3 },
+    { id: 'two', account_id: 'a2', email: 'two@example.test', account_name: 'Studio', plan_type: 'FREE', deleted_at: 2 },
+    { id: 'three', account_id: 'a3', email: 'three@example.test', plan_type: null, deleted_at: 1 },
+  ];
+  let exportedIds: string[] = [];
+  let deletedIds: string[] = [];
+  const h = loadHookModule(new URL('./AccountRecycleBinModal.tsx', import.meta.url), {
+    'react-dom': { createPortal: (view: unknown) => view },
+    'react-i18next': { useTranslation: () => ({ t }) },
+    '../hooks/useEscClose': { useEscCloseTopmost() {} },
+    '../hooks/useModalScrollLock': { useModalScrollLock() {} },
+    '../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
+    './ModalErrorMessage': { useModalErrorState: () => errorState },
+    '../services/accountRecycleBinService': {
+      listRecycledAccounts: async () => records,
+      saveRecycledAccounts: async (_platform: string, ids: string[]) => {
+        exportedIds = [...ids];
+        return true;
+      },
+      deleteRecycledAccounts: async (_platform: string, ids: string[], empty: boolean) => {
+        assert.equal(empty, true);
+        deletedIds = [...ids];
+      },
+    },
+  }, { document: { body: {} } });
+  h.render(() => h.exports.AccountRecycleBinModal({
+    onClose() {}, onRestored: async () => {}, maskAccountText: (value: string) => value,
+  }));
+  await settlePromises();
+
+  type ControlProps = { children?: ReactNode; onChange(event: { target: { value: string } }): void };
+  const change = (type: string, value: string) => {
+    const [control] = elements<ControlProps>(h.flush(), type);
+    control.props.onChange({ target: { value } });
+  };
+  const click = (label: string) => {
+    const button = buttons(h.flush()).find((item) => Children.toArray(item.props.children).includes(label));
+    assert.ok(button);
+    button.props.onClick();
+  };
+  const rows = () => Array.from(elements(h.flush(), 'li'), ({ key }) => key);
+
+  assert.deepEqual(rows(), ['one', 'two', 'three']);
+  change('select', 'plan:');
+  assert.deepEqual(rows(), ['three']);
+  change('select', 'plan:PLUS');
+  change('input', '  STUDIO  ');
+  assert.deepEqual(rows(), ['one']);
+  change('input', 'two@example.test');
+  assert.deepEqual(rows(), []);
+  assert.ok(elements(h.flush(), 'p').some(({ props }) => props.children === 'accounts.noMatch.title'));
+  click('accounts.clearFilter');
+  assert.deepEqual(rows(), ['one', 'two', 'three']);
+  change('input', 'TWO@EXAMPLE.TEST');
+  assert.deepEqual(rows(), ['two']);
+  assert.ok(elements(h.flush(), 'span').some(({ props }) => props.children === 'common.recycleBin.matchCount 1/3'));
+
+  click('common.recycleBin.exportAll');
+  await settlePromises();
+  assert.deepEqual(exportedIds, ['one', 'two', 'three']);
+  click('common.recycleBin.emptyBin');
+  click('common.recycleBin.emptyBin');
+  await settlePromises();
+  assert.deepEqual(deletedIds, ['one', 'two', 'three']);
+  h.unmount();
 });

@@ -65,6 +65,7 @@ const PROVIDER_PAGE_PLATFORM_MAP: Record<string, PlatformId> = {
   qodercn: 'qoder_cn',
   zcode: 'zcode',
   t3code: 't3code',
+  orca: 'orca',
   trae: 'trae',
   trae_solo: 'trae_solo',
   traesolo: 'trae_solo',

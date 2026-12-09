@@ -63,11 +63,19 @@ pub(super) fn dispatch(
     switched: &Account,
     groups: &AutoSwitchGroups,
     trigger: &AutoSwitchTriggerContext,
+    restart_notice: Option<&str>,
 ) {
-    logger::log_info(&format!(
-        "[AutoSwitch] 自动切号成功: from_id={}, to_id={}, rule={}",
-        current.id, switched.id, trigger.rule
-    ));
+    if let Some(notice) = restart_notice {
+        logger::log_warn(&format!(
+            "[AutoSwitch] 凭据已切换，桌面端需要手动重启: from_id={}, to_id={}, rule={}, notice={notice}",
+            current.id, switched.id, trigger.rule
+        ));
+    } else {
+        logger::log_info(&format!(
+            "[AutoSwitch] 自动切号成功: from_id={}, to_id={}, rule={}",
+            current.id, switched.id, trigger.rule
+        ));
+    }
     let Some(app) = crate::get_app_handle() else {
         return;
     };
@@ -83,22 +91,24 @@ pub(super) fn dispatch(
         logger::log_warn(&format!("[AutoSwitch] 广播切号事件失败: {error}"));
     }
 
-    let should_send = {
+    let should_send = restart_notice.is_some() || {
         let mut cooldowns = LAST_SENT.lock().unwrap_or_else(|error| error.into_inner());
         reserve_notification(&mut cooldowns, &current.id, &switched.id, Instant::now())
     };
     if should_send {
         let title = i18n::translate(locale, "accounts.autoSwitch.notificationTitle", &[]);
-        let body = i18n::translate(
-            locale,
-            "accounts.autoSwitch.notificationBody",
-            &[
-                ("from", event.from),
-                ("fromQuota", &event.from_quota),
-                ("to", event.to),
-                ("toQuota", &event.to_quota),
-            ],
-        );
+        let body = restart_notice.map(str::to_owned).unwrap_or_else(|| {
+            i18n::translate(
+                locale,
+                "accounts.autoSwitch.notificationBody",
+                &[
+                    ("from", event.from),
+                    ("fromQuota", &event.from_quota),
+                    ("to", event.to),
+                    ("toQuota", &event.to_quota),
+                ],
+            )
+        });
         send_native_notification(app, title, body);
     }
 }

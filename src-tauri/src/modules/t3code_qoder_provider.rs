@@ -86,7 +86,7 @@ impl QoderProvider {
         [auth_dir.join("user"), auth_dir.join("machine_id")]
     }
 
-    pub(super) fn matches_binding(
+    pub(in crate::modules::t3code_provider_bindings) fn matches_binding(
         self,
         state_dir: &Path,
         instance_id: &str,
@@ -143,6 +143,7 @@ impl QoderProvider {
             region: None,
             plan_badge_kind: None,
             auth_mode: "oauth".to_string(),
+            auth_expired: false,
             is_api_service: false,
             workspace_id: None,
             quota_updated_at: normalize_quota_timestamp(account.usage_updated_at),

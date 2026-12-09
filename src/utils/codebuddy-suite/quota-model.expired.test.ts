@@ -57,3 +57,10 @@ test('expired 但缺 status_reason 时给出默认说明', () => {
   const usage = getUsage(account({ status: 'expired' }));
   assert.equal(usage.dosageNotifyZh, '登录态已失效，需要在 CodeBuddy 中重新登录该账号');
 });
+
+test('失效详情使用本地化提示并隐藏上次用量码', () => {
+  const hint = 'Authorize again to continue.';
+  const usage = getUsage(account({ status: 'expired', dosage_notify_code: '0' }), hint);
+  assert.equal(usage.dosageNotifyEn, hint);
+  assert.equal(usage.dosageNotifyCode, undefined);
+});

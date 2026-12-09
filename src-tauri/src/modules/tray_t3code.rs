@@ -131,6 +131,12 @@ pub(super) fn build_t3code_display_info(lang: &str) -> super::AccountDisplayInfo
     format_t3code_display_info(&summaries, lang)
 }
 
+#[cfg(not(target_os = "macos"))]
+pub(super) fn build_orca_display_info(lang: &str) -> super::AccountDisplayInfo {
+    let summaries = crate::modules::orca::list_orca_tray_summaries();
+    format_t3code_display_info(&summaries, lang)
+}
+
 pub(super) fn format_t3code_display_info(
     summaries: &[T3CodeTrayProviderSummary],
     lang: &str,

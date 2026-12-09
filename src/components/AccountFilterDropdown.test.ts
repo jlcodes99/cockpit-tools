@@ -9,7 +9,7 @@ interface ElementProps {
   ref?: { current: unknown };
   'aria-expanded'?: boolean;
   disabled?: boolean;
-  onClick?: (event: { currentTarget: object }) => void;
+  onClick?: (event: { currentTarget: object; preventDefault?: () => void; stopPropagation?: () => void }) => void;
   onBlur?: (event: { currentTarget: { contains: (node: object) => boolean }; relatedTarget: object }) => void;
 }
 
@@ -26,15 +26,21 @@ function findElement(tree: unknown, className: string): ReactElement<ElementProp
   return undefined;
 }
 
-function renderFilter(kind: 'tag' | 'multi', onClear?: () => void) {
+function renderFilter(kind: 'tag' | 'multi', onClear?: () => void, onDelete?: () => void) {
   const name = kind === 'tag' ? 'AccountTagFilterDropdown' : 'MultiSelectFilterDropdown';
   const document = Object.assign(new EventTarget(), { activeElement: {} });
   const trigger = { focus() { document.activeElement = trigger; } };
   const otherControl = {};
+  let available = ['one', 'two'];
   let selected = ['one'];
   const clear = () => { selected = []; onClear?.(); };
   const toggle = (value: string) => {
     selected = selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value];
+  };
+  const deleteTag = (value: string) => {
+    available = available.filter(item => item !== value);
+    selected = selected.filter(item => item !== value);
+    onDelete?.();
   };
   const harness = loadHookModule(new URL(`./${name}.tsx`, import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
@@ -44,7 +50,7 @@ function renderFilter(kind: 'tag' | 'multi', onClear?: () => void) {
     '../hooks/useEscClose': { useEscCloseTopmost() {} },
   }, { document, window: { setTimeout: () => 1, clearTimeout() {} } });
   const render = () => harness.exports[name](kind === 'tag'
-    ? { availableTags: ['one', 'two'], selectedTags: selected, onToggleTag: toggle, onClear: clear }
+    ? { availableTags: available, selectedTags: selected, onToggleTag: toggle, onClear: clear, onDeleteTag: deleteTag }
     : {
       options: [{ label: 'One', value: 'one' }], selectedValues: selected, onToggleValue: toggle,
       allLabel: 'All', filterLabel: 'Plan', clearLabel: 'Clear', emptyLabel: 'Empty', ariaLabel: 'Filter',
@@ -95,4 +101,20 @@ test('selecting all tags restores focus before its button becomes disabled', () 
   select.props.onClick!({ currentTarget: select });
   assert.equal(document.activeElement, trigger);
   assert.equal(findElement(harness.flush(), 'tag-filter-action-btn')?.props.disabled, true);
+});
+
+test('deleting a tag via keyboard restores focus unless the delete callback moves focus elsewhere', () => {
+  const { harness, document, trigger } = renderFilter('tag');
+  const deleteBtn = findElement(harness.flush(), 'tag-filter-delete')!;
+  document.activeElement = deleteBtn;
+  deleteBtn.props.onClick!({ currentTarget: deleteBtn, preventDefault() {}, stopPropagation() {} });
+  assert.equal(document.activeElement, trigger);
+
+  const modal = renderFilter('tag', undefined, () => {
+    modal.document.activeElement = modal.otherControl;
+  });
+  const modalDeleteBtn = findElement(modal.harness.flush(), 'tag-filter-delete')!;
+  modal.document.activeElement = modalDeleteBtn;
+  modalDeleteBtn.props.onClick!({ currentTarget: modalDeleteBtn, preventDefault() {}, stopPropagation() {} });
+  assert.equal(modal.document.activeElement, modal.otherControl);
 });

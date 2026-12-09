@@ -44,6 +44,7 @@ import { AntigravityPostSwitchLaunchError } from '../utils/antigravitySwitchErro
 import { Account } from '../types/account'
 import { Page } from '../types/navigation'
 import {
+  getAntigravityQuotaRefreshError,
   getAntigravityTierBadge,
 } from '../utils/account'
 import { formatGoogleValidationUrl } from '../utils/googleValidationUrl'
@@ -58,8 +59,8 @@ import { useEnterConfirm } from '../hooks/useEnterConfirm'
 import { AntigravityGcpTosBadge } from '../components/AntigravityGcpTosBadge'
 import { AntigravityQuotaSection } from '../components/AntigravityQuotaSection'
 import { AntigravityCompactQuotas } from '../components/antigravity/AntigravityCompactQuotas'
+import { AntigravityQuotaStatusNotice } from '../components/antigravity/AntigravityQuotaStatusNotice'
 import { buildAntigravityCompactQuotas } from '../presentation/antigravityCompactQuota'
-import { AntigravityAgyQuotaNotice, shouldShowCardAgyQuotaError } from '../components/antigravity/AntigravityAgyQuotaNotice'
 import { useAntigravityRecycleJob } from '../hooks/useAntigravityRecycleJob'
 import { emitAccountsChanged, isAntigravityDeletionRefresh } from '../utils/accountSyncEvents'
 import {
@@ -397,7 +398,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const [launchAccountId, setLaunchAccountId] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
   const [refreshWarnings, setRefreshWarnings] = useState<
-    Record<string, { kind: 'auth' | 'error'; message: string }>
+    Record<string, { kind: 'auth' | 'error'; lastUpdated?: number }>
   >({})
   const [refreshResult, setRefreshResult] = useState<Record<string, 'success' | 'error'>>({})
   const [message, setMessage] = useState<{
@@ -2464,7 +2465,11 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     return secret ? getMfaOtpToken(secret) : ''
   }, [activeAccountNoteForm.twoFactorSecret, mfaTimeRemaining])
 
-  const renderAccountMetaActions = useCallback((account: Account) => {
+  const renderAccountProxyButton = (account: Account) => (
+    <AntigravityAccountProxyButton account={account} onOpen={(accountId) => openProxyManagement({ section: 'accounts', platform: 'antigravity', accountId })} />
+  )
+
+  const renderAccountMetaActions = (account: Account, showProxy: boolean) => {
     const hasNote = hasAntigravityAccountNoteDetails(account)
     return (
       <div className="antigravity-account-meta-actions">
@@ -2479,10 +2484,10 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           <FileText size={12} />
           <span>{hasNote ? t('accounts.accountNote.short', '账号备注') : t('accounts.accountNote.addShort', '加备注')}</span>
         </button>
-        <AntigravityAccountProxyButton account={account} onOpen={(accountId) => openProxyManagement({ section: 'accounts', platform: 'antigravity', accountId })} />
+        {showProxy && renderAccountProxyButton(account)}
       </div>
     )
-  }, [openAccountNoteModal, t])
+  }
 
 
   const handleSaveTags = async (tags: string[], notes?: string) => {
@@ -2519,39 +2524,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const normalizeWarningMessage = (raw: string) =>
     raw.replace(/^Error:\s*/i, '').trim()
 
-  const extractQuotaErrorMessage = (raw: string) => {
-    if (raw.includes('ANTIGRAVITY_QUOTA_CLI_REQUIRED')) {
-      return t('common.shared.quota.queryFailed')
-    }
-    const trimmed = raw.trim()
-    if (!trimmed) return raw
-    try {
-      const parsed = JSON.parse(trimmed)
-      if (parsed?.error?.message) {
-        return String(parsed.error.message)
-      }
-    } catch (_) {
-      // Keep raw message if it is not JSON.
-    }
-    return raw
-  }
-
-  const renderErrorMessage = (raw: string) => {
-    const message = extractQuotaErrorMessage(raw)
-    const parts = message.split(/(https?:\/\/[^\s]+)/g)
-    const linkRegex = /(https?:\/\/[^\s]+)/
-    return parts.map((part, index) => {
-      if (linkRegex.test(part)) {
-        return (
-          <a key={`link-${index}`} href={part} target="_blank" rel="noreferrer">
-            {part}
-          </a>
-        )
-      }
-      return <span key={`text-${index}`}>{part}</span>
-    })
-  }
-
   const isAuthFailure = (message: string) => {
     const lower = message.toLowerCase()
     return (
@@ -2576,14 +2548,15 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   }
 
   const buildWarningMapFromDetails = (details: string[]) => {
-    const next: Record<string, { kind: 'auth' | 'error'; message: string }> = {}
+    const next: typeof refreshWarnings = {}
+    const updatedAccounts = new Map(useAccountStore.getState().accounts.map((account) => [account.email, account]))
     details.forEach((detail) => {
       const parsed = parseRefreshDetail(detail)
       if (!parsed) return
       const reason = normalizeWarningMessage(parsed.reason)
       next[parsed.email] = {
         kind: isAuthFailure(reason) ? 'auth' : 'error',
-        message: reason
+        lastUpdated: updatedAccounts.get(parsed.email)?.quota?.last_updated,
       }
     })
     return next
@@ -2591,13 +2564,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
   useEffect(() => {
     if (Object.keys(refreshWarnings).length === 0) return
-    const existing = new Set(accounts.map((acc) => acc.email))
+    const existing = new Map(accounts.map((acc) => [acc.email, acc]))
     setRefreshWarnings((prev) => {
       let changed = false
-      const next: Record<string, { kind: 'auth' | 'error'; message: string }> =
-        {}
+      const next: typeof prev = {}
       Object.entries(prev).forEach(([email, warning]) => {
-        if (existing.has(email)) {
+        const account = existing.get(email)
+        if (account && account.quota?.last_updated === warning.lastUpdated) {
           next[email] = warning
         } else {
           changed = true
@@ -2621,19 +2594,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   );
 
   const renderQuotaRefreshError = (account: Account, hasQuotaError: boolean, isForbidden: boolean) => {
-    const error = account.quota_error
-    if (error?.reason === 'ANTIGRAVITY_QUOTA_CLI_REQUIRED') return null
     if (isForbidden || !hasQuotaError || isAccountNeedsReauth(account, verificationStatusMap)) return null
     return (
-      <div className="quota-empty" title={error?.message}>
+      <div className="quota-empty">
         {t('common.shared.quota.queryFailed')}
       </div>
     )
   }
-
-  const renderAgyQuotaNotice = (account: Account) => (
-    <AntigravityAgyQuotaNotice check={account.agy_quota_check} openDetails={() => setShowErrorModal(account.id)} />
-  )
 
   const renderAccountTags = (account: Account) => {
     const tags = (account.tags ?? []).map((tag) => tag.trim()).filter(Boolean)
@@ -2661,20 +2628,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       const isDisabled = account.disabled
       const isForbidden = Boolean(account.quota?.is_forbidden)
       const isSelected = selected.has(account.id)
-      const quotaError = account.quota_error
       const hasValidModels = Boolean(account.quota?.models && account.quota.models.length > 0)
-      const isSpuriousSubscriptionError =
-        (!account.agy_quota_check?.error || account.agy_quota_check.fallback_succeeded) &&
-        hasValidModels &&
-        (quotaError?.reason === 'SUBSCRIPTION_REQUIRED' ||
-          Boolean(quotaError?.message?.includes('valid license')))
-      const hasQuotaError = Boolean(quotaError?.message) && !isSpuriousSubscriptionError
+      const hasQuotaError = Boolean(getAntigravityQuotaRefreshError(account))
       const warning = refreshWarnings[account.email]
       const warningLabel =
         warning?.kind === 'auth'
           ? t('accounts.status.authInvalid')
           : t('accounts.status.refreshFailed')
-      const warningTitle = warning?.message || ''
       const forbiddenTitle = t('accounts.status.forbidden_tooltip')
       const disabledTitle = isDisabled
         ? `${t('accounts.status.disabled')}${account.disabled_reason ? `: ${account.disabled_reason}` : ''}`
@@ -2717,8 +2677,8 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 {t('accounts.status.current')}
               </span>
             )}
-            {warning && (
-              <span className="status-pill warning" title={warningTitle}>
+            {warning && !hasQuotaError && (
+              <span className="status-pill warning" title={warningLabel}>
                 <CircleAlert size={12} />
                 {warningLabel}
               </span>
@@ -2753,7 +2713,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           </div>
 
           <div className="account-sub-line antigravity-account-meta-inline">
-            {renderAccountMetaActions(account)}
+            {renderAccountMetaActions(account, false)}
             {isPendingAntigravityAccount(account) && (
               <button type="button" className="btn btn-sm btn-outline" onClick={() => openPendingOAuthAccount(account)}>
                 {t('codex.pendingAuth.authorizeAction', '授权添加')}
@@ -2840,14 +2800,10 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
 
           {accountTags && <div className="card-tags">{accountTags}</div>}
           <div className="card-footer antigravity-card-footer">
-            {renderAgyQuotaNotice(account)}
-            <div className="antigravity-agy-quota-refresh-meta">
-              <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
-              {account.agy_quota_check?.fallback_succeeded && account.quota?.queried_with_agy === false && (
-                <span>{t('accounts.agyQuota.legacySource')}</span>
-              )}
-            </div>
+            <AntigravityQuotaStatusNotice account={account} onDetails={() => setShowErrorModal(account.id)} />
+            <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
             <div className="card-actions">
+              {renderAccountProxyButton(account)}
               {isPendingAntigravityAccount(account) && (
                 <button
                   type="button"
@@ -2858,7 +2814,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <Globe size={14} />
                 </button>
               )}
-              {(shouldShowCardAgyQuotaError(account.agy_quota_check) || hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
+              {(hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
                 <button
                   className="card-action-btn is-danger"
                   onClick={() =>
@@ -2871,6 +2827,31 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <AlertTriangle size={14} />
                 </button>
               )}
+              <button
+                type="button"
+                className="card-action-btn"
+                onClick={() => setShowQuotaModal(account.id)}
+                title={t('accounts.actions.viewDetails')}
+              >
+                <CircleAlert size={14} />
+              </button>
+              <button
+                type="button"
+                className="card-action-btn"
+                onClick={() => openTagModal(account.id)}
+                title={t('accounts.editTags', '编辑标签')}
+              >
+                <Tag size={14} />
+              </button>
+              <button
+                type="button"
+                className={`card-action-btn ${hasAntigravityAccountNoteDetails(account) ? 'active' : ''}`}
+                onClick={() => isPendingAntigravityAccount(account) ? openPendingOAuthAccount(account) : openAccountNoteModal(account)}
+                title={hasAntigravityAccountNoteDetails(account) ? t('accounts.accountNote.short', '账号备注') : t('accounts.accountNote.emptyTitle', '填写账号备注')}
+                aria-label={t('accounts.accountNote.title', '账号备注')}
+              >
+                <FileText size={14} />
+              </button>
               <button
                 className={`card-action-btn ${!isCurrent ? 'success' : ''}`}
                 onClick={() => handleSwitch(account.id)}
@@ -2902,31 +2883,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 ) : (
                   <RotateCw size={14} />
                 )}
-              </button>
-              <button
-                type="button"
-                className="card-action-btn"
-                onClick={() => setShowQuotaModal(account.id)}
-                title={t('accounts.actions.viewDetails')}
-              >
-                <CircleAlert size={14} />
-              </button>
-              <button
-                type="button"
-                className={`card-action-btn ${hasAntigravityAccountNoteDetails(account) ? 'active' : ''}`}
-                onClick={() => isPendingAntigravityAccount(account) ? openPendingOAuthAccount(account) : openAccountNoteModal(account)}
-                title={hasAntigravityAccountNoteDetails(account) ? t('accounts.accountNote.short', '账号备注') : t('accounts.accountNote.emptyTitle', '填写账号备注')}
-                aria-label={t('accounts.accountNote.title', '账号备注')}
-              >
-                <FileText size={14} />
-              </button>
-              <button
-                type="button"
-                className="card-action-btn"
-                onClick={() => openTagModal(account.id)}
-                title={t('accounts.editTags', '编辑标签')}
-              >
-                <Tag size={14} />
               </button>
               <button
                 type="button"
@@ -3014,13 +2970,17 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           warning?.kind === 'auth'
             ? t('accounts.status.authInvalid')
             : t('accounts.status.refreshFailed')
-        const warningTitle = warning?.message || ''
+        const hasQuotaError = Boolean(getAntigravityQuotaRefreshError(account))
         const forbiddenTitle = t('accounts.status.forbidden_tooltip')
         const disabledTitle = isDisabled
           ? `${t('accounts.status.disabled')}${account.disabled_reason ? `: ${account.disabled_reason}` : ''}`
           : ''
         const statusHints = []
-        if (warning) statusHints.push(warningTitle || warningLabel)
+        if (hasQuotaError && !isForbidden && !isAccountNeedsReauth(account, verificationStatusMap)) {
+          statusHints.push(t('common.shared.quota.queryFailed'))
+        } else if (warning) {
+          statusHints.push(warningLabel)
+        }
         if (isDisabled) statusHints.push(disabledTitle || t('accounts.status.disabled'))
         if (isForbidden) statusHints.push(forbiddenTitle)
         const statusTitle = statusHints.join(' / ')
@@ -3049,7 +3009,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             <span
               className={`${styles.email} ${tierBadge.tier === 'PRO' || tierBadge.tier === 'ULTRA' ? styles.emailGradient : ''}`}
             >
-              {(warning || isDisabled || isForbidden) && (
+              {statusTitle && (
                 <span className={styles.statusIcon} title={statusTitle}>
                   !
                 </span>
@@ -3101,7 +3061,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
               <Play size={12} />
             </button>
             <div className={styles.antigravityAccountMeta}>
-              {renderAgyQuotaNotice(account)}
+              <AntigravityQuotaStatusNotice account={account} onDetails={() => setShowErrorModal(account.id)} />
               {creditsText && <span className={styles.antigravityCredits} title={creditsText}>{creditsText}</span>}
               <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
             </div>
@@ -3250,20 +3210,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       const accountNote = account.notes?.trim()
       const availableCreditsDisplay = getAvailableAICreditsDisplay(account)
       const isForbidden = Boolean(account.quota?.is_forbidden)
-      const quotaError = account.quota_error
       const hasValidModels = Boolean(account.quota?.models && account.quota.models.length > 0)
-      const isSpuriousSubscriptionError =
-        (!account.agy_quota_check?.error || account.agy_quota_check.fallback_succeeded) &&
-        hasValidModels &&
-        (quotaError?.reason === 'SUBSCRIPTION_REQUIRED' ||
-          Boolean(quotaError?.message?.includes('valid license')))
-      const hasQuotaError = Boolean(quotaError?.message) && !isSpuriousSubscriptionError
+      const hasQuotaError = Boolean(getAntigravityQuotaRefreshError(account))
       const warning = refreshWarnings[account.email]
       const warningLabel =
         warning?.kind === 'auth'
           ? t('accounts.status.authInvalid')
           : t('accounts.status.refreshFailed')
-      const warningTitle = warning?.message || ''
       const forbiddenTitle = t('accounts.status.forbidden_tooltip')
       const disabledTitle = account.disabled
         ? `${t('accounts.status.disabled')}${account.disabled_reason ? `: ${account.disabled_reason}` : ''}`
@@ -3303,7 +3256,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 )}
               </div>
               <div className="account-sub-line antigravity-account-meta-inline">
-                {renderAccountMetaActions(account)}
+                {renderAccountMetaActions(account, true)}
                 {isPendingAntigravityAccount(account) && (
                   <button type="button" className="btn btn-sm btn-outline" onClick={() => openPendingOAuthAccount(account)}>
                     {t('codex.pendingAuth.authorizeAction', '授权添加')}
@@ -3387,8 +3340,9 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                     </span>
                   ) : null
                 })()}
-                {warning && (
-                  <span className="status-pill warning" title={warningTitle}>
+                <AntigravityQuotaStatusNotice account={account} onDetails={() => setShowErrorModal(account.id)} />
+                {warning && !hasQuotaError && (
+                  <span className="status-pill warning" title={warningLabel}>
                     <CircleAlert size={12} />
                     {warningLabel}
                   </span>
@@ -3422,7 +3376,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   {t('common.shared.credits.availableAiCredits', 'Available AI Credits')}: {availableCreditsDisplay}
                 </span>
               </div>}
-              {renderAgyQuotaNotice(account)}
             </div>
           </td>
           <td>
@@ -3437,7 +3390,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <Globe size={16} />
                 </button>
               )}
-              {(shouldShowCardAgyQuotaError(account.agy_quota_check) || hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
+              {(hasQuotaError || hasVerificationIssue || isAccountNeedsReauth(account, verificationStatusMap)) && (
                 <button
                   className="action-btn is-danger"
                   onClick={() =>
@@ -3704,7 +3657,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     refreshingAll,
     reloadAccountGroups: grouping.reloadGroups,
     renderCompactView,
-    renderErrorMessage,
     renderGridView,
     renderListView,
     requestDeleteTag,

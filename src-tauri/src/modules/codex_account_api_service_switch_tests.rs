@@ -4,6 +4,7 @@ const LOCAL_BASE: &str = "http://127.0.0.1:4714/v1";
 const RELAY_BASE: &str = "https://relay.example.test/v1";
 
 const SERVICE_CONFIG: &str = r#"
+preferred_auth_method = "apikey"
 model_provider = "codex_local_access"
 experimental_realtime_ws_base_url = "http://127.0.0.1:4714/v1"
 model_catalog_json = "cockpit-model-catalog.json"
@@ -17,6 +18,7 @@ base_url = "http://127.0.0.1:4714/v1"
 wire_api = "responses"
 experimental_bearer_token = "agt_codex_fixture"
 requires_openai_auth = true
+supports_standalone_web_search = true
 http_headers = { X-Cockpit-Service-Tier = "client", X-Example = "keep" }
 "#;
 
@@ -90,6 +92,8 @@ fn switching_api_service_to_responses_relay_cleans_managed_overrides() {
     let provider = &doc["model_providers"][CODEX_RUNTIME_MODEL_PROVIDER_ID];
     assert_eq!(provider["base_url"].as_str(), Some(RELAY_BASE));
     assert!(provider.get("model_catalog_url").is_none());
+    assert!(provider.get("supports_standalone_web_search").is_none());
+    assert!(doc.get("preferred_auth_method").is_none());
     assert!(provider["http_headers"]
         .get("X-Cockpit-Service-Tier")
         .is_none());

@@ -30,8 +30,8 @@ import {
   getCodebuddyOfficialQuotaModel,
   getCodebuddyPlanBadge,
   getCodebuddyTierBadgeClass,
-  getCodebuddyUsage,
 } from '../types/codebuddy';
+import { getUsage as getCodebuddyUsage } from '../utils/codebuddy-suite/quota-model';
 import { QuickSettingsPopover } from '../components/QuickSettingsPopover';
 import { useProviderAccountsPage } from '../hooks/useProviderAccountsPage';
 import { PlatformOverviewTabsHeader, PlatformOverviewTab } from '../components/platform/PlatformOverviewTabsHeader';
@@ -129,6 +129,9 @@ export function CodebuddyAccountsPage() {
       injectToVSCode: codebuddyService.injectCodebuddyToVSCode,
     },
     getDisplayEmail: (account) => getCodebuddyAccountDisplayEmail(account),
+    isAccountAuthExpired: (accountId) => useCodebuddyAccountStore.getState().accounts.some(
+      (account) => account.id === accountId && account.status === 'expired',
+    ),
   });
 
   const {
@@ -432,7 +435,8 @@ export function CodebuddyAccountsPage() {
   }, [resolveResourcePackageTitle, resolveResourceTimeText, t]);
 
   const renderUsageInfo = useCallback((account: CodebuddyAccount) => {
-    const usage = getCodebuddyUsage(account);
+    const authExpired = account.status === 'expired';
+    const usage = getCodebuddyUsage(account, t('common.shared.quota.authExpiredHint'));
     const planBadge = resolvePlanKey(account);
     return (
       <DosageNotifyUsageStatus
@@ -441,7 +445,7 @@ export function CodebuddyAccountsPage() {
         accountLabel={maskAccountText(getCodebuddyAccountDisplayEmail(account))}
         accountBadge={<span className={`diagnostic-dialog-badge tier-badge account-picker-plan ${getCodebuddyTierBadgeClass(planBadge)}`}>{planBadge}</span>}
         normalText={t('codebuddy.usageNormal', '正常')}
-        abnormalText={t('codebuddy.usageAbnormal', '异常')}
+        abnormalText={authExpired ? t('common.shared.quota.authExpired') : t('codebuddy.usageAbnormal', '异常')}
         viewDetailText={t('codebuddy.usageViewDetail', '查看详情')}
         detailTitle={t('codebuddy.usageDetailTitle', '用量状态详情')}
         accountText={t('common.shared.columns.account', '账号')}
@@ -454,15 +458,15 @@ export function CodebuddyAccountsPage() {
     const model = getCodebuddyOfficialQuotaModel(account);
     const hasQuotaData =
       model.resources.length > 0 || model.extra.total > 0 || model.extra.remain > 0 || model.extra.used > 0;
-    const refreshFailed = !!account.quota_query_last_error?.trim();
+    const authExpired = account.status === 'expired';
+    const refreshFailed = !authExpired && !!account.quota_query_last_error?.trim();
     const shouldShowQuota = hasQuotaData;
     const statusText = refreshFailed
       ? t('codebuddy.quotaQuery.failedRefreshCompact', '配额查询失败')
       : t('codebuddy.quotaQuery.empty', '暂无可用配额数据');
-    const cachedWarningText = t(
-      'common.shared.quota.cachedRefreshFailed',
-      '刷新失败，以下为上次成功数据',
-    );
+    const cachedWarningText = authExpired
+      ? t('common.shared.quota.cachedData')
+      : t('common.shared.quota.cachedRefreshFailed');
     const updatedAtText = model.updatedAt != null
       ? formatQuotaDateTime(model.updatedAt)
       : null;
@@ -478,7 +482,7 @@ export function CodebuddyAccountsPage() {
           <div className="quota-header codebuddy-quota-header">
             <span className="quota-name">{t('codebuddy.quotaQuery.sectionTitle', '配额查询')}</span>
           </div>
-          {refreshFailed && hasQuotaData && (
+          {(authExpired || refreshFailed) && hasQuotaData && (
             <div className={`quota-cache-warning ${variant === 'table' ? 'table' : ''}`} role="status">
               <CircleAlert size={14} />
               <div className="quota-cache-warning-content">
@@ -551,16 +555,14 @@ export function CodebuddyAccountsPage() {
                 title={t('common.shared.switchAccount', '切换账号')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
+              <button type="button" className="card-action-btn" title={t('codebuddyCli.launch')} aria-label={t('codebuddyCli.launch')}
+                onClick={() => setCliAccountId(account.id)}><Terminal size={14} /></button>
+              <button className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
               <button className="card-action-btn" onClick={() => handleRefresh(account.id)} disabled={refreshing === account.id} title={t('common.shared.refreshQuota', '刷新')}>
                 <RotateCw size={14} className={refreshing === account.id ? 'loading-spinner' : ''} />
               </button>
-              <ResponsiveDisclosure variant="card">
-                <button type="button" className="card-action-btn" title={t('codebuddyCli.launch')} aria-label={t('codebuddyCli.launch')}
-                  onClick={() => setCliAccountId(account.id)}><Terminal size={14} /></button>
-                <button className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
-                <button className="card-action-btn export-btn" onClick={() => handleExportByIds([account.id])} title={t('common.shared.export.title', '导出')}><Upload size={14} /></button>
-                <button className="card-action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
-              </ResponsiveDisclosure>
+              <button className="card-action-btn export-btn" onClick={() => handleExportByIds([account.id])} title={t('common.shared.export.title', '导出')}><Upload size={14} /></button>
+              <button className="card-action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
             </div>
           </div>
         </div>

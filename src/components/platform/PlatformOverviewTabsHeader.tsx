@@ -16,6 +16,7 @@ import { MinimaxCodeIcon } from '../icons/MinimaxCodeIcon';
 import { ZedIcon } from '../icons/ZedIcon';
 import { ZcodeIcon } from '../icons/ZcodeIcon';
 import { T3CodeIcon } from '../icons/T3CodeIcon';
+import { OrcaIcon } from '../icons/OrcaIcon';
 import { GeminiIcon } from '../icons/GeminiIcon';
 import { ManualHelpIconButton } from '../ManualHelpIconButton';
 import { PlatformId } from '../../types/platform';
@@ -52,6 +53,7 @@ export type PlatformOverviewHeaderId =
   | 'qoder_cn'
   | 'zcode'
   | 't3code'
+  | 'orca'
   | 'gemini_desktop'
   | 'trae'
   | 'trae_solo'
@@ -137,6 +139,10 @@ const CONFIGS: Record<PlatformOverviewHeaderId, PlatformOverviewConfig> = {
   t3code: {
     platformLabel: 'T3 Code',
     overviewIcon: <T3CodeIcon className="tab-icon" />,
+  },
+  orca: {
+    platformLabel: 'Orca',
+    overviewIcon: <OrcaIcon size={16} className="tab-icon" />,
   },
   gemini_desktop: {
     platformLabel: 'Gemini',

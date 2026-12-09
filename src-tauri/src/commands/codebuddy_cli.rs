@@ -194,14 +194,34 @@ pub(crate) struct TerminalFollowStatus {
     installed_profile_paths: Vec<String>,
 }
 
-/// Candidate PowerShell profile paths (CurrentUserAllHosts for both
-/// Windows PowerShell 5.1 and PowerShell 7+). Only absolute candidates whose
-/// parent directory already exists (or is creatable under Documents) apply.
+/// Candidate shell profile paths for the active OS:
+/// - Windows: PowerShell 5.1 (`WindowsPowerShell/profile.ps1`) and PowerShell 7+ (`PowerShell/profile.ps1`).
+/// - macOS: `~/.zshrc` (default shell) plus existing `~/.bashrc` / `~/.bash_profile`.
+/// - Linux/Unix: `~/.bashrc` plus existing `~/.zshrc`.
 fn terminal_follow_profile_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
+    #[cfg(target_os = "windows")]
     if let Some(documents) = dirs::document_dir() {
         paths.push(documents.join("WindowsPowerShell").join("profile.ps1"));
         paths.push(documents.join("PowerShell").join("profile.ps1"));
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = dirs::home_dir() {
+        paths.push(home.join(".zshrc"));
+        for extra in [".bashrc", ".bash_profile"] {
+            let candidate = home.join(extra);
+            if candidate.is_file() {
+                paths.push(candidate);
+            }
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(home) = dirs::home_dir() {
+        paths.push(home.join(".bashrc"));
+        let zshrc = home.join(".zshrc");
+        if zshrc.is_file() {
+            paths.push(zshrc);
+        }
     }
     paths
 }
@@ -260,7 +280,11 @@ pub(crate) async fn codebuddy_cli_terminal_follow_install() -> Result<TerminalFo
             let Ok(data_dir) = crate::modules::account::get_data_dir() else {
                 return Err("storageError".to_string());
             };
-            terminal_follow::profile_block(&terminal_follow::pointer_path(&data_dir))
+            let executable = std::env::current_exe().map_err(|_| "launchFailed".to_string())?;
+            terminal_follow::host_profile_block(
+                &terminal_follow::pointer_path(&data_dir),
+                &executable,
+            )
         };
         for path in terminal_follow_profile_paths() {
             if let Some(parent) = path.parent() {

@@ -72,6 +72,76 @@ pub struct CodebuddyAccount {
     pub last_switched_at: Option<i64>,
 }
 
+impl CodebuddyAccount {
+    pub(crate) fn record_quota_refresh_result(&mut self, error: Option<String>) {
+        if let Some(error) = error {
+            let normalized = error.to_ascii_lowercase();
+            if ["http=401", "invalid_grant", "refresh token revoked", "code=12153"]
+                .iter()
+                .any(|signal| normalized.contains(signal))
+            {
+                self.status = Some("expired".to_owned());
+                self.status_reason = None;
+            }
+            self.quota_query_last_error = Some(error);
+            self.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
+        } else {
+            self.quota_query_last_error = None;
+            self.quota_query_last_error_at = None;
+            if self.status.as_deref() == Some("expired") {
+                self.status = Some("normal".to_owned());
+                self.status_reason = None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod quota_auth_status_tests {
+    use super::CodebuddyAccount;
+
+    fn account() -> CodebuddyAccount {
+        serde_json::from_value(serde_json::json!({
+            "id": "test",
+            "email": "test@example.com",
+            "access_token": "fixture-token",
+            "quota_raw": {"balance": 8500},
+            "created_at": 0,
+            "last_used": 0
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn codebuddy_quota_auth_failure_marks_expired_and_success_clears_it() {
+        for error in ["http=401 Unauthorized", "invalid_grant", "refresh token revoked", "code=12153"] {
+            let mut account = account();
+            let cached_quota = account.quota_raw.clone();
+            account.record_quota_refresh_result(Some(error.to_owned()));
+            assert_eq!(account.status.as_deref(), Some("expired"));
+            assert_eq!(account.quota_query_last_error.as_deref(), Some(error));
+            assert_eq!(account.quota_raw, cached_quota);
+
+            account.record_quota_refresh_result(Some("request timed out".to_owned()));
+            assert_eq!(account.status.as_deref(), Some("expired"));
+
+            account.record_quota_refresh_result(None);
+            assert_eq!(account.status.as_deref(), Some("normal"));
+            assert!(account.quota_query_last_error.is_none());
+        }
+    }
+
+    #[test]
+    fn codebuddy_quota_non_auth_failure_does_not_mark_expired() {
+        for error in ["http=403 Forbidden", "http=429 Too Many Requests", "http=500", "request timed out"] {
+            let mut account = account();
+            account.record_quota_refresh_result(Some(error.to_owned()));
+            assert!(account.status.is_none());
+            assert_eq!(account.quota_query_last_error.as_deref(), Some(error));
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodebuddyAccountSummary {
     pub id: String,

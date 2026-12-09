@@ -1020,7 +1020,14 @@ fn resolve_membership_from_stripe_profile(profile: &CursorStripeProfileResponse)
     resolved
 }
 
-fn should_apply_legacy_membership_type(current: Option<&str>, incoming: &str) -> bool {
+fn should_apply_legacy_membership_type(
+    current: Option<&str>,
+    incoming: &str,
+    stripe_paid_resolved: bool,
+) -> bool {
+    if stripe_paid_resolved {
+        return false;
+    }
     !incoming.eq_ignore_ascii_case("free")
         || current.is_none_or(|value| value.trim().is_empty())
 }
@@ -1295,9 +1302,11 @@ async fn refresh_account_async_once(account_id: &str) -> Result<CursorAccount, S
         }
     }
 
+    let mut stripe_paid_resolved = false;
     match fetch_stripe_profile_with_client(&client, &account.access_token).await {
         Ok(Some(profile)) => {
             if let Some(membership_type) = resolve_membership_from_stripe_profile(&profile) {
+                stripe_paid_resolved = !membership_type.eq_ignore_ascii_case("free");
                 account.membership_type = Some(membership_type.clone());
                 upsert_cursor_auth_raw_string(
                     &mut account,
@@ -1347,7 +1356,11 @@ async fn refresh_account_async_once(account_id: &str) -> Result<CursorAccount, S
         Ok(usage) => {
             if let Some(mt) = usage.get("membershipType").and_then(|v| v.as_str()) {
                 if !mt.is_empty()
-                    && should_apply_legacy_membership_type(account.membership_type.as_deref(), mt)
+                    && should_apply_legacy_membership_type(
+                        account.membership_type.as_deref(),
+                        mt,
+                        stripe_paid_resolved,
+                    )
                 {
                     account.membership_type = Some(mt.to_string());
                 }
@@ -1801,8 +1814,9 @@ mod tests {
 
     #[test]
     fn legacy_free_membership_does_not_clobber_resolved_paid_plan() {
-        assert!(!should_apply_legacy_membership_type(Some("plus"), "free"));
-        assert!(should_apply_legacy_membership_type(None, "free"));
-        assert!(should_apply_legacy_membership_type(Some("free"), "pro"));
+        assert!(!should_apply_legacy_membership_type(Some("plus"), "free", false));
+        assert!(!should_apply_legacy_membership_type(Some("plus"), "pro_trial", true));
+        assert!(should_apply_legacy_membership_type(None, "free", false));
+        assert!(should_apply_legacy_membership_type(Some("free"), "pro", false));
     }
 }

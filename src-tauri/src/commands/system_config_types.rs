@@ -235,6 +235,8 @@ pub struct GeneralConfig {
     pub zcode_app_path: String,
     /// T3 Code 启动路径（为空则使用默认路径）
     pub t3code_app_path: String,
+    /// Orca 启动路径（为空则使用默认路径）
+    pub orca_app_path: String,
     /// Trae 启动路径（为空则使用默认路径）
     pub trae_app_path: String,
     /// Trae Windows 应用扫描范围（每行一个目录）
@@ -1382,6 +1384,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "qoder_cn_app_path"
             | "zcode_app_path"
             | "t3code_app_path"
+            | "orca_app_path"
             | "trae_app_path"
             | "trae_solo_app_path"
             | "trae_cn_app_path"
@@ -1607,6 +1610,7 @@ fn apply_general_config_updates(
     normalize_app_path_field!("qoder_cn_app_path", qoder_cn_app_path);
     normalize_app_path_field!("zcode_app_path", zcode_app_path);
     normalize_app_path_field!("t3code_app_path", t3code_app_path);
+    normalize_app_path_field!("orca_app_path", orca_app_path);
     normalize_app_path_field!("trae_app_path", trae_app_path);
     normalize_app_path_field!("trae_solo_app_path", trae_solo_app_path);
     normalize_app_path_field!("trae_cn_app_path", trae_cn_app_path);

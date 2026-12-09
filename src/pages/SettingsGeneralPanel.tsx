@@ -22,6 +22,7 @@ import { AppBackgroundSettings } from './settings/AppBackgroundSettings';
 import { DataDirectorySetting } from './settings/DataDirectorySetting';
 import { SettingsCodexPlatformPanel } from "./SettingsCodexPlatformPanel";
 import { SettingsT3codePlatformPanel } from "./settings/SettingsT3codePlatformPanel";
+import { SettingsOrcaPlatformPanel } from "./settings/SettingsOrcaPlatformPanel";
 import { PlatformSettingsSection } from "./settings/PlatformSettingsSection";
 import { GeminiDesktopSettingsPanel } from '../components/gemini/GeminiDesktopSettingsPanel';
 import { GeneralPlatformProxySettings } from '../components/PlatformProxySettings';
@@ -2694,6 +2695,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
               </PlatformSettingsSection>
 
               <SettingsT3codePlatformPanel {...props} />
+              <SettingsOrcaPlatformPanel {...props} />
 
               <PlatformSettingsSection platformId={'trae'} order={platformSettingsOrder.trae}>
                 <div className="group-title">{t('quickSettings.trae.title', 'Trae 设置')}</div>

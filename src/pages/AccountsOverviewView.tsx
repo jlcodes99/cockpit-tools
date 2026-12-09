@@ -9,7 +9,7 @@ import { emitAccountsChanged } from '../utils/accountSyncEvents';
 import { LOCAL_HISTORY_TIMEOUT } from '../hooks/useLocalHistory';
 import { Plus, RefreshCw, Upload, Trash2, Rocket, X, Globe, KeyRound, Database, Plug, Copy, Check, LayoutGrid, List, Search, CircleAlert, Info, RotateCw, History, ArrowDownWideNarrow, ArrowUp, ArrowDown, Wrench, Rows3, GripVertical, Eye, EyeOff, BookOpen, FileUp, ExternalLink, FolderOpen, FolderPlus, FileText } from 'lucide-react';
 import * as accountService from '../services/accountService';
-import { getAntigravityTierBadge, getQuotaClass, formatResetTimeDisplay } from '../utils/account';
+import { getAntigravityQuotaRefreshError, getAntigravityTierBadge, getQuotaClass, formatResetTimeDisplay, formatAgyCliDiagnostic, isAgyUserinfoConnectionClosed } from '../utils/account';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
@@ -21,7 +21,6 @@ import { ANTIGRAVITY_RESET_SORT_PREFIX } from '../utils/antigravityAccountSort';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { AntigravityCommonSettings } from '../components/antigravity/AntigravityDesktopSettings';
 import { DiagnosticStatus, DiagnosticText } from '../components/DiagnosticDialog';
-import { AntigravityAgyQuotaDetails, formatAgyQuotaClipboardText } from '../components/antigravity/AntigravityAgyQuotaNotice';
 import { AntigravityCliGuideBanner, AntigravityCliInstallModal } from '../components/antigravity/AntigravityCliInstallGuide';
 import { AntigravityTokenUsageSummary } from '../components/antigravity/AntigravityTokenUsageSummary';
 import { FileCorruptedModal } from '../components/FileCorruptedModal';
@@ -158,7 +157,6 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
     refreshing,
     refreshingAll,
     renderCompactView,
-    renderErrorMessage,
     renderGridView,
     renderListView,
     requestDeleteTag,
@@ -1589,17 +1587,17 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
         (() => {
           const account = accounts.find((a) => a.id === showErrorModal)
           if (!account) return null
-          const errorInfo = account.quota_error
+          const errorInfo = getAntigravityQuotaRefreshError(account)
           const agyCheck = account.agy_quota_check
-          const errorTime = agyCheck?.error ? Math.floor(agyCheck.started_at / 1_000_000) : errorInfo?.timestamp
+          const agyError = agyCheck?.error
+          const cli = agyError?.cli
+          const networkClosed = isAgyUserinfoConnectionClosed(account)
+          const errorTime = errorInfo?.timestamp ?? (agyCheck && agyError ? agyCheck.started_at / 1_000_000 : undefined)
           const tierBadge = getAntigravityTierBadge(account.quota)
           const maskedEmail = maskAccountText(account.email)
-          const legacyMessageText = errorInfo?.message
-            ? (errorInfo.reason === 'ANTIGRAVITY_QUOTA_LEGACY_EMPTY'
-              ? t('accounts.agyQuota.legacyEmpty')
-              : errorInfo.message)
-            : undefined
-          const clipboardText = formatAgyQuotaClipboardText(agyCheck, legacyMessageText, t)
+          const clipboardText = agyError?.detail ?? (errorInfo?.reason === 'ANTIGRAVITY_QUOTA_LEGACY_EMPTY'
+            ? undefined
+            : errorInfo?.message.trim())
           const copyKey = `error:${account.id}`
           const isCopied = copiedErrorModalKey === copyKey
 
@@ -1628,7 +1626,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                   </button>
                 </div>
                 <div className="modal-body">
-                  {!errorInfo?.message && !agyCheck?.error ? (
+                  {!errorInfo && !agyError ? (
                     <div className="empty-state-small">
                       {t('modals.errors.empty')}
                     </div>
@@ -1664,29 +1662,17 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                           </div>
                         )}
                       </div>
-                      {agyCheck?.error && (
-                        <AntigravityAgyQuotaDetails
-                          check={agyCheck}
-                          onOpenCliSetup={() => {
-                            setShowErrorModal(null);
-                            setCliSetupModalOpen(true);
-                          }}
-                        />
+                      <DiagnosticStatus title={t(networkClosed
+                        ? 'accounts.agyQuota.userinfoConnectionClosed'
+                        : agyError ? 'accounts.agyQuota.queryFailed' : 'common.shared.quota.queryFailed')} />
+                      {cli && (
+                        <DiagnosticText label={t('accounts.agyQuota.cliDiagnostic')} text={formatAgyCliDiagnostic(cli, t)} />
                       )}
-                      {!agyCheck?.error && errorInfo?.message && (
-                        <DiagnosticStatus title={t('accounts.status.refreshFailed')} />
+                      {agyError?.detail && (
+                        <DiagnosticText text={agyError.detail} label={t('accounts.agyQuota.cliOutput')} />
                       )}
-                      {errorInfo?.message && (
-                        <div className="antigravity-error-detail-message">
-                          <span className="antigravity-agy-quota-section-label">
-                            {t(agyCheck?.error ? 'accounts.agyQuota.legacyFailed' : 'common.diagnosticOriginal')}
-                          </span>
-                          <div className="antigravity-error-detail-box">
-                            {errorInfo.reason === 'ANTIGRAVITY_QUOTA_LEGACY_EMPTY'
-                              ? t('accounts.agyQuota.legacyEmpty')
-                              : renderErrorMessage(errorInfo.message)}
-                          </div>
-                        </div>
+                      {agyCheck?.fallback_succeeded && (
+                        <DiagnosticStatus title={t('accounts.agyQuota.legacySource')} success />
                       )}
                     </div>
                   )}

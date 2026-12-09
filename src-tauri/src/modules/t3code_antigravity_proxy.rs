@@ -1,4 +1,4 @@
-//! Shared account-scoped T3 projection for Antigravity and Codex.
+//! Shared account-scoped T3 projection for Antigravity, Codex and Qoder.
 //! Only loopback ingress is exported; backups are sealed.
 use std::path::{Path, PathBuf};
 
@@ -6,20 +6,21 @@ use serde_json::{Map, Value};
 
 use super::{
     antigravity_proxy_env::{self, ProxyEnvironmentState},
-    bindings_meta_path, live, persist_provider_entry,
+    bindings_meta_path, extensions, live, persist_provider_entry,
     read_t3_settings_json, reserve_provider_write, resolve_t3_running_for_instance,
     save_provider_binding, t3code_account, t3code_app_injection, t3code_instance,
     PersistedBindingsMap, PersistedProviderBinding, DRIVER_ANTIGRAVITY, DRIVER_CODEX,
 };
 use crate::modules::{
-    antigravity_proxy, codex_proxy_desktop_router, process, secure_account_storage,
+    antigravity_proxy, codex_proxy_desktop_router, platform_account_proxy, process,
+    secure_account_storage,
 };
 
 const STATE_ERROR: &str = "T3_ANTIGRAVITY_PROXY_STATE_INVALID";
 const SYNC_ERROR: &str = "T3_ANTIGRAVITY_PROXY_SYNC_FAILED";
 
 pub(super) fn supports(driver: &str) -> bool {
-    matches!(driver, DRIVER_ANTIGRAVITY | DRIVER_CODEX)
+    matches!(driver, DRIVER_ANTIGRAVITY | DRIVER_CODEX | extensions::PLATFORM_QODER)
 }
 
 pub(super) struct Prepared {
@@ -145,6 +146,7 @@ pub(super) fn clear_owned(
 pub(super) async fn prepare(
     state_dir: &Path,
     instance_id: &str,
+    driver: &str,
     account_id: &str,
     entry: &Map<String, Value>,
 ) -> Result<Prepared, String> {
@@ -152,8 +154,14 @@ pub(super) async fn prepare(
     let (previous, sealed) = effective_state(entry, saved.get(instance_id))?;
     // Install the stable entry, not a one-time engine endpoint. Every connection
     // validates the latest binding; stale/deleted nodes fail at that entry, never direct.
-    let overrides = if entry.get("driver").and_then(Value::as_str) == Some(DRIVER_CODEX) {
+    let overrides = if driver == DRIVER_CODEX {
         super::codex_proxy::overrides(account_id).await?
+    } else if driver == extensions::PLATFORM_QODER {
+        platform_account_proxy::launch_url(driver, Some(account_id))
+            .await?
+            .as_deref()
+            .map(loopback_proxy_overrides)
+            .transpose()?
     } else if antigravity_proxy::is_forced_direct(account_id).await? {
         Some(process::antigravity_launch_proxy_pairs(&antigravity_proxy::LaunchProxy::Direct)
             .into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
@@ -164,13 +172,7 @@ pub(super) async fn prepare(
         .await?;
         // The shared ingress advertises SOCKS5H for native clients, but the same
         // listener also speaks HTTP CONNECT. T3/ACP must receive its HTTP form.
-        let endpoint = antigravity_proxy_env::http_connect_endpoint(&endpoint)?;
-        Some(
-            process::account_proxy_env_pairs(&endpoint)
-                .into_iter()
-                .map(|(key, value)| (key.to_owned(), value))
-                .collect(),
-        )
+        Some(loopback_proxy_overrides(&endpoint)?)
     } else {
         // Legacy manual URLs are not exported as plaintext credentials to T3.
         None
@@ -193,10 +195,10 @@ pub(super) async fn prepare(
             } else {
                 Some(
                     secure_account_storage::serialize_account_file(
-                        if entry.get("driver").and_then(Value::as_str) == Some(DRIVER_CODEX) {
-                            "t3-codex-proxy-environment"
-                        } else {
-                            "t3-antigravity-proxy-environment"
+                        match driver {
+                            DRIVER_CODEX => "t3-codex-proxy-environment",
+                            extensions::PLATFORM_QODER => "t3-qoder-proxy-environment",
+                            _ => "t3-antigravity-proxy-environment",
                         },
                         &state,
                     )
@@ -210,6 +212,14 @@ pub(super) async fn prepare(
         sealed_state,
         overrides,
     })
+}
+
+fn loopback_proxy_overrides(ingress: &str) -> Result<Vec<(String, String)>, String> {
+    let endpoint = antigravity_proxy_env::http_connect_endpoint(ingress)?;
+    Ok(process::account_proxy_env_pairs(&endpoint)
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect())
 }
 
 pub(super) fn ensure_entry_unchanged(
@@ -242,9 +252,7 @@ pub(super) async fn is_current(
         .or_else(|| (instance_id == DRIVER_CODEX && driver == DRIVER_CODEX).then_some(&fallback))
         .and_then(Value::as_object)
         .ok_or(STATE_ERROR)?;
-    let mut with_driver = entry.clone();
-    with_driver.entry("driver").or_insert_with(|| Value::String(driver.into()));
-    let prepared = prepare(state_dir, instance_id, account_id, &with_driver).await?;
+    let prepared = prepare(state_dir, instance_id, driver, account_id, entry).await?;
     let bindings = checked_bindings(state_dir)?;
     Ok(entry.get("environment") == prepared.environment.as_ref()
         && bindings
@@ -303,7 +311,7 @@ async fn sync_state(
 }
 
 /// Caller owns the per-state-directory write reservation. Reuse the same live
-/// transaction/recovery path for both drivers, not a second settings writer.
+/// transaction/recovery path for each driver.
 pub(super) async fn sync_entries(
     t3_id: &str,
     state_dir: &Path,
@@ -324,6 +332,12 @@ pub(super) async fn sync_entries(
         let existing = settings["providerInstances"].get(&id);
         let fallback = serde_json::json!({"driver": DRIVER_CODEX, "enabled": true});
         let previous = match existing {
+            Some(entry) if binding.driver == extensions::PLATFORM_QODER => {
+                if !matches_qoder_proxy_entry(state_dir, &id, &binding, entry) {
+                    continue;
+                }
+                entry
+            }
             Some(entry) if entry["driver"] == binding.driver
                 || (id == binding.driver && entry.get("driver").is_none()) => entry,
             None if id == DRIVER_CODEX && binding.driver == DRIVER_CODEX => &fallback,
@@ -332,9 +346,7 @@ pub(super) async fn sync_entries(
         let Some(original) = previous.as_object() else {
             return Err(STATE_ERROR.into());
         };
-        let mut original_with_driver = original.clone();
-        original_with_driver.entry("driver").or_insert_with(|| Value::String(binding.driver.clone()));
-        let prepared = prepare(state_dir, &id, &binding.account_id, &original_with_driver).await?;
+        let prepared = prepare(state_dir, &id, &binding.driver, &binding.account_id, original).await?;
         let mut next = original.clone();
         apply(&mut next, &prepared);
         binding.proxy_environment = prepared.sealed_state;
@@ -403,6 +415,88 @@ pub(super) async fn sync_entries(
         t3code_app_injection::forget_provider_status(t3_id, &id);
     }
     Ok(())
+}
+
+fn matches_qoder_proxy_entry(
+    state_dir: &Path,
+    instance_id: &str,
+    binding: &PersistedProviderBinding,
+    entry: &Value,
+) -> bool {
+    entry["driver"].as_str() == extensions::t3_raw_driver_for_platform(&binding.driver)
+        && extensions::QoderProvider::from_platform(&binding.driver).is_some_and(|provider| {
+            provider.matches_binding(state_dir, instance_id, &binding.account_id, entry.as_object())
+        })
+}
+
+pub(super) async fn sync_qoder_before_launch(t3_id: &str, state_dir: &Path) -> Result<(), String> {
+    let _reservation = reserve_provider_write(state_dir)?;
+    let bindings: PersistedBindingsMap = checked_bindings(state_dir)?
+        .into_iter()
+        .filter(|(_, binding)| binding.driver == extensions::PLATFORM_QODER && !binding.unlinked)
+        .collect();
+    if bindings.is_empty() {
+        return Ok(());
+    }
+    sync_entries(t3_id, state_dir, bindings, true).await
+}
+
+#[cfg(test)]
+mod qoder_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn qoder_proxy_sync_requires_the_bound_international_profile() {
+        let directory = tempfile::tempdir().unwrap();
+        let state_dir = directory.path();
+        let instance_id = "qoder-fixture";
+        let account_id = "account-fixture";
+        let driver = extensions::PLATFORM_QODER;
+        let provider = extensions::QoderProvider::from_platform(driver).unwrap();
+        let files = provider.auth_paths(state_dir, instance_id, account_id);
+        let profile_dir = files[0].parent().unwrap().parent().unwrap();
+        std::fs::create_dir_all(files[0].parent().unwrap()).unwrap();
+        for file in &files {
+            std::fs::write(file, b"fixture").unwrap();
+        }
+        let binding = PersistedProviderBinding {
+            driver: driver.to_owned(),
+            account_id: account_id.to_owned(),
+            ..Default::default()
+        };
+        let mut entry = json!({
+            "driver": extensions::t3_raw_driver_for_platform(driver).unwrap(),
+            "environment": [{ "name": "QODER_CONFIG_DIR", "value": profile_dir }],
+        });
+        assert!(supports(driver));
+        assert!(!supports(extensions::PLATFORM_QODER_CN));
+        assert!(matches_qoder_proxy_entry(state_dir, instance_id, &binding, &entry));
+        entry["environment"][0]["value"] = json!(state_dir.join("another-profile"));
+        assert!(!matches_qoder_proxy_entry(state_dir, instance_id, &binding, &entry));
+    }
+
+    #[test]
+    fn qoder_proxy_projects_loopback_and_restores_the_original_environment() {
+        let mut entry = json!({
+            "environment": [
+                { "name": "QODER_CONFIG_DIR", "value": "fixture-profile" },
+                { "name": "HTTPS_PROXY", "value": "http://original.invalid:8000" },
+            ],
+        }).as_object().unwrap().clone();
+        let original = entry.clone();
+        let overrides = loopback_proxy_overrides("socks5h://127.0.0.1:12345").unwrap();
+        let snapshot = antigravity_proxy_env::project(&mut entry, Some(&overrides), None)
+            .unwrap().unwrap();
+        let rows = entry["environment"].as_array().unwrap();
+        assert!(rows.iter().any(|row| row["name"] == "HTTPS_PROXY"
+            && row["value"] == "http://127.0.0.1:12345"));
+        assert!(rows.iter().any(|row| row["name"] == "QODER_CONFIG_DIR"
+            && row["value"] == "fixture-profile"));
+        assert!(antigravity_proxy_env::project(&mut entry, None, Some(&snapshot))
+            .unwrap().is_none());
+        assert_eq!(entry, original);
+    }
 }
 
 /// Keep the command transaction testable without touching any real account store.

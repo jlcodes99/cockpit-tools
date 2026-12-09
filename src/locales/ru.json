@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "Аккаунт переключён. Закройте и снова откройте приложение Antigravity, чтобы применить изменение.",
     "standaloneAcp": "Синхронизировать отдельный ACP / плагин IDE",
     "standaloneAcpReconnect": "Подключите отдельный ACP заново, чтобы в новых сессиях использовался этот аккаунт.",
     "standaloneAcpFailed": "Аккаунт переключён, но синхронизация ACP не удалась. {{error}}",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "Сервис API недоступен. Повторите попытку.",
       "tierAdjusted": "Изменено на обычный",
       "averageCache": "Среднее попадание в кеш",
-      "ownerQuotaExhausted": "Лимит исходной учётной записи исчерпан. Дождитесь его обновления или начните новый разговор с учётной записью, у которой есть доступный лимит."
+      "ownerQuotaExhausted": "Лимит исходной учётной записи исчерпан. Дождитесь его обновления или начните новый разговор с учётной записью, у которой есть доступный лимит.",
+      "ownerQuotaResendInput": "Предыдущий ответ принадлежит учётной записи, достигшей лимита использования. Отправьте полный ввод диалога повторно без previous_response_id."
     },
     "apiKeyAccount": "Аккаунт API Key",
     "status": "Статус",
@@ -450,6 +452,8 @@
       "actionFailed": "Действие массового удаления завершилось ошибкой: {{error}}"
     },
     "recycleBin": {
+      "allPlans": "Все тарифы",
+      "matchCount": "Показано {{visible}} из {{total}}",
       "loadTimeout": "Время чтения корзины истекло. Обновите и повторите попытку.",
       "refreshFailed": "Аккаунт восстановлен, но список обновить не удалось. Перезагрузите список аккаунтов.",
       "moveStarted": "Начато перемещение аккаунтов ({{count}}) в корзину",
@@ -768,6 +772,9 @@
         "unlimited": "Безлимитная квота",
         "leftPercent": "Осталось {{value}}%",
         "weeklyLimitReached": "Недельный лимит исчерпан",
+        "authExpired": "Сеанс входа истёк",
+        "authExpiredHint": "Повторите авторизацию, чтобы продолжить.",
+        "cachedData": "Последние полученные данные",
         "cachedRefreshFailed": "Не удалось обновить; показаны последние успешно полученные данные",
         "lastSuccessfulQuery": "Последний успех: {{time}}",
         "cachedNeedsReauth": "⚠️ Требуется веб-проверка для продолжения (ниже кэшированные данные)"
@@ -1854,7 +1861,10 @@
       "qoderCnPathReset": "Сбросить по умолчанию",
       "antigravityLaunchOnSwitch": "Запускать Antigravity IDE при переключении",
       "antigravityLaunchOnSwitchDesc": "Если выключено, переключение только записывает данные аккаунта по умолчанию Antigravity IDE и не закрывает, не запускает и не перезапускает приложение.",
-      "qoderCnAutoRefresh": "Автообновление квоты Qoder CN"
+      "qoderCnAutoRefresh": "Автообновление квоты Qoder CN",
+      "orcaTitle": "Настройки Orca",
+      "orcaAppPath": "Путь запуска Orca",
+      "orcaAppPathDesc": "Оставьте пустым для использования пути по умолчанию"
     },
     "network": {
       "apiTitle": "API антигравитационной кабины",
@@ -2265,32 +2275,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "Соединение с Google прервано",
+      "queryFailed": "Запрос agy не выполнен",
+      "cliDiagnostic": "Среда выполнения CLI",
+      "cliOutput": "Вывод ошибки CLI",
+      "legacySource": "Показана квота из прежнего интерфейса",
+      "diagnosticVersion": "Версия agy: {{value}}",
+      "diagnosticPath": "Исполняемый файл: {{value}}",
+      "diagnosticConfiguredPath": "Настроенный исполняемый файл: {{value}}",
+      "diagnosticProxy": "Источник прокси: {{value}}",
+      "proxySource": {
+        "account": "Прокси аккаунта",
+        "cockpit": "Прокси платформы или прокси Cockpit по умолчанию",
+        "direct": "Прямое соединение",
+        "inherited": "Унаследовано от системы или процесса",
+        "provider": "Среда поставщика T3 Code"
+      },
       "regionIneligible": "Регион не поддерживается",
-      "regionExplanation": "Этот аккаунт не соответствует требованиям, поскольку Antigravity пока недоступен в вашем регионе.",
       "cliRequired": "CLI не установлен",
       "cliOutdated": "CLI устарел",
-      "authRequired": "Требуется вход в CLI",
-      "subscriptionRequired": "Требуется действующая подписка",
-      "identityMismatch": "Аккаунт CLI не совпадает",
-      "cliIo": "Не удалось запустить CLI",
-      "cliTimeout": "Время ожидания CLI истекло",
-      "invalidResponse": "Недопустимый ответ CLI",
-      "cliFailed": "Ошибка запроса agy",
-      "details": "Подробнее",
-      "exitCode": "Код завершения {{code}}",
-      "originalError": "Исходная ошибка",
-      "legacyQuotaShown": "Показана квота из прежнего API.",
-      "legacyFailed": "Ошибка прежнего API",
-      "legacyEmpty": "Прежний API не вернул квоту.",
-      "legacySource": "Прежний API",
       "install": {
         "bannerMissingTitle": "Установите Antigravity CLI (agy) для точной проверки квот",
         "bannerOutdatedTitle": "Версия agy v{{current}} устарела (нужна v{{minimum}}+)",
-        "bannerDesc": "Официальный agy точно определяет доступность региона, статус подписки и общие окна квот. Без него используется резервный старый API.",
+        "bannerDesc": "Обновлять квоты можно без установки agy.",
         "installAction": "Установить agy",
         "upgradeAction": "Обновить agy",
         "configureAction": "Указать путь",
-        "setupFromErrorAction": "Установить / настроить agy",
         "dismissAction": "Скрыть",
         "installingShort": "Установка...",
         "modalTitle": "Установка и настройка Antigravity CLI (agy)",
@@ -3216,7 +3226,8 @@
       "check": "Проверить",
       "notRunning": "Целевой экземпляр пока не обнаружен. Проверьте позже или закройте это окно перед повторной попыткой запуска.",
       "checkFailed": "Не удалось прочитать состояние запуска. Проверьте ещё раз позже.",
-      "maintenanceDeferred": "Часть обслуживания не завершена. История сохранена; повторите позже в управлении сеансами."
+      "maintenanceDeferred": "Часть обслуживания не завершена. История сохранена; повторите позже в управлении сеансами.",
+      "maintenanceBackupDiskFull": "Автоматическое восстановление сеансов отложено из-за нехватки места для резервной копии базы данных. Освободите место и повторите попытку в разделе управления сеансами."
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex не удалось проверить исправление бюджета Guardian. Проверьте настройки Guardian для этого экземпляра ({{path}}) и повторите попытку.",
@@ -4664,6 +4675,7 @@
         "indexingProjects": "Индексируются прошлые проекты…",
         "noResults": "Нет записей, соответствующих фильтрам",
         "unpriced": "Для части использования нет цены модели",
+        "noModelPricing": "Нет цен на модели",
         "costHelp": "Оценка по ценам API модели",
         "page": "Страница {{page}}"
       },
@@ -6029,7 +6041,7 @@
       "serverListLead": "Выберите цели синхронизации (можно выбрать несколько)",
       "serverCount": "{{count}} серверов",
       "autoSyncBadge": "Авто",
-      "builtinOpenaiRelay": "Существующие чаты продолжают работать (встроенный openai-релей)",
+      "builtinOpenaiRelay": "Совместимость старых чатов (openai-релей)",
       "builtinOpenaiRelayHint": "При синхронизации стороннего API-ключа сохраняет встроенного поставщика openai и направляет его на релей, чтобы существующие чаты больше не получали ошибку 401. При возврате на ChatGPT настройка сбрасывается."
     },
     "accounts": {
@@ -8374,7 +8386,7 @@
   },
   "codebuddyCli": {
     "followTitle": "Терминал следует выбору учётной записи",
-    "followHint": "Необязательно: команда codebuddy без аргументов в PowerShell использует учётную запись, выбранную в Cockpit. Вызовы с аргументами по-прежнему используют исходный CLI. Отключите эту функцию в любое время, чтобы удалить перехватчик.",
+    "followHint": "Необязательно: команда codebuddy без аргументов в терминале использует учётную запись, выбранную в Cockpit. Вызовы с аргументами по-прежнему используют исходный CLI. Отключите эту функцию в любое время, чтобы удалить перехватчик.",
     "followInstall": "Включить выбор учётной записи для терминала",
     "followUninstall": "Отключить выбор учётной записи для терминала",
     "followEnabled": "Выбор учётной записи для терминала включён",
@@ -10538,6 +10550,11 @@
       "modelsReady": "Доступные модели · {{count}}",
       "authRequired": "Нужна авторизация",
       "runtimePending": "Настройка T3 Code",
+      "modelRefreshFailed": "Не удалось обновить модели",
+      "modelRefreshInterrupted": "T3 Code прервал обновление моделей. Повторите попытку.",
+      "modelRefreshTimedOut": "Истекло время обновления моделей в T3 Code. Повторите попытку.",
+      "modelRefreshRejected": "T3 Code не завершил обновление моделей. Повторите попытку.",
+      "modelsUnverified": "Модели не проверены",
       "runtimeNotFound": "{{app}} отсутствует",
       "runtimeError": "Среда выполнения недоступна",
       "runtimeExplicitPath": "Проверьте путь к исполняемому файлу этого поставщика в настройках поставщиков агентов T3 Code.",
@@ -10783,5 +10800,111 @@
     "tokensByType": "Токены по типам",
     "uncachedInput": "Некэшированный ввод",
     "other": "Прочее"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "Обновить поставщика Codex?",
+      "reason": "Orca использует OpenAI для синхронизации аккаунтов ChatGPT и их лимитов.",
+      "customProvider": "Сторонний поставщик",
+      "description": "Клиенты с настройками Codex по умолчанию будут использовать OpenAI. Текущий вход сохранится.",
+      "addAction": "Обновить и добавить",
+      "syncAction": "Обновить и синхронизировать",
+      "remember": "Автоматически использовать OpenAI при синхронизации Orca из Cockpit",
+      "configChanged": "Настройки Codex изменились во время сохранения. Повторите попытку.",
+      "updatedLaunchFailed": "Настройки Codex обновлены, но запустить Orca не удалось.",
+      "unconfirmed": "Настройки Codex обновлены, но Orca ещё не подтвердил аккаунт."
+    },
+    "flowNotice": {
+      "title": "Мультиплатформенная синхронизация Orca",
+      "desc": "Локально использует сохранённые в Cockpit аккаунты 11 платформ без отправки учётных данных вовне и создаёт изолированные профили и CLI-обёртки в userData Orca.",
+      "isolation": "Orca синхронизирует управляемые аккаунты Antigravity, Codex и Claude Code через интерфейс аккаунтов. Другие агенты используют свои параметры запуска.",
+      "modes": "Используйте встроенные чат- и терминальные агенты или импортируйте локальные аккаунты Codex и Claude Code из Orca."
+    },
+    "overview": {
+      "searchPlaceholder": "Поиск платформы, аккаунта или тарифа...",
+      "rpcConnected": "RPC активен",
+      "noPlatformsAvailable": "Нет подходящих платформ или привязанных аккаунтов",
+      "sharedCodebuddySlot": "Общий слот CodeBuddy",
+      "sharedCodebuddySlotDesc": "Orca использует единый слот codebuddy для CodeBuddy и CodeBuddy CN; активация одного переключает активный профиль.",
+      "activeTag": "Активен",
+      "useInOrca": "Активировать",
+      "removeConfirmDesc": "Удалить {{name}} из списка Orca? Исходный аккаунт в Cockpit удалён не будет."
+    },
+    "modes": {
+      "nativeChat": "Нативный чат",
+      "acpChat": "ACP-чат",
+      "terminalCli": "Терминал CLI"
+    },
+    "status": {
+      "isolatedCodex": "Изолированный вход",
+      "isolatedCodexDesc": "Новые чаты и терминалы Codex в Orca используют этот аккаунт Cockpit. Здесь можно выбрать аккаунт по умолчанию.",
+      "liveActive": "Синхронизировано",
+      "readyOnLaunch": "Ожидание синхронизации",
+      "standby": "В резерве",
+      "cliNotDetected": "CLI не найден",
+      "cliNotDetectedDesc": "Исполняемый файл CLI не найден в стандартных путях. Укажите путь в параметрах запуска."
+    },
+    "nativeSettings": {
+      "sectionTitle": "Параметры рабочего окна Orca",
+      "defaultSurface": "Интерфейс по умолчанию",
+      "defaultSurfaceDesc": "Открывать новые сессии агента в панели чата или во вкладке терминала.",
+      "surfaceChat": "Панель чата",
+      "surfaceTerminal": "Вкладка терминала",
+      "defaultAgent": "Агент по умолчанию",
+      "defaultAgentDesc": "Встроенный агент, выбираемый при открытии нового пространства Orca.",
+      "agentAuto": "По умолчанию Orca"
+    },
+    "platformOrder": {
+      "button": "Порядок",
+      "title": "Порядок платформ",
+      "hint": "Перетащите или используйте стрелки для изменения порядка 11 платформ.",
+      "saveFailed": "Не удалось сохранить порядок: {{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "Параметры",
+      "title": "Параметры запуска",
+      "commandPath": "Свой путь к CLI / бинарному файлу",
+      "commandPathDesc": "Оставьте пустым для автоопределения официального CLI или обёртки Cockpit.",
+      "commandPathPlaceholder": "Пусто — автоопределение",
+      "extraArgs": "Дополнительные аргументы",
+      "extraArgsDesc": "Добавляются в конец команды запуска агента через пробел.",
+      "extraEnv": "Дополнительные переменные среды",
+      "extraEnvDesc": "Объединяются поверх переменных аккаунта и прокси от Cockpit.",
+      "addEnv": "Добавить переменную"
+    },
+    "localImport": {
+      "button": "Импорт из Orca",
+      "buttonDesc": "Сканирует локальные папки codex-accounts и claude-profiles Orca и импортирует новые аккаунты в Cockpit.",
+      "successSummary": "Импортировано из Orca: Codex +{{codex}}, Claude +{{claude}} (пропущено существующих: {{skipped}}).",
+      "allExisting": "Все {{skipped}} локальных профилей Codex/Claude из Orca уже есть в Cockpit.",
+      "empty": "В локальных данных Orca не найдено профилей Codex или Claude для импорта."
+    },
+    "dashboard": {
+      "primaryAgent": "Основной агент",
+      "secondaryAgent": "Второй агент",
+      "noActiveProviders": "Нет активных провайдеров Orca",
+      "noMoreProviders": "Нет других активных агентов",
+      "manageProviders": "Управление Orca"
+    },
+    "messages": {
+      "selectionNotConfirmed": "Orca не подтвердила выбранную учётную запись.",
+      "accountUnavailable": "Учётная запись Cockpit не найдена.",
+      "bindingRemoved": "Привязка удалена.",
+      "appliedLive": "Синхронизировано с запущенным Orca через локальный RPC.",
+      "restartRequired": "Сохранено в профиль Orca; перезапустите Orca для применения.",
+      "savedForNextLaunch": "Привязка сохранена в Cockpit. Она синхронизируется после подключения Orca.",
+      "restartBanner": "Orca запущен, но изменение не применено через RPC. Перезапустите Orca для обновления привязки.",
+      "launchedSuccess": "Orca запущен с текущими привязками.",
+      "restartedSuccess": "Orca перезапущен с обновлёнными привязками."
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "Только папка Orca",
+      "loadingTitle": "Чтение локальной статистики использования Orca…",
+      "emptyDesc": "За выбранный период локальные записи токенов не найдены. Запустите сессию в Orca и нажмите «Обновить».",
+      "notRunningTitle": "Orca сейчас не запущен",
+      "notRunningDesc": "Запустите Orca и проведите сессии агентов для локального подсчёта токенов и ориентировочной стоимости.",
+      "startOrca": "Запустить Orca",
+      "offlineCachedNotice": "Показан последний локальный снимок использования ({{time}})."
+    }
   }
 }

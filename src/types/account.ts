@@ -83,6 +83,15 @@ interface AgyQuotaError {
     reason: string;
     detail?: string;
     exit_code?: number;
+    cli?: AgyCliDiagnostic;
+}
+
+export type AgyProxySource = 'account' | 'cockpit' | 'direct' | 'inherited' | 'provider';
+
+export interface AgyCliDiagnostic {
+    path?: string;
+    version?: string;
+    proxy_source: AgyProxySource;
 }
 
 export interface CreditInfo {

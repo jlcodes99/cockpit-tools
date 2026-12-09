@@ -40,23 +40,23 @@ pub fn close_antigravity_instances(
         timeout_secs,
         close_pids,
         move || {
-            collect_antigravity_process_entries_for_managed_dirs(
+            Ok(collect_antigravity_process_entries_for_managed_dirs(
                 &collect_dirs,
                 collect_default_dir.as_deref(),
-            )
+            ))
         },
         |entries, target_dirs| {
             select_main_pids_by_target_dirs(entries, target_dirs, default_dir.as_deref())
         },
         |target_dirs| {
-            filter_entries_by_target_dirs(
+            Ok(filter_entries_by_target_dirs(
                 collect_antigravity_process_entries_for_managed_dirs(
                     &remaining_dirs,
                     remaining_default_dir.as_deref(),
                 ),
                 target_dirs,
                 default_dir.as_deref(),
-            )
+            ))
         },
         graceful.then_some(request_antigravity_graceful_close as fn(u32)),
         graceful.then_some(2),
@@ -72,6 +72,33 @@ pub fn close_antigravity_legacy_instances(
     default_user_data_dir: &str,
     timeout_secs: u64,
     mode: AntigravityCloseMode,
+) -> Result<(), String> {
+    close_antigravity_legacy_instances_with_probe(
+        user_data_dirs,
+        default_user_data_dir,
+        timeout_secs,
+        mode,
+        || Ok(collect_antigravity_legacy_process_entries()),
+    )
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn close_antigravity_legacy_for_shared_switch(default_user_data_dir: &str) -> Result<(), String> {
+    close_antigravity_legacy_instances_with_probe(
+        &[default_user_data_dir.to_owned()],
+        default_user_data_dir,
+        20,
+        AntigravityCloseMode::Restart,
+        try_collect_antigravity_legacy_process_entries,
+    )
+}
+
+fn close_antigravity_legacy_instances_with_probe(
+    user_data_dirs: &[String],
+    default_user_data_dir: &str,
+    timeout_secs: u64,
+    mode: AntigravityCloseMode,
+    probe: impl Fn() -> Result<Vec<(u32, Option<String>)>, String>,
 ) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let _ = timeout_secs;
@@ -95,16 +122,16 @@ pub fn close_antigravity_legacy_instances(
         user_data_dirs,
         timeout_secs,
         close_pids,
-        collect_antigravity_legacy_process_entries,
+        &probe,
         |entries, target_dirs| {
             select_main_pids_by_target_dirs(entries, target_dirs, default_dir.as_deref())
         },
         |target_dirs| {
-            filter_entries_by_target_dirs(
-                collect_antigravity_legacy_process_entries(),
+            Ok(filter_entries_by_target_dirs(
+                probe()?,
                 target_dirs,
                 default_dir.as_deref(),
-            )
+            ))
         },
         graceful.then_some(request_antigravity_graceful_close as fn(u32)),
         graceful.then_some(2),
@@ -142,12 +169,16 @@ fn close_user_data_dir_scoped_instances(
         user_data_dirs,
         timeout_secs,
         close_pids,
-        collect_entries,
+        || Ok(collect_entries()),
         |entries, target_dirs| {
             select_main_pids_by_target_dirs(entries, target_dirs, default_dir.as_deref())
         },
         |target_dirs| {
-            filter_entries_by_target_dirs(collect_entries(), target_dirs, default_dir.as_deref())
+            Ok(filter_entries_by_target_dirs(
+                collect_entries(),
+                target_dirs,
+                default_dir.as_deref(),
+            ))
         },
         None,
         None,
@@ -477,16 +508,16 @@ pub fn close_trae_platform_instances(
         user_data_dirs,
         timeout_secs,
         close_pids,
-        || collect_trae_process_entries_for_platform(platform),
+        || Ok(collect_trae_process_entries_for_platform(platform)),
         |entries, target_dirs| {
             select_main_pids_by_target_dirs(entries, target_dirs, default_dir.as_deref())
         },
         |target_dirs| {
-            filter_entries_by_target_dirs(
+            Ok(filter_entries_by_target_dirs(
                 collect_trae_process_entries_for_platform(platform),
                 target_dirs,
                 default_dir.as_deref(),
-            )
+            ))
         },
         None,
         None,
@@ -1653,8 +1684,7 @@ fn spawn_antigravity_legacy_windows(
         // Chromium can stall loading the local Hub from a persistent secondary profile.
         cmd.arg("--disable-http-cache");
     }
-    let detach = should_detach_child();
-    if detach {
+    if should_detach_child() {
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1664,21 +1694,6 @@ fn spawn_antigravity_legacy_windows(
     }
     if user_data_dir.trim().is_empty() {
         cmd.arg("--reuse-window").args(extra_args);
-        if isolated.is_none()
-            && !antigravity_restart::has_profile_override(extra_args)
-            && !std::env::var_os("ANTIGRAVITY_USER_DATA_DIR").is_some_and(|dir| !dir.is_empty())
-            && antigravity_windows_taskbar::main_has_matching_taskbar_pin()
-        {
-            match spawn_antigravity_with_taskbar_id(&cmd, detach) {
-                Ok(pid) => return Ok(pid),
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
-                    return Err(format!("启动 Antigravity 失败: {error}"));
-                }
-                Err(error) => crate::modules::logger::log_warn(&format!(
-                    "[Antigravity] 无法应用任务栏标识，将使用常规启动方式: {error}"
-                )),
-            }
-        }
     } else {
         // Sidecars must resolve DevToolsActivePort from this instance's profile.
         cmd.env("ANTIGRAVITY_USER_DATA_DIR", user_data_dir.trim());
@@ -1693,6 +1708,14 @@ fn spawn_antigravity_legacy_windows(
     let mut child = spawn_command_with_trace(&mut cmd)
         .map_err(|e| format!("启动 Antigravity 失败: {}", e))?;
     let pid = child.id();
+    if crate::modules::antigravity_window_identity::should_assign_default_desktop_app_user_model_id(
+        user_data_dir,
+        isolated.is_some(),
+    ) && !antigravity_restart::has_profile_override(extra_args)
+        && !std::env::var_os("ANTIGRAVITY_USER_DATA_DIR").is_some_and(|dir| !dir.is_empty())
+    {
+        crate::modules::antigravity_window_identity::schedule_default_desktop_window_aumid(pid);
+    }
     if user_data_dir.trim().is_empty() {
         return Ok(pid);
     }

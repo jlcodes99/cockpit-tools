@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
+import { createGeneralSaveCoordinator } from './settings/generalSaveCoordinator';
 
 type GeneralConfigPatch = Record<string, unknown>;
 
@@ -29,73 +30,79 @@ async function settingsFixture() {
   });
   const noAccounts = async () => [];
   const t = (key: string) => key;
-  const harness = loadHookModule(new URL('./SettingsPage.tsx', import.meta.url), {
-    'react-i18next': { useTranslation: () => ({ t }) },
-    '@tauri-apps/api/core': {
-      async invoke(command: string, args: { updates: GeneralConfigPatch }) {
-        switch (command) {
-          case 'get_general_config': return { ...saved };
-          case 'get_network_config':
-          case 'get_diagnostics_config':
-          case 'get_update_settings':
-          case 'grok_get_cli_status': return {};
-          case 'get_available_terminals': return ['system'];
-          case 'patch_update_settings': return;
-          case 'patch_general_config': {
-            const result = deferred<void>();
-            const updates = { ...args.updates };
-            writes.push({ updates, result });
-            await result.promise;
-            saved = { ...saved, ...updates };
-            return;
+  const coordinator = createGeneralSaveCoordinator();
+  const mountController = () => {
+    const h = loadHookModule(new URL('./SettingsPage.tsx', import.meta.url), {
+      'react-i18next': { useTranslation: () => ({ t }) },
+      '@tauri-apps/api/core': {
+        async invoke(command: string, args: { updates: GeneralConfigPatch }) {
+          switch (command) {
+            case 'get_general_config': return { ...saved };
+            case 'get_network_config':
+            case 'get_diagnostics_config':
+            case 'get_update_settings':
+            case 'grok_get_cli_status': return {};
+            case 'get_available_terminals': return ['system'];
+            case 'patch_update_settings': return;
+            case 'patch_general_config': {
+              const result = deferred<void>();
+              const updates = { ...args.updates };
+              writes.push({ updates, result });
+              await result.promise;
+              saved = { ...saved, ...updates };
+              return;
+            }
+            default: throw new Error(`Unexpected command: ${command}`);
           }
-          default: throw new Error(`Unexpected command: ${command}`);
-        }
+        },
       },
-    },
-    '@tauri-apps/api/app': { getVersion: async () => '1.5.9' },
-    '@tauri-apps/api/webview': { getCurrentWebview: () => ({ setZoom: async () => {} }) },
-    '../components/antigravity/AntigravityDesktopSettings': { readAntigravityDesktopSettings: () => ({}) },
-    '../components/codex/CodexAccountPlanBadge': {},
-    '../hooks/useAntigravityQuotaCapsuleSyncStatus': { useAntigravityQuotaCapsuleSyncStatus: () => false },
-    '../hooks/useAntigravityRuntimeTarget': { useAntigravityRuntimeTarget: () => null },
-    '../hooks/useEscClose': { useEscClose: () => {} },
-    '../hooks/usePlatformRuntimeSupport': { usePlatformRuntimeSupport: () => false },
-    '../i18n': {
-      changeLanguage: async (language: string) => { currentLanguage = language; },
-      getCurrentLanguage: () => currentLanguage,
-      normalizeLanguage: (language: string) => language.toLowerCase(),
-    },
-    '../services/accountService': { listAccounts: noAccounts },
-    '../services/accountGroupService': { getAccountGroups: noAccounts },
-    '../services/antigravityWakeupStateService': {
-      WAKEUP_TASKS_UPDATED: 'wakeup-tasks-updated',
-      loadAntigravityWakeupState: async () => ({}),
-      hasActiveWakeupQuotaReset: () => false,
-    },
-    '../services/codexAccountGroupService': { getCodexAccountGroups: noAccounts },
-    '../services/codexService': { listCodexAccounts: noAccounts },
-    '../stores/usePlatformLayoutStore': {
-      usePlatformLayoutStore: (select: (state: { orderedPlatformIds: string[] }) => unknown) =>
-        select({ orderedPlatformIds: [] }),
-    },
-    '../stores/useSideNavLayoutStore': {
-      useSideNavLayoutStore: (select: (state: { mode: string; setMode: () => void }) => unknown) =>
-        select({ mode: 'classic', setMode: () => {} }),
-    },
-    '../utils/claudeQuotaDisplayPreference': { setClaudeQuotaDisplayRemainingEnabled() {} },
-    './SettingsPageView': {},
-    './settings/PlatformSettingsSection': {},
-    './settings/SettingsPresetDropdowns': {},
-  }, {
-    window,
-    document: { documentElement: { setAttribute: (name: string, value: string) => attributes.set(name, value) } },
-    CustomEvent,
-    alert: (message: string) => alerts.push(message),
-    console: { ...console, error() {} },
-  });
+      '@tauri-apps/api/app': { getVersion: async () => '1.5.9' },
+      '@tauri-apps/api/webview': { getCurrentWebview: () => ({ setZoom: async () => {} }) },
+      '../components/antigravity/AntigravityDesktopSettings': { readAntigravityDesktopSettings: () => ({}) },
+      '../components/codex/CodexAccountPlanBadge': {},
+      '../hooks/useAntigravityQuotaCapsuleSyncStatus': { useAntigravityQuotaCapsuleSyncStatus: () => false },
+      '../hooks/useAntigravityRuntimeTarget': { useAntigravityRuntimeTarget: () => null },
+      '../hooks/useEscClose': { useEscClose: () => {} },
+      '../hooks/usePlatformRuntimeSupport': { usePlatformRuntimeSupport: () => false },
+      '../i18n': {
+        changeLanguage: async (language: string) => { currentLanguage = language; },
+        getCurrentLanguage: () => currentLanguage,
+        normalizeLanguage: (language: string) => language.toLowerCase(),
+      },
+      '../services/accountService': { listAccounts: noAccounts },
+      '../services/accountGroupService': { getAccountGroups: noAccounts },
+      '../services/antigravityWakeupStateService': {
+        WAKEUP_TASKS_UPDATED: 'wakeup-tasks-updated',
+        loadAntigravityWakeupState: async () => ({}),
+        hasActiveWakeupQuotaReset: () => false,
+      },
+      '../services/codexAccountGroupService': { getCodexAccountGroups: noAccounts },
+      '../services/codexService': { listCodexAccounts: noAccounts },
+      '../stores/usePlatformLayoutStore': {
+        usePlatformLayoutStore: (select: (state: { orderedPlatformIds: string[] }) => unknown) =>
+          select({ orderedPlatformIds: [] }),
+      },
+      '../stores/useSideNavLayoutStore': {
+        useSideNavLayoutStore: (select: (state: { mode: string; setMode: () => void }) => unknown) =>
+          select({ mode: 'classic', setMode: () => {} }),
+      },
+      '../utils/claudeQuotaDisplayPreference': { setClaudeQuotaDisplayRemainingEnabled() {} },
+      './SettingsPageView': {},
+      './settings/PlatformSettingsSection': {},
+      './settings/SettingsPresetDropdowns': {},
+      './settings/generalSaveCoordinator': { defaultGeneralSaveCoordinator: coordinator },
+    }, {
+      window,
+      document: { documentElement: { setAttribute: (name: string, value: string) => attributes.set(name, value) } },
+      CustomEvent,
+      alert: (message: string) => alerts.push(message),
+      console: { ...console, error() {} },
+    });
+    h.render(() => h.exports.useSettingsPageController());
+    return h;
+  };
+  let harness = mountController();
   const controls = () => harness.flush() as ReturnType<typeof import('./SettingsPage').useSettingsPageController>;
-  harness.render(() => harness.exports.useSettingsPageController());
   await settlePromises();
   assert.equal(controls().generalLoaded, true);
   window.addEventListener('config-updated', (event) => {
@@ -133,6 +140,10 @@ async function settingsFixture() {
         callback();
       }
       await settlePromises();
+    },
+    reopen() {
+      harness.unmount();
+      harness = mountController();
     },
   };
 }
@@ -323,4 +334,31 @@ test('in-flight save completion does not reload an empty numeric field', async (
   await settlePromises();
   assert.equal(fixture.controls().theme, 'dark');
   assert.equal(fixture.notifications(), 1);
+});
+
+test('reopening settings after unmount waits for pending writes so reverting to the initial value still saves', async () => {
+  const fixture = await settingsFixture();
+  fixture.controls().setThemeColor('nord');
+  fixture.controls();
+
+  // Unmount before the 300ms debounce timer fires and immediately reopen settings.
+  fixture.reopen();
+  await settlePromises();
+  assert.equal(fixture.writes.length, 1);
+  assert.deepEqual(fixture.writes[0]?.updates, { theme_color: 'nord' });
+  assert.equal(fixture.controls().generalLoaded, false);
+
+  fixture.writes[0].result.resolve();
+  await settlePromises();
+  assert.equal(fixture.controls().generalLoaded, true);
+  assert.equal(fixture.controls().themeColor, 'nord');
+
+  fixture.controls().setThemeColor('default');
+  fixture.controls();
+  await fixture.flushDebounce();
+  assert.equal(fixture.writes.length, 2);
+  assert.deepEqual(fixture.writes[1]?.updates, { theme_color: 'default' });
+  fixture.writes[1].result.resolve();
+  await settlePromises();
+  assert.equal(fixture.saved().theme_color, 'default');
 });

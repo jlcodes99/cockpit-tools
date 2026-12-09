@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "تم تبديل الحساب. أغلق تطبيق Antigravity لسطح المكتب وأعد فتحه لتطبيق التغيير.",
     "standaloneAcp": "مزامنة ACP المستقل / إضافة IDE",
     "standaloneAcpReconnect": "أعد توصيل ACP المستقل لاستخدام هذا الحساب في الجلسات الجديدة.",
     "standaloneAcpFailed": "تم تبديل الحساب، لكن تعذرت مزامنة ACP المستقل. {{error}}",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "خدمة API غير متاحة. أعد المحاولة.",
       "tierAdjusted": "تم التعديل إلى القياسي",
       "averageCache": "متوسط إصابة الذاكرة",
-      "ownerQuotaExhausted": "نفدت حصة الحساب الأصلي. انتظر تجديد حصته أو ابدأ محادثة جديدة بحساب لديه حصة متاحة."
+      "ownerQuotaExhausted": "نفدت حصة الحساب الأصلي. انتظر تجديد حصته أو ابدأ محادثة جديدة بحساب لديه حصة متاحة.",
+      "ownerQuotaResendInput": "ينتمي الرد السابق إلى حساب بلغ حد الاستخدام. أعد إرسال مدخلات المحادثة كاملة دون previous_response_id."
     },
     "apiKeyAccount": "حساب API Key",
     "status": "الحالة",
@@ -450,6 +452,8 @@
       "actionFailed": "فشل إجراء الحذف الدفعي: {{error}}"
     },
     "recycleBin": {
+      "allPlans": "كل الاشتراكات",
+      "matchCount": "عرض {{visible}} من {{total}}",
       "loadTimeout": "انتهت مهلة قراءة السلة. حدّث للمحاولة مجددًا.",
       "refreshFailed": "تمت استعادة الحساب، لكن تعذر تحديث القائمة. أعد تحميل قائمة الحسابات.",
       "moveStarted": "بدأ نقل {{count}} حسابًا إلى السلة",
@@ -763,6 +767,9 @@
         "unlimited": "حصة غير محدودة",
         "leftPercent": "متبقي {{value}}٪",
         "weeklyLimitReached": "تم بلوغ الحد الأسبوعي",
+        "authExpired": "انتهت صلاحية تسجيل الدخول",
+        "authExpiredHint": "أعِد التفويض للمتابعة.",
+        "cachedData": "آخر بيانات ناجحة",
         "cachedRefreshFailed": "فشل التحديث؛ يتم عرض آخر بيانات ناجحة",
         "lastSuccessfulQuery": "آخر نجاح: {{time}}",
         "cachedNeedsReauth": "⚠️ يلزم التحقق من الويب للمتابعة (البيانات المخزنة مؤقتًا أدناه)"
@@ -1901,7 +1908,10 @@
       "qoderCnPathReset": "إعادة التعيين إلى الافتراضي",
       "antigravityLaunchOnSwitch": "تشغيل Antigravity IDE عند التبديل",
       "antigravityLaunchOnSwitchDesc": "عند الإيقاف، يكتب التبديل بيانات الحساب الافتراضي في Antigravity IDE فقط، ولا يغلق التطبيق أو يشغله أو يعيد تشغيله.",
-      "qoderCnAutoRefresh": "تحديث تلقائي لحصة Qoder CN"
+      "qoderCnAutoRefresh": "تحديث تلقائي لحصة Qoder CN",
+      "orcaTitle": "إعدادات Orca",
+      "orcaAppPath": "مسار تشغيل Orca",
+      "orcaAppPathDesc": "اتركه فارغاً لاستخدام المسار الافتراضي"
     },
     "network": {
       "apiTitle": "واجهة برمجة تطبيقات قمرة القيادة المضادة للجاذبية",
@@ -2312,32 +2322,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "انقطع الاتصال بـ Google",
+      "queryFailed": "فشل استعلام agy",
+      "cliDiagnostic": "معلومات تشغيل CLI",
+      "cliOutput": "مخرجات خطأ CLI",
+      "legacySource": "يُعرض الحصص من الواجهة القديمة",
+      "diagnosticVersion": "إصدار agy: {{value}}",
+      "diagnosticPath": "الملف التنفيذي: {{value}}",
+      "diagnosticConfiguredPath": "الملف التنفيذي المكوّن: {{value}}",
+      "diagnosticProxy": "مصدر الوكيل: {{value}}",
+      "proxySource": {
+        "account": "وكيل الحساب",
+        "cockpit": "وكيل المنصة أو الوكيل الافتراضي في Cockpit",
+        "direct": "اتصال مباشر",
+        "inherited": "موروث من النظام أو العملية",
+        "provider": "بيئة الموفّر في T3 Code"
+      },
       "regionIneligible": "المنطقة غير مؤهلة",
-      "regionExplanation": "هذا الحساب غير مؤهل لأن Antigravity غير متاح في موقعك بعد.",
       "cliRequired": "أداة CLI غير مثبتة",
       "cliOutdated": "إصدار CLI قديم",
-      "authRequired": "يلزم تسجيل الدخول إلى CLI",
-      "subscriptionRequired": "يلزم اشتراك نشط",
-      "identityMismatch": "حساب CLI غير مطابق",
-      "cliIo": "تعذّر تشغيل CLI",
-      "cliTimeout": "انتهت مهلة CLI",
-      "invalidResponse": "استجابة CLI غير صالحة",
-      "cliFailed": "فشل استعلام agy",
-      "details": "التفاصيل",
-      "exitCode": "رمز الخروج {{code}}",
-      "originalError": "الخطأ الأصلي",
-      "legacyQuotaShown": "يُعرض الحد من واجهة API القديمة.",
-      "legacyFailed": "خطأ واجهة API القديمة",
-      "legacyEmpty": "لم تُرجع واجهة API القديمة أي حد استخدام.",
-      "legacySource": "واجهة API القديمة",
       "install": {
         "bannerMissingTitle": "يوصى بتثبيت Antigravity CLI (agy) للاستعلام الرسمي عن الحصة",
         "bannerOutdatedTitle": "إصدار agy v{{current}} قديم (يتطلب v{{minimum}}+)",
-        "bannerDesc": "يتيح agy الرسمي التحقق الدقيق من أهلية المنطقة وحالة الاشتراك ونوافذ الحصص المشتركة، وعند عدم تثبيته يتم استخدام الواجهة القديمة تلقائياً.",
+        "bannerDesc": "يمكنك متابعة تحديث الحصص حتى دون تثبيت agy.",
         "installAction": "تثبيت agy",
         "upgradeAction": "تحديث agy",
         "configureAction": "ضبط المسار",
-        "setupFromErrorAction": "تثبيت / ضبط agy",
         "dismissAction": "إخفاء",
         "installingShort": "جارٍ التثبيت...",
         "modalTitle": "تثبيت وإعداد Antigravity CLI (agy)",
@@ -3263,7 +3273,8 @@
       "check": "فحص الحالة",
       "notRunning": "لم يتم اكتشاف النسخة المطلوبة بعد. أعد الفحص لاحقًا، أو أغلق هذه النافذة قبل إعادة محاولة التشغيل.",
       "checkFailed": "تعذرت قراءة حالة التشغيل. يرجى إعادة الفحص لاحقًا.",
-      "maintenanceDeferred": "لم يكتمل جزء من صيانة الجلسات. تم حفظ السجل؛ يمكنك إعادة المحاولة لاحقاً من إدارة الجلسات."
+      "maintenanceDeferred": "لم يكتمل جزء من صيانة الجلسات. تم حفظ السجل؛ يمكنك إعادة المحاولة لاحقاً من إدارة الجلسات.",
+      "maintenanceBackupDiskFull": "تأجل إصلاح الجلسات تلقائيًا لعدم توفر مساحة كافية للنسخة الاحتياطية من قاعدة البيانات. حرّر بعض المساحة وأعد المحاولة من إدارة الجلسات."
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "تعذّر على Codex التحقق من إصلاح ميزانية Guardian. راجع إعدادات Guardian المطبقة على هذا المثيل ({{path}}) ثم أعد المحاولة.",
@@ -4711,6 +4722,7 @@
         "indexingProjects": "جارٍ فهرسة المشاريع السابقة…",
         "noResults": "لا سجلات مطابقة لعوامل التصفية",
         "unpriced": "بعض الاستخدام بلا سعر للنموذج",
+        "noModelPricing": "لا يتوفر سعر للنموذج",
         "costHelp": "تقدير حسب أسعار واجهة النموذج",
         "page": "الصفحة {{page}}"
       },
@@ -6076,7 +6088,7 @@
       "serverListLead": "اختر أهداف المزامنة (يمكن تحديد عدة أهداف)",
       "serverCount": "{{count}} خادم",
       "autoSyncBadge": "آلي",
-      "builtinOpenaiRelay": "إبقاء المحادثات الحالية تعمل (ترحيل openai المدمج)",
+      "builtinOpenaiRelay": "توافق المحادثات السابقة (ترحيل openai)",
       "builtinOpenaiRelayHint": "عند مزامنة مفتاح API تابع لجهة خارجية، يُبقي على المزوّد openai المدمج ويوجّهه إلى الترحيل حتى تتوقف المحادثات الحالية عن إرجاع 401. وتُمسح الإعدادات عند العودة إلى ChatGPT."
     },
     "accounts": {
@@ -8421,7 +8433,7 @@
   },
   "codebuddyCli": {
     "followTitle": "اتباع الحساب في الطرفية",
-    "followHint": "خيار اختياري: يجعل الأمر codebuddy دون وسائط في PowerShell يتبع الحساب المحدد في Cockpit. تبقى الأوامر ذات الوسائط موجهة إلى CLI الأصلي. يمكنك التعطيل في أي وقت لإزالة الربط.",
+    "followHint": "خيار اختياري: يجعل الأمر codebuddy دون وسائط في الطرفية يتبع الحساب المحدد في Cockpit. تبقى الأوامر ذات الوسائط موجهة إلى CLI الأصلي. يمكنك التعطيل في أي وقت لإزالة الربط.",
     "followInstall": "تفعيل اتباع الحساب في الطرفية",
     "followUninstall": "تعطيل اتباع الحساب في الطرفية",
     "followEnabled": "اتباع الحساب في الطرفية مفعّل",
@@ -10538,6 +10550,11 @@
       "modelsReady": "النماذج المتاحة · {{count}}",
       "authRequired": "يلزم التفويض",
       "runtimePending": "جارٍ إعداد T3 Code",
+      "modelRefreshFailed": "فشل تحديث النماذج",
+      "modelRefreshInterrupted": "أوقف T3 Code تحديث النماذج. أعد المحاولة.",
+      "modelRefreshTimedOut": "انتهت مهلة تحديث النماذج في T3 Code. أعد المحاولة.",
+      "modelRefreshRejected": "لم يكمل T3 Code تحديث النماذج. أعد المحاولة.",
+      "modelsUnverified": "النماذج غير مؤكدة",
       "runtimeNotFound": "{{app}} غير موجود",
       "runtimeError": "بيئة التشغيل غير متاحة",
       "runtimeExplicitPath": "تحقق من مسار الملف التنفيذي المخصص لهذا المزوّد في إعدادات مزوّدي الوكلاء في T3 Code.",
@@ -10783,5 +10800,111 @@
     "tokensByType": "الرموز حسب النوع",
     "uncachedInput": "إدخال غير مخبأ",
     "other": "أخرى"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "تحديث مزوّد Codex؟",
+      "reason": "يستخدم Orca خدمة OpenAI لمزامنة حسابات ChatGPT وحصصها.",
+      "customProvider": "مزوّد مخصّص",
+      "description": "ستستخدم التطبيقات التي تعتمد إعدادات Codex الافتراضية خدمة OpenAI. سيبقى تسجيل الدخول الحالي محفوظًا.",
+      "addAction": "تحديث وإضافة",
+      "syncAction": "تحديث ومزامنة",
+      "remember": "استخدام OpenAI تلقائيًا عند مزامنة Orca من Cockpit",
+      "configChanged": "تغيّرت إعدادات Codex أثناء الحفظ. أعد المحاولة.",
+      "updatedLaunchFailed": "تم تحديث إعدادات Codex، لكن تعذّر تشغيل Orca.",
+      "unconfirmed": "تم تحديث إعدادات Codex، لكن Orca لم يؤكّد الحساب بعد."
+    },
+    "flowNotice": {
+      "title": "مزامنة حسابات المنصات المتعددة مع Orca",
+      "desc": "يعيد استخدام حسابات 11 منصة محفوظة محلياً في Cockpit دون رفع أي بيانات اعتماد للخارج، وينشئ ملفات تعريف معزولة ومغلفات CLI داخل userData الخاص بـ Orca.",
+      "isolation": "يزامن Orca حسابات Antigravity وCodex وClaude Code المدارة عبر واجهة الحسابات. تستخدم الوكلاء الأخرى إعدادات التشغيل الخاصة بها.",
+      "modes": "استخدم وكلاء المحادثة والطرفية المدمجين في Orca أو استورد حسابات Codex وClaude Code المحلية."
+    },
+    "overview": {
+      "searchPlaceholder": "البحث عن منصة أو حساب أو خطة...",
+      "rpcConnected": "RPC متصل",
+      "noPlatformsAvailable": "لا توجد منصات أو حسابات مرتبطة مطابقة",
+      "sharedCodebuddySlot": "خانة CodeBuddy مشتركة",
+      "sharedCodebuddySlotDesc": "يتشارك CodeBuddy وCodeBuddy CN خانة codebuddy واحدة داخل Orca؛ تفعيل أحدهما يبدّل الحساب النشط.",
+      "activeTag": "نشط",
+      "useInOrca": "تفعيل في Orca",
+      "removeConfirmDesc": "هل تريد إزالة {{name}} من قائمة Orca؟ لن يُحذف الحساب الأصلي من Cockpit."
+    },
+    "modes": {
+      "nativeChat": "محادثة أصلية",
+      "acpChat": "محادثة ACP",
+      "terminalCli": "طرفية CLI"
+    },
+    "status": {
+      "isolatedCodex": "تسجيل دخول معزول",
+      "isolatedCodexDesc": "تستخدم محادثات Codex الجديدة وطرفياته في Orca حساب Cockpit هذا. اختر الحساب الافتراضي هنا.",
+      "liveActive": "مُطبّق فوراً",
+      "readyOnLaunch": "بانتظار المزامنة",
+      "standby": "احتياطي",
+      "cliNotDetected": "CLI غير موجود",
+      "cliNotDetectedDesc": "لم يتم العثور على ملف CLI في المسارات الافتراضية. حدد المسار في إعدادات التشغيل."
+    },
+    "nativeSettings": {
+      "sectionTitle": "تفضيلات مساحة عمل Orca",
+      "defaultSurface": "واجهة الوكيل الافتراضية",
+      "defaultSurfaceDesc": "اختر فتح الجلسات الجديدة في لوحة المحادثة أو لسان الطرفية.",
+      "surfaceChat": "لوحة المحادثة",
+      "surfaceTerminal": "لسان الطرفية",
+      "defaultAgent": "الوكيل الافتراضي",
+      "defaultAgentDesc": "الوكيل المدمج المفضل عند فتح مساحة عمل جديدة في Orca.",
+      "agentAuto": "افتراضي Orca"
+    },
+    "platformOrder": {
+      "button": "ترتيب المنصات",
+      "title": "ترتيب عرض المنصات",
+      "hint": "اسحب أو استخدم الأسهم لإعادة ترتيب مجموعات المنصات الـ 11.",
+      "saveFailed": "فشل حفظ الترتيب: {{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "التشغيل",
+      "title": "إعدادات التشغيل",
+      "commandPath": "مسار CLI / الملف التنفيذي المخصص",
+      "commandPathDesc": "اتركه فارغاً للاكتشاف التلقائي لـ CLI الرسمي أو مغلف Cockpit.",
+      "commandPathPlaceholder": "فارغ للاكتشاف التلقائي",
+      "extraArgs": "معاملات تشغيل إضافية",
+      "extraArgsDesc": "تُضاف إلى نهاية أمر تشغيل الوكيل مفصولة بمسافات.",
+      "extraEnv": "متغيرات بيئة إضافية",
+      "extraEnvDesc": "تُدمج فوق متغيرات الحساب والوكيل التي يديرها Cockpit.",
+      "addEnv": "إضافة متغير"
+    },
+    "localImport": {
+      "button": "استيراد من Orca",
+      "buttonDesc": "فحص مجلدي codex-accounts وclaude-profiles المحليين في Orca واستيراد الحسابات غير الموجودة إلى Cockpit.",
+      "successSummary": "تم الاستيراد من Orca: Codex +{{codex}}، Claude +{{claude}} (تم تخطي {{skipped}} موجودة).",
+      "allExisting": "جميع ملفات Codex/Claude المحلية في Orca ({{skipped}}) موجودة بالفعل في Cockpit.",
+      "empty": "لم يتم العثور على حسابات Codex أو Claude قابلة للاستيراد في بيانات Orca المحلية."
+    },
+    "dashboard": {
+      "primaryAgent": "الوكيل النشط",
+      "secondaryAgent": "الوكيل التالي",
+      "noActiveProviders": "لا يوجد مزود Orca نشط",
+      "noMoreProviders": "لا يوجد وكيل نشط آخر",
+      "manageProviders": "إدارة مزودي Orca"
+    },
+    "messages": {
+      "selectionNotConfirmed": "تعذّر على Orca تأكيد الحساب المطلوب.",
+      "accountUnavailable": "تعذّر العثور على حساب Cockpit هذا.",
+      "bindingRemoved": "أُزيل الربط.",
+      "appliedLive": "تمت المزامنة الفورية مع Orca عبر RPC المحلي.",
+      "restartRequired": "تم الحفظ؛ أعد تشغيل Orca لتطبيق التغييرات.",
+      "savedForNextLaunch": "حُفظ الربط في Cockpit. ستتم مزامنته عند اتصال Orca.",
+      "restartBanner": "يعمل Orca حالياً دون جلسة RPC نشطة لهذا التغيير. أعد تشغيل Orca لتطبيق الربط الجديد.",
+      "launchedSuccess": "تم تشغيل Orca بالارتباطات الحالية.",
+      "restartedSuccess": "تمت إعادة تشغيل Orca وتطبيق الارتباطات المحدثة."
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "مجلد Orca فقط",
+      "loadingTitle": "جارٍ قراءة إحصاءات استخدام Orca المحلية…",
+      "emptyDesc": "لم يُعثر على سجلات رموز محلية في هذه الفترة. شغّل جلسة وكيل داخل Orca ثم اضغط تحديث.",
+      "notRunningTitle": "تطبيق Orca غير قيد التشغيل حالياً",
+      "notRunningDesc": "شغّل Orca وابدأ جلسات الوكلاء لحساب الرموز والتكلفة المرجعية محلياً.",
+      "startOrca": "تشغيل Orca",
+      "offlineCachedNotice": "يتم عرض آخر لقطة استخدام تم فحصها ({{time}})."
+    }
   }
 }

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { SingleSelectDropdown, type SingleSelectOption } from '../SingleSelectDropdown';
 import { analyzeAntigravityQuotaCapacity } from '../../services/antigravityTokenUsageService';
+import { getAntigravityTierBadge } from '../../utils/account';
 import type {
   QuotaCalibrationEra,
   QuotaCalibrationRequest,
@@ -126,12 +127,24 @@ export function AntigravityQuotaCalibration() {
       },
     ];
     for (const acc of data?.accounts ?? []) {
-      const displayEmail = maskEmails
+      const displayEmailText = maskEmails
         ? maskQuotaCalibrationEmail(acc.email)
         : acc.email;
+      const tierBadge = getAntigravityTierBadge({
+        subscription_tier: acc.subscriptionTier ?? undefined,
+      });
       opts.push({
         value: acc.accountId,
-        label: `${displayEmail} (${formatTierBadgeLabel(acc.tier)})`,
+        label: displayEmailText,
+        title: displayEmailText,
+        badge: (
+          <span
+            className={`tier-badge ${tierBadge.className}`}
+            title={tierBadge.rawTier || tierBadge.label}
+          >
+            {tierBadge.label}
+          </span>
+        ),
       });
     }
     return opts;
@@ -644,17 +657,24 @@ export function AntigravityQuotaCalibration() {
                     const dropRow = activeEra.perAccount.find(
                       (p) => p.accountId === acc.accountId,
                     );
+                    const tierBadge = getAntigravityTierBadge({
+                      subscription_tier: acc.subscriptionTier ?? undefined,
+                    });
+                    const emailText = displayEmail(acc.email);
                     return (
                       <tr
                         key={acc.accountId}
                         className={acc.inScope ? undefined : 'ag-cal-row-muted'}
                       >
-                        <td className="is-left is-primary">
-                          {displayEmail(acc.email)}
+                        <td className="is-left is-primary" title={emailText}>
+                          {emailText}
                         </td>
                         <td className="is-left">
-                          <span className={`ag-cal-tier-pill is-${acc.tier}`}>
-                            {formatTierBadgeLabel(acc.tier)}
+                          <span
+                            className={`tier-badge ${tierBadge.className}`}
+                            title={tierBadge.rawTier || tierBadge.label}
+                          >
+                            {tierBadge.label}
                           </span>
                         </td>
                         <td>

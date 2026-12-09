@@ -12,6 +12,7 @@ export interface SingleSelectOption {
   value: string;
   label: string;
   title?: string;
+  leadingIcon?: ReactNode;
   badge?: ReactNode;
   disabled?: boolean;
 }
@@ -174,6 +175,11 @@ export function SingleSelectDropdown({
         }}
         disabled={disabled}
       >
+        {selectedOption?.leadingIcon && (
+          <span className="single-select-dropdown-leading-icon" aria-hidden="true">
+            {selectedOption.leadingIcon}
+          </span>
+        )}
         <span className="single-select-dropdown-value" title={currentLabel}>
           {currentLabel}
         </span>
@@ -261,6 +267,11 @@ export function SingleSelectDropdown({
                       aria-disabled={option.disabled || undefined}
                       tabIndex={search ? -1 : undefined}
                     >
+                      {option.leadingIcon && (
+                        <span className="single-select-dropdown-leading-icon" aria-hidden="true">
+                          {option.leadingIcon}
+                        </span>
+                      )}
                       <span
                         className="single-select-dropdown-item-label"
                         title={option.title ?? option.label}

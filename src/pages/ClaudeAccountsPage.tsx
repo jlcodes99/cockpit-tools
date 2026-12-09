@@ -2396,8 +2396,33 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     const isApiKeyUsageLoading =
       isProviderAccount && getClaudeApiKeyUsageState(apiKeyUsageMap, account)?.loading === true;
     const buttonClass = variant === 'card' ? 'card-action-btn' : 'action-btn';
+    const editActions = (
+      <>
+        <button
+          className={buttonClass}
+          onClick={() => setTagAccountId(account.id)}
+          title={t('accounts.editTags', '编辑标签')}
+        >
+          <Tag size={14} />
+        </button>
+        {renderAccountNoteButton(
+          account,
+          `${buttonClass} ${account.account_note?.trim() ? 'active' : ''}`,
+        )}
+        {isDesktopGateway && (
+          <button
+            className={buttonClass}
+            onClick={() => loadDesktopGatewayEditor(account)}
+            title={t('common.edit', '编辑')}
+          >
+            <Pencil size={14} />
+          </button>
+        )}
+      </>
+    );
     return (
       <div className={variant === 'card' ? 'card-actions' : 'action-buttons'}>
+        {variant === 'card' && editActions}
         <button
           className={`${buttonClass} ${!isCurrent ? 'success' : ''}`}
           onClick={() => void (isCliSubPlatform ? handleLaunchClaudeCli(account) : handleSwitch(account))}
@@ -2437,26 +2462,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
             className={refreshing === account.id || isApiKeyUsageLoading ? 'loading-spinner' : ''}
           />
         </button>
-        <button
-          className={buttonClass}
-          onClick={() => setTagAccountId(account.id)}
-          title={t('accounts.editTags', '编辑标签')}
-        >
-          <Tag size={14} />
-        </button>
-        {renderAccountNoteButton(
-          account,
-          `${buttonClass} ${account.account_note?.trim() ? 'active' : ''}`,
-        )}
-        {isDesktopGateway && (
-          <button
-            className={buttonClass}
-            onClick={() => loadDesktopGatewayEditor(account)}
-            title={t('common.edit', '编辑')}
-          >
-            <Pencil size={14} />
-          </button>
-        )}
+        {variant === 'table' && editActions}
         {canExportJson && (
           <button
             className={buttonClass}

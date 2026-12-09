@@ -90,4 +90,13 @@ test('a pinned custom question survives presets and fresh drafts until explicitl
   assert.equal(prompt().value, 'A second question');
   freshDraft();
   assert.equal(prompt().value, CODEX_PELICAN_DEFAULT_PROMPT);
+
+  select('custom');
+  edit(PELICAN_BENCHMARKS.candy);
+  await click('pelican.pinPrompt');
+  assert.equal(saved, PELICAN_BENCHMARKS.candy);
+  freshDraft();
+  assert.equal(prompt().value, PELICAN_BENCHMARKS.candy);
+  await click('pelican.unpinPrompt');
+  assert.equal(saved, '');
 });

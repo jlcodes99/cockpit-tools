@@ -470,6 +470,9 @@ pub struct UserConfig {
     /// T3 Code 启动路径（为空则使用默认路径）
     #[serde(default = "default_t3code_app_path")]
     pub t3code_app_path: String,
+    /// Orca 启动路径（为空则使用默认路径）
+    #[serde(default = "default_orca_app_path")]
+    pub orca_app_path: String,
     /// Trae 启动路径（为空则使用默认路径）
     #[serde(default = "default_trae_app_path")]
     pub trae_app_path: String,
@@ -1051,6 +1054,7 @@ pub fn normalize_startup_page(value: &str) -> String {
         "qoder-cn",
         "zcode",
         "t3code",
+        "orca",
         "trae",
         "trae-solo",
         "trae-cn",
@@ -1210,6 +1214,9 @@ fn default_zcode_app_path() -> String {
     String::new()
 }
 fn default_t3code_app_path() -> String {
+    String::new()
+}
+fn default_orca_app_path() -> String {
     String::new()
 }
 fn default_trae_app_path() -> String {
@@ -1578,6 +1585,7 @@ impl Default for UserConfig {
             qoder_cli_path: String::new(),
             zcode_app_path: default_zcode_app_path(),
             t3code_app_path: default_t3code_app_path(),
+            orca_app_path: default_orca_app_path(),
             trae_app_path: default_trae_app_path(),
             trae_solo_app_path: default_trae_app_path(),
             trae_cn_app_path: default_trae_app_path(),

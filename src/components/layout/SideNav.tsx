@@ -83,6 +83,7 @@ const PAGE_PLATFORM_MAP: Partial<Record<Page, PlatformId>> = {
   'qoder-cn': 'qoder_cn',
   zcode: 'zcode',
   t3code: 't3code',
+  orca: 'orca',
   trae: 'trae',
   'trae-solo': 'trae_solo',
   'trae-cn': 'trae_cn',

@@ -2078,16 +2078,16 @@ pub fn close_vscode(user_data_dirs: &[String], timeout_secs: u64) -> Result<(), 
         user_data_dirs,
         timeout_secs,
         close_pids,
-        collect_vscode_process_entries,
+        || Ok(collect_vscode_process_entries()),
         |entries, target_dirs| {
             select_main_pids_by_target_dirs(entries, target_dirs, default_dir.as_deref())
         },
         |target_dirs| {
-            filter_entries_by_target_dirs(
+            Ok(filter_entries_by_target_dirs(
                 collect_vscode_process_entries(),
                 target_dirs,
                 default_dir.as_deref(),
-            )
+            ))
         },
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         Some(request_vscode_graceful_close as fn(u32)),

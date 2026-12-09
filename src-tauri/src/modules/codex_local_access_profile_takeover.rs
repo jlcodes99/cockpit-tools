@@ -420,19 +420,39 @@ fn has_managed_realtime_sideband_override(doc: &Document) -> bool {
         .is_some_and(|base| managed_realtime_sideband_matches(doc, base))
 }
 
+fn loopback_realtime_urls_match(a: &str, b: &str) -> bool {
+    if a.trim_end_matches('/') == b.trim_end_matches('/') {
+        return true;
+    }
+    let (Ok(mut left), Ok(right)) = (url::Url::parse(a), url::Url::parse(b)) else {
+        return false;
+    };
+    matches!(left.host_str(), Some("localhost" | "127.0.0.1"))
+        && matches!(right.host_str(), Some("localhost" | "127.0.0.1"))
+        && left.set_host(right.host_str()).is_ok()
+        && left.as_str().trim_end_matches('/') == right.as_str().trim_end_matches('/')
+}
+
 fn managed_realtime_sideband_matches(doc: &Document, base: &str) -> bool {
     doc.get("experimental_realtime_webrtc_call_base_url").is_none()
         && is_loopback_realtime_sideband_url(base)
         && doc
             .get("experimental_realtime_ws_base_url")
             .and_then(|item| item.as_str())
-            .is_some_and(|sideband| sideband.trim_end_matches('/') == base.trim_end_matches('/'))
+            .is_some_and(|sideband| loopback_realtime_urls_match(sideband, base))
 }
 
 pub(crate) fn remove_api_service_overrides_for_account_switch(profile_dir: &Path, doc: &mut Document) {
     use crate::modules::codex_model_catalog_capabilities as catalog;
     use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
 
+    if doc
+        .get("preferred_auth_method")
+        .and_then(|item| item.as_str())
+        .is_some_and(|item| item.trim().eq_ignore_ascii_case("apikey"))
+    {
+        doc.remove("preferred_auth_method");
+    }
     let owned_discovery = catalog::remove_managed_api_service_discovery(doc);
     let Some(provider) = doc
         .get("model_providers")
@@ -479,6 +499,9 @@ pub(crate) fn remove_api_service_overrides_for_account_switch(profile_dir: &Path
         .expect("checked API Service provider table");
     if remove_catalog {
         provider.remove("model_catalog_url");
+    }
+    if was_managed || legacy_base.is_some() {
+        provider.remove("supports_standalone_web_search");
     }
     if let Some(headers) = provider.get_mut("http_headers").and_then(|item| item.as_table_like_mut()) {
         let owned_keys: Vec<_> = headers
@@ -629,6 +652,7 @@ fn remove_codex_local_access_config_with_realtime_ownership(
             // keep the provider definition for history replay, but never leave
             // the temporary credential active after detaching the takeover.
             let _ = provider.remove("experimental_bearer_token");
+            let _ = provider.remove("supports_standalone_web_search");
             if provider_uses_api_service_catalog(provider) {
                 provider.remove("model_catalog_url");
             }

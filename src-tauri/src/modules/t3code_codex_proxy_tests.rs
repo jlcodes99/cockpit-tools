@@ -260,6 +260,49 @@ fn uses_shared_codex_ownership_transactions_and_write_reservation() {
     assert!(reserve_provider_write(dir.path()).is_ok());
 }
 
+#[tokio::test]
+async fn launch_waits_for_its_instance_without_blocking_another_instance() {
+    let root = tempfile::tempdir().unwrap();
+    let state_dir = root.path().join("userdata");
+    let sync = reserve_launch_or_sync(&state_dir).await.unwrap();
+    let launch = reserve_launch_or_sync(&state_dir);
+    tokio::pin!(launch);
+    tokio::select! {
+        biased;
+        _ = &mut launch => panic!("launch must wait for the active synchronization"),
+        _ = std::future::ready(()) => {}
+    }
+    let other_dir = root.path().join("other");
+    let _other = tokio::time::timeout(Duration::from_secs(1), reserve_launch_or_sync(&other_dir))
+        .await
+        .expect("an unrelated instance must be able to launch")
+        .unwrap();
+    drop(sync);
+    let _launch = tokio::time::timeout(Duration::from_secs(1), launch)
+        .await
+        .expect("launch must resume after synchronization releases the instance")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn background_sync_waits_until_launch_releases_the_instance() {
+    let root = tempfile::tempdir().unwrap();
+    let state_dir = root.path().join("userdata");
+    let launch = reserve_launch_or_sync(&state_dir).await.unwrap();
+    let sync = sync_in_background("__default__", &state_dir);
+    tokio::pin!(sync);
+    tokio::select! {
+        biased;
+        _ = &mut sync => panic!("background sync must wait while the instance is launching"),
+        _ = std::future::ready(()) => {}
+    }
+    drop(launch);
+    tokio::time::timeout(Duration::from_secs(1), sync)
+        .await
+        .expect("background sync must resume after launch releases the instance")
+        .unwrap();
+}
+
 #[test]
 fn persists_only_target_entry_with_backup_and_binding_metadata() {
     let dir = tempfile::tempdir().unwrap();

@@ -231,6 +231,7 @@ pub(crate) enum PlatformId {
     #[cfg(target_os = "macos")]
     GeminiDesktop,
     T3Code,
+    Orca,
     Codex,
     Claude,
     Zed,
@@ -262,6 +263,7 @@ impl PlatformId {
             #[cfg(target_os = "macos")]
             Self::GeminiDesktop,
             Self::T3Code,
+            Self::Orca,
             Self::Zed,
             Self::GitHubCopilot,
             Self::Windsurf,
@@ -291,6 +293,7 @@ impl PlatformId {
                 Some(Self::GeminiDesktop)
             }
             crate::modules::tray_layout::PLATFORM_T3CODE => Some(Self::T3Code),
+            crate::modules::tray_layout::PLATFORM_ORCA => Some(Self::Orca),
             crate::modules::tray_layout::PLATFORM_CODEX => Some(Self::Codex),
             crate::modules::tray_layout::PLATFORM_CLAUDE_MANAGER => Some(Self::Claude),
             crate::modules::tray_layout::PLATFORM_ZED => Some(Self::Zed),
@@ -320,6 +323,7 @@ impl PlatformId {
             #[cfg(target_os = "macos")]
             Self::GeminiDesktop => crate::modules::tray_layout::PLATFORM_GEMINI_DESKTOP,
             Self::T3Code => crate::modules::tray_layout::PLATFORM_T3CODE,
+            Self::Orca => crate::modules::tray_layout::PLATFORM_ORCA,
             Self::Codex => crate::modules::tray_layout::PLATFORM_CODEX,
             Self::Claude => crate::modules::tray_layout::PLATFORM_CLAUDE_MANAGER,
             Self::Zed => crate::modules::tray_layout::PLATFORM_ZED,
@@ -348,6 +352,7 @@ impl PlatformId {
             #[cfg(target_os = "macos")]
             Self::GeminiDesktop => "Gemini",
             Self::T3Code => "T3 Code",
+            Self::Orca => "Orca",
             Self::Codex => "Codex",
             Self::Claude => "Claude",
             Self::Zed => "Zed",
@@ -376,6 +381,7 @@ impl PlatformId {
             #[cfg(target_os = "macos")]
             Self::GeminiDesktop => "gemini-desktop",
             Self::T3Code => "t3code",
+            Self::Orca => "orca",
             Self::Codex => "codex",
             Self::Claude => "claude",
             Self::Zed => "zed",
@@ -993,6 +999,7 @@ fn get_account_display_info(platform: PlatformId, lang: &str) -> AccountDisplayI
     match platform {
         PlatformId::Antigravity => build_antigravity_display_info(lang),
         PlatformId::T3Code => tray_t3code::build_t3code_display_info(lang),
+        PlatformId::Orca => tray_t3code::build_orca_display_info(lang),
         PlatformId::Codex => build_codex_display_info(lang),
         PlatformId::Claude => build_claude_display_info(lang, true),
         PlatformId::Zed => build_zed_display_info(lang),

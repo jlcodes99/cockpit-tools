@@ -73,6 +73,7 @@
           workspaceId: snapshot.auth?.workspaceId,
           authStatus: snapshot.auth?.status,
           installed: snapshot.installed,
+          version: snapshot.version,
           status: snapshot.status,
           checkedAt: snapshot.checkedAt,
           message: snapshot.message,
@@ -523,7 +524,9 @@
     const mismatch = instance.runtime?.authUsesKeyring || (email && instance.boundAccountEmail && !sameAccount);
     if (mismatch || (selection.driver === 'antigravity' && !sameAccount)) {
       return { instance, account: email || '', plan: '', windows: [], providerQuotas: [],
-        identityProblem: mismatch ? labels.accountMismatch : labels.identityPending };
+        identityProblem: mismatch ? labels.accountMismatch
+          : instance.modelRefreshError ? labels.modelRefreshFailed
+            : instance.modelRefreshPending ? labels.identityPending : labels.modelsUnverified };
     }
     const windows = relevantWindows(instance.windows, selection, instance.quotaSummaryGroups);
     return {

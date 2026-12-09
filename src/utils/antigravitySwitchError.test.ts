@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TFunction } from 'i18next';
-import { formatAntigravitySwitchError } from './antigravitySwitchError.ts';
+import { AntigravityPostSwitchLaunchError, formatAntigravitySwitchError } from './antigravitySwitchError.ts';
 
 test('desktop switch errors use localized keys while path recovery remains intact', () => {
   const t = ((key: string, options?: { error: string }) => `localized:${key}${options ? ':' + options.error : ''}`) as TFunction;
@@ -20,4 +20,6 @@ test('desktop switch errors use localized keys while path recovery remains intac
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED: disk full'), 'localized:messages.antigravitySwitchStateSaveFailed:disk full');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_CLI_NOT_FOUND'), 'localized:antigravityLaunch.cliMissing');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_CLI_SWITCHED_TERMINAL_FAILED: permission denied'), 'localized:antigravityLaunch.switchedTerminalFailed:permission denied');
+  const restartNotice = 'Account switched. Close and reopen the Antigravity desktop app to apply the change.';
+  assert.equal(formatAntigravitySwitchError(t, new AntigravityPostSwitchLaunchError(restartNotice)), restartNotice);
 });

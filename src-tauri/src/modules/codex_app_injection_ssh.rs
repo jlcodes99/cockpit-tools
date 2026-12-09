@@ -189,6 +189,18 @@ fn reconnect_request(
     let oauth = !account.is_api_key_auth()
         && !account.is_agent_identity_auth()
         && !account.is_web_session_auth();
+    if oauth {
+        if let Ok(Some(projected)) = projected_chatgpt_identity(bundle) {
+            return Ok(ReconnectRequest {
+                id,
+                identity: ReconnectIdentity {
+                    auth_kind: Some("chatgpt"),
+                    email: projected.email.or_else(|| Some(account.email.clone())),
+                    account_id: projected.account_id.or_else(|| account.account_id.clone()),
+                },
+            });
+        }
+    }
     let auth_kind = if account.is_api_key_auth() {
         Some("apiKey")
     } else if oauth {

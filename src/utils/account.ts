@@ -1,9 +1,45 @@
-import { Account, QuotaData } from '../types/account';
+import type { TFunction } from 'i18next';
+import { Account, AgyCliDiagnostic, QuotaData } from '../types/account';
 import {
   AUTH_RECOMMENDED_LABELS,
   getAntigravityDisplayModelsFromQuota,
   getAntigravityModelDisplayName,
 } from './antigravityModels';
+
+export function getAntigravityQuotaRefreshError(account: Account) {
+  const error = account.quota_error;
+  const check = account.agy_quota_check;
+  if (!error?.message || check?.fallback_succeeded) return undefined;
+
+  // Older versions could save a missing CLI as the account's quota error.
+  if (!check && (
+    error.reason === 'ANTIGRAVITY_QUOTA_CLI_REQUIRED' ||
+    error.reason === 'ANTIGRAVITY_QUOTA_CLI_OUTDATED'
+  )) return undefined;
+
+  if (!check?.error && account.quota?.models?.length && (
+    error.reason === 'SUBSCRIPTION_REQUIRED' || error.message.includes('valid license')
+  )) return undefined;
+
+  return error;
+}
+
+export function isAgyUserinfoConnectionClosed(account: Account): boolean {
+  const error = account.agy_quota_check?.error;
+  return error?.reason === 'ANTIGRAVITY_QUOTA_CLI_USERINFO_CONNECTION_CLOSED' ||
+    (error?.reason === 'ANTIGRAVITY_QUOTA_CLI_FAILED' &&
+      /https:\/\/www\.googleapis\.com\/oauth2\/v2\/userinfo"?: EOF\s*$/im.test(error.detail ?? ''));
+}
+
+export function formatAgyCliDiagnostic(cli: AgyCliDiagnostic, t: TFunction, configuredPath = false): string {
+  const unknown = t('common.unknown');
+  return [
+    t('accounts.agyQuota.diagnosticVersion', { value: cli.version ?? unknown }),
+    t(configuredPath ? 'accounts.agyQuota.diagnosticConfiguredPath' : 'accounts.agyQuota.diagnosticPath',
+      { value: cli.path ?? unknown }),
+    t('accounts.agyQuota.diagnosticProxy', { value: t(`accounts.agyQuota.proxySource.${cli.proxy_source}`) }),
+  ].join('\n');
+}
 
 export const DISPLAY_MODEL_ORDER = [
   ...AUTH_RECOMMENDED_LABELS.map((label) => ({ ids: [label], label })),

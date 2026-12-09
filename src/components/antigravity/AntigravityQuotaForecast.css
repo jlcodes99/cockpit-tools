@@ -1,7 +1,7 @@
 .ag-quota-forecast {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   margin-block-end: 20px;
   container-type: inline-size;
 }
@@ -56,22 +56,36 @@
 }
 
 .ag-quota-forecast__days button {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
   position: relative;
   display: grid;
   gap: 5px;
   min-height: 54px;
   text-align: start;
   overflow-wrap: anywhere;
-  padding: 8px;
+  padding: 8px 14px 8px 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text-primary);
   background: var(--bg-secondary);
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.ag-quota-forecast__days button:hover {
+.ag-quota-forecast__days button:hover:not(:disabled) {
   background: var(--bg-hover);
+}
+
+.ag-quota-forecast__days button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.ag-quota-forecast__days button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .ag-quota-forecast__days button[aria-pressed='true'] {
@@ -112,7 +126,7 @@
   margin-block-start: 14px;
   padding: 12px;
   border: 1px solid var(--border-light);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 .ag-quota-forecast__day h3,
@@ -146,9 +160,30 @@
 
 .ag-quota-forecast__day li {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px 12px;
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.ag-quota-forecast__account {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ag-quota-forecast__account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-quota-forecast__account > .tier-badge {
+  flex-shrink: 0;
 }
 
 @container (max-width: 700px) {

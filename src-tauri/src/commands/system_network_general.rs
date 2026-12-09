@@ -508,6 +508,9 @@ pub fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String
         t3code_app_path: modules::process::normalize_windows_user_facing_path(
             &user_config.t3code_app_path,
         ),
+        orca_app_path: modules::process::normalize_windows_user_facing_path(
+            &user_config.orca_app_path,
+        ),
         trae_app_path: modules::process::normalize_windows_user_facing_path(
             &user_config.trae_app_path,
         ),

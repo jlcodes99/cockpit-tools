@@ -539,6 +539,7 @@
         match platform {
             PlatformId::Antigravity => "#67c27b",
             PlatformId::T3Code => "#0ea5e9",
+            PlatformId::Orca => "#6366f1",
             PlatformId::GeminiDesktop => "#4285f4",
             PlatformId::Codex => "#1976ff",
             PlatformId::Claude => "#d97745",

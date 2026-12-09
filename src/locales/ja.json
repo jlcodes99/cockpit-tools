@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "アカウントを切り替えました。変更を反映するには、Antigravity デスクトップアプリを終了して開き直してください。",
     "standaloneAcp": "独立版 ACP / IDE プラグインに同期",
     "standaloneAcpReconnect": "独立版 ACP に再接続すると、新しいセッションでこのアカウントを使えます。",
     "standaloneAcpFailed": "クライアントのアカウントは切り替わりましたが、ACP の同期に失敗しました。{{error}}",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "API サービスを利用できません。再試行してください。",
       "tierAdjusted": "標準に調整済み",
       "averageCache": "平均キャッシュヒット率",
-      "ownerQuotaExhausted": "元のアカウントの利用枠を使い切りました。利用枠のリセットを待つか、利用枠が残っているアカウントで新しい会話を始めてください。"
+      "ownerQuotaExhausted": "元のアカウントの利用枠を使い切りました。利用枠のリセットを待つか、利用枠が残っているアカウントで新しい会話を始めてください。",
+      "ownerQuotaResendInput": "直前の応答に紐づくアカウントは利用上限に達しました。previous_response_id を除いて会話の全入力を再送してください。"
     },
     "apiKeyAccount": "API Key アカウント",
     "status": "状態",
@@ -450,6 +452,8 @@
       "actionFailed": "一括削除操作に失敗しました: {{error}}"
     },
     "recycleBin": {
+      "allPlans": "すべてのプラン",
+      "matchCount": "{{total}} 件中 {{visible}} 件を表示",
       "loadTimeout": "ごみ箱の読み込みがタイムアウトしました。更新して再試行してください。",
       "refreshFailed": "アカウントは復元されましたが、一覧を更新できませんでした。一覧を再読み込みしてください。",
       "moveStarted": "{{count}} 件をごみ箱へ移動しています",
@@ -768,6 +772,9 @@
         "unlimited": "無制限",
         "leftPercent": "残り {{value}}%",
         "weeklyLimitReached": "週間上限に到達",
+        "authExpired": "ログイン期限切れ",
+        "authExpiredHint": "再認証して続行してください。",
+        "cachedData": "前回取得できたデータ",
         "cachedRefreshFailed": "更新に失敗したため、最後に成功したデータを表示しています",
         "lastSuccessfulQuery": "最終成功: {{time}}",
         "cachedNeedsReauth": "⚠️ 続行するにはウェブ検証が必要です（以下は前回の成功データです）"
@@ -1854,7 +1861,10 @@
       "qoderCnPathReset": "デフォルトに戻す",
       "antigravityLaunchOnSwitch": "切り替え時に Antigravity IDE を起動",
       "antigravityLaunchOnSwitchDesc": "オフにすると、切り替え時は Antigravity IDE の既定アカウントデータのみを書き込み、アプリの終了、起動、再起動は行いません。",
-      "qoderCnAutoRefresh": "Qoder CN 自動配額更新"
+      "qoderCnAutoRefresh": "Qoder CN 自動配額更新",
+      "orcaTitle": "Orca 設定",
+      "orcaAppPath": "Orca 起動パス",
+      "orcaAppPathDesc": "空欄の場合は既定のインストール先を使用します"
     },
     "network": {
       "apiTitle": "反重力コックピット API",
@@ -2265,32 +2275,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "Google への接続が中断されました",
+      "queryFailed": "agy の照会に失敗しました",
+      "cliDiagnostic": "CLI の実行情報",
+      "cliOutput": "CLI のエラー出力",
+      "legacySource": "旧インターフェースから取得した利用枠を表示中",
+      "diagnosticVersion": "agy のバージョン：{{value}}",
+      "diagnosticPath": "実行ファイル：{{value}}",
+      "diagnosticConfiguredPath": "設定済みの実行ファイル：{{value}}",
+      "diagnosticProxy": "プロキシの取得元：{{value}}",
+      "proxySource": {
+        "account": "アカウントのプロキシ",
+        "cockpit": "Cockpit のプラットフォームまたは既定のプロキシ",
+        "direct": "直接接続",
+        "inherited": "システムまたはプロセスから継承",
+        "provider": "T3 Code プロバイダーの環境"
+      },
       "regionIneligible": "地域条件を満たさない",
-      "regionExplanation": "お住まいの地域では Antigravity がまだ提供されていないため、このアカウントは利用条件を満たしていません。",
       "cliRequired": "CLI が未導入",
       "cliOutdated": "CLI が旧版",
-      "authRequired": "CLI へのログインが必要です",
-      "subscriptionRequired": "有効な契約が必要です",
-      "identityMismatch": "CLI のアカウントが一致しません",
-      "cliIo": "CLI を実行できませんでした",
-      "cliTimeout": "CLI の照会がタイムアウトしました",
-      "invalidResponse": "CLI の応答が無効です",
-      "cliFailed": "agy の照会に失敗しました",
-      "details": "詳細",
-      "exitCode": "終了コード {{code}}",
-      "originalError": "元のエラー",
-      "legacyQuotaShown": "旧 API の利用枠を表示しています。",
-      "legacyFailed": "旧 API のエラー",
-      "legacyEmpty": "旧 API から利用枠が返りませんでした。",
-      "legacySource": "旧 API",
       "install": {
         "bannerMissingTitle": "公式クォータ取得のため Antigravity CLI (agy) の導入を推奨",
         "bannerOutdatedTitle": "agy v{{current}} は古いバージョンです（v{{minimum}}+ が必要）",
-        "bannerDesc": "公式 agy を導入すると地域資格・契約状態・共有クォータ枠を正確に確認できます。未導入時は旧 API を自動利用します。",
+        "bannerDesc": "agy をインストールしなくてもクォータを更新できます。",
         "installAction": "agy を導入",
         "upgradeAction": "agy を更新",
         "configureAction": "パス設定",
-        "setupFromErrorAction": "agy の導入・設定",
         "dismissAction": "閉じる",
         "installingShort": "導入中...",
         "modalTitle": "Antigravity CLI (agy) の導入と設定",
@@ -3216,7 +3226,8 @@
       "check": "状態を確認",
       "notRunning": "対象のインスタンスはまだ検出されていません。後でもう一度確認するか、この画面を閉じてから起動を再試行してください。",
       "checkFailed": "実行状態を取得できません。後でもう一度確認してください。",
-      "maintenanceDeferred": "一部の会話メンテナンスが未完了です。履歴は保持されています。後で会話管理から再試行できます。"
+      "maintenanceDeferred": "一部の会話メンテナンスが未完了です。履歴は保持されています。後で会話管理から再試行できます。",
+      "maintenanceBackupDiskFull": "データベースのバックアップに必要な空き容量が不足しているため、セッションの自動修復を延期しました。空き容量を確保し、セッション管理から再試行してください。"
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex は Guardian の予算修正を確認できませんでした。このインスタンスの Guardian 設定（{{path}}）を確認して、再試行してください。",
@@ -4664,6 +4675,7 @@
         "indexingProjects": "過去のプロジェクトを整理中…",
         "noResults": "条件に一致する記録がありません",
         "unpriced": "一部の使用量にモデル料金がありません",
+        "noModelPricing": "モデル料金がありません",
         "costHelp": "モデルの API 料金から推定",
         "page": "{{page}} ページ"
       },
@@ -6029,7 +6041,7 @@
       "serverListLead": "同期先を選択（複数選択可）",
       "serverCount": "{{count}} 台",
       "autoSyncBadge": "自動",
-      "builtinOpenaiRelay": "既存チャットを維持（内蔵 openai 中継）",
+      "builtinOpenaiRelay": "既存チャット互換（内蔵 openai 中継）",
       "builtinOpenaiRelayHint": "サードパーティ API Key の同期時に内蔵 openai プロバイダーを維持し中継 URL 向けにすることで、既存チャットの 401 を解消します。ChatGPT に戻すと自動的にクリアされます。"
     },
     "accounts": {
@@ -8374,7 +8386,7 @@
   },
   "codebuddyCli": {
     "followTitle": "ターミナルのアカウント連動",
-    "followHint": "任意設定：PowerShell で引数なしの codebuddy を実行すると、Cockpit で選択したアカウントを使用します。引数付きの呼び出しは従来の CLI を使用します。いつでも無効にしてフックを削除できます。",
+    "followHint": "任意設定：ターミナルで引数なしの codebuddy を実行すると、Cockpit で選択したアカウントを使用します。引数付きの呼び出しは従来の CLI を使用します。いつでも無効にしてフックを削除できます。",
     "followInstall": "ターミナル連動を有効化",
     "followUninstall": "ターミナル連動を無効化",
     "followEnabled": "ターミナル連動は有効です",
@@ -10538,6 +10550,11 @@
       "modelsReady": "利用可能なモデル · {{count}}",
       "authRequired": "認証が必要",
       "runtimePending": "T3 Code を設定中",
+      "modelRefreshFailed": "モデルの更新に失敗しました",
+      "modelRefreshInterrupted": "T3 Code がモデルの更新を中断しました。再試行してください。",
+      "modelRefreshTimedOut": "T3 Code のモデル更新がタイムアウトしました。再試行してください。",
+      "modelRefreshRejected": "T3 Code がモデルの更新を完了できませんでした。再試行してください。",
+      "modelsUnverified": "モデル未確認",
       "runtimeNotFound": "{{app}} がありません",
       "runtimeError": "ランタイムを利用できません",
       "runtimeExplicitPath": "T3 Code のエージェントプロバイダー設定で、このプロバイダーのカスタムパスを確認してください。",
@@ -10783,5 +10800,111 @@
     "tokensByType": "種別ごとのトークン",
     "uncachedInput": "非キャッシュ入力",
     "other": "その他"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "Codex のプロバイダーを変更しますか？",
+      "reason": "Orca は OpenAI を使って ChatGPT アカウントと利用枠を同期します。",
+      "customProvider": "カスタムプロバイダー",
+      "description": "既定の設定を使う Codex は OpenAI に切り替わります。現在のログインは保持されます。",
+      "addAction": "変更して追加",
+      "syncAction": "変更して同期",
+      "remember": "Cockpit から Orca を同期するときは自動で OpenAI を使用する",
+      "configChanged": "保存中に Codex の設定が変更されました。再試行してください。",
+      "updatedLaunchFailed": "Codex の設定は更新されましたが、Orca を起動できませんでした。",
+      "unconfirmed": "Codex の設定は更新されましたが、Orca はまだアカウントを確認していません。"
+    },
+    "flowNotice": {
+      "title": "Orca マルチプラットフォーム連携について",
+      "desc": "Cockpit に保存済みの 11 プラットフォームのアカウントを再利用し、認証情報を外部へ送信しません。Orca の userData 配下に分離プロファイルと CLI ラッパーを生成します。",
+      "isolation": "Orca はアカウント機能を通じて Antigravity、Codex、Claude Code の管理対象アカウントを同期します。他のエージェントは個別の起動設定を使います。",
+      "modes": "Orca 内蔵のチャットやターミナルのエージェントを使い、ローカルの Codex や Claude Code のアカウントも取り込めます。"
+    },
+    "overview": {
+      "searchPlaceholder": "プラットフォーム、アカウント、プランを検索...",
+      "rpcConnected": "RPC 接続中",
+      "noPlatformsAvailable": "一致するプラットフォームまたは連携アカウントがありません",
+      "sharedCodebuddySlot": "CodeBuddy 共有スロット",
+      "sharedCodebuddySlotDesc": "Orca は単一の codebuddy スロットを共有するため、国際版と中国版のどちらかを有効にするとアクティブ設定が切り替わります。",
+      "activeTag": "有効中",
+      "useInOrca": "Orca で使用",
+      "removeConfirmDesc": "Orca の連携一覧から {{name}} を解除しますか？Cockpit 内の元アカウントは削除されません。"
+    },
+    "modes": {
+      "nativeChat": "ネイティブ対話",
+      "acpChat": "ACP 対話",
+      "terminalCli": "ターミナル CLI"
+    },
+    "status": {
+      "isolatedCodex": "独立ログイン",
+      "isolatedCodexDesc": "Orca の新しい Codex チャットとターミナルはこの Cockpit アカウントを使います。既定のアカウントはここで選びます。",
+      "liveActive": "即時反映済",
+      "readyOnLaunch": "同期待ち",
+      "standby": "待機中",
+      "cliNotDetected": "CLI 未検出",
+      "cliNotDetectedDesc": "既定パスで CLI 実行ファイルが見つかりません。「実行設定」からコマンドパスを指定してください。"
+    },
+    "nativeSettings": {
+      "sectionTitle": "Orca ワークスペース設定",
+      "defaultSurface": "既定の操作画面",
+      "defaultSurfaceDesc": "新しいエージェントセッションをチャットパネルまたはターミナルタブのどちらで開くかを選択します。",
+      "surfaceChat": "チャットパネル",
+      "surfaceTerminal": "ターミナルタブ",
+      "defaultAgent": "既定のエージェント",
+      "defaultAgentDesc": "新規ワークスペースを開いた際に優先選択される組み込みエージェントです。",
+      "agentAuto": "Orca の既定に従う"
+    },
+    "platformOrder": {
+      "button": "表示順",
+      "title": "プラットフォーム表示順",
+      "hint": "ドラッグまたは矢印ボタンで 11 プラットフォームの並び順を変更できます。",
+      "saveFailed": "表示順の保存に失敗しました: {{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "実行設定",
+      "title": "ランタイム設定",
+      "commandPath": "カスタム CLI / 実行ファイルパス",
+      "commandPathDesc": "空欄の場合は公式 CLI または Cockpit 分離ラッパーを自動検出します。",
+      "commandPathPlaceholder": "空欄で自動検出",
+      "extraArgs": "追加の起動引数",
+      "extraArgsDesc": "エージェント起動コマンドの末尾にスペース区切りで追加されます。",
+      "extraEnv": "追加の環境変数",
+      "extraEnvDesc": "Cockpit が管理する認証・プロキシ環境変数に上書き統合されます。",
+      "addEnv": "変数を追加"
+    },
+    "localImport": {
+      "button": "Orca から取込",
+      "buttonDesc": "ローカル Orca の codex-accounts と claude-profiles を走査し、未登録アカウントを Cockpit に取り込みます。",
+      "successSummary": "Orca から取り込み完了: Codex +{{codex}}、Claude +{{claude}}（既存 {{skipped}} 件をスキップ）。",
+      "allExisting": "ローカル Orca の Codex/Claude プロファイル {{skipped}} 件はすべて登録済みです。",
+      "empty": "ローカル Orca データ内に取り込み可能な Codex / Claude プロファイルが見つかりませんでした。"
+    },
+    "dashboard": {
+      "primaryAgent": "メイン有効エージェント",
+      "secondaryAgent": "サブ有効エージェント",
+      "noActiveProviders": "有効な Orca 連携がありません",
+      "noMoreProviders": "その他の有効エージェントなし",
+      "manageProviders": "Orca 連携を管理"
+    },
+    "messages": {
+      "selectionNotConfirmed": "Orca は対象アカウントを確認できませんでした。",
+      "accountUnavailable": "この Cockpit アカウントが見つかりません。",
+      "bindingRemoved": "連携を解除しました。",
+      "appliedLive": "ローカル RPC 経由で起動中の Orca に即時反映しました。",
+      "restartRequired": "Orca 設定に保存しました。再起動後に反映されます。",
+      "savedForNextLaunch": "連携情報を Cockpit に保存しました。Orca の接続時に同期します。",
+      "restartBanner": "Orca が起動中ですが RPC 即時反映を利用できませんでした。最新の連携を適用するには Orca を再起動してください。",
+      "launchedSuccess": "現在の連携設定で Orca を起動しました。",
+      "restartedSuccess": "Orca を再起動し、最新の連携設定を適用しました。"
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "Orca ディレクトリのみ",
+      "loadingTitle": "Orca のローカル使用量を読み込んでいます…",
+      "emptyDesc": "指定期間内のローカルセッション記録が見つかりません。Orca でセッションを実行後に更新してください。",
+      "notRunningTitle": "Orca は現在起動していません",
+      "notRunningDesc": "Orca を起動してエージェントを実行すると、複数プロバイダーの Token と参考費用をローカル集計できます。",
+      "startOrca": "Orca を起動",
+      "offlineCachedNotice": "前回スキャンした使用量スナップショットを表示しています（{{time}}）。"
+    }
   }
 }

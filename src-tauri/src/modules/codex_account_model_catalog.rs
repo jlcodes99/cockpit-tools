@@ -3870,7 +3870,6 @@ fn write_deepseek_official_responses_runtime_to_dir(
     crate::modules::codex_account::apply_deepseek_config_overrides(&mut doc, base_dir);
     doc[CODEX_CONFIG_MODEL_PROVIDER_KEY] = value(DEEPSEEK_PROVIDER_ID);
     doc[CODEX_CONFIG_MODEL_CATALOG_JSON_KEY] = value(CODEX_MANAGED_MODEL_CATALOG_FILE);
-    doc["preferred_auth_method"] = value("apikey");
     let _ = doc.remove(CODEX_CONFIG_OPENAI_BASE_URL_KEY);
 
     if doc.get(CODEX_CONFIG_MODEL_PROVIDERS_KEY).is_none() {

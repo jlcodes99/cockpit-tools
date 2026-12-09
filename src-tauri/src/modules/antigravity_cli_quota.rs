@@ -6,18 +6,22 @@ use std::time::Duration;
 
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::Semaphore;
+use uuid::Uuid;
 
 use crate::commands::account::cli_launch::{antigravity_cli_proxy_pairs, find_cli};
-use crate::models::account::AgyQuotaError;
+use crate::models::account::{AgyCliDiagnostic, AgyProxySource, AgyQuotaError};
 use crate::models::{Account, CreditInfo, QuotaData, TokenData};
 
 use super::t3code_provider_bindings::antigravity_identity::{parse_identity, FORCE_PROFILE_TOKEN};
+use super::antigravity_proxy::LaunchProxy;
 
 pub(crate) const MINIMUM_VERSION: (u32, u32, u32) = (1, 5, 22);
 const OUTPUT_LIMIT: u64 = 256 * 1024;
+const INSTALLATION_ID_FILE: &str = "installation_id";
 const REGION_REJECTION: &str = "your current account is not eligible for antigravity, because it is not currently available in your location";
 static CLI_SLOTS: Semaphore = Semaphore::const_new(3);
 static OAUTH_SECRET_PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -46,6 +50,7 @@ pub(super) enum QuotaError {
     IdentityMismatch,
     Io,
     Timeout,
+    UserinfoConnectionClosed,
     UnsupportedResponse,
     Failed,
 }
@@ -63,6 +68,7 @@ impl QuotaError {
             Self::IdentityMismatch => "ANTIGRAVITY_QUOTA_CLI_IDENTITY_MISMATCH",
             Self::Io => "ANTIGRAVITY_QUOTA_CLI_IO",
             Self::Timeout => "ANTIGRAVITY_QUOTA_CLI_TIMEOUT",
+            Self::UserinfoConnectionClosed => "ANTIGRAVITY_QUOTA_CLI_USERINFO_CONNECTION_CLOSED",
             Self::UnsupportedResponse => "ANTIGRAVITY_QUOTA_CLI_INVALID_RESPONSE",
             Self::Failed => "ANTIGRAVITY_QUOTA_CLI_FAILED",
         }
@@ -75,6 +81,7 @@ impl From<QuotaError> for AgyQuotaError {
             reason: kind.code().to_owned(),
             detail: None,
             exit_code: None,
+            cli: None,
         }
     }
 }
@@ -182,6 +189,11 @@ fn command_data<T: DeserializeOwned>(
                 || message.contains("you are not logged into antigravity")
             {
                 QuotaError::AuthRequired
+            } else if !success && message.lines().any(|line| {
+                line.contains("https://www.googleapis.com/oauth2/v2/userinfo")
+                    && line.trim_end().ends_with(": eof")
+            }) {
+                QuotaError::UserinfoConnectionClosed
             } else if success {
                 QuotaError::UnsupportedResponse
             } else {
@@ -246,6 +258,7 @@ fn command_failure(
         reason: kind.code().to_owned(),
         detail,
         exit_code,
+        cli: None,
     }
 }
 
@@ -350,13 +363,57 @@ fn create_profile_home() -> io::Result<tempfile::TempDir> {
     builder.tempdir()
 }
 
-fn write_account_profile(root: &Path, account: &Account) -> Result<(), QuotaError> {
+fn read_installation_id(path: &Path) -> io::Result<Uuid> {
+    let mut content = String::new();
+    // A hyphenated UUID is 36 bytes. Read at most one extra byte to reject trailing data.
+    File::open(path)?.take(37).read_to_string(&mut content)?;
+    Uuid::parse_str(&content).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn account_installation_id(data_dir: &Path, account_id: &str) -> io::Result<Uuid> {
+    let directory = data_dir.join("antigravity_cli_quota_installations");
+    let filename = format!("{:x}", Sha256::digest(account_id.as_bytes()));
+    let path = directory.join(filename);
+    match read_installation_id(&path) {
+        Ok(id) => return Ok(id),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+
+    fs::create_dir_all(&directory)?;
+    let id = Uuid::new_v4();
+    let mut file = tempfile::NamedTempFile::new_in(directory)?;
+    write!(file, "{id}")?;
+    file.as_file().sync_all()?;
+    match file.persist_noclobber(&path) {
+        Ok(_) => Ok(id),
+        // Concurrent refreshes for the same account must use the first published ID.
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+            read_installation_id(&path)
+        }
+        Err(error) => Err(error.error),
+    }
+}
+
+fn write_account_profile(
+    root: &Path,
+    data_dir: &Path,
+    account: &Account,
+) -> Result<(), QuotaError> {
     let profile = cli_profile(root);
     let payload = super::antigravity_credential::build_antigravity_credential_payload(account)
         .map_err(|_| QuotaError::Io)?;
     let mut payload: Value = serde_json::from_str(&payload).map_err(|_| QuotaError::Io)?;
     payload["id_token_email"] = json!(account.email);
     fs::create_dir_all(&profile).map_err(|_| QuotaError::Io)?;
+    // Keep the CLI installation stable without persisting credentials, logs, or CLI caches.
+    let installation_id =
+        account_installation_id(data_dir, &account.id).map_err(|_| QuotaError::Io)?;
+    fs::write(
+        profile.join(INSTALLATION_ID_FILE),
+        installation_id.to_string(),
+    )
+    .map_err(|_| QuotaError::Io)?;
     let mut file = tempfile::NamedTempFile::new_in(&profile).map_err(|_| QuotaError::Io)?;
     file.write_all(payload.to_string().as_bytes())
         .map_err(|_| QuotaError::Io)?;
@@ -466,13 +523,38 @@ async fn run(
 
 pub(super) async fn fetch(
     account: &Account,
-    launch_proxy: &super::antigravity_proxy::LaunchProxy,
+    launch_proxy: &LaunchProxy,
 ) -> Result<QuotaSnapshot, AgyQuotaError> {
     let _permit = CLI_SLOTS.acquire().await.map_err(|_| QuotaError::Io)?;
     let binary = tokio::task::spawn_blocking(find_cli)
         .await
         .map_err(|_| QuotaError::Io)?
         .ok_or(QuotaError::CliRequired)?;
+    let proxy = antigravity_cli_proxy_pairs(launch_proxy);
+    let mut diagnostic = AgyCliDiagnostic {
+        path: Some(binary.to_string_lossy().into_owned()),
+        version: None,
+        proxy_source: match launch_proxy {
+            LaunchProxy::Entry(_) | LaunchProxy::Legacy(_) => AgyProxySource::Account,
+            LaunchProxy::Direct => AgyProxySource::Direct,
+            LaunchProxy::Follow if proxy.is_some() => AgyProxySource::Cockpit,
+            LaunchProxy::Follow => AgyProxySource::Inherited,
+        },
+    };
+    fetch_with_cli(account, &binary, proxy, &mut diagnostic.version)
+        .await
+        .map_err(|mut error| {
+            error.cli = Some(diagnostic);
+            error
+        })
+}
+
+async fn fetch_with_cli(
+    account: &Account,
+    binary: &Path,
+    proxy: Option<Vec<(String, String)>>,
+    cli_version: &mut Option<String>,
+) -> Result<QuotaSnapshot, AgyQuotaError> {
     let home = tokio::task::spawn_blocking(create_profile_home)
         .await
         .map_err(|_| QuotaError::Io)?
@@ -481,10 +563,11 @@ pub(super) async fn fetch(
             ..QuotaError::Io.into()
         })?;
     let (status, version, stderr) = run(
-        command(&binary, home.path())?.arg("--version"),
+        command(binary, home.path())?.arg("--version"),
         Duration::from_secs(4),
     )
     .await?;
+    *cli_version = parse_cli_version(&version).map(|(version, _)| version);
     if !status.success() {
         return Err(command_failure(
             QuotaError::Io,
@@ -503,16 +586,18 @@ pub(super) async fn fetch(
     }
     let base = home.path().to_owned();
     let snapshot_account = account.clone();
-    tokio::task::spawn_blocking(move || write_account_profile(&base, &snapshot_account))
-        .await
-        .map_err(|_| QuotaError::Io)??;
+    tokio::task::spawn_blocking(move || {
+        let data_dir = super::account::get_data_dir().map_err(|_| QuotaError::Io)?;
+        write_account_profile(&base, &data_dir, &snapshot_account)
+    })
+    .await
+    .map_err(|_| QuotaError::Io)??;
 
-    let proxy = antigravity_cli_proxy_pairs(launch_proxy);
     let applied_proxy = proxy
         .iter()
         .flatten()
         .find_map(|(name, value)| (name == "https_proxy").then_some(value.as_str()));
-    let mut usage = command(&binary, home.path())?;
+    let mut usage = command(binary, home.path())?;
     usage
         .args(["usage", "--json"])
         .envs(proxy.iter().flatten().cloned());
@@ -539,7 +624,7 @@ pub(super) async fn fetch(
     .map_err(|_| QuotaError::Io)??;
 
     let balance = async {
-        let mut credits = command(&binary, home.path())?;
+        let mut credits = command(binary, home.path())?;
         credits.args(CREDITS_ARGS).envs(proxy.into_iter().flatten());
         let (status, stdout, stderr) = run(&mut credits, Duration::from_secs(12)).await?;
         let balance = command_data::<CreditsData>(&stdout, &stderr, status.success(), "credits")?;
@@ -595,6 +680,72 @@ mod tests {
                 Some(&Some(home.as_os_str()))
             );
         }
+    }
+
+    #[test]
+    fn quota_profile_reuses_its_accounts_installation_id_across_temporary_homes() {
+        let state = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let mut account = Account::new(
+            "fixture-account".into(),
+            "quota@example.invalid".into(),
+            TokenData::new(
+                "fixture-access".into(),
+                "fixture-refresh".into(),
+                3600,
+                None,
+                None,
+                None,
+            ),
+        );
+        write_account_profile(home.path(), state.path(), &account).unwrap();
+        let first =
+            read_installation_id(&cli_profile(home.path()).join(INSTALLATION_ID_FILE)).unwrap();
+        let old_home = home.path().to_owned();
+        drop(home);
+        assert!(!old_home.exists());
+
+        let next_home = tempfile::tempdir().unwrap();
+        account.token.access_token = "renewed-access".into();
+        write_account_profile(next_home.path(), state.path(), &account).unwrap();
+        assert_eq!(
+            read_installation_id(&cli_profile(next_home.path()).join(INSTALLATION_ID_FILE))
+                .unwrap(),
+            first
+        );
+
+        let other_home = tempfile::tempdir().unwrap();
+        account.id = "another-account".into();
+        write_account_profile(other_home.path(), state.path(), &account).unwrap();
+        let other =
+            read_installation_id(&cli_profile(other_home.path()).join(INSTALLATION_ID_FILE))
+                .unwrap();
+        assert_ne!(other, first);
+
+        let mut stored: Vec<_> =
+            fs::read_dir(state.path().join("antigravity_cli_quota_installations"))
+                .unwrap()
+                .map(|entry| read_installation_id(&entry.unwrap().path()).unwrap())
+                .collect();
+        stored.sort_unstable();
+        let mut expected = [first, other];
+        expected.sort_unstable();
+        assert_eq!(stored, expected);
+    }
+
+    #[test]
+    fn concurrent_quota_refreshes_share_one_installation_id_for_the_same_account() {
+        let state = tempfile::tempdir().unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|threads| {
+            let read_id = || {
+                barrier.wait();
+                account_installation_id(state.path(), "fixture-account").unwrap()
+            };
+            let first = threads.spawn(read_id);
+            let second = threads.spawn(read_id);
+            assert_eq!(first.join().unwrap(), second.join().unwrap());
+        });
     }
 
     #[cfg(target_os = "macos")]
@@ -692,6 +843,19 @@ mod tests {
         assert_eq!(failure.exit_code, Some(1));
         assert_eq!(
             normalize_usage(b"", b"Error: Eligibility check failed", false).unwrap_err(),
+            QuotaError::Failed
+        );
+    }
+
+    #[test]
+    fn only_classifies_google_userinfo_eof_as_a_connection_failure() {
+        let stderr = br#"Error: Eligibility check failed: Get "https://www.googleapis.com/oauth2/v2/userinfo": EOF"#;
+        assert_eq!(
+            normalize_usage(b"", stderr, false).unwrap_err(),
+            QuotaError::UserinfoConnectionClosed
+        );
+        assert_eq!(
+            normalize_usage(b"", b"Error: reading ACP frame: EOF", false).unwrap_err(),
             QuotaError::Failed
         );
     }

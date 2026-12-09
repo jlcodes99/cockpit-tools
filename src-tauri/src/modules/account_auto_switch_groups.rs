@@ -173,6 +173,12 @@ fn summary_family(group: &QuotaSummaryGroup) -> Option<super::SummaryBucketFamil
                 .iter()
                 .find_map(|m| super::model_summary_family(m))
         })
+        .or_else(|| {
+            // New official Claude windows can arrive before their IDs are known.
+            let name = group.name.trim();
+            (name.eq_ignore_ascii_case("Claude") || name.eq_ignore_ascii_case("Claude Models"))
+                .then_some(super::SummaryBucketFamily::Claude)
+        })
 }
 
 fn fresh_quota_summary_groups(quota: &QuotaData) -> Option<&[QuotaSummaryGroup]> {
@@ -565,6 +571,46 @@ mod tests {
                 std::cmp::Ordering::Less
             );
         }
+    }
+
+    #[test]
+    fn claude_summary_label_keeps_new_windows_under_the_claude_switch() {
+        let current = account(
+            "current",
+            json!([
+                {"displayName":"Claude Models","buckets":[
+                    {"bucketId":"claude-new-weekly","remainingFraction":0.0}
+                ]},
+                {"displayName":"Gemini Models","buckets":[
+                    {"bucketId":"gemini-weekly","remainingFraction":0.8}
+                ]},
+                {"displayName":"New group","buckets":[
+                    {"bucketId":"new-group-weekly","remainingFraction":0.8}
+                ]}
+            ]),
+        );
+        let mut cfg = crate::modules::config::UserConfig::default();
+        cfg.auto_switch_antigravity_threshold = Some(5);
+        let trigger = |cfg: &crate::modules::config::UserConfig| {
+            evaluate_auto_switch_trigger(
+                &current,
+                5,
+                AUTO_SWITCH_SCOPE_ANY_GROUP,
+                &configured_groups(&current, cfg),
+                false,
+                0,
+                None,
+            )
+        };
+        assert_eq!(
+            trigger(&cfg).unwrap().hit_groups[0].group_name,
+            "Claude Models"
+        );
+
+        cfg.auto_switch_claude_enabled = false;
+        let (ids, _) = configured_groups(&current, &cfg).labels();
+        assert_eq!(ids, ["gemini", "new-group"]);
+        assert!(trigger(&cfg).is_none());
     }
 
     #[test]

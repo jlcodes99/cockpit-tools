@@ -647,13 +647,7 @@ async fn refresh_account_token_once(account_id: &str) -> Result<CodebuddyAccount
         let tags = account.tags.clone();
         let created_at = account.created_at;
         apply_payload(&mut account, payload);
-        if let Some(err) = quota_refresh_error {
-            account.quota_query_last_error = Some(err);
-            account.quota_query_last_error_at = Some(chrono::Utc::now().timestamp_millis());
-        } else {
-            account.quota_query_last_error = None;
-            account.quota_query_last_error_at = None;
-        }
+        account.record_quota_refresh_result(quota_refresh_error);
         account.tags = tags;
         account.created_at = created_at;
         let refreshed_at = now_ts();

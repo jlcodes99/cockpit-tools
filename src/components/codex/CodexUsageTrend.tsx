@@ -142,8 +142,8 @@ export function CodexUsageTrend({
     });
   }, [metric, tokenMetric, trend, elapsed, firstBucket, plotWidth, plotHeight]);
 
-  const linePath = tokenMetric ? "" : buildMonotoneSvgPath(points, PLOT.top, plotBottom);
-  const areaPath = points.length > 0
+  const linePath = tokenMetric || points.length < 2 ? "" : buildMonotoneSvgPath(points, PLOT.top, plotBottom);
+  const areaPath = linePath
     ? `${linePath} L ${points[points.length - 1].x.toFixed(2)} ${(CHART_HEIGHT - PLOT.bottom).toFixed(2)} L ${points[0].x.toFixed(2)} ${(CHART_HEIGHT - PLOT.bottom).toFixed(2)} Z`
     : "";
   const maxValue = points.length > 0 ? Math.max(...points.map((point) => point.value)) : 0;
@@ -318,12 +318,12 @@ export function CodexUsageTrend({
                       y1={cumulativeY(totalValue)} y2={cumulativeY(totalValue)} />
                   ) : <path className="codex-usage-trend__cumulative-line" d={cumulativeLine} />}
                 </>
-              ) : (
+              ) : linePath ? (
                 <>
                   <path className="codex-usage-trend__area" d={areaPath} fill={`url(#${chartId}-area)`} />
                   <path className="codex-usage-trend__line" d={linePath} />
                 </>
-              )}
+              ) : null}
               {hoveredPoint ? (
                 <>
                   <rect

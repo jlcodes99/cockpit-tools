@@ -36,6 +36,7 @@ import {
   SettingsRefreshPresetDropdown,
   SettingsThresholdPresetDropdown,
 } from './settings/SettingsPresetDropdowns';
+import { defaultGeneralSaveCoordinator } from './settings/generalSaveCoordinator';
 import {
   buildAccountTierCounts,
   buildAccountTierFilterOptions,
@@ -207,6 +208,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   qoder_app_path: string;
   zcode_app_path: string;
   t3code_app_path: string;
+  orca_app_path?: string;
   t3code_app_ui_injection_enabled?: boolean;
   trae_app_path: string;
   trae_solo_app_path: string;
@@ -329,6 +331,7 @@ type AppPathTarget =
   | 'qoder_cn'
   | 'zcode'
   | 't3code'
+  | 'orca'
   | 'trae'
   | 'trae_solo'
   | 'trae_cn'
@@ -377,6 +380,7 @@ const FALLBACK_PLATFORM_SETTINGS_ORDER: Record<PlatformId, number> = {
   qoder_cn: 12.5,
   zcode: 13,
   t3code: 23,
+  orca: 23.5,
   trae: 14,
   trae_solo: 15,
   trae_cn: 16,
@@ -652,6 +656,7 @@ export function useSettingsPageController() {
   const [codebuddyCnShareSessionsOnSwitch, setCodebuddyCnShareSessionsOnSwitch] = useState(false);
   const [zcodeAppPath, setZcodeAppPath] = useState('');
   const [t3codeAppPath, setT3codeAppPath] = useState('');
+  const [orcaAppPath, setOrcaAppPath] = useState('');
   const [t3codeAppUiInjectionEnabled, setT3codeAppUiInjectionEnabled] = useState(true);
   const [traeAppPath, setTraeAppPath] = useState('');
   const [traeSoloAppPath, setTraeSoloAppPath] = useState('');
@@ -823,8 +828,9 @@ export function useSettingsPageController() {
   const [generalLoadFailed, setGeneralLoadFailed] = useState(false);
   const [generalConfigHydrationRevision, setGeneralConfigHydrationRevision] = useState(0);
   const generalSaveTimerRef = useRef<number | null>(null);
-  const generalSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingGeneralSaveFlushRef = useRef<(() => void) | null>(null);
   const generalSaveInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
   const generalSaveNotificationPendingRef = useRef(false);
   const generalSaveBlockedByInputRef = useRef(false);
   const pendingExternalConfigReloadRef = useRef(false);
@@ -1058,8 +1064,16 @@ export function useSettingsPageController() {
 
   useEffect(() => {
     return () => {
+      mountedRef.current = false;
       if (unlockFireworksTimerRef.current !== null) {
         window.clearTimeout(unlockFireworksTimerRef.current);
+      }
+      if (generalSaveTimerRef.current !== null) {
+        window.clearTimeout(generalSaveTimerRef.current);
+        generalSaveTimerRef.current = null;
+        const flush = pendingGeneralSaveFlushRef.current;
+        pendingGeneralSaveFlushRef.current = null;
+        flush?.();
       }
     };
   }, []);
@@ -1130,6 +1144,7 @@ export function useSettingsPageController() {
       window.clearTimeout(generalSaveTimerRef.current);
       generalSaveTimerRef.current = null;
     }
+    pendingGeneralSaveFlushRef.current = null;
 
     generalSaveBlockedByInputRef.current =
       !autoRefresh.trim() ||
@@ -1280,6 +1295,7 @@ export function useSettingsPageController() {
       codebuddy_cn_share_sessions_on_switch: codebuddyCnShareSessionsOnSwitch,
       zcode_app_path: zcodeAppPath,
       t3code_app_path: t3codeAppPath,
+      orca_app_path: orcaAppPath,
       trae_app_path: traeAppPath,
       trae_solo_app_path: traeSoloAppPath,
       trae_cn_app_path: traeCnAppPath,
@@ -1414,12 +1430,16 @@ export function useSettingsPageController() {
     if (skipNextGeneralSaveRef.current) {
       skipNextGeneralSaveRef.current = false;
       persistedGeneralPayloadRef.current = payload;
+      defaultGeneralSaveCoordinator.setPersistedPayload(payload);
       return;
     }
 
-    const persistedPayload = persistedGeneralPayloadRef.current;
+    const persistedPayload =
+      persistedGeneralPayloadRef.current ??
+      defaultGeneralSaveCoordinator.getPersistedPayload();
     if (!persistedPayload) {
       persistedGeneralPayloadRef.current = payload;
+      defaultGeneralSaveCoordinator.setPersistedPayload(payload);
       return;
     }
     const payloadEntries = Object.entries(payload);
@@ -1434,12 +1454,14 @@ export function useSettingsPageController() {
     }
     const saveRevision = ++generalStateRevisionRef.current;
 
-    generalSaveTimerRef.current = window.setTimeout(() => {
-      generalSaveTimerRef.current = null;
+    const enqueueGeneralSave = () => {
       generalSaveInFlightRef.current = true;
-      const operation = generalSaveQueueRef.current.then(async () => {
+      const operation = defaultGeneralSaveCoordinator.enqueue(async () => {
         // The preceding write can change which fields differ from disk.
-        const saved = persistedGeneralPayloadRef.current ?? persistedPayload;
+        const saved =
+          defaultGeneralSaveCoordinator.getPersistedPayload() ??
+          persistedGeneralPayloadRef.current ??
+          persistedPayload;
         const updates = Object.fromEntries(
           payloadEntries.filter(
             ([key, value]) => !areGeneralConfigPayloadValuesEqual(value, saved[key]),
@@ -1450,7 +1472,9 @@ export function useSettingsPageController() {
             return;
           }
           await invoke('patch_general_config', { updates });
-          persistedGeneralPayloadRef.current = { ...saved, ...updates };
+          const nextSaved = { ...saved, ...updates };
+          persistedGeneralPayloadRef.current = nextSaved;
+          defaultGeneralSaveCoordinator.setPersistedPayload(nextSaved);
           // Let consumers reload once the newest local edit has been applied.
           generalSaveNotificationPendingRef.current = true;
         } catch (err) {
@@ -1460,23 +1484,40 @@ export function useSettingsPageController() {
             delete confirmed[key];
           }
           persistedGeneralPayloadRef.current = confirmed;
+          defaultGeneralSaveCoordinator.setPersistedPayload(confirmed);
           console.error('保存通用配置失败:', err);
           const message = String(err) === 'common.configSaveTimeout' ? t('common.configSaveTimeout') : String(err);
           alert(`${t('settings.network.saveFailed').replace('{error}', message)}`);
           if (
-            generalSaveQueueRef.current === operation &&
+            mountedRef.current &&
+            defaultGeneralSaveCoordinator.isLatest(operation) &&
             generalStateRevisionRef.current === saveRevision
           ) {
             await loadGeneralConfig();
           }
         } finally {
-          if (generalSaveQueueRef.current === operation) {
+          if (!mountedRef.current) {
+            generalSaveInFlightRef.current = false;
+            if (
+              defaultGeneralSaveCoordinator.isLatest(operation) &&
+              generalSaveNotificationPendingRef.current
+            ) {
+              generalSaveNotificationPendingRef.current = false;
+              dispatchSettingsConfigUpdated(configUpdateSource);
+            }
+          } else if (defaultGeneralSaveCoordinator.isLatest(operation)) {
             generalSaveInFlightRef.current = false;
             finishGeneralSave();
           }
         }
       });
-      generalSaveQueueRef.current = operation;
+    };
+
+    pendingGeneralSaveFlushRef.current = enqueueGeneralSave;
+    generalSaveTimerRef.current = window.setTimeout(() => {
+      generalSaveTimerRef.current = null;
+      pendingGeneralSaveFlushRef.current = null;
+      enqueueGeneralSave();
     }, 300);
 
     return undefined;
@@ -1557,6 +1598,7 @@ export function useSettingsPageController() {
     codebuddyCnShareSessionsOnSwitch,
     zcodeAppPath,
     t3codeAppPath,
+    orcaAppPath,
     traeAppPath,
     traeSoloAppPath,
     traeCnAppPath,
@@ -1794,8 +1836,14 @@ export function useSettingsPageController() {
     generalConfigLoadInFlightRef.current = true;
     setGeneralLoadFailed(false);
     try {
+      if (!generalSaveInFlightRef.current) {
+        await defaultGeneralSaveCoordinator.waitForIdle();
+        if (!mountedRef.current || loadVersion !== generalConfigLoadVersionRef.current) {
+          return;
+        }
+      }
       const config = await invoke<GeneralConfig>('get_general_config');
-      if (loadVersion !== generalConfigLoadVersionRef.current) {
+      if (!mountedRef.current || loadVersion !== generalConfigLoadVersionRef.current) {
         return;
       }
       if (
@@ -1875,6 +1923,7 @@ export function useSettingsPageController() {
       setCodebuddyCnShareSessionsOnSwitch(config.codebuddy_cn_share_sessions_on_switch ?? false);
       setZcodeAppPath(config.zcode_app_path || '');
       setT3codeAppPath(config.t3code_app_path || '');
+      setOrcaAppPath(config.orca_app_path || '');
       setT3codeAppUiInjectionEnabled(Boolean(config.t3code_app_ui_injection_enabled ?? true));
       setTraeAppPath(config.trae_app_path || '');
       setTraeSoloAppPath(config.trae_solo_app_path || '');
@@ -2249,6 +2298,8 @@ export function useSettingsPageController() {
       setZcodeAppPath(path);
     } else if (target === 't3code') {
       setT3codeAppPath(path);
+    } else if (target === 'orca') {
+      setOrcaAppPath(path);
     } else if (isTraeAppPathTarget(target)) {
       setTraeAppPathValue(target, path);
       setTraeLaunchCandidatesTarget(target);
@@ -2292,6 +2343,8 @@ export function useSettingsPageController() {
         return 'ZCode';
       case 't3code':
         return 'T3 Code';
+      case 'orca':
+        return 'Orca';
       case 'trae':
       case 'trae_solo':
       case 'trae_cn':
@@ -3801,6 +3854,8 @@ export function useSettingsPageController() {
     setZcodeAutoRefresh,
     setZcodeAutoRefreshCustomMode,
     setT3codeAppPath,
+    setOrcaAppPath,
+    orcaAppPath,
     setT3codeAppUiInjectionEnabled,
     setT3codeAutoRefresh,
     setT3codeAutoRefreshCustomMode,

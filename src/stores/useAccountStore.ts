@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { Account, AccountNoteUpdate, QuotaData, RefreshStats, TokenData } from '../types/account';
 import * as accountService from '../services/accountService';
+import { getAntigravityQuotaRefreshError } from '../utils/account';
 import { emitAccountsChanged, emitCurrentAccountChanged } from '../utils/accountSyncEvents';
 import { replaceLegacyAccountDisplayCache } from '../utils/providerAccountDisplayCache';
 import {
@@ -438,9 +439,9 @@ export const useAccountStore = create<AccountState>()(
                 };
             });
 
-            // 如果后端返回了配额错误信息，需要抛出异常让 UI 捕获并显示为失败（红叉）
-            if (updatedAccount.quota_error) {
-                throw new Error(updatedAccount.quota_error.message);
+            const refreshError = getAntigravityQuotaRefreshError(updatedAccount);
+            if (refreshError) {
+                throw new Error(refreshError.message);
             }
             if (updatedAccount.quota?.is_forbidden) {
                 throw new Error("403 Forbidden");

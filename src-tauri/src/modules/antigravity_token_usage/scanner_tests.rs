@@ -3,6 +3,28 @@ use crate::modules::antigravity_token_usage::audit::merge_companion_scan;
 use crate::modules::antigravity_token_usage::protobuf::{encode_bytes_field, encode_varint_field};
 
 #[test]
+fn preserves_legacy_cache_until_replacement_is_published() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let scanner = AntigravityScanner::new(
+        Some(tmp.path().join("agy-data")),
+        tmp.path().join("cockpit-cache"),
+        true,
+    );
+    let replacement = scanner.cache_file_path();
+    std::fs::create_dir_all(&replacement).expect("block the replacement path");
+    let [_, legacy] = scanner.legacy_cache_file_paths();
+    std::fs::write(&legacy, b"previous cache").expect("write legacy cache");
+
+    scanner.persist_disk_cache();
+    assert_eq!(std::fs::read(&legacy).unwrap(), b"previous cache");
+
+    std::fs::remove_dir(&replacement).expect("unblock the replacement path");
+    scanner.persist_disk_cache();
+    assert!(replacement.is_file());
+    assert!(!legacy.exists());
+}
+
+#[test]
 fn scans_and_merges_instance_databases_without_touching_antigravity_dirs() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let data_dir = tmp.path().join("agy-data");

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { isValidElement, type ReactElement } from 'react';
 import { deferred, loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
 import type { AuthorizationBrowser } from '../../services/authorizationBrowserService';
+import * as scrollbarContainment from '../../utils/scrollbarContainment';
 
 function elements(node: unknown): ReactElement<Record<string, any>>[] {
   if (Array.isArray(node)) return node.flatMap(elements);
@@ -18,11 +19,17 @@ test('the Browser menu loads on demand, takes Escape first, and does not open au
   let authorizations = 0;
   let focused = 0;
   let escape: (() => void) | undefined;
-  const buttonNode = {
+  class MenuNode {
+    constructor(readonly parentNode: MenuNode | null = null) {}
+    contains(target: MenuNode) { return target === this; }
+    querySelector() { return null; }
+  }
+  const panelNode = new MenuNode();
+  const buttonNode = Object.assign(new MenuNode(), {
     parentElement: null,
     getBoundingClientRect: () => ({ left: 405, width: 42, top: 452, bottom: 494 }),
     focus: () => { focused++; },
-  };
+  });
   const window = Object.assign(new EventTarget(), {
     innerWidth: 480, innerHeight: 600, getComputedStyle: () => ({ zIndex: '10000' }),
     setTimeout, clearTimeout,
@@ -37,6 +44,7 @@ test('the Browser menu loads on demand, takes Escape first, and does not open au
     '../../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
     '../../hooks/useDurableUiSetting': { useDurableUiSetting: () => null },
     '../../utils/durableUiSettings': { CUSTOM_BROWSERS_KEY: 'custom-browsers' },
+    '../../utils/scrollbarContainment': scrollbarContainment,
     './CustomBrowserEditor': {
       CustomBrowserEditor: CustomBrowserEditor,
       parseCustomBrowsers: () => [],
@@ -44,7 +52,7 @@ test('the Browser menu loads on demand, takes Escape first, and does not open au
     '../../services/authorizationBrowserService': {
       listAuthorizationBrowsers() { loads++; return pending.promise; },
     },
-  }, { window, document, Node: class {} });
+  }, { window, document, Node: MenuNode });
   t.after(h.unmount);
   const render = () => {
     const view = h.exports.AuthorizationBrowserButton({
@@ -54,6 +62,8 @@ test('the Browser menu loads on demand, takes Escape first, and does not open au
     });
     const nodes = elements(view);
     nodes.find((node) => node.props['aria-haspopup'] === 'dialog')!.props.ref.current = buttonNode;
+    const panel = nodes.find((node) => node.props.role === 'dialog');
+    if (panel) panel.props.ref.current = panelNode;
     return view;
   };
   h.render(render);
@@ -100,4 +110,15 @@ test('the Browser menu loads on demand, takes Escape first, and does not open au
   assert.equal(browser, custom);
   assert.equal(authorizations, 1, 'saving a custom path only selects it');
 
+  function press(target: MenuNode) {
+    const event = new Event('pointerdown');
+    Object.defineProperty(event, 'target', { value: target });
+    document.dispatchEvent(event);
+  }
+  const scrollbarSlot = new MenuNode();
+  scrollbarContainment.registerScrollbarOwner(scrollbarSlot as unknown as Node, panelNode as unknown as Node);
+  press(new MenuNode(scrollbarSlot));
+  assert.ok(menu(), 'pressing the detached scrollbar handle keeps its menu open');
+  press(new MenuNode());
+  assert.equal(menu(), undefined, 'a real outside press still dismisses the menu');
 });

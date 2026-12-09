@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "Đã chuyển tài khoản. Hãy đóng rồi mở lại ứng dụng Antigravity trên máy tính để áp dụng thay đổi.",
     "standaloneAcp": "Đồng bộ ACP độc lập / tiện ích IDE",
     "standaloneAcpReconnect": "Kết nối lại ACP độc lập để dùng tài khoản này trong các phiên mới.",
     "standaloneAcpFailed": "Đã đổi tài khoản nhưng không đồng bộ được ACP. {{error}}",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "Dịch vụ API chưa khả dụng. Vui lòng thử lại.",
       "tierAdjusted": "Đã chuyển sang chuẩn",
       "averageCache": "Tỷ lệ bộ nhớ đệm TB",
-      "ownerQuotaExhausted": "Tài khoản ban đầu đã hết hạn mức. Hãy đợi hạn mức được đặt lại hoặc bắt đầu cuộc trò chuyện mới bằng tài khoản còn hạn mức."
+      "ownerQuotaExhausted": "Tài khoản ban đầu đã hết hạn mức. Hãy đợi hạn mức được đặt lại hoặc bắt đầu cuộc trò chuyện mới bằng tài khoản còn hạn mức.",
+      "ownerQuotaResendInput": "Phản hồi trước thuộc về tài khoản đã đạt giới hạn sử dụng. Hãy gửi lại toàn bộ đầu vào cuộc trò chuyện mà không kèm previous_response_id."
     },
     "apiKeyAccount": "Tài khoản API Key",
     "status": "Trạng thái",
@@ -450,6 +452,8 @@
       "actionFailed": "Thao tác xóa hàng loạt thất bại: {{error}}"
     },
     "recycleBin": {
+      "allPlans": "Tất cả gói",
+      "matchCount": "Hiển thị {{visible}} trên {{total}}",
       "loadTimeout": "Đọc thùng rác đã hết thời gian chờ. Hãy làm mới để thử lại.",
       "refreshFailed": "Đã khôi phục tài khoản nhưng không thể làm mới danh sách. Hãy tải lại danh sách tài khoản.",
       "moveStarted": "Đã bắt đầu chuyển {{count}} tài khoản vào thùng rác",
@@ -763,6 +767,9 @@
         "unlimited": "Hạn mức không giới hạn",
         "leftPercent": "Còn {{value}}%",
         "weeklyLimitReached": "Đã đạt giới hạn tuần",
+        "authExpired": "Phiên đăng nhập hết hạn",
+        "authExpiredHint": "Hãy cấp quyền lại để tiếp tục.",
+        "cachedData": "Dữ liệu tải thành công gần nhất",
         "cachedRefreshFailed": "Làm mới thất bại; đang hiển thị dữ liệu thành công gần nhất",
         "lastSuccessfulQuery": "Lần thành công gần nhất: {{time}}",
         "cachedNeedsReauth": "⚠️ Cần xác minh web để tiếp tục (dữ liệu lưu trong bộ nhớ đệm bên dưới)"
@@ -1854,7 +1861,10 @@
       "qoderCnPathReset": "Đặt lại mặc định",
       "antigravityLaunchOnSwitch": "Khởi chạy Antigravity IDE khi chuyển",
       "antigravityLaunchOnSwitchDesc": "Khi tắt, việc chuyển chỉ ghi dữ liệu tài khoản mặc định của Antigravity IDE và không đóng, khởi chạy hoặc khởi động lại ứng dụng.",
-      "qoderCnAutoRefresh": "Tự động làm mới hạn ngạch Qoder CN"
+      "qoderCnAutoRefresh": "Tự động làm mới hạn ngạch Qoder CN",
+      "orcaTitle": "Cài đặt Orca",
+      "orcaAppPath": "Đường dẫn khởi chạy Orca",
+      "orcaAppPathDesc": "Để trống để dùng đường dẫn cài đặt mặc định"
     },
     "network": {
       "apiTitle": "API Antigravity Cockpit",
@@ -2265,32 +2275,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "Đã ngắt kết nối với Google",
+      "queryFailed": "Truy vấn agy thất bại",
+      "cliDiagnostic": "Môi trường CLI",
+      "cliOutput": "Thông báo lỗi CLI",
+      "legacySource": "Đang hiển thị hạn mức từ giao diện cũ",
+      "diagnosticVersion": "Phiên bản agy: {{value}}",
+      "diagnosticPath": "Tệp thực thi: {{value}}",
+      "diagnosticConfiguredPath": "Tệp thực thi đã cấu hình: {{value}}",
+      "diagnosticProxy": "Nguồn proxy: {{value}}",
+      "proxySource": {
+        "account": "Proxy của tài khoản",
+        "cockpit": "Proxy nền tảng hoặc mặc định của Cockpit",
+        "direct": "Kết nối trực tiếp",
+        "inherited": "Kế thừa từ hệ thống hoặc tiến trình",
+        "provider": "Môi trường nhà cung cấp T3 Code"
+      },
       "regionIneligible": "Khu vực không đủ điều kiện",
-      "regionExplanation": "Tài khoản này không đủ điều kiện vì Antigravity chưa có tại vị trí của bạn.",
       "cliRequired": "Chưa cài CLI",
       "cliOutdated": "Phiên bản CLI quá cũ",
-      "authRequired": "Cần đăng nhập CLI",
-      "subscriptionRequired": "Cần gói đăng ký còn hiệu lực",
-      "identityMismatch": "Tài khoản CLI không khớp",
-      "cliIo": "Không chạy được CLI",
-      "cliTimeout": "Truy vấn CLI quá hạn",
-      "invalidResponse": "Phản hồi CLI không hợp lệ",
-      "cliFailed": "Truy vấn agy thất bại",
-      "details": "Chi tiết",
-      "exitCode": "Mã thoát {{code}}",
-      "originalError": "Lỗi gốc",
-      "legacyQuotaShown": "Đang hiển thị hạn mức từ API cũ.",
-      "legacyFailed": "Lỗi API cũ",
-      "legacyEmpty": "API cũ không trả về hạn mức.",
-      "legacySource": "API cũ",
       "install": {
         "bannerMissingTitle": "Nên cài Antigravity CLI (agy) để tra cứu hạn mức chính thức",
         "bannerOutdatedTitle": "agy v{{current}} đã cũ (cần v{{minimum}}+)",
-        "bannerDesc": "CLI chính thức agy kiểm tra chính xác điều kiện khu vực, gói đăng ký và khung hạn mức dùng chung; khi chưa cài sẽ tự dùng API cũ.",
+        "bannerDesc": "Bạn có thể làm mới hạn mức mà không cần cài agy.",
         "installAction": "Cài nhanh agy",
         "upgradeAction": "Cập nhật agy",
         "configureAction": "Đặt đường dẫn",
-        "setupFromErrorAction": "Cài đặt / cấu hình agy",
         "dismissAction": "Ẩn",
         "installingShort": "Đang cài...",
         "modalTitle": "Cài đặt & cấu hình Antigravity CLI (agy)",
@@ -3216,7 +3226,8 @@
       "check": "Kiểm tra",
       "notRunning": "Chưa phát hiện phiên bản đích. Hãy kiểm tra lại sau hoặc đóng hộp thoại này trước khi thử khởi chạy lại.",
       "checkFailed": "Không thể đọc trạng thái hoạt động. Vui lòng kiểm tra lại sau.",
-      "maintenanceDeferred": "Một số tác vụ bảo trì chưa hoàn tất. Lịch sử được giữ nguyên; có thể thử lại trong quản lý phiên."
+      "maintenanceDeferred": "Một số tác vụ bảo trì chưa hoàn tất. Lịch sử được giữ nguyên; có thể thử lại trong quản lý phiên.",
+      "maintenanceBackupDiskFull": "Đã hoãn tự động sửa phiên do không đủ dung lượng để sao lưu cơ sở dữ liệu. Hãy giải phóng dung lượng và thử lại từ mục Quản lý phiên."
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex không thể xác minh việc sửa ngân sách Guardian. Hãy kiểm tra cài đặt Guardian của phiên bản này ({{path}}) rồi thử lại.",
@@ -4664,6 +4675,7 @@
         "indexingProjects": "Đang lập chỉ mục dự án cũ…",
         "noResults": "Không có bản ghi khớp bộ lọc",
         "unpriced": "Một số lượt dùng chưa có giá mô hình",
+        "noModelPricing": "Chưa có giá mô hình",
         "costHelp": "Ước tính theo đơn giá API của mô hình",
         "page": "Trang {{page}}"
       },
@@ -6029,7 +6041,7 @@
       "serverListLead": "Chọn đích đồng bộ (có thể chọn nhiều đích)",
       "serverCount": "{{count}} máy chủ",
       "autoSyncBadge": "Tự động",
-      "builtinOpenaiRelay": "Các chat hiện có vẫn hoạt động (relay openai tích hợp)",
+      "builtinOpenaiRelay": "Tương thích chat cũ (relay openai)",
       "builtinOpenaiRelayHint": "Khi đồng bộ khóa API của bên thứ ba, giữ nguyên nhà cung cấp openai tích hợp và trỏ về relay để các chat hiện có không còn trả về 401. Quay lại ChatGPT sẽ xóa cài đặt này."
     },
     "accounts": {
@@ -8374,7 +8386,7 @@
   },
   "codebuddyCli": {
     "followTitle": "Terminal theo tài khoản đã chọn",
-    "followHint": "Tùy chọn: lệnh codebuddy không có đối số trong PowerShell sử dụng tài khoản được chọn trong Cockpit. Lệnh có đối số vẫn sử dụng CLI gốc. Có thể tắt bất cứ lúc nào để gỡ hook.",
+    "followHint": "Tùy chọn: lệnh codebuddy không có đối số trong terminal sử dụng tài khoản được chọn trong Cockpit. Lệnh có đối số vẫn sử dụng CLI gốc. Có thể tắt bất cứ lúc nào để gỡ hook.",
     "followInstall": "Bật terminal theo tài khoản",
     "followUninstall": "Tắt terminal theo tài khoản",
     "followEnabled": "Đã bật terminal theo tài khoản",
@@ -10538,6 +10550,11 @@
       "modelsReady": "Mô hình khả dụng · {{count}}",
       "authRequired": "Cần cấp quyền",
       "runtimePending": "Đang cấu hình T3 Code",
+      "modelRefreshFailed": "Không thể tải lại mô hình",
+      "modelRefreshInterrupted": "T3 Code đã ngắt quá trình tải lại mô hình. Hãy thử lại.",
+      "modelRefreshTimedOut": "Hết thời gian tải lại mô hình trong T3 Code. Hãy thử lại.",
+      "modelRefreshRejected": "T3 Code chưa tải lại xong mô hình. Hãy thử lại.",
+      "modelsUnverified": "Mô hình chưa xác minh",
       "runtimeNotFound": "Thiếu {{app}}",
       "runtimeError": "Môi trường chạy không khả dụng",
       "runtimeExplicitPath": "Kiểm tra đường dẫn tệp thực thi tùy chỉnh của nhà cung cấp này trong cài đặt nhà cung cấp tác nhân của T3 Code.",
@@ -10783,5 +10800,111 @@
     "tokensByType": "Token theo loại",
     "uncachedInput": "Đầu vào không đệm",
     "other": "Khác"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "Cập nhật nhà cung cấp Codex?",
+      "reason": "Orca dùng OpenAI để đồng bộ tài khoản ChatGPT và hạn mức.",
+      "customProvider": "Nhà cung cấp tùy chỉnh",
+      "description": "Ứng dụng dùng cấu hình Codex mặc định sẽ chuyển sang OpenAI. Tài khoản đăng nhập hiện tại được giữ lại.",
+      "addAction": "Cập nhật và thêm",
+      "syncAction": "Cập nhật và đồng bộ",
+      "remember": "Tự động dùng OpenAI khi đồng bộ Orca từ Cockpit",
+      "configChanged": "Cấu hình Codex đã thay đổi trong khi lưu. Hãy thử lại.",
+      "updatedLaunchFailed": "Đã cập nhật cấu hình Codex, nhưng không mở được Orca.",
+      "unconfirmed": "Đã cập nhật cấu hình Codex, nhưng Orca chưa xác nhận tài khoản."
+    },
+    "flowNotice": {
+      "title": "Đồng bộ đa nền tảng với Orca",
+      "desc": "Tái sử dụng cục bộ tài khoản của 11 nền tảng đã lưu trong Cockpit mà không tải thông tin xác thực ra ngoài; tạo hồ sơ cô lập và trình bọc CLI trong userData của Orca.",
+      "isolation": "Orca đồng bộ các tài khoản Antigravity, Codex và Claude Code được quản lý qua giao diện tài khoản. Các tác nhân khác dùng cấu hình khởi chạy riêng.",
+      "modes": "Dùng tác nhân trò chuyện và dòng lệnh tích hợp hoặc nhập tài khoản Codex và Claude Code cục bộ từ Orca."
+    },
+    "overview": {
+      "searchPlaceholder": "Tìm nền tảng, tài khoản hoặc gói...",
+      "rpcConnected": "RPC đã kết nối",
+      "noPlatformsAvailable": "Không có nền tảng hoặc tài khoản liên kết phù hợp",
+      "sharedCodebuddySlot": "Khe CodeBuddy dùng chung",
+      "sharedCodebuddySlotDesc": "Orca dùng chung một khe codebuddy cho CodeBuddy và CodeBuddy CN; bật một bên sẽ chuyển tài khoản mặc định.",
+      "activeTag": "Đang bật",
+      "useInOrca": "Dùng trong Orca",
+      "removeConfirmDesc": "Gỡ {{name}} khỏi danh sách Orca? Tài khoản gốc trong Cockpit sẽ không bị xóa."
+    },
+    "modes": {
+      "nativeChat": "Trò chuyện gốc",
+      "acpChat": "Trò chuyện ACP",
+      "terminalCli": "CLI đầu cuối"
+    },
+    "status": {
+      "isolatedCodex": "Đăng nhập tách biệt",
+      "isolatedCodexDesc": "Các cuộc trò chuyện và dòng lệnh Codex mới trong Orca dùng tài khoản Cockpit này. Chọn tài khoản mặc định tại đây.",
+      "liveActive": "Đã đồng bộ nóng",
+      "readyOnLaunch": "Chờ đồng bộ",
+      "standby": "Dự phòng",
+      "cliNotDetected": "Thiếu CLI",
+      "cliNotDetectedDesc": "Không tìm thấy tệp thực thi CLI ở đường dẫn mặc định. Hãy chỉ định trong Tham số chạy."
+    },
+    "nativeSettings": {
+      "sectionTitle": "Tùy chọn không gian Orca",
+      "defaultSurface": "Giao diện mặc định",
+      "defaultSurfaceDesc": "Chọn mở phiên tác nhân mới ở khung trò chuyện hay thẻ thiết bị đầu cuối.",
+      "surfaceChat": "Khung trò chuyện",
+      "surfaceTerminal": "Thẻ thiết bị đầu cuối",
+      "defaultAgent": "Tác nhân mặc định",
+      "defaultAgentDesc": "Tác nhân tích hợp được ưu tiên khi mở không gian làm việc Orca mới.",
+      "agentAuto": "Mặc định Orca"
+    },
+    "platformOrder": {
+      "button": "Thứ tự",
+      "title": "Thứ tự hiển thị nền tảng",
+      "hint": "Kéo thả hoặc dùng nút mũi tên để sắp xếp 11 nhóm nền tảng.",
+      "saveFailed": "Lưu thứ tự thất bại: {{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "Tham số chạy",
+      "title": "Cấu hình tham số chạy",
+      "commandPath": "Đường dẫn CLI / tệp thực thi tùy chỉnh",
+      "commandPathDesc": "Để trống để tự động nhận diện CLI chính thức hoặc trình bọc Cockpit.",
+      "commandPathPlaceholder": "Để trống để tự nhận diện",
+      "extraArgs": "Tham số khởi chạy bổ sung",
+      "extraArgsDesc": "Nối vào cuối lệnh khởi chạy tác nhân (cách nhau bằng dấu cách).",
+      "extraEnv": "Biến môi trường bổ sung",
+      "extraEnvDesc": "Gộp đè lên các biến tài khoản và proxy do Cockpit quản lý.",
+      "addEnv": "Thêm biến"
+    },
+    "localImport": {
+      "button": "Nhập từ Orca",
+      "buttonDesc": "Quét thư mục codex-accounts và claude-profiles cục bộ của Orca để nhập tài khoản còn thiếu vào Cockpit.",
+      "successSummary": "Đã nhập từ Orca: Codex +{{codex}}, Claude +{{claude}} (bỏ qua {{skipped}} mục đã có).",
+      "allExisting": "Tất cả {{skipped}} hồ sơ Codex/Claude cục bộ của Orca đều đã có trong Cockpit.",
+      "empty": "Không tìm thấy hồ sơ Codex hoặc Claude nào có thể nhập trong dữ liệu Orca cục bộ."
+    },
+    "dashboard": {
+      "primaryAgent": "Tác nhân chính",
+      "secondaryAgent": "Tác nhân phụ",
+      "noActiveProviders": "Chưa bật nhà cung cấp Orca nào",
+      "noMoreProviders": "Không có tác nhân bật thêm",
+      "manageProviders": "Quản lý liên kết Orca"
+    },
+    "messages": {
+      "selectionNotConfirmed": "Orca không xác nhận được tài khoản đích.",
+      "accountUnavailable": "Không tìm thấy tài khoản Cockpit này.",
+      "bindingRemoved": "Đã gỡ liên kết.",
+      "appliedLive": "Đã đồng bộ trực tiếp tới Orca đang chạy qua RPC cục bộ.",
+      "restartRequired": "Đã lưu vào Orca; khởi động lại Orca để áp dụng.",
+      "savedForNextLaunch": "Đã lưu liên kết trong Cockpit. Liên kết sẽ được đồng bộ khi Orca kết nối.",
+      "restartBanner": "Orca đang chạy nhưng thay đổi này chưa thể áp dụng qua RPC. Hãy khởi động lại Orca để cập nhật.",
+      "launchedSuccess": "Đã khởi chạy Orca với cấu hình liên kết hiện tại.",
+      "restartedSuccess": "Đã khởi động lại Orca với cấu hình liên kết mới nhất."
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "Chỉ thư mục Orca",
+      "loadingTitle": "Đang đọc thống kê mức dùng Orca cục bộ…",
+      "emptyDesc": "Không tìm thấy bản ghi token phiên cục bộ trong khoảng thời gian này. Hãy chạy phiên trong Orca rồi nhấn Làm mới.",
+      "notRunningTitle": "Orca hiện chưa chạy",
+      "notRunningDesc": "Khởi chạy Orca và mở phiên tác nhân để thống kê cục bộ token đa nền tảng và chi phí tham khảo.",
+      "startOrca": "Khởi chạy Orca",
+      "offlineCachedNotice": "Đang hiển thị bản chụp mức dùng quét gần nhất ({{time}})."
+    }
   }
 }

@@ -698,6 +698,8 @@ pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         logger::log_warn(&format!("[Window] WebView 主窗口聚焦失败: {}", err));
     }
 
+    #[cfg(target_os = "windows")]
+    process_memory::sync_main_webview_memory_target(app);
     #[cfg(target_os = "macos")]
     activate_macos_application(app);
 

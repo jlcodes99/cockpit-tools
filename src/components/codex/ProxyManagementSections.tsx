@@ -259,7 +259,7 @@ export function ProxyPlatformAccounts({ platform = 'codex', accountId }: { platf
       <div className="proxy-management-account-platforms">
         <SingleSelectDropdown variant="compact" value={active} ariaLabel={t('floatingCard.selectPlatform')}
           options={PROXY_ACCOUNT_PLATFORMS.map((id) => ({
-            value: id, label: getPlatformLabel(id, t), badge: renderPlatformIcon(id, 16),
+            value: id, label: getPlatformLabel(id, t), leadingIcon: renderPlatformIcon(id, 16),
           }))}
           onChange={(value) => {
             const next = PROXY_ACCOUNT_PLATFORMS.find((id) => id === value);

@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "Hesap değiştirildi. Değişikliğin uygulanması için Antigravity masaüstü uygulamasını kapatıp yeniden açın.",
     "standaloneAcp": "Bağımsız ACP / IDE eklentisini eşitle",
     "standaloneAcpReconnect": "Yeni oturumlarda bu hesabı kullanmak için bağımsız ACP'yi yeniden bağlayın.",
     "standaloneAcpFailed": "Hesap değişti ancak ACP eşitlenemedi. {{error}}",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "API hizmeti kullanılamıyor. Yeniden deneyin.",
       "tierAdjusted": "Standart olarak uyarlandı",
       "averageCache": "Ortalama önbellek isabeti",
-      "ownerQuotaExhausted": "İlk hesabın kotası tükendi. Kotanın yenilenmesini bekleyin veya kotası olan bir hesapla yeni bir sohbet başlatın."
+      "ownerQuotaExhausted": "İlk hesabın kotası tükendi. Kotanın yenilenmesini bekleyin veya kotası olan bir hesapla yeni bir sohbet başlatın.",
+      "ownerQuotaResendInput": "Önceki yanıt kullanım sınırına ulaşmış bir hesaba ait. Konuşma girdisinin tamamını previous_response_id olmadan yeniden gönderin."
     },
     "apiKeyAccount": "API Key hesabı",
     "status": "Durum",
@@ -450,6 +452,8 @@
       "actionFailed": "Toplu silme işlemi başarısız: {{error}}"
     },
     "recycleBin": {
+      "allPlans": "Tüm planlar",
+      "matchCount": "{{total}} hesaptan {{visible}} tanesi gösteriliyor",
       "loadTimeout": "Çöp kutusu okuma zaman aşımına uğradı. Yenileyip tekrar deneyin.",
       "refreshFailed": "Hesap geri yüklendi ancak liste yenilenemedi. Hesap listesini yeniden yükleyin.",
       "moveStarted": "{{count}} hesap çöp kutusuna taşınmaya başladı",
@@ -763,6 +767,9 @@
         "unlimited": "Sınırsız kota",
         "leftPercent": "%{{value}} kaldı",
         "weeklyLimitReached": "Haftalık sınır doldu",
+        "authExpired": "Oturum süresi doldu",
+        "authExpiredHint": "Devam etmek için yeniden yetkilendirin.",
+        "cachedData": "Son başarıyla alınan veriler",
         "cachedRefreshFailed": "Yenileme başarısız; son başarılı veriler gösteriliyor",
         "lastSuccessfulQuery": "Son başarılı: {{time}}",
         "cachedNeedsReauth": "⚠️ Devam etmek için web doğrulaması gerekiyor (aşağıdaki veriler önbellekten)"
@@ -1854,7 +1861,10 @@
       "qoderCnPathReset": "Varsayılana sıfırla",
       "antigravityLaunchOnSwitch": "Geçişte Antigravity IDE başlat",
       "antigravityLaunchOnSwitchDesc": "Kapalıyken geçiş yalnızca varsayılan Antigravity IDE hesap verilerini yazar; uygulamayı kapatmaz, başlatmaz veya yeniden başlatmaz.",
-      "qoderCnAutoRefresh": "Qoder CN Otomatik Kota Yenileme"
+      "qoderCnAutoRefresh": "Qoder CN Otomatik Kota Yenileme",
+      "orcaTitle": "Orca Ayarları",
+      "orcaAppPath": "Orca Başlatma Yolu",
+      "orcaAppPathDesc": "Varsayılan kurulum yolunu kullanmak için boş bırakın"
     },
     "network": {
       "apiTitle": "Yerçekimine Karşı Kokpit API'si",
@@ -2265,32 +2275,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "Google bağlantısı kesildi",
+      "queryFailed": "agy sorgusu başarısız",
+      "cliDiagnostic": "CLI çalışma ortamı",
+      "cliOutput": "CLI hata çıktısı",
+      "legacySource": "Eski arayüzden alınan kota gösteriliyor",
+      "diagnosticVersion": "agy sürümü: {{value}}",
+      "diagnosticPath": "Çalıştırılabilir dosya: {{value}}",
+      "diagnosticConfiguredPath": "Yapılandırılmış çalıştırılabilir dosya: {{value}}",
+      "diagnosticProxy": "Proxy kaynağı: {{value}}",
+      "proxySource": {
+        "account": "Hesap proxy’si",
+        "cockpit": "Cockpit platform veya varsayılan proxy’si",
+        "direct": "Doğrudan bağlantı",
+        "inherited": "Sistemden veya işlemden devralındı",
+        "provider": "T3 Code sağlayıcı ortamı"
+      },
       "regionIneligible": "Bölge uygun değil",
-      "regionExplanation": "Antigravity bulunduğunuz konumda henüz kullanılamadığı için bu hesap uygun değil.",
       "cliRequired": "CLI yüklü değil",
       "cliOutdated": "CLI güncel değil",
-      "authRequired": "CLI oturumu gerekli",
-      "subscriptionRequired": "Etkin abonelik gerekli",
-      "identityMismatch": "CLI hesabı eşleşmiyor",
-      "cliIo": "CLI çalıştırılamadı",
-      "cliTimeout": "CLI zaman aşımına uğradı",
-      "invalidResponse": "Geçersiz CLI yanıtı",
-      "cliFailed": "agy sorgusu başarısız",
-      "details": "Ayrıntılar",
-      "exitCode": "Çıkış kodu {{code}}",
-      "originalError": "Özgün hata",
-      "legacyQuotaShown": "Eski API’nin kotası gösteriliyor.",
-      "legacyFailed": "Eski API hatası",
-      "legacyEmpty": "Eski API kota döndürmedi.",
-      "legacySource": "Eski API",
       "install": {
         "bannerMissingTitle": "Resmi kota sorgusu için Antigravity CLI (agy) kurulumu önerilir",
         "bannerOutdatedTitle": "agy v{{current}} sürümü eski (v{{minimum}}+ gerekli)",
-        "bannerDesc": "Resmi agy bölge uygunluğunu, abonelik durumunu ve paylaşımlı kota pencerelerini doğru gösterir; kurulu değilse eski API kullanılır.",
+        "bannerDesc": "agy kurmadan da kotaları yenileyebilirsiniz.",
         "installAction": "agy Kur",
         "upgradeAction": "agy Güncelle",
         "configureAction": "Yolu Ayarla",
-        "setupFromErrorAction": "agy kur / yapılandır",
         "dismissAction": "Gizle",
         "installingShort": "Kuruluyor...",
         "modalTitle": "Antigravity CLI (agy) Kurulumu ve Ayarları",
@@ -3216,7 +3226,8 @@
       "check": "Durumu denetle",
       "notRunning": "Hedef örnek henüz algılanmadı. Daha sonra denetleyin veya yeniden başlatmayı denemeden önce bu pencereyi kapatın.",
       "checkFailed": "Çalışma durumu okunamadı. Lütfen daha sonra yeniden denetleyin.",
-      "maintenanceDeferred": "Oturum bakımının bir bölümü tamamlanamadı. Geçmiş korundu; daha sonra oturum yönetiminden yeniden deneyin."
+      "maintenanceDeferred": "Oturum bakımının bir bölümü tamamlanamadı. Geçmiş korundu; daha sonra oturum yönetiminden yeniden deneyin.",
+      "maintenanceBackupDiskFull": "Veritabanını yedeklemek için yeterli alan olmadığından otomatik oturum onarımı ertelendi. Yer açıp Oturum Yönetimi bölümünden tekrar deneyin."
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex, Guardian bütçe onarımını doğrulayamadı. Bu örneğin Guardian ayarlarını ({{path}}) kontrol edip yeniden deneyin.",
@@ -4664,6 +4675,7 @@
         "indexingProjects": "Geçmiş projeler dizine ekleniyor…",
         "noResults": "Filtrelerle eşleşen kayıt yok",
         "unpriced": "Bazı kullanımlarda model fiyatı yok",
+        "noModelPricing": "Model fiyatı yok",
         "costHelp": "Model API fiyatlarına göre tahmin",
         "page": "Sayfa {{page}}"
       },
@@ -6029,7 +6041,7 @@
       "serverListLead": "Senkronizasyon hedeflerini seçin (birden fazla seçilebilir)",
       "serverCount": "{{count}} sunucu",
       "autoSyncBadge": "Otomatik",
-      "builtinOpenaiRelay": "Mevcut sohbetler çalışmaya devam eder (yerleşik openai aktarımı)",
+      "builtinOpenaiRelay": "Mevcut sohbet uyumluluğu (openai aktarımı)",
       "builtinOpenaiRelayHint": "Üçüncü taraf bir API anahtarı eşitlenirken yerleşik openai sağlayıcısı korunur ve aktarıma yönlendirilir; böylece mevcut sohbetler artık 401 döndürmez. ChatGPT'ye geri dönüldüğünde ayar temizlenir."
     },
     "accounts": {
@@ -8374,7 +8386,7 @@
   },
   "codebuddyCli": {
     "followTitle": "Terminal hesap takibi",
-    "followHint": "İsteğe bağlı: PowerShell’de bağımsız değişken olmadan çalıştırılan codebuddy, Cockpit’te seçilen hesabı kullanır. Bağımsız değişkenli çağrılar asıl CLI’yi kullanmaya devam eder. Kancayı kaldırmak için istediğiniz zaman devre dışı bırakabilirsiniz.",
+    "followHint": "İsteğe bağlı: Terminalde bağımsız değişken olmadan çalıştırılan codebuddy, Cockpit’te seçilen hesabı kullanır. Bağımsız değişkenli çağrılar asıl CLI’yi kullanmaya devam eder. Kancayı kaldırmak için istediğiniz zaman devre dışı bırakabilirsiniz.",
     "followInstall": "Terminal hesap takibini etkinleştir",
     "followUninstall": "Terminal hesap takibini devre dışı bırak",
     "followEnabled": "Terminal hesap takibi etkin",
@@ -10538,6 +10550,11 @@
       "modelsReady": "Kullanılabilir modeller · {{count}}",
       "authRequired": "Yetkilendirme gerekli",
       "runtimePending": "T3 Code yapılandırılıyor",
+      "modelRefreshFailed": "Model yenileme başarısız",
+      "modelRefreshInterrupted": "T3 Code model yenilemeyi durdurdu. Tekrar deneyin.",
+      "modelRefreshTimedOut": "T3 Code model yenileme zaman aşımına uğradı. Tekrar deneyin.",
+      "modelRefreshRejected": "T3 Code model yenilemeyi tamamlayamadı. Tekrar deneyin.",
+      "modelsUnverified": "Modeller doğrulanmadı",
       "runtimeNotFound": "{{app}} eksik",
       "runtimeError": "Çalışma ortamı kullanılamıyor",
       "runtimeExplicitPath": "T3 Code'un aracı sağlayıcıları ayarlarında bu sağlayıcının özel çalıştırılabilir dosya yolunu kontrol edin.",
@@ -10783,5 +10800,111 @@
     "tokensByType": "Türe göre jetonlar",
     "uncachedInput": "Önbelleksiz giriş",
     "other": "Diğer"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "Codex sağlayıcısı güncellensin mi?",
+      "reason": "Orca, ChatGPT hesaplarını ve kotalarını eşitlemek için OpenAI kullanır.",
+      "customProvider": "Özel sağlayıcı",
+      "description": "Varsayılan Codex yapılandırmasını kullanan istemciler OpenAI’ye geçer. Mevcut oturum korunur.",
+      "addAction": "Güncelle ve ekle",
+      "syncAction": "Güncelle ve eşitle",
+      "remember": "Orca Cockpit’ten eşitlendiğinde otomatik olarak OpenAI kullan",
+      "configChanged": "Codex ayarları kaydedilirken değişti. Tekrar deneyin.",
+      "updatedLaunchFailed": "Codex ayarları güncellendi ancak Orca başlatılamadı.",
+      "unconfirmed": "Codex ayarları güncellendi ancak Orca hesabı henüz doğrulamadı."
+    },
+    "flowNotice": {
+      "title": "Orca Çoklu Platform Hesap Eşitlemesi",
+      "desc": "Cockpit içinde kayıtlı 11 platform hesabını kimlik bilgilerini dışarı yüklemeden yerel olarak kullanır; Orca userData altında yalıtılmış profiller ve CLI sarmalayıcıları oluşturur.",
+      "isolation": "Orca, yönetilen Antigravity, Codex ve Claude Code hesaplarını hesap arayüzü üzerinden eşitler. Diğer aracılar kendi başlatma ayarlarını kullanır.",
+      "modes": "Yerleşik sohbet ve terminal aracılarını kullanın veya Orca’daki yerel Codex ve Claude Code hesaplarını içe aktarın."
+    },
+    "overview": {
+      "searchPlaceholder": "Platform, hesap veya plan ara...",
+      "rpcConnected": "RPC Bağlı",
+      "noPlatformsAvailable": "Eşleşen platform veya bağlı hesap yok",
+      "sharedCodebuddySlot": "Ortak CodeBuddy Yuvası",
+      "sharedCodebuddySlotDesc": "Orca, CodeBuddy ve CodeBuddy CN için tek bir codebuddy yuvası paylaşır; birini etkinleştirmek varsayılanı değiştirir.",
+      "activeTag": "Etkin",
+      "useInOrca": "Orca’da Kullan",
+      "removeConfirmDesc": "{{name}} Orca listesinden kaldırılsın mı? Cockpit içindeki asıl hesap silinmez."
+    },
+    "modes": {
+      "nativeChat": "Yerel Sohbet",
+      "acpChat": "ACP Sohbeti",
+      "terminalCli": "Uçbirim CLI"
+    },
+    "status": {
+      "isolatedCodex": "Yalıtılmış oturum",
+      "isolatedCodexDesc": "Orca’da yeni Codex sohbetleri ve terminaller bu Cockpit hesabını kullanır. Varsayılan hesabı buradan seçin.",
+      "liveActive": "Anlık Eşitlendi",
+      "readyOnLaunch": "Eşitleme bekliyor",
+      "standby": "Beklemede",
+      "cliNotDetected": "CLI Bulunamadı",
+      "cliNotDetectedDesc": "Varsayılan yollarda CLI yürütülebilir dosyası bulunamadı. Çalışma Ayarları’ndan komut yolu belirtin."
+    },
+    "nativeSettings": {
+      "sectionTitle": "Orca Çalışma Alanı Tercihleri",
+      "defaultSurface": "Varsayılan Arayüz",
+      "defaultSurfaceDesc": "Yeni oturumların sohbet panelinde mi yoksa uçbirim sekmesinde mi açılacağını seçin.",
+      "surfaceChat": "Sohbet Paneli",
+      "surfaceTerminal": "Uçbirim Sekmesi",
+      "defaultAgent": "Varsayılan Ajan",
+      "defaultAgentDesc": "Yeni bir Orca çalışma alanı açıldığında seçilecek yerleşik ajan.",
+      "agentAuto": "Orca Varsayılanı"
+    },
+    "platformOrder": {
+      "button": "Sıralama",
+      "title": "Platform Görünüm Sırası",
+      "hint": "11 platform grubunu yeniden sıralamak için sürükleyin veya ok düğmelerini kullanın.",
+      "saveFailed": "Sıralama kaydedilemedi: {{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "Çalışma",
+      "title": "Çalışma Ayarları",
+      "commandPath": "Özel CLI / İkili Dosya Yolu",
+      "commandPathDesc": "Resmi CLI’yi veya Cockpit sarmalayıcısını otomatik algılamak için boş bırakın.",
+      "commandPathPlaceholder": "Otomatik algılama için boş bırakın",
+      "extraArgs": "Ek Başlatma Parametreleri",
+      "extraArgsDesc": "Ajan başlatma komutunun sonuna boşlukla ayrılarak eklenir.",
+      "extraEnv": "Ek Ortam Değişkenleri",
+      "extraEnvDesc": "Cockpit tarafından yönetilen hesap ve vekil sunucu değişkenlerinin üzerine birleştirilir.",
+      "addEnv": "Değişken Ekle"
+    },
+    "localImport": {
+      "button": "Orca’dan Aktar",
+      "buttonDesc": "Yerel Orca codex-accounts ve claude-profiles klasörlerini tarar ve eksik hesapları Cockpit’e aktarır.",
+      "successSummary": "Orca’dan aktarıldı: Codex +{{codex}}, Claude +{{claude}} (mevcut {{skipped}} atlandı).",
+      "allExisting": "Yerel Orca içindeki {{skipped}} Codex/Claude profilinin tamamı zaten Cockpit’te mevcut.",
+      "empty": "Yerel Orca verilerinde içe aktarılabilecek Codex veya Claude profili bulunamadı."
+    },
+    "dashboard": {
+      "primaryAgent": "Etkin Ajan",
+      "secondaryAgent": "Sonraki Ajan",
+      "noActiveProviders": "Etkin Orca sağlayıcısı yok",
+      "noMoreProviders": "Başka etkin ajan yok",
+      "manageProviders": "Orca Sağlayıcılarını Yönet"
+    },
+    "messages": {
+      "selectionNotConfirmed": "Orca hedef hesabı doğrulayamadı.",
+      "accountUnavailable": "Bu Cockpit hesabı bulunamadı.",
+      "bindingRemoved": "Bağlantı kaldırıldı.",
+      "appliedLive": "Yerel RPC üzerinden çalışan Orca’ya anında uygulandı.",
+      "restartRequired": "Kaydedildi; değişikliklerin uygulanması için Orca’yı yeniden başlatın.",
+      "savedForNextLaunch": "Bağlantı Cockpit’e kaydedildi. Orca bağlanınca eşitlenecek.",
+      "restartBanner": "Orca çalışıyor ancak bu değişiklik RPC ile canlı uygulanamadı. Güncel bağlantı için Orca’yı yeniden başlatın.",
+      "launchedSuccess": "Orca mevcut bağlantılarla başlatıldı.",
+      "restartedSuccess": "Orca güncel bağlantılarla yeniden başlatıldı."
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "Yalnızca Orca Klasörü",
+      "loadingTitle": "Yerel Orca kullanım istatistikleri okunuyor…",
+      "emptyDesc": "Bu tarih aralığında yerel oturum jeton kaydı bulunamadı. Orca’da bir oturum çalıştırıp Yenile’ye tıklayın.",
+      "notRunningTitle": "Orca şu anda çalışmıyor",
+      "notRunningDesc": "Çoklu sağlayıcı jetonlarını ve referans maliyetleri yerel olarak izlemek için Orca’yı başlatıp oturum çalıştırın.",
+      "startOrca": "Orca’yı Başlat",
+      "offlineCachedNotice": "Son taranan kullanım görüntüsü gösteriliyor ({{time}})."
+    }
   }
 }

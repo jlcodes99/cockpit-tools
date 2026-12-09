@@ -1,5 +1,6 @@
 {
   "antigravityLaunch": {
+    "desktopRestartRequired": "Akun telah diganti. Tutup lalu buka kembali aplikasi desktop Antigravity untuk menerapkan perubahan.",
     "standaloneAcp": "Sinkronkan ACP mandiri / plugin IDE",
     "standaloneAcpReconnect": "Sambungkan kembali ACP mandiri untuk memakai akun ini pada sesi baru.",
     "standaloneAcpFailed": "Akun sudah beralih, tetapi sinkronisasi ACP gagal. {{error}}",
@@ -425,7 +426,8 @@
       "serviceUnavailable": "Layanan API tidak tersedia. Coba lagi.",
       "tierAdjusted": "Diubah ke standar",
       "averageCache": "Rata-rata hit cache",
-      "ownerQuotaExhausted": "Kuota akun awal telah habis. Tunggu kuotanya direset atau mulai percakapan baru dengan akun yang masih memiliki kuota."
+      "ownerQuotaExhausted": "Kuota akun awal telah habis. Tunggu kuotanya direset atau mulai percakapan baru dengan akun yang masih memiliki kuota.",
+      "ownerQuotaResendInput": "Respons sebelumnya milik akun yang telah mencapai batas penggunaan. Kirim ulang seluruh input percakapan tanpa previous_response_id."
     },
     "apiKeyAccount": "Akun API Key",
     "status": "Keadaan",
@@ -450,6 +452,8 @@
       "actionFailed": "Aksi hapus massal gagal: {{error}}"
     },
     "recycleBin": {
+      "allPlans": "Semua paket",
+      "matchCount": "Menampilkan {{visible}} dari {{total}}",
       "loadTimeout": "Waktu membaca sampah habis. Segarkan untuk mencoba lagi.",
       "refreshFailed": "Akun dipulihkan, tetapi daftar akun gagal disegarkan. Muat ulang daftar akun.",
       "moveStarted": "Mulai memindahkan {{count}} akun ke sampah",
@@ -775,6 +779,9 @@
         "unlimited": "Kuota tak terbatas",
         "leftPercent": "Tersisa {{value}}%",
         "weeklyLimitReached": "Batas mingguan tercapai",
+        "authExpired": "Sesi masuk kedaluwarsa",
+        "authExpiredHint": "Lakukan otorisasi ulang untuk melanjutkan.",
+        "cachedData": "Data terakhir yang berhasil dimuat",
         "cachedRefreshFailed": "Pembaruan gagal; menampilkan data terakhir yang berhasil",
         "lastSuccessfulQuery": "Keberhasilan terakhir: {{time}}",
         "cachedNeedsReauth": "⚠️ Verifikasi web diperlukan untuk melanjutkan (data cache di bawah)"
@@ -1901,7 +1908,10 @@
       "qoderCnPathReset": "Atur ulang ke default",
       "antigravityLaunchOnSwitch": "Jalankan Antigravity IDE saat beralih",
       "antigravityLaunchOnSwitchDesc": "Jika nonaktif, perpindahan hanya menulis data akun default Antigravity IDE dan tidak menutup, menjalankan, atau memulai ulang aplikasi.",
-      "qoderCnAutoRefresh": "Auto Refresh Kuota Qoder CN"
+      "qoderCnAutoRefresh": "Auto Refresh Kuota Qoder CN",
+      "orcaTitle": "Pengaturan Orca",
+      "orcaAppPath": "Jalur Peluncuran Orca",
+      "orcaAppPathDesc": "Kosongkan untuk memakai jalur instalasi bawaan"
     },
     "network": {
       "apiTitle": "API Antigravity Cockpit",
@@ -2312,32 +2322,32 @@
   },
   "accounts": {
     "agyQuota": {
+      "userinfoConnectionClosed": "Koneksi ke Google terputus",
+      "queryFailed": "Kueri agy gagal",
+      "cliDiagnostic": "Lingkungan CLI",
+      "cliOutput": "Keluaran galat CLI",
+      "legacySource": "Menampilkan kuota dari antarmuka lama",
+      "diagnosticVersion": "Versi agy: {{value}}",
+      "diagnosticPath": "Berkas eksekusi: {{value}}",
+      "diagnosticConfiguredPath": "Berkas eksekusi terkonfigurasi: {{value}}",
+      "diagnosticProxy": "Sumber proksi: {{value}}",
+      "proxySource": {
+        "account": "Proksi akun",
+        "cockpit": "Proksi platform atau bawaan Cockpit",
+        "direct": "Koneksi langsung",
+        "inherited": "Diwarisi dari sistem atau proses",
+        "provider": "Lingkungan penyedia T3 Code"
+      },
       "regionIneligible": "Wilayah tidak memenuhi syarat",
-      "regionExplanation": "Akun ini tidak memenuhi syarat karena Antigravity belum tersedia di lokasi Anda.",
       "cliRequired": "CLI belum terpasang",
       "cliOutdated": "CLI sudah usang",
-      "authRequired": "Perlu masuk ke CLI",
-      "subscriptionRequired": "Perlu langganan aktif",
-      "identityMismatch": "Akun CLI tidak cocok",
-      "cliIo": "CLI gagal dijalankan",
-      "cliTimeout": "Waktu kueri CLI habis",
-      "invalidResponse": "Respons CLI tidak valid",
-      "cliFailed": "Kueri agy gagal",
-      "details": "Rincian",
-      "exitCode": "Kode keluar {{code}}",
-      "originalError": "Pesan kesalahan asli",
-      "legacyQuotaShown": "Kuota yang ditampilkan berasal dari API lama.",
-      "legacyFailed": "Kesalahan API lama",
-      "legacyEmpty": "API lama tidak mengembalikan kuota.",
-      "legacySource": "API lama",
       "install": {
         "bannerMissingTitle": "Pasang Antigravity CLI (agy) untuk cek kuota resmi",
         "bannerOutdatedTitle": "agy v{{current}} sudah kedaluwarsa (perlu v{{minimum}}+)",
-        "bannerDesc": "CLI resmi agy mendeteksi kelayakan wilayah, status langganan, dan jendela kuota bersama secara akurat. Tanpanya, API lama digunakan otomatis.",
+        "bannerDesc": "Anda dapat memperbarui kuota tanpa memasang agy.",
         "installAction": "Pasang agy",
         "upgradeAction": "Perbarui agy",
         "configureAction": "Atur jalur",
-        "setupFromErrorAction": "Pasang / atur agy",
         "dismissAction": "Tutup",
         "installingShort": "Memasang...",
         "modalTitle": "Pasang & Atur Antigravity CLI (agy)",
@@ -3263,7 +3273,8 @@
       "check": "Periksa status",
       "notRunning": "Instans tujuan belum terdeteksi. Periksa lagi nanti, atau tutup dialog ini sebelum mencoba meluncurkan kembali.",
       "checkFailed": "Status aplikasi tidak dapat dibaca. Silakan periksa lagi nanti.",
-      "maintenanceDeferred": "Sebagian pemeliharaan belum selesai. Riwayat tetap terjaga; coba lagi melalui pengelolaan sesi."
+      "maintenanceDeferred": "Sebagian pemeliharaan belum selesai. Riwayat tetap terjaga; coba lagi melalui pengelolaan sesi.",
+      "maintenanceBackupDiskFull": "Perbaikan sesi otomatis ditunda karena ruang untuk mencadangkan basis data tidak cukup. Kosongkan ruang penyimpanan dan coba lagi dari Pengelolaan Sesi."
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex tidak dapat memverifikasi perbaikan anggaran Guardian. Periksa pengaturan Guardian pada instans ini ({{path}}), lalu coba lagi.",
@@ -4843,6 +4854,7 @@
         "indexingProjects": "Mengindeks proyek lama…",
         "noResults": "Tidak ada catatan yang cocok dengan filter",
         "unpriced": "Harga model tidak tersedia untuk sebagian penggunaan",
+        "noModelPricing": "Harga model tidak tersedia",
         "costHelp": "Perkiraan berdasarkan harga API model",
         "page": "Halaman {{page}}"
       },
@@ -6076,7 +6088,7 @@
       "serverListLead": "Pilih target sinkronisasi (bisa lebih dari satu)",
       "serverCount": "{{count}} server",
       "autoSyncBadge": "Mobil",
-      "builtinOpenaiRelay": "Chat yang ada tetap berfungsi (relay openai bawaan)",
+      "builtinOpenaiRelay": "Kompatibilitas chat lama (relay openai)",
       "builtinOpenaiRelayHint": "Saat menyinkronkan kunci API pihak ketiga, mempertahankan penyedia openai bawaan dan mengarahkannya ke relay agar chat yang ada berhenti mengembalikan 401. Kembali ke ChatGPT akan menghapusnya."
     },
     "accounts": {
@@ -8555,7 +8567,7 @@
   },
   "codebuddyCli": {
     "followTitle": "Terminal mengikuti akun",
-    "followHint": "Opsional: perintah codebuddy tanpa argumen di PowerShell menggunakan akun yang dipilih di Cockpit. Pemanggilan dengan argumen tetap menggunakan CLI asli. Nonaktifkan kapan saja untuk menghapus hook.",
+    "followHint": "Opsional: perintah codebuddy tanpa argumen di terminal menggunakan akun yang dipilih di Cockpit. Pemanggilan dengan argumen tetap menggunakan CLI asli. Nonaktifkan kapan saja untuk menghapus hook.",
     "followInstall": "Aktifkan terminal mengikuti akun",
     "followUninstall": "Nonaktifkan terminal mengikuti akun",
     "followEnabled": "Terminal mengikuti akun diaktifkan",
@@ -10538,6 +10550,11 @@
       "modelsReady": "Model tersedia · {{count}}",
       "authRequired": "Otorisasi diperlukan",
       "runtimePending": "Menyiapkan T3 Code",
+      "modelRefreshFailed": "Gagal memuat ulang model",
+      "modelRefreshInterrupted": "T3 Code menghentikan pemuatan ulang model. Coba lagi.",
+      "modelRefreshTimedOut": "Waktu pemuatan ulang model di T3 Code habis. Coba lagi.",
+      "modelRefreshRejected": "T3 Code tidak menyelesaikan pemuatan ulang model. Coba lagi.",
+      "modelsUnverified": "Model belum terverifikasi",
       "runtimeNotFound": "{{app}} tidak ditemukan",
       "runtimeError": "Lingkungan eksekusi tidak tersedia",
       "runtimeExplicitPath": "Periksa lokasi program khusus untuk penyedia ini di pengaturan Penyedia Agen T3 Code.",
@@ -10783,5 +10800,111 @@
     "tokensByType": "Token per jenis",
     "uncachedInput": "Input tanpa cache",
     "other": "Lainnya"
+  },
+  "orca": {
+    "codexNative": {
+      "title": "Perbarui penyedia Codex?",
+      "reason": "Orca memakai OpenAI untuk menyinkronkan akun ChatGPT dan kuotanya.",
+      "customProvider": "Penyedia khusus",
+      "description": "Klien dengan konfigurasi bawaan Codex akan memakai OpenAI. Akun masuk saat ini tetap dipakai.",
+      "addAction": "Perbarui dan tambah",
+      "syncAction": "Perbarui dan sinkronkan",
+      "remember": "Gunakan OpenAI otomatis saat menyinkronkan Orca dari Cockpit",
+      "configChanged": "Pengaturan Codex berubah saat disimpan. Coba lagi.",
+      "updatedLaunchFailed": "Pengaturan Codex diperbarui, tetapi Orca gagal dibuka.",
+      "unconfirmed": "Pengaturan Codex diperbarui, tetapi Orca belum mengonfirmasi akun."
+    },
+    "flowNotice": {
+      "title": "Sinkronisasi Multi-Platform Orca",
+      "desc": "Memakai ulang akun dari 11 platform yang tersimpan lokal di Cockpit tanpa mengunggah kredensial keluar, serta membuat profil terisolasi dan pembungkus CLI di userData Orca.",
+      "isolation": "Orca menyinkronkan akun terkelola Antigravity, Codex, dan Claude Code lewat antarmuka akun. Agen lain memakai pengaturan peluncurannya sendiri.",
+      "modes": "Gunakan agen chat dan terminal bawaan atau impor akun lokal Codex dan Claude Code dari Orca."
+    },
+    "overview": {
+      "searchPlaceholder": "Cari platform, akun, atau paket...",
+      "rpcConnected": "RPC Aktif",
+      "noPlatformsAvailable": "Tidak ada platform atau akun tertaut yang cocok",
+      "sharedCodebuddySlot": "Slot CodeBuddy Bersama",
+      "sharedCodebuddySlotDesc": "Orca berbagi satu slot codebuddy untuk CodeBuddy dan CodeBuddy CN; mengaktifkan salah satunya mengganti akun aktif.",
+      "activeTag": "Aktif",
+      "useInOrca": "Pakai di Orca",
+      "removeConfirmDesc": "Hapus {{name}} dari daftar Orca? Akun asli di Cockpit tidak akan dihapus."
+    },
+    "modes": {
+      "nativeChat": "Obrolan Bawaan",
+      "acpChat": "Obrolan ACP",
+      "terminalCli": "CLI Terminal"
+    },
+    "status": {
+      "isolatedCodex": "Login terisolasi",
+      "isolatedCodexDesc": "Chat dan terminal Codex baru di Orca memakai akun Cockpit ini. Pilih akun bawaan di sini.",
+      "liveActive": "Tersinkron",
+      "readyOnLaunch": "Menunggu sinkronisasi",
+      "standby": "Siaga",
+      "cliNotDetected": "CLI Belum Ada",
+      "cliNotDetectedDesc": "Biner CLI tidak ditemukan di jalur standar. Atur jalur perintah di Pengaturan Runtime."
+    },
+    "nativeSettings": {
+      "sectionTitle": "Preferensi Ruang Kerja Orca",
+      "defaultSurface": "Tampilan Agen Bawaan",
+      "defaultSurfaceDesc": "Pilih apakah sesi baru dibuka di panel obrolan atau tab terminal.",
+      "surfaceChat": "Panel Obrolan",
+      "surfaceTerminal": "Tab Terminal",
+      "defaultAgent": "Agen Bawaan",
+      "defaultAgentDesc": "Agen bawaan yang dipilih saat membuka ruang kerja Orca baru.",
+      "agentAuto": "Ikuti Bawaan Orca"
+    },
+    "platformOrder": {
+      "button": "Urutan",
+      "title": "Urutan Tampilan Platform",
+      "hint": "Seret atau gunakan tombol panah untuk mengatur urutan 11 grup platform.",
+      "saveFailed": "Gagal menyimpan urutan: {{error}}"
+    },
+    "runtimeModal": {
+      "shortButton": "Eksekusi",
+      "title": "Pengaturan Eksekusi",
+      "commandPath": "Jalur CLI / Biner Kustom",
+      "commandPathDesc": "Kosongkan untuk mendeteksi otomatis CLI resmi atau pembungkus Cockpit.",
+      "commandPathPlaceholder": "Kosongkan untuk deteksi otomatis",
+      "extraArgs": "Argumen Peluncuran Tambahan",
+      "extraArgsDesc": "Ditambahkan ke akhir perintah peluncuran agen (dipisahkan spasi).",
+      "extraEnv": "Variabel Lingkungan Tambahan",
+      "extraEnvDesc": "Digabung di atas variabel akun dan proksi yang dikelola Cockpit.",
+      "addEnv": "Tambah Variabel"
+    },
+    "localImport": {
+      "button": "Impor dari Orca",
+      "buttonDesc": "Pindai folder codex-accounts dan claude-profiles lokal Orca untuk mengimpor akun yang belum ada.",
+      "successSummary": "Diimpor dari Orca: Codex +{{codex}}, Claude +{{claude}} ({{skipped}} sudah ada dilewati).",
+      "allExisting": "Semua {{skipped}} profil Codex/Claude lokal Orca sudah ada di Cockpit.",
+      "empty": "Tidak ditemukan profil Codex atau Claude yang dapat diimpor di data lokal Orca."
+    },
+    "dashboard": {
+      "primaryAgent": "Agen Utama",
+      "secondaryAgent": "Agen Berikutnya",
+      "noActiveProviders": "Belum ada penyedia Orca aktif",
+      "noMoreProviders": "Tidak ada agen aktif lainnya",
+      "manageProviders": "Kelola Penyedia Orca"
+    },
+    "messages": {
+      "selectionNotConfirmed": "Orca tidak dapat mengonfirmasi akun tujuan.",
+      "accountUnavailable": "Akun Cockpit ini tidak ditemukan.",
+      "bindingRemoved": "Tautan dihapus.",
+      "appliedLive": "Disinkronkan langsung ke Orca yang berjalan lewat RPC lokal.",
+      "restartRequired": "Disimpan ke Orca; mulai ulang Orca untuk menerapkan.",
+      "savedForNextLaunch": "Tautan disimpan di Cockpit. Sinkronisasi berjalan saat Orca terhubung.",
+      "restartBanner": "Orca sedang berjalan tanpa sesi RPC aktif untuk perubahan ini. Mulai ulang Orca agar ikatan terbaru berlaku.",
+      "launchedSuccess": "Orca diluncurkan dengan ikatan saat ini.",
+      "restartedSuccess": "Orca dimulai ulang dengan ikatan terbaru."
+    },
+    "usageStats": {
+      "scopeOrcaOnly": "Hanya Folder Orca",
+      "loadingTitle": "Membaca statistik pemakaian lokal Orca…",
+      "emptyDesc": "Tidak ada catatan token sesi lokal pada rentang waktu ini. Jalankan sesi agen di Orca lalu klik Segarkan.",
+      "notRunningTitle": "Orca sedang tidak berjalan",
+      "notRunningDesc": "Jalankan Orca dan mulai sesi agen untuk menghitung token lintas penyedia serta estimasi biaya secara lokal.",
+      "startOrca": "Jalankan Orca",
+      "offlineCachedNotice": "Menampilkan cuplikan pemakaian terakhir yang dipindai ({{time}})."
+    }
   }
 }

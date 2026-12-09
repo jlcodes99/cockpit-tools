@@ -1,8 +1,10 @@
 //! Codex proxy lifecycle projection into T3, including the implicit default home.
 //! Do not await this from Codex account/token/gateway locks: schedule a reconciliation.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::time::Duration;
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use super::{
     antigravity_proxy, codex_instance, get_provider_workspace, reserve_provider_write,
@@ -11,6 +13,31 @@ use super::{
 use crate::modules::{logger, process};
 
 const SYNC_ERROR: &str = "T3_CODEX_PROXY_SYNC_FAILED";
+const LAUNCH_SYNC_TIMEOUT: Duration = Duration::from_secs(30);
+
+static LAUNCH_SYNC_GATES: LazyLock<Mutex<HashMap<PathBuf, Weak<AsyncMutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(super) async fn reserve_launch_or_sync(
+    state_dir: &Path,
+) -> Result<OwnedMutexGuard<()>, String> {
+    // Keep this separate from the provider write reservation, which both
+    // launch preparation and background synchronization acquire internally.
+    let gate = {
+        let mut gates = LAUNCH_SYNC_GATES.lock().map_err(|_| SYNC_ERROR)?;
+        if let Some(gate) = gates.get(state_dir).and_then(Weak::upgrade) {
+            gate
+        } else {
+            gates.retain(|_, gate| gate.strong_count() > 0);
+            let gate = Arc::new(AsyncMutex::new(()));
+            gates.insert(state_dir.to_path_buf(), Arc::downgrade(&gate));
+            gate
+        }
+    };
+    tokio::time::timeout(LAUNCH_SYNC_TIMEOUT, gate.lock_owned())
+        .await
+        .map_err(|_| super::live::message("switchBusy"))
+}
 
 pub(super) fn managed_overrides(
     proxy: &process::CodexLaunchProxy,
@@ -118,6 +145,11 @@ pub(super) async fn before_launch(t3_id: &str, state_dir: &Path) -> Result<(), S
     sync_state(t3_id, state_dir, true).await
 }
 
+async fn sync_in_background(t3_id: &str, state_dir: &Path) -> Result<(), String> {
+    let _launch_or_sync = reserve_launch_or_sync(state_dir).await?;
+    sync_state(t3_id, state_dir, true).await
+}
+
 async fn sync_all() -> Result<(), String> {
     let mut locations: Vec<(String, PathBuf)> =
         vec![("__default__".into(), t3code_account::default_state_dir()?)];
@@ -129,7 +161,7 @@ async fn sync_all() -> Result<(), String> {
     }
     let mut failed = false;
     for (id, state_dir) in locations {
-        if sync_state(&id, &state_dir, true).await.is_err() {
+        if sync_in_background(&id, &state_dir).await.is_err() {
             failed = true;
         }
     }

@@ -145,6 +145,8 @@ pub struct T3CodeBindableAccountView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_badge_kind: Option<String>,
     pub auth_mode: String,
+    #[serde(default)]
+    pub auth_expired: bool,
     pub is_api_service: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
@@ -171,6 +173,8 @@ pub struct T3CodeProviderRuntimeView {
     pub instance_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     pub account_email: Option<String>,
     pub workspace_id: Option<String>,
     pub auth_status: Option<String>,
@@ -238,6 +242,10 @@ pub struct T3CodeProviderInstanceView {
     pub binding_applied_live: bool,
     #[serde(default)]
     pub model_refresh_pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_refresh_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) agy_cli: Option<super::account::AgyCliDiagnostic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) pending_default: Option<T3CodePendingDefaultView>,
     #[serde(default)]

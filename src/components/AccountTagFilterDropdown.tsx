@@ -116,6 +116,7 @@ export function AccountTagFilterDropdown({
                         event.preventDefault()
                         event.stopPropagation()
                         onDeleteTag(tag)
+                        restoreFocusFrom(event.currentTarget)
                       }}
                       aria-label={t('accounts.deleteTagAria', {
                         tag,

@@ -2818,6 +2818,8 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                     )}
                     {unlistedFormAccounts.map((email) => {
                       const maskedEmail = maskAccountText(email);
+                      const unknownBadge = getAntigravityTierBadge(undefined);
+                      const labelText = `${maskedEmail} · ${t('wakeup.form.targetNotListed')}`;
                       return (
                         <label key={email} className="verification-account-item selected">
                           <input
@@ -2827,8 +2829,11 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                             onChange={() => setFormSelectedAccounts((prev) => prev.filter((value) => value !== email))}
                           />
                           <span className="verification-checkbox-ui" aria-hidden="true" />
-                          <span className="verification-account-item-email" title={maskedEmail}>
-                            {maskedEmail} · {t('wakeup.form.targetNotListed')}
+                          <span className="verification-account-item-email" title={labelText}>
+                            {labelText}
+                          </span>
+                          <span className={`tier-badge ${unknownBadge.className}`} title={unknownBadge.label}>
+                            {unknownBadge.label}
                           </span>
                         </label>
                       );

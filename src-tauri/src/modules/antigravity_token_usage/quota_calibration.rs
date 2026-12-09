@@ -31,6 +31,8 @@ const ERA_PRE_BUFFER_MS: i64 = 5 * 60 * 1_000;
 const WEEKLY_BUCKET_SEC: i64 = 3_600;
 const H5_BUCKET_SEC: i64 = 600;
 const MIN_OBSERVED_MIX_TOKENS: u64 = 500_000;
+const MAX_CALIBRATION_LOOKBACK_MS: i64 = 180 * 86_400 * 1_000;
+const MAX_OBSERVATIONS_PER_ACCOUNT: i64 = 25_000;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +49,7 @@ pub struct QuotaCalibrationAccountSummary {
     pub account_id: String,
     pub email: String,
     pub tier: String,
+    pub subscription_tier: Option<String>,
     pub in_scope: bool,
     pub weekly_remaining: Option<i32>,
     pub weekly_reset_at: Option<i64>,
@@ -93,6 +96,7 @@ pub struct QuotaCalibrationAccountDrop {
     pub account_id: String,
     pub email: String,
     pub tier: String,
+    pub subscription_tier: Option<String>,
     pub weekly_drop: i64,
     pub h5_drop: i64,
     pub third_party_drop: i64,
@@ -157,6 +161,7 @@ pub(crate) struct CalibrationAccountMeta {
     pub email: String,
     pub created_at: i64,
     pub tier_hint: Option<String>,
+    pub subscription_tier: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -164,7 +169,6 @@ pub(crate) struct AccountObservationSeries {
     pub weekly: Vec<(i64, i32, Option<i64>)>,
     pub h5: Vec<(i64, i32, Option<i64>)>,
     pub third_party: Vec<(i64, i32, Option<i64>)>,
-    pub has_neon_metric: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -172,6 +176,7 @@ struct CalibrationAccountInfo {
     account_id: String,
     email: String,
     tier: String,
+    subscription_tier: Option<String>,
     weekly_remaining: Option<i32>,
     weekly_reset_at: Option<i64>,
     h5_remaining: Option<i32>,
@@ -250,22 +255,8 @@ fn normalize_tier_hint(subscription_tier: Option<&str>, tier_id: Option<&str>) -
     None
 }
 
-fn classify_account_tier(
-    meta: &CalibrationAccountMeta,
-    series: Option<&AccountObservationSeries>,
-) -> String {
-    if let Some(hint) = &meta.tier_hint {
-        return hint.clone();
-    }
-    if let Some(obs) = series {
-        if !obs.h5.is_empty() && obs.has_neon_metric {
-            return "pro".to_string();
-        }
-        if !obs.weekly.is_empty() || !obs.h5.is_empty() || !obs.third_party.is_empty() {
-            return "free".to_string();
-        }
-    }
-    "unknown".to_string()
+fn classify_account_tier(meta: &CalibrationAccountMeta) -> String {
+    meta.tier_hint.clone().unwrap_or_else(|| "unknown".to_string())
 }
 
 fn is_third_party_model(model_id: &str) -> bool {
@@ -485,13 +476,24 @@ fn filter_window_pts(
         .collect()
 }
 
-fn should_use_attributed_turns(
-    spans: &account_usage_attribution::Spans,
-    turns: &[CalibrationTurnItem<'_>],
+fn slice_window_turns<'b, 'a>(
+    sorted_turns: &'b [&'b CalibrationTurnItem<'a>],
     t0_ms: i64,
     t1_ms: i64,
+) -> &'b [&'b CalibrationTurnItem<'a>] {
+    if t1_ms < t0_ms {
+        return &[];
+    }
+    let start = sorted_turns.partition_point(|item| item.group.max_ts_ms.unwrap_or(0) < t0_ms);
+    let end = sorted_turns.partition_point(|item| item.group.max_ts_ms.unwrap_or(0) <= t1_ms);
+    &sorted_turns[start..end]
+}
+
+fn should_use_attributed_turns(
+    spans: &account_usage_attribution::Spans,
+    window_turns: &[&CalibrationTurnItem<'_>],
 ) -> bool {
-    if spans.is_empty() {
+    if spans.is_empty() || window_turns.is_empty() {
         return false;
     }
     let mut source_cache: HashMap<&std::path::Path, Option<&[account_usage_attribution::Span]>> =
@@ -499,13 +501,10 @@ fn should_use_attributed_turns(
     let mut total = 0usize;
     let mut attributed = 0usize;
 
-    for item in turns {
+    for item in window_turns {
         let Some(to) = item.group.max_ts_ms else {
             continue;
         };
-        if to < t0_ms || to > t1_ms || item.group.exact_turn_count == 0 {
-            continue;
-        }
         total += 1;
         let root_spans = source_cache.entry(item.root_dir).or_insert_with(|| {
             account_usage_attribution::source_key(PLATFORM, item.root_dir)
@@ -527,6 +526,33 @@ fn should_use_attributed_turns(
     total > 0 && attributed.saturating_mul(2) >= total
 }
 
+fn out_of_scope_accounts_dropped_in_window(
+    all_accounts: &[CalibrationAccountInfo],
+    scoped_id_set: &HashSet<&str>,
+    obs_by_acc: &HashMap<String, AccountObservationSeries>,
+    t0_ms: i64,
+    t1_ms: i64,
+    allow_short: bool,
+) -> bool {
+    for acc in all_accounts {
+        if scoped_id_set.contains(acc.account_id.as_str()) {
+            continue;
+        }
+        let Some(series) = obs_by_acc.get(&acc.account_id) else {
+            continue;
+        };
+        let w_pts = filter_window_pts(&series.weekly, t0_ms, t1_ms);
+        if calc_series_drop(&w_pts, WEEKLY_BUCKET_SEC, 4, allow_short) > 0 {
+            return true;
+        }
+        let h5_pts = filter_window_pts(&series.h5, t0_ms, t1_ms);
+        if calc_series_drop(&h5_pts, H5_BUCKET_SEC, 3, allow_short) > 0 {
+            return true;
+        }
+    }
+    false
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn analyze_window(
     id: String,
@@ -535,9 +561,10 @@ pub(crate) fn analyze_window(
     t0_ms: i64,
     t1_ms: i64,
     now_ms: i64,
+    all_accounts: &[CalibrationAccountInfo],
     scoped_accounts: &[CalibrationAccountInfo],
     obs_by_acc: &HashMap<String, AccountObservationSeries>,
-    turns: &[CalibrationTurnItem<'_>],
+    window_turns: &[&CalibrationTurnItem<'_>],
     attribution_spans: Option<&account_usage_attribution::Spans>,
 ) -> QuotaCalibrationEra {
     let span_hours = ((t1_ms - t0_ms).max(1) as f64 / 3_600_000.0).max(0.1);
@@ -576,6 +603,7 @@ pub(crate) fn analyze_window(
             account_id: acc.account_id.clone(),
             email: acc.email.clone(),
             tier: acc.tier.clone(),
+            subscription_tier: acc.subscription_tier.clone(),
             weekly_drop: dw,
             h5_drop: d5,
             third_party_drop: d3,
@@ -605,14 +633,11 @@ pub(crate) fn analyze_window(
     let mut source_cache: HashMap<&std::path::Path, Option<&[account_usage_attribution::Span]>> =
         HashMap::new();
 
-    for item in turns {
+    for item in window_turns {
         let g = item.group;
         let Some(to) = g.max_ts_ms else {
             continue;
         };
-        if to < t0_ms || to > t1_ms || g.exact_turn_count == 0 {
-            continue;
-        }
         if let Some(spans) = attribution_spans {
             let root_spans = source_cache.entry(item.root_dir).or_insert_with(|| {
                 account_usage_attribution::source_key(PLATFORM, item.root_dir)
@@ -692,20 +717,40 @@ pub(crate) fn analyze_window(
         0.0
     };
 
-    let est_weekly_usd = (tot_wk > 0).then(|| round_usd_2(gemini_cost_usd / tot_wk as f64 * 100.0));
-    let est_5h_usd = (tot_5h > 0).then(|| round_usd_2(gemini_cost_usd / tot_5h as f64 * 100.0));
+    // Prevent unattributed local_pool spend from inflating a single-account or subset-tier
+    // capacity estimate when out-of-scope accounts also consumed quota in this window.
+    let cross_account_contaminated = attribution_spans.is_none()
+        && out_of_scope_accounts_dropped_in_window(
+            all_accounts,
+            &scoped_id_set,
+            obs_by_acc,
+            t0_ms,
+            t1_ms,
+            allow_short,
+        );
+
+    let est_weekly_usd = (!cross_account_contaminated && tot_wk > 0)
+        .then(|| round_usd_2(gemini_cost_usd / tot_wk as f64 * 100.0));
+    let est_5h_usd = (!cross_account_contaminated && tot_5h > 0)
+        .then(|| round_usd_2(gemini_cost_usd / tot_5h as f64 * 100.0));
     let ratio_5h_to_weekly =
         (tot_wk > 0 && tot_5h > 0).then(|| round_ratio_2(tot_5h as f64 / tot_wk as f64));
     let proj_weekly_from_5h_usd = est_5h_usd.map(|v| round_usd_2(v * 4.0));
 
-    let best_weekly_usd = if tot_wk >= 10 {
+    let best_weekly_usd = if cross_account_contaminated {
+        None
+    } else if tot_wk >= 10 {
         est_weekly_usd
     } else if tot_5h >= 15 {
         proj_weekly_from_5h_usd
     } else {
         est_weekly_usd
     };
-    let best_5h_usd = est_5h_usd.or_else(|| est_weekly_usd.map(|v| round_usd_2(v / 4.0)));
+    let best_5h_usd = if cross_account_contaminated {
+        None
+    } else {
+        est_5h_usd.or_else(|| est_weekly_usd.map(|v| round_usd_2(v / 4.0)))
+    };
 
     let (w_in, w_out, w_cr, w_cw, mix_is_observed) = if total_tokens >= MIN_OBSERVED_MIX_TOKENS {
         let denom = total_tokens as f64;
@@ -720,7 +765,13 @@ pub(crate) fn analyze_window(
         (0.09, 0.01, 0.90, 0.0, false)
     };
 
-    let ref_ts = t0_ms + (t1_ms.min(now_ms).saturating_sub(t0_ms)) / 2;
+    // Current cycles convert USD capacity & remaining quota into tokens using today's active
+    // pricing (`now_ms`), while closed historical cycles reflect their historical window rate.
+    let pricing_ref_ts = if is_current {
+        now_ms
+    } else {
+        t0_ms + (t1_ms.min(now_ms).saturating_sub(t0_ms)) / 2
+    };
     let rem_weekly_factor: f64 = scoped_accounts
         .iter()
         .filter_map(|acc| acc.weekly_remaining)
@@ -743,7 +794,7 @@ pub(crate) fn analyze_window(
     ]
     .into_iter()
     .map(|(model_id, display_name)| {
-        let rate = resolve_model_pricing_at(model_id, Some(ref_ts));
+        let rate = resolve_model_pricing_at(model_id, Some(pricing_ref_ts));
         let blended = w_in * rate.input_usd_per_million
             + w_out * rate.output_usd_per_million
             + w_cr * rate.cache_read_usd_per_million
@@ -794,7 +845,9 @@ pub(crate) fn analyze_window(
             .then_with(|| a.model_id.cmp(&b.model_id))
     });
 
-    let confidence = if tot_wk >= 40 {
+    let confidence = if cross_account_contaminated {
+        "low"
+    } else if tot_wk >= 40 {
         "high"
     } else if tot_wk >= 10 || tot_5h >= 40 {
         "medium"
@@ -849,7 +902,7 @@ pub(crate) fn compute_quota_calibration(
         .iter()
         .map(|meta| {
             let obs = obs_by_acc.get(&meta.account_id);
-            let tier = classify_account_tier(meta, obs);
+            let tier = classify_account_tier(meta);
             let w_last = obs.and_then(|s| s.weekly.last());
             let h5_last = obs.and_then(|s| s.h5.last());
             let p3_last = obs.and_then(|s| s.third_party.last());
@@ -863,6 +916,7 @@ pub(crate) fn compute_quota_calibration(
                 account_id: meta.account_id.clone(),
                 email: meta.email.clone(),
                 tier,
+                subscription_tier: meta.subscription_tier.clone(),
                 weekly_remaining: w_last.map(|p| p.1),
                 weekly_reset_at: w_last.and_then(|p| p.2),
                 h5_remaining: h5_last.map(|p| p.1),
@@ -968,21 +1022,22 @@ pub(crate) fn compute_quota_calibration(
     let reset_events_internal = detect_reset_events(&scoped_ids, obs_by_acc, min_reset_accounts);
     let era_specs = build_eras(&scoped_ids, obs_by_acc, &reset_events_internal, now_ms);
 
-    let full_t0 = era_specs.first().map_or(0, |e| e.start_ms);
-    let full_t1 = era_specs.last().map_or(now_ms, |e| e.end_ms);
-    let use_attribution = spans.is_some_and(|sp| {
-        !era_specs.is_empty() && should_use_attributed_turns(sp, turns, full_t0, full_t1)
-    });
-    let active_spans = if use_attribution { spans } else { None };
-    let attribution_mode = if use_attribution {
-        "attributed".to_string()
-    } else {
-        "local_pool".to_string()
-    };
+    let mut sorted_turns: Vec<&CalibrationTurnItem<'_>> = turns
+        .iter()
+        .filter(|item| item.group.exact_turn_count > 0 && item.group.max_ts_ms.is_some())
+        .collect();
+    sorted_turns.sort_by_key(|item| item.group.max_ts_ms.unwrap_or(0));
 
+    let mut any_window_attributed = false;
     let eras: Vec<QuotaCalibrationEra> = era_specs
         .iter()
         .map(|spec| {
+            let window_turns = slice_window_turns(&sorted_turns, spec.start_ms, spec.end_ms);
+            let use_attr =
+                spans.is_some_and(|sp| should_use_attributed_turns(sp, window_turns));
+            if spec.is_current && use_attr {
+                any_window_attributed = true;
+            }
             analyze_window(
                 spec.id.clone(),
                 spec.index,
@@ -990,10 +1045,11 @@ pub(crate) fn compute_quota_calibration(
                 spec.start_ms,
                 spec.end_ms,
                 now_ms,
+                &all_accounts,
                 &scoped_accounts,
                 obs_by_acc,
-                turns,
-                active_spans,
+                window_turns,
+                if use_attr { spans } else { None },
             )
         })
         .collect();
@@ -1006,6 +1062,11 @@ pub(crate) fn compute_quota_calibration(
             .until_ms
             .unwrap_or_else(|| now_ms.saturating_add(60_000))
             .max(t0.saturating_add(1));
+        let window_turns = slice_window_turns(&sorted_turns, t0, t1);
+        let use_attr = spans.is_some_and(|sp| should_use_attributed_turns(sp, window_turns));
+        if use_attr {
+            any_window_attributed = true;
+        }
         Some(analyze_window(
             "custom".to_string(),
             0,
@@ -1013,13 +1074,20 @@ pub(crate) fn compute_quota_calibration(
             t0,
             t1,
             now_ms,
+            &all_accounts,
             &scoped_accounts,
             obs_by_acc,
-            turns,
-            active_spans,
+            window_turns,
+            if use_attr { spans } else { None },
         ))
     } else {
         None
+    };
+
+    let attribution_mode = if any_window_attributed {
+        "attributed".to_string()
+    } else {
+        "local_pool".to_string()
     };
 
     all_accounts.sort_by(|a, b| {
@@ -1038,6 +1106,7 @@ pub(crate) fn compute_quota_calibration(
                 account_id: acc.account_id,
                 email: acc.email,
                 tier: acc.tier,
+                subscription_tier: acc.subscription_tier,
                 in_scope,
                 weekly_remaining: acc.weekly_remaining,
                 weekly_reset_at: acc.weekly_reset_at,
@@ -1075,6 +1144,8 @@ pub(crate) fn compute_quota_calibration(
 
 fn load_quota_observations(
     accounts_meta: &[CalibrationAccountMeta],
+    now_ms: i64,
+    request_since_ms: Option<i64>,
 ) -> Result<(bool, HashMap<String, AccountObservationSeries>), String> {
     let path = platform_quota_history::history_path()?;
     if !path.try_exists().map_err(|e| e.to_string())? {
@@ -1096,9 +1167,17 @@ fn load_quota_observations(
         return Ok((false, HashMap::new()));
     }
 
+    let default_floor = now_ms.saturating_sub(MAX_CALIBRATION_LOOKBACK_MS);
+    let min_observed_at = request_since_ms
+        .map(|since| since.min(default_floor))
+        .unwrap_or(default_floor);
+
     let mut obs_by_acc: HashMap<String, AccountObservationSeries> = HashMap::new();
     let mut has_any_rows = false;
 
+    // Strictly match `(platform, account_id, account_created_at)` to preserve account-generation
+    // isolation, and bound per-account rows so large historical databases never cause unbounded
+    // memory allocation or lock retention.
     let mut stmt = conn
         .prepare(
             "SELECT metric, observed_at, remaining, reset_at
@@ -1106,62 +1185,43 @@ fn load_quota_observations(
              WHERE platform = ?1
                AND account_id = ?2
                AND account_created_at = ?3
-               AND (metric IN ('gemini-weekly', 'gemini-5h', '3p-weekly') OR LOWER(metric) LIKE '%neon%')
-             ORDER BY observed_at ASC",
-        )
-        .map_err(|e| e.to_string())?;
-    let mut fallback_created_stmt = conn
-        .prepare(
-            "SELECT MAX(account_created_at)
-             FROM quota_observations
-             WHERE platform = ?1 AND account_id = ?2",
+               AND metric IN ('gemini-weekly', 'gemini-5h', '3p-weekly')
+               AND observed_at >= ?4
+             ORDER BY observed_at DESC
+             LIMIT ?5",
         )
         .map_err(|e| e.to_string())?;
 
     for meta in accounts_meta {
-        let mut target_created_at = meta.created_at;
         let mut collected = AccountObservationSeries::default();
-
-        let mut read_for_created_at =
-            |created_at: i64, dst: &mut AccountObservationSeries| -> Result<usize, String> {
-                let mut count = 0usize;
-                let mut rows = stmt
-                    .query(rusqlite::params![PLATFORM, meta.account_id, created_at])
-                    .map_err(|e| e.to_string())?;
-                while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-                    count += 1;
-                    let metric: String = row.get(0).map_err(|e| e.to_string())?;
-                    let observed_at: i64 = row.get(1).map_err(|e| e.to_string())?;
-                    let remaining: i32 = row.get(2).map_err(|e| e.to_string())?;
-                    let reset_at: Option<i64> = row.get(3).map_err(|e| e.to_string())?;
-                    if metric.to_ascii_lowercase().contains("neon") {
-                        dst.has_neon_metric = true;
-                    }
-                    match metric.as_str() {
-                        "gemini-weekly" => dst.weekly.push((observed_at, remaining, reset_at)),
-                        "gemini-5h" => dst.h5.push((observed_at, remaining, reset_at)),
-                        "3p-weekly" => dst.third_party.push((observed_at, remaining, reset_at)),
-                        _ => {}
-                    }
-                }
-                Ok(count)
-            };
-
-        let mut rows_found = read_for_created_at(target_created_at, &mut collected)?;
-        if rows_found == 0 {
-            if let Ok(Some(latest_created_at)) = fallback_created_stmt
-                .query_row(rusqlite::params![PLATFORM, meta.account_id], |r| {
-                    r.get::<_, Option<i64>>(0)
-                })
-            {
-                if latest_created_at != target_created_at {
-                    target_created_at = latest_created_at;
-                    rows_found = read_for_created_at(target_created_at, &mut collected)?;
-                }
+        let mut count = 0usize;
+        let mut rows = stmt
+            .query(rusqlite::params![
+                PLATFORM,
+                meta.account_id,
+                meta.created_at,
+                min_observed_at,
+                MAX_OBSERVATIONS_PER_ACCOUNT
+            ])
+            .map_err(|e| e.to_string())?;
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            count += 1;
+            let metric: String = row.get(0).map_err(|e| e.to_string())?;
+            let observed_at: i64 = row.get(1).map_err(|e| e.to_string())?;
+            let remaining: i32 = row.get(2).map_err(|e| e.to_string())?;
+            let reset_at: Option<i64> = row.get(3).map_err(|e| e.to_string())?;
+            match metric.as_str() {
+                "gemini-weekly" => collected.weekly.push((observed_at, remaining, reset_at)),
+                "gemini-5h" => collected.h5.push((observed_at, remaining, reset_at)),
+                "3p-weekly" => collected.third_party.push((observed_at, remaining, reset_at)),
+                _ => {}
             }
         }
 
-        if rows_found > 0 {
+        if count > 0 {
+            collected.weekly.reverse();
+            collected.h5.reverse();
+            collected.third_party.reverse();
             has_any_rows = true;
             obs_by_acc.insert(meta.account_id.clone(), collected);
         }
@@ -1195,6 +1255,20 @@ pub fn analyze_quota_capacity(
     let accounts_meta: Vec<CalibrationAccountMeta> = raw_accounts
         .into_iter()
         .map(|acc| {
+            let subscription_tier = acc.quota.as_ref().and_then(|q| {
+                q.subscription_tier
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("unknown"))
+                    .map(ToString::to_string)
+                    .or_else(|| {
+                        q.tier_id
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("unknown"))
+                            .map(ToString::to_string)
+                    })
+            });
             let tier_hint = acc.quota.as_ref().and_then(|q| {
                 normalize_tier_hint(q.subscription_tier.as_deref(), q.tier_id.as_deref())
             });
@@ -1203,11 +1277,13 @@ pub fn analyze_quota_capacity(
                 email: acc.email,
                 created_at: acc.created_at,
                 tier_hint,
+                subscription_tier,
             }
         })
         .collect();
 
-    let (has_quota_history, obs_by_acc) = load_quota_observations(&accounts_meta)?;
+    let (has_quota_history, obs_by_acc) =
+        load_quota_observations(&accounts_meta, now_ms, request.since_ms)?;
 
     let storage_dir = resolve_storage_dir()?;
     let entry = match read_snapshot_if_matching(&storage_dir) {
@@ -1351,18 +1427,21 @@ mod tests {
                 email: "pro1@example.com".into(),
                 created_at: 1,
                 tier_hint: Some("pro".into()),
+                subscription_tier: Some("g1-pro-tier".into()),
             },
             CalibrationAccountMeta {
                 account_id: "pro_2".into(),
                 email: "pro2@example.com".into(),
                 created_at: 1,
                 tier_hint: Some("pro".into()),
+                subscription_tier: Some("g1-pro-tier".into()),
             },
             CalibrationAccountMeta {
                 account_id: "free_1".into(),
                 email: "free1@example.com".into(),
                 created_at: 1,
                 tier_hint: Some("free".into()),
+                subscription_tier: Some("free-tier".into()),
             },
         ];
 
@@ -1386,7 +1465,6 @@ mod tests {
                     (post_dec1 + 2000, 0, Some(h5_rst)), // 100% 5h drop in Era 2
                 ],
                 third_party: Vec::new(),
-                has_neon_metric: true,
             },
         );
         obs.insert(
@@ -1404,7 +1482,6 @@ mod tests {
                 ],
                 h5: Vec::new(),
                 third_party: Vec::new(),
-                has_neon_metric: true,
             },
         );
         obs.insert(
@@ -1485,5 +1562,81 @@ mod tests {
         assert!((hydro.weekly_tokens.unwrap() - 66_666_666.67).abs() < 100.0);
         // pro_1 (75%) + pro_2 (75%) => 1.50x remaining weekly tokens
         assert!((hydro.estimated_remaining_weekly_tokens.unwrap() - 100_000_000.0).abs() < 100.0);
+
+        // Selecting only `pro_1` without attribution spans while `pro_2` ALSO dropped 25% in
+        // Era 2 must NOT divide mixed local spend by `pro_1`'s drop alone.
+        let single_unattributed = compute_quota_calibration(
+            &accounts_meta,
+            &obs,
+            &turns,
+            None,
+            &QuotaCalibrationRequest {
+                account_id: Some("pro_1".into()),
+                ..Default::default()
+            },
+            post_dec1 + 5_000,
+            true,
+        );
+        assert_eq!(single_unattributed.eras.last().unwrap().best_weekly_usd, None);
+        assert_eq!(single_unattributed.eras.last().unwrap().confidence, "low");
+    }
+
+    #[test]
+    fn current_cycle_crossing_price_transition_uses_now_pricing_for_remaining_tokens_and_never_guesses_unknown_tier() {
+        let pre_dec1 = TS_DEC_1_2026_MS - 4 * 86_400_000;
+        let now_post_dec1 = TS_DEC_1_2026_MS + 86_400_000; // Midpoint would still be < Dec 1!
+        let rst = now_post_dec1 + 2 * 86_400_000;
+
+        let accounts_meta = vec![CalibrationAccountMeta {
+            account_id: "acc_unknown".into(),
+            email: "unknown@example.com".into(),
+            created_at: 1,
+            tier_hint: None,
+            subscription_tier: None,
+        }];
+        let mut obs = HashMap::new();
+        obs.insert(
+            "acc_unknown".into(),
+            AccountObservationSeries {
+                weekly: vec![
+                    (pre_dec1, 100, Some(rst)),
+                    (pre_dec1 + 1000, 90, Some(rst)),
+                    (pre_dec1 + 2000, 80, Some(rst)),
+                    (pre_dec1 + 3000, 50, Some(rst)), // 50% drop, 50% remaining
+                ],
+                ..Default::default()
+            },
+        );
+        // 12.5M Carbon input pre-Dec 1 @ $2/1M = $25 spend -> 50% drop => $50 100% weekly pool
+        let g1 = make_group(pre_dec1 + 1500, "gemini-4-carbon-high", 12_500_000, 0, 0, 0);
+        let root = Path::new("/tmp");
+        let turns = vec![CalibrationTurnItem {
+            root_dir: root,
+            group: &g1,
+        }];
+
+        let resp = compute_quota_calibration(
+            &accounts_meta,
+            &obs,
+            &turns,
+            None,
+            &QuotaCalibrationRequest::default(),
+            now_post_dec1,
+            true,
+        );
+
+        assert_eq!(resp.accounts[0].tier, "unknown");
+        let era = resp.eras.last().unwrap();
+        assert_eq!(era.best_weekly_usd, Some(50.0));
+        // Current active Carbon input pricing at `now_post_dec1` is $4/1M (NOT midpoint $2/1M!):
+        // $50 / $4 * 1M = 12.5M full weekly capacity; 50% remaining = 6.25M remaining tokens.
+        let carbon = era
+            .model_capacities
+            .iter()
+            .find(|c| c.model_id == "gemini-4-carbon")
+            .unwrap();
+        assert!((carbon.blended_usd_per_million - 4.0).abs() < 0.001);
+        assert!((carbon.weekly_tokens.unwrap() - 12_500_000.0).abs() < 100.0);
+        assert!((carbon.estimated_remaining_weekly_tokens.unwrap() - 6_250_000.0).abs() < 100.0);
     }
 }

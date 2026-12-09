@@ -17,6 +17,7 @@ const TRAY_MIGRATED_PLATFORM_IDS: PlatformId[] = [
   'qoder_cn',
   'zcode',
   't3code',
+  'orca',
   'trae',
   'trae_solo',
   'trae_cn',
