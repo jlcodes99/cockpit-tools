@@ -61,7 +61,33 @@ pub fn prepare_account_switch(
             .filter(|value| !value.is_empty())
             .ok_or("目标 WorkBuddy 账号缺少 UID，无法共享本地会话")?;
 
-        if let Some(current) = workbuddy_account::import_payload_from_local_prepared()? {
+        let current = match workbuddy_account::import_payload_from_local_prepared()? {
+            Some(payload) => Some(payload),
+            None => {
+                // 客户端因 401 掉线后会留下 .logged-out 标记，常规读取入口因此
+                // 返回 None。此时旧认证文件里仍有上一账号的 uid，必须取出来做
+                // 迁移源，否则掉线后第一次切号会整段跳过合并。
+                match workbuddy_account::import_switch_source_from_local() {
+                    Ok(payload) => {
+                        if payload.is_some() {
+                            logger::log_info(
+                                "[WorkBuddy Session Transfer] 检测到登出标记，使用登出前身份作为迁移源",
+                            );
+                        }
+                        payload
+                    }
+                    Err(error) => {
+                        logger::log_warn(&format!(
+                            "[WorkBuddy Session Transfer] 读取登出前身份失败，跳过迁移: {}",
+                            error
+                        ));
+                        None
+                    }
+                }
+            }
+        };
+
+        if let Some(current) = current {
             let source_uid = current
                 .uid
                 .as_deref()

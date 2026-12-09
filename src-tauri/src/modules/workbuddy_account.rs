@@ -882,6 +882,42 @@ mod quota_refresh_tests {
     }
 }
 
+#[cfg(test)]
+mod switch_source_tests {
+    use super::*;
+    use base64::Engine;
+
+    #[test]
+    fn reads_previous_identity_even_with_logout_marker() {
+        // 回归：401 掉线留下 .logged-out 标记后，切号仍要能拿到上一账号 uid，
+        // 否则本地会话迁移会被整段跳过，表现为对话与工作空间消失。
+        let dir = std::env::temp_dir().join(format!(
+            "cockpit-workbuddy-switch-source-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let auth_file = dir.join("workbuddy-desktop.info");
+        let claims = serde_json::json!({ "sub": "previous-uid" });
+        let encoded = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
+        let token = format!("eyJhbGciOiJSUzI1NiJ9.{}.c2lnbmF0dXJl", encoded);
+        let session = serde_json::json!({
+            "accessToken": token,
+            "account": { "uid": "previous-uid" }
+        });
+        fs::write(&auth_file, serde_json::to_string(&session).unwrap()).unwrap();
+        fs::write(dir.join("workbuddy-desktop.info.logged-out"), b"logged out").unwrap();
+
+        let imported = import_switch_source_from_auth_file(&auth_file)
+            .unwrap()
+            .expect("登出标记不应阻止读取迁移源");
+        assert_eq!(imported.uid.as_deref(), Some("previous-uid"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 async fn refresh_account_token_once(account_id: &str) -> Result<WorkbuddyAccount, String> {
     crate::modules::platform_account_proxy::with_route("workbuddy", account_id, async {
         let started_at = Instant::now();
@@ -1805,6 +1841,30 @@ pub fn import_payload_from_local() -> Result<Option<WorkbuddyOAuthCompletePayloa
 pub fn import_payload_from_local_prepared() -> Result<Option<WorkbuddyOAuthCompletePayload>, String>
 {
     import_payload_from_local_with_key_preparation(true)
+}
+
+/// 切号迁移专用：忽略 `.logged-out` 标记，从旧认证文件读取上一账号身份。
+///
+/// `read_local_auth_secret` 在检测到登出标记时会直接返回 None。客户端因 401
+/// 掉线后标记仍在，而旧认证文件里仍保留着上一账号的 uid；若此时切号拿不到
+/// source uid，迁移会被整段跳过，上一账号的本地对话与工作空间就会“消失”。
+/// 登出只代表凭据失效，不代表本地会话数据失效，因此迁移场景允许读取旧身份。
+pub fn import_switch_source_from_local() -> Result<Option<WorkbuddyOAuthCompletePayload>, String> {
+    let Some(auth_file) = get_default_workbuddy_auth_file_path() else {
+        return Ok(None);
+    };
+    import_switch_source_from_auth_file(&auth_file)
+}
+
+fn import_switch_source_from_auth_file(
+    auth_file: &Path,
+) -> Result<Option<WorkbuddyOAuthCompletePayload>, String> {
+    if !auth_file.exists() {
+        return Ok(None);
+    }
+    let secret = fs::read_to_string(auth_file)
+        .map_err(|error| format!("读取本机 WorkBuddy 登录信息失败: {}", error))?;
+    parse_local_auth_secret(&secret, true).map(Some)
 }
 
 fn import_payload_from_local_with_key_preparation(
