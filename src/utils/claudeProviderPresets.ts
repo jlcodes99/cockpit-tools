@@ -686,6 +686,17 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
     }),
   }),
+  createClaudeApiProviderPreset({
+    id: 'brocoding',
+    name: 'Brocoding',
+    baseUrl: 'https://brocod.ing',
+    website: 'https://brocod.ing',
+    apiKeyUrl: 'https://brocod.ing/keys',
+    extraEnv: modelEnv('claude-sonnet-5.5', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5.5',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5',
+    }),
+  }),
 ];
 
 export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [

@@ -550,6 +550,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://infer.flow7.org",
     apiKeyUrl: "https://infer.flow7.org/app#/keys",
   },
+  {
+    id: "brocoding",
+    name: "Brocoding",
+    baseUrls: ["https://brocod.ing/v1"],
+    modelCatalog: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra"],
+    website: "https://brocod.ing",
+    apiKeyUrl: "https://brocod.ing/keys",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {

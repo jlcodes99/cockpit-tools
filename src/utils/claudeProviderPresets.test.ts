@@ -161,3 +161,23 @@ test("Infer Claude Desktop preset maps the desktop roles locally", () => {
     ["infer/claude-sonnet-5-5:low-cost", "infer/claude-opus-5-5:low-cost", "infer/claude-sonnet-5-5:low-cost"],
   );
 });
+
+test("Brocoding Claude Code preset maps every role to a Brocoding model", () => {
+  const preset = findClaudeApiProviderPresetById("brocoding");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://brocod.ing"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "claude-sonnet-5.5");
+  assert.deepEqual(preset.modelCatalog, ["claude-sonnet-5.5", "claude-haiku-5.5", "claude-opus-5.5"]);
+});
+
+test("Brocoding Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("brocoding");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["claude-sonnet-5.5", "claude-opus-5.5", "claude-haiku-5.5"],
+  );
+});
