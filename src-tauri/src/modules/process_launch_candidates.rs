@@ -370,17 +370,17 @@ fn log_command_trace_result(
 
 fn log_command_trace_spawn_result(
     command_preview: &str,
-    result: &std::io::Result<Child>,
+    result: Result<u32, &std::io::Error>,
     elapsed: Duration,
 ) {
     if !command_trace_enabled() {
         return;
     }
     match result {
-        Ok(child) => crate::modules::logger::log_info(&format!(
+        Ok(pid) => crate::modules::logger::log_info(&format!(
             "[CmdTrace] SPAWN elapsed={}ms pid={} cmd={}",
             elapsed.as_millis(),
-            child.id(),
+            pid,
             command_preview
         )),
         Err(err) => crate::modules::logger::log_warn(&format!(
@@ -400,7 +400,25 @@ fn spawn_command_with_trace(cmd: &mut Command) -> std::io::Result<Child> {
     let start = Instant::now();
     let result = cmd.spawn();
     drop(spawn_guard);
-    log_command_trace_spawn_result(&preview, &result, start.elapsed());
+    log_command_trace_spawn_result(&preview, result.as_ref().map(Child::id), start.elapsed());
+    result
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_antigravity_with_taskbar_id(cmd: &Command, detach: bool) -> std::io::Result<u32> {
+    use std::ffi::OsStr;
+    let program = cmd.get_program().to_string_lossy();
+    let spawn_guard = crate::modules::app_lifecycle::acquire_process_spawn_guard(&program)?;
+    let preview = format_command_preview(cmd);
+    log_command_trace_exec(&preview);
+    let start = Instant::now();
+    let result = antigravity_windows_taskbar::spawn_with_app_id(
+        cmd,
+        OsStr::new(antigravity_windows_taskbar::APP_ID),
+        detach,
+    );
+    drop(spawn_guard);
+    log_command_trace_spawn_result(&preview, result.as_ref().copied(), start.elapsed());
     result
 }
 

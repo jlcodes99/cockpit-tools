@@ -1653,7 +1653,8 @@ fn spawn_antigravity_legacy_windows(
         // Chromium can stall loading the local Hub from a persistent secondary profile.
         cmd.arg("--disable-http-cache");
     }
-    if should_detach_child() {
+    let detach = should_detach_child();
+    if detach {
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1663,6 +1664,21 @@ fn spawn_antigravity_legacy_windows(
     }
     if user_data_dir.trim().is_empty() {
         cmd.arg("--reuse-window").args(extra_args);
+        if isolated.is_none()
+            && !antigravity_restart::has_profile_override(extra_args)
+            && !std::env::var_os("ANTIGRAVITY_USER_DATA_DIR").is_some_and(|dir| !dir.is_empty())
+            && antigravity_windows_taskbar::main_has_matching_taskbar_pin()
+        {
+            match spawn_antigravity_with_taskbar_id(&cmd, detach) {
+                Ok(pid) => return Ok(pid),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                    return Err(format!("启动 Antigravity 失败: {error}"));
+                }
+                Err(error) => crate::modules::logger::log_warn(&format!(
+                    "[Antigravity] 无法应用任务栏标识，将使用常规启动方式: {error}"
+                )),
+            }
+        }
     } else {
         // Sidecars must resolve DevToolsActivePort from this instance's profile.
         cmd.env("ANTIGRAVITY_USER_DATA_DIR", user_data_dir.trim());
