@@ -78,7 +78,9 @@ async function main() {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Page.navigate', { url: address });
-  await waitFor(() => evaluate('!!document.querySelector("#connect-form")'), 'login form');
+  // Module scripts attach form handlers after parsing. Submitting while only
+  // the first part of the HTML exists can trigger native form navigation.
+  await waitFor(() => evaluate('document.readyState === "complete" && !!document.querySelector("#connect-form")'), 'login form handlers');
   await fill('#token', 'incorrect');
   await evaluate('document.querySelector("#connect-form").requestSubmit()');
   await ready();
