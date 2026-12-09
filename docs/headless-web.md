@@ -19,6 +19,23 @@ Quota information remains unchanged until you select **Refresh quota**.
 
 ## Build and start
 
+The **Headless browser UI** GitHub Actions workflow builds native release binaries
+for both Linux architectures on pushes to this branch, relevant pull requests, and
+manual runs:
+
+| Artifact | Architecture | Build host |
+| --- | --- | --- |
+| `cockpit-web-linux-amd64` | x86_64 / amd64 | Ubuntu 22.04 |
+| `cockpit-web-linux-arm64` | aarch64 / arm64 | Ubuntu 24.04 ARM |
+
+Download the matching artifact from a successful workflow run. Each contains
+`cockpit-cli_<version>_linux_<architecture>.tar.gz` and `SHA256SUMS.txt`. Verify
+the checksum with `sha256sum -c SHA256SUMS.txt`, extract the archive, and run
+`./cockpit-cli serve`. The archive includes this guide under `docs/`.
+Artifacts are retained for 14 days. The binaries require the system OpenSSL 3
+runtime. CLI/HTTP integration tests and a smoke test of the extracted release
+binary run on both architectures; browser interaction tests run on amd64.
+
 Build from this branch with a Rust toolchain and the system OpenSSL development
 packages. On Ubuntu/Debian:
 

@@ -29,11 +29,27 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: headless-web-${{ matrix.arch }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -41,7 +57,56 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
       - name: Test the standalone CLI and HTTP server without a display
         run: env -u DISPLAY -u WAYLAND_DISPLAY cargo test --locked --package cockpit-cli
+      - name: Build the standalone release binary
+        run: cargo build --locked --release --package cockpit-cli --target ${{ matrix.target }}
       - name: Test browser interactions without a display
+        if: matrix.arch == 'amd64'
         env:
           HEADLESS_WEB_BROWSER: google-chrome
+          COCKPIT_CLI_BINARY: ${{ github.workspace }}/target/${{ matrix.target }}/release/cockpit-cli
         run: env -u DISPLAY -u WAYLAND_DISPLAY node scripts/test-headless-web.cjs
+      - name: Package and verify the release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          archive="cockpit-cli_${version}_linux_${{ matrix.arch }}.tar.gz"
+          mkdir -p artifacts
+          tar -czf "artifacts/${archive}" -C "target/${{ matrix.target }}/release" cockpit-cli -C "${GITHUB_WORKSPACE}" docs/headless-web.md
+          smoke_dir="$(mktemp -d)"
+          server_pid=""
+          trap 'if [[ -n "${server_pid}" ]]; then kill "${server_pid}" 2>/dev/null || true; wait "${server_pid}" 2>/dev/null || true; fi; rm -rf "${smoke_dir}"' EXIT
+          tar -xzf "artifacts/${archive}" -C "${smoke_dir}"
+          ldd "${smoke_dir}/cockpit-cli" > "${smoke_dir}/dependencies"
+          cat "${smoke_dir}/dependencies"
+          if grep -Ei 'not found|lib(gtk|gdk|webkit|javascriptcoregtk|ayatana|appindicator)' "${smoke_dir}/dependencies"; then
+            exit 1
+          fi
+          test "$(env -u DISPLAY -u WAYLAND_DISPLAY "${smoke_dir}/cockpit-cli" --version)" = "cockpit-cli ${version}"
+          env -u DISPLAY -u WAYLAND_DISPLAY \
+            COCKPIT_TOOLS_DATA_DIR="${smoke_dir}/accounts" \
+            CODEX_HOME="${smoke_dir}/codex" \
+            COCKPIT_WEB_TOKEN=ci-smoke-test-token-not-for-production \
+            "${smoke_dir}/cockpit-cli" serve --port 0 > "${smoke_dir}/server.log" 2>&1 &
+          server_pid=$!
+          address=""
+          for attempt in {1..50}; do
+            address="$(awk '/^Cockpit browser UI:/ { print $NF; exit }' "${smoke_dir}/server.log")"
+            if [[ -n "${address}" ]]; then break; fi
+            kill -0 "${server_pid}"
+            sleep 0.2
+          done
+          test -n "${address}"
+          curl --fail --silent --show-error --max-time 10 "${address}" > "${smoke_dir}/index.html"
+          curl --fail --silent --show-error --max-time 10 \
+            -H 'Authorization: Bearer ci-smoke-test-token-not-for-production' \
+            "${address}/api/accounts/codex" | jq -e '.accounts == []'
+          cd artifacts
+          sha256sum "${archive}" > SHA256SUMS.txt
+      - name: Upload Linux ${{ matrix.arch }} binary and checksum
+        uses: actions/upload-artifact@v6
+        with:
+          name: cockpit-web-linux-${{ matrix.arch }}
+          path: artifacts/
+          retention-days: 14
+          if-no-files-found: error
