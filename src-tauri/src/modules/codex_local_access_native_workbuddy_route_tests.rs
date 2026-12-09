@@ -76,6 +76,17 @@ async fn workbuddy_request_preparation_preserves_provider_and_official_scope_che
         .unwrap_err();
         assert_eq!(error.status, 409);
         assert_eq!(error.code, "official_fallback_authorization_changed");
+        assert_eq!(
+            error.local_rejected_account_id.as_deref(),
+            Some("workbuddy-route-fixture"),
+            "pre-send authorization rejections must name the rejected account"
+        );
+        assert!(error.upstream_not_sent);
+        assert!(
+            error.message.contains("workbuddy-route-fixture"),
+            "the rejection message must attribute the selected account: {}",
+            error.message
+        );
     }
 }
 

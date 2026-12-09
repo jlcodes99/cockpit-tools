@@ -940,7 +940,12 @@ async fn route_skipping_local_quota(
         match route(state, caller, request.clone()).await {
             Ok(selected) => return Ok(selected),
             Err(error)
-                if allow_reselect && error.code == "quota_reserved" && error.upstream_not_sent =>
+                if allow_reselect
+                    && error.upstream_not_sent
+                    && matches!(
+                        error.code,
+                        "quota_reserved" | "official_fallback_authorization_changed"
+                    ) =>
             {
                 let Some(account_id) = error.local_rejected_account_id.as_ref() else {
                     return Err(error);

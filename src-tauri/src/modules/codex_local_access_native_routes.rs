@@ -1709,11 +1709,18 @@ async fn native_select_route_once(
                 )
                 .await
                 .map_err(|_| {
+                    // The rejection is local and names its candidate: attach the
+                    // account so the request layer can try another compatible
+                    // account instead of failing the whole request, and so
+                    // diagnostics tell which account's authorization went stale.
                     native_error(
                         409,
                         "official_fallback_authorization_changed",
-                        "Selected official authorization changed before preparation",
+                        &format!(
+                            "Selected official authorization changed before preparation (selected account {source_id})"
+                        ),
                     )
+                    .with_local_rejected_account(source_id.clone())
                 })?,
             ),
             _ => None,

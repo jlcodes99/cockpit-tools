@@ -1413,11 +1413,18 @@ impl native_contract::Host for NativeHostBridge {
                         native_official_scope_fingerprint(&collection, caller) != scope
                     })
             {
+                // Nothing reached upstream and the rejected route names its
+                // account: carry that identity for attribution and for the
+                // re-route helpers instead of a bare opaque 409.
                 return Err(native_error(
                     409,
                     "official_fallback_authorization_changed",
-                    "API key or model authorization changed before sending",
-                ));
+                    &format!(
+                        "API key or model authorization changed before sending (selected account {})",
+                        route.account_id
+                    ),
+                )
+                .with_local_rejected_account(route.account_id.clone()));
             }
             let account = self.load_route_account(route).await?.ok_or_else(|| {
                 native_error(
