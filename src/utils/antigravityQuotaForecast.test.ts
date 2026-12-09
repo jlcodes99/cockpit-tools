@@ -102,6 +102,40 @@ test('missing or stale readings and unattributed or mixed-tier history stay unkn
   assert.equal(buildAntigravityQuotaForecast(noSharedSample, [known], now).dailyDemand, null);
 });
 
+test('the forecast refreshes at the next displayed local time slot', () => {
+  const now = local(7, 12);
+  const accounts = [account('a', now, 100, 100, local(8), local(7, 16))];
+  const data = history(now, accounts);
+  const before = buildAntigravityQuotaForecast(data, accounts, now);
+
+  assert.equal(before.nextRefreshAt, local(7, 15));
+  assert.equal(before.days[0].expected, 500_000);
+
+  const after = buildAntigravityQuotaForecast(data, accounts, before.nextRefreshAt);
+  assert.equal(after.days[0].slots[0].from, local(7, 15));
+  assert.equal(after.days[0].slots[0].to, local(7, 20));
+  assert.equal(after.days[0].expected, 375_000);
+});
+
+test('the forecast refreshes as soon as a quota observation becomes stale', () => {
+  const now = local(7, 12);
+  const known = account('a', now, 100, 100, local(8), local(7, 16));
+  known.quota!.quota_summary_updated_at = local(7, 8) / 1000;
+  known.quota!.models[1].reset_time = '';
+  const accounts = [known];
+  const data = history(now, accounts);
+  const cutoff = local(7, 13);
+  const before = buildAntigravityQuotaForecast(data, accounts, now);
+  assert.equal(before.nextRefreshAt, cutoff + 1);
+  assert.equal(before.days[0].covered, 500_000);
+  assert.equal(buildAntigravityQuotaForecast(data, accounts, cutoff).confirmedAccounts, 1);
+
+  const after = buildAntigravityQuotaForecast(data, accounts, before.nextRefreshAt);
+  assert.equal(after.confirmedAccounts, 0);
+  assert.equal(after.days[0].covered, null);
+  assert.equal(after.nextRefreshAt, local(7, 15));
+});
+
 function withTimeZone(t: TestContext, zone: string) {
   const previous = process.env.TZ;
   process.env.TZ = zone;
