@@ -96,3 +96,24 @@ test("Impact Relay Claude Desktop preset maps the desktop roles locally", () => 
   );
   assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m === true));
 });
+
+test("TopxAI Claude Code preset maps every role to a TopxAI model", () => {
+  const preset = findClaudeApiProviderPresetById("topxai");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://api.topxai.xyz"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "topx-arc");
+  assert.deepEqual(preset.modelCatalog, ["topx-arc", "topx-pip", "topx-orb"]);
+});
+
+test("TopxAI Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("topxai");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["topx-arc", "topx-orb", "topx-pip"],
+  );
+  assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m === true));
+});

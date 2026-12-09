@@ -876,6 +876,16 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       { supports1m: true },
     ),
   },
+  {
+    id: 'topxai',
+    name: 'TopxAI',
+    baseUrls: ['https://api.topxai.xyz'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://api.topxai.xyz',
+    apiKeyUrl: 'https://api.topxai.xyz/keys',
+    modelMappings: roleMappedRoutes('topx-arc', 'topx-orb', 'topx-pip', { supports1m: true }),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {

@@ -522,6 +522,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://impact-relay.com/",
     apiKeyUrl: "https://impact-relay.com/api-keys",
   },
+  {
+    id: "topxai",
+    name: "TopxAI",
+    baseUrls: ["https://api.topxai.xyz/v1"],
+    modelCatalog: ["topx-arc", "topx-orb", "topx-pip"],
+    website: "https://api.topxai.xyz/",
+    apiKeyUrl: "https://api.topxai.xyz/keys",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {
