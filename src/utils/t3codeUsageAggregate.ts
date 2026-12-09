@@ -1,6 +1,5 @@
 import type {
   T3CodeUsageAccessRequest,
-  T3CodeUsageBucket,
   T3CodeUsageProviderKind,
   T3CodeUsageSourceScope,
   T3CodeUsageSummary,
@@ -202,35 +201,34 @@ export function aggregateT3CodeUsage(
     return empty;
   }
 
-  const allProviderSet = new Set<T3CodeUsageProviderKind>();
-  for (const bucket of summary.buckets) {
-    allProviderSet.add(bucket.provider);
+  const scopedSources = options.sourceScope === 'all'
+    ? summary.sources
+    : summary.sources.filter((source) =>
+      isSourcePathWithinT3StateDir(source.fingerprint.resolvedHomePath, options.stateDir));
+  const scopedBuckets = options.sourceScope === 'all'
+    ? summary.buckets
+    : summary.buckets.filter((bucket) =>
+      isSourcePathWithinT3StateDir(bucket.sourcePath, options.stateDir));
+
+  const providersInScope = new Set<T3CodeUsageProviderKind>();
+  for (const bucket of scopedBuckets) {
+    providersInScope.add(bucket.provider);
   }
-  for (const source of summary.sources) {
+  for (const source of scopedSources) {
     if (source.distinctSessions > 0 || source.scannedFiles > 0) {
-      allProviderSet.add(source.fingerprint.provider);
+      providersInScope.add(source.fingerprint.provider);
     }
   }
 
-  const activeProviderFilter = allProviderSet.has(options.providerFilter)
+  const activeProviderFilter = providersInScope.has(options.providerFilter)
     ? options.providerFilter
     : 'all';
-
-  const matchesScope = (path: string | undefined) =>
-    options.sourceScope === 'all' || isSourcePathWithinT3StateDir(path, options.stateDir);
-
-  const filteredSources = summary.sources.filter(
-    (source) =>
-      (activeProviderFilter === 'all' ||
-        source.fingerprint.provider === activeProviderFilter) &&
-      matchesScope(source.fingerprint.resolvedHomePath),
-  );
-
-  const filteredBuckets: T3CodeUsageBucket[] = summary.buckets.filter(
-    (bucket) =>
-      (activeProviderFilter === 'all' || bucket.provider === activeProviderFilter) &&
-      matchesScope(bucket.sourcePath),
-  );
+  const filteredSources = activeProviderFilter === 'all'
+    ? scopedSources
+    : scopedSources.filter((source) => source.fingerprint.provider === activeProviderFilter);
+  const filteredBuckets = activeProviderFilter === 'all'
+    ? scopedBuckets
+    : scopedBuckets.filter((bucket) => bucket.provider === activeProviderFilter);
 
   const sourceSessionsByProvider = new Map<string, number>();
   let totalSourceSessions = 0;
@@ -487,7 +485,7 @@ export function aggregateT3CodeUsage(
     malformedRecords,
     hasRefreshingSources,
     activeProviderFilter,
-    availableProviders: [...allProviderSet].sort(),
+    availableProviders: [...providersInScope].sort(),
     providers,
     periodKeys,
     seriesByProvider,
