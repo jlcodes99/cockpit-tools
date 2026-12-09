@@ -363,6 +363,7 @@ export interface DashboardQueryRequest {
   search?: string;
   source?: string;
   usagePage?: number;
+  /** Omit to use the system time zone, including historical offset changes. */
   tzOffsetMinutes?: number;
   sort?: string;
   order?: string;

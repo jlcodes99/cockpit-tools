@@ -532,6 +532,7 @@ pub struct DashboardQueryRequest {
     pub search: Option<String>,
     pub source: Option<String>,
     pub usage_page: Option<usize>,
+    /// A fixed offset for callers that explicitly request one. Otherwise use the system time zone.
     pub tz_offset_minutes: Option<i32>,
     pub sort: Option<String>,
     pub order: Option<String>,
