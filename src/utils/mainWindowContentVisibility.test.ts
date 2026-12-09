@@ -31,7 +31,9 @@ function setup(t: TestContext, platform: string, isShown: boolean | Promise<bool
   });
   mockIPC(windowsQuery, { shouldMockEvents: true });
   mockWindows('main');
-  const invoke = t.mock.method(window.__TAURI_INTERNALS__, 'invoke');
+  assert.ok('__TAURI_INTERNALS__' in window);
+  const ipc = window.__TAURI_INTERNALS__ as { invoke: typeof import('@tauri-apps/api/core').invoke };
+  const invoke = t.mock.method(ipc, 'invoke');
   const unregister = t.mock.method(window.__TAURI_EVENT_PLUGIN_INTERNALS__, 'unregisterListener');
   const subscriptions: Array<() => void> = [];
   t.after(async () => {
