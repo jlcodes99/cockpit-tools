@@ -530,6 +530,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://api.topxai.xyz/",
     apiKeyUrl: "https://api.topxai.xyz/keys",
   },
+  {
+    id: "ruapi",
+    name: "RuAPI",
+    baseUrls: ["https://www.ruapi.ai/v1"],
+    modelCatalog: ["gpt-6-luna", "gpt-6.2-sol"],
+    website: "https://www.ruapi.ai/",
+    apiKeyUrl: "https://www.ruapi.ai/register?lng=en",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {
