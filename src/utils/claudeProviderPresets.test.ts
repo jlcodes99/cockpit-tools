@@ -181,3 +181,10 @@ test("Brocoding Claude Desktop preset maps the desktop roles locally", () => {
     ["claude-sonnet-5.5", "claude-opus-5.5", "claude-haiku-5.5"],
   );
 });
+
+test("both MiniMax Claude Code catalogs offer M4", () => {
+  for (const presetId of ["minimax", "minimax_global"]) {
+    const preset = findClaudeApiProviderPresetById(presetId);
+    assert.ok(preset?.modelCatalog?.includes("MiniMax-M4"));
+  }
+});
