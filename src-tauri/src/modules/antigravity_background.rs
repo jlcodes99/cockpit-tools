@@ -31,6 +31,7 @@ fn build_command(binary: &Path, report_pid: bool) -> io::Result<Command> {
             } else {
                 windows::DIRECT_MODE
             })
+            .arg(windows::shared_desktop_name()?)
             .arg(binary);
         Ok(command)
     }
