@@ -1,6 +1,7 @@
+import { isMainWindowContentVisible, subscribeMainWindowContentVisibility } from './mainWindowContentVisibility';
 import { subscribeTauriEvent } from './tauriEventListener';
 
-/** Combine native and in-page notifications while a service snapshot is being read. */
+/** Coalesce service notifications while a snapshot is in flight or the page is hidden. */
 export function subscribeCodexLocalAccessStateUpdates(refresh: () => Promise<unknown>) {
   const event = 'codex-local-access-state-updated';
   let running = false;
@@ -8,9 +9,10 @@ export function subscribeCodexLocalAccessStateUpdates(refresh: () => Promise<unk
   let disposed = false;
 
   async function drain() {
+    if (running) return;
     running = true;
     try {
-      while (queued && !disposed) {
+      while (queued && !disposed && isMainWindowContentVisible()) {
         queued = false;
         try {
           await refresh();
@@ -26,12 +28,14 @@ export function subscribeCodexLocalAccessStateUpdates(refresh: () => Promise<unk
   const onUpdated = () => {
     if (disposed) return;
     queued = true;
-    if (!running) void drain();
+    void drain();
   };
   window.addEventListener(event, onUpdated);
+  const unsubscribeVisibility = subscribeMainWindowContentVisibility(drain);
   const unsubscribe = subscribeTauriEvent(event, onUpdated);
   return () => {
     disposed = true;
+    unsubscribeVisibility();
     window.removeEventListener(event, onUpdated);
     unsubscribe();
   };

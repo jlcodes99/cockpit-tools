@@ -1,34 +1,81 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { queryCodexOverloadAttempts, queryCodexOverloadCounts, type CodexOverloadAttempt } from '../services/codexLocalAccessService';
 import { formatRequestDiagnosticError } from '../utils/codexRequestDiagnostics';
+import { isMainWindowContentVisible, subscribeMainWindowContentVisibility } from '../utils/mainWindowContentVisibility';
 
 const PAGE_SIZE = 50;
+const POLL_INTERVAL_MS = 5_000;
+
+function startVisibleOverloadPolling(
+  load: () => Promise<void>,
+  inFlight: { current: Promise<void> | null },
+) {
+  let stopped = false;
+  let refreshPending = false;
+  let timer: number | undefined;
+
+  const poll = (refreshWhenReady: boolean) => {
+    if (stopped || !isMainWindowContentVisible()) return;
+    if (inFlight.current) {
+      if (refreshWhenReady && !refreshPending) {
+        refreshPending = true;
+        void inFlight.current.then(() => {
+          refreshPending = false;
+          poll(true);
+        });
+      }
+      return;
+    }
+
+    // Keep the native request in flight across effect changes until it settles.
+    const finish = () => { inFlight.current = null; };
+    inFlight.current = load().then(finish, finish);
+  };
+
+  const clearTimer = () => {
+    if (timer !== undefined) {
+      window.clearInterval(timer);
+      timer = undefined;
+    }
+  };
+
+  const syncVisibility = () => {
+    if (!isMainWindowContentVisible()) {
+      clearTimer();
+    } else if (timer === undefined) {
+      timer = window.setInterval(() => poll(false), POLL_INTERVAL_MS);
+      poll(true);
+    }
+  };
+
+  const unsubscribe = subscribeMainWindowContentVisibility(syncVisibility);
+  syncVisibility();
+  return () => {
+    stopped = true;
+    clearTimer();
+    unsubscribe();
+  };
+}
 
 export function useCodexOverloadCounts(startAt: number, endAt: number, visible: boolean) {
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [error, setError] = useState(false);
+  const inFlight = useRef<Promise<void> | null>(null);
   useEffect(() => {
     if (!visible) return;
     let disposed = false;
     setCounts(null);
     setError(false);
-    let loading = false;
-    const load = async () => {
-      if (loading) return;
-      loading = true;
+    const stop = startVisibleOverloadPolling(async () => {
       try {
         const value = await queryCodexOverloadCounts(startAt, endAt);
         if (!disposed) { setCounts(value); setError(false); }
       } catch {
         if (!disposed) setError(true);
-      } finally {
-        loading = false;
       }
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), 5_000);
-    return () => { disposed = true; window.clearInterval(timer); };
+    }, inFlight);
+    return () => { disposed = true; stop(); };
   }, [startAt, endAt, visible]);
   return { counts, error };
 }
@@ -42,27 +89,21 @@ export function CodexOverloadHistory({ accountId, accountName, startAt, endAt, o
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const before = page[page.length - 1];
+  const inFlight = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     let disposed = false;
-    let loading = false;
     setAttempts(null);
     setError('');
-    const load = async () => {
-      if (loading) return;
-      loading = true;
+    const stop = startVisibleOverloadPolling(async () => {
       try {
         const rows = await queryCodexOverloadAttempts(accountId, startAt, endAt, before);
         if (!disposed) { setAttempts(rows); setError(''); }
       } catch (cause) {
         if (!disposed) setError(formatRequestDiagnosticError(cause, t));
-      } finally {
-        loading = false;
       }
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), 5_000);
-    return () => { disposed = true; window.clearInterval(timer); };
+    }, inFlight);
+    return () => { disposed = true; stop(); };
   }, [accountId, startAt, endAt, before, refresh, t]);
 
   return <section className="codex-api-service-panel">

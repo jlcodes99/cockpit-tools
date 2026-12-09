@@ -65,6 +65,13 @@ function createPanel(
       }),
     },
     '../hooks/useEscClose': { useEscClose: () => {} },
+    '../utils/mainWindowContentVisibility': {
+      isMainWindowContentVisible: () => document.visibilityState === 'visible',
+      subscribeMainWindowContentVisibility: (listener: () => void) => {
+        document.addEventListener('visibilitychange', listener);
+        return () => document.removeEventListener('visibilitychange', listener);
+      },
+    },
     'react-i18next': {
       useTranslation: () => ({
         t: (_key: string, fallback?: string) => fallback ?? _key,

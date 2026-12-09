@@ -1,5 +1,6 @@
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import { useLogContentFilter } from '../hooks/useLogContentFilter';
+import { isMainWindowContentVisible, subscribeMainWindowContentVisibility } from '../utils/mainWindowContentVisibility';
 import type { LogLevelFilter } from '../utils/logContentFilter';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, FileText, FolderOpen, RefreshCw, X } from 'lucide-react';
@@ -158,14 +159,14 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
     let firstRead = true;
     let disposed = false;
     const refreshIfVisible = () => {
-      if (disposed || document.visibilityState !== 'visible' || snapshotInFlightRef.current) return;
+      if (disposed || !isMainWindowContentVisible() || snapshotInFlightRef.current) return;
       void loadSnapshot(firstRead);
       firstRead = false;
     };
     const updatePolling = () => {
       window.clearInterval(timer);
       refreshWhenIdleRef.current = null;
-      if (document.visibilityState !== 'visible') return;
+      if (!isMainWindowContentVisible()) return;
 
       if (snapshotInFlightRef.current) {
         // Resume as soon as the pending native read completes.
@@ -175,14 +176,14 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
       }
       timer = window.setInterval(refreshIfVisible, POLL_INTERVAL_MS);
     };
-    document.addEventListener('visibilitychange', updatePolling);
+    const unsubscribeVisibility = subscribeMainWindowContentVisibility(updatePolling);
     updatePolling();
 
     return () => {
       disposed = true;
       window.clearInterval(timer);
       refreshWhenIdleRef.current = null;
-      document.removeEventListener('visibilitychange', updatePolling);
+      unsubscribeVisibility();
       snapshotVersionRef.current++;
     };
   }, [loadSnapshot, open]);
