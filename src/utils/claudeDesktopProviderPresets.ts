@@ -900,6 +900,20 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       'claude-haiku-5-5',
     ),
   },
+  {
+    id: 'infer',
+    name: 'Infer by Flow7',
+    baseUrls: ['https://infer.flow7.org'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://infer.flow7.org',
+    apiKeyUrl: 'https://infer.flow7.org/app#/keys',
+    modelMappings: roleMappedRoutes(
+      'infer/claude-sonnet-5-5:low-cost',
+      'infer/claude-opus-5-5:low-cost',
+      'infer/claude-sonnet-5-5:low-cost',
+    ),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {
