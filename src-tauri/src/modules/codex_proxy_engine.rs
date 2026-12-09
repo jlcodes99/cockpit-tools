@@ -902,10 +902,7 @@ async fn start_with_binary_options(
         START_TIMEOUT
     };
     let outbound = native_profile::resolve(outbound).await?;
-    let (outbound, dependencies) =
-        tokio::time::timeout(START_TIMEOUT, native::dependencies(binary, outbound))
-            .await
-            .map_err(|_| "PROXY_ENGINE_TIMEOUT")??;
+    let (outbound, dependencies) = native::dependencies(binary, outbound).await?;
     if SHUTTING_DOWN.load(Ordering::SeqCst) {
         return Err("PROXY_ENGINE_STOPPED".into());
     }
