@@ -1,5 +1,6 @@
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import { useLogContentFilter } from '../hooks/useLogContentFilter';
+import { isMainWindowContentVisible, subscribeMainWindowContentVisibility } from '../utils/mainWindowContentVisibility';
 import type { LogLevelFilter } from '../utils/logContentFilter';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, FileText, FolderOpen, RefreshCw, X } from 'lucide-react';
@@ -61,6 +62,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   const [snapshotError, setSnapshotError] = useState('');
   const displayedError = error || snapshotError;
   const snapshotInFlightRef = useRef(false);
+  const refreshWhenIdleRef = useRef<(() => void) | null>(null);
   const snapshotVersionRef = useRef(0);
   const contentRevisionRef = useRef<string | undefined>(undefined);
   const [copied, setCopied] = useState<boolean>(false);
@@ -134,6 +136,9 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
       } finally {
         snapshotInFlightRef.current = false;
         if (version === snapshotVersionRef.current) setLoading(false);
+        const refreshWhenIdle = refreshWhenIdleRef.current;
+        refreshWhenIdleRef.current = null;
+        refreshWhenIdle?.();
       }
     },
     [lineLimit, selectedFileName],
@@ -150,13 +155,35 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
       return;
     }
 
-    void loadSnapshot(true);
-    const timer = window.setInterval(() => {
-      void loadSnapshot(false);
-    }, POLL_INTERVAL_MS);
+    let timer: number | undefined;
+    let firstRead = true;
+    let disposed = false;
+    const refreshIfVisible = () => {
+      if (disposed || !isMainWindowContentVisible() || snapshotInFlightRef.current) return;
+      void loadSnapshot(firstRead);
+      firstRead = false;
+    };
+    const updatePolling = () => {
+      window.clearInterval(timer);
+      refreshWhenIdleRef.current = null;
+      if (!isMainWindowContentVisible()) return;
+
+      if (snapshotInFlightRef.current) {
+        // Resume as soon as the pending native read completes.
+        refreshWhenIdleRef.current = refreshIfVisible;
+      } else {
+        refreshIfVisible();
+      }
+      timer = window.setInterval(refreshIfVisible, POLL_INTERVAL_MS);
+    };
+    const unsubscribeVisibility = subscribeMainWindowContentVisibility(updatePolling);
+    updatePolling();
 
     return () => {
+      disposed = true;
       window.clearInterval(timer);
+      refreshWhenIdleRef.current = null;
+      unsubscribeVisibility();
       snapshotVersionRef.current++;
     };
   }, [loadSnapshot, open]);

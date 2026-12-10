@@ -38,9 +38,14 @@ function makeSnapshot(overrides: Partial<LogSnapshot> = {}): LogSnapshot {
   };
 }
 
-function createPanel(reads: Array<ReturnType<typeof deferred<LogSnapshot>>>) {
+function createPanel(
+  reads: Array<ReturnType<typeof deferred<LogSnapshot>>>,
+  initialVisibility: DocumentVisibilityState = 'visible',
+) {
   const calls: unknown[][] = [];
-  let poll: (() => void) | undefined;
+  const document = Object.assign(new EventTarget(), { visibilityState: initialVisibility });
+  const timers = new Map<number, () => void>();
+  let nextTimer = 0;
   const readSnapshot = async (...args: unknown[]) => {
     calls.push(args);
     const next = reads.shift();
@@ -60,6 +65,13 @@ function createPanel(reads: Array<ReturnType<typeof deferred<LogSnapshot>>>) {
       }),
     },
     '../hooks/useEscClose': { useEscClose: () => {} },
+    '../utils/mainWindowContentVisibility': {
+      isMainWindowContentVisible: () => document.visibilityState === 'visible',
+      subscribeMainWindowContentVisibility: (listener: () => void) => {
+        document.addEventListener('visibilitychange', listener);
+        return () => document.removeEventListener('visibilitychange', listener);
+      },
+    },
     'react-i18next': {
       useTranslation: () => ({
         t: (_key: string, fallback?: string) => fallback ?? _key,
@@ -71,12 +83,14 @@ function createPanel(reads: Array<ReturnType<typeof deferred<LogSnapshot>>>) {
       openLogDirectory: async () => {},
     },
   }, {
+    document,
     window: {
       setInterval: (callback: () => void) => {
-        poll = callback;
-        return 1;
+        const id = ++nextTimer;
+        timers.set(id, callback);
+        return id;
       },
-      clearInterval: () => {},
+      clearInterval: (id: number) => { timers.delete(id); },
     },
     navigator: { clipboard: { writeText: async () => {} } },
   });
@@ -95,7 +109,13 @@ function createPanel(reads: Array<ReturnType<typeof deferred<LogSnapshot>>>) {
 
   return {
     calls,
-    get poll() { return poll; },
+    get poll() { return timers.values().next().value; },
+    get timerCount() { return timers.size; },
+    setVisibility(visibilityState: DocumentVisibilityState) {
+      document.visibilityState = visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+    close() { harness.render(() => harness.exports.LogViewerModal({ open: false, onClose: () => {} })); },
     harness,
     button,
     visibleText,
@@ -106,6 +126,63 @@ async function settle(harness: ReturnType<typeof createPanel>['harness']) {
   await settlePromises();
   harness.flush();
 }
+
+test('a hidden log viewer waits for visibility and refreshes immediately on return', async () => {
+  const first = deferred<LogSnapshot>();
+  const returned = deferred<LogSnapshot>();
+  const panel = createPanel([first, returned], 'hidden');
+  assert.equal(panel.calls.length, 0);
+  assert.equal(panel.timerCount, 0);
+
+  panel.setVisibility('visible');
+  assert.equal(panel.calls.length, 1);
+  assert.equal(panel.timerCount, 1);
+  first.resolve(makeSnapshot());
+  await settle(panel.harness);
+
+  const previousPoll = panel.poll;
+  panel.setVisibility('hidden');
+  assert.equal(panel.timerCount, 0);
+  previousPoll?.();
+  assert.equal(panel.calls.length, 1);
+
+  panel.setVisibility('visible');
+  assert.equal(panel.calls.length, 2);
+  assert.equal(panel.calls[1]?.[2], 'revision-1');
+  assert.equal(panel.timerCount, 1);
+  returned.resolve(makeSnapshot({ content: 'returned\n' }));
+  await settle(panel.harness);
+  assert.equal(panel.visibleText(), 'returned\n');
+  panel.harness.unmount();
+  assert.equal(panel.timerCount, 0);
+});
+
+test('visibility changes queue one refresh after an in-flight read and discard it on close', async () => {
+  const first = deferred<LogSnapshot>();
+  const returned = deferred<LogSnapshot>();
+  const panel = createPanel([first, returned]);
+
+  panel.setVisibility('hidden');
+  panel.setVisibility('visible');
+  panel.setVisibility('hidden');
+  panel.setVisibility('visible');
+  assert.equal(panel.calls.length, 1);
+  assert.equal(panel.timerCount, 1);
+
+  first.resolve(makeSnapshot());
+  await settle(panel.harness);
+  assert.equal(panel.calls.length, 2);
+
+  panel.setVisibility('hidden');
+  panel.setVisibility('visible');
+  panel.close();
+  returned.resolve(makeSnapshot());
+  await settle(panel.harness);
+  panel.setVisibility('hidden');
+  panel.setVisibility('visible');
+  assert.equal(panel.calls.length, 2);
+  assert.equal(panel.timerCount, 0);
+});
 
 test('clearing a log forwards the file boundary and keeps it across appends', async () => {
   const first = deferred<LogSnapshot>();
@@ -130,7 +207,8 @@ test('clearing a log forwards the file boundary and keeps it across appends', as
   await settle(panel.harness);
   assert.equal(panel.visibleText(), 'new line\n');
 
-  panel.poll?.();
+  panel.setVisibility('hidden');
+  panel.setVisibility('visible');
   panel.harness.flush();
   assert.deepEqual(structuredClone(panel.calls[2]?.[3]), { file_identity: 'file-a', offset: 40 });
   appendedAgain.resolve(makeSnapshot({ content: 'new line\nnewer line\n', content_revision: 'revision-3', file_size: 60 }));
