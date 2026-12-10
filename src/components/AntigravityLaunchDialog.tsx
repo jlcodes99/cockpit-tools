@@ -55,7 +55,7 @@ export function AntigravityLaunchDialog({
   const isCli = client === 'cli';
   const grantedScopes = account?.grantedScopes?.trim().toLowerCase();
   const showDesktopSignInHint = client === 'antigravity' && !!grantedScopes
-    && !grantedScopes.split(/\s+/).includes(DESKTOP_SIGN_IN_SCOPE);
+    && !grantedScopes.split(/\s+/).some((scope) => scope === DESKTOP_SIGN_IN_SCOPE);
   const initializationId = client === 'antigravity_ide' ? (ideInstanceId ?? (account ? '__default__' : undefined)) : undefined;
   const rememberedDirectory = useDurableUiSetting(LAST_DIRECTORY_KEY);
   const [directoryDraft, setDirectoryDraft] = useState<string>();

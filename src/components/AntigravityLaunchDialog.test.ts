@@ -87,6 +87,7 @@ test('desktop sign-in guidance requires a known missing permission and the deskt
   assert.equal(hasNotice(render('  ')), false);
   assert.equal(hasNotice(render('openid\tHTTPS://WWW.GOOGLEAPIS.COM/AUTH/AICODE')), false);
 
+  assert.equal(hasNotice(render('https://www.googleapis.com/auth/aicode.extra')), true);
   const desktop = render('openid');
   assert.equal(hasNotice(desktop), true);
   const launch = findControls(desktop, 'button').find(({ children }) =>
