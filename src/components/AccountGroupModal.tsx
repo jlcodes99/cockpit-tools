@@ -363,7 +363,10 @@ export const AccountGroupModal = ({
               disabled={busy || loading || loadFailed}
               value={newName}
               onChange={(e) => { setNewName(e.target.value); clearErrors(); }}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleCreate(); }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+                if (e.key === 'Enter') handleCreate();
+              }}
               placeholder={t('accounts.groups.newPlaceholder')}
               maxLength={30}
             />
@@ -432,6 +435,7 @@ export const AccountGroupModal = ({
                           value={renameValue}
                           onChange={(e) => { setRenameValue(e.target.value); clearErrors(); }}
                           onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                             if (e.key === 'Enter') handleRename(group.id);
                             if (e.key === 'Escape') { e.stopPropagation(); clearErrors(); setRenamingId(null); }
                           }}
@@ -1043,7 +1047,10 @@ export const AddToGroupModal = ({ isOpen, onClose, accountIds, sourceGroupId, on
               disabled={busy || loading || loadFailed}
               value={newName}
               onChange={(e) => { setNewName(e.target.value); clearErrors(); }}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleCreateAndAdd(); }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+                if (e.key === 'Enter') handleCreateAndAdd();
+              }}
               placeholder={t('accounts.groups.createAndAdd')}
               maxLength={30}
             />
