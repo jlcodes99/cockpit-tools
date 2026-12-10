@@ -237,32 +237,56 @@ function cookieUrl(cookie) {
   return `https://${domain}${cookiePath.startsWith('/') ? cookiePath : `/${cookiePath}`}`;
 }
 
+function cookieSetDetails(cookie) {
+  const name = String(cookie.name);
+  const domain = String(cookie.domain || '').trim();
+  const hostPrefixed = name.startsWith('__Host-');
+  const imported = {
+    url: cookieUrl(cookie),
+    name,
+    value: String(cookie.value),
+    // `__Host-` cookies must be host-only, on "/" and secure, or Chromium
+    // rejects them (EXCLUDE_INVALID_PREFIX).
+    path: hostPrefixed ? '/' : cookie.path || '/',
+    secure: hostPrefixed || name.startsWith('__Secure-') || cookie.secure !== false,
+    httpOnly: Boolean(cookie.httpOnly),
+  };
+  // Exported cookies carry Chromium's host_key: ".claude.ai" for domain
+  // cookies and "claude.ai" for host-only ones. Passing a domain always makes
+  // a domain cookie, so only pass it for real domain cookies.
+  if (!hostPrefixed && domain.startsWith('.')) {
+    imported.domain = domain;
+  }
+  if (cookie.expirationDate) {
+    imported.expirationDate = Number(cookie.expirationDate);
+  }
+  if (cookie.sameSite && cookie.sameSite !== 'unspecified') {
+    imported.sameSite = cookie.sameSite;
+  }
+  return imported;
+}
+
 async function importCookiesFromFile(file) {
   if (!file) {
     throw new Error('missing --cookie-file');
   }
   const payload = readJsonFile(file);
   const cookies = Array.isArray(payload.cookies) ? payload.cookies : [];
+  const skipped = [];
   for (const cookie of cookies) {
     if (!cookie || !cookie.name || !cookie.value || !isClaudeCookie(cookie)) {
       continue;
     }
-    const imported = {
-      url: cookieUrl(cookie),
-      name: String(cookie.name),
-      value: String(cookie.value),
-      domain: cookie.domain || undefined,
-      path: cookie.path || '/',
-      secure: cookie.secure !== false,
-      httpOnly: Boolean(cookie.httpOnly),
-    };
-    if (cookie.expirationDate) {
-      imported.expirationDate = Number(cookie.expirationDate);
+    // One cookie Chromium refuses must not stop the rest (sessionKey,
+    // lastActiveOrg) from being imported.
+    try {
+      await session.defaultSession.cookies.set(cookieSetDetails(cookie));
+    } catch (error) {
+      skipped.push(`${cookie.name}: ${error && error.message ? error.message : error}`);
     }
-    if (cookie.sameSite && cookie.sameSite !== 'unspecified') {
-      imported.sameSite = cookie.sameSite;
-    }
-    await session.defaultSession.cookies.set(imported);
+  }
+  if (skipped.length > 0) {
+    console.error(`[cookie_probe] skipped cookies: ${skipped.join('; ')}`);
   }
 }
 
@@ -398,7 +422,22 @@ async function writeStatus(status, extra = {}, webContents = null, options = {})
 
 app.whenReady().then(async () => {
   if (mode === 'cookie_probe') {
-    await importCookiesFromFile(cookieFile);
+    try {
+      await importCookiesFromFile(cookieFile);
+    } catch (error) {
+      // Report and exit instead of leaving the hidden window running until
+      // Cockpit's wait times out.
+      writeJsonAtomic(statusFile, {
+        version: 1,
+        status: 'probe_error',
+        authenticated: false,
+        exportedAt: new Date().toISOString(),
+        userDataDir,
+        error: String(error && error.message ? error.message : error),
+      });
+      app.quit();
+      return;
+    }
     await writeStatus('starting', {}, null, { skipWebProfile: true });
 
     const probeWin = new BrowserWindow({
