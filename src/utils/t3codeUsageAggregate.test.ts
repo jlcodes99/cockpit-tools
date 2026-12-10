@@ -57,6 +57,24 @@ test('T3 directory scope counts usage and sessions from the exact POSIX director
   assert.equal(all.malformedRecords, 7);
 });
 
+test('scanned sources without buckets still count as available providers within their scope', () => {
+  const source = (provider: string, resolvedHomePath: string): T3CodeUsageSource => ({
+    fingerprint: { hostId: 'fixture', provider, resolvedHomePath, volumeId: 'fixture' },
+    status: 'ok', scannedFiles: 1, skippedFiles: 0, malformedRecords: 0,
+    distinctSessions: 0, message: null,
+  });
+  const report = usageSummary([], [
+    source('codex', '/external/codex'),
+    source('claude', '/data/t3/claude'),
+  ]);
+  const scoped = aggregateT3CodeUsage(report, {
+    providerFilter: 'claude', stateDir: '/data/t3', sourceScope: 't3_only', hourly: false,
+  });
+  assert.deepEqual(scoped.availableProviders, ['claude']);
+  assert.equal(scoped.activeProviderFilter, 'claude');
+  assert.equal(scoped.totals.totalTokens, 0);
+});
+
 test('directory scope recognizes POSIX roots and preserves literal backslashes and spaces', () => {
   assert.equal(isSourcePathWithinT3StateDir('/data/T3', '/data/T3/'), true);
   assert.equal(isSourcePathWithinT3StateDir('/data/T3/codex', '/'), true);

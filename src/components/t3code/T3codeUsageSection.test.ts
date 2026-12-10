@@ -5,6 +5,7 @@ import type {
   T3CodeUsageProviderKind,
   T3CodeUsageQuery,
   T3CodeUsageResponse,
+  T3CodeUsageSourceScope,
 } from '../../types/t3codeUsage';
 
 function report(
@@ -51,6 +52,7 @@ type Node = {
     title?: string;
     disabled?: boolean;
     items?: { id: string; title?: string }[];
+    options?: { value: string; label: string }[];
     labels?: string[];
     tooltipLabels?: string[];
   };
@@ -84,18 +86,21 @@ function usagePanel(invoke: (query: T3CodeUsageQuery) => Promise<T3CodeUsageResp
     onSelectTarget() {}, onStartT3: async () => {},
   }));
   const refreshButton = () => find((node) => node.props?.title === 'common.refresh')?.props;
-  const providerDropdown = () => find((node) =>
-    node.props?.ariaLabel === 't3code.usageStats.provider',
+  const dropdown = (name: string) => find((node) =>
+    node.props?.ariaLabel === `t3code.usageStats.${name}`,
   )?.props;
+  const selectOption = (name: string, value: string) => {
+    const onChange = dropdown(name)?.onChange;
+    assert.ok(onChange);
+    onChange(value);
+    h.flush();
+  };
   return {
     selectTarget(id: string) { targetId = id; h.flush(); },
-    selectProvider(provider: string) {
-      const onChange = providerDropdown()?.onChange;
-      assert.ok(onChange);
-      onChange(provider);
-      h.flush();
-    },
-    selectedProvider: () => providerDropdown()?.value,
+    selectProvider: (provider: string) => selectOption('provider', provider),
+    selectedProvider: () => dropdown('provider')?.value,
+    providerOptions: () => Array.from(dropdown('provider')?.options ?? [], (option) => option.value),
+    selectSourceScope: (scope: T3CodeUsageSourceScope) => selectOption('sourceScope', scope),
     selectSevenDays() {
       const button = find((node) => node.type === 'button' && node.props?.children === 't3code.usageStats.range.7d');
       assert.ok(button?.props?.onClick);
@@ -272,7 +277,7 @@ test('customSource adapter routes queries and scope labels to Orca usage service
         (opt) => opt.value === 't3_only',
       ),
   );
-  const scopeOpts = (scopeFilter?.props as { options?: { value: string; label: string }[] })?.options ?? [];
+  const scopeOpts = scopeFilter?.props?.options ?? [];
   assert.equal(scopeOpts.find((opt) => opt.value === 't3_only')?.label, 'orca.usageStats.scopeOrcaOnly');
   assert.equal(queries.length >= 2, true);
   h.unmount();
@@ -304,4 +309,37 @@ test('reports fall back to all providers when the selected provider is absent', 
   assert.equal(panel.selectedProvider(), 'all');
   assert.equal(panel.tokens(), '27');
   panel.unmount();
+});
+
+test('a directory scope shows only its providers and restores the saved choice when widened', async (t) => {
+  const response = report('first', 30);
+  const summary = response.summary!;
+  const [codex] = summary.buckets;
+  const [claude] = report('first', 70, 'claude').summary!.buckets;
+  summary.buckets = [
+    { ...codex, sourcePath: '/external/codex' },
+    { ...claude, sourcePath: `${response.stateDir}/claude` },
+  ];
+  const panel = usagePanel(async () => response);
+  t.after(panel.unmount);
+  await settlePromises();
+  panel.selectProvider('codex');
+  assert.deepEqual(panel.providerOptions(), ['all', 'claude', 'codex']);
+  assert.equal(panel.tokens(), '30');
+
+  panel.selectSourceScope('t3_only');
+  assert.deepEqual(panel.providerOptions(), ['all', 'claude']);
+  assert.equal(panel.selectedProvider(), 'all');
+  assert.equal(panel.tokens(), '70');
+
+  panel.selectSourceScope('all');
+  assert.deepEqual(panel.providerOptions(), ['all', 'claude', 'codex']);
+  assert.equal(panel.selectedProvider(), 'codex');
+  assert.equal(panel.tokens(), '30');
+
+  panel.selectSourceScope('t3_only');
+  panel.selectProvider('all');
+  panel.selectSourceScope('all');
+  assert.equal(panel.selectedProvider(), 'all');
+  assert.equal(panel.tokens(), '100');
 });
