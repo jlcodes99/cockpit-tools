@@ -40,6 +40,7 @@
     "pathLabel": "مسار التشغيل",
     "switchAndCopy": "تبديل ونسخ",
     "sharedInstanceStart": "تبديل الحساب المشترك والتشغيل",
+    "desktopSignInHint": "يفتقر تفويض Google المحفوظ لهذا الحساب إلى إذن تتطلبه الإصدارات الأحدث من تطبيق Antigravity لسطح المكتب. إذا سجّل التطبيق خروجك، فأعِد تفويض الحساب عبر Google.",
     "ideSharedAccountHint": "بدءًا من Antigravity IDE 2.6، تشترك جميع النسخ في تسجيل دخول واحد إلى Google. يؤثر تبديل الحساب هنا أيضًا على النسخ الأخرى المفتوحة.",
     "sharedInstanceHint": "تبقى نُسخ Antigravity الأخرى مفتوحة وقد تتزامن مع الحساب الجديد.",
     "sharedInstanceRestart": "ستُعاد فقط النسخة المحددة.",

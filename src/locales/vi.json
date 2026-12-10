@@ -40,6 +40,7 @@
     "pathLabel": "Đường dẫn khởi chạy",
     "switchAndCopy": "Chuyển và sao chép",
     "sharedInstanceStart": "Đổi tài khoản dùng chung và khởi chạy",
+    "desktopSignInHint": "Quyền truy cập Google đã lưu cho tài khoản này thiếu một quyền mà các phiên bản mới hơn của Antigravity trên máy tính yêu cầu. Nếu ứng dụng đăng xuất, hãy cấp lại quyền cho tài khoản qua Google.",
     "ideSharedAccountHint": "Từ Antigravity IDE 2.6, mọi phiên bản đang chạy đều dùng chung một phiên đăng nhập Google. Việc đổi tài khoản tại đây cũng ảnh hưởng đến các phiên bản khác đang mở.",
     "sharedInstanceHint": "Các phiên bản Antigravity khác vẫn mở và có thể chuyển sang tài khoản mới.",
     "sharedInstanceRestart": "Chỉ phiên bản đã chọn được khởi động lại.",

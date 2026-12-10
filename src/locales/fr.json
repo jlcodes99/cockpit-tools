@@ -40,6 +40,7 @@
     "pathLabel": "Chemin de lancement",
     "switchAndCopy": "Changer et copier",
     "sharedInstanceStart": "Changer de compte partagé et lancer",
+    "desktopSignInHint": "L’autorisation Google enregistrée pour ce compte ne comprend pas une permission requise par les versions récentes d’Antigravity pour ordinateur. Si l’application vous déconnecte, autorisez à nouveau le compte avec Google.",
     "ideSharedAccountHint": "Depuis Antigravity IDE 2.6, toutes les instances partagent la même connexion Google. Changer de compte ici affecte aussi les autres instances ouvertes.",
     "sharedInstanceHint": "Les autres instances Antigravity restent ouvertes et peuvent adopter le nouveau compte.",
     "sharedInstanceRestart": "Seule l’instance sélectionnée redémarrera.",

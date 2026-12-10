@@ -40,6 +40,7 @@
     "pathLabel": "Jalur peluncuran",
     "switchAndCopy": "Ganti dan salin",
     "sharedInstanceStart": "Ganti akun bersama dan jalankan",
+    "desktopSignInHint": "Otorisasi Google yang tersimpan untuk akun ini tidak mencakup izin yang diperlukan oleh versi terbaru aplikasi desktop Antigravity. Jika aplikasi mengeluarkan Anda, otorisasi ulang akun melalui Google.",
     "ideSharedAccountHint": "Mulai Antigravity IDE 2.6, semua instans memakai satu sesi login Google. Mengganti akun di sini juga memengaruhi instans lain yang sedang terbuka.",
     "sharedInstanceHint": "Instans Antigravity lain tetap terbuka dan dapat beralih ke akun baru.",
     "sharedInstanceRestart": "Hanya instans terpilih yang akan dimulai ulang.",

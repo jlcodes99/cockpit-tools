@@ -40,6 +40,7 @@
     "pathLabel": "起動パス",
     "switchAndCopy": "切り替えてコピー",
     "sharedInstanceStart": "共有アカウントを切り替えて起動",
+    "desktopSignInHint": "このアカウントの保存済み Google 認証には、新しいバージョンの Antigravity デスクトップアプリに必要な権限がありません。アプリからログアウトされた場合は、Google でアカウントを再認証してください。",
     "ideSharedAccountHint": "Antigravity IDE 2.6 以降では、すべてのインスタンスが Google のログイン状態を共有します。ここでアカウントを切り替えると、開いている他のインスタンスにも影響します。",
     "sharedInstanceHint": "他の Antigravity インスタンスは起動したままで、新しいアカウントに切り替わる場合があります。",
     "sharedInstanceRestart": "選択したインスタンスだけを再起動します。",

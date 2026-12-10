@@ -40,6 +40,7 @@
     "pathLabel": "Percorso di avvio",
     "switchAndCopy": "Cambia e copia",
     "sharedInstanceStart": "Cambia account condiviso e avvia",
+    "desktopSignInHint": "All’autorizzazione Google salvata per questo account manca un permesso richiesto dalle versioni più recenti di Antigravity per desktop. Se l’app ti disconnette, autorizza di nuovo l’account tramite Google.",
     "ideSharedAccountHint": "Da Antigravity IDE 2.6 tutte le istanze condividono lo stesso accesso a Google. Cambiare account qui influisce anche sulle altre istanze aperte.",
     "sharedInstanceHint": "Le altre istanze di Antigravity restano aperte e potrebbero usare il nuovo account.",
     "sharedInstanceRestart": "Verrà riavviata solo l’istanza selezionata.",

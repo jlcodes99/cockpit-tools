@@ -40,6 +40,7 @@
     "pathLabel": "Caminho de inicialização",
     "switchAndCopy": "Trocar e copiar",
     "sharedInstanceStart": "Trocar conta compartilhada e iniciar",
+    "desktopSignInHint": "Falta à autorização do Google salva para esta conta uma permissão exigida pelas versões mais recentes do Antigravity para desktop. Se o aplicativo encerrar sua sessão, autorize a conta novamente com o Google.",
     "ideSharedAccountHint": "A partir do Antigravity IDE 2.6, todas as instâncias compartilham o mesmo login do Google. Trocar de conta aqui também afeta as outras instâncias abertas.",
     "sharedInstanceHint": "Outras instâncias do Antigravity ficam abertas e podem adotar a nova conta.",
     "sharedInstanceRestart": "Apenas a instância selecionada será reiniciada.",

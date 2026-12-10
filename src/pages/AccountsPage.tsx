@@ -3746,7 +3746,11 @@ export function AccountsPage(props: AccountsPageProps) {
     <AccountsOverviewView {...controller} />
     {launchAccount && tier && <AntigravityLaunchDialog key={launchAccount.id}
       accountId={launchAccount.id}
-      account={{ label: controller.maskAccountText(launchAccount.email), badge: <span className={`tier-badge ${tier.className}`} title={tier.rawTier || tier.label}>{tier.label}</span> }}
+      account={{
+        label: controller.maskAccountText(launchAccount.email),
+        badge: <span className={`tier-badge ${tier.className}`} title={tier.rawTier || tier.label}>{tier.label}</span>,
+        grantedScopes: launchAccount.token.granted_scopes,
+      }}
       initialClient={controller.antigravityRuntimeTarget}
       primaryLabel={() => controller.t('antigravityLaunch.switchAndLaunch')}
       onClose={closeLaunchDialog}
