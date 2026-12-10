@@ -78,6 +78,41 @@ fn cookies_db_has_required_desktop_session(cookies_path: &Path) -> Result<bool, 
     Ok(count >= 2)
 }
 
+/// True when the profile's Claude session cookie exists only in encrypted
+/// form (`encrypted_value`), as Claude Desktop itself writes it, with no
+/// plaintext session cookie next to it.
+#[cfg(any(target_os = "windows", test))]
+fn desktop_profile_session_cookie_is_encrypted(profile_dir: &Path) -> bool {
+    desktop_cookie_path_candidates(profile_dir)
+        .into_iter()
+        .any(|cookies_path| {
+            cookies_path.exists()
+                && matches!(
+                    cookies_db_session_cookie_is_encrypted(&cookies_path),
+                    Ok(true)
+                )
+        })
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn cookies_db_session_cookie_is_encrypted(cookies_path: &Path) -> Result<bool, String> {
+    let conn = open_desktop_cookie_snapshot(cookies_path)?;
+    let (plaintext, encrypted_only): (i64, i64) = conn
+        .query_row(
+            "select \
+               coalesce(sum(case when length(coalesce(value, '')) > 0 then 1 else 0 end), 0), \
+               coalesce(sum(case when length(coalesce(value, '')) = 0 \
+                                  and length(coalesce(encrypted_value, x'')) > 0 then 1 else 0 end), 0) \
+             from cookies \
+             where name in ('sessionKey', 'sessionKeyV2', 'sessionKeyV3') \
+             and (host_key like '%claude.ai' or host_key like '%claude.com')",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|e| format!("查询 Claude Cookies 失败: {}", e))?;
+    Ok(plaintext == 0 && encrypted_only > 0)
+}
+
 fn ensure_desktop_profile_logged_in(profile_dir: &Path) -> Result<(), String> {
     if !profile_dir.exists() {
         return Err(format!("Claude profile 不存在: {}", profile_dir.display()));
@@ -1298,6 +1333,18 @@ fn stage_desktop_web_probe(profile_dir: &Path) -> Result<tempfile::TempDir, Stri
 fn probe_desktop_web_profile_with_launch_state(profile_dir: &Path) -> (Result<Value, String>, bool) {
     if let Err(error) = ensure_desktop_profile_logged_in(profile_dir) {
         return (Err(error), false);
+    }
+    // The Electron runtime Cockpit downloads stores cookies unencrypted, and on
+    // Windows it deletes the encrypted rows it cannot read when it starts. A
+    // staged copy of a profile whose session cookie Claude Desktop encrypted
+    // therefore never signs in, and the probe only gives up after its full
+    // timeout. Go straight to the decrypted-cookie probe instead.
+    #[cfg(target_os = "windows")]
+    if desktop_profile_session_cookie_is_encrypted(profile_dir) {
+        logger::log_info(
+            "[Claude Auth] 快照中的会话 Cookie 已加密，跳过复制 profile 探测，直接使用解密 Cookie 探测",
+        );
+        return probe_desktop_web_profile_with_decrypted_cookies_and_launch_state(profile_dir);
     }
     let mut launched_electron = false;
     let result = (|| {
@@ -3386,4 +3433,65 @@ fn electron_node_modules_executable_candidates(root: &Path) -> Vec<PathBuf> {
     }
 
     candidates
+}
+
+#[cfg(test)]
+mod desktop_session_cookie_encryption_tests {
+    use super::*;
+
+    fn profile_with_cookies(rows: &[(&str, &str, &str, &[u8])]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = default_desktop_cookies_path(dir.path());
+        fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let db = Connection::open(db_path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE cookies(name TEXT, host_key TEXT, value TEXT, encrypted_value BLOB);",
+        )
+        .unwrap();
+        for (name, host, value, encrypted) in rows {
+            db.execute(
+                "INSERT INTO cookies VALUES (?1, ?2, ?3, ?4)",
+                params![name, host, value, encrypted],
+            )
+            .unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn detects_a_session_cookie_stored_only_encrypted() {
+        let profile = profile_with_cookies(&[
+            ("sessionKey", ".claude.ai", "", b"v10-ciphertext"),
+            ("lastActiveOrg", ".claude.ai", "", b"v10-ciphertext"),
+        ]);
+        assert!(desktop_profile_session_cookie_is_encrypted(profile.path()));
+    }
+
+    #[test]
+    fn keeps_the_staged_probe_when_a_plaintext_session_cookie_exists() {
+        let plaintext = profile_with_cookies(&[
+            ("sessionKey", ".claude.ai", "sk-plain", b""),
+            ("lastActiveOrg", ".claude.ai", "org", b""),
+        ]);
+        assert!(!desktop_profile_session_cookie_is_encrypted(
+            plaintext.path()
+        ));
+
+        let mixed = profile_with_cookies(&[
+            ("sessionKey", ".claude.ai", "sk-plain", b""),
+            ("sessionKeyV3", ".claude.ai", "", b"v10-ciphertext"),
+        ]);
+        assert!(!desktop_profile_session_cookie_is_encrypted(mixed.path()));
+    }
+
+    #[test]
+    fn ignores_other_sites_and_missing_cookie_stores() {
+        let other_site = profile_with_cookies(&[("sessionKey", ".example.test", "", b"v10")]);
+        assert!(!desktop_profile_session_cookie_is_encrypted(
+            other_site.path()
+        ));
+
+        let empty = tempfile::tempdir().unwrap();
+        assert!(!desktop_profile_session_cookie_is_encrypted(empty.path()));
+    }
 }
