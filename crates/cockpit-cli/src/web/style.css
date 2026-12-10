@@ -38,6 +38,10 @@ nav button[aria-pressed=true] { background: #30392a; color: #d1ef86; }
 .list-heading h2 { white-space: nowrap; }
 .list-heading .badge { margin-left: 6px; }
 .list-heading input { max-width: 230px; }
+#codex-launch { padding: 16px 24px; border-bottom: 1px solid #2c3240; }
+.launch-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#codex-launch-help { font-size: 12px; }
+#codex-command { display: block; min-height: 0; }
 .import-panel { padding: 24px; }
 .import-panel h2 { margin-top: 12px; font-size: 20px; }
 .import-panel p { font-size: 12px; margin-bottom: 22px; }

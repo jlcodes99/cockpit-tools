@@ -5,6 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 const TOKEN: &str = "cockpit-test-only-access-token-1234567890";
+const CODEX_PROFILE: &str = "codex user's $profile";
 
 struct TestServer {
     child: Child,
@@ -26,7 +27,7 @@ impl TestServer {
             .args(["serve", "--port", "0"])
             .env("COCKPIT_WEB_TOKEN", TOKEN)
             .env("COCKPIT_TOOLS_DATA_DIR", profile.path())
-            .env("CODEX_HOME", profile.path().join("codex-home"))
+            .env("CODEX_HOME", profile.path().join(CODEX_PROFILE))
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -164,6 +165,7 @@ fn serves_embedded_assets_and_enforces_http_boundaries() {
         assert_eq!(status, 200, "{list}");
         assert_eq!(list["accounts"], json!([]));
         assert_eq!(list.get("active_account_id"), Some(&Value::Null));
+        assert_eq!(list["launch_command"].is_string(), platform == "codex");
         assert_eq!(
             server
                 .api("POST", &format!("/api/accounts/{platform}/import"), "{")
@@ -191,11 +193,33 @@ fn imports_accounts_without_returning_credentials_and_switches_codex_headlessly(
     let id = list["accounts"][0]["id"].as_str().unwrap();
     let (status, result) = server.api("POST", &format!("/api/accounts/codex/{id}/switch"), "{}");
     assert_eq!(status, 200, "{result}");
-    let auth_path = server._profile.path().join("codex-home/auth.json");
+    let codex_home = server._profile.path().join(CODEX_PROFILE);
+    let auth_path = codex_home.join("auth.json");
     let auth: Value = serde_json::from_str(&std::fs::read_to_string(&auth_path).unwrap()).unwrap();
     assert_eq!(auth["OPENAI_API_KEY"], api_key);
     let (_, list) = server.api("GET", "/api/accounts/codex", "");
     assert_eq!(list["active_account_id"], id);
+    #[cfg(unix)]
+    {
+        let launch = list["launch_command"].as_str().unwrap();
+        let assignments = launch.strip_suffix(" codex").unwrap();
+        let output = Command::new("/bin/sh")
+            .args([
+                "-c",
+                &format!(r#"{assignments} /bin/sh -c 'printf "%s\n" "$CODEX_HOME" "$NO_PROXY" "$no_proxy"'"#),
+            ])
+            .env("NO_PROXY", "upper.example")
+            .env("no_proxy", "lower.example")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let bypass = "upper.example,lower.example,127.0.0.1,127.0.0.0/8,localhost,::1,::1/128";
+        assert_eq!(
+            stdout,
+            format!("{}\n{bypass}\n{bypass}\n", codex_home.display())
+        );
+    }
 
     let second_key = "sk-second-test-only-import-key-never-use";
     let (status, result) = server.api(

@@ -66,6 +66,9 @@ Select **Switch to this account** on the Codex or Cursor tab and confirm. The
 client profile. Use **Reload list** to check for changes made outside the web UI.
 Switching changes client files on the server under that OS user. Running clients
 may need to be restarted to pick up the change.
+In the Codex tab, select **Copy command** and run it in a shell on the server to
+open the switched profile. It uses the server's `CODEX_HOME` and adds loopback
+addresses to the shell's proxy bypass lists.
 If Codex uses a non-default home, start the server with the same `CODEX_HOME` as
 that client.
 

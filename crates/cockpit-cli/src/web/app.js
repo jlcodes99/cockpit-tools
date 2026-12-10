@@ -10,10 +10,16 @@ function status(message, isError = false) {
   element.hidden = !message;
 }
 
+function showCodexCommand(command = '') {
+  $('#codex-command').value = command;
+  $('#codex-launch').hidden = !command;
+}
+
 function disconnect() {
   state.token = '';
   state.accounts = [];
   state.activeAccountId = null;
+  showCodexCommand();
   $('#accounts').replaceChildren();
   $('#workspace').hidden = true;
   $('#disconnect').hidden = true;
@@ -126,6 +132,7 @@ async function load() {
   const data = await api('');
   state.accounts = data.accounts;
   state.activeAccountId = data.active_account_id;
+  showCodexCommand(data.launch_command || '');
   $('#warning').textContent = data.warning || '';
   $('#warning').hidden = !data.warning;
   render();
@@ -145,6 +152,17 @@ $('#connect-form').addEventListener('submit', (event) => {
 });
 
 $('#disconnect').addEventListener('click', () => { disconnect(); status('Disconnected.'); });
+$('#copy-command').addEventListener('click', async () => {
+  const command = $('#codex-command');
+  try {
+    await navigator.clipboard.writeText(command.value);
+    status('Command copied.');
+  } catch {
+    command.focus();
+    command.select();
+    status('Command selected. Use your keyboard shortcut to copy it.');
+  }
+});
 $('#search').addEventListener('input', render);
 $('#reload').addEventListener('click', () => void run(async () => { await load(); status('Account list updated.'); }));
 for (const button of document.querySelectorAll('[data-platform]')) {
@@ -152,6 +170,7 @@ for (const button of document.querySelectorAll('[data-platform]')) {
     state.platform = button.dataset.platform;
     state.accounts = [];
     state.activeAccountId = null;
+    showCodexCommand();
     $('#search').value = '';
     $('#import-json').value = '';
     $('#import-file').value = '';

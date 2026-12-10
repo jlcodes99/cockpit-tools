@@ -1,5 +1,5 @@
 //! A standalone browser UI. Keep the HTTP API explicit: never expose arbitrary
-//! Tauri commands, filesystem paths, or serialized credential-bearing accounts.
+//! Tauri commands, arbitrary filesystem paths, or serialized credential-bearing accounts.
 use anyhow::{bail, Context};
 use cockpit_core::modules::{codex_account, codex_quota, cursor_account, github_copilot_account};
 use serde::Serialize;
@@ -63,6 +63,15 @@ fn quota(label: &str, remaining: f64) -> Quota {
         label: label.into(),
         remaining_percent: remaining.clamp(0.0, 100.0),
     }
+}
+
+fn codex_launch_command() -> Option<String> {
+    let home = std::path::absolute(codex_account::get_codex_home()).ok()?;
+    let home = home.to_str()?.replace('\'', "'\"'\"'");
+    let bypass = r#""${NO_PROXY:+$NO_PROXY,}${no_proxy:+$no_proxy,}127.0.0.1,127.0.0.0/8,localhost,::1,::1/128""#;
+    Some(format!(
+        "NO_PROXY={bypass} no_proxy={bypass} CODEX_HOME='{home}' codex"
+    ))
 }
 
 fn accounts(platform: Platform) -> Result<Value, String> {
@@ -160,7 +169,12 @@ fn accounts(platform: Platform) -> Result<Value, String> {
             )
         }
     };
-    Ok(json!({ "accounts": rows, "warning": warning, "active_account_id": active_account_id }))
+    let mut response =
+        json!({ "accounts": rows, "warning": warning, "active_account_id": active_account_id });
+    if matches!(platform, Platform::Codex) {
+        response["launch_command"] = json!(codex_launch_command());
+    }
+    Ok(response)
 }
 
 // Check IDs against the saved index before passing them into file-based APIs.

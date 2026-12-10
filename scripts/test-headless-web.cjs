@@ -107,6 +107,12 @@ async function main() {
   await ready();
   assert.match(await evaluate('document.querySelector("#status").textContent'), /Default account updated/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(scratch, 'codex', 'auth.json'), 'utf8')).OPENAI_API_KEY, 'sk-browser-test-fake-key');
+  assert.equal(await evaluate('document.querySelector("#codex-launch").hidden'), false);
+  const launchCommand = await evaluate('document.querySelector("#codex-command").value');
+  assert.ok(launchCommand.endsWith(`CODEX_HOME='${path.join(scratch, 'codex')}' codex`));
+  await evaluate('navigator.clipboard.writeText = async value => { window.copiedCommand = value; }');
+  await click('#copy-command');
+  assert.equal(await evaluate('window.copiedCommand'), launchCommand);
   const firstAccount = await activeAccount();
   assert.ok(firstAccount);
   await importCodexKey('sk-browser-second-fake-key');
@@ -132,6 +138,7 @@ async function main() {
 
   await click('[data-platform="cursor"]');
   await ready();
+  assert.equal(await evaluate('document.querySelector("#codex-launch").hidden'), true);
   const fixture = path.join(scratch, 'cursor.json');
   fs.writeFileSync(fixture, JSON.stringify({ email: 'browser@example.test', access_token: 'cursor-browser-test-secret' }));
   const { root: documentRoot } = await send('DOM.getDocument');
@@ -154,6 +161,7 @@ async function main() {
   }
   await click('#disconnect');
   assert.equal(await evaluate('document.querySelector("#workspace").hidden'), true);
+  assert.equal(await evaluate('document.querySelector("#codex-command").value'), '');
   assert.equal(await evaluate('document.querySelector("#import-json").value'), '');
   assert.deepEqual(errors, []);
   console.log('Browser checks passed: authentication, imports, file upload, switching, search, platform tabs, mobile layout, disconnect.');
