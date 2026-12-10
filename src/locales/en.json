@@ -7754,7 +7754,7 @@
       "scopeSelectedGroups": "Selected model groups",
       "selectedGroups": "Selected groups",
       "selectedGroupsEmpty": "No model groups available",
-      "hint": "Auto switch when monitored model groups hit the threshold; if credits monitoring is enabled, it also triggers when remaining credits fall below the threshold.",
+      "hint": "This setting applies to the Antigravity desktop app and Antigravity IDE. A monitored model group can trigger a switch when its remaining quota is at or below its threshold. When credits monitoring is on, remaining credits at or below their threshold can also trigger a switch.",
       "claudeFamily": "Monitor Claude model quota",
       "antigravityFamily": "Monitor Antigravity model quota (Gemini / Carbon)",
       "familyThreshold": "Separate threshold (%)",

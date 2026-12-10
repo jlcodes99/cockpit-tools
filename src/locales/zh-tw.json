@@ -7372,7 +7372,7 @@
       "enable": "自動切換",
       "threshold": "切換閾值",
       "thresholdDesc": "命中監控的模型分組閾值時觸發自動切號",
-      "hint": "命中監控的模型分組閾值時會自動切號；啟用 Credits 監控後，剩餘 Credits 低於閾值時也會觸發。",
+      "hint": "此開關同時適用於 Antigravity 桌面版和 Antigravity IDE。監控的模型分組剩餘配額小於或等於閾值時，可觸發自動切換帳號。啟用 Credits 監控後，剩餘 Credits 小於或等於其閾值時也可觸發。",
       "creditsEnable": "監控 Credits",
       "creditsThreshold": "Credits 閾值",
       "windowThresholdsEnable": "分設 5 小時與週額度門檻",

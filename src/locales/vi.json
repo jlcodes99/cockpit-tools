@@ -7372,7 +7372,7 @@
       "enable": "Tự động chuyển đổi",
       "threshold": "Ngưỡng chuyển đổi",
       "thresholdDesc": "Tự động chuyển sẽ kích hoạt khi các nhóm mô hình đang theo dõi chạm ngưỡng phần trăm này",
-      "hint": "Tự động chuyển khi các nhóm mô hình đang theo dõi chạm ngưỡng; nếu bật theo dõi credits, nó cũng sẽ kích hoạt khi credits còn lại thấp hơn ngưỡng.",
+      "hint": "Cài đặt này áp dụng cho ứng dụng Antigravity trên máy tính và Antigravity IDE. Tài khoản có thể tự chuyển khi hạn mức còn lại của một nhóm mô hình đang theo dõi bằng hoặc thấp hơn ngưỡng. Nếu bật theo dõi credits, tài khoản cũng có thể chuyển khi số credits còn lại bằng hoặc thấp hơn ngưỡng.",
       "creditsEnable": "Theo dõi credits",
       "creditsThreshold": "Ngưỡng credits",
       "windowThresholdsEnable": "Tách ngưỡng 5 giờ và hằng tuần",
