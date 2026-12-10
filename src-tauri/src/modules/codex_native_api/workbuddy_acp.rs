@@ -168,7 +168,7 @@ fn extract_text_prompt(body: &Value) -> Result<String, super::contract::ServiceE
         return Err(error(
             400,
             "workbuddy_text_only",
-            "WorkBuddy ACP MVP supports only stateless text input",
+            "This WorkBuddy account route supports only stateless text. For coding tools and continuation, open API Service > Client Keys > Codex tool bridge and use the generated dedicated Key, exact workbuddy/<model> ID and reasoning effort.",
         ));
     }
     let input = body
