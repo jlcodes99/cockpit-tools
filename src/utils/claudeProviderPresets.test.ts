@@ -139,6 +139,27 @@ test("RuAPI Claude Desktop preset maps the desktop roles locally", () => {
   assert.ok(preset.modelMappings.every((mapping) => !mapping.supports1m));
 });
 
+test("Atlara Claude Code preset maps every role to an Atlara model", () => {
+  const preset = findClaudeApiProviderPresetById("atlara");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://api.atlara.ai"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "sonnet-5.5");
+  assert.deepEqual(preset.modelCatalog, ["sonnet-5.5", "claude-haiku-5.5", "Claude-Opus-5.5"]);
+});
+
+test("Atlara Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("atlara");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["sonnet-5.5", "Claude-Opus-5.5", "claude-haiku-5.5"],
+  );
+  assert.ok(preset.modelMappings.every((mapping) => mapping.supports1m === true));
+});
+
 test("Infer Claude Code preset maps every role to an Infer model", () => {
   const preset = findClaudeApiProviderPresetById("infer");
   assert.ok(preset);

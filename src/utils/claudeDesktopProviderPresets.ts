@@ -901,6 +901,16 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
     ),
   },
   {
+    id: 'atlara',
+    name: 'Atlara',
+    baseUrls: ['https://api.atlara.ai'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://atlara.ai',
+    apiKeyUrl: 'https://cloud.atlara.ai',
+    modelMappings: roleMappedRoutes('sonnet-5.5', 'Claude-Opus-5.5', 'claude-haiku-5.5', { supports1m: true }),
+  },
+  {
     id: 'infer',
     name: 'Infer by Flow7',
     baseUrls: ['https://infer.flow7.org'],

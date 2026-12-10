@@ -675,6 +675,17 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
     }),
   }),
   createClaudeApiProviderPreset({
+    id: 'atlara',
+    name: 'Atlara',
+    baseUrl: 'https://api.atlara.ai',
+    website: 'https://atlara.ai',
+    apiKeyUrl: 'https://cloud.atlara.ai',
+    extraEnv: modelEnv('sonnet-5.5', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5.5',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'Claude-Opus-5.5',
+    }),
+  }),
+  createClaudeApiProviderPreset({
     id: 'infer',
     name: 'Infer by Flow7',
     baseUrl: 'https://infer.flow7.org',
