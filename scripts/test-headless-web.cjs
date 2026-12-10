@@ -53,6 +53,7 @@ async function main() {
   socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
   await once(socket, 'open');
   let id = 0;
+  let acceptConfirmation = true;
   const pending = new Map(), errors = [];
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     pending.set(++id, { resolve, reject });
@@ -65,7 +66,7 @@ async function main() {
       response.error ? request.reject(new Error(response.error.message)) : request.resolve(response.result);
     }
     if (response.method === 'Runtime.exceptionThrown') errors.push(response.params.exceptionDetails);
-    if (response.method === 'Page.javascriptDialogOpening') void send('Page.handleJavaScriptDialog', { accept: true });
+    if (response.method === 'Page.javascriptDialogOpening') void send('Page.handleJavaScriptDialog', { accept: acceptConfirmation });
   });
   const evaluate = async expression => {
     const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -75,6 +76,13 @@ async function main() {
   const ready = () => waitFor(() => evaluate('!document.body.hasAttribute("aria-busy")'), 'UI operation');
   const fill = (selector, value) => evaluate(`document.querySelector(${JSON.stringify(selector)}).value = ${JSON.stringify(value)}`);
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const importCodexKey = async key => {
+    await fill('#import-json', JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: key }));
+    await evaluate('document.querySelector("#import-form").requestSubmit()');
+    await ready();
+  };
+  const activeAccount = () => evaluate('document.querySelector(".active-account:not([hidden])")?.closest(".account").querySelector(".account-id").textContent');
+  const switchButton = '[data-action="switch"]:not([hidden])';
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Page.navigate', { url: address });
@@ -90,21 +98,37 @@ async function main() {
   await ready();
   assert.equal(await evaluate('document.querySelector("#workspace").hidden'), false);
 
-  await fill('#import-json', JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: 'sk-browser-test-fake-key' }));
-  await evaluate('document.querySelector("#import-form").requestSubmit()');
-  await ready();
+  await importCodexKey('sk-browser-test-fake-key');
   assert.equal(await evaluate('document.querySelectorAll(".account").length'), 1);
   assert.equal(await evaluate('document.body.textContent.includes("sk-browser-test-fake-key")'), false);
-  await click('[data-action="switch"]');
+  assert.equal(await activeAccount(), undefined);
+  assert.equal(await evaluate(`document.querySelector('${switchButton}').textContent`), 'Switch to this account');
+  await click(switchButton);
   await ready();
   assert.match(await evaluate('document.querySelector("#status").textContent'), /Default account updated/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(scratch, 'codex', 'auth.json'), 'utf8')).OPENAI_API_KEY, 'sk-browser-test-fake-key');
+  const firstAccount = await activeAccount();
+  assert.ok(firstAccount);
+  await importCodexKey('sk-browser-second-fake-key');
+  assert.equal(await activeAccount(), firstAccount);
+  acceptConfirmation = false;
+  await click(switchButton);
+  await ready();
+  assert.equal(await activeAccount(), firstAccount);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(scratch, 'codex', 'auth.json'), 'utf8')).OPENAI_API_KEY, 'sk-browser-test-fake-key');
+  acceptConfirmation = true;
+  await click(switchButton);
+  await ready();
+  assert.ok(await activeAccount());
+  assert.notEqual(await activeAccount(), firstAccount);
+  assert.equal(await evaluate('document.querySelectorAll(".active-account:not([hidden])").length'), 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(scratch, 'codex', 'auth.json'), 'utf8')).OPENAI_API_KEY, 'sk-browser-second-fake-key');
   await fill('#search', 'no-match');
   await evaluate('document.querySelector("#search").dispatchEvent(new Event("input"))');
   assert.equal(await evaluate('document.querySelectorAll(".account").length'), 0);
   await fill('#search', '');
   await evaluate('document.querySelector("#search").dispatchEvent(new Event("input"))');
-  assert.equal(await evaluate('document.querySelectorAll(".account").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll(".account").length'), 2);
 
   await click('[data-platform="cursor"]');
   await ready();

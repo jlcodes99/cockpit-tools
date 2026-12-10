@@ -163,6 +163,7 @@ fn serves_embedded_assets_and_enforces_http_boundaries() {
         let (status, list) = server.api("GET", &format!("/api/accounts/{platform}"), "");
         assert_eq!(status, 200, "{list}");
         assert_eq!(list["accounts"], json!([]));
+        assert_eq!(list.get("active_account_id"), Some(&Value::Null));
         assert_eq!(
             server
                 .api("POST", &format!("/api/accounts/{platform}/import"), "{")
@@ -186,14 +187,50 @@ fn imports_accounts_without_returning_credentials_and_switches_codex_headlessly(
     let (status, list) = server.api("GET", "/api/accounts/codex", "");
     assert_eq!(status, 200);
     assert!(!list.to_string().contains(api_key));
+    assert_eq!(list["active_account_id"], Value::Null);
     let id = list["accounts"][0]["id"].as_str().unwrap();
     let (status, result) = server.api("POST", &format!("/api/accounts/codex/{id}/switch"), "{}");
     assert_eq!(status, 200, "{result}");
-    let auth: Value = serde_json::from_str(
-        &std::fs::read_to_string(server._profile.path().join("codex-home/auth.json")).unwrap(),
+    let auth_path = server._profile.path().join("codex-home/auth.json");
+    let auth: Value = serde_json::from_str(&std::fs::read_to_string(&auth_path).unwrap()).unwrap();
+    assert_eq!(auth["OPENAI_API_KEY"], api_key);
+    let (_, list) = server.api("GET", "/api/accounts/codex", "");
+    assert_eq!(list["active_account_id"], id);
+
+    let second_key = "sk-second-test-only-import-key-never-use";
+    let (status, result) = server.api(
+        "POST",
+        "/api/accounts/codex/import",
+        &json!({"auth_mode": "apikey", "OPENAI_API_KEY": second_key}).to_string(),
+    );
+    assert_eq!(status, 200, "{result}");
+    let (_, list) = server.api("GET", "/api/accounts/codex", "");
+    assert_eq!(list["active_account_id"], id);
+    let second_id = list["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|account| account["id"].as_str().unwrap())
+        .find(|candidate| *candidate != id)
+        .unwrap();
+    let (status, result) = server.api(
+        "POST",
+        &format!("/api/accounts/codex/{second_id}/switch"),
+        "{}",
+    );
+    assert_eq!(status, 200, "{result}");
+    let (_, list) = server.api("GET", "/api/accounts/codex", "");
+    assert_eq!(list["active_account_id"], second_id);
+    assert!(!list.to_string().contains(api_key));
+    assert!(!list.to_string().contains(second_key));
+
+    std::fs::write(
+        &auth_path,
+        r#"{"auth_mode":"apikey","OPENAI_API_KEY":"sk-unsaved-test-key"}"#,
     )
     .unwrap();
-    assert_eq!(auth["OPENAI_API_KEY"], api_key);
+    let (_, list) = server.api("GET", "/api/accounts/codex", "");
+    assert_eq!(list["active_account_id"], Value::Null);
 
     let cursor = json!({"email": "cursor@example.test", "access_token": "cursor-test-secret", "membership_type": "pro"});
     let (status, result) = server.api("POST", "/api/accounts/cursor/import", &cursor.to_string());
@@ -209,6 +246,7 @@ fn imports_accounts_without_returning_credentials_and_switches_codex_headlessly(
     let (_, list) = server.api("GET", "/api/accounts/copilot", "");
     assert_eq!(list["accounts"][0]["email"], "octocat");
     assert_eq!(list["accounts"][0]["quotas"][0]["remaining_percent"], 75.0);
+    assert_eq!(list["active_account_id"], Value::Null);
     assert!(!list.to_string().contains("github-test-secret"));
     assert!(!list.to_string().contains("copilot-test-secret"));
     assert_eq!(

@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::models::cursor::{CursorAccount, CursorAccountIndex, CursorImportPayload};
@@ -793,6 +793,36 @@ fn read_vscdb_item(conn: &Connection, key: &str) -> Option<String> {
             Some(trimmed)
         }
     })
+}
+
+/// Identify the saved account present in the default client's state database.
+pub fn resolve_local_active_account_id(accounts: &[CursorAccount]) -> Option<String> {
+    local_active_account_id_at_path(&get_default_cursor_state_db_path().ok()?, accounts)
+}
+
+fn local_active_account_id_at_path(db_path: &Path, accounts: &[CursorAccount]) -> Option<String> {
+    let conn =
+        Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    let access_token = read_vscdb_item(&conn, "cursorAuth/accessToken")?;
+    let mut exact = accounts
+        .iter()
+        .filter(|account| account.access_token.trim() == access_token);
+    match (exact.next(), exact.next()) {
+        (Some(account), None) => return Some(account.id.clone()),
+        (Some(_), Some(_)) => return None,
+        _ => {}
+    }
+
+    // Cursor's cached authId can survive a session change. Compare JWT subjects.
+    let subject = extract_auth_id_from_access_token(&access_token)?;
+    let mut matches = accounts.iter().filter(|account| {
+        extract_auth_id_from_access_token(&account.access_token)
+            .or_else(|| resolve_account_auth_id(account))
+            .as_deref()
+            == Some(subject.as_str())
+    });
+    let account = matches.next()?;
+    matches.next().is_none().then(|| account.id.clone())
 }
 
 pub fn read_local_cursor_auth() -> Result<Option<CursorImportPayload>, String> {
@@ -1726,6 +1756,49 @@ pub fn run_quota_alert_if_needed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifies_active_cursor_account_from_the_local_database() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("state.vscdb");
+        let token = |subject, version| {
+            let claims = serde_json::json!({"sub": subject, "version": version});
+            let encoded =
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string());
+            format!("header.{encoded}.signature")
+        };
+        let account = |id, access_token| {
+            serde_json::from_value::<CursorAccount>(serde_json::json!({
+                "id": id, "email": "user@example.test", "access_token": access_token,
+                "created_at": 1, "last_used": 1,
+            }))
+            .unwrap()
+        };
+        let accounts = [
+            account("first", "opaque-test-token".to_string()),
+            account("second", token("second-subject", 1)),
+        ];
+        let active = || local_active_account_id_at_path(&db_path, &accounts);
+        assert_eq!(active(), None);
+        assert!(!db_path.exists());
+
+        let mut conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)",
+            [],
+        )
+        .unwrap();
+        write_cursor_auth(&mut conn, &accounts[0]).unwrap();
+        assert_eq!(active().as_deref(), Some("first"));
+        write_cursor_auth(&mut conn, &accounts[1]).unwrap();
+        assert_eq!(active().as_deref(), Some("second"));
+
+        upsert_vscdb_item(&conn, "cursorAuth/authId", "stale-subject").unwrap();
+        upsert_vscdb_item(&conn, "cursorAuth/accessToken", &token("second-subject", 2)).unwrap();
+        assert_eq!(active().as_deref(), Some("second"));
+        upsert_vscdb_item(&conn, "cursorAuth/accessToken", &token("unmatched", 1)).unwrap();
+        assert_eq!(active(), None);
+    }
 
     #[test]
     fn merged_plan_access_overrides_legacy_free_membership() {

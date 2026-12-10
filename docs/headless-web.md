@@ -11,6 +11,7 @@ This initial web interface has a smaller feature set than the desktop app.
 | Refresh tokens/quota through the shared core | Yes | Yes | Yes |
 | Show available cached quota percentages | Yes | Yes | Yes |
 | Switch the server's default client profile | Yes | Yes, with Cursor installed | Desktop required |
+| Identify the active account in the server's default profile | Yes | Yes | — |
 
 OAuth sign-in, desktop windows/tray, automatic refresh jobs, other providers,
 multi-instance management, and the Codex API Service are not included in this web
@@ -60,8 +61,11 @@ sharing a profile with the desktop app or using a development build:
 COCKPIT_TOOLS_DATA_DIR="$HOME/cockpit-data" ./target/release/cockpit-cli serve
 ```
 
-Switching changes client files on the server, under that OS user. It does not
-switch accounts on the computer running the browser or restart desktop clients.
+Select **Switch to this account** on the Codex or Cursor tab and confirm. The
+**Active** badge marks the saved account that matches the server's default
+client profile. Use **Reload list** to check for changes made outside the web UI.
+Switching changes client files on the server under that OS user. Running clients
+may need to be restarted to pick up the change.
 If Codex uses a non-default home, start the server with the same `CODEX_HOME` as
 that client.
 

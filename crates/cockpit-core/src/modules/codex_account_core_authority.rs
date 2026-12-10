@@ -83,6 +83,48 @@ fn local_oauth_snapshot_matches_account(
     true
 }
 
+/// Identify the saved account present in the default client's auth file.
+pub fn resolve_local_active_account_id(accounts: &[CodexAccount]) -> Option<String> {
+    local_active_account_id_at_path(&get_auth_json_path(), accounts)
+}
+
+fn local_active_account_id_at_path(path: &Path, accounts: &[CodexAccount]) -> Option<String> {
+    let content = fs::read_to_string(path).ok()?;
+    let auth: CodexAuthFile = serde_json::from_str(&content).ok()?;
+    if is_auth_mode_apikey(auth.auth_mode.as_deref()) || auth.tokens.is_none() {
+        let api_key = extract_api_key_from_auth_file(&auth)?;
+        let mut matches = accounts.iter().filter(|account| {
+            account.is_api_key_auth()
+                && account.openai_api_key.as_deref().map(str::trim) == Some(api_key.as_str())
+        });
+        let account = matches.next()?;
+        return matches.next().is_none().then(|| account.id.clone());
+    }
+
+    let tokens = auth.tokens?;
+    let access_token = tokens.access_token.trim();
+    if access_token.is_empty() {
+        return None;
+    }
+    let oauth_accounts = accounts
+        .iter()
+        .filter(|account| !account.is_api_key_auth() && !account.is_agent_identity_auth());
+    let mut exact = oauth_accounts
+        .clone()
+        .filter(|account| account.tokens.access_token.trim() == access_token);
+    match (exact.next(), exact.next()) {
+        (Some(account), None) => return Some(account.id.clone()),
+        (Some(_), Some(_)) => return None,
+        _ => {}
+    }
+
+    let snapshot = build_local_oauth_snapshot(tokens)?;
+    let mut matches =
+        oauth_accounts.filter(|account| local_oauth_snapshot_matches_account(&snapshot, account));
+    let account = matches.next()?;
+    matches.next().is_none().then(|| account.id.clone())
+}
+
 fn apply_local_oauth_snapshot(
     account: &mut CodexAccount,
     snapshot: &LocalCodexOAuthSnapshot,
@@ -773,5 +815,54 @@ fn write_managed_account_projections(account: &CodexAccount) {
                 err
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod local_active_account_tests {
+    use super::*;
+
+    #[test]
+    fn identifies_rotated_oauth_tokens_for_the_correct_organization() {
+        let tmp = tempfile::tempdir().unwrap();
+        let auth_path = tmp.path().join("auth.json");
+        let email = "user@example.test";
+        let saved_account = |org: &str| {
+            let mut account = CodexAccount::new(
+                org.to_string(),
+                email.to_string(),
+                CodexTokens {
+                    id_token: String::new(),
+                    access_token: format!("saved-token-{org}"),
+                    refresh_token: None,
+                },
+            );
+            account.account_id = Some("account".to_string());
+            account.organization_id = Some(org.to_string());
+            account
+        };
+        let accounts = [saved_account("first"), saved_account("second")];
+        let write_profile = |org| {
+            let claims = serde_json::json!({
+                "email": email,
+                "https://api.openai.com/auth": {"account_id": "account", "organization_id": org},
+            });
+            let id_token = format!(
+                "header.{}.signature",
+                URL_SAFE_NO_PAD.encode(claims.to_string())
+            );
+            let auth = serde_json::json!({
+                "tokens": {"id_token": id_token, "access_token": "rotated-token"},
+            });
+            fs::write(&auth_path, auth.to_string()).unwrap();
+        };
+
+        write_profile("second");
+        assert_eq!(
+            local_active_account_id_at_path(&auth_path, &accounts).as_deref(),
+            Some("second")
+        );
+        write_profile("unmatched");
+        assert_eq!(local_active_account_id_at_path(&auth_path, &accounts), None);
     }
 }

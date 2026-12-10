@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const names = { codex: 'Codex', cursor: 'Cursor', copilot: 'GitHub Copilot' };
-const state = { token: '', platform: 'codex', accounts: [], busy: false };
+const state = { token: '', platform: 'codex', accounts: [], activeAccountId: null, busy: false };
 const maxBytes = 1024 * 1024;
 
 function status(message, isError = false) {
@@ -13,6 +13,7 @@ function status(message, isError = false) {
 function disconnect() {
   state.token = '';
   state.accounts = [];
+  state.activeAccountId = null;
   $('#accounts').replaceChildren();
   $('#workspace').hidden = true;
   $('#disconnect').hidden = true;
@@ -69,9 +70,11 @@ function render() {
   }
   for (const account of visible) {
     const row = $('#account-template').content.cloneNode(true);
+    const active = account.id === state.activeAccountId;
     row.querySelector('h3').textContent = account.email;
     row.querySelector('.account-id').textContent = account.id;
     row.querySelector('.plan').textContent = account.plan || 'Account';
+    row.querySelector('.active-account').hidden = !active;
     row.querySelector('.tags').textContent = account.tags.join(' · ');
     for (const quota of account.quotas) {
       const metric = document.createElement('div');
@@ -91,16 +94,27 @@ function render() {
       : 'Quota has not been refreshed';
     for (const button of row.querySelectorAll('[data-action]')) {
       const action = button.dataset.action;
-      if (action === 'switch' && state.platform === 'copilot') {
+      const switching = action === 'switch';
+      if (switching && (active || state.platform === 'copilot')) {
         button.hidden = true;
         continue;
       }
       button.addEventListener('click', () => {
-        if (action === 'switch' && !window.confirm(`Use ${account.email} for the default ${names[state.platform]} profile on the server?`)) return;
+        if (switching && !window.confirm(`Switch the default ${names[state.platform]} profile on the server to ${account.email}?`)) return;
         void run(async () => {
           await api(`/${encodeURIComponent(account.id)}/${action}`, '{}');
-          await load();
-          status(action === 'switch' ? 'Default account updated on the server.' : 'Quota refreshed.');
+          try {
+            await load();
+          } catch (error) {
+            if (!switching) throw error;
+            state.activeAccountId = null;
+            render();
+            status(state.token
+              ? 'Default account updated on the server. Reload the list to verify the active account.'
+              : 'Default account updated on the server. Reconnect to verify the active account.');
+            return;
+          }
+          status(switching ? 'Default account updated on the server.' : 'Quota refreshed.');
         });
       });
     }
@@ -111,6 +125,7 @@ function render() {
 async function load() {
   const data = await api('');
   state.accounts = data.accounts;
+  state.activeAccountId = data.active_account_id;
   $('#warning').textContent = data.warning || '';
   $('#warning').hidden = !data.warning;
   render();
@@ -136,6 +151,7 @@ for (const button of document.querySelectorAll('[data-platform]')) {
   button.addEventListener('click', () => void run(async () => {
     state.platform = button.dataset.platform;
     state.accounts = [];
+    state.activeAccountId = null;
     $('#search').value = '';
     $('#import-json').value = '';
     $('#import-file').value = '';

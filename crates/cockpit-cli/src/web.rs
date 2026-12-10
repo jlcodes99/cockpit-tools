@@ -66,9 +66,11 @@ fn quota(label: &str, remaining: f64) -> Quota {
 }
 
 fn accounts(platform: Platform) -> Result<Value, String> {
-    let (rows, warning): (Vec<Account>, Option<String>) = match platform {
-        Platform::Codex => (
-            codex_account::list_accounts_checked()?
+    let (rows, warning, active_account_id): (Vec<Account>, _, _) = match platform {
+        Platform::Codex => {
+            let rows = codex_account::list_accounts_checked()?;
+            let active_account_id = codex_account::resolve_local_active_account_id(&rows);
+            let rows = rows
                 .into_iter()
                 .map(|a| {
                     let mut quotas = Vec::new();
@@ -89,11 +91,12 @@ fn accounts(platform: Platform) -> Result<Value, String> {
                         quotas,
                     }
                 })
-                .collect(),
-            None,
-        ),
+                .collect();
+            (rows, None, active_account_id)
+        }
         Platform::Cursor => {
             let (rows, warning) = cursor_account::list_accounts_for_cli()?;
+            let active_account_id = cursor_account::resolve_local_active_account_id(&rows);
             (
                 rows.into_iter()
                     .map(|a| Account {
@@ -110,6 +113,7 @@ fn accounts(platform: Platform) -> Result<Value, String> {
                     })
                     .collect(),
                 warning,
+                active_account_id,
             )
         }
         Platform::Copilot => {
@@ -152,10 +156,11 @@ fn accounts(platform: Platform) -> Result<Value, String> {
                     })
                     .collect(),
                 warning,
+                None,
             )
         }
     };
-    Ok(json!({ "accounts": rows, "warning": warning }))
+    Ok(json!({ "accounts": rows, "warning": warning, "active_account_id": active_account_id }))
 }
 
 // Check IDs against the saved index before passing them into file-based APIs.

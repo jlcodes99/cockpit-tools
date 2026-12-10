@@ -49,7 +49,7 @@
             <p class="hint">Imports are saved to the server's Cockpit profile. Maximum file size: 1 MiB.</p>
           </aside>
         </div>
-        <p class="footnote">Switching updates the default client profile on the server under the user running Cockpit. Cursor must be installed there; Copilot switching requires the desktop app. Quota figures show remaining capacity from the last refresh.</p>
+        <p class="footnote">Active identifies the account in the server’s default client profile. Switching updates that profile under the user running Cockpit. Cursor must be installed there. Copilot switching requires the desktop app. Quota figures show remaining capacity from the last refresh.</p>
       </section>
       <div id="status" role="status" aria-live="polite" hidden></div>
     </main>
@@ -58,7 +58,7 @@
       <article class="account">
         <div class="account-top"><div class="identity"><h3></h3><p class="account-id"></p></div><span class="plan badge"></span></div>
         <div class="tags"></div><div class="quotas"></div>
-        <div class="account-bottom"><small class="updated"></small><div class="actions"><button data-action="refresh">Refresh quota</button><button data-action="switch">Use account</button></div></div>
+        <div class="account-bottom"><small class="updated"></small><div class="actions"><button data-action="refresh">Refresh quota</button><button data-action="switch">Switch to this account</button><span class="badge active-account" hidden>Active</span></div></div>
       </article>
     </template>
   </body>
