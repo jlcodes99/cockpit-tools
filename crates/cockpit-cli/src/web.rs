@@ -1,10 +1,13 @@
 //! A standalone browser UI. Keep the HTTP API explicit: never expose arbitrary
 //! Tauri commands, arbitrary filesystem paths, or serialized credential-bearing accounts.
 use anyhow::{bail, Context};
-use cockpit_core::modules::{codex_account, codex_quota, cursor_account, github_copilot_account};
+use cockpit_core::modules::{
+    codex_account, codex_instance, codex_quota, cursor_account, github_copilot_account,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::io::Read;
+use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -65,12 +68,16 @@ fn quota(label: &str, remaining: f64) -> Quota {
     }
 }
 
-fn codex_launch_command() -> Option<String> {
-    let home = std::path::absolute(codex_account::get_codex_home()).ok()?;
-    let home = home.to_str()?.replace('\'', "'\"'\"'");
+async fn prepare_codex_launch_command(account_id: &str) -> Result<String, String> {
+    let instance = codex_instance::get_or_create_account_cli_instance(account_id)?;
+    let home = std::path::absolute(Path::new(&instance.user_data_dir))
+        .map_err(|err| format!("Could not resolve Codex instance home: {err}"))?;
+    codex_account::prepare_account_for_injection_from_auth_dir(account_id, Some(&home)).await?;
+    let home = home.to_str().ok_or("Codex instance path must be UTF-8")?;
+    let home = home.replace('\'', "'\"'\"'");
     let bypass = r#""${NO_PROXY:+$NO_PROXY,}${no_proxy:+$no_proxy,}127.0.0.1,127.0.0.0/8,localhost,::1,::1/128""#;
-    // The headless switch writes auth.json. Select it even if the user config prefers a keyring.
-    Some(format!(
+    // Select the auth.json written above even if the instance config prefers a keyring.
+    Ok(format!(
         r#"NO_PROXY={bypass} no_proxy={bypass} CODEX_HOME='{home}' codex -c 'cli_auth_credentials_store="file"'"#
     ))
 }
@@ -170,12 +177,7 @@ fn accounts(platform: Platform) -> Result<Value, String> {
             )
         }
     };
-    let mut response =
-        json!({ "accounts": rows, "warning": warning, "active_account_id": active_account_id });
-    if matches!(platform, Platform::Codex) {
-        response["launch_command"] = json!(codex_launch_command());
-    }
-    Ok(response)
+    Ok(json!({ "accounts": rows, "warning": warning, "active_account_id": active_account_id }))
 }
 
 // Check IDs against the saved index before passing them into file-based APIs.
@@ -219,6 +221,12 @@ async fn dispatch(method: &Method, path: &str, body: &str) -> Result<Value, (u16
             let id = id.as_ref();
             validate_account(platform, id).map_err(|e| (404, e))?;
             match parts[5] {
+                "cli-command" if matches!(platform, Platform::Codex) => {
+                    let command = prepare_codex_launch_command(id)
+                        .await
+                        .map_err(|e| (400, e))?;
+                    return Ok(json!({ "launch_command": command }));
+                }
                 "refresh" => match platform {
                     Platform::Codex => codex_quota::refresh_account_quota(id).await.map(|_| ()),
                     Platform::Cursor => cursor_account::refresh_account_async(id).await.map(|_| ()),

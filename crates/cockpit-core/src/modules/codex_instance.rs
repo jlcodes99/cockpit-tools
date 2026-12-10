@@ -706,14 +706,62 @@ pub fn create_instance(params: CreateInstanceParams) -> Result<InstanceProfile, 
         .lock()
         .map_err(|_| "无法获取实例锁")?;
     let mut store = load_instance_store()?;
+    create_instance_in_store(params, &mut store)
+}
 
+/// Resolve an account's CLI home for a launch from the current terminal directory.
+pub fn get_or_create_account_cli_instance(account_id: &str) -> Result<InstanceProfile, String> {
+    let _creation_guard = instance_store::protect_instance_creation()?;
+    let _lock = CODEX_INSTANCE_STORE_LOCK
+        .lock()
+        .map_err(|_| "无法获取实例锁")?;
+    let mut store = load_instance_store()?;
+    let default_home = get_default_codex_home()?;
+    let mut bound = store.instances.iter().filter(|instance| {
+        instance.launch_mode == InstanceLaunchMode::Cli
+            && instance.bind_account_id.as_deref() == Some(account_id)
+            && !paths_point_to_same_location(Path::new(&instance.user_data_dir), &default_home)
+    });
+    if let Some(instance) = bound
+        .clone()
+        .find(|instance| instance.working_dir.is_none())
+    {
+        return Ok(instance.clone());
+    }
+    if let (Some(instance), None) = (bound.next(), bound.next()) {
+        return Ok(instance.clone());
+    }
+
+    let suffix = Uuid::new_v4().simple().to_string();
+    let name = format!("cli-{}", &suffix[..12]);
+    let dir = crate::modules::data_paths::managed_instances_root_dir("codex")?.join(&name);
+    let user_data_dir = dir.to_str().ok_or("Codex instance path must be UTF-8")?;
+    create_instance_in_store(
+        CreateInstanceParams {
+            name,
+            user_data_dir: user_data_dir.to_owned(),
+            working_dir: None,
+            extra_args: String::new(),
+            bind_account_id: Some(account_id.to_owned()),
+            copy_source_instance_id: None,
+            init_mode: Some("cli".to_owned()),
+            launch_mode: Some(InstanceLaunchMode::Cli),
+        },
+        &mut store,
+    )
+}
+
+fn create_instance_in_store(
+    params: CreateInstanceParams,
+    store: &mut InstanceStore,
+) -> Result<InstanceProfile, String> {
     let name = instance_store::normalize_name(&params.name)?;
     let user_data_dir = params.user_data_dir.trim().to_string();
     if user_data_dir.is_empty() {
         return Err("实例目录不能为空".to_string());
     }
 
-    instance_store::ensure_unique(&store, &name, &user_data_dir, None)?;
+    instance_store::ensure_unique(store, &name, &user_data_dir, None)?;
 
     let user_dir_path = PathBuf::from(&user_data_dir);
     let init_mode = params
@@ -722,6 +770,7 @@ pub fn create_instance(params: CreateInstanceParams) -> Result<InstanceProfile, 
         .unwrap_or("copy")
         .to_ascii_lowercase();
     let create_empty = init_mode == "empty";
+    let standalone_cli = init_mode == "cli";
     let use_existing_dir = init_mode == "existingdir" || init_mode == "existing_dir";
 
     if use_existing_dir {
@@ -732,7 +781,7 @@ pub fn create_instance(params: CreateInstanceParams) -> Result<InstanceProfile, 
         if !user_dir_path.is_dir() {
             return Err("所选路径不是目录".to_string());
         }
-    } else if create_empty {
+    } else if create_empty || standalone_cli {
         if user_dir_path.exists() {
             let mut has_entries = false;
             if let Ok(mut iter) = fs::read_dir(&user_dir_path) {
@@ -783,7 +832,9 @@ pub fn create_instance(params: CreateInstanceParams) -> Result<InstanceProfile, 
         instance_store::copy_dir_recursive(&source_dir, &user_dir_path)?;
     }
 
-    ensure_instance_shared_skills(&user_dir_path)?;
+    if !standalone_cli {
+        ensure_instance_shared_skills(&user_dir_path)?;
+    }
 
     let instance = InstanceProfile {
         id: Uuid::new_v4().to_string(),
@@ -803,7 +854,7 @@ pub fn create_instance(params: CreateInstanceParams) -> Result<InstanceProfile, 
     };
 
     store.instances.push(instance.clone());
-    save_instance_store(&store)?;
+    save_instance_store(store)?;
     Ok(instance)
 }
 

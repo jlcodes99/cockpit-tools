@@ -22,7 +22,10 @@ impl Drop for TestServer {
 
 impl TestServer {
     fn start() -> Self {
-        let profile = tempfile::tempdir().unwrap();
+        let profile = tempfile::Builder::new()
+            .prefix("cockpit user's ")
+            .tempdir()
+            .unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_cockpit-cli"))
             .args(["serve", "--port", "0"])
             .env("COCKPIT_WEB_TOKEN", TOKEN)
@@ -165,7 +168,6 @@ fn serves_embedded_assets_and_enforces_http_boundaries() {
         assert_eq!(status, 200, "{list}");
         assert_eq!(list["accounts"], json!([]));
         assert_eq!(list.get("active_account_id"), Some(&Value::Null));
-        assert_eq!(list["launch_command"].is_string(), platform == "codex");
         assert_eq!(
             server
                 .api("POST", &format!("/api/accounts/{platform}/import"), "{")
@@ -191,6 +193,27 @@ fn imports_accounts_without_returning_credentials_and_switches_codex_headlessly(
     assert!(!list.to_string().contains(api_key));
     assert_eq!(list["active_account_id"], Value::Null);
     let id = list["accounts"][0]["id"].as_str().unwrap();
+    let cli_endpoint = format!("/api/accounts/codex/{id}/cli-command");
+    let instances = server._profile.path().join("instances/codex");
+    let (status, prepared) = server.api("POST", &cli_endpoint, "{}");
+    assert_eq!(status, 200, "{prepared}");
+    assert!(!prepared.to_string().contains(api_key));
+    let mut entries = std::fs::read_dir(&instances).unwrap();
+    let instance = entries.next().unwrap().unwrap().path();
+    assert!(entries.next().is_none());
+    assert!(instance
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("cli-"));
+    let instance_auth: Value =
+        serde_json::from_reader(std::fs::File::open(instance.join("auth.json")).unwrap()).unwrap();
+    assert_eq!(instance_auth["OPENAI_API_KEY"], api_key);
+    assert_eq!(
+        server.api("POST", &cli_endpoint, "{}"),
+        (200, prepared.clone())
+    );
     let (status, result) = server.api("POST", &format!("/api/accounts/codex/{id}/switch"), "{}");
     assert_eq!(status, 200, "{result}");
     let codex_home = server._profile.path().join(CODEX_PROFILE);
@@ -201,7 +224,7 @@ fn imports_accounts_without_returning_credentials_and_switches_codex_headlessly(
     assert_eq!(list["active_account_id"], id);
     #[cfg(unix)]
     {
-        let launch = list["launch_command"].as_str().unwrap();
+        let launch = prepared["launch_command"].as_str().unwrap();
         let assignments = launch
             .strip_suffix(r#" codex -c 'cli_auth_credentials_store="file"'"#)
             .unwrap();
@@ -219,7 +242,7 @@ fn imports_accounts_without_returning_credentials_and_switches_codex_headlessly(
         let bypass = "upper.example,lower.example,127.0.0.1,127.0.0.0/8,localhost,::1,::1/128";
         assert_eq!(
             stdout,
-            format!("{}\n{bypass}\n{bypass}\n", codex_home.display())
+            format!("{}\n{bypass}\n{bypass}\n", instance.display())
         );
     }
 
@@ -239,6 +262,18 @@ fn imports_accounts_without_returning_credentials_and_switches_codex_headlessly(
         .map(|account| account["id"].as_str().unwrap())
         .find(|candidate| *candidate != id)
         .unwrap();
+    let (status, second_prepared) = server.api(
+        "POST",
+        &format!("/api/accounts/codex/{second_id}/cli-command"),
+        "{}",
+    );
+    assert_eq!(status, 200, "{second_prepared}");
+    assert_ne!(second_prepared, prepared);
+    let (_, list) = server.api("GET", "/api/accounts/codex", "");
+    assert_eq!(list["active_account_id"], id);
+    let instance_auth: Value =
+        serde_json::from_reader(std::fs::File::open(instance.join("auth.json")).unwrap()).unwrap();
+    assert_eq!(instance_auth["OPENAI_API_KEY"], api_key);
     let (status, result) = server.api(
         "POST",
         &format!("/api/accounts/codex/{second_id}/switch"),

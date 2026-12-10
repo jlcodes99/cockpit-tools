@@ -38,7 +38,7 @@
             <p id="warning" class="warning" hidden></p>
             <div id="codex-launch" hidden>
               <div class="launch-heading"><label for="codex-command">Codex terminal command</label><button id="copy-command" type="button">Copy command</button></div>
-              <p id="codex-launch-help">After switching accounts, exit the running Codex session and use this command to start a new one on the Cockpit server.</p>
+              <p id="codex-launch-help"></p>
               <textarea id="codex-command" rows="4" aria-describedby="codex-launch-help" readonly spellcheck="false"></textarea>
             </div>
             <div id="accounts" aria-live="polite"></div>
@@ -63,7 +63,7 @@
       <article class="account">
         <div class="account-top"><div class="identity"><h3></h3><p class="account-id"></p></div><span class="plan badge"></span></div>
         <div class="tags"></div><div class="quotas"></div>
-        <div class="account-bottom"><small class="updated"></small><div class="actions"><button data-action="refresh">Refresh quota</button><button data-action="switch">Switch to this account</button><span class="badge active-account" hidden>Active</span></div></div>
+        <div class="account-bottom"><small class="updated"></small><div class="actions"><button data-action="refresh">Refresh quota</button><button data-action="switch">Switch to this account</button><button data-action="cli-command" aria-controls="codex-launch" hidden>CLI command</button><span class="badge active-account" hidden>Active</span></div></div>
       </article>
     </template>
   </body>

@@ -10,8 +10,9 @@ function status(message, isError = false) {
   element.hidden = !message;
 }
 
-function showCodexCommand(command = '') {
+function showCodexCommand(command = '', account = '') {
   $('#codex-command').value = command;
+  $('#codex-launch-help').textContent = command ? `Run this command on the Cockpit server to open the Codex instance for ${account}.` : '';
   $('#codex-launch').hidden = !command;
 }
 
@@ -98,7 +99,18 @@ function render() {
     row.querySelector('.updated').textContent = account.updated_at
       ? `Updated ${new Date(account.updated_at * 1000).toLocaleString()}`
       : 'Quota has not been refreshed';
-    for (const button of row.querySelectorAll('[data-action]')) {
+    const cliButton = row.querySelector('[data-action="cli-command"]');
+    if (state.platform === 'codex') {
+      cliButton.hidden = false;
+      cliButton.addEventListener('click', () => void run(async () => {
+        showCodexCommand();
+        const result = await api(`/${encodeURIComponent(account.id)}/cli-command`, '{}');
+        showCodexCommand(result.launch_command, account.email);
+        $('#codex-launch').scrollIntoView({ block: 'nearest' });
+        status('Codex instance is ready.');
+      }));
+    }
+    for (const button of row.querySelectorAll('[data-action="refresh"], [data-action="switch"]')) {
       const action = button.dataset.action;
       const switching = action === 'switch';
       if (switching && (active || state.platform === 'copilot')) {
@@ -132,7 +144,7 @@ async function load() {
   const data = await api('');
   state.accounts = data.accounts;
   state.activeAccountId = data.active_account_id;
-  showCodexCommand(data.launch_command || '');
+  showCodexCommand();
   $('#warning').textContent = data.warning || '';
   $('#warning').hidden = !data.warning;
   render();

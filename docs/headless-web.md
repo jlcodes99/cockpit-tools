@@ -12,9 +12,10 @@ This initial web interface has a smaller feature set than the desktop app.
 | Show available cached quota percentages | Yes | Yes | Yes |
 | Switch the server's default client profile | Yes | Yes, with Cursor installed | Desktop required |
 | Identify the active account in the server's default profile | Yes | Yes | — |
+| Prepare an account's CLI instance and copy its launch command | Yes | — | — |
 
 OAuth sign-in, desktop windows/tray, automatic refresh jobs, other providers,
-multi-instance management, and the Codex API Service are not included in this web
+instance editing, and the Codex API Service are not included in this web
 interface. Import accounts exported by Cockpit; Codex also accepts `auth.json`.
 Quota information remains unchanged until you select **Refresh quota**.
 
@@ -66,12 +67,15 @@ Select **Switch to this account** on the Codex or Cursor tab and confirm. The
 client profile. Use **Reload list** to check for changes made outside the web UI.
 Switching changes client files on the server under that OS user. Running clients
 may need to be restarted to pick up the change.
-In the Codex tab, select **Copy command**. Exit the running Codex session, then
-run the copied command in a shell on the server. It reads the `auth.json` that
-Cockpit updated under the server's `CODEX_HOME` and adds loopback addresses to
-the shell's proxy bypass lists.
 If Codex uses a non-default home, start the server with the same `CODEX_HOME` as
-that client.
+that client to switch its account with **Switch to this account**.
+
+To launch an account in its own Codex home, select **CLI command** on that
+account, then **Copy command**. Cockpit prepares the account in a bound CLI
+instance, creating one under `instances/codex/cli-*` in the Cockpit data
+directory when needed. Run the command in a shell on the server. It uses that
+instance's `CODEX_HOME` and adds loopback addresses to the shell's proxy bypass
+lists.
 
 ## Open from another computer
 
