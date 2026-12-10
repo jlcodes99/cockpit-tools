@@ -69,8 +69,9 @@ fn codex_launch_command() -> Option<String> {
     let home = std::path::absolute(codex_account::get_codex_home()).ok()?;
     let home = home.to_str()?.replace('\'', "'\"'\"'");
     let bypass = r#""${NO_PROXY:+$NO_PROXY,}${no_proxy:+$no_proxy,}127.0.0.1,127.0.0.0/8,localhost,::1,::1/128""#;
+    // The headless switch writes auth.json. Select it even if the user config prefers a keyring.
     Some(format!(
-        "NO_PROXY={bypass} no_proxy={bypass} CODEX_HOME='{home}' codex"
+        r#"NO_PROXY={bypass} no_proxy={bypass} CODEX_HOME='{home}' codex -c 'cli_auth_credentials_store="file"'"#
     ))
 }
 

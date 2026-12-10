@@ -109,7 +109,7 @@ async function main() {
   assert.equal(JSON.parse(fs.readFileSync(path.join(scratch, 'codex', 'auth.json'), 'utf8')).OPENAI_API_KEY, 'sk-browser-test-fake-key');
   assert.equal(await evaluate('document.querySelector("#codex-launch").hidden'), false);
   const launchCommand = await evaluate('document.querySelector("#codex-command").value');
-  assert.ok(launchCommand.endsWith(`CODEX_HOME='${path.join(scratch, 'codex')}' codex`));
+  assert.ok(launchCommand.endsWith(`CODEX_HOME='${path.join(scratch, 'codex')}' codex -c 'cli_auth_credentials_store="file"'`));
   await evaluate('navigator.clipboard.writeText = async value => { window.copiedCommand = value; }');
   await click('#copy-command');
   assert.equal(await evaluate('window.copiedCommand'), launchCommand);

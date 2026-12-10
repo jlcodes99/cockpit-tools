@@ -202,7 +202,9 @@ fn imports_accounts_without_returning_credentials_and_switches_codex_headlessly(
     #[cfg(unix)]
     {
         let launch = list["launch_command"].as_str().unwrap();
-        let assignments = launch.strip_suffix(" codex").unwrap();
+        let assignments = launch
+            .strip_suffix(r#" codex -c 'cli_auth_credentials_store="file"'"#)
+            .unwrap();
         let output = Command::new("/bin/sh")
             .args([
                 "-c",
