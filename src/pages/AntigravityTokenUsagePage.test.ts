@@ -29,10 +29,23 @@ const t = (key: string, options?: { dbFiles?: number }) =>
 
 type Bundle = ReturnType<typeof bundle>;
 
-function dashboard(initial = bundle('previous', 30)) {
+function dashboard(initial = bundle('previous', 30), {
+  range = '30d',
+  calendarTimers = false,
+}: {
+  range?: AntigravityUsageRangePreset;
+  calendarTimers?: boolean;
+} = {}) {
   const folderChange = deferred<Bundle>();
   const requests: Array<{ query: DashboardQueryRequest; result: ReturnType<typeof deferred<Bundle>> }> = [];
   const changes: Array<{ dir: string | null; query: DashboardQueryRequest }> = [];
+  const window = Object.assign(new EventTarget(), calendarTimers
+    ? { setTimeout, clearTimeout }
+    : { setTimeout: () => 0, clearTimeout() {} });
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const visibilityListeners = new Set<() => void>();
+  const calendar = {};
+  let scans = 0;
   const Dropdown = () => null;
   const Heatmap = () => null;
   const Calibration = () => null;
@@ -46,8 +59,16 @@ function dashboard(initial = bundle('previous', 30)) {
     '../components/antigravity/AntigravityQuotaCalibration': { AntigravityQuotaCalibration: Calibration },
     '../components/usage/UsageShareBar': {},
     '../hooks/useEscClose': { useEscCloseTopmost() {} },
+    '../hooks/useLocalCalendarRollover': calendar,
+    '../utils/mainWindowContentVisibility': {
+      isMainWindowContentVisible: () => document.visibilityState === 'visible',
+      subscribeMainWindowContentVisibility(listener: () => void) {
+        visibilityListeners.add(listener);
+        return () => visibilityListeners.delete(listener);
+      },
+    },
     '../services/antigravityTokenUsageService': {
-      useAntigravityUsageRange: () => h.hooks.useState('30d'),
+      useAntigravityUsageRange: () => h.hooks.useState(range),
       hasRecentAntigravityTokenSync: () => true,
       normalizeAntigravityUsageRange: (value: AntigravityUsageRangePreset) => value,
       peekCachedAntigravityTokenUsage: (query: DashboardQueryRequest) =>
@@ -62,12 +83,27 @@ function dashboard(initial = bundle('previous', 30)) {
         changes.push({ dir, query });
         return folderChange.promise;
       },
+      async syncAntigravityTokenUsage() {
+        scans += 1;
+        return initial;
+      },
     },
-  }, { window: { setTimeout: () => 0, clearTimeout() {} } });
+  }, { window, document, Date });
+  Object.assign(calendar, loadHookModule(
+    new URL('../hooks/useLocalCalendarRollover.ts', import.meta.url),
+    { react: h.hooks }, { window, document, Date },
+  ).exports);
   h.render(() => h.exports.AntigravityTokenUsagePage({}));
   const render = () => elements(h.flush());
   return {
-    requests, changes, folderChange, close: h.unmount,
+    requests, changes, folderChange, close: h.unmount, flush: h.flush, window,
+    scanCount: () => scans,
+    setVisible(visible: boolean) {
+      document.visibilityState = visible ? 'visible' : 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      for (const listener of visibilityListeners) listener();
+      h.flush();
+    },
     latestRequest: () => requests[requests.length - 1],
     directory: () => render().find((node) => node.type === 'code')?.props.children,
     dbFiles: () => render().find((node) => typeof node.props.children === 'string'
@@ -205,4 +241,64 @@ test('switching between Session Usage and Quota Capacity tabs toggles the calibr
 
   view.switchTab('usage');
   assert.equal(view.calibration(), undefined);
+});
+
+test('the open Today dashboard refreshes once at local midnight without scanning again', async (t) => {
+  const midnight = new Date(2026, 11, 10).getTime();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: midnight - 2_000 });
+  const view = dashboard(undefined, { range: 'today', calendarTimers: true });
+  t.after(view.close);
+  await settlePromises();
+
+  assert.equal(view.requests.length, 1);
+  assert.equal(view.latestRequest().query.preset, 'today');
+  assert.equal(view.latestRequest().query.granularity, 'hour');
+  t.mock.timers.tick(1_999);
+  view.flush();
+  assert.equal(view.requests.length, 1);
+
+  t.mock.timers.tick(1);
+  view.flush();
+  assert.equal(view.requests.length, 2);
+  assert.deepEqual({ ...view.latestRequest().query }, { ...view.requests[0].query });
+  view.latestRequest().result.resolve(bundle('previous', 31));
+  await settlePromises();
+  assert.equal(view.dbFiles(), '31 DB files');
+  assert.equal(view.scanCount(), 0);
+
+  view.window.dispatchEvent(new Event('focus'));
+  view.flush();
+  assert.equal(view.requests.length, 2);
+});
+
+test('restoring the usage window after midnight refreshes the heatmap without moving its selected date', async (t) => {
+  const midnight = new Date(2026, 11, 10).getTime();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: midnight - 2_000 });
+  const historical: HeatmapDayPoint = {
+    date: '2026-12-08', totalTokens: 80, inputTokens: 80, outputTokens: 0, thinkingTokens: 0,
+    cacheTokens: 0, turnCount: 1, conversationCount: 1, estimatedCostUsd: 0, level: 1,
+  };
+  const view = dashboard(bundle('previous', 30, [historical]), { calendarTimers: true });
+  t.after(view.close);
+  await settlePromises();
+  view.heatmap()?.onSelectDate(historical.date);
+  view.flush();
+  assert.equal(view.requests.length, 2);
+
+  view.setVisible(false);
+  t.mock.timers.tick(2_000);
+  view.flush();
+  assert.equal(view.requests.length, 2);
+
+  view.setVisible(true);
+  assert.equal(view.requests.length, 3);
+  assert.equal(view.latestRequest().query.preset, 'custom');
+  assert.equal(view.latestRequest().query.from, historical.date);
+  assert.equal(view.latestRequest().query.to, historical.date);
+  view.latestRequest().result.resolve(bundle('previous', 31, [historical]));
+  await settlePromises();
+  view.requests[1].result.resolve(bundle('previous', 30, [historical]));
+  await settlePromises();
+  assert.equal(view.heatmap()?.selectedDate, historical.date);
+  assert.equal(view.dbFiles(), '31 DB files');
 });
