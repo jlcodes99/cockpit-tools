@@ -1145,6 +1145,56 @@ fn finish_desktop_hidden_probe_attempt(
     );
 }
 
+fn remember_desktop_hidden_probe_result_at(
+    results: &mut HashMap<String, DesktopHiddenProbeResult>,
+    account_id: &str,
+    profile: Value,
+    fetched_at: Instant,
+) {
+    results.insert(
+        account_id.to_string(),
+        DesktopHiddenProbeResult {
+            fetched_at,
+            profile,
+        },
+    );
+}
+
+fn recent_desktop_hidden_probe_result_at(
+    results: &HashMap<String, DesktopHiddenProbeResult>,
+    account_id: &str,
+    now: Instant,
+    max_age: Duration,
+) -> Option<Value> {
+    results
+        .get(account_id)
+        .filter(|result| now.saturating_duration_since(result.fetched_at) < max_age)
+        .map(|result| result.profile.clone())
+}
+
+fn remember_desktop_hidden_probe_result(account_id: &str, profile: &Value) {
+    if let Ok(mut results) = CLAUDE_DESKTOP_HIDDEN_PROBE_RESULTS.lock() {
+        remember_desktop_hidden_probe_result_at(
+            &mut results,
+            account_id,
+            profile.clone(),
+            Instant::now(),
+        );
+    }
+}
+
+/// The last successful probe result, if it is newer than the success cooldown,
+/// i.e. exactly while that cooldown blocks a new probe.
+fn recent_desktop_hidden_probe_result(account_id: &str) -> Option<Value> {
+    let results = CLAUDE_DESKTOP_HIDDEN_PROBE_RESULTS.lock().ok()?;
+    recent_desktop_hidden_probe_result_at(
+        &results,
+        account_id,
+        Instant::now(),
+        Duration::from_secs(CLAUDE_DESKTOP_HIDDEN_PROBE_COOLDOWN_SECONDS),
+    )
+}
+
 async fn resolve_desktop_web_profile_with_hidden_probe<F, Fut>(
     account_id: &str,
     silent_result: Result<Value, String>,
@@ -1847,6 +1897,16 @@ async fn probe_desktop_web_profile_hidden_with_cooldown_candidates(
     let previous = match begin_desktop_hidden_probe_attempt(&account_id) {
         Ok(previous) => previous,
         Err(cooldown_seconds) => {
+            // Within the cooldown after a success, the silent request still hits
+            // the Cloudflare challenge. Serve that success's result instead of
+            // reporting the challenge for data fetched a few minutes ago.
+            if let Some(profile) = recent_desktop_hidden_probe_result(&account_id) {
+                logger::log_info(&format!(
+                    "[Claude] 隐藏 Electron probe 冷却中，沿用 {} 秒内的上次成功结果: account_id={}",
+                    cooldown_seconds, account_id
+                ));
+                return Ok(profile);
+            }
             return Err(format!(
                 "隐藏 Electron Cookie 刷新过于频繁，{} 秒内不会重复尝试",
                 cooldown_seconds
@@ -1901,6 +1961,9 @@ async fn probe_desktop_web_profile_hidden_with_cooldown_candidates(
                 result.is_ok(),
                 launched_electron,
             );
+            if let Ok(profile) = &result {
+                remember_desktop_hidden_probe_result(&account_id, profile);
+            }
             result
         }
         Err(error) => {

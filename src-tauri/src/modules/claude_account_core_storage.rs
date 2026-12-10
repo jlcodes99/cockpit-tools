@@ -155,6 +155,17 @@ struct DesktopHiddenProbeAttempt {
 static CLAUDE_DESKTOP_HIDDEN_PROBE_ATTEMPTS: std::sync::LazyLock<
     Mutex<HashMap<String, DesktopHiddenProbeAttempt>>,
 > = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Web profile fetched by an account's last successful hidden Electron probe.
+/// Served while that success's cooldown keeps a new probe from running.
+struct DesktopHiddenProbeResult {
+    fetched_at: Instant,
+    profile: Value,
+}
+
+static CLAUDE_DESKTOP_HIDDEN_PROBE_RESULTS: std::sync::LazyLock<
+    Mutex<HashMap<String, DesktopHiddenProbeResult>>,
+> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 static EMAIL_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
     Regex::new(r"(?i)[a-z0-9._%+\-]{1,64}@[a-z0-9.\-]{2,253}\.[a-z]{2,24}")
         .expect("valid email regex")
@@ -1416,5 +1427,60 @@ fn clear_pending_desktop_login_if_matches(login_id: &str) {
         .unwrap_or(false);
     if should_clear {
         set_pending_desktop_login(None);
+    }
+}
+
+#[cfg(test)]
+mod desktop_hidden_probe_result_reuse_tests {
+    use super::*;
+
+    #[test]
+    fn reuses_a_successful_probe_result_while_the_cooldown_lasts() {
+        let mut results = HashMap::new();
+        let fetched_at = Instant::now();
+        let cooldown = Duration::from_secs(CLAUDE_DESKTOP_HIDDEN_PROBE_COOLDOWN_SECONDS);
+        remember_desktop_hidden_probe_result_at(
+            &mut results,
+            "account-a",
+            json!({"organizationUsage": {"five_hour": {"utilization": 49}}}),
+            fetched_at,
+        );
+
+        assert_eq!(
+            recent_desktop_hidden_probe_result_at(
+                &results,
+                "account-a",
+                fetched_at + cooldown - Duration::from_secs(1),
+                cooldown,
+            ),
+            Some(json!({"organizationUsage": {"five_hour": {"utilization": 49}}}))
+        );
+        assert_eq!(
+            recent_desktop_hidden_probe_result_at(
+                &results,
+                "account-b",
+                fetched_at + Duration::from_secs(1),
+                cooldown,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn does_not_reuse_a_probe_result_older_than_the_cooldown() {
+        let mut results = HashMap::new();
+        let fetched_at = Instant::now();
+        let cooldown = Duration::from_secs(CLAUDE_DESKTOP_HIDDEN_PROBE_COOLDOWN_SECONDS);
+        remember_desktop_hidden_probe_result_at(&mut results, "account-a", json!({}), fetched_at);
+
+        assert_eq!(
+            recent_desktop_hidden_probe_result_at(
+                &results,
+                "account-a",
+                fetched_at + cooldown,
+                cooldown,
+            ),
+            None
+        );
     }
 }
