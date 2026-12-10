@@ -6,7 +6,7 @@ This is an **opt-in Native API Service integration**, separate from the existing
 
 1. Install WorkBuddy and import a valid **personal** WorkBuddy account into Cockpit. An enterprise account is rejected until native CLI tenant pinning can be verified.
 2. Create and enable the **Native Rust** API service in Cockpit. This feature does not switch a sidecar service automatically.
-3. On the WorkBuddy accounts page, open **Codex 原生工具桥**, select the source, read its current model catalog, and choose an explicit model and an effort supported by that exact model. Automatic/default model aliases are not accepted.
+3. Open **API Service → Client Keys → Codex tool bridge**, or **Codex 原生工具桥** on the WorkBuddy accounts page. Select the source, read its current model catalog, and choose an explicit model and an effort supported by that exact model. Automatic/default model aliases are not accepted.
 4. Create a dedicated key and an independent Codex configuration. Copy the displayed launch command, for example:
 
    ```sh
@@ -17,6 +17,12 @@ This is an **opt-in Native API Service integration**, separate from the existing
 5. Start a new Codex conversation in your project. Keep Codex's own approval and sandbox settings appropriate for that project. Do not assume the WorkBuddy CLI's private working directory is an operating-system security sandbox.
 
 Each profile permits only its selected WorkBuddy source and public model. There is no account-pool fallback, automatic provider reselection, or fallback to the old text-only bridge. If the service port changes, revoke the old profile and create a new one. Dedicated local keys cannot be reset through the generic API Service key controls: revoke the managed profile and create a new one instead. This restriction does not prevent WorkBuddy itself from refreshing its upstream access token.
+
+## API clients and legacy text access
+
+For a Responses API client, use the dedicated key shown in **API Service → Client Keys**, the profile's exact public model (for example `workbuddy/deepseek-v4.1-flash`), and its selected `reasoning.effort`. Send local tool declarations on the first request, then return tool results with `previous_response_id` and the same tool declarations. The generated Codex profile already applies these settings.
+
+Adding a WorkBuddy account to the shared API account pool does not enable the native tool bridge for the shared key. A raw cloud model such as `hy4flash-free` through that key uses the legacy stateless text route and rejects tools and continuation. Do not substitute the shared service key for the dedicated bridge key or remove the `workbuddy/` model prefix. The service's general text test uses the shared route; use the generated Codex command or the dedicated key to verify coding support.
 
 ## Scope and limits
 

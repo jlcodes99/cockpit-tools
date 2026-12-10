@@ -1,3 +1,4 @@
+import { WorkbuddyApiBridgeButton } from '../components/workbuddy/WorkbuddyApiBridgeButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { CodexKeyMonthlyTokenAlert } from '../components/codex/CodexKeyMonthlyTokenAlert';
 import { CodexClaudeCodeSettings } from "../components/codex/CodexClaudeCodeSettings";
@@ -949,6 +950,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
           <section className="codex-api-service-panel">
             <div className="codex-api-service-panel-head">
               <h2>{t("codex.localAccess.apiKeysTitle", "客户端 Key")}</h2>
+              <WorkbuddyApiBridgeButton disabled={busy || !collection} />
             </div>
             <CodexNamedAccountPools
               pools={collection?.accountPools ?? []}
