@@ -12,12 +12,16 @@ type ControlProps = {
   onClick?: () => void;
 };
 
-function findControls(node: ReactNode, tag: string): ControlProps[] {
-  if (!isValidElement<ControlProps>(node)) return [];
+function findControls<Props extends { children?: ReactNode } = ControlProps>(node: ReactNode, tag: string): Props[] {
+  if (!isValidElement<Props>(node)) return [];
   return [
     ...(node.type === tag ? [node.props] : []),
-    ...Children.toArray(node.props.children).flatMap((child) => findControls(child, tag)),
+    ...Children.toArray(node.props.children).flatMap((child) => findControls<Props>(child, tag)),
   ];
+}
+
+function hasDesktopSignInNotice(node: ReactNode): boolean {
+  return findControls(node, 'p').some(({ children }) => children === 'antigravityLaunch.desktopSignInHint');
 }
 
 function loadLaunchDialog() {
@@ -73,23 +77,21 @@ test('desktop sign-in guidance requires a known missing permission and the deskt
   const fixture = loadLaunchDialog();
   t.after(fixture.unmount);
   const noop = () => {};
-  const warningKey = 'antigravityLaunch.desktopSignInHint';
   const render = (grantedScopes?: string | null) => fixture.render(() => fixture.exports.AntigravityLaunchDialog({
     initialClient: 'antigravity',
-    account: { label: 'account@example.test', badge: null, grantedScopes },
+    account: { label: 'account@example.test', badge: null },
+    desktopGrantedScopes: grantedScopes,
     onLaunch: async () => {},
     onClose: noop,
   }));
-  const hasNotice = (node: ReactNode) => findControls(node, 'p').some(({ children }) => children === warningKey);
+  assert.equal(hasDesktopSignInNotice(render()), false);
+  assert.equal(hasDesktopSignInNotice(render(null)), false);
+  assert.equal(hasDesktopSignInNotice(render('  ')), false);
+  assert.equal(hasDesktopSignInNotice(render('openid\tHTTPS://WWW.GOOGLEAPIS.COM/AUTH/AICODE')), false);
 
-  assert.equal(hasNotice(render()), false);
-  assert.equal(hasNotice(render(null)), false);
-  assert.equal(hasNotice(render('  ')), false);
-  assert.equal(hasNotice(render('openid\tHTTPS://WWW.GOOGLEAPIS.COM/AUTH/AICODE')), false);
-
-  assert.equal(hasNotice(render('https://www.googleapis.com/auth/aicode.extra')), true);
+  assert.equal(hasDesktopSignInNotice(render('https://www.googleapis.com/auth/aicode.extra')), true);
   const desktop = render('openid');
-  assert.equal(hasNotice(desktop), true);
+  assert.equal(hasDesktopSignInNotice(desktop), true);
   const launch = findControls(desktop, 'button').find(({ children }) =>
     Children.toArray(children).includes('instances.actions.start'),
   );
@@ -99,9 +101,80 @@ test('desktop sign-in guidance requires a known missing permission and the deskt
   assert.ok(cliOption?.onClick);
   cliOption.onClick();
   const cli = fixture.flush();
-  assert.equal(hasNotice(cli), false);
+  assert.equal(hasDesktopSignInNotice(cli), false);
   const ideOption = findControls(cli, 'button').find(({ title }) => title === 'Antigravity IDE');
   assert.ok(ideOption?.onClick);
   ideOption.onClick();
-  assert.equal(hasNotice(fixture.flush()), false);
+  assert.equal(hasDesktopSignInNotice(fixture.flush()), false);
+});
+
+test('desktop sign-in guidance follows the selected instance and launch target', (t) => {
+  const launchDialog = loadLaunchDialog();
+  t.after(launchDialog.unmount);
+
+  const accounts = [
+    { id: 'limited', email: 'limited@example.test', token: { granted_scopes: 'openid' } },
+    { id: 'authorized', email: 'authorized@example.test', token: { granted_scopes: 'https://www.googleapis.com/auth/aicode' } },
+    { id: 'unknown', email: 'unknown@example.test', token: {} },
+  ];
+  const desktop = {
+    instances: [
+      { id: 'desktop-limited', bindAccountId: 'limited' },
+      { id: 'desktop-authorized', bindAccountId: 'authorized' },
+      { id: 'desktop-unknown', bindAccountId: 'unknown' },
+      { id: 'desktop-unbound', bindAccountId: null },
+    ],
+  };
+  const ide = {
+    instances: [{ id: 'ide', isDefault: true, bindAccountId: 'limited' }],
+    fetchInstances: async () => {},
+  };
+  const instances = loadHookModule(new URL('./AntigravityInstanceLaunchDialog.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '../stores/useAccountStore': { useAccountStore: (select: (state: { accounts: typeof accounts }) => unknown) => select({ accounts }) },
+    '../stores/useAntigravityLegacyInstanceStore': { useAntigravityLegacyInstanceStore: () => desktop },
+    '../stores/useInstanceStore': { useInstanceStore: Object.assign(() => ide, { getState: () => ide }) },
+    '../services/accountService': {},
+    '../utils/account': { getAntigravityTierBadge: () => ({}) },
+    '../utils/privacy': { isPrivacyModeEnabledByDefault: () => false, maskSensitiveValue: (value: string) => value },
+    './AntigravityLaunchDialog': launchDialog.exports,
+    './SingleSelectDropdown': { SingleSelectDropdown: 'select' },
+  });
+  t.after(instances.unmount);
+
+  instances.render(() => instances.exports.AntigravityInstanceLaunchDialog({
+    source: { target: 'antigravity', instanceId: 'desktop-limited' },
+    onClose: () => {},
+  }));
+  const render = () => {
+    const { props } = instances.flush();
+    return launchDialog.render(() => launchDialog.exports.AntigravityLaunchDialog(props));
+  };
+
+  let node = render();
+  assert.equal(hasDesktopSignInNotice(node), true);
+  for (const [id, expectedNotice] of [
+    ['desktop-authorized', false],
+    ['desktop-unknown', false],
+    ['desktop-unbound', false],
+    ['desktop-limited', true],
+  ] as const) {
+    const [picker] = findControls<{ children?: ReactNode; onChange: (id: string) => void }>(node, 'select');
+    assert.ok(picker);
+    picker.onChange(id);
+    node = render();
+    assert.equal(hasDesktopSignInNotice(node), expectedNotice, id);
+  }
+
+  for (const [title, expectedNotice] of [
+    ['Antigravity CLI (agy)', false],
+    ['Antigravity IDE', false],
+    ['Antigravity', true],
+  ] as const) {
+    const option = findControls(node, 'button').find((button) => button.title === title);
+    assert.ok(option?.onClick);
+    option.onClick();
+    node = launchDialog.flush();
+    assert.equal(hasDesktopSignInNotice(node), expectedNotice, title);
+  }
 });

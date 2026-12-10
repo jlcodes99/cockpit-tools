@@ -3883,11 +3883,8 @@ export function DashboardPage({
       {launchAgAccount && <AntigravityLaunchDialog
         key={launchAgAccount.id}
         initialClient={antigravityRuntimeTarget}
-        account={{
-          label: maskAccountText(launchAgAccount.email),
-          badge: null,
-          grantedScopes: launchAgAccount.token.granted_scopes,
-        }}
+        desktopGrantedScopes={launchAgAccount.token.granted_scopes}
+        account={{ label: maskAccountText(launchAgAccount.email), badge: null }}
         onClose={() => setLaunchAgAccount(null)}
         primaryLabel={() => t('antigravityLaunch.switchAndLaunch')}
         onLaunch={async (client, options) => {
