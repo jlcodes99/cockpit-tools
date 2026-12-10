@@ -98,7 +98,6 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
   const payload = detail?.payloads[Number(selectedPayload)];
   const firstResponseMs = detail?.firstResponseMs ?? event.firstResponseMs;
   const requestSize = detail?.attempts.find((attempt) => attempt.requestSize)?.requestSize;
-  const upstreamSize = detail?.attempts.find((attempt) => attempt.upstreamRequestBytes != null);
   const recordedRequestBytes = Math.max(
     requestSize?.totalBytes ?? 0,
     ...(detail?.attempts.map((attempt) => attempt.upstreamRequestBytes ?? 0) ?? []),
@@ -170,7 +169,6 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
               ['requestBytes', requestSize.totalBytes], ['historyBytes', requestSize.inputBytes],
               ['toolsBytes', requestSize.toolsBytes], ['instructionsBytes', requestSize.instructionsBytes],
             ] as const).map(([key, bytes]) => <div className="codex-request-metric" key={key}><span>{t(`codex.requestDiagnostics.${key}`)}</span><strong>{formatTrafficBytes(bytes)}</strong></div>)}
-            {upstreamSize?.upstreamRequestBytes != null && <div className="codex-request-metric"><span>{t('codex.requestDiagnostics.upstreamPayload', { sequence: upstreamSize.sequence })}</span><strong>{formatTrafficBytes(upstreamSize.upstreamRequestBytes)}</strong></div>}
           </div>
           <p className="codex-request-diagnostics-hint">{t('codex.requestDiagnostics.requestSizeHint')}</p>
         </section>}
@@ -227,6 +225,9 @@ export function CodexRequestDetailModal({ event, accountDisplayNames = new Map()
                       ? <span>{t('codex.requestDiagnostics.authorizationFallback.localPreflight')}</span>
                       : attempt.status != null && attempt.status >= 100 && attempt.status <= 599 && <span>HTTP {attempt.status}</span>}
                     <span className="codex-request-attempt-latency"><Clock3 size={12} aria-hidden="true" />{attempt.latencyMs} ms</span>
+                    {attempt.upstreamRequestBytes != null && <span>
+                      {t('codex.requestDiagnostics.upstreamPayload', { sequence: attempt.sequence })} <strong>{formatTrafficBytes(attempt.upstreamRequestBytes)}</strong>
+                    </span>}
                   </div>
                   {attempt.startedAtMs > 0 && <time dateTime={new Date(attempt.startedAtMs).toISOString()}>{new Date(attempt.startedAtMs).toLocaleString()}</time>}
                   {attempt.failurePhase && <p className="codex-request-attempt-error">{t(requestDiagnosticPhaseKey(attempt.failurePhase))}</p>}
