@@ -334,7 +334,7 @@
       "localProxyUnavailable": "Cannot connect to local proxy “{{proxy}}”. Check that the proxy service is running.",
       "directConnection": "Failed to connect to {{target}}. Check your network and retry.",
       "directTimeout": "Connection to {{target}} timed out. Check your network and retry.",
-      "upstreamPayloadTooLarge": "The upstream rejected the request because its size ({{size}}) exceeds the limit. Compact the conversation or start a new one, then try again.",
+      "upstreamPayloadTooLarge": "The upstream rejected the request because its size ({{size}}) exceeds the limit. Try compacting the conversation, then retry the request. If compaction also fails, start a new conversation and carry over only a brief summary.",
       "recoveryExhaustedLargeRequest": "Repeated upstream failures or timeouts stopped automatic retries for this large request ({{size}}). Large conversation history or image payloads may have exceeded upload or upstream response-header limits; compact the conversation or start a new one, then retry. This error does not indicate exhausted account quota.",
       "proxyLargeRequestTimeout": "Sending this large request ({{size}}) to {{target}} through proxy “{{proxy}}” timed out before receiving a response. Large conversation history or image payloads may have exceeded the proxy or upstream timeout; compact the conversation, start a new one, or check your proxy.",
       "directLargeRequestTimeout": "Sending this large request ({{size}}) to {{target}} timed out before receiving a response. Large conversation history or image payloads may have exceeded the upload or upstream timeout; compact the conversation or start a new one, then retry."

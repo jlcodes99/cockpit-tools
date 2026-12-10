@@ -334,7 +334,7 @@
       "localProxyUnavailable": "Tidak dapat terhubung ke proksi lokal “{{proxy}}”. Pastikan layanan proksi sedang berjalan.",
       "directConnection": "Gagal terhubung ke {{target}}. Periksa jaringan dan coba lagi.",
       "directTimeout": "Koneksi ke {{target}} kehabisan waktu. Periksa jaringan dan coba lagi.",
-      "upstreamPayloadTooLarge": "Server hulu menolak permintaan karena ukurannya ({{size}}) melebihi batas. Ringkas riwayat percakapan atau mulai percakapan baru, lalu coba lagi.",
+      "upstreamPayloadTooLarge": "Server hulu menolak permintaan karena ukurannya ({{size}}) melebihi batas. Coba ringkas riwayat percakapan, lalu kirim ulang permintaan. Jika peringkasan juga gagal, mulai percakapan baru dan bawa hanya ringkasan singkat.",
       "recoveryExhaustedLargeRequest": "Kegagalan atau batas waktu berulang dari upstream menghentikan percobaan ulang otomatis untuk permintaan besar ini ({{size}}). Riwayat percakapan atau data gambar yang besar mungkin melebihi batas waktu unggah atau respons; padatkan percakapan atau mulai yang baru lalu coba lagi. Kesalahan ini bukan berarti kuota akun habis.",
       "proxyLargeRequestTimeout": "Mengirim permintaan besar ({{size}}) ke {{target}} melalui proxy “{{proxy}}” kehabisan waktu sebelum menerima respons. Riwayat atau gambar yang terlalu besar mungkin melebihi batas proxy atau upstream; padatkan percakapan, mulai yang baru, atau periksa proxy.",
       "directLargeRequestTimeout": "Mengirim permintaan besar ({{size}}) ke {{target}} kehabisan waktu sebelum menerima respons. Riwayat atau gambar yang terlalu besar mungkin melebihi batas unggah atau upstream; padatkan percakapan atau mulai yang baru lalu coba lagi."
