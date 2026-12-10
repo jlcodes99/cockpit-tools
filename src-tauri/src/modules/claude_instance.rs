@@ -854,6 +854,192 @@ fn normalize_windows_shell_app_target(value: &str) -> Option<String> {
     None
 }
 
+/// A Store (MSIX) Claude Desktop executable lives in a versioned package
+/// directory such as
+/// `C:\Program Files\WindowsApps\Claude_18.57950.1.0_x64__pzs8sxrjxfjjc\app\claude.exe`.
+/// Windows removes that directory after each Claude update, so a saved path
+/// stops resolving although the same package is still installed.
+#[cfg(any(target_os = "windows", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WindowsStorePackagePath {
+    name: String,
+    publisher_id: String,
+    relative: Vec<String>,
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn split_windows_store_package_dir(dir_name: &str) -> Option<(&str, &str)> {
+    let (name_version_arch, publisher_id) = dir_name.rsplit_once("__")?;
+    let name = name_version_arch.split('_').next()?;
+    let valid_name = !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-');
+    let valid_publisher = !publisher_id.is_empty()
+        && publisher_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric());
+    (valid_name && valid_publisher).then_some((name, publisher_id))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_windows_store_package_path(path: &str) -> Option<WindowsStorePackagePath> {
+    let normalized = path.trim().replace('/', "\\");
+    let marker = r"\windowsapps\";
+    let start = normalized.to_ascii_lowercase().find(marker)? + marker.len();
+    let mut segments = normalized[start..]
+        .split('\\')
+        .filter(|segment| !segment.is_empty());
+    let (name, publisher_id) = split_windows_store_package_dir(segments.next()?)?;
+    let relative = segments.map(str::to_string).collect::<Vec<_>>();
+    if relative.is_empty() {
+        return None;
+    }
+    Some(WindowsStorePackagePath {
+        name: name.to_string(),
+        publisher_id: publisher_id.to_string(),
+        relative,
+    })
+}
+
+/// Maps a stale Store Claude path onto the install location of the same
+/// package (name + publisher) that Windows currently has registered.
+#[cfg(any(target_os = "windows", test))]
+fn refreshed_windows_store_claude_path(
+    stale_path: &str,
+    install_locations: &[PathBuf],
+) -> Option<PathBuf> {
+    let stale = parse_windows_store_package_path(stale_path)?;
+    install_locations.iter().find_map(|location| {
+        let dir_name = location.file_name()?.to_str()?;
+        let (name, publisher_id) = split_windows_store_package_dir(dir_name)?;
+        if !name.eq_ignore_ascii_case(&stale.name)
+            || !publisher_id.eq_ignore_ascii_case(&stale.publisher_id)
+        {
+            return None;
+        }
+        Some(
+            stale
+                .relative
+                .iter()
+                .fold(location.clone(), |path, segment| path.join(segment)),
+        )
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn query_windows_store_install_locations(package_name: &str) -> Vec<PathBuf> {
+    use std::os::windows::process::CommandExt;
+
+    // `package_name` was validated by `split_windows_store_package_dir`
+    // (ASCII alphanumerics, '.' and '-'), so it is safe inside the quotes.
+    let script = format!(
+        "Get-AppxPackage -Name '{}' | ForEach-Object {{ $_.InstallLocation }}",
+        package_name
+    );
+    let mut command = Command::new("powershell.exe");
+    command
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &script,
+        ])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null());
+    let Ok(output) =
+        modules::process_timeout::output_with_timeout(&mut command, WINDOWS_CLAUDE_PROBE_TIMEOUT)
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Stale Store paths whose lookup found nothing, so repeated launch/process
+/// checks do not spawn PowerShell every time.
+#[cfg(target_os = "windows")]
+static WINDOWS_STORE_PATH_REFRESH_MISSES: std::sync::LazyLock<
+    Mutex<HashMap<String, std::time::Instant>>,
+> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[cfg(target_os = "windows")]
+const WINDOWS_STORE_PATH_REFRESH_RETRY: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg(target_os = "windows")]
+fn refresh_stale_windows_store_claude_path(configured: &str) -> Option<PathBuf> {
+    let package = parse_windows_store_package_path(configured)?;
+    if Path::new(configured).exists() {
+        return None;
+    }
+    let miss_key = configured.to_ascii_lowercase();
+    if let Ok(misses) = WINDOWS_STORE_PATH_REFRESH_MISSES.lock() {
+        if misses
+            .get(&miss_key)
+            .is_some_and(|at| at.elapsed() < WINDOWS_STORE_PATH_REFRESH_RETRY)
+        {
+            return None;
+        }
+    }
+
+    let locations = query_windows_store_install_locations(&package.name);
+    let refreshed = refreshed_windows_store_claude_path(configured, &locations)
+        .filter(|path| is_windows_claude_desktop_exec_path(path));
+    if let Ok(mut misses) = WINDOWS_STORE_PATH_REFRESH_MISSES.lock() {
+        if refreshed.is_some() {
+            misses.remove(&miss_key);
+        } else {
+            misses.insert(miss_key, std::time::Instant::now());
+        }
+    }
+    refreshed
+}
+
+/// Resolves the configured Claude Desktop target. When a saved Store path
+/// went stale because Claude updated, switches to the currently registered
+/// package version and saves it, instead of asking the user to pick again.
+#[cfg(target_os = "windows")]
+fn resolve_configured_windows_claude_launch_target(
+    configured: &str,
+) -> Result<ClaudeWindowsLaunchTarget, String> {
+    let error = match resolve_windows_claude_launch_target(configured) {
+        Ok(target) => return Ok(target),
+        Err(error) => error,
+    };
+    let Some(refreshed) = refresh_stale_windows_store_claude_path(configured) else {
+        return Err(error);
+    };
+
+    let refreshed_text = normalize_claude_path_for_config(&refreshed);
+    modules::logger::log_info(&format!(
+        "[Claude Resolve] Store Claude Desktop path changed after an update: {} -> {}",
+        configured, refreshed_text
+    ));
+    let stale = configured.to_string();
+    let saved = refreshed_text.clone();
+    if let Err(err) = modules::config::patch_user_config(move |config| {
+        if normalize_custom_path(&config.claude_app_path).as_deref() == Some(stale.as_str()) {
+            config.claude_app_path = saved;
+        }
+        Ok(())
+    }) {
+        modules::logger::log_warn(&format!(
+            "[Claude Resolve] failed to save the updated Store Claude Desktop path (ignored): {}",
+            err
+        ));
+    }
+    Ok(ClaudeWindowsLaunchTarget::Executable(refreshed))
+}
+
 #[cfg(target_os = "windows")]
 fn resolve_windows_claude_launch_target(
     path_str: &str,
@@ -1325,9 +1511,14 @@ pub fn detect_and_save_claude_launch_path(force: bool) -> Option<String> {
             return None;
         }
         let custom = normalize_custom_path(&current.claude_app_path)?;
-        return resolve_windows_claude_launch_target(&custom)
+        return resolve_configured_windows_claude_launch_target(&custom)
             .ok()
-            .map(|_| custom);
+            .map(|target| match target {
+                ClaudeWindowsLaunchTarget::Executable(path) => {
+                    normalize_claude_path_for_config(&path)
+                }
+                ClaudeWindowsLaunchTarget::ShellApp(_) => custom,
+            });
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -1360,7 +1551,7 @@ fn resolve_claude_windows_launch_target() -> Result<ClaudeWindowsLaunchTarget, S
     let config = modules::config::get_user_config();
     let custom = normalize_custom_path(&config.claude_app_path)
         .ok_or_else(|| "APP_PATH_NOT_FOUND:claude".to_string())?;
-    resolve_windows_claude_launch_target(&custom)
+    resolve_configured_windows_claude_launch_target(&custom)
 }
 
 #[cfg(target_os = "windows")]
@@ -2100,4 +2291,77 @@ pub fn force_close_windows_claude_desktop_processes(timeout_secs: u64) -> Result
     }
 
     Ok(pids.len())
+}
+
+#[cfg(test)]
+mod windows_store_launch_path_tests {
+    use super::*;
+
+    #[test]
+    fn parses_versioned_store_claude_path() {
+        let package = parse_windows_store_package_path(
+            r"C:\Program Files\WindowsApps\Claude_18.57950.1.0_x64__pzs8sxrjxfjjc\app\claude.exe",
+        )
+        .expect("store path");
+        assert_eq!(package.name, "Claude");
+        assert_eq!(package.publisher_id, "pzs8sxrjxfjjc");
+        assert_eq!(package.relative, vec!["app", "claude.exe"]);
+    }
+
+    #[test]
+    fn parses_store_path_with_forward_slashes_and_extended_prefix() {
+        let forward = parse_windows_store_package_path(
+            "C:/Program Files/windowsapps/Claude_18.1.0.0_x64__pzs8sxrjxfjjc/app/claude.exe",
+        )
+        .expect("forward-slash store path");
+        assert_eq!(forward.name, "Claude");
+        assert_eq!(forward.publisher_id, "pzs8sxrjxfjjc");
+
+        let extended = parse_windows_store_package_path(
+            r"\\?\E:\WindowsApps\Claude_18.1.0.0_x64__pzs8sxrjxfjjc\app\claude.exe",
+        )
+        .expect("relocated store path");
+        assert_eq!(extended.relative, vec!["app", "claude.exe"]);
+    }
+
+    #[test]
+    fn rejects_paths_outside_a_store_package() {
+        for path in [
+            r"C:\Users\me\AppData\Local\AnthropicClaude\claude.exe",
+            r"C:\Program Files\WindowsApps\Claude_18.1.0.0_x64__pzs8sxrjxfjjc",
+            r"C:\Program Files\WindowsApps\NoPublisher\app\claude.exe",
+            r"C:\Program Files\WindowsApps\Claude_1.0_x64__bad'id\app\claude.exe",
+            "shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude",
+        ] {
+            assert!(parse_windows_store_package_path(path).is_none(), "{path}");
+        }
+    }
+
+    #[test]
+    fn maps_stale_store_path_to_the_registered_package_version() {
+        let stale =
+            r"C:\Program Files\WindowsApps\Claude_18.57950.1.0_x64__pzs8sxrjxfjjc\app\claude.exe";
+        let current = PathBuf::from("WindowsApps").join("Claude_18.57950.2.0_x64__pzs8sxrjxfjjc");
+        let locations = vec![
+            PathBuf::from("WindowsApps").join("ClaudeBeta_19.0.0.0_x64__pzs8sxrjxfjjc"),
+            PathBuf::from("WindowsApps").join("Claude_18.57950.2.0_x64__otherpublisher"),
+            current.clone(),
+        ];
+        assert_eq!(
+            refreshed_windows_store_claude_path(stale, &locations),
+            Some(current.join("app").join("claude.exe"))
+        );
+    }
+
+    #[test]
+    fn keeps_failing_when_no_registered_package_matches() {
+        let stale =
+            r"C:\Program Files\WindowsApps\Claude_18.57950.1.0_x64__pzs8sxrjxfjjc\app\claude.exe";
+        let locations = vec![PathBuf::from("WindowsApps").join("Other_1.0.0.0_x64__pzs8sxrjxfjjc")];
+        assert_eq!(refreshed_windows_store_claude_path(stale, &locations), None);
+        assert_eq!(
+            refreshed_windows_store_claude_path(r"D:\Apps\Claude\claude.exe", &locations),
+            None
+        );
+    }
 }
