@@ -103,6 +103,7 @@ import type { CodexAppSpeed } from "../types/codex";
 import { getCodexExperimentalModelErrorMessage } from "../utils/codexExperimentalModel";
 import { isCodexInstanceAccountConflict } from "../utils/codexInstanceLaunchConflict";
 import { presentWindowsOperationError } from "../utils/windowsOperationDialog";
+import { isMainWindowContentVisible, subscribeMainWindowContentVisibility } from "../utils/mainWindowContentVisibility";
 
 type MessageState = { text: string; tone?: "error" };
 type AccountLike = {
@@ -674,6 +675,7 @@ export function InstancesManager<TAccount extends AccountLike>({
   const [fileCorruptedError, setFileCorruptedError] =
     useState<FileCorruptedError | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const periodicRefreshInFlight = useRef(false);
   const [openInlineMenuId, setOpenInlineMenuId] = useState<string | null>(null);
   const [runningNoticeInstance, setRunningNoticeInstance] =
     useState<InstanceProfile | null>(null);
@@ -967,21 +969,34 @@ export function InstancesManager<TAccount extends AccountLike>({
   }, [fetchDefaults, fetchInstances, fetchAccounts]);
 
   useEffect(() => {
-    let inFlight = false;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "hidden") return;
-      if (openInlineMenuId || showModal) return;
-      if (inFlight) return;
-      inFlight = true;
-      Promise.all([refreshInstances(), fetchAccounts()])
-        .catch(() => {
-          // ignore periodic refresh errors; manual refresh still exposes errors
-        })
-        .finally(() => {
-          inFlight = false;
-        });
-    }, INSTANCE_AUTO_REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    if (openInlineMenuId || showModal) return;
+
+    let timer: number | undefined;
+    const refresh = () => {
+      if (timer === undefined || !isMainWindowContentVisible() || periodicRefreshInFlight.current) return;
+      periodicRefreshInFlight.current = true;
+      // Both reads must settle before the next poll, even if one fails.
+      void Promise.allSettled([refreshInstances(), fetchAccounts()]).then(() => {
+        periodicRefreshInFlight.current = false;
+      });
+    };
+    const clearTimer = () => {
+      window.clearInterval(timer);
+      timer = undefined;
+    };
+    const syncPolling = () => {
+      if (isMainWindowContentVisible()) {
+        timer ??= window.setInterval(refresh, INSTANCE_AUTO_REFRESH_INTERVAL_MS);
+      } else {
+        clearTimer();
+      }
+    };
+    const unsubscribe = subscribeMainWindowContentVisibility(syncPolling);
+    syncPolling();
+    return () => {
+      clearTimer();
+      unsubscribe();
+    };
   }, [fetchAccounts, openInlineMenuId, refreshInstances, showModal]);
 
   useEffect(() => {
