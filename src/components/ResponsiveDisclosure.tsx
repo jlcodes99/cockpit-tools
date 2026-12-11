@@ -120,6 +120,10 @@ export function ResponsiveDisclosure({
       onClick={portalOpen ? (event) => {
         if (event.target instanceof Element && event.target.closest('button')) {
           event.stopPropagation();
+          const rowTrigger = trigger.current;
+          if (rowTrigger?.isConnected && event.currentTarget.contains(document.activeElement)) {
+            rowTrigger.focus({ preventScroll: true });
+          }
           setOpen(false);
         }
       } : undefined}
