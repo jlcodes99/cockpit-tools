@@ -1,5 +1,7 @@
 use super::*;
-use crate::modules::antigravity_token_usage::audit::merge_companion_scan;
+use crate::modules::antigravity_token_usage::audit::{
+    finalize_companion_scan, merge_companion_scan,
+};
 use crate::modules::antigravity_token_usage::protobuf::{encode_bytes_field, encode_varint_field};
 
 #[test]
@@ -116,9 +118,10 @@ fn scans_and_merges_instance_databases_without_touching_antigravity_dirs() {
     let mut aggregate = res2;
     crate::modules::antigravity_token_usage::audit::merge_companion_scan(
         &mut aggregate,
-        secondary_scanner.scan(false, false),
+        secondary_scanner.scan_for_merge(false, false),
         ClientSourceKind::Desktop,
     );
+    finalize_companion_scan(&mut aggregate);
 
     assert_eq!(aggregate.conversations.len(), 2);
     assert_eq!(
@@ -282,11 +285,13 @@ fn deduplicates_inherited_message_ids_across_forked_and_companion_conversations(
     );
     let mut comp_scanner =
         AntigravityScanner::new(Some(companion), tmp.path().join("comp-cache"), false);
+    res2 = scanner2.scan_for_merge(false, false);
     merge_companion_scan(
         &mut res2,
-        comp_scanner.scan(false, false),
+        comp_scanner.scan_for_merge(false, false),
         ClientSourceKind::Desktop,
     );
+    finalize_companion_scan(&mut res2);
     let comp_conv = &res2.conversations[res2.index_by_id["conv-companion-fork"]];
     assert_eq!(comp_conv.summary.exact.total_tokens, 800);
     assert_eq!(comp_conv.summary.exact_turn_count, 1);
@@ -368,14 +373,19 @@ fn keeps_cli_usage_and_its_turn_details_when_the_desktop_has_only_a_summary() {
     assert!(expected > 0);
     assert!(cli_only.index_by_id.contains_key("summary-only"));
 
-    let mut merged = desktop.scan(true, false);
+    let mut merged = desktop.scan_for_merge(true, false);
     assert_eq!(
         merged.conversations[merged.index_by_id["cli-only"]]
             .summary
             .turn_count,
         0
     );
-    merge_companion_scan(&mut merged, cli.scan(true, false), ClientSourceKind::Cli);
+    merge_companion_scan(
+        &mut merged,
+        cli.scan_for_merge(true, false),
+        ClientSourceKind::Cli,
+    );
+    finalize_companion_scan(&mut merged);
     let merged_cli = &merged.conversations[merged.index_by_id["cli-only"]];
     assert_eq!(merged_cli.summary.client_source, ClientSourceKind::Cli);
     assert_eq!(merged_cli.summary.exact.total_tokens, expected);
