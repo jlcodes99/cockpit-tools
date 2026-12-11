@@ -68,7 +68,8 @@ export function loadHookModule(file: URL, imports: Record<string, unknown>, glob
     } while (dirty);
     return output;
   }
-  return { exports, hooks, flush, render(callback: () => any) { renderCurrent = callback; return flush(); },
+  return { exports, hooks, flush, flushPending() { return dirty ? flush() : undefined; },
+    render(callback: () => any) { renderCurrent = callback; return flush(); },
     unmount() { cleanups.forEach((cleanup) => cleanup?.()); },
   };
 }
