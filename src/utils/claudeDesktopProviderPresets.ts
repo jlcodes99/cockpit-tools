@@ -928,6 +928,20 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       'claude-haiku-5.5',
     ),
   },
+  {
+    id: 'airub',
+    name: 'airub',
+    baseUrls: ['https://api.airub.ru'],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: 'https://airub.ru',
+    apiKeyUrl: 'https://airub.ru/connect',
+    modelMappings: roleMappedRoutes(
+      'claude-sonnet-5-5',
+      'claude-opus-5-5',
+      'claude-haiku-5-5',
+    ),
+  },
 ];
 
 export function getDefaultClaudeDesktopGatewayProviderPresetId(): string {

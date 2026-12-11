@@ -697,6 +697,17 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5',
     }),
   }),
+  createClaudeApiProviderPreset({
+    id: 'airub',
+    name: 'airub',
+    baseUrl: 'https://api.airub.ru',
+    website: 'https://airub.ru',
+    apiKeyUrl: 'https://airub.ru/connect',
+    extraEnv: modelEnv('claude-sonnet-5-5', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5',
+    }),
+  }),
 ];
 
 export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [

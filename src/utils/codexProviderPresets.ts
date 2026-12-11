@@ -559,6 +559,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     website: "https://brocod.ing",
     apiKeyUrl: "https://brocod.ing/keys",
   },
+  {
+    id: "airub",
+    name: "airub",
+    baseUrls: ["https://api.airub.ru/v1"],
+    modelCatalog: ["gpt-5.5", "gpt-6.2-sol", "gpt-6.2-astra"],
+    website: "https://airub.ru",
+    apiKeyUrl: "https://airub.ru/connect",
+  },
 ];
 
 function normalizeCodexProviderBaseUrl(value: string): string | null {
