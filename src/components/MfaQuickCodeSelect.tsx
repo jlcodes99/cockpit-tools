@@ -6,6 +6,7 @@ import { SingleSelectDropdown } from './SingleSelectDropdown';
 import {
   getMfaOtpToken,
   getMfaTimeRemaining,
+  hasUnsupportedMfaParameters,
   type MfaRecord,
 } from '../utils/mfaVault';
 
@@ -53,7 +54,8 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
     [records, selectedId],
   );
 
-  const token = selectedRecord ? getMfaOtpToken(selectedRecord.secret) : '';
+  const unsupported = selectedRecord && hasUnsupportedMfaParameters(selectedRecord.secret);
+  const token = selectedRecord && !unsupported ? getMfaOtpToken(selectedRecord.secret) : '';
   const isWarning = timeRemaining <= 5;
 
   const handleCopyCode = async () => {
@@ -74,9 +76,11 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
           <KeyRound size={14} />
           {t('mfaQuick.title', '2FA 验证码')}
         </span>
-        <span className={`mfa-quick-code-select__timer ${isWarning ? 'warning' : ''}`}>
-          {t('mfaQuick.refreshIn', '{{time}}s', { time: timeRemaining })}
-        </span>
+        {!unsupported && (
+          <span className={`mfa-quick-code-select__timer ${isWarning ? 'warning' : ''}`}>
+            {t('mfaQuick.refreshIn', '{{time}}s', { time: timeRemaining })}
+          </span>
+        )}
       </div>
       <div className="mfa-quick-code-select__controls">
         <SingleSelectDropdown
@@ -92,7 +96,9 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
         />
         <div className="mfa-quick-code-select__code" aria-live="polite">
           <span className={token ? '' : 'invalid'}>
-            {token || t('mfaQuick.invalidCode', '无效秘钥')}
+            {unsupported
+              ? t('mfaVault.unsupportedTotpParameters')
+              : token || t('mfaQuick.invalidCode', '无效秘钥')}
           </span>
           <button
             type="button"

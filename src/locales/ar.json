@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "اختر صورة QR وتعرّف عليها تلقائيًا",
     "recognizing": "جارٍ التعرّف...",
     "invalidOtpAuthInput": "يرجى إدخال URI صالح من نوع otpauth://totp/... أو سر Base32.",
+    "unsupportedTotpParameters": "لا يدعم مخزن التحقق بخطوتين سوى رموز SHA1 من 6 أرقام تتغير كل 30 ثانية.",
     "qrDecodeFailed": "فشل التعرّف على QR. يرجى المحاولة بصورة أوضح.",
     "qrNotOtpAuth": "تم التعرّف على المحتوى، لكنه ليس URI صالحًا من نوع otpauth://totp/... ولا سر Base32 صالحًا.",
     "editAccountName": "تعديل اسم الحساب",

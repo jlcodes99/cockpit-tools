@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "選擇 QR 圖片並自動識別",
     "recognizing": "識別中...",
     "invalidOtpAuthInput": "請輸入有效的 otpauth://totp/... 或 Base32 秘鑰。",
+    "unsupportedTotpParameters": "2FA 憑證庫僅支援每 30 秒更新一次的 6 位數 SHA1 驗證碼。",
     "qrDecodeFailed": "QR 識別失敗，請換一張更清晰的圖片重試。",
     "qrNotOtpAuth": "已識別到內容，但不是有效的 otpauth://totp/... 或 Base32 秘鑰。",
     "editAccountName": "編輯帳號名",

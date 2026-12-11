@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "QR 이미지를 선택해 자동으로 인식",
     "recognizing": "인식 중...",
     "invalidOtpAuthInput": "유효한 otpauth://totp/... URI 또는 Base32 시크릿을 입력하세요.",
+    "unsupportedTotpParameters": "2FA 보관함은 30초마다 갱신되는 6자리 SHA1 코드만 지원합니다.",
     "qrDecodeFailed": "QR 인식에 실패했습니다. 더 선명한 이미지로 다시 시도하세요.",
     "qrNotOtpAuth": "내용은 인식했지만 유효한 otpauth://totp/... URI 또는 Base32 시크릿이 아닙니다.",
     "editAccountName": "계정 이름 편집",

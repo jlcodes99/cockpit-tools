@@ -9629,6 +9629,7 @@
     "uploadQrImageTitle": "Select a QR image and recognize it automatically",
     "recognizing": "Recognizing...",
     "invalidOtpAuthInput": "Please enter a valid otpauth://totp/... URI or Base32 Secret.",
+    "unsupportedTotpParameters": "The 2FA vault supports only 6-digit SHA1 codes that refresh every 30 seconds.",
     "qrDecodeFailed": "QR recognition failed. Please try a clearer image.",
     "qrNotOtpAuth": "Content was recognized, but it is not a valid otpauth://totp/... URI or Base32 Secret.",
     "editAccountName": "Edit Account Name",

@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "Selecciona una imagen QR y reconócela automáticamente",
     "recognizing": "Reconociendo...",
     "invalidOtpAuthInput": "Introduce una URI otpauth://totp/... válida o un secreto Base32.",
+    "unsupportedTotpParameters": "La bóveda de 2FA solo admite códigos SHA1 de 6 dígitos que se renuevan cada 30 segundos.",
     "qrDecodeFailed": "No se pudo reconocer el QR. Prueba con una imagen más clara.",
     "qrNotOtpAuth": "Se reconoció contenido, pero no es una URI otpauth://totp/... válida ni un secreto Base32.",
     "editAccountName": "Editar nombre de cuenta",
