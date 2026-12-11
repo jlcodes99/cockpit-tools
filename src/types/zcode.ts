@@ -85,13 +85,27 @@ export function getZcodeAccountDisplayEmail(account: ZcodeAccount): string {
   return account.display_name || account.user_id || email || account.id;
 }
 
+const ZCODE_PROVIDER_LABELS: Record<string, string> = {
+  zai: 'Z.ai',
+  zai_cn: 'Z.ai (CN)',
+  bigmodel: 'BigModel',
+};
+
+export function getZcodeProviderLabel(provider?: string | null): string {
+  const trimmed = provider?.trim();
+  if (!trimmed) return '';
+  return ZCODE_PROVIDER_LABELS[trimmed.toLowerCase()] ?? trimmed;
+}
+
 export function getZcodePlanBadge(account: ZcodeAccount): string {
   if (account.auth_mode === 'api_key') return 'API Key';
   if (account.team_plan) {
     const level = account.plan_type?.trim();
     return level ? `Team · ${level}` : 'Team';
   }
-  return account.plan_type?.trim() || account.provider || 'UNKNOWN';
+  return account.plan_type?.trim()
+    || getZcodeProviderLabel(account.provider)
+    || 'UNKNOWN';
 }
 
 export function getZcodeUsage(account: ZcodeAccount): CodebuddyUsage {
