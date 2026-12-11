@@ -64,8 +64,6 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
 }) => {
   const { t, i18n } = useTranslation();
 
-  useEscClose(visible, onClose);
-
   const [showErrorDetails, setShowErrorDetails] = useState(false);
   const [isRestarting, setIsRestarting] = useState(false);
   const [isSkipping, setIsSkipping] = useState(false);
@@ -197,6 +195,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     }
     onClose();
   };
+  useEscClose(visible, handleClose);
 
   if (!updateInfo) {
     const waitingMessage = checking
