@@ -540,6 +540,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     apiKeyUrl: "https://www.ruapi.ai/register?lng=en",
   },
   {
+    id: "atlara",
+    name: "Atlara",
+    baseUrls: ["https://api.atlara.ai/v1"],
+    modelCatalog: ["gpt-sol-6.2", "gpt-6-luna", "DeepSeek-V4.1-Flash"],
+    website: "https://atlara.ai",
+    apiKeyUrl: "https://cloud.atlara.ai",
+  },
+  {
     id: "infer",
     name: "Infer by Flow7",
     baseUrls: ["https://infer.flow7.org/v1"],

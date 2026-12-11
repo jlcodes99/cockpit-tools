@@ -102,6 +102,16 @@ test("Requesty preset uses its native Responses endpoint directly", () => {
   assert.equal(profile.requiresGateway, false);
 });
 
+test("Atlara preset uses its native Responses endpoint directly", () => {
+  const preset = findCodexApiProviderPresetByBaseUrl("https://api.atlara.ai/v1/");
+  assert.equal(preset?.id, "atlara");
+  assert.ok(preset.modelCatalog?.includes("gpt-sol-6.2"));
+  const profile = resolveCodexProviderCapabilityProfile({ baseUrl: preset.baseUrls[0] });
+  assert.equal(profile.wireApi, "responses");
+  assert.equal(profile.supportsDirect, true);
+  assert.equal(profile.requiresGateway, false);
+});
+
 test("Atlas Cloud preset uses its native Responses endpoint directly", () => {
   const preset = findCodexApiProviderPresetByBaseUrl("https://api.atlascloud.ai/v1/");
   assert.equal(preset?.id, "atlascloud");
