@@ -144,9 +144,10 @@ fn t3_usage_prefers_more_complete_duplicate_and_deduplicates_fork_messages() {
             "CREATE TABLE conversation_summaries (
              conversation_id TEXT, title TEXT, preview TEXT, step_count INTEGER,
              last_modified_time TEXT, workspace_uris TEXT,
+             status TEXT, project_id TEXT, agent_name TEXT,
              parent_conversation_id TEXT, nesting_depth INTEGER
          );
-         INSERT INTO conversation_summaries VALUES ('fork', 'Fork', '', 2, '', '', 'shared', 1);",
+         INSERT INTO conversation_summaries VALUES ('fork', 'Fork', '', 2, '', '', '', '', '', 'shared', 1);",
         )
         .unwrap();
     let mut state = state(&desktop, &tmp.path().join("cache"), false);
@@ -154,6 +155,12 @@ fn t3_usage_prefers_more_complete_duplicate_and_deduplicates_fork_messages() {
         let scan = sync(&mut state, &[t3.clone()], rebuild);
         assert_eq!(scan.conversations.len(), 2);
         assert_eq!(total(&scan), 330);
+        assert_eq!(
+            scan.conversations[scan.index_by_id["fork"]]
+                .summary
+                .parent_conversation_id,
+            "shared"
+        );
         let shared = &scan.conversations[scan.index_by_id["shared"]];
         assert_eq!(shared.summary.exact.total_tokens, 220);
         assert_eq!(
