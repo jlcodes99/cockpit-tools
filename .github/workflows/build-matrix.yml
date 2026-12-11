@@ -231,7 +231,8 @@ jobs:
             native_owner_quota_tests:: \
             native_pool_exhaustion_has_terminal_quota_type_and_known_reset_time \
             native_cooldown_hints_only_schedule_waits_within_the_retry_budget \
-            parity22_runtime_compact_cooldown_matches_default_go_conductor --test-threads=3
+            parity22_runtime_compact_cooldown_matches_default_go_conductor \
+            generated_device_tests --test-threads=3
           cargo test --locked --manifest-path tests/reset-credit-harness/Cargo.toml
 
       - name: "🧱 Compile and link application"
