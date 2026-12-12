@@ -2396,7 +2396,8 @@ async fn native_route_for_prepared_account(
             })?;
     }
     let profile_dir = host.profile_dir.clone();
-    let member_speed = chatgpt && profile_dir.is_none();
+    let api_service = profile_dir.is_none();
+    let member_speed = chatgpt && api_service;
     let default_service_tier = if let Some(speed) = member_speed.then(|| collection.account_speeds.get(&account.id)).flatten() {
         Some(native_contract::RouteServiceTier::MemberOverride(speed.clone()))
     } else if chatgpt {
@@ -2407,7 +2408,24 @@ async fn native_route_for_prepared_account(
         .await
         .ok()
         .and_then(Result::ok)
-        .and_then(|config| config.speed.service_tier().map(|tier| native_contract::RouteServiceTier::Default(tier.into())))
+        .and_then(|config| config.speed.service_tier())
+        .map(|tier| {
+            if api_service
+                && !account.is_agent_identity_auth()
+                && !account.is_web_session_auth()
+                && account_model_template(&account, &upstream_model)
+                    .or_else(|| codex_protocol::known_codex_model_template(&upstream_model))
+                    .is_some_and(|model| {
+                        model["service_tiers"].as_array().is_some_and(|options| {
+                            options.iter().any(|option| option["id"].as_str() == Some(tier))
+                        })
+                    })
+            {
+                native_contract::RouteServiceTier::ApiServiceDefault(tier.into())
+            } else {
+                native_contract::RouteServiceTier::Default(tier.into())
+            }
+        })
     } else {
         None
     };

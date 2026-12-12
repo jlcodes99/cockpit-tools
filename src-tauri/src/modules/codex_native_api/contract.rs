@@ -183,6 +183,7 @@ pub struct Route {
 #[derive(Clone, Debug, PartialEq)]
 pub enum RouteServiceTier {
     Default(String),
+    ApiServiceDefault(String),
     MemberOverride(crate::models::codex::CodexAppSpeed),
 }
 

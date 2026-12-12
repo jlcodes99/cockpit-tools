@@ -1196,7 +1196,9 @@ impl RequestTracker {
         let sent = prepared.body.get("service_tier").and_then(serde_json::Value::as_str);
         let requested = prepared.source_body.get("service_tier").and_then(serde_json::Value::as_str);
         let default_tier = match prepared.route.default_service_tier.as_ref() {
-            Some(RouteServiceTier::Default(tier)) => Some(tier.as_str()),
+            Some(RouteServiceTier::Default(tier) | RouteServiceTier::ApiServiceDefault(tier)) => {
+                Some(tier.as_str())
+            }
             _ => None,
         };
         let explicit_standard = prepared.source_headers.get(CLIENT_SERVICE_TIER_HEADER)
