@@ -4,8 +4,8 @@ export function localDayStart(): number {
   return new Date().setHours(0, 0, 0, 0);
 }
 
-export function useLocalCalendarRollover(active: boolean): void {
-  const [, setObservedDay] = useState(localDayStart);
+export function useLocalCalendarRollover(active: boolean): number {
+  const [observedDay, setObservedDay] = useState(localDayStart);
 
   useEffect(() => {
     if (!active) return;
@@ -29,4 +29,6 @@ export function useLocalCalendarRollover(active: boolean): void {
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [active]);
+
+  return observedDay;
 }

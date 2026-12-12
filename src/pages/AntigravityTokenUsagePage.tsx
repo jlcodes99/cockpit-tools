@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -27,6 +27,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
+import { useLocalCalendarRollover } from '../hooks/useLocalCalendarRollover';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import {
   SingleSelectDropdown,
@@ -72,6 +73,10 @@ import {
   formatSessionUsageCount,
   formatSessionUsageTokensShort,
 } from '../utils/codexSessionUsageFormat';
+import {
+  isMainWindowContentVisible,
+  subscribeMainWindowContentVisibility,
+} from '../utils/mainWindowContentVisibility';
 
 function TokenAmount({
   value,
@@ -196,6 +201,12 @@ export function AntigravityTokenUsagePage({
   );
   const [rehydrateBusy, setRehydrateBusy] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'usage' | 'calibration'>('usage');
+  const windowVisible = useSyncExternalStore(
+    subscribeMainWindowContentVisibility,
+    isMainWindowContentVisible,
+  );
+  // Relative date ranges and the annual heatmap follow the local calendar.
+  const observedDay = useLocalCalendarRollover(windowVisible && activeTab === 'usage');
 
   const queryVersionRef = useRef(0);
   const syncVersionRef = useRef(0);
@@ -326,7 +337,7 @@ export function AntigravityTokenUsagePage({
 
   useEffect(() => {
     void loadQuery(queryPayload);
-  }, [loadQuery, queryPayload]);
+  }, [loadQuery, queryPayload, observedDay]);
 
   useEffect(() => {
     if (!hasRecentAntigravityTokenSync(4_000)) {
