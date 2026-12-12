@@ -1162,23 +1162,6 @@ export function useCodexAccountsBaseController() {
     }, [reloadLocalAccessState]);
 
     useEffect(() => {
-      if (
-        !localAccessState?.running ||
-        !localAccessState.collection?.boundOauthQuotaReserve
-      ) {
-        return;
-      }
-      const timer = window.setInterval(() => {
-        void reloadLocalAccessState();
-      }, 60_000);
-      return () => window.clearInterval(timer);
-    }, [
-      localAccessState?.collection?.boundOauthQuotaReserve,
-      localAccessState?.running,
-      reloadLocalAccessState,
-    ]);
-
-    useEffect(() => {
       void reloadLocalAccessEntryVisibility();
     }, [reloadLocalAccessEntryVisibility]);
 
@@ -1206,12 +1189,16 @@ export function useCodexAccountsBaseController() {
       reloadLocalAccessLaunchCurrent,
     ]);
 
+    const pollLocalAccessState =
+      localAccessState?.running && localAccessState.collection?.boundOauthQuotaReserve
+        ? reloadLocalAccessState
+        : undefined;
     useEffect(
-      () => subscribeCodexLocalAccessStateUpdates(() => Promise.all([
-        reloadLocalAccessState(),
-        reloadLocalAccessLaunchCurrent(),
-      ])),
-      [reloadLocalAccessLaunchCurrent, reloadLocalAccessState],
+      () => subscribeCodexLocalAccessStateUpdates(
+        () => Promise.all([reloadLocalAccessState(), reloadLocalAccessLaunchCurrent()]),
+        pollLocalAccessState,
+      ),
+      [pollLocalAccessState, reloadLocalAccessLaunchCurrent, reloadLocalAccessState],
     );
 
     useEffect(() => {
