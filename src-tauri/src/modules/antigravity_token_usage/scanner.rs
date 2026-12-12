@@ -10,7 +10,7 @@
 //!
 //! Performance architecture:
 //! - Uses `DirEntry::metadata()` during single-pass directory scans (zero `CreateFileW` / AV scans).
-//! - Uses compact minute-bucketed model rollups (`scan-cache-v4`, ~50x smaller than per-turn JSON)
+//! - Uses compact minute-bucketed model rollups (`scan-cache-v5`, ~50x smaller than per-turn JSON)
 //!   with string interning + persisted RPC/annotation/swarm metadata caches, plus compact 128-bit
 //!   `message_id` hashes for exact turns to deduplicate inherited turns across forked conversations.
 //! - Extracts full per-turn `Vec<TurnUsageRecord>` lazily on demand in ~1–2 ms only when a single
@@ -53,7 +53,7 @@ use super::types::{
 const READ_ONLY_SQLITE_FLAGS: OpenFlags =
     OpenFlags::SQLITE_OPEN_READ_ONLY.union(OpenFlags::SQLITE_OPEN_NO_MUTEX);
 
-const CACHE_SCHEMA_VERSION: u32 = 4;
+const CACHE_SCHEMA_VERSION: u32 = 5;
 const RPC_HARVEST_HEAD_BYTES: u64 = 8 * 1024;
 const NO_TIMESTAMP_SENTINEL: i64 = i64::MIN;
 pub const UNASSIGNED_WORKSPACE_KEY: &str = "__none__";
@@ -1508,6 +1508,12 @@ fn u64_enum_to_string(v: u64) -> String {
     }
 }
 
+/// Planner rows retain their existing fallbacks. Other step types count only
+/// their own explicit, nonzero usage, never inherited usage or estimates.
+fn eligible_usage_step(step_type: i64, own_total_tokens: Option<u64>) -> bool {
+    step_type == 15 || own_total_tokens.is_some_and(|total| total > 0)
+}
+
 /// Ultra-fast zero-copy SQLite extraction producing compact unhashed rollups + `message_id`-keyed turns.
 fn extract_from_sqlite_db_groups(
     db_path: &Path,
@@ -1544,27 +1550,31 @@ fn extract_from_sqlite_db_groups(
         .ok()
         .flatten();
 
-    // Only select columns up to `metadata` (col 4) using `idx_steps_step_type`,
-    // never touching overflow pages for `render_info` or `step_payload`.
-    let mut planner_stmt = conn
-        .prepare("SELECT idx, metadata FROM steps WHERE step_type = 15")
+    // Inspect metadata for all step types, without eagerly loading large payloads.
+    // Non-planner rows without their own nonzero usage are discarded immediately.
+    let mut step_stmt = conn
+        .prepare("SELECT idx, metadata, step_type FROM steps ORDER BY idx ASC")
         .map_err(|e| e.to_string())?;
 
-    let mut step_rows: Vec<(usize, SlimStepMetadataProto)> = Vec::new();
+    let mut step_rows: Vec<(usize, i64, SlimStepMetadataProto)> = Vec::new();
     {
-        let rows = planner_stmt
+        let rows = step_stmt
             .query_map([], |row| {
                 let idx = row.get::<_, i64>(0)?.max(0) as usize;
                 let slim = match row.get_ref(1)? {
                     ValueRef::Blob(b) if !b.is_empty() => parse_step_metadata_slim(b),
                     _ => SlimStepMetadataProto::default(),
                 };
-                Ok((idx, slim))
+                let step_type = row.get::<_, Option<i64>>(2)?.unwrap_or(0);
+                Ok((idx, step_type, slim))
             })
             .map_err(|e| e.to_string())?;
 
         for row_res in rows {
-            step_rows.push(row_res.map_err(|e| e.to_string())?);
+            let (idx, step_type, slim) = row_res.map_err(|e| e.to_string())?;
+            if eligible_usage_step(step_type, slim.usage.as_ref().map(|u| u.total_tokens)) {
+                step_rows.push((idx, step_type, slim));
+            }
         }
     }
 
@@ -1578,11 +1588,13 @@ fn extract_from_sqlite_db_groups(
         ));
     }
 
-    let need_gen_meta = step_rows.iter().any(|(_, sm)| match &sm.usage {
+    let need_gen_meta = step_rows.iter().any(|(_, _, sm)| match &sm.usage {
         None => true,
         Some(u) => !u.model_enum.is_some_and(is_builtin_enum_u64),
     });
-    let need_gen_usage = step_rows.iter().any(|(_, sm)| sm.usage.is_none());
+    let need_gen_usage = step_rows
+        .iter()
+        .any(|(_, step_type, sm)| *step_type == 15 && sm.usage.is_none());
 
     let mut gen_by_step: HashMap<usize, SlimGenMetadataProto> = HashMap::new();
     if need_gen_meta {
@@ -1617,7 +1629,7 @@ fn extract_from_sqlite_db_groups(
     let mut exact_turns: Vec<CachedExactTurn> = Vec::new();
     let mut seen_msg_hashes: HashSet<(u64, u64)> = HashSet::new();
 
-    for (idx, step_meta) in step_rows {
+    for (idx, step_type, step_meta) in step_rows {
         if created_at_ms.is_none() && step_meta.timestamp_ms.is_some() {
             created_at_ms = step_meta.timestamp_ms;
         }
@@ -1631,7 +1643,11 @@ fn extract_from_sqlite_db_groups(
         let proto_usage = step_meta
             .usage
             .as_ref()
-            .or_else(|| gen_meta.and_then(|g| g.usage.as_ref()));
+            .or_else(|| {
+                (step_type == 15)
+                    .then(|| gen_meta.and_then(|g| g.usage.as_ref()))
+                    .flatten()
+            });
 
         if let Some(usage) = proto_usage {
             let raw_model_enum = usage
@@ -1674,6 +1690,11 @@ fn extract_from_sqlite_db_groups(
             } else {
                 groups.push_exact(step_meta.timestamp_ms, model_key, exact);
             }
+            continue;
+        }
+
+        // User/tool events must never enter planner fallback or estimation paths.
+        if step_type != 15 {
             continue;
         }
 
@@ -1840,14 +1861,14 @@ fn extract_from_sqlite_db_full_turns(
         }
     }
 
-    let mut planner_stmt = conn
-        .prepare("SELECT idx, status, metadata FROM steps WHERE step_type = 15 ORDER BY idx ASC")
+    let mut step_stmt = conn
+        .prepare("SELECT idx, status, metadata, step_type FROM steps ORDER BY idx ASC")
         .map_err(|e| e.to_string())?;
     let mut payload_stmt: Option<rusqlite::Statement<'_>> = None;
     let mut lazy_rpc_by_step: Option<HashMap<usize, CachedRawTurn>> = None;
     let mut lazy_transcript_by_step: Option<HashMap<usize, CachedRawTurn>> = None;
 
-    let rows = planner_stmt
+    let rows = step_stmt
         .query_map([], |row| {
             let idx = row.get::<_, i64>(0)?.max(0) as usize;
             let status = row.get::<_, Option<i32>>(1)?.unwrap_or(0);
@@ -1855,19 +1876,27 @@ fn extract_from_sqlite_db_full_turns(
                 ValueRef::Blob(b) if !b.is_empty() => parse_step_metadata_proto(b),
                 _ => Default::default(),
             };
-            Ok((idx, status, step_meta))
+            let step_type = row.get::<_, Option<i64>>(3)?.unwrap_or(0);
+            Ok((idx, status, step_type, step_meta))
         })
         .map_err(|e| e.to_string())?;
 
     let mut turns = Vec::new();
     for row_res in rows {
-        let (idx, status, step_meta) = row_res.map_err(|e| e.to_string())?;
+        let (idx, status, step_type, step_meta) = row_res.map_err(|e| e.to_string())?;
+        if !eligible_usage_step(step_type, step_meta.usage.as_ref().map(|u| u.total_tokens)) {
+            continue;
+        }
         let gen_meta = gen_by_step.get(&idx);
 
         let proto_usage = step_meta
             .usage
             .as_ref()
-            .or_else(|| gen_meta.and_then(|g| g.usage.as_ref()));
+            .or_else(|| {
+                (step_type == 15)
+                    .then(|| gen_meta.and_then(|g| g.usage.as_ref()))
+                    .flatten()
+            });
 
         if let Some(usage) = proto_usage {
             let raw_model_enum = usage
@@ -1902,6 +1931,11 @@ fn extract_from_sqlite_db_full_turns(
                 estimated: TurnEstimatedTotals::default(),
                 message_id: usage.message_id.clone(),
             });
+            continue;
+        }
+
+        // User/tool events must never enter planner fallback or estimation paths.
+        if step_type != 15 {
             continue;
         }
 
@@ -2485,16 +2519,18 @@ impl AntigravityScanner {
     pub fn cache_file_path(&self) -> PathBuf {
         let dir_hash = self.data_dir_hash();
         self.cache_dir
-            .join(format!("scan-cache-v4-{dir_hash:016x}.json"))
+            .join(format!("scan-cache-v5-{dir_hash:016x}.json"))
     }
 
-    fn legacy_cache_file_paths(&self) -> [PathBuf; 2] {
+    fn legacy_cache_file_paths(&self) -> [PathBuf; 3] {
         let dir_hash = self.data_dir_hash();
         [
             self.cache_dir
                 .join(format!("scan-cache-v2-{dir_hash:016x}.json")),
             self.cache_dir
                 .join(format!("scan-cache-v3-{dir_hash:016x}.json")),
+            self.cache_dir
+                .join(format!("scan-cache-v4-{dir_hash:016x}.json")),
         ]
     }
 
@@ -3934,3 +3970,7 @@ impl AntigravityScanner {
 #[cfg(test)]
 #[path = "scanner_tests.rs"]
 mod source_tests;
+
+#[cfg(test)]
+#[path = "step_usage_tests.rs"]
+mod step_usage_tests;
