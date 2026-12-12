@@ -12,7 +12,7 @@ fn preserves_legacy_cache_until_replacement_is_published() {
     );
     let replacement = scanner.cache_file_path();
     std::fs::create_dir_all(&replacement).expect("block the replacement path");
-    let [_, legacy] = scanner.legacy_cache_file_paths();
+    let [_, _, legacy] = scanner.legacy_cache_file_paths();
     std::fs::write(&legacy, b"previous cache").expect("write legacy cache");
 
     scanner.persist_disk_cache();
@@ -98,7 +98,7 @@ fn scans_and_merges_instance_databases_without_touching_antigravity_dirs() {
 
     // Verify cache was written in `cache_dir` and NOT inside `data_dir`
     assert!(cache_dir.exists());
-    assert!(!data_dir.join("scan-cache-v4.json").exists());
+    assert!(!data_dir.join("scan-cache-v5.json").exists());
 
     let secondary = tmp.path().join("secondary");
     let secondary_dbs = secondary.join("conversations");
@@ -141,7 +141,7 @@ fn scans_and_merges_instance_databases_without_touching_antigravity_dirs() {
             .total_tokens,
         5300
     );
-    assert!(!secondary.join("scan-cache-v4.json").exists());
+    assert!(!secondary.join("scan-cache-v5.json").exists());
 }
 
 fn write_test_usage_db(db_path: &Path, rows: &[(usize, u64, &str, u64, u64, u64, u64)]) {
