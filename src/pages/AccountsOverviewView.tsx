@@ -268,7 +268,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
           refreshingAllQuota={refreshingAll}
         />
       )}
-      <main className="main-content accounts-page">
+      <main className="main-content accounts-page antigravity-overview">
         <OverviewTabsHeader
           active="overview"
           onNavigate={onNavigate}
