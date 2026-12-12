@@ -223,7 +223,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           cargo test --locked --package cockpit-tools --lib -- \
-            codebuddy_session_transfer antigravity_token_usage::scanner::source_tests \
+            codebuddy_session_transfer antigravity_token_usage::scanner:: \
             codex_proxy_dotenv startup_minimized_tests commands::logs::tests \
             codex_native_api::bootstrap::official_handshake_tests \
             available_alternate_wins_before_capacity_fallback_for_http_and_sse \
