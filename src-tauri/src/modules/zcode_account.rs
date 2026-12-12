@@ -33,6 +33,7 @@ const ACTIVE_PROVIDER_KEY: &str = "oauth:active_provider";
 const ZCODE_JWT_KEY: &str = "zcodejwttoken";
 pub(crate) const ZAI_API_KEY_PROVIDER_ID: &str = "builtin:zai";
 pub(crate) const BIGMODEL_API_KEY_PROVIDER_ID: &str = "builtin:bigmodel";
+pub(crate) const ZAI_CN_PROVIDER_ID: &str = "zai_cn";
 pub(crate) const ZAI_API_BASE_URL: &str = "https://api.z.ai/api/anthropic";
 pub(crate) const BIGMODEL_API_BASE_URL: &str = "https://open.bigmodel.cn/api/anthropic";
 pub(crate) const ZCODE_PLAN_API_BASE_URL: &str = "https://zcode.z.ai/api/v1/zcode-plan/anthropic";
@@ -59,8 +60,28 @@ fn normalize_provider(provider: &str) -> Result<String, String> {
     match provider.trim().to_ascii_lowercase().as_str() {
         "zai" => Ok("zai".to_string()),
         "bigmodel" => Ok("bigmodel".to_string()),
+        // ZCode 4.x 的中国区 Z.ai 登录，凭据键为 oauth:zai_cn:*。
+        "zai_cn" => Ok(ZAI_CN_PROVIDER_ID.to_string()),
         _ => Err("不支持的 ZCode OAuth provider".to_string()),
     }
+}
+
+/// ZCode 的 provider family 只有 zai 与 bigmodel 两个（setting.json 的
+/// providerFamilyDomain 枚举不接受 zai_cn）；中国区 Z.ai 登录在 ZCode 内部
+/// 归属 bigmodel family（zai_cn 登录后 ZCode 自己写入的 domain 就是 bigmodel），
+/// 因此写 setting.json 时要收敛到 family 而不是登录 provider。
+fn provider_family(provider: &str) -> &'static str {
+    let in_bigmodel_family = provider.eq_ignore_ascii_case(ZAI_CN_PROVIDER_ID)
+        || provider.eq_ignore_ascii_case("bigmodel");
+    if in_bigmodel_family {
+        "bigmodel"
+    } else {
+        "zai"
+    }
+}
+
+fn is_start_plan_provider(provider: &str) -> bool {
+    provider.eq_ignore_ascii_case("zai") || provider.eq_ignore_ascii_case(ZAI_CN_PROVIDER_ID)
 }
 
 fn normalize_tags(tags: Vec<String>) -> Option<Vec<String>> {
@@ -93,6 +114,8 @@ fn api_key_account_id(provider: &str, api_key: &str) -> String {
 fn provider_display_name(provider: &str) -> &'static str {
     if provider == "bigmodel" {
         "BigModel"
+    } else if provider == ZAI_CN_PROVIDER_ID {
+        "Z.ai (CN)"
     } else {
         "Z.ai"
     }
@@ -110,8 +133,9 @@ pub(crate) fn oauth_inference_session(account: &ZcodeAccount) -> Result<&str, &'
     if account.provider.eq_ignore_ascii_case("bigmodel") {
         return Err("ZCODE_BIGMODEL_PROJECT_API_KEY_REQUIRED");
     }
+    // 中国区 Z.ai 登录与 Z.ai 共用 zcode-plan session JWT 路由，只要求活跃 Start Plan。
     if account.auth_mode != ZcodeAuthMode::Oauth
-        || !account.provider.eq_ignore_ascii_case("zai")
+        || !is_start_plan_provider(&account.provider)
         || account.team_plan.is_some()
     {
         return Err("ZCODE_START_PLAN_REQUIRED");
@@ -1013,6 +1037,7 @@ fn write_auth_mode_to_settings_path(
     preserve_family_domain: bool,
 ) -> Result<(), String> {
     let provider = normalize_provider(provider)?;
+    let family = provider_family(&provider);
     let mut root = read_json_map(path)?;
     if !preserve_family_domain {
         // ZCode 以 providerFamilyDomainUpdatedAt 做跨窗口 CAS；时钟回拨时也必须递增。
@@ -1024,7 +1049,7 @@ fn write_auth_mode_to_settings_path(
         );
         root.insert(
             "providerFamilyDomain".to_string(),
-            Value::String(provider.clone()),
+            Value::String(family.to_string()),
         );
         root.insert(
             "providerFamilyDomainUpdatedAt".to_string(),
@@ -1037,7 +1062,7 @@ fn write_auth_mode_to_settings_path(
     }
     let family_modes = ensure_object(&mut root, "modelProviderFamilyModes");
     family_modes.insert(
-        provider,
+        family.to_string(),
         Value::String(
             if auth_mode == ZcodeAuthMode::ApiKey {
                 "apiKey"
@@ -1075,11 +1100,9 @@ fn write_account_to_credentials_path_with_home(
         official_user_info(account)
     };
     let mut values = read_json_map(path)?;
-    let providers: &[&str] = if provider == "bigmodel" {
-        &["zai", "bigmodel", "zai_cn"]
-    } else {
-        &["zai", "bigmodel"]
-    };
+    // 三个登录 provider 共用同一份 credentials.json，切号时清除旧 family 的
+    // token 才能保证 active provider 与凭据一致（含 ZCode 4.x 的 zai_cn）。
+    let providers: &[&str] = &["zai", "bigmodel", ZAI_CN_PROVIDER_ID];
     for provider in providers {
         for suffix in ["access_token", "refresh_token", "user_info"] {
             values.remove(&format!("oauth:{}:{}", provider, suffix));
@@ -1122,7 +1145,7 @@ pub fn inject_to_default(account_id: &str) -> Result<ZcodeAccount, String> {
     let mut value = load_account(account_id).ok_or_else(|| "ZCode 账号不存在".to_string())?;
     let home = dirs::home_dir().ok_or_else(|| "无法获取用户主目录".to_string())?;
     let preserve_family_domain =
-        should_preserve_bigmodel_family_domain(&value, &settings_path_for_home(&home));
+        should_preserve_account_family_domain(&value, &settings_path_for_home(&home));
     write_default_account_for_home(&value, &home, preserve_family_domain)?;
     value.last_used = now_ts();
     let value = upsert_account(value)?;
@@ -1160,7 +1183,7 @@ fn write_default_account_for_home(
 pub fn inject_to_instance_root(account_id: &str, root: &Path) -> Result<ZcodeAccount, String> {
     let value = load_account(account_id).ok_or_else(|| "ZCode 账号不存在".to_string())?;
     let settings_path = settings_path_for_instance_root(root);
-    let preserve_family_domain = should_preserve_bigmodel_family_domain(&value, &settings_path);
+    let preserve_family_domain = should_preserve_account_family_domain(&value, &settings_path);
     if value.auth_mode == ZcodeAuthMode::ApiKey {
         write_api_key_to_config_path(&value, &config_path_for_instance_root(root))?;
     } else {
@@ -1217,11 +1240,17 @@ fn should_preserve_family_domain(provider: &str, settings: &Map<String, Value>) 
     };
     // 同一个 family 不需要改；显式 API Key 模式代表用户选择，不能因为切 OAuth 账号被抢走。
     // 旧 OAuth family 的 token 会在切号写入时被删除，继续保留会留下不可执行的当前 family。
-    domain == provider || settings_family_mode_is_api_key(settings, domain)
+    // zai_cn 也走这条通用判定：它的 family 是 bigmodel，旧 domain 若仍是 zai，必须改写。
+    domain == provider_family(provider) || settings_family_mode_is_api_key(settings, domain)
 }
 
-fn should_preserve_bigmodel_family_domain(account: &ZcodeAccount, settings_path: &Path) -> bool {
-    if !preserve_bigmodel_oauth_domain(account) {
+fn should_preserve_account_family_domain(account: &ZcodeAccount, settings_path: &Path) -> bool {
+    // zai_cn 只存在于 ZCode 4.x，3.18 之前的 family 分离机制并不存在，
+    // 因此这里不需要复用 preserve_bigmodel_oauth_domain 的版本门控。
+    let keep_oauth_domain = preserve_bigmodel_oauth_domain(account)
+        || (account.auth_mode == ZcodeAuthMode::Oauth
+            && account.provider.eq_ignore_ascii_case(ZAI_CN_PROVIDER_ID));
+    if !keep_oauth_domain {
         return false;
     }
     match read_json_map(settings_path) {
@@ -1266,10 +1295,17 @@ pub(crate) fn normalize_instance_family_domain_after_copy(root: &Path) -> Result
     }
     let has_zai = has_oauth_access_token(&credentials, "zai");
     let has_bigmodel = has_oauth_access_token(&credentials, "bigmodel");
-    if has_zai == has_bigmodel {
+    // 中国区 Z.ai 登录（zai_cn）在 ZCode 里归属 bigmodel family。
+    let has_bigmodel_family =
+        has_bigmodel || has_oauth_access_token(&credentials, ZAI_CN_PROVIDER_ID);
+    if has_zai == has_bigmodel_family {
         return Ok(());
     }
-    let target = if has_bigmodel { "bigmodel" } else { "zai" };
+    let target = if has_bigmodel_family {
+        "bigmodel"
+    } else {
+        "zai"
+    };
     // linked_bigmodel 只为 bigmodel 提供 material；只有 direct token 是 zai 时才可能两个 family 都可用。
     if target == "zai" && has_linked_bigmodel(&credentials) {
         return Ok(());
