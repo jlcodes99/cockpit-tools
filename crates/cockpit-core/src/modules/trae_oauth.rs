@@ -30,7 +30,6 @@ const CALLBACK_PATH: &str = "/authorize";
 const TRAE_AUTHORIZATION_PATH: &str = "/authorization";
 const TRAE_DEFAULT_PLUGIN_VERSION: &str = "local";
 const TRAE_MIN_AUTH_APP_VERSION: &str = "3.5.54";
-const TRAE_DEFAULT_DEVICE_ID: &str = "0";
 const TRAE_DEFAULT_APP_TYPE: &str = "stable";
 
 const TRAE_LOGIN_GUIDANCE_URLS: [&str; 3] = [
@@ -81,6 +80,10 @@ struct PendingOAuthState {
     code_verifier: Option<String>,
     #[serde(default)]
     code_challenge: Option<String>,
+    #[serde(default)]
+    device_id: Option<String>,
+    #[serde(default)]
+    machine_id: Option<String>,
     expires_at: i64,
     cancelled: bool,
     callback_result: Option<Result<TraeCallbackPayload, String>>,
@@ -180,8 +183,26 @@ impl PendingOAuthState {
     }
 }
 
-fn generate_service_machine_id() -> String {
-    Uuid::new_v4().to_string()
+// Trae CN's clients register a 15-digit device id and a 64-hex machine id;
+// Trae's international clients keep 19 digits and 32 hex. An OAuth login
+// made with no local client storage used to name "0" and a UUID, which is
+// not the shape the model host accepts; the injected account could then
+// answer 4011 (shown as 429). Generate the client's shape instead.
+fn generate_service_device_id(platform: trae_account::TraePlatformKind) -> String {
+    let len = if platform.is_cn() { 15 } else { 19 };
+    let mut id = String::with_capacity(len);
+    id.push(char::from(b'1' + rand::random::<u8>() % 9));
+    for _ in 1..len {
+        id.push(char::from(b'0' + rand::random::<u8>() % 10));
+    }
+    id
+}
+
+fn generate_service_machine_id(platform: trae_account::TraePlatformKind) -> String {
+    let bytes = if platform.is_cn() { 32 } else { 16 };
+    let mut random = vec![0u8; bytes];
+    rand::rngs::OsRng.fill_bytes(&mut random);
+    random.iter().map(|byte| format!("{:02x}", byte)).collect()
 }
 
 fn generate_pkce_pair() -> TraePkcePair {
@@ -429,6 +450,19 @@ fn normalize_device_id(value: Option<&str>) -> Option<String> {
         return None;
     }
     Some(normalized)
+}
+
+// A device id found in a log is only a fallback: unlike a stored client
+// device, it must name the current platform's shape. An old 16-digit Trae CN
+// id left in a log is refused 4011 by the model host, so it is not reused;
+// the caller generates a fresh 15-digit one instead.
+fn normalize_device_id_for_platform(
+    value: Option<&str>,
+    platform: trae_account::TraePlatformKind,
+) -> Option<String> {
+    let normalized = normalize_device_id(value)?;
+    let expected = if platform.is_cn() { 15 } else { 19 };
+    (normalized.len() == expected).then_some(normalized)
 }
 
 fn pick_storage_string(storage_root: Option<&Value>, keys: &[&str]) -> Option<String> {
@@ -909,7 +943,7 @@ fn extract_device_id_from_logs(platform: trae_account::TraePlatformKind) -> Opti
             let mut candidate: Option<String> = None;
             for capture in regex.captures_iter(text.as_ref()) {
                 if let Some(found) = capture.get(1) {
-                    candidate = normalize_device_id(Some(found.as_str()));
+                    candidate = normalize_device_id_for_platform(Some(found.as_str()), platform);
                 }
             }
             if let Some(device_id) = candidate {
@@ -1060,7 +1094,7 @@ fn collect_trae_login_context(platform: trae_account::TraePlatformKind) -> TraeL
         storage_root.as_ref(),
         &["telemetry.machineId", "machine_id", "x_machine_id"],
     )
-    .unwrap_or_else(generate_service_machine_id);
+    .unwrap_or_else(|| generate_service_machine_id(platform));
 
     let device_id = pick_storage_string(
         storage_root.as_ref(),
@@ -1076,7 +1110,7 @@ fn collect_trae_login_context(platform: trae_account::TraePlatformKind) -> TraeL
     .as_deref()
     .and_then(|value| normalize_device_id(Some(value)))
     .or_else(|| extract_device_id_from_logs(platform))
-    .unwrap_or_else(|| TRAE_DEFAULT_DEVICE_ID.to_string());
+    .unwrap_or_else(|| generate_service_device_id(platform));
 
     let x_device_type = detect_device_type();
     let x_device_brand = detect_device_brand(platform, x_device_type.as_str());
@@ -2518,6 +2552,8 @@ pub async fn start_login(
         login_host: login_host.clone(),
         code_verifier: Some(pkce_pair.code_verifier),
         code_challenge: Some(pkce_pair.code_challenge),
+        device_id: Some(login_context.device_id.clone()),
+        machine_id: Some(login_context.machine_id.clone()),
         expires_at: now_timestamp() + OAUTH_TIMEOUT_SECONDS,
         cancelled: false,
         callback_result: None,
@@ -2555,7 +2591,7 @@ pub async fn complete_login(
 ) -> Result<TraeImportPayload, String> {
     hydrate_pending_login_if_missing();
     let result = async {
-        let (callback_payload, login_trace_id, code_verifier) = loop {
+        let (callback_payload, login_trace_id, code_verifier, state_device_id, state_machine_id) = loop {
             let snapshot = {
                 let guard = PENDING_OAUTH_STATE
                     .lock()
@@ -2586,11 +2622,19 @@ pub async fn complete_login(
                     state.verification_uri.clone(),
                     state.login_host.clone(),
                     state.code_verifier.clone(),
+                    state.device_id.clone(),
+                    state.machine_id.clone(),
                 )
             };
 
             if let Some(result) = snapshot.0 {
-                break (result?, snapshot.1, snapshot.6);
+                break (
+                    result?,
+                    snapshot.1,
+                    snapshot.6,
+                    snapshot.7,
+                    snapshot.8,
+                );
             }
 
             tokio::time::sleep(Duration::from_millis(OAUTH_POLL_INTERVAL_MS)).await;
@@ -2615,7 +2659,13 @@ pub async fn complete_login(
             .build()
             .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
 
-        let login_context = collect_trae_login_context(platform);
+        let mut login_context = collect_trae_login_context(platform);
+        if let Some(id) = state_device_id.filter(|value| !value.trim().is_empty()) {
+            login_context.device_id = id;
+        }
+        if let Some(id) = state_machine_id.filter(|value| !value.trim().is_empty()) {
+            login_context.machine_id = id;
+        }
         let exchange_result = if let Some(auth_code) = callback_payload.auth_code.as_deref() {
             let verifier = code_verifier
                 .as_deref()
@@ -3035,5 +3085,74 @@ pub fn restore_pending_oauth_listener() {
         .unwrap_or_default();
     for state in pending {
         ensure_callback_server_for_state(&state);
+    }
+}
+
+#[cfg(test)]
+mod generated_device_tests {
+    use super::{
+        generate_service_device_id, generate_service_machine_id, normalize_device_id_for_platform,
+        trae_account::TraePlatformKind,
+    };
+
+    #[test]
+    fn generated_device_id_has_the_client_shape() {
+        for (platform, len) in [
+            (TraePlatformKind::TraeCn, 15),
+            (TraePlatformKind::TraeSoloCn, 15),
+            (TraePlatformKind::Trae, 19),
+            (TraePlatformKind::TraeSolo, 19),
+        ] {
+            for _ in 0..50 {
+                let id = generate_service_device_id(platform);
+                assert_eq!(id.len(), len, "device id length for {platform:?}: {id}");
+                assert!(id.chars().all(|ch| ch.is_ascii_digit()), "not digits: {id}");
+                assert_ne!(id.as_bytes()[0], b'0', "first digit must not be 0: {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn generated_machine_id_has_the_client_shape() {
+        for (platform, len) in [
+            (TraePlatformKind::TraeCn, 64),
+            (TraePlatformKind::TraeSoloCn, 64),
+            (TraePlatformKind::Trae, 32),
+            (TraePlatformKind::TraeSolo, 32),
+        ] {
+            for _ in 0..50 {
+                let id = generate_service_machine_id(platform);
+                assert_eq!(id.len(), len, "machine id length for {platform:?}: {id}");
+                assert!(id.chars().all(|ch| ch.is_ascii_hexdigit()), "not hex: {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn log_device_id_must_match_the_current_shape() {
+        assert_eq!(
+            normalize_device_id_for_platform(Some("123456789012345"), TraePlatformKind::TraeCn)
+                .as_deref(),
+            Some("123456789012345")
+        );
+        // an old 16-digit CN id from a stale log is not reused
+        assert!(normalize_device_id_for_platform(
+            Some("1234567890123456"),
+            TraePlatformKind::TraeCn
+        )
+        .is_none());
+        assert!(
+            normalize_device_id_for_platform(Some("12345678"), TraePlatformKind::TraeCn).is_none()
+        );
+        // the international shape is 19 digits
+        assert_eq!(
+            normalize_device_id_for_platform(Some("1234567890123456789"), TraePlatformKind::Trae)
+                .as_deref(),
+            Some("1234567890123456789")
+        );
+        assert!(
+            normalize_device_id_for_platform(Some("123456789012345"), TraePlatformKind::Trae)
+                .is_none()
+        );
     }
 }
