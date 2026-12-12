@@ -1,8 +1,9 @@
 {
   "schemaVersion": 1,
-  "revision": 2026111801,
+  "revision": 2026121201,
   "source": "https://developers.openai.com/api/docs/pricing",
   "models": [
+    { "id": "gpt-6.3-astra", "standard": [8, 0.4, 40] },
     { "id": "gpt-6.2-sol", "standard": [2, 0.1, 10], "ultrafastPromoUntilMs": 1803888000000 },
     { "id": "gpt-6.2-astra", "standard": [8, 0.4, 40], "ultrafastPromoUntilMs": 1803888000000 },
     { "id": "gpt-6.1-sol", "standard": [2, 0.1, 10] },
