@@ -40,6 +40,7 @@
     "pathLabel": "Ścieżka uruchamiania",
     "switchAndCopy": "Przełącz i skopiuj",
     "sharedInstanceStart": "Zmień wspólne konto i uruchom",
+    "desktopSignInHint": "W zapisanej autoryzacji Google dla tego konta brakuje uprawnienia wymaganego w nowszych wersjach aplikacji Antigravity na komputer. Jeśli aplikacja Cię wyloguje, ponownie autoryzuj konto przez Google.",
     "ideSharedAccountHint": "Od wersji 2.6 Antigravity IDE wszystkie instancje korzystają z jednej sesji Google. Zmiana konta w tym miejscu wpływa także na inne otwarte instancje.",
     "sharedInstanceHint": "Pozostałe instancje Antigravity pozostaną otwarte i mogą przejść na nowe konto.",
     "sharedInstanceRestart": "Ponownie uruchomi się tylko wybrana instancja.",

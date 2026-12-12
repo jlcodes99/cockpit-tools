@@ -40,6 +40,7 @@
     "pathLabel": "실행 경로",
     "switchAndCopy": "전환 후 복사",
     "sharedInstanceStart": "공유 계정 전환 후 시작",
+    "desktopSignInHint": "이 계정에 저장된 Google 인증에 최신 Antigravity 데스크톱 앱에서 요구하는 권한이 없습니다. 앱에서 로그아웃되면 Google로 계정을 다시 인증하세요.",
     "ideSharedAccountHint": "Antigravity IDE 2.6부터 모든 인스턴스가 Google 로그인 상태를 공유합니다. 여기서 계정을 전환하면 열려 있는 다른 인스턴스에도 영향을 줍니다.",
     "sharedInstanceHint": "다른 Antigravity 인스턴스는 열린 상태로 유지되며 새 계정으로 전환될 수 있습니다.",
     "sharedInstanceRestart": "선택한 인스턴스만 다시 시작합니다.",

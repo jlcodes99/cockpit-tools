@@ -40,6 +40,7 @@
     "pathLabel": "Startpfad",
     "switchAndCopy": "Wechseln und kopieren",
     "sharedInstanceStart": "Gemeinsames Konto wechseln und starten",
+    "desktopSignInHint": "Der gespeicherten Google-Autorisierung für dieses Konto fehlt eine Berechtigung, die neuere Versionen der Antigravity-Desktop-App benötigen. Wenn die App Sie abmeldet, autorisieren Sie das Konto erneut über Google.",
     "ideSharedAccountHint": "Ab Antigravity IDE 2.6 verwenden alle Instanzen dieselbe Google-Anmeldung. Ein Kontowechsel hier betrifft auch andere geöffnete Instanzen.",
     "sharedInstanceHint": "Andere Antigravity-Instanzen bleiben offen und können das neue Konto übernehmen.",
     "sharedInstanceRestart": "Nur die ausgewählte Instanz wird neu gestartet.",
