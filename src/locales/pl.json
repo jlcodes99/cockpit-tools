@@ -334,7 +334,7 @@
       "localProxyUnavailable": "Nie można połączyć się z lokalnym proxy „{{proxy}}”. Sprawdź, czy usługa proxy działa.",
       "directConnection": "Nie udało się połączyć z {{target}}. Sprawdź sieć i spróbuj ponownie.",
       "directTimeout": "Przekroczono czas połączenia z {{target}}. Sprawdź sieć i spróbuj ponownie.",
-      "upstreamPayloadTooLarge": "Serwer nadrzędny odrzucił żądanie, ponieważ jego rozmiar ({{size}}) przekracza limit. Skróć historię rozmowy lub rozpocznij nową rozmowę i spróbuj ponownie.",
+      "upstreamPayloadTooLarge": "Serwer nadrzędny odrzucił żądanie, ponieważ jego rozmiar ({{size}}) przekracza limit. Spróbuj skrócić historię rozmowy i ponowić żądanie. Jeśli skrócenie również się nie powiedzie, rozpocznij nową rozmowę i przenieś tylko krótkie podsumowanie.",
       "recoveryExhaustedLargeRequest": "Powtarzające się błędy lub przekroczenia limitu czasu po stronie upstream zatrzymały automatyczne ponowienia dla tego dużego żądania ({{size}}). Duża historia rozmowy lub obrazy mogły przekroczyć limit wysyłania lub oczekiwania na odpowiedź; skompresuj rozmowę lub zacznij nową i spróbuj ponownie. Ten błąd nie oznacza wyczerpania limitu konta.",
       "proxyLargeRequestTimeout": "Wysyłanie dużego żądania ({{size}}) do {{target}} przez proxy „{{proxy}}” przekroczyło limit czasu przed uzyskaniem odpowiedzi. Duża historia lub obrazy mogły przekroczyć limit proxy albo upstream; skompresuj rozmowę, rozpocznij nową lub sprawdź proxy.",
       "directLargeRequestTimeout": "Wysyłanie dużego żądania ({{size}}) do {{target}} przekroczyło limit czasu przed uzyskaniem odpowiedzi. Duża historia lub obrazy mogły przekroczyć limit wysyłania lub upstream; skompresuj rozmowę albo rozpocznij nową i spróbuj ponownie."
