@@ -7,7 +7,8 @@ export function getCodexModelContextTemplate(modelId: string) {
   const slug = model === 'gpt-reserve' ? 'gpt-5.6-luna' : model;
   const template = modelTemplates.models.find((entry) => entry.slug === slug);
   if (!template) return undefined;
-  const { context_window, max_context_window, auto_compact_token_limit } = template;
+  const { context_window, max_context_window } = template;
+  const auto_compact_token_limit = template.auto_compact_token_limit ?? deriveAutoCompactTokenLimit(context_window);
   if (!Number.isSafeInteger(context_window) || context_window <= 0 ||
       !Number.isSafeInteger(max_context_window) || max_context_window < context_window ||
       !Number.isSafeInteger(auto_compact_token_limit) || auto_compact_token_limit <= 0 ||
