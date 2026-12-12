@@ -16,6 +16,7 @@ import { ExportJsonModal } from "../components/ExportJsonModal";
 import { ModalErrorMessage, useModalErrorState } from "../components/ModalErrorMessage";
 import { PaginationControls } from "../components/PaginationControls";
 import { PlatformGroupTabs } from "../components/PlatformGroupTabs";
+import { reorderCodexGroups } from "../services/codexAccountGroupService";
 import { AccountGroupModal, AddToGroupModal } from "../components/AccountGroupModal";
 import { CodexGroupAccountPickerModal } from "../components/CodexGroupAccountPickerModal";
 import { CodexLocalAccessModal } from "../components/CodexLocalAccessModal";
@@ -740,6 +741,10 @@ export function CodexAccountsOverviewPanel(
                     }
                   }}
                   onOpenManage={() => setShowCodexGroupModal(true)}
+                  onReorderGroups={async (orderedGroupIds) => {
+                    await reorderCodexGroups(orderedGroupIds);
+                    await reloadCodexGroups();
+                  }}
                 />
               </div>
 

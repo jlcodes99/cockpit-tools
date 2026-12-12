@@ -1,8 +1,10 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   AccountGroup,
   getPlatformGroups,
+  orderGroupsByIds,
   removeAccountsFromPlatformGroup,
+  reorderPlatformGroups,
   setActiveGroupTab,
 } from '../services/platformGroupService';
 import { invalidateCache as invalidateLegacyCache } from '../services/accountGroupService';
@@ -23,6 +25,7 @@ export interface UsePlatformAccountGroupsReturn {
   setShowAddToGroupModal: (show: boolean) => void;
   filterAccountsByGroup: <T extends { id: string }>(rawAccounts: T[]) => T[];
   handleRemoveFromGroup: (accountIds: string[]) => Promise<void>;
+  handleReorderGroups?: (orderedGroupIds: string[]) => Promise<void>;
 }
 
 export function usePlatformAccountGroups(
@@ -35,6 +38,7 @@ export function usePlatformAccountGroups(
   const activeGroupId = useActiveGroupTab(platform, platformGroups);
   const [showManageModal, setShowManageModal] = useState(false);
   const [showAddToGroupModal, setShowAddToGroupModal] = useState(false);
+  const reorderSeqRef = useRef(0);
 
   const reloadGroups = useCallback(async () => {
     try {
@@ -99,6 +103,35 @@ export function usePlatformAccountGroups(
     [activeGroupId, platform, reloadGroups, onClearSelection]
   );
 
+  const handleReorderGroups = useCallback(
+    async (orderedGroupIds: string[]) => {
+      const seq = ++reorderSeqRef.current;
+      setLoadedGroups((previous) => {
+        const current = previous[platform];
+        if (!current) return previous;
+        return {
+          ...previous,
+          [platform]: orderGroupsByIds(current, orderedGroupIds),
+        };
+      });
+      try {
+        const reordered = await reorderPlatformGroups(platform, orderedGroupIds);
+        if (platform === 'antigravity') {
+          invalidateLegacyCache();
+        }
+        if (seq === reorderSeqRef.current) {
+          setLoadedGroups((previous) => ({ ...previous, [platform]: reordered }));
+        }
+      } catch (err) {
+        console.error(`[usePlatformAccountGroups] Failed to reorder groups:`, err);
+        if (seq === reorderSeqRef.current) {
+          await reloadGroups();
+        }
+      }
+    },
+    [platform, reloadGroups]
+  );
+
   return {
     platform,
     groups,
@@ -112,5 +145,6 @@ export function usePlatformAccountGroups(
     setShowAddToGroupModal,
     filterAccountsByGroup,
     handleRemoveFromGroup,
+    handleReorderGroups,
   };
 }
