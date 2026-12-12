@@ -2,7 +2,7 @@ import { openProxyManagement } from '../../utils/proxyManagementNavigation';
 import { Settings, Rocket, GaugeCircle, LayoutGrid, SlidersHorizontal, FileText, ChevronDown, PanelLeftClose, PanelLeftOpen, ShieldCheck, Globe2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { containsWithScrollbar } from '../../utils/scrollbarContainment';
-import { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, type CSSProperties } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import apiKeyFunIcon from '../../assets/icons/apikey-fun.png';
 import { Page } from '../../types/navigation';
@@ -626,11 +626,13 @@ export function SideNav({
     ...(classicHandleTop == null ? {} : { top: `${classicHandleTop}px` }),
   } as CSSProperties);
 
-  const handleClassicLayoutEntryClick = useCallback(() => {
+  const handleClassicLayoutEntryClick = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
     if (hideClassicSwitchPrompt) {
       setSideNavLayoutMode('classic');
       return;
     }
+    // WebKit does not give mouse-clicked buttons focus automatically.
+    event.currentTarget.focus({ preventScroll: true });
     classicSwitchDontAskAgainRef.current = false;
     showModal({
       title: t('nav.switchClassicLayoutTitle', '切换至经典侧边栏布局'),

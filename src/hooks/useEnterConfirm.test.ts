@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { loadHookModule } from '../../tests/helpers/reactHookHarness';
 import { shouldIgnoreEnterTarget } from './useEnterConfirm';
 
 // The test runner has no DOM. Model the relationships used by the keyboard hook.
@@ -58,4 +59,38 @@ test('only controls in the active confirmation take precedence over the Enter sh
   assert.equal(shouldIgnoreEnterTarget(textArea, innerDialog.dom), true);
   assert.equal(shouldIgnoreEnterTarget(outerCancel, outerDialog.dom), true);
   assert.equal(shouldIgnoreEnterTarget(outerCancel), false);
+});
+
+test('a focus-scoped confirmation leaves Enter to controls in another dialog', (t) => {
+  const window = new EventTarget();
+  const h = loadHookModule(new URL('./useEnterConfirm.ts', import.meta.url), {}, {
+    window,
+    Element: TestElement,
+    HTMLElement: TestElement,
+  });
+  t.after(() => h.unmount());
+
+  const dialog = new TestElement('DIV');
+  const cancelButton = new TestElement('BUTTON', dialog);
+  const upperDialog = new TestElement('DIV');
+  const upperButton = new TestElement('BUTTON', upperDialog);
+  let confirmed = 0;
+  h.render(() => h.exports.useEnterConfirm(true, () => { confirmed += 1; }, {
+    dialog: { current: dialog.dom },
+    requireFocusWithinDialog: true,
+  }));
+
+  function pressEnter(target: TestElement): boolean {
+    const event = new Event('keydown', { cancelable: true });
+    Object.defineProperties(event, { key: { value: 'Enter' }, target: { value: target } });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  assert.equal(pressEnter(upperDialog), false);
+  assert.equal(pressEnter(upperButton), false);
+  assert.equal(pressEnter(cancelButton), false);
+  assert.equal(confirmed, 0);
+  assert.equal(pressEnter(dialog), true);
+  assert.equal(confirmed, 1);
 });
