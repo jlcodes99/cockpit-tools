@@ -8,6 +8,8 @@ mod models;
 mod modules;
 mod utils;
 mod frontend_smoke;
+#[cfg(target_os = "macos")]
+mod macos_login_restore;
 
 #[cfg(windows)]
 pub fn try_run_antigravity_background_worker() -> Option<i32> {
@@ -259,6 +261,23 @@ fn apply_tray_visibility(app: &tauri::AppHandle, visible: bool) -> Result<(), St
     modules::tray::set_tray_visibility(app, visible)
 }
 
+fn finish_main_window_startup(
+    app: &tauri::AppHandle,
+    state: Option<modules::main_window_state::MainWindowState>,
+) {
+    // The initial size is already in the config. Restore placement before startup minimize.
+    if let (Some(main), Some(state)) = (app.get_webview_window("main"), state) {
+        modules::main_window_state::restore_saved_placement(&main, state);
+    }
+    apply_startup_minimized(app);
+}
+
+fn show_startup_floating_card(app: &tauri::AppHandle) {
+    if let Err(err) = modules::floating_card_window::show_floating_card_window_on_startup(app) {
+        logger::log_warn(&format!("[FloatingCard] 启动时显示悬浮卡片失败: {}", err));
+    }
+}
+
 fn handle_zcode_oauth_deep_links(args: &[String]) -> bool {
     let callbacks: Vec<String> = args
         .iter()
@@ -311,7 +330,6 @@ pub fn run() {
     }
     logger::init_logger();
     modules::diagnostics::install_panic_hook();
-    modules::diagnostics::start_frontend_ready_watchdog();
     raise_process_file_descriptor_limit();
     // 启动时先加载一次配置，确保进程级代理环境与用户设置同步。
     let _ = modules::config::get_user_config();
@@ -334,6 +352,13 @@ pub fn run() {
         .iter_mut()
         .find(|window| window.label == "main")
         .and_then(modules::main_window_state::apply_state_to_window_config);
+    #[cfg(target_os = "macos")]
+    let defer_windows = macos_login_restore::prepare(context.config_mut());
+    #[cfg(not(target_os = "macos"))]
+    let defer_windows = false;
+    if !defer_windows {
+        modules::diagnostics::start_frontend_ready_watchdog();
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
@@ -691,10 +716,8 @@ pub fn run() {
                 }
             }
 
-            if let Err(err) =
-                modules::floating_card_window::show_floating_card_window_on_startup(&app.handle())
-            {
-                logger::log_warn(&format!("[FloatingCard] 启动时显示悬浮卡片失败: {}", err));
+            if !defer_windows {
+                show_startup_floating_card(app.handle());
             }
 
             let startup_args: Vec<String> = std::env::args().collect();
@@ -710,14 +733,12 @@ pub fn run() {
                 startup_external_import_handled
             ));
 
-            // The initial size is already in the config. Restore placement before startup minimize.
-            if let (Some(main), Some(state)) =
-                (app.get_webview_window("main"), startup_main_window_state)
-            {
-                modules::main_window_state::restore_saved_placement(&main, state);
+            if defer_windows {
+                #[cfg(target_os = "macos")]
+                macos_login_restore::schedule(app.handle(), startup_main_window_state);
+            } else {
+                finish_main_window_startup(app.handle(), startup_main_window_state);
             }
-
-            apply_startup_minimized(&app.handle());
             modules::workbuddy_auto_checkin::start_auto_checkin_scheduler(app.handle().clone());
             modules::trae_auto_checkin::start_trae_auto_checkin_scheduler(app.handle().clone());
             modules::minimax_code_auto_checkin::start_auto_checkin_scheduler(app.handle().clone());
