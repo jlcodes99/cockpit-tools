@@ -219,6 +219,14 @@ export function installAppScrollbars(doc: Document = document): () => void {
     attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open'],
   });
   const rescan = () => { pending.add(doc.documentElement); scheduleScan(); };
+  const transitionEnd = (event: TransitionEvent) => {
+    // Paint-only changes cannot create or resize a scroll owner.
+    if (event.propertyName === 'background-color' || event.propertyName === 'color' || event.propertyName === 'box-shadow') {
+      schedulePosition();
+    } else {
+      rescan();
+    }
+  };
   const input = (event: Event) => {
     if (event.target instanceof HTMLElement && !isOwned(event.target)) {
       if (isTextarea(event.target)) {
@@ -235,7 +243,7 @@ export function installAppScrollbars(doc: Document = document): () => void {
   doc.addEventListener('pointerover', schedulePosition, true);
   doc.addEventListener('input', input, true);
   doc.addEventListener('load', rescan, true); // lazy-loaded page styles
-  doc.addEventListener('transitionend', rescan, true);
+  doc.addEventListener('transitionend', transitionEnd, true);
   doc.addEventListener('animationend', rescan, true);
   doc.addEventListener('animationcancel', rescan, true);
   doc.fonts?.addEventListener('loadingdone', rescan);
@@ -251,7 +259,7 @@ export function installAppScrollbars(doc: Document = document): () => void {
     doc.removeEventListener('pointerover', schedulePosition, true);
     doc.removeEventListener('input', input, true);
     doc.removeEventListener('load', rescan, true);
-    doc.removeEventListener('transitionend', rescan, true);
+    doc.removeEventListener('transitionend', transitionEnd, true);
     doc.removeEventListener('animationend', rescan, true);
     doc.removeEventListener('animationcancel', rescan, true);
     doc.fonts?.removeEventListener('loadingdone', rescan);
