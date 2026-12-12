@@ -1,5 +1,5 @@
 import { buildCodexSessionUsageQuery as buildUsageQuery } from '../../utils/codexSessionUsageQuery';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
@@ -27,9 +27,15 @@ import { CodexUsageTrend, type UsageTrendPoint } from './CodexUsageTrend';
 import {
   normalizeCodexSessionUsageRange,
   CODEX_SESSION_USAGE_RANGE_STORAGE_KEY,
+  type CodexSessionUsageRange,
 } from '../../utils/codexStatsRangePreference';
 import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
+import { localDayStart, useLocalCalendarRollover } from '../../hooks/useLocalCalendarRollover';
 import { previewDurableUiSetting } from '../../utils/durableUiSettings';
+import {
+  isMainWindowContentVisible,
+  subscribeMainWindowContentVisibility,
+} from '../../utils/mainWindowContentVisibility';
 import { useCodexProxyAccountName } from './useCodexProxyExitEditor';
 import { CodexAccountPlanBadge } from './CodexAccountPlanBadge';
 import { CodexSessionUsageRequests, usageProjectLabel } from './CodexSessionUsageRequests';
@@ -43,6 +49,24 @@ import '../usage/usageEditorial.css';
 const ANALYSIS = 'codex.sessionUsage.analysis';
 type UsageTab = 'requests' | 'model' | 'instance' | 'project';
 type UsageSort = 'totalTokens' | 'requestCount' | 'estimatedCostUsd';
+type UsageSnapshot = {
+  scope: CodexSessionUsageQuery;
+  report: CodexSessionUsageReport;
+};
+
+function useSessionUsageCalendar(range: CodexSessionUsageRange) {
+  const visible = useSyncExternalStore(
+    subscribeMainWindowContentVisibility,
+    isMainWindowContentVisible,
+  );
+  const [day, setDay] = useState(localDayStart);
+  const today = localDayStart();
+  useLocalCalendarRollover(visible && range !== 'all');
+  useEffect(() => {
+    if (visible) setDay(today);
+  }, [today, visible]);
+  return { day, visible };
+}
 
 function getCompleteSessionUsageCost(report: CodexSessionUsageReport | null) {
   // The backend sum includes only models with known prices.
@@ -247,10 +271,12 @@ export function CodexSessionUsageSummary({
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language || 'zh-CN';
-  const [report, setReport] = useState<CodexSessionUsageReport | null>(null);
+  const [snapshot, setSnapshot] = useState<UsageSnapshot | null>(null);
   const [loadState, setLoadState] = useState<SessionUsageSummaryLoadState>('scanning');
   const range = normalizeCodexSessionUsageRange(useDurableUiSetting(CODEX_SESSION_USAGE_RANGE_STORAGE_KEY));
-  const query = useMemo(() => buildUsageQuery(range, ''), [range]);
+  const { day } = useSessionUsageCalendar(range);
+  const queryDay = range === 'all' ? null : day;
+  const query = useMemo(() => buildUsageQuery(range, ''), [range, queryDay]);
 
   useEffect(() => {
     let cancelled = false;
@@ -261,10 +287,11 @@ export function CodexSessionUsageSummary({
         const cached = await codexInstanceService.querySessionUsage(query);
         if (cancelled) return;
         trusted = hasTrustedSessionUsageCache(cached);
-        setReport(cached);
+        setSnapshot({ scope: query, report: cached });
         setLoadState(trusted ? 'updating' : 'scanning');
       } catch {
-        if (!cancelled) setReport(null);
+        if (cancelled) return;
+        setSnapshot(null);
       }
       try {
         const synced = await codexInstanceService.syncSessionUsage({
@@ -273,7 +300,7 @@ export function CodexSessionUsageSummary({
         });
         if (cancelled) return;
         if (synced.report) {
-          setReport(synced.report);
+          setSnapshot({ scope: query, report: synced.report });
         }
         setLoadState('ready');
       } catch {
@@ -287,6 +314,7 @@ export function CodexSessionUsageSummary({
     };
   }, [query]);
 
+  const report = snapshot?.scope === query ? snapshot.report : null;
   const trusted = hasTrustedSessionUsageCache(report);
   const status = resolveSessionUsageSummaryStatus(loadState, trusted);
   const totals = report?.totals;
@@ -385,16 +413,15 @@ export function CodexSessionUsagePanel({
   const lang = i18n.resolvedLanguage || i18n.language || 'zh-CN';
   const isZh = lang.toLowerCase().startsWith('zh');
   const range = normalizeCodexSessionUsageRange(useDurableUiSetting(CODEX_SESSION_USAGE_RANGE_STORAGE_KEY));
+  const { day, visible } = useSessionUsageCalendar(range);
+  const queryDay = range === 'all' ? null : day;
   const [instanceId, setInstanceId] = useState('');
   const [model, setModel] = useState('');
   const [project, setProject] = useState<string>();
   const [session, setSession] = useState<{ id: string; name: string }>();
   const [tab, setTab] = useState<UsageTab>('requests');
   const [sort, setSort] = useState<UsageSort>('totalTokens');
-  const [snapshot, setSnapshot] = useState<{
-    scope: CodexSessionUsageQuery;
-    report: CodexSessionUsageReport;
-  } | null>(null);
+  const [snapshot, setSnapshot] = useState<UsageSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
@@ -402,6 +429,7 @@ export function CodexSessionUsagePanel({
   const [scanError, setScanError] = useState('');
   const readVersion = useRef(0);
   const scanInProgress = useRef(false);
+  const lastAutoSyncDay = useRef<number | null>(null);
   const mounted = useRef(false);
 
   const query = useMemo<CodexSessionUsageQuery>(() => ({
@@ -410,7 +438,7 @@ export function CodexSessionUsagePanel({
     projectKey: project,
     sessionId: session?.id,
     includeProjects: true,
-  }), [instanceId, model, project, range, session?.id]);
+  }), [instanceId, model, project, range, queryDay, session?.id]);
   const latestQuery = useRef(query);
   const latestReadQuery = useRef(query);
 
@@ -501,11 +529,17 @@ export function CodexSessionUsagePanel({
 
   useEffect(() => {
     mounted.current = true;
-    void runSync(false);
     return () => { mounted.current = false; };
-    // 仅在首次进入面板时增量扫描，切换筛选只读缓存。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    // Wait for any active scan before starting the new day's incremental scan.
+    if (syncing || scanInProgress.current || lastAutoSyncDay.current === day) return;
+    const initialScan = lastAutoSyncDay.current === null;
+    if (!visible && !initialScan) return;
+    lastAutoSyncDay.current = day;
+    if (initialScan || range !== 'all') void runSync(false);
+  }, [day, range, runSync, syncing, visible]);
 
   useEffect(() => {
     let active = true;
