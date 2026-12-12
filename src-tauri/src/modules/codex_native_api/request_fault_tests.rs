@@ -164,3 +164,102 @@ async fn generic_responses_bad_request_records_only_history_shape_and_provider_t
     assert!(!json.contains("private-"));
     upstream.abort();
 }
+
+#[tokio::test]
+async fn persistent_effort_only_retries_an_explicit_astra_rejection_before_output() {
+    let rejection = json!({"error":{
+        "type":"invalid_request_error", "code":"unsupported_value", "param":"reasoning.effort",
+        "message":"Unsupported value: 'disabled' is not supported with the 'gpt-6.3-astra' model. Supported values are: 'none', 'low', 'medium', 'high', 'xhigh', and 'max'."
+    }});
+    let mut unrelated = rejection.clone();
+    unrelated["error"]["param"] = json!("text.verbosity");
+    let mut started = rejection.clone();
+    started["output"] = json!([{"type":"message","content":[]}]);
+    let astra = "gpt-6.3-astra";
+    for (model, effort, error, retry, accept) in [
+        (astra, "disabled", rejection.clone(), true, true),
+        (astra, "disabled", rejection.clone(), true, false),
+        (astra, "max", rejection.clone(), false, false),
+        ("other", "disabled", rejection, false, false),
+        (astra, "disabled", unrelated, false, false),
+        (astra, "disabled", started, false, false),
+    ] {
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let observed = received.clone();
+        let app = Router::new().route(
+            "/a/responses",
+            post(move |Json(body): Json<Value>| {
+                let observed = observed.clone();
+                let error = error.clone();
+                async move {
+                    let mut requests = observed.lock().unwrap();
+                    requests.push(body);
+                    if accept && requests.len() == 2 {
+                        (
+                            StatusCode::OK,
+                            Json(json!({"id":"resp_test","status":"completed","output":[]})),
+                        )
+                    } else {
+                        (StatusCode::BAD_REQUEST, Json(error))
+                    }
+                }
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let upstream = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let host = Arc::new(CooldownHost {
+            bases: [format!("http://{addr}/a"), format!("http://{addr}/b")],
+            failures: Mutex::new(vec![]),
+            selections: Mutex::new(vec![]),
+            round_wait: None,
+            credential_retries: 2,
+            oauth: true,
+            fail_refresh: true,
+        });
+        let root = tempfile::tempdir().unwrap();
+        let mut service = start(
+            "127.0.0.1:0".parse().unwrap(),
+            host.clone(),
+            root.path().join("identity.sqlite"),
+            Options::default(),
+        )
+        .await
+        .unwrap();
+        let request = json!({
+            "model":model, "reasoning":{"effort":effort,"context":"all_turns"},
+            "input":[
+                {"role":"developer","content":"<persistent_mode>deadline: fixture</persistent_mode>"},
+                {"type":"additional_tools","role":"developer","tools":[{"type":"namespace","name":"clock","tools":[]}]},
+                {"role":"user","content":"continue"}
+            ]
+        });
+        let response = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .post(format!("http://{}/v1/responses", service.addr))
+            .bearer_auth("fixture")
+            .json(&request)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), if accept { 200 } else { 400 });
+        response.bytes().await.unwrap();
+        service.shutdown(Duration::from_secs(2)).await.unwrap();
+        upstream.abort();
+        assert_eq!(host.selections.lock().unwrap().len(), 1);
+        assert!(host.failures.lock().unwrap().is_empty());
+        let requests = received.lock().unwrap();
+        assert_eq!(requests.len(), if retry { 2 } else { 1 });
+        assert_eq!(requests[0]["reasoning"], request["reasoning"]);
+        if retry {
+            let mut expected = requests[0].clone();
+            expected["reasoning"]
+                .as_object_mut()
+                .unwrap()
+                .remove("effort");
+            assert_eq!(requests[1], expected);
+        }
+    }
+}
