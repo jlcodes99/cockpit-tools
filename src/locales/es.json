@@ -7372,7 +7372,7 @@
       "enable": "Cambio automático",
       "threshold": "Umbral de cambio",
       "thresholdDesc": "El cambio automático se activa cuando los grupos de modelos monitorizados alcanzan este umbral porcentual",
-      "hint": "Cambia automáticamente cuando los grupos de modelos monitorizados alcanzan el umbral; si la supervisión de créditos está activada, también se activa cuando los créditos restantes caen por debajo del umbral.",
+      "hint": "Este ajuste se aplica a la aplicación de escritorio de Antigravity y a Antigravity IDE. La cuenta puede cambiar automáticamente cuando la cuota restante de un grupo de modelos supervisado alcanza su umbral o queda por debajo. Si se supervisan los créditos, la cuenta también puede cambiar cuando los créditos restantes están en su umbral o por debajo.",
       "creditsEnable": "Supervisar créditos",
       "creditsThreshold": "Umbral de créditos",
       "windowThresholdsEnable": "Umbrales distintos de 5 h y semanal",

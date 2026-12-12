@@ -7372,7 +7372,7 @@
       "enable": "Otomatik Geçiş",
       "threshold": "Geçiş Eşiği",
       "thresholdDesc": "İzlenen model grupları bu yüzde eşiğe ulaştığında otomatik geçiş tetiklenir",
-      "hint": "İzlenen model grupları eşiğe ulaştığında otomatik geçiş yapar; kredi izleme açıksa kalan krediler eşik altına düştüğünde de tetiklenir.",
+      "hint": "Bu ayar Antigravity masaüstü uygulaması ve Antigravity IDE için geçerlidir. İzlenen bir model grubunun kalan kotası eşiğe eşit ya da daha düşük olduğunda hesap otomatik olarak değişebilir. Kredi izleme açıksa kalan kredi kendi eşiğine eşit ya da daha düşük olduğunda da geçiş gerçekleşebilir.",
       "creditsEnable": "Kredileri izle",
       "creditsThreshold": "Kredi eşiği",
       "windowThresholdsEnable": "5 saatlik ve haftalık eşikleri ayır",

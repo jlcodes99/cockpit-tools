@@ -7556,7 +7556,7 @@
       "scopeSelectedGroups": "Selected model groups​",
       "selectedGroups": "Selected groups​",
       "selectedGroupsEmpty": "No model groups available​",
-      "hint": "Ganti otomatis saat grup model yang dipantau mencapai ambang; jika pemantauan kredit diaktifkan, ini juga akan terpicu saat kredit tersisa turun di bawah ambang.",
+      "hint": "Pengaturan ini berlaku untuk aplikasi desktop Antigravity dan Antigravity IDE. Akun dapat beralih otomatis jika sisa kuota suatu grup model yang dipantau sama dengan atau di bawah ambangnya. Jika pemantauan kredit aktif, akun juga dapat beralih ketika sisa kredit sama dengan atau di bawah ambangnya.",
       "claudeFamily": "Pantau kuota model Claude",
       "antigravityFamily": "Pantau kuota model Antigravity (Gemini / Carbon)",
       "familyThreshold": "Ambang batas terpisah (%)",

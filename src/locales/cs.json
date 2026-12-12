@@ -7372,7 +7372,7 @@
       "enable": "Automatické přepnutí",
       "threshold": "Práh přepnutí",
       "thresholdDesc": "Automatické přepnutí se spustí, když sledované skupiny modelů dosáhnou této procentní hranice",
-      "hint": "Automaticky přepne, když sledované skupiny modelů dosáhnou prahu; při zapnutém sledování kreditů se spustí i při poklesu zbývajících kreditů pod práh.",
+      "hint": "Toto nastavení platí pro desktopovou aplikaci Antigravity i pro Antigravity IDE. Pokud je zbývající kvóta sledované skupiny modelů na prahu nebo pod ním, může se účet automaticky přepnout. Při zapnutém sledování kreditů se účet může přepnout také tehdy, když zbývající kredity dosáhnou svého prahu nebo klesnou pod něj.",
       "creditsEnable": "Sledovat kredity",
       "creditsThreshold": "Práh kreditů",
       "windowThresholdsEnable": "Oddělené limity pro 5 hodin a týden",

@@ -7372,7 +7372,7 @@
       "enable": "Automatisch wechseln",
       "threshold": "Wechselschwelle",
       "thresholdDesc": "Automatischer Wechsel wird ausgelöst, wenn überwachte Modellgruppen diesen Prozentsatz erreichen",
-      "hint": "Es wird automatisch gewechselt, wenn überwachte Modellgruppen den Schwellenwert erreichen; bei aktivierter Credits-Überwachung auch dann, wenn die verbleibenden Credits unter den Schwellenwert fallen.",
+      "hint": "Diese Einstellung gilt für die Antigravity-Desktop-App und die Antigravity IDE. Ein Kontowechsel kann ausgelöst werden, wenn das verbleibende Kontingent einer überwachten Modellgruppe den zugehörigen Schwellenwert erreicht oder unterschreitet. Bei aktivierter Credits-Überwachung gilt das auch für verbleibende Credits, die ihren Schwellenwert erreichen oder unterschreiten.",
       "creditsEnable": "Credits überwachen",
       "creditsThreshold": "Credits-Schwelle",
       "windowThresholdsEnable": "Getrennte Schwellen für 5 Std. und Woche",

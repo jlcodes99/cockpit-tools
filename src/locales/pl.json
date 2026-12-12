@@ -7372,7 +7372,7 @@
       "enable": "Automatyczne przełączanie",
       "threshold": "Próg przełączania",
       "thresholdDesc": "Automatyczne przełączenie uruchamia się, gdy monitorowane grupy modeli osiągną ten próg procentowy",
-      "hint": "Automatycznie przełącza, gdy monitorowane grupy modeli osiągną próg; przy włączonym monitorowaniu kredytów uruchomi się też wtedy, gdy pozostałe kredyty spadną poniżej progu.",
+      "hint": "To ustawienie dotyczy aplikacji komputerowej Antigravity oraz Antigravity IDE. Konto może przełączyć się automatycznie, gdy pozostała kwota monitorowanej grupy modeli jest równa progowi lub od niego niższa. Przy włączonym monitorowaniu kredytów przełączenie może również nastąpić, gdy pozostałe kredyty są na poziomie progu lub poniżej niego.",
       "creditsEnable": "Monitoruj kredyty",
       "creditsThreshold": "Próg kredytów",
       "windowThresholdsEnable": "Osobne progi na 5 godzin i tydzień",

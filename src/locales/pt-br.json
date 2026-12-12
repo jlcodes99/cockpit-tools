@@ -7372,7 +7372,7 @@
       "enable": "Troca automática",
       "threshold": "Limiar de troca",
       "thresholdDesc": "A troca automática é acionada quando os grupos de modelos monitorados atingem este limite percentual",
-      "hint": "Troca automaticamente quando os grupos de modelos monitorados atingem o limite; com o monitoramento de créditos ativo, também dispara quando os créditos restantes ficam abaixo do limite.",
+      "hint": "Esta configuração vale para o aplicativo Antigravity para desktop e para o Antigravity IDE. A conta pode mudar automaticamente quando a cota restante de um grupo de modelos monitorado atinge o limite ou fica abaixo dele. Se o monitoramento de créditos estiver ativo, a conta também pode mudar quando os créditos restantes atingirem o limite ou ficarem abaixo dele.",
       "creditsEnable": "Monitorar créditos",
       "creditsThreshold": "Limite de créditos",
       "windowThresholdsEnable": "Limites separados de 5 h e semana",

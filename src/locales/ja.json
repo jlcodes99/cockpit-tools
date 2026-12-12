@@ -7372,7 +7372,7 @@
       "enable": "自動切替",
       "threshold": "切替閾値",
       "thresholdDesc": "監視対象のモデルグループがこの割合に達したときに自動切替を実行します",
-      "hint": "監視対象のモデルグループがしきい値に達すると自動切替します。Credits 監視を有効にすると、残り Credits がしきい値を下回った場合にも実行されます。",
+      "hint": "この設定は Antigravity デスクトップアプリと Antigravity IDE の両方に適用されます。監視対象のモデルグループの残り使用枠がしきい値以下になると、アカウントが自動で切り替わることがあります。Credits の監視を有効にすると、残り Credits がしきい値以下の場合も切り替えの対象になります。",
       "creditsEnable": "Credits を監視",
       "creditsThreshold": "Credits しきい値",
       "windowThresholdsEnable": "5時間と週ごとのしきい値を分ける",

@@ -7372,7 +7372,7 @@
       "enable": "Changement automatique",
       "threshold": "Seuil de changement",
       "thresholdDesc": "La bascule automatique se déclenche lorsque les groupes de modèles surveillés atteignent ce seuil en pourcentage",
-      "hint": "Bascule automatiquement lorsque les groupes de modèles surveillés atteignent le seuil ; si la surveillance des crédits est activée, cela se déclenche aussi quand les crédits restants passent sous le seuil.",
+      "hint": "Ce réglage s’applique à l’application de bureau Antigravity et à Antigravity IDE. Le compte peut basculer automatiquement si le quota restant d’un groupe de modèles surveillé est inférieur ou égal à son seuil. Si la surveillance des crédits est activée, le compte peut aussi basculer lorsque les crédits restants sont inférieurs ou égaux à leur seuil.",
       "creditsEnable": "Surveiller les crédits",
       "creditsThreshold": "Seuil de crédits",
       "windowThresholdsEnable": "Seuils distincts pour 5 h et la semaine",
