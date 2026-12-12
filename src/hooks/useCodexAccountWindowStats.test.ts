@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
+import type { CodexAccount } from '../types/codex';
+import type { CodexLocalAccessAccountWindowQuery, CodexLocalAccessAccountWindowStats } from '../types/codexLocalAccess';
+import * as accountWindowStats from '../utils/codexAccountWindowStats';
+
+const usageCommitted = 'codex-local-access-usage-committed';
+
+function renderOverview(
+  t: TestContext,
+  nativeVisible: boolean,
+  read: (queries: CodexLocalAccessAccountWindowQuery[]) => Promise<CodexLocalAccessAccountWindowStats[]> = async () => [],
+) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 11, 11) });
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const nativeWindow = new EventTarget();
+  const listeners = new Map<string, () => void>();
+  const intervals = new Set<ReturnType<typeof setInterval>>();
+  const queries: CodexLocalAccessAccountWindowQuery[][] = [];
+  const accounts = ['first', 'second'].map((id): CodexAccount => ({
+    id, email: '', created_at: 0, last_used: 0,
+    tokens: { id_token: '', access_token: '' },
+    quota: {
+      hourly_percentage: 50, weekly_percentage: 0,
+      hourly_window_present: true, weekly_window_present: false,
+    },
+  }));
+  const window = Object.assign(new EventTarget(), {
+    setInterval(callback: () => void, duration: number) {
+      const timer = setInterval(callback, duration);
+      intervals.add(timer);
+      return timer;
+    },
+    clearInterval(timer: ReturnType<typeof setInterval>) {
+      intervals.delete(timer);
+      clearInterval(timer);
+    },
+  });
+  const harness = loadHookModule(new URL('./useCodexAccountWindowStats.ts', import.meta.url), {
+    '../utils/accountSyncEvents': { CURRENT_ACCOUNT_CHANGED_EVENT: 'current-account-changed' },
+    '../utils/tauriEventListener': {
+      subscribeTauriEvent: (name: string, listener: () => void) => {
+        listeners.set(name, listener);
+        return () => { listeners.delete(name); };
+      },
+    },
+    '../services/codexLocalAccessService': {
+      queryCodexLocalAccessAccountWindowStats: (batch: CodexLocalAccessAccountWindowQuery[]) => {
+        queries.push(batch);
+        return read(batch);
+      },
+    },
+    '../utils/codexAccountWindowStats': accountWindowStats,
+    '../utils/mainWindowContentVisibility': {
+      isMainWindowContentVisible: () => nativeVisible && document.visibilityState === 'visible',
+      subscribeMainWindowContentVisibility: (listener: () => void) => {
+        nativeWindow.addEventListener('visibilitychange', listener);
+        return () => nativeWindow.removeEventListener('visibilitychange', listener);
+      },
+    },
+  }, { Date, document, window });
+
+  let active = true;
+  let memberIds = ['first'];
+  const render = () => harness.exports.useCodexAccountWindowStats(active, accounts, memberIds);
+  harness.render(render);
+  t.after(harness.unmount);
+
+  return {
+    queries, intervals,
+    changeNativeVisibility(visible: boolean) {
+      if (nativeVisible === visible) return;
+      nativeVisible = visible;
+      nativeWindow.dispatchEvent(new Event('visibilitychange'));
+    },
+    changeAccount(id: string) {
+      memberIds = [id];
+      return harness.flush();
+    },
+    focus() { window.dispatchEvent(new Event('focus')); },
+    commitUsage() { listeners.get(usageCommitted)?.(); },
+    deactivate() { active = false; harness.flush(); },
+    async advance(ms: number) {
+      t.mock.timers.tick(ms);
+      await settlePromises();
+      return harness.flush();
+    },
+  };
+}
+
+test('account window statistics start and stop with native window visibility', async (t) => {
+  const overview = renderOverview(t, false);
+  overview.focus();
+  overview.commitUsage();
+  await overview.advance(250);
+  await overview.advance(30_000);
+  assert.equal(overview.queries.length, 0);
+  assert.equal(overview.intervals.size, 0);
+
+  overview.changeNativeVisibility(true);
+  overview.focus();
+  overview.commitUsage();
+  await overview.advance(250);
+  assert.equal(overview.queries.length, 1);
+  assert.equal(overview.intervals.size, 1);
+
+  await overview.advance(30_000);
+  await overview.advance(250);
+  assert.equal(overview.queries.length, 2);
+
+  overview.changeNativeVisibility(false);
+  overview.commitUsage();
+  await overview.advance(30_000);
+  assert.equal(overview.queries.length, 2);
+  assert.equal(overview.intervals.size, 0);
+
+  overview.deactivate();
+  overview.changeNativeVisibility(true);
+  await overview.advance(30_000);
+  assert.equal(overview.queries.length, 2);
+  assert.equal(overview.intervals.size, 0);
+});
+
+test('hiding prevents a queued read and restoring refreshes only the latest account', async (t) => {
+  const overview = renderOverview(t, true);
+  overview.changeNativeVisibility(false);
+  overview.changeAccount('second');
+  overview.commitUsage();
+  await overview.advance(5_000);
+  assert.equal(overview.queries.length, 0);
+
+  overview.changeNativeVisibility(true);
+  overview.commitUsage();
+  overview.focus();
+  await overview.advance(250);
+  assert.deepEqual(overview.queries.flat().map(({ accountId }) => accountId), ['second']);
+});
+
+test('restoring keeps an in-flight read serialized and discards obsolete account statistics', async (t) => {
+  const previous = deferred<CodexLocalAccessAccountWindowStats[]>();
+  const overview = renderOverview(t, true, async ([{ accountId, windowKey }]) => {
+    if (accountId === 'first') return previous.promise;
+    return [{
+      accountId, windowKey, requestCount: 2, inputTokens: 1, cachedTokens: 0,
+      outputTokens: 1, totalTokens: 2, estimatedCostUsd: 0,
+    }];
+  });
+  await overview.advance(250);
+  assert.equal(overview.queries.length, 1);
+
+  overview.changeNativeVisibility(false);
+  overview.changeAccount('second');
+  overview.changeNativeVisibility(true);
+  overview.changeNativeVisibility(false);
+  overview.changeNativeVisibility(true);
+  overview.focus();
+  overview.commitUsage();
+  await overview.advance(5_000);
+  assert.equal(overview.queries.length, 1);
+  previous.resolve([{
+    accountId: 'first', windowKey: 'primary', requestCount: 17, inputTokens: 0,
+    cachedTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0,
+  }]);
+  const pending = await overview.advance(0);
+  assert.equal(pending.ready, false);
+  const latest = await overview.advance(250);
+  assert.equal(latest.byAccountId.second.primary.requestCount, 2);
+  assert.equal(latest.byAccountId.first, undefined);
+  assert.deepEqual(overview.queries.flat().map(({ accountId }) => accountId), ['first', 'second']);
+});
