@@ -20,6 +20,9 @@ pub mod protobuf;
 pub mod quota_calibration;
 pub mod rehydrate;
 pub mod scanner;
+mod t3_roots;
+#[cfg(test)]
+mod t3_tests;
 pub mod types;
 pub(crate) use account_cost::{
     observe_desktop_usage, query_account_window_costs, AccountWindow, AccountWindowCost,
@@ -28,7 +31,6 @@ pub use quota_calibration::{
     analyze_quota_capacity, QuotaCalibrationRequest, QuotaCalibrationResponse,
 };
 
-#[cfg(target_os = "windows")]
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Write;
@@ -42,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use crate::modules::account;
 
 use self::aggregator::{aggregate_dashboard, query_conversation_list};
-use self::audit::{merge_companion_scan, resolve_companion_cli_data_dir};
+use self::audit::{finalize_companion_scan, merge_companion_scan, resolve_companion_cli_data_dir};
 use self::rehydrate::{get_rehydrate_status, set_rehydrate_enabled};
 use self::scanner::{
     build_conversation_detail, get_default_antigravity_data_dir, AntigravityScanner,
@@ -76,6 +78,7 @@ struct ScannerState {
     custom_data_dir: Option<String>,
     scanner: AntigravityScanner,
     cli_scanner: Option<AntigravityScanner>,
+    t3_scanners: HashMap<PathBuf, AntigravityScanner>,
     #[cfg(target_os = "windows")]
     instance_scanners: HashMap<PathBuf, AntigravityScanner>,
 }
@@ -101,14 +104,74 @@ fn scan_with_companions(state: &mut ScannerState, rebuild: bool) -> ScanResult {
         state.cli_scanner =
             create_cli_scanner(state.custom_data_dir.as_deref(), &state.storage_dir);
     }
-    let mut primary = state.scanner.scan(rebuild, state.cli_scanner.is_none());
+    if state.custom_data_dir.is_some() {
+        state.t3_scanners.clear();
+        return state.scanner.scan(rebuild, true);
+    }
+    let mut primary = state
+        .scanner
+        .scan_for_merge(rebuild, state.cli_scanner.is_none());
     #[cfg(target_os = "windows")]
     scan_windows_instance_roots(state, &mut primary, rebuild);
     if let Some(ref mut cli_sc) = state.cli_scanner {
-        let cli_res = cli_sc.scan(rebuild, false);
+        let cli_res = cli_sc.scan_for_merge(rebuild, false);
         merge_companion_scan(&mut primary, cli_res, ClientSourceKind::Cli);
     }
+    let (roots, warnings) = t3_roots::discover_t3_data_dirs();
+    scan_t3_roots(state, &mut primary, rebuild, roots, warnings);
+    finalize_companion_scan(&mut primary);
     primary
+}
+
+/// Reconcile discovered roots on every sync; scanner caches never live in T3's data.
+fn scan_t3_roots(
+    state: &mut ScannerState,
+    primary: &mut ScanResult,
+    rebuild: bool,
+    roots: Vec<PathBuf>,
+    warnings: Vec<String>,
+) {
+    if state.custom_data_dir.is_some() {
+        state.t3_scanners.clear();
+        return;
+    }
+    primary.scan.warnings.extend(warnings);
+    let mut visited = HashSet::new();
+    if let Ok(path) = primary.data_dir.canonicalize() {
+        visited.insert(path);
+    }
+    for path in primary.companion_data_dirs.values() {
+        if let Ok(path) = path.canonicalize() {
+            visited.insert(path);
+        }
+    }
+    for path in &primary.scan.instance_data_dirs {
+        if let Ok(path) = Path::new(path).canonicalize() {
+            visited.insert(path);
+        }
+    }
+    // Include the official CLI root even if it contributed no conversations.
+    if let Some(path) = resolve_companion_cli_data_dir(&primary.data_dir) {
+        if let Ok(path) = path.canonicalize() {
+            visited.insert(path);
+        }
+    }
+    let mut active = HashSet::new();
+    for root in roots {
+        if !visited.insert(root.clone()) {
+            continue;
+        }
+        active.insert(root.clone());
+        let scanner = state.t3_scanners.entry(root.clone()).or_insert_with(|| {
+            AntigravityScanner::new(Some(root), state.storage_dir.join("t3_cache"), true)
+        });
+        merge_companion_scan(
+            primary,
+            scanner.scan_for_merge(rebuild, false),
+            ClientSourceKind::Cli,
+        );
+    }
+    state.t3_scanners.retain(|root, _| active.contains(root));
 }
 
 #[cfg(target_os = "windows")]
@@ -169,7 +232,7 @@ fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResul
         });
         merge_companion_scan(
             primary,
-            scanner.scan(rebuild, false),
+            scanner.scan_for_merge(rebuild, false),
             ClientSourceKind::Desktop,
         );
     }
@@ -327,6 +390,7 @@ fn run_coordinated_scan(
             custom_data_dir: custom.clone(),
             scanner: AntigravityScanner::new(custom.map(PathBuf::from), storage_dir.clone(), true),
             cli_scanner,
+            t3_scanners: HashMap::new(),
             #[cfg(target_os = "windows")]
             instance_scanners: HashMap::new(),
         }
@@ -340,6 +404,7 @@ fn run_coordinated_scan(
         state.scanner =
             AntigravityScanner::new(custom.map(PathBuf::from), storage_dir.clone(), true);
         state.cli_scanner = create_cli_scanner(state.custom_data_dir.as_deref(), &storage_dir);
+        state.t3_scanners.clear();
         #[cfg(target_os = "windows")]
         state.instance_scanners.clear();
     }
@@ -449,6 +514,7 @@ pub fn set_custom_data_dir(
         custom_data_dir: next_custom.clone(),
         scanner,
         cli_scanner,
+        t3_scanners: HashMap::new(),
         #[cfg(target_os = "windows")]
         instance_scanners: HashMap::new(),
     };

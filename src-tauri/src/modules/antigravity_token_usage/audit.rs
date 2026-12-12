@@ -81,7 +81,9 @@ fn sub_assign_exact(dst: &mut ExactTokenTotals, delta: &ExactTokenTotals) {
     dst.input_tokens = dst.input_tokens.saturating_sub(delta.input_tokens);
     dst.output_tokens = dst.output_tokens.saturating_sub(delta.output_tokens);
     dst.thinking_tokens = dst.thinking_tokens.saturating_sub(delta.thinking_tokens);
-    dst.cache_read_tokens = dst.cache_read_tokens.saturating_sub(delta.cache_read_tokens);
+    dst.cache_read_tokens = dst
+        .cache_read_tokens
+        .saturating_sub(delta.cache_read_tokens);
     dst.cache_write_tokens = dst
         .cache_write_tokens
         .saturating_sub(delta.cache_write_tokens);
@@ -92,10 +94,11 @@ fn deduplicate_companion_conversation(
     conv: &mut ScannedConversation,
     seen: &mut HashSet<(u64, u64)>,
 ) {
+    let mut local = HashSet::new();
     if conv
         .exact_turn_refs
         .iter()
-        .all(|r| !seen.contains(&r.msg_hash))
+        .all(|r| !seen.contains(&r.msg_hash) && local.insert(r.msg_hash))
     {
         seen.extend(conv.exact_turn_refs.iter().map(|r| r.msg_hash));
         return;
@@ -106,6 +109,41 @@ fn deduplicate_companion_conversation(
         .iter()
         .map(|s| (s.model_id.clone(), s.api_provider.clone()))
         .collect();
+
+    // Distinct raw model keys can resolve to the same canonical bucket. Coalesce
+    // them before subtracting duplicate refs, otherwise `find` could debit a
+    // different raw-model group and saturate at zero instead of removing the turn.
+    let mut groups = HashMap::<_, super::types::ResolvedTurnGroup>::new();
+    for group in conv.turn_groups.drain(..) {
+        let key = (
+            group.minute_slot,
+            group.model_id.clone(),
+            group.api_provider.clone(),
+        );
+        match groups.entry(key) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(group);
+            }
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                let merged = entry.get_mut();
+                merged.max_ts_ms = merged.max_ts_ms.max(group.max_ts_ms);
+                merged.exact_turn_count += group.exact_turn_count;
+                merged.estimated_turn_count += group.estimated_turn_count;
+                merged.exact.add_assign(&group.exact);
+                merged.estimated.input_tokens += group.estimated.input_tokens;
+                merged.estimated.output_tokens += group.estimated.output_tokens;
+                merged.estimated.total_tokens += group.estimated.total_tokens;
+            }
+        }
+    }
+    conv.turn_groups = groups.into_values().collect();
+    conv.turn_groups.sort_by(|a, b| {
+        (a.minute_slot, &a.model_id, &a.api_provider).cmp(&(
+            b.minute_slot,
+            &b.model_id,
+            &b.api_provider,
+        ))
+    });
 
     let mut kept_refs = Vec::with_capacity(conv.exact_turn_refs.len());
     let mut dropped: Vec<(Option<i64>, String, String, ExactTokenTotals)> = Vec::new();
@@ -241,7 +279,8 @@ fn deduplicate_companion_conversation(
     conv.summary.cache_savings_usd = (conv_savings_usd * 10_000.0).round() / 10_000.0;
 }
 
-/// Keep one copy of each conversation, preferring the copy with more usage evidence.
+/// Keep the most complete copy of each conversation. Inputs must come from
+/// `scan_for_merge`; call `finalize_companion_scan` after merging all roots.
 pub(super) fn merge_companion_scan(
     primary: &mut ScanResult,
     companion: ScanResult,
@@ -255,29 +294,36 @@ pub(super) fn merge_companion_scan(
 
     let mut added = 0usize;
     for mut conv in companion.conversations {
-        let existing_index = primary.index_by_id.get(&conv.summary.conversation_id).copied();
+        let existing_index = primary
+            .index_by_id
+            .get(&conv.summary.conversation_id)
+            .copied();
         if let Some(index) = existing_index {
-            let desktop = &primary.conversations[index].summary;
-            let cli = &conv.summary;
-            let cli_has_more_evidence = (cli.exact_turn_count > 0 && desktop.exact_turn_count == 0)
-                || (cli.turn_count > 0 && desktop.turn_count == 0)
-                || (cli.data_source != DataSourceKind::SummaryOnly
-                    && desktop.data_source == DataSourceKind::SummaryOnly);
-            if !cli_has_more_evidence {
+            let existing = &primary.conversations[index].summary;
+            let candidate = &conv.summary;
+            // Both copies can already contain usage (e.g. T3 account switches).
+            // Compare evidence rather than only upgrading a zero-usage summary.
+            let evidence = |summary: &super::types::ConversationSummaryItem| {
+                (
+                    summary.exact_turn_count,
+                    summary.turn_count,
+                    summary.step_count,
+                    summary.data_source != DataSourceKind::SummaryOnly,
+                )
+            };
+            if evidence(candidate) <= evidence(existing) {
                 continue;
             }
-            if cli.title.is_empty() && !desktop.title.is_empty() {
-                conv.summary.title.clone_from(&desktop.title);
-                conv.summary.display_title.clone_from(&desktop.display_title);
+            if candidate.title.is_empty() && !existing.title.is_empty() {
+                conv.summary.title.clone_from(&existing.title);
+                conv.summary
+                    .display_title
+                    .clone_from(&existing.display_title);
             }
             if conv.summary.preview.is_empty() {
-                conv.summary.preview.clone_from(&desktop.preview);
-            }
-            for old_ref in &primary.conversations[index].exact_turn_refs {
-                primary.seen_message_hashes.remove(&old_ref.msg_hash);
+                conv.summary.preview.clone_from(&existing.preview);
             }
         }
-        deduplicate_companion_conversation(&mut conv, &mut primary.seen_message_hashes);
         if is_cli {
             conv.summary.client_source = ClientSourceKind::Cli;
         }
@@ -296,9 +342,9 @@ pub(super) fn merge_companion_scan(
                 }
             }
         }
-        primary.companion_data_dirs.insert(
-            conv.summary.conversation_id.clone(), data_dir.clone(),
-        );
+        primary
+            .companion_data_dirs
+            .insert(conv.summary.conversation_id.clone(), data_dir.clone());
         added += 1;
         if let Some(index) = existing_index {
             primary.conversations[index] = conv;
@@ -308,79 +354,110 @@ pub(super) fn merge_companion_scan(
     }
 
     if !is_cli {
-        primary.scan.instance_data_dirs.push(data_dir.to_string_lossy().into_owned());
-        primary.scan.data_dir_exists |= companion.scan.data_dir_exists;
-    } else {
-        primary.scan.cli_sessions_found += added;
-    }
-    if added > 0 || !is_cli {
-        primary.scan.total_db_files = primary
+        primary
             .scan
-            .total_db_files
-            .saturating_add(companion.scan.total_db_files);
-        primary.scan.brain_dirs_found = primary
+            .instance_data_dirs
+            .push(data_dir.to_string_lossy().into_owned());
+    }
+    // A CLI/T3-only installation is still a usable source even when the desktop
+    // root is missing. Diagnostics describe every scanned root, not just rows added.
+    primary.scan.data_dir_exists |= companion.scan.data_dir_exists;
+    primary.scan.total_db_files += companion.scan.total_db_files;
+    primary.scan.brain_dirs_found += companion.scan.brain_dirs_found;
+    primary.scan.cache_hits += companion.scan.cache_hits;
+    primary.scan.cache_misses += companion.scan.cache_misses;
+    primary.scan.rpc_cache_sessions_found += companion.scan.rpc_cache_sessions_found;
+    primary.scan.scan_duration_ms += companion.scan.scan_duration_ms;
+    primary.scan.warnings.extend(
+        companion
             .scan
-            .brain_dirs_found
-            .saturating_add(companion.scan.brain_dirs_found);
-    }
-    if !is_cli {
-        primary.scan.cache_hits += companion.scan.cache_hits;
-        primary.scan.cache_misses += companion.scan.cache_misses;
-        primary.scan.rpc_cache_sessions_found += companion.scan.rpc_cache_sessions_found;
-        primary.scan.scan_duration_ms += companion.scan.scan_duration_ms;
-        primary.scan.warnings.extend(companion.scan.warnings.into_iter().map(|warning| {
-            format!("{}: {warning}", data_dir.display())
-        }));
-    }
+            .warnings
+            .into_iter()
+            .map(|warning| format!("{}: {warning}", data_dir.display())),
+    );
+    primary.scan.cli_sessions_found = primary
+        .conversations
+        .iter()
+        .filter(|conv| conv.summary.client_source == ClientSourceKind::Cli)
+        .count();
 
     if added > 0 {
-        // Rebuild parent-child references across merged conversations
-        let mut children_map: HashMap<String, Vec<ChildConversationRef>> = HashMap::new();
-        for c in &primary.conversations {
-            if !c.summary.parent_conversation_id.is_empty() {
-                children_map
-                    .entry(c.summary.parent_conversation_id.clone())
-                    .or_default()
-                    .push(ChildConversationRef {
-                        conversation_id: c.summary.conversation_id.clone(),
-                        title: c.summary.display_title.clone(),
-                        agent_name: c.summary.agent_name.clone(),
-                        kind: c.summary.kind,
-                        exact_total_tokens: c.summary.exact.total_tokens,
-                        estimated_total_tokens: c.summary.estimated.total_tokens,
-                    });
-            }
-        }
-        for kids in children_map.values_mut() {
-            kids.sort_by(|a, b| {
-                b.exact_total_tokens
-                    .cmp(&a.exact_total_tokens)
-                    .then_with(|| b.estimated_total_tokens.cmp(&a.estimated_total_tokens))
-                    .then_with(|| a.conversation_id.cmp(&b.conversation_id))
-            });
-        }
-        for c in &mut primary.conversations {
-            c.children.clear();
-            if let Some(kids) = children_map.remove(&c.summary.conversation_id) {
-                if kids.iter().any(|k| k.kind == ConversationKind::Swarm) {
-                    c.summary.has_swarm_children = true;
-                }
-                c.children = kids;
-            }
-        }
+        rebuild_conversation_index(primary);
+    }
+}
 
-        primary.conversations.sort_by(|a, b| {
-            b.summary
-                .last_modified_time
-                .cmp(&a.summary.last_modified_time)
-                .then_with(|| a.summary.conversation_id.cmp(&b.summary.conversation_id))
-        });
-        primary.index_by_id.clear();
-        for (idx, c) in primary.conversations.iter().enumerate() {
-            primary
-                .index_by_id
-                .insert(c.summary.conversation_id.clone(), idx);
+/// Select all source copies first, then assign each response to exactly one
+/// conversation. This also recomputes ownership after a source disappears.
+pub(super) fn finalize_companion_scan(primary: &mut ScanResult) {
+    primary.conversations.sort_by(|a, b| {
+        let key = |conv: &ScannedConversation| {
+            let has_parent = !conv.summary.parent_conversation_id.is_empty();
+            let latest = conv.turn_groups.iter().filter_map(|g| g.max_ts_ms).max();
+            (
+                conv.summary.nesting_depth.max(usize::from(has_parent)),
+                has_parent,
+                conv.created_at_ms.unwrap_or(i64::MAX),
+                latest.or(conv.last_modified_ms).unwrap_or(i64::MAX),
+            )
+        };
+        key(a)
+            .cmp(&key(b))
+            .then_with(|| a.summary.conversation_id.cmp(&b.summary.conversation_id))
+    });
+    primary.seen_message_hashes.clear();
+    for conv in &mut primary.conversations {
+        deduplicate_companion_conversation(conv, &mut primary.seen_message_hashes);
+    }
+    rebuild_conversation_index(primary);
+}
+
+fn rebuild_conversation_index(primary: &mut ScanResult) {
+    // Rebuild parent-child references across merged conversations
+    let mut children_map: HashMap<String, Vec<ChildConversationRef>> = HashMap::new();
+    for c in &primary.conversations {
+        if !c.summary.parent_conversation_id.is_empty() {
+            children_map
+                .entry(c.summary.parent_conversation_id.clone())
+                .or_default()
+                .push(ChildConversationRef {
+                    conversation_id: c.summary.conversation_id.clone(),
+                    title: c.summary.display_title.clone(),
+                    agent_name: c.summary.agent_name.clone(),
+                    kind: c.summary.kind,
+                    exact_total_tokens: c.summary.exact.total_tokens,
+                    estimated_total_tokens: c.summary.estimated.total_tokens,
+                });
         }
+    }
+    for kids in children_map.values_mut() {
+        kids.sort_by(|a, b| {
+            b.exact_total_tokens
+                .cmp(&a.exact_total_tokens)
+                .then_with(|| b.estimated_total_tokens.cmp(&a.estimated_total_tokens))
+                .then_with(|| a.conversation_id.cmp(&b.conversation_id))
+        });
+    }
+    for c in &mut primary.conversations {
+        c.children.clear();
+        if let Some(kids) = children_map.remove(&c.summary.conversation_id) {
+            if kids.iter().any(|k| k.kind == ConversationKind::Swarm) {
+                c.summary.has_swarm_children = true;
+            }
+            c.children = kids;
+        }
+    }
+
+    primary.conversations.sort_by(|a, b| {
+        b.summary
+            .last_modified_time
+            .cmp(&a.summary.last_modified_time)
+            .then_with(|| a.summary.conversation_id.cmp(&b.summary.conversation_id))
+    });
+    primary.index_by_id.clear();
+    for (idx, c) in primary.conversations.iter().enumerate() {
+        primary
+            .index_by_id
+            .insert(c.summary.conversation_id.clone(), idx);
     }
 }
 

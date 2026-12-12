@@ -3051,6 +3051,22 @@ impl AntigravityScanner {
     }
 
     pub(super) fn scan(&mut self, force_full: bool, single_source: bool) -> ScanResult {
+        self.scan_inner(force_full, single_source, true)
+    }
+
+    /// Preserve raw message ownership until all roots have selected their best
+    /// conversation copies. Deduplicating each root first can lose inherited
+    /// responses when a later companion replaces their former owner.
+    pub(super) fn scan_for_merge(&mut self, force_full: bool, single_source: bool) -> ScanResult {
+        self.scan_inner(force_full, single_source, false)
+    }
+
+    fn scan_inner(
+        &mut self,
+        force_full: bool,
+        single_source: bool,
+        deduplicate: bool,
+    ) -> ScanResult {
         let start = Instant::now();
         let scanned_at = format_utc_datetime(Utc::now());
         let data_dir_str = self.data_dir.to_string_lossy().to_string();
@@ -3577,18 +3593,16 @@ impl AntigravityScanner {
             for cg in &tel.groups {
                 agg.push_cached_group(cg);
             }
-            let mut unfiltered_latest_turn_ms: Option<i64> = tel
-                .groups
-                .iter()
-                .filter_map(|g| g.max_ts_ms)
-                .max();
+            let mut unfiltered_latest_turn_ms: Option<i64> =
+                tel.groups.iter().filter_map(|g| g.max_ts_ms).max();
             let mut kept_exact_turns: Vec<&CachedExactTurn> = Vec::new();
             for ct in &tel.exact_turns {
                 if let Some(ms) = ct.ts_ms {
                     unfiltered_latest_turn_ms =
                         Some(unfiltered_latest_turn_ms.map_or(ms, |prev| prev.max(ms)));
                 }
-                if seen_message_hashes.insert(ct.msg_hash) {
+                let first_seen = seen_message_hashes.insert(ct.msg_hash);
+                if !deduplicate || first_seen {
                     agg.push_exact(ct.ts_ms, ct.model_key.clone(), ct.exact);
                     kept_exact_turns.push(ct);
                 }
