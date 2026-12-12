@@ -4,7 +4,7 @@ import {
   dedupeMfaRecordsBySecret,
   getMfaOtpToken,
   hasLegacyMfaHistoryStorage,
-  parseMfaCredentialInput,
+  parseMfaCredentialInputs,
   normalizeMfaRecords,
   readLegacyMfaHistoryRecords,
   readSavedMfaSnapshot,
@@ -381,7 +381,7 @@ function recordCredential(
   list: VaultList,
   input: { secret: string; accountName?: string | null; remark?: string | null },
 ): Promise<MfaRecord[]> {
-  const parsed = parseMfaCredentialInput(input.secret);
+  const [parsed] = parseMfaCredentialInputs(input.secret);
   if (!parsed || (list === 'history' && !getMfaOtpToken(input.secret))) {
     return Promise.resolve(visible[list]);
   }
@@ -413,7 +413,7 @@ export async function upsertSavedMfaRecords(inputs: Parameters<typeof recordCred
       await update('saved', records => {
         const byIdentity = new Map(records.map(record => [toMfaSecretIdentity(record.secret), record]));
         for (const input of batch) {
-          const parsed = parseMfaCredentialInput(input.secret);
+          const [parsed] = parseMfaCredentialInputs(input.secret);
           if (!parsed) continue;
           const identity = toMfaSecretIdentity(parsed.secret);
           const existing = byIdentity.get(identity);

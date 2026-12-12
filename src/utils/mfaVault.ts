@@ -26,6 +26,13 @@ export interface GoogleAuthenticatorMigrationBatch {
   batchIndex: number;
   batchSize: number;
   credentials: ParsedMfaCredential[];
+  unsupportedParameters: boolean;
+}
+
+interface MfaCredentialImport {
+  credentials: ParsedMfaCredential[];
+  unsupportedParameters?: boolean;
+  migrationBatch?: GoogleAuthenticatorMigrationBatch;
 }
 
 export const MFA_STORAGE_KEY_SAVED = 'agtools.mfa.vault.v3';
@@ -40,6 +47,8 @@ interface GoogleAuthenticatorMigrationOtp {
   secret?: Uint8Array;
   name?: string;
   issuer?: string;
+  algorithm?: number;
+  digits?: number;
   type?: number;
 }
 
@@ -174,64 +183,97 @@ export function parseGoogleAuthenticatorMigrationBatch(rawInput: string): Google
     if (!bytes) return null;
 
     const decoded = googleAuthenticatorMigrationPayloadType.decode(bytes) as unknown as GoogleAuthenticatorMigrationPayload;
-    const credentials = (decoded.otpParameters || [])
-      .filter(item => item.type === 2 && item.secret && item.secret.length > 0)
-      .map(item => ({
+    const credentials: ParsedMfaCredential[] = [];
+    let unsupportedParameters = false;
+    for (const item of decoded.otpParameters || []) {
+      if (!item.secret?.length) continue;
+      // Older payloads may omit the algorithm and digit enums (zero).
+      const usesSha1 = !item.algorithm || item.algorithm === 1;
+      const usesSixDigits = !item.digits || item.digits === 1;
+      if (item.type !== 2 || !usesSha1 || !usesSixDigits) {
+        unsupportedParameters = true;
+        continue;
+      }
+      credentials.push({
         accountName: buildAccountDisplayName(item.issuer || '', item.name || ''),
-        secret: encodeBase32(item.secret!),
-      }))
-      .filter(item => !!normalizeStrictBase32(item.secret));
+        secret: encodeBase32(item.secret),
+      });
+    }
 
     return {
       batchId: Number(decoded.batchId) || 0,
       batchIndex: Math.max(0, Number(decoded.batchIndex) || 0),
       batchSize: Math.max(1, Number(decoded.batchSize) || 1),
       credentials,
+      unsupportedParameters,
     };
   } catch {
     return null;
   }
 }
 
-export function parseGoogleAuthenticatorMigrationInput(rawInput: string): ParsedMfaCredential[] | null {
-  const isMigrationInput = rawInput.trim().startsWith('otpauth-migration://');
-  const batch = parseGoogleAuthenticatorMigrationBatch(rawInput);
-  if (batch) return batch.credentials;
-  return isMigrationInput ? [] : null;
+function hasDefaultTotpParameters(totp: OTPAuth.TOTP): boolean {
+  return totp.algorithm === 'SHA1' && totp.digits === 6 && totp.period === 30;
 }
 
-export function parseMfaCredentialInputs(rawInput: string): ParsedMfaCredential[] {
+function parseMfaCredentialSource(rawInput: string, preserveUnsupported = false): MfaCredentialImport {
   const input = rawInput.trim();
-  if (!input) return [];
+  if (!input) return { credentials: [] };
 
-  const migrationCredentials = parseGoogleAuthenticatorMigrationInput(input);
-  if (migrationCredentials) return migrationCredentials;
+  if (input.startsWith('otpauth-migration://')) {
+    const batch = parseGoogleAuthenticatorMigrationBatch(input);
+    if (!batch) return { credentials: [] };
+    if (!batch.unsupportedParameters) return { credentials: batch.credentials, migrationBatch: batch };
+    const credentials = preserveUnsupported
+      ? [{ accountName: batch.credentials[0]?.accountName || '', secret: input }]
+      : [];
+    return { credentials, unsupportedParameters: batch.unsupportedParameters, migrationBatch: batch };
+  }
 
   try {
     const parsed = OTPAuth.URI.parse(input);
     if (parsed instanceof OTPAuth.TOTP) {
       const rawSecret = extractSecretFromOtpAuthUri(input) || parsed.secret?.base32 || '';
       const validated = normalizeStrictBase32(rawSecret);
-      if (!validated) return [];
+      if (!validated) return { credentials: [] };
+      const unsupportedParameters = !hasDefaultTotpParameters(parsed);
+      if (unsupportedParameters && !preserveUnsupported) {
+        return { credentials: [], unsupportedParameters };
+      }
       const accountName = buildAccountDisplayName(parsed.issuer || '', parsed.label || '');
-      return [{
-        accountName,
-        secret: rawSecret,
-      }];
+      // Legacy storage and backup reads must retain the original OTP parameters.
+      const secret = unsupportedParameters ? input : rawSecret;
+      return { credentials: [{ accountName, secret }], unsupportedParameters };
+    }
+    if (parsed instanceof OTPAuth.HOTP) {
+      return { credentials: [], unsupportedParameters: true };
     }
   } catch {}
 
   const validated = normalizeStrictBase32(input);
-  if (!validated) return [];
+  if (!validated) return { credentials: [] };
 
-  return [{
-    accountName: '',
-    secret: input,
-  }];
+  return { credentials: [{ accountName: '', secret: input }] };
+}
+
+export function parseMfaCredentialImport(rawInput: string): MfaCredentialImport {
+  return parseMfaCredentialSource(rawInput);
+}
+
+export function hasUnsupportedMfaParameters(secret: string): boolean {
+  return /^otpauth(?:-migration)?:/i.test(secret.trim())
+    && parseMfaCredentialImport(secret).unsupportedParameters === true;
+}
+
+export function parseMfaCredentialInputs(rawInput: string): ParsedMfaCredential[] {
+  return parseMfaCredentialImport(rawInput).credentials;
 }
 
 export function parseMfaCredentialInput(rawInput: string): ParsedMfaCredential | null {
-  return parseMfaCredentialInputs(rawInput)[0] || null;
+  // Account notes can retain a complete TOTP URI. The vault's manual import
+  // and QR migration use parseMfaCredentialImport to enforce their own limits.
+  const { credentials, migrationBatch } = parseMfaCredentialSource(rawInput, true);
+  return migrationBatch?.unsupportedParameters ? null : credentials[0] ?? null;
 }
 
 function parseAlgorithm(raw: string): 'SHA1' | 'SHA256' | 'SHA512' | undefined {
@@ -308,7 +350,7 @@ export function exportGoogleAuthenticatorMigrationUris(
     if (!totp || totp.secret.bytes.length === 0) throw new Error('mfaVault.migrationInvalidRecord');
     // The existing vault stores 30-second, six-digit SHA1 credentials.
     // Reject settings the vault cannot round-trip instead of changing their codes.
-    if (totp.algorithm !== 'SHA1' || totp.digits !== 6 || totp.period !== 30) {
+    if (!hasDefaultTotpParameters(totp)) {
       throw new Error('mfaVault.migrationUnsupportedParameters');
     }
     const { issuer } = splitMfaAccountName(record.accountName);
@@ -360,7 +402,7 @@ export function normalizeMfaRecord(raw: unknown): MfaRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Record<string, unknown>;
   const sourceSecret = typeof item.secret === 'string' ? item.secret : '';
-  const parsed = parseMfaCredentialInput(sourceSecret);
+  const [parsed] = parseMfaCredentialSource(sourceSecret, true).credentials;
   if (!parsed) return null;
 
   const accountNameRaw = typeof item.accountName === 'string' ? item.accountName.trim() : '';

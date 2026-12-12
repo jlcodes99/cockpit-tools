@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "Vyberte QR obrázek a automaticky jej rozpoznejte",
     "recognizing": "Rozpoznávání...",
     "invalidOtpAuthInput": "Zadejte platné URI otpauth://totp/... nebo Base32 tajný klíč.",
+    "unsupportedTotpParameters": "Trezor 2FA podporuje pouze šestimístné kódy SHA1 s intervalem 30 sekund.",
     "qrDecodeFailed": "Rozpoznání QR selhalo. Zkuste prosím jasnější obrázek.",
     "qrNotOtpAuth": "Obsah byl rozpoznán, ale nejde o platné URI otpauth://totp/... ani Base32 tajný klíč.",
     "editAccountName": "Upravit název účtu",

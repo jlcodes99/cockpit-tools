@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "Bir QR görseli seçin ve otomatik olarak tanıyın",
     "recognizing": "Tanınanıyor...",
     "invalidOtpAuthInput": "Lütfen geçerli bir otpauth://totp/... URI'si veya Base32 gizli anahtarı girin.",
+    "unsupportedTotpParameters": "2FA kasası yalnızca 30 saniyede bir yenilenen 6 haneli SHA1 kodlarını destekler.",
     "qrDecodeFailed": "QR tanıma başarısız oldu. Daha net bir görselle tekrar deneyin.",
     "qrNotOtpAuth": "İçerik tanındı ancak geçerli bir otpauth://totp/... URI'si veya Base32 gizli anahtarı değil.",
     "editAccountName": "Hesap adını düzenle",

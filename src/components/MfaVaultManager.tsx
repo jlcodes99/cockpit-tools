@@ -26,10 +26,9 @@ import {
   filterMfaRecords,
   getMfaOtpToken,
   getMfaTimeRemaining,
+  hasUnsupportedMfaParameters,
   normalizeMfaRecord,
-  parseGoogleAuthenticatorMigrationBatch,
-  parseMfaCredentialInput,
-  parseMfaCredentialInputs,
+  parseMfaCredentialImport,
   sortMfaRecords,
   splitMfaAccountName,
   toMfaSecretIdentity,
@@ -41,9 +40,14 @@ import {
 } from '../utils/mfaVault';
 
 type ListTab = 'saved' | 'history';
-type MigrationBatchState = GoogleAuthenticatorMigrationBatch & {
-  credentialsByIndex: Record<number, ParsedMfaCredential[]>;
+type MigrationBatchState = {
+  batchSize: number;
+  partsByIndex: Record<number, GoogleAuthenticatorMigrationBatch>;
 };
+
+function hasUnsupportedMigrationPart(parts: Record<number, GoogleAuthenticatorMigrationBatch>): boolean {
+  return Object.values(parts).some(part => part.unsupportedParameters);
+}
 
 async function saveExportFile(content: string, filename: string, extension: string, mime: string) {
   if (isTauri()) {
@@ -153,10 +157,12 @@ export function MfaVaultManager() {
     ? migrationBatches[activeMigrationBatchId] || null
     : null;
   const activeMigrationPartCount = activeMigrationBatch
-    ? Object.keys(activeMigrationBatch.credentialsByIndex).length
+    ? Object.keys(activeMigrationBatch.partsByIndex).length
     : 0;
   const activeMigrationIsComplete = !!activeMigrationBatch
     && activeMigrationPartCount >= activeMigrationBatch.batchSize;
+  const activeMigrationHasUnsupported = !!activeMigrationBatch
+    && hasUnsupportedMigrationPart(activeMigrationBatch.partsByIndex);
 
   useEffect(() => {
     const dialog = qrDialogRef.current;
@@ -277,11 +283,10 @@ export function MfaVaultManager() {
       return {
         ...prev,
         [batchId]: {
-          ...batch,
           batchSize: Math.max(current?.batchSize || 0, batch.batchSize),
-          credentialsByIndex: {
-            ...(current?.credentialsByIndex || {}),
-            [batch.batchIndex]: batch.credentials,
+          partsByIndex: {
+            ...current?.partsByIndex,
+            [batch.batchIndex]: batch,
           },
         },
       };
@@ -302,18 +307,25 @@ export function MfaVaultManager() {
     setInputError('');
   };
 
-  const parseAndQuery = (rawInput: string, invalidMessage?: string): ParsedMfaCredential | null => {
-    const migrationBatch = parseGoogleAuthenticatorMigrationBatch(rawInput);
+  const pendingMigrationParts = (batch: GoogleAuthenticatorMigrationBatch) => ({
+    ...migrationBatches[String(batch.batchId)]?.partsByIndex,
+    [batch.batchIndex]: batch,
+  });
+
+  const parseAndQuery = (rawInput: string, invalidMessage?: string) => {
+    const { credentials, migrationBatch, unsupportedParameters } = parseMfaCredentialImport(rawInput);
     if (migrationBatch) collectMigrationBatch(migrationBatch);
 
-    const parsed = parseMfaCredentialInput(rawInput);
-    if (!parsed) {
+    const [parsed] = credentials;
+    if (unsupportedParameters || (migrationBatch && hasUnsupportedMigrationPart(pendingMigrationParts(migrationBatch)))) {
+      setActiveQuery(null);
+      setInputError(t('mfaVault.unsupportedTotpParameters'));
+    } else if (!parsed) {
+      setActiveQuery(null);
       setInputError(invalidMessage || t('mfaVault.invalidOtpAuthInput'));
-      return null;
+    } else {
+      applyQueryResult(parsed);
     }
-
-    applyQueryResult(parsed);
-    return parsed;
   };
 
   const handleQuery = () => {
@@ -321,15 +333,20 @@ export function MfaVaultManager() {
   };
 
   const handleSave = async () => {
-    const migrationBatch = parseGoogleAuthenticatorMigrationBatch(inputValue);
-    const collectedMigrationBatch = migrationBatch
-      ? migrationBatches[String(migrationBatch.batchId)]
-      : null;
-    const parsedCredentials = collectedMigrationBatch
-      ? Object.values(collectedMigrationBatch.credentialsByIndex).flat()
-      : parseMfaCredentialInputs(inputValue);
+    const { credentials, migrationBatch, unsupportedParameters } = parseMfaCredentialImport(inputValue);
+    const migrationParts = migrationBatch ? pendingMigrationParts(migrationBatch) : null;
+    if (unsupportedParameters || (migrationParts && hasUnsupportedMigrationPart(migrationParts))) {
+      setActiveQuery(null);
+      setInputError(t('mfaVault.unsupportedTotpParameters'));
+      return;
+    }
+
+    const parsedCredentials = migrationParts
+      ? Object.values(migrationParts).flatMap(part => part.credentials)
+      : credentials;
 
     if (parsedCredentials.length === 0) {
+      setActiveQuery(null);
       setInputError(t('mfaVault.invalidOtpAuthInput'));
       return;
     }
@@ -361,8 +378,10 @@ export function MfaVaultManager() {
     if (!saved) return;
     setInputError('');
 
-    if (migrationBatch && collectedMigrationBatch
-      && Object.keys(collectedMigrationBatch.credentialsByIndex).length >= collectedMigrationBatch.batchSize) {
+    if (migrationBatch && migrationParts
+      && Object.keys(migrationParts).length >= Math.max(
+        migrationBatch.batchSize, migrationBatches[String(migrationBatch.batchId)]?.batchSize || 0,
+      )) {
       setMigrationBatches(prev => {
         const next = { ...prev };
         delete next[String(migrationBatch.batchId)];
@@ -374,6 +393,11 @@ export function MfaVaultManager() {
 
   const handleLoadFromHistory = (record: MfaRecord) => {
     setInputValue(record.secret);
+    if (hasUnsupportedMfaParameters(record.secret)) {
+      setActiveQuery(null);
+      setInputError(t('mfaVault.unsupportedTotpParameters'));
+      return;
+    }
     setActiveQuery({
       accountName: record.accountName,
       secret: record.secret,
@@ -593,6 +617,7 @@ export function MfaVaultManager() {
 
   const handleDecodeAndQueryFromImage = async (file: Blob) => {
     setRecognizingImage(true);
+    setActiveQuery(null);
     setInputError('');
     try {
       const decodedText = await decodeQrTextFromImage(file);
@@ -602,8 +627,7 @@ export function MfaVaultManager() {
       }
 
       setInputValue(decodedText);
-      const parsed = parseAndQuery(decodedText, t('mfaVault.qrNotOtpAuth'));
-      if (!parsed) return;
+      parseAndQuery(decodedText, t('mfaVault.qrNotOtpAuth'));
     } catch {
       setInputError(t('mfaVault.qrDecodeFailed'));
     } finally {
@@ -631,6 +655,7 @@ export function MfaVaultManager() {
 
   const currentToken = activeQuery ? getMfaOtpToken(activeQuery.secret) : '';
   const isWarning = timeRemaining <= 5;
+  const showTableCountdown = visibleRecords.some(record => !hasUnsupportedMfaParameters(record.secret));
 
   const renderRows = (source: MfaRecord[], isHistory: boolean) => {
     if (source.length === 0) {
@@ -648,7 +673,8 @@ export function MfaVaultManager() {
     }
 
     return source.map(record => {
-      const token = getMfaOtpToken(record.secret);
+      const unsupported = hasUnsupportedMfaParameters(record.secret);
+      const token = unsupported ? '' : getMfaOtpToken(record.secret);
       const displayAccount = record.accountName || '--';
       const accountParts = splitMfaAccountName(record.accountName);
 
@@ -747,7 +773,9 @@ export function MfaVaultManager() {
                 <span className="tfa-code-cell">{token}</span>
               ) : (
                 <span style={{ color: 'var(--text-tertiary)' }}>
-                  {t('mfaVault.invalidSecretVal', '无效秘钥')}
+                  {unsupported
+                    ? t('mfaVault.unsupportedTotpParameters')
+                    : t('mfaVault.invalidSecretVal', '无效秘钥')}
                 </span>
               )}
               <button
@@ -867,7 +895,7 @@ export function MfaVaultManager() {
                   {t('mfaVault.migrationBatchProgress', 'Google Authenticator 迁移批次：已识别 {{scanned}}/{{total}} 张二维码。')
                     .replace('{{scanned}}', activeMigrationPartCount.toString())
                     .replace('{{total}}', activeMigrationBatch.batchSize.toString())}
-                  {!activeMigrationIsComplete && (
+                  {!activeMigrationIsComplete && !activeMigrationHasUnsupported && (
                     <> {t('mfaVault.migrationBatchIncomplete', '批次未完成，仍可保存已扫描账号。')}</>
                   )}
                 </span>
@@ -875,7 +903,7 @@ export function MfaVaultManager() {
                   <button className="btn btn-secondary btn-sm" onClick={openUploadDialog} disabled={recognizingImage}>
                     <Upload size={14} /> {t('mfaVault.continueMigrationScan', '继续扫描')}
                   </button>
-                  <button className="btn btn-secondary btn-sm" onClick={handleSave} disabled={recognizingImage}>
+                  <button className="btn btn-secondary btn-sm" onClick={handleSave} disabled={recognizingImage || activeMigrationHasUnsupported}>
                     {activeMigrationIsComplete
                       ? t('mfaVault.saveCompleteMigrationBatch', '保存完整批次')
                       : t('mfaVault.savePartialMigrationBatch', '保存已扫描账号')}
@@ -886,7 +914,11 @@ export function MfaVaultManager() {
                 </div>
               </div>
             )}
-            {inputError && <div className="mfa-vault-inline-error">{inputError}</div>}
+            {(inputError || activeMigrationHasUnsupported) && (
+              <div className="mfa-vault-inline-error" role="alert">
+                {inputError || t('mfaVault.unsupportedTotpParameters')}
+              </div>
+            )}
           </div>
 
           <div className="query-result-box">
@@ -1062,7 +1094,9 @@ export function MfaVaultManager() {
                   <th className="tfa-code-column" scope="col">
                     <div className="tfa-code-heading">
                       {t('mfaVault.dynamicCode', '动态码')}
-                      <span className={`tfa-time-badge ${isWarning ? 'warning' : ''}`}>{timeRemaining}s</span>
+                      {showTableCountdown && (
+                        <span className={`tfa-time-badge ${isWarning ? 'warning' : ''}`}>{timeRemaining}s</span>
+                      )}
                     </div>
                   </th>
                   <th className="tfa-time-column" scope="col"

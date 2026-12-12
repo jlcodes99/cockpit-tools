@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "Chọn ảnh QR và tự động nhận diện",
     "recognizing": "Đang nhận diện...",
     "invalidOtpAuthInput": "Vui lòng nhập URI otpauth://totp/... hợp lệ hoặc mã bí mật Base32.",
+    "unsupportedTotpParameters": "Kho 2FA chỉ hỗ trợ mã SHA1 gồm 6 chữ số được làm mới sau mỗi 30 giây.",
     "qrDecodeFailed": "Nhận diện QR thất bại. Vui lòng thử ảnh rõ hơn.",
     "qrNotOtpAuth": "Đã nhận diện được nội dung, nhưng đó không phải URI otpauth://totp/... hợp lệ hoặc mã bí mật Base32.",
     "editAccountName": "Chỉnh sửa tên tài khoản",

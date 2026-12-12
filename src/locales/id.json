@@ -9125,6 +9125,7 @@
     "uploadQrImageTitle": "Pilih gambar QR dan kenali secara otomatis",
     "recognizing": "Mengenali...",
     "invalidOtpAuthInput": "Silakan masukkan URI otpauth://totp/... atau Secret Base32 yang valid.",
+    "unsupportedTotpParameters": "Brankas 2FA hanya mendukung kode SHA1 6 digit yang diperbarui setiap 30 detik.",
     "qrDecodeFailed": "Pengenalan QR gagal. Silakan coba gambar yang lebih jelas.",
     "qrNotOtpAuth": "Konten berhasil dikenali, tetapi bukan URI otpauth://totp/... atau Secret Base32 yang valid.",
     "editAccountName": "Edit Nama Akun",

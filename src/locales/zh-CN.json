@@ -9635,6 +9635,7 @@
     "uploadQrImageTitle": "选择二维码图片并自动识别",
     "recognizing": "识别中...",
     "invalidOtpAuthInput": "请输入有效的 otpauth://totp/... 或 Base32 Secret。",
+    "unsupportedTotpParameters": "2FA 凭据库仅支持每 30 秒更新一次的 6 位 SHA1 验证码。",
     "qrDecodeFailed": "二维码识别失败，请换一张更清晰的图片重试。",
     "qrNotOtpAuth": "已识别到内容，但不是有效的 otpauth://totp/... 或 Base32 Secret。",
     "editAccountName": "编辑账号名",

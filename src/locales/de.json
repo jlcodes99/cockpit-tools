@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "QR-Bild auswählen und automatisch erkennen",
     "recognizing": "Erkennung läuft...",
     "invalidOtpAuthInput": "Bitte geben Sie eine gültige otpauth://totp/...-URI oder ein Base32-Secret ein.",
+    "unsupportedTotpParameters": "Der 2FA-Tresor unterstützt nur sechsstellige SHA1-Codes mit einem Intervall von 30 Sekunden.",
     "qrDecodeFailed": "QR-Erkennung fehlgeschlagen. Bitte versuchen Sie es mit einem klareren Bild.",
     "qrNotOtpAuth": "Inhalt wurde erkannt, ist aber keine gültige otpauth://totp/...-URI oder kein Base32-Secret.",
     "editAccountName": "Kontonamen bearbeiten",

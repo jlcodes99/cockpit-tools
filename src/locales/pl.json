@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "Wybierz obraz QR i rozpoznaj go automatycznie",
     "recognizing": "Rozpoznawanie...",
     "invalidOtpAuthInput": "Wprowadź prawidłowy URI otpauth://totp/... lub sekret Base32.",
+    "unsupportedTotpParameters": "Sejf 2FA obsługuje wyłącznie 6-cyfrowe kody SHA1 odnawiane co 30 sekund.",
     "qrDecodeFailed": "Nie udało się rozpoznać kodu QR. Spróbuj z wyraźniejszym obrazem.",
     "qrNotOtpAuth": "Rozpoznano treść, ale to nie jest prawidłowy URI otpauth://totp/... ani sekret Base32.",
     "editAccountName": "Edytuj nazwę konta",

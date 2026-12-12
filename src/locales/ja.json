@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "QR画像を選択して自動認識",
     "recognizing": "認識中...",
     "invalidOtpAuthInput": "有効な otpauth://totp/... URI または Base32 シークレットを入力してください。",
+    "unsupportedTotpParameters": "2FA 保管庫は 30 秒ごとに更新される 6 桁の SHA1 コードにのみ対応しています。",
     "qrDecodeFailed": "QR の認識に失敗しました。より鮮明な画像で再試行してください。",
     "qrNotOtpAuth": "内容は認識されましたが、有効な otpauth://totp/... URI または Base32 シークレットではありません。",
     "editAccountName": "アカウント名を編集",

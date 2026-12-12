@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "Selecione uma imagem QR e reconheça automaticamente",
     "recognizing": "Reconhecendo...",
     "invalidOtpAuthInput": "Informe um URI otpauth://totp/... válido ou um segredo Base32.",
+    "unsupportedTotpParameters": "O cofre de 2FA aceita apenas códigos SHA1 de 6 dígitos renovados a cada 30 segundos.",
     "qrDecodeFailed": "Falha ao reconhecer o QR. Tente com uma imagem mais nítida.",
     "qrNotOtpAuth": "O conteúdo foi reconhecido, mas não é um URI otpauth://totp/... válido nem um segredo Base32.",
     "editAccountName": "Editar nome da conta",

@@ -9165,6 +9165,7 @@
     "uploadQrImageTitle": "Выберите QR-изображение и распознайте его автоматически",
     "recognizing": "Распознавание...",
     "invalidOtpAuthInput": "Введите корректный URI otpauth://totp/... или секрет Base32.",
+    "unsupportedTotpParameters": "Хранилище 2FA поддерживает только шестизначные коды SHA1, обновляемые каждые 30 секунд.",
     "qrDecodeFailed": "Не удалось распознать QR. Попробуйте более четкое изображение.",
     "qrNotOtpAuth": "Содержимое распознано, но это не корректный URI otpauth://totp/... и не секрет Base32.",
     "editAccountName": "Изменить имя аккаунта",
