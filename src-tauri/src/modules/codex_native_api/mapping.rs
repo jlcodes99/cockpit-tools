@@ -1551,18 +1551,85 @@ fn apply_route_service_tier(body: &mut Value, incoming: &HeaderMap, policy: Opti
     use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
     use super::contract::RouteServiceTier;
 
-    // Codex omits the wire field for Standard, even when the app-server
-    // received an explicit default. The managed profile already chose a tier.
+    // Managed Desktop profiles send the client marker even in builds where
+    // the composer omits an accelerated tier. Honor the explicit API Service
+    // preference for an omitted field, and keep the marker for instance defaults.
     let client_controls_tier = incoming.get(CLIENT_SERVICE_TIER_HEADER)
         .is_some_and(|value| value == CLIENT_SERVICE_TIER_VALUE);
     match policy {
         Some(RouteServiceTier::MemberOverride(speed)) => {
             body["service_tier"] = Value::String(speed.service_tier().unwrap_or("default").into());
         }
+        Some(RouteServiceTier::ApiServiceDefault(tier)) if body.get("service_tier").is_none() => {
+            body["service_tier"] = Value::String(tier.clone());
+        }
         Some(RouteServiceTier::Default(tier)) if !client_controls_tier && body.get("service_tier").is_none() => {
             body["service_tier"] = Value::String(tier.clone());
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod route_service_tier_tests {
+    use super::*;
+    use crate::models::codex::CodexAppSpeed;
+    use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
+    use axum::http::HeaderValue;
+    use serde_json::json;
+    use super::super::contract::RouteServiceTier;
+
+    fn managed_desktop_headers() -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(CLIENT_SERVICE_TIER_HEADER, HeaderValue::from_static(CLIENT_SERVICE_TIER_VALUE));
+        headers
+    }
+
+    #[test]
+    fn api_service_speed_fills_missing_desktop_tier() {
+        for tier in ["priority", "ultrafast"] {
+            let mut body = json!({"model": "gpt-6.2-sol"});
+            apply_route_service_tier(
+                &mut body,
+                &managed_desktop_headers(),
+                Some(&RouteServiceTier::ApiServiceDefault(tier.into())),
+            );
+            assert_eq!(body["service_tier"], tier);
+        }
+    }
+
+    #[test]
+    fn api_service_speed_preserves_explicit_request_tiers() {
+        for requested in ["default", "priority", "ultrafast"] {
+            let mut body = json!({"model": "gpt-6.2-sol", "service_tier": requested});
+            apply_route_service_tier(
+                &mut body,
+                &managed_desktop_headers(),
+                Some(&RouteServiceTier::ApiServiceDefault("ultrafast".into())),
+            );
+            assert_eq!(body["service_tier"], requested);
+        }
+    }
+
+    #[test]
+    fn managed_instance_defaults_and_pool_overrides_keep_their_precedence() {
+        let headers = managed_desktop_headers();
+        let mut body = json!({"model": "gpt-6.2-sol"});
+        apply_route_service_tier(&mut body, &headers, None);
+        assert!(body.get("service_tier").is_none());
+        apply_route_service_tier(
+            &mut body,
+            &headers,
+            Some(&RouteServiceTier::Default("ultrafast".into())),
+        );
+        assert!(body.get("service_tier").is_none());
+        body["service_tier"] = json!("ultrafast");
+        apply_route_service_tier(
+            &mut body,
+            &headers,
+            Some(&RouteServiceTier::MemberOverride(CodexAppSpeed::Standard)),
+        );
+        assert_eq!(body["service_tier"], "default");
     }
 }
 

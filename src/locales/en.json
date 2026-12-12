@@ -5727,7 +5727,7 @@
       "saveSuccess": "Speed updated",
       "saveFailed": "Failed to save speed: {{error}}",
       "loadFailed": "Failed to load speed: {{error}}",
-      "apiHint": "After saving, applies to subsequent API requests without a restart. In-flight requests stay unchanged; explicit client tiers take precedence. Fast may increase usage or cost; acceleration depends on the model and provider.",
+      "apiHint": "Applies to subsequent requests on supported routes when the client omits the service tier. Select Standard here to clear the service default. Fast may increase usage or cost; acceleration depends on the model and provider.",
       "apiSyncFailed": "Preference saved, but the running API service has not confirmed the update. Try again.",
       "launchHint": "Written to client config on account switch and Cockpit launch. Restart a running client. New chats use the default; adjust existing chats with independent speed settings in the client."
     },
