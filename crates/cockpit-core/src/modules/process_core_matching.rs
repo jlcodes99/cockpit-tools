@@ -1175,37 +1175,168 @@ fn resolve_windows_process_exe_for_match(process: &sysinfo::Process) -> (Option<
     (None, false)
 }
 
-#[cfg(target_os = "windows")]
-fn collect_antigravity_process_entries_from_sysinfo_fallback(
-    expected_exe_path: &str,
-) -> Vec<(u32, Option<String>)> {
-    let expected = normalize_path_for_compare(expected_exe_path);
-    if expected.is_empty() {
-        return Vec::new();
+#[cfg(any(test, target_os = "windows"))]
+#[derive(Debug, Default)]
+struct WindowsSysinfoProbeResult {
+    entries: Vec<(u32, Option<String>)>,
+    missing_exe: usize,
+    missing_cmd: usize,
+    snapshot_empty: bool,
+}
+
+#[cfg(any(test, target_os = "windows"))]
+impl WindowsSysinfoProbeResult {
+    fn needs_powershell_fallback(&self) -> bool {
+        self.snapshot_empty || self.missing_exe > 0 || self.missing_cmd > 0
     }
 
-    let mut result = Vec::new();
-    let mut candidates = 0usize;
-    let mut path_mismatch = 0usize;
-    let mut missing_exe = 0usize;
-    let mut cmdline_fallback_hit = 0usize;
+    #[cfg(target_os = "windows")]
+    fn verified_exe(&mut self, exe: Option<&Path>) -> Option<String> {
+        // argv[0] can be a bare or relative name, not the actual image path.
+        // Leave such candidates to PowerShell rather than trusting a match or miss.
+        let normalized = exe
+            .filter(|path| path.is_absolute())
+            .and_then(Path::to_str)
+            // sysinfo 0.33.1 uses a MAX_PATH + 1 UTF-16 buffer and does not
+            // distinguish truncation from success. A full buffer is inconclusive.
+            .filter(|path| path.encode_utf16().count() < 260)
+            .map(normalize_path_for_compare)
+            .filter(|path| !path.is_empty());
+        if normalized.is_none() {
+            self.missing_exe += 1;
+        }
+        normalized
+    }
+}
 
-    let mut system = System::new();
-    system.refresh_processes_specifics(
+#[cfg(any(test, target_os = "windows"))]
+fn resolve_windows_probe_with_sysinfo_first<FPowershell>(
+    log_prefix: &str,
+    strict_mode: bool,
+    sysinfo_probe: impl FnOnce() -> WindowsSysinfoProbeResult,
+    powershell_probe: FPowershell,
+) -> Vec<(u32, Option<String>)>
+where
+    FPowershell: FnOnce() -> Vec<(u32, Option<String>)>,
+{
+    if strict_mode {
+        let entries = powershell_probe();
+        if entries.is_empty() {
+            crate::modules::logger::log_warn(&format!(
+                "[{log_prefix} Probe] strict mode enabled and PowerShell returned empty; skip sysinfo fallback"
+            ));
+        }
+        return entries;
+    }
+
+    let sysinfo_result = sysinfo_probe();
+    if !sysinfo_result.needs_powershell_fallback() {
+        return sysinfo_result.entries;
+    }
+
+    crate::modules::logger::log_warn(&format!(
+        "[{log_prefix} Probe] sysinfo probe incomplete (snapshot_empty={}, missing_exe={}, missing_cmd={}); fallback to PowerShell probe",
+        sysinfo_result.snapshot_empty,
+        sysinfo_result.missing_exe,
+        sysinfo_result.missing_cmd
+    ));
+    let ps_entries = powershell_probe();
+    if !ps_entries.is_empty() {
+        ps_entries
+    } else {
+        sysinfo_result.entries
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_probe_name_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
+#[cfg(target_os = "windows")]
+fn refresh_windows_sysinfo_candidate_details(
+    candidate_pids: &[Pid],
+    refresh: impl FnOnce(&mut System, &[Pid]) -> usize,
+) -> (System, bool) {
+    let mut stage2 = System::new();
+    if candidate_pids.is_empty() {
+        return (stage2, false);
+    }
+
+    // A fresh System excludes exited candidates. If none refresh, sysinfo
+    // cannot tell us whether every candidate exited or the snapshot failed.
+    // Treat that result as inconclusive and let the caller fall back.
+    let refreshed = refresh(&mut stage2, candidate_pids);
+    (stage2, refreshed == 0)
+}
+
+#[cfg(target_os = "windows")]
+fn collect_windows_sysinfo_candidates(
+    mut name_matches: impl FnMut(&str) -> bool,
+) -> (System, bool) {
+    // Skip executable and command-line reads in this pass. The Windows
+    // sysinfo backend still opens process handles while making the snapshot.
+    let mut stage1 = System::new();
+    stage1.refresh_processes_specifics(
         sysinfo::ProcessesToUpdate::All,
         true,
-        ProcessRefreshKind::nothing()
-            .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet),
+        ProcessRefreshKind::nothing(),
     );
+    if stage1.processes().is_empty() {
+        return (stage1, true);
+    }
+
     let current_pid = std::process::id();
+    let candidate_pids: Vec<Pid> = stage1
+        .processes()
+        .iter()
+        .filter_map(|(pid, process)| {
+            if pid.as_u32() == current_pid {
+                return None;
+            }
+            let name = windows_probe_name_key(&process.name().to_string_lossy());
+            name_matches(&name).then_some(*pid)
+        })
+        .collect();
+    drop(stage1);
 
+    refresh_windows_sysinfo_candidate_details(&candidate_pids, |stage2, pids| {
+        stage2.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(pids),
+            true,
+            ProcessRefreshKind::nothing()
+                .with_exe(UpdateKind::Always)
+                .with_cmd(UpdateKind::Always),
+        )
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn collect_antigravity_process_entries_from_sysinfo(
+    expected_exe_path: &str,
+) -> WindowsSysinfoProbeResult {
+    let expected = normalize_path_for_compare(expected_exe_path);
+    if expected.is_empty() {
+        return WindowsSysinfoProbeResult::default();
+    }
+    let expected_file_name = Path::new(expected_exe_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(windows_probe_name_key);
+
+    let (system, snapshot_empty) = collect_windows_sysinfo_candidates(|name| {
+        expected_file_name.as_deref() == Some(name)
+            || is_windows_antigravity_main_executable(name, "")
+    });
+    if snapshot_empty {
+        return WindowsSysinfoProbeResult {
+            snapshot_empty: true,
+            ..Default::default()
+        };
+    }
+
+    let mut result = WindowsSysinfoProbeResult::default();
     for (pid, process) in system.processes() {
-        let pid_u32 = pid.as_u32();
-        if pid_u32 == current_pid {
-            continue;
-        }
-
         let name = process.name().to_string_lossy().to_lowercase();
         let exe_path = process
             .exe()
@@ -1213,6 +1344,10 @@ fn collect_antigravity_process_entries_from_sysinfo_fallback(
             .unwrap_or("")
             .to_lowercase();
         let args = process.cmd();
+        if args.is_empty() {
+            result.missing_cmd += 1;
+            continue;
+        }
         let args_lower = args
             .iter()
             .map(|arg| arg.to_string_lossy().to_lowercase())
@@ -1222,34 +1357,18 @@ fn collect_antigravity_process_entries_from_sysinfo_fallback(
         if !is_antigravity_main_process(&name, &exe_path, Some(&args_lower)) {
             continue;
         }
-        candidates += 1;
 
-        let (actual, used_cmdline_fallback) = resolve_windows_process_exe_for_match(process);
-        match actual {
-            Some(actual_path) if actual_path == expected => {
-                if used_cmdline_fallback {
-                    cmdline_fallback_hit += 1;
-                }
+        match result.verified_exe(process.exe()) {
+            Some(actual) if actual == expected => {
                 let dir = extract_user_data_dir(args);
-                result.push((pid_u32, dir));
+                result.entries.push((pid.as_u32(), dir));
             }
-            Some(_) => path_mismatch += 1,
-            None => missing_exe += 1,
+            _ => {}
         }
     }
 
-    if result.is_empty() {
-        crate::modules::logger::log_warn(&format!(
-            "[AG Probe] sysinfo fallback no match: expected={}, candidates={}, path_mismatch={}, missing_exe={}, cmdline_fallback_hit={}",
-            expected, candidates, path_mismatch, missing_exe, cmdline_fallback_hit
-        ));
-    } else {
-        crate::modules::logger::log_info(&format!(
-            "[AG Probe] sysinfo fallback matched: expected={}, matched={}, candidates={}, path_mismatch={}, missing_exe={}, cmdline_fallback_hit={}",
-            expected, result.len(), candidates, path_mismatch, missing_exe, cmdline_fallback_hit
-        ));
-    }
-
+    result.entries.sort_by_key(|(pid, _)| *pid);
+    result.entries.dedup_by(|a, b| a.0 == b.0);
     result
 }
 
@@ -1324,20 +1443,12 @@ pub fn collect_antigravity_process_entries() -> Vec<(u32, Option<String>)> {
         let expected = expected_launch
             .as_deref()
             .expect("expected launch path must exist");
-        let entries = collect_antigravity_process_entries_from_powershell(expected);
-        if !entries.is_empty() {
-            return entries;
-        }
-        if strict_process_detect_enabled() {
-            crate::modules::logger::log_warn(
-                "[AG Probe] strict mode enabled and PowerShell returned empty; skip sysinfo fallback",
-            );
-            return Vec::new();
-        }
-        crate::modules::logger::log_warn(
-            "[AG Probe] PowerShell returned empty; fallback to sysinfo probe",
+        return resolve_windows_probe_with_sysinfo_first(
+            "AG",
+            strict_process_detect_enabled(),
+            || collect_antigravity_process_entries_from_sysinfo(expected),
+            || collect_antigravity_process_entries_from_powershell(expected),
         );
-        return collect_antigravity_process_entries_from_sysinfo_fallback(expected);
     }
 
     #[cfg(target_os = "linux")]
@@ -1959,64 +2070,43 @@ fn collect_vscode_process_entries_from_powershell(
 }
 
 #[cfg(target_os = "windows")]
-fn collect_vscode_process_entries_from_sysinfo_fallback(
+fn collect_vscode_process_entries_from_sysinfo(
     expected_exe_path: &str,
-) -> Vec<(u32, Option<String>)> {
+) -> WindowsSysinfoProbeResult {
     let expected = normalize_path_for_compare(expected_exe_path);
     if expected.is_empty() {
-        return Vec::new();
+        return WindowsSysinfoProbeResult::default();
+    }
+    let expected_name = expected.rsplit('\\').next().unwrap_or("code.exe").to_string();
+
+    let (system, snapshot_empty) =
+        collect_windows_sysinfo_candidates(|name| name == expected_name || name == "code.exe");
+    if snapshot_empty {
+        return WindowsSysinfoProbeResult {
+            snapshot_empty: true,
+            ..Default::default()
+        };
     }
 
-    let mut entries: Vec<(u32, Option<String>)> = Vec::new();
-    let mut candidates = 0usize;
-    let mut path_mismatch = 0usize;
-    let mut missing_exe = 0usize;
-    let mut cmdline_fallback_hit = 0usize;
-
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        sysinfo::ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing()
-            .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet),
-    );
-    let current_pid = std::process::id();
-
+    let mut result = WindowsSysinfoProbeResult::default();
     for (pid, process) in system.processes() {
-        let pid_u32 = pid.as_u32();
-        if pid_u32 == current_pid {
+        let args = process.cmd();
+        if args.is_empty() {
+            result.missing_cmd += 1;
             continue;
         }
-
-        let name = process.name().to_string_lossy().to_lowercase();
-        let exe_path = process
-            .exe()
-            .and_then(|value| value.to_str())
-            .unwrap_or("")
-            .to_lowercase();
-        let args_line = process
-            .cmd()
+        let args_line = args
             .iter()
             .map(|arg| arg.to_string_lossy().to_lowercase())
             .collect::<Vec<String>>()
             .join(" ");
-        let is_vscode = name == "code.exe" || exe_path.ends_with("\\code.exe");
-        if !is_vscode
-            || is_helper_command_line(&args_line)
-            || args_line.contains("crashpad_handler")
-        {
+        if is_helper_command_line(&args_line) || args_line.contains("crashpad_handler") {
             continue;
         }
-        candidates += 1;
 
-        let (actual, used_cmdline_fallback) = resolve_windows_process_exe_for_match(process);
-        match actual {
-            Some(actual_path) if actual_path == expected => {
-                if used_cmdline_fallback {
-                    cmdline_fallback_hit += 1;
-                }
-                let dir = extract_user_data_dir(process.cmd()).and_then(|value| {
+        match result.verified_exe(process.exe()) {
+            Some(actual) if actual == expected => {
+                let dir = extract_user_data_dir(args).and_then(|value| {
                     let normalized = normalize_path_for_compare(&value);
                     if normalized.is_empty() {
                         None
@@ -2024,29 +2114,15 @@ fn collect_vscode_process_entries_from_sysinfo_fallback(
                         Some(normalized)
                     }
                 });
-                entries.push((pid_u32, dir));
+                result.entries.push((pid.as_u32(), dir));
             }
-            Some(_) => path_mismatch += 1,
-            None => missing_exe += 1,
+            _ => {}
         }
     }
 
-    entries.sort_by_key(|(pid, _)| *pid);
-    entries.dedup_by(|a, b| a.0 == b.0);
-
-    if entries.is_empty() {
-        crate::modules::logger::log_warn(&format!(
-            "[VSCode Probe] sysinfo fallback no match: expected={}, candidates={}, path_mismatch={}, missing_exe={}, cmdline_fallback_hit={}",
-            expected, candidates, path_mismatch, missing_exe, cmdline_fallback_hit
-        ));
-    } else {
-        crate::modules::logger::log_info(&format!(
-            "[VSCode Probe] sysinfo fallback matched: expected={}, matched={}, candidates={}, path_mismatch={}, missing_exe={}, cmdline_fallback_hit={}",
-            expected, entries.len(), candidates, path_mismatch, missing_exe, cmdline_fallback_hit
-        ));
-    }
-
-    entries
+    result.entries.sort_by_key(|(pid, _)| *pid);
+    result.entries.dedup_by(|a, b| a.0 == b.0);
+    result
 }
 
 pub fn collect_vscode_process_entries() -> Vec<(u32, Option<String>)> {
@@ -2060,14 +2136,12 @@ pub fn collect_vscode_process_entries() -> Vec<(u32, Option<String>)> {
         let expected = expected_launch
             .as_deref()
             .expect("expected launch path must exist");
-        let entries = collect_vscode_process_entries_from_powershell(expected);
-        if !entries.is_empty() {
-            return entries;
-        }
-        crate::modules::logger::log_warn(
-            "[VSCode Probe] PowerShell returned empty; fallback to sysinfo probe",
+        return resolve_windows_probe_with_sysinfo_first(
+            "VSCode",
+            strict_process_detect_enabled(),
+            || collect_vscode_process_entries_from_sysinfo(expected),
+            || collect_vscode_process_entries_from_powershell(expected),
         );
-        return collect_vscode_process_entries_from_sysinfo_fallback(expected);
     }
 
     #[cfg(target_os = "macos")]
@@ -2267,75 +2341,50 @@ fn collect_codebuddy_process_entries_from_powershell(
 }
 
 #[cfg(target_os = "windows")]
-fn collect_codebuddy_process_entries_from_sysinfo_fallback(
+fn collect_codebuddy_process_entries_from_sysinfo(
     expected_exe_path: &str,
-) -> Vec<(u32, Option<String>)> {
+) -> WindowsSysinfoProbeResult {
     let expected = normalize_path_for_compare(expected_exe_path);
     if expected.is_empty() {
-        return Vec::new();
+        return WindowsSysinfoProbeResult::default();
     }
 
-    let expected_file_name = Path::new(expected_exe_path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("codebuddy.exe")
-        .to_ascii_lowercase();
-
-    let mut entries: Vec<(u32, Option<String>)> = Vec::new();
-    let mut candidates = 0usize;
-    let mut path_mismatch = 0usize;
-    let mut missing_exe = 0usize;
-    let mut cmdline_fallback_hit = 0usize;
-
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        sysinfo::ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing()
-            .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet),
+    let expected_file_name = windows_probe_name_key(
+        Path::new(expected_exe_path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("codebuddy.exe"),
     );
-    let current_pid = std::process::id();
 
+    let (system, snapshot_empty) = collect_windows_sysinfo_candidates(|name| {
+        name == expected_file_name || name == "codebuddy.exe"
+    });
+    if snapshot_empty {
+        return WindowsSysinfoProbeResult {
+            snapshot_empty: true,
+            ..Default::default()
+        };
+    }
+
+    let mut result = WindowsSysinfoProbeResult::default();
     for (pid, process) in system.processes() {
-        let pid_u32 = pid.as_u32();
-        if pid_u32 == current_pid {
+        let args = process.cmd();
+        if args.is_empty() {
+            result.missing_cmd += 1;
             continue;
         }
-
-        let name = process.name().to_string_lossy().to_lowercase();
-        let exe_path = process
-            .exe()
-            .and_then(|value| value.to_str())
-            .unwrap_or("")
-            .to_lowercase();
-        let args_line = process
-            .cmd()
+        let args_line = args
             .iter()
             .map(|arg| arg.to_string_lossy().to_lowercase())
             .collect::<Vec<String>>()
             .join(" ");
-
-        let is_codebuddy = name == expected_file_name
-            || exe_path.ends_with(&format!("\\{}", expected_file_name))
-            || name == "codebuddy.exe"
-            || exe_path.ends_with("\\codebuddy.exe")
-            || exe_path.contains("\\codebuddy\\");
-        if !is_codebuddy
-            || is_helper_command_line(&args_line)
-            || args_line.contains("crashpad_handler")
-        {
+        if is_helper_command_line(&args_line) || args_line.contains("crashpad_handler") {
             continue;
         }
-        candidates += 1;
 
-        let (actual, used_cmdline_fallback) = resolve_windows_process_exe_for_match(process);
-        match actual {
-            Some(actual_path) if actual_path == expected => {
-                if used_cmdline_fallback {
-                    cmdline_fallback_hit += 1;
-                }
-                let dir = extract_user_data_dir(process.cmd()).and_then(|value| {
+        match result.verified_exe(process.exe()) {
+            Some(actual) if actual == expected => {
+                let dir = extract_user_data_dir(args).and_then(|value| {
                     let normalized = normalize_path_for_compare(&value);
                     if normalized.is_empty() {
                         None
@@ -2343,29 +2392,15 @@ fn collect_codebuddy_process_entries_from_sysinfo_fallback(
                         Some(normalized)
                     }
                 });
-                entries.push((pid_u32, dir));
+                result.entries.push((pid.as_u32(), dir));
             }
-            Some(_) => path_mismatch += 1,
-            None => missing_exe += 1,
+            _ => {}
         }
     }
 
-    entries.sort_by_key(|(pid, _)| *pid);
-    entries.dedup_by(|a, b| a.0 == b.0);
-
-    if entries.is_empty() {
-        crate::modules::logger::log_warn(&format!(
-            "[CodeBuddy Probe] sysinfo fallback no match: expected={}, candidates={}, path_mismatch={}, missing_exe={}, cmdline_fallback_hit={}",
-            expected, candidates, path_mismatch, missing_exe, cmdline_fallback_hit
-        ));
-    } else {
-        crate::modules::logger::log_info(&format!(
-            "[CodeBuddy Probe] sysinfo fallback matched: expected={}, matched={}, candidates={}, path_mismatch={}, missing_exe={}, cmdline_fallback_hit={}",
-            expected, entries.len(), candidates, path_mismatch, missing_exe, cmdline_fallback_hit
-        ));
-    }
-
-    entries
+    result.entries.sort_by_key(|(pid, _)| *pid);
+    result.entries.dedup_by(|a, b| a.0 == b.0);
+    result
 }
 
 #[cfg(target_os = "windows")]
@@ -2438,75 +2473,50 @@ fn collect_workbuddy_process_entries_from_powershell(
 }
 
 #[cfg(target_os = "windows")]
-fn collect_workbuddy_process_entries_from_sysinfo_fallback(
+fn collect_workbuddy_process_entries_from_sysinfo(
     expected_exe_path: &str,
-) -> Vec<(u32, Option<String>)> {
+) -> WindowsSysinfoProbeResult {
     let expected = normalize_path_for_compare(expected_exe_path);
     if expected.is_empty() {
-        return Vec::new();
+        return WindowsSysinfoProbeResult::default();
     }
 
-    let expected_file_name = Path::new(expected_exe_path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("workbuddy.exe")
-        .to_ascii_lowercase();
-
-    let mut entries: Vec<(u32, Option<String>)> = Vec::new();
-    let mut candidates = 0usize;
-    let mut path_mismatch = 0usize;
-    let mut missing_exe = 0usize;
-    let mut cmdline_fallback_hit = 0usize;
-
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        sysinfo::ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing()
-            .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet),
+    let expected_file_name = windows_probe_name_key(
+        Path::new(expected_exe_path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("workbuddy.exe"),
     );
-    let current_pid = std::process::id();
 
+    let (system, snapshot_empty) = collect_windows_sysinfo_candidates(|name| {
+        name == expected_file_name || name == "workbuddy.exe"
+    });
+    if snapshot_empty {
+        return WindowsSysinfoProbeResult {
+            snapshot_empty: true,
+            ..Default::default()
+        };
+    }
+
+    let mut result = WindowsSysinfoProbeResult::default();
     for (pid, process) in system.processes() {
-        let pid_u32 = pid.as_u32();
-        if pid_u32 == current_pid {
+        let args = process.cmd();
+        if args.is_empty() {
+            result.missing_cmd += 1;
             continue;
         }
-
-        let name = process.name().to_string_lossy().to_lowercase();
-        let exe_path = process
-            .exe()
-            .and_then(|value| value.to_str())
-            .unwrap_or("")
-            .to_lowercase();
-        let args_line = process
-            .cmd()
+        let args_line = args
             .iter()
             .map(|arg| arg.to_string_lossy().to_lowercase())
             .collect::<Vec<String>>()
             .join(" ");
-
-        let is_workbuddy = name == expected_file_name
-            || exe_path.ends_with(&format!("\\{}", expected_file_name))
-            || name == "workbuddy.exe"
-            || exe_path.ends_with("\\workbuddy.exe")
-            || exe_path.contains("\\workbuddy\\");
-        if !is_workbuddy
-            || is_helper_command_line(&args_line)
-            || args_line.contains("crashpad_handler")
-        {
+        if is_helper_command_line(&args_line) || args_line.contains("crashpad_handler") {
             continue;
         }
-        candidates += 1;
 
-        let (actual, used_cmdline_fallback) = resolve_windows_process_exe_for_match(process);
-        match actual {
-            Some(actual_path) if actual_path == expected => {
-                if used_cmdline_fallback {
-                    cmdline_fallback_hit += 1;
-                }
-                let dir = extract_user_data_dir(process.cmd()).and_then(|value| {
+        match result.verified_exe(process.exe()) {
+            Some(actual) if actual == expected => {
+                let dir = extract_user_data_dir(args).and_then(|value| {
                     let normalized = normalize_path_for_compare(&value);
                     if normalized.is_empty() {
                         None
@@ -2514,29 +2524,15 @@ fn collect_workbuddy_process_entries_from_sysinfo_fallback(
                         Some(normalized)
                     }
                 });
-                entries.push((pid_u32, dir));
+                result.entries.push((pid.as_u32(), dir));
             }
-            Some(_) => path_mismatch += 1,
-            None => missing_exe += 1,
+            _ => {}
         }
     }
 
-    entries.sort_by_key(|(pid, _)| *pid);
-    entries.dedup_by(|a, b| a.0 == b.0);
-
-    if entries.is_empty() {
-        crate::modules::logger::log_warn(&format!(
-            "[WorkBuddy Probe] sysinfo fallback no match: expected={}, candidates={}, path_mismatch={}, missing_exe={}, cmdline_fallback_hit={}",
-            expected, candidates, path_mismatch, missing_exe, cmdline_fallback_hit
-        ));
-    } else {
-        crate::modules::logger::log_info(&format!(
-            "[WorkBuddy Probe] sysinfo fallback matched: expected={}, matched={}, candidates={}, path_mismatch={}, missing_exe={}, cmdline_fallback_hit={}",
-            expected, entries.len(), candidates, path_mismatch, missing_exe, cmdline_fallback_hit
-        ));
-    }
-
-    entries
+    result.entries.sort_by_key(|(pid, _)| *pid);
+    result.entries.dedup_by(|a, b| a.0 == b.0);
+    result
 }
 
 pub fn collect_codebuddy_process_entries() -> Vec<(u32, Option<String>)> {
@@ -2550,14 +2546,12 @@ pub fn collect_codebuddy_process_entries() -> Vec<(u32, Option<String>)> {
         let expected = expected_launch
             .as_deref()
             .expect("expected launch path must exist");
-        let entries = collect_codebuddy_process_entries_from_powershell(expected);
-        if !entries.is_empty() {
-            return entries;
-        }
-        crate::modules::logger::log_warn(
-            "[CodeBuddy Probe] PowerShell returned empty; fallback to sysinfo probe",
+        return resolve_windows_probe_with_sysinfo_first(
+            "CodeBuddy",
+            strict_process_detect_enabled(),
+            || collect_codebuddy_process_entries_from_sysinfo(expected),
+            || collect_codebuddy_process_entries_from_powershell(expected),
         );
-        return collect_codebuddy_process_entries_from_sysinfo_fallback(expected);
     }
 
     #[cfg(target_os = "macos")]
@@ -2645,14 +2639,12 @@ pub fn collect_codebuddy_cn_process_entries() -> Vec<(u32, Option<String>)> {
         let expected = expected_launch
             .as_deref()
             .expect("expected launch path must exist");
-        let entries = collect_codebuddy_process_entries_from_powershell(expected);
-        if !entries.is_empty() {
-            return entries;
-        }
-        crate::modules::logger::log_warn(
-            "[CodeBuddy CN Probe] PowerShell returned empty; fallback to sysinfo probe",
+        return resolve_windows_probe_with_sysinfo_first(
+            "CodeBuddy CN",
+            strict_process_detect_enabled(),
+            || collect_codebuddy_process_entries_from_sysinfo(expected),
+            || collect_codebuddy_process_entries_from_powershell(expected),
         );
-        return collect_codebuddy_process_entries_from_sysinfo_fallback(expected);
     }
 
     #[cfg(target_os = "macos")]
@@ -2770,14 +2762,12 @@ pub fn collect_workbuddy_process_entries() -> Vec<(u32, Option<String>)> {
         let expected = expected_launch
             .as_deref()
             .expect("expected launch path must exist");
-        let entries = collect_workbuddy_process_entries_from_powershell(expected);
-        if !entries.is_empty() {
-            return entries;
-        }
-        crate::modules::logger::log_warn(
-            "[WorkBuddy Probe] PowerShell returned empty; fallback to sysinfo probe",
+        return resolve_windows_probe_with_sysinfo_first(
+            "WorkBuddy",
+            strict_process_detect_enabled(),
+            || collect_workbuddy_process_entries_from_sysinfo(expected),
+            || collect_workbuddy_process_entries_from_powershell(expected),
         );
-        return collect_workbuddy_process_entries_from_sysinfo_fallback(expected);
     }
 
     #[cfg(target_os = "macos")]
@@ -3280,4 +3270,125 @@ where
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod windows_sysinfo_first_probe_tests {
+    use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn sysinfo_incomplete_second_snapshot_uses_powershell() {
+        let pid = Pid::from_u32(std::process::id());
+        let (_, absent_is_incomplete) = refresh_windows_sysinfo_candidate_details(&[], |_, _| {
+            panic!("no candidates should skip the second refresh")
+        });
+        assert!(!absent_is_incomplete);
+
+        let entries = resolve_windows_probe_with_sysinfo_first(
+            "Test",
+            false,
+            || {
+                let (_, snapshot_empty) =
+                    refresh_windows_sysinfo_candidate_details(&[pid], |_, pids| {
+                        assert_eq!(pids, &[pid]);
+                        0
+                    });
+                WindowsSysinfoProbeResult {
+                    snapshot_empty,
+                    ..Default::default()
+                }
+            },
+            || vec![(pid.as_u32(), None)],
+        );
+        assert_eq!(entries, vec![(pid.as_u32(), None)]);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn sysinfo_unverified_exe_requires_powershell() {
+        let mut result = WindowsSysinfoProbeResult::default();
+        let verified = Path::new(r"C:\Apps\Editor.exe");
+        assert_eq!(
+            result.verified_exe(Some(verified)).as_deref(),
+            Some(normalize_path_for_compare(verified.to_str().unwrap()).as_str()),
+        );
+        assert!(!result.needs_powershell_fallback());
+        assert_eq!(result.verified_exe(None), None);
+        assert_eq!(result.verified_exe(Some(Path::new(""))), None);
+        assert_eq!(result.verified_exe(Some(Path::new("Editor.exe"))), None);
+        let long_path = format!(r"C:\Apps\{}\Editor.exe", "a".repeat(255));
+        assert_eq!(result.verified_exe(Some(Path::new(&long_path))), None);
+        assert_eq!(result.missing_exe, 4);
+        let entries =
+            resolve_windows_probe_with_sysinfo_first("Test", false, || result, || vec![(45, None)]);
+        assert_eq!(entries, vec![(45, None)]);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_probe_names_use_same_case_normalization_as_paths() {
+        let expected = normalize_path_for_compare(r"C:\Apps\Éditeur.exe");
+        let basename = expected.rsplit('\\').next().unwrap();
+        assert_eq!(windows_probe_name_key("Éditeur.exe"), basename);
+    }
+
+    #[test]
+    fn sysinfo_first_skips_powershell_when_complete_and_falls_back_when_incomplete_or_strict() {
+        let ps_calls = std::cell::Cell::new(0usize);
+        let matched = resolve_windows_probe_with_sysinfo_first(
+            "CoreTest",
+            false,
+            || WindowsSysinfoProbeResult {
+                entries: vec![(101, Some("dir-a".to_string()))],
+                ..Default::default()
+            },
+            || {
+                ps_calls.set(ps_calls.get() + 1);
+                vec![(999, None)]
+            },
+        );
+        assert_eq!(matched, vec![(101, Some("dir-a".to_string()))]);
+        assert_eq!(ps_calls.get(), 0);
+
+        let absent = resolve_windows_probe_with_sysinfo_first(
+            "CoreTest",
+            false,
+            WindowsSysinfoProbeResult::default,
+            || {
+                ps_calls.set(ps_calls.get() + 1);
+                vec![(999, None)]
+            },
+        );
+        assert!(absent.is_empty());
+        assert_eq!(ps_calls.get(), 0);
+
+        let fallback = resolve_windows_probe_with_sysinfo_first(
+            "CoreTest",
+            false,
+            || WindowsSysinfoProbeResult {
+                entries: vec![(10, None)],
+                missing_cmd: 1,
+                ..Default::default()
+            },
+            || {
+                ps_calls.set(ps_calls.get() + 1);
+                vec![(20, Some("from-ps".to_string()))]
+            },
+        );
+        assert_eq!(fallback, vec![(20, Some("from-ps".to_string()))]);
+        assert_eq!(ps_calls.get(), 1);
+
+        let strict = resolve_windows_probe_with_sysinfo_first(
+            "CoreTest",
+            true,
+            || panic!("strict mode must bypass sysinfo"),
+            || {
+                ps_calls.set(ps_calls.get() + 1);
+                vec![(30, None)]
+            },
+        );
+        assert_eq!(strict, vec![(30, None)]);
+        assert_eq!(ps_calls.get(), 2);
+    }
 }
