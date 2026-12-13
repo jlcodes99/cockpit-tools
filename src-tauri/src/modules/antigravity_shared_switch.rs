@@ -128,7 +128,10 @@ pub(crate) fn switch(
             SwitchTarget::Cli => {
                 antigravity_credential::write_antigravity_cli_switch_credentials(account)
             }
-            _ => antigravity_credential::write_antigravity_desktop_switch_credentials(account),
+            _ => antigravity_credential::write_antigravity_desktop_switch_credentials(
+                account,
+                desktop_is_shared,
+            ),
         };
         sync_ide_profile(ide_profile.as_deref(), account, write_credentials)
     })();

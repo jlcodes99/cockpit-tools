@@ -38,7 +38,7 @@ fn resolve_local_account_id() -> Option<String> {
         match resolve_auth_mode() {
             AntigravityDesktopAuthMode::SystemCredential => {
                 if let Ok(Some(system_credential)) =
-                    modules::antigravity_credential::read_antigravity_system_credential()
+                    modules::antigravity_credential::read_antigravity_desktop_credential()
                 {
                     if let Ok(accounts) = modules::list_accounts() {
                         for account in accounts {
