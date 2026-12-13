@@ -113,8 +113,33 @@ fn windows_updater_target_for_bundle(
     format!("windows-{}-{}", arch, suffix)
 }
 
+#[cfg(any(target_os = "linux", test))]
+mod deb;
+
+#[cfg(any(target_os = "linux", test))]
+fn format_command_output(output: &std::process::Output) -> String {
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let status = output
+        .status
+        .code()
+        .map(|code| code.to_string())
+        .unwrap_or_else(|| "signal".to_string());
+
+    match (stdout.is_empty(), stderr.is_empty()) {
+        (true, true) => format!("exit status {}", status),
+        (false, true) => format!("exit status {}, stdout: {}", status, stdout),
+        (true, false) => format!("exit status {}, stderr: {}", status, stderr),
+        (false, false) => format!(
+            "exit status {}, stdout: {}, stderr: {}",
+            status, stdout, stderr
+        ),
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod imp {
+    use super::deb;
     use super::{expand_updater_endpoint, LatestManifest, UpdateRuntimeInfo};
     use crate::modules::logger;
     use base64::Engine;
@@ -122,7 +147,7 @@ mod imp {
     use minisign_verify::{PublicKey, Signature};
     use serde::{Deserialize, Serialize};
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Output};
+    use std::process::Command;
     use tauri::{AppHandle, Emitter};
     use tokio::fs;
     use tokio::io::AsyncWriteExt;
@@ -156,6 +181,8 @@ mod imp {
         version: String,
         phase: String,
         progress: Option<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        package_path: Option<String>,
     }
 
     #[derive(Debug, Clone, Deserialize)]
@@ -238,15 +265,32 @@ mod imp {
         )
         .await?;
 
-        emit_progress(&app, &manifest_version, "auth_required", Some(100));
         logger::log_info(&format!(
             "[Updater] Linux 托管更新下载完成，准备安装: version={}, path={}",
             manifest_version,
             downloaded.display()
         ));
 
-        emit_progress(&app, &manifest_version, "installing", Some(100));
-        install_downloaded_package(install_kind, &downloaded)?;
+        if install_kind == LinuxInstallKind::Deb {
+            deb::install(&downloaded, |phase| {
+                // The verified local path is only needed by the main update dialog.
+                let _ = app.emit_to(
+                    "main",
+                    UPDATE_PROGRESS_EVENT,
+                    LinuxUpdateProgressPayload {
+                        version: manifest_version.clone(),
+                        phase: phase.to_string(),
+                        progress: Some(100),
+                        package_path: downloaded.to_str().map(str::to_owned),
+                    },
+                );
+            })
+            .await?;
+        } else {
+            emit_progress(&app, &manifest_version, "auth_required", Some(100));
+            emit_progress(&app, &manifest_version, "installing", Some(100));
+            install_rpm_package(&downloaded)?;
+        }
 
         emit_progress(&app, &manifest_version, "completed", Some(100));
         logger::log_info(&format!(
@@ -263,6 +307,7 @@ mod imp {
             version: version.to_string(),
             phase: phase.to_string(),
             progress,
+            package_path: None,
         };
         let _ = app.emit(UPDATE_PROGRESS_EVENT, payload);
     }
@@ -443,48 +488,6 @@ mod imp {
         Ok(format!("linux-{}-{}", arch, suffix))
     }
 
-    fn install_downloaded_package(
-        kind: LinuxInstallKind,
-        package_path: &Path,
-    ) -> Result<(), String> {
-        match kind {
-            LinuxInstallKind::Deb => install_deb_package(package_path),
-            LinuxInstallKind::Rpm => install_rpm_package(package_path),
-            LinuxInstallKind::AppImage | LinuxInstallKind::Unknown => Err(format!(
-                "Unsupported Linux install kind for managed install: {}",
-                kind.as_str()
-            )),
-        }
-    }
-
-    fn install_deb_package(package_path: &Path) -> Result<(), String> {
-        let package = package_path.to_string_lossy().to_string();
-        let mut attempts = Vec::new();
-
-        if let Err(error) = run_command("pkcon", &["-y", "install-local", &package]) {
-            attempts.push(format!("pkcon install-local: {}", error));
-        } else {
-            return Ok(());
-        }
-
-        if let Err(error) = run_command("pkexec", &["apt", "install", "-y", &package]) {
-            attempts.push(format!("pkexec apt install: {}", error));
-        } else {
-            return Ok(());
-        }
-
-        if let Err(error) = run_command("pkexec", &["dpkg", "-i", &package]) {
-            attempts.push(format!("pkexec dpkg -i: {}", error));
-        } else {
-            return Ok(());
-        }
-
-        Err(format!(
-            "Failed to install .deb update package. Attempts: {}",
-            attempts.join(" | ")
-        ))
-    }
-
     fn install_rpm_package(package_path: &Path) -> Result<(), String> {
         let package = package_path.to_string_lossy().to_string();
         let mut attempts = Vec::new();
@@ -535,27 +538,7 @@ mod imp {
             return Ok(());
         }
 
-        Err(format_command_output(&output))
-    }
-
-    fn format_command_output(output: &Output) -> String {
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let status = output
-            .status
-            .code()
-            .map(|code| code.to_string())
-            .unwrap_or_else(|| "signal".to_string());
-
-        match (stdout.is_empty(), stderr.is_empty()) {
-            (true, true) => format!("exit status {}", status),
-            (false, true) => format!("exit status {}, stdout: {}", status, stdout),
-            (true, false) => format!("exit status {}, stderr: {}", status, stderr),
-            (false, false) => format!(
-                "exit status {}, stdout: {}, stderr: {}",
-                status, stdout, stderr
-            ),
-        }
+        Err(super::format_command_output(&output))
     }
 
     fn detect_linux_install_kind() -> LinuxInstallKind {

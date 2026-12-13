@@ -1,11 +1,12 @@
 import { openProxyManagement } from '../../utils/proxyManagementNavigation';
-import { Settings, Rocket, GaugeCircle, LayoutGrid, SlidersHorizontal, FileText, ChevronDown, PanelLeftClose, PanelLeftOpen, ShieldCheck, Globe2 } from 'lucide-react';
+import { Settings, Rocket, GaugeCircle, LayoutGrid, SlidersHorizontal, FileText, ChevronDown, PanelLeftClose, PanelLeftOpen, ShieldCheck, Globe2, LockKeyhole } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { containsWithScrollbar } from '../../utils/scrollbarContainment';
 import { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import apiKeyFunIcon from '../../assets/icons/apikey-fun.png';
 import { Page } from '../../types/navigation';
+import type { UpdateActionState } from '../../types/updater';
 import { isMenuVisiblePlatform, PlatformId, PLATFORM_PAGE_MAP } from '../../types/platform';
 import {
   API_RELAY_LAYOUT_ENTRY_ID,
@@ -38,7 +39,7 @@ interface SideNavProps {
   easterEggClickCount: number;
   onEasterEggTriggerClick: () => void;
   hasBreakoutSession: boolean;
-  updateActionState: 'hidden' | 'available' | 'downloading' | 'installing' | 'ready';
+  updateActionState: UpdateActionState;
   updateProgress: number;
   onUpdateActionClick: () => void;
   updateRemindersEnabled: boolean;
@@ -434,6 +435,7 @@ export function SideNav({
     && (
       updateRemindersEnabled
       || updateActionState === 'downloading'
+      || updateActionState === 'authorizing'
       || updateActionState === 'installing'
       || updateActionState === 'ready'
     );
@@ -788,16 +790,18 @@ export function SideNav({
   const clampedUpdateProgress = Math.max(0, Math.min(100, Math.round(updateProgress)));
   const updateVisualState = updateActionState === 'ready'
     ? 'restart'
-    : updateActionState === 'downloading' || updateActionState === 'installing'
+    : updateActionState === 'downloading' || updateActionState === 'authorizing' || updateActionState === 'installing'
       ? 'progress'
       : 'update';
   const updateEntryTitle = updateActionState === 'downloading'
     ? t('update_notification.downloading', '下载中...')
-    : updateActionState === 'installing'
-      ? t('nav.quickUpdate.installing', '安装中')
-      : updateActionState === 'ready'
-        ? t('nav.quickUpdate.restart', '重启')
-        : t('nav.quickUpdate.update', '更新');
+    : updateActionState === 'authorizing'
+      ? t('update_notification.authorizing')
+      : updateActionState === 'installing'
+        ? t('nav.quickUpdate.installing', '安装中')
+        : updateActionState === 'ready'
+          ? t('nav.quickUpdate.restart', '重启')
+          : t('nav.quickUpdate.update', '更新');
   const updateEntryText = updateActionState === 'ready'
     ? t('nav.quickUpdate.restart', '重启')
     : t('nav.quickUpdate.update', '更新');
@@ -912,6 +916,7 @@ export function SideNav({
             className={`side-nav-update-btn is-${updateVisualState}`}
             onClick={onUpdateActionClick}
             title={updateEntryTitle}
+            aria-label={updateEntryTitle}
             disabled={updateActionState === 'installing'}
           >
             {updateActionState === 'downloading' ? (
@@ -925,6 +930,8 @@ export function SideNav({
                 </span>
                 <span className="side-nav-update-progress-percent">{clampedUpdateProgress}%</span>
               </span>
+            ) : updateActionState === 'authorizing' ? (
+              <LockKeyhole size={16} aria-hidden />
             ) : updateActionState === 'installing' ? (
               <span className="side-nav-update-text">{t('nav.quickUpdate.installing', '安装中')}</span>
             ) : (
