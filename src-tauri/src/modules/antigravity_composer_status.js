@@ -1,5 +1,4 @@
 (settings, data, styles, formatContextUsage) => {
-  if (window.top !== window || location.protocol !== 'https:' || location.hostname !== '127.0.0.1') return false;
   if (window.__cockpitAntigravityComposer) return window.__cockpitAntigravityComposer.refresh(settings);
   const footerSelector = '[data-agent-composer-root].agy-composer-footer';
   if (!document.body || !document.querySelector(footerSelector)) return false;

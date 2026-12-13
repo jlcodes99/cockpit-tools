@@ -1,7 +1,4 @@
 (preferences) => {
-  if (window.top !== window || location.protocol !== 'https:' || location.hostname !== '127.0.0.1') {
-    return 'waiting';
-  }
   if (window.__cockpitAntigravityLaunchPreferences) return window.__cockpitAntigravityLaunchPreferences;
   const composer = document.querySelector('[data-agent-composer-root].agy-composer-footer');
   const key = composer && Object.keys(composer).find(name => name.startsWith('__reactFiber$'));

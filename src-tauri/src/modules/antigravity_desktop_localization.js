@@ -1,5 +1,4 @@
 (dictionary, templates) => {
-  if (window.top !== window || location.protocol !== 'https:' || location.hostname !== '127.0.0.1') return false;
   if (!document.body || (!window.__APP_CONFIG__ && !document.querySelector('[data-agent-composer-root]'))) return false;
   if (window.__cockpitAntigravityLocalization) return window.__cockpitAntigravityLocalization.setEnabled(true);
 
