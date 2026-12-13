@@ -3661,7 +3661,7 @@ mod codex_macos_profile_hint_tests {
     use super::*;
 
     const HASH: &str = "3987a3be35a9d6d3e719572bc8ec846f";
-    const MAIN: &str = "/Applications/Codex.app/Contents/MacOS/ChatGPT";
+    const MAIN: &str = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
 
     fn managed_cmdline(hash: &str) -> String {
         format!(
@@ -3754,7 +3754,7 @@ mod codex_macos_profile_hint_tests {
 mod codex_macos_hash_reverse_lookup_tests {
     use super::*;
 
-    const MAIN: &str = "/Applications/Codex.app/Contents/MacOS/ChatGPT";
+    const MAIN: &str = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
 
     /// #3659 的完整修复路径：CODEX_HOME 不可见时，只能靠 `--user-data-dir`
     /// 的哈希反查出实例目录，否则永远匹配不到主进程。
