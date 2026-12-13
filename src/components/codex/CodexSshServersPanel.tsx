@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useSshServerStore } from '../../stores/useSshServerStore';
-import { sshSyncSucceeded } from '../../utils/sshSyncStatus';
+import { sshRefreshMessageKey, sshSyncClass, sshSyncSucceeded } from '../../utils/sshSyncStatus';
 import type {
   SshAuthConfig,
   SshCodexSyncResult,
@@ -117,9 +117,8 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
   } | null>(null);
 
   const syncMessage = (sync: SshCodexSyncStatus) => {
-    if (sync.verified && sync.error) {
-      return t('codex.ssh.connectionRefreshFailed', '鉴权已同步，但 SSH 连接刷新未完成，请稍后重试。');
-    }
+    const key = sshRefreshMessageKey(sync);
+    if (key) return t(`codex.ssh.${key}`);
     return sync.error ?? t('codex.ssh.syncFailed', 'SSH 同步失败');
   };
 
@@ -405,7 +404,7 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
                 <em>
                   {t(
                     'codex.ssh.syncOnSwitchHint',
-                    '保存并选中后，Codex 切号会推送鉴权到这台主机',
+                    '选中后，切号立即同步。必要时会重启远端 Codex，可能中断运行中的任务。',
                   )}
                 </em>
               </span>
@@ -550,7 +549,7 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
 
                     <div
                       className={`codex-ssh-panel__sync-status${
-                        sync && sshSyncSucceeded(sync) ? ' is-ok' : sync ? ' is-fail' : ''
+                        sync ? sshSyncClass(sync) : ''
                       }`}
                     >
                       {sync
@@ -628,7 +627,7 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
       {lastSyncResult && selectedServerIds.includes(lastSyncResult.server_id) && (
         <div
           className={`codex-ssh-panel__footer${
-            sshSyncSucceeded(lastSyncResult) ? ' is-ok' : ' is-fail'
+            sshSyncClass(lastSyncResult)
           }`}
         >
           {sshSyncSucceeded(lastSyncResult)

@@ -85,6 +85,9 @@ pub enum SshAuthConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SshCodexSyncStatus {
+    /// Confirmed daemon and effective profile, excluding the volatile projection timestamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_receipt: Option<String>,
     pub account_id: String,
     pub account_email: String,
     pub token_generation: u64,

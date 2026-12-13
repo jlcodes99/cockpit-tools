@@ -12,6 +12,9 @@ use std::{
 #[cfg(unix)]
 const CONTROL_SOCKET: &str = "app-server-control/app-server-control.sock";
 
+#[path = "codex_daemon_rpc.rs"]
+pub(crate) mod rpc;
+
 #[cfg(unix)]
 #[path = "codex_cli_daemon_activity.rs"]
 mod activity;

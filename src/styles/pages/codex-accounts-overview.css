@@ -2636,6 +2636,12 @@
   background: color-mix(in srgb, var(--success, #16a34a) 10%, transparent);
 }
 
+.codex-ssh-panel__sync-status.is-pending,
+.codex-ssh-panel__footer.is-pending {
+  color: var(--warning, #b7791f);
+  background: color-mix(in srgb, var(--warning, #b7791f) 10%, transparent);
+}
+
 .codex-ssh-panel__sync-status.is-fail {
   color: var(--danger, #dc2626);
   background: color-mix(in srgb, var(--danger, #dc2626) 10%, transparent);
