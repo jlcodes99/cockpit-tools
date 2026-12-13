@@ -2328,6 +2328,7 @@
           "checksum": "Xác minh SHA-512 thất bại. Đã hủy cài đặt và xóa tệp tạm.",
           "permission": "Không có quyền ghi vào thư mục cài đặt. Kiểm tra quyền hoặc chỉ định đường dẫn khác.",
           "unsupportedPlatform": "Hệ điều hành/kiến trúc này chưa hỗ trợ cài trực tiếp. Vui lòng xem hướng dẫn chính thức.",
+          "archiveTooLarge": "Tệp thực thi agy sau khi giải nén vượt quá giới hạn kích thước cho phép khi cài đặt tự động. Hãy làm theo hướng dẫn chính thức để cài đặt thủ công.",
           "invalidPackage": "Dữ liệu phiên bản hoặc gói tải về không hợp lệ. Vui lòng thử lại sau.",
           "verifyFailed": "Tệp agy tải về không thể khởi chạy trên máy này. Đã giữ nguyên tệp cũ.",
           "generic": "Cài đặt agy thất bại: {{error}}"

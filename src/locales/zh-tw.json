@@ -2328,6 +2328,7 @@
           "checksum": "安裝套件 SHA-512 驗證未通過，已中止安裝並清除暫存檔。",
           "permission": "沒有權限寫入預設安裝目錄，請檢查目錄權限或手動安裝後指定路徑。",
           "unsupportedPlatform": "目前系統架構暫不支援內建一鍵安裝，請開啟官方說明手動安裝。",
+          "archiveTooLarge": "解壓縮後的 agy 執行檔超出自動安裝的大小限制。請依照官方指南手動安裝。",
           "invalidPackage": "官方清單或安裝套件格式異常，請稍後再試。",
           "verifyFailed": "下載的 agy 無法在目前系統正常啟動驗證，已取消替換。",
           "generic": "安裝 agy 失敗：{{error}}"

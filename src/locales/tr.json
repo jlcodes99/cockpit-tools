@@ -2328,6 +2328,7 @@
           "checksum": "SHA-512 doğrulaması başarısız oldu. Kurulum iptal edildi ve geçici dosyalar silindi.",
           "permission": "Kurulum klasörüne yazma izni yok. İzinleri kontrol edin veya özel yol belirtin.",
           "unsupportedPlatform": "Bu işletim sistemi/mimari için yerleşik kurulum desteklenmiyor. Resmi kılavuzu izleyin.",
+          "archiveTooLarge": "Arşivden çıkarılan agy dosyası otomatik kurulum için boyut sınırını aşıyor. Resmî kılavuzu izleyerek agy’yi elle kurun.",
           "invalidPackage": "Resmi bildirim veya arşiv doğrulanamadı. Daha sonra tekrar deneyin.",
           "verifyFailed": "İndirilen agy bu sistemde başlatılamadı. Mevcut dosyalar korundu.",
           "generic": "agy kurulumu başarısız: {{error}}"

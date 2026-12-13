@@ -42,7 +42,8 @@ const CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 const INSTALL_DEADLINE: Duration = Duration::from_secs(180);
 const MISSING_CACHE_TTL: Duration = Duration::from_secs(2);
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
-const MAX_EXTRACTED_BYTES: u64 = 256 * 1024 * 1024;
+// Official macOS agy binaries already exceed 256 MiB when unpacked.
+const MAX_EXTRACTED_BYTES: u64 = 512 * 1024 * 1024;
 const PROGRESS_REPORT_STEP_BYTES: u64 = 64 * 1024;
 const PUBLISH_RENAME_ATTEMPTS: u32 = 10;
 const PUBLISH_RENAME_INITIAL_DELAY: Duration = Duration::from_millis(50);
@@ -735,6 +736,13 @@ async fn download_and_hash_payload(
     Ok(())
 }
 
+fn check_extracted_size(bytes: u64) -> Result<(), String> {
+    if bytes > MAX_EXTRACTED_BYTES {
+        return Err("ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn extract_or_copy_binary(
     payload_path: &Path,
     is_tar_gz: bool,
@@ -781,6 +789,8 @@ pub(crate) fn extract_or_copy_binary(
             continue;
         }
 
+        // Reject oversized entries before staging, then enforce the limit while reading too.
+        check_extracted_size(entry.size())?;
         let mut out = File::create(staged_binary_path)
             .map_err(|_| "ANTIGRAVITY_CLI_INSTALL_IO".to_owned())?;
         let mut reader = entry.take(MAX_EXTRACTED_BYTES + 1);
@@ -795,9 +805,7 @@ pub(crate) fn extract_or_copy_binary(
                 break;
             }
             written = written.saturating_add(count as u64);
-            if written > MAX_EXTRACTED_BYTES {
-                return Err("ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE".into());
-            }
+            check_extracted_size(written)?;
             out.write_all(&buf[..count])
                 .map_err(|_| "ANTIGRAVITY_CLI_INSTALL_IO".to_owned())?;
         }
@@ -1191,6 +1199,39 @@ mod tests {
             validate_manifest(&bad_sha).unwrap_err(),
             "ANTIGRAVITY_CLI_MANIFEST_INVALID"
         );
+    }
+
+    #[test]
+    fn extraction_allows_the_macos_binary_and_the_exact_limit() {
+        // Uncompressed size of the official v1.5.29 macOS arm64 binary (#3628).
+        check_extracted_size(275_538_896).unwrap();
+        check_extracted_size(MAX_EXTRACTED_BYTES).unwrap();
+        assert_eq!(
+            check_extracted_size(MAX_EXTRACTED_BYTES + 1).unwrap_err(),
+            "ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE"
+        );
+    }
+
+    #[test]
+    fn oversized_tar_entry_is_rejected_before_staging() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive_path = dir.path().join("cli.tar.gz");
+        let staged = dir.path().join("staged-agy");
+        let mut header = tar::Header::new_gnu();
+        header.set_path("agy").unwrap();
+        header.set_size(MAX_EXTRACTED_BYTES + 1);
+        header.set_cksum();
+        // Only the header is needed to reject the entry, without a large fixture.
+        let mut encoder = GzEncoder::new(File::create(&archive_path).unwrap(), Compression::fast());
+        encoder.write_all(header.as_bytes()).unwrap();
+        encoder.finish().unwrap();
+
+        let active = InstallControl::new("large-entry-test".into());
+        assert_eq!(
+            extract_or_copy_binary(&archive_path, true, &staged, &active).unwrap_err(),
+            "ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE"
+        );
+        assert!(!staged.exists());
     }
 
     #[test]

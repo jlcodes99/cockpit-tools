@@ -2328,6 +2328,7 @@
           "checksum": "Ověření SHA-512 selhalo. Instalace byla zrušena a dočasné soubory smazány.",
           "permission": "Chybí oprávnění k zápisu do cílové složky. Upravte práva nebo zvolte jinou cestu.",
           "unsupportedPlatform": "Vestavěná instalace není pro tuto architekturu dostupná. Postupujte podle oficiálního návodu.",
+          "archiveTooLarge": "Rozbalený soubor agy překračuje limit velikosti pro automatickou instalaci. Nainstalujte agy ručně podle oficiálního návodu.",
           "invalidPackage": "Oficiální manifest nebo archiv je neplatný. Zkuste to později.",
           "verifyFailed": "Stažený soubor agy nelze v tomto systému spustit. Původní soubory zůstaly zachovány.",
           "generic": "Instalace agy selhala: {{error}}"

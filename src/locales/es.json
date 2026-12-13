@@ -2328,6 +2328,7 @@
           "checksum": "La verificación SHA-512 falló. Se canceló la instalación y se limpiaron los temporales.",
           "permission": "Permiso denegado en la carpeta destino. Revisa permisos o define otra ruta.",
           "unsupportedPlatform": "La instalación integrada no está disponible en este sistema. Consulta la guía oficial.",
+          "archiveTooLarge": "El ejecutable de agy descomprimido supera el límite de tamaño de la instalación automática. Sigue la guía oficial para instalarlo manualmente.",
           "invalidPackage": "El manifiesto o paquete oficial no es válido. Inténtalo más tarde.",
           "verifyFailed": "El binario agy descargado no pudo iniciarse. Se conservaron los archivos actuales.",
           "generic": "Error al instalar agy: {{error}}"

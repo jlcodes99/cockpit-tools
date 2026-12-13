@@ -31,6 +31,26 @@ function makeStatus(overrides: Partial<AntigravityCliInstallStatus> = {}): Antig
   };
 }
 
+test('agy distinguishes an oversized binary from an invalid archive or manifest', () => {
+  const { resolveAntigravityCliInstallError } = loadHookModule(
+    new URL('../../services/antigravityCliInstallService.ts', import.meta.url),
+    { '@tauri-apps/api/core': {} },
+  ).exports;
+  const t = (key: string) => key;
+  for (const prefix of ['', 'Error: ']) {
+    assert.equal(
+      resolveAntigravityCliInstallError(`${prefix}ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE`, t),
+      'accounts.agyQuota.install.errors.archiveTooLarge',
+    );
+  }
+  for (const code of ['ANTIGRAVITY_CLI_ARCHIVE_INVALID', 'ANTIGRAVITY_CLI_MANIFEST_INVALID']) {
+    assert.equal(
+      resolveAntigravityCliInstallError(code, t),
+      'accounts.agyQuota.install.errors.invalidPackage',
+    );
+  }
+});
+
 test('antigravityCliInstallService deduplicates concurrent status probes and blocks duplicate install starts', async () => {
   const calls: Array<[string, unknown]> = [];
   const statusDeferred = deferred<AntigravityCliInstallStatus>();

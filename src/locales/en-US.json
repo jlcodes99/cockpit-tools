@@ -2573,6 +2573,7 @@
           "checksum": "SHA-512 checksum verification failed. Installation was aborted and temporary files were removed.",
           "permission": "Permission denied writing to the install directory. Check folder permissions or specify a custom path.",
           "unsupportedPlatform": "Built-in installation is not available for this OS/architecture. Please follow the official guide.",
+          "archiveTooLarge": "The extracted agy binary exceeds the size limit for automatic installation. Follow the official guide to install it manually.",
           "invalidPackage": "The official manifest or archive could not be validated. Please try again later.",
           "verifyFailed": "The downloaded agy binary could not start on this system. Existing files were kept intact.",
           "generic": "Failed to install agy: {{error}}"

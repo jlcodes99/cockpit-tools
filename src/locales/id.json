@@ -2375,6 +2375,7 @@
           "checksum": "Verifikasi SHA-512 gagal. Pemasangan dibatalkan dan berkas sementara dihapus.",
           "permission": "Izin ditolak saat menulis ke folder tujuan. Periksa izin folder atau pilih jalur lain.",
           "unsupportedPlatform": "Pemasangan bawaan belum tersedia untuk sistem ini. Ikuti panduan resmi.",
+          "archiveTooLarge": "Ukuran berkas agy setelah diekstrak melebihi batas instalasi otomatis. Ikuti panduan resmi untuk menginstalnya secara manual.",
           "invalidPackage": "Manifes atau paket resmi tidak valid. Coba lagi nanti.",
           "verifyFailed": "Biner agy yang diunduh gagal dijalankan di sistem ini. Berkas lama tetap dipertahankan.",
           "generic": "Gagal memasang agy: {{error}}"

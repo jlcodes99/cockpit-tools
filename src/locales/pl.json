@@ -2328,6 +2328,7 @@
           "checksum": "Błąd weryfikacji SHA-512. Przerwano instalację i usunięto pliki tymczasowe.",
           "permission": "Brak uprawnień do zapisu w folderze docelowym. Sprawdź uprawnienia lub wskaż inną ścieżkę.",
           "unsupportedPlatform": "Wbudowana instalacja nie obsługuje tej architektury. Skorzystaj z oficjalnej instrukcji.",
+          "archiveTooLarge": "Rozpakowany plik wykonywalny agy przekracza limit rozmiaru dla instalacji automatycznej. Zainstaluj agy ręcznie zgodnie z oficjalną instrukcją.",
           "invalidPackage": "Nieprawidłowy oficjalny manifest lub archiwum. Spróbuj później.",
           "verifyFailed": "Pobrany plik agy nie uruchomił się poprawnie. Zachowano dotychczasowe pliki.",
           "generic": "Błąd instalacji agy: {{error}}"

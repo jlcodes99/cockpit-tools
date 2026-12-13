@@ -2328,6 +2328,7 @@
           "checksum": "Verifica SHA-512 non riuscita. Installazione annullata e file temporanei rimossi.",
           "permission": "Permesso negato nella cartella di destinazione. Controlla i permessi o scegli un altro percorso.",
           "unsupportedPlatform": "Installazione integrata non disponibile su questo sistema. Segui la guida ufficiale.",
+          "archiveTooLarge": "Il file eseguibile di agy decompresso supera il limite di dimensione per l’installazione automatica. Segui la guida ufficiale per installarlo manualmente.",
           "invalidPackage": "Manifesto o archivio ufficiale non valido. Riprova più tardi.",
           "verifyFailed": "L'eseguibile agy scaricato non si avvia su questo sistema. I file esistenti sono stati mantenuti.",
           "generic": "Installazione di agy non riuscita: {{error}}"

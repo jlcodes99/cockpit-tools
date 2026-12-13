@@ -2573,6 +2573,7 @@
           "checksum": "安装包 SHA-512 校验未通过，已中止安装并清理临时文件。",
           "permission": "无权限写入默认安装目录，请检查目录权限或手动安装后指定路径。",
           "unsupportedPlatform": "当前系统架构暂不支持内置一键安装，请打开官方说明手动安装。",
+          "archiveTooLarge": "解压后的 agy 可执行文件超出自动安装的大小限制。请按官方指南手动安装。",
           "invalidPackage": "官方清单或安装包格式异常，请稍后重试。",
           "verifyFailed": "下载的 agy 无法在当前系统正常启动校验，已取消替换。",
           "generic": "安装 agy 失败：{{error}}"

@@ -207,9 +207,10 @@ export function resolveAntigravityCliInstallError(code: string | null | undefine
       return t('accounts.agyQuota.install.errors.permission');
     case 'ANTIGRAVITY_CLI_UNSUPPORTED_PLATFORM':
       return t('accounts.agyQuota.install.errors.unsupportedPlatform');
+    case 'ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE':
+      return t('accounts.agyQuota.install.errors.archiveTooLarge');
     case 'ANTIGRAVITY_CLI_ARCHIVE_INVALID':
     case 'ANTIGRAVITY_CLI_ARCHIVE_BINARY_MISSING':
-    case 'ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE':
     case 'ANTIGRAVITY_CLI_MANIFEST_INVALID':
     case 'ANTIGRAVITY_CLI_MANIFEST_OUTDATED':
     case 'ANTIGRAVITY_CLI_UNTRUSTED_DOWNLOAD_HOST':

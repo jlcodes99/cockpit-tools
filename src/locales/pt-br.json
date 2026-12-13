@@ -2328,6 +2328,7 @@
           "checksum": "Falha na verificação SHA-512. Instalação abortada e arquivos temporários removidos.",
           "permission": "Sem permissão para gravar na pasta padrão. Verifique as permissões ou informe outro caminho.",
           "unsupportedPlatform": "Instalação integrada indisponível neste sistema. Siga o guia oficial.",
+          "archiveTooLarge": "O executável do agy descompactado excede o limite de tamanho da instalação automática. Siga o guia oficial para instalá-lo manualmente.",
           "invalidPackage": "Manifesto ou pacote oficial inválido. Tente novamente mais tarde.",
           "verifyFailed": "O agy baixado não iniciou neste sistema. Os arquivos existentes foram mantidos.",
           "generic": "Falha ao instalar o agy: {{error}}"

@@ -2328,6 +2328,7 @@
           "checksum": "SHA-512-Prüfung fehlgeschlagen. Installation abgebrochen und temporäre Dateien entfernt.",
           "permission": "Keine Schreibrechte im Zielordner. Berechtigungen prüfen oder eigenen Pfad wählen.",
           "unsupportedPlatform": "Direktinstallation auf diesem System nicht verfügbar. Bitte offizielle Anleitung nutzen.",
+          "archiveTooLarge": "Die entpackte agy-Datei ist für die automatische Installation zu groß. Installieren Sie agy manuell gemäß der offiziellen Anleitung.",
           "invalidPackage": "Offizielles Manifest oder Archiv ungültig. Bitte später erneut versuchen.",
           "verifyFailed": "Heruntergeladenes agy konnte nicht gestartet werden. Bestehende Dateien blieben erhalten.",
           "generic": "agy-Installation fehlgeschlagen: {{error}}"

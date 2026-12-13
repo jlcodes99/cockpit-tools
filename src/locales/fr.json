@@ -2328,6 +2328,7 @@
           "checksum": "Échec du contrôle SHA-512. Installation annulée et fichiers temporaires supprimés.",
           "permission": "Accès refusé au dossier d’installation. Vérifiez les droits ou indiquez un autre chemin.",
           "unsupportedPlatform": "Installation intégrée indisponible sur cette architecture. Consultez le guide officiel.",
+          "archiveTooLarge": "L’exécutable agy décompressé dépasse la taille maximale autorisée pour l’installation automatique. Suivez le guide officiel pour l’installer manuellement.",
           "invalidPackage": "Le manifeste ou l’archive officielle est invalide. Réessayez plus tard.",
           "verifyFailed": "Le binaire agy téléchargé n’a pas pu démarrer. Les fichiers existants ont été conservés.",
           "generic": "Échec de l’installation de agy : {{error}}"
