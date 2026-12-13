@@ -2,7 +2,7 @@ import { ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlarmClock, BarChart3, Layers, ShieldCheck } from 'lucide-react';
 import { Page } from '../types/navigation';
-import { ManualHelpIconButton } from './ManualHelpIconButton';
+import { AccountPageHeader } from './platform/AccountPageHeader';
 import { AntigravityInstalledVersionBadge } from './AntigravityInstalledVersionBadge';
 import { PlatformId } from '../types/platform';
 import {
@@ -92,43 +92,30 @@ export function OverviewTabsHeader({
   ];
 
   return (
-    <header className="antigravity-tabs-header">
-      <div className="page-top-strip">
-        <div className="page-top-strip-left">
-          <span className="page-top-strip-label">
-            {t('settings.general.accountManagement', 'Account')}
-          </span>
-          <ManualHelpIconButton className="platform-header-help" onClick={onOpenManual} />
-        </div>
-        <div className="page-top-strip-right">
-          <AntigravityInstalledVersionBadge />
-        </div>
+    <AccountPageHeader onOpenManual={onOpenManual} version={<AntigravityInstalledVersionBadge />}>
+      <div className="page-tabs-leading">
+        <PlatformGroupSwitcher
+          currentPlatformId={currentPlatformId}
+          currentLabel={currentDisplayName}
+          options={switchOptions}
+          currentGroupId={currentGroup?.id ?? null}
+        />
       </div>
-      <div className="page-tabs-row page-tabs-center page-tabs-row-with-leading">
-        <div className="page-tabs-leading">
-          <PlatformGroupSwitcher
-            currentPlatformId={currentPlatformId}
-            currentLabel={currentDisplayName}
-            options={switchOptions}
-            currentGroupId={currentGroup?.id ?? null}
-          />
-        </div>
-        <div className="page-tabs filter-tabs">
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              className={`filter-tab${active === tab.key ? ' active' : ''}`}
-              title={tab.label}
-              aria-label={tab.label}
-              aria-current={active === tab.key ? 'page' : undefined}
-              onClick={() => onNavigate?.(tab.key)}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-            </button>
-          ))}
-        </div>
+      <div className="page-tabs filter-tabs">
+        {tabs.map((tab) => (
+          <button
+            key={tab.key}
+            className={`filter-tab${active === tab.key ? ' active' : ''}`}
+            title={tab.label}
+            aria-label={tab.label}
+            aria-current={active === tab.key ? 'page' : undefined}
+            onClick={() => onNavigate?.(tab.key)}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        ))}
       </div>
-    </header>
+    </AccountPageHeader>
   );
 }

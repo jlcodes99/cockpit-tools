@@ -18,18 +18,24 @@ import {
   codexAccountPoolScopeDisplayName,
   codexAccountPoolScopeReasonKey,
 } from "../utils/codexAccountPoolDiagnostic";
+import {
+  consumeAccountRecoveryResult,
+  type AccountRecoveryResult,
+} from "./codex/codexLocalAccessModalModel";
 import { requestCodexApiKeyInspection } from "../utils/codexApiKeyInspection";
 import { clearCodexLocalAccessPoolFailure } from "../services/codexLocalAccessService";
 import {
   ModalErrorMessage,
   useModalErrorState,
 } from "./ModalErrorMessage";
+import { isCodexApiServiceAcpMember } from "../utils/codexApiServiceAccountView";
 import "./CodexAccountPoolHealthModal.css";
 
 interface CodexAccountPoolHealthModalProps {
   isOpen: boolean;
   accountIds: string[];
   accounts: CodexAccount[];
+  unconfirmedAccountIds?: ReadonlySet<string>;
   accountHealth: CodexLocalAccessAccountHealth[];
   accountPoolHealth: CodexLocalAccessAccountPoolHealth[];
   /** 手动恢复后仍在抑制窗口内的账号，暂时不显示这些账号的异常行。 */
@@ -86,6 +92,9 @@ function issueKindForHealth(
 ): HealthIssueKind | null {
   if (!account) return "missing";
   if (health?.cooldowns?.length) return "cooldown";
+  if (account.service_source_issue && account.service_source_issue !== "unconfirmed") {
+    return account.service_source_issue;
+  }
   if (
     health?.schedulerReason === "unauthorized" ||
     health?.lastFailureCategory === "auth_unavailable" ||
@@ -180,6 +189,7 @@ export function CodexAccountPoolHealthModal({
   isOpen,
   accountIds,
   accounts,
+  unconfirmedAccountIds,
   accountHealth,
   accountPoolHealth,
   recoverySuppressedAccountIds,
@@ -207,7 +217,7 @@ export function CodexAccountPoolHealthModal({
   const clearInFlightRef = useRef(false);
   const [clearingPoolKey, setClearingPoolKey] = useState<string | null>(null);
   const [clearedPoolKeys, setClearedPoolKeys] = useState<Set<string>>(() => new Set());
-  const submittedRecoveryAccountIdsRef = useRef<Set<string>>(new Set());
+  const submittedRecoveryAccounts = useRef(new Map<string, string>());
   const suppressedAccountIds = useMemo(
     () =>
       new Set(
@@ -239,8 +249,8 @@ export function CodexAccountPoolHealthModal({
     const healthById = new Map(
       accountHealth.map((health) => [health.accountId, health]),
     );
-    return accountIds.flatMap((accountId) => {
-      if (accountId.startsWith("chatgpt_plan_")) return [];
+    return Array.from(new Set([...accountIds, ...healthById.keys()])).flatMap((accountId) => {
+      if (accountId.startsWith("chatgpt_plan_") || unconfirmedAccountIds?.has(accountId)) return [];
       const account = accountsById.get(accountId);
       const health = healthById.get(accountId) ?? null;
       const kind = issueKindForHealth(account, health, Boolean(officialAccountBindings?.[accountId]));
@@ -268,43 +278,28 @@ export function CodexAccountPoolHealthModal({
         health,
       }];
     });
-  }, [accountHealth, accountIds, accounts, officialAccountBindings, maskAccountText, t]);
+  }, [accountHealth, accountIds, accounts, officialAccountBindings, unconfirmedAccountIds, maskAccountText, t]);
   // 恢复现在会立即返回、重活在后台继续跑；后台失败必须回到当前弹框内提示，
   // 不能只停留在日志或提示“已提交”。
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen<{ accountIds?: string[]; status?: string; error?: string }>(
+    void listen<AccountRecoveryResult>(
       "codex-local-access-recovery-result",
-      (event) => {
-        const payload = event.payload ?? {};
-        const accountIds = Array.isArray(payload.accountIds)
-          ? payload.accountIds.filter((accountId) => typeof accountId === "string")
-          : [];
-        const submitted = submittedRecoveryAccountIdsRef.current;
-        const matched = accountIds.filter((accountId) => submitted.has(accountId));
-        if (matched.length === 0) return;
-        if (payload.status === "failed") {
-          const errorText =
-            typeof payload.error === "string" ? payload.error.trim() : "";
-          setRecoveryError(
-            t("messages.actionFailed", {
-              action: t(
-                "codex.localAccess.accountPoolHealth.recover",
-                "恢复账号状态",
-              ),
-              error: errorText || t("common.failed", "失败"),
-              defaultValue: "{{action}}失败：{{error}}",
-            }),
-          );
-          return;
-        }
-        setRecoverySuccess(
-          t("codex.localAccess.accountPoolHealth.recoverSuccess", {
-            count: matched.length,
-            defaultValue: "已提交 {{count}} 个账号的恢复操作",
-          }),
-        );
+      ({ payload }) => {
+        if (disposed) return;
+        const failures = consumeAccountRecoveryResult(submittedRecoveryAccounts.current, payload);
+        if (failures.length === 0) return;
+        const details = failures.map(({ name, error }) => {
+          const reason = error === "CODEX_ACCOUNT_NOT_FOUND"
+            ? t("codex.modelConfig.errors.accountMissing")
+            : error;
+          return [name, reason].join(" · ");
+        });
+        setRecoveryError(t("messages.actionFailed", {
+          action: t("codex.localAccess.accountPoolHealth.recover"),
+          error: details.join("\n"),
+        }));
       },
     ).then((cleanup) => {
       if (disposed) cleanup();
@@ -314,7 +309,7 @@ export function CodexAccountPoolHealthModal({
       disposed = true;
       unlisten?.();
     };
-  }, [t, setRecoveryError, setRecoverySuccess]);
+  }, [t, setRecoveryError]);
 
   if (!isOpen) return null;
 
@@ -455,8 +450,9 @@ export function CodexAccountPoolHealthModal({
       return;
     }
     recoveryInFlightRef.current = true;
-    for (const accountId of normalizedAccountIds) {
-      submittedRecoveryAccountIdsRef.current.add(accountId);
+    const names = new Map(issues.map((issue) => [issue.accountId, issue.displayName]));
+    for (const id of normalizedAccountIds) {
+      submittedRecoveryAccounts.current.set(id, names.get(id) ?? maskAccountText?.(id) ?? id);
     }
     setRecoveryError(null);
     setRecoverySuccess(null);
@@ -475,6 +471,7 @@ export function CodexAccountPoolHealthModal({
         }),
       );
     } catch (error) {
+      for (const id of normalizedAccountIds) submittedRecoveryAccounts.current.delete(id);
       setRecoveryError(String(error).replace(/^Error:\s*/, ""));
     } finally {
       recoveryInFlightRef.current = false;
@@ -571,7 +568,7 @@ export function CodexAccountPoolHealthModal({
             message={recoveryError}
             scrollKey={recoveryErrorScrollKey}
           />
-          {recoverySuccess && (
+          {!recoveryError && recoverySuccess && (
             <div
               className="codex-account-pool-health-success"
               role="status"
@@ -757,7 +754,7 @@ export function CodexAccountPoolHealthModal({
                               <code>{member.reasonCode}</code>
                             )}
                           </div>
-                          {memberKind === "auth" && onReauthorize ? (
+                          {memberKind === "auth" && onReauthorize && !isCodexApiServiceAcpMember(member.accountId) ? (
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
@@ -837,7 +834,7 @@ export function CodexAccountPoolHealthModal({
                         {issueLabel(issue.kind)}
                       </span>
                     </div>
-                    {issue.kind === "auth" && onReauthorize ? (
+                    {issue.kind === "auth" && onReauthorize && !isCodexApiServiceAcpMember(issue.accountId) ? (
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"

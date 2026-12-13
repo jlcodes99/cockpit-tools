@@ -257,6 +257,7 @@ pub(crate) async fn switch_kiro(app: AppHandle, account_id: String, require_bind
         .ok_or_else(|| format!("Kiro account not found: {}", account_id))?;
 
 
+    let launch = crate::modules::platform_account_proxy::PreparedLaunch::prepare("kiro", Some(&account_id)).await?;
     if let Err(err) = crate::modules::kiro_instance::update_default_settings(
         Some(Some(account_id.clone())),
         None,
@@ -272,9 +273,7 @@ pub(crate) async fn switch_kiro(app: AppHandle, account_id: String, require_bind
         Some(account_id.as_str()),
     )?;
 
-    let launch_warning = match crate::commands::kiro_instance::kiro_start_instance(
-        "__default__".to_string(),
-    )
+    let launch_warning = match crate::commands::kiro_instance::start_prepared_instance("__default__".to_string(), Some(launch))
     .await
     {
         Ok(_) => None,

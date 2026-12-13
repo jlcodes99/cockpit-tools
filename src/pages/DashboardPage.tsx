@@ -1,7 +1,10 @@
+import { refreshAccountBatch, refreshCodexCardAccounts } from '../utils/accountRefreshBatch';
 import { AntigravityLaunchDialog } from '../components/AntigravityLaunchDialog';
 import { AntigravityQuotaForecast } from '../components/antigravity/AntigravityQuotaForecast';
 import * as antigravityLaunchService from '../services/accountService';
 import {
+  canSwitchCodexFromCard,
+  getRecommendedCodexAccount,
   getRecommendedCodebuddyAccount,
   getRecommendedCodebuddyCnAccount,
   getRecommendedQoderAccount,
@@ -66,7 +69,7 @@ import {
 import {
   WorkbuddyAccount,
 } from '../types/workbuddy';
-import { CodexAccount, getCodexQuotaWindows, isCodexAgentIdentityAccount } from '../types/codex';
+import { CodexAccount, isCodexAgentIdentityAccount } from '../types/codex';
 import type { MinimaxCodeAccount } from '../types/minimaxCode';
 import { getMiniMaxCodeQuotaGroups } from '../utils/minimaxCode/parser';
 import { GitHubCopilotAccount } from '../types/githubCopilot';
@@ -83,7 +86,7 @@ import { CursorAccount, getCursorUsage } from '../types/cursor';
 import { GeminiDashboardAccountContent, GeminiDashboardCard } from '../components/gemini/GeminiDashboardCard';
 import { useGeminiAccountStore } from '../stores/useGeminiAccountStore';
 import { GrokAccount, getGrokUsage } from '../types/grok';
-import { ClaudeAccount } from '../types/claude';
+import { type ClaudeAccount, isClaudeProviderApiKeyAccount } from '../types/claude';
 import { ZedAccount } from '../types/zed';
 import {
   isCodexApiKeyAccount,
@@ -91,7 +94,8 @@ import {
   isCodexNewApiAccount,
 } from '../types/codex';
 import { useCodexRelayBalanceDisabled } from '../hooks/useCodexRelayBalanceDisabled';
-import { canShowCodexProviderBalance, isDeepSeekAccount, isMoonshotBalanceUrl } from '../utils/codexDeepSeekAccess';
+import { isDeepSeekAccount } from '../utils/codexDeepSeekAccess';
+import { listCodexModelProviders, type CodexModelProvider } from '../services/codexModelProviderService';
 import { ModelProviderUsagePanel } from '../components/model-provider/ModelProviderUsagePanel';
 import './DashboardPage.css';
 import apiKeyFunIcon from '../assets/icons/apikey-fun.png';
@@ -137,11 +141,12 @@ import {
   CODEX_API_KEY_USAGE_REFRESHED_EVENT,
   readCodexApiKeyUsageCache,
   refreshCodexApiKeyUsageForAccounts,
+  type CodexApiKeyUsageState,
 } from '../services/codexApiKeyUsageRefreshService';
 import {
   isModelProviderUsageUnavailableError,
   presentNewApiQuota,
-  type ModelProviderUsageSummary,
+  isRelayBalanceDisabledError,
 } from '../services/modelProviderUsageService';
 import * as traeService from '../services/traeService';
 import type { TraePlatformId } from '../services/traeService';
@@ -154,6 +159,7 @@ import {
   normalizeDashboardCardPlatformId,
   pickRecommendedTraeAccount,
   resolveDashboardCodexApiUsageMode,
+  resolveDashboardCodexBalance,
   resolveDashboardCurrentAccount,
   toFiniteNumber,
   TRAE_SUITE_DASHBOARD_PLATFORM_IDS,
@@ -183,6 +189,7 @@ export function DashboardPage({
   const relayBalanceDisabled = useCodexRelayBalanceDisabled();
   const [showAllAccounts, setShowAllAccounts] = React.useState(false);
   const [prefetchLoading, setPrefetchLoading] = React.useState(true);
+  const [readySources, setReadySources] = React.useState<Set<() => Promise<unknown>>>(() => new Set());
 
   const [tagModalState, setTagModalState] = React.useState<{ accountId: string; platform: PlatformId | 'codebuddy_cn'; tags: string[] } | null>(null);
   const [dashboardCardCollapse, setDashboardCardCollapse] = React.useState<DashboardCardCollapseState>({
@@ -548,33 +555,36 @@ export function DashboardPage({
         });
     };
 
-    // 首屏优先：先拉 Antigravity 数据，其它平台延后，避免启动期并发请求过多。
-    void Promise.allSettled([fetchAgAccounts(), fetchAgCurrent(antigravityRuntimeTarget)]);
     loadDisplayGroups();
-
-    const deferredTasks: Array<() => Promise<unknown>> = [
-      fetchCodexAccounts,
-      fetchCodexCurrent,
-      fetchClaudeAccounts,
-      fetchZedAccounts,
-      fetchGitHubCopilotAccounts,
-      fetchWindsurfAccounts,
-      fetchKiroAccounts,
-      fetchCursorAccounts,
-      fetchGrokAccounts,
-      fetchCodebuddyAccounts,
-      fetchCodebuddyCnAccounts,
-      fetchQoderAccounts,
-      fetchQoderCnAccounts,
-      fetchZcodeAccounts,
-      fetchT3codeAccounts,
-      fetchTraeAccounts,
-      fetchWorkbuddyAccounts,
-      fetchWorkbuddyAiAccounts,
-      fetchMinimaxCodeAccounts,
+    const sources: Array<[PlatformId, () => Promise<unknown>]> = [
+      ['antigravity', fetchAgAccounts],
+      ['codex', fetchCodexAccounts],
+      ['codex', fetchCodexCurrent],
+      ['claude_manager', fetchClaudeAccounts],
+      ['zed', fetchZedAccounts],
+      ['github-copilot', fetchGitHubCopilotAccounts],
+      ['windsurf', fetchWindsurfAccounts],
+      ['kiro', fetchKiroAccounts],
+      ['cursor', fetchCursorAccounts],
+      ['grok', fetchGrokAccounts],
+      ['codebuddy', fetchCodebuddyAccounts],
+      ['codebuddy_cn', fetchCodebuddyCnAccounts],
+      ['qoder', fetchQoderAccounts],
+      ['qoder_cn', fetchQoderCnAccounts],
+      ['zcode', fetchZcodeAccounts],
+      ['t3code', fetchT3codeAccounts],
+      ['trae', fetchTraeAccounts],
+      ['workbuddy', fetchWorkbuddyAccounts],
+      ['workbuddy_ai', fetchWorkbuddyAiAccounts],
+      ['minimaxcode', fetchMinimaxCodeAccounts],
     ];
-
-    void prefetchDashboardAccounts(deferredTasks).then(() => {
+    const order = visibleEntryOrder.flatMap((entry) => resolveEntryPlatformIds(entry, platformGroups))
+      .map((id) => isTraeSuitePlatform(id) ? 'trae' : normalizeDashboardCardPlatformId(id));
+    const rank = (id: PlatformId) => order.includes(id) ? order.indexOf(id) : order.length;
+    const reads = sources.sort(([a], [b]) => rank(a) - rank(b)).map(([, read]) => read);
+    void prefetchDashboardAccounts(reads, (read) => {
+      if (!disposed) setReadySources((ready) => new Set(ready).add(read));
+    }).then(() => {
       if (!disposed) setPrefetchLoading(false);
     });
 
@@ -621,6 +631,7 @@ export function DashboardPage({
         codebuddyAccounts.length +
         codebuddyCnAccounts.length +
         qoderAccounts.length +
+        qoderCnAccounts.length +
         zcodeAccounts.length +
         t3codeAccounts.length +
         traeAccounts.length +
@@ -685,17 +696,12 @@ export function DashboardPage({
   // Refresh States
   const [refreshing, setRefreshing] = React.useState<Set<string>>(new Set());
   const [switching, setSwitching] = React.useState<Set<string>>(new Set());
-  const [grokActionMessage, setGrokActionMessage] = React.useState<{
+  const [dashboardActionMessage, setDashboardActionMessage] = React.useState<{
     text: string;
     tone: 'error';
   } | null>(null);
-  const [codexApiUsageMap, setCodexApiUsageMap] = React.useState<Record<string, {
-    loading: boolean;
-    summary?: ModelProviderUsageSummary;
-    error?: string;
-    unavailable?: boolean;
-    updatedAt?: number;
-  }>>(() => readCodexApiKeyUsageCache());
+  const [codexApiUsageMap, setCodexApiUsageMap] =
+    React.useState<Record<string, CodexApiKeyUsageState>>(() => readCodexApiKeyUsageCache());
   const [cardRefreshing, setCardRefreshing] = React.useState<{
     ag: boolean;
     codex: boolean;
@@ -801,61 +807,58 @@ export function DashboardPage({
     }
   };
 
-  const showCodexBalance = useCallback((account: CodexAccount) =>
-    !isCodexApiKeyAccount(account) || (!isCodexNewApiAccount(account)
-      ? canShowCodexProviderBalance(relayBalanceDisabled, account.api_base_url, codexApiUsageMap[account.id]?.summary?.mode)
-      : !relayBalanceDisabled), [codexApiUsageMap, relayBalanceDisabled]);
+  const [codexBalanceProviders, setCodexBalanceProviders] = useState<CodexModelProvider[]>();
+  useEffect(() => {
+    if (!codexAccounts.some(isCodexChatCompletionsApiKeyAccount) &&
+        !(codexCurrentAccount && isCodexChatCompletionsApiKeyAccount(codexCurrentAccount))) return;
+    let active = true;
+    void listCodexModelProviders().then((providers) => {
+      if (active) setCodexBalanceProviders(providers);
+    }).catch((error) => console.error('Failed to load dashboard balance providers:', error));
+    return () => { active = false; };
+  }, [codexAccounts, codexCurrentAccount]);
+
+  const getCodexBalance = useCallback((account: CodexAccount) =>
+    resolveDashboardCodexBalance(account, relayBalanceDisabled, codexBalanceProviders, codexApiUsageMap[account.id]),
+  [codexApiUsageMap, codexBalanceProviders, relayBalanceDisabled]);
 
   const refreshCodexApiUsage = useCallback(async (
     account: CodexAccount,
     options?: { force?: boolean },
   ) => {
-    if (!showCodexBalance(account)) return;
-    if (
-      isCodexChatCompletionsApiKeyAccount(account) &&
-      !isDeepSeekAccount(account) && !isMoonshotBalanceUrl(account.api_base_url)
-    ) {
-      return;
-    }
-    const apiKey = (account.openai_api_key || '').trim();
-    const baseUrl = (account.api_base_url || '').trim();
-    if (!apiKey || !baseUrl) return;
+    const { visible, usage, sourceBinding } = getCodexBalance(account);
+    if (!visible) return;
     setCodexApiUsageMap((prev) => ({
       ...prev,
       [account.id]: {
-        ...prev[account.id],
+        ...usage,
+        sourceBinding,
         loading: true,
         error: undefined,
         unavailable: false,
       },
     }));
+    let result: CodexApiKeyUsageState | undefined;
     try {
-      await refreshCodexApiKeyUsageForAccounts([account], {
-        force: options?.force,
-      });
-      const usageState = readCodexApiKeyUsageCache()[account.id];
-      setCodexApiUsageMap((prev) => ({
-        ...prev,
-        [account.id]: {
-          ...usageState,
-          loading: false,
-        },
-      }));
+      const updates = await refreshCodexApiKeyUsageForAccounts([account], options);
+      result = updates[account.id];
     } catch (error) {
-      setCodexApiUsageMap((prev) => ({
-        ...prev,
-        [account.id]: {
+      if (!isRelayBalanceDisabledError(error)) {
+        const unavailable = isModelProviderUsageUnavailableError(error);
+        result = {
           loading: false,
-          summary: prev[account.id]?.summary,
-          error: isModelProviderUsageUnavailableError(error)
-            ? undefined
-            : String(error).replace(/^Error:\s*/, ''),
-          unavailable: isModelProviderUsageUnavailableError(error),
+          error: unavailable ? undefined : String(error).replace(/^Error:\s*/, ''),
+          unavailable,
           updatedAt: Date.now(),
-        },
-      }));
+        };
+      }
     }
-  }, [showCodexBalance]);
+    setCodexApiUsageMap((prev) => ({
+      ...prev,
+      [account.id]: { ...prev[account.id], ...result, loading: false },
+    }));
+    return result;
+  }, [getCodexBalance]);
 
   React.useEffect(() => {
     const syncUsageCache = () => {
@@ -936,13 +939,13 @@ export function DashboardPage({
 
   const handleRefreshGrok = async (accountId: string) => {
     if (refreshing.has(accountId)) return;
-    setGrokActionMessage(null);
+    setDashboardActionMessage(null);
     setRefreshing((prev) => new Set(prev).add(accountId));
     try {
       await useGrokAccountStore.getState().refreshToken(accountId);
     } catch (error) {
       console.error('Refresh failed:', error);
-      setGrokActionMessage({
+      setDashboardActionMessage({
         text: t('messages.refreshFailed', {
           error: String(error).replace(/^Error:\s*/, ''),
         }),
@@ -957,131 +960,63 @@ export function DashboardPage({
     }
   };
 
-  const handleRefreshAgCard = async () => {
-    if (cardRefreshing.ag) return;
-    setCardRefreshing(prev => ({ ...prev, ag: true }));
+  const refreshCardTargets = async <T,>(
+    key: keyof typeof cardRefreshing,
+    targets: readonly T[],
+    refresh: (items: T[]) => ReturnType<typeof refreshAccountBatch>,
+  ) => {
+    if (cardRefreshing[key] || !targets.length) return;
+    setDashboardActionMessage(null);
+    setCardRefreshing((prev) => ({ ...prev, [key]: true }));
+    try {
+      const result = await refresh([...new Set(targets)]);
+      if (result.failed) {
+        setDashboardActionMessage({
+          text: result.succeeded
+            ? t('common.codexUsage.refreshPartial')
+            : t('common.shared.refreshFailed', { error: result.firstError }),
+          tone: 'error',
+        });
+      }
+    } finally {
+      setCardRefreshing((prev) => ({ ...prev, [key]: false }));
+    }
+  };
+
+  const handleRefreshAgCard = () => {
     const idsToRefresh = Array.from(new Set([agCurrentAccount?.id, agRecommended?.id].filter(Boolean))) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useAccountStore.getState().refreshQuota(id, antigravityRuntimeTarget);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing(prev => ({ ...prev, ag: false }));
-    }
+    return refreshCardTargets('ag', idsToRefresh, (ids) =>
+      refreshAccountBatch(ids, (id) => useAccountStore.getState().refreshQuota(id, antigravityRuntimeTarget)));
   };
 
-  const handleRefreshClaudeCard = async () => {
-    if (cardRefreshing.claude) return;
-    setCardRefreshing((prev) => ({ ...prev, claude: true }));
-    const idsToRefresh = Array.from(new Set([claudeCurrent?.id, claudeRecommended?.id].filter(Boolean))) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useClaudeAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, claude: false }));
-    }
-  };
-
-  const handleRefreshZedCard = async () => {
-    if (cardRefreshing.zed) return;
-    setCardRefreshing((prev) => ({ ...prev, zed: true }));
+  const handleRefreshZedCard = () => {
     const idsToRefresh = [zedCurrent?.id, zedRecommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useZedAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, zed: false }));
-    }
+    return refreshCardTargets('zed', idsToRefresh, useZedAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshGitHubCopilotCard = async () => {
-    if (cardRefreshing.githubCopilot) return;
-    setCardRefreshing(prev => ({ ...prev, githubCopilot: true }));
+  const handleRefreshGitHubCopilotCard = () => {
     const idsToRefresh = [githubCopilotCurrent?.id, githubCopilotRecommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useGitHubCopilotAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing(prev => ({ ...prev, githubCopilot: false }));
-    }
+    return refreshCardTargets('githubCopilot', idsToRefresh, useGitHubCopilotAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshWindsurfCard = async () => {
-    if (cardRefreshing.windsurf) return;
-    setCardRefreshing((prev) => ({ ...prev, windsurf: true }));
+  const handleRefreshWindsurfCard = () => {
     const idsToRefresh = [windsurfCurrent?.id, windsurfRecommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useWindsurfAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, windsurf: false }));
-    }
+    return refreshCardTargets('windsurf', idsToRefresh, useWindsurfAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshKiroCard = async () => {
-    if (cardRefreshing.kiro) return;
-    setCardRefreshing((prev) => ({ ...prev, kiro: true }));
+  const handleRefreshKiroCard = () => {
     const idsToRefresh = [kiroCurrent?.id, kiroRecommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useKiroAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, kiro: false }));
-    }
+    return refreshCardTargets('kiro', idsToRefresh, useKiroAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshCursorCard = async () => {
-    if (cardRefreshing.cursor) return;
-    setCardRefreshing((prev) => ({ ...prev, cursor: true }));
+  const handleRefreshCursorCard = () => {
     const idsToRefresh = [cursorCurrent?.id, cursorRecommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useCursorAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, cursor: false }));
-    }
+    return refreshCardTargets('cursor', idsToRefresh, useCursorAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshGrokCard = async () => {
-    if (cardRefreshing.grok) return;
-    setGrokActionMessage(null);
-    setCardRefreshing((prev) => ({ ...prev, grok: true }));
+  const handleRefreshGrokCard = () => {
     const idsToRefresh = [grokCurrent?.id, grokRecommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useGrokAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-      setGrokActionMessage({
-        text: t('messages.refreshFailed', {
-          error: String(error).replace(/^Error:\s*/, ''),
-        }),
-        tone: 'error',
-      });
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, grok: false }));
-    }
+    return refreshCardTargets('grok', idsToRefresh, useGrokAccountStore.getState().refreshSelectedTokens);
   };
 
   const handleSwitchGitHubCopilot = async (accountId: string) => {
@@ -1193,13 +1128,13 @@ export function DashboardPage({
 
   const handleSwitchGrok = async (accountId: string) => {
     if (switching.has(accountId)) return;
-    setGrokActionMessage(null);
+    setDashboardActionMessage(null);
     setSwitching((prev) => new Set(prev).add(accountId));
     try {
       await switchGrokAccount(accountId);
     } catch (error) {
       console.error('Switch failed:', error);
-      setGrokActionMessage({
+      setDashboardActionMessage({
         text: t('messages.switchFailed', {
           error: String(error).replace(/^Error:\s*/, ''),
         }),
@@ -1342,131 +1277,51 @@ export function DashboardPage({
     }
   };
 
-  const handleRefreshCodebuddyCard = async () => {
-    if (cardRefreshing.codebuddy) return;
-    setCardRefreshing((prev) => ({ ...prev, codebuddy: true }));
+  const handleRefreshCodebuddyCard = () => {
     const idsToRefresh = [codebuddyCurrent?.id, codebuddyRecommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useCodebuddyAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, codebuddy: false }));
-    }
+    return refreshCardTargets('codebuddy', idsToRefresh, useCodebuddyAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshCodebuddyCnCard = async () => {
-    if (cardRefreshing.codebuddyCn) return;
-    setCardRefreshing((prev) => ({ ...prev, codebuddyCn: true }));
+  const handleRefreshCodebuddyCnCard = () => {
     const idsToRefresh = Array.from(new Set([codebuddyCnCurrent?.id, codebuddyCnRecommended?.id].filter(Boolean))) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useCodebuddyCnAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, codebuddyCn: false }));
-    }
+    return refreshCardTargets('codebuddyCn', idsToRefresh, useCodebuddyCnAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshQoderCard = async () => {
-    if (cardRefreshing.qoder) return;
-    setCardRefreshing((prev) => ({ ...prev, qoder: true }));
+  const handleRefreshQoderCard = () => {
     const idsToRefresh = [qoderCurrent?.id, qoderRecommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useQoderAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, qoder: false }));
-    }
+    return refreshCardTargets('qoder', idsToRefresh, useQoderAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshQoderCnCard = async () => {
-    if (cardRefreshing.qoderCn) return;
-    setCardRefreshing((prev) => ({ ...prev, qoderCn: true }));
+  const handleRefreshQoderCnCard = () => {
     const idsToRefresh = [qoderCnCurrent?.id, qoderCnRecommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useQoderCnAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, qoderCn: false }));
-    }
+    return refreshCardTargets('qoderCn', idsToRefresh, useQoderCnAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshZcodeCard = async () => {
-    if (cardRefreshing.zcode) return;
-    setCardRefreshing((prev) => ({ ...prev, zcode: true }));
+  const handleRefreshZcodeCard = () => {
     const idsToRefresh = Array.from(
       new Set([zcodeCurrent?.id, zcodeRecommended?.id].filter(Boolean)),
     ) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useZcodeAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, zcode: false }));
-    }
+    return refreshCardTargets('zcode', idsToRefresh, useZcodeAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshTraeCard = async (platformId: TraePlatformId = 'trae') => {
-    if (cardRefreshing.trae) return;
-    setCardRefreshing((prev) => ({ ...prev, trae: true }));
+  const handleRefreshTraeCard = (platformId: TraePlatformId = 'trae') => {
     const current = getTraeCurrentForPlatform(platformId);
     const recommended = getTraeRecommendedForPlatform(platformId);
     const idsToRefresh = [current?.id, recommended?.id].filter(Boolean) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useTraeAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, trae: false }));
-    }
+    return refreshCardTargets('trae', idsToRefresh, useTraeAccountStore.getState().refreshSelectedTokens);
   };
 
-  const handleRefreshWorkbuddyCard = async (platformId: 'workbuddy' | 'workbuddy_ai') => {
-    if (cardRefreshing[platformId]) return;
-    setCardRefreshing((prev) => ({ ...prev, [platformId]: true }));
+  const handleRefreshWorkbuddyCard = (platformId: 'workbuddy' | 'workbuddy_ai') => {
     const international = platformId === 'workbuddy_ai';
     const current = international ? workbuddyAiCurrent : workbuddyCurrent;
     const recommended = international ? workbuddyAiRecommended : workbuddyRecommended;
     const idsToRefresh = Array.from(new Set([current?.id, recommended?.id].filter(Boolean))) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await (international ? useWorkbuddyAiAccountStore : useWorkbuddyAccountStore).getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, [platformId]: false }));
-    }
+    return refreshCardTargets(platformId, idsToRefresh, (international ? useWorkbuddyAiAccountStore : useWorkbuddyAccountStore).getState().refreshSelectedTokens);
   };
 
-  const handleRefreshMinimaxCodeCard = async () => {
-    if (cardRefreshing.minimaxcode) return;
-    setCardRefreshing((prev) => ({ ...prev, minimaxcode: true }));
+  const handleRefreshMinimaxCodeCard = () => {
     const idsToRefresh = Array.from(new Set([minimaxCodeCurrent?.id, minimaxCodeRecommended?.id].filter(Boolean))) as string[];
-    try {
-      for (const id of idsToRefresh) {
-        await useMinimaxCodeAccountStore.getState().refreshToken(id);
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing((prev) => ({ ...prev, minimaxcode: false }));
-    }
+    return refreshCardTargets('minimaxcode', idsToRefresh, useMinimaxCodeAccountStore.getState().refreshSelectedTokens);
   };
 
   const handleSwitchCodebuddy = async (accountId: string) => {
@@ -1633,66 +1488,34 @@ export function DashboardPage({
     });
   }, [agAccounts, agCurrentAccount?.id, agQuotaResetTick]);
 
-  // Codex Recommendation Logic
-  const codexRecommended = useMemo(() => {
-    if (codexAccounts.length <= 1) return null;
-    const currentId = codexCurrentAccount?.id;
-
-    const others = codexAccounts.filter((a) => {
-      if (a.id === currentId) return false;
-      if (isCodexChatCompletionsApiKeyAccount(a) && !isDeepSeekAccount(a)) {
-        return false;
-      }
-      if (!a.quota) return false;
-      return true;
-    });
-    if (others.length === 0) return null;
-
-    return others.reduce((prev, curr) => {
-      const getScore = (acc: CodexAccount) => {
-        if (!acc.quota) return -1;
-        // Use effective primary/secondary windows instead of absent-window defaults.
-        const windows = getCodexQuotaWindows(acc.quota);
-        return windows.reduce((sum, window) => sum + window.percentage, 0) / windows.length;
-      };
-      return getScore(curr) > getScore(prev) ? curr : prev;
-    });
-  }, [codexAccounts, codexCurrentAccount?.id]);
+  const codexRecommended = useMemo(
+    () => getRecommendedCodexAccount(
+      codexAccounts.filter((account) => !isCodexChatCompletionsApiKeyAccount(account) || isDeepSeekAccount(account)),
+      codexCurrentAccount?.id,
+    ),
+    [codexAccounts, codexCurrentAccount?.id],
+  );
 
   const codexCardRefreshTargets = useMemo(() => {
     const deduped = new Map<string, CodexAccount>();
     [codexCurrentAccount, codexRecommended].forEach((account) => {
-      if (
-        !account || !showCodexBalance(account) ||
-        (isCodexChatCompletionsApiKeyAccount(account) &&
-          !isDeepSeekAccount(account) && !isMoonshotBalanceUrl(account.api_base_url))
-      ) {
-        return;
-      }
+      if (!account || !getCodexBalance(account).visible) return;
       deduped.set(account.id, account);
     });
     return Array.from(deduped.values());
-  }, [codexCurrentAccount, codexRecommended, showCodexBalance]);
+  }, [codexCurrentAccount, codexRecommended, getCodexBalance]);
 
   const canRefreshCodexCard = codexCardRefreshTargets.length > 0;
 
-  const handleRefreshCodexCard = async () => {
-    if (cardRefreshing.codex || !canRefreshCodexCard) return;
-    setCardRefreshing(prev => ({ ...prev, codex: true }));
-    try {
-      for (const account of codexCardRefreshTargets) {
-        if (isCodexApiKeyAccount(account) && !isCodexNewApiAccount(account)) {
-          await refreshCodexApiUsage(account);
-        } else {
-          await useCodexAccountStore.getState().refreshQuota(account.id);
-        }
-      }
-    } catch (error) {
-      console.error('Card refresh failed:', error);
-    } finally {
-      setCardRefreshing(prev => ({ ...prev, codex: false }));
-    }
-  };
+  const handleRefreshCodexCard = () => refreshCardTargets('codex', codexCardRefreshTargets, (targets) => {
+    const store = useCodexAccountStore.getState();
+    return refreshCodexCardAccounts(targets, {
+      refreshProvider: (account) => refreshCodexApiUsage(account, { force: true }),
+      refreshQuota: (id) => store.refreshQuota(id, { deferRefresh: true }),
+      reload: async () => { await Promise.all([store.fetchAccounts(), store.fetchCurrentAccount()]); },
+      unavailable: t('codex.modelProviders.usage.noKey'),
+    });
+  });
 
   const claudeRecommended = useMemo(() => {
     if (claudeAccounts.length <= 1) return null;
@@ -1721,6 +1544,12 @@ export function DashboardPage({
       return candidateScore.freshness > bestScore.freshness ? candidate : best;
     });
   }, [claudeAccounts, claudeCurrent?.id]);
+
+  // This card presents subscription quotas. Provider keys use a separate balance query.
+  const claudeCardRefreshIds = [claudeCurrent, claudeRecommended].flatMap((account) =>
+    account && !isClaudeProviderApiKeyAccount(account) ? [account.id] : []);
+  const handleRefreshClaudeCard = () =>
+    refreshCardTargets('claude', claudeCardRefreshIds, useClaudeAccountStore.getState().refreshSelectedTokens);
 
   const githubCopilotCurrent = useMemo(
     () => resolveDashboardCurrentAccount(githubCopilotAccounts, githubCopilotCurrentId),
@@ -2215,8 +2044,16 @@ export function DashboardPage({
     );
   };
 
+  const emptyAccount = (...reads: Array<() => Promise<unknown>>) => (
+    <div className="empty-slot">
+      {prefetchLoading && reads.some((read) => !readySources.has(read))
+        ? t('common.loading')
+        : t('dashboard.noAccount', '无账号')}
+    </div>
+  );
+
   const renderAgAccountContent = (account: Account | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchAgAccounts);
 
     const presentation = buildAntigravityAccountPresentation(account, agDisplayGroups, t);
     const maskedEmail = maskAccountText(presentation.displayName);
@@ -2290,15 +2127,17 @@ export function DashboardPage({
   };
 
   const renderCodexAccountContent = (account: CodexAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchCodexAccounts, fetchCodexCurrent);
     const wakeupResult = wakeupResults.get(account.id);
     const wakeupLabel = wakeupResult ? codexWakeupResultLabel(wakeupResult, t) : undefined;
 
+    const { visible: showBalance, usage: usageState } = getCodexBalance(account);
     if (isCodexApiKeyAccount(account) && !isCodexNewApiAccount(account)) {
-      const isChatCompletionsApiKey =
-        isCodexChatCompletionsApiKeyAccount(account);
-      const usageState = codexApiUsageMap[account.id];
       const usageSummary = usageState?.summary;
+      const usageFailed = showBalance && (usageState?.error || usageState?.unavailable);
+      const usageWarning = usageSummary
+        ? t('common.shared.quota.cachedRefreshFailed')
+        : t('codex.quotaError.refreshFailedBadge');
       const usageMode = resolveDashboardCodexApiUsageMode(usageSummary);
       const formatMiniUsageMoney = (
         value?: number | null,
@@ -2333,8 +2172,11 @@ export function DashboardPage({
             </div>
           </div>
 
+          {usageFailed && (
+            <div className="account-mini-subline codex-usage-warning" title={usageState?.error || usageWarning}>{usageWarning}</div>
+          )}
           {wakeupLabel && <div className="account-mini-subline" title={wakeupLabel}>{wakeupLabel}</div>}
-          {showCodexBalance(account) && (!isChatCompletionsApiKey || isDeepSeekAccount(account) || usageSummary?.mode === 'custom') && (
+          {showBalance && (
             <div className="account-mini-quotas codex-api-mini-quotas">
               {usageSummary?.mode === 'custom' ? (
                 <ModelProviderUsagePanel summary={usageSummary} variant="card" />
@@ -2401,7 +2243,7 @@ export function DashboardPage({
             >
               <Play size={14} />
             </button>
-            {showCodexBalance(account) && (!isChatCompletionsApiKey || isDeepSeekAccount(account) || usageSummary?.mode === 'custom') && (
+            {showBalance && (
               <button
                 className="mini-icon-btn"
                 onClick={() => void refreshCodexApiUsage(account, { force: true })}
@@ -2420,9 +2262,10 @@ export function DashboardPage({
     return renderUnifiedAccountCard({
       presentation,
       sublineText: wakeupLabel,
-      showMetrics: showCodexBalance(account),
-      onRefresh: showCodexBalance(account) ? () => handleRefreshCodex(account.id) : undefined,
+      showMetrics: showBalance,
+      onRefresh: showBalance ? () => handleRefreshCodex(account.id) : undefined,
       onSwitch: () => switchCodexAccount(account.id),
+      switchDisabled: !canSwitchCodexFromCard(account),
       isRefreshing: refreshing.has(account.id),
       isSwitching: false,
       maxMetrics: 4,
@@ -2441,36 +2284,19 @@ export function DashboardPage({
   };
 
   React.useEffect(() => {
-    const targetAccounts = [codexCurrentAccount, codexRecommended].filter(
-      (account): account is CodexAccount =>
-        Boolean(account) && showCodexBalance(account!) &&
-        isCodexApiKeyAccount(account!) &&
-        !isCodexNewApiAccount(account!) &&
-        (!isCodexChatCompletionsApiKeyAccount(account!) ||
-          isDeepSeekAccount(account!) || isMoonshotBalanceUrl(account!.api_base_url)),
-    );
-    targetAccounts.forEach((account) => {
-      const usageState = codexApiUsageMap[account.id];
-      if (
-        usageState?.loading ||
-        usageState?.summary ||
-        usageState?.unavailable ||
-        usageState?.error ||
-        usageState?.updatedAt !== undefined
-      ) {
-        return;
-      }
+    codexCardRefreshTargets.forEach((account) => {
+      if (!isCodexApiKeyAccount(account) || isCodexNewApiAccount(account) || getCodexBalance(account).usage) return;
       void refreshCodexApiUsage(account, { force: false });
     });
-  }, [codexApiUsageMap, codexCurrentAccount, codexRecommended, refreshCodexApiUsage, showCodexBalance]);
+  }, [codexCardRefreshTargets, getCodexBalance, refreshCodexApiUsage]);
 
   const renderClaudeAccountContent = (account: ClaudeAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchClaudeAccounts);
 
     const presentation = buildClaudeAccountPresentation(account, t);
     return renderUnifiedAccountCard({
       presentation,
-      onRefresh: () => handleRefreshClaude(account.id),
+      onRefresh: isClaudeProviderApiKeyAccount(account) ? undefined : () => handleRefreshClaude(account.id),
       onSwitch: () => handleSwitchClaude(account.id),
       isRefreshing: refreshing.has(account.id),
       isSwitching: switching.has(account.id),
@@ -2480,7 +2306,7 @@ export function DashboardPage({
   };
 
   const renderZedAccountContent = (account: ZedAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchZedAccounts);
 
     const presentation = buildZedAccountPresentation(account, t);
     return renderUnifiedAccountCard({
@@ -2494,7 +2320,7 @@ export function DashboardPage({
   };
 
   const renderGitHubCopilotAccountContent = (account: GitHubCopilotAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchGitHubCopilotAccounts);
 
     const presentation = buildGitHubCopilotAccountPresentation(account, t);
     return renderUnifiedAccountCard({
@@ -2508,7 +2334,7 @@ export function DashboardPage({
   };
 
   const renderWindsurfAccountContent = (account: WindsurfAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchWindsurfAccounts);
 
     const presentation = buildWindsurfAccountPresentation(account, t);
     return renderUnifiedAccountCard({
@@ -2522,7 +2348,7 @@ export function DashboardPage({
   };
 
   const renderKiroAccountContent = (account: KiroAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchKiroAccounts);
 
     const presentation = buildKiroAccountPresentation(account, t);
     return renderUnifiedAccountCard({
@@ -2537,7 +2363,7 @@ export function DashboardPage({
   };
 
   const renderCursorAccountContent = (account: CursorAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchCursorAccounts);
 
     const presentation = buildCursorAccountPresentation(account, t);
     const authIdText = (account.auth_id || '').trim();
@@ -2557,7 +2383,7 @@ export function DashboardPage({
   };
 
   const renderGrokAccountContent = (account: GrokAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchGrokAccounts);
     const presentation = buildGrokAccountPresentation(account, t);
     return renderUnifiedAccountCard({
       presentation,
@@ -2570,7 +2396,7 @@ export function DashboardPage({
   };
 
   const renderCodebuddyAccountContent = (account: CodebuddyAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchCodebuddyAccounts);
 
     const presentation = buildCodebuddyAccountPresentation(account, t);
     const mergedQuotaItems = buildCodebuddyCategoryQuotaItems(account);
@@ -2588,7 +2414,7 @@ export function DashboardPage({
   };
 
   const renderCodebuddyCnAccountContent = (account: CodebuddyAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchCodebuddyCnAccounts);
 
     const presentation = buildCodebuddyAccountPresentation(account, t);
     const mergedQuotaItems = buildCodebuddyCategoryQuotaItems(account);
@@ -2606,7 +2432,7 @@ export function DashboardPage({
   };
 
   const renderQoderAccountContent = (account: QoderAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchQoderAccounts);
 
     const presentation = buildQoderAccountPresentation(account, t);
     return renderUnifiedAccountCard({
@@ -2620,7 +2446,7 @@ export function DashboardPage({
   };
 
   const renderQoderCnAccountContent = (account: QoderAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchQoderCnAccounts);
 
     const presentation = buildQoderAccountPresentation(account, t);
     return renderUnifiedAccountCard({
@@ -2634,7 +2460,7 @@ export function DashboardPage({
   };
 
   const renderZcodeAccountContent = (account: ZcodeAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchZcodeAccounts);
 
     const presentation = buildZcodeAccountPresentation(account, t);
     return renderUnifiedAccountCard({
@@ -2648,7 +2474,7 @@ export function DashboardPage({
   };
 
   const renderTraeAccountContent = (account: TraeAccount | null, platformId: TraePlatformId = 'trae') => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchTraeAccounts);
 
     const presentation = buildTraeAccountPresentation(account, t);
     return renderUnifiedAccountCard({
@@ -2662,7 +2488,7 @@ export function DashboardPage({
   };
 
   const renderWorkbuddyAccountContent = (account: WorkbuddyAccount | null, platformId: 'workbuddy' | 'workbuddy_ai' = 'workbuddy') => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(platformId === 'workbuddy_ai' ? fetchWorkbuddyAiAccounts : fetchWorkbuddyAccounts);
 
     const presentation = buildWorkbuddyAccountPresentation(account, t, false, platformId === 'workbuddy_ai');
     return renderUnifiedAccountCard({
@@ -2676,7 +2502,7 @@ export function DashboardPage({
   };
 
   const renderMinimaxCodeAccountContent = (account: MinimaxCodeAccount | null) => {
-    if (!account) return <div className="empty-slot">{t('dashboard.noAccount', '无账号')}</div>;
+    if (!account) return emptyAccount(fetchMinimaxCodeAccounts);
 
     const presentation = buildMiniMaxCodeAccountPresentation(account, t);
     return renderUnifiedAccountCard({
@@ -2929,7 +2755,7 @@ export function DashboardPage({
               <button
                 className="header-action-btn"
                 onClick={handleRefreshClaudeCard}
-                disabled={cardRefreshing.claude}
+                disabled={cardRefreshing.claude || claudeCardRefreshIds.length === 0}
                 title={t('common.refresh', '刷新')}
               >
                 <RotateCw size={14} className={cardRefreshing.claude ? 'loading-spinner' : ''} />
@@ -3547,7 +3373,7 @@ export function DashboardPage({
       const recommended = platformId === 'workbuddy_ai' ? workbuddyAiRecommended : workbuddyRecommended;
       return (
         <div
-          className={`main-card windsurf-card main-card-collapsible ${workbuddyCollapsed ? 'main-card-collapsed' : ''}`}
+          className={`main-card windsurf-card${workbuddyCollapsed ? ' main-card-collapsed' : ''}`}
           key={platformId}
         >
           <div className="main-card-header">
@@ -3569,6 +3395,7 @@ export function DashboardPage({
               <button
                 className="header-action-btn header-collapse-btn"
                 onClick={() => toggleDashboardCardCollapse(platformId)}
+                aria-expanded={!workbuddyCollapsed}
                 title={workbuddyCollapsed ? t('common.expand', '展开') : t('common.collapse', '收起')}
                 aria-label={workbuddyCollapsed ? t('common.expand', '展开') : t('common.collapse', '收起')}
               >
@@ -3606,7 +3433,7 @@ export function DashboardPage({
       const minimaxCodeCollapsed = dashboardCardCollapse.minimaxcode;
       return (
         <div
-          className={`main-card windsurf-card main-card-collapsible ${minimaxCodeCollapsed ? 'main-card-collapsed' : ''}`}
+          className={`main-card windsurf-card${minimaxCodeCollapsed ? ' main-card-collapsed' : ''}`}
           key={platformId}
         >
           <div className="main-card-header">
@@ -3628,6 +3455,7 @@ export function DashboardPage({
               <button
                 className="header-action-btn header-collapse-btn"
                 onClick={() => toggleDashboardCardCollapse('minimaxcode')}
+                aria-expanded={!minimaxCodeCollapsed}
                 title={minimaxCodeCollapsed ? t('common.expand', '展开') : t('common.collapse', '收起')}
                 aria-label={minimaxCodeCollapsed ? t('common.expand', '展开') : t('common.collapse', '收起')}
               >
@@ -3716,6 +3544,7 @@ export function DashboardPage({
       dashboardAccountCards(platformId, traeAccountsByPlatform[platformId], (account) => renderTraeAccountContent(account, platformId)),
     ),
     ...dashboardAccountCards('workbuddy', workbuddyAccounts, renderWorkbuddyAccountContent),
+    ...dashboardAccountCards('workbuddy_ai', workbuddyAiAccounts, (account) => renderWorkbuddyAccountContent(account, 'workbuddy_ai')),
     ...dashboardAccountCards('minimaxcode', minimaxCodeAccounts, renderMinimaxCodeAccountContent),
   ].filter((account) => !remoteHiddenPlatformSet.has(account.platformId)) : [];
 
@@ -3737,13 +3566,13 @@ export function DashboardPage({
         </div>
       </div>
 
-      {grokActionMessage && (
-        <div className={`action-message ${grokActionMessage.tone}`} role="alert">
-          <span className="action-message-text">{grokActionMessage.text}</span>
+      {dashboardActionMessage && (
+        <div className={`action-message ${dashboardActionMessage.tone}`} role="alert">
+          <span className="action-message-text">{dashboardActionMessage.text}</span>
           <button
             type="button"
             className="action-message-close"
-            onClick={() => setGrokActionMessage(null)}
+            onClick={() => setDashboardActionMessage(null)}
             aria-label={t('common.close', '关闭')}
           >
             <X size={14} />
@@ -3825,11 +3654,7 @@ export function DashboardPage({
               className="stat-card stat-card-button"
               key={entryId}
               onClick={() => navigateToPlatform(platformId)}
-              title={
-                groupExtraCount > 0
-                  ? `${t('dashboard.switchTo', '切换到此账号')} · ${groupTooltip}`
-                  : t('dashboard.switchTo', '切换到此账号')
-              }
+              title={group ? `${group.name} · ${getPlatformLabel(platformId, t)}` : label}
             >
               {groupExtraCount > 0 && (
                 <span className="stat-group-more-badge stat-group-more-badge-corner" title={groupTooltip} aria-label={groupTooltip}>
@@ -3874,7 +3699,6 @@ export function DashboardPage({
               {row.map((cardId) => (
                 renderPlatformCard(cardId)
               ))}
-              {!isSinglePlatformMode && row.length < 2 && <div className="main-card main-card-placeholder" />}
             </div>
           ))}
         </div>
@@ -3883,6 +3707,7 @@ export function DashboardPage({
       {launchAgAccount && <AntigravityLaunchDialog
         key={launchAgAccount.id}
         initialClient={antigravityRuntimeTarget}
+        desktopGrantedScopes={launchAgAccount.token.granted_scopes}
         account={{ label: maskAccountText(launchAgAccount.email), badge: null }}
         onClose={() => setLaunchAgAccount(null)}
         primaryLabel={() => t('antigravityLaunch.switchAndLaunch')}

@@ -1,3 +1,5 @@
+import { AccountCard } from '../components/platform/AccountAppearance';
+import { refreshClaudeAccounts } from '../utils/accountRefreshBatch';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
@@ -50,7 +52,7 @@ import md5 from 'blueimp-md5';
 import { ModalErrorMessage, useModalErrorState } from '../components/ModalErrorMessage';
 import { ExportJsonModal } from '../components/ExportJsonModal';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
-import { ManualHelpIconButton } from '../components/ManualHelpIconButton';
+import { AccountPageHeader } from '../components/platform/AccountPageHeader';
 import { QuickSettingsPopover } from '../components/QuickSettingsPopover';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import { TagEditModal } from '../components/TagEditModal';
@@ -65,14 +67,19 @@ import { useExportJsonModal } from '../hooks/useExportJsonModal';
 import { useLaunchTerminalOptions } from '../hooks/useLaunchTerminalOptions';
 import { usePlatformAccountGroups } from '../hooks/usePlatformAccountGroups';
 import { getProviderCurrentAccountId, type ProviderCurrentPlatform } from '../services/providerCurrentAccountService';
+import { isModelProviderUsageUnavailableError } from '../services/modelProviderUsageService';
 import {
-  isModelProviderUsageUnavailableError,
-  queryModelProviderUsage,
-  type ModelProviderUsageSummary,
-} from '../services/modelProviderUsageService';
+  getClaudeApiKeyUsageState,
+  readClaudeApiKeyUsageCache,
+  requestClaudeApiKeyUsage,
+  setClaudeApiKeyUsageStateForAccount,
+  writeClaudeApiKeyUsageCache,
+  type ClaudeApiKeyUsageState,
+} from './claudeApiKeyUsage';
 import { compareCurrentAccountFirst } from '../utils/currentAccountSort';
 import { isPrivacyModeEnabledByDefault, maskSensitiveValue, persistPrivacyModeEnabled } from '../utils/privacy';
 import * as claudeService from '../services/claudeService';
+import { useClaudeJsonImport } from './useClaudeJsonImport';
 import * as claudeInstanceService from '../services/claudeInstanceService';
 import { useClaudeAccountStore } from '../stores/useClaudeAccountStore';
 import { useAccountFormLoad } from '../hooks/useAccountFormLoad';
@@ -92,14 +99,14 @@ import type {
   ClaudeDesktopLoginProgressPayload,
 } from '../types/claude';
 import { isMenuVisiblePlatform, type PlatformId } from '../types/platform';
+import { getClaudePlanPresentation } from '../presentation/editorPlanBadge';
 import {
   formatClaudeResetTime,
   getClaudeAccountDisplayEmail,
   getClaudeApiProviderLabel,
   getClaudeAuthModeLabel,
-  getClaudePlanBadge,
-  getClaudePlanBadgeClass,
   isClaudeDesktopGatewayAccount,
+  isClaudeProviderApiKeyAccount,
   isClaudeDesktopOAuthAccount,
   isClaudeDesktopRuntimeAccount,
   normalizeClaudeAuthMode,
@@ -147,11 +154,7 @@ import type { InstanceProfile } from '../types/instance';
 
 const CLAUDE_FLOW_NOTICE_COLLAPSED_KEY = 'agtools.claude.flow_notice_collapsed';
 const CLAUDE_ACCOUNTS_VIEW_MODE_KEY = 'agtools.claude.accounts_view_mode';
-const CLAUDE_API_KEY_USAGE_CACHE_KEY = 'agtools.claude.apiKeyUsage.cache.v1';
-const CLAUDE_API_KEY_USAGE_REFRESH_THROTTLE_MS = 10 * 1000;
 const CLAUDE_DESKTOP_LOGIN_PROGRESS_EVENT = 'claude:desktop-login-progress';
-const claudeApiKeyUsageInFlight = new Set<string>();
-const claudeApiKeyUsageManualRefreshAt: Record<string, number> = {};
 
 function isClaudeCloudflareError(message?: string | null): boolean {
   const normalized = message?.toLowerCase() ?? '';
@@ -251,14 +254,6 @@ const DEFAULT_CLAUDE_DESKTOP_GATEWAY_MODELS = [...CLAUDE_DESKTOP_GATEWAY_DEFAULT
 const CLAUDE_DESKTOP_GATEWAY_GENERATED_ROUTE_BASE = 'claude-sonnet-4-6';
 const CLAUDE_DESKTOP_GATEWAY_CUSTOM_DESKTOP_MODEL = '__custom_desktop_model__';
 
-type ClaudeApiKeyUsageState = {
-  loading: boolean;
-  summary?: ModelProviderUsageSummary;
-  error?: string;
-  unavailable?: boolean;
-  updatedAt?: number;
-};
-
 interface ClaudeAccountsPageProps {
   subPlatform?: ClaudeSubPlatform;
 }
@@ -296,172 +291,6 @@ function formatDate(timestamp: number): string {
   if (!timestamp) return '-';
   const value = timestamp > 10_000_000_000 ? timestamp : timestamp * 1000;
   return new Date(value).toLocaleString();
-}
-
-function readClaudeApiKeyUsageCache(): Record<string, ClaudeApiKeyUsageState> {
-  try {
-    const raw = localStorage.getItem(CLAUDE_API_KEY_USAGE_CACHE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') return {};
-    const next: Record<string, ClaudeApiKeyUsageState> = {};
-    Object.entries(parsed).forEach(([accountId, value]) => {
-      if (!value || typeof value !== 'object') return;
-      const item = value as {
-        summary?: ModelProviderUsageSummary;
-        error?: string;
-        unavailable?: boolean;
-        updatedAt?: number;
-      };
-      next[accountId] = {
-        loading: false,
-        summary: item.summary,
-        error: typeof item.error === 'string' ? item.error : undefined,
-        unavailable: item.unavailable === true,
-        updatedAt:
-          typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt)
-            ? item.updatedAt
-            : undefined,
-      };
-    });
-    return next;
-  } catch {
-    return {};
-  }
-}
-
-function writeClaudeApiKeyUsageCache(value: Record<string, ClaudeApiKeyUsageState>): void {
-  try {
-    localStorage.setItem(
-      CLAUDE_API_KEY_USAGE_CACHE_KEY,
-      JSON.stringify(
-        Object.fromEntries(
-          Object.entries(value).map(([accountId, item]) => [
-            accountId,
-            {
-              summary: item.summary,
-              error: item.error,
-              unavailable: item.unavailable === true,
-              updatedAt: item.updatedAt,
-            },
-          ]),
-        ),
-      ),
-    );
-  } catch {
-    // ignore storage failures
-  }
-}
-
-function normalizeClaudeApiKeyUsageBaseUrl(value?: string | null): string {
-  const raw = value?.trim();
-  if (!raw) return '';
-  try {
-    const url = new URL(raw);
-    url.hash = '';
-    url.search = '';
-    const pathname = url.pathname.replace(/\/+$/g, '');
-    return `${url.protocol}//${url.host}${pathname && pathname !== '/' ? pathname : ''}`;
-  } catch {
-    return raw.replace(/\/+$/g, '').toLowerCase();
-  }
-}
-
-function hashClaudeApiKeyUsageIdentity(value: string): string {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
-}
-
-function getClaudeApiKeyUsageStableCacheKey(account: ClaudeAccount): string | null {
-  const apiKey = account.api_key?.trim();
-  const baseUrl = normalizeClaudeApiKeyUsageBaseUrl(account.api_base_url);
-  if (!apiKey || !baseUrl) return null;
-  return `api_key:${hashClaudeApiKeyUsageIdentity(baseUrl)}:${hashClaudeApiKeyUsageIdentity(apiKey)}`;
-}
-
-function getClaudeApiKeyUsageRequestKey(account: ClaudeAccount): string {
-  return getClaudeApiKeyUsageStableCacheKey(account) ?? account.id;
-}
-
-function getClaudeApiKeyUsageCacheKeys(account: ClaudeAccount): string[] {
-  const stableKey = getClaudeApiKeyUsageStableCacheKey(account);
-  return stableKey && stableKey !== account.id ? [account.id, stableKey] : [account.id];
-}
-
-function mergeClaudeApiKeyUsageStates(
-  states: Array<ClaudeApiKeyUsageState | undefined>,
-): ClaudeApiKeyUsageState | undefined {
-  const availableStates = states.filter((state): state is ClaudeApiKeyUsageState => Boolean(state));
-  if (availableStates.length === 0) return undefined;
-
-  const newestState = [...availableStates].sort(
-    (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0),
-  )[0];
-  const newestSummaryState = [...availableStates]
-    .filter((state) => Boolean(state.summary))
-    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
-  const newestUpdatedAt = Math.max(
-    ...availableStates.map((state) => state.updatedAt ?? 0),
-  );
-
-  return {
-    loading: availableStates.some((state) => state.loading === true),
-    summary: newestSummaryState?.summary,
-    error: newestState.error,
-    unavailable: newestState.unavailable === true,
-    updatedAt: newestUpdatedAt > 0 ? newestUpdatedAt : undefined,
-  };
-}
-
-function getClaudeApiKeyUsageState(
-  value: Record<string, ClaudeApiKeyUsageState>,
-  account: ClaudeAccount,
-): ClaudeApiKeyUsageState | undefined {
-  return mergeClaudeApiKeyUsageStates(
-    getClaudeApiKeyUsageCacheKeys(account).map((key) => value[key]),
-  );
-}
-
-function areClaudeApiKeyUsageStatesEqual(
-  left?: ClaudeApiKeyUsageState,
-  right?: ClaudeApiKeyUsageState,
-): boolean {
-  return (
-    left?.loading === right?.loading &&
-    left?.summary === right?.summary &&
-    left?.error === right?.error &&
-    left?.unavailable === right?.unavailable &&
-    left?.updatedAt === right?.updatedAt
-  );
-}
-
-function setClaudeApiKeyUsageStateForAccount(
-  value: Record<string, ClaudeApiKeyUsageState>,
-  account: ClaudeAccount,
-  state: ClaudeApiKeyUsageState,
-): Record<string, ClaudeApiKeyUsageState> {
-  let changed = false;
-  const next = { ...value };
-  getClaudeApiKeyUsageCacheKeys(account).forEach((key) => {
-    if (!areClaudeApiKeyUsageStatesEqual(next[key], state)) {
-      next[key] = state;
-      changed = true;
-    }
-  });
-  return changed ? next : value;
-}
-
-function getClaudePlanBadgeLabel(account: ClaudeAccount, t: TFunction): string {
-  const plan = getClaudePlanBadge(account);
-  if (plan) return plan;
-  if (isClaudeDesktopOAuthAccount(account)) {
-    return t('claude.desktopOAuth.planUnknown', '订阅未知');
-  }
-  return t('accounts.plan.personal', 'Personal');
 }
 
 interface ClaudeQuotaSummaryItem {
@@ -642,10 +471,6 @@ function buildClaudeDesktopGatewayDesktopModelOptions(
   ];
 }
 
-function isClaudeProviderApiKeyAccount(account: ClaudeAccount): boolean {
-  return normalizeClaudeAuthMode(account.auth_mode) === 'api_key' || isClaudeDesktopGatewayAccount(account);
-}
-
 function isClaudeApiKeyFunAccount(account: ClaudeAccount): boolean {
   const providerId = account.api_provider_id?.trim().toLowerCase();
   const sourceTag = account.api_provider_source_tag?.trim().toLowerCase();
@@ -747,7 +572,6 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
   const [showAddModal, setShowAddModal] = useState(false);
   const [addTab, setAddTab] = useState<AddTab>('desktop');
   const [jsonInput, setJsonInput] = useState('');
-  const [importing, setImporting] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [apiKeyNameInput, setApiKeyNameInput] = useState('');
   const [apiKeyInputVisible, setApiKeyInputVisible] = useState(false);
@@ -792,8 +616,6 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
   const [apiKeyUsageMap, setApiKeyUsageMap] = useState<Record<string, ClaudeApiKeyUsageState>>(
     () => readClaudeApiKeyUsageCache(),
   );
-  const apiKeyUsageInFlightRef = useRef<Set<string>>(claudeApiKeyUsageInFlight);
-  const apiKeyUsageManualRefreshAtRef = useRef<Record<string, number>>(claudeApiKeyUsageManualRefreshAt);
   const desktopLoginProgressIdRef = useRef<string | null>(null);
   const desktopLoginProgressUnlistenRef = useRef<UnlistenFn | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
@@ -817,6 +639,8 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     scrollKey: addModalErrorScrollKey,
     set: setAddModalError,
   } = useModalErrorState();
+  const { importing, importJsonContent, detachImport } =
+    useClaudeJsonImport(store.fetchAccounts, setAddModalError, setMessage);
   const {
     message: deleteError,
     scrollKey: deleteErrorScrollKey,
@@ -892,6 +716,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
   useEffect(() => cleanupDesktopLoginProgressListener, [cleanupDesktopLoginProgressListener]);
 
   const resetAddModalState = useCallback((platform: ClaudeSubPlatform = activeSubPlatform) => {
+    detachImport();
     cleanupDesktopLoginProgressListener();
     setAddTab(getDefaultAddTab(platform));
     setJsonInput('');
@@ -919,7 +744,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     setDesktopAccountNameInput('');
     setCliLoginStatus(null);
     setAddModalError(null);
-  }, [activeSubPlatform, cleanupDesktopLoginProgressListener, getDefaultAddTab, setAddModalError]);
+  }, [activeSubPlatform, cleanupDesktopLoginProgressListener, detachImport, getDefaultAddTab, setAddModalError]);
 
   const closeAddModal = useCallback(() => {
     if (desktopLogin?.loginId) {
@@ -1132,27 +957,6 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     });
   }, [currentSubPlatformAccounts]);
 
-  useEffect(() => {
-    const apiKeyAccounts = currentSubPlatformAccounts.filter(
-      (account) => isClaudeProviderApiKeyAccount(account),
-    );
-    if (apiKeyAccounts.length === 0) return;
-    setApiKeyUsageMap((previous) => {
-      let changed = false;
-      let next: Record<string, ClaudeApiKeyUsageState> = previous;
-      apiKeyAccounts.forEach((account) => {
-        const mergedState = getClaudeApiKeyUsageState(previous, account);
-        if (!mergedState) return;
-        const synced = setClaudeApiKeyUsageStateForAccount(next, account, mergedState);
-        if (synced !== next) {
-          next = synced;
-          changed = true;
-        }
-      });
-      return changed ? next : previous;
-    });
-  }, [currentSubPlatformAccounts]);
-
   const accountsForInstances = store.accounts;
 
   const toggleAccountSelection = useCallback((accountId: string) => {
@@ -1319,6 +1123,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
 
   const selectAddTab = (tab: AddTab) => {
     if (editingDesktopGatewayAccountId) return;
+    if (tab !== 'import') detachImport();
     setAddModalError(null);
     if (tab !== 'desktop' && desktopLogin?.loginId) {
       void claudeService.claudeDesktopLoginCancel(desktopLogin.loginId);
@@ -1412,31 +1217,6 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
       window.removeEventListener(APIKEY_FUN_PREFILL_EVENT, consumePrefill);
     };
   }, [applyApiKeyFunPrefill]);
-
-  const importJsonContent = async (content: string) => {
-    const trimmed = content.trim();
-    if (!trimmed) {
-      setAddModalError(t('common.shared.token.empty', '请输入 Token 或 JSON'));
-      return;
-    }
-    setImporting(true);
-    setAddModalError(null);
-    try {
-      const accounts = await claudeService.importClaudeFromJson(trimmed);
-      await store.fetchAccounts();
-      setMessage({
-        text: t('common.shared.token.importSuccessMsg', {
-          count: accounts.length,
-          defaultValue: '成功导入 {{count}} 个账号',
-        }),
-      });
-      closeAddModal();
-    } catch (error) {
-      setAddModalError(String(error).replace(/^Error:\s*/, ''));
-    } finally {
-      setImporting(false);
-    }
-  };
 
   const handleImportCliFromLocal = async () => {
     setCliImportingLocal(true);
@@ -1839,11 +1619,6 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     }
   };
 
-  const handleImportFile = async (file: File) => {
-    const text = await file.text();
-    await importJsonContent(text);
-  };
-
   const handleSwitch = async (account: ClaudeAccount) => {
     setSwitching(account.id);
     setMessage(null);
@@ -2137,16 +1912,10 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
             tone: 'error',
           });
         }
-        return;
+        return t('codex.modelProviders.usage.noKey', '暂无可查询额度');
       }
-      const requestKey = getClaudeApiKeyUsageRequestKey(account);
-      const now = Date.now();
-      const lastRequestedAt = apiKeyUsageManualRefreshAtRef.current[requestKey] ?? 0;
-      if (now - lastRequestedAt < CLAUDE_API_KEY_USAGE_REFRESH_THROTTLE_MS) return;
-      if (apiKeyUsageInFlightRef.current.has(requestKey)) return;
-
-      apiKeyUsageManualRefreshAtRef.current[requestKey] = now;
-      apiKeyUsageInFlightRef.current.add(requestKey);
+      const request = requestClaudeApiKeyUsage(account);
+      if (!request) return;
       setApiKeyUsageMap((previous) =>
         setClaudeApiKeyUsageStateForAccount(previous, account, {
           ...(getClaudeApiKeyUsageState(previous, account) ?? {}),
@@ -2157,11 +1926,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
       );
 
       try {
-        const summary = await queryModelProviderUsage({
-          baseUrl,
-          apiKey,
-          integrationType: null,
-        });
+        const summary = await request;
         setApiKeyUsageMap((previous) =>
           setClaudeApiKeyUsageStateForAccount(previous, account, {
             loading: false,
@@ -2194,8 +1959,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
             tone: 'error',
           });
         }
-      } finally {
-        apiKeyUsageInFlightRef.current.delete(requestKey);
+        return unavailable ? t('codex.modelProviders.usage.noKey', '暂无可查询额度') : errorText;
       }
     },
     [t],
@@ -2244,16 +2008,22 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
     setRefreshingAll(true);
     setMessage(null);
     try {
-      for (const account of currentSubPlatformAccounts) {
-        if (isClaudeProviderApiKeyAccount(account)) {
-          await refreshClaudeApiKeyUsage(account);
-        } else {
-          await store.refreshToken(account.id);
-        }
-      }
-      setMessage({
-        text: t('claude.quota.refreshAllDone', '额度刷新完成'),
+      const result = await refreshClaudeAccounts(currentSubPlatformAccounts, {
+        usesProvider: isClaudeProviderApiKeyAccount,
+        refreshProvider: refreshClaudeApiKeyUsage,
+        refreshQuota: claudeService.refreshClaudeQuota,
+        reload: store.fetchAccounts,
       });
+      if (result.failed) {
+        setMessage({
+          text: result.succeeded
+            ? t('common.codexUsage.refreshPartial')
+            : t('common.shared.refreshFailed', { error: result.firstError }),
+          tone: 'error',
+        });
+      } else {
+        setMessage({ text: t('claude.quota.refreshAllDone', '额度刷新完成') });
+      }
     } catch (error) {
       setMessage({
         text: t('claude.quota.refreshFailed', '额度刷新失败：{{error}}', {
@@ -2491,9 +2261,8 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
 
   const renderPlanControl = (account: ClaudeAccount) => {
     if (isClaudeDesktopGatewayAccount(account)) return null;
-    const planBadge = getClaudePlanBadgeLabel(account, t);
-    const planClass = getClaudePlanBadgeClass(account);
-    return <span className={`tier-badge ${planClass}`}>{planBadge}</span>;
+    const { label, className } = getClaudePlanPresentation(account, t);
+    return <span className={`tier-badge ${className}`} title={label}>{label}</span>;
   };
 
   const getDesktopGatewayProviderTitle = (account: ClaudeAccount) => (
@@ -2699,16 +2468,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
 
   return (
     <div className="ghcp-accounts-page codex-accounts-page claude-accounts-page">
-      <div className="page-top-strip">
-        <div className="page-top-strip-left">
-          <span className="page-top-strip-label">
-            {t('settings.general.accountManagement', 'Account')}
-          </span>
-          <ManualHelpIconButton className="platform-header-help" />
-        </div>
-        <div className="page-top-strip-right-placeholder" aria-hidden="true" />
-      </div>
-      <div className="page-tabs-row page-tabs-center page-tabs-row-with-leading">
+      <AccountPageHeader>
         <div className="page-tabs-leading">
           <PlatformGroupSwitcher
             currentPlatformId={claudePlatformId}
@@ -2731,7 +2491,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
             </button>
           ))}
         </div>
-      </div>
+      </AccountPageHeader>
 
       {isInstancesSection ? (
         <ClaudeInstancesContent accountsForSelect={accountsForInstances} />
@@ -2950,7 +2710,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                     const apiProviderLine = `${t('claude.apiKey.providerLabel', '供应商')}: ${apiProviderLabel || '-'}`;
                     const apiBaseUrlLine = `${t('claude.apiKey.baseUrlLabel', '基础 URL')}: ${apiBaseUrlText}`;
                     return (
-                      <div
+                      <AccountCard
                         key={account.id}
                         className={`codex-account-card claude-account-card ${isProviderAccount ? 'claude-api-key-card' : ''} ${isSponsorApiKeyAccount ? 'sponsor-api-account' : ''} ${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''}`}
                       >
@@ -3030,7 +2790,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                             {renderAccountActions(account, 'card')}
                           </div>
                         </div>
-                      </div>
+                      </AccountCard>
                     );
                   })}
                 </div>
@@ -3864,7 +3624,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       event.currentTarget.value = '';
-                      if (file) void handleImportFile(file);
+                      if (file) void importJsonContent(file, closeAddModal);
                     }}
                   />
                 </div>
@@ -3882,7 +3642,7 @@ export function ClaudeAccountsPage({ subPlatform = 'desktop' }: ClaudeAccountsPa
                 </button>
                 <button
                   className="btn btn-primary"
-                  onClick={() => void importJsonContent(jsonInput)}
+                  onClick={() => void importJsonContent(jsonInput, closeAddModal)}
                   disabled={addModalBusy}
                 >
                   {importing ? <RefreshCw size={14} className="loading-spinner" /> : <Upload size={14} />}

@@ -224,14 +224,14 @@ function AntigravityProxyAccounts({ accountId }: { accountId?: string }) {
       <div className="proxy-management-account-list">
         {accounts.map((account) => {
           const badge = getAntigravityTierBadge(account.quota);
-          const name = resolveName({ id: account.id, email: account.email, account_name: account.name });
+          const email = resolveName({ id: account.id, email: account.email });
           const view = views[account.id];
           const mode = view?.error ? t('codex.proxy.modeStale') : view?.binding ? proxySummary(view.binding)
             : view?.legacyBound ? t('codex.proxy.legacyBoundHint') : t('proxyManagement.inheritsPlatform');
           return (
             <div className="proxy-management-account" key={account.id} aria-current={account.id === accountId || undefined}>
               <div className="proxy-management-identity">
-                <strong title={name}>{name}</strong>
+                <strong title={email}>{email}</strong>
                 <span className={`tier-badge ${badge.className}`} title={badge.rawTier || badge.label}>{badge.label}</span>
               </div>
               <span className="proxy-management-binding" title={mode}>{mode}</span>
@@ -250,25 +250,27 @@ function AntigravityProxyAccounts({ accountId }: { accountId?: string }) {
   );
 }
 
-export function ProxyPlatformAccounts({ platform = 'codex', accountId }: { platform?: ProxyAccountPlatform; accountId?: string }) {
+export function ProxyPlatformAccounts({ platform, accountId, onPlatformChange }: {
+  platform: ProxyAccountPlatform;
+  accountId?: string;
+  onPlatformChange: (platform: ProxyAccountPlatform) => void;
+}) {
   const { t } = useTranslation();
-  const [active, setActive] = useState(() => PROXY_ACCOUNT_PLATFORMS.includes(platform) ? platform : 'codex');
-  const selectedAccount = platform === active ? accountId : undefined;
   return (
     <>
       <div className="proxy-management-account-platforms">
-        <SingleSelectDropdown variant="compact" value={active} ariaLabel={t('floatingCard.selectPlatform')}
+        <SingleSelectDropdown variant="compact" value={platform} ariaLabel={t('floatingCard.selectPlatform')}
           options={PROXY_ACCOUNT_PLATFORMS.map((id) => ({
             value: id, label: getPlatformLabel(id, t), leadingIcon: renderPlatformIcon(id, 16),
           }))}
           onChange={(value) => {
             const next = PROXY_ACCOUNT_PLATFORMS.find((id) => id === value);
-            if (next) setActive(next);
+            if (next) onPlatformChange(next);
           }} />
       </div>
-      {active === 'codex' ? <CodexProxyAccountsPage /> : active === 'antigravity'
-        ? <AntigravityProxyAccounts accountId={selectedAccount} />
-        : <ProviderProxyAccounts key={active} platform={active} accountId={selectedAccount} />}
+      {platform === 'codex' ? <CodexProxyAccountsPage /> : platform === 'antigravity'
+        ? <AntigravityProxyAccounts accountId={accountId} />
+        : <ProviderProxyAccounts key={platform} platform={platform} accountId={accountId} />}
     </>
   );
 }

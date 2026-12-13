@@ -25,6 +25,7 @@ pub(super) const MAX_CAPTURED_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 pub(super) struct Candidate {
     request: reqwest::Request,
+    reasoning: super::diagnostics::ReasoningSnapshot,
     route: Route,
     captured: tokio::time::Instant,
     context: super::multi_agent_compat::Context,
@@ -115,6 +116,7 @@ impl Candidate {
         prepared: &Prepared,
         effective: &Value,
         request: &reqwest::Request,
+        reasoning: super::diagnostics::ReasoningSnapshot,
     ) -> Option<Box<Self>> {
         if !post_publish_eligible(prepared, effective) {
             return None;
@@ -129,6 +131,7 @@ impl Candidate {
         route.permit = None;
         Some(Box::new(Self {
             request,
+            reasoning,
             route,
             captured: tokio::time::Instant::now(),
             context: prepared.multi_agent_context.clone(),
@@ -230,6 +233,7 @@ impl Candidate {
                     .and_then(reqwest::Body::as_bytes)
                     .map_or(0, <[u8]>::len);
                 tracker.begin_attempt("http");
+                tracker.upstream_reasoning(self.reasoning);
                 tracker.upstream_request_bytes(body_len);
                 tracker.upstream_headers(request.headers());
                 tracker.quota_request_started();

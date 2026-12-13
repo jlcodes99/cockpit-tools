@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadHookModule } from '../../tests/helpers/reactHookHarness';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
+import * as accountService from '../services/accountService';
 import type { Account } from '../types/account';
 import type { useAccountsPageController } from './AccountsPage';
 
@@ -12,10 +14,13 @@ const accounts: Account[] = Array.from({ length: 22 }, (_, index) => ({
   token: { access_token: '', refresh_token: '', expires_in: 0, expiry_timestamp: 0, token_type: 'Bearer' },
 }));
 
-function renderOverview() {
+function renderOverview(refreshQuota?: (id: string, target: string) => Promise<void>) {
   const exportedIds: string[][] = [];
   const wakeups: string[] = [];
   const recycleMoves: string[][] = [];
+  const assigned: string[][] = [];
+  const errors: unknown[] = [];
+  let onRefresh: (event: { payload: string }) => Promise<void>;
   const noop = () => {};
   const window = new EventTarget();
   const pagination = {};
@@ -23,12 +28,15 @@ function renderOverview() {
   const history = { records: [], refresh: noop };
   const filterAccountsByGroup = (items: Account[]) => items.filter((account) => account.id !== '21');
   const controllerModule = loadHookModule(new URL('./AccountsPage.tsx', import.meta.url), {
+    '../components/platform/AccountAppearance': { useModernAccounts: () => true, AccountCard: 'div' },
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},
     '../components/antigravity/AntigravityCompactQuotas': {},
     '../components/AntigravityLaunchDialog': {},
+    '../components/codex/CodexPlatformLaunch': {},
     '../components/antigravity/AntigravityAccountProxyButton': {},
     '../components/antigravity/AntigravityProxyAccountDialog': {},
+    '@tauri-apps/plugin-dialog': { open: async () => ['first.json', 'second.json'] },
     '@tauri-apps/api/core': {
       async invoke(command: string, args?: { accountId: string }) {
         if (command === 'fetch_available_models') return [{ id: 'test-model' }];
@@ -38,15 +46,32 @@ function renderOverview() {
         }
       },
     },
-    '@tauri-apps/api/event': { listen: async () => noop },
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
+    '@tauri-apps/api/event': {
+      listen: async (name: string, callback: typeof onRefresh) => {
+        if (name === 'accounts:refresh') onRefresh = callback;
+        return noop;
+      },
+    },
+    '../utils/tauriEventListener': { subscribeTauriEvent: () => noop },
+    'react-i18next': { useTranslation: () => ({
+      t: (key: string, values?: { failList?: string; error?: string }) =>
+        [key, values?.failList || values?.error].filter(Boolean).join(' '),
+      i18n: { language: 'en' },
+    }) },
     '../stores/useAccountStore': {
-      useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: noop, fetchCurrentAccount: noop }),
+      useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: noop, fetchCurrentAccount: noop, refreshQuota }),
+    },
+    '../services/accountService': { ...accountService, importFromLocal: async () => accounts[0] },
+    '../services/platformGroupService': {
+      assignAccountsToPlatformGroup: async (_: string, group: string, ids: string[]) => assigned.push([group, ...ids]),
     },
     '../services/groupService': { getDisplayGroups: async () => [] },
     '../hooks/usePagination': pagination,
     '../hooks/usePlatformAccountGroups': {
-      usePlatformAccountGroups: () => ({ activeGroupId: 'folder', groups: [], reloadGroups, filterAccountsByGroup }),
+      usePlatformAccountGroups: () => ({
+        activeGroupId: 'folder', activeGroup: { id: 'folder', accountIds: accounts.slice(0, 21).map(a => a.id) },
+        groups: [{ id: 'folder' }], reloadGroups, filterAccountsByGroup,
+      }),
     },
     '../utils/externalProviderImport': {
       EXTERNAL_PROVIDER_IMPORT_EVENT: 'external-provider-import',
@@ -76,7 +101,7 @@ function renderOverview() {
     '../hooks/useAccountFormLoad': { useAccountFormLoad: () => ({}) },
     '../hooks/useEscClose': { useEscClose: noop },
     '../hooks/useEnterConfirm': { useEnterConfirm: noop },
-  }, { window, console: { ...console, info: noop } });
+  }, { window, console: { ...console, info: noop, error: (e: unknown) => errors.push(e) }, setTimeout: noop });
   Object.assign(pagination, loadHookModule(new URL('../hooks/usePagination.ts', import.meta.url), {
     react: controllerModule.hooks,
   }, { window }).exports);
@@ -88,9 +113,126 @@ function renderOverview() {
     exportedIds,
     wakeups,
     recycleMoves,
+    assigned,
+    refreshEvent: (payload: string) => onRefresh({ payload }),
+    errors,
     unmount: controllerModule.unmount,
   };
 }
+
+test('pasted tokens request background quota and JSON keeps saved rows visible through partial or complete failure', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  let foreground = 0;
+  const fixture = renderOverview(async () => { foreground++; });
+  t.after(fixture.unmount);
+  const requests: string[] = [];
+  const failed = [{ email: '#2', error: 'invalid_grant' }];
+  let imported = [accounts[3]];
+  mockIPC((command, args) => {
+    requests.push(command);
+    assert.equal((args as { refreshQuota: boolean }).refreshQuota, true);
+    if (command === 'add_account') return accounts[requests.length - 1];
+    if (command === 'import_from_json') return { imported, failed };
+    assert.fail(command);
+  });
+  fixture.overview.openAddModal('token');
+  fixture.flush().setTokenInput('token-one\ntoken-two\ntoken-one');
+  await fixture.flush().handleTokenImport();
+  await fixture.refreshEvent('account_added');
+  await fixture.refreshEvent('import_from_json');
+  assert.equal(foreground, 0);
+  assert.deepEqual(requests, ['add_account', 'add_account']);
+  assert.deepEqual(fixture.assigned, [['folder', '0', '1']]);
+  assert.equal(fixture.flush().addStatus, 'success');
+  assert.equal(fixture.flush().importing, false);
+
+  fixture.flush().setTokenInput('[{},{}]');
+  await fixture.flush().handleTokenImport();
+  assert.equal(fixture.flush().addStatus, 'error');
+  assert.match(fixture.flush().addMessage, /messages.importSuccess\nmessages.importPartialFailed #2 invalid_grant/);
+  assert.deepEqual(fixture.assigned[1], ['folder', '3']);
+
+  imported = [];
+  await fixture.flush().handleTokenImport();
+  assert.equal(fixture.flush().addStatus, 'error');
+  assert.doesNotMatch(fixture.flush().addMessage, /importSuccess/);
+  assert.match(fixture.flush().addMessage, /invalid_grant/);
+  assert.equal(fixture.assigned.length, 2);
+});
+
+test('file import keeps successful rows grouped but reports unreadable files and never calls total failure a success', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  const fixture = renderOverview();
+  t.after(fixture.unmount);
+  let imported = [accounts[3]];
+  mockIPC((command) => {
+    assert.equal(command, 'import_from_files');
+    return { imported, failed: [{ email: '#2', error: 'invalid JSON' }] };
+  });
+  fixture.overview.openAddModal('token');
+  await fixture.flush().handleImportFromFiles();
+  assert.deepEqual(fixture.assigned, [['folder', '3']]);
+  assert.equal(fixture.flush().addStatus, 'error');
+  assert.match(fixture.flush().addMessage, /messages.importSuccess\nmessages.importPartialFailed #2 invalid JSON/);
+  imported = [];
+  await fixture.flush().handleImportFromFiles();
+  assert.equal(fixture.flush().addStatus, 'error');
+  assert.doesNotMatch(fixture.flush().addMessage, /importSuccess/);
+  assert.match(fixture.flush().addMessage, /invalid JSON/);
+  assert.equal(fixture.flush().importing, false);
+});
+
+test('group quota refresh limits concurrency and reports total failure, partial failure and recovery', async (t) => {
+  let active = 0;
+  let peak = 0;
+  let failed = 21;
+  const queried: string[] = [];
+  const fixture = renderOverview(async (id) => {
+    queried.push(id);
+    peak = Math.max(peak, ++active);
+    await settlePromises();
+    active--;
+    if (Number(id) < failed) throw new Error('HTTP 503');
+  });
+  t.after(fixture.unmount);
+  await fixture.overview.handleRefreshAll();
+  assert.equal(queried.length, 21);
+  assert.ok(!queried.includes('21'));
+  assert.equal(peak, 3);
+  assert.equal(fixture.flush().message?.text, 'common.shared.refreshFailed HTTP 503');
+  failed = 1;
+  await fixture.flush().handleRefreshAll();
+  assert.equal(fixture.flush().message?.text, 'common.codexUsage.refreshPartial HTTP 503');
+  failed = 0;
+  await fixture.flush().handleRefreshAll();
+  assert.equal(fixture.flush().message, null);
+  assert.equal(fixture.flush().refreshingAll, false);
+});
+
+test('local import assigns the selected group before quota returns and keeps success on quota failure', async (t) => {
+  const quota = deferred<void>();
+  const requests: string[][] = [];
+  const fixture = renderOverview((id, target) => {
+    requests.push([id, target]);
+    return quota.promise;
+  });
+  t.after(fixture.unmount);
+  fixture.overview.openAddModal('import');
+  await fixture.flush().handleImportFromLocal('antigravity');
+  assert.deepEqual(requests, [['0', 'antigravity']]);
+  assert.deepEqual(fixture.assigned, [['folder', '0']]);
+  assert.equal(fixture.flush().importing, false);
+  assert.equal(fixture.flush().refreshing.has('0'), true);
+  const failure = new Error('quota unavailable');
+  quota.reject(failure);
+  await settlePromises();
+  assert.deepEqual(fixture.errors, [failure]);
+  assert.equal(fixture.flush().refreshing.has('0'), false);
+  assert.equal(fixture.flush().addStatus, 'success');
+  assert.equal(fixture.flush().addMessage, 'messages.importLocalSuccess');
+});
 
 test('Antigravity batch actions share the filtered selection across pages of a folder', async (t) => {
   const fixture = renderOverview();

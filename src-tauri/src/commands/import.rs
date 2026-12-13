@@ -22,16 +22,37 @@ pub async fn import_from_local(
     Ok(account)
 }
 
+pub(super) fn refresh_imported_quotas(app: &AppHandle, accounts: &[models::Account]) {
+    use modules::antigravity_background_quota_refresh::{schedule, Trigger};
+    schedule(
+        app,
+        accounts.iter().filter(|a| !a.pending_oauth).map(|a| a.id.clone()),
+        Trigger::Import,
+    );
+}
+
 #[tauri::command]
-pub async fn import_from_json(json_content: String) -> Result<Vec<models::Account>, String> {
-    modules::import::import_from_json_logic(json_content).await
+pub async fn import_from_json(
+    app: AppHandle,
+    json_content: String,
+    refresh_quota: Option<bool>,
+) -> Result<modules::import::FileImportResult, String> {
+    let result = modules::import::import_from_json_logic(json_content).await?;
+    if refresh_quota == Some(true) {
+        refresh_imported_quotas(&app, &result.imported);
+    }
+    Ok(result)
 }
 
 #[tauri::command]
 pub async fn import_from_files(
+    app: AppHandle,
     file_paths: Vec<String>,
+    refresh_quota: Option<bool>,
 ) -> Result<modules::import::FileImportResult, String> {
-    modules::import::import_from_files_logic(file_paths).await
+    let result = modules::import::import_from_files_logic(file_paths).await?;
+    if refresh_quota == Some(true) { refresh_imported_quotas(&app, &result.imported); }
+    Ok(result)
 }
 
 #[tauri::command]

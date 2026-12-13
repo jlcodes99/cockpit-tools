@@ -1,0 +1,56 @@
+.codex-platform-card .card-footer { margin-top: auto; }
+.codex-platform-card .card-actions { margin-inline-start: auto; }
+.codex-platform-identity, .codex-platform-time, .codex-platform-model-picker {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.codex-platform-name, .codex-platform-time > span,
+.codex-platform-meta, .codex-acp-launch-directory-path {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.codex-platform-name { flex: 1; }
+.codex-platform-icon { display: inline-flex; flex: none; align-items: center; }
+.codex-platform-meta { font-size: 13px; color: var(--text-secondary); }
+.codex-platform-quota { min-width: 0; display: grid; gap: 6px; }
+.codex-platform-quota .quota-credits-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codex-launch-preview-summary-card .codex-platform-quota { margin-top: 12px; }
+.codex-platform-fields { min-width: 0; }
+.codex-launch-preview-tool-row + .codex-platform-fields { border-top: 1px solid var(--border-light); }
+.codex-platform-fields .codex-launch-preview-tool-row > :last-child { min-width: 0; max-width: 100%; }
+.codex-platform-model-picker > :first-child { flex: 1; min-width: 0; }
+.codex-platform-error { color: var(--text-danger, var(--text-secondary)); overflow-wrap: anywhere; }
+.codex-platform-fields .codex-launch-preview-tool-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 52%); }
+@media (max-width: 580px) {
+  .codex-platform-fields .codex-launch-preview-tool-row { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .codex-platform-fields .codex-launch-preview-tool-row > :last-child { grid-column: 2; }
+}
+
+.codex-platform-quota .workbuddy-credit-entry {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+}
+.codex-platform-quota .workbuddy-credit-balance-value {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.codex-platform-quota .workbuddy-credit-balance-value strong { font-size: 17px; }
+.codex-platform-quota .workbuddy-credit-group { font-size: 12px; }
+.codex-platform-quota .workbuddy-credit-group > span { min-width: 0; overflow-wrap: anywhere; }
+.codex-platform-card .card-top .tier-badge { flex: none; }
+.codex-platform-card .card-top .codex-platform-name { cursor: default; }

@@ -8,7 +8,8 @@ import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
 import { useLaunchTerminalOptions } from '../hooks/useLaunchTerminalOptions';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
-import { getQoderPlanBadge, resolveQoderPlanBadgeClass, type QoderAccount } from '../types/qoder';
+import type { QoderAccount } from '../types/qoder';
+import { getQoderPlanPresentation } from '../presentation/providerPlanBadge';
 import { previewDurableUiSetting } from '../utils/durableUiSettings';
 import { defaultQoderClient, isQoderClientAvailable, type QoderClient, type QoderRegion } from '../utils/qoderRegion';
 import { QoderIcon } from './icons/QoderIcon';
@@ -74,7 +75,7 @@ export function QoderClientLaunchDialog({ region, account, accountLabel, onClose
   const target = TARGETS.find(item => item.id === client) ?? TARGETS[0];
   const targetLabel = region === 'cn' ? target.cnLabel : t(`qoder.clientTarget.${client}`);
   const launchPathTarget = target[region];
-  const plan = getQoderPlanBadge(account);
+  const { label: plan, className: planClass } = getQoderPlanPresentation(account);
   const disabled = Boolean(busy) || pathSaving;
   useModalFocusTrap(dialog, true);
   useEscCloseTopmost(true, () => { if (!disabled) onClose(); }, dialog);
@@ -141,7 +142,7 @@ export function QoderClientLaunchDialog({ region, account, accountLabel, onClose
           <div className="client-launch-account">
             <span>{t('common.shared.columns.account')}</span>
             <strong title={accountLabel}>{accountLabel}</strong>
-            <span className={`tier-badge account-picker-plan qoder-cn-launch-plan raw-value ${resolveQoderPlanBadgeClass(plan)}`}
+            <span className={`tier-badge account-picker-plan qoder-cn-launch-plan raw-value ${planClass}`}
               title={plan}>{plan}</span>
           </div>
           <div className="client-launch-options client-launch-options-equal" role="group" aria-label={t('antigravityLaunch.title')}>

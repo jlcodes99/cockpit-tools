@@ -231,42 +231,50 @@ pub async fn minimax_code_delete_instance(instance_id: String) -> Result<(), Str
 
 /// Account overview and the default instance use the same credential and launch transaction.
 pub async fn switch_default_account_and_start(account_id: String) -> Result<InstanceProfileView, String> {
-    let previous = modules::minimax_code_instance::load_default_settings()?;
-    modules::minimax_code_instance::update_default_settings(Some(Some(account_id.clone())), None, Some(false))?;
-    match minimax_code_start_instance(DEFAULT_INSTANCE_ID.into()).await {
-        Ok(view) => {
-            modules::provider_current_state::set_current_account_id("minimaxcode", Some(&account_id))?;
-            Ok(view)
-        }
-        Err(error) => {
-            modules::minimax_code_instance::update_default_settings(Some(previous.bind_account_id), None, Some(previous.follow_local_account))?;
-            Err(error)
-        }
-    }
+    let view = start_instance(DEFAULT_INSTANCE_ID.into(), Some(account_id.clone())).await?;
+    modules::provider_current_state::set_current_account_id("minimaxcode", Some(&account_id))?;
+    Ok(view)
 }
 
 #[tauri::command]
 pub async fn minimax_code_start_instance(
     instance_id: String,
 ) -> Result<InstanceProfileView, String> {
+    start_instance(instance_id, None).await
+}
+
+async fn start_instance(
+    instance_id: String,
+    switch_to: Option<String>,
+) -> Result<InstanceProfileView, String> {
     modules::process::ensure_minimax_code_launch_path_configured()?;
 
     if instance_id == DEFAULT_INSTANCE_ID {
         let default_dir = modules::minimax_code_instance::get_default_minimax_code_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
-        let default_settings = modules::minimax_code_instance::load_default_settings()?;
+        let mut default_settings = modules::minimax_code_instance::load_default_settings()?;
+        if let Some(account_id) = &switch_to {
+            default_settings.bind_account_id = Some(account_id.clone());
+        }
+        let launch = modules::platform_account_proxy::PreparedLaunch::prepare(
+            "minimaxcode", default_settings.bind_account_id.as_deref(),
+        ).await?;
         let prepared =
             prepare_bound_account_for_instance_start(default_settings.bind_account_id.as_deref())
                 .await?;
         let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
 
-        let previous_pid = resolve_running_pid(default_settings.last_pid, None);
-        if let Some(pid) = previous_pid {
-            modules::process::close_pid(pid, 20)?;
+        let last_pid = default_settings.last_pid;
+        let (previous_pid, default_dir_str) = tokio::task::spawn_blocking(move || {
+            let previous_pid = resolve_running_pid(last_pid, None);
+            if let Some(pid) = previous_pid {
+                modules::process::close_pid(pid, 20)?;
+                let _ = modules::minimax_code_instance::update_default_pid(None)?;
+            }
+            modules::process::close_minimax_code_instances(&[default_dir_str.clone()], 20)?;
             let _ = modules::minimax_code_instance::update_default_pid(None)?;
-        }
-        modules::process::close_minimax_code_instances(&[default_dir_str.clone()], 20)?;
-        let _ = modules::minimax_code_instance::update_default_pid(None)?;
+            Ok::<_, String>((previous_pid, default_dir_str))
+        }).await.map_err(|error| error.to_string())??;
 
         inject_bound_account_for_instance_start(&default_dir_str, prepared, || {
             if previous_pid.is_some() {
@@ -280,13 +288,12 @@ pub async fn minimax_code_start_instance(
         })
         .await?;
 
-        let pid = modules::platform_account_proxy::launch(
-            "minimaxcode", default_settings.bind_account_id.as_deref(),
-            || modules::process::start_minimax_code_default_with_args_with_new_window(
-            &extra_args,
-            true,
-        ),
-        ).await?;
+        let pid = launch.run_blocking(move || {
+            modules::process::start_minimax_code_default_with_args_with_new_window(&extra_args, true)
+        }).await?;
+        if let Some(account_id) = switch_to {
+            modules::minimax_code_instance::update_default_settings(Some(Some(account_id)), None, Some(false))?;
+        }
         let _ = modules::minimax_code_instance::update_default_pid(Some(pid))?;
         let running_pid = resolve_running_pid(Some(pid), None);
 
@@ -313,17 +320,23 @@ pub async fn minimax_code_start_instance(
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let launch = modules::platform_account_proxy::PreparedLaunch::prepare(
+        "minimaxcode", instance.bind_account_id.as_deref(),
+    ).await?;
     let prepared =
         prepare_bound_account_for_instance_start(instance.bind_account_id.as_deref()).await?;
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
 
-    let previous_pid = resolve_running_pid(instance.last_pid, Some(&instance.user_data_dir));
-    if let Some(pid) = previous_pid {
-        modules::process::close_pid(pid, 20)?;
+    let (previous_pid, instance) = tokio::task::spawn_blocking(move || {
+        let previous_pid = resolve_running_pid(instance.last_pid, Some(&instance.user_data_dir));
+        if let Some(pid) = previous_pid {
+            modules::process::close_pid(pid, 20)?;
+            let _ = modules::minimax_code_instance::update_instance_pid(&instance.id, None)?;
+        }
+        modules::process::close_minimax_code_instances(&[instance.user_data_dir.clone()], 20)?;
         let _ = modules::minimax_code_instance::update_instance_pid(&instance.id, None)?;
-    }
-    modules::process::close_minimax_code_instances(&[instance.user_data_dir.clone()], 20)?;
-    let _ = modules::minimax_code_instance::update_instance_pid(&instance.id, None)?;
+        Ok::<_, String>((previous_pid, instance))
+    }).await.map_err(|error| error.to_string())??;
 
     inject_bound_account_for_instance_start(&instance.user_data_dir, prepared, || {
         if previous_pid.is_some() {
@@ -338,14 +351,10 @@ pub async fn minimax_code_start_instance(
     })
     .await?;
 
-    let pid = modules::platform_account_proxy::launch(
-        "minimaxcode", instance.bind_account_id.as_deref(),
-        || modules::process::start_minimax_code_with_args_with_new_window(
-        &instance.user_data_dir,
-        &extra_args,
-        true,
-    ),
-    ).await?;
+    let user_data_dir = instance.user_data_dir.clone();
+    let pid = launch.run_blocking(move || {
+        modules::process::start_minimax_code_with_args_with_new_window(&user_data_dir, &extra_args, true)
+    }).await?;
 
     // 直接记录启动器返回的 PID。`resolve_minimax_code_pid` 只信任持久化的 PID，
     // 不会猜测，因此这里不能再做一次「重新解析」（那会把别的实例的 PID 拿来用）。

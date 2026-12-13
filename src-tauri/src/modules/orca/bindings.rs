@@ -113,6 +113,16 @@ fn state_file_path() -> Result<PathBuf, String> {
     Ok(account::get_data_dir()?.join(ORCA_BINDINGS_STATE_FILE))
 }
 
+pub(crate) fn stored_account_bindings(platform: &str) -> Result<Vec<String>, String> {
+    let bytes = match fs::read(state_file_path()?) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let state: PersistedOrcaState = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    Ok(state.bindings.into_iter().filter(|b| b.driver == platform).map(|b| b.account_id).collect())
+}
+
 fn load_state() -> PersistedOrcaState {
     let _guard = STATE_FILE_LOCK.lock().ok();
     let Ok(path) = state_file_path() else {
@@ -125,6 +135,10 @@ fn load_state() -> PersistedOrcaState {
 }
 
 fn save_state(state: &PersistedOrcaState) -> Result<(), String> {
+    let _binding = crate::modules::provider_identity::binding_writes(
+        &account::get_data_dir()?,
+        state.bindings.iter().map(|binding| binding.driver.as_str()),
+    )?;
     let _guard = STATE_FILE_LOCK
         .lock()
         .map_err(|_| "获取 Orca 状态存储锁失败".to_string())?;

@@ -69,6 +69,8 @@ impl Drop for BlockingWorkGuard {
 }
 
 pub(super) struct RequestTracker {
+    desktop_client: bool,
+    switch_activity: Option<super::acp_activity::Activity>,
     peer_ip: Option<std::net::IpAddr>,
     pub overload: super::overload::Budget,
     pub network_recovery: super::network_recovery::Budget,
@@ -210,6 +212,8 @@ impl RequestTracker {
             stop,
             started,
             response_started: started,
+            desktop_client: false,
+            switch_activity: None,
             peer_ip: None,
             busy: true,
             report: None,
@@ -378,6 +382,7 @@ impl RequestTracker {
                 .into(),
             headers: headers
                 .iter()
+                .filter(|(key, _)| key.as_str() != super::acp_local_history::PROFILE_HEADER)
                 .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.to_string(), v.to_string())))
                 .collect(),
             body: if end < body.len() {
@@ -392,6 +397,15 @@ impl RequestTracker {
 
     pub(super) fn set_peer(&mut self, peer_ip: Option<std::net::IpAddr>) {
         self.peer_ip = peer_ip;
+    }
+
+    pub(super) fn peer_ip(&self) -> Option<std::net::IpAddr> {
+        self.peer_ip
+    }
+
+    pub(super) fn desktop_switches(&mut self, profile: Option<&super::acp_local_history::LocalProfile>) {
+        self.desktop_client = profile.is_some();
+        self.switch_activity = profile.and_then(|p| p.switch_activity());
     }
 
     pub(super) fn authorized(&mut self, caller: &Caller, model: &str) {
@@ -506,6 +520,7 @@ impl RequestTracker {
             report.official_authorization_error = None;
             let previous = self.diagnostics.as_ref().and_then(|context| context.attempts.last());
             let mut attempt = next.unwrap_or_else(|| DiagnosticAttempt {
+                session_affinity: previous.and_then(|attempt| attempt.session_affinity),
                 authorization_route: previous.and_then(|attempt| attempt.authorization_route.clone()),
                 authorization_fallback: previous.and_then(|attempt| attempt.authorization_fallback.clone()),
                 service_tier_adaptation: previous.and_then(|attempt| attempt.service_tier_adaptation.clone()),
@@ -514,6 +529,7 @@ impl RequestTracker {
                 model_id: report.upstream_model.clone(),
                 ..Default::default()
             });
+            attempt.client_reasoning = self.request_size.as_ref().and_then(|size| size.client_reasoning);
             attempt.request_size = self.request_size.clone();
             if let Some(trace) = self.pending_overload_retry.take() { attempt.overload_retry = Some(trace); }
             checkpoint.retry = Some(Box::new(PendingDispatch {
@@ -531,6 +547,16 @@ impl RequestTracker {
             }
         }
         self.dispatch_checkpoint = Some(checkpoint);
+        if let (Some(activity), Some(first)) = (&self.switch_activity, self.switched_from()) {
+            use super::acp_activity::Phase;
+            activity.show(match first.status {
+                _ if self.quota_exhausted_accounts.contains(&first.account_id)
+                    || first.confirmed_quota_cooldown_recorded => Phase::Quota,
+                Some(429) => Phase::Quota,
+                Some(401 | 403) => Phase::Auth,
+                _ => Phase::Switching,
+            });
+        }
     }
 
     pub(super) fn has_upstream_attempt(&self) -> bool {
@@ -580,14 +606,45 @@ impl RequestTracker {
         }
         self.stream_recovery_captured = true;
         if self.dispatch_count == 1 {
-            self.stream_recovery =
-                super::stream_recovery::Candidate::capture(prepared, body, request);
+            self.stream_recovery = super::stream_recovery::Candidate::capture(
+                prepared, body, request, super::diagnostics::ReasoningSnapshot::capture(body),
+            );
         }
     }
 
     pub(super) fn upstream_account_ids(&self) -> std::collections::HashSet<String> {
         self.diagnostics.as_ref().map(|context| context.attempts.iter()
             .map(|attempt| attempt.account_id.clone()).chain(self.earlier_attempt_accounts.iter().cloned()).collect()).unwrap_or_default()
+    }
+
+    // A re-route or token refresh alone is not a switch. Only display the
+    // first failed source and final actual destination, once per request.
+    fn switched_from(&self) -> Option<&DiagnosticAttempt> {
+        let context = self.diagnostics.as_ref()?;
+        if !context.endpoint.ends_with("/responses") { return None; }
+        let (last, prior) = context.attempts.split_last()?;
+        prior.iter().find(|a| !a.success && !a.account_id.is_empty()
+            && a.account_id != last.account_id)
+    }
+
+    pub(super) async fn switch_notice(&self) -> Option<String> {
+        if self.desktop_client { return None; }
+        let report = self.report.as_ref()?;
+        let first = self.switched_from()?;
+        let last = self.diagnostics.as_ref()?.attempts.last()?;
+        let reason = if self.quota_exhausted_accounts.contains(&first.account_id)
+            || first.confirmed_quota_cooldown_recorded {
+            "switchNotice.exhausted"
+        } else {
+            match first.status {
+                Some(429) => "switchNotice.limit",
+                Some(401 | 403) => "switchNotice.auth",
+                Some(404) if first.error_category.as_deref().is_some_and(|e|e.contains("model")) => "switchNotice.model",
+                _ => "switchNotice.unavailable",
+            }
+        };
+        let text = crate::modules::i18n::translate(&crate::modules::config::get_user_config().language,reason,&[]);
+        self.host.switch_notice(&report.caller, &first.account_id, &last.account_id, &last.model_id, text).await
     }
 
     /// Use only when transport evidence proves no HTTP request reached upstream
@@ -825,6 +882,11 @@ impl RequestTracker {
     }
 
     pub(super) fn first_response(&mut self) {
+        self.first_response_at(Instant::now());
+    }
+
+    pub(super) fn first_response_at(&mut self, received: Instant) {
+        if let Some(activity) = &self.switch_activity { activity.clear(); }
         if let Some(context) = &mut self.diagnostics {
             if !self.overload_response_seen {
                 if let Some(trace) = context.attempts.last_mut().and_then(|attempt| attempt.overload_retry.as_mut()) {
@@ -836,11 +898,11 @@ impl RequestTracker {
             }
             if context.first_response_ms.is_none() {
                 context.first_response_ms =
-                    Some(self.response_started.elapsed().as_millis() as u64);
+                    Some(received.saturating_duration_since(self.response_started).as_millis() as u64);
                 if self.dispatch_open {
                     // The quota clock starts at every dispatch, before proxy I/O.
                     context.first_upstream_response_ms =
-                        Some(self.quota_started.elapsed().as_millis() as u64);
+                        Some(received.saturating_duration_since(self.quota_started).as_millis() as u64);
                 }
             }
         }
@@ -853,6 +915,14 @@ impl RequestTracker {
     pub(super) fn request_size(&mut self, size: super::diagnostics::RequestSize) {
         self.network_recovery.observe_request_bytes(size.total_bytes);
         self.request_size = Some(size);
+    }
+
+    pub(super) fn upstream_reasoning(&mut self, snapshot: super::diagnostics::ReasoningSnapshot) {
+        if let Some(attempt) = self.diagnostics.as_mut().and_then(|ctx| ctx.attempts.last_mut()) {
+            if attempt.client_reasoning.is_some() {
+                attempt.upstream_reasoning = Some(snapshot);
+            }
+        }
     }
 
     pub(super) fn upstream_request_bytes(&mut self, bytes: usize) {
@@ -1057,6 +1127,7 @@ impl RequestTracker {
         success: bool,
         error: Option<&str>,
     ) -> Option<DiagnosticContext> {
+        self.switch_activity = None;
         if self.dispatch_count == 0 {
             let mut context = self.diagnostics.take()?;
             // Rejections retain correlation and typed connection metadata only.
@@ -1141,6 +1212,7 @@ impl RequestTracker {
     pub(super) fn routed(&mut self, caller: &Caller, route: &Route, model: &str) {
         self.route_permit = route.permit.clone();
         let attempt = DiagnosticAttempt {
+            session_affinity: route.session_affinity,
             transport_http1_fallback: route.proxy_route.as_ref().and_then(|v| v.get("transportHttp1Fallback")).and_then(serde_json::Value::as_bool),
             authorization_route: Some(if route.chatgpt_plan { "official" } else { "local_gateway" }.into()),
             authorization_fallback: (!route.chatgpt_plan).then(|| route.official_fallback_failure.as_ref()
@@ -1178,7 +1250,9 @@ impl RequestTracker {
             retry_after: None,
             requested_service_tier: None,
             response_service_tier: None,
-            reasoning_effort: None,
+            reasoning_effort: self.request_size.as_ref()
+                .and_then(|size| size.client_reasoning)
+                .map(|snapshot| snapshot.summary().to_owned()),
         };
         self.pending_dispatch = Some(Box::new(PendingDispatch {
             report,
@@ -1196,7 +1270,9 @@ impl RequestTracker {
         let sent = prepared.body.get("service_tier").and_then(serde_json::Value::as_str);
         let requested = prepared.source_body.get("service_tier").and_then(serde_json::Value::as_str);
         let default_tier = match prepared.route.default_service_tier.as_ref() {
-            Some(RouteServiceTier::Default(tier)) => Some(tier.as_str()),
+            Some(RouteServiceTier::Default(tier) | RouteServiceTier::ApiServiceDefault(tier)) => {
+                Some(tier.as_str())
+            }
             _ => None,
         };
         let explicit_standard = prepared.source_headers.get(CLIENT_SERVICE_TIER_HEADER)
@@ -1234,14 +1310,18 @@ impl RequestTracker {
     }
 
     pub(super) fn request_metadata(&mut self, body: &serde_json::Value) {
+        let has_client_snapshot = self.request_size.as_ref().is_some_and(|size| size.client_reasoning.is_some());
         if let Some(report) = self.metadata_report() {
             report.requested_service_tier = body
                 .get("service_tier")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_string);
-            report.reasoning_effort = super::chatgpt_plan_request::latest_configuration_effort(body)
-                .or_else(|| body.pointer("/reasoning/effort").and_then(serde_json::Value::as_str))
-                .map(str::to_ascii_lowercase);
+            // Keep the original client summary even after a route adaptation.
+            if !has_client_snapshot {
+                report.reasoning_effort = super::chatgpt_plan_request::latest_configuration_effort(body)
+                    .or_else(|| body.pointer("/reasoning/effort").and_then(serde_json::Value::as_str))
+                    .map(str::to_ascii_lowercase);
+            }
         }
     }
 

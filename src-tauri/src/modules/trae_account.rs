@@ -6,3 +6,6 @@ include!("trae_account_import_payload.rs");
 include!("trae_account_product_paths.rs");
 include!("trae_account_token_injection.rs");
 include!("../../../crates/cockpit-core/src/modules/trae_account_identity.rs");
+
+#[path = "trae_account_launch.rs"]
+pub(crate) mod launch;

@@ -31,6 +31,8 @@ include!("codex_local_access_key_recovery.rs");
 include!("codex_local_access_sidecar_retirement.rs");
 include!("codex_local_access_gateway_runtime.rs");
 include!("codex_local_access_native.rs");
+#[path = "codex_local_access_notices.rs"]
+mod switch_notices;
 include!("codex_local_access_native_usage.rs");
 include!("codex_local_access_native_catalog.rs");
 include!("codex_local_access_continuity.rs");
@@ -40,6 +42,12 @@ include!("codex_local_access_direct_identity.rs");
 include!("codex_local_access_official_background.rs");
 include!("codex_local_access_native_routes.rs");
 include!("codex_local_access_workbuddy_delegate.rs");
+include!("codex_local_access_acp_launch.rs");
+include!("codex_local_access_acp_recovery.rs");
+include!("codex_local_access_acp_desktop.rs");
+#[path = "codex_local_access_acp_windows.rs"]
+mod acp_windows;
+include!("codex_local_access_antigravity_acp.rs");
 include!("codex_local_access_workbuddy_delegate_revocation.rs");
 include!("codex_local_access_native_capability.rs");
 include!("codex_local_access_native_images.rs");

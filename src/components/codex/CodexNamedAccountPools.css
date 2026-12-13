@@ -74,11 +74,6 @@
   min-height: 34px;
 }
 
-.codex-named-pools-member > span {
-  overflow-wrap: anywhere;
-}
-
-.codex-named-pools-row small,
-.codex-named-pools-member small {
+.codex-named-pools-row small {
   color: var(--text-secondary);
 }

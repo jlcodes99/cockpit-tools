@@ -113,6 +113,75 @@ where
         .map_err(|e| format!("[TokenKeeper][{platform}] 后台读取账号列表失败: {e}"))?
 }
 
+// An account selected before a network refresh may no longer own the
+// client session. The client writers also compare the disk snapshot at commit.
+pub(super) fn same_session(
+    old_access: &str,
+    old_refresh: Option<&str>,
+    live_access: &str,
+    live_refresh: Option<&str>,
+) -> bool {
+    let old_refresh = old_refresh.filter(|s| !s.is_empty());
+    let live_refresh = live_refresh.filter(|s| !s.is_empty());
+    if old_access.is_empty() || live_access.is_empty() {
+        return old_access == live_access && old_refresh.is_some() && old_refresh == live_refresh;
+    }
+    old_access == live_access
+        && match (old_refresh, live_refresh) {
+            (Some(previous), Some(current)) => previous == current,
+            _ => true,
+        }
+}
+
+pub(super) fn same_buddy_owner(
+    uid: Option<&str>,
+    enterprise: Option<&str>,
+    live_uid: Option<&str>,
+    live_enterprise: Option<&str>,
+) -> bool {
+    fn non_empty(value: Option<&str>) -> Option<&str> {
+        value.map(str::trim).filter(|v| !v.is_empty())
+    }
+    non_empty(enterprise) == non_empty(live_enterprise)
+        && non_empty(uid)
+            .zip(non_empty(live_uid))
+            .is_none_or(|(a, b)| a.eq_ignore_ascii_case(b))
+}
+
+#[test]
+fn keeper_refresh_requires_same_session() {
+    assert!(same_buddy_owner(Some("user"), None, Some("user"), Some("")));
+    assert!(!same_buddy_owner(
+        Some("user"),
+        Some("one"),
+        Some("user"),
+        Some("two")
+    ));
+    assert!(!same_buddy_owner(Some("one"), None, Some("two"), None));
+    assert!(same_session("a", Some("r"), "a", Some("r")));
+    assert!(same_session("a", Some("r"), "a", None));
+    assert!(same_session("", Some("r"), "", Some("r")));
+    assert!(!same_session("", None, "", None));
+    assert!(!same_session("a", None, "b", None));
+    assert!(!same_session("a", Some("r"), "a", Some("rotated")));
+    assert!(!same_session("a", Some("r"), "", None));
+}
+
+async fn sync_client(
+    platform: &'static str,
+    write: impl FnOnce() -> Result<(), String> + Send + 'static,
+) {
+    let result = tauri::async_runtime::spawn_blocking(write)
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result);
+    if let Err(error) = result {
+        logger::log_warn(&format!(
+            "[TokenKeeper][{platform}] 当前本地登录回写失败: {error}"
+        ));
+    }
+}
+
 async fn run_refresh_cycle(app_handle: &AppHandle) {
     if !config::get_user_config().token_keeper_enabled {
         return;
@@ -359,19 +428,23 @@ async fn refresh_due_codex_accounts() -> bool {
 }
 
 async fn refresh_due_cursor_accounts() -> bool {
-    let accounts =
-        match list_accounts_blocking("cursor", cursor_account::list_accounts_checked).await {
-            Ok(accounts) => accounts,
-            Err(err) => {
-                logger::log_warn(&format!(
-                    "[TokenKeeper][Cursor] 读取账号列表失败，跳过本轮保活: {}",
-                    err
-                ));
-                return false;
-            }
-        };
+    let (accounts, current_id) = match list_accounts_blocking("cursor", || {
+        let accounts = cursor_account::list_accounts_checked()?;
+        let current_id = cursor_account::resolve_current_account_id(&accounts);
+        Ok((accounts, current_id))
+    })
+    .await
+    {
+        Ok(accounts) => accounts,
+        Err(err) => {
+            logger::log_warn(&format!(
+                "[TokenKeeper][Cursor] 读取账号列表失败，跳过本轮保活: {}",
+                err
+            ));
+            return false;
+        }
+    };
 
-    let current_id = cursor_account::resolve_current_account_id(&accounts);
     let mut refreshed_any = false;
     let mut attempted_refreshes = 0usize;
 
@@ -394,12 +467,10 @@ async fn refresh_due_cursor_accounts() -> bool {
                 clear_attempt_backoff(&key);
                 refreshed_any = true;
                 if current_id.as_deref() == Some(updated.id.as_str()) {
-                    if let Err(err) = cursor_account::inject_to_cursor(&updated.id) {
-                        logger::log_warn(&format!(
-                            "[TokenKeeper][Cursor] 当前本地登录回写失败: account_id={}, error={}",
-                            updated.id, err
-                        ));
-                    }
+                    sync_client("cursor", move || {
+                        cursor_account::sync_refreshed_session(&account)
+                    })
+                    .await;
                 }
                 logger::log_info(&format!(
                     "[TokenKeeper][Cursor] Token 保活成功: account_id={}, email={}",
@@ -530,7 +601,13 @@ async fn refresh_due_github_copilot_accounts() -> bool {
 }
 
 async fn refresh_due_kiro_accounts() -> bool {
-    let accounts = match list_accounts_blocking("kiro", kiro_account::list_accounts_checked).await {
+    let (accounts, current_id) = match list_accounts_blocking("kiro", || {
+        let accounts = kiro_account::list_accounts_checked()?;
+        let current_id = kiro_account::resolve_current_account_id(&accounts);
+        Ok((accounts, current_id))
+    })
+    .await
+    {
         Ok(accounts) => accounts,
         Err(err) => {
             logger::log_warn(&format!(
@@ -541,7 +618,6 @@ async fn refresh_due_kiro_accounts() -> bool {
         }
     };
 
-    let current_id = kiro_account::resolve_current_account_id(&accounts);
     let mut refreshed_any = false;
     let mut attempted_refreshes = 0usize;
 
@@ -564,25 +640,10 @@ async fn refresh_due_kiro_accounts() -> bool {
                 clear_attempt_backoff(&key);
                 refreshed_any = true;
                 if current_id.as_deref() == Some(updated.id.as_str()) {
-                    match kiro_instance::get_default_kiro_user_data_dir() {
-                        Ok(user_data_dir) => {
-                            if let Err(err) = kiro_instance::inject_account_to_profile(
-                                user_data_dir.as_path(),
-                                &updated.id,
-                            ) {
-                                logger::log_warn(&format!(
-                                    "[TokenKeeper][Kiro] 当前本地登录回写失败: account_id={}, error={}",
-                                    updated.id, err
-                                ));
-                            }
-                        }
-                        Err(err) => {
-                            logger::log_warn(&format!(
-                                "[TokenKeeper][Kiro] 获取默认用户目录失败，跳过本地回写: {}",
-                                err
-                            ));
-                        }
-                    }
+                    sync_client("kiro", move || {
+                        kiro_instance::sync_refreshed_session(&account)
+                    })
+                    .await;
                 }
                 logger::log_info(&format!(
                     "[TokenKeeper][Kiro] Token 保活成功: account_id={}, email={}",
@@ -603,19 +664,23 @@ async fn refresh_due_kiro_accounts() -> bool {
 }
 
 async fn refresh_due_codebuddy_accounts() -> bool {
-    let accounts =
-        match list_accounts_blocking("codebuddy", codebuddy_account::list_accounts_checked).await {
-            Ok(accounts) => accounts,
-            Err(err) => {
-                logger::log_warn(&format!(
-                    "[TokenKeeper][CodeBuddy] 读取账号列表失败，跳过本轮保活: {}",
-                    err
-                ));
-                return false;
-            }
-        };
+    let (accounts, current_id) = match list_accounts_blocking("codebuddy", || {
+        let accounts = codebuddy_account::list_accounts_checked()?;
+        let current_id = codebuddy_account::resolve_current_account_id(&accounts);
+        Ok((accounts, current_id))
+    })
+    .await
+    {
+        Ok(accounts) => accounts,
+        Err(err) => {
+            logger::log_warn(&format!(
+                "[TokenKeeper][CodeBuddy] 读取账号列表失败，跳过本轮保活: {}",
+                err
+            ));
+            return false;
+        }
+    };
 
-    let current_id = codebuddy_account::resolve_current_account_id(&accounts);
     let mut refreshed_any = false;
     let mut attempted_refreshes = 0usize;
 
@@ -638,13 +703,10 @@ async fn refresh_due_codebuddy_accounts() -> bool {
                 clear_attempt_backoff(&key);
                 refreshed_any = true;
                 if current_id.as_deref() == Some(updated.id.as_str()) {
-                    if let Err(err) = codebuddy_account::sync_account_to_default_client(&updated.id)
-                    {
-                        logger::log_warn(&format!(
-                            "[TokenKeeper][CodeBuddy] 当前本地登录回写失败: account_id={}, error={}",
-                            updated.id, err
-                        ));
-                    }
+                    sync_client("codebuddy", move || {
+                        codebuddy_account::sync_account_to_default_client(&account)
+                    })
+                    .await;
                 }
                 // 刷新的 token 可能已轮换；只有该账号仍是终端跟随指针记录的最后一次
                 // 显式选择时才回写全局 CLI 登录态，避免另一地区的保活覆盖当前选择。
@@ -681,21 +743,23 @@ async fn refresh_due_codebuddy_accounts() -> bool {
 }
 
 async fn refresh_due_codebuddy_cn_accounts() -> bool {
-    let accounts =
-        match list_accounts_blocking("codebuddy_cn", codebuddy_cn_account::list_accounts_checked)
-            .await
-        {
-            Ok(accounts) => accounts,
-            Err(err) => {
-                logger::log_warn(&format!(
-                    "[TokenKeeper][CodeBuddyCN] 读取账号列表失败，跳过本轮保活: {}",
-                    err
-                ));
-                return false;
-            }
-        };
+    let (accounts, current_id) = match list_accounts_blocking("codebuddy_cn", || {
+        let accounts = codebuddy_cn_account::list_accounts_checked()?;
+        let current_id = codebuddy_cn_account::resolve_current_account_id(&accounts);
+        Ok((accounts, current_id))
+    })
+    .await
+    {
+        Ok(accounts) => accounts,
+        Err(err) => {
+            logger::log_warn(&format!(
+                "[TokenKeeper][CodeBuddyCN] 读取账号列表失败，跳过本轮保活: {}",
+                err
+            ));
+            return false;
+        }
+    };
 
-    let current_id = codebuddy_cn_account::resolve_current_account_id(&accounts);
     let mut refreshed_any = false;
     let mut attempted_refreshes = 0usize;
 
@@ -718,14 +782,10 @@ async fn refresh_due_codebuddy_cn_accounts() -> bool {
                 clear_attempt_backoff(&key);
                 refreshed_any = true;
                 if current_id.as_deref() == Some(updated.id.as_str()) {
-                    if let Err(err) =
-                        codebuddy_cn_account::sync_account_to_default_client(&updated.id)
-                    {
-                        logger::log_warn(&format!(
-                            "[TokenKeeper][CodeBuddyCN] 当前本地登录回写失败: account_id={}, error={}",
-                            updated.id, err
-                        ));
-                    }
+                    sync_client("codebuddy_cn", move || {
+                        codebuddy_cn_account::sync_account_to_default_client(&account)
+                    })
+                    .await;
                 }
                 // 同国际版：仅当该账号仍是最后一次显式选择时回写全局 CLI 登录态。
                 if crate::modules::codebuddy_terminal_follow::pointer_points_to(
@@ -761,19 +821,23 @@ async fn refresh_due_codebuddy_cn_accounts() -> bool {
 }
 
 async fn refresh_due_workbuddy_accounts() -> bool {
-    let accounts =
-        match list_accounts_blocking("workbuddy", workbuddy_account::list_accounts_checked).await {
-            Ok(accounts) => accounts,
-            Err(err) => {
-                logger::log_warn(&format!(
-                    "[TokenKeeper][WorkBuddy] 读取账号列表失败，跳过本轮保活: {}",
-                    err
-                ));
-                return false;
-            }
-        };
+    let (accounts, current_id) = match list_accounts_blocking("workbuddy", || {
+        let accounts = workbuddy_account::list_accounts_checked()?;
+        let current_id = workbuddy_account::resolve_current_account_id(&accounts);
+        Ok((accounts, current_id))
+    })
+    .await
+    {
+        Ok(accounts) => accounts,
+        Err(err) => {
+            logger::log_warn(&format!(
+                "[TokenKeeper][WorkBuddy] 读取账号列表失败，跳过本轮保活: {}",
+                err
+            ));
+            return false;
+        }
+    };
 
-    let current_id = workbuddy_account::resolve_current_account_id(&accounts);
     let mut refreshed_any = false;
     let mut attempted_refreshes = 0usize;
 
@@ -785,7 +849,9 @@ async fn refresh_due_workbuddy_accounts() -> bool {
             continue;
         }
 
-        if account.quota_query_last_error.as_deref() == Some(super::workbuddy_oauth::REAUTH_REQUIRED) {
+        if account.quota_query_last_error.as_deref()
+            == Some(super::workbuddy_oauth::REAUTH_REQUIRED)
+        {
             continue;
         }
         let key = format!("workbuddy:{}", account.id);
@@ -799,19 +865,10 @@ async fn refresh_due_workbuddy_accounts() -> bool {
                 clear_attempt_backoff(&key);
                 refreshed_any = true;
                 if current_id.as_deref() == Some(updated.id.as_str()) {
-                    let account_id = updated.id.clone();
-                    let sync_result = tauri::async_runtime::spawn_blocking(move || {
-                        workbuddy_account::sync_account_to_default_client(&account_id)
+                    sync_client("workbuddy", move || {
+                        workbuddy_account::sync_account_to_default_client(&account)
                     })
-                    .await
-                    .map_err(|error| format!("WorkBuddy 登录回写后台任务失败: {}", error))
-                    .and_then(|result| result);
-                    if let Err(err) = sync_result {
-                        logger::log_warn(&format!(
-                            "[TokenKeeper][WorkBuddy] 当前本地登录回写失败: account_id={}, error={}",
-                            updated.id, err
-                        ));
-                    }
+                    .await;
                 }
                 logger::log_info(&format!(
                     "[TokenKeeper][WorkBuddy] Token 保活成功: account_id={}, email={}",
@@ -889,7 +946,15 @@ async fn refresh_due_minimax_code_accounts() -> bool {
 }
 
 async fn refresh_due_trae_accounts() -> bool {
-    let accounts = match list_accounts_blocking("trae", trae_account::list_accounts_checked).await {
+    let (accounts, current_id, protection_map) = match list_accounts_blocking("trae", || {
+        let accounts = trae_account::list_accounts_checked()?;
+        let current_id = trae_account::resolve_current_account_id(&accounts);
+        let protection_map =
+            trae_account::resolve_running_account_refresh_protection_map(&accounts);
+        Ok((accounts, current_id, protection_map))
+    })
+    .await
+    {
         Ok(accounts) => accounts,
         Err(err) => {
             logger::log_warn(&format!(
@@ -900,8 +965,6 @@ async fn refresh_due_trae_accounts() -> bool {
         }
     };
 
-    let current_id = trae_account::resolve_current_account_id(&accounts);
-    let protection_map = trae_account::resolve_running_account_refresh_protection_map(&accounts);
     let mut refreshed_any = false;
     let mut attempted_refreshes = 0usize;
 
@@ -968,21 +1031,17 @@ async fn refresh_due_trae_accounts() -> bool {
                                 updated.id
                             ));
                         } else {
-                            let platform = trae_account::resolve_account_platform_kind(&updated);
-                            if process::is_trae_running_for_platform(platform) {
-                                logger::log_info(&format!(
-                                    "[TokenKeeper][Trae] {} 运行中，跳过当前账号本地回写: account_id={}",
-                                    platform.display_name(),
-                                    updated.id
-                                ));
-                            } else if let Err(err) =
-                                trae_account::inject_to_trae_for_platform(platform, &updated.id)
-                            {
-                                logger::log_warn(&format!(
-                                    "[TokenKeeper][Trae] 当前本地登录回写失败: account_id={}, error={}",
-                                    updated.id, err
-                                ));
-                            }
+                            sync_client("trae", move || {
+                                let platform = trae_account::resolve_account_platform_kind(&account);
+                                if process::is_trae_running_for_platform(platform) {
+                                    logger::log_info(&format!(
+                                        "[TokenKeeper][Trae] {} 运行中，跳过当前账号本地回写: account_id={}",
+                                        platform.display_name(), account.id
+                                    ));
+                                    return Ok(());
+                                }
+                                trae_account::sync_refreshed_session(&account)
+                            }).await;
                         }
                     }
                     logger::log_info(&format!(

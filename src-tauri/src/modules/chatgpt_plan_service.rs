@@ -372,7 +372,11 @@ pub(crate) async fn remember_modes_before_removal(
     current: &[String],
     removed: &[String],
 ) -> Result<(), String> {
-    if removed.is_empty() {
+    // ACP members have platform-specific credentials and cannot carry a ChatGPT Plan binding.
+    if removed
+        .iter()
+        .all(|id| codex_local_access::injection_acp_member(id).is_some())
+    {
         return Ok(());
     }
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
@@ -402,6 +406,19 @@ pub(crate) async fn remember_modes_before_removal(
     })
     .await
     .map_err(|_| "CHATGPT_PLAN_BUSY".to_string())?
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn acp_pool_removal_needs_no_chatgpt_plan_runtime_or_registrations() {
+    let members = [
+        "workbuddy-oauth:wb".into(),
+        "antigravity-oauth:ag".into(),
+        "codex-unchanged".into(),
+    ];
+    remember_modes_before_removal(&members, &members[..2])
+        .await
+        .unwrap();
 }
 
 async fn remember_committed_mode(id: &str, source: Option<&str>, mode: &str) -> Result<(), String> {

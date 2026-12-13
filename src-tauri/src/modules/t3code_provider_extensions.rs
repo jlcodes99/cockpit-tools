@@ -331,7 +331,7 @@ fn codebuddy_resource_remaining(item: &Value) -> Option<f64> {
     })
 }
 
-fn extract_codebuddy_suite_windows(
+pub(crate) fn extract_codebuddy_suite_windows(
     quota_raw: Option<&Value>,
     usage_raw: Option<&Value>,
 ) -> Vec<T3CodeQuotaWindowView> {
@@ -402,19 +402,15 @@ fn credit_suite_plan<'a>(
         return Some(name);
     }
     fn package_plan(code: &str) -> Option<(u8, &'static str)> {
-        Some(match code {
-            "TCACA_code_043_6oIkxT7Z0S" => (8, "Buddy One VIP"),
-            "TCACA_code_027_0FCGVA6vSa" => (7, "Ultimate"),
-            "TCACA_code_026_BaESVICNoi" => (6, "Advanced"),
-            "TCACA_code_023_4xbGhMrE6q" => (5, "Youth"),
-            "TCACA_code_002_AkiJS3ZHF5"
-            | "TCACA_code_003_FAnt7lcmRT"
-            | "TCACA_code_005_maRGyrHhw1" => (4, "PRO"),
-            "TCACA_code_039_KRcQj7wUat" | "TCACA_code_040_mi9rCYg46x" => (3, "Pro-Trial"),
-            "TCACA_code_006_DbXS0lrypC" => (2, "TRIAL"),
-            "TCACA_code_001_PqouKr6QWV"
-            | "TCACA_code_008_cfWoLwvjU4"
-            | "TCACA_code_035_ArVxJcGDsm" => (1, "FREE"),
+        Some(match crate::modules::codebuddy_plan::package_key(code)? {
+            "buddyOneVip" => (8, "Buddy One VIP"),
+            "flagship" => (7, "Ultimate"),
+            "advanced" => (6, "Advanced"),
+            "youth" => (5, "Youth"),
+            "proMon" | "proYear" | "proMonPlus" => (4, "PRO"),
+            "proTrialMon" | "proTrialYear" => (3, "Pro-Trial"),
+            "gift" => (2, "TRIAL"),
+            "free" | "freeMon" | "freeMonIntl" => (1, "FREE"),
             _ => return None,
         })
     }
@@ -446,6 +442,22 @@ fn credit_suite_plan<'a>(
         })
 }
 
+pub(crate) fn workbuddy_plan(acc: &WorkbuddyAccount, international: bool) -> Option<&str> {
+    credit_suite_plan(
+        reported_plan(acc.plan_type.as_deref())
+            .or_else(|| reported_plan(acc.payment_type.as_deref())),
+        acc.profile_raw.as_ref(),
+        quota_resource_root(acc.quota_raw.as_ref(), acc.usage_raw.as_ref()),
+        international,
+    )
+}
+
+// Keep the richer plan used for routing and persisted provider metadata separate.
+pub(crate) fn workbuddy_display_plan(account: &WorkbuddyAccount) -> Option<String> {
+    crate::modules::codebuddy_plan::workbuddy_label(account)
+        .or_else(|| workbuddy_plan(account, false).map(str::to_owned))
+}
+
 fn build_workbuddy_family_view(
     platform: &str,
     acc: WorkbuddyAccount,
@@ -454,15 +466,12 @@ fn build_workbuddy_family_view(
         return None;
     }
     let windows = extract_codebuddy_suite_windows(acc.quota_raw.as_ref(), acc.usage_raw.as_ref());
-    let plan_badge = credit_suite_plan(
-        reported_plan(acc.plan_type.as_deref())
-            .or_else(|| reported_plan(acc.payment_type.as_deref())),
-        acc.profile_raw.as_ref(),
-        quota_resource_root(acc.quota_raw.as_ref(), acc.usage_raw.as_ref()),
-        platform == PLATFORM_WORKBUDDY_AI,
-    )
-    .unwrap_or("UNKNOWN")
-    .to_owned();
+    let plan_badge = if platform == PLATFORM_WORKBUDDY_AI {
+        workbuddy_plan(&acc, true).map(str::to_owned)
+    } else {
+        workbuddy_display_plan(&acc)
+    }
+    .unwrap_or_else(|| "UNKNOWN".into());
     let display_name = acc
         .nickname
         .clone()
@@ -499,15 +508,15 @@ fn build_codebuddy_family_view(
         return None;
     }
     let windows = extract_codebuddy_suite_windows(acc.quota_raw.as_ref(), acc.usage_raw.as_ref());
-    let plan_badge = credit_suite_plan(
-        reported_plan(acc.plan_type.as_deref())
-            .or_else(|| reported_plan(acc.payment_type.as_deref())),
-        acc.profile_raw.as_ref(),
-        quota_resource_root(acc.quota_raw.as_ref(), acc.usage_raw.as_ref()),
-        false,
-    )
-    .unwrap_or("UNKNOWN")
-    .to_owned();
+    let plan_badge = crate::modules::codebuddy_plan::codebuddy_label(&acc)
+        .or_else(|| credit_suite_plan(
+            reported_plan(acc.plan_type.as_deref())
+                .or_else(|| reported_plan(acc.payment_type.as_deref())),
+            acc.profile_raw.as_ref(),
+            quota_resource_root(acc.quota_raw.as_ref(), acc.usage_raw.as_ref()),
+            false,
+        ).map(str::to_owned))
+        .unwrap_or_else(|| "UNKNOWN".into());
     let display_name = acc
         .nickname
         .clone()
@@ -722,6 +731,29 @@ pub fn build_all_extra_bindable_accounts() -> HashMap<String, Vec<T3CodeBindable
     build_extra_bindable_accounts(EXTENDED_ACCOUNT_PLATFORMS)
 }
 
+pub(super) fn load_extra_bindable_account(
+    platform: &str,
+    id: &str,
+) -> Option<T3CodeBindableAccountView> {
+    match platform {
+        PLATFORM_WORKBUDDY => {
+            build_workbuddy_family_view(platform, workbuddy_account::load_account(id)?)
+        }
+        PLATFORM_WORKBUDDY_AI => {
+            build_workbuddy_family_view(platform, workbuddy_ai_account::load(id).ok()?)
+        }
+        PLATFORM_CODEBUDDY => {
+            build_codebuddy_family_view(platform, codebuddy_account::load_account(id)?)
+        }
+        PLATFORM_CODEBUDDY_CN => {
+            build_codebuddy_family_view(platform, codebuddy_cn_account::load_account(id)?)
+        }
+        PLATFORM_GROK => grok_account::read_indexed_account_view(id).map(build_grok_view),
+        PLATFORM_MINIMAXCODE => build_minimaxcode_view(minimax_code_account::load_account(id)?),
+        _ => QoderProvider::from_platform(platform)?.load_account(id),
+    }
+}
+
 pub(crate) fn build_extra_bindable_accounts(
     platforms: &[&str],
 ) -> HashMap<String, Vec<T3CodeBindableAccountView>> {
@@ -762,15 +794,16 @@ pub(crate) fn build_extra_bindable_accounts(
         .collect()
 }
 
-pub fn detect_extended_bound_account(
+pub(super) fn detect_extended_bound_account(
     state_dir: &Path,
     instance_id: &str,
     platform: &str,
     entry: Option<&Map<String, Value>>,
     persisted: &PersistedBindingsMap,
-    candidates: &[T3CodeBindableAccountView],
+    candidates: &mut super::Candidates<'_>,
 ) -> (Option<T3CodeBindableAccountView>, Option<String>) {
-    let meta_path = cockpit_provider_dir(state_dir, platform, instance_id).join("binding-meta.json");
+    let meta_path =
+        cockpit_provider_dir(state_dir, platform, instance_id).join("binding-meta.json");
     let meta = fs::read_to_string(meta_path)
         .ok()
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
@@ -785,14 +818,23 @@ pub fn detect_extended_bound_account(
         if saved.is_some_and(|item| item.unlinked) {
             return (None, None);
         }
-        let saved_id = saved.filter(|item| item.driver == platform &&
-            item.account_id != "__cli__").map(|item| item.account_id.as_str());
-        let found = [saved_id, disk_account_id].into_iter().flatten().find_map(|id| {
-            let account = candidates.iter().find(|account| account.id == id)?;
-            provider.matches_binding(state_dir, instance_id, id, entry).then_some(account)
-        });
+        let saved_id = saved
+            .filter(|item| item.driver == platform && item.account_id != "__cli__")
+            .map(|item| item.account_id.as_str());
+        let found = [saved_id, disk_account_id]
+            .into_iter()
+            .flatten()
+            .find_map(|id| {
+                let account = candidates.by_id(id)?;
+                provider
+                    .matches_binding(state_dir, instance_id, id, entry)
+                    .then_some(account)
+            });
         return match found {
-            Some(account) => (Some(account.clone()), Some(account.email.clone())),
+            Some(account) => {
+                let email = account.email.clone();
+                (Some(account), Some(email))
+            }
             None => (None, None),
         };
     }
@@ -805,8 +847,9 @@ pub fn detect_extended_bound_account(
         .map(String::from);
 
     if let Some(id) = disk_account_id {
-        if let Some(found) = candidates.iter().find(|c| c.id == id) {
-            return (Some(found.clone()), Some(found.email.clone()));
+        if let Some(found) = candidates.by_id(id) {
+            let email = found.email.clone();
+            return (Some(found), Some(email));
         }
     }
 
@@ -814,20 +857,16 @@ pub fn detect_extended_bound_account(
         .get(instance_id)
         .filter(|item| item.driver == platform)
     {
-        if let Some(found) = candidates.iter().find(|c| c.id == saved.account_id) {
-            return (Some(found.clone()), Some(found.email.clone()));
+        if let Some(found) = candidates.by_id(&saved.account_id) {
+            let email = found.email.clone();
+            return (Some(found), Some(email));
         }
     }
 
     if let Some(email) = &disk_email {
-        let mut iter = candidates
-            .iter()
-            .filter(|c| c.email.eq_ignore_ascii_case(email));
-        if let Some(first) = iter.next() {
-            if iter.next().is_none() {
-                return (Some(first.clone()), Some(email.clone()));
-            }
-        }
+        let account =
+            candidates.matching_email(email, |account| account.email.eq_ignore_ascii_case(email));
+        return (account, Some(email.clone()));
     }
 
     (None, disk_email)
@@ -1472,4 +1511,26 @@ pub fn write_extended_account_binding(
             proxy_environment_recovery: Vec::new(),
         },
     })
+}
+
+#[test]
+fn codebuddy_plan_display_is_independent_of_routing_and_international_editions() {
+    let source = json!({
+        "id": "fixture", "email": "fixture@example.invalid", "access_token": "fixture",
+        "created_at": 1, "last_used": 1,
+        "quota_raw": {"userResource": {"data": {"resources": [{
+            "PackageCode": crate::modules::codebuddy_plan::package_code("advanced"), "Status": 0
+        }]}}}
+    });
+    let workbuddy: WorkbuddyAccount = serde_json::from_value(source.clone()).unwrap();
+    let codebuddy: CodebuddyAccount = serde_json::from_value(source).unwrap();
+    assert_eq!(workbuddy_plan(&workbuddy, false), Some("Advanced"));
+    let local = build_workbuddy_family_view(PLATFORM_WORKBUDDY, workbuddy.clone()).unwrap();
+    let international = build_workbuddy_family_view(PLATFORM_WORKBUDDY_AI, workbuddy).unwrap();
+    assert_eq!(local.plan_badge, "PRO");
+    assert_eq!(international.plan_badge, "Advanced");
+    for platform in [PLATFORM_CODEBUDDY, PLATFORM_CODEBUDDY_CN] {
+        let view = build_codebuddy_family_view(platform, codebuddy.clone()).unwrap();
+        assert_eq!(view.plan_badge, "PRO");
+    }
 }

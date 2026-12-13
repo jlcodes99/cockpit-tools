@@ -67,8 +67,19 @@ export async function getClaudeDesktopLoginComponentStorage(): Promise<{ sizeByt
   return { sizeBytes: Number.isFinite(sizeBytes) && sizeBytes >= 0 ? sizeBytes : 0 };
 }
 
-export async function importClaudeFromJson(jsonContent: string): Promise<ClaudeAccount[]> {
+export interface ClaudeJsonImportResult {
+  imported: ClaudeAccount[];
+  failed: Array<{ index: number; error: string }>;
+}
+
+export async function importClaudeFromJsonWithResults(jsonContent: string): Promise<ClaudeJsonImportResult> {
   return await invoke('import_claude_from_json', { jsonContent });
+}
+
+export async function importClaudeFromJson(jsonContent: string): Promise<ClaudeAccount[]> {
+  const { imported, failed } = await importClaudeFromJsonWithResults(jsonContent);
+  if (!imported.length && failed.length) throw new Error(failed[0].error);
+  return imported;
 }
 
 export async function importClaudeApiKey(

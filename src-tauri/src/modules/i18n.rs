@@ -1,9 +1,25 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use serde_json::Value;
 
-static LOCALES: std::sync::LazyLock<HashMap<&'static str, Value>> =
+struct Locale {
+    source: &'static str,
+    parsed: OnceLock<Value>,
+}
+
+impl Locale {
+    fn lookup(&self, name: &str, key: &str) -> Option<&str> {
+        let value = self.parsed.get_or_init(|| {
+            serde_json::from_str(self.source)
+                .unwrap_or_else(|err| panic!("解析语言文件失败 {}: {}", name, err))
+        });
+        lookup_key(value, key)
+    }
+}
+
+static LOCALES: std::sync::LazyLock<HashMap<&'static str, Locale>> =
     std::sync::LazyLock::new(|| {
         let locale_files = [
             ("ar", include_str!("../../../src/locales/ar.json")),
@@ -28,10 +44,14 @@ static LOCALES: std::sync::LazyLock<HashMap<&'static str, Value>> =
 
         locale_files
             .into_iter()
-            .map(|(locale, content)| {
-                let parsed = serde_json::from_str::<Value>(content)
-                    .unwrap_or_else(|err| panic!("解析语言文件失败 {}: {}", locale, err));
-                (locale, parsed)
+            .map(|(locale, source)| {
+                (
+                    locale,
+                    Locale {
+                        source,
+                        parsed: OnceLock::new(),
+                    },
+                )
             })
             .collect()
     });
@@ -102,7 +122,7 @@ pub fn translate(locale: &str, key: &str, replacements: &[(&str, &str)]) -> Stri
         .find_map(|candidate| {
             LOCALES
                 .get(candidate.as_str())
-                .and_then(|value| lookup_key(value, key))
+                .and_then(|locale| locale.lookup(&candidate, key))
         })
         .unwrap_or(key);
 
@@ -111,4 +131,37 @@ pub fn translate(locale: &str, key: &str, replacements: &[(&str, &str)]) -> Stri
         output = output.replace(&format!("{{{{{}}}}}", name), value);
     }
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lazy_locale_lookup_keeps_fallback_and_replacements() {
+        let table = Locale {
+            source: r#"{"menu":{"open":"Open {{name}}"}}"#,
+            parsed: OnceLock::new(),
+        };
+        assert!(table.parsed.get().is_none());
+        let first = table.lookup("test", "menu.open").unwrap();
+        assert_eq!(first, "Open {{name}}");
+        assert!(std::ptr::eq(
+            first,
+            table.lookup("test", "menu.open").unwrap()
+        ));
+        assert_eq!(translate("zh_CN", "common.refresh", &[]), "刷新");
+        assert_eq!(
+            translate("zh_HK", "common.refresh", &[]),
+            translate("zh-tw", "common.refresh", &[])
+        );
+        assert_eq!(
+            translate("missing", "common.refresh", &[]),
+            translate("en-US", "common.refresh", &[])
+        );
+        assert_eq!(
+            translate("missing", "unknown.{{key}}", &[("key", "name")]),
+            "unknown.name"
+        );
+    }
 }

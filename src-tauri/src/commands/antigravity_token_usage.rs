@@ -28,6 +28,15 @@ pub async fn antigravity_query_token_usage(
 }
 
 #[tauri::command]
+pub async fn antigravity_read_cached_usage_overview(
+    preset: String,
+) -> Result<Option<antigravity_token_usage::types::KpiSummary>, String> {
+    tokio::task::spawn_blocking(move || antigravity_token_usage::read_cached_usage_overview(&preset))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn antigravity_sync_token_usage(
     rebuild: Option<bool>,
     query: Option<DashboardQueryRequest>,

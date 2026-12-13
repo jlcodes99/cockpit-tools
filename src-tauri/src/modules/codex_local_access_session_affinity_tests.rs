@@ -1,0 +1,580 @@
+use super::*;
+use native_api::diagnostics::RecordedEffort;
+
+async fn submit(
+    fixture: &OwnerQuotaHttp,
+    body: &Value,
+    status: u16,
+) -> (Value, native_contract::RequestReport) {
+    let before = fixture.calls.lock().unwrap().len();
+    let response = owner_quota_http_request(&fixture.client, &fixture.service, "")
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    let result = response.status();
+    let response: Value = response.json().await.unwrap();
+    assert_eq!(result, status, "{response}");
+    assert_eq!(
+        fixture.calls.lock().unwrap().len(),
+        before + 1,
+        "an HTTP 400 must not replay the turn"
+    );
+    let report = timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(report) = fixture.host.reports.lock().unwrap().get(before).cloned() {
+                break report;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the final attempt should be recorded");
+    assert_eq!(report.status, status);
+    (response, report)
+}
+
+fn persisted_attempt(report: &native_contract::RequestReport) -> CodexLocalAccessRequestAttempt {
+    let context = report.diagnostics.clone().unwrap();
+    let detail = native_diagnostic_detail(context, false);
+    let id = detail.request_id.clone();
+    assert!(detail.payloads.is_empty());
+    let db = Connection::open_in_memory().unwrap();
+    insert_request_diagnostic(&db, detail).unwrap();
+    let mut stored = read_request_diagnostic(&db, &id).unwrap().unwrap();
+    assert!(stored.payloads.is_empty());
+    assert!(!serde_json::to_string(&stored)
+        .unwrap()
+        .contains("synthetic first turn"));
+    last_affinity_attempt(&mut stored).unwrap().clone()
+}
+
+#[tokio::test]
+async fn rejected_disabled_after_quota_switch_keeps_mode_until_manual_release_and_resubmit() {
+    let (root, mut bridge, _) = fixture(Some(chrono::Utc::now().timestamp() - 1));
+    let mut backup = bridge.account_overrides["pool-a"].clone();
+    backup.id = "pool-b".into();
+    backup.quota.as_mut().unwrap().hourly_percentage = 100;
+    bridge.account_overrides.insert(backup.id.clone(), backup);
+    let collection = bridge.collection_override.as_mut().unwrap();
+    collection.session_affinity = true;
+    collection.custom_routing_rules = serde_json::from_value(json!([
+        {"accountId": "pool-a", "priority": 0, "weight": 1, "isPreferred": true}
+    ]))
+    .unwrap();
+    let ttl = collection.session_affinity_ttl_ms;
+    let mut fixture = start_owner_quota_http(root.path(), bridge).await;
+    let model = "gpt-6.3-astra";
+    let user = json!({"type": "message", "role": "user", "content": [
+        {"type": "input_text", "text": "synthetic first turn"}
+    ]});
+    let initial = json!({
+        "model": model, "stream": false, "input": [user],
+        "reasoning": {"experimental": {"persistent": {"deadline": "24h"}}},
+        "tools": [{"type": "clock"}]
+    });
+    let (first, report) = submit(&fixture, &initial, 200).await;
+    assert_eq!(report.account_id, "pool-a");
+    assert_eq!(report.reasoning_effort.as_deref(), Some("persistent"));
+    let attempt = persisted_attempt(&report);
+    assert_eq!(
+        attempt.client_reasoning.unwrap().mode,
+        RecordedEffort::Persistent
+    );
+    assert_eq!(attempt.client_reasoning, attempt.upstream_reasoning);
+    assert_eq!(
+        attempt.session_affinity.unwrap().source,
+        CodexAffinitySource::Assigned
+    );
+    {
+        let calls = fixture.calls.lock().unwrap();
+        assert_eq!(calls[0].1["reasoning"], initial["reasoning"]);
+        assert_eq!(calls[0].1["tools"], initial["tools"]);
+    }
+    {
+        let mut bridge = fixture.host.bridge.lock().await;
+        bridge
+            .account_overrides
+            .get_mut("pool-a")
+            .unwrap()
+            .quota
+            .as_mut()
+            .unwrap()
+            .hourly_reset_time = Some(chrono::Utc::now().timestamp() + 3600);
+    }
+    let body = json!({
+        "model": model, "stream": false, "reasoning": {"effort": "disabled", "context": "all_turns"},
+        "input": [user, first["output"][0], {"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": "synthetic continuation"}
+        ]}]
+    });
+    let mut previous = None;
+    for turn in 0..3 {
+        let (failure, report) = submit(&fixture, &body, 400).await;
+        assert_eq!(failure["error"]["code"], "unsupported_value");
+        assert_eq!(report.account_id, "pool-b");
+        assert_eq!(report.reasoning_effort.as_deref(), Some("disabled"));
+        assert!(report.diagnostics.as_ref().unwrap().upstream_request_scoped);
+        assert!(!native_soft_failure_unbinds(&report));
+        let attempt = persisted_attempt(&report);
+        assert_eq!(
+            attempt.client_reasoning.unwrap().mode,
+            RecordedEffort::Disabled
+        );
+        assert_eq!(attempt.client_reasoning, attempt.upstream_reasoning);
+        assert!(attempt.responses_history_rejection.unwrap().rebuilt_history);
+        let trace = attempt.session_affinity.unwrap();
+        assert!(trace.alias.is_some());
+        let mut bridge = fixture.host.bridge.lock().await;
+        assert!(bridge.request_affinity(&trace, "pool-b", ttl, false).await);
+        if turn == 0 {
+            assert_eq!(trace.source, CodexAffinitySource::Assigned);
+            previous = Some(trace.binding);
+            let mut third = bridge.account_overrides["pool-b"].clone();
+            third.id = "pool-c".into();
+            bridge
+                .collection_override
+                .as_mut()
+                .unwrap()
+                .account_ids
+                .push(third.id.clone());
+            bridge.account_overrides.insert(third.id.clone(), third);
+        } else {
+            assert_eq!(trace.source, CodexAffinitySource::Reused);
+            assert_eq!(Some(trace.binding), previous);
+        }
+        if turn == 2 {
+            assert!(bridge.request_affinity(&trace, "pool-b", ttl, true).await);
+            assert!(!bridge.request_affinity(&trace, "pool-b", ttl, false).await);
+            assert!(bridge.bindings.lock().await.entries.is_empty());
+        }
+    }
+    assert_eq!(
+        fixture.calls.lock().unwrap().len(),
+        4,
+        "release alone must not send a request"
+    );
+    let (_, report) = submit(&fixture, &body, 200).await;
+    assert_eq!(report.account_id, "pool-c");
+    let attempt = persisted_attempt(&report);
+    assert_eq!(
+        attempt.session_affinity.unwrap().source,
+        CodexAffinitySource::Assigned
+    );
+    assert_eq!(
+        attempt.upstream_reasoning.unwrap().mode,
+        RecordedEffort::Disabled
+    );
+    fixture
+        .service
+        .shutdown(Duration::from_secs(3))
+        .await
+        .unwrap();
+    let calls = fixture.calls.lock().unwrap();
+    assert_eq!(
+        calls.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(),
+        ["pool-a", "pool-b", "pool-b", "pool-b", "pool-c"]
+    );
+    for (_, sent, _) in calls.iter().skip(1) {
+        assert_eq!(sent["reasoning"]["effort"], "disabled");
+        assert!(sent["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item == &user));
+    }
+}
+
+fn enabled_host() -> NativeHostBridge {
+    NativeHostBridge {
+        session_affinity_enabled: AtomicBool::new(true),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn clearing_is_scoped_to_the_live_gateway_caller_model_and_local_aliases() {
+    let host = enabled_host();
+    let ttl = 60_000;
+    let mut bindings = host.bindings.lock().await;
+    let key = native_soft_binding_key;
+    let session = key("caller", "model", "session");
+    let thread = key("caller", "model", "thread");
+    let keys = vec![session, thread];
+    let trace = bindings
+        .publish(
+            &host,
+            keys.clone(),
+            "A",
+            CodexAffinitySource::Assigned,
+            now_ms(),
+        )
+        .unwrap();
+    let other = [
+        key("other-caller", "model", "session"),
+        key("caller", "other-model", "session"),
+        key("caller", "model", "other-session"),
+    ];
+    for item in &other {
+        bindings.bind(item.clone(), "A", now_ms());
+    }
+    drop(bindings);
+    assert!(!host.request_affinity(&trace, "B", ttl, true).await);
+    let changed_gateway = CodexSessionAffinity {
+        gateway: uuid::Uuid::new_v4(),
+        ..trace
+    };
+    assert!(
+        !host
+            .request_affinity(&changed_gateway, "A", ttl, true)
+            .await
+    );
+    let (one, two) = tokio::join!(
+        host.request_affinity(&trace, "A", ttl, true),
+        host.request_affinity(&trace, "A", ttl, true)
+    );
+    assert_ne!(one, two, "a concurrent release can succeed only once");
+    let mut bindings = host.bindings.lock().await;
+    assert!(other
+        .iter()
+        .all(|k| bindings.entries.contains_key(k.as_str())));
+    assert_eq!(bindings.entries.len(), other.len());
+    assert_eq!(bindings.order.len(), other.len());
+    assert_eq!(bindings.by_id.len(), other.len());
+    let fresh = bindings
+        .publish(
+            &host,
+            keys.clone(),
+            "A",
+            CodexAffinitySource::Assigned,
+            now_ms(),
+        )
+        .unwrap();
+    assert_ne!(fresh.binding, trace.binding);
+    assert_ne!(fresh.alias, trace.alias);
+    bindings.publish(
+        &host,
+        keys.clone(),
+        "B",
+        CodexAffinitySource::Assigned,
+        now_ms(),
+    );
+    let same_account = bindings
+        .publish(&host, keys, "A", CodexAffinitySource::Assigned, now_ms())
+        .unwrap();
+    drop(bindings);
+    assert!(!host.request_affinity(&fresh, "A", ttl, true).await);
+    assert!(host.request_affinity(&same_account, "A", ttl, false).await);
+    native_contract::Host::set_session_affinity_enabled(&host, false);
+    native_contract::Host::set_session_affinity_enabled(&host, true);
+    assert!(!host.request_affinity(&same_account, "A", ttl, true).await);
+    let mut bindings = host.bindings.lock().await;
+    bindings.prune(host.binding_epoch.load(Ordering::Acquire), true, ttl);
+    assert!(bindings.entries.is_empty() && bindings.order.is_empty() && bindings.by_id.is_empty());
+}
+
+#[tokio::test]
+async fn inherited_preference_releases_child_only_and_does_not_override_a_pin() {
+    let (_root, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.session_affinity = true;
+    let ttl = collection.session_affinity_ttl_ms;
+    request.session_id = Some("root".into());
+    request.thread_id = Some("parent".into());
+    request.requires_permit = false;
+    let route = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    let parent = route.session_affinity.unwrap();
+    assert_eq!(parent.source, CodexAffinitySource::Pinned);
+    assert!(parent.alias.is_some());
+    let mut child_request = request.clone();
+    child_request.parent_thread_id = Some("parent".into());
+    child_request.thread_id = Some("child".into());
+    child_request.preferred_account_id = None;
+    let route = native_contract::Host::route(&host, &caller(), child_request)
+        .await
+        .unwrap();
+    assert_eq!(route.account_id, "pool-a");
+    let child = route.session_affinity.unwrap();
+    assert_eq!(child.source, CodexAffinitySource::Parent);
+    assert!(child.alias.is_none());
+    assert!(host.request_affinity(&child, "pool-a", ttl, true).await);
+    assert!(host.request_affinity(&parent, "pool-a", ttl, false).await);
+    assert_eq!(host.bindings.lock().await.entries.len(), 2);
+    assert!(host.request_affinity(&parent, "pool-a", ttl, true).await);
+    let route = native_contract::Host::route(&host, &caller(), request)
+        .await
+        .unwrap();
+    assert_eq!(route.account_id, "pool-a");
+    assert_eq!(
+        route.session_affinity.unwrap().source,
+        CodexAffinitySource::Pinned
+    );
+}
+
+#[tokio::test]
+async fn expiry_and_account_reset_invalidate_only_their_own_references() {
+    let host = enabled_host();
+    let mut bindings = host.bindings.lock().await;
+    let ttl = 60_000;
+    let expired = bindings
+        .publish(
+            &host,
+            vec!["expired".into()],
+            "A",
+            CodexAffinitySource::Assigned,
+            now_ms() - ttl,
+        )
+        .unwrap();
+    bindings.bind("current".into(), "A", now_ms());
+    bindings.bind("independent".into(), "B", now_ms());
+    drop(bindings);
+    assert!(!host.request_affinity(&expired, "A", ttl, true).await);
+    let mut bindings = host.bindings.lock().await;
+    bindings.prune(0, true, ttl);
+    assert_eq!(bindings.entries.len(), 2);
+    assert!(!bindings.by_id.contains_key(&expired.binding));
+    bindings.remove_accounts(&HashSet::from(["A".to_string()]));
+    assert_eq!(bindings.order.len(), 1);
+    assert_eq!(bindings.by_id.len(), 1);
+    assert_eq!(bindings.entries.len(), 1);
+    assert_eq!(bindings.entries["independent"].account, "B");
+}
+
+#[tokio::test]
+async fn desktop_commands_check_saved_attempt_and_release_only_the_selected_gateway() {
+    use crate::commands::codex::{
+        codex_local_access_clear_request_affinity as clear,
+        codex_local_access_get_request_detail as get,
+    };
+    let Some(data_dir) = isolated_owner_test_dir(concat!(
+        module_path!(),
+        "::desktop_commands_check_saved_attempt_and_release_only_the_selected_gateway"
+    )) else {
+        return;
+    };
+    let (root, bridge, _) = fixture(None);
+    let mut collection = bridge.collection_override.unwrap();
+    collection.session_affinity = true;
+    collection.port = 0;
+    let ttl = collection.session_affinity_ttl_ms;
+    let db_path = local_access_logs_db_path().unwrap();
+    assert!(db_path.starts_with(&data_dir));
+    let db = Connection::open(db_path).unwrap();
+    let mut targets = Vec::new();
+    for id in ["global", "profile"] {
+        let (handle, source) = native_start_profile_listener(root.path(), id, &collection)
+            .await
+            .unwrap();
+        let host = source.upgrade().unwrap();
+        let trace = host
+            .bindings
+            .lock()
+            .await
+            .publish(
+                &host,
+                vec!["same-session".into()],
+                "A",
+                CodexAffinitySource::Reused,
+                now_ms(),
+            )
+            .unwrap();
+        let attempt = CodexLocalAccessRequestAttempt {
+            sequence: 2,
+            transport: "http".into(),
+            account_id: "A".into(),
+            session_affinity: Some(trace),
+            ..Default::default()
+        };
+        let detail = CodexLocalAccessRequestDetail {
+            request_id: id.into(),
+            captured_at_ms: now_ms(),
+            attempts: vec![
+                CodexLocalAccessRequestAttempt {
+                    sequence: 1,
+                    ..attempt.clone()
+                },
+                attempt,
+                CodexLocalAccessRequestAttempt {
+                    sequence: 3,
+                    transport: "preflight".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        insert_request_diagnostic(&db, detail).unwrap();
+        assert!(clear(id.into(), 2).await.is_err(), "unregistered scheduler");
+        if id == "global" {
+            let mut runtime = gateway_runtime().lock().await;
+            runtime.native_handle = Some(handle);
+            runtime.native_health_source = Some(source);
+            runtime.collection = Some(collection.clone());
+        } else {
+            provider_gateway_runtime_store().lock().await.insert(
+                id.into(),
+                ProviderGatewayRuntime {
+                    native_handle: Some(handle),
+                    native_binding_source: Some(source),
+                    collection: Some(collection.clone()),
+                    ..Default::default()
+                },
+            );
+        }
+        targets.push((host, trace));
+    }
+    let active = |id: &'static str| async move {
+        let detail = get(id.into()).await.unwrap().unwrap();
+        assert_eq!(detail.attempts.len(), 3);
+        assert!(detail.attempts[0]
+            .session_affinity
+            .unwrap()
+            .active
+            .is_none());
+        detail.attempts[1].session_affinity.unwrap().active
+    };
+    {
+        let _guard = targets[1].0.bindings.lock().await;
+        assert_eq!(
+            active("profile").await,
+            None,
+            "busy scheduler must not hide details"
+        );
+    }
+    assert_eq!(active("profile").await, Some(true));
+    for seq in [1, 3] {
+        assert_eq!(
+            clear("profile".into(), seq).await.unwrap_err(),
+            "codex.localAccess.requestDetail.affinityChanged"
+        );
+    }
+    clear("profile".into(), 2).await.unwrap();
+    assert_eq!(active("profile").await, Some(false));
+    assert_eq!(
+        clear("profile".into(), 2).await.unwrap_err(),
+        "codex.localAccess.requestDetail.affinityChanged"
+    );
+    assert_eq!(active("global").await, Some(true));
+    assert!(
+        targets[0]
+            .0
+            .request_affinity(&targets[0].1, "A", ttl, false)
+            .await
+    );
+    clear("global".into(), 2).await.unwrap();
+    assert_eq!(active("global").await, Some(false));
+    let mut profile = provider_gateway_runtime_store()
+        .lock()
+        .await
+        .remove("profile")
+        .unwrap();
+    let mut global = gateway_runtime().lock().await.native_handle.take().unwrap();
+    profile
+        .native_handle
+        .as_mut()
+        .unwrap()
+        .shutdown(Duration::from_secs(3))
+        .await
+        .unwrap();
+    global.shutdown(Duration::from_secs(3)).await.unwrap();
+}
+
+#[test]
+fn sqlite_summary_round_trip_distinguishes_absent_legacy_from_observed_omission() {
+    let root = tempfile::tempdir().unwrap();
+    let db = open_local_access_logs_db_once(&root.path().join("events.sqlite"), true).unwrap();
+    for (index, value) in [
+        None,
+        Some("unspecified"),
+        Some("unknown"),
+        Some("persistent"),
+        Some("disabled"),
+        Some("max"),
+        Some("none"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let event = CodexLocalAccessUsageEvent {
+            timestamp: now_ms(),
+            request_id: format!("reasoning-{index}"),
+            account_id: "A".into(),
+            model_id: "gpt-6.3-astra".into(),
+            reasoning_effort: value.map(str::to_string),
+            ..Default::default()
+        };
+        insert_local_access_usage_event_with_identity(&db, &event, None).unwrap();
+        let read = db
+            .query_row(
+                "SELECT * FROM request_logs WHERE request_id = ?1",
+                params![event.request_id],
+                usage_event_from_row,
+            )
+            .unwrap();
+        assert_eq!(read.reasoning_effort.as_deref(), value);
+    }
+    assert_eq!(
+        normalize_recorded_reasoning_effort("stray private value"),
+        None
+    );
+    assert_eq!(normalize_proxy_reasoning_effort("disabled"), None);
+    assert_eq!(normalize_proxy_reasoning_effort("persistent"), None);
+    let legacy: CodexLocalAccessRequestAttempt = serde_json::from_value(json!({
+        "sequence":1,"accountId":"A","modelId":"model","transport":"http",
+        "startedAtMs":1,"latencyMs":1,"success":false
+    }))
+    .unwrap();
+    assert!(
+        legacy.client_reasoning.is_none()
+            && legacy.upstream_reasoning.is_none()
+            && legacy.session_affinity.is_none()
+    );
+}
+
+#[tokio::test]
+async fn late_failure_cannot_release_a_new_binding_to_the_same_account() {
+    let (root, mut bridge, _) = fixture(None);
+    set_owner_usable(&mut bridge);
+    let collection = bridge.collection_override.as_mut().unwrap();
+    collection.session_affinity = true;
+    collection.account_ids = vec!["pool-a".into()];
+    let ttl = collection.session_affinity_ttl_ms;
+    let mut fixture = start_owner_quota_http(root.path(), bridge).await;
+    let body = json!({"model":"gpt-6.3-astra", "input":"test", "stream":false});
+    let (_, mut late) = submit(&fixture, &body, 200).await;
+    let old = persisted_attempt(&late).session_affinity.unwrap();
+    assert!(
+        fixture
+            .host
+            .bridge
+            .lock()
+            .await
+            .request_affinity(&old, "pool-a", ttl, true)
+            .await
+    );
+    let (_, mut current) = submit(&fixture, &body, 200).await;
+    let new = persisted_attempt(&current).session_affinity.unwrap();
+    assert_ne!(old.binding, new.binding);
+    {
+        let host = fixture.host.bridge.lock().await;
+        for (report, expected_active) in [(&mut late, true), (&mut current, false)] {
+            report.success = false;
+            report.status = 401;
+            report.error = Some("invalid_grant".into());
+            report.credential_scope = true;
+            assert!(native_soft_failure_unbinds(report));
+            host.record_soft_binding_result(report).await;
+            assert_eq!(
+                host.request_affinity(&new, "pool-a", ttl, false).await,
+                expected_active
+            );
+        }
+    }
+    fixture
+        .service
+        .shutdown(Duration::from_secs(3))
+        .await
+        .unwrap();
+}

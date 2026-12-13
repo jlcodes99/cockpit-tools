@@ -237,27 +237,30 @@ pub fn cursor_oauth_login_cancel(login_id: Option<String>) -> Result<(), String>
     cursor_oauth::cancel_login(login_id.as_deref())
 }
 
-#[tauri::command]
-pub async fn inject_cursor_account(app: AppHandle, account_id: String) -> Result<String, String> {
-    let started_at = Instant::now();
-    logger::log_info(&format!(
-        "[Cursor Switch] 开始切换账号: account_id={}",
-        account_id
-    ));
+fn inject_cursor_if_ready(
+    root: &std::path::Path,
+    inject: impl FnOnce() -> Result<(), String>,
+) -> Result<bool, String> {
+    // 首次启动可能只创建了 SQLite 文件，缺少 ItemTable 时交给实例初始化流程。
+    if !crate::modules::client_initialization::state_db_ready(root)? {
+        return Ok(false);
+    }
+    inject()?;
+    Ok(true)
+}
 
-    let account = cursor_account::load_account(&account_id)
+fn prepare_cursor_switch(account_id: &str) -> Result<(CursorAccount, bool), String> {
+    let account = cursor_account::load_account(account_id)
         .ok_or_else(|| format!("Cursor account not found: {}", account_id))?;
 
-
-    let db_path = cursor_account::get_default_cursor_state_db_path()?;
-    let written_before_start = db_path.is_file();
-    if written_before_start {
-        cursor_account::inject_to_cursor(&account_id)?;
-        crate::modules::provider_current_state::set_current_account_id("cursor", Some(&account_id))?;
-    }
+    let root = cursor_account::get_default_cursor_data_dir()?;
+    let written_before_start = inject_cursor_if_ready(&root, || {
+        cursor_account::inject_to_cursor(account_id)?;
+        crate::modules::provider_current_state::set_current_account_id("cursor", Some(account_id))
+    })?;
 
     if let Err(err) = crate::modules::cursor_instance::update_default_settings(
-        Some(Some(account_id.clone())),
+        Some(Some(account_id.to_owned())),
         None,
         Some(false),
     ) {
@@ -266,9 +269,27 @@ pub async fn inject_cursor_account(app: AppHandle, account_id: String) -> Result
         }
         logger::log_warn(&format!("更新 Cursor 默认实例绑定账号失败: {}", err));
     }
+    Ok((account, written_before_start))
+}
+
+#[tauri::command]
+pub async fn inject_cursor_account(app: AppHandle, account_id: String) -> Result<String, String> {
+    let started_at = Instant::now();
+    logger::log_info(&format!(
+        "[Cursor Switch] 开始切换账号: account_id={}",
+        account_id
+    ));
+    // 代理准备失败时，保留原客户端、登录态和默认绑定。
+    let launch = super::cursor_instance::CursorLaunch::prepare(Some(account_id.clone())).await?;
+    let target_id = account_id.clone();
+    let (account, written_before_start) = tauri::async_runtime::spawn_blocking(move || {
+        prepare_cursor_switch(&target_id)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
 
     let launch_warning =
-        match crate::commands::cursor_instance::cursor_start_instance("__default__".to_string())
+        match super::cursor_instance::start_cursor_with_proxy("__default__".to_string(), launch)
             .await
         {
             Ok(_) => {
@@ -313,5 +334,50 @@ pub async fn inject_cursor_account(app: AppHandle, account_id: String) -> Result
             started_at.elapsed().as_millis()
         ));
         Ok(format!("切换完成: {}", account.email))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inject_cursor_if_ready;
+    use crate::modules::client_initialization;
+
+    #[test]
+    fn cursor_missing_table_waits_for_initialization_before_injection() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let db = root.join("User/globalStorage/state.vscdb");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        std::fs::write(&db, []).unwrap();
+        assert!(!inject_cursor_if_ready(root, || panic!("未初始化时不写凭据")).unwrap());
+
+        let progress = client_initialization::prepare(
+            "cursor",
+            "empty-state-test",
+            || client_initialization::state_db_ready(root),
+            || {
+                rusqlite::Connection::open(&db)
+                    .unwrap()
+                    .execute_batch("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value BLOB)")
+                    .unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(progress.is_some());
+        assert!(inject_cursor_if_ready(root, || Ok(())).unwrap());
+        assert_eq!(
+            inject_cursor_if_ready(root, || Err("write failed".into())).unwrap_err(),
+            "write failed"
+        );
+    }
+
+    #[test]
+    fn cursor_corrupt_database_is_not_treated_as_uninitialized() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = temp.path().join("User/globalStorage/state.vscdb");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        std::fs::write(&db, b"not a sqlite database").unwrap();
+        assert!(inject_cursor_if_ready(temp.path(), || panic!("数据库损坏时不覆盖")).is_err());
     }
 }

@@ -1,8 +1,6 @@
 /**
- * WorkBuddy / CodeBuddy CN 模型可用性批量探测弹窗
- *
- * - 顶部入口：选账号范围（已勾选 / 当前 / 全部）× 多选模型 → 一键跑「账号 × 模型」矩阵
- * - 卡片入口：lockedAccountId 锁定该账号（只测它）
+ * WorkBuddy / CodeBuddy CN 单账号模型探测弹窗
+ * - 从账号卡片或列表进入，固定该账号，可一次探测多个模型。
  * - 每个格子真实发送一句 "Reply with OK."，可用 / 被限流 / 异常逐格标出
  * - 结果同步到账号卡片标识（可点 × 关闭）；默认测试后销毁会话
  */
@@ -13,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import type { CodebuddyAccount } from '../../types/codebuddy';
 import type { WorkbuddyAccount } from '../../types/workbuddy';
 import { getWorkbuddyAccountDisplayEmail } from '../../types/workbuddy';
-import { buildCodebuddyAccountPresentation, buildWorkbuddyAccountPresentation } from '../../presentation/platformAccountPresentation';
+import { getCodebuddySuitePlanBadge } from '../../presentation/codebuddyPlanBadge';
 import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import { DiagnosticText } from '../DiagnosticDialog';
 import {
@@ -31,7 +29,6 @@ import {
   type WorkbuddyProbePlatform,
 } from '../../utils/workbuddyProbeStatus';
 
-type Scope = 'all' | 'selected' | 'current';
 type CellStatus = 'pending' | 'running' | 'available' | 'rate_limited' | 'error' | 'unknown' | 'failed';
 
 interface CellState {
@@ -43,12 +40,7 @@ interface CellState {
 type Props = ({ platform?: 'workbuddy'; accounts: WorkbuddyAccount[] }
   | { platform: 'codebuddy_cn'; accounts: CodebuddyAccount[] }) & {
   currentAccountId?: string | null;
-  /** 账号列表里已勾选的账号 id */
-  selectedAccountIds?: string[];
-  /** 从卡片入口打开时锁定该账号（隐藏范围切换） */
-  lockedAccountId?: string | null;
-  /** 打开时默认范围（卡片入口传 current） */
-  initialScope?: Scope;
+  lockedAccountId: string;
   /** 平台：CodeBuddy CN 与 WorkBuddy 同构（额度共享） */
   platform?: WorkbuddyProbePlatform;
   /** 账号显示名（不同平台取法不同） */
@@ -106,9 +98,7 @@ function formatShortTime(timestamp: number): string {
 export function WorkbuddyModelProbeModal({
   accounts,
   currentAccountId,
-  selectedAccountIds,
   lockedAccountId,
-  initialScope,
   platform = 'workbuddy',
   displayEmail = getWorkbuddyAccountDisplayEmail,
   onClose,
@@ -116,11 +106,6 @@ export function WorkbuddyModelProbeModal({
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
 
-  const [scope, setScope] = useState<Scope>(() => {
-    if (initialScope) return initialScope;
-    if (selectedAccountIds && selectedAccountIds.length > 0) return 'selected';
-    return 'all';
-  });
   const [models, setModels] = useState<string[]>(loadSavedModels);
   const [modelQuery, setModelQuery] = useState('');
   const [cloudModels, setCloudModels] = useState<WorkbuddyCloudModel[]>([]);
@@ -147,32 +132,15 @@ export function WorkbuddyModelProbeModal({
   const probeModelFn = platform === 'codebuddy_cn' ? probeCodebuddyCnModel : probeWorkbuddyModel;
   const fetchModelsFn = platform === 'codebuddy_cn' ? fetchCodebuddyCnCloudModels : fetchWorkbuddyCloudModels;
 
-  // 账号套餐标识（与账号总览一致；探测矩阵账号列与锁定账号展示用）
-  const planBadges = useMemo(() => {
-    const map = new Map<string, { label: string; className: string }>();
-    for (const account of accounts) {
-      const { planLabel, planClass } = platform === 'codebuddy_cn'
-        ? buildCodebuddyAccountPresentation(account, t)
-        : buildWorkbuddyAccountPresentation(account, t);
-      if (planLabel) map.set(account.id, { label: planLabel, className: planClass });
-    }
-    return map;
-  }, [accounts, platform, t]);
+  const lockedAccount = accounts.find((item) => item.id === lockedAccountId);
+  const accountLabel = lockedAccount ? displayEmail(lockedAccount) : lockedAccountId;
+  const planBadge = useMemo(() => lockedAccount && getCodebuddySuitePlanBadge(platform, lockedAccount),
+    [lockedAccount, platform]);
 
-  // 模型目录：用范围内第一个账号拉取（额度共享，同一套目录）
   useEffect(() => {
-    const anchorId =
-      lockedAccountId ??
-      (currentAccountId && accounts.some((account) => account.id === currentAccountId)
-        ? currentAccountId
-        : accounts[0]?.id);
-    if (!anchorId) {
-      setCatalogState('error');
-      return;
-    }
     let cancelled = false;
     setCatalogState('loading');
-    void fetchModelsFn(anchorId)
+    void fetchModelsFn(lockedAccountId)
       .then((list) => {
         if (cancelled) return;
         setCloudModels(list);
@@ -206,20 +174,6 @@ export function WorkbuddyModelProbeModal({
     );
   }, [catalog, modelQuery]);
 
-  const scopedAccounts = useMemo<WorkbuddyAccount[]>(() => {
-    if (lockedAccountId) {
-      return accounts.filter((account) => account.id === lockedAccountId);
-    }
-    if (scope === 'selected') {
-      const ids = new Set(selectedAccountIds ?? []);
-      return accounts.filter((account) => ids.has(account.id));
-    }
-    if (scope === 'current') {
-      return accounts.filter((account) => account.id === currentAccountId);
-    }
-    return accounts;
-  }, [scope, accounts, selectedAccountIds, currentAccountId, lockedAccountId]);
-
   const selectedSet = useMemo(() => new Set(models), [models]);
   const runnableModels = useMemo(() => {
     if (catalog.length === 0) return models;
@@ -237,7 +191,7 @@ export function WorkbuddyModelProbeModal({
     });
   };
 
-  const totalPairs = scopedAccounts.length * runnableModels.length;
+  const totalPairs = lockedAccount ? runnableModels.length : 0;
   const canRun = !running && catalogState !== 'loading' && totalPairs > 0;
 
   const summary = useMemo(() => {
@@ -260,16 +214,14 @@ export function WorkbuddyModelProbeModal({
 
   const runBatch = async () => {
     // setRunning 是异步的，同一 tick 内连点两次会重复提交，这里用同步标志防重
-    if (!canRun || inFlightRef.current) return;
+    if (!lockedAccount || !canRun || inFlightRef.current) return;
     inFlightRef.current = true;
     const token = runTokenRef.current + 1;
     runTokenRef.current = token;
-    const pairs = scopedAccounts.flatMap((account) =>
-      runnableModels.map((model) => ({ account, model })),
-    );
+    const pairs = runnableModels.map((model) => ({ account: lockedAccount, model }));
     const initial: Record<string, CellState> = {};
     for (const pair of pairs) initial[cellKey(pair.account.id, pair.model)] = { status: 'pending' };
-    setBatch({ accounts: scopedAccounts, models: runnableModels });
+    setBatch({ accounts: [lockedAccount], models: runnableModels });
     setActiveCell(null);
     setShowResults(true);
     setCells(initial);
@@ -342,7 +294,7 @@ export function WorkbuddyModelProbeModal({
     return { accountId, model, account, cell: cells[activeCell] };
   }, [activeCell, batch, cells]);
   const activeStatus = activePair ? statusMeta(activePair.cell?.status ?? 'pending') : null;
-  const activePlan = activePair && planBadges.get(activePair.accountId);
+  const activePlan = activePair && planBadge;
   const activeMessage = activePair?.cell?.result?.message;
   const activeError = activePair?.cell?.error;
   const ActiveIcon = activeStatus?.icon;
@@ -459,9 +411,9 @@ export function WorkbuddyModelProbeModal({
                             <th scope="row" className="wb-probe-matrix-account">
                               <div className="wb-probe-matrix-account-line">
                                 <span className="wb-probe-account-name" title={displayEmail(account)}>{displayEmail(account)}</span>
-                                {planBadges.get(account.id) && (
-                                  <span className={`tier-badge account-picker-plan ${planBadges.get(account.id)!.className}`}>
-                                    {planBadges.get(account.id)!.label}
+                                {planBadge && (
+                                  <span className={`tier-badge account-picker-plan ${planBadge.className}`}>
+                                    {planBadge.label}
                                   </span>
                                 )}
                                 {account.id === currentAccountId && (
@@ -510,52 +462,12 @@ export function WorkbuddyModelProbeModal({
               <div className="wb-probe-account-pane">
                 <h3 className="wb-probe-pane-heading">{t('workbuddy.modelProbe.account')}</h3>
                 <div className="wb-probe-account-controls">
-                  {lockedAccountId ? (
-                    <strong className="wb-probe-locked">
-                      {(() => {
-                        const account = accounts.find((item) => item.id === lockedAccountId);
-                        const badge = account ? planBadges.get(account.id) : undefined;
-                        const label = account ? displayEmail(account) : lockedAccountId;
-                        return (
-                          <>
-                            <span className="wb-probe-account-name" title={label}>{label}</span>
-                            {badge && (
-                              <span className={`tier-badge account-picker-plan ${badge.className}`}>{badge.label}</span>
-                            )}
-                          </>
-                        );
-                      })()}
-                    </strong>
-                  ) : (
-                    <div className="wb-probe-scope-options">
-                      <button
-                        type="button"
-                        className={`wb-probe-scope-btn${scope === 'all' ? ' active' : ''}`}
-                        aria-pressed={scope === 'all'}
-                        onClick={() => setScope('all')}
-                      >
-                        {t('workbuddy.modelProbe.scopeAll', { count: accounts.length })}
-                      </button>
-                      <button
-                        type="button"
-                        className={`wb-probe-scope-btn${scope === 'selected' ? ' active' : ''}`}
-                        aria-pressed={scope === 'selected'}
-                        onClick={() => setScope('selected')}
-                        disabled={!selectedAccountIds || selectedAccountIds.length === 0}
-                      >
-                        {t('workbuddy.modelProbe.scopeSelected', { count: selectedAccountIds?.length ?? 0 })}
-                      </button>
-                      <button
-                        type="button"
-                        className={`wb-probe-scope-btn${scope === 'current' ? ' active' : ''}`}
-                        aria-pressed={scope === 'current'}
-                        onClick={() => setScope('current')}
-                        disabled={!currentAccountId || !accounts.some((account) => account.id === currentAccountId)}
-                      >
-                        {t('workbuddy.modelProbe.scopeCurrent')}
-                      </button>
-                    </div>
-                  )}
+                  <strong className="wb-probe-locked">
+                    <span className="wb-probe-account-name" title={accountLabel}>{accountLabel}</span>
+                    {planBadge && (
+                      <span className={`tier-badge account-picker-plan ${planBadge.className}`}>{planBadge.label}</span>
+                    )}
+                  </strong>
 
                   {batch && (
                     <button type="button" className="wb-probe-quiet wb-probe-open-results" onClick={() => setShowResults(true)}>

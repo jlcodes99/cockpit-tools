@@ -1511,6 +1511,7 @@ mod tests {
         index_by_id.insert("c1".to_string(), 0);
         ScanResult {
             scan: ScanMetadata {
+                discovery_error: None,
                 data_dir: "/tmp".to_string(),
                 data_dir_exists: true,
                 scanned_at: "2026-11-15T12:00:00.000Z".to_string(),

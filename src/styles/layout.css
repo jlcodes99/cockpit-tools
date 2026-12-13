@@ -496,7 +496,7 @@
   --side-nav-classic-nav-items-gap-scaled: calc(4px * var(--side-nav-classic-adaptive-scale));
   --side-nav-classic-nav-items-padding-inline-scaled: calc(6px * var(--side-nav-classic-adaptive-scale));
   --side-nav-classic-nav-items-padding-top-scaled: calc(4px * var(--side-nav-classic-adaptive-scale));
-  --side-nav-classic-nav-item-height-scaled: calc(42px * var(--side-nav-classic-adaptive-scale));
+  --side-nav-classic-nav-item-height-scaled: calc(38px * var(--side-nav-classic-adaptive-scale));
   --side-nav-classic-nav-item-gap-scaled: calc(10px * var(--side-nav-classic-adaptive-scale));
   --side-nav-classic-nav-item-padding-inline-scaled: calc(12px * var(--side-nav-classic-adaptive-scale));
   --side-nav-classic-nav-item-radius-scaled: calc(10px * var(--side-nav-classic-adaptive-scale));
@@ -655,6 +655,24 @@
   padding: var(--side-nav-classic-bottom-padding-top-scaled) var(--side-nav-classic-nav-items-padding-inline-scaled) 0;
   margin-top: auto;
   border-top: 1px solid var(--border-light);
+}
+
+.side-nav.side-nav-classic:not(.side-nav-classic-collapsed) .nav-bottom-actions {
+  --side-nav-classic-nav-item-height-scaled: calc(36px * var(--side-nav-classic-adaptive-scale));
+  --side-nav-classic-nav-item-text-size-scaled: calc(13px * var(--side-nav-classic-adaptive-scale));
+  --side-nav-classic-nav-item-gap-scaled: calc(5px * var(--side-nav-classic-adaptive-scale));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex-shrink: 0;
+}
+
+.side-nav.side-nav-classic:not(.side-nav-classic-collapsed) .nav-bottom-actions .nav-item {
+  min-width: 0;
+  padding-inline: 6px 2px;
+}
+
+.side-nav.side-nav-classic .nav-bottom-actions .nav-item-text {
+  display: block;
 }
 
 .nav-group {

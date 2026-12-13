@@ -1,3 +1,4 @@
+import { listen as listenAccountImport } from '@tauri-apps/api/event';
 import { useActiveGroupTab } from "../hooks/useActiveGroupTab";
 import { useDurableUiBooleanSetting, useDurableUiSetting } from "../hooks/useDurableUiSetting";
 import { previewDurableUiSetting } from "../utils/durableUiSettings";
@@ -405,14 +406,17 @@ export function useCodexAccountsBaseController() {
     const [savingAccountNote, setSavingAccountNote] = useState(false);
     const [reauthTargetAccount, setReauthTargetAccount] =
       useState<CodexAccount | null>(null);
-    const [reauthRetrySwitchAccountId, setReauthRetrySwitchAccountId] = useState<
-      string | null
-    >(null);
-    const [reauthRetryLaunchAfterSwitch, setReauthRetryLaunchAfterSwitch] =
-      useState<boolean | undefined>(undefined);
-    const [reauthRetryInstanceId, setReauthRetryInstanceId] = useState<
-      string | null
-    >(null);
+    const [reauthRetrySwitch, setReauthRetrySwitch] = useState<{
+      accountId: string;
+      launchAfterSwitch?: boolean;
+      launchMode?: CodexOpenAddAccountDetail["retrySwitchLaunchMode"];
+      modelRouting?: CodexOpenAddAccountDetail["retrySwitchModelRouting"];
+    } | null>(null);
+    const [reauthRetryInstance, setReauthRetryInstance] = useState<{
+      instanceId: string;
+      pendingSwitch?: codexInstanceService.PendingCodexSwitch;
+      expectedSwitchBinding?: string;
+    } | null>(null);
     const [reauthRetryOAuthBinding, setReauthRetryOAuthBinding] =
       useState<CodexOAuthBindingRetryDetail | null>(null);
     const [reauthEmailCopied, setReauthEmailCopied] = useState(false);
@@ -652,6 +656,10 @@ export function useCodexAccountsBaseController() {
       store.currentAccount,
     );
     const fetchCodexAccounts = store.fetchAccounts;
+    useEffect(() => {
+      const stop = listenAccountImport('codex:acp-accounts-changed', () => void fetchCodexAccounts());
+      return () => { void stop.then(unlisten => unlisten()); };
+    }, [fetchCodexAccounts]);
     const fetchCodexCurrentAccount = store.fetchCurrentAccount;
 
     useEffect(() => {
@@ -926,30 +934,28 @@ export function useCodexAccountsBaseController() {
       (
         tab: string,
         targetAccount?: CodexAccount | null,
-        options?: {
-          fromAccountNote?: boolean;
-          retrySwitchAfterOAuth?: boolean;
-          retrySwitchLaunchAfterSwitch?: boolean;
-          retryInstanceLaunchAfterOAuth?: boolean;
-          retryInstanceId?: string;
-          retryOAuthBinding?: CodexOAuthBindingRetryDetail;
-        },
+        options?: CodexOpenAddAccountDetail & { fromAccountNote?: boolean },
       ) => {
         setAccountNotePausedForReauth(options?.fromAccountNote ?? false);
         setReauthTargetAccount(targetAccount ?? null);
-        setReauthRetrySwitchAccountId(
+        setReauthRetrySwitch(
           targetAccount && options?.retrySwitchAfterOAuth
-            ? targetAccount.id
+            ? {
+                accountId: options.retrySwitchAccountId ?? targetAccount.id,
+                launchAfterSwitch: options.retrySwitchLaunchAfterSwitch,
+                launchMode: options.retrySwitchLaunchMode,
+                modelRouting: options.retrySwitchModelRouting,
+              }
             : null,
         );
-        setReauthRetryLaunchAfterSwitch(
-          targetAccount && options?.retrySwitchAfterOAuth
-            ? options.retrySwitchLaunchAfterSwitch
-            : undefined,
-        );
-        setReauthRetryInstanceId(
-          targetAccount && options?.retryInstanceLaunchAfterOAuth
-            ? options.retryInstanceId?.trim() || null
+        const instanceId = options?.retryInstanceId?.trim();
+        setReauthRetryInstance(
+          targetAccount && options?.retryInstanceLaunchAfterOAuth && instanceId
+            ? {
+                instanceId,
+                pendingSwitch: options.retryInstanceLaunchPendingSwitch,
+                expectedSwitchBinding: options.retryInstanceExpectedSwitchBinding,
+              }
             : null,
         );
         setReauthRetryOAuthBinding(options?.retryOAuthBinding ?? null);
@@ -974,9 +980,8 @@ export function useCodexAccountsBaseController() {
       explicitApiServiceChoiceRef.current = false;
       setSyncImportedToApiService(readCodexImportSyncApiService());
       setReauthTargetAccount(null);
-      setReauthRetrySwitchAccountId(null);
-      setReauthRetryLaunchAfterSwitch(undefined);
-      setReauthRetryInstanceId(null);
+      setReauthRetrySwitch(null);
+      setReauthRetryInstance(null);
       setReauthRetryOAuthBinding(null);
       setCodexAddTargetGroupId(null);
       setReauthEmailCopied(false);
@@ -1007,13 +1012,7 @@ export function useCodexAccountsBaseController() {
                 (account) => account.id === detail.targetAccountId,
               ) ?? null;
         }
-        openCodexAddModal(detail?.tab ?? "tempLogin", targetAccount, {
-          retrySwitchAfterOAuth: detail?.retrySwitchAfterOAuth,
-          retrySwitchLaunchAfterSwitch: detail?.retrySwitchLaunchAfterSwitch,
-          retryInstanceLaunchAfterOAuth: detail?.retryInstanceLaunchAfterOAuth,
-          retryInstanceId: detail?.retryInstanceId,
-          retryOAuthBinding: detail?.retryOAuthBinding,
-        });
+        openCodexAddModal(detail?.tab ?? "tempLogin", targetAccount, detail);
       };
       const handleOpenAddAccount = (event: Event) => {
         const eventDetail = (event as CustomEvent<CodexOpenAddAccountDetail>)
@@ -1046,9 +1045,8 @@ export function useCodexAccountsBaseController() {
     useEffect(() => {
       if (showAddModal) return;
       setReauthTargetAccount(null);
-      setReauthRetrySwitchAccountId(null);
-      setReauthRetryLaunchAfterSwitch(undefined);
-      setReauthRetryInstanceId(null);
+      setReauthRetrySwitch(null);
+      setReauthRetryInstance(null);
       setReauthRetryOAuthBinding(null);
       setCodexAddTargetGroupId(null);
       setReauthEmailCopied(false);
@@ -1162,23 +1160,6 @@ export function useCodexAccountsBaseController() {
     }, [reloadLocalAccessState]);
 
     useEffect(() => {
-      if (
-        !localAccessState?.running ||
-        !localAccessState.collection?.boundOauthQuotaReserve
-      ) {
-        return;
-      }
-      const timer = window.setInterval(() => {
-        void reloadLocalAccessState();
-      }, 60_000);
-      return () => window.clearInterval(timer);
-    }, [
-      localAccessState?.collection?.boundOauthQuotaReserve,
-      localAccessState?.running,
-      reloadLocalAccessState,
-    ]);
-
-    useEffect(() => {
       void reloadLocalAccessEntryVisibility();
     }, [reloadLocalAccessEntryVisibility]);
 
@@ -1206,12 +1187,16 @@ export function useCodexAccountsBaseController() {
       reloadLocalAccessLaunchCurrent,
     ]);
 
+    const pollLocalAccessState =
+      localAccessState?.running && localAccessState.collection?.boundOauthQuotaReserve
+        ? reloadLocalAccessState
+        : undefined;
     useEffect(
-      () => subscribeCodexLocalAccessStateUpdates(() => Promise.all([
-        reloadLocalAccessState(),
-        reloadLocalAccessLaunchCurrent(),
-      ])),
-      [reloadLocalAccessLaunchCurrent, reloadLocalAccessState],
+      () => subscribeCodexLocalAccessStateUpdates(
+        () => Promise.all([reloadLocalAccessState(), reloadLocalAccessLaunchCurrent()]),
+        pollLocalAccessState,
+      ),
+      [pollLocalAccessState, reloadLocalAccessLaunchCurrent, reloadLocalAccessState],
     );
 
     useEffect(() => {
@@ -2142,6 +2127,7 @@ export function useCodexAccountsBaseController() {
         : editingAccountNoteForm;
     const mfaTimeRemaining = useMfaCountdown(
       Boolean(activeAccountNoteMode) && activeAccountNoteForm.twoFactorSecret.trim().length > 0,
+      activeAccountNoteForm.twoFactorSecret,
     );
     const activeAccountNoteSaving =
       savingAccountNote ||
@@ -2742,10 +2728,9 @@ export function useCodexAccountsBaseController() {
     privacyModeEnabled,
     quotaErrorDetail,
     reauthEmailCopied,
-    reauthRetryInstanceId,
-    reauthRetryLaunchAfterSwitch,
+    reauthRetryInstance,
+    reauthRetrySwitch,
     reauthRetryOAuthBinding,
-    reauthRetrySwitchAccountId,
     reauthTargetAccount,
     reauthTargetAccountId,
     reauthTargetEmail,

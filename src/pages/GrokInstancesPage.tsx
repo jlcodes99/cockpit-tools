@@ -25,10 +25,9 @@ import type { GrokCliStatus } from '../services/grokInstanceService';
 import * as grokService from '../services/grokService';
 import { useGrokAccountStore } from '../stores/useGrokAccountStore';
 import { useGrokInstanceStore } from '../stores/useGrokInstanceStore';
+import { getGrokPlanPresentation } from '../presentation/providerPlanBadge';
 import {
   getGrokAccountDisplayEmail,
-  getGrokPlanBadge,
-  getGrokPlanBadgeClass,
   getGrokUsage,
   type GrokAccount,
 } from '../types/grok';
@@ -727,11 +726,10 @@ export function GrokInstancesContent({
             abnormalDisplay="short"
           />
         )}
-        renderAccountBadge={(account) => (
-          <span className={`tier-badge account-picker-plan ${getGrokPlanBadgeClass(getGrokPlanBadge(account), account)} raw-value`}>
-            {getGrokPlanBadge(account) || t('common.none', '暂无')}
-          </span>
-        )}
+        renderAccountBadge={(account) => {
+          const { label, className } = getGrokPlanPresentation(account, t);
+          return <span className={`tier-badge account-picker-plan ${className} raw-value`} title={label}>{label}</span>;
+        }}
         getAccountDisplayText={getGrokAccountDisplayEmail}
         getAccountSearchText={(account) =>
           [
@@ -740,7 +738,7 @@ export function GrokInstancesContent({
             account.last_name,
             account.principal_id,
             account.team_id,
-            getGrokPlanBadge(account) || t('common.none', '暂无'),
+            getGrokPlanPresentation(account, t).label,
           ]
             .filter(Boolean)
             .join(' ')

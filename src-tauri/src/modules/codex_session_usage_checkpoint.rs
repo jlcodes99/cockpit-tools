@@ -126,7 +126,7 @@ fn save_parser_checkpoint(
     let json = serde_json::to_string(state).map_err(|e| e.to_string())?;
     conn.execute("INSERT INTO session_parser_checkpoints(file_path,state) VALUES(?1,?2) ON CONFLICT(file_path) DO UPDATE SET state=excluded.state",
         params![path.to_string_lossy().as_ref(),json]).map_err(|e| e.to_string())?;
-    Ok(())
+    save_checkpoint_fields(conn,path.to_string_lossy().as_ref(),state)
 }
 
 #[derive(Default)]

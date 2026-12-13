@@ -6,8 +6,10 @@ use crate::modules::{
 };
 
 #[tauri::command]
-pub fn list_minimax_code_accounts() -> Result<Vec<MinimaxCodeAccount>, String> {
-    minimax_code_account::list_accounts_checked()
+pub async fn list_minimax_code_accounts() -> Result<Vec<MinimaxCodeAccount>, String> {
+    tokio::task::spawn_blocking(minimax_code_account::list_accounts_checked)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -21,8 +23,13 @@ pub fn delete_minimax_code_accounts(account_ids: Vec<String>) -> Result<(), Stri
 }
 
 #[tauri::command]
-pub fn import_minimax_code_from_json(json_content: String) -> Result<Vec<MinimaxCodeAccount>, String> {
-    minimax_code_account::import_from_json(&json_content)
+pub async fn import_minimax_code_from_json(
+    json_content: String,
+    webview: tauri::Webview,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
+) -> Result<Vec<MinimaxCodeAccount>, String> {
+    minimax_code_account::import_from_json(json_content, progress.map(|id| id.channel_on(webview)))
+        .await
 }
 
 #[tauri::command]

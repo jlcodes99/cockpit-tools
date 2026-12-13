@@ -96,6 +96,7 @@ async fn after_approval<T>(
     cancel: Option<Arc<AtomicBool>>,
     dispatch: impl Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
+    let dispatch = Box::pin(dispatch);
     let cancellation = async {
         let Some(cancel) = &cancel else {
             return std::future::pending().await;
@@ -131,6 +132,7 @@ pub async fn dispatch<T>(
     cancel: Arc<AtomicBool>,
     send: impl Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
+    let send = Box::pin(send);
     if !automatic || task.execution_mode.as_deref().unwrap_or("auto") == "auto" {
         return send.await;
     }
@@ -138,7 +140,7 @@ pub async fn dispatch<T>(
         return Err("CODEX_CONFIRMATION_MODE_INVALID".into());
     }
     let app = app.ok_or("CODEX_CONFIRMATION_UI_UNAVAILABLE")?;
-    dispatch_with_confirmation(
+    Box::pin(dispatch_with_confirmation(
         app,
         ConfirmationDetails {
             task_name: task.name.clone(),
@@ -151,7 +153,7 @@ pub async fn dispatch<T>(
         },
         Some(cancel),
         send,
-    )
+    ))
     .await
 }
 
@@ -187,7 +189,7 @@ pub(super) async fn dispatch_with_confirmation<T>(
     };
     app.emit("codex:wakeup-confirmation", &request)
         .map_err(|e| e.to_string())?;
-    after_approval(receiver, timeout, cancel, send).await
+    Box::pin(after_approval(receiver, timeout, cancel, Box::pin(send))).await
 }
 
 #[cfg(test)]

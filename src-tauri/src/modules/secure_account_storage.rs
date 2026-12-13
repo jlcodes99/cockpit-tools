@@ -50,6 +50,33 @@ pub(super) fn read_at<T: DeserializeOwned>(root: &Path, path: &Path) -> Result<T
     read_account_file_readonly(path, &local_vault_key_path(root))
 }
 
+pub(super) fn read_for_account_list<T: DeserializeOwned>(
+    root: &Path,
+    path: &Path,
+    id: &str,
+) -> Option<T> {
+    if !path.is_file() {
+        return None;
+    }
+    let key = local_vault_key_path(root);
+    match read_account_file_readonly(path, &key) {
+        Ok(account) => Some(account),
+        Err(_) => {
+            // Keep the existing backup readable without replacing the detail
+            // during account enumeration. Verify that it belongs to this ID.
+            let value: serde_json::Value = read_account_file_readonly(
+                &crate::modules::atomic_write::build_backup_path(path).ok()?,
+                &key,
+            )
+            .ok()?;
+            if value["id"].as_str() != Some(id) {
+                return None;
+            }
+            serde_json::from_value(value).ok()
+        }
+    }
+}
+
 pub fn serialize_account_file<T: Serialize>(kind: &str, account: &T) -> Result<String, String> {
     let plaintext =
         serde_json::to_vec(account).map_err(|e| format!("序列化账号详情失败: {}", e))?;
@@ -267,4 +294,26 @@ fn deserialize_account_file_with_cipher<T: DeserializeOwned>(
     let value = crate::modules::atomic_write::parse_json_with_auto_restore::<T>(path, content)
         .map_err(|e| format!("解析账号详情失败: {}", e))?;
     Ok((value, true))
+}
+
+#[cfg(test)]
+mod provider_list_storage_tests {
+    use super::*;
+
+    #[test]
+    fn provider_list_can_read_its_backup_without_restoring_the_account_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let primary = dir.path().join("test.json");
+        let backup = crate::modules::atomic_write::build_backup_path(&primary).unwrap();
+        fs::write(&primary, "invalid").unwrap();
+        fs::write(&backup, r#"{"id":"test","email":"test@example.invalid"}"#).unwrap();
+        let account = read_for_account_list::<serde_json::Value>(dir.path(), &primary, "test");
+        assert_eq!(account.unwrap()["email"], "test@example.invalid");
+        assert_eq!(fs::read_to_string(&primary).unwrap(), "invalid");
+        assert!(
+            read_for_account_list::<serde_json::Value>(dir.path(), &primary, "other").is_none()
+        );
+        fs::remove_file(&primary).unwrap();
+        assert!(read_for_account_list::<serde_json::Value>(dir.path(), &primary, "test").is_none());
+    }
 }

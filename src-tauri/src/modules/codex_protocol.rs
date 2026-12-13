@@ -17,7 +17,7 @@ const CODEX_INPUT_ITEM_ID_LIMIT: usize = 64;
 /// （`run_auto_compact{reason=CompHashChanged}`），与当前 token 用量无关；
 /// 统一为最新官方值即可避免混合模型目录内切换模型被强制重建上下文。
 pub(crate) const CODEX_CLIENT_COMP_HASH: &str = "3000";
-const DEFAULT_CONTEXT_WINDOW: i64 = 272_000;
+pub(crate) const DEFAULT_CONTEXT_WINDOW: i64 = 272_000;
 /// 未知 / 自定义 Codex 模型的兜底上限。
 ///
 /// 兜底不再声明 1M 上限：1M 级上下文属于具体模型的真实能力值，只能来自模型目录或

@@ -49,6 +49,35 @@ pub(crate) fn save<T: IndexDocument>(path: &Path, index: &T) -> Result<(), Strin
     store(path)?.replace(index)
 }
 
+/// Missing or unreadable details are not deletions. Only a complete read can
+/// be used to merge duplicates or replace the saved summaries.
+pub(crate) fn load_indexed_details<'a, T>(
+    ids: impl Iterator<Item = &'a str>,
+    mut load: impl FnMut(&str) -> Option<T>,
+) -> (Vec<T>, bool) {
+    let mut seen = std::collections::HashSet::new();
+    let loaded: Vec<_> = ids
+        .filter(|id| seen.insert(*id))
+        .filter_map(&mut load)
+        .collect();
+    let complete = loaded.len() == seen.len();
+    (loaded, complete)
+}
+
+#[cfg(test)]
+#[test]
+fn partial_account_read_retains_index_until_details_recover() {
+    let ids = ["a", "b", "a"];
+    let read = |unreadable: &[&str]| {
+        load_indexed_details(ids.into_iter(), |id| {
+            (!unreadable.contains(&id)).then(|| id.to_owned())
+        })
+    };
+    assert_eq!(read(&["b"]), (vec!["a".to_owned()], false));
+    assert_eq!(read(&["a", "b"]), (vec![], false));
+    assert_eq!(read(&[]), (vec!["a".to_owned(), "b".to_owned()], true));
+}
+
 pub(crate) fn load<T: IndexDocument>(
     path: &Path,
     schedule: impl FnOnce(IndexStore<T>),
@@ -90,6 +119,7 @@ pub(crate) fn to_summary(row: &impl Serialize) -> Result<StoredSummary, String> 
     let value = serde_json::to_value(row).map_err(|error| error.to_string())?;
     let text = |key: &str| value[key].as_str().map(str::to_owned);
     let time = |key: &str| value[key].as_i64().unwrap_or_default();
+    let keys = super::provider_identity::normalized_keys(&value["query_identity"]);
     Ok(StoredSummary {
         id: text("id").ok_or("账号摘要缺少 ID")?,
         email: text("email")
@@ -105,10 +135,10 @@ pub(crate) fn to_summary(row: &impl Serialize) -> Result<StoredSummary, String> 
         ]
         .into_iter()
         .find_map(text),
-        provider_login: text("github_login"),
+        provider_login: text("github_login").or(keys.1),
         provider_user_id: text("user_id")
             .or_else(|| text("auth_id"))
-            .or_else(|| text("account_uuid")),
+            .or_else(|| text("account_uuid")).or(keys.0),
         created_at: time("created_at"),
         last_used: time("last_used"),
         payload: Some(serde_json::to_string(&value).map_err(|error| error.to_string())?),
@@ -229,7 +259,7 @@ provider_index!(
     crate::models::codebuddy::CodebuddyAccountSummary,
     "codebuddy",
     false,
-    None
+    None; identity
 );
 
 provider_index!(
@@ -261,7 +291,7 @@ provider_index!(
     crate::models::workbuddy::WorkbuddyAccountSummary,
     "workbuddy",
     false,
-    None
+    None; identity
 );
 
 provider_index!(

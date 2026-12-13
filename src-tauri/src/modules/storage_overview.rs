@@ -6,7 +6,7 @@ use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Mutex,
+    Arc, Mutex,
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{account, atomic_write, instance_storage_cleanup::is_link, logger};
 
+const BATCH_ENTRIES: usize = 512;
+const BATCH_DURATION: Duration = Duration::from_millis(50);
+const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const CACHE_FILE: &str = "storage-overview-v1.json";
 const MAX_CACHE_BYTES: u64 = 2 * 1024 * 1024;
 static SCAN: Mutex<()> = Mutex::new(());
@@ -81,11 +84,136 @@ pub struct StorageOverview {
     estimated_bytes: u64,
     incomplete: bool,
     locations: Vec<StorageLocation>,
+    #[serde(default)]
+    runtime_packages: Vec<RuntimePackage>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimePackage {
+    path: PathBuf,
+    bytes: u64,
+    // Only positive evidence is displayed. A process may be inaccessible,
+    // or a launcher may reuse this directory on its next start.
+    referenced: bool,
+}
+
+const LEGACY_WORKBUDDY: &str = "codex_local_access_sidecar/workbuddy-delegate-profiles";
+
+fn is_runtime_package(root: &Path, path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    if name.starts_with("bundle-") {
+        return path
+            .parent()
+            .is_some_and(|p| p.ends_with("official-codex-runtime"));
+    }
+    if name != "packages" {
+        return false;
+    }
+    path.strip_prefix(root.join(LEGACY_WORKBUDDY))
+        .is_ok_and(|relative| {
+            let mut components = relative.components();
+            let _profile = components.next();
+            let Some(directory) = components.next() else {
+                return false;
+            };
+            match components.next() {
+                None => directory.as_os_str() == "packages",
+                Some(_) => {
+                    directory.as_os_str().to_str().is_some_and(|directory| {
+                        directory == "desktop"
+                            || directory.strip_prefix("desktop-").is_some_and(|suffix| {
+                                suffix.len() == 32
+                                    && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+                            })
+                    }) && components.next().is_none()
+                }
+            }
+        })
+}
+
+fn match_runtime_references(
+    root: &Path,
+    packages: &mut [RuntimePackage],
+    references: impl IntoIterator<Item = PathBuf>,
+) {
+    use super::instance_storage_cleanup::path_key;
+    let legacy = root.join(LEGACY_WORKBUDDY);
+    let mut roots = std::collections::HashMap::<PathBuf, Vec<usize>>::new();
+    for (index, item) in packages.iter().enumerate() {
+        let base = item
+            .path
+            .strip_prefix(&legacy)
+            .ok()
+            .and_then(|p| p.components().next())
+            .map(|profile| legacy.join(profile))
+            .unwrap_or_else(|| item.path.clone());
+        roots.entry(path_key(&base)).or_default().push(index);
+    }
+    for path in references {
+        let text = path.to_string_lossy();
+        #[cfg(windows)]
+        let text = text.to_ascii_lowercase();
+        if !text.contains("official-codex-runtime") && !text.contains("workbuddy-delegate-profiles")
+        {
+            continue;
+        }
+        let path = path_key(&path);
+        if let Some(matches) = path.ancestors().find_map(|parent| roots.get(parent)) {
+            for index in matches {
+                packages[*index].referenced = true;
+            }
+        }
+    }
+}
+
+fn annotate_runtime_packages(root: &Path, packages: &mut [RuntimePackage]) {
+    if packages.is_empty() {
+        return;
+    }
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let registered = super::instance_storage_cleanup::registered_instance_paths(root)
+        .unwrap_or_else(|error| {
+            logger::log_warn(&format!("[Storage overview] {error}"));
+            Vec::new()
+        });
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_cmd(UpdateKind::Always)
+            .with_exe(UpdateKind::Always)
+            .with_cwd(UpdateKind::Always),
+    );
+    let running = system.processes().values().flat_map(|process| {
+        let arguments = process.cmd().iter().filter_map(|arg| {
+            let value = arg.to_string_lossy();
+            let path = if value.starts_with('-') {
+                value.split_once('=')?.1
+            } else {
+                value.as_ref()
+            };
+            let path = Path::new(path.trim_matches('"'));
+            path.is_absolute().then(|| path.to_path_buf())
+        });
+        process
+            .exe()
+            .into_iter()
+            .chain(process.cwd())
+            .map(Path::to_owned)
+            .chain(arguments)
+    });
+    match_runtime_references(root, packages, registered.into_iter().chain(running));
 }
 
 struct ScanBudget {
-    deadline: Instant,
-    visited: usize,
+    runtime_packages: Vec<RuntimePackage>,
+    batch_started: Instant,
+    batch_entries: usize,
+    progress: Arc<AtomicU64>,
     generation: u64,
     #[cfg(unix)]
     device: u64,
@@ -100,8 +228,10 @@ impl ScanBudget {
         #[cfg(not(unix))]
         let _ = root;
         Self {
-            deadline: Instant::now() + Duration::from_secs(30),
-            visited: 0,
+            runtime_packages: Vec::new(),
+            batch_started: Instant::now(),
+            batch_entries: 0,
+            progress: Arc::default(),
             generation,
             #[cfg(unix)]
             device: root.dev(),
@@ -110,21 +240,21 @@ impl ScanBudget {
         }
     }
 
-    fn exhausted(&self) -> bool {
+    fn cancelled(&self) -> bool {
         scan_generation() != self.generation
-            || self.visited >= 2_000_000
-            || Instant::now() >= self.deadline
     }
 
     fn take(&mut self) -> bool {
-        if self.exhausted() {
-            return false;
-        }
-        self.visited += 1;
-        if self.visited % 512 == 0 {
+        // Yield with the current directory iterators and hard-link set intact.
+        // A large, advancing scan must not discard its cursor every 30 seconds.
+        if self.batch_entries >= BATCH_ENTRIES || self.batch_started.elapsed() >= BATCH_DURATION {
+            self.progress.fetch_add(1, Ordering::Relaxed);
             std::thread::sleep(Duration::from_millis(2));
+            self.batch_entries = 0;
+            self.batch_started = Instant::now();
         }
-        true
+        self.batch_entries += 1;
+        !self.cancelled()
     }
 
     fn on_root_volume(&self, metadata: &Metadata) -> bool {
@@ -167,6 +297,8 @@ fn classify(name: &str, inherited: Kind) -> Kind {
         | "electron_runtime"
         | "proxy-engine"
         | "codex_local_access_sidecar"
+        | "identity.antigravity-sessions"
+        | "identity.workbuddy-sessions"
         | "codex_provider_gateway_sidecars" => Kind::Runtimes,
         "cache"
         | "Cache"
@@ -211,12 +343,24 @@ fn measure(
     if !metadata.is_dir() {
         return;
     }
-    let Ok(entries) = fs::read_dir(path) else {
-        row.incomplete = true;
-        return;
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return,
+        Err(error) => {
+            logger::log_warn(&format!(
+                "[Storage overview] 无法读取目录 {}: {error}",
+                path.display()
+            ));
+            row.incomplete = true;
+            return;
+        }
     };
+    let package_start = (row.platform.is_none()
+        && matches!(kind, Kind::Runtimes)
+        && is_runtime_package(&row.path, path))
+    .then_some(row.sizes.runtimes);
     for entry in entries {
-        if budget.exhausted() {
+        if budget.cancelled() {
             row.incomplete = true;
             break;
         }
@@ -237,6 +381,13 @@ fn measure(
             depth + 1,
             false,
         );
+    }
+    if let Some(start) = package_start {
+        budget.runtime_packages.push(RuntimePackage {
+            path: path.to_path_buf(),
+            bytes: row.sizes.runtimes.saturating_sub(start),
+            referenced: false,
+        });
     }
 }
 
@@ -329,6 +480,7 @@ fn scan(root: &Path, budget: &mut ScanBudget) -> StorageOverview {
             .as_millis() as u64,
         available_bytes: fs2::available_space(root).ok(),
         estimated_bytes,
+        runtime_packages: std::mem::take(&mut budget.runtime_packages),
         incomplete: incomplete || locations.iter().any(|row| row.incomplete),
         locations,
     }
@@ -368,7 +520,37 @@ pub fn cancel_scan() {
     CANCEL_GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
-pub fn refresh(generation: u64) -> Result<Option<StorageOverview>, String> {
+pub async fn refresh() -> Result<Option<StorageOverview>, String> {
+    let generation = scan_generation();
+    let progress = Arc::new(AtomicU64::new(0));
+    let worker_progress = progress.clone();
+    let mut worker =
+        tauri::async_runtime::spawn_blocking(move || refresh_blocking(generation, worker_progress));
+    loop {
+        let previous = progress.load(Ordering::Relaxed);
+        match tokio::time::timeout(STALL_TIMEOUT, &mut worker).await {
+            Ok(result) => return result.map_err(|e| e.to_string())?,
+            Err(_) if scan_generation() != generation => return Ok(None),
+            Err(_) if progress.load(Ordering::Relaxed) == previous => {
+                // A blocked filesystem call can finish later. Invalidate only this scan.
+                let _ = CANCEL_GENERATION.compare_exchange(
+                    generation,
+                    generation.wrapping_add(1),
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                );
+                logger::log_warn("[Storage overview] 扫描 30 秒没有进展，已取消");
+                return Err("STORAGE_SCAN_STALLED".into());
+            }
+            Err(_) => {}
+        }
+    }
+}
+
+fn refresh_blocking(
+    generation: u64,
+    progress: Arc<AtomicU64>,
+) -> Result<Option<StorageOverview>, String> {
     let _scan = SCAN
         .try_lock()
         .map_err(|_| "Storage scan is already running")?;
@@ -377,13 +559,33 @@ pub fn refresh(generation: u64) -> Result<Option<StorageOverview>, String> {
     }
     let root = fs::canonicalize(account::get_data_dir()?).map_err(|error| error.to_string())?;
     let metadata = fs::metadata(&root).map_err(|error| error.to_string())?;
-    let overview = scan(&root, &mut ScanBudget::new(&metadata, generation));
+    let mut budget = ScanBudget::new(&metadata, generation);
+    budget.progress = progress;
+    let started = Instant::now();
+    let mut overview = scan(&root, &mut budget);
+    if !budget.cancelled() {
+        annotate_runtime_packages(&root, &mut overview.runtime_packages);
+        overview
+            .runtime_packages
+            .sort_by_key(|item| std::cmp::Reverse(item.bytes));
+    }
     if scan_generation() != generation {
         return Ok(None);
     }
+    logger::log_info(&format!(
+        "[Storage overview] batches={} elapsed_ms={} incomplete={}",
+        budget.progress.load(Ordering::Relaxed) + 1,
+        started.elapsed().as_millis(),
+        overview.incomplete
+    ));
     // A partial first scan is still useful when the page opens again. A complete
     // snapshot remains available if a later pass encounters inaccessible files.
-    if !overview.incomplete || read_snapshot(&root).ok().flatten().is_none() {
+    if !overview.incomplete
+        || read_snapshot(&root)
+            .ok()
+            .flatten()
+            .is_none_or(|last| last.incomplete)
+    {
         let json = serde_json::to_string(&overview).map_err(|error| error.to_string())?;
         if json.len() as u64 <= MAX_CACHE_BYTES {
             if let Err(error) = atomic_write::write_string_atomic(&root.join(CACHE_FILE), &json) {
@@ -439,12 +641,68 @@ mod tests {
     }
 
     #[test]
-    fn exhausted_scan_reports_an_incomplete_result() {
+    fn runtime_packages_are_not_counted_twice_or_treated_as_disposable() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let profile = root.join(LEGACY_WORKBUDDY).join("wb-native-old");
+        let bundle = root.join("official-codex-runtime/bundle-current");
+        let old = root.join("official-codex-runtime/bundle-older");
+        let worktree =
+            root.join("instances/codex/mine/worktrees/official-codex-runtime/bundle-user");
+        let nested = profile.join("packages/dependency/packages");
+        for path in [&profile.join("packages"), &nested, &bundle, &old, &worktree] {
+            fs::create_dir_all(path).unwrap();
+            fs::write(path.join("data"), "payload").unwrap();
+        }
+        let mut budget = ScanBudget::new(&fs::metadata(root).unwrap(), scan_generation());
+        let mut overview = scan(root, &mut budget);
+        let entries = &mut overview.runtime_packages;
+        assert_eq!(entries.len(), 3);
+        match_runtime_references(
+            root,
+            entries,
+            [profile.join("desktop"), bundle.join("data")],
+        );
+        assert_eq!(entries.iter().filter(|r| r.referenced).count(), 2);
+        assert!(!entries.iter().find(|r| r.path == old).unwrap().referenced);
+        assert_eq!(
+            entries.iter().map(|r| r.bytes).sum::<u64>(),
+            overview.locations[0].sizes.runtimes
+        );
+        assert!(old.exists() && worktree.exists());
+    }
+
+    #[test]
+    fn cancelled_scan_reports_an_incomplete_result() {
         let root = tempfile::tempdir().unwrap();
         let mut budget = ScanBudget::new(&fs::metadata(root.path()).unwrap(), scan_generation());
-        budget.deadline = Instant::now();
+        budget.generation = budget.generation.wrapping_add(1);
         let result = scan(root.path(), &mut budget);
         assert!(result.incomplete);
         assert!(result.locations[0].incomplete);
+    }
+
+    #[test]
+    fn advancing_large_scan_resumes_after_yield_and_counts_hardlinks_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let file = root.join("original");
+        fs::write(&file, "test data").unwrap();
+        let mut budget = ScanBudget::new(&fs::metadata(&root).unwrap(), scan_generation());
+        budget.batch_started -= STALL_TIMEOUT + Duration::from_secs(1);
+        for i in 0..BATCH_ENTRIES + 5 {
+            fs::hard_link(&file, root.join(i.to_string())).unwrap();
+        }
+        let result = scan(&root, &mut budget);
+        assert!(!result.incomplete);
+        assert!(budget.progress.load(Ordering::Relaxed) >= 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(
+                result.estimated_bytes,
+                fs::metadata(file).unwrap().blocks() * 512
+            );
+        }
     }
 }

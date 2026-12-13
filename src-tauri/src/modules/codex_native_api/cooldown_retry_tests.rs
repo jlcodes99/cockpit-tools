@@ -143,6 +143,7 @@ impl Host for CooldownHost {
             let second = request.excluded_account_ids.iter().any(|id| id == "a");
             let account = if second { "b" } else { "a" };
             Ok(Route {
+                session_affinity: None,
                 continuity_account_id: None,
                 installation_profile: None,
                 official_authorization_revision: None,

@@ -1,6 +1,5 @@
 use std::{
     path::{Path, PathBuf},
-    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -35,7 +34,6 @@ static RUN_SLOTS: Semaphore = Semaphore::const_new(3);
 fn configure_acp_command(command: &mut Command) {
     command
         .arg("acp")
-        .kill_on_drop(true)
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
 }
 
@@ -50,11 +48,13 @@ async fn probe_acp_support(binary: &Path) -> AcpSupport {
         return AcpSupport::Unavailable;
     };
     configure_acp_command(&mut command);
-    let probe = command
-        .arg("--help")
-        .stdin(Stdio::null())
-        .stderr(Stdio::piped())
-        .output();
+    command.arg("--help");
+    let probe = async {
+        antigravity_background::spawn(command, antigravity_background::Input::Null)
+            .await?
+            .wait_with_output()
+            .await
+    };
     let output = match tokio::time::timeout(PROBE_TIMEOUT, probe).await {
         Ok(Ok(output)) => output,
         Ok(Err(_)) => return AcpSupport::Unavailable,
@@ -190,8 +190,6 @@ pub(super) async fn wake(
             "--sandbox",
         ])
         .current_dir(&cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
         .env("GEMINI_HOME", &profile)
         .env("SSH_CONNECTION", "127.0.0.1 0 127.0.0.1 0")
         .env(FORCE_PROFILE_TOKEN, "1")
@@ -222,7 +220,9 @@ pub(super) async fn wake(
         command.envs(pairs);
     }
 
-    let mut child = command.spawn().map_err(|_| PROCESS_FAILED.to_string())?;
+    let mut child = antigravity_background::spawn(command, antigravity_background::Input::Piped)
+        .await
+        .map_err(|_| PROCESS_FAILED.to_string())?;
     let mut input = child.stdin.take().ok_or(PROCESS_FAILED)?;
     let mut output = BufReader::new(child.stdout.take().ok_or(PROCESS_FAILED)?).lines();
     let conversation = async {

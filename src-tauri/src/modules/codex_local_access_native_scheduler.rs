@@ -17,17 +17,33 @@ fn native_account_rank(
     key: Option<&CodexLocalAccessApiKey>,
     now: i64,
 ) -> NativeAccountRank {
+    native_member_rank(&account.id, collection, key, NativeMemberMetrics {
+        plan: resolve_plan_rank(account),
+        quota: resolve_remaining_quota(account),
+        expiry: resolve_subscription_expiry_ms(account),
+        reset: resolve_five_hour_reset_at(account, now),
+    })
+}
+
+#[derive(Default, Clone, Copy)]
+struct NativeMemberMetrics {
+    plan: Option<i32>,
+    quota: Option<i32>,
+    expiry: Option<i64>,
+    reset: Option<i64>,
+}
+
+fn native_member_rank(
+    id: &str,
+    collection: &CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    metrics: NativeMemberMetrics,
+) -> NativeAccountRank {
     use CodexLocalAccessRoutingStrategy as Strategy;
-    let pinned = key
-        .and_then(|key| {
-            key.priority_account_ids
-                .iter()
-                .position(|id| id == &account.id)
-        })
+    let NativeMemberMetrics { plan, quota, expiry, reset } = metrics;
+    let pinned = key.and_then(|k| k.priority_account_ids.iter().position(|v| v == id))
         .unwrap_or(usize::MAX);
-    let rule = native_account_routing_rule(account, collection);
-    let plan = resolve_plan_rank(account);
-    let quota = resolve_remaining_quota(account);
+    let rule = collection.custom_routing_rules.iter().find(|rule| rule.account_id == id);
     let high_plan = -i64::from(plan.unwrap_or(-1));
     let high_quota = -i64::from(quota.unwrap_or(-1));
     let order = match collection.routing_strategy {
@@ -35,12 +51,12 @@ fn native_account_rank(
         Strategy::QuotaLowFirst => (i64::from(quota.unwrap_or(i32::MAX)), high_plan, 0),
         Strategy::PlanLowFirst => (i64::from(plan.unwrap_or(i32::MAX)), high_quota, 0),
         Strategy::ExpirySoonFirst => (
-            resolve_subscription_expiry_ms(account).unwrap_or(i64::MAX),
+            expiry.unwrap_or(i64::MAX),
             high_plan,
             high_quota,
         ),
         Strategy::FiveHourResetSoonFirst => (
-            resolve_five_hour_reset_at(account, now).unwrap_or(i64::MAX),
+            reset.unwrap_or(i64::MAX),
             high_plan,
             high_quota,
         ),
@@ -76,6 +92,19 @@ fn native_sort_accounts_scoped(
     key: Option<&CodexLocalAccessApiKey>,
     namespace: &str,
 ) {
+    let now = chrono::Utc::now().timestamp();
+    native_sort_ranked(host, accounts, collection, namespace,
+        |account| &account.id, |account| native_account_rank(account, collection, key, now));
+}
+
+fn native_sort_ranked<T>(
+    host: &NativeHostBridge,
+    accounts: &mut [T],
+    collection: &CodexLocalAccessCollection,
+    namespace: &str,
+    id: impl Fn(&T) -> &str,
+    rank: impl Fn(&T) -> NativeAccountRank,
+) {
     use CodexLocalAccessRoutingStrategy as Strategy;
     if accounts.len() < 2 {
         return;
@@ -83,9 +112,7 @@ fn native_sort_accounts_scoped(
     if collection.routing_strategy == Strategy::Random {
         accounts.shuffle(&mut rand::thread_rng());
     }
-    let now = chrono::Utc::now().timestamp();
-    let rank = |account: &CodexAccount| native_account_rank(account, collection, key, now);
-    accounts.sort_by_key(rank);
+    accounts.sort_by_key(&rank);
     if collection.routing_strategy == Strategy::Random {
         return;
     }
@@ -110,21 +137,21 @@ fn native_sort_accounts_scoped(
                 let weight = collection
                     .custom_routing_rules
                     .iter()
-                    .find(|rule| rule.account_id == account.id)
+                    .find(|rule| rule.account_id == id(account))
                     .map_or(1, |rule| rule.weight.max(1));
                 (
-                    account.id.clone(),
+                    id(account).to_owned(),
                     -rng.gen_range(f64::MIN_POSITIVE..1.0f64).ln() / f64::from(weight),
                 )
             })
             .collect();
-        accounts[..end].sort_by(|left, right| ranks[&left.id].total_cmp(&ranks[&right.id]));
+        accounts[..end].sort_by(|left, right| ranks[id(left)].total_cmp(&ranks[id(right)]));
         return;
     }
     let start = if let Some((last, _)) = cursor {
         if let Some(index) = accounts[..end]
             .iter()
-            .position(|account| account.id == last)
+            .position(|account| id(account) == last)
         {
             (index + 1) % end
         } else {
@@ -137,7 +164,7 @@ fn native_sort_accounts_scoped(
                         collection
                             .account_ids
                             .iter()
-                            .position(|id| id == &account.id)
+                            .position(|item| item == id(account))
                             .is_some_and(|index| index > previous)
                     })
                 })
@@ -302,67 +329,7 @@ fn native_soft_failure_unbinds(report: &native_contract::RequestReport) -> bool 
     native_recorded_failure_cools_account(report)
 }
 
-fn native_prune_soft_bindings(
-    host: &NativeHostBridge,
-    bindings: &mut HashMap<String, (String, i64)>,
-    epoch: u64,
-    enabled: bool,
-    ttl: i64,
-) {
-    let Ok(mut order) = host.binding_lru.lock() else {
-        bindings.clear();
-        return;
-    };
-    if host.binding_cache_epoch.swap(epoch, Ordering::AcqRel) != epoch || !enabled {
-        bindings.clear();
-        order.clear();
-        return;
-    }
-    let now = now_ms();
-    while let Some((at, key)) = order.keys().next().cloned() {
-        if now.saturating_sub(at) < ttl {
-            break;
-        }
-        order.remove(&(at, key.clone()));
-        if bindings
-            .get(&key)
-            .is_some_and(|(_, recorded)| *recorded == at)
-        {
-            bindings.remove(&key);
-        }
-    }
-}
-
-fn native_publish_soft_bindings(
-    host: &NativeHostBridge,
-    bindings: &mut HashMap<String, (String, i64)>,
-    keys: impl IntoIterator<Item = String>,
-    account: &str,
-    at: i64,
-) {
-    let Ok(mut order) = host.binding_lru.lock() else {
-        return;
-    };
-    for key in keys {
-        if let Some((_, previous)) = bindings.get(&key) {
-            order.remove(&(*previous, key.clone()));
-        }
-        bindings.insert(key.clone(), (account.to_owned(), at));
-        order.insert((at, key), ());
-    }
-    while bindings.len() > NATIVE_SOFT_BINDING_LIMIT {
-        let Some((at, key)) = order.keys().next().cloned() else {
-            break;
-        };
-        order.remove(&(at, key.clone()));
-        if bindings
-            .get(&key)
-            .is_some_and(|(_, recorded)| *recorded == at)
-        {
-            bindings.remove(&key);
-        }
-    }
-}
+include!("codex_local_access_session_affinity.rs");
 
 impl NativeHostBridge {
     async fn record_soft_binding_result(&self, report: &native_contract::RequestReport) {
@@ -379,9 +346,11 @@ impl NativeHostBridge {
         if !self.session_affinity_enabled.load(Ordering::Acquire) {
             return;
         }
-        let Ok(mut order) = self.binding_lru.lock() else {
-            return;
-        };
+        // A late completion for a manually released binding must not touch
+        // a later binding of the same session, even back to the same account.
+        let trace = context.attempts.iter().rev()
+            .find(|attempt| attempt.transport != "preflight")
+            .and_then(|attempt| attempt.session_affinity);
         let (session, thread, parent) = if let Some(identity) = &context.routing_identity {
             (
                 identity.session_id.as_deref(),
@@ -398,14 +367,14 @@ impl NativeHostBridge {
         let (local, _) = native_soft_binding_ids(session, thread, parent);
         for id in local {
             let key = native_soft_binding_key(&report.caller.id, &report.requested_model, id);
-            if let Some((account, at)) = bindings.get_mut(&key) {
-                if account != &report.account_id {
+            if let Some(entry) = bindings.entries.get(key.as_str()) {
+                if entry.account != report.account_id || trace.is_some_and(|t| {
+                    t.binding != entry.id && t.alias != Some(entry.id)
+                }) {
                     continue;
                 }
-                order.remove(&(*at, key.clone()));
                 if report.success {
-                    *at = now_ms();
-                    order.insert((*at, key), ());
+                    bindings.touch(&key, now_ms());
                 } else {
                     bindings.remove(&key);
                 }

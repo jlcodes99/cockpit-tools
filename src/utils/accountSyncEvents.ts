@@ -12,6 +12,7 @@ const ANTIGRAVITY_BACKGROUND_SYNC_REASONS = new Set([
   'cdp-quota-sync',
   'local-reset-elapsed',
   'oauth-quota-refresh',
+  'import-quota-refresh',
 ]);
 
 export function shouldSyncAntigravityAccountsOnChangedEvent(
@@ -22,6 +23,26 @@ export function shouldSyncAntigravityAccountsOnChangedEvent(
     && Boolean(payload.reason)
     && ANTIGRAVITY_BACKGROUND_SYNC_REASONS.has(payload.reason!)
   );
+}
+
+// The store discards a list result if a newer read has started. While a slow
+// disk read is in flight, remember further batches and fetch the latest once.
+export function createImportQuotaSync(read: () => Promise<void>) {
+  let running = false;
+  let queued = false;
+  return async () => {
+    queued = true;
+    if (running) return;
+    running = true;
+    try {
+      while (queued) {
+        queued = false;
+        await read().catch((error) => console.warn('[Accounts] Import quota sync failed', error));
+      }
+    } finally {
+      running = false;
+    }
+  };
 }
 
 export function isAntigravityDeletionRefresh(source: string): boolean {

@@ -5,8 +5,10 @@ use crate::models::qoder::{QoderAccount, QoderOAuthStartResponse};
 use crate::modules::{logger, qoder_account, qoder_native, qoder_oauth};
 
 #[tauri::command]
-pub fn list_qoder_accounts() -> Result<Vec<QoderAccount>, String> {
-    qoder_account::list_accounts_checked()
+pub async fn list_qoder_accounts() -> Result<Vec<QoderAccount>, String> {
+    tokio::task::spawn_blocking(qoder_account::list_accounts_checked)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

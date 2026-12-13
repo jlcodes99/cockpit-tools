@@ -688,13 +688,72 @@ pub(crate) fn sync_account_from_runtime_authority_dirs(
         &account,
         "runtime-transfer-updated",
     );
-    crate::modules::codex_local_access::sync_sidecar_auth_file_for_account(&account)?;
+    // The rotated credential is durable. A separate API service projection
+    // must not cancel the switch after the previous client has stopped.
+    sync_managed_account_sidecar(&account);
     logger::log_info(&format!(
         "Codex 已从多个运行态 profile 中采用最新凭证并写回账号库: account_id={}, source_dir={}",
         account.id,
         source_dir.display()
     ));
     Ok(true)
+}
+
+#[cfg(test)]
+#[test]
+fn rotated_credentials_survive_sidecar_read_failure() {
+    // Isolate the account store and sidecar config from the other test threads.
+    const CHILD: &str = "COCKPIT_TEST_ROTATED_CREDENTIALS_DIR";
+    let Some(root) = std::env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            child.creation_flags(0x08000000);
+        }
+        let output = child
+            .arg("rotated_credentials_survive_sidecar_read_failure")
+            .env(CHILD, dir.path())
+            .env("COCKPIT_TOOLS_TEST_DATA_DIR", dir.path())
+            .env("COCKPIT_TOOLS_DATA_DIR", dir.path())
+            .env("CODEX_HOME", dir.path().join("profile"))
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}", String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    };
+    let root = PathBuf::from(root);
+    assert_eq!(account::get_data_dir().unwrap(), root);
+    let profile = root.join("profile");
+    fs::create_dir_all(&profile).unwrap();
+    let mut old = CodexAccount::new("rotated".into(), "rotation@example.test".into(), CodexTokens {
+        id_token: String::new(),
+        access_token: "previous".into(),
+        refresh_token: Some("previous".into()),
+    });
+    old.account_id = Some("workspace".into());
+    save_account(&old).unwrap();
+    fs::write(root.join("codex_local_access.json"), [0xff]).unwrap();
+    assert!(sync_managed_account_sidecar_checked(&old).is_err());
+
+    let payload = URL_SAFE_NO_PAD.encode(br#"{"email":"rotation@example.test","exp":4102444800}"#);
+    let access = format!("header.{payload}.signature");
+    for (workspace, accepted) in [("other", false), ("workspace", true)] {
+        let auth = serde_json::json!({ "tokens": {
+            "account_id": workspace, "id_token": "", "access_token": access, "refresh_token": "rotated"
+        }});
+        fs::write(profile.join("auth.json"), auth.to_string()).unwrap();
+        assert_eq!(sync_account_from_runtime_authority_dirs(&old.id, std::slice::from_ref(&profile)).unwrap(), accepted);
+    }
+    let stored = load_account(&old.id).unwrap();
+    assert_eq!(stored.tokens.access_token, access);
+    assert_eq!(stored.tokens.refresh_token.as_deref(), Some("rotated"));
+    assert!(stored.token_generation > old.token_generation);
 }
 
 fn sync_account_from_authority_sources(account: &mut CodexAccount) -> Result<bool, String> {

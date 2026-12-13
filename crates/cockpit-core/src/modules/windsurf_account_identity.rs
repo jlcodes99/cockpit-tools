@@ -6,6 +6,7 @@ use crate::modules::account_query_identity::{
 pub(crate) fn query_identity(account: &WindsurfAccount) -> QueryIdentity {
     QueryIdentity {
         version: 1,
+        tenant: None,
         subject: Some(account.github_id.to_string()),
         email: None,
         credential_digest: fingerprint(resolve_account_api_key(account).as_deref()),
@@ -158,6 +159,7 @@ fn summary_matches_payload(
             identity,
             &QueryIdentity {
                 version: 1,
+                tenant: None,
                 subject: Some(github_id.to_string()),
                 credential_digest: fingerprint(api_key),
                 platform: "windsurf".into(),

@@ -696,7 +696,7 @@ fn cleanup_profile_artifacts_with_runtime_dir(
 
     if let Some(app_user_data_dir) = app_user_data_dir {
         if app_user_data_dir.exists() {
-            if let Err(error) = fs::remove_dir_all(app_user_data_dir) {
+            if let Err(error) = remove_temp_login_runtime_dir(profile_dir, app_user_data_dir) {
                 errors.push(format!(
                     "删除临时实例运行目录失败 ({}): {}",
                     app_user_data_dir.display(),
@@ -723,6 +723,56 @@ fn cleanup_profile_artifacts_with_runtime_dir(
     }
 
     errors
+}
+
+fn remove_temp_login_runtime_dir(profile_dir: &Path, runtime_dir: &Path) -> Result<(), String> {
+    let expected = app_user_data_dir_for_profile(profile_dir)?;
+    let runtime_root = expected.parent().ok_or("无法获取 Codex 实例运行目录根路径")?;
+    remove_temp_login_runtime_dir_under(runtime_root, runtime_dir)
+}
+
+fn remove_temp_login_runtime_dir_under(runtime_root: &Path, runtime_dir: &Path) -> Result<(), String> {
+    // 待清理记录里的哈希来自注册时解析的 profile 路径。旧 profile 删除后，
+    // 该哈希可能无法重算，只在受管运行根目录内处理记录中的运行目录。
+    let name = runtime_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| {
+            runtime_dir.parent() == Some(runtime_root)
+                && name.len() == 32
+                && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        .ok_or("临时实例运行目录不在受管路径内")?;
+    let root = fs::canonicalize(runtime_root).map_err(|error| error.to_string())?;
+    let path = root.join(name);
+    crate::modules::instance_storage_cleanup::remove_owned_runtime_directory(&path)
+}
+
+#[cfg(all(test, unix))]
+mod runtime_cleanup_tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn temp_login_cleanup_removes_read_only_runtime_without_following_links() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let runtime = root.path().join("a".repeat(32));
+        let readonly = runtime.join("runtime");
+        fs::create_dir_all(&readonly).unwrap();
+        fs::write(readonly.join("cache"), b"fixture").unwrap();
+        fs::write(outside.path().join("keep"), b"fixture").unwrap();
+        symlink(outside.path(), readonly.join("external")).unwrap();
+        fs::set_permissions(&readonly, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = remove_temp_login_runtime_dir_under(root.path(), &runtime);
+        if readonly.exists() {
+            fs::set_permissions(&readonly, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        result.unwrap();
+        assert!(!runtime.exists());
+        assert!(outside.path().join("keep").is_file());
+        assert!(remove_temp_login_runtime_dir_under(root.path(), outside.path()).is_err());
+    }
 }
 
 fn app_user_data_dir_for_profile(profile_dir: &Path) -> Result<PathBuf, String> {

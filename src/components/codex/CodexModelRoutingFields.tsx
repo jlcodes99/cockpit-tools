@@ -1,4 +1,6 @@
+import type { CodexServiceModelScope } from "../../utils/codexModelRoutingValue";
 import { resolveCodexAccountDisplayName } from "../../utils/codexAccountDisplayName";
+import { getPlatformLabel } from "../../utils/platformMeta";
 import type { TFunction } from "i18next";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { GitBranch, Info, Plus, RefreshCw, SlidersHorizontal, Trash2, X } from "lucide-react";
@@ -43,6 +45,7 @@ export type CodexModelRoutingAccount = {
   api_provider_id?: string | null;
   api_provider_name?: string | null;
   api_model_catalog?: string[] | null;
+  api_model_mappings?: { client_model: string }[];
   api_wire_api?: string | null;
   api_auth_scheme?: "x-api-key" | "bearer" | null;
 };
@@ -278,76 +281,124 @@ export const collectRouteUpstreamModels = (
   return models;
 };
 
+interface ModelSourceOptions {
+  serviceModelScope?: CodexServiceModelScope;
+  directAccount?: CodexModelRoutingAccount | null;
+  routingEnabled?: boolean;
+  getAccountDisplayText?: (account: CodexModelRoutingAccount) => string;
+}
 
-export const createCodexModelSourceResolver = (
+// 只用当前服务成员的公开模型名。多家供应商共享同一个模型时，具体来源由请求调度决定。
+function serviceProviderLabels(accounts: CodexModelRoutingAccount[], ids: readonly string[]) {
+  const members = new Set(ids);
+  const labels = new Map<string, string | null>();
+  for (const account of eligibleCodexModelRoutingAccounts(accounts)) {
+    if (!members.has(account.id)) continue;
+    const label = shortCodexRouteAccountLabel(account);
+    const models = account.api_model_catalog?.length
+      ? account.api_model_catalog
+      : (account.api_model_mappings ?? []).map((mapping) => mapping.client_model);
+    for (const model of models) {
+      const key = model.trim().toLowerCase();
+      if (key) labels.set(key, labels.has(key) && labels.get(key) !== label ? null : label);
+    }
+  }
+  return labels;
+}
+
+export function createCodexModelSourceResolver(
   routes: CodexInstanceApiRoute[],
   accounts: CodexModelRoutingAccount[],
-  t: (key: string, defaultValue?: string | any) => string,
-  getAccountDisplayText?: (account: CodexModelRoutingAccount) => string,
-) => (modelId: string): CodexExperimentalModelSource => {
-  const normalized = modelId.trim();
-  const separator = normalized.indexOf("/");
-  if (separator < 0) {
-    return {
-      label: t("accounts.columns.subscription"),
-      kind: "subscription",
-      managed: false,
-    };
+  t: TFunction,
+  { serviceModelScope, directAccount, routingEnabled, getAccountDisplayText }: ModelSourceOptions = {},
+) {
+  if (!serviceModelScope && !routingEnabled && directAccount?.auth_mode?.trim().toLowerCase() === "apikey") {
+    const label = shortCodexRouteAccountLabel(directAccount, directAccount.email);
+    return () => ({ label, kind: "api" as const });
   }
-  const namespace = normalized.slice(0, separator).trim().toLowerCase();
-  const route = routes.find(
-    (item) => item.namespace.trim().toLowerCase() === namespace,
-  );
-  if (!route) {
+  const service = serviceModelScope && serviceProviderLabels(accounts, serviceModelScope.accountIds);
+  const prefix = serviceModelScope?.modelPrefix?.replace(/\/+$/, "");
+  return (modelId: string): CodexExperimentalModelSource => {
+    const id = modelId.trim();
+    const normalized = prefix && id.startsWith(prefix + "/") ? id.slice(prefix.length + 1) : id;
+    const separator = normalized.indexOf("/");
+    const namespace = separator > 0 ? normalized.slice(0, separator).trim().toLowerCase() : "";
+    // API 服务不会使用实例里保留的混合路由，同名渠道也不能覆盖平台来源。
+    if (service || !routingEnabled) {
+      if ((namespace === "antigravity" || namespace === "workbuddy") && normalized.slice(separator + 1).trim()) {
+        return { label: getPlatformLabel(namespace, t), platform: namespace, kind: "api", managed: false };
+      }
+      if (service) {
+        const key = normalized.toLowerCase();
+        if (service.has(key) || separator >= 0 || !/^(gpt-|codex-)/.test(key)) {
+          return { label: service.get(key) || t("codex.localAccess.title"), kind: "api", managed: false };
+        }
+      } else if (separator >= 0) {
+        return { label: t("codex.api.provider.custom"), kind: "api", managed: false };
+      }
+    }
+    if (separator < 0) {
+      return {
+        label: t("instances.form.modelRouting.chatgptSubscription"),
+        platform: "codex",
+        kind: "subscription",
+        managed: false,
+      };
+    }
+    const route = routes.find(
+      (item) => item.namespace.trim().toLowerCase() === namespace,
+    );
+    if (!route) {
+      return {
+        label: t("instances.form.modelRouting.missingSource"),
+        kind: "missing",
+        managed: false,
+      };
+    }
+    if (!route.enabled) {
+      return {
+        label: t("instances.form.modelRouting.disabledSource"),
+        kind: "missing",
+        managed: true,
+      };
+    }
+    const provider = accounts.find(
+      (account) => account.id === route.providerAccountId,
+    );
+    if (!provider) {
+      return {
+        label: t("instances.form.modelRouting.unavailableSource"),
+        kind: "missing",
+        managed: true,
+      };
+    }
+    const upstreamModel = normalized.slice(separator + 1).trim();
+    const modelAvailable = (provider.api_model_catalog ?? []).some(
+      (model) => model.trim().toLowerCase() === upstreamModel.toLowerCase(),
+    );
+    if (
+      !modelAvailable &&
+      (route.extraModels ?? []).every(
+        (m) => m.toLowerCase() !== upstreamModel.toLowerCase(),
+      )
+    ) {
+      return {
+        label: t("instances.form.modelRouting.modelUnavailable"),
+        kind: "missing",
+        managed: true,
+      };
+    }
     return {
-      label: t("instances.form.modelRouting.missingSource"),
-      kind: "missing",
-      managed: false,
-    };
-  }
-  if (!route.enabled) {
-    return {
-      label: t("instances.form.modelRouting.disabledSource"),
-      kind: "missing",
+      label:
+        provider.api_provider_name?.trim() ||
+        getAccountDisplayText?.(provider) ||
+        provider.email ||
+        route.namespace,
+      kind: "api",
       managed: true,
     };
-  }
-  const provider = accounts.find(
-    (account) => account.id === route.providerAccountId,
-  );
-  if (!provider) {
-    return {
-      label: t("instances.form.modelRouting.unavailableSource"),
-      kind: "missing",
-      managed: true,
-    };
-  }
-  const upstreamModel = normalized.slice(separator + 1).trim();
-  const modelAvailable = (provider.api_model_catalog ?? []).some(
-    (model) => model.trim().toLowerCase() === upstreamModel.toLowerCase(),
-  );
-  if (
-    !modelAvailable &&
-    (route.extraModels ?? []).every(
-      (m) => m.toLowerCase() !== upstreamModel.toLowerCase(),
-    )
-  ) {
-    return {
-      label: t("instances.form.modelRouting.modelUnavailable"),
-      kind: "missing",
-      managed: true,
-    };
-  }
-  return {
-    label:
-      provider.api_provider_name?.trim() ||
-      getAccountDisplayText?.(provider) ||
-      provider.email ||
-      route.namespace,
-    kind: "api",
-    managed: true,
   };
-};
+}
 
 export function syncExperimentalModelsWithRouting(
   currentModels: CodexExperimentalModelDefinition[],

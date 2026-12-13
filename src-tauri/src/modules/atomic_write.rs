@@ -43,7 +43,7 @@ fn format_io_error(action: &str, path: &Path, err: &std::io::Error) -> String {
     format!("{}失败: path={}, error={}", action, path.display(), err)
 }
 
-fn build_backup_path(path: &Path) -> Result<PathBuf, String> {
+pub(super) fn build_backup_path(path: &Path) -> Result<PathBuf, String> {
     let parent = path.parent().ok_or("无法定位目标目录")?;
     let file_name = path
         .file_name()
@@ -355,14 +355,58 @@ pub(crate) fn update_string_atomic<F>(path: &Path, build_content: F) -> Result<(
 where
     F: FnOnce(Option<&str>) -> Result<String, String>,
 {
+    update_string_atomic_or_skip(path, None, |current| build_content(current).map(Some))
+}
+
+/// Merge a background update with the latest contents without recreating a file
+/// that a foreground operation has deleted.
+pub(crate) fn update_existing_string_atomic<F>(
+    path: &Path,
+    max_bytes: usize,
+    build_content: F,
+) -> Result<(), String>
+where
+    F: FnOnce(&str) -> Result<Option<String>, String>,
+{
+    update_string_atomic_or_skip(path, Some(max_bytes), |current| match current {
+        Some(current) => build_content(current),
+        None => Ok(None),
+    })
+}
+
+fn update_string_atomic_or_skip<F>(
+    path: &Path,
+    max_bytes: Option<usize>,
+    build_content: F,
+) -> Result<(), String>
+where
+    F: FnOnce(Option<&str>) -> Result<Option<String>, String>,
+{
     let lock = path_write_lock(path)?;
     let _guard = lock.lock().map_err(|_| "文件写入锁已损坏".to_string())?;
-    let current = match fs::read_to_string(path) {
+    let current = match max_bytes {
+        Some(limit) => fs::File::open(path).and_then(|file| {
+            let mut content = String::new();
+            file.take(limit.saturating_add(1) as u64)
+                .read_to_string(&mut content)?;
+            if content.len() > limit {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "文件超过后台更新大小上限",
+                ));
+            }
+            Ok(content)
+        }),
+        None => fs::read_to_string(path),
+    };
+    let current = match current {
         Ok(content) => Some(content),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(format_io_error("读取待更新文件", path, &error)),
     };
-    let content = build_content(current.as_deref())?;
+    let Some(content) = build_content(current.as_deref())? else {
+        return Ok(());
+    };
     if current.as_deref() == Some(content.as_str()) {
         return Ok(());
     }

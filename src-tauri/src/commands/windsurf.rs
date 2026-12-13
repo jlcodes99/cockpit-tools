@@ -312,6 +312,7 @@ pub(crate) async fn switch_windsurf(
         account.github_email.as_deref().unwrap_or("-")
     ));
 
+    let launch = crate::modules::platform_account_proxy::PreparedLaunch::prepare("windsurf", Some(&account_id)).await?;
     if let Err(e) = crate::modules::windsurf_instance::update_default_settings(
         Some(Some(account_id.clone())),
         None,
@@ -323,9 +324,7 @@ pub(crate) async fn switch_windsurf(
         logger::log_warn(&format!("更新 Windsurf 默认实例绑定账号失败: {}", e));
     }
 
-    let launch_warning = match crate::commands::windsurf_instance::windsurf_start_instance(
-        "__default__".to_string(),
-    )
+    let launch_warning = match crate::commands::windsurf_instance::start_prepared_instance("__default__".to_string(), Some(launch))
     .await
     {
         Ok(_) => None,

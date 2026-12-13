@@ -30,13 +30,18 @@ export function getGeminiAccountIdentity(account: Pick<GeminiDesktopAccount, 'em
   return account.email || account.display_name || account.user_alias || '';
 }
 
-export function getGeminiTierBadge(account: Pick<GeminiDesktopAccount, 'plan_tier' | 'usage' | 'pending_oauth'>) {
+export function getGeminiTierBadge(account: Partial<Pick<GeminiDesktopAccount, 'plan_tier' | 'usage' | 'pending_oauth'>>) {
   const raw = account.pending_oauth ? null : account.usage?.user_tier || account.plan_tier || null;
   return { raw, tone: raw ? TIER_TONES.get(raw) ?? 'neutral' : 'neutral' };
 }
 
 export function getGeminiTierClass(tier: ReturnType<typeof getGeminiTierBadge>) {
   return `raw-value gemini-desktop-tier gemini-desktop-tier-${tier.tone}`;
+}
+
+export function getGeminiTierPresentation(tier: ReturnType<typeof getGeminiTierBadge>, t: (key: string) => string) {
+  const label = tier.raw ?? t('common.unknown');
+  return { label, title: label, className: getGeminiTierClass(tier) };
 }
 
 export function getGeminiUsedPercent(value: number | null | undefined): number | null {
@@ -108,7 +113,7 @@ export function presentGeminiAccount(
   lastSuccessfulUsage?: GeminiUsageSnapshot,
 ): UnifiedAccountPresentation {
   const { tier, windows, credits, status, stale } = buildGeminiAccountPresentation(account, locale, lastSuccessfulUsage);
-  const planLabel = tier.raw ?? t('common.unknown');
+  const badge = getGeminiTierPresentation(tier, t);
   const quotaItems: UnifiedQuotaMetric[] = windows.map(({ kind, percent, reset, tone }) => ({
     key: kind,
     label: t(`geminiDesktop.${kind}`),
@@ -129,9 +134,9 @@ export function presentGeminiAccount(
   return {
     id: account.id,
     displayName: getGeminiAccountIdentity(account) || t('common.unknown'),
-    planLabel,
-    planTitle: planLabel,
-    planClass: getGeminiTierClass(tier),
+    planLabel: badge.label,
+    planTitle: badge.title,
+    planClass: badge.className,
     quotaItems,
     sublineText: status === 'pending' ? t('geminiDesktop.authorizationPending')
       : status === 'reauth' ? t('geminiDesktop.authorizationRequired')

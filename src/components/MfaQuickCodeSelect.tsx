@@ -1,3 +1,4 @@
+import { useMfaCountdown } from '../hooks/useMfaCountdown';
 import { loadSavedMfaRecords, subscribeMfaVault } from '../services/mfaRecoveryService';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -5,7 +6,6 @@ import { Check, Copy, KeyRound } from 'lucide-react';
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import {
   getMfaOtpToken,
-  getMfaTimeRemaining,
   type MfaRecord,
 } from '../utils/mfaVault';
 
@@ -26,7 +26,6 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
   const { t } = useTranslation();
   const [records, setRecords] = useState<MfaRecord[]>(() => loadSavedMfaRecords());
   const [selectedId, setSelectedId] = useState('');
-  const [timeRemaining, setTimeRemaining] = useState(() => getMfaTimeRemaining());
   const [copied, setCopied] = useState(false);
 
   useEffect(() => subscribeMfaVault(() => setRecords(loadSavedMfaRecords())), []);
@@ -41,25 +40,20 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
     }
   }, [records, selectedId]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setTimeRemaining(getMfaTimeRemaining());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   const selectedRecord = useMemo(
     () => records.find((record) => record.id === selectedId) ?? records[0],
     [records, selectedId],
   );
 
+  const timeRemaining = useMfaCountdown(records.length > 0, selectedRecord?.secret);
   const token = selectedRecord ? getMfaOtpToken(selectedRecord.secret) : '';
   const isWarning = timeRemaining <= 5;
 
   const handleCopyCode = async () => {
-    if (!token) return;
+    const current = selectedRecord && getMfaOtpToken(selectedRecord.secret);
+    if (!current) return;
     try {
-      await navigator.clipboard.writeText(token);
+      await navigator.clipboard.writeText(current);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1200);
     } catch {}

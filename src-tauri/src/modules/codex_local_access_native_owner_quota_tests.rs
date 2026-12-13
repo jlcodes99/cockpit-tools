@@ -97,6 +97,106 @@ fn set_owner_usable(host: &mut NativeHostBridge) {
         .hourly_percentage = 60;
 }
 
+#[test]
+fn api_oauth_pool_distinguishes_refresh_outage_from_reauthorization() {
+    for reason in [
+        "Token 刷新失败: status=503, error_code=server_error",
+        "connection timed out",
+        "refresh_token_reused",
+    ] {
+        let error = native_oauth_refresh_error(reason);
+        assert_eq!((error.status, error.code), (503, "credential_refresh_failed"));
+        assert!(error.oauth_preparation_failed());
+        assert!(!error.message.contains(reason));
+        assert!(!error.upstream_not_sent);
+    }
+    for reason in ["Token 刷新失败: error_code=invalid_grant", "token_revoked"] {
+        let error = native_oauth_refresh_error(reason);
+        assert_eq!((error.status, error.code), (401, "reauthorization_required"));
+        assert!(error.oauth_preparation_failed());
+    }
+    assert!(native_error(504, "credential_refresh_timeout", "").oauth_preparation_failed());
+    assert!(!native_error(500, "credential_refresh_failed", "").oauth_preparation_failed());
+    assert!(!native_error(503, "service_unavailable", "").oauth_preparation_failed());
+}
+
+#[test]
+fn api_oauth_pool_grant_exception_excludes_expiry_revocation_and_api_denials() {
+    let (_root, host, _) = fixture(None);
+    let mut account = host.account_overrides["pool-a"].clone();
+    account.requires_reauth = true;
+    for reason in [
+        "refresh_token_invalidated",
+        "token_revoked",
+        "refresh_token_reused",
+        "refresh_token_expired: authentication token has been invalidated",
+        "unknown",
+    ] {
+        account.reauth_reason = Some(reason.into());
+        assert!(!native_eligible(&account), "{reason}");
+    }
+    for reason in ["invalid_grant", "refresh_token_expired", "invalid_refresh_token"] {
+        account.reauth_reason = Some(reason.into());
+        assert!(native_eligible(&account), "{reason}");
+    }
+    for (message, code) in [
+        ("API 返回错误 401", None),
+        ("API 返回错误 403: refresh_token_expired", None),
+        ("Usage API returned 401 Unauthorized", None),
+        ("quota request: 403 Forbidden", None),
+        ("Token 刷新失败", Some("refresh_token_invalidated")),
+    ] {
+        account.quota_error = Some(crate::models::codex::CodexQuotaErrorInfo {
+            code: code.map(str::to_owned),
+            message: message.into(),
+            timestamp: 1,
+        });
+        assert!(!native_eligible(&account), "{message}");
+    }
+    account.quota_error = None;
+    account.tokens.access_token = "e30.eyJleHAiOjF9.fixture".into();
+    assert!(!native_eligible(&account));
+}
+
+#[tokio::test]
+async fn api_oauth_pool_valid_access_keeps_catalog_chat_and_image_routing() {
+    let (_root, mut host, request) = fixture(None);
+    set_owner_usable(&mut host);
+    let account = host.account_overrides.get_mut("pool-a").unwrap();
+    account.requires_reauth = true;
+    account.reauth_reason = Some("Token 刷新失败: error_code=refresh_token_expired".into());
+    account.tokens.refresh_token = Some("expired-fixture".into());
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.account_ids = vec!["pool-a".into()];
+    collection.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
+    collection.image_generation_model = "gpt-image-2".into();
+    collection.image_generation_account_ids = vec!["pool-a".into()];
+    let catalog = native_models(&host, &caller()).await.unwrap();
+    let models = catalog["data"].as_array().unwrap();
+    assert!(models.iter().any(|item| item["id"] == request.model));
+    assert!(models.iter().any(|item| item["cockpit_image"] == true));
+    let selected = native_contract::Host::route(&host, &caller(), request)
+        .await
+        .unwrap();
+    assert_eq!(selected.account_id, "pool-a");
+    drop(selected);
+    let request = native_contract::ImageRouteRequest {
+        model: Some("gpt-image-2".into()),
+        responses_model: None,
+        edit: false,
+        target_account_id: None,
+        force_refresh: false,
+        preferred_account_id: Some("pool-a".into()),
+        excluded_account_ids: vec![],
+    };
+    let image = native_image_route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(image.route.account_id, "pool-a");
+    drop(image);
+    assert!(host.account_overrides["pool-a"].requires_reauth);
+    host.collection_override.as_mut().unwrap().paused_account_ids = vec!["pool-a".into()];
+    assert!(native_image_route(&host, &caller(), request).await.is_err());
+}
+
 fn assert_terminal_owner(error: &native_contract::ServiceError, known_reset: Option<i64>) {
     assert_eq!((error.status, error.code), (429, "usage_limit_reached"));
     let details = error
@@ -485,18 +585,23 @@ async fn owner_quota_queued_exhaustion_rechecks_evidence_and_releases_permits() 
     }
 }
 
-#[tokio::test]
-async fn owner_quota_queued_refresh_reloads_persisted_snapshot() {
+// Run tests which use the application's database path in a separate process.
+// Changing the environment of the parallel test harness would leak state.
+fn isolated_owner_test_dir(test_path: &str) -> Option<PathBuf> {
     const CHILD_DATA_DIR: &str = "COCKPIT_OWNER_QUOTA_TEST_CHILD_DIR";
     let Some(data_dir) = std::env::var_os(CHILD_DATA_DIR) else {
         let data_dir = tempfile::tempdir().unwrap();
-        let test = format!(
-            "{}::owner_quota_queued_refresh_reloads_persisted_snapshot",
-            module_path!().split_once("::").unwrap().1
-        );
-        let result = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &test])
+        let test = test_path.split_once("::").unwrap().1;
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            child.creation_flags(0x08000000);
+        }
+        let result = child
+            .args(["--exact", test])
             .env(CHILD_DATA_DIR, data_dir.path())
+            .env("CODEX_HOME", data_dir.path().join("default-profile"))
             .env("COCKPIT_TOOLS_TEST_DATA_DIR", data_dir.path())
             .env("COCKPIT_TOOLS_DATA_DIR", data_dir.path())
             .output()
@@ -507,10 +612,182 @@ async fn owner_quota_queued_refresh_reloads_persisted_snapshot() {
             "{stdout}\n{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        return;
+        return None;
     };
     let data_dir = PathBuf::from(data_dir);
     assert_eq!(crate::modules::account::get_data_dir().unwrap(), data_dir);
+    Some(data_dir)
+}
+
+#[tokio::test]
+async fn gateway_snapshot_and_switch_only_read_in_scope_accounts() {
+    let Some(root) = isolated_owner_test_dir(concat!(
+        module_path!(), "::gateway_snapshot_and_switch_only_read_in_scope_accounts"
+    )) else { return };
+    let (_fixture, mut host, _) = fixture(None);
+    let account = host.account_overrides.remove("pool-a").unwrap();
+    codex_account::save_account(&account).unwrap();
+    let dir = root.join("codex_accounts");
+    fs::write(dir.join("unrelated.json"), [0xff]).unwrap();
+    fs::write(dir.join("other.json"), serde_json::to_vec(&account).unwrap()).unwrap();
+    let get = crate::commands::codex::get_codex_account;
+    assert_eq!(get(account.id.clone()).await.unwrap().unwrap().id, account.id);
+    assert!(get("other".into()).await.unwrap().is_none());
+    assert!(get("absent".into()).await.unwrap().is_none());
+
+    let mut collection = host.collection_override.take().unwrap();
+    collection.account_ids = vec![account.id];
+    let gateway = TokioMutex::new(GatewayRuntime {
+        collection: Some(collection), ..Default::default()
+    });
+    let state = snapshot_loaded_gateway(&gateway, false, move || root.join("profile"))
+        .await.unwrap();
+    assert_eq!(state.member_count, 1);
+    assert!(state.model_ids.iter().any(|id| id == CODEX_GPT_RESERVE_MODEL_ID));
+    // A full account list would scan the directory and rebuild the missing index.
+    assert!(codex_account::read_saved_account_index().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn global_settings_save_with_unreadable_attached_profile() {
+    let Some(root) = isolated_owner_test_dir(concat!(
+        module_path!(), "::global_settings_save_with_unreadable_attached_profile"
+    )) else { return };
+    let profile = root.join("attached");
+    fs::create_dir_all(profile.join("config.toml")).unwrap();
+    let store = serde_json::from_value(json!({"instances": [{
+        "id": "attached", "name":"test", "userDataDir": profile, "extraArgs": "",
+        "bindAccountId": crate::modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID,
+        "createdAt": 1
+    }]})).unwrap();
+    crate::modules::instance_store::save_instance_store(
+        &root.join("codex_instances.json"), "codex_instances.json", &store,
+    ).unwrap();
+    let mut config = new_local_access_collection().unwrap();
+    config.enabled = true;
+    assert!(ensure_profile_takeover(&profile, &config).await.is_err());
+    save_collection_to_disk(&config).unwrap();
+    {
+        let mut runtime = gateway_runtime().lock().await;
+        runtime.loaded = true;
+        runtime.collection = Some(config);
+    }
+    let preset = CodexLocalAccessTimeoutPreset {
+        id: "custom".into(), name: "Custom".into(), timeouts: Default::default(),
+        created_at: 1, updated_at: 1,
+    };
+    update_local_access_timeout_presets(vec![preset], Some("custom".into())).await.unwrap();
+    let saved = load_collection_from_disk().unwrap().unwrap();
+    assert_eq!(saved.active_timeout_preset_id, "custom");
+    assert!(profile.join("config.toml").is_dir());
+}
+
+#[tokio::test]
+async fn stats_recovery_unreadable_file_does_not_block_config_or_overwrite_history() {
+    let Some(root) = isolated_owner_test_dir(concat!(
+        module_path!(), "::stats_recovery_unreadable_file_does_not_block_config_or_overwrite_history"
+    )) else { return };
+    let path = root.join(CODEX_LOCAL_ACCESS_STATS_FILE);
+    fs::write(&path, [0xff]).unwrap();
+    let mut config = new_local_access_collection().unwrap();
+    config.enabled = false;
+    config.port = 34123;
+    save_collection_to_disk(&config).unwrap();
+    ensure_runtime_loaded_without_start_with_profile_restore(false).await.unwrap();
+    let wait_for_worker = || async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while GATEWAY_STATS_MAINTENANCE_RUNNING.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+    };
+    wait_for_worker().await;
+    {
+        let mut runtime = gateway_runtime().lock().await;
+        assert_eq!(runtime.collection.as_ref().unwrap().port, 34123);
+        assert!(runtime.loaded && runtime.stats_snapshot_pending);
+        runtime.stats.totals.request_count = 2;
+        let usage = runtime.stats.totals.clone();
+        runtime.stats.api_keys.push(CodexLocalAccessApiKeyStats {
+            api_key_id: "test".into(),
+            usage,
+            ..Default::default()
+        });
+        runtime.stats_dirty = true;
+        assert!(take_pending_stats_flush(&mut runtime).is_none());
+        assert!(runtime.stats_dirty);
+    }
+    assert_eq!(fs::read(&path).unwrap(), [0xff]);
+    fs::write(&path, json!({
+        "totals":{"requestCount": 37},
+        "apiKeys":[{"apiKeyId":"test","usage":{"requestCount":37}}]
+    }).to_string()).unwrap();
+    ensure_runtime_loaded_without_start().await.unwrap();
+    wait_for_worker().await;
+    let mut runtime = gateway_runtime().lock().await;
+    assert!(!runtime.stats_snapshot_pending);
+    assert_eq!(runtime.stats.totals.request_count, 39);
+    assert_eq!(runtime.stats.api_keys[0].usage.request_count, 39);
+    let previous = runtime.stats.clone();
+    restore_stats_snapshot(&mut runtime, previous.clone());
+    assert_eq!(runtime.stats.totals.request_count, 39);
+    runtime.stats = empty_stats_snapshot();
+    restore_stats_snapshot(&mut runtime, previous);
+    assert_eq!(runtime.stats.totals.request_count, 0);
+}
+
+#[tokio::test]
+async fn partial_account_read_affinity_save_keeps_persisted_member_and_scoped_key() {
+    let Some(data_dir) = isolated_owner_test_dir(concat!(
+        module_path!(),
+        "::partial_account_read_affinity_save_keeps_persisted_member_and_scoped_key"
+    )) else {
+        return;
+    };
+    let (_root, host, _) = fixture(None);
+    let directory = data_dir.join("codex_accounts");
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("pool-a.json"), serde_json::to_vec(&host.account_overrides["pool-a"]).unwrap()).unwrap();
+    fs::write(directory.join("pool-b.json"), b"{incomplete").unwrap();
+    let mut collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled": false, "port": 1455, "apiKey": "scoped-key", "gatewayMode": "native",
+        "accountIds": ["pool-a", "pool-b"], "createdAt": 1, "updatedAt": 2,
+        "apiKeys": [{"id":"scoped", "label":"Scoped", "key":"scoped-key",
+                     "inheritAccountPool":false, "accountIds":["pool-b"]}]
+    })).unwrap();
+    collection.session_affinity = true;
+    save_collection_to_disk(&collection).unwrap();
+    let ids = collection.account_ids.clone();
+    {
+        let mut runtime = gateway_runtime().lock().await;
+        runtime.loaded = true;
+        runtime.collection = Some(collection);
+    }
+    // This child exercises only the member save, independently of background cleanup.
+    GATEWAY_COLLECTION_ACCOUNT_SANITIZE_COMPLETED.store(true, Ordering::SeqCst);
+    let save = |ids| save_local_access_accounts_with_official_bindings(
+        ids, None, None, Some(false), None, None, None, None, None,
+    );
+    save(ids.clone()).await.unwrap();
+    let stored = load_collection_from_disk().unwrap().unwrap();
+    assert!(!stored.session_affinity);
+    assert_eq!(stored.account_ids, ids);
+    assert_eq!(stored.api_keys[0].account_ids, ["pool-b"]);
+    assert_eq!(
+        save(vec!["pool-a".into(), "pool-b".into(), "never-added".into()]).await.unwrap_err(),
+        "CHATGPT_PLAN_SOURCE_INVALID"
+    );
+    assert_eq!(load_collection_from_disk().unwrap().unwrap().account_ids, ids);
+}
+
+#[tokio::test]
+async fn owner_quota_queued_refresh_reloads_persisted_snapshot() {
+    let Some(data_dir) = isolated_owner_test_dir(concat!(
+        module_path!(),
+        "::owner_quota_queued_refresh_reloads_persisted_snapshot"
+    )) else {
+        return;
+    };
     let accounts_dir = data_dir.join("codex_accounts");
     fs::create_dir(&accounts_dir).unwrap();
     let account_path = accounts_dir.join("pool-a.json");
@@ -703,6 +980,11 @@ impl native_contract::Host for OwnerQuotaHttpHost {
         report: native_contract::RequestReport,
     ) -> futures_util::future::BoxFuture<'_, ()> {
         Box::pin(async move {
+            self.bridge
+                .lock()
+                .await
+                .record_soft_binding_result(&report)
+                .await;
             self.reports.lock().unwrap().push(report);
         })
     }
@@ -724,21 +1006,18 @@ fn owner_quota_http_cipher() -> String {
     base64::engine::general_purpose::URL_SAFE.encode(bytes)
 }
 
-async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, compact: bool) {
+struct OwnerQuotaHttp {
+    host: Arc<OwnerQuotaHttpHost>,
+    service: native_api::Handle,
+    upstream_task: OwnerQuotaHttpTask,
+    client: reqwest::Client,
+    first_output: Value,
+    calls: Arc<Mutex<Vec<(String, Value, bool)>>>,
+}
+
+async fn start_owner_quota_http(root: &Path, bridge: NativeHostBridge) -> OwnerQuotaHttp {
     use axum::{body::Body, routing::post, Json, Router};
 
-    // A past reset permits the initial response while the quota remains 0%.
-    // Install the future/unknown window exactly once before the continuation.
-    let (root, mut bridge, request) = fixture(Some(chrono::Utc::now().timestamp() - 1));
-    let model = request.model.clone();
-    bridge
-        .collection_override
-        .as_mut()
-        .unwrap()
-        .custom_routing_rules = serde_json::from_value(json!([{
-        "accountId": "pool-a", "priority": 0, "weight": 1, "isPreferred": true
-    }]))
-    .unwrap();
     let first_output = json!([{
         "type": "reasoning", "id": "rs_owner_quota_fixture", "summary": [],
         "encrypted_content": owner_quota_http_cipher()
@@ -754,11 +1033,22 @@ async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, co
             let first_output = first_output.clone();
             async move {
                 let compaction = uri.path().ends_with("/compact");
+                let unsupported = account == "pool-b" && body["reasoning"]["effort"] == "disabled";
                 let count = {
                     let mut calls = calls.lock().unwrap();
                     calls.push((account, body, compaction));
                     calls.len()
                 };
+                if unsupported {
+                    return axum::response::IntoResponse::into_response((
+                        axum::http::StatusCode::BAD_REQUEST,
+                        Json(json!({"error": {
+                            "type": "invalid_request_error", "code": "unsupported_value",
+                            "param": "reasoning.effort",
+                            "message": "Unsupported value: 'disabled' is not supported with the 'gpt-6.3-astra' model."
+                        }})),
+                    ));
+                }
                 if compaction {
                     return axum::response::IntoResponse::into_response(Json(json!({
                         "id": "resp_owner_quota_compact", "object": "response.compaction",
@@ -799,7 +1089,7 @@ async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, co
         .route("/{account}/responses/compact", upstream_response);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let upstream = format!("http://{}", listener.local_addr().unwrap());
-    let mut upstream_task = OwnerQuotaHttpTask(tokio::spawn(async move {
+    let upstream_task = OwnerQuotaHttpTask(tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     }));
     let host = Arc::new(OwnerQuotaHttpHost {
@@ -811,10 +1101,10 @@ async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, co
         selections: Mutex::new(Vec::new()),
         reports: Mutex::new(Vec::new()),
     });
-    let mut service = native_api::start(
+    let service = native_api::start(
         "127.0.0.1:0".parse().unwrap(),
         host.clone(),
-        root.path().join("http-identity.sqlite"),
+        root.join("http-identity.sqlite"),
         native_api::Options::default(),
     )
     .await
@@ -824,13 +1114,51 @@ async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, co
         .timeout(Duration::from_secs(10))
         .build()
         .unwrap();
-    let url = format!("http://{}/v1/responses", service.addr);
+    OwnerQuotaHttp {
+        host,
+        service,
+        upstream_task,
+        client,
+        first_output,
+        calls,
+    }
+}
+
+fn owner_quota_http_request(
+    client: &reqwest::Client,
+    service: &native_api::Handle,
+    endpoint: &str,
+) -> reqwest::RequestBuilder {
+    client
+        .post(format!("http://{}/v1/responses{endpoint}", service.addr))
+        .bearer_auth("fixture-primary-key")
+        .header("session-id", "owner-quota-http-session")
+        .header("thread-id", "owner-quota-http-thread")
+}
+
+async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, compact: bool) {
+    // A past reset permits the initial response while the quota remains 0%.
+    // Install the future/unknown window exactly once before the continuation.
+    let (root, mut bridge, request) = fixture(Some(chrono::Utc::now().timestamp() - 1));
+    let model = request.model.clone();
+    bridge
+        .collection_override
+        .as_mut()
+        .unwrap()
+        .custom_routing_rules = serde_json::from_value(json!([{
+        "accountId": "pool-a", "priority": 0, "weight": 1, "isPreferred": true
+    }]))
+    .unwrap();
+    let OwnerQuotaHttp {
+        host,
+        mut service,
+        mut upstream_task,
+        client,
+        first_output,
+        calls,
+    } = start_owner_quota_http(root.path(), bridge).await;
     let send = |endpoint: &str, body: Value| {
-        client
-            .post(format!("{url}{endpoint}"))
-            .bearer_auth("fixture-primary-key")
-            .header("session-id", "owner-quota-http-session")
-            .header("thread-id", "owner-quota-http-thread")
+        owner_quota_http_request(&client, &service, endpoint)
             .json(&body)
             .send()
     };
@@ -983,6 +1311,79 @@ async fn owner_quota_http_roundtrip(known_reset: bool, rebuild_enabled: bool, co
 }
 
 #[tokio::test]
+async fn api_oauth_pool_unsent_portable_request_reselects_only_an_eligible_backup() {
+    let Some(_data) = isolated_owner_test_dir(concat!(
+        module_path!(), "::api_oauth_pool_unsent_portable_request_reselects_only_an_eligible_backup"
+    )) else { return };
+    for (paused, compact, expired) in [
+        (false, false, true), (true, false, true),
+        (false, false, false), (true, false, false), (false, true, false),
+    ] {
+        let (root, mut bridge, request) = fixture(None);
+        set_owner_usable(&mut bridge);
+        let first = bridge.account_overrides.get_mut("pool-a").unwrap();
+        if expired {
+            // The selected snapshot is stale. Its renewal fails locally because
+            // the isolated account store has no credentials for this account.
+            first.tokens.access_token = "e30.eyJleHAiOjF9.fixture".into();
+        } else {
+            first.account_id = Some("invalid\nidentity".into());
+        }
+        let collection = bridge.collection_override.as_mut().unwrap();
+        collection.custom_routing_rules = serde_json::from_value(json!([{
+            "accountId": "pool-a", "priority": 0, "weight": 1, "isPreferred": true
+        }]))
+        .unwrap();
+        if paused {
+            collection.paused_account_ids = vec!["pool-b".into()];
+        }
+        let mut fixture = start_owner_quota_http(root.path(), bridge).await;
+        let endpoint = if compact { "/compact" } else { "" };
+        let response = owner_quota_http_request(&fixture.client, &fixture.service, endpoint)
+            .json(&json!({
+                "model": request.model,
+                "input": [{"type": "message", "role": "user", "content": [
+                    {"type":"input_text", "text":"synthetic turn"}
+                ]}]
+            }))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let body: Value = response.json().await.unwrap();
+        fixture.service.shutdown(Duration::from_secs(3)).await.unwrap();
+        fixture.upstream_task.0.abort();
+        let bridge = fixture.host.bridge.lock().await;
+        let calls = fixture.calls.lock().unwrap();
+        let selections = fixture.host.selections.lock().unwrap();
+        assert!(selections[0].1.excluded_account_ids.is_empty());
+        if compact || paused {
+            assert_eq!(status, if expired { 503 } else { 401 }, "{body}");
+            assert_eq!(body["error"]["code"], if expired {
+                "credential_refresh_failed"
+            } else {
+                "credentials_unavailable"
+            });
+            assert!(calls.is_empty());
+        } else {
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].0, "pool-b");
+        }
+        assert_eq!(selections.len(), if compact { 1 } else { 2 });
+        if !compact {
+            assert_eq!(selections[1].1.excluded_account_ids, ["pool-a"]);
+        }
+        assert!(bridge
+            .gates
+            .lock()
+            .unwrap()
+            .values()
+            .all(|gate| gate.available_permits() == 1));
+    }
+}
+
+#[tokio::test]
 async fn owner_quota_http_terminal_response_preserves_known_and_unknown_reset() {
     for known in [true, false] {
         owner_quota_http_roundtrip(known, false, false).await;
@@ -999,4 +1400,584 @@ async fn owner_quota_http_verified_mapping_rebuild_reaches_ready_backup() {
 #[tokio::test]
 async fn owner_quota_http_compact_retains_verified_binding_recovery() {
     owner_quota_http_roundtrip(false, true, true).await;
+}
+
+#[path = "codex_local_access_session_affinity_tests.rs"]
+mod native_session_affinity_tests;
+
+#[tokio::test]
+async fn conversation_choice_overrides_affinity_only_for_its_thread_and_rebuilds_history() {
+    use native_api::identity::thread_choice;
+    let (root, mut bridge, request) = fixture(None);
+    set_owner_usable(&mut bridge);
+    let mut backup = bridge.account_overrides["pool-a"].clone();
+    backup.id = "pool-b".into();
+    backup.email = "other@example.invalid".into();
+    bridge.account_overrides.insert(backup.id.clone(), backup);
+    let config = bridge.collection_override.as_mut().unwrap();
+    config.session_affinity = true;
+    config.custom_routing_rules = serde_json::from_value(json!([{
+        "accountId": "pool-a", "priority": 0, "weight": 1, "isPreferred": true
+    }]))
+    .unwrap();
+    let mut gateway = start_owner_quota_http(root.path(), bridge).await;
+    let mut db = rusqlite::Connection::open(root.path().join("http-identity.sqlite")).unwrap();
+    let thread = uuid::Uuid::new_v4().to_string();
+    let other = uuid::Uuid::new_v4().to_string();
+    let send = |id: &str, input: Value| {
+        gateway
+            .client
+            .post(format!("http://{}/v1/responses", gateway.service.addr))
+            .bearer_auth("fixture-primary-key")
+            .header("session-id", id)
+            .header("thread-id", id)
+            .json(&json!({"model":request.model,"stream":false,"input":input}))
+            .send()
+    };
+    let message = |text: &str| json!({"type":"message","role":"user","content":[{"type":"input_text","text":text}]});
+    let original = message("synthetic first turn");
+    let first: Value = send(&thread, json!([original]))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(first["output"], gateway.first_output, "{first}");
+    assert_eq!(gateway.calls.lock().unwrap()[0].0, "pool-a");
+
+    let choose = |db: &mut rusqlite::Connection, revision, account| {
+        thread_choice::set(db, NATIVE_PRIMARY_CALLER, &thread, revision, account)
+            .unwrap()
+            .unwrap()
+    };
+    choose(&mut db, 0, Some("pool-b"));
+    let continuation = json!([
+        original,
+        first["output"][0],
+        message("synthetic continuation")
+    ]);
+    let second = send(&thread, continuation.clone()).await.unwrap();
+    let status = second.status();
+    let response: Value = second.json().await.unwrap();
+    assert_eq!(status, 200, "{response}");
+    {
+        let calls = gateway.calls.lock().unwrap();
+        assert_eq!(calls[1].0, "pool-b");
+        assert!(calls[1].1.to_string().contains("synthetic first turn"));
+        assert!(calls[1].1.to_string().contains("synthetic continuation"));
+        assert!(calls[1].1["previous_response_id"].is_null());
+    }
+    assert!(send(&other, json!([message("independent")]))
+        .await
+        .unwrap()
+        .status()
+        .is_success());
+    assert_eq!(gateway.calls.lock().unwrap()[2].0, "pool-a");
+
+    // An unavailable selection must never fall through to another pool member.
+    choose(&mut db, 1, Some("removed"));
+    let blocked = send(&thread, json!([message("no fallback")]))
+        .await
+        .unwrap();
+    let status = blocked.status();
+    let body: Value = blocked.json().await.unwrap();
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(gateway.calls.lock().unwrap().len(), 3);
+    choose(&mut db, 2, None);
+    let restored = send(&thread, json!([message("automatic")])).await.unwrap();
+    assert!(
+        restored.status().is_success(),
+        "{}",
+        restored.text().await.unwrap()
+    );
+    assert_eq!(gateway.calls.lock().unwrap().len(), 4);
+    gateway
+        .service
+        .shutdown(Duration::from_secs(3))
+        .await
+        .unwrap();
+}
+
+#[test]
+fn conversation_choice_dialog_rechecks_scope_revision_and_account_metadata() {
+    use crate::modules::codex_app_injection::dialog_data::{fixture_dialog, parse_query};
+    let Some(data) = isolated_owner_test_dir(concat!(
+        module_path!(),
+        "::conversation_choice_dialog_rechecks_scope_revision_and_account_metadata"
+    )) else {
+        return;
+    };
+    let profile = data.join("profile");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        profile.join("config.toml"),
+        r#"
+        model_provider = "codex_local_access"
+        [model_providers.codex_local_access]
+        base_url = "http://127.0.0.1:1455/v1"
+        experimental_bearer_token = "fixture-local-choice-key"
+        [model_providers.codex_local_access.http_headers]
+        x-cockpit-instance-id = "instance-test"
+    "#,
+    )
+    .unwrap();
+    let mut ids = vec!["pool-a".to_string(), "pool-b".to_string()];
+    ids.extend((0..11).map(|n| format!("unavailable-{n}")));
+    let mut config = json!({
+        "gatewayMode":"native","enabled":true,"port":1455,"createdAt":1,"updatedAt":2,
+        "apiKey":"fixture-local-choice-key","accountIds":["other","pool-a","pool-b"],
+        "pausedAccountIds":["pool-b"],
+        "apiKeys":[{"id":"member","label":"test","key":"fixture-local-choice-key",
+            "inheritAccountPool":false,"accountIds":ids}]
+    });
+    let write_config =
+        |c: &Value| std::fs::write(data.join("codex_local_access.json"), c.to_string()).unwrap();
+    write_config(&config);
+    let logs =
+        open_local_access_logs_db_once(&data.join("codex_local_access_logs.sqlite"), true).unwrap();
+    create_request_diagnostics_table(&logs).unwrap();
+    let _store =
+        native_api::identity::IdentityStore::open(native_global_identity_path().unwrap()).unwrap();
+    let (_, mut bridge, _) = fixture(None);
+    set_owner_usable(&mut bridge);
+    let directory = data.join("codex_accounts");
+    std::fs::create_dir_all(&directory).unwrap();
+    for account in bridge.account_overrides.values() {
+        std::fs::write(
+            directory.join(format!("{}.json", account.id)),
+            serde_json::to_vec(account).unwrap(),
+        )
+        .unwrap();
+    }
+    let thread = uuid::Uuid::new_v4().to_string();
+    let overview = json!({"requestToken":"test","threadId":thread,"scope":"chat","period":"week","view":"overview"});
+    let view = fixture_dialog(&profile, overview.clone());
+    assert_eq!(view["available"], true, "{view}");
+    assert_eq!(
+        view["accountChoice"],
+        json!({"revision":0,"selected":null}),
+        "{view}"
+    );
+    let mut request = overview.clone();
+    request["view"] = json!("accounts");
+    request["choice"] = json!({"driver":"codex","page":0});
+    assert!(parse_query(&request).is_none());
+    request["binding"] = view["binding"].clone();
+    let mut invalid = request.clone();
+    invalid["scope"] = json!("service");
+    assert!(parse_query(&invalid).is_none());
+    let page = fixture_dialog(&profile, request.clone());
+    let items = page["members"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 12);
+    assert_eq!(page["members"]["more"], true);
+    assert_eq!(items[0]["plan"], "plus");
+    assert_eq!(items[0]["fiveHour"], 60);
+    assert_eq!(items[1]["paused"], true);
+    assert_eq!(items[2]["unavailable"], true);
+    for secret in [
+        "pool-a",
+        "pool-b",
+        "fixture-id",
+        "fixture-local-choice-key",
+        "fixture-unused-api-key",
+        "access_token",
+    ] {
+        assert!(!page.to_string().contains(secret));
+    }
+    let mut next = request.clone();
+    next["choice"]["page"] = json!(1);
+    let next_page = fixture_dialog(&profile, next);
+    assert_eq!(next_page["members"]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(next_page["members"]["more"], false);
+
+    request["choice"]["revision"] = json!(0);
+    request["choice"]["target"] = items[1]["reference"].clone();
+    assert_eq!(
+        fixture_dialog(&profile, request.clone())["unavailableReason"],
+        "choice_unavailable"
+    );
+    request["choice"]["target"] = items[0]["reference"].clone();
+    let mut wrong_chat = request.clone();
+    wrong_chat["threadId"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(
+        fixture_dialog(&profile, wrong_chat)["unavailableReason"],
+        "choice_unavailable"
+    );
+    let saved = fixture_dialog(&profile, request.clone());
+    assert_eq!(saved["accountChoice"]["selected"], items[0], "{saved}");
+    assert_eq!(saved["accountChoice"]["revision"], 1);
+    assert_eq!(
+        fixture_dialog(&profile, overview.clone())["accountChoice"],
+        saved["accountChoice"]
+    );
+    let mut reset = request.clone();
+    reset["choice"]["target"] = json!("auto");
+    assert_eq!(
+        fixture_dialog(&profile, reset.clone())["unavailableReason"],
+        "choice_changed"
+    );
+    config["apiKeys"][0]["accountIds"] = json!(["pool-b"]);
+    write_config(&config);
+    assert_eq!(
+        fixture_dialog(&profile, request)["unavailableReason"],
+        "binding_changed"
+    );
+    let after = fixture_dialog(&profile, overview);
+    assert_eq!(
+        after["accountChoice"]["selected"],
+        json!({"unavailable":true})
+    );
+    reset["binding"] = after["binding"].clone();
+    reset["choice"]["revision"] = json!(1);
+    assert_eq!(
+        fixture_dialog(&profile, reset)["accountChoice"],
+        json!({"revision":2,"selected":null})
+    );
+}
+
+#[test]
+fn service_availability_busy_endpoint_is_not_published_and_same_value_can_retry() {
+    use CodexLocalAccessScope::{Lan, Localhost};
+    let original = (1455, Localhost);
+    for requested in [(1456, Localhost), (1455, Lan)] {
+        assert_eq!(
+            endpoint_change_needed(original, Some(original), requested, true, true).unwrap_err(),
+            "NATIVE_API_BUSY"
+        );
+        assert!(endpoint_change_needed(original, Some(original), requested, true, false).unwrap());
+        // The old implementation could already have committed this address.
+        assert!(endpoint_change_needed(requested, Some(original), requested, true, false).unwrap());
+        assert!(endpoint_change_needed(requested, None, requested, true, false).unwrap());
+        assert!(!endpoint_change_needed(requested, Some(requested), requested, true, true).unwrap());
+        assert!(!endpoint_change_needed(requested, None, requested, false, false).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn service_availability_renewal_shares_one_worker_and_does_not_take_read_slots() {
+    let Some(_data) = isolated_owner_test_dir(concat!(
+        module_path!(), "::service_availability_renewal_shares_one_worker_and_does_not_take_read_slots"
+    )) else { return };
+    let key = ("slow".to_owned(), 7, false);
+    let (start, started) = oneshot::channel();
+    let (resume, waiting) = std::sync::mpsc::channel();
+    let first = native_join_renewal(key.clone(), move || {
+        start.send(()).unwrap();
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        Err("connection timed out".into())
+    });
+    started.await.unwrap();
+    let mut second = native_join_renewal(key.clone(), || panic!("duplicate renewal"));
+    drop(first);
+    assert_eq!(NATIVE_RENEWAL_IO.available_permits(), 3);
+    assert_eq!(NATIVE_ACCOUNT_IO.available_permits(), 4);
+    let mut newer = native_join_renewal((key.0.clone(), 8, false), || Err("invalid_grant".into()));
+    newer.changed().await.unwrap();
+    assert_eq!(newer.borrow().as_ref().unwrap().as_ref().err().unwrap().status, 401);
+    resume.send(()).unwrap();
+    second.changed().await.unwrap();
+    assert_eq!(second.borrow().as_ref().unwrap().as_ref().err().unwrap().status, 503);
+    assert_eq!(NATIVE_RENEWAL_IO.available_permits(), 4);
+}
+
+#[tokio::test]
+async fn service_availability_initial_images_only_reselect_authorized_portable_sources() {
+    for (edit, bridge, pinned, opaque, paused) in [
+        (false, false, false, false, false),
+        (true, false, false, false, false),
+        (false, true, false, false, false),
+        (false, true, false, true, false),
+        (false, false, true, false, false),
+        (true, false, false, false, true),
+    ] {
+        let (_root, mut host, text) = fixture(None);
+        set_owner_usable(&mut host);
+        // Only full OAuth accounts are selectable image sources. Keep the
+        // access tokens fresh so this local test never contacts an issuer.
+        host.account_overrides.get_mut("pool-a").unwrap().tokens.refresh_token =
+            Some("fixture-refresh".into());
+        let mut backup = host.account_overrides["pool-a"].clone();
+        backup.id = "pool-b".into();
+        host.account_overrides.insert(backup.id.clone(), backup);
+        host.account_overrides.get_mut("pool-a").unwrap().account_id = Some("bad\nheader".into());
+        let collection = host.collection_override.as_mut().unwrap();
+        collection.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
+        collection.image_generation_model = "gpt-image-2".into();
+        collection.image_generation_account_ids = collection.account_ids.clone();
+        collection.custom_routing_rules = serde_json::from_value(json!([{
+            "accountId": "pool-a", "priority": 0, "weight": 1, "isPreferred": true
+        }])).unwrap();
+        if paused {
+            collection.paused_account_ids = vec!["pool-b".into()];
+        }
+        let mut request = native_contract::ImageRouteRequest {
+            model: Some("gpt-image-2".into()),
+            responses_model: bridge.then_some(text.model),
+            edit,
+            target_account_id: None,
+            force_refresh: false,
+            preferred_account_id: pinned.then(|| "pool-a".into()),
+            excluded_account_ids: vec![],
+        };
+        let result = request.select_initial_source(&host, &caller(), !opaque).await;
+        if pinned || opaque || paused {
+            assert_eq!(result.err().unwrap().code, "credentials_unavailable");
+        } else {
+            assert_eq!(result.unwrap().route.account_id, "pool-b");
+        }
+        assert_eq!(request.excluded_account_ids.is_empty(), pinned || opaque);
+        assert!(host.gates.lock().unwrap().values().all(|gate| gate.available_permits() == 1));
+    }
+}
+
+#[tokio::test]
+async fn service_availability_endpoint_rollback_keeps_concurrent_settings() {
+    let Some(_data) = isolated_owner_test_dir(concat!(
+        module_path!(), "::service_availability_endpoint_rollback_keeps_concurrent_settings"
+    )) else { return };
+    let (_, host, _) = fixture(None);
+    let original = host.collection_override.unwrap();
+    let port = original.port;
+    save_collection_to_disk(&original).unwrap();
+    gateway_runtime().lock().await.collection = Some(original.clone());
+    publish_gateway_endpoint(2456, CodexLocalAccessScope::Lan).await.unwrap();
+    let mut updated = load_collection_from_disk().unwrap().unwrap();
+    assert_eq!(updated.port, 2456);
+    assert_eq!(updated.access_scope, CodexLocalAccessScope::Lan);
+    updated.account_ids = vec!["pool-b".to_owned()];
+    save_collection_to_disk(&updated).unwrap();
+    gateway_runtime().lock().await.collection = Some(updated);
+    publish_gateway_endpoint(port, original.access_scope).await.unwrap();
+    for state in [
+        load_collection_from_disk().unwrap().unwrap(),
+        gateway_runtime().lock().await.collection.clone().unwrap(),
+    ] {
+        assert_eq!((state.port, state.access_scope), (port, original.access_scope));
+        assert_eq!(state.account_ids, ["pool-b"]);
+    }
+}
+
+#[tokio::test]
+async fn acp_member_save_commits_ready_members_and_never_clears_pool_on_failed_replacement() {
+    let Some(_data) = isolated_owner_test_dir(concat!(
+        module_path!(), "::acp_member_save_commits_ready_members_and_never_clears_pool_on_failed_replacement"
+    )) else { return };
+    let (_, mut host, _) = fixture(None);
+    let mut collection = host.collection_override.take().unwrap();
+    collection.enabled = false;
+    collection.account_ids = vec!["pool-a".into()];
+    for account in host.account_overrides.values() {
+        codex_account::save_account(account).unwrap();
+    }
+    save_collection_to_disk(&collection).unwrap();
+    {
+        let mut runtime = gateway_runtime().lock().await;
+        runtime.loaded = true;
+        runtime.collection = Some(collection);
+    }
+    let missing = "workbuddy-oauth:missing".to_string();
+    let save = |ids| save_local_access_accounts_with_official_bindings(
+        ids, None, None, None, None, None, None, None, None,
+    );
+    let partial = save(vec!["pool-a".into(), missing.clone(), "pool-b".into()]).await.unwrap();
+    let payload = serde_json::to_value(partial).unwrap();
+    assert_eq!(payload["collection"]["accountIds"], json!(["pool-a", "pool-b"]));
+    assert_eq!(payload["skippedAccounts"], json!([{
+        "accountId": missing, "reason": "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE",
+    }]));
+    let saved = load_collection_from_disk().unwrap().unwrap();
+    assert_eq!(saved.account_ids, ["pool-a", "pool-b"]);
+    let failed = save(vec![missing]).await.unwrap();
+    assert_eq!(failed.skipped_accounts.len(), 1);
+    let unchanged = load_collection_from_disk().unwrap().unwrap();
+    assert_eq!(unchanged.account_ids, saved.account_ids);
+    assert_eq!(unchanged.chatgpt_plan_service_revision, saved.chatgpt_plan_service_revision);
+}
+
+#[tokio::test]
+async fn acp_member_save_probes_both_platforms_in_parallel_without_repeating_known_members() {
+    let (_, host, _) = fixture(None);
+    let mut collection = host.collection_override.unwrap();
+    let known = "antigravity-oauth:known".to_owned();
+    collection.antigravity_account_models.insert(known.clone(), vec![]);
+    let a = "antigravity-oauth:a".to_owned();
+    let b = "workbuddy-oauth:b".to_owned();
+    let missing = "workbuddy-oauth:missing".to_owned();
+    let ids = vec![known, a.clone(), "pool-a".into(), missing.clone(), b.clone(), a.clone()];
+    let active = std::cell::Cell::new(0);
+    let peak = std::cell::Cell::new(0);
+    let total = std::cell::Cell::new(0);
+    let catalogs = prepare_acp_pool_members(Some(&collection), &ids, |id| {
+        total.set(total.get() + 1);
+        active.set(active.get() + 1);
+        peak.set(peak.get().max(active.get()));
+        let active = &active;
+        let fails = id == missing;
+        async move {
+            tokio::task::yield_now().await;
+            active.set(active.get() - 1);
+            if fails { Err("timeout".into()) } else { Ok(Vec::new()) }
+        }
+    }).await.unwrap();
+    assert_eq!(peak.get(), 2);
+    assert_eq!(total.get(), 3);
+    assert_eq!(catalogs.skipped[0].account_id, missing);
+    assert!(catalogs.antigravity.contains_key(&a));
+    assert!(catalogs.workbuddy.contains_key(&b));
+}
+
+#[tokio::test]
+async fn manual_recovery_handles_key_only_accounts_without_replacing_members() {
+    let Some(_data) = isolated_owner_test_dir(concat!(
+        module_path!(), "::manual_recovery_handles_key_only_accounts_without_replacing_members"
+    )) else { return };
+    let (_root, host, _) = fixture(None);
+    codex_account::save_account(&host.account_overrides["pool-b"]).unwrap();
+    assert!(refresh_managed_account_for_recovery("pool-b").await.is_ok());
+    assert!(refresh_managed_account_for_recovery("missing").await.is_err());
+    let mut config = new_local_access_collection().unwrap();
+    config.enabled = false;
+    config.account_ids = vec!["pool-a".into(), "workbuddy-oauth:abc".into()];
+    config.workbuddy_account_models.insert("workbuddy-oauth:abc".into(), Vec::new());
+    upsert_named_account_pool(&mut config, None, "independent", vec!["pool-b".into()]).unwrap();
+    let pool_id = config.account_pools[0].id.clone();
+    add_key_with_named_account_pool(&mut config, Some("independent"), &pool_id).unwrap();
+    save_collection_to_disk(&config).unwrap();
+    let host = Arc::new(host);
+    for id in ["pool-a", "pool-b", "workbuddy-oauth:abc"] {
+        native_upsert_cooldown(&mut host.cooldowns.lock().unwrap(), id, "m", 429,
+            Some(Duration::from_secs(60)), false, Instant::now());
+    }
+    {
+        let mut runtime = gateway_runtime().lock().await;
+        runtime.loaded = true;
+        runtime.collection = Some(config);
+        runtime.native_health_source = Some(Arc::downgrade(&host));
+    }
+    let state = recover_local_access_accounts(vec!["pool-b".into()]).await.unwrap();
+    assert!(state.account_health.iter().any(|entry| entry.account_id == "pool-b"));
+    assert!(recover_local_access_accounts(vec!["not-a-member".into()]).await.is_err());
+    recover_local_access_accounts(vec!["workbuddy-oauth:abc".into()]).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if gateway_runtime().lock().await.recovery_pending.is_empty() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    assert_eq!(host.cooldowns.lock().unwrap().len(), 1);
+    assert!(host.cooldowns.lock().unwrap().keys().all(|key| key.account == "pool-a"));
+    let saved = load_collection_from_disk().unwrap().unwrap();
+    assert_eq!(saved.account_ids, ["pool-a", "workbuddy-oauth:abc"]);
+    assert_eq!(saved.account_pools[0].account_ids, ["pool-b"]);
+    assert_eq!(saved.account_pool_revision, 0);
+}
+
+#[tokio::test]
+async fn service_availability_timeout_changes_apply_only_to_new_requests() {
+    use tokio::io::{AsyncWriteExt, AsyncReadExt};
+    let Some(dir) = isolated_owner_test_dir(concat!(
+        module_path!(), "::service_availability_timeout_changes_apply_only_to_new_requests"
+    )) else { return };
+    let (_root, mut host, _) = fixture(None);
+    let mut config = host.collection_override.take().unwrap();
+    normalize_collection_api_keys(&mut config);
+    let service = native_api::start(
+        "127.0.0.1:0".parse().unwrap(), Arc::new(host),
+        dir.join("timeouts.sqlite"), native_api::Options::default(),
+    ).await.unwrap();
+    let addr = service.addr;
+    config.port = addr.port();
+    save_collection_to_disk(&config).unwrap();
+    {
+        let mut runtime = gateway_runtime().lock().await;
+        runtime.collection = Some(config.clone());
+        runtime.actual_port = Some(config.port);
+        runtime.native_handle = Some(service);
+        runtime.loaded = true;
+        runtime.running = true;
+    }
+    let open_request = || async {
+        let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+        socket.write_all(format!(
+            "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n", config.api_key
+        ).as_bytes()).await.unwrap();
+        socket
+    };
+    let mut first = open_request().await;
+    timeout(Duration::from_secs(3), async {
+        while gateway_runtime().lock().await.native_handle.as_ref().unwrap().active_requests() == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.unwrap();
+    let mut limits = config.timeouts.clone();
+    limits.legacy_request_read_timeout_ms = 1000;
+    update_local_access_timeouts(limits, None).await.unwrap();
+    let mut second = open_request().await;
+    let mut response = String::new();
+    timeout(Duration::from_secs(4), second.read_to_string(&mut response)).await.unwrap().unwrap();
+    assert!(response.starts_with("HTTP/1.1 408"), "{response}");
+    assert_eq!(load_collection_from_disk().unwrap().unwrap().timeouts.legacy_request_read_timeout_ms, 1000);
+    first.write_all(b"{}").await.unwrap();
+    let mut original = String::new();
+    timeout(Duration::from_secs(3), first.read_to_string(&mut original)).await.unwrap().unwrap();
+    assert!(original.starts_with("HTTP/1.1 4") && !original.starts_with("HTTP/1.1 408"), "{original}");
+    let mut service = gateway_runtime().lock().await.native_handle.take().unwrap();
+    service.shutdown(Duration::from_secs(2)).await.unwrap();
+}
+
+#[tokio::test]
+async fn service_availability_enable_ignores_unrelated_broken_profile() {
+    let Some(root) = isolated_owner_test_dir(concat!(
+        module_path!(), "::service_availability_enable_ignores_unrelated_broken_profile"
+    )) else { return };
+    let profile = root.join("attached");
+    fs::create_dir_all(profile.join("config.toml")).unwrap();
+    let store = serde_json::from_value(json!({"instances": [{
+        "id": "attached", "name":"test", "userDataDir": profile, "extraArgs": "",
+        "bindAccountId": crate::modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID,
+        "createdAt": 1
+    }]})).unwrap();
+    crate::modules::instance_store::save_instance_store(
+        &root.join("codex_instances.json"), "codex_instances.json", &store,
+    ).unwrap();
+    let mut config = new_local_access_collection().unwrap();
+    config.enabled = false;
+    save_collection_to_disk(&config).unwrap();
+    {
+        let mut runtime = gateway_runtime().lock().await;
+        runtime.loaded = true;
+        runtime.collection = Some(config);
+    }
+    let state = set_local_access_enabled(true).await.unwrap();
+    assert!(state.running && state.collection.unwrap().enabled);
+    assert!(profile.join("config.toml").is_dir());
+    let mut service = gateway_runtime().lock().await.native_handle.take().unwrap();
+    service.shutdown(Duration::from_secs(2)).await.unwrap();
+}
+
+#[tokio::test]
+async fn service_availability_preview_and_routing_ignore_unrelated_account_files() {
+    let Some(root) = isolated_owner_test_dir(concat!(
+        module_path!(), "::service_availability_preview_and_routing_ignore_unrelated_account_files"
+    )) else { return };
+    let (_fixture, mut bridge, _) = fixture(None);
+    let mut account = bridge.account_overrides.remove("pool-b").unwrap();
+    let mut config = bridge.collection_override.take().unwrap();
+    config.account_ids = vec![account.id.clone()];
+    normalize_collection_api_keys(&mut config);
+    save_collection_to_disk(&config).unwrap();
+    codex_account::save_account(&account).unwrap();
+    fs::write(root.join("codex_accounts/unrelated.json"), [0xff]).unwrap();
+    let models = api_service_preview_model_definitions(&root).unwrap();
+    assert!(!models.is_empty());
+    assert!(codex_account::read_saved_account_index().unwrap().is_none());
+    let read = || codex_account::load_accounts_for_routing(&config.account_ids).next();
+    assert_eq!(read().unwrap().openai_api_key, account.openai_api_key);
+    account.openai_api_key = Some("fixture-changed-api-key".into());
+    codex_account::save_account(&account).unwrap();
+    assert_eq!(read().unwrap().openai_api_key, account.openai_api_key);
+    codex_account::delete_account_file(&account.id).unwrap();
+    assert!(read().is_none());
 }

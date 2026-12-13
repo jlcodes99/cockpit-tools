@@ -71,3 +71,40 @@ fn a_node_change_invalidates_country_evidence_even_on_the_same_local_port() {
     let after = country_route_signature(Some("JP"), endpoint, None, Some(&updated)).unwrap();
     assert_ne!(before, after);
 }
+
+#[test]
+fn switch_country_preflight_only_matches_the_same_account_profile_and_route() {
+    let home = Path::new("profile-a");
+    let route = |country: &str, port| CheckedRoute {
+        proxy: CodexLaunchProxy::Managed(port),
+        signature: country_route_signature(Some(country), None, None, None).unwrap(),
+    };
+    let initial = route("JP", 41001);
+    let mut receipt = RecordedCheck {
+        result: CountryCheck {
+            account_id: "account-a".into(),
+            check_id: "switch".into(),
+            scope: "launch".into(),
+            expected_country: Some("JP".into()),
+            actual_country: Some("JP".into()),
+            status: "passed".into(),
+            checked_at: 0,
+            elapsed_ms: 0,
+            source: "account".into(),
+            reason: None,
+            stale: false,
+        },
+        route: Some(initial.clone()),
+        home: home.into(),
+    };
+    assert!(receipt.matches_preflight("account-a", home, &initial));
+    assert!(!receipt.matches_preflight("account-b", home, &initial));
+    assert!(!receipt.matches_preflight("account-a", Path::new("profile-b"), &initial));
+    assert!(!receipt.matches_preflight("account-a", home, &route("DE", 41001)));
+    assert!(!receipt.matches_preflight("account-a", home, &route("JP", 41002)));
+    receipt.result.scope = "manual".into();
+    assert!(!receipt.matches_preflight("account-a", home, &initial));
+    receipt.result.scope = "launch".into();
+    receipt.result.status = "blocked".into();
+    assert!(!receipt.matches_preflight("account-a", home, &initial));
+}

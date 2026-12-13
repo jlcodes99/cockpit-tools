@@ -1,3 +1,4 @@
+import { getSnapshotPlanBadge } from '../../presentation/platformPlanBadge';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   CheckCircle2,
@@ -114,15 +115,15 @@ export function OrcaOverviewSection({
       });
 
       const visible = rows.filter(({ primary, secondary, email, displayName, binding }) =>
-        [spec.label, primary, secondary, email, displayName, binding.boundAccountPlan].some(
-          (value) => value?.toLowerCase().includes(query),
-        ),
-      );
+        !query || [spec.label, primary, secondary, email, displayName, binding.boundAccountPlan]
+          .some((value) => value?.toLowerCase().includes(query))
+        || (!binding.boundIsApiService && getSnapshotPlanBadge(binding.driver, binding.boundAccountId, binding.boundAccountPlan, t)
+          .label.toLowerCase().includes(query)));
       if (query && !visible.length && !spec.label.toLowerCase().includes(query)) return [];
       visible.sort((a, b) => Number(b.binding.isActiveDefault) - Number(a.binding.isActiveDefault));
       return [{ spec, count: rows.length, rows: visible }];
     });
-  }, [gatewayName, maskAccountText, savedOrder, search, workspace]);
+  }, [gatewayName, maskAccountText, savedOrder, search, t, workspace]);
 
   const orcaRunning = Boolean(workspace?.orcaRunning);
   const runtimeConnected = Boolean(workspace?.runtimeConnected);

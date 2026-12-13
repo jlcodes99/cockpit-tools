@@ -4,8 +4,10 @@ use crate::models::zcode::{ZcodeAccount, ZcodeOAuthStartResponse};
 use crate::modules::{logger, process, tray, zcode_account, zcode_instance, zcode_oauth};
 
 #[tauri::command]
-pub fn list_zcode_accounts() -> Result<Vec<ZcodeAccount>, String> {
-    zcode_account::list_accounts_checked()
+pub async fn list_zcode_accounts() -> Result<Vec<ZcodeAccount>, String> {
+    tokio::task::spawn_blocking(zcode_account::list_accounts_checked)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -112,11 +114,16 @@ pub async fn refresh_all_zcode_accounts(app: AppHandle) -> Result<i32, String> {
 }
 
 #[tauri::command]
-pub fn inject_zcode_account(app: AppHandle, account_id: String) -> Result<String, String> {
-    switch_zcode(app, account_id, false)
+pub async fn inject_zcode_account(app: AppHandle, account_id: String) -> Result<String, String> {
+    switch_zcode(app, account_id, false).await
 }
 
-pub(crate) fn switch_zcode(app: AppHandle, account_id: String, report_launch_failure: bool) -> Result<String, String> {
+pub(crate) async fn switch_zcode(app: AppHandle, account_id: String, report_launch_failure: bool) -> Result<String, String> {
+    let launch = crate::modules::platform_account_proxy::PreparedLaunch::prepare("zcode", Some(&account_id)).await?;
+    launch.run_blocking(move || switch_zcode_prepared(app, account_id, report_launch_failure)).await
+}
+
+fn switch_zcode_prepared(app: AppHandle, account_id: String, report_launch_failure: bool) -> Result<String, String> {
     if let Err(error) = zcode_instance::resolve_executable() {
         if error == "APP_PATH_NOT_FOUND:zcode" {
             let _ = app.emit("app:path_missing", serde_json::json!({
@@ -157,12 +164,15 @@ pub(crate) fn switch_zcode(app: AppHandle, account_id: String, report_launch_fai
 
 #[tauri::command]
 pub async fn zcode_launch_current() -> Result<(), String> {
-    tokio::task::spawn_blocking(|| {
-        let settings = zcode_instance::load_default_settings()?;
+    let settings = zcode_instance::load_default_settings()?;
+    let launch = crate::modules::platform_account_proxy::PreparedLaunch::prepare(
+        "zcode", settings.bind_account_id.as_deref(),
+    ).await?;
+    launch.run_blocking(move || {
         let args = process::parse_extra_args(&settings.extra_args);
         let pid = zcode_instance::start_default(&args)?;
         zcode_instance::mark_started(None, pid)
-    }).await.map_err(|error| error.to_string())?
+    }).await
 }
 
 #[tauri::command]

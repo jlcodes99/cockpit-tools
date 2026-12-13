@@ -1,6 +1,7 @@
 // Per-instance, bounded background work. The CDP/render loop never awaits disk I/O.
 struct InjectionUsagePoller {
     profile_dir: PathBuf,
+    dedicated: Option<std::sync::Arc<output_speed::DedicatedMetrics>>,
     active: Vec<String>,
     snapshots: HashMap<String, usage::InjectionUsageSnapshot>,
     recent_accounts: HashMap<String, recent_account::RecentUsedAccount>,
@@ -24,6 +25,7 @@ impl InjectionUsagePoller {
     fn new(profile_dir: &Path) -> Self {
         Self {
             profile_dir: profile_dir.to_path_buf(),
+            dedicated: None,
             active: Vec::new(),
             snapshots: HashMap::new(),
             recent_accounts: HashMap::new(),
@@ -245,6 +247,7 @@ impl InjectionUsagePoller {
             self.pending.insert(id.clone());
             let id = id.clone();
             let profile_dir = self.profile_dir.clone();
+            let dedicated = self.dedicated.clone();
             let selection = self.selections.get(&id).cloned().unwrap_or_default();
             self.tasks.spawn(async move {
                 let thread_id = id.clone();
@@ -259,11 +262,12 @@ impl InjectionUsagePoller {
                             ..Default::default()
                         }),
                         Ok(None),
-                        output_speed::read_output_speed_with_selection(
-                            &profile_dir,
-                            &thread_id,
-                            &requested_selection,
-                        ),
+                        match dedicated {
+                            Some(metrics) => metrics.read(&thread_id),
+                            None => output_speed::read_output_speed_with_selection(
+                                &profile_dir, &thread_id, &requested_selection,
+                            ),
+                        },
                     )
                 })
                 .await;

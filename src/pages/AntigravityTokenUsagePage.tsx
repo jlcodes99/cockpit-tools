@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import '../styles/pages/antigravity-token-usage.css';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -27,6 +28,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
+import { useLocalCalendarRollover } from '../hooks/useLocalCalendarRollover';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import {
   SingleSelectDropdown,
@@ -72,6 +74,10 @@ import {
   formatSessionUsageCount,
   formatSessionUsageTokensShort,
 } from '../utils/codexSessionUsageFormat';
+import {
+  isMainWindowContentVisible,
+  subscribeMainWindowContentVisibility,
+} from '../utils/mainWindowContentVisibility';
 
 function TokenAmount({
   value,
@@ -196,6 +202,12 @@ export function AntigravityTokenUsagePage({
   );
   const [rehydrateBusy, setRehydrateBusy] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'usage' | 'calibration'>('usage');
+  const windowVisible = useSyncExternalStore(
+    subscribeMainWindowContentVisibility,
+    isMainWindowContentVisible,
+  );
+  // Relative date ranges and the annual heatmap follow the local calendar.
+  const observedDay = useLocalCalendarRollover(windowVisible && activeTab === 'usage');
 
   const queryVersionRef = useRef(0);
   const syncVersionRef = useRef(0);
@@ -326,7 +338,7 @@ export function AntigravityTokenUsagePage({
 
   useEffect(() => {
     void loadQuery(queryPayload);
-  }, [loadQuery, queryPayload]);
+  }, [loadQuery, queryPayload, observedDay]);
 
   useEffect(() => {
     if (!hasRecentAntigravityTokenSync(4_000)) {
@@ -340,7 +352,7 @@ export function AntigravityTokenUsagePage({
     const confirmed = await confirmDialog(
       t(
         'antigravityTokenUsage.rebuildConfirm.message',
-        'Clear Cockpit Tools local scan cache and re-read all Antigravity session files in read-only mode. Continue?',
+        'Rescan all Antigravity sessions in read-only mode? If a folder cannot be read, previous totals are kept.',
       ),
       {
         title: t(

@@ -265,6 +265,11 @@ pub struct CodexAccount {
     /// 外部供应商适配器类型，例如 `zcode_api_key`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_credential_kind: Option<String>,
+    /// Only public catalog metadata and instance preferences. Never copy the source tokens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acp_models: Vec<crate::models::codex_local_access::AcpPoolModel>,
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub acp_launch_settings: std::collections::HashMap<String, crate::models::codex_local_access::AcpLaunchSettings>,
     /// 上游凭据来自 Grok 平台账号（OAuth）的供应商账号。
     ///
     /// 该账号自身不带上游 API Key：本地网关会把绑定的 Grok 平台账号的 OAuth
@@ -707,6 +712,8 @@ impl CodexAccount {
             bound_oauth_use_local_gateway: false,
             api_credential_ref: None,
             api_credential_kind: None,
+            acp_models: Vec::new(),
+            acp_launch_settings: Default::default(),
             upstream_grok_account_id: None,
             api_service_source_account_id: None,
             official_registration_id: None,

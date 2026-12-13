@@ -11,12 +11,8 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import {
-  QoderAccount,
-  getQoderAccountDisplayEmail,
-  getQoderPlanBadge,
-  resolveQoderPlanBadgeClass,
-} from '../types/qoder';
+import { getQoderAccountDisplayEmail, type QoderAccount } from '../types/qoder';
+import { getQoderPlanPresentation } from '../presentation/providerPlanBadge';
 import {
   QoderCheckinStatus,
   claimQoderCnCheckin,
@@ -304,8 +300,7 @@ export function QoderCheckinModal({
               {accounts.map((account) => {
                 const state = accountStates[account.id] || emptyAccountState();
                 const displayEmail = getQoderAccountDisplayEmail(account);
-                const plan = getQoderPlanBadge(account);
-                const planClass = resolveQoderPlanBadgeClass(plan);
+                const { label: plan, className: planClass } = getQoderPlanPresentation(account);
                 const uiState = state.uiState;
 
                 return (
@@ -320,7 +315,7 @@ export function QoderCheckinModal({
                         <span className="checkin-account-name" title={displayEmail}>
                           {displayEmail}
                         </span>
-                        <span className={`tier-badge account-picker-plan raw-value ${planClass}`}>
+                        <span className={`tier-badge account-picker-plan raw-value ${planClass}`} title={plan}>
                           {plan}
                         </span>
                       </div>

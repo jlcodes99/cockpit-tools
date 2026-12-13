@@ -142,18 +142,19 @@ export function CodexUsageTrend({
     });
   }, [metric, tokenMetric, trend, elapsed, firstBucket, plotWidth, plotHeight]);
 
-  const linePath = tokenMetric || points.length < 2 ? "" : buildMonotoneSvgPath(points, PLOT.top, plotBottom);
-  const areaPath = linePath
+  const linePath = useMemo(() => points.length < 2 ? "" : buildMonotoneSvgPath(points, PLOT.top, plotBottom),
+    [points, plotBottom]);
+  const areaPath = !tokenMetric && linePath
     ? `${linePath} L ${points[points.length - 1].x.toFixed(2)} ${(CHART_HEIGHT - PLOT.bottom).toFixed(2)} L ${points[0].x.toFixed(2)} ${(CHART_HEIGHT - PLOT.bottom).toFixed(2)} Z`
     : "";
   const maxValue = points.length > 0 ? Math.max(...points.map((point) => point.value)) : 0;
   const totalValue = points[points.length - 1]?.cumulative ?? 0;
-  const cumulativeY = (value: number) => plotBottom - value / Math.max(1, totalValue) * plotHeight;
-  const cumulativeLine = points.map((point, index) => index === 0
-    ? `M ${point.x} ${cumulativeY(point.cumulative)}`
-    : `H ${point.x} V ${cumulativeY(point.cumulative)}`).join(" ");
-  const intervalCount = 1 + elapsed / (hourly ? 3_600_000 : 86_400_000);
-  const barWidth = Math.min(22, plotWidth / intervalCount * 0.55);
+  const cumulativeScale = plotHeight / Math.max(1, totalValue);
+  const cumulativeLine = useMemo(() => {
+    if (!tokenMetric || points.length < 2) return "";
+    const series = points.map(({ x, cumulative }) => ({ x, y: plotBottom - cumulative * cumulativeScale }));
+    return buildMonotoneSvgPath(series, PLOT.top, plotBottom);
+  }, [tokenMetric, points, plotBottom, cumulativeScale]);
   const slices = !tokenMetric || !composition ? [] : [
     { label: t("common.codexUsage.input"), value: composition.input, color: "var(--primary)" },
     { label: composition.reasoning === null ? t("common.codexUsage.output") : t("codex.apiService.usage.nonReasoningOutput", "非推理输出"),
@@ -202,6 +203,7 @@ export function CodexUsageTrend({
     (index) => PLOT.top + (index / 2) * (CHART_HEIGHT - PLOT.top - PLOT.bottom),
   );
   const hoveredPoint = hoveredIndex === null ? null : points[hoveredIndex] ?? null;
+  const tokenMarker = tokenMetric ? hoveredPoint ?? (points.length === 1 ? points[0] : null) : null;
   const hoveredX = hoveredPoint?.x;
   useLayoutEffect(() => {
     const svg = svgRef.current;
@@ -238,7 +240,7 @@ export function CodexUsageTrend({
   };
 
   return (
-    <section className="codex-usage-trend" aria-labelledby={`${chartId}-title`}>
+    <section className={`codex-usage-trend${tokenMetric ? " codex-usage-trend--tokens" : ""}`} aria-labelledby={`${chartId}-title`}>
       <div className="codex-usage-trend__header">
         <div>
           <h2 id={`${chartId}-title`}>
@@ -311,12 +313,12 @@ export function CodexUsageTrend({
                   <text className="codex-usage-trend__cumulative-scale" x={plotRight} y={PLOT.top - 9} textAnchor="end">
                     {formatMetricValue(totalValue, metric, lang)}
                   </text>
-                  {points.map((point) => <rect key={point.point.bucketStart} className="codex-usage-trend__period-bar"
-                    x={point.x - barWidth / 2} y={point.y} width={barWidth} height={plotBottom - point.y} rx="2" />)}
-                  {points.length === 1 ? (
-                    <line className="codex-usage-trend__cumulative-line" x1={points[0].x - barWidth / 2} x2={points[0].x + barWidth / 2}
-                      y1={cumulativeY(totalValue)} y2={cumulativeY(totalValue)} />
-                  ) : <path className="codex-usage-trend__cumulative-line" d={cumulativeLine} />}
+                  {linePath && <path className="codex-usage-trend__period-line" d={linePath} />}
+                  {cumulativeLine && <path className="codex-usage-trend__cumulative-line" d={cumulativeLine} />}
+                  {tokenMarker && (
+                    <circle className="codex-usage-trend__cumulative-point" cx={tokenMarker.x}
+                      cy={plotBottom - tokenMarker.cumulative * cumulativeScale} r="7.5" />
+                  )}
                 </>
               ) : linePath ? (
                 <>
@@ -353,7 +355,7 @@ export function CodexUsageTrend({
               />
               {points.map((point) => (
                 <g key={point.point.bucketStart}>
-                  {point.value > 0 ? (
+                  {point.value > 0 || tokenMarker === point ? (
                     <circle
                       className={`codex-usage-trend__point${hoveredIndex === point.index ? " is-hovered" : ""}`}
                       cx={point.x}
@@ -372,7 +374,8 @@ export function CodexUsageTrend({
                       const label = valueLabels.get(point.index);
                       if (!label) return null;
                       const labelWidth = Math.max(42, Math.min(112, label.text.length * 7 + 16));
-                      const labelY = Math.max(PLOT.top + 3, point.y - 29);
+                      const labelY = tokenMetric && point.y < PLOT.top + 32
+                        ? point.y + 10 : Math.max(PLOT.top + 3, point.y - 29);
                       return (
                         <g className="codex-usage-trend__value-label">
                           <rect x={label.x - labelWidth / 2} y={labelY} width={labelWidth} height="20" rx="7" />
@@ -400,7 +403,7 @@ export function CodexUsageTrend({
               <div ref={tooltipRef} className="codex-usage-trend__tooltip" role="status" style={{ left: tooltipLeft }}>
                 <strong>{formatBucketLabel(hoveredPoint.point.bucketStart, hourly, lang, timeZone)}</strong>
                 <div>
-                  <span>{labels?.totalTokens ?? t("codex.localAccess.stats.tokens", "总 Token 数")}</span>
+                  <span>{tokenMetric ? periodTokensLabel : labels?.totalTokens ?? t("codex.localAccess.stats.tokens", "总 Token 数")}</span>
                   <b>{formatMetricValue(hoveredPoint.point.usage.totalTokens, "totalTokens", lang)}</b>
                 </div>
                 {tokenMetric && <div>

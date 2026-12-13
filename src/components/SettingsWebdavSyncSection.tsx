@@ -6,6 +6,7 @@ import {
   importDataTransferJson,
 } from '../services/dataTransferService';
 import {
+  backupMaintenanceWarning,
   createManagedBackup,
   getAutoBackupSettings,
   getSelectionFromAutoBackupSettings,
@@ -310,11 +311,11 @@ export function SettingsWebdavSyncSection() {
       await loadSettings();
       setFeedback({
         tone: 'success',
-        text: t('settings.webdav.feedback.uploadSuccess', {
+        text: [t('settings.webdav.feedback.uploadSuccess', {
           count: result.uploaded_files.length,
           deleted: result.deleted_files.length,
           defaultValue: '已上传 {{count}} 个文件，清理 {{deleted}} 个远端过期备份',
-        }),
+        }), backupMaintenanceWarning(t, backup)].filter(Boolean).join(' · '),
       });
     } catch (error) {
       setFeedback({

@@ -3,6 +3,12 @@ import { getTraeUsage, type TraeAccount } from '../types/trae';
 import { getZedUsage, type ZedAccount } from '../types/zed';
 import type { ModelProviderUsageSummary } from '../services/modelProviderUsageService';
 import type { TraePlatformId } from '../services/traeService';
+import { isCodexApiKeyAccount, isCodexChatCompletionsApiKeyAccount, isCodexNewApiAccount, type CodexAccount } from '../types/codex';
+import { canShowCodexProviderBalance, isDeepSeekAccount, isMoonshotBalanceUrl } from '../utils/codexDeepSeekAccess';
+import { currentCustomProviderUsageState, customProviderUsageBinding } from '../utils/codexCustomProviderUsage';
+import { resolveAccountUsageBaseUrl } from '../utils/openaiOfficialUsage';
+import { findCodexModelProviderForAccount, type CodexModelProvider } from '../services/codexModelProviderService';
+import type { CodexApiKeyUsageState } from '../services/codexApiKeyUsageRefreshService';
 
 export function normalizeDashboardCardPlatformId(platformId: PlatformId): PlatformId {
   return platformId === 'antigravity_ide' ? 'antigravity' : platformId;
@@ -62,6 +68,25 @@ export function pickRecommendedTraeAccount(
 
 export function toFiniteNumber(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function resolveDashboardCodexBalance(
+  account: CodexAccount,
+  relayBalanceDisabled: boolean,
+  providers: CodexModelProvider[] | undefined,
+  cached?: CodexApiKeyUsageState,
+) {
+  if (!isCodexApiKeyAccount(account)) return { visible: true };
+  if (isCodexNewApiAccount(account)) return { visible: !relayBalanceDisabled };
+
+  const chat = isCodexChatCompletionsApiKeyAccount(account);
+  const provider = chat && providers ? findCodexModelProviderForAccount(providers, account) : undefined;
+  const usage = provider === undefined ? cached : currentCustomProviderUsageState(provider, cached);
+  const baseUrl = resolveAccountUsageBaseUrl(account, provider?.baseUrl);
+  const custom = provider === undefined ? usage?.summary?.mode === 'custom' : Boolean(provider?.customUsage);
+  const visible = canShowCodexProviderBalance(relayBalanceDisabled, baseUrl, usage?.summary?.mode)
+    && (!chat || isDeepSeekAccount(account) || isMoonshotBalanceUrl(baseUrl) || custom);
+  return { visible, usage, sourceBinding: customProviderUsageBinding(provider) ?? usage?.sourceBinding };
 }
 
 export function resolveDashboardCodexApiUsageMode(

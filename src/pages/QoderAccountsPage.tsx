@@ -1,3 +1,4 @@
+import { AccountCard } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
@@ -71,11 +72,11 @@ import {
   type QoderClient,
 } from '../utils/qoderRegion';
 import { formatQoderError, isQoderInitializationRequired } from '../utils/qoderErrors';
+import { getQoderPlanPresentation } from '../presentation/providerPlanBadge';
 import {
   QoderAccount,
   getQoderAccountDisplayEmail,
   getQoderPlanBadge,
-  resolveQoderPlanBadgeClass,
   getQoderSubscriptionInfo,
   getQoderUsage,
   hasQoderQuotaData,
@@ -139,8 +140,6 @@ type QoderQuotaDisplayItem = {
 };
 
 type QoderQuotaDisplay = {
-  planTag: string;
-  planClass: string;
   items: QoderQuotaDisplayItem[];
   resetText: string | null;
 };
@@ -638,8 +637,8 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
   // leave the other one behind: filter once, so the refresh count and the list
   // that renders can never disagree.
   const regionAccounts = useMemo(
-    () => accounts.filter((account) => getQoderRegion(account) === region),
-    [accounts, region],
+    () => accounts.filter((account) => getQoderRegion(account) === region).sort(compareAccountsBySort),
+    [accounts, region, compareAccountsBySort],
   );
 
   const filteredAccounts = useMemo(() => {
@@ -674,9 +673,8 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
       result = grouping.filterAccountsByGroup(result);
     }
 
-    result.sort(compareAccountsBySort);
     return result;
-  }, [regionAccounts, compareAccountsBySort, filterTypes, grouping, isAbnormalAccount, searchQuery, tagFilter]);
+  }, [regionAccounts, filterTypes, grouping, isAbnormalAccount, searchQuery, tagFilter]);
 
   const groupedAccounts = useMemo(() => {
     if (!groupByTag) return [] as Array<[string, QoderAccount[]]>;
@@ -1414,8 +1412,6 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
       };
 
       return {
-        planTag: subscription.planTag,
-        planClass: resolveQoderPlanBadgeClass(subscription.planTag),
         items: [
           buildQuotaItem(
             'included',
@@ -1515,8 +1511,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
         const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
         const visibleTags = accountTags.slice(0, 2);
         const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
-        const plan = getQoderPlanBadge(account);
-        const planClass = resolveQoderPlanBadgeClass(plan);
+        const { label: plan, className: planClass } = getQoderPlanPresentation(account);
         const updatedText = resolveUpdatedText(account);
         const createdAtText = formatDateTime(account.created_at);
         const isRefreshing = refreshing === account.id;
@@ -1526,7 +1521,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
         const needsReauthorization = quotaError === 'QODER_REAUTH_REQUIRED';
 
         return (
-          <div
+          <AccountCard
             key={groupKey ? `${groupKey}-${account.id}` : account.id}
             className={`ghcp-account-card ${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''}`}
           >
@@ -1547,7 +1542,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                   {needsReauthorization ? t('common.reauthorize') : t('common.shared.quota.queryFailed', '配额查询失败')}
                 </span>
               )}
-              <span className={`tier-badge ${planClass} raw-value`}>{plan}</span>
+              <span className={`tier-badge ${planClass} raw-value`} title={plan}>{plan}</span>
               {isCurrent && <span className="current-tag">{t('accounts.status.current', '当前')}</span>}
             </div>
             {platformId === 'qoder' && (
@@ -1620,7 +1615,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 </button>
               </div>
             </div>
-          </div>
+          </AccountCard>
         );
       }),
     [
@@ -1646,8 +1641,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
   const renderListRows = useCallback(
     (items: QoderAccount[], groupKey?: string) =>
       items.map((account) => {
-        const plan = getQoderPlanBadge(account);
-        const planClass = resolveQoderPlanBadgeClass(plan);
+        const { label: plan, className: planClass } = getQoderPlanPresentation(account);
         const quota = hasQoderQuotaData(account) ? resolveQuotaDisplay(account) : null;
         const isCurrent = currentAccountId === account.id;
         const isSelected = selected.has(account.id);
@@ -1696,7 +1690,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
             </td>
             <td>{maskAccountText(account.user_id || '--')}</td>
             <td>
-              <span className={`tier-badge raw-value ${planClass}`}>{plan}</span>
+              <span className={`tier-badge raw-value ${planClass}`} title={plan}>{plan}</span>
             </td>
             <td>
               <div className="qoder-table-quota">
@@ -1889,7 +1883,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
       <PlatformOverviewTabsHeader platform={platformId} active={activeTab} onTabChange={setActiveTab} tabs={region === 'cn' ? ['overview'] : undefined} />
 
       {activeTab === 'instances' ? (
-        region === 'global' ? <QoderInstancesContent accountsForSelect={filteredAccounts} /> : <div className="ghcp-flow-notice">{t('qoder.cn.instancesUnsupported', '国内版桌面端与 CLI 支持默认客户端账号切换，当前暂不支持应用多开。')}</div>
+        region === 'global' ? <QoderInstancesContent accountsForSelect={regionAccounts} /> : <div className="ghcp-flow-notice">{t('qoder.cn.instancesUnsupported', '国内版桌面端与 CLI 支持默认客户端账号切换，当前暂不支持应用多开。')}</div>
       ) : (
         <>
           <div className={`ghcp-flow-notice ${isFlowNoticeCollapsed ? 'collapsed' : ''}`} role="note" aria-live="polite">

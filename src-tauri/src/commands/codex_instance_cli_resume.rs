@@ -20,6 +20,51 @@ use uuid::Uuid;
 
 pub(crate) const RUN_ARG: &str = "--internal-codex-cli-resume";
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum TerminalLaunch {
+    Plain,
+    Resume,
+    HandledBySwitch,
+}
+
+pub(super) fn terminal_launch(
+    custom_command: Option<&str>,
+    after_switch: bool,
+    read_settings: impl FnOnce() -> Result<ResumeSettings, String>,
+) -> TerminalLaunch {
+    if custom_command.is_some_and(|s| !s.trim().is_empty()) {
+        return TerminalLaunch::Plain;
+    }
+    // A switch already owns continuation dispatch. Never send a second prompt
+    // from its terminal fallback, even if a claim was declined.
+    match read_settings() {
+        Ok(settings) if settings.enabled && after_switch => TerminalLaunch::HandledBySwitch,
+        Ok(settings) if settings.enabled => TerminalLaunch::Resume,
+        Ok(_) => TerminalLaunch::Plain,
+        Err(error) => {
+            logger::log_warn(&format!("[Codex CLI] 读取续跑设置失败，仅打开普通终端: {error}"));
+            TerminalLaunch::Plain
+        }
+    }
+}
+
+#[cfg(test)]
+mod cli_launch_tests {
+    use super::*;
+
+    #[test]
+    fn terminal_resumes_only_on_explicit_settings_and_never_replays_after_switch() {
+        for switched in [false, true] {
+            assert_eq!(terminal_launch(None, switched, || Err("database is locked".into())), TerminalLaunch::Plain);
+            assert_eq!(terminal_launch(None, switched, || Ok(ResumeSettings::default())), TerminalLaunch::Plain);
+            assert_eq!(terminal_launch(Some("codex"), switched, || panic!("custom command")), TerminalLaunch::Plain);
+            let enabled = ResumeSettings { enabled: true, ..Default::default() };
+            assert_eq!(terminal_launch(None, switched, || Ok(enabled)),
+                if switched { TerminalLaunch::HandledBySwitch } else { TerminalLaunch::Resume });
+        }
+    }
+}
+
 pub(crate) fn run_from_terminal(instance: &str, expected_home: &Path) -> Result<i32, String> {
     #[cfg(target_os = "windows")]
     unsafe {

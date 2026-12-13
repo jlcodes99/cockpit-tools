@@ -972,6 +972,79 @@ pub fn import_from_local() -> Result<Option<CursorAccount>, String> {
 
 include!("../../../crates/cockpit-core/src/modules/cursor_auth_write.rs");
 
+pub(super) fn sync_refreshed_session(previous: &CursorAccount) -> Result<(), String> {
+    let path = get_default_cursor_state_db_path()?;
+    let mut conn = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|e| e.to_string())?;
+    let account =
+        load_account(&previous.id).ok_or_else(|| format!("Cursor 账号不存在: {}", previous.id))?;
+    refresh_cursor_auth(&mut conn, previous, &account)
+}
+
+fn refresh_cursor_auth(
+    conn: &mut Connection,
+    previous: &CursorAccount,
+    next: &CursorAccount,
+) -> Result<(), String> {
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    let Some(local) = read_local_cursor_auth_from_conn(&tx).map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    if !super::provider_token_keeper::same_session(
+        &previous.access_token,
+        previous.refresh_token.as_deref(),
+        &local.access_token,
+        local.refresh_token.as_deref(),
+    ) {
+        return Ok(());
+    }
+    if local.access_token == next.access_token && local.refresh_token == next.refresh_token {
+        return Ok(());
+    }
+    write_cursor_auth_fields(&tx, next)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+#[test]
+fn keeper_refresh_cursor_requires_unchanged_session() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch("CREATE TABLE ItemTable(key TEXT PRIMARY KEY,value TEXT)")
+        .unwrap();
+    let previous: CursorAccount = serde_json::from_value(serde_json::json!({
+        "id":"first","email":"first@example.test","access_token":"first-token",
+        "refresh_token":"first-refresh","created_at":1,"last_used":1
+    }))
+    .unwrap();
+    let mut next = previous.clone();
+    next.access_token = "next-token".into();
+    refresh_cursor_auth(&mut conn, &previous, &next).unwrap();
+    assert!(read_local_cursor_auth_from_conn(&conn).unwrap().is_none());
+    let mut other = previous.clone();
+    other.email = "second@example.test".into();
+    other.access_token = "second-token".into();
+    write_cursor_auth(&mut conn, &other).unwrap();
+    refresh_cursor_auth(&mut conn, &previous, &next).unwrap();
+    assert_eq!(
+        read_local_cursor_auth_from_conn(&conn)
+            .unwrap()
+            .unwrap()
+            .email,
+        other.email
+    );
+    write_cursor_auth(&mut conn, &previous).unwrap();
+    refresh_cursor_auth(&mut conn, &previous, &next).unwrap();
+    assert_eq!(
+        read_local_cursor_auth_from_conn(&conn)
+            .unwrap()
+            .unwrap()
+            .access_token,
+        next.access_token
+    );
+}
+
 pub fn inject_to_cursor(account_id: &str) -> Result<(), String> {
     let account =
         load_account(account_id).ok_or_else(|| format!("Cursor 账号不存在: {}", account_id))?;
@@ -984,7 +1057,7 @@ pub fn inject_to_cursor(account_id: &str) -> Result<(), String> {
         Connection::open(&db_path).map_err(|e| format!("打开 Cursor 本地数据库失败: {}", e))?;
 
     write_cursor_auth(&mut conn, &account)?;
-    touch_last_used(account_id)?;
+    super::provider_current_state::record_switch_time("Cursor", account_id, touch_last_used);
 
     logger::log_info(&format!(
         "[Cursor Account] 注入成功: id={}, email={}",
@@ -1004,7 +1077,7 @@ pub fn inject_to_cursor_at_path(db_path: &std::path::Path, account_id: &str) -> 
         Connection::open(db_path).map_err(|e| format!("打开 Cursor 本地数据库失败: {}", e))?;
 
     write_cursor_auth(&mut conn, &account)?;
-    touch_last_used(account_id)?;
+    super::provider_current_state::record_switch_time("Cursor", account_id, touch_last_used);
 
     logger::log_info(&format!(
         "[Cursor Account] 注入成功(自定义路径): id={}, email={}, path={}",

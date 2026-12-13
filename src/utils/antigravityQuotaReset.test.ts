@@ -5,9 +5,13 @@ import {
   resolveEffectiveAntigravityQuota,
   scheduleNextAntigravityQuotaReset,
 } from './antigravityQuotaReset';
-import { shouldSyncAntigravityAccountsOnChangedEvent } from './accountSyncEvents';
+import { createImportQuotaSync, shouldSyncAntigravityAccountsOnChangedEvent } from './accountSyncEvents';
 
 test('shouldSyncAntigravityAccountsOnChangedEvent accepts Antigravity quota sync reasons', () => {
+  assert.equal(
+    shouldSyncAntigravityAccountsOnChangedEvent({ platformId: 'antigravity', reason: 'import-quota-refresh' }),
+    true,
+  );
   assert.equal(
     shouldSyncAntigravityAccountsOnChangedEvent({
       platformId: 'antigravity',
@@ -50,6 +54,26 @@ test('shouldSyncAntigravityAccountsOnChangedEvent accepts Antigravity quota sync
     }),
     false,
   );
+});
+
+test('slow import list reads keep the first result and merge queued updates into one final read', async () => {
+  const reads: number[] = [];
+  let persisted = 1;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const sync = createImportQuotaSync(async () => {
+    const reading = persisted;
+    await pending;
+    reads.push(reading);
+  });
+  const finished = sync();
+  while (persisted < 30) {
+    persisted++;
+    void sync();
+  }
+  release();
+  await finished;
+  assert.deepEqual(reads, [1, 30]);
 });
 
 test('getEarliestUpcomingAntigravityResetMs ignores expired, disabled, forbidden, and stale snapshots', () => {

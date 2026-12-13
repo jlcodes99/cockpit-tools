@@ -4,6 +4,7 @@ import { PlatformInstancesContent } from '../components/platform/PlatformInstanc
 import { useWindsurfInstanceStore } from '../stores/useWindsurfInstanceStore';
 import { useWindsurfAccountStore } from '../stores/useWindsurfAccountStore';
 import type { WindsurfAccount } from '../types/windsurf';
+import { getWindsurfPlanPresentation } from '../presentation/editorPlanBadge';
 import { getWindsurfAccountDisplayEmail } from '../types/windsurf';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
 import {
@@ -62,8 +63,8 @@ export function WindsurfInstancesContent({
       fetchAccounts={fetchAccounts}
       renderAccountQuotaPreview={renderWindsurfQuotaPreview}
       renderAccountBadge={(account) => {
-        const presentation = buildWindsurfAccountPresentation(account, t);
-        return <span className={`tier-badge account-picker-plan raw-value ${presentation.planClass}`}>{presentation.planLabel}</span>;
+        const { label, className } = getWindsurfPlanPresentation(account);
+        return <span className={`tier-badge account-picker-plan ${className}`} title={label}>{label}</span>;
       }}
       getAccountSearchText={(account) => {
         const presentation = buildWindsurfAccountPresentation(account, t);

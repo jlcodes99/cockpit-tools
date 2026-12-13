@@ -15,6 +15,7 @@ test('desktop switch errors use localized keys while path recovery remains intac
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_PROXY_CLIENT_FAILED'), 'localized:codex.proxy.unified.errorFailed');
   assert.equal(formatAntigravitySwitchError(t, 'APP_PATH_NOT_FOUND:antigravity'), 'APP_PATH_NOT_FOUND:antigravity');
   assert.equal(formatAntigravitySwitchError(t, 'provider failed'), 'provider failed');
+  assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE'), 'localized:messages.antigravityUnifiedLoginUnavailable');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_WINDOWS_CREDENTIAL_STORE_CAPACITY'), 'localized:messages.antigravityWindowsCredentialStoreCapacity');
   assert.equal(formatAntigravitySwitchError(t, new Error('ANTIGRAVITY_WINDOWS_CREDENTIAL_TOO_LARGE')), 'localized:messages.antigravityWindowsCredentialTooLarge');
   assert.equal(formatAntigravitySwitchError(t, 'ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED: disk full'), 'localized:messages.antigravitySwitchStateSaveFailed:disk full');

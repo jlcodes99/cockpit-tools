@@ -1,25 +1,25 @@
 use super::*;
-use crate::modules::antigravity_token_usage::audit::merge_companion_scan;
+use crate::modules::antigravity_token_usage::audit::{
+    finalize_companion_scan, merge_companion_scan,
+};
 use crate::modules::antigravity_token_usage::protobuf::{encode_bytes_field, encode_varint_field};
 
 #[test]
 fn preserves_legacy_cache_until_replacement_is_published() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let scanner = AntigravityScanner::new(
-        Some(tmp.path().join("agy-data")),
-        tmp.path().join("cockpit-cache"),
-        true,
-    );
+    let root = tmp.path().join("agy-data");
+    std::fs::create_dir(&root).unwrap();
+    let mut scanner = AntigravityScanner::new(Some(root), tmp.path().join("cockpit-cache"), true);
     let replacement = scanner.cache_file_path();
     std::fs::create_dir_all(&replacement).expect("block the replacement path");
-    let [_, legacy] = scanner.legacy_cache_file_paths();
+    let legacy = scanner.legacy_cache_file_paths()[3].clone();
     std::fs::write(&legacy, b"previous cache").expect("write legacy cache");
 
-    scanner.persist_disk_cache();
+    scanner.write_scan_cache(HashMap::new(), true);
     assert_eq!(std::fs::read(&legacy).unwrap(), b"previous cache");
 
     std::fs::remove_dir(&replacement).expect("unblock the replacement path");
-    scanner.persist_disk_cache();
+    scanner.write_scan_cache(HashMap::new(), true);
     assert!(replacement.is_file());
     assert!(!legacy.exists());
 }
@@ -98,7 +98,7 @@ fn scans_and_merges_instance_databases_without_touching_antigravity_dirs() {
 
     // Verify cache was written in `cache_dir` and NOT inside `data_dir`
     assert!(cache_dir.exists());
-    assert!(!data_dir.join("scan-cache-v4.json").exists());
+    assert!(!data_dir.join("scan-cache-v5.json").exists());
 
     let secondary = tmp.path().join("secondary");
     let secondary_dbs = secondary.join("conversations");
@@ -116,9 +116,10 @@ fn scans_and_merges_instance_databases_without_touching_antigravity_dirs() {
     let mut aggregate = res2;
     crate::modules::antigravity_token_usage::audit::merge_companion_scan(
         &mut aggregate,
-        secondary_scanner.scan(false, false),
+        secondary_scanner.scan_for_merge(false, false),
         ClientSourceKind::Desktop,
     );
+    finalize_companion_scan(&mut aggregate);
 
     assert_eq!(aggregate.conversations.len(), 2);
     assert_eq!(
@@ -141,7 +142,7 @@ fn scans_and_merges_instance_databases_without_touching_antigravity_dirs() {
             .total_tokens,
         5300
     );
-    assert!(!secondary.join("scan-cache-v4.json").exists());
+    assert!(!secondary.join("scan-cache-v5.json").exists());
 }
 
 fn write_test_usage_db(db_path: &Path, rows: &[(usize, u64, &str, u64, u64, u64, u64)]) {
@@ -282,11 +283,13 @@ fn deduplicates_inherited_message_ids_across_forked_and_companion_conversations(
     );
     let mut comp_scanner =
         AntigravityScanner::new(Some(companion), tmp.path().join("comp-cache"), false);
+    res2 = scanner2.scan_for_merge(false, false);
     merge_companion_scan(
         &mut res2,
-        comp_scanner.scan(false, false),
+        comp_scanner.scan_for_merge(false, false),
         ClientSourceKind::Desktop,
     );
+    finalize_companion_scan(&mut res2);
     let comp_conv = &res2.conversations[res2.index_by_id["conv-companion-fork"]];
     assert_eq!(comp_conv.summary.exact.total_tokens, 800);
     assert_eq!(comp_conv.summary.exact_turn_count, 1);
@@ -368,14 +371,19 @@ fn keeps_cli_usage_and_its_turn_details_when_the_desktop_has_only_a_summary() {
     assert!(expected > 0);
     assert!(cli_only.index_by_id.contains_key("summary-only"));
 
-    let mut merged = desktop.scan(true, false);
+    let mut merged = desktop.scan_for_merge(true, false);
     assert_eq!(
         merged.conversations[merged.index_by_id["cli-only"]]
             .summary
             .turn_count,
         0
     );
-    merge_companion_scan(&mut merged, cli.scan(true, false), ClientSourceKind::Cli);
+    merge_companion_scan(
+        &mut merged,
+        cli.scan_for_merge(true, false),
+        ClientSourceKind::Cli,
+    );
+    finalize_companion_scan(&mut merged);
     let merged_cli = &merged.conversations[merged.index_by_id["cli-only"]];
     assert_eq!(merged_cli.summary.client_source, ClientSourceKind::Cli);
     assert_eq!(merged_cli.summary.exact.total_tokens, expected);

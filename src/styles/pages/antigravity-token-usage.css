@@ -185,7 +185,47 @@
   text-overflow: ellipsis;
 }
 
+[data-account-style="classic"] .ag-token-summary {
+  margin-bottom: 12px;
+  background: var(--bg-secondary);
+}
+
+[data-account-style="classic"] .ag-token-summary__metrics {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  border: 0;
+  padding: 0;
+  gap: 8px 16px;
+}
+
+[data-account-style="classic"] .ag-token-summary__metric {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+[data-account-style="classic"] .ag-token-summary__metric em {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+[data-account-style="classic"] .ag-token-summary__metric strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+[data-account-style="classic"] .ag-token-summary__metric.is-thinking strong {
+  color: var(--text-secondary);
+}
+
 @container ag-token-summary (max-width: 1280px) {
+  [data-account-style="modern"] .ag-token-summary__ranges { display: none; }
+  [data-account-style="modern"] .ag-token-summary__range-select { display: block; }
+}
+
+@container ag-token-summary (max-width: 1120px) {
   .ag-token-summary__ranges { display: none; }
   .ag-token-summary__range-select { display: block; }
 }

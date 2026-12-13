@@ -1,70 +1,46 @@
-(async () => {
-  const bridge = window.electronBridge;
-  if (location.protocol !== "app:" || location.hostname !== "-" ||
-      typeof bridge?.sendMessageFromView !== "function") {
-    return "unknown";
-  }
-
-  const pending = new Map();
+(async (withRpc) => {
+  if (location.protocol !== "app:" || location.hostname !== "-") return "unknown";
   const deadline = Date.now() + 5000;
-  const receive = ({ data }) => {
-    if (data?.type !== "mcp-response" || data.hostId !== "local") return;
-    const reply = data.message;
-    pending.get(reply?.id)?.(reply);
-  };
-  const request = (method, params) => new Promise((resolve, reject) => {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      reject(new Error("timeout"));
-      return;
+  return await withRpc("cockpit_idle_probe", async request => {
+    async function read(method, params) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("timeout");
+      return (await request(method, params, remaining))?.result;
     }
-    const id = "cockpit-idle:" + crypto.randomUUID();
-    const complete = (reply) => {
-      if (!pending.delete(id)) return;
-      clearTimeout(timer);
-      if (!reply || reply.error != null) reject(new Error("request failed"));
-      else resolve(reply.result);
-    };
-    const timer = setTimeout(() => complete(null), remaining);
-    pending.set(id, complete);
-    Promise.resolve().then(() => bridge.sendMessageFromView({
-      type: "mcp-request",
-      hostId: "local",
-      request: { id, method, params },
-      source: "cockpit_idle_probe",
-      priority: "background",
-      timeoutMs: remaining,
-      coalesce: false,
-    })).catch(() => complete(null));
-  });
 
-  window.addEventListener("message", receive);
-  try {
-    let cursor = null;
-    let unconfirmed = false;
-    const visited = new Set();
-    do {
-      const page = await request("thread/loaded/list", { cursor, limit: 100 });
-      if (!Array.isArray(page?.data) || !page.data.every((id) => typeof id === "string" && id)) {
-        return "unknown";
-      }
-      for (const id of page.data) {
-        const result = await request("thread/read", { threadId: id, includeTurns: false });
-        const thread = result?.thread;
-        if (thread?.id !== id) return "unknown";
-        if (thread.status?.type === "active") return "busy";
-        if (thread.status?.type !== "idle" && thread.status?.type !== "systemError") unconfirmed = true;
-      }
-      cursor = page.nextCursor ?? null;
-      if (cursor !== null) {
-        if (typeof cursor !== "string" || !cursor || visited.has(cursor)) return "unknown";
-        visited.add(cursor);
-      }
-    } while (cursor !== null);
-    return unconfirmed ? "unknown" : "idle";
-  } catch {
+    // A thread may unload between list and read. Only disregard a missing
+    // thread if a fresh list confirms it is gone. Check new arrivals too.
+    for (let pass = 0; pass < 2; pass++) {
+      const visited = new Set();
+      let cursor = null;
+      let unresolved = false;
+      do {
+        const page = await read("thread/loaded/list", { cursor, limit: 100 });
+        if (!Array.isArray(page?.data) || !page.data.every(id => typeof id === "string" && id)) {
+          return "unknown";
+        }
+        const ids = page.data;
+        for (let i = 0; i < ids.length; i += 8) {
+          const batch = ids.slice(i, i + 8);
+          const results = await Promise.all(batch.map(threadId => read("thread/read", { threadId, includeTurns: false })));
+          for (const [index, result] of results.entries()) {
+            const thread = result?.thread;
+            if (thread?.id !== batch[index] || thread.status?.type === "notLoaded") {
+              unresolved = true;
+              continue;
+            }
+            if (thread.status?.type === "active") return "busy";
+            if (!["idle", "systemError"].includes(thread.status?.type)) return "unknown";
+          }
+        }
+        cursor = page.nextCursor ?? null;
+        if (cursor !== null) {
+          if (typeof cursor !== "string" || !cursor || visited.has(cursor)) return "unknown";
+          visited.add(cursor);
+        }
+      } while (cursor !== null);
+      if (!unresolved) return "idle";
+    }
     return "unknown";
-  } finally {
-    window.removeEventListener("message", receive);
-  }
-})()
+  }) ?? "disconnected";
+})

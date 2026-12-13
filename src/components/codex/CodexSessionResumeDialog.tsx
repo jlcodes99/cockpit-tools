@@ -160,7 +160,7 @@ export function CodexSessionResumeDialog({ instances, onClose }: {
                 <label>{t("instances.columns.instance")}</label>
                 <SingleSelectDropdown
                   value={selected.id}
-                  options={instances.map((instance) => ({ value: instance.id, label: instance.name }))}
+                  options={instances.map((instance) => ({ value: instance.id, label: instance.isDefault ? t("instances.defaultName") : instance.name }))}
                   onChange={setInstanceId}
                   disabled={saving}
                   ariaLabel={t("instances.columns.instance")}

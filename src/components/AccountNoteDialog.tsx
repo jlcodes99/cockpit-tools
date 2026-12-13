@@ -269,7 +269,7 @@ export function AccountNoteDialog({
                 <button
                   type="button"
                   className="codex-account-note-icon-btn"
-                  onClick={() => void copyAccountNoteValue('otp', accountNoteOtpToken)}
+                  onClick={() => void copyAccountNoteValue('otp', getMfaOtpToken(activeAccountNoteForm.twoFactorSecret))}
                   aria-label={t('common.copy', '复制')}
                 >
                   {accountNoteCopiedKey === 'otp' ? <Check size={14} /> : <Copy size={14} />}

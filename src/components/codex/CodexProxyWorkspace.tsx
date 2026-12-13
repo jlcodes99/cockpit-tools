@@ -1,5 +1,5 @@
 import { ProxyPlatformAccounts } from './ProxyManagementSections';
-import type { ProxyAccountPlatform } from '../../utils/proxyManagementNavigation';
+import { PROXY_ACCOUNT_PLATFORMS, type ProxyAccountPlatform } from '../../utils/proxyManagementNavigation';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowLeft, ArrowUp, Globe2, Settings2 } from 'lucide-react';
@@ -16,6 +16,9 @@ import '../../styles/pages/codex-proxy-workspace.css';
 export function CodexProxyWorkspace({ onBack, platform, accountId }: { onBack?: () => void; platform?: ProxyAccountPlatform; accountId?: string }) {
   const { t } = useTranslation();
   const { section, goSection, traffic, accounts, selectedId, selectAccount } = useCodexProxyWorkspace();
+  const [accountPlatform, setAccountPlatform] = useState<ProxyAccountPlatform>(
+    () => platform && PROXY_ACCOUNT_PLATFORMS.includes(platform) ? platform : 'codex',
+  );
   const [returnTo, setReturnTo] = useState<(typeof PROXY_SECTION_IDS)[number]>(section === 'accounts' ? 'accounts' : 'resources');
   const resolveName = useCodexProxyAccountName();
   const primarySection = PROXY_SECTION_IDS.find((id) => id === section);
@@ -69,7 +72,13 @@ export function CodexProxyWorkspace({ onBack, platform, accountId }: { onBack?: 
       </div>
     </div>}
     <section className={`codex-proxy-manager-content${primary ? '' : ' is-diagnostic'}`} aria-label={t(PROXY_SECTION_LABEL_KEYS[section])}>
-      {section === 'accounts' ? <ProxyPlatformAccounts platform={platform} accountId={accountId} /> : <Section />}
+      {section === 'accounts' ? (
+        <ProxyPlatformAccounts
+          platform={accountPlatform}
+          onPlatformChange={setAccountPlatform}
+          accountId={accountPlatform === platform ? accountId : undefined}
+        />
+      ) : <Section />}
     </section>
   </main>;
 }

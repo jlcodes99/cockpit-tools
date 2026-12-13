@@ -167,6 +167,12 @@
   flex-wrap: nowrap;
 }
 
+:where([data-account-style="classic"]) .accounts-page .page-tabs.filter-tabs {
+  flex: 0 0 auto;
+  max-width: none;
+  width: fit-content;
+}
+
 .accounts-page .filter-tabs:not(.page-tabs) .filter-tab {
   font-size: 12px;
   font-weight: 600;
@@ -557,37 +563,70 @@
   visibility: hidden;
 }
 
-.accounts-page .antigravity-grid-view .accounts-grid {
+:where([data-account-style="modern"]) .accounts-page .antigravity-grid-view .accounts-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 16px;
   padding-bottom: 0;
   animation: none;
 }
 
-.accounts-page .accounts-grid .account-card {
+:where([data-account-style="classic"]) .accounts-page .accounts-grid {
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 20px;
+  padding-bottom: 48px;
+}
+
+:where([data-account-style="classic"]) .accounts-page .antigravity-grid-view .accounts-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+}
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card {
   background: var(--bg-card);
-  border-radius: var(--radius-md);
-  padding: 16px 14px 12px;
-  gap: 10px;
+  border-radius: var(--radius-lg);
+  padding: 20px;
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  animation: none;
+  backdrop-filter: blur(10px);
+  transition: all 0.25s ease;
+  min-height: 260px;
+  overflow: hidden;
+  position: relative;
+  transform: translateY(0);
+  animation: cardIn 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.accounts-page .account-card:hover {
-  transform: none;
-  border-color: var(--border-hover);
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card::before {
+  display: none;
 }
 
-.accounts-page .accounts-grid .account-card.current {
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card:hover:not(.current) {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--border);
+}
+
+:where([data-account-style="classic"]) .accounts-page .account-card.current {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary-light);
+  box-shadow: 0 0 0 2px var(--primary-light), var(--shadow-md);
 }
 
-.accounts-page .accounts-grid .account-card.selected {
+:where([data-account-style="classic"]) .accounts-page .account-card.current::before {
+  opacity: 0;
+}
+
+:where([data-account-style="classic"]) .accounts-page .account-card.current:hover {
   border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 9%, var(--bg-secondary));
+  box-shadow: 0 0 0 2px var(--primary-light), var(--shadow-md);
+}
+
+:where([data-account-style="classic"]) .accounts-page .account-card.selected {
+  border-color: var(--primary);
+  background: var(--primary-light);
 }
 
 .accounts-page .account-card.disabled {
@@ -609,13 +648,22 @@
   accent-color: var(--accounts-primary);
 }
 
-.accounts-page .account-card .account-email {
+:where([data-account-style="modern"]) .accounts-page .account-card .account-email {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
   max-width: none;
   margin: 0;
   padding: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+:where([data-account-style="classic"]) .accounts-page .account-card .account-email {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  max-width: 220px;
   flex: 1;
   min-width: 0;
 }
@@ -642,11 +690,21 @@
   border: 1px dashed var(--border);
 }
 
-.accounts-page .current-tag {
+:where([data-account-style="modern"]) .accounts-page .current-tag {
   flex-shrink: 0;
   padding: 2px 8px;
   background: color-mix(in srgb, var(--success) 14%, transparent);
   color: var(--text-positive);
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: var(--radius-full);
+}
+
+:where([data-account-style="classic"]) .accounts-page .current-tag {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  background: var(--success);
+  color: var(--bg-card);
   font-size: 11px;
   font-weight: 600;
   border-radius: var(--radius-full);
@@ -683,6 +741,7 @@
 }
 
 .accounts-page .tier-badge.pro-plus,
+.tier-badge.codex-platform-antigravity.pro-plus,
 .accounts-page .tier-badge.ultra {
   background: var(--plan-ultra-bg);
   color: var(--plan-ultra-color);
@@ -760,21 +819,21 @@
   box-shadow: 0 6px 12px rgba(239, 68, 68, 0.12);
 }
 
-.antigravity-grid-view .antigravity-account-meta-inline {
+:where([data-account-style="modern"]) .antigravity-grid-view .antigravity-account-meta-inline {
   margin-top: -4px;
   gap: 4px;
 }
 
-.antigravity-grid-view .antigravity-account-meta-actions .codex-account-note-chip {
+:where([data-account-style="modern"]) .antigravity-grid-view .antigravity-account-meta-actions .codex-account-note-chip {
   padding-inline: 6px;
 }
 
-.antigravity-grid-view .account-last-used .alu-dropdown .single-select-dropdown-trigger {
+:where([data-account-style="modern"]) .antigravity-grid-view .account-last-used .alu-dropdown .single-select-dropdown-trigger {
   padding-inline: 2px;
   gap: 3px;
 }
 
-.antigravity-grid-view .antigravity-account-meta-inline .account-last-used.card-date {
+:where([data-account-style="modern"]) .antigravity-grid-view .antigravity-account-meta-inline .account-last-used.card-date {
   flex: 1 1 10rem;
   padding: 0;
   font: 11px var(--font-sans);
@@ -785,10 +844,18 @@
   background: transparent;
 }
 
-.accounts-page .antigravity-card-quota {
+:where([data-account-style="modern"]) .accounts-page .antigravity-card-quota {
   background: transparent;
   padding: 0;
   border: 0;
+  box-shadow: none;
+}
+
+:where([data-account-style="classic"]) .accounts-page .card-quota-grid {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--text-primary) 2%, transparent), color-mix(in srgb, var(--text-primary) 5%, transparent));
+  border-radius: var(--radius-md);
+  padding: 12px;
+  border: none;
   box-shadow: none;
 }
 
@@ -902,7 +969,7 @@
   border-top: 1px dashed rgba(15, 23, 42, 0.12);
 }
 
-.accounts-page .antigravity-card-footer {
+:where([data-account-style="modern"]) .accounts-page .antigravity-card-footer {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: start;
@@ -911,30 +978,23 @@
   border-top: 1px solid var(--border-light);
 }
 
-.antigravity-grid-view .account-card .antigravity-card-footer > .card-actions {
-  width: 100%;
+:where([data-account-style="classic"]) .accounts-page .antigravity-card-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-light);
+}
+
+:where([data-account-style="classic"]) .antigravity-card-actions {
+  justify-self: end;
+}
+
+.accounts-page .account-card .antigravity-account-meta-inline {
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 0;
-  background: transparent;
-  border: none;
 }
 
-.accounts-page .antigravity-card-footer > .card-actions > .card-action-btn {
-  appearance: none;
-  -webkit-appearance: none;
-  display: inline-grid;
-  place-items: center;
-  flex: 1 0 24px;
-  max-width: 36px;
-  height: 30px;
-  border-radius: var(--radius-sm);
-  padding: 0;
-  font: inherit;
-}
-
-.antigravity-grid-view .card-action-btn:focus-visible {
+:where([data-account-style="modern"]) .antigravity-grid-view .card-action-btn:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
@@ -949,52 +1009,27 @@
   border-radius: 999px;
 }
 
-.accounts-page .card-actions {
-  background: rgba(255, 255, 255, 0.75);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 999px;
-  padding: 3px;
-  gap: 2px;
-}
-
-.accounts-page .card-action-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  color: var(--text-secondary);
-  border: 1px solid transparent;
-}
-
-.accounts-page .card-action-btn.export-btn {
-  color: var(--accounts-accent);
-}
-
-.accounts-page .card-action-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.accounts-page .card-action-btn:hover:not(:disabled) {
-  background: rgba(29, 78, 216, 0.12);
-  color: var(--accounts-primary);
-}
-
-.accounts-page .card-action-btn.is-success {
+.antigravity-card-actions .card-action-btn.is-success {
   color: var(--success);
 }
 
-.accounts-page .card-action-btn.is-success:hover:not(:disabled) {
-  background: rgba(34, 197, 94, 0.15);
+.antigravity-card-actions .card-action-btn.is-success:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--success) 15%, var(--bg-tertiary));
   color: var(--success);
 }
 
-.accounts-page .card-action-btn.is-danger {
+.antigravity-card-actions .card-action-btn.is-danger {
   color: var(--danger);
 }
 
-.accounts-page .card-action-btn.is-danger:hover:not(:disabled) {
-  background: rgba(239, 68, 68, 0.15);
+.antigravity-card-actions .card-action-btn.is-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 15%, var(--bg-tertiary));
   color: var(--danger);
+}
+
+.antigravity-card-actions .card-action-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .accounts-page .account-table-container {
@@ -1011,6 +1046,33 @@
 .accounts-page .account-table tr.current {
   background: rgba(29, 78, 216, 0.08);
 }
+
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card:nth-child(1) { animation-delay: 40ms; }
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card:nth-child(2) { animation-delay: 80ms; }
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card:nth-child(3) { animation-delay: 120ms; }
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card:nth-child(4) { animation-delay: 160ms; }
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card:nth-child(5) { animation-delay: 200ms; }
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card:nth-child(6) { animation-delay: 240ms; }
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card:nth-child(7) { animation-delay: 280ms; }
+
+:where([data-account-style="classic"]) .accounts-page .accounts-grid .account-card:nth-child(8) { animation-delay: 320ms; }
 
 /* Dark mode - list/table view tuning */
 [data-theme="dark"] .accounts-page .account-table-container {
@@ -1123,11 +1185,6 @@
 
 [data-theme="dark"] .accounts-page .card-date {
   background: rgba(148, 163, 184, 0.12);
-}
-
-[data-theme="dark"] .accounts-page .card-actions {
-  background: rgba(15, 23, 42, 0.78);
-  border-color: rgba(148, 163, 184, 0.2);
 }
 
 /* ============================================
@@ -1434,6 +1491,22 @@
   font-weight: 600;
 }
 
+.account-group-tabs.is-sorting {
+  cursor: grabbing;
+}
+
+.account-group-tabs.is-sorting .account-group-tab:not(.is-dragging) {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.account-group-tab.is-dragging {
+  position: relative;
+  z-index: 2;
+  cursor: grabbing;
+  transition: none;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+}
+
 .account-group-tab-name {
   min-width: 0;
   max-width: 120px;
@@ -1527,6 +1600,10 @@
   color: var(--text-info);
   border-color: rgba(96, 165, 250, 0.35);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+[data-theme="dark"] .account-group-tab.is-dragging {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
 }
 
 [data-theme="dark"] .account-group-tab.active .account-group-tab-badge {

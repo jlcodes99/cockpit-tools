@@ -5,6 +5,15 @@
   const controlSelector = 'button, [role="button"], input, select, textarea, [data-composer-navigation-target], [role="status"], [role="progressbar"], canvas, svg';
   const ownSelector = '[data-cockpit-quota-footer], [data-cockpit-quota-details], [data-cockpit-deepseek-balance], [data-cockpit-deepseek-balance-details]';
 
+  function bindOutsideDismiss(root, isOpen, dismiss) {
+    if (root.outsidePointerHandler) return;
+    root.outsidePointerHandler = event => {
+      if (!isOpen() || event.composedPath().some(node => node.matches?.(ownSelector))) return;
+      dismiss();
+    };
+    window.addEventListener('pointerdown', root.outsidePointerHandler, true);
+  }
+
   function visibleRect(node) {
     if (!node || node.getClientRects().length === 0) return null;
     const style = getComputedStyle(node);
@@ -63,7 +72,7 @@
     root.layoutNodes = null;
   }
 
-  function place(root, host, footer, permissions) {
+  function place(root, host, footer, permissions, activity = false) {
     const nodes = occupiedNodes(footer);
     observe(root, footer, permissions, nodes);
     // The native footer sets this only while dictation owns the toolbar (both
@@ -75,19 +84,23 @@
     // Measure the full, uncompressed badge group before deciding to show it.
     host.style.display = 'flex';
     host.style.visibility = 'hidden';
+    host.style.maxWidth = '';
     const rect = host.getBoundingClientRect();
+    // A progress label can shrink inside the gap. Quota metrics stay atomic.
+    const size = activity ? { width: Math.min(rect.width, rect.height * 3), height: rect.height } : rect;
     const placement = findPlacement(visibleRect(footer), visibleRect(permissions),
-      nodes.map(visibleRect).filter(Boolean), rect,
+      nodes.map(visibleRect).filter(Boolean), size,
       { width: window.innerWidth, height: window.innerHeight });
     if (!placement) {
       host.style.display = 'none';
       return null;
     }
+    if (activity) host.style.maxWidth = placement.width + 'px';
     host.style.left = placement.left + 'px';
     host.style.top = placement.top + 'px';
     host.style.visibility = 'visible';
     return placement;
   }
 
-  return { place, disconnect, findPlacement };
+  return { place, disconnect, findPlacement, bindOutsideDismiss };
 })()

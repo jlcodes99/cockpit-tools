@@ -1100,44 +1100,27 @@ fn sort_usage_api_keys(api_keys: &mut [CodexLocalAccessApiKeyStats]) {
     });
 }
 
-fn merge_missing_usage_accounts(
-    runtime: &mut Vec<CodexLocalAccessAccountStats>,
-    maintained: &[CodexLocalAccessAccountStats],
-) {
-    for item in maintained {
-        if !runtime
-            .iter()
-            .any(|existing| existing.account_id == item.account_id)
-        {
-            runtime.push(item.clone());
-        }
+fn merge_snapshot_usage(target: &mut CodexLocalAccessUsageStats, source: &CodexLocalAccessUsageStats) {
+    add_rollup_usage(target, source);
+    if let Some(text) = source.input_text {
+        target.input_text.get_or_insert_default().add(text);
     }
 }
 
-fn merge_missing_usage_models(
-    runtime: &mut Vec<CodexLocalAccessModelStats>,
-    maintained: &[CodexLocalAccessModelStats],
+fn merge_snapshot_rows<T>(
+    current: &mut Vec<T>,
+    saved: Vec<T>,
+    id: fn(&T) -> &str,
+    usage: fn(&mut T) -> &mut CodexLocalAccessUsageStats,
 ) {
-    for item in maintained {
-        if !runtime
-            .iter()
-            .any(|existing| existing.model_id == item.model_id)
-        {
-            runtime.push(item.clone());
-        }
-    }
-}
-
-fn merge_missing_usage_api_keys(
-    runtime: &mut Vec<CodexLocalAccessApiKeyStats>,
-    maintained: &[CodexLocalAccessApiKeyStats],
-) {
-    for item in maintained {
-        if !runtime
-            .iter()
-            .any(|existing| existing.api_key_id == item.api_key_id)
-        {
-            runtime.push(item.clone());
+    let positions: HashMap<_, _> = current.iter().enumerate()
+        .map(|(i, row)| (id(row).to_owned(), i))
+        .collect();
+    for mut row in saved {
+        if let Some(&i) = positions.get(id(&row)) {
+            merge_snapshot_usage(usage(&mut current[i]), usage(&mut row));
+        } else {
+            current.push(row);
         }
     }
 }
@@ -1650,10 +1633,38 @@ fn normalize_long_override(value: Option<crate::models::codex_local_access::Code
 fn default_model_pricing_presets() -> Vec<CodexLocalAccessModelPricing> {
     let timestamp_ms = now_ms();
     let book = crate::modules::codex_model_catalog::prices();
-    book.models.iter().flat_map(|entry| {
+    let mut official_models = book.models.iter().collect::<Vec<_>>();
+    official_models.sort_by_key(|entry| {
+        crate::modules::codex_model_catalog::recommended_model_rank(&entry.id).unwrap_or(usize::MAX)
+    });
+    official_models.into_iter().flat_map(|entry| {
         std::iter::once(&entry.id).chain(&entry.aliases)
             .map(move |id| openai_model_pricing(entry, id, timestamp_ms))
     }).chain(LOCAL_ONLY_MODEL_PRICES.iter().map(price_book_entry_to_model_pricing)).collect()
+}
+
+#[cfg(test)]
+#[test]
+fn pricing_presets_follow_the_recommended_codex_model_order() {
+    let presets = default_model_pricing_presets();
+    let ids = presets.iter().map(|entry| entry.model_id.as_str()).collect::<Vec<_>>();
+    assert_eq!(&ids[..9], &[
+        "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol",
+        "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna",
+    ]);
+    assert!(ids.windows(2).any(|ids| ids == ["gpt-5.6-sol", "gpt-5.6"]));
+    assert_eq!(&ids[ids.len() - 2..], &["codex-auto-review", "grok-4.7"]);
+    let astra = &presets[0];
+    assert_eq!(astra.long_context_threshold_tokens, Some(272_000));
+    assert_eq!(astra.input_usd_per_million, 8.0);
+    assert_eq!(astra.cached_input_usd_per_million, Some(0.4));
+    assert_eq!(astra.output_usd_per_million, 40.0);
+    assert_eq!(astra.standard_long_input_usd_per_million, Some(16.0));
+    assert_eq!(astra.standard_long_cached_input_usd_per_million, Some(0.8));
+    assert_eq!(astra.standard_long_output_usd_per_million, Some(60.0));
+    assert_eq!(astra.priority_input_usd_per_million, Some(16.0));
+    assert_eq!(astra.priority_cached_input_usd_per_million, Some(0.8));
+    assert_eq!(astra.priority_output_usd_per_million, Some(80.0));
 }
 
 fn openai_model_pricing(price: &crate::modules::codex_model_prices::ModelPrice, id: &str, timestamp_ms: i64) -> CodexLocalAccessModelPricing {

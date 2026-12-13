@@ -1,6 +1,9 @@
 // Native management and diagnostics share the host's bounded, redacted persistence.
 #[path = "codex_local_access_native_quota_plans.rs"]
 mod official_quota_plans;
+#[path = "codex_local_access_acp_quota.rs"]
+mod acp_pool_quota;
+pub(crate) use acp_pool_quota::injection_member_quota;
 use crate::modules::codex_native_api::diagnostics::{
     DiagnosticContext as NativeDiagnosticContext, ManagementRequest as NativeManagementRequest,
 };
@@ -42,6 +45,10 @@ fn native_diagnostic_detail(
             .into_iter()
             .take(REQUEST_DIAGNOSTICS_MAX_ATTEMPTS)
             .map(|item| CodexLocalAccessRequestAttempt {
+                account_quota_note: None,
+                client_reasoning: item.client_reasoning,
+                upstream_reasoning: item.upstream_reasoning,
+                session_affinity: item.session_affinity,
                 image_request: item.image_request,
                 authorization_route: item.authorization_route,
                 service_tier_adaptation: item.service_tier_adaptation,
@@ -254,6 +261,20 @@ fn native_management_scope(
     Ok(scope)
 }
 
+async fn reset_native_scheduler_accounts(
+    bridge: &NativeHostBridge,
+    selected: &HashSet<String>,
+) -> Result<(), String> {
+    bridge.cooldowns.lock()
+        .map_err(|_| "Account state is unavailable".to_string())?
+        .retain(|key, _| !selected.contains(&key.account));
+    bridge.bindings.lock().await.remove_accounts(selected);
+    if let Ok(mut clients) = bridge.clients.lock() {
+        clients.retain_accounts(|account| !selected.contains(account));
+    }
+    Ok(())
+}
+
 fn native_scoped_reset_ids(
     scope: &[String],
     requested: Vec<String>,
@@ -338,7 +359,10 @@ async fn native_management(
         }
         NativeManagementRequest::Quota => {
             let collection = bridge.collection().await?;
-            let scope = native_management_scope(&collection, caller)?;
+            // ACP source IDs are not Codex account filenames. Partition only
+            // after applying the caller's key scope and pause state.
+            let (platform_ids, scope): (Vec<_>, Vec<_>) = native_management_scope(&collection, caller)?
+                .into_iter().partition(|id| injection_acp_member(id).is_some());
             let original_accounts = native_load_accounts(scope.clone()).await?;
             let mut official_plans = official_quota_plans::load(&original_accounts).await;
             // The canonical source is already within this key's scope. Display
@@ -379,6 +403,9 @@ async fn native_management(
                 now,
                 &official_plans,
             );
+            if !platform_ids.is_empty() {
+                summary["acpPools"] = Value::Array(acp_pool_quota::summaries(&platform_ids, &cooling).await?);
+            }
             summary["providerQuotas"] = json!(crate::modules::codex_provider_pool_quota::scoped_rows(
                 &scope,
                 &original_accounts,
@@ -408,21 +435,8 @@ async fn native_management(
                     "No matching accounts found",
                 ));
             }
-            bridge
-                .cooldowns
-                .lock()
-                .map_err(|_| {
-                    native_error(503, "service_unavailable", "Account state is unavailable")
-                })?
-                .retain(|key, _| !existing.contains(&key.account));
-            bridge
-                .bindings
-                .lock()
-                .await
-                .retain(|_, (id, _)| !existing.contains(id));
-            if let Ok(mut clients) = bridge.clients.lock() {
-                clients.retain_accounts(|account| !existing.contains(account));
-            }
+            reset_native_scheduler_accounts(bridge, &existing).await
+                .map_err(|error| native_error(503, "service_unavailable", &error))?;
             {
                 let mut runtime = gateway_runtime().lock().await;
                 clear_runtime_account_health(&mut runtime, &selected, false);
@@ -588,7 +602,9 @@ fn native_quota_summary(
         included += 1;
         let channel_available = channels.iter().any(|(id, account)| {
             account.is_some_and(|account| {
-                !cooling.contains(*id) && !account.requires_reauth && account.quota_error.is_none()
+                !cooling.contains(*id)
+                    && codex_account::api_account_auth_allows_routing(account)
+                    && account.quota_error.is_none()
             })
         });
         if channel_available {

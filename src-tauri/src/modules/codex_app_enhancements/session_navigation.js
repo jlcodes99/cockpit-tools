@@ -1,8 +1,6 @@
-(async (mode, threadId) => {
-  const bridge = window.electronBridge;
+(async (mode, threadId, withRpc) => {
   if (location.protocol !== "app:" || location.hostname !== "-" ||
-      location.pathname !== "/index.html" || document.visibilityState !== "visible" ||
-      typeof bridge?.sendMessageFromView !== "function") {
+      location.pathname !== "/index.html" || document.visibilityState !== "visible") {
     return null;
   }
 
@@ -20,26 +18,10 @@
     return typeof conversation === "string" && uuid.test(conversation) ? conversation.toLowerCase() : null;
   }
 
-  function readLocalThread(id) {
-    return new Promise((resolve) => {
-      const requestId = "cockpit-navigation:" + crypto.randomUUID();
-      const finish = (thread) => {
-        clearTimeout(timer);
-        window.removeEventListener("message", receive);
-        resolve(thread);
-      };
-      const receive = ({ data }) => {
-        if (data?.type === "mcp-response" && data.hostId === "local" && data.message?.id === requestId) {
-          finish(data.message.result?.thread);
-        }
-      };
-      const timer = setTimeout(() => finish(null), 1800);
-      window.addEventListener("message", receive);
-      Promise.resolve().then(() => bridge.sendMessageFromView({
-        type: "mcp-request", hostId: "local",
-        request: { id: requestId, method: "thread/read", params: { threadId: id, includeTurns: false } },
-        source: "cockpit_navigation", priority: "interactive", timeoutMs: 1500, coalesce: false,
-      })).catch(() => finish(null));
+  function readLocalThread(threadId) {
+    return withRpc("cockpit_navigation", async request => {
+      const reply = await request("thread/read", { threadId, includeTurns: false }, 1800);
+      return reply?.result?.thread;
     });
   }
 

@@ -198,19 +198,72 @@ pub async fn cursor_delete_instance(instance_id: String) -> Result<(), String> {
     modules::cursor_instance::delete_instance(&instance_id)
 }
 
+pub(super) struct CursorLaunch {
+    account_id: Option<String>,
+    proxy: Option<String>,
+}
+
+impl CursorLaunch {
+    pub(super) async fn prepare(account_id: Option<String>) -> Result<Self, String> {
+        let proxy = modules::platform_account_proxy::launch_url("cursor", account_id.as_deref()).await?;
+        Ok(Self { account_id, proxy })
+    }
+
+    fn verify_binding(&self, current: Option<&str>) -> Result<(), String> {
+        if current != self.account_id.as_deref() {
+            return Err("PROXY_BINDING_CHANGED".into());
+        }
+        Ok(())
+    }
+
+    fn with_proxy<T>(&self, start: impl FnOnce() -> T) -> T {
+        modules::platform_account_proxy::with_launch_proxy(self.proxy.clone(), start)
+    }
+}
+
+async fn prepare_instance_launch(instance_id: String) -> Result<CursorLaunch, String> {
+    let account_id = tokio::task::spawn_blocking(move || {
+        let store = modules::cursor_instance::load_instance_store()?;
+        if instance_id == DEFAULT_INSTANCE_ID {
+            return Ok(store.default_settings.bind_account_id);
+        }
+        store.instances.into_iter()
+            .find(|item| item.id == instance_id)
+            .map(|item| item.bind_account_id)
+            .ok_or_else(|| "实例不存在".to_string())
+    }).await.map_err(|error| error.to_string())??;
+    CursorLaunch::prepare(account_id).await
+}
+
 #[tauri::command]
 pub async fn cursor_launch_current() -> Result<(), String> {
-    tokio::task::spawn_blocking(|| {
+    let launch = prepare_instance_launch(DEFAULT_INSTANCE_ID.to_string()).await?;
+    tokio::task::spawn_blocking(move || {
         modules::cursor_instance::ensure_cursor_launch_path_configured()?;
         let settings = modules::cursor_instance::load_default_settings()?;
+        launch.verify_binding(settings.bind_account_id.as_deref())?;
         let args = modules::process::parse_extra_args(&settings.extra_args);
-        let pid = modules::cursor_instance::start_cursor_default_with_args_with_new_window(&args, true)?;
+        let pid = launch.with_proxy(|| modules::cursor_instance::start_cursor_default_with_args_with_new_window(&args, true))?;
         modules::cursor_instance::update_default_pid(Some(pid)).map(|_| ())
     }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 pub async fn cursor_start_instance(instance_id: String) -> Result<InstanceProfileView, String> {
+    let launch = prepare_instance_launch(instance_id.clone()).await?;
+    start_cursor_with_proxy(instance_id, launch).await
+}
+
+pub(super) async fn start_cursor_with_proxy(
+    instance_id: String,
+    launch: CursorLaunch,
+) -> Result<InstanceProfileView, String> {
+    tokio::task::spawn_blocking(move || launch.with_proxy(|| start_cursor_instance_impl(instance_id, &launch)))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn start_cursor_instance_impl(instance_id: String, launch: &CursorLaunch) -> Result<InstanceProfileView, String> {
     modules::logger::log_info(&format!("开始启动 Cursor 实例: {}", instance_id));
     modules::cursor_instance::ensure_cursor_launch_path_configured()?;
 
@@ -218,22 +271,21 @@ pub async fn cursor_start_instance(instance_id: String) -> Result<InstanceProfil
         let default_dir = modules::cursor_instance::get_default_cursor_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::cursor_instance::load_default_settings()?;
+        launch.verify_binding(default_settings.bind_account_id.as_deref())?;
         let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
         let _initialization = if default_settings.bind_account_id.is_some() {
-            let root = default_dir.clone();
-            let args = extra_args.clone();
-            let last_pid = default_settings.last_pid;
-            modules::client_initialization::prepare_profile(
-                "cursor", instance_id.clone(), move || modules::client_initialization::state_db_ready(&root),
-                move || {
-                    if modules::cursor_instance::resolve_cursor_pid(last_pid, None).is_none() {
-                        modules::cursor_instance::start_cursor_default_with_args_with_new_window(&args, true)?;
+            modules::client_initialization::prepare(
+                "cursor",
+                &instance_id,
+                || modules::client_initialization::state_db_ready(&default_dir),
+                || {
+                    if modules::cursor_instance::resolve_cursor_pid(default_settings.last_pid, None).is_none() {
+                        modules::cursor_instance::start_cursor_default_with_args_with_new_window(&extra_args, true)?;
                     }
                     Ok(())
                 },
-            ).await?
+            )?
         } else { None };
-
 
         if let Some(pid) =
             modules::cursor_instance::resolve_cursor_pid(default_settings.last_pid, None)
@@ -248,13 +300,10 @@ pub async fn cursor_start_instance(instance_id: String) -> Result<InstanceProfil
             default_settings.bind_account_id.as_deref(),
         )?;
 
-        let pid = modules::platform_account_proxy::launch(
-            "cursor", default_settings.bind_account_id.as_deref(),
-            || modules::cursor_instance::start_cursor_default_with_args_with_new_window(
+        let pid = modules::cursor_instance::start_cursor_default_with_args_with_new_window(
             &extra_args,
             true,
-        ),
-        ).await?;
+        )?;
         let _ = modules::cursor_instance::update_default_pid(Some(pid))?;
 
         let running = modules::cursor_instance::resolve_cursor_pid(Some(pid), None).is_some();
@@ -281,23 +330,21 @@ pub async fn cursor_start_instance(instance_id: String) -> Result<InstanceProfil
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    launch.verify_binding(instance.bind_account_id.as_deref())?;
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
     let _initialization = if instance.bind_account_id.is_some() {
-        let directory = instance.user_data_dir.clone();
-        let root = std::path::PathBuf::from(&directory);
-        let args = extra_args.clone();
-        let last_pid = instance.last_pid;
-        modules::client_initialization::prepare_profile(
-            "cursor", instance_id.clone(), move || modules::client_initialization::state_db_ready(&root),
-            move || {
-                if modules::cursor_instance::resolve_cursor_pid(last_pid, Some(&directory)).is_none() {
-                    modules::cursor_instance::start_cursor_with_args_with_new_window(&directory, &args, true)?;
+        modules::client_initialization::prepare(
+            "cursor",
+            &instance_id,
+            || modules::client_initialization::state_db_ready(Path::new(&instance.user_data_dir)),
+            || {
+                if modules::cursor_instance::resolve_cursor_pid(instance.last_pid, Some(&instance.user_data_dir)).is_none() {
+                    modules::cursor_instance::start_cursor_with_args_with_new_window(&instance.user_data_dir, &extra_args, true)?;
                 }
                 Ok(())
             },
-        ).await?
+        )?
     } else { None };
-
 
     if let Some(pid) = modules::cursor_instance::resolve_cursor_pid(
         instance.last_pid,
@@ -313,14 +360,11 @@ pub async fn cursor_start_instance(instance_id: String) -> Result<InstanceProfil
         instance.bind_account_id.as_deref(),
     )?;
 
-    let pid = modules::platform_account_proxy::launch(
-        "cursor", instance.bind_account_id.as_deref(),
-        || modules::cursor_instance::start_cursor_with_args_with_new_window(
+    let pid = modules::cursor_instance::start_cursor_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    ),
-    ).await?;
+    )?;
     let updated = modules::cursor_instance::update_instance_after_start(&instance.id, pid)?;
 
     let running =
@@ -441,4 +485,34 @@ pub async fn cursor_close_all_instances() -> Result<(), String> {
     modules::cursor_instance::close_cursor(&target_dirs, 20)?;
     let _ = modules::cursor_instance::clear_all_pids();
     Ok(())
+}
+
+#[cfg(test)]
+mod cursor_launch_tests {
+    use super::CursorLaunch;
+    use crate::modules::platform_account_proxy::launch_proxy_url;
+
+    #[tokio::test]
+    async fn invalid_proxy_target_cannot_prepare_a_launch() {
+        let result = CursorLaunch::prepare(Some("invalid/id".into())).await;
+        assert!(matches!(result, Err(ref error) if error == "PROXY_ACCOUNT_UNSUPPORTED"));
+    }
+
+    #[test]
+    fn prepared_proxy_is_shared_by_initialization_and_launch_for_the_same_account() {
+        let launch = CursorLaunch {
+            account_id: Some("target".into()),
+            proxy: Some("socks5h://127.0.0.1:9876".into()),
+        };
+        assert!(launch.verify_binding(Some("target")).is_ok());
+        assert!(launch.verify_binding(Some("another")).is_err());
+        assert!(launch.verify_binding(None).is_err());
+        launch.with_proxy(|| {
+            let initialize = launch_proxy_url();
+            let start = launch_proxy_url();
+            assert_eq!(initialize, launch.proxy);
+            assert_eq!(start, initialize);
+        });
+        assert_eq!(launch_proxy_url(), None);
+    }
 }

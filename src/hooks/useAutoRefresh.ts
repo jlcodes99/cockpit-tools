@@ -59,6 +59,7 @@ import {
 import {
   ACCOUNTS_CHANGED_EVENT,
   CURRENT_ACCOUNT_CHANGED_EVENT,
+  createImportQuotaSync,
   shouldSyncAntigravityAccountsOnChangedEvent,
   type AccountSyncEventPayload,
 } from '../utils/accountSyncEvents';
@@ -225,12 +226,6 @@ export function useAutoRefresh() {
   const refreshAllGrokTokens = useGrokAccountStore((state) => state.refreshAllTokens);
   const fetchCurrentGrokAccountId = useGrokAccountStore((state) => state.fetchCurrentAccountId);
   const refreshGrokToken = useGrokAccountStore((state) => state.refreshToken);
-  const refreshAllCodebuddyTokens = useCodebuddyAccountStore((state) => state.refreshAllTokens);
-  const fetchCurrentCodebuddyAccountId = useCodebuddyAccountStore((state) => state.fetchCurrentAccountId);
-  const refreshCodebuddyToken = useCodebuddyAccountStore((state) => state.refreshToken);
-  const refreshAllCodebuddyCnTokens = useCodebuddyCnAccountStore((state) => state.refreshAllTokens);
-  const fetchCurrentCodebuddyCnAccountId = useCodebuddyCnAccountStore((state) => state.fetchCurrentAccountId);
-  const refreshCodebuddyCnToken = useCodebuddyCnAccountStore((state) => state.refreshToken);
   const refreshAllWorkbuddyTokens = useWorkbuddyAccountStore((state) => state.refreshAllTokens);
   const fetchCurrentWorkbuddyAccountId = useWorkbuddyAccountStore((state) => state.fetchCurrentAccountId);
   const refreshWorkbuddyToken = useWorkbuddyAccountStore((state) => state.refreshToken);
@@ -417,6 +412,23 @@ export function useAutoRefresh() {
             }
             await refreshProviderToken(accountId);
           };
+          const runCodebuddyAutomaticRefresh = async (
+            platform: 'codebuddy' | 'codebuddy_cn',
+            currentOnly: boolean,
+          ) => {
+            const store = platform === 'codebuddy'
+              ? useCodebuddyAccountStore.getState()
+              : useCodebuddyCnAccountStore.getState();
+            const accountId = currentOnly ? await store.fetchCurrentAccountId() : null;
+            if (currentOnly && !accountId) {
+              return;
+            }
+            try {
+              await invoke(`refresh_all_${platform}_tokens`, { automatic: true, accountId });
+            } finally {
+              await store.fetchAccounts();
+            }
+          };
 
           // Codex 分组额度策略：继承平台 / 自定义间隔 / 不刷新（最高优先级）
           const codexGroups = await getCodexAccountGroups().catch(() => []);
@@ -590,15 +602,8 @@ export function useAutoRefresh() {
               currentMinutes: resolveCurrentMinutes('codebuddy', currentAccountEmails.codebuddy, currentRefreshMinutesMap),
               fullRefreshingRef: codebuddyRefreshingRef,
               currentRefreshingRef: codebuddyCurrentRefreshingRef,
-              runFullRefresh: async () => {
-                await refreshAllCodebuddyTokens();
-              },
-              runCurrentRefresh: async () => {
-                await runProviderCurrentRefresh(
-                  fetchCurrentCodebuddyAccountId,
-                  refreshCodebuddyToken,
-                );
-              },
+              runFullRefresh: () => runCodebuddyAutomaticRefresh('codebuddy', false),
+              runCurrentRefresh: () => runCodebuddyAutomaticRefresh('codebuddy', true),
             },
             {
               key: 'codebuddy_cn',
@@ -607,15 +612,8 @@ export function useAutoRefresh() {
               currentMinutes: resolveCurrentMinutes('codebuddy_cn', currentAccountEmails.codebuddy_cn, currentRefreshMinutesMap),
               fullRefreshingRef: codebuddyCnRefreshingRef,
               currentRefreshingRef: codebuddyCnCurrentRefreshingRef,
-              runFullRefresh: async () => {
-                await refreshAllCodebuddyCnTokens();
-              },
-              runCurrentRefresh: async () => {
-                await runProviderCurrentRefresh(
-                  fetchCurrentCodebuddyCnAccountId,
-                  refreshCodebuddyCnToken,
-                );
-              },
+              runFullRefresh: () => runCodebuddyAutomaticRefresh('codebuddy_cn', false),
+              runCurrentRefresh: () => runCodebuddyAutomaticRefresh('codebuddy_cn', true),
             },
             {
               key: 'workbuddy',
@@ -919,8 +917,6 @@ export function useAutoRefresh() {
     executeWithGuard,
     fetchCodexAccounts,
     fetchCurrentClaudeAccountId,
-    fetchCurrentCodebuddyAccountId,
-    fetchCurrentCodebuddyCnAccountId,
     fetchCurrentCodexAccount,
     fetchCurrentCursorAccountId,
     fetchCurrentGrokAccountId,
@@ -935,8 +931,6 @@ export function useAutoRefresh() {
     fetchCurrentWorkbuddyAccountId,
     fetchCurrentMinimaxCodeAccountId,
     fetchCurrentZedAccountId,
-    refreshAllCodebuddyCnTokens,
-    refreshAllCodebuddyTokens,
     refreshAllClaudeQuotas,
     refreshAllCursorTokens,
     refreshAllGrokTokens,
@@ -950,8 +944,6 @@ export function useAutoRefresh() {
     refreshAllWorkbuddyTokens,
     refreshAllMinimaxCodeTokens,
     refreshAllZedTokens,
-    refreshCodebuddyCnToken,
-    refreshCodebuddyToken,
     refreshClaudeQuota,
     refreshCursorToken,
     refreshGrokToken,
@@ -970,17 +962,41 @@ export function useAutoRefresh() {
 
   useEffect(() => {
     let disposed = false;
-    const unsubscribe = subscribeTauriEvent<AccountSyncEventPayload>(ACCOUNTS_CHANGED_EVENT, async ({ payload }) => {
-      if (disposed || !shouldSyncAntigravityAccountsOnChangedEvent(payload)) {
-        return;
-      }
+    const syncAntigravity = async (freshCurrent: boolean) => {
+      if (disposed) return;
       const store = useAccountStore.getState();
       await store.fetchAccounts({ background: true, fresh: true });
       if (disposed) return;
       const selected = getAntigravityRuntimeTarget();
-      const options = payload.reason === 'oauth-quota-refresh' ? { fresh: true } : undefined;
+      const options = freshCurrent ? { fresh: true } : undefined;
       await store.fetchCurrentAccount(selected === 'antigravity' ? 'antigravity_ide' : 'antigravity', options);
       if (!disposed) await store.fetchCurrentAccount(getAntigravityRuntimeTarget(), options);
+    };
+    const syncImports = createImportQuotaSync(() => syncAntigravity(true));
+    const unsubscribe = subscribeTauriEvent<AccountSyncEventPayload>(ACCOUNTS_CHANGED_EVENT, async ({ payload }) => {
+      if (disposed) return;
+      if (payload?.reason === 'login-quota-refresh') {
+        switch (payload.platformId) {
+          case 'codex': {
+            const store = useCodexAccountStore.getState();
+            await store.fetchAccounts();
+            if (store.currentAccount?.id === payload.accountId) await store.fetchCurrentAccount();
+            break;
+          }
+          case 'workbuddy': await useWorkbuddyAccountStore.getState().fetchAccounts(); break;
+          case 'codebuddy': await useCodebuddyAccountStore.getState().fetchAccounts(); break;
+          case 'codebuddy_cn': await useCodebuddyCnAccountStore.getState().fetchAccounts(); break;
+          case 'github-copilot': await useGitHubCopilotAccountStore.getState().fetchAccounts(); break;
+          case 'trae': case 'trae_solo': case 'trae_cn': case 'trae_solo_cn':
+            await useTraeAccountStore.getState().fetchAccounts(); break;
+        }
+        return;
+      }
+      if (!shouldSyncAntigravityAccountsOnChangedEvent(payload)) {
+        return;
+      }
+      if (payload.reason === 'import-quota-refresh') await syncImports();
+      else await syncAntigravity(payload.reason === 'oauth-quota-refresh');
     });
     return () => {
       disposed = true;

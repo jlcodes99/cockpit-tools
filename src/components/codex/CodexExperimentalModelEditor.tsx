@@ -35,6 +35,7 @@ import {
 import { getCodexBaseCatalogSource, getCodexModelReasoningEfforts } from "../../services/codexService";
 import { CODEX_REASONING_EFFORT_ORDER, sortCodexReasoningEfforts, withSupportedReasoningEfforts } from "../../utils/codexModelConfig";
 import { dropdownLayer, dropdownPlacement, type DropdownPlacement } from "../../utils/dropdownPlacement";
+import { renderPlatformIcon } from "../../utils/platformMeta";
 import { useEscCloseTopmost } from "../../hooks/useEscClose";
 import { SingleSelectDropdown } from "../SingleSelectDropdown";
 import { CodexModelConfigTransferModal } from "./CodexModelConfigTransferModal";
@@ -45,6 +46,19 @@ export interface CodexExperimentalModelSource {
   label: string;
   kind: "subscription" | "api" | "missing";
   managed?: boolean;
+  platform?: "antigravity" | "workbuddy" | "codex";
+}
+
+function ModelSourceBadge({ source, className }: {
+  source: CodexExperimentalModelSource;
+  className: string;
+}) {
+  return (
+    <span className={className} data-kind={source.kind} title={source.label}>
+      {source.platform && renderPlatformIcon(source.platform, 14)}
+      <span className="codex-experimental-model-source-label">{source.label}</span>
+    </span>
+  );
 }
 
 export interface CodexAvailableChannel {
@@ -1293,19 +1307,10 @@ export function CodexExperimentalModelEditor({
                   <span className="codex-experimental-model-editor__field-label">
                     {t("codex.experimentalModelCatalog.models.source")}
                   </span>
-                  {source ? (
-                    <span
-                      className="codex-experimental-model-editor__source-badge"
-                      data-kind={source.kind}
-                      title={source.label}
-                    >
-                      {source.label}
-                    </span>
-                  ) : (
-                    <span className="codex-experimental-model-editor__source-badge" data-kind="subscription">
-                      {t("accounts.columns.subscription")}
-                    </span>
-                  )}
+                  {source && <ModelSourceBadge
+                    className="codex-experimental-model-editor__source-badge"
+                    source={source}
+                  />}
                 </div>
               )}
               <div
@@ -1708,14 +1713,8 @@ export function CodexExperimentalModelEditor({
                 <span className="codex-experimental-model-summary__name">
                   {model.display_name || model.model_id}
                 </span>
-                {showModelSource && (
-                  <span
-                    className="codex-experimental-model-summary__source"
-                    data-kind={source?.kind ?? "subscription"}
-                    title={source?.label ?? t("accounts.columns.subscription")}
-                  >
-                    {source?.label ?? t("accounts.columns.subscription")}
-                  </span>
+                {source && (
+                  <ModelSourceBadge className="codex-experimental-model-summary__source" source={source} />
                 )}
                 <span className="codex-experimental-model-summary__reasoning">
                   {model.reasoning_efforts?.length

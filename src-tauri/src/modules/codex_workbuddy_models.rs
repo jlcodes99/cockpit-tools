@@ -7,7 +7,6 @@ use std::{
     sync::{LazyLock, Mutex},
     time::Duration,
 };
-use tauri::Emitter;
 use tokio::sync::{watch, Semaphore};
 
 type RefreshResult = Result<(), String>;
@@ -56,28 +55,6 @@ async fn refresh_account(account_id: String) -> RefreshResult {
         .await
         .map_err(|_| "WORKBUDDY_MODEL_CATALOG_REFRESH_FAILED")?;
     result.clone().expect("wait_for observed a refresh result")
-}
-
-pub(crate) fn schedule_after_link(account_id: String) {
-    tokio::spawn(async move {
-        match refresh_account(account_id).await {
-            Ok(()) => {
-                super::codex_local_access::emit_local_access_state_updated();
-                if let Some(app) = crate::get_app_handle() {
-                    let _ = app.emit(
-                        "accounts:changed",
-                        serde_json::json!({
-                            "platformId": "codex",
-                            "reason": "model-catalog-refresh",
-                        }),
-                    );
-                }
-            }
-            Err(_) => super::logger::log_warn(
-                "[WorkBuddy] Background model refresh failed; keeping the saved catalog.",
-            ),
-        }
-    });
 }
 
 async fn refresh_once(account_id: String) -> RefreshResult {

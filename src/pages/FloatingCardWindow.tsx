@@ -82,6 +82,8 @@ import { useAntigravityLegacyInstanceStore } from '../stores/useAntigravityLegac
 import { useClaudeInstanceStore } from '../stores/useClaudeInstanceStore';
 import { useCodebuddyInstanceStore } from '../stores/useCodebuddyInstanceStore';
 import { useCodexInstanceStore } from '../stores/useCodexInstanceStore';
+import * as codexInstanceService from '../services/codexInstanceService';
+import { resolveCodexProviderBindAccountId } from '../utils/codexDeepSeekAccess';
 import { useCursorInstanceStore } from '../stores/useCursorInstanceStore';
 import { useGrokInstanceStore } from '../stores/useGrokInstanceStore';
 import { useGitHubCopilotInstanceStore } from '../stores/useGitHubCopilotInstanceStore';
@@ -109,6 +111,7 @@ import {
   getRecommendedClaudeAccount,
   getRecommendedCodebuddyAccount,
   getRecommendedCodebuddyCnAccount,
+  canSwitchCodexFromCard,
   getRecommendedCodexAccount,
   getRecommendedCursorAccount,
   getRecommendedGrokAccount,
@@ -1263,6 +1266,8 @@ export function FloatingCardWindow() {
     agQuotaResetTick,
   ]);
 
+  const codexSwitchUnavailable = selectedPlatform === 'codex' && viewedAccount != null
+    && !canSwitchCodexFromCard(viewedAccount as typeof codexAccounts[number]);
   const geminiSwitchUnavailable = viewedGeminiAccount && (
     viewedGeminiAccount.pending_oauth || (!viewedGeminiAccount.has_local_snapshot && !viewedGeminiAccount.has_refresh_token)
   );
@@ -1439,13 +1444,24 @@ export function FloatingCardWindow() {
             ),
           );
         }
-        await instanceStore.updateInstance({
-          instanceId: instanceContext.instanceId,
-          bindAccountId: viewedAccount.id,
-          followLocalAccount: instanceContext.instanceId === DEFAULT_INSTANCE_ID ? false : undefined,
-        });
-        if (wasRunning) {
-          await instanceStore.startInstance(instanceContext.instanceId);
+        if (selectedPlatform === 'codex') {
+          const account = viewedAccount as typeof codexAccounts[number];
+          const bindAccountId = resolveCodexProviderBindAccountId(account);
+          if (wasRunning) {
+            await codexInstanceService.startInstance(instanceContext.instanceId, {
+              pendingSwitch: { bindAccountId },
+            });
+          } else {
+            await codexInstanceService.switchInstanceAccount(instanceContext.instanceId, bindAccountId);
+          }
+          void instanceStore.refreshInstances();
+        } else {
+          await instanceStore.updateInstance({
+            instanceId: instanceContext.instanceId,
+            bindAccountId: viewedAccount.id,
+            followLocalAccount: instanceContext.instanceId === DEFAULT_INSTANCE_ID ? false : undefined,
+          });
+          if (wasRunning) await instanceStore.startInstance(instanceContext.instanceId);
         }
         const nextContext = {
           ...instanceContext,
@@ -1954,7 +1970,7 @@ export function FloatingCardWindow() {
                 {t('floatingCard.actions.backToCurrent', '回到当前账号')}
               </button>
             ) : null}
-            {!isCurrentViewed && viewedAccount ? (
+            {!isCurrentViewed && viewedAccount && !codexSwitchUnavailable ? (
               <button
                 className="floating-card-button floating-card-button--primary"
                 type="button"

@@ -24,12 +24,9 @@ pub(crate) async fn switch_antigravity_cli(
     if !launch {
         modules::account::ensure_antigravity_proxy_no_restart_switch(&account_id).await?;
     }
-    let account = tokio::time::timeout(
-        Duration::from_secs(60),
-        modules::account::prepare_account_for_injection(&account_id),
-    )
-    .await
-    .map_err(|_| "ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT".to_string())??;
+    let shared_ide = tokio::task::spawn_blocking(super::super::system::antigravity_ide_uses_shared_credentials)
+        .await.map_err(|error| error.to_string())?;
+    let account = modules::account::prepare_antigravity_switch(&account_id, shared_ide).await?;
     // Resolve the stable account entry before credentials or terminal state change.
     let launch_proxy = if launch {
         modules::antigravity_proxy::launch_proxy(&account.id).await?
@@ -56,7 +53,7 @@ pub(crate) async fn switch_antigravity_cli(
             &account,
             modules::antigravity_shared_switch::SwitchTarget::Cli,
             false,
-            super::super::system::antigravity_ide_uses_shared_credentials(),
+            shared_ide,
             &launch_proxy,
         )?;
         modules::websocket::broadcast_account_switched(&account.id, &account.email);

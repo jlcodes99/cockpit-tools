@@ -1,15 +1,87 @@
 //! Public Responses envelopes. Observe upstream state before filtering private events.
 use serde_json::{json, Value};
 
+pub(super) async fn switch_metadata(
+    tracker: &super::lifecycle::RequestTracker,
+    doc: &mut Value,
+) -> bool {
+    if !doc["output"].is_array() || (!doc["metadata"].is_null() && !doc["metadata"].is_object()) {
+        return false;
+    }
+    if let Some(text) = tracker.switch_notice().await {
+        doc["metadata"]["cockpit_switch"] = json!(text);
+        return true;
+    }
+    false
+}
+
 #[derive(Default)]
 pub(super) struct ResponseWire {
     created_at: Option<Value>,
     id: Option<Value>,
     model: Option<Value>,
     sequence: u64,
+    switch_checked: bool,
+    notice: Option<Value>,
 }
 
 impl ResponseWire {
+    /// Only decorate the downstream copy, after outcome, history and usage
+    /// tracking. Wait for the selected account's first real output so that
+    /// several rejected attempts produce a single message.
+    pub(super) async fn present_switch(
+        &mut self,
+        event: &mut Value,
+        tracker: &super::lifecycle::RequestTracker,
+        prepared: &super::mapping::Prepared,
+    ) -> Vec<Value> {
+        let mut prefix = Vec::new();
+        if !self.switch_checked
+            && (event.get("output_index").is_some()
+                || matches!(
+                    event["type"].as_str(),
+                    Some("response.output_item.added" | "response.completed" | "response.done")
+                ))
+        {
+            self.switch_checked = true;
+            if !prepared.compact
+                && prepared.raw_chat.is_none()
+                && prepared.image_route_request.is_none()
+                && super::output_error::is_codex_client(&prepared.source_headers)
+                && !super::workbuddy_delegate_protocol::structured_output(&prepared.source_body)
+            {
+                if let Some(reason) = tracker.switch_notice().await {
+                    prefix = super::acp_stream::notice_events(reason);
+                    self.notice = prefix.last().map(|v| v["item"].clone());
+                    let start = event["sequence_number"].as_u64().unwrap_or(self.sequence);
+                    self.sequence = start;
+                    for extra in &mut prefix {
+                        extra["sequence_number"] = json!(self.sequence);
+                        self.sequence = self.sequence.saturating_add(1);
+                    }
+                }
+            }
+        }
+        if let Some(item) = &self.notice {
+            if let Some(index) = event["output_index"].as_u64() {
+                event["output_index"] = json!(index.saturating_add(1));
+            }
+            if let Some(output) = event
+                .pointer_mut("/response/output")
+                .and_then(Value::as_array_mut)
+            {
+                output.insert(0, item.clone());
+            }
+            event["sequence_number"] = json!(self.sequence);
+            self.sequence = self.sequence.saturating_add(1);
+        }
+        prefix
+    }
+
+    pub(super) fn has_switch_notice(&self) -> bool {
+        self.notice.is_some()
+    }
+
     pub(super) fn stamp_response(&mut self, response: &mut Value) -> bool {
         let Some(object) = response.as_object_mut() else {
             return false;
@@ -89,6 +161,7 @@ impl ResponseWire {
         codex: bool,
         sequence: u64,
     ) -> Value {
+        let sequence = if self.notice.is_some() { sequence.max(self.sequence) } else { sequence };
         let mut event = super::output_error::responses_event(error, codex, sequence);
         if codex {
             // Reuse this turn's identity and timestamp, including a bare error

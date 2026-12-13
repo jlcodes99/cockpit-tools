@@ -404,6 +404,7 @@ fn initialize_clean_schema(connection: &Connection) -> rusqlite::Result<()> {
     super::rebuild::initialize(connection)?;
     super::partial_history::initialize(connection)?;
     super::chat_tool_signatures::initialize(connection)?;
+    super::thread_choice::initialize(connection)?;
     Ok(())
 }
 
@@ -436,6 +437,11 @@ fn copy_live_state_to_slim_db(
                 "native_identity_v1",
                 "INSERT OR IGNORE INTO main.native_identity_v1(caller,owner,original,mapped)
                  SELECT caller,owner,original,mapped FROM legacy.native_identity_v1",
+            ),
+            (
+                "native_thread_choice_v1",
+                "INSERT OR IGNORE INTO main.native_thread_choice_v1(caller,thread,account,revision)
+                 SELECT caller,thread,account,revision FROM legacy.native_thread_choice_v1",
             ),
             (
                 "native_affinity_v1",

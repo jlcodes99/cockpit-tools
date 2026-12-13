@@ -190,7 +190,13 @@ function isClaudeBillingSourceValue(value?: string | null): boolean {
   return key === 'apple subscription' || key === 'stripe subscription';
 }
 
-function deriveClaudePlanBadge(account: ClaudeAccount): string {
+export type ClaudePlanSource = Pick<ClaudeAccount,
+  | 'auth_mode' | 'plan_type' | 'organization_name'
+  | 'desktop_profile_dir' | 'desktop_profile_imported_at'
+  | 'claude_config_raw' | 'claude_credentials_raw'
+>;
+
+function deriveClaudePlanBadge(account: ClaudePlanSource): string {
   const configOauth = asPlainRecord(asPlainRecord(account.claude_config_raw)?.oauthAccount);
   const credentialsOauth = asPlainRecord(asPlainRecord(account.claude_credentials_raw)?.claudeAiOauth);
   const profile = asPlainRecord(credentialsOauth?.profile);
@@ -245,7 +251,7 @@ export function normalizeClaudeAuthMode(mode?: ClaudeAuthMode | string | null): 
   return 'oauth';
 }
 
-export function isClaudeDesktopOAuthAccount(account: ClaudeAccount): boolean {
+export function isClaudeDesktopOAuthAccount(account: ClaudePlanSource): boolean {
   if (normalizeClaudeAuthMode(account.auth_mode) === 'desktop_gateway') return false;
   if (normalizeClaudeAuthMode(account.auth_mode) === 'desktop_oauth') return true;
   if (account.desktop_profile_dir || account.desktop_profile_imported_at) return true;
@@ -255,6 +261,10 @@ export function isClaudeDesktopOAuthAccount(account: ClaudeAccount): boolean {
 
 export function isClaudeDesktopGatewayAccount(account: ClaudeAccount): boolean {
   return normalizeClaudeAuthMode(account.auth_mode) === 'desktop_gateway';
+}
+
+export function isClaudeProviderApiKeyAccount(account: ClaudeAccount): boolean {
+  return normalizeClaudeAuthMode(account.auth_mode) === 'api_key' || isClaudeDesktopGatewayAccount(account);
 }
 
 export function isClaudeDesktopRuntimeAccount(account: ClaudeAccount): boolean {
@@ -269,7 +279,7 @@ export function getClaudeAccountDisplayEmail(account: ClaudeAccount): string {
   return account.id;
 }
 
-export function getClaudePlanBadge(account: ClaudeAccount): string {
+export function getClaudePlanBadge(account: ClaudePlanSource): string {
   // Desktop plan labels are authored by the backend; preserve custom/raw labels.
   if (isClaudeDesktopOAuthAccount(account)) {
     const plan = account.plan_type?.trim();
@@ -320,8 +330,8 @@ export function getClaudeApiProviderLabel(account: ClaudeAccount): string {
   }
 }
 
-export function getClaudePlanBadgeClass(account: ClaudeAccount): string {
-  const raw = getClaudePlanBadge(account).toLowerCase();
+export function getClaudePlanBadgeClass(plan: string): string {
+  const raw = plan.toLowerCase();
   if (!raw) return 'unknown';
   if (raw.includes('team') || raw.includes('enterprise') || raw.includes('org')) {
     return 'team';

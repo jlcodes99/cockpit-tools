@@ -195,20 +195,13 @@ async fn query_country(client: &reqwest::Client, endpoint: &str) -> Result<Strin
     }
     parse_country(&body)
 }
-pub async fn check_for_launch(account: Option<&str>, home: &Path) -> Result<(), String> {
-    run_check(None, account, home, "launch", None)
-        .await
-        .map(|_| ())
-}
-pub async fn check_launch(
-    app: &tauri::AppHandle,
+pub(crate) async fn preflight_launch(
+    app: Option<&tauri::AppHandle>,
     account: Option<&str>,
     home: &Path,
-    proxy: Option<&CodexLaunchProxy>,
-) -> Result<(), String> {
-    run_check(Some(app), account, home, "launch", proxy)
-        .await
-        .map(|_| ())
+    switch_check: Option<&RecordedCheck>,
+) -> Result<Option<RecordedCheck>, String> {
+    run_check(app, account, home, "launch", None, switch_check).await
 }
 fn route_for_check(
     account: &str,
@@ -258,7 +251,8 @@ pub async fn check_projected_launch(
     home: &Path,
     proxy: &CodexLaunchProxy,
 ) -> Result<(), String> {
-    check_launch(app, account, home, Some(proxy)).await?;
+    // Always probe the actual projected route, even after a successful switch.
+    run_check(Some(app), account, home, "launch", Some(proxy), None).await?;
     verify_profile(home, account.unwrap_or("__client__"), proxy).await
 }
 

@@ -565,7 +565,7 @@ pub fn start_or_restart_orca(user_data_dir: &Path, restart_if_running: bool) -> 
 
     if !launched_main {
         let mut cmd = build_clean_orca_command(&exe);
-        cmd.spawn().map_err(|e| format!("启动 Orca 失败: {e}"))?;
+        cmd.spawn().map(process::background_child_pid).map_err(|e| format!("启动 Orca 失败: {e}"))?;
         let wait_spawn = Instant::now();
         while wait_spawn.elapsed() < Duration::from_secs(4) {
             if resolve_orca_main_pid().is_some() {

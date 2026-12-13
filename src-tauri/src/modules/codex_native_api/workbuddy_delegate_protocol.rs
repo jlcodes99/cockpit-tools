@@ -3,11 +3,21 @@
 use super::contract::ServiceError;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_BYTES: usize = 1_048_576;
-const MAX_TOOLS: usize = 128;
+// generate_acp reads at most 32 MiB. The Responses protocol carries the same
+// result in output_item.done and in the completed response's output array.
+const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_EVENT_TEXT_BYTES: usize = MAX_BYTES * 4;
+pub(super) const MAX_RESPONSE_EVENTS_BYTES: usize = MAX_EVENT_TEXT_BYTES + MAX_IMAGE_BYTES * 2;
+// Responses clients resend the transcript, including base64 attachments.
+// Bound the transport separately from the rolling recovery transcript.
+const ACP_INPUT_BYTES: usize = super::stream_recovery::MAX_CAPTURED_BODY_BYTES;
+#[path = "acp_tool_directory.rs"]
+mod directory;
 const MAX_DEPTH: usize = 48;
 const MAX_NODES: usize = 32_768;
 const MAX_SCHEMA_NODES: usize = 4_096;
@@ -24,6 +34,25 @@ fn limit() -> ServiceError {
     )
 }
 fn bounded(value: &Value) -> Result<(), ServiceError> {
+    bounded_input(value, MAX_BYTES)
+}
+
+// Both ACP adapters accept one JSON string around the tool input object.
+// Check wire limits before decoding. The original validation still checks the
+// decoded envelope and tool arguments.
+fn decode_delegate_input<'a>(params: &'a Value, path: &str) -> Result<Cow<'a, Value>, ServiceError> {
+    let Some(encoded) = params.pointer(path).and_then(Value::as_str) else {
+        return Ok(Cow::Borrowed(params));
+    };
+    bounded(params)?;
+    let input = serde_json::from_str(encoded)
+        .map_err(|_| invalid("Delegate input must be an object"))?;
+    let mut normalized = params.clone();
+    *normalized.pointer_mut(path).ok_or_else(|| invalid("Delegate input is missing"))? = input;
+    Ok(Cow::Owned(normalized))
+}
+
+fn bounded_input(value: &Value, bytes: usize) -> Result<(), ServiceError> {
     fn walk(v: &Value, depth: usize, nodes: &mut usize) -> Result<(), ServiceError> {
         *nodes += 1;
         if depth > MAX_DEPTH || *nodes > MAX_NODES {
@@ -45,11 +74,7 @@ fn bounded(value: &Value) -> Result<(), ServiceError> {
         Ok(())
     }
     walk(value, 0, &mut 0)?;
-    if serde_json::to_vec(value)
-        .map_err(|_| invalid("Invalid JSON value"))?
-        .len()
-        > MAX_BYTES
-    {
+    if super::request_metrics::json_bytes(value) > bytes {
         return Err(limit());
     }
     Ok(())
@@ -93,35 +118,118 @@ struct Tool {
     namespace: Option<String>,
     custom: bool,
     description: String,
+    namespace_description: Option<std::sync::Arc<str>>,
+    deferred: bool,
     schema: Value,
 }
-#[derive(Clone, Debug)]
+
+impl Tool {
+    // Interactive Codex returns a session ID after yielding. Some agents mix
+    // the one-shot timeout into that call even when a yield is already set.
+    fn arguments<'a>(&self, input: &'a Value) -> std::borrow::Cow<'a, Value> {
+        let properties = &self.schema["properties"];
+        if self.name == "exec_command" && self.namespace.is_none()
+            && properties.get("yield_time_ms").is_some() && properties.get("timeout_ms").is_none()
+            && input.get("timeout_ms").is_some()
+        {
+            let mut args = input.clone();
+            if let Some(args) = args.as_object_mut() {
+                if let Some(timeout) = args.remove("timeout_ms") {
+                    args.entry("yield_time_ms").or_insert(timeout);
+                }
+            }
+            return std::borrow::Cow::Owned(args);
+        }
+        std::borrow::Cow::Borrowed(input)
+    }
+}
+#[derive(Clone, Debug, Default)]
 pub(super) struct ToolCatalog {
     tools: BTreeMap<String, Tool>,
+    pub web: bool,
+    hosted_image: bool,
+    search: bool,
+    lookup: Option<String>,
+    invoke: Option<String>,
 }
+pub(super) fn is_codex_reader(namespace: Option<&str>, name: &str) -> bool {
+    name == "mcp__codex_app__read_thread"
+        || (name == "read_thread" && matches!(namespace, Some("codex_app" | "mcp__codex_app")))
+}
+
 impl ToolCatalog {
+    fn client_tool(&self, name: &str) -> Option<&Tool> {
+        self.tools.values().find(|t| t.namespace.is_none() && t.name == name)
+    }
+
+    pub(super) fn supports(&self, name: &str) -> bool {
+        self.client_tool(name).is_some()
+    }
+
+    /// Use exactly the declaration sent by this client, including its schema.
+    /// A namespaced MCP tool with the same short name is not interchangeable.
+    pub(super) fn client_item(&self, name: &str, args: Value, id: &str) -> Option<Value> {
+        let tool = self.client_tool(name)?;
+        self.call_item(&json!({"toolId":tool.alias,"input":args}), id).ok()
+    }
+
+    pub(super) fn client_field(&self, name: &str, field: &str) -> bool {
+        self.client_tool(name).is_some_and(|tool| tool.schema["properties"].get(field).is_some())
+    }
+
+    pub(super) fn from_request(body:&Value)->Result<Self,ServiceError>{
+        let mut catalog=Self::from_tools(body.get("tools"))?;
+        catalog.web &= body["tool_choice"]!="none";
+        Ok(catalog)
+    }
+
+    pub(super) fn can_query_codex(&self) -> bool {
+        self.search || self.tools.values().any(|t| {
+            is_codex_reader(t.namespace.as_deref(), &t.name)
+        })
+    }
+
     pub(super) fn from_tools(tools: Option<&Value>) -> Result<Self, ServiceError> {
-        let mut catalog = Self {
-            tools: BTreeMap::new(),
-        };
+        let mut catalog = Self::parse_declarations(tools)?;
+        catalog.prepare_directory()?;
+        Ok(catalog)
+    }
+
+    fn parse_declarations(tools: Option<&Value>) -> Result<Self, ServiceError> {
+        let mut catalog = Self::default();
         let Some(value) = tools else {
             return Ok(catalog);
         };
-        bounded(value)?;
         let declarations = value
             .as_array()
             .ok_or_else(|| invalid("Tools must be an array"))?;
         for declaration in declarations {
-            catalog.add(declaration, None, None)?;
+            if super::client_tool_discovery::client_declaration(declaration) {
+                let tool=super::client_tool_discovery::lower_declaration(declaration,"tool_search")?;
+                catalog.add(&tool,None,None)?;
+                catalog.search=true;
+            } else if declaration["type"] == "image_generation" {
+                catalog.hosted_image = true;
+                catalog.add(&json!({"type":"function","name":"codex_generate_image",
+                    "description":"Generate an image using the configured Codex image source. The image is displayed directly to the user.",
+                    "parameters":{"type":"object","properties":{"prompt":{"type":"string"}},
+                        "required":["prompt"],"additionalProperties":false}
+                }),None,None)?;
+            } else if super::anthropic_search::is_tool(declaration) {
+                // The native search providers cannot enforce custom allowlists or cached-only searches.
+                catalog.web = declaration["external_web_access"] != false
+                    && declaration["filters"].is_null();
+            } else {
+                catalog.add(declaration, None, None)?;
+            }
         }
-        bounded(&Value::Array(catalog.delegate_definitions()))?;
         Ok(catalog)
     }
     fn add(
         &mut self,
         declaration: &Value,
         inherited_namespace: Option<&str>,
-        namespace_description: Option<&str>,
+        namespace_description: Option<std::sync::Arc<str>>,
     ) -> Result<(), ServiceError> {
         let object = declaration
             .as_object()
@@ -146,11 +254,12 @@ impl ToolCatalog {
                 .get("tools")
                 .and_then(Value::as_array)
                 .ok_or_else(|| invalid("Namespace tools must be an array"))?;
+            let parent = declaration["description"].as_str().filter(|s| !s.is_empty()).map(std::sync::Arc::<str>::from);
             for child in children {
                 self.add(
                     child,
                     Some(namespace),
-                    declaration.get("description").and_then(Value::as_str),
+                    parent.clone(),
                 )?;
             }
             return Ok(());
@@ -199,16 +308,11 @@ impl ToolCatalog {
                 return Err(invalid("Invalid tool boolean field"));
             }
         }
-        let description = match declaration.get("description") {
+        let mut description = match declaration.get("description") {
             Some(Value::String(s)) if s.len() <= 16_384 => s.clone(),
             None => String::new(),
             _ => return Err(invalid("Invalid tool description")),
         };
-        let description = namespace_description
-            .filter(|s| !s.is_empty())
-            .map_or(description.clone(), |parent| {
-                format!("{parent}\n\n{description}")
-            });
         let custom = kind == "custom";
         let schema = if custom {
             if declaration.get("parameters").is_some() || declaration.get("strict").is_some() {
@@ -218,9 +322,20 @@ impl ToolCatalog {
                 let o = format
                     .as_object()
                     .ok_or_else(|| invalid("Invalid custom tool format"))?;
-                only(o, &["type"])?;
-                if format["type"] != "text" {
-                    return Err(invalid("Only freeform custom tools are supported"));
+                if format["type"] == "text" {
+                    only(o, &["type"])?;
+                } else if name == "apply_patch" && format["type"] == "grammar" && format["syntax"] == "lark" {
+                    only(o, &["type", "syntax", "definition"])?;
+                    let grammar = text(format, "definition")?;
+                    if grammar.len() > 16_384 {
+                        return Err(limit());
+                    }
+                    // The ACP transport accepts a text argument. Codex's
+                    // patch executor remains responsible for parsing it.
+                    description.push_str("\n\nThe input must match this Codex patch grammar:\n");
+                    description.push_str(grammar);
+                } else {
+                    return Err(invalid("Unsupported custom tool format"));
                 }
             }
             json!({"type":"object","properties":{"input":{"type":"string"}},"required":["input"],"additionalProperties":false})
@@ -238,9 +353,6 @@ impl ToolCatalog {
         if self.tools.contains_key(&alias) {
             return Err(invalid("Duplicate tool identity"));
         }
-        if self.tools.len() >= MAX_TOOLS {
-            return Err(limit());
-        }
         self.tools.insert(
             alias.clone(),
             Tool {
@@ -249,25 +361,96 @@ impl ToolCatalog {
                 namespace,
                 custom,
                 description,
+                namespace_description,
+                deferred: false,
                 schema,
             },
         );
         Ok(())
     }
     pub(super) fn delegate_definitions(&self) -> Vec<Value> {
-        self.tools.values().map(|t| {
-            let label = t.namespace.as_ref().map_or_else(|| t.name.clone(), |ns| format!("{ns}.{}", t.name));
-            json!({"id":t.alias,"name":label,"description":t.description,"inputSchema":t.schema,"provider":"codex","category":"custom","requiresApproval":true})
-        }).collect()
+        self.tools.values().filter(|t| !t.deferred).map(Tool::definition).collect()
     }
+
+    pub(super) fn mcp_definitions(&self) -> Vec<Value> {
+        self.tools.values().filter(|t| !t.deferred).map(Tool::mcp_definition).collect()
+    }
+
+    fn call_params<'a>(&self, params: &'a Value, mcp: bool) -> Result<Cow<'a, Value>, ServiceError> {
+        let mut params = decode_delegate_input(params, "/input")?;
+        // Antigravity injects toolSummary as presentation metadata unless the
+        // registered tool explicitly declares it as an argument.
+        if mcp && params["input"].get("toolSummary").is_some()
+            && self.tools.get(params["toolId"].as_str().unwrap_or_default())
+                .is_some_and(|tool| tool.schema.pointer("/properties/toolSummary").is_none())
+        {
+            if let Some(input) = params.to_mut()["input"].as_object_mut() {
+                input.remove("toolSummary");
+            }
+        }
+        Ok(params)
+    }
+
+    pub(super) fn valid_mcp_permission(&self, name: &str, input: &Value) -> bool {
+        self.call_params(&json!({"toolId":name,"input":input}), true)
+            .is_ok_and(|params| self.checked_call(&params, false).is_ok())
+    }
+    pub(super) fn plan_item(&self, plan:Value, id:&str)->Option<Value>{
+        let tool=self.tools.values().find(|t|t.name=="update_plan" && !t.custom && t.namespace.is_none())?;
+        self.call_item(&json!({"toolId":tool.alias,"input":{"plan":plan}}),id).ok()
+    }
+
+    pub(super) fn accept_discovery(&mut self, tools:&Value)->Result<Value,ServiceError>{
+        let catalog=ToolCatalog::parse_declarations(Some(tools))?;
+        let definitions=catalog.delegate_definitions();
+        for (alias,tool) in catalog.tools {
+            self.tools.insert(alias,tool);
+        }
+        Ok(json!({"instructions":"Use call_discovered_tool with the matching id as toolId and an input object.","tools":definitions}))
+    }
+
+    pub(super) fn route_call(
+        &self,
+        params: &Value,
+        id: &str,
+        discovered: &ToolCatalog,
+        mcp: bool,
+    ) -> Result<Value, ServiceError> {
+        let params = self.call_params(params, mcp)?;
+        if let Some(tool) = self.tools.get(params["toolId"].as_str().unwrap_or_default()).filter(|t|t.namespace.is_none()) {
+            if self.lookup.as_ref() == Some(&tool.name) {
+                let (_, args) = self.checked_call(&params, false)?;
+                return Ok(self.page(&args));
+            }
+            if self.invoke.as_ref() == Some(&tool.name) {
+                let (_, args) = self.checked_call(&params, false)?;
+                if self.tools.get(args["toolId"].as_str().unwrap_or_default()).is_some_and(|t| t.deferred) {
+                    return self.call_item(&args, id);
+                }
+                return discovered.call_item(&args, id);
+            }
+        }
+        let mut item=self.call_item(&params,id)?;
+        if self.hosted_image && item["name"]=="codex_generate_image" && item.get("namespace").is_none() {
+            item["type"]=json!("acp_image_request");
+        }
+        Ok(item)
+    }
+
     pub(super) fn fingerprint(&self) -> String {
-        digest(&Value::Array(self.tools.values().map(|t| json!({"alias":t.alias,"name":t.name,"namespace":t.namespace,"custom":t.custom,"description":t.description,"schema":t.schema})).collect()))
+        let mut hash = Sha256::new();
+        hash.update([self.web as u8, self.search as u8, self.hosted_image as u8]);
+        for tool in self.tools.values() {
+            hash.update([tool.deferred as u8]);
+            hash.update(digest(&tool.definition()));
+        }
+        format!("{:x}", hash.finalize())
     }
     fn checked_call<'a>(
         &'a self,
         params: &'a Value,
         permission: bool,
-    ) -> Result<(&'a Tool, &'a Value), ServiceError> {
+    ) -> Result<(&'a Tool, std::borrow::Cow<'a, Value>), ServiceError> {
         bounded(params)?;
         let object = params
             .as_object()
@@ -310,7 +493,18 @@ impl ToolCatalog {
         if !input.is_object() {
             return Err(invalid("Delegate input must be an object"));
         }
-        validate_schema(&tool.schema, input)?;
+        let input = tool.arguments(input);
+        validate_schema(&tool.schema, &input).map_err(|mut error| {
+            if error.code == "workbuddy_delegate_invalid" {
+                if let Some(properties) = tool.schema["properties"].as_object() {
+                    let fields = properties.iter().map(|(key, field)| {
+                        format!("{key} ({})", field["type"].as_str().unwrap_or("value"))
+                    }).collect::<Vec<_>>().join(", ");
+                    error.message = format!("Invalid arguments for {}. No tool ran. Retry using the declared fields: {fields}", tool.name);
+                }
+            }
+            error
+        })?;
         Ok((tool, input))
     }
     pub(super) fn call_item(
@@ -322,6 +516,10 @@ impl ToolCatalog {
             return Err(invalid("Invalid public call ID"));
         }
         let (tool, input) = self.checked_call(params, false)?;
+        if self.search && tool.name=="tool_search" && tool.namespace.is_none() {
+            return Ok(json!({"id":format!("tsc_{public_call_id}"),"type":"tool_search_call","call_id":public_call_id,
+                "status":"completed","execution":"client","arguments":input.as_ref()}));
+        }
         let prefix = if tool.custom { "ctc" } else { "fc" };
         let mut item = json!({"id":format!("{prefix}_{}", &digest(&json!([public_call_id,tool.alias]))[..32]),"type":if tool.custom {"custom_tool_call"} else {"function_call"},"status":"completed","call_id":public_call_id,"name":tool.name});
         if let Some(namespace) = &tool.namespace {
@@ -331,12 +529,15 @@ impl ToolCatalog {
             item["input"] = input["input"].clone();
         } else {
             item["arguments"] =
-                json!(serde_json::to_string(input).map_err(|_| invalid("Invalid function input"))?);
+                json!(serde_json::to_string(&input).map_err(|_| invalid("Invalid function input"))?);
         }
         Ok(item)
     }
     pub(super) fn validate_permission(&self, params: &Value) -> bool {
-        if bounded(params).is_err() {
+        let Ok(params) = decode_delegate_input(params, "/toolCall/rawInput/input") else {
+            return false;
+        };
+        if bounded(&params).is_err() {
             return false;
         }
         let call = &params["toolCall"];
@@ -856,7 +1057,7 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
     validate(root, root, input, 0, &mut 0)
 }
 
-fn message_text(item: &Value) -> Result<Vec<&str>, ServiceError> {
+pub(super) fn message_text(item: &Value) -> Result<Vec<&str>, ServiceError> {
     let content = item
         .get("content")
         .ok_or_else(|| invalid("Message content is missing"))?;
@@ -868,6 +1069,9 @@ fn message_text(item: &Value) -> Result<Vec<&str>, ServiceError> {
         .ok_or_else(|| invalid("Only text message content is supported"))?;
     let mut texts = Vec::new();
     for part in parts {
+        if item["role"] == "user" && matches!(part["type"].as_str(), Some("input_image" | "input_file")) {
+            continue;
+        }
         if !matches!(
             part.get("type").and_then(Value::as_str),
             Some("input_text" | "output_text" | "text")
@@ -919,13 +1123,32 @@ fn check_item(item: &Value) -> Result<(), ServiceError> {
                 return Err(invalid("Tool output is missing"));
             }
         }
+        Some("tool_search_call" | "tool_search_output") => {
+            text(item,"call_id")?;
+            if item["execution"]=="server" {return Err(invalid("Only client tool search is supported"));}
+            if item["type"]=="tool_search_output" && !item["tools"].is_array() {
+                return Err(invalid("Tool search output requires tools"));
+            }
+        }
+        Some("additional_tools" | "web_search_call" | "image_generation_call" | "compaction_trigger") => {}
         Some("reasoning") => {} // Opaque history only; never turned into a new prompt or executable call.
+        Some("compaction") => { text(item, "encrypted_content")?; }
         _ => return Err(invalid("Unknown or unsupported Responses input item")),
     }
     Ok(())
 }
+pub(super) fn switch_notice(item: &Value) -> bool {
+    item["role"] == "assistant" && item["phase"] == "commentary"
+        && (item["id"].as_str().is_some_and(|id| id.starts_with("msg_cockpit_switch_"))
+            || item["content"][0]["text"].as_str().or_else(||item["content"].as_str())
+                .is_some_and(|s|s.starts_with("[Cockpit] ")))
+}
+
 pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
-    bounded(body)?;
+    // Tool schemas are checked individually, independent of the size of
+    // the chat history. Retain the transport budget for the whole request.
+    if super::request_metrics::json_bytes(body) > ACP_INPUT_BYTES { return Err(limit()); }
+    if let Some(input) = body.get("input") { bounded_input(input, ACP_INPUT_BYTES)?; }
     let input = body
         .get("input")
         .ok_or_else(|| invalid("Responses input is required"))?;
@@ -940,10 +1163,9 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
     for item in items {
         check_item(item)?;
     }
-    Ok(items.clone())
+    Ok(items.iter().filter(|v| !switch_notice(v)).cloned().collect())
 }
 pub(super) fn tool_results(items: &[Value]) -> Result<Vec<(String, Value)>, ServiceError> {
-    bounded(&Value::Array(items.to_vec()))?;
     let mut results = Vec::new();
     for item in items {
         check_item(item)?;
@@ -968,40 +1190,100 @@ pub(super) fn user_prompt(items: &[Value]) -> Result<String, ServiceError> {
     Ok(parts.join("\n"))
 }
 
-/// Render only a newly reconciled turn delta, not an entire conversation.
-///
-/// Native ACP accepts one text prompt rather than separate instruction roles.
-/// Explicit role and UTF-8 byte-length frames preserve instruction boundaries,
-/// every original text byte and multipart order without treating leading slash
-/// text as a native command. The runtime still supplies its outer plain-letter
-/// header. Assistant, reasoning and tool items are opaque history/results and
-/// must never be promoted into a fresh user or instruction message.
-pub(super) fn turn_prompt(items: &[Value]) -> Result<String, ServiceError> {
-    bounded(&Value::Array(items.to_vec()))?;
-    let mut prompt = String::new();
-    for (message_index, item) in items.iter().enumerate() {
-        check_item(item)?;
-        if !matches!(
-            item.get("type").and_then(Value::as_str),
-            None | Some("message")
-        ) {
-            continue;
-        }
-        let Some(role @ ("user" | "system" | "developer")) =
-            item.get("role").and_then(Value::as_str)
-        else {
-            continue;
-        };
-        for (part_index, text) in message_text(item)?.iter().enumerate() {
-            prompt.push_str(&format!("Message begin role {role} message {message_index} part {part_index} UTF8 bytes {}\n", text.len()));
-            prompt.push_str(text);
-            prompt.push_str("\nMessage end\n");
-            if prompt.len() > MAX_BYTES {
-                return Err(limit());
-            }
+fn context_message(item: &Value) -> bool {
+    item.get("type").is_none_or(|kind| kind == "message")
+        && matches!(item["role"].as_str(), Some("developer" | "system"))
+        && item.get("call_id").is_none()
+}
+
+// Codex can append environment and command-session updates after the user
+// or the inline summary. Keep these in the prompt, but never skip a tool
+// result or an assistant reply when locating the active instruction.
+pub(super) fn current_user_index(items: &[Value]) -> Option<usize> {
+    let i = items.iter().rposition(|item| !context_message(item))?;
+    let item = &items[i];
+    (item["role"] == "user"
+        && item.get("type").is_none_or(|kind| kind == "message")
+        && item.get("call_id").is_none()).then_some(i)
+}
+
+pub(super) fn fresh_user_turn(items: &[Value]) -> bool {
+    current_user_index(items).is_some()
+}
+
+pub(super) fn user_delta(items: &[Value]) -> bool {
+    current_user_index(items).is_some_and(|i| items[..i].iter().all(context_message))
+}
+
+// A plain question can stand on its own if Codex holds a retired response
+// ID. A receipt, an assistant message or a reference to a tool cannot.
+pub(super) fn standalone_question(body: &Value) -> bool {
+    body["previous_response_id"].as_str().is_some_and(|id| id.starts_with("resp_wb_"))
+        && (body["input"].is_string() || body["input"].as_array().is_some_and(|items| {
+            user_delta(items) && items.iter().all(|item| item.get("call_id").is_none())
+        }))
+}
+
+pub(super) fn recovery_turn(items: &[Value]) -> Option<(&[Value], &[Value])> {
+    let earlier = &items[..current_user_index(items)?];
+    if !earlier.iter().any(|item| {
+        matches!(item["role"].as_str(), Some("user" | "assistant"))
+            || item["type"] == "compaction"
+    }) {
+        return None;
+    }
+    // Environment and instruction frames immediately preceding the latest
+    // request belong to this turn, even on a cold full-history replay.
+    let start = earlier.iter().rposition(|v| !context_message(v)).map_or(0, |i| i + 1);
+    Some(items.split_at(start))
+}
+
+pub(super) fn structured_output(body: &Value) -> bool {
+    matches!(body.pointer("/text/format/type").and_then(Value::as_str), Some("json_object" | "json_schema"))
+}
+
+pub(super) fn validate_output_format(body: &Value) -> Result<(), ServiceError> {
+    let format = &body["text"]["format"];
+    match format["type"].as_str() {
+        None | Some("text" | "json_object") => Ok(()),
+        Some("json_schema") => check_schema(&format["schema"]),
+        Some(_) => Err(invalid("Unsupported Responses text format")),
+    }
+}
+
+pub(super) fn with_output_format(body: &Value, mut prompt: String) -> String {
+    if structured_output(body) {
+        prompt.push_str("\nReturn only the final JSON value, without markdown or explanation.");
+        if let Some(schema) = body.pointer("/text/format/schema") {
+            prompt.push_str("\nMatch this JSON Schema exactly.\n");
+            prompt.push_str(&schema.to_string());
+        } else {
+            prompt.push_str(" Return a JSON object.");
         }
     }
-    Ok(prompt)
+    prompt
+}
+
+pub(super) fn check_structured_response(body: &Value, output: &mut [Value]) -> Result<(), ServiceError> {
+    if !structured_output(body) {
+        return Ok(());
+    }
+    let mismatch = || ServiceError::new(502, "acp_output_format_mismatch",
+        "The ACP response did not match the requested JSON format");
+    let message = output.iter_mut().rev()
+        .find(|item| item["type"] == "message" && item["phase"] != "commentary")
+        .ok_or_else(mismatch)?;
+    let raw = message["content"][0]["text"].as_str().ok_or_else(mismatch)?.trim();
+    let text = raw.strip_prefix("```json").or_else(|| raw.strip_prefix("```"))
+        .and_then(|text| text.strip_suffix("```")).unwrap_or(raw).trim();
+    let value: Value = serde_json::from_str(text).map_err(|_| mismatch())?;
+    if let Some(schema) = body.pointer("/text/format/schema") {
+        validate_schema(schema, &value).map_err(|_| mismatch())?;
+    } else if !value.is_object() {
+        return Err(mismatch());
+    }
+    message["content"][0]["text"] = json!(text);
+    Ok(())
 }
 
 pub(super) fn response_document(response_id: &str, model: &str, mut items: Vec<Value>) -> Value {
@@ -1038,7 +1320,6 @@ pub(super) fn response_document(response_id: &str, model: &str, mut items: Vec<V
     json!({"id":response_id,"object":"response","created_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),"status":"completed","model":model,"output":items})
 }
 pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> {
-    bounded(document)?;
     text(document, "id")?;
     text(document, "model")?;
     if document["object"] != "response" || document["status"] != "completed" {
@@ -1048,8 +1329,24 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
         .get("output")
         .and_then(Value::as_array)
         .ok_or_else(|| invalid("Response output must be an array"))?;
+    let image_bytes: usize = items.iter()
+        .filter(|item| item["type"] == "image_generation_call")
+        .filter_map(|item| item["result"].as_str())
+        .map(str::len)
+        .sum();
+    if image_bytes > MAX_IMAGE_BYTES {
+        return Err(limit());
+    }
+    bounded_input(document, MAX_BYTES + image_bytes)?;
+    let wire_limit = MAX_EVENT_TEXT_BYTES + image_bytes * 2;
+    let without = |value: &Value, key: &str| Value::Object(
+        value.as_object().unwrap().iter()
+            .filter(|(k, _)| *k != key)
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
     let mut events = Vec::new();
-    let mut created = document.clone();
+    let mut created = without(document, "output");
     created["status"] = json!("in_progress");
     created["output"] = json!([]);
     created.as_object_mut().unwrap().remove("usage");
@@ -1061,9 +1358,42 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
         if !ids.insert(id) || item["status"] != "completed" {
             return Err(invalid("Duplicate or incomplete response item"));
         }
-        let mut added = item.clone();
+        let mut added = if item["type"] == "image_generation_call" {
+            without(item, "result")
+        } else {
+            item.clone()
+        };
         added["status"] = json!("in_progress");
         match item.get("type").and_then(Value::as_str) {
+            Some("reasoning") => {
+                let part = &item["summary"][0];
+                let content = part["text"].as_str().ok_or_else(|| invalid("Missing reasoning summary"))?;
+                added["summary"] = json!([]);
+                events.push(json!({"type":"response.output_item.added","output_index":index,"item":added}));
+                events.push(json!({"type":"response.reasoning_summary_part.added","output_index":index,
+                    "item_id":id,"summary_index":0,"part":{"type":"summary_text","text":""}}));
+                events.push(json!({"type":"response.reasoning_summary_text.delta","output_index":index,
+                    "item_id":id,"summary_index":0,"delta":content}));
+                events.push(json!({"type":"response.reasoning_summary_text.done","output_index":index,
+                    "item_id":id,"summary_index":0,"text":content}));
+                events.push(json!({"type":"response.reasoning_summary_part.done","output_index":index,
+                    "item_id":id,"summary_index":0,"part":part}));
+            }
+            Some("image_generation_call") => {
+                events.push(json!({"type":"response.output_item.added","output_index":index,"item":added}));
+                for stage in ["in_progress","generating","completed"] {
+                    events.push(json!({"type":format!("response.image_generation_call.{stage}"),"item_id":id,"output_index":index}));
+                }
+            }
+            Some("tool_search_call" | "web_search_call") => {
+                added.as_object_mut().unwrap().remove("results");
+                events.push(json!({"type":"response.output_item.added","output_index":index,"item":added}));
+                if item["type"]=="web_search_call" {
+                    for stage in ["in_progress","searching","completed"] {
+                        events.push(json!({"type":format!("response.web_search_call.{stage}"),"item_id":id,"output_index":index}));
+                    }
+                }
+            }
             Some("function_call" | "custom_tool_call") => {
                 let call_id = text(item, "call_id")?;
                 text(item, "name")?;
@@ -1124,18 +1454,33 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
             }
             _ => return Err(invalid("Unsupported output item")),
         }
-        events.push(json!({"type":"response.output_item.done","output_index":index,"item":item}));
+        events.push(json!({"type":"response.output_item.done","output_index":index}));
     }
-    events.push(json!({"type":"response.completed","response":document}));
-    let mut output = String::new();
-    for (sequence, mut event) in events.into_iter().enumerate() {
-        event["sequence_number"] = json!(sequence);
-        output.push_str("data: ");
-        output.push_str(&event.to_string());
-        output.push_str("\n\n");
-        if output.len() > MAX_BYTES * 4 {
+    events.push(json!({"type":"response.completed"}));
+    // Borrow the large payloads directly while encoding instead of copying
+    // them into the event list and then allocating a String per SSE frame.
+    #[derive(serde::Serialize)]
+    struct Frame<'a> {
+        #[serde(flatten)]
+        fields: Value,
+        sequence_number: usize,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        item: Option<&'a Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        response: Option<&'a Value>,
+    }
+    let mut output = Vec::with_capacity(if image_bytes > MAX_BYTES { wire_limit } else { 0 });
+    for (sequence_number, fields) in events.into_iter().enumerate() {
+        let item = (fields["type"] == "response.output_item.done")
+            .then(|| &items[fields["output_index"].as_u64().unwrap() as usize]);
+        let response = (fields["type"] == "response.completed").then_some(document);
+        let frame = Frame { fields, sequence_number, item, response };
+        output.extend_from_slice(b"data: ");
+        serde_json::to_writer(&mut output, &frame).map_err(|_| invalid("Invalid response event"))?;
+        output.extend_from_slice(b"\n\n");
+        if output.len() > wire_limit {
             return Err(limit());
         }
     }
-    Ok(output)
+    String::from_utf8(output).map_err(|_| invalid("Invalid response event"))
 }

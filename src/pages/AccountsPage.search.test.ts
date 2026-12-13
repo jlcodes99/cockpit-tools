@@ -20,10 +20,12 @@ function renderOverview() {
   const history = { records: [], refresh: noop };
   const filterAccountsByGroup = (items: Account[]) => items.filter((account) => account.id !== '4');
   const controllerModule = loadHookModule(new URL('./AccountsPage.tsx', import.meta.url), {
+    '../components/platform/AccountAppearance': { useModernAccounts: () => true, AccountCard: 'div' },
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},
     '../components/antigravity/AntigravityCompactQuotas': {},
     '../components/AntigravityLaunchDialog': {},
+    '../components/codex/CodexPlatformLaunch': {},
     '../components/antigravity/AntigravityAccountProxyButton': {},
     '../components/antigravity/AntigravityProxyAccountDialog': {},
     '@tauri-apps/api/core': { invoke: async () => [] },

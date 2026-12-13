@@ -5,11 +5,13 @@ import { loadHookModule } from '../../tests/helpers/reactHookHarness';
 
 interface ElementProps {
   children?: unknown;
+  title?: string;
   className?: string;
   ref?: { current: unknown };
   'aria-expanded'?: boolean;
   disabled?: boolean;
   onClick?: (event: { currentTarget: object; preventDefault?: () => void; stopPropagation?: () => void }) => void;
+  onChange?: () => void;
   onBlur?: (event: { currentTarget: { contains: (node: object) => boolean }; relatedTarget: object }) => void;
 }
 
@@ -26,7 +28,8 @@ function findElement(tree: unknown, className: string): ReactElement<ElementProp
   return undefined;
 }
 
-function renderFilter(kind: 'tag' | 'multi', onClear?: () => void, onDelete?: () => void) {
+function renderFilter(kind: 'tag' | 'multi', onClear?: () => void, onDelete?: () => void,
+  formatTag?: (tag: string) => string) {
   const name = kind === 'tag' ? 'AccountTagFilterDropdown' : 'MultiSelectFilterDropdown';
   const document = Object.assign(new EventTarget(), { activeElement: {} });
   const trigger = { focus() { document.activeElement = trigger; } };
@@ -50,7 +53,7 @@ function renderFilter(kind: 'tag' | 'multi', onClear?: () => void, onDelete?: ()
     '../hooks/useEscClose': { useEscCloseTopmost() {} },
   }, { document, window: { setTimeout: () => 1, clearTimeout() {} } });
   const render = () => harness.exports[name](kind === 'tag'
-    ? { availableTags: available, selectedTags: selected, onToggleTag: toggle, onClear: clear, onDeleteTag: deleteTag }
+    ? { availableTags: available, selectedTags: selected, onToggleTag: toggle, onClear: clear, onDeleteTag: deleteTag, formatTag }
     : {
       options: [{ label: 'One', value: 'one' }], selectedValues: selected, onToggleValue: toggle,
       allLabel: 'All', filterLabel: 'Plan', clearLabel: 'Clear', emptyLabel: 'Empty', ariaLabel: 'Filter',
@@ -92,6 +95,17 @@ for (const kind of ['tag', 'multi'] as const) {
     assert.equal(document.activeElement, otherControl);
   });
 }
+
+test('tag filtering keeps the original key while both label and tooltip are masked', () => {
+  const { harness } = renderFilter('tag', undefined, undefined, () => '***');
+  const label = findElement(harness.flush(), 'tag-filter-name')!;
+  assert.equal(label.props.children, '***');
+  assert.equal(label.props.title, '***');
+  const row = findElement(harness.flush(), 'tag-filter-option')!;
+  assert.ok(row.props.className?.includes('selected'));
+  (row.props.children as ReactElement<ElementProps>[])[0].props.onChange!();
+  assert.equal(findElement(harness.flush(), 'tag-filter-clear'), undefined);
+});
 
 test('selecting all tags restores focus before its button becomes disabled', () => {
   const { harness, document, trigger } = renderFilter('tag');

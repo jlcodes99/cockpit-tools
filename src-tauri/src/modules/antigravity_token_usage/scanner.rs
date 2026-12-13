@@ -10,7 +10,7 @@
 //!
 //! Performance architecture:
 //! - Uses `DirEntry::metadata()` during single-pass directory scans (zero `CreateFileW` / AV scans).
-//! - Uses compact minute-bucketed model rollups (`scan-cache-v4`, ~50x smaller than per-turn JSON)
+//! - Stores compact minute-bucketed model rollups per conversation in SQLite
 //!   with string interning + persisted RPC/annotation/swarm metadata caches, plus compact 128-bit
 //!   `message_id` hashes for exact turns to deduplicate inherited turns across forked conversations.
 //! - Extracts full per-turn `Vec<TurnUsageRecord>` lazily on demand in ~1–2 ms only when a single
@@ -53,9 +53,7 @@ use super::types::{
 const READ_ONLY_SQLITE_FLAGS: OpenFlags =
     OpenFlags::SQLITE_OPEN_READ_ONLY.union(OpenFlags::SQLITE_OPEN_NO_MUTEX);
 
-const CACHE_SCHEMA_VERSION: u32 = 4;
 const RPC_HARVEST_HEAD_BYTES: u64 = 8 * 1024;
-const NO_TIMESTAMP_SENTINEL: i64 = i64::MIN;
 pub const UNASSIGNED_WORKSPACE_KEY: &str = "__none__";
 const UNASSIGNED_WORKSPACE_NAME: &str = "(Unassigned)";
 
@@ -140,146 +138,10 @@ struct CachedConversationTelemetry {
     db_step_count: usize,
     created_at_ms: Option<i64>,
     is_native_swarm_worker: bool,
+    retry_source: bool,
+    skipped_jsonl: bool,
     groups: Vec<CachedTurnGroup>,
     exact_turns: Vec<CachedExactTurn>,
-}
-
-/// Compact 14-tuple struct for `CachedTurnGroup` (serializes as a compact JSON integer array):
-/// `[max_ts_ms_or_min, friendly_idx, enum_idx, resp_idx, prov_idx,
-///   exact_turns, est_turns, input, output, thinking, cache_read, cache_write, est_in, est_out]`
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CompactGroupTuple(
-    i64,
-    u32,
-    u32,
-    u32,
-    u32,
-    usize,
-    usize,
-    u64,
-    u64,
-    u64,
-    u64,
-    u64,
-    u64,
-    u64,
-);
-
-/// Compact 12-tuple struct for `CachedExactTurn` (`message_id`-keyed turns for fork dedup):
-/// `[ts_ms_or_min, friendly_idx, enum_idx, resp_idx, prov_idx,
-///   msg_hash_hi, msg_hash_lo, input, output, thinking, cache_read, cache_write]`
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CompactExactTurnTuple(
-    i64,
-    u32,
-    u32,
-    u32,
-    u32,
-    u64,
-    u64,
-    u64,
-    u64,
-    u64,
-    u64,
-    u64,
-);
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct PersistedConvEntry {
-    fp: FileFingerprint,
-    src: DataSourceKind,
-    steps: usize,
-    cat: Option<i64>,
-    #[serde(default)]
-    sw: bool,
-    g: Vec<CompactGroupTuple>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    t: Vec<CompactExactTurnTuple>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct PersistedAnnotationEntry {
-    s: u64,
-    m: u64,
-    t: Option<String>,
-    v: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct PersistedRpcEntry {
-    ms: u64,
-    mm: u64,
-    us: u64,
-    um: u64,
-    hu: bool,
-    t: Option<String>,
-    sc: usize,
-    lm: Option<i64>,
-    #[serde(default)]
-    en: Vec<(String, String)>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct PersistedSwarmWorker {
-    wid: String,
-    ag: String,
-    mh: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct PersistedSwarmDirEntry {
-    s: u64,
-    m: u64,
-    cid: Option<String>,
-    w: Vec<PersistedSwarmWorker>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PersistedScanCacheFile {
-    schema_version: u32,
-    #[serde(default)]
-    string_pool: Vec<String>,
-    #[serde(default)]
-    entries: HashMap<String, PersistedConvEntry>,
-    #[serde(default)]
-    dynamic_enum_map: HashMap<String, String>,
-    #[serde(default)]
-    annotations: HashMap<String, PersistedAnnotationEntry>,
-    #[serde(default)]
-    rpc_sessions: HashMap<String, PersistedRpcEntry>,
-    #[serde(default)]
-    swarm_dirs: HashMap<String, PersistedSwarmDirEntry>,
-}
-
-#[derive(Default)]
-struct StringInterner {
-    pool: Vec<String>,
-    index: HashMap<String, u32>,
-}
-
-impl StringInterner {
-    fn intern(&mut self, val: Option<&str>) -> u32 {
-        let Some(s) = val.filter(|x| !x.is_empty()) else {
-            return 0;
-        };
-        if let Some(&id) = self.index.get(s) {
-            return id;
-        }
-        let next_id = (self.pool.len() + 1) as u32;
-        self.pool.push(s.to_string());
-        self.index.insert(s.to_string(), next_id);
-        next_id
-    }
-}
-
-#[inline]
-fn pool_lookup(pool: &[String], idx: u32) -> Option<String> {
-    if idx == 0 {
-        None
-    } else {
-        pool.get((idx - 1) as usize).cloned()
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -352,12 +214,15 @@ struct ExtractionTask {
     db_path: Option<PathBuf>,
     rpc_usage_path: Option<PathBuf>,
     transcript_path: Option<PathBuf>,
+    cache_path: Option<PathBuf>,
+    resume_kind: Option<JsonlKind>,
 }
 
 struct ExtractionOutcome {
     conversation_id: String,
     telemetry: CachedConversationTelemetry,
     warning: Option<String>,
+    checkpoint: Option<(JsonlKind, Vec<u8>)>,
 }
 
 pub fn get_default_antigravity_data_dir() -> PathBuf {
@@ -837,349 +702,7 @@ fn json_nonempty_str<'a>(v: &'a serde_json::Value) -> Option<&'a str> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty())
 }
 
-pub fn parse_rpc_usage_jsonl_content(content: &str) -> Vec<CachedRawTurn> {
-    let mut by_step: HashMap<usize, CachedRawTurn> = HashMap::new();
-    let mut fallback_seq = 0usize;
-
-    for raw_line in content.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Ok(obj) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        if let Some(rec_type) = obj.get("recordType").and_then(|v| v.as_str()) {
-            if rec_type != "usage" {
-                continue;
-            }
-        }
-
-        let raw_obj = obj.get("raw");
-        let chat_model = raw_obj.and_then(|r| r.get("chatModel"));
-        let raw_usage = chat_model.and_then(|cm| cm.get("usage"));
-        let custom_meta = chat_model.and_then(|cm| cm.get("customMetadata"));
-
-        let step_index = raw_obj
-            .and_then(|r| r.get("stepIndices"))
-            .and_then(|arr| arr.as_array())
-            .and_then(|arr| arr.first())
-            .and_then(json_u64)
-            .or_else(|| obj.get("stepIndex").and_then(json_u64))
-            .or_else(|| obj.get("sequence").and_then(json_u64))
-            .map(|n| n as usize)
-            .unwrap_or(fallback_seq);
-        fallback_seq = fallback_seq.saturating_add(1);
-
-        let thinking_tokens = obj
-            .get("reasoningTokens")
-            .and_then(json_u64)
-            .or_else(|| obj.get("thinkingTokens").and_then(json_u64))
-            .or_else(|| {
-                raw_usage
-                    .and_then(|u| u.get("thinkingOutputTokens"))
-                    .and_then(json_u64)
-            })
-            .unwrap_or(0);
-
-        let input_tokens = obj
-            .get("inputTokens")
-            .and_then(json_u64)
-            .or_else(|| {
-                raw_usage
-                    .and_then(|u| u.get("inputTokens"))
-                    .and_then(json_u64)
-            })
-            .unwrap_or(0);
-
-        let cache_read_tokens = obj
-            .get("cacheReadTokens")
-            .and_then(json_u64)
-            .or_else(|| {
-                raw_usage
-                    .and_then(|u| u.get("cacheReadTokens"))
-                    .and_then(json_u64)
-            })
-            .unwrap_or(0);
-
-        let cache_write_tokens = obj
-            .get("cacheWriteTokens")
-            .and_then(json_u64)
-            .or_else(|| {
-                raw_usage
-                    .and_then(|u| u.get("cacheWriteTokens"))
-                    .and_then(json_u64)
-            })
-            .unwrap_or(0);
-
-        let output_tokens = obj
-            .get("outputTokens")
-            .and_then(json_u64)
-            .or_else(|| {
-                raw_usage
-                    .and_then(|u| u.get("responseOutputTokens"))
-                    .and_then(json_u64)
-            })
-            .unwrap_or_else(|| {
-                let raw_combined = raw_usage
-                    .and_then(|u| u.get("outputTokens"))
-                    .and_then(json_u64)
-                    .unwrap_or(0);
-                raw_combined.saturating_sub(thinking_tokens)
-            });
-
-        let total_tokens = input_tokens
-            .saturating_add(output_tokens)
-            .saturating_add(thinking_tokens)
-            .saturating_add(cache_read_tokens)
-            .saturating_add(cache_write_tokens);
-
-        let friendly_model = obj
-            .get("model")
-            .and_then(json_nonempty_str)
-            .map(ToString::to_string);
-
-        let raw_model_enum = chat_model
-            .and_then(|cm| cm.get("model"))
-            .and_then(json_nonempty_str)
-            .or_else(|| {
-                raw_usage
-                    .and_then(|u| u.get("model"))
-                    .and_then(json_nonempty_str)
-            })
-            .or_else(|| {
-                custom_meta
-                    .and_then(|m| m.get("model_enum"))
-                    .and_then(json_nonempty_str)
-            })
-            .map(ToString::to_string);
-
-        let response_model = chat_model
-            .and_then(|cm| cm.get("responseModel"))
-            .and_then(json_nonempty_str)
-            .map(ToString::to_string);
-
-        let raw_api_provider = raw_usage
-            .and_then(|u| u.get("apiProvider"))
-            .and_then(json_nonempty_str)
-            .or_else(|| obj.get("apiProvider").and_then(json_nonempty_str))
-            .map(ToString::to_string);
-
-        let message_id = raw_usage
-            .and_then(|u| u.get("messageId"))
-            .and_then(json_nonempty_str)
-            .or_else(|| obj.get("messageId").and_then(json_nonempty_str))
-            .map(ToString::to_string);
-
-        let timestamp = obj
-            .get("timestamp")
-            .or_else(|| obj.get("createdAt"))
-            .and_then(json_nonempty_str)
-            .and_then(normalize_timestamp);
-
-        by_step.insert(
-            step_index,
-            CachedRawTurn {
-                step_index,
-                timestamp,
-                friendly_model,
-                raw_model_enum,
-                response_model,
-                raw_api_provider,
-                is_exact: true,
-                source: DataSourceKind::RpcCache,
-                status: 0,
-                exact: ExactTokenTotals {
-                    input_tokens,
-                    output_tokens,
-                    thinking_tokens,
-                    cache_read_tokens,
-                    cache_write_tokens,
-                    total_tokens,
-                },
-                estimated: TurnEstimatedTotals::default(),
-                message_id,
-            },
-        );
-    }
-
-    let mut turns: Vec<CachedRawTurn> = by_step.into_values().collect();
-    turns.sort_by_key(|t| t.step_index);
-    turns
-}
-
-struct ParsedTranscriptTelemetry {
-    step_count: usize,
-    created_at_ms: Option<i64>,
-    turns: Vec<CachedRawTurn>,
-}
-
-fn parse_transcript_jsonl_content(content: &str) -> ParsedTranscriptTelemetry {
-    let mut by_step: HashMap<usize, CachedRawTurn> = HashMap::new();
-    let mut max_step_seen: Option<usize> = None;
-    let mut valid_lines = 0usize;
-    let mut created_at_ms: Option<i64> = None;
-    let last_nonempty_ptr = content
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .map(|l| l.as_ptr());
-
-    for raw_line in content.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-
-        let is_first_or_last =
-            created_at_ms.is_none() || Some(raw_line.as_ptr()) == last_nonempty_ptr;
-        let is_planner = line.contains("\"PLANNER_RESPONSE\"");
-
-        if !is_first_or_last && !is_planner {
-            if line.starts_with('{') && line.ends_with('}') {
-                valid_lines += 1;
-            }
-            continue;
-        }
-
-        let Ok(obj) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        valid_lines += 1;
-
-        let step_idx = obj
-            .get("step_index")
-            .and_then(json_u64)
-            .map(|n| n as usize)
-            .unwrap_or_else(|| valid_lines.saturating_sub(1));
-
-        max_step_seen = Some(max_step_seen.map_or(step_idx, |m| m.max(step_idx)));
-
-        let ts_ms = obj
-            .get("created_at")
-            .and_then(json_nonempty_str)
-            .and_then(parse_timestamp_ms);
-
-        if (step_idx == 0 || created_at_ms.is_none()) && ts_ms.is_some() {
-            created_at_ms = ts_ms;
-        }
-
-        if obj.get("type").and_then(|v| v.as_str()) != Some("PLANNER_RESPONSE") {
-            continue;
-        }
-
-        let ts = ts_ms.and_then(format_utc_ms);
-        let has_exact_input = obj.get("input_tokens").is_some_and(|v| !v.is_null());
-        let has_exact_output = obj.get("output_tokens").is_some_and(|v| !v.is_null());
-
-        let friendly_model = obj
-            .get("model")
-            .and_then(json_nonempty_str)
-            .map(ToString::to_string);
-
-        if has_exact_input || has_exact_output {
-            let input_tokens = obj.get("input_tokens").and_then(json_u64).unwrap_or(0);
-            let thinking_tokens = obj.get("thinking_tokens").and_then(json_u64).unwrap_or(0);
-            let raw_out = obj.get("output_tokens").and_then(json_u64).unwrap_or(0);
-            let output_tokens = obj
-                .get("response_output_tokens")
-                .and_then(json_u64)
-                .unwrap_or_else(|| {
-                    if thinking_tokens > 0 && raw_out >= thinking_tokens {
-                        raw_out - thinking_tokens
-                    } else {
-                        raw_out
-                    }
-                });
-            let cache_read_tokens = obj.get("cache_read_tokens").and_then(json_u64).unwrap_or(0);
-            let cache_write_tokens = obj
-                .get("cache_write_tokens")
-                .and_then(json_u64)
-                .unwrap_or(0);
-            let total_tokens = input_tokens
-                .saturating_add(output_tokens)
-                .saturating_add(thinking_tokens)
-                .saturating_add(cache_read_tokens)
-                .saturating_add(cache_write_tokens);
-
-            by_step.insert(
-                step_idx,
-                CachedRawTurn {
-                    step_index: step_idx,
-                    timestamp: ts,
-                    friendly_model,
-                    raw_model_enum: None,
-                    response_model: None,
-                    raw_api_provider: None,
-                    is_exact: true,
-                    source: DataSourceKind::TranscriptJsonl,
-                    status: 0,
-                    exact: ExactTokenTotals {
-                        input_tokens,
-                        output_tokens,
-                        thinking_tokens,
-                        cache_read_tokens,
-                        cache_write_tokens,
-                        total_tokens,
-                    },
-                    estimated: TurnEstimatedTotals::default(),
-                    message_id: None,
-                },
-            );
-        } else {
-            let mut readable_bytes = 0usize;
-            if let Some(c) = obj.get("content").and_then(|v| v.as_str()) {
-                readable_bytes = readable_bytes.saturating_add(c.len());
-            }
-            if let Some(th) = obj.get("thinking").and_then(|v| v.as_str()) {
-                readable_bytes = readable_bytes.saturating_add(th.len());
-            }
-            if let Some(tc) = obj.get("tool_calls") {
-                if !tc.is_null() {
-                    readable_bytes = readable_bytes.saturating_add(tc.to_string().len());
-                }
-            }
-            if readable_bytes == 0 {
-                readable_bytes = line.len();
-            }
-            let est_out = estimate_tokens_from_bytes(readable_bytes);
-            by_step.insert(
-                step_idx,
-                CachedRawTurn {
-                    step_index: step_idx,
-                    timestamp: ts,
-                    friendly_model,
-                    raw_model_enum: None,
-                    response_model: None,
-                    raw_api_provider: None,
-                    is_exact: false,
-                    source: DataSourceKind::TranscriptJsonl,
-                    status: 0,
-                    exact: ExactTokenTotals::default(),
-                    estimated: TurnEstimatedTotals {
-                        input_tokens: 0,
-                        output_tokens: est_out,
-                        total_tokens: est_out,
-                    },
-                    message_id: None,
-                },
-            );
-        }
-    }
-
-    let mut turns: Vec<CachedRawTurn> = by_step.into_values().collect();
-    turns.sort_by_key(|t| t.step_index);
-    let step_count = max_step_seen
-        .map(|m| m.saturating_add(1))
-        .unwrap_or(0)
-        .max(valid_lines);
-
-    ParsedTranscriptTelemetry {
-        step_count,
-        created_at_ms,
-        turns,
-    }
-}
+include!("scanner_jsonl.rs");
 
 fn open_sqlite_readonly(path: &Path) -> Result<Connection, rusqlite::Error> {
     let conn = Connection::open_with_flags(path, READ_ONLY_SQLITE_FLAGS)?;
@@ -1275,7 +798,8 @@ fn read_conversation_summaries_db(
     let mut out = HashMap::new();
     let mut parent_links: HashMap<String, String> = HashMap::new();
 
-    if let Ok(mut stmt) = conn.prepare("SELECT conversation_id, parent_id FROM conversation_parents")
+    if let Ok(mut stmt) =
+        conn.prepare("SELECT conversation_id, parent_id FROM conversation_parents")
     {
         if let Ok(rows) = stmt.query_map([], |row| {
             Ok((
@@ -1448,7 +972,9 @@ impl GroupAggregator {
             .saturating_add(g.estimated.total_tokens);
     }
 
-    fn split_from_raw_turns(raw_turns: &[CachedRawTurn]) -> (Vec<CachedExactTurn>, Vec<CachedTurnGroup>) {
+    fn split_from_raw_turns(
+        raw_turns: &[CachedRawTurn],
+    ) -> (Vec<CachedExactTurn>, Vec<CachedTurnGroup>) {
         let mut agg = Self::default();
         let mut exact_turns = Vec::new();
         let mut seen_hashes = HashSet::new();
@@ -1508,12 +1034,28 @@ fn u64_enum_to_string(v: u64) -> String {
     }
 }
 
+/// Planner rows retain their existing fallbacks. Other step types count only
+/// their own explicit, nonzero usage, never inherited usage or estimates.
+fn eligible_usage_step(step_type: i64, own_total_tokens: Option<u64>) -> bool {
+    step_type == 15 || own_total_tokens.is_some_and(|total| total > 0)
+}
+
 /// Ultra-fast zero-copy SQLite extraction producing compact unhashed rollups + `message_id`-keyed turns.
 fn extract_from_sqlite_db_groups(
     db_path: &Path,
     rpc_usage_path: Option<&Path>,
     transcript_path: Option<&Path>,
-) -> Result<(usize, Option<i64>, bool, Vec<CachedTurnGroup>, Vec<CachedExactTurn>), String> {
+) -> Result<
+    (
+        usize,
+        Option<i64>,
+        bool,
+        Vec<CachedTurnGroup>,
+        Vec<CachedExactTurn>,
+        Option<String>,
+    ),
+    String,
+> {
     let conn = open_sqlite_readonly(db_path).map_err(|e| e.to_string())?;
 
     let is_native_swarm_worker = conn
@@ -1544,27 +1086,31 @@ fn extract_from_sqlite_db_groups(
         .ok()
         .flatten();
 
-    // Only select columns up to `metadata` (col 4) using `idx_steps_step_type`,
-    // never touching overflow pages for `render_info` or `step_payload`.
-    let mut planner_stmt = conn
-        .prepare("SELECT idx, metadata FROM steps WHERE step_type = 15")
+    // Inspect metadata for all step types, without eagerly loading large payloads.
+    // Non-planner rows without their own nonzero usage are discarded immediately.
+    let mut step_stmt = conn
+        .prepare("SELECT idx, metadata, step_type FROM steps ORDER BY idx ASC")
         .map_err(|e| e.to_string())?;
 
-    let mut step_rows: Vec<(usize, SlimStepMetadataProto)> = Vec::new();
+    let mut step_rows: Vec<(usize, i64, SlimStepMetadataProto)> = Vec::new();
     {
-        let rows = planner_stmt
+        let rows = step_stmt
             .query_map([], |row| {
                 let idx = row.get::<_, i64>(0)?.max(0) as usize;
                 let slim = match row.get_ref(1)? {
                     ValueRef::Blob(b) if !b.is_empty() => parse_step_metadata_slim(b),
                     _ => SlimStepMetadataProto::default(),
                 };
-                Ok((idx, slim))
+                let step_type = row.get::<_, Option<i64>>(2)?.unwrap_or(0);
+                Ok((idx, step_type, slim))
             })
             .map_err(|e| e.to_string())?;
 
         for row_res in rows {
-            step_rows.push(row_res.map_err(|e| e.to_string())?);
+            let (idx, step_type, slim) = row_res.map_err(|e| e.to_string())?;
+            if eligible_usage_step(step_type, slim.usage.as_ref().map(|u| u.total_tokens)) {
+                step_rows.push((idx, step_type, slim));
+            }
         }
     }
 
@@ -1575,14 +1121,17 @@ fn extract_from_sqlite_db_groups(
             is_native_swarm_worker,
             Vec::new(),
             Vec::new(),
+            None,
         ));
     }
 
-    let need_gen_meta = step_rows.iter().any(|(_, sm)| match &sm.usage {
+    let need_gen_meta = step_rows.iter().any(|(_, _, sm)| match &sm.usage {
         None => true,
         Some(u) => !u.model_enum.is_some_and(is_builtin_enum_u64),
     });
-    let need_gen_usage = step_rows.iter().any(|(_, sm)| sm.usage.is_none());
+    let need_gen_usage = step_rows
+        .iter()
+        .any(|(_, step_type, sm)| *step_type == 15 && sm.usage.is_none());
 
     let mut gen_by_step: HashMap<usize, SlimGenMetadataProto> = HashMap::new();
     if need_gen_meta {
@@ -1611,13 +1160,14 @@ fn extract_from_sqlite_db_groups(
     }
 
     let mut payload_stmt: Option<rusqlite::Statement<'_>> = None;
+    let mut supplement_error = None;
     let mut lazy_rpc_by_step: Option<HashMap<usize, CachedRawTurn>> = None;
     let mut lazy_transcript_by_step: Option<HashMap<usize, CachedRawTurn>> = None;
     let mut groups = GroupAggregator::default();
     let mut exact_turns: Vec<CachedExactTurn> = Vec::new();
     let mut seen_msg_hashes: HashSet<(u64, u64)> = HashSet::new();
 
-    for (idx, step_meta) in step_rows {
+    for (idx, step_type, step_meta) in step_rows {
         if created_at_ms.is_none() && step_meta.timestamp_ms.is_some() {
             created_at_ms = step_meta.timestamp_ms;
         }
@@ -1628,10 +1178,11 @@ fn extract_from_sqlite_db_groups(
             None
         };
 
-        let proto_usage = step_meta
-            .usage
-            .as_ref()
-            .or_else(|| gen_meta.and_then(|g| g.usage.as_ref()));
+        let proto_usage = step_meta.usage.as_ref().or_else(|| {
+            (step_type == 15)
+                .then(|| gen_meta.and_then(|g| g.usage.as_ref()))
+                .flatten()
+        });
 
         if let Some(usage) = proto_usage {
             let raw_model_enum = usage
@@ -1677,13 +1228,17 @@ fn extract_from_sqlite_db_groups(
             continue;
         }
 
+        // User/tool events must never enter planner fallback or estimation paths.
+        if step_type != 15 {
+            continue;
+        }
+
         if lazy_rpc_by_step.is_none() {
             let mut map = HashMap::new();
             if let Some(p) = rpc_usage_path {
-                if let Ok(content) = std::fs::read_to_string(p) {
-                    for t in parse_rpc_usage_jsonl_content(&content) {
-                        map.insert(t.step_index, t);
-                    }
+                match read_rpc_usage_jsonl(p) {
+                    Ok(turns) => map.extend(turns.into_iter().map(|t| (t.step_index, t))),
+                    Err(error) => supplement_error = Some(format!("{}: {error}", p.display())),
                 }
             }
             lazy_rpc_by_step = Some(map);
@@ -1718,12 +1273,18 @@ fn extract_from_sqlite_db_groups(
         if lazy_transcript_by_step.is_none() {
             let mut map = HashMap::new();
             if let Some(p) = transcript_path {
-                if let Ok(content) = std::fs::read_to_string(p) {
-                    for t in parse_transcript_jsonl_content(&content).turns {
-                        if t.is_exact {
-                            map.insert(t.step_index, t);
-                        }
-                    }
+                // The transcript path is constructed lazily, even for DBs
+                // that have never had a transcript.
+                match read_transcript_jsonl(p) {
+                    Ok(parsed) => map.extend(
+                        parsed
+                            .turns
+                            .into_iter()
+                            .filter(|t| t.is_exact)
+                            .map(|t| (t.step_index, t)),
+                    ),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(error) => supplement_error = Some(format!("{}: {error}", p.display())),
                 }
             }
             lazy_transcript_by_step = Some(map);
@@ -1812,6 +1373,7 @@ fn extract_from_sqlite_db_groups(
         is_native_swarm_worker,
         groups.into_sorted_vec(),
         exact_turns,
+        supplement_error,
     ))
 }
 
@@ -1840,14 +1402,14 @@ fn extract_from_sqlite_db_full_turns(
         }
     }
 
-    let mut planner_stmt = conn
-        .prepare("SELECT idx, status, metadata FROM steps WHERE step_type = 15 ORDER BY idx ASC")
+    let mut step_stmt = conn
+        .prepare("SELECT idx, status, metadata, step_type FROM steps ORDER BY idx ASC")
         .map_err(|e| e.to_string())?;
     let mut payload_stmt: Option<rusqlite::Statement<'_>> = None;
     let mut lazy_rpc_by_step: Option<HashMap<usize, CachedRawTurn>> = None;
     let mut lazy_transcript_by_step: Option<HashMap<usize, CachedRawTurn>> = None;
 
-    let rows = planner_stmt
+    let rows = step_stmt
         .query_map([], |row| {
             let idx = row.get::<_, i64>(0)?.max(0) as usize;
             let status = row.get::<_, Option<i32>>(1)?.unwrap_or(0);
@@ -1855,19 +1417,24 @@ fn extract_from_sqlite_db_full_turns(
                 ValueRef::Blob(b) if !b.is_empty() => parse_step_metadata_proto(b),
                 _ => Default::default(),
             };
-            Ok((idx, status, step_meta))
+            let step_type = row.get::<_, Option<i64>>(3)?.unwrap_or(0);
+            Ok((idx, status, step_type, step_meta))
         })
         .map_err(|e| e.to_string())?;
 
     let mut turns = Vec::new();
     for row_res in rows {
-        let (idx, status, step_meta) = row_res.map_err(|e| e.to_string())?;
+        let (idx, status, step_type, step_meta) = row_res.map_err(|e| e.to_string())?;
+        if !eligible_usage_step(step_type, step_meta.usage.as_ref().map(|u| u.total_tokens)) {
+            continue;
+        }
         let gen_meta = gen_by_step.get(&idx);
 
-        let proto_usage = step_meta
-            .usage
-            .as_ref()
-            .or_else(|| gen_meta.and_then(|g| g.usage.as_ref()));
+        let proto_usage = step_meta.usage.as_ref().or_else(|| {
+            (step_type == 15)
+                .then(|| gen_meta.and_then(|g| g.usage.as_ref()))
+                .flatten()
+        });
 
         if let Some(usage) = proto_usage {
             let raw_model_enum = usage
@@ -1905,11 +1472,16 @@ fn extract_from_sqlite_db_full_turns(
             continue;
         }
 
+        // User/tool events must never enter planner fallback or estimation paths.
+        if step_type != 15 {
+            continue;
+        }
+
         if lazy_rpc_by_step.is_none() {
             let mut map = HashMap::new();
             if let Some(p) = rpc_usage_path {
-                if let Ok(content) = std::fs::read_to_string(p) {
-                    for t in parse_rpc_usage_jsonl_content(&content) {
+                if let Ok(turns) = read_rpc_usage_jsonl(p) {
+                    for t in turns {
                         map.insert(t.step_index, t);
                     }
                 }
@@ -1928,8 +1500,8 @@ fn extract_from_sqlite_db_full_turns(
         if lazy_transcript_by_step.is_none() {
             let mut map = HashMap::new();
             if let Some(p) = transcript_path {
-                if let Ok(content) = std::fs::read_to_string(p) {
-                    for t in parse_transcript_jsonl_content(&content).turns {
+                if let Ok(parsed) = read_transcript_jsonl(p) {
+                    for t in parsed.turns {
                         if t.is_exact {
                             map.insert(t.step_index, t);
                         }
@@ -2060,12 +1632,10 @@ pub fn build_conversation_detail(
         )
         .unwrap_or_default()
     } else if has_rpc {
-        std::fs::read_to_string(&rpc_path)
-            .map(|c| parse_rpc_usage_jsonl_content(&c))
-            .unwrap_or_default()
+        read_rpc_usage_jsonl(&rpc_path).unwrap_or_default()
     } else if has_tr {
-        std::fs::read_to_string(&tr_path)
-            .map(|c| parse_transcript_jsonl_content(&c).turns)
+        read_transcript_jsonl(&tr_path)
+            .map(|parsed| parsed.turns)
             .unwrap_or_default()
     } else {
         Vec::new()
@@ -2141,7 +1711,14 @@ fn extract_conversation_telemetry(task: &ExtractionTask) -> ExtractionOutcome {
             task.rpc_usage_path.as_deref(),
             task.transcript_path.as_deref(),
         ) {
-            Ok((db_step_count, created_at_ms, is_native_swarm_worker, groups, exact_turns)) => {
+            Ok((
+                db_step_count,
+                created_at_ms,
+                is_native_swarm_worker,
+                groups,
+                exact_turns,
+                supplement_error,
+            )) => {
                 return ExtractionOutcome {
                     conversation_id: task.conversation_id.clone(),
                     telemetry: CachedConversationTelemetry {
@@ -2150,10 +1727,13 @@ fn extract_conversation_telemetry(task: &ExtractionTask) -> ExtractionOutcome {
                         db_step_count,
                         created_at_ms,
                         is_native_swarm_worker,
+                        retry_source: supplement_error.is_some(),
+                        skipped_jsonl: false,
                         groups,
                         exact_turns,
                     },
-                    warning: None,
+                    warning: supplement_error,
+                    checkpoint: None,
                 };
             }
             Err(err) => {
@@ -2162,51 +1742,71 @@ fn extract_conversation_telemetry(task: &ExtractionTask) -> ExtractionOutcome {
         }
     }
 
-    if let Some(ref rpc_path) = task.rpc_usage_path {
-        if let Ok(content) = std::fs::read_to_string(rpc_path) {
-            let turns = parse_rpc_usage_jsonl_content(&content);
-            let created_at_ms = turns
-                .iter()
-                .find_map(|t| t.timestamp.as_deref().and_then(parse_timestamp_ms));
-            let step_count = turns
-                .last()
-                .map(|t| t.step_index.saturating_add(1))
-                .unwrap_or(0)
-                .max(turns.len());
-            let (exact_turns, groups) = GroupAggregator::split_from_raw_turns(&turns);
-            return ExtractionOutcome {
-                conversation_id: task.conversation_id.clone(),
-                telemetry: CachedConversationTelemetry {
-                    fingerprint: task.fingerprint,
-                    data_source: DataSourceKind::RpcCache,
-                    db_step_count: step_count,
-                    created_at_ms,
-                    is_native_swarm_worker: false,
-                    groups,
-                    exact_turns,
-                },
-                warning,
-            };
-        }
-    }
-
-    if let Some(ref tr_path) = task.transcript_path {
-        if let Ok(content) = std::fs::read_to_string(tr_path) {
-            let parsed = parse_transcript_jsonl_content(&content);
-            let (exact_turns, groups) = GroupAggregator::split_from_raw_turns(&parsed.turns);
-            return ExtractionOutcome {
-                conversation_id: task.conversation_id.clone(),
-                telemetry: CachedConversationTelemetry {
-                    fingerprint: task.fingerprint,
-                    data_source: DataSourceKind::TranscriptJsonl,
-                    db_step_count: parsed.step_count,
-                    created_at_ms: parsed.created_at_ms,
-                    is_native_swarm_worker: false,
-                    groups,
-                    exact_turns,
-                },
-                warning,
-            };
+    for (source, path, kind) in [
+        (
+            DataSourceKind::RpcCache,
+            task.rpc_usage_path.as_deref(),
+            JsonlKind::Rpc,
+        ),
+        (
+            DataSourceKind::TranscriptJsonl,
+            task.transcript_path.as_deref(),
+            JsonlKind::Transcript,
+        ),
+    ] {
+        let Some(path) = path else { continue };
+        let checkpoint = task
+            .cache_path
+            .as_deref()
+            .filter(|_| task.resume_kind == Some(kind))
+            .and_then(|cache| load_jsonl_checkpoint(cache, &task.conversation_id, kind));
+        match scan_jsonl(path, kind, checkpoint.as_deref(), task.cache_path.is_some()) {
+            Ok(scan) => {
+                // A read error on a higher-priority source is retryable even
+                // when the fallback is valid and the file sizes stay the same.
+                let retry_source = warning.is_some();
+                if scan.skipped_records {
+                    let issue = format!(
+                        "{}: oversized or invalid UTF-8 record in {}",
+                        task.conversation_id,
+                        path.display()
+                    );
+                    warning = Some(
+                        warning.map_or_else(|| issue.clone(), |prior| format!("{prior}; {issue}")),
+                    );
+                }
+                let parsed = scan.usage;
+                let (exact_turns, groups) = GroupAggregator::split_from_raw_turns(&parsed.turns);
+                return ExtractionOutcome {
+                    conversation_id: task.conversation_id.clone(),
+                    telemetry: CachedConversationTelemetry {
+                        fingerprint: task.fingerprint,
+                        data_source: source,
+                        db_step_count: parsed.step_count,
+                        created_at_ms: parsed.created_at_ms,
+                        is_native_swarm_worker: false,
+                        retry_source,
+                        skipped_jsonl: scan.skipped_records,
+                        groups,
+                        exact_turns,
+                    },
+                    warning,
+                    checkpoint: scan.checkpoint.map(|data| (kind, data)),
+                };
+            }
+            Err(error)
+                if error.kind() != std::io::ErrorKind::NotFound
+                    || match kind {
+                        JsonlKind::Rpc => task.fingerprint.rpc_size > 0,
+                        JsonlKind::Transcript => task.fingerprint.transcript_size > 0,
+                    } =>
+            {
+                let issue = format!("{}: {error}", path.display());
+                warning = Some(
+                    warning.map_or_else(|| issue.clone(), |prior| format!("{prior}; {issue}")),
+                );
+            }
+            Err(_) => {}
         }
     }
 
@@ -2218,62 +1818,87 @@ fn extract_conversation_telemetry(task: &ExtractionTask) -> ExtractionOutcome {
             db_step_count: 0,
             created_at_ms: None,
             is_native_swarm_worker: false,
+            retry_source: warning.is_some(),
+            skipped_jsonl: false,
             groups: Vec::new(),
             exact_turns: Vec::new(),
         },
         warning,
+        checkpoint: None,
     }
 }
 
-/// Largest-Processing-Time (LPT) work-stealing parallel extractor.
-fn parallel_extract(tasks: &[ExtractionTask]) -> Vec<ExtractionOutcome> {
-    if tasks.is_empty() {
-        return Vec::new();
+// Weight a scan by all known inputs so a group of changed large sessions
+// cannot load SQLite state and parse JSONL simultaneously without a bound.
+const EXTRACTION_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_EXTRACTION_WORKERS: usize = 4;
+
+fn parallel_extract(tasks: &[ExtractionTask], mut accept: impl FnMut(ExtractionOutcome)) {
+    if tasks.len() <= 1 {
+        tasks
+            .iter()
+            .map(extract_conversation_telemetry)
+            .for_each(accept);
+        return;
     }
-    if tasks.len() == 1 {
-        return vec![extract_conversation_telemetry(&tasks[0])];
-    }
 
-    let mut ordered_refs: Vec<&ExtractionTask> = tasks.iter().collect();
-    ordered_refs.sort_unstable_by(|a, b| {
-        b.fingerprint
-            .weight_bytes()
-            .cmp(&a.fingerprint.weight_bytes())
-    });
-
-    let workers = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .clamp(1, 16)
-        .min(ordered_refs.len());
-
-    let cursor = AtomicUsize::new(0);
-    let ordered_slice = ordered_refs.as_slice();
+    let mut ordered: Vec<_> = tasks.iter().collect();
+    ordered.sort_unstable_by_key(|task| std::cmp::Reverse(task.fingerprint.weight_bytes()));
+    let worker_count = std::thread::available_parallelism()
+        .map_or(1, |count| count.get())
+        .min(MAX_EXTRACTION_WORKERS)
+        .min(tasks.len());
+    let queue = std::sync::Mutex::new((0usize, EXTRACTION_BYTES));
+    let permits = std::sync::Condvar::new();
 
     std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(workers);
-        for _ in 0..workers {
-            let cursor_ref = &cursor;
-            handles.push(scope.spawn(move || {
-                let mut local_out = Vec::new();
+        let (outcomes, incoming) = std::sync::mpsc::sync_channel(worker_count);
+        let mut workers = Vec::with_capacity(worker_count);
+        for _ in 0..worker_count {
+            let (ordered, queue, permits) = (&ordered, &queue, &permits);
+            let outcomes = outcomes.clone();
+            workers.push(scope.spawn(move || {
                 loop {
-                    let idx = cursor_ref.fetch_add(1, AtomicOrdering::Relaxed);
-                    if idx >= ordered_slice.len() {
-                        break;
+                    let (task, weight) = {
+                        let mut state = queue.lock().unwrap();
+                        loop {
+                            let Some(task) = ordered.get(state.0) else {
+                                return;
+                            };
+                            let weight = task.fingerprint.weight_bytes().clamp(1, EXTRACTION_BYTES);
+                            if weight <= state.1 {
+                                state.0 += 1;
+                                state.1 -= weight;
+                                break (*task, weight);
+                            }
+                            state = permits.wait(state).unwrap();
+                        }
+                    };
+                    // Release the reservation before moving on or unwinding.
+                    let outcome = std::panic::catch_unwind(|| extract_conversation_telemetry(task));
+                    queue.lock().unwrap().1 += weight;
+                    permits.notify_all();
+                    match outcome {
+                        Ok(result) => {
+                            if outcomes.send(result).is_err() {
+                                return;
+                            }
+                        }
+                        Err(_) => crate::modules::logger::log_warn(
+                            "[Antigravity Token Usage] Extraction worker panicked",
+                        ),
                     }
-                    local_out.push(extract_conversation_telemetry(ordered_slice[idx]));
                 }
-                local_out
             }));
         }
 
-        let mut out = Vec::with_capacity(tasks.len());
-        for handle in handles {
-            if let Ok(part) = handle.join() {
-                out.extend(part);
-            }
+        drop(outcomes);
+        for result in incoming {
+            accept(result);
         }
-        out
+        for worker in workers {
+            worker.join().unwrap();
+        }
     })
 }
 
@@ -2448,11 +2073,51 @@ fn read_rpc_session_miss(
     meta
 }
 
+include!("scanner_cache.rs");
+
+// A missing optional source is normal. A failed enumeration must never
+// publish a shorter list of IDs as authoritative deletions.
+#[derive(Default)]
+struct Discovery {
+    error: Option<String>,
+}
+
+impl Discovery {
+    fn observe<T>(&mut self, path: &Path, result: std::io::Result<T>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                self.error
+                    .get_or_insert_with(|| format!("{}: {error}", path.display()));
+                None
+            }
+        }
+    }
+
+    fn directory(&mut self, path: &Path) -> Option<std::fs::ReadDir> {
+        match std::fs::read_dir(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            result => self.observe(path, result),
+        }
+    }
+
+    fn optional_file(&mut self, path: &Path) -> Option<(u64, u64)> {
+        match std::fs::metadata(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            result => self
+                .observe(path, result)
+                .map(|meta| metadata_to_size_mtime(&meta)),
+        }
+    }
+}
+
 pub struct AntigravityScanner {
     data_dir: PathBuf,
     cache_dir: PathBuf,
     persist_cache: bool,
     cache_loaded_from_disk: bool,
+    cache_needs_full_write: bool,
+    cache_pending_removals: HashSet<String>,
     telemetry_cache: HashMap<String, CachedConversationTelemetry>,
     dynamic_enum_map: HashMap<String, String>,
     annotation_cache: HashMap<String, AnnotationCacheEntry>,
@@ -2468,359 +2133,13 @@ impl AntigravityScanner {
             cache_dir,
             persist_cache,
             cache_loaded_from_disk: false,
+            cache_needs_full_write: false,
+            cache_pending_removals: HashSet::new(),
             telemetry_cache: HashMap::new(),
             dynamic_enum_map: HashMap::new(),
             annotation_cache: HashMap::new(),
             rpc_meta_cache: HashMap::new(),
             swarm_dir_cache: HashMap::new(),
-        }
-    }
-
-    fn data_dir_hash(&self) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        self.data_dir.to_string_lossy().hash(&mut hasher);
-        hasher.finish()
-    }
-
-    pub fn cache_file_path(&self) -> PathBuf {
-        let dir_hash = self.data_dir_hash();
-        self.cache_dir
-            .join(format!("scan-cache-v4-{dir_hash:016x}.json"))
-    }
-
-    fn legacy_cache_file_paths(&self) -> [PathBuf; 2] {
-        let dir_hash = self.data_dir_hash();
-        [
-            self.cache_dir
-                .join(format!("scan-cache-v2-{dir_hash:016x}.json")),
-            self.cache_dir
-                .join(format!("scan-cache-v3-{dir_hash:016x}.json")),
-        ]
-    }
-
-    fn ensure_disk_cache_loaded(&mut self) {
-        if self.cache_loaded_from_disk || !self.persist_cache {
-            return;
-        }
-        self.cache_loaded_from_disk = true;
-
-        let path = self.cache_file_path();
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            return;
-        };
-        let Ok(parsed) = serde_json::from_str::<PersistedScanCacheFile>(&content) else {
-            return;
-        };
-        if parsed.schema_version != CACHE_SCHEMA_VERSION {
-            return;
-        }
-
-        let pool = &parsed.string_pool;
-        let mut loaded_entries = HashMap::with_capacity(parsed.entries.len());
-        for (conv_id, p_entry) in parsed.entries {
-            let mut groups = Vec::with_capacity(p_entry.g.len());
-            for row in p_entry.g {
-                let max_ts_ms = (row.0 != NO_TIMESTAMP_SENTINEL).then_some(row.0);
-                let exact = ExactTokenTotals {
-                    input_tokens: row.7,
-                    output_tokens: row.8,
-                    thinking_tokens: row.9,
-                    cache_read_tokens: row.10,
-                    cache_write_tokens: row.11,
-                    total_tokens: row
-                        .7
-                        .saturating_add(row.8)
-                        .saturating_add(row.9)
-                        .saturating_add(row.10)
-                        .saturating_add(row.11),
-                };
-                let estimated = TurnEstimatedTotals {
-                    input_tokens: row.12,
-                    output_tokens: row.13,
-                    total_tokens: row.12.saturating_add(row.13),
-                };
-                groups.push(CachedTurnGroup {
-                    max_ts_ms,
-                    model_key: RawModelKey {
-                        friendly_model: pool_lookup(pool, row.1),
-                        raw_model_enum: pool_lookup(pool, row.2),
-                        response_model: pool_lookup(pool, row.3),
-                        raw_api_provider: pool_lookup(pool, row.4),
-                    },
-                    exact_turn_count: row.5,
-                    estimated_turn_count: row.6,
-                    exact,
-                    estimated,
-                });
-            }
-            let mut exact_turns = Vec::with_capacity(p_entry.t.len());
-            for row in p_entry.t {
-                let ts_ms = (row.0 != NO_TIMESTAMP_SENTINEL).then_some(row.0);
-                exact_turns.push(CachedExactTurn {
-                    ts_ms,
-                    model_key: RawModelKey {
-                        friendly_model: pool_lookup(pool, row.1),
-                        raw_model_enum: pool_lookup(pool, row.2),
-                        response_model: pool_lookup(pool, row.3),
-                        raw_api_provider: pool_lookup(pool, row.4),
-                    },
-                    msg_hash: (row.5, row.6),
-                    exact: ExactTokenTotals {
-                        input_tokens: row.7,
-                        output_tokens: row.8,
-                        thinking_tokens: row.9,
-                        cache_read_tokens: row.10,
-                        cache_write_tokens: row.11,
-                        total_tokens: row
-                            .7
-                            .saturating_add(row.8)
-                            .saturating_add(row.9)
-                            .saturating_add(row.10)
-                            .saturating_add(row.11),
-                    },
-                });
-            }
-            loaded_entries.insert(
-                conv_id,
-                CachedConversationTelemetry {
-                    fingerprint: p_entry.fp,
-                    data_source: p_entry.src,
-                    db_step_count: p_entry.steps,
-                    created_at_ms: p_entry.cat,
-                    is_native_swarm_worker: p_entry.sw,
-                    groups,
-                    exact_turns,
-                },
-            );
-        }
-        self.telemetry_cache = loaded_entries;
-
-        for (k, v) in parsed.dynamic_enum_map {
-            self.dynamic_enum_map.entry(k).or_insert(v);
-        }
-
-        for (k, a) in parsed.annotations {
-            self.annotation_cache.insert(
-                k,
-                AnnotationCacheEntry {
-                    size: a.s,
-                    mtime_ms: a.m,
-                    meta: AnnotationMeta {
-                        title: a.t,
-                        last_view_ms: a.v,
-                    },
-                },
-            );
-        }
-
-        for (k, r) in parsed.rpc_sessions {
-            self.rpc_meta_cache.insert(
-                k,
-                RpcMetaCacheEntry {
-                    manifest_size: r.ms,
-                    manifest_mtime_ms: r.mm,
-                    usage_size: r.us,
-                    usage_mtime_ms: r.um,
-                    meta: RpcSessionMeta {
-                        title: r.t,
-                        step_count: r.sc,
-                        last_modified_ms: r.lm,
-                        has_usage: r.hu,
-                        usage_size: r.us,
-                        usage_mtime_ms: r.um,
-                        enums: r.en,
-                    },
-                },
-            );
-        }
-
-        for (dir_id, sd) in parsed.swarm_dirs {
-            let cid_fallback = sd.cid.clone().unwrap_or_else(|| dir_id.clone());
-            let workers =
-                sd.w.into_iter()
-                    .map(|pw| {
-                        (
-                            pw.wid,
-                            SwarmWorkerMeta {
-                                coordinator_id: cid_fallback.clone(),
-                                agent_name: pw.ag,
-                                model_hint: pw.mh,
-                            },
-                        )
-                    })
-                    .collect();
-            self.swarm_dir_cache.insert(
-                dir_id,
-                SwarmDirCacheEntry {
-                    size: sd.s,
-                    mtime_ms: sd.m,
-                    coordinator_id: sd.cid,
-                    workers,
-                },
-            );
-        }
-    }
-
-    fn persist_disk_cache(&self) {
-        if !self.persist_cache {
-            return;
-        }
-        // Strict safety guard: NEVER write anything inside `self.data_dir`.
-        if self.cache_dir == self.data_dir || self.cache_dir.starts_with(&self.data_dir) {
-            return;
-        }
-        if std::fs::create_dir_all(&self.cache_dir).is_err() {
-            return;
-        }
-
-        let mut interner = StringInterner::default();
-        let mut entries = HashMap::with_capacity(self.telemetry_cache.len());
-
-        for (conv_id, tel) in &self.telemetry_cache {
-            let mut g_tuples = Vec::with_capacity(tel.groups.len());
-            for g in &tel.groups {
-                let ts = g.max_ts_ms.unwrap_or(NO_TIMESTAMP_SENTINEL);
-                let f_id = interner.intern(g.model_key.friendly_model.as_deref());
-                let e_id = interner.intern(g.model_key.raw_model_enum.as_deref());
-                let r_id = interner.intern(g.model_key.response_model.as_deref());
-                let p_id = interner.intern(g.model_key.raw_api_provider.as_deref());
-                g_tuples.push(CompactGroupTuple(
-                    ts,
-                    f_id,
-                    e_id,
-                    r_id,
-                    p_id,
-                    g.exact_turn_count,
-                    g.estimated_turn_count,
-                    g.exact.input_tokens,
-                    g.exact.output_tokens,
-                    g.exact.thinking_tokens,
-                    g.exact.cache_read_tokens,
-                    g.exact.cache_write_tokens,
-                    g.estimated.input_tokens,
-                    g.estimated.output_tokens,
-                ));
-            }
-            let mut t_tuples = Vec::with_capacity(tel.exact_turns.len());
-            for t in &tel.exact_turns {
-                let ts = t.ts_ms.unwrap_or(NO_TIMESTAMP_SENTINEL);
-                let f_id = interner.intern(t.model_key.friendly_model.as_deref());
-                let e_id = interner.intern(t.model_key.raw_model_enum.as_deref());
-                let r_id = interner.intern(t.model_key.response_model.as_deref());
-                let p_id = interner.intern(t.model_key.raw_api_provider.as_deref());
-                t_tuples.push(CompactExactTurnTuple(
-                    ts,
-                    f_id,
-                    e_id,
-                    r_id,
-                    p_id,
-                    t.msg_hash.0,
-                    t.msg_hash.1,
-                    t.exact.input_tokens,
-                    t.exact.output_tokens,
-                    t.exact.thinking_tokens,
-                    t.exact.cache_read_tokens,
-                    t.exact.cache_write_tokens,
-                ));
-            }
-            entries.insert(
-                conv_id.clone(),
-                PersistedConvEntry {
-                    fp: tel.fingerprint,
-                    src: tel.data_source,
-                    steps: tel.db_step_count,
-                    cat: tel.created_at_ms,
-                    sw: tel.is_native_swarm_worker,
-                    g: g_tuples,
-                    t: t_tuples,
-                },
-            );
-        }
-
-        let annotations = self
-            .annotation_cache
-            .iter()
-            .map(|(k, a)| {
-                (
-                    k.clone(),
-                    PersistedAnnotationEntry {
-                        s: a.size,
-                        m: a.mtime_ms,
-                        t: a.meta.title.clone(),
-                        v: a.meta.last_view_ms,
-                    },
-                )
-            })
-            .collect();
-
-        let rpc_sessions = self
-            .rpc_meta_cache
-            .iter()
-            .map(|(k, r)| {
-                (
-                    k.clone(),
-                    PersistedRpcEntry {
-                        ms: r.manifest_size,
-                        mm: r.manifest_mtime_ms,
-                        us: r.usage_size,
-                        um: r.usage_mtime_ms,
-                        hu: r.meta.has_usage,
-                        t: r.meta.title.clone(),
-                        sc: r.meta.step_count,
-                        lm: r.meta.last_modified_ms,
-                        en: r.meta.enums.clone(),
-                    },
-                )
-            })
-            .collect();
-
-        let swarm_dirs = self
-            .swarm_dir_cache
-            .iter()
-            .map(|(k, sd)| {
-                (
-                    k.clone(),
-                    PersistedSwarmDirEntry {
-                        s: sd.size,
-                        m: sd.mtime_ms,
-                        cid: sd.coordinator_id.clone(),
-                        w: sd
-                            .workers
-                            .iter()
-                            .map(|(wid, wm)| PersistedSwarmWorker {
-                                wid: wid.clone(),
-                                ag: wm.agent_name.clone(),
-                                mh: wm.model_hint.clone(),
-                            })
-                            .collect(),
-                    },
-                )
-            })
-            .collect();
-
-        let payload = PersistedScanCacheFile {
-            schema_version: CACHE_SCHEMA_VERSION,
-            string_pool: interner.pool,
-            entries,
-            dynamic_enum_map: self.dynamic_enum_map.clone(),
-            annotations,
-            rpc_sessions,
-            swarm_dirs,
-        };
-
-        let Ok(serialized) = serde_json::to_vec(&payload) else {
-            return;
-        };
-        if let Err(error) =
-            crate::modules::atomic_write::write_bytes_atomic(&self.cache_file_path(), &serialized)
-        {
-            crate::modules::logger::log_warn(&format!(
-                "[Antigravity Token Usage] 写入扫描缓存失败: {error}"
-            ));
-            return;
-        }
-        for legacy in self.legacy_cache_file_paths() {
-            let _ = std::fs::remove_file(legacy);
         }
     }
 
@@ -2880,13 +2199,16 @@ impl AntigravityScanner {
         (out, dirty)
     }
 
-    fn scan_rpc_sessions(&mut self) -> (HashMap<String, RpcSessionMeta>, PathBuf, usize, bool) {
+    fn scan_rpc_sessions(
+        &mut self,
+        discovery: &mut Discovery,
+    ) -> (HashMap<String, RpcSessionMeta>, PathBuf, usize, bool) {
         let rpc_root = self
             .data_dir
             .join(".token-monitor")
             .join("rpc-cache")
             .join("v1");
-        let Ok(entries) = std::fs::read_dir(&rpc_root) else {
+        let Some(entries) = discovery.directory(&rpc_root) else {
             return (HashMap::new(), rpc_root, 0, false);
         };
 
@@ -2906,8 +2228,14 @@ impl AntigravityScanner {
         }
         let mut misses: Vec<RpcMissTask> = Vec::new();
 
-        for entry in entries.flatten() {
-            if !entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+        for entry in entries {
+            let Some(entry) = discovery.observe(&rpc_root, entry) else {
+                continue;
+            };
+            if !discovery
+                .observe(&entry.path(), entry.file_type())
+                .is_some_and(|ft| ft.is_dir())
+            {
                 continue;
             }
             let file_name = entry.file_name();
@@ -2919,8 +2247,8 @@ impl AntigravityScanner {
             }
 
             let dir_path = rpc_root.join(id);
-            let manifest_stat = safe_stat_wal(&dir_path.join("manifest.json"));
-            let usage_stat = safe_stat_wal(&dir_path.join("usage.jsonl"));
+            let manifest_stat = discovery.optional_file(&dir_path.join("manifest.json"));
+            let usage_stat = discovery.optional_file(&dir_path.join("usage.jsonl"));
 
             if manifest_stat.is_none() && usage_stat.is_none() {
                 continue;
@@ -3051,16 +2379,41 @@ impl AntigravityScanner {
     }
 
     pub(super) fn scan(&mut self, force_full: bool, single_source: bool) -> ScanResult {
+        self.scan_inner(force_full, single_source, true)
+    }
+
+    /// Preserve raw message ownership until all roots have selected their best
+    /// conversation copies. Deduplicating each root first can lose inherited
+    /// responses when a later companion replaces their former owner.
+    pub(super) fn scan_for_merge(&mut self, force_full: bool, single_source: bool) -> ScanResult {
+        self.scan_inner(force_full, single_source, false)
+    }
+
+    fn scan_inner(
+        &mut self,
+        force_full: bool,
+        single_source: bool,
+        deduplicate: bool,
+    ) -> ScanResult {
         let start = Instant::now();
         let scanned_at = format_utc_datetime(Utc::now());
         let data_dir_str = self.data_dir.to_string_lossy().to_string();
-        let data_dir_exists = self.data_dir.exists();
-
-        if !data_dir_exists {
+        let mut discovery = Discovery::default();
+        let data_dir_exists = discovery
+            .observe(&self.data_dir, self.data_dir.try_exists())
+            .unwrap_or(false);
+        self.ensure_disk_cache_loaded();
+        if !data_dir_exists && !self.telemetry_cache.is_empty() {
+            discovery.error.get_or_insert_with(|| {
+                format!("{}: directory unavailable", self.data_dir.display())
+            });
+        }
+        if !data_dir_exists && discovery.error.is_none() {
             return ScanResult {
                 scan: ScanMetadata {
                     data_dir: data_dir_str,
                     data_dir_exists: false,
+                    discovery_error: None,
                     scanned_at,
                     scan_duration_ms: start.elapsed().as_millis() as u64,
                     total_db_files: 0,
@@ -3082,13 +2435,12 @@ impl AntigravityScanner {
         }
 
         if force_full {
-            self.telemetry_cache.clear();
+            // Re-read every source, retaining prior usable totals when a
+            // source becomes unreadable during the rebuild.
+            self.cache_needs_full_write = true;
             self.annotation_cache.clear();
             self.rpc_meta_cache.clear();
             self.swarm_dir_cache.clear();
-            self.cache_loaded_from_disk = true;
-        } else {
-            self.ensure_disk_cache_loaded();
         }
 
         let mut warnings = Vec::new();
@@ -3117,8 +2469,11 @@ impl AntigravityScanner {
         let conv_dir = self.data_dir.join("conversations");
         let mut raw_dbs: HashMap<String, (PathBuf, u64, u64)> = HashMap::new();
         let mut raw_wals: HashMap<String, (u64, u64)> = HashMap::new();
-        if let Ok(entries) = std::fs::read_dir(&conv_dir) {
-            for entry in entries.flatten() {
+        if let Some(entries) = discovery.directory(&conv_dir) {
+            for entry in entries {
+                let Some(entry) = discovery.observe(&conv_dir, entry) else {
+                    continue;
+                };
                 let file_name = entry.file_name();
                 let Some(name_str) = file_name.to_str() else {
                     continue;
@@ -3128,13 +2483,19 @@ impl AntigravityScanner {
                 }
                 if let Some(stem) = name_str.strip_suffix(".db") {
                     if !stem.is_empty() {
-                        if let Some((sz, mt)) = dir_entry_size_mtime(&entry) {
+                        if let Some((sz, mt)) = discovery
+                            .observe(&entry.path(), entry.metadata())
+                            .map(|meta| metadata_to_size_mtime(&meta))
+                        {
                             raw_dbs.insert(stem.to_string(), (conv_dir.join(name_str), sz, mt));
                         }
                     }
                 } else if let Some(stem) = name_str.strip_suffix(".db-wal") {
                     if !stem.is_empty() {
-                        if let Some((wsz, wmt)) = dir_entry_size_mtime(&entry) {
+                        if let Some((wsz, wmt)) = discovery
+                            .observe(&entry.path(), entry.metadata())
+                            .map(|meta| metadata_to_size_mtime(&meta))
+                        {
                             raw_wals.insert(stem.to_string(), (wsz, wmt));
                         }
                     }
@@ -3156,9 +2517,15 @@ impl AntigravityScanner {
         let mut brain_dirs_found = 0usize;
 
         let brain_root = self.data_dir.join("brain");
-        if let Ok(entries) = std::fs::read_dir(&brain_root) {
-            for entry in entries.flatten() {
-                if !entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+        if let Some(entries) = discovery.directory(&brain_root) {
+            for entry in entries {
+                let Some(entry) = discovery.observe(&brain_root, entry) else {
+                    continue;
+                };
+                if !discovery
+                    .observe(&entry.path(), entry.file_type())
+                    .is_some_and(|ft| ft.is_dir())
+                {
                     continue;
                 }
                 let file_name = entry.file_name();
@@ -3219,7 +2586,7 @@ impl AntigravityScanner {
                         .join(".system_generated")
                         .join("logs")
                         .join("transcript.jsonl");
-                    if let Some((size, mtime_ms)) = safe_stat_wal(&transcript_path) {
+                    if let Some((size, mtime_ms)) = discovery.optional_file(&transcript_path) {
                         if size > 0 {
                             transcript_only_files
                                 .insert(id.to_string(), (transcript_path, size, mtime_ms));
@@ -3236,7 +2603,7 @@ impl AntigravityScanner {
         }
 
         let (rpc_sessions, rpc_root, rpc_cache_sessions_found, rpc_dirty) =
-            self.scan_rpc_sessions();
+            self.scan_rpc_sessions(&mut discovery);
         if rpc_dirty {
             aux_cache_dirty = true;
         }
@@ -3279,16 +2646,23 @@ impl AntigravityScanner {
             ClientSourceKind::Desktop
         };
 
+        if let Some(error) = &discovery.error {
+            warnings.push(error.clone());
+            all_ids = self.telemetry_cache.keys().cloned().collect();
+        }
         let mut sorted_ids: Vec<String> = all_ids.into_iter().collect();
         sorted_ids.sort_unstable();
 
         let mut cache_hits = 0usize;
         let mut cache_misses = 0usize;
-        let mut extracted_by_id: HashMap<String, CachedConversationTelemetry> =
-            HashMap::with_capacity(sorted_ids.len());
+        let cache_path =
+            (self.persist_cache && !self.cache_needs_full_write).then(|| self.cache_file_path());
         let mut miss_tasks: Vec<ExtractionTask> = Vec::new();
 
         for id in &sorted_ids {
+            if discovery.error.is_some() {
+                break;
+            }
             let db_entry = db_files.get(id);
             let rpc_entry = rpc_sessions.get(id);
             let tr_entry = transcript_only_files.get(id);
@@ -3320,11 +2694,15 @@ impl AntigravityScanner {
 
             if !force_full {
                 if let Some(cached) = self.telemetry_cache.get(id) {
-                    if cached.fingerprint == fp {
+                    if !cached.retry_source && cached.fingerprint == fp {
                         if has_db {
                             cache_hits += 1;
                         }
-                        extracted_by_id.insert(id.clone(), cached.clone());
+                        if cached.skipped_jsonl {
+                            warnings.push(format!(
+                                "{id}: skipped oversized or invalid UTF-8 JSONL record"
+                            ));
+                        }
                         continue;
                     }
                 }
@@ -3349,36 +2727,85 @@ impl AntigravityScanner {
                 None => None,
             };
 
+            let resume_kind =
+                self.telemetry_cache
+                    .get(id)
+                    .and_then(|cached| match cached.data_source {
+                        DataSourceKind::RpcCache if cached.fingerprint.rpc_size < fp.rpc_size => {
+                            Some(JsonlKind::Rpc)
+                        }
+                        DataSourceKind::TranscriptJsonl
+                            if cached.fingerprint.transcript_size < fp.transcript_size =>
+                        {
+                            Some(JsonlKind::Transcript)
+                        }
+                        _ => None,
+                    });
             miss_tasks.push(ExtractionTask {
                 conversation_id: id.clone(),
                 fingerprint: fp,
                 db_path,
                 rpc_usage_path,
                 transcript_path,
+                cache_path: cache_path.clone(),
+                resume_kind,
             });
         }
 
-        let outcomes = parallel_extract(&miss_tasks);
-
-        let mut db_warnings: Vec<(String, String)> = Vec::new();
-        for outcome in outcomes {
-            if let Some(w) = outcome.warning {
-                db_warnings.push((outcome.conversation_id.clone(), w));
+        let mut extraction_warnings = Vec::new();
+        let mut writes = HashMap::new();
+        let mut checkpoint_bytes = 0usize;
+        parallel_extract(&miss_tasks, |outcome| {
+            let id = outcome.conversation_id;
+            if let Some(warning) = outcome.warning {
+                extraction_warnings.push(warning);
             }
-            self.telemetry_cache
-                .insert(outcome.conversation_id.clone(), outcome.telemetry.clone());
-            extracted_by_id.insert(outcome.conversation_id, outcome.telemetry);
-        }
-        db_warnings.sort_by(|a, b| a.0.cmp(&b.0));
-        warnings.extend(db_warnings.into_iter().map(|(_, w)| w));
+            // Keep the last usable totals while the primary source is
+            // unavailable. A fallback checkpoint belongs to different data.
+            let prior = self.telemetry_cache.get_mut(&id).filter(|entry| {
+                outcome.telemetry.retry_source && entry.data_source != DataSourceKind::SummaryOnly
+            });
+            let checkpoint = if let Some(previous) = prior {
+                if previous.retry_source {
+                    return;
+                }
+                previous.retry_source = true;
+                None
+            } else {
+                self.telemetry_cache.insert(id.clone(), outcome.telemetry);
+                outcome.checkpoint
+            };
+            if self.persist_cache && !self.cache_needs_full_write {
+                checkpoint_bytes += checkpoint
+                    .as_ref()
+                    .map_or(0, |(_, data)| data.len());
+                writes.insert(id, checkpoint);
+                if writes.len() >= CACHE_BATCH_ROWS || checkpoint_bytes >= MAX_CACHE_ENTRY_BYTES {
+                    self.write_scan_cache(std::mem::take(&mut writes), false);
+                    checkpoint_bytes = 0;
+                }
+            }
+        });
+        extraction_warnings.sort();
+        warnings.extend(extraction_warnings);
 
-        let prev_tel_len = self.telemetry_cache.len();
-        self.telemetry_cache
-            .retain(|k, _| extracted_by_id.contains_key(k));
-        let tel_pruned = self.telemetry_cache.len() != prev_tel_len;
+        if discovery.error.is_none() {
+            self.telemetry_cache.retain(|id, _| {
+                let keep = sorted_ids.binary_search(id).is_ok();
+                if !keep {
+                    self.cache_pending_removals.insert(id.clone());
+                }
+                keep
+            });
 
-        if !miss_tasks.is_empty() || force_full || aux_cache_dirty || tel_pruned {
-            self.persist_disk_cache();
+            if !writes.is_empty()
+                || force_full
+                || aux_cache_dirty
+                || self.cache_needs_full_write
+                || !self.cache_pending_removals.is_empty()
+            {
+                self.write_scan_cache(writes, aux_cache_dirty);
+            }
         }
 
         let mut parent_by_id: HashMap<String, String> = HashMap::with_capacity(sorted_ids.len());
@@ -3394,7 +2821,7 @@ impl AntigravityScanner {
             let ann = annotations.get(id);
             let rpc = rpc_sessions.get(id);
             let worker = swarm_workers.get(id);
-            let tel = extracted_by_id.get(id);
+            let tel = self.telemetry_cache.get(id);
 
             let parent_id = sum
                 .map(|s| s.parent_conversation_id.as_str())
@@ -3453,7 +2880,7 @@ impl AntigravityScanner {
             .map(|id| {
                 let p_id = parent_by_id.get(id).map(String::as_str).unwrap_or("");
                 let sum = summary_rows.get(id);
-                let tel = extracted_by_id.get(id);
+                let tel = self.telemetry_cache.get(id);
                 let ann = annotations.get(id);
                 let rpc = rpc_sessions.get(id);
                 let depth = sum.map(|s| s.nesting_depth).unwrap_or(0);
@@ -3515,7 +2942,7 @@ impl AntigravityScanner {
             let ann = annotations.get(id);
             let rpc = rpc_sessions.get(id);
             let worker = swarm_workers.get(id);
-            let Some(tel) = extracted_by_id.get(id) else {
+            let Some(tel) = self.telemetry_cache.get(id) else {
                 continue;
             };
 
@@ -3577,18 +3004,16 @@ impl AntigravityScanner {
             for cg in &tel.groups {
                 agg.push_cached_group(cg);
             }
-            let mut unfiltered_latest_turn_ms: Option<i64> = tel
-                .groups
-                .iter()
-                .filter_map(|g| g.max_ts_ms)
-                .max();
+            let mut unfiltered_latest_turn_ms: Option<i64> =
+                tel.groups.iter().filter_map(|g| g.max_ts_ms).max();
             let mut kept_exact_turns: Vec<&CachedExactTurn> = Vec::new();
             for ct in &tel.exact_turns {
                 if let Some(ms) = ct.ts_ms {
                     unfiltered_latest_turn_ms =
                         Some(unfiltered_latest_turn_ms.map_or(ms, |prev| prev.max(ms)));
                 }
-                if seen_message_hashes.insert(ct.msg_hash) {
+                let first_seen = seen_message_hashes.insert(ct.msg_hash);
+                if !deduplicate || first_seen {
                     agg.push_exact(ct.ts_ms, ct.model_key.clone(), ct.exact);
                     kept_exact_turns.push(ct);
                 }
@@ -3909,7 +3334,8 @@ impl AntigravityScanner {
         ScanResult {
             scan: ScanMetadata {
                 data_dir: data_dir_str,
-                data_dir_exists: true,
+                data_dir_exists,
+                discovery_error: discovery.error,
                 scanned_at,
                 scan_duration_ms: start.elapsed().as_millis() as u64,
                 total_db_files,
@@ -3934,3 +3360,7 @@ impl AntigravityScanner {
 #[cfg(test)]
 #[path = "scanner_tests.rs"]
 mod source_tests;
+
+#[cfg(test)]
+#[path = "step_usage_tests.rs"]
+mod step_usage_tests;

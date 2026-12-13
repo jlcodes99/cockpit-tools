@@ -89,7 +89,7 @@ function notifyCodexApiKeyUsageRefreshed(): void {
 export async function refreshCodexApiKeyUsageForAccounts(
   accounts: CodexAccount[],
   options?: { force?: boolean },
-): Promise<void> {
+): Promise<Record<string, CodexApiKeyUsageState>> {
   const initialCache = readCodexApiKeyUsageCache();
   const candidates = accounts.filter((account) => {
     const summary = initialCache[account.id]?.summary;
@@ -98,7 +98,7 @@ export async function refreshCodexApiKeyUsageForAccounts(
       || Boolean(summary?.cockpit);
     return Boolean(account.openai_api_key?.trim()) && mayHaveProviderUsage;
   });
-  if (candidates.length === 0) return;
+  if (candidates.length === 0) return {};
 
   const providers = await listCodexModelProviders();
   const updates: Record<string, CodexApiKeyUsageState> = {};
@@ -142,11 +142,12 @@ export async function refreshCodexApiKeyUsageForAccounts(
     }
   }
 
-  if (Object.keys(updates).length === 0) return;
+  if (Object.keys(updates).length === 0) return {};
 
-  const latestCache = readCodexApiKeyUsageCache();
   const latestProviders = await listCodexModelProviders();
-  let changed = false;
+  // Other card requests can publish while provider metadata is loading.
+  const latestCache = readCodexApiKeyUsageCache();
+  const published: Record<string, CodexApiKeyUsageState> = {};
   for (const [accountId, update] of Object.entries(updates)) {
     const account = accounts.find(item => item.id === accountId);
     if (update.sourceBinding && account) {
@@ -159,12 +160,15 @@ export async function refreshCodexApiKeyUsageForAccounts(
     if ((latest?.updatedAt ?? 0) > (update.updatedAt ?? 0)) continue;
     latestCache[accountId] = {
       ...update,
-      summary: update.summary ?? (latest?.sourceBinding === update.sourceBinding ? latest?.summary : undefined),
+      summary: (update.error || update.unavailable) && latest?.sourceBinding === update.sourceBinding
+        ? latest?.summary ?? update.summary
+        : update.summary,
     };
-    changed = true;
+    published[accountId] = latestCache[accountId];
   }
-  if (!changed) return;
-
-  writeCodexApiKeyUsageCache(latestCache);
-  notifyCodexApiKeyUsageRefreshed();
+  if (Object.keys(published).length) {
+    writeCodexApiKeyUsageCache(latestCache);
+    notifyCodexApiKeyUsageRefreshed();
+  }
+  return published;
 }

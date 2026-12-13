@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
+import { useLocalCalendarRollover } from '../hooks/useLocalCalendarRollover';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { SingleSelectDropdown, type SingleSelectOption } from './SingleSelectDropdown';
@@ -65,13 +66,14 @@ function PlatformQuotaHistoryDialog({ platform, accounts, onClose }: Props & { o
   const [accountChoice, setAccountChoice] = useState(accounts[0]?.value ?? '');
   const [metric, setMetric] = useState<string | null>(null);
   const [period, setPeriod] = useState<QuotaHistoryPreset>('thisMonth');
-  const [offset, setOffset] = useState(0);
+  const [historicalStart, setHistoricalStart] = useState<number>();
   const [refresh, setRefresh] = useState(0);
   const [shown, setShown] = useState(50);
   const [result, setResult] = useState<{ query: string; history?: History }>();
   const account = accounts.find(({ value }) => value === accountChoice) ?? accounts[0];
   const accountId = account?.value;
-  const { from, to } = quotaHistoryDateRange(period, offset);
+  useLocalCalendarRollover(Boolean(accountId) && historicalStart === undefined);
+  const { from, to } = quotaHistoryDateRange(period, 0, new Date(historicalStart ?? Date.now()));
   const query = JSON.stringify([platform, accountId, account?.createdAt, from, to, metric, refresh]);
   const current = result?.query === query ? result : undefined;
   const history = current?.history;
@@ -134,7 +136,7 @@ function PlatformQuotaHistoryDialog({ platform, accounts, onClose }: Props & { o
                 { value: 'thisMonth', label: t('codex.apiService.statsRange.thisMonth') },
               ] as const).map(({ value, label }) => (
                 <button key={value} type="button" className="platform-quota-history__period"
-                  aria-pressed={period === value} onClick={() => { setPeriod(value); setOffset(0); }}>
+                  aria-pressed={period === value} onClick={() => { setPeriod(value); setHistoricalStart(undefined); }}>
                   {label}
                 </button>
               ))}
@@ -143,11 +145,13 @@ function PlatformQuotaHistoryDialog({ platform, accounts, onClose }: Props & { o
               value={history?.selected ?? ''} options={metricOptions} ariaLabel={t('common.codexUsage.model')}
               placeholder={t('common.codexUsage.model')} disabled={metricOptions.length === 0} onChange={setMetric} />
             <div className="platform-quota-history__date-nav">
-              <button type="button" className="btn btn-secondary icon-only" onClick={() => setOffset(offset - 1)}
+              <button type="button" className="btn btn-secondary icon-only"
+                onClick={() => setHistoricalStart(quotaHistoryDateRange(period, -1, new Date(from)).from)}
                 aria-label={t('pagination.prev')}><ChevronLeft size={15} /></button>
               <span title={rangeLabel}>{rangeLabel}</span>
-              <button type="button" className="btn btn-secondary icon-only" onClick={() => setOffset(offset + 1)}
-                aria-label={t('pagination.next')} disabled={offset === 0}><ChevronRight size={15} /></button>
+              <button type="button" className="btn btn-secondary icon-only"
+                onClick={() => setHistoricalStart(to < quotaHistoryDateRange(period, 0).from ? to : undefined)}
+                aria-label={t('pagination.next')} disabled={historicalStart === undefined}><ChevronRight size={15} /></button>
               <button type="button" className="btn btn-secondary icon-only" onClick={() => setRefresh(refresh + 1)}
                 aria-label={t('common.refresh')}><RefreshCw size={15} /></button>
             </div>

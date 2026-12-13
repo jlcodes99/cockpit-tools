@@ -233,6 +233,7 @@ export function useT3codeWorkspaceController() {
     ): ReactNode =>
       createElement(T3codeAccountPlanBadge, {
         driver,
+        accountId: id,
         plan,
         apiService,
         antigravity: driver === 'antigravity' && id ? antigravityById.get(id) : undefined,

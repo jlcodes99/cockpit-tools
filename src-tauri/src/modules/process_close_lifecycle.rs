@@ -1846,52 +1846,9 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
         if cmdline.is_empty() {
             continue;
         }
-        let lower = cmdline.to_lowercase();
-        if !is_codex_macos_main_process_command_line(&lower) {
+        let Some(codex_home) = codex_macos_process_home(&cmdline) else {
             continue;
-        }
-        let tokens = split_command_tokens(&cmdline);
-        let mut args: Vec<String> = Vec::new();
-        let mut env_tokens: Vec<String> = Vec::new();
-        let mut saw_env = false;
-        for (idx, token) in tokens.into_iter().enumerate() {
-            if idx == 0 {
-                args.push(token);
-                continue;
-            }
-            if !saw_env && is_env_token(&token) {
-                saw_env = true;
-                env_tokens.push(token);
-                continue;
-            }
-            if saw_env {
-                env_tokens.push(token);
-            } else {
-                args.push(token);
-            }
-        }
-        let args_lower = args.join(" ").to_lowercase();
-        let is_helper = args_lower.contains("--type=")
-            || args_lower.contains("helper")
-            || args_lower.contains("renderer")
-            || args_lower.contains("gpu")
-            || args_lower.contains("crashpad")
-            || args_lower.contains("utility")
-            || args_lower.contains("audio")
-            || args_lower.contains("sandbox");
-        if is_helper {
-            continue;
-        }
-        let mut codex_home = extract_env_value_from_tokens(&env_tokens, "CODEX_HOME");
-        if codex_home.is_none() {
-            codex_home = env_tokens
-                .iter()
-                .find_map(|token| token.strip_prefix("CODEX_HOME="))
-                .map(|value| value.to_string());
-        }
-        if codex_home.is_none() {
-            codex_home = extract_env_value(&cmdline, "CODEX_HOME");
-        }
+        };
         if let Some(ref home) = codex_home {
             crate::modules::logger::log_info(&format!(
                 "[Codex Instances] pid={} CODEX_HOME={}",
@@ -1904,6 +1861,68 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
         .into_iter()
         .filter(|(pid, _)| is_pid_running(*pid))
         .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn codex_macos_process_home(cmdline: &str) -> Option<Option<String>> {
+    if !is_codex_macos_main_process_command_line(&cmdline.to_lowercase()) {
+        return None;
+    }
+    let tokens = split_command_tokens(cmdline);
+    let mut args: Vec<String> = Vec::new();
+    let mut env_tokens: Vec<String> = Vec::new();
+    let mut saw_env = false;
+    for (idx, token) in tokens.into_iter().enumerate() {
+        if idx == 0 {
+            args.push(token);
+            continue;
+        }
+        if !saw_env && is_env_token(&token) {
+            saw_env = true;
+            env_tokens.push(token);
+            continue;
+        }
+        if saw_env {
+            env_tokens.push(token);
+        } else {
+            args.push(token);
+        }
+    }
+    let args_lower = args.join(" ").to_lowercase();
+    let is_helper = args_lower.contains("--type=")
+        || args_lower.contains("helper")
+        || args_lower.contains("renderer")
+        || args_lower.contains("gpu")
+        || args_lower.contains("crashpad")
+        || args_lower.contains("utility")
+        || args_lower.contains("audio")
+        || args_lower.contains("sandbox");
+    if is_helper {
+        return None;
+    }
+    let mut codex_home = extract_env_value_from_tokens(&env_tokens, "CODEX_HOME");
+    if codex_home.is_none() {
+        codex_home = env_tokens
+            .iter()
+            .find_map(|token| token.strip_prefix("CODEX_HOME="))
+            .map(|value| value.to_string());
+    }
+    if codex_home.is_none() {
+        codex_home = extract_env_value(cmdline, "CODEX_HOME");
+    }
+    Some(codex_home)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn codex_app_server_diagnostic_keeps_native_default_main_process() {
+    let native = "/Fixture/ChatGPT.app/Contents/MacOS/ChatGPT";
+    assert_eq!(codex_macos_process_home(native), Some(None));
+    assert_eq!(
+        codex_macos_process_home(&format!("{native} CODEX_HOME=/tmp/managed")),
+        Some(Some("/tmp/managed".into()))
+    );
+    assert_eq!(codex_macos_process_home(&format!("{native} --type=renderer")), None);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -1939,7 +1958,7 @@ fn collect_codex_process_tree_entries() -> Result<Vec<CodexProcessTreeEntry>, St
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn collect_codex_direct_app_server_pids_for_roots(root_pids: &[u32]) -> Result<Vec<u32>, String> {
+fn codex_direct_app_server_executable() -> Result<String, String> {
     #[cfg(target_os = "macos")]
     let Some(app_root) = resolve_codex_launch_path()
         .ok()
@@ -1966,49 +1985,116 @@ fn collect_codex_direct_app_server_pids_for_roots(root_pids: &[u32]) -> Result<V
     }) else {
         return Err("CODEX_PROCESS_SCAN_FAILED".into());
     };
+    Ok(expected_resource_executable)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn collect_codex_direct_app_server_pids_for_roots(root_pids: &[u32]) -> Result<Vec<u32>, String> {
+    let executable = codex_direct_app_server_executable()?;
     Ok(select_codex_direct_app_server_descendants(
         &collect_codex_process_tree_entries()?,
         root_pids,
-        &expected_resource_executable,
+        &executable,
     ))
 }
 
-/// 查找指定 Codex profile 对应的官方 direct `app-server` 子进程。
-///
-/// 官方桌面端负责启动 app-server，Cockpit 无法接管它的 stdio；这里提供只读的
-/// 进程归属查询，供认证诊断记录 PID、网络连接和实例关系。
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-pub fn collect_codex_app_server_pids_for_profile(profile_dir: &Path) -> Vec<u32> {
-    let profile_key = normalize_path_for_compare(&profile_dir.to_string_lossy());
-    let default_profile_key = dirs::home_dir()
-        .map(|home| home.join(".codex"))
-        .map(|path| normalize_path_for_compare(&path.to_string_lossy()));
-    let root_pids = collect_codex_process_entries()
-        .into_iter()
-        .filter_map(|(pid, codex_home)| {
-            let matches_profile = codex_home
-                .as_deref()
-                .map(normalize_path_for_compare)
-                .is_some_and(|home| home == profile_key)
-                || (codex_home.is_none()
-                    && default_profile_key.as_deref() == Some(profile_key.as_str()));
-            matches_profile.then_some(pid)
+#[cfg(target_os = "macos")]
+fn codex_macos_diagnostic_roots(
+    processes: &[CodexProcessTreeEntry],
+) -> Result<Vec<(u32, Option<String>)>, String> {
+    let Some(expected) = resolve_expected_codex_launch_path_for_match() else {
+        return Ok(Vec::new());
+    };
+    let expected_app_root = normalize_macos_app_root(Path::new(&expected))
+        .map(|root| normalize_path_for_compare(&root))
+        .filter(|root| !root.is_empty());
+    let mut candidates: Vec<_> = processes
+        .iter()
+        .filter(|entry| {
+            is_codex_macos_main_process_command_line(&entry.command_line.to_lowercase())
         })
-        .collect::<Vec<_>>();
-    if root_pids.is_empty() {
-        return Vec::new();
+        .filter_map(|entry| {
+            let path = extract_macos_exe_from_cmdline(&entry.command_line)?;
+            let actual = normalize_path_for_compare(&path);
+            let same_installation = actual == expected
+                || expected_app_root.as_ref().is_some_and(|root| {
+                    normalize_macos_app_root(Path::new(&actual)).is_some_and(|installation| {
+                        normalize_path_for_compare(&installation) == *root
+                    })
+                });
+            same_installation.then_some(entry.pid)
+        })
+        .collect();
+    if candidates.is_empty() {
+        return Ok(Vec::new());
     }
-    collect_codex_direct_app_server_pids_for_roots(&root_pids).unwrap_or_else(|error| {
-        crate::modules::logger::log_warn(&format!(
-            "[Codex Diagnostic] app-server scan failed: {error}"
-        ));
-        Vec::new()
-    })
+    candidates.sort_unstable();
+    candidates.dedup();
+    // Only inspect the environments of known desktop processes. A second
+    // machine-wide process listing and one ps invocation per instance are unnecessary.
+    let pids = candidates
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let output = crate::modules::process_timeout::output_with_timeout(
+        Command::new("ps").args(["-Eww", "-p", &pids, "-o", "pid=,command="]),
+        Duration::from_secs(1),
+    )
+    .map_err(|_| "CODEX_PROCESS_SCAN_FAILED")?;
+    if !output.status.success() {
+        return Err("CODEX_PROCESS_SCAN_FAILED".into());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (pid, command) = line.trim().split_once(char::is_whitespace)?;
+            let pid = pid.parse::<u32>().ok()?;
+            candidates.binary_search(&pid).ok()?;
+            let home = codex_macos_process_home(command.trim_start())?;
+            Some((pid, home))
+        })
+        .collect())
+}
+
+/// Capture one process tree and attribute each official app-server to the nearest
+/// registered desktop parent. A desktop parent without CODEX_HOME identifies the
+/// default profile, following the official launcher.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn collect_codex_app_server_pids_by_profile() -> Result<HashMap<String, Vec<u32>>, String>
+{
+    let default = dirs::home_dir().map(|home| home.join(".codex"));
+    #[cfg(target_os = "macos")]
+    let processes = collect_codex_process_tree_entries()?;
+    #[cfg(target_os = "macos")]
+    let entries = codex_macos_diagnostic_roots(&processes)?;
+    #[cfg(target_os = "linux")]
+    let entries = collect_codex_process_entries();
+
+    let roots = entries
+        .into_iter()
+        .filter_map(|(pid, home)| {
+            let profile = home.as_deref().map(Path::new).or(default.as_deref())?;
+            Some((pid, codex_diagnostic_profile_key(profile)))
+        })
+        .collect::<HashMap<_, _>>();
+    if roots.is_empty() {
+        return Ok(HashMap::new());
+    }
+    #[cfg(target_os = "linux")]
+    let processes = collect_codex_process_tree_entries()?;
+    let executable = codex_direct_app_server_executable()?;
+    Ok(codex_app_server_owners(&processes, &roots, &executable))
+}
+
+pub(crate) fn codex_diagnostic_profile_key(path: &Path) -> String {
+    normalize_path_for_compare(&path.to_string_lossy())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn collect_codex_app_server_pids_for_profile(_profile_dir: &Path) -> Vec<u32> {
-    Vec::new()
+pub(crate) fn collect_codex_app_server_pids_by_profile() -> Result<HashMap<String, Vec<u32>>, String>
+{
+    Ok(HashMap::new())
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -2705,10 +2791,13 @@ pub fn start_codex_with_args_and_env_and_egress(
         // CODEX_HOME 与独立 Electron user-data-dir 都可以随启动请求传入。
         if !codex_home_trimmed.is_empty() {
             if resolve_codex_launch_path().is_ok() {
+                // The Codex executor validates the spelling of writable roots
+                // derived from CODEX_HOME before using Seatbelt.
+                let launch_home = std::fs::canonicalize(codex_home_trimmed)
+                    .map_err(|error| format!("无法解析 Codex 实例目录: {error}"))?;
+                let codex_home_trimmed = launch_home.to_string_lossy();
                 let app_user_data_dir =
-                    crate::modules::codex_instance::get_macos_app_user_data_dir(Path::new(
-                        codex_home_trimmed,
-                    ))?;
+                    crate::modules::codex_instance::get_macos_app_user_data_dir(&launch_home)?;
                 std::fs::create_dir_all(&app_user_data_dir).map_err(|e| {
                     format!(
                         "创建 Codex macOS 实例运行目录失败 ({}): {}",
@@ -2743,7 +2832,7 @@ pub fn start_codex_with_args_and_env_and_egress(
                 crate::modules::logger::log_info(&format!(
                     "[Codex Start] macOS managed instance using open -n -a with --env and --user-data-dir; launcher_pid={} codex_home={} electron_user_data={} app_root={}",
                     open_pid,
-                    summarize_text_for_process_log(codex_home_trimmed, 96),
+                    summarize_text_for_process_log(&codex_home_trimmed, 96),
                     app_user_data_dir_string,
                     app_root
                 ));
@@ -2751,7 +2840,7 @@ pub fn start_codex_with_args_and_env_and_egress(
                 let probe_started = Instant::now();
                 let timeout = Duration::from_secs(6);
                 while probe_started.elapsed() < timeout {
-                    if let Some(resolved_pid) = resolve_codex_pid(None, Some(codex_home_trimmed)) {
+                    if let Some(resolved_pid) = resolve_codex_pid(None, Some(&codex_home_trimmed)) {
                         return Ok(resolved_pid);
                     }
                     thread::sleep(Duration::from_millis(200));

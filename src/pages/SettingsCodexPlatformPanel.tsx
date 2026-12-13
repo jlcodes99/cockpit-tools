@@ -6,10 +6,10 @@ import { CodexQuotaHistorySettings } from '../components/codex/CodexQuotaHistory
 import { AutoSwitchAccountScopeSelector } from '../components/AutoSwitchAccountScopeSelector';
 import { CodexContextManagementControl } from '../components/codex/CodexContextManagementControl';
 import { CodexSshSyncSettingsControl } from '../components/codex/CodexSshSyncSettingsControl';
+import { CodexSessionSettings } from '../components/codex/CodexSessionSettings';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import './settings/Settings.css';
 import { RefreshCw } from 'lucide-react';
-import type { CodexAutomaticSessionRepair } from '../types/codex';
 import type { SettingsPageViewProps } from "./SettingsPageView";
 import { useRemoteConfigStore } from '../stores/useRemoteConfigStore';
 import { PlatformSettingsSection } from "./settings/PlatformSettingsSection";
@@ -363,43 +363,14 @@ export function SettingsCodexPlatformPanel(props: SettingsPageViewProps) {
                 </div>
               </div>
 
-              {isMacOS && <div className="settings-row">
-                <div className="row-label">
-                  <div className="row-title" id="codex-cli-auto-refresh-label">{t('codex.cliDaemon.autoRefresh')}</div>
-                  <div className="row-desc">{t('codex.cliDaemon.autoRefreshHint')}</div>
-                </div>
-                <div className="row-control">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      aria-labelledby="codex-cli-auto-refresh-label"
-                      checked={codexCliAutoRefreshOnSwitch}
-                      onChange={(event) => setCodexCliAutoRefreshOnSwitch(event.target.checked)}
-                    />
-                    <span className="slider"></span>
-                  </label>
-                </div>
-              </div>}
-
-              <div className="settings-row">
-                <div className="row-label">
-                  <div className="row-title">{t('settings.general.codexAutomaticSessionRepair')}</div>
-                  <div className="row-desc">{t('settings.general.codexAutomaticSessionRepairDesc')}</div>
-                </div>
-                <div className="row-control">
-                  <SingleSelectDropdown
-                    className="settings-dropdown"
-                    value={codexAutomaticSessionRepair}
-                    ariaLabel={t('settings.general.codexAutomaticSessionRepair')}
-                    options={[
-                      { value: 'off', label: t('common.disabled') },
-                      { value: 'index_only', label: t('settings.general.codexAutomaticSessionRepairIndexOnly') },
-                      { value: 'quick', label: t('settings.general.codexAutomaticSessionRepairQuick') },
-                    ]}
-                    onChange={(value) => setCodexAutomaticSessionRepair(value as CodexAutomaticSessionRepair)}
-                  />
-                </div>
-              </div>
+              <CodexSessionSettings
+                variant="general"
+                isMacOS={isMacOS}
+                cliAutoRefresh={codexCliAutoRefreshOnSwitch}
+                sessionRepair={codexAutomaticSessionRepair}
+                onCliAutoRefreshChange={setCodexCliAutoRefreshOnSwitch}
+                onSessionRepairChange={setCodexAutomaticSessionRepair}
+              />
 
               <div className="settings-row">
                 <div className="row-label">

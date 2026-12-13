@@ -21,6 +21,13 @@ fn merge_workbuddy_delegate_revocations(
                 // An existing dedicated key cannot be repurposed by a generic
                 // editor that omitted its typed execution mode.
                 key.workbuddy_delegate = previous.workbuddy_delegate.clone();
+                // A stale snapshot must keep the model catalog and its allowlist together.
+                if let Some(catalog) = &previous.acp_desktop_catalog {
+                    if key.acp_desktop_catalog.as_ref().is_none_or(|next| next.revision <= catalog.revision) {
+                        key.acp_desktop_catalog = Some(catalog.clone());
+                        key.allowed_models = previous.allowed_models.clone();
+                    }
+                }
                 if !previous.enabled || !key.enabled {
                     revoked.insert(key.id.clone());
                 }

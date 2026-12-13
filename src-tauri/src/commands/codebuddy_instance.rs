@@ -166,7 +166,9 @@ fn inject_bound_account_for_instance_start_blocking(
         state_db_path.to_string_lossy()
     ));
 
-    modules::codebuddy_account::touch_last_used(bind_id)?;
+    modules::provider_current_state::record_switch_time(
+        "CodeBuddy", bind_id, modules::codebuddy_account::touch_last_used,
+    );
     Ok(())
 }
 
@@ -390,31 +392,35 @@ pub async fn codebuddy_delete_instance(instance_id: String) -> Result<(), String
 
 #[tauri::command]
 pub async fn codebuddy_launch_current() -> Result<(), String> {
-    tokio::task::spawn_blocking(|| {
-        let settings = modules::codebuddy_instance::load_default_settings()?;
+    let settings = modules::codebuddy_instance::load_default_settings()?;
+    let launch = modules::platform_account_proxy::PreparedLaunch::prepare(
+        "codebuddy", settings.bind_account_id.as_deref(),
+    ).await?;
+    tokio::task::spawn_blocking(move || {
         let args = modules::process::parse_extra_args(&settings.extra_args);
-        let pid = modules::process::start_codebuddy_default_with_args_with_new_window(&args, true)?;
+        let pid = launch.run(|| modules::process::start_codebuddy_default_with_args_with_new_window(&args, true))?;
         modules::codebuddy_instance::update_default_pid(Some(pid)).map(|_| ())
     }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 pub async fn codebuddy_start_instance(instance_id: String) -> Result<InstanceProfileView, String> {
-    codebuddy_start_instance_internal(instance_id, false).await
+    codebuddy_start_instance_internal(instance_id, None).await
 }
 
 pub(crate) async fn codebuddy_switch_default_account_and_start(
+    launch: modules::platform_account_proxy::PreparedLaunch,
 ) -> Result<InstanceProfileView, String> {
-    codebuddy_start_instance_internal(DEFAULT_INSTANCE_ID.to_string(), true).await
+    codebuddy_start_instance_internal(DEFAULT_INSTANCE_ID.to_string(), Some(launch)).await
 }
 
 async fn codebuddy_start_instance_internal(
     instance_id: String,
-    prepare_account_when_launch_path_missing: bool,
+    prepared: Option<modules::platform_account_proxy::PreparedLaunch>,
 ) -> Result<InstanceProfileView, String> {
     let launch_path_error = match modules::process::ensure_codebuddy_launch_path_configured() {
         Ok(()) => None,
-        Err(error) if prepare_account_when_launch_path_missing => Some(error),
+        Err(error) if prepared.is_some() => Some(error),
         Err(error) => return Err(error),
     };
 
@@ -422,18 +428,22 @@ async fn codebuddy_start_instance_internal(
         let default_dir = modules::codebuddy_instance::get_default_codebuddy_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::codebuddy_instance::load_default_settings()?;
+        let launch = modules::platform_account_proxy::PreparedLaunch::for_binding(
+            prepared, "codebuddy", default_settings.bind_account_id.as_deref(),
+        ).await?;
         let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
         let _initialization = if default_settings.bind_account_id.is_some() && launch_path_error.is_none() {
             let directory = default_dir.clone();
             let root = directory.clone();
             let last_pid = default_settings.last_pid;
             let args = extra_args.clone();
+            let init = launch.clone();
             modules::client_initialization::prepare_profile(
                 "codebuddy", instance_id.clone(),
                 move || modules::vscode_inject::client_secret_storage_ready("codebuddy", &root),
                 move || {
                     if modules::process::resolve_codebuddy_pid(last_pid, None).is_none() {
-                        modules::process::start_codebuddy_default_with_args_with_new_window(&args, true)?;
+                        init.run(|| modules::process::start_codebuddy_default_with_args_with_new_window(&args, true))?;
                     }
                     Ok(())
                 },
@@ -455,10 +465,7 @@ async fn codebuddy_start_instance_internal(
         if let Some(error) = launch_path_error.as_ref() {
             return Err(error.clone());
         }
-        let pid = modules::platform_account_proxy::launch(
-            "codebuddy", default_settings.bind_account_id.as_deref(),
-            || modules::process::start_codebuddy_default_with_args_with_new_window(&extra_args, true),
-        ).await?;
+        let pid = launch.run(|| modules::process::start_codebuddy_default_with_args_with_new_window(&extra_args, true))?;
         let _ = modules::codebuddy_instance::update_default_pid(Some(pid))?;
         let running = modules::process::resolve_codebuddy_pid(Some(pid), None).is_some();
         return Ok(InstanceProfileView {
@@ -484,6 +491,9 @@ async fn codebuddy_start_instance_internal(
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let launch = modules::platform_account_proxy::PreparedLaunch::for_binding(
+        prepared, "codebuddy", instance.bind_account_id.as_deref(),
+    ).await?;
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
     let _initialization = if instance.bind_account_id.is_some() && launch_path_error.is_none() {
         let directory = std::path::PathBuf::from(&instance.user_data_dir);
@@ -491,12 +501,13 @@ async fn codebuddy_start_instance_internal(
         let dir = directory.to_string_lossy().into_owned();
         let last_pid = instance.last_pid;
         let args = extra_args.clone();
+        let init = launch.clone();
         modules::client_initialization::prepare_profile(
             "codebuddy", instance_id.clone(),
             move || modules::vscode_inject::client_secret_storage_ready("codebuddy", &root),
             move || {
                 if modules::process::resolve_codebuddy_pid(last_pid, directory.to_str()).is_none() {
-                    modules::process::start_codebuddy_with_args_with_new_window(&dir, &args, true)?;
+                    init.run(|| modules::process::start_codebuddy_with_args_with_new_window(&dir, &args, true))?;
                 }
                 Ok(())
             },
@@ -521,14 +532,11 @@ async fn codebuddy_start_instance_internal(
     if let Some(error) = launch_path_error.as_ref() {
         return Err(error.clone());
     }
-    let pid = modules::platform_account_proxy::launch(
-        "codebuddy", instance.bind_account_id.as_deref(),
-        || modules::process::start_codebuddy_with_args_with_new_window(
+    let pid = launch.run(|| modules::process::start_codebuddy_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    ),
-    ).await?;
+    ))?;
 
     let updated = modules::codebuddy_instance::update_instance_after_start(&instance.id, pid)?;
     let running =

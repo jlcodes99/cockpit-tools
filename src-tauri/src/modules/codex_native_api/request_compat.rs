@@ -6,6 +6,9 @@ use super::{
 use serde_json::{json, Value};
 
 pub(super) fn ingress(mut body: Value) -> Result<Value, ServiceError> {
+    if let Some(items) = body.get_mut("input").and_then(Value::as_array_mut) {
+        items.retain(|item| !super::workbuddy_delegate_protocol::switch_notice(item));
+    }
     let native = body.get("input").is_some_and(|input| !input.is_null());
     if !native
         && body["messages"]
@@ -77,6 +80,7 @@ pub(super) fn ingress(mut body: Value) -> Result<Value, ServiceError> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Repair {
     Reasoning(super::encrypted_reasoning::Repair),
+    PersistentEffort,
     Remove(String),
     RemoveAll(Vec<String>),
     Status(String),
@@ -87,6 +91,9 @@ impl Repair {
     fn apply(&self, body: &mut Value) -> bool {
         match self {
             Self::Reasoning(repair) => repair.apply(body),
+            Self::PersistentEffort => body.get_mut("reasoning")
+                .and_then(Value::as_object_mut)
+                .is_some_and(|reasoning| reasoning.remove("effort").is_some()),
             Self::Remove(pointer) => {
                 let Some((parent, key)) = pointer.rsplit_once('/') else {
                     return false;
@@ -221,6 +228,26 @@ fn named_null_schema_repair(body: &Value, message: &str) -> Option<Repair> {
     Some(Repair::Schema(format!("/tools/{index}/parameters")))
 }
 
+// A plain disabled effort is also valid outside Persistent. Recognize the
+// structured deadline or Codex's developer envelope, never quoted user text.
+fn persistent_request(body: &Value) -> bool {
+    if let Some(setting) = body["reasoning"]["experimental"].get("persistent") {
+        return super::reasoning_diagnostics::persistent_deadline(setting);
+    }
+    let marker = |text: &str| {
+        text.trim().strip_prefix("<persistent_mode>")
+            .and_then(|content| content.strip_suffix("</persistent_mode>"))
+            .is_some_and(|content| !content.trim().is_empty())
+    };
+    body["input"].as_array().is_some_and(|items| items.iter().any(|item| {
+        if item["role"] != "developer" { return false; }
+        let content = &item["content"];
+        content.as_str().is_some_and(marker) || content.as_array().is_some_and(|parts| {
+            parts.iter().any(|part| part["type"] == "input_text" && part["text"].as_str().is_some_and(marker))
+        })
+    }))
+}
+
 // Codex sends "disabled" for Persistent mode. Some Astra backends reject that
 // sentinel. Keep the client's clock, deadline, tools and history on the retry.
 fn persistent_effort_repair(route: &Route, body: &Value, event: &Value) -> Option<Repair> {
@@ -231,6 +258,7 @@ fn persistent_effort_repair(route: &Route, body: &Value, event: &Value) -> Optio
         || route.model != "gpt-6.3-astra"
         || body["model"] != "gpt-6.3-astra"
         || body["reasoning"]["effort"] != "disabled"
+        || !persistent_request(body)
     {
         return None;
     }
@@ -243,7 +271,7 @@ fn persistent_effort_repair(route: &Route, body: &Value, event: &Value) -> Optio
     {
         return None;
     }
-    Some(Repair::Remove("/reasoning/effort".into()))
+    Some(Repair::PersistentEffort)
 }
 
 fn repair(body: &Value, error: &Value) -> Option<Repair> {
@@ -337,7 +365,11 @@ pub(super) struct Budget {
 }
 impl Budget {
     pub fn reason(&self) -> &'static str {
-        if self.last_reasoning { "encrypted_reasoning_repaired" } else { "unsupported_field_repaired" }
+        match self.repairs.last() {
+            Some((_, _, Repair::PersistentEffort)) => "persistent_effort_omitted_on_retry",
+            Some((_, _, Repair::Reasoning(_))) => "encrypted_reasoning_repaired",
+            _ => "unsupported_field_repaired",
+        }
     }
     pub fn commit_reasoning(&self, prepared: &mut super::mapping::Prepared) {
         if !self.last_reasoning { return; }

@@ -1,3 +1,4 @@
+import { CodexAcpPoolQuota } from "../components/codex/CodexAcpPoolQuota";
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -16,6 +17,7 @@ import { ExportJsonModal } from "../components/ExportJsonModal";
 import { ModalErrorMessage, useModalErrorState } from "../components/ModalErrorMessage";
 import { PaginationControls } from "../components/PaginationControls";
 import { PlatformGroupTabs } from "../components/PlatformGroupTabs";
+import { reorderCodexGroups } from "../services/codexAccountGroupService";
 import { AccountGroupModal, AddToGroupModal } from "../components/AccountGroupModal";
 import { CodexGroupAccountPickerModal } from "../components/CodexGroupAccountPickerModal";
 import { CodexLocalAccessModal } from "../components/CodexLocalAccessModal";
@@ -82,14 +84,12 @@ export function CodexAccountsOverviewPanel(
     canSelectAllFilteredAccounts,
     clearAllOverviewFilters,
     clearFilterTypes,
-    clearGroupFilter,
     clearTagFilter,
     closeAccountNoteModal,
     closeQuickSwitchModal,
     closeResetCreditConfirmModal,
     codexAccountSortOptions,
     codexGroups,
-    codexOverviewGroupFilterOptions,
     confirmCodexDelete,
     confirmDeleteGroup,
     confirmDeleteTag,
@@ -207,6 +207,10 @@ export function CodexAccountsOverviewPanel(
     localAccessHealthActionBusy,
     localAccessHideSubmitting,
     localAccessModalMode,
+    localAccessMemberAccounts,
+    localAccessHealthAccounts,
+    localAccessUnconfirmedAccountIds,
+    localAccessMemberView,
     localAccessModalSelectedIds,
     localAccessPortKilling,
     localAccessQuotaPoolLabels,
@@ -325,7 +329,6 @@ export function CodexAccountsOverviewPanel(
     tierCounts,
     tierFilterOptions,
     toggleFilterTypeValue,
-    toggleGroupFilterValue,
     togglePrivacyMode,
     toggleTagFilterValue,
     updateActiveAccountNoteForm,
@@ -740,6 +743,10 @@ export function CodexAccountsOverviewPanel(
                     }
                   }}
                   onOpenManage={() => setShowCodexGroupModal(true)}
+                  onReorderGroups={async (orderedGroupIds) => {
+                    await reorderCodexGroups(orderedGroupIds);
+                    await reloadCodexGroups();
+                  }}
                 />
               </div>
 
@@ -1665,12 +1672,15 @@ export function CodexAccountsOverviewPanel(
                   </button>
                 </div>
                 <div className="modal-body">
-                  {localAccessQuotaPoolSummary.visiblePlans.length === 0 ? (
+                  {localAccessQuotaPoolSummary.visiblePlans.length === 0 && !localAccessQuotaPoolSummary.platforms.length ? (
                     <div className="codex-local-access-stats-empty">
                       {t("codex.localAccess.quotaPool.empty", "暂无额度统计")}
                     </div>
                   ) : (
                     <div className="codex-local-access-stats-list">
+                      {localAccessQuotaPoolSummary.platforms.map(pool => (
+                        <CodexAcpPoolQuota key={pool.platform} pool={pool} />
+                      ))}
                       {localAccessQuotaPoolSummary.visiblePlans.map((item) => (
                         <div
                           key={item.key}
@@ -2655,7 +2665,7 @@ export function CodexAccountsOverviewPanel(
                             onClick={() =>
                               void copyAccountNoteValue(
                                 "modal:otp",
-                                activeAccountNoteOtpToken,
+                                getMfaOtpToken(activeAccountNoteForm.twoFactorSecret),
                               )
                             }
                             disabled={activeAccountNoteSaving}
@@ -2974,7 +2984,8 @@ export function CodexAccountsOverviewPanel(
             accountIds={localAccessCollection?.accountIds ?? []}
             pausedAccountIds={localAccessCollection?.pausedAccountIds}
             officialAccountBindings={localAccessCollection?.officialAccountBindings}
-            accounts={accounts}
+            accounts={localAccessHealthAccounts}
+            unconfirmedAccountIds={localAccessUnconfirmedAccountIds}
             accountHealth={localAccessState?.accountHealth ?? []}
             accountPoolHealth={localAccessState?.accountPoolHealth ?? []}
             recoverySuppressedAccountIds={
@@ -2997,62 +3008,39 @@ export function CodexAccountsOverviewPanel(
 
           <CodexLocalAccessModal
             isOpen={showLocalAccessModal}
+            pageActive={props.active}
             mode={localAccessModalMode}
             state={localAccessState}
             onStateChange={setLocalAccessState}
             addressKind={selectedLocalAccessAddressKind}
             addressOptions={localAccessAddressOptions}
             onAddressKindChange={handleLocalAccessAddressKindChange}
-            accounts={accounts}
+            accounts={localAccessMemberAccounts}
+            healthAccounts={localAccessHealthAccounts}
+            unconfirmedAccountIds={localAccessUnconfirmedAccountIds}
+            currentQuotaPoolSummary={localAccessQuotaPoolSummary}
             accountsLoaded={store.accountsLoaded}
             accountGroups={codexGroups}
             onAddGrokMember={handleCreateGrokUpstreamAccount}
-            memberView={
-              localAccessModalMode === "members"
-                ? {
-                    accounts: filteredAccounts,
-                    activeGroupId,
-                    compareAccounts: props.compareAccountsBySort,
-                    searchQuery,
-                    filterTypes,
-                    tagFilter,
-                    groupFilter,
-                    tierFilterOptions,
-                    tierFilterAllLabel: t("common.shared.filter.all", {
-                      count: tierCounts.all,
-                    }),
-                    availableTags,
-                    groupFilterOptions: codexOverviewGroupFilterOptions,
-                    onSearchQueryChange: setSearchQuery,
-                    onToggleFilterType: toggleFilterTypeValue,
-                    onClearFilterTypes: clearFilterTypes,
-                    onToggleTagFilter: toggleTagFilterValue,
-                    onClearTagFilter: clearTagFilter,
-                    onToggleGroupFilter: toggleGroupFilterValue,
-                    onClearGroupFilter: clearGroupFilter,
-                  }
-                : undefined
-            }
+            memberView={localAccessModalMode === "members" ? localAccessMemberView : undefined}
             initialSelectedIds={localAccessModalSelectedIds}
             maskAccountText={maskAccountText}
             onClose={() => setShowLocalAccessModal(false)}
             onOpenFullPage={openCodexApiServicePage}
             onSaveAccounts={({
               accountIds,
-              restrictFreeAccounts,
               backupAccountIds,
               preferredAccountIds,
-              sessionIdentityMappingEnabled,
+              sessionIdentityMappingEnabled, switchNoticeMode,
               sessionAffinity,
               sessionAffinityTtlMs,
               imageGenerationAccountPolicies,
               officialAccountBindings,
             }) =>
               handleSaveLocalAccessAccounts(accountIds, {
-                restrictFreeAccounts,
                 backupAccountIds,
                 preferredAccountIds,
-                sessionIdentityMappingEnabled,
+                sessionIdentityMappingEnabled, switchNoticeMode,
                 sessionAffinity,
                 sessionAffinityTtlMs,
                 imageGenerationAccountPolicies,

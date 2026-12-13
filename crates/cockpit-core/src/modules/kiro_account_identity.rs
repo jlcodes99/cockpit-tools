@@ -6,6 +6,7 @@ use crate::modules::account_query_identity::{
 pub(crate) fn query_identity(account: &KiroAccount) -> QueryIdentity {
     QueryIdentity {
         version: 1,
+        tenant: None,
         subject: normalize_user_identity(account.user_id.as_deref()),
         email: normalize_email_identity(Some(&account.email)),
         credential_digest: fingerprint(account.refresh_token.as_deref()),

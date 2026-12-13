@@ -55,6 +55,7 @@ fn native_usage_capture(value: &Value) -> UsageCapture {
     let resolved = if total == 0 { expected } else { total };
     let mut breakdown = CodexTokenBreakdown {
         schema_version: 2,
+        acp: value.get("acp").and_then(|value|serde_json::from_value(value.clone()).ok()),
         total_tokens: resolved,
         ..Default::default()
     };
@@ -64,7 +65,9 @@ fn native_usage_capture(value: &Value) -> UsageCapture {
         && write.is_none()
         && reasoning.is_none()
     {
-        breakdown.quality = if total == 0 {
+        breakdown.quality = if total == 0 && breakdown.acp.is_some() {
+            "unknown"
+        } else if total == 0 {
             "complete"
         } else {
             "unclassified"
@@ -124,5 +127,28 @@ fn native_usage_capture(value: &Value) -> UsageCapture {
         cached_tokens,
         reasoning_tokens,
         token_breakdown: Some(breakdown),
+    }
+}
+
+#[cfg(test)]
+mod acp_log_tests {
+    use super::*;
+
+    #[test]
+    fn acp_request_log_roundtrip_preserves_context_and_credits_separately() {
+        let value = json!({"input_tokens":30,"output_tokens":5,"total_tokens":35,
+            "acp":{"credits":1.25,"context_used":12600,"context_window":64000}});
+        let usage = native_usage_capture(&value);
+        assert_eq!(usage.total_tokens,35);
+        let encoded = serialize_token_breakdown_for_db(usage.token_breakdown.as_ref());
+        let stored = deserialize_token_breakdown_from_db(&encoded).unwrap();
+        assert_eq!(stored.quality,"complete");
+        let info = stored.acp.unwrap();
+        assert_eq!(info.credits,Some(1.25));
+        assert_eq!(info.context_used,Some(12600));
+        assert_eq!(info.context_window,Some(64000));
+        let gauge = native_usage_capture(&json!({"acp":{"context_used":200}}));
+        assert_eq!(gauge.token_breakdown.unwrap().quality,"unknown");
+        assert!(native_usage_capture(&json!({"total_tokens":5})).token_breakdown.unwrap().acp.is_none());
     }
 }

@@ -1,8 +1,10 @@
+import type { CodexServiceModelScope } from "../utils/codexModelRoutingValue";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Play, RefreshCw, Settings, X } from "lucide-react";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { useTranslation } from "react-i18next";
 import { PlatformInstancesContent } from "../components/platform/PlatformInstancesContent";
+import { useCodexInstanceAccountPlans } from "../components/codex/CodexPlatformAccount";
 import { CodexCliLaunchDialog } from "../components/codex/CodexCliLaunchDialog";
 import { CodexSessionResumeDialog } from "../components/codex/CodexSessionResumeDialog";
 import {
@@ -58,6 +60,7 @@ import {
  */
 interface CodexInstancesContentProps {
   accountsForSelect?: CodexAccount[];
+  serviceModelScope?: CodexServiceModelScope;
   resolveLaunchPreviewSummary?: (
     account: CodexAccount,
   ) => CodexLaunchPreviewSummary;
@@ -96,6 +99,7 @@ function normalizeCodexApiBaseUrl(rawValue?: string | null): string {
 
 export function CodexInstancesContent({
   accountsForSelect,
+  serviceModelScope,
   resolveLaunchPreviewSummary,
   resolveLaunchPreviewActions,
   localAccessLaunchPreviewSummary,
@@ -108,7 +112,7 @@ export function CodexInstancesContent({
     fetchAccounts,
     updateAccountInstanceAccess,
   } = useCodexAccountStore();
-  const accounts = accountsForSelect ?? storeAccounts;
+  const accounts = useCodexInstanceAccountPlans(accountsForSelect ?? storeAccounts);
   const remoteUsage = useCodexRemoteUsageCache();
   const isMacOS = usePlatformRuntimeSupport("macos-only");
   const isWindows = usePlatformRuntimeSupport("windows-only");
@@ -677,6 +681,7 @@ export function CodexInstancesContent({
         <PlatformInstancesContent
           instanceStore={instanceStore}
           accounts={accountsWithDisplayName}
+          serviceModelScope={serviceModelScope}
           fetchAccounts={fetchAccounts}
           renderAccountQuotaPreview={renderCodexQuotaPreview}
           renderAccountBadge={renderCodexPlanBadge}
@@ -865,6 +870,7 @@ export function CodexInstancesContent({
               : launchPreview.instance.name || launchPreview.instance.id
           }
           mode="instance"
+          serviceModelScope={serviceModelScope}
           onClose={closeLaunchPreview}
           onExecute={executeLaunchPreview}
         />

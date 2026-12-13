@@ -68,6 +68,7 @@ impl Host for FixtureHost {
                 })
                 .ok_or_else(|| ServiceError::new(503, "no_available_account", "Pool exhausted"))?;
             Ok(Route {
+                session_affinity: None,
                 continuity_account_id: None,
                 installation_profile: None,
                 official_authorization_revision: None,

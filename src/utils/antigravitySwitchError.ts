@@ -12,6 +12,7 @@ export function formatAntigravitySwitchError(t: TFunction, error: unknown): stri
   if (/^ANTIGRAVITY_PROXY_(STORAGE|ACCOUNT_MISSING|TIMEOUT|BUSY|STALE|CLIENT_FAILED)$/.test(raw)) return t('codex.proxy.unified.errorFailed');
   if (raw === 'ANTIGRAVITY_SWITCH_BUSY') return t('messages.antigravitySwitchBusy');
   if (raw === 'ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT') return t('messages.antigravitySwitchPrepareTimeout');
+  if (raw === 'ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE') return t('messages.antigravityUnifiedLoginUnavailable');
   if (raw === 'ANTIGRAVITY_WINDOWS_CREDENTIAL_STORE_CAPACITY') return t('messages.antigravityWindowsCredentialStoreCapacity');
   if (raw === 'ANTIGRAVITY_WINDOWS_CREDENTIAL_TOO_LARGE') return t('messages.antigravityWindowsCredentialTooLarge');
   if (raw === 'ANTIGRAVITY_IDE_INITIALIZATION_REQUIRED') return t('antigravityLaunch.initializeHint');

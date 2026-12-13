@@ -429,11 +429,15 @@ fn usage_filter_options(
 > {
     let (conditions, params) = usage_filters(query, false);
     let scope = format!("SELECT * FROM ({source}) {conditions}");
-    let models = format!("SELECT DISTINCT model,model FROM ({scope})");
+    let models = format!(
+        "SELECT model,model FROM ({scope}) GROUP BY model
+         ORDER BY SUM(input_tokens)+SUM(output_tokens) DESC, model"
+    );
     let projects = format!(
         "SELECT COALESCE(p.project_key,''),COALESCE(MAX(p.project_path),'')
          FROM ({scope}) s LEFT JOIN session_usage_projects p USING(file_path)
-         GROUP BY COALESCE(p.project_key,'')"
+         GROUP BY COALESCE(p.project_key,'')
+         ORDER BY SUM(s.input_tokens)+SUM(s.output_tokens) DESC, COALESCE(p.project_key,'')"
     );
     let read = |sql: &str| -> Result<Vec<CodexSessionUsageInstanceOption>, String> {
         let mut stmt = conn.prepare(sql).map_err(|error| error.to_string())?;

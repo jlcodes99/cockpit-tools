@@ -1,0 +1,258 @@
+/* Navigation is shared by platform pages, including the separate Claude and API views. */
+.account-page-header {
+  container: account-header / inline-size;
+  flex: none;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.account-page-header .page-top-strip {
+  min-height: 44px;
+}
+
+.account-page-header .page-tabs-row.page-tabs-row-with-leading {
+  min-width: 0;
+  align-items: center;
+  display: flex;
+  justify-content: flex-start;
+  gap: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.account-page-header .page-tabs-leading {
+  flex: 0 0 auto;
+  max-width: 32%;
+}
+
+.account-page-header .platform-group-switcher-trigger {
+  height: 34px;
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+  padding-inline: 12px;
+  border-radius: var(--radius-sm);
+}
+
+.account-page-header .page-tabs.filter-tabs {
+  min-width: 0;
+  width: auto;
+  max-width: 100%;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-padding-inline: 4px;
+  scrollbar-width: thin;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+  gap: 4px;
+}
+
+.account-page-header .page-tabs.filter-tabs > .filter-tab {
+  height: 46px;
+  padding-inline: 12px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  letter-spacing: normal;
+}
+
+.account-page-header .page-tabs.filter-tabs > .filter-tab:hover {
+  transform: none;
+}
+
+.account-page-header .page-tabs.filter-tabs > .filter-tab.active {
+  color: var(--text-info);
+  background: transparent;
+  border-bottom-color: var(--primary);
+}
+
+.account-page-header .filter-tab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
+}
+
+@container account-header (max-width: 880px) {
+  .account-page-header .page-tabs.filter-tabs > .filter-tab {
+    padding-inline: 6px;
+  }
+
+  .account-page-header .page-tabs .tab-icon {
+    display: none;
+  }
+}
+
+.account-page-header .page-tabs-leading .platform-group-switcher-trigger:is(:hover, .is-open) {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+}
+
+.account-page-header .platform-group-switcher-trigger-label {
+  min-width: 0;
+}
+
+.account-page-header .page-tabs-trailing {
+  margin-inline-start: auto;
+  flex: none;
+}
+
+.account-page-header .page-more-trigger {
+  height: 34px;
+  padding-inline: 10px;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+
+.account-page-header .page-tabs-trailing-placeholder {
+  display: none;
+}
+
+/* The switcher menu is portalled to the body. */
+[data-account-style="modern"] .platform-group-switcher-dropdown {
+  padding: 6px;
+  gap: 2px;
+  border-radius: var(--radius-md);
+  overflow-y: auto;
+}
+
+[data-account-style="modern"] .platform-group-switcher-dropdown :is(.platform-group-switcher-option, .platform-group-switcher-action) {
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+}
+
+@container account-header (max-width: 620px) {
+  .account-page-header .page-tabs-row.page-tabs-row-with-leading {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .account-page-header .page-tabs-leading {
+    max-width: 60%;
+  }
+
+  .account-page-header .page-tabs.filter-tabs {
+    order: 1;
+    flex: 1 1 100%;
+  }
+}
+
+[data-account-style="modern"] .toolbar.account-overview-toolbar {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+[data-account-style="modern"] .account-overview-toolbar .btn-secondary.icon-only:not(:hover, .active, [aria-expanded="true"]) {
+  background: transparent;
+  border-color: transparent;
+}
+
+[data-account-style="modern"] .account-selection-toolbar.codex-overview-selection-bar {
+  padding: 0 2px;
+  background: transparent;
+  border: 0;
+}
+
+[data-account-style="modern"] :is(.accounts-page, .ghcp-accounts-page, .codex-accounts-page) .pagination-container {
+  margin-top: 0;
+  padding-top: 10px;
+}
+
+@media (max-width: 1100px) {
+  [data-account-style="modern"] .toolbar.account-overview-toolbar {
+    --account-search-basis: 116px;
+    gap: 6px;
+  }
+}
+
+.account-page-header:has(.page-more-trigger.is-open) {
+  position: relative;
+  z-index: 100;
+}
+
+[data-account-style="modern"] .codex-usage-summary-container .codex-session-usage-summary {
+  padding: 9px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border-color: var(--border-light);
+}
+
+.ghcp-accounts-grid:has(> [data-account-card]) {
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+}
+
+.codex-accounts-grid:has(> [data-account-card]) {
+  gap: 16px;
+}
+
+/* The card stays the grid child. Platform-specific badges, quota rows and
+   account highlights continue to use the platform's own presentation. */
+[data-account-style="modern"] :is(.account-card, .ghcp-account-card, .codex-account-card)[data-account-card] {
+  padding: 16px 14px 12px;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+  border-radius: var(--radius-md);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-account-card]:not(.disabled, .new-api-exclusive, .api-key-usage-account, .sponsor-api-account) {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+:not([data-codex-sorting]) > [data-account-card]:not([data-codex-settling], [data-codex-dragging], [data-codex-shifting]) {
+  animation: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+:not([data-codex-sorting]) > [data-account-card]:hover:not([data-codex-settling], [data-codex-dragging], [data-codex-shifting]) {
+  transform: none;
+}
+
+[data-account-card]:hover:not(.current, .selected, .disabled, .new-api-exclusive, .api-key-usage-account, .sponsor-api-account) {
+  border-color: var(--border-hover);
+}
+
+[data-account-style="modern"] [data-account-card].current {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-light);
+}
+
+[data-account-style="modern"] [data-account-card].selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--bg-secondary));
+}
+
+[data-account-card] .codex-card-bottom {
+  min-width: 0;
+}
+
+[data-account-card] .card-footer:not(.antigravity-card-footer) {
+  padding-top: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow: visible;
+}
+
+[data-account-style="modern"] [data-account-card] .card-footer :is(.card-actions, .antigravity-card-actions) {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: space-between;
+}
+
+[data-account-card] .card-action-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}

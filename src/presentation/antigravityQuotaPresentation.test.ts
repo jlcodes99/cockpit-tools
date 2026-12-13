@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TFunction } from 'i18next';
 import type { Account, ModelQuota } from '../types/account';
+import { AccountAppearance } from '../components/platform/AccountAppearance';
 import { AntigravityQuotaSection } from '../components/AntigravityQuotaSection';
 import { buildAccountTierCounts, buildAccountTierFilterOptions } from '../utils/accountFilters';
 import {
@@ -152,6 +153,10 @@ test('only cards group paired quota windows, keeping independent models outside 
     model('gemini-carbon-wtu-weekly', 37),
   ]), []);
   const card = renderToStaticMarkup(createElement(AntigravityQuotaSection, { items, t }));
+  const classic = renderToStaticMarkup(createElement(AccountAppearance.Provider, { value: false },
+    createElement(AntigravityQuotaSection, { items, t })));
+  assert.doesNotMatch(classic, /ag-quota-family/);
+  assert.match(classic, />Gemini · 5h<.*?82%.*?>Gemini · Weekly<.*?49%.*?53%.*?37%/);
   const groups = card.split('role="group" aria-label="');
   assert.equal(groups.length, 3);
   assert.match(groups[1], /^Gemini".*?>5h<.*?82%.*?>Weekly<.*?49%/);

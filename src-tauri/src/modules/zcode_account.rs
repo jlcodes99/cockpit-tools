@@ -33,6 +33,7 @@ const ACTIVE_PROVIDER_KEY: &str = "oauth:active_provider";
 const ZCODE_JWT_KEY: &str = "zcodejwttoken";
 pub(crate) const ZAI_API_KEY_PROVIDER_ID: &str = "builtin:zai";
 pub(crate) const BIGMODEL_API_KEY_PROVIDER_ID: &str = "builtin:bigmodel";
+pub(crate) const ZAI_CN_PROVIDER_ID: &str = "zai_cn";
 pub(crate) const ZAI_API_BASE_URL: &str = "https://api.z.ai/api/anthropic";
 pub(crate) const BIGMODEL_API_BASE_URL: &str = "https://open.bigmodel.cn/api/anthropic";
 pub(crate) const ZCODE_PLAN_API_BASE_URL: &str = "https://zcode.z.ai/api/v1/zcode-plan/anthropic";
@@ -59,8 +60,28 @@ fn normalize_provider(provider: &str) -> Result<String, String> {
     match provider.trim().to_ascii_lowercase().as_str() {
         "zai" => Ok("zai".to_string()),
         "bigmodel" => Ok("bigmodel".to_string()),
+        // ZCode 4.x 的中国区 Z.ai 登录，凭据键为 oauth:zai_cn:*。
+        "zai_cn" => Ok(ZAI_CN_PROVIDER_ID.to_string()),
         _ => Err("不支持的 ZCode OAuth provider".to_string()),
     }
+}
+
+/// ZCode 的 provider family 只有 zai 与 bigmodel 两个（setting.json 的
+/// providerFamilyDomain 枚举不接受 zai_cn）；中国区 Z.ai 登录在 ZCode 内部
+/// 归属 bigmodel family（zai_cn 登录后 ZCode 自己写入的 domain 就是 bigmodel），
+/// 因此写 setting.json 时要收敛到 family 而不是登录 provider。
+fn provider_family(provider: &str) -> &'static str {
+    let in_bigmodel_family = provider.eq_ignore_ascii_case(ZAI_CN_PROVIDER_ID)
+        || provider.eq_ignore_ascii_case("bigmodel");
+    if in_bigmodel_family {
+        "bigmodel"
+    } else {
+        "zai"
+    }
+}
+
+fn is_start_plan_provider(provider: &str) -> bool {
+    provider.eq_ignore_ascii_case("zai") || provider.eq_ignore_ascii_case(ZAI_CN_PROVIDER_ID)
 }
 
 fn normalize_tags(tags: Vec<String>) -> Option<Vec<String>> {
@@ -93,6 +114,8 @@ fn api_key_account_id(provider: &str, api_key: &str) -> String {
 fn provider_display_name(provider: &str) -> &'static str {
     if provider == "bigmodel" {
         "BigModel"
+    } else if provider == ZAI_CN_PROVIDER_ID {
+        "Z.ai (CN)"
     } else {
         "Z.ai"
     }
@@ -110,8 +133,9 @@ pub(crate) fn oauth_inference_session(account: &ZcodeAccount) -> Result<&str, &'
     if account.provider.eq_ignore_ascii_case("bigmodel") {
         return Err("ZCODE_BIGMODEL_PROJECT_API_KEY_REQUIRED");
     }
+    // 中国区 Z.ai 登录与 Z.ai 共用 zcode-plan session JWT 路由，只要求活跃 Start Plan。
     if account.auth_mode != ZcodeAuthMode::Oauth
-        || !account.provider.eq_ignore_ascii_case("zai")
+        || !is_start_plan_provider(&account.provider)
         || account.team_plan.is_some()
     {
         return Err("ZCODE_START_PLAN_REQUIRED");
@@ -188,7 +212,9 @@ pub fn load_account(account_id: &str) -> Option<ZcodeAccount> {
     match crate::modules::secure_account_storage::deserialize_account_file::<ZcodeAccount>(
         &path, &content,
     ) {
-        Ok((account, needs_rotation)) => {
+        Ok((mut account, needs_rotation)) => {
+            // Older snapshots may contain zeroes from aggregating an empty balances list.
+            update_balance_totals(&mut account);
             if needs_rotation {
                 let account_for_rewrite = account.clone();
                 crate::modules::deferred_account_rewrite::schedule_account_rewrite_if_unchanged(
@@ -285,6 +311,7 @@ fn upsert_account_locked(mut value: ZcodeAccount) -> Result<ZcodeAccount, String
         value.last_used = now_ts();
     }
 
+    update_balance_totals(&mut value);
     let mut index = load_index()?;
     save_account_file(&value)?;
     if let Some(summary) = index.accounts.iter_mut().find(|item| item.id == value.id) {
@@ -1013,6 +1040,7 @@ fn write_auth_mode_to_settings_path(
     preserve_family_domain: bool,
 ) -> Result<(), String> {
     let provider = normalize_provider(provider)?;
+    let family = provider_family(&provider);
     let mut root = read_json_map(path)?;
     if !preserve_family_domain {
         // ZCode 以 providerFamilyDomainUpdatedAt 做跨窗口 CAS；时钟回拨时也必须递增。
@@ -1024,7 +1052,7 @@ fn write_auth_mode_to_settings_path(
         );
         root.insert(
             "providerFamilyDomain".to_string(),
-            Value::String(provider.clone()),
+            Value::String(family.to_string()),
         );
         root.insert(
             "providerFamilyDomainUpdatedAt".to_string(),
@@ -1037,7 +1065,7 @@ fn write_auth_mode_to_settings_path(
     }
     let family_modes = ensure_object(&mut root, "modelProviderFamilyModes");
     family_modes.insert(
-        provider,
+        family.to_string(),
         Value::String(
             if auth_mode == ZcodeAuthMode::ApiKey {
                 "apiKey"
@@ -1075,11 +1103,9 @@ fn write_account_to_credentials_path_with_home(
         official_user_info(account)
     };
     let mut values = read_json_map(path)?;
-    let providers: &[&str] = if provider == "bigmodel" {
-        &["zai", "bigmodel", "zai_cn"]
-    } else {
-        &["zai", "bigmodel"]
-    };
+    // 三个登录 provider 共用同一份 credentials.json，切号时清除旧 family 的
+    // token 才能保证 active provider 与凭据一致（含 ZCode 4.x 的 zai_cn）。
+    let providers: &[&str] = &["zai", "bigmodel", ZAI_CN_PROVIDER_ID];
     for provider in providers {
         for suffix in ["access_token", "refresh_token", "user_info"] {
             values.remove(&format!("oauth:{}:{}", provider, suffix));
@@ -1122,7 +1148,7 @@ pub fn inject_to_default(account_id: &str) -> Result<ZcodeAccount, String> {
     let mut value = load_account(account_id).ok_or_else(|| "ZCode 账号不存在".to_string())?;
     let home = dirs::home_dir().ok_or_else(|| "无法获取用户主目录".to_string())?;
     let preserve_family_domain =
-        should_preserve_bigmodel_family_domain(&value, &settings_path_for_home(&home));
+        should_preserve_account_family_domain(&value, &settings_path_for_home(&home));
     write_default_account_for_home(&value, &home, preserve_family_domain)?;
     value.last_used = now_ts();
     let value = upsert_account(value)?;
@@ -1160,7 +1186,7 @@ fn write_default_account_for_home(
 pub fn inject_to_instance_root(account_id: &str, root: &Path) -> Result<ZcodeAccount, String> {
     let value = load_account(account_id).ok_or_else(|| "ZCode 账号不存在".to_string())?;
     let settings_path = settings_path_for_instance_root(root);
-    let preserve_family_domain = should_preserve_bigmodel_family_domain(&value, &settings_path);
+    let preserve_family_domain = should_preserve_account_family_domain(&value, &settings_path);
     if value.auth_mode == ZcodeAuthMode::ApiKey {
         write_api_key_to_config_path(&value, &config_path_for_instance_root(root))?;
     } else {
@@ -1217,11 +1243,17 @@ fn should_preserve_family_domain(provider: &str, settings: &Map<String, Value>) 
     };
     // 同一个 family 不需要改；显式 API Key 模式代表用户选择，不能因为切 OAuth 账号被抢走。
     // 旧 OAuth family 的 token 会在切号写入时被删除，继续保留会留下不可执行的当前 family。
-    domain == provider || settings_family_mode_is_api_key(settings, domain)
+    // zai_cn 也走这条通用判定：它的 family 是 bigmodel，旧 domain 若仍是 zai，必须改写。
+    domain == provider_family(provider) || settings_family_mode_is_api_key(settings, domain)
 }
 
-fn should_preserve_bigmodel_family_domain(account: &ZcodeAccount, settings_path: &Path) -> bool {
-    if !preserve_bigmodel_oauth_domain(account) {
+fn should_preserve_account_family_domain(account: &ZcodeAccount, settings_path: &Path) -> bool {
+    // zai_cn 只存在于 ZCode 4.x，3.18 之前的 family 分离机制并不存在，
+    // 因此这里不需要复用 preserve_bigmodel_oauth_domain 的版本门控。
+    let keep_oauth_domain = preserve_bigmodel_oauth_domain(account)
+        || (account.auth_mode == ZcodeAuthMode::Oauth
+            && account.provider.eq_ignore_ascii_case(ZAI_CN_PROVIDER_ID));
+    if !keep_oauth_domain {
         return false;
     }
     match read_json_map(settings_path) {
@@ -1266,10 +1298,17 @@ pub(crate) fn normalize_instance_family_domain_after_copy(root: &Path) -> Result
     }
     let has_zai = has_oauth_access_token(&credentials, "zai");
     let has_bigmodel = has_oauth_access_token(&credentials, "bigmodel");
-    if has_zai == has_bigmodel {
+    // 中国区 Z.ai 登录（zai_cn）在 ZCode 里归属 bigmodel family。
+    let has_bigmodel_family =
+        has_bigmodel || has_oauth_access_token(&credentials, ZAI_CN_PROVIDER_ID);
+    if has_zai == has_bigmodel_family {
         return Ok(());
     }
-    let target = if has_bigmodel { "bigmodel" } else { "zai" };
+    let target = if has_bigmodel_family {
+        "bigmodel"
+    } else {
+        "zai"
+    };
     // linked_bigmodel 只为 bigmodel 提供 material；只有 direct token 是 zai 时才可能两个 family 都可用。
     if target == "zai" && has_linked_bigmodel(&credentials) {
         return Ok(());
@@ -1538,7 +1577,7 @@ pub(crate) fn zcode_client_headers() -> HeaderMap {
     zcode_source_headers(&detect_app_version())
 }
 
-fn number(value: Option<&Value>) -> f64 {
+fn balance_number(value: Option<&Value>) -> Option<f64> {
     value
         .and_then(|value| match value {
             Value::Number(number) => number.as_f64(),
@@ -1546,7 +1585,6 @@ fn number(value: Option<&Value>) -> f64 {
             _ => None,
         })
         .filter(|value| value.is_finite())
-        .unwrap_or(0.0)
 }
 
 fn unix_seconds(value: Option<&Value>) -> Option<i64> {
@@ -1627,39 +1665,40 @@ fn apply_personal_quota(value: &mut ZcodeAccount, payload: Value) {
     if plan_type.is_some() {
         value.plan_type = plan_type;
     }
-    value.quota_total = Some(
-        balances
-            .iter()
-            .map(|item| number(item.get("total_units")))
-            .sum(),
-    );
-    value.quota_used = Some(
-        balances
-            .iter()
-            .map(|item| number(item.get("used_units")))
-            .sum(),
-    );
-    value.quota_remaining = Some(
-        balances
-            .iter()
-            .map(|item| {
-                number(
-                    item.get("remaining_units")
-                        .or_else(|| item.get("available_units")),
-                )
-            })
-            .sum(),
-    );
-    value.quota_reset_at = balances
-        .iter()
-        .filter_map(|item| {
-            item.get("period_end")
-                .or_else(|| item.get("expires_at"))
-                .and_then(|value| unix_seconds(Some(value)))
-        })
-        .min();
     value.subscription_raw = Some(Value::Array(plans));
     value.quota_raw = Some(Value::Array(balances));
+    update_balance_totals(value);
+}
+
+fn update_balance_totals(value: &mut ZcodeAccount) {
+    let Some(rows) = value.quota_raw.as_ref().and_then(Value::as_array) else {
+        return;
+    };
+    // A partial sum is not the account balance. Keep unknown fields independent.
+    let sum = |field: fn(&Value) -> Option<f64>| {
+        if rows.is_empty() {
+            return None;
+        }
+        rows.iter().map(field).sum::<Option<f64>>().filter(|n| n.is_finite())
+    };
+    value.quota_total = sum(|item| balance_number(item.get("total_units")));
+    value.quota_used = sum(|item| balance_number(item.get("used_units")));
+    value.quota_remaining = sum(|item| {
+        balance_number(item.get("remaining_units"))
+            .or_else(|| balance_number(item.get("available_units")))
+            .or_else(|| {
+                let total = balance_number(item.get("total_units"))?;
+                let used = balance_number(item.get("used_units"))?;
+                Some((total - used).max(0.0))
+            })
+    });
+    value.quota_reset_at = rows.iter()
+        .filter_map(|item| {
+            unix_seconds(item.get("next_refresh_at"))
+                .or_else(|| unix_seconds(item.get("period_end")))
+                .or_else(|| unix_seconds(item.get("expires_at")))
+        })
+        .min();
 }
 
 fn quota_request(
@@ -1863,4 +1902,78 @@ pub fn import_from_file(path: &Path) -> Result<Vec<ZcodeAccount>, String> {
     let content = fs::read_to_string(path)
         .map_err(|error| format!("无法读取 ZCode 导入文件: {}", error))?;
     import_from_json(&content, Some(path))
+}
+
+#[cfg(test)]
+mod cn_provider_tests {
+    use super::*;
+
+    #[test]
+    fn cn_oauth_keeps_credential_namespace_and_uses_bigmodel_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let credentials = home.join("credentials.json");
+        let mut input = Map::new();
+        for (key, value) in [
+            (ACTIVE_PROVIDER_KEY, "zai_cn"),
+            ("oauth:zai_cn:access_token", "cn-only"),
+            ("oauth:zai:access_token", "international"),
+            ("oauth:zai_cn:refresh_token", "cn-refresh"),
+            ("oauth:zai_cn:user_info", r#"{"email":"test@example.test","id":"cn"}"#),
+            (ZCODE_JWT_KEY, "synthetic-jwt"),
+        ] {
+            input.insert(key.into(), Value::String(encrypt_credential(value, home).unwrap()));
+        }
+        let account = account_from_credential_map(&input, &credentials, home).unwrap();
+        assert_eq!(account.provider, "zai_cn");
+        assert_eq!(account.access_token, "cn-only");
+        write_account_to_credentials_path_with_home(&account, &credentials, home).unwrap();
+        let saved = read_json_map(&credentials).unwrap();
+        let restored = account_from_credential_map(&saved, &credentials, home).unwrap();
+        assert_eq!(restored.provider, "zai_cn");
+        assert_eq!(restored.refresh_token.as_deref(), Some("cn-refresh"));
+        let settings = home.join("setting.json");
+        fs::write(&settings, r#"{"providerFamilyDomain":"zai","other":1}"#).unwrap();
+        assert!(!should_preserve_account_family_domain(&account, &settings));
+        write_auth_mode_to_settings_path(&account.provider, ZcodeAuthMode::Oauth, &settings, false).unwrap();
+        let saved = read_json_map(&settings).unwrap();
+        assert_eq!(saved["providerFamilyDomain"], "bigmodel");
+        assert_eq!(saved["modelProviderFamilyModes"]["bigmodel"], "oauth");
+        assert_eq!(saved["other"], 1);
+        let api_key = json!({"providerFamilyDomain":"zai","modelProviderFamilyModes":{"zai":"apiKey"}});
+        assert!(should_preserve_family_domain("zai_cn", api_key.as_object().unwrap()));
+    }
+}
+
+#[cfg(test)]
+mod zcode_quota_tests {
+    use super::*;
+    fn quota(balances: Value) -> ZcodeAccount {
+        let mut value = serde_json::from_value(json!({
+            "id":"z", "email":"fixture@example.test","provider":"zai",
+            "created_at":1,"last_used":1, "zcode_jwt_token":"fixture"
+        })).unwrap();
+        apply_personal_quota(&mut value, json!({"data":{"balances":balances}}));
+        value
+    }
+    #[test]
+    fn missing_and_invalid_balances_are_not_exhausted_accounts() {
+        for rows in [Value::Null, json!([]), json!([{"total_units":"invalid"}])] {
+            let q = quota(rows);
+            assert_eq!((q.quota_total, q.quota_used, q.quota_remaining), (None, None, None));
+        }
+        let q = quota(json!([{"total_units":100, "used_units":25, "remaining_units":0}]));
+        assert_eq!(q.quota_remaining, Some(0.0));
+    }
+    #[test]
+    fn remaining_is_derived_per_row_only_when_inputs_are_known() {
+        let q = quota(json!([
+            {"total_units":"100","used_units":25},
+            {"remaining_units":null,"available_units":"7"},
+            {"total_units":5,"used_units":9}
+        ]));
+        assert_eq!(q.quota_remaining, Some(82.0));
+        assert_eq!(q.quota_total, None);
+        assert_eq!(quota(json!([{"total_units":10}])).quota_remaining, None);
+    }
 }

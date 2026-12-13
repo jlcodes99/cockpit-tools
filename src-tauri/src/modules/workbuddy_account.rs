@@ -67,7 +67,7 @@ fn normalize_account_id(account_id: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-fn resolve_account_file_path(account_id: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve_account_file_path(account_id: &str) -> Result<PathBuf, String> {
     let normalized = normalize_account_id(account_id)?;
     Ok(get_accounts_dir()?.join(format!("{}.json", normalized)))
 }
@@ -112,6 +112,13 @@ pub fn load_account(account_id: &str) -> Option<WorkbuddyAccount> {
     }
 }
 
+fn load_account_for_list(account_id: &str) -> Option<WorkbuddyAccount> {
+    let root = get_data_dir().ok()?;
+    let id = normalize_account_id(account_id).ok()?;
+    let path = root.join(ACCOUNTS_DIR).join(format!("{id}.json"));
+    crate::modules::secure_account_storage::read_for_account_list(&root, &path, &id)
+}
+
 fn save_account_file(account: &WorkbuddyAccount) -> Result<(), String> {
     let path = resolve_account_file_path(account.id.as_str())?;
     crate::modules::secure_account_storage::write_account_preserving_switch_time(&path, "workbuddy", account)
@@ -120,6 +127,10 @@ fn save_account_file(account: &WorkbuddyAccount) -> Result<(), String> {
 
 // Record credential-switch success separately from refresh activity.
 pub fn touch_last_used(account_id: &str) -> Result<(), String> {
+    let _guard = WORKBUDDY_ACCOUNT_INDEX_LOCK
+        .lock()
+        .map_err(|e| e.to_string())?;
+    let _writer = index_store()?.lock_writes()?;
     let mut account = load_account(account_id)
         .ok_or_else(|| format!("WorkBuddy account not found: {}", account_id))?;
     account.last_switched_at = Some(now_ts());
@@ -136,13 +147,6 @@ fn delete_account_file(account_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn load_account_index() -> WorkbuddyAccountIndex {
-    load_account_index_checked().unwrap_or_else(|error| {
-        logger::log_warn(&format!("[Workbuddy Account] {error}"));
-        WorkbuddyAccountIndex::new()
-    })
-}
-
 fn load_account_index_checked() -> Result<WorkbuddyAccountIndex, String> {
     crate::modules::provider_account_index::checked(
         &get_accounts_index_path()?,
@@ -157,10 +161,10 @@ fn save_account_index(index: &WorkbuddyAccountIndex) -> Result<(), String> {
 }
 
 fn repair_account_index_from_details(reason: &str) -> Option<WorkbuddyAccountIndex> {
-    let accounts_dir = get_accounts_dir().ok()?;
+    let accounts_dir = get_data_dir().ok()?.join(ACCOUNTS_DIR);
     let mut accounts = crate::modules::account_index_repair::load_accounts_from_details(
         &accounts_dir,
-        |account_id| load_account(account_id),
+        load_account_for_list,
     )
     .ok()?;
 
@@ -178,35 +182,25 @@ fn repair_account_index_from_details(reason: &str) -> Option<WorkbuddyAccountInd
     let mut index = WorkbuddyAccountIndex::new();
     index.accounts = accounts.iter().map(|account| account.summary()).collect();
 
-    if let Err(error) = save_account_index(&index) {
-        logger::log_warn(&format!("[Workbuddy Account] 保存恢复索引失败: reason={reason}, error={error}"));
-        return None;
-    }
-    logger::log_info(&format!(
-        "[Workbuddy Account] 已恢复账号索引: reason={reason}, accounts={}",
+    logger::log_warn(&format!(
+        "账号索引不可用，使用详情恢复列表: reason={reason}, accounts={}",
         index.accounts.len()
     ));
     Some(index)
 }
 
-fn refresh_summary(index: &mut WorkbuddyAccountIndex, account: &WorkbuddyAccount) {
-    if let Some(summary) = index.accounts.iter_mut().find(|item| item.id == account.id) {
-        *summary = account.summary();
-        return;
-    }
-    index.accounts.push(account.summary());
+fn index_store() -> Result<
+    crate::modules::antigravity_account_index_store::IndexStore<WorkbuddyAccountIndex>,
+    String,
+> {
+    crate::modules::provider_account_index::store(&get_accounts_index_path()?)
 }
 
-fn upsert_account_record(account: WorkbuddyAccount) -> Result<WorkbuddyAccount, String> {
-    let _lock = WORKBUDDY_ACCOUNT_INDEX_LOCK
-        .lock()
-        .map_err(|_| "获取 WorkBuddy 账号锁失败".to_string())?;
-    let mut index = load_account_index();
-    save_account_file(&account)?;
-    refresh_summary(&mut index, &account);
-    save_account_index(&index)?;
-    Ok(account)
-}
+crate::modules::provider_identity::account_writes!(
+    WorkbuddyAccountIndex,
+    WorkbuddyAccount,
+    WORKBUDDY_ACCOUNT_INDEX_LOCK
+);
 
 fn normalize_non_empty(value: Option<&str>) -> Option<String> {
     value.and_then(|raw| {
@@ -284,36 +278,6 @@ fn matches_reauthorization_target(
             == normalize_non_empty(payload.enterprise_id.as_deref())
 }
 
-fn accounts_are_duplicates(left: &WorkbuddyAccount, right: &WorkbuddyAccount) -> bool {
-    let left_uid = normalize_identity(left.uid.as_deref());
-    let right_uid = normalize_identity(right.uid.as_deref());
-    let left_email = normalize_email_identity(Some(left.email.as_str()));
-    let right_email = normalize_email_identity(Some(right.email.as_str()));
-
-    let uid_conflict = matches!(
-        (left_uid.as_ref(), right_uid.as_ref()),
-        (Some(l), Some(r)) if l != r
-    );
-    let email_conflict = matches!(
-        (left_email.as_ref(), right_email.as_ref()),
-        (Some(l), Some(r)) if l != r
-    );
-    if uid_conflict || email_conflict {
-        return false;
-    }
-
-    let uid_match = matches!(
-        (left_uid.as_ref(), right_uid.as_ref()),
-        (Some(l), Some(r)) if l == r
-    );
-    let email_match = matches!(
-        (left_email.as_ref(), right_email.as_ref()),
-        (Some(l), Some(r)) if l == r
-    );
-
-    uid_match || email_match
-}
-
 fn merge_string_list(
     primary: Option<Vec<String>>,
     secondary: Option<Vec<String>>,
@@ -384,151 +348,34 @@ fn merge_duplicate_account(primary: &mut WorkbuddyAccount, dup: &WorkbuddyAccoun
     primary.last_switched_at = primary.last_switched_at.max(dup.last_switched_at);
 }
 
-fn choose_primary_account_index(group: &[usize], accounts: &[WorkbuddyAccount]) -> usize {
-    group
-        .iter()
-        .copied()
-        .max_by(|l, r| {
-            accounts[*l]
-                .last_used
-                .cmp(&accounts[*r].last_used)
-                .then_with(|| accounts[*r].created_at.cmp(&accounts[*l].created_at))
-        })
-        .unwrap_or(group[0])
-}
-
-fn normalize_account_index(index: &mut WorkbuddyAccountIndex) -> Vec<WorkbuddyAccount> {
-    let mut loaded = Vec::new();
-    let mut seen = HashSet::new();
-    for summary in &index.accounts {
-        if !seen.insert(summary.id.clone()) {
-            continue;
-        }
-        if let Some(account) = load_account(&summary.id) {
-            loaded.push(account);
-        }
-    }
-    if loaded.len() <= 1 {
-        index.accounts = loaded.iter().map(|a| a.summary()).collect();
-        return loaded;
-    }
-
-    let mut parents: Vec<usize> = (0..loaded.len()).collect();
-    fn find(parents: &mut [usize], idx: usize) -> usize {
-        let p = parents[idx];
-        if p == idx {
-            return idx;
-        }
-        let root = find(parents, p);
-        parents[idx] = root;
-        root
-    }
-    fn union(parents: &mut [usize], l: usize, r: usize) {
-        let lr = find(parents, l);
-        let rr = find(parents, r);
-        if lr != rr {
-            parents[rr] = lr;
-        }
-    }
-
-    let total = loaded.len();
-    for l in 0..total {
-        for r in (l + 1)..total {
-            if accounts_are_duplicates(&loaded[l], &loaded[r]) {
-                union(&mut parents, l, r);
-            }
-        }
-    }
-
-    let mut grouped: HashMap<usize, Vec<usize>> = HashMap::new();
-    for idx in 0..total {
-        let root = find(&mut parents, idx);
-        grouped.entry(root).or_default().push(idx);
-    }
-
-    let mut processed = HashSet::new();
-    let mut normalized = Vec::new();
-    let mut removed_ids = Vec::new();
-    for idx in 0..total {
-        let root = find(&mut parents, idx);
-        if !processed.insert(root) {
-            continue;
-        }
-        let Some(group) = grouped.get(&root) else {
-            continue;
-        };
-        if group.len() == 1 {
-            normalized.push(loaded[group[0]].clone());
-            continue;
-        }
-        let primary_idx = choose_primary_account_index(group, &loaded);
-        let mut primary = loaded[primary_idx].clone();
-        for member in group {
-            if *member == primary_idx {
-                continue;
-            }
-            merge_duplicate_account(&mut primary, &loaded[*member]);
-            removed_ids.push(loaded[*member].id.clone());
-        }
-        normalized.push(primary);
-    }
-
-    if !removed_ids.is_empty() {
-        for acc in &normalized {
-            let _ = save_account_file(acc);
-        }
-        for id in &removed_ids {
-            let _ = delete_account_file(id);
-        }
-        logger::log_warn(&format!(
-            "[WorkBuddy Account] 检测到重复账号并已合并:removed_ids={}",
-            removed_ids.join(",")
-        ));
-    }
-
-    index.accounts = normalized.iter().map(|a| a.summary()).collect();
-    normalized
+pub(super) fn identity_maintenance() -> crate::modules::provider_identity_maintenance::Batch {
+    crate::modules::provider_identity_maintenance::batch::<WorkbuddyAccountIndex, WorkbuddyAccount, _>(
+        "workbuddy",
+        get_accounts_index_path,
+        &WORKBUDDY_ACCOUNT_INDEX_LOCK,
+        resolve_account_file_path,
+        WorkbuddyAccount::summary,
+        merge_duplicate_account,
+        crate::modules::workbuddy_instance::load_instance_store,
+    )
 }
 
 pub fn list_accounts() -> Vec<WorkbuddyAccount> {
-    let mut index = load_account_index();
-    let had_index_accounts = !index.accounts.is_empty();
-    let index_before_normalize = serde_json::to_vec(&index).ok();
-    let accounts = normalize_account_index(&mut index);
-    if had_index_accounts && accounts.is_empty() {
-        logger::log_warn(
-            "[WorkBuddy Account] 账号索引中存在账号，但详情文件均无法读取，已跳过空索引写回",
-        );
-        return accounts;
-    }
-    let index_changed = index_before_normalize
-        .as_ref()
-        .map(|before| Some(before.as_slice()) != serde_json::to_vec(&index).ok().as_deref())
-        .unwrap_or(true);
-    if index_changed {
-        if let Err(err) = save_account_index(&index) {
-            logger::log_warn(&format!("[WorkBuddy Account] 保存账号索引失败:{}", err));
-        }
-    }
-    accounts
+    list_accounts_checked().unwrap_or_else(|error| {
+        logger::log_warn(&format!("[WorkBuddy Account] {error}"));
+        Vec::new()
+    })
 }
 
 pub fn list_accounts_checked() -> Result<Vec<WorkbuddyAccount>, String> {
-    let mut index = load_account_index_checked()?;
-    let had_index_accounts = !index.accounts.is_empty();
-    let index_before_normalize = serde_json::to_vec(&index).ok();
-    let accounts = normalize_account_index(&mut index);
-    if had_index_accounts && accounts.is_empty() {
+    let index = load_account_index_checked()?;
+    let accounts = crate::modules::provider_account_index::load_indexed_details(
+        index.accounts.iter().map(|summary| summary.id.as_str()),
+        load_account_for_list,
+    )
+    .0;
+    if !index.accounts.is_empty() && accounts.is_empty() {
         return Err("WorkBuddy 账号索引中存在账号，但详情文件均无法读取；已保留前端缓存，请从账号备份或本地账号文件恢复。".to_string());
-    }
-    let index_changed = index_before_normalize
-        .as_ref()
-        .map(|before| Some(before.as_slice()) != serde_json::to_vec(&index).ok().as_deref())
-        .unwrap_or(true);
-    if index_changed {
-        if let Err(err) = save_account_index(&index) {
-            logger::log_warn(&format!("[WorkBuddy Account] 保存账号索引失败:{}", err));
-        }
     }
     Ok(accounts)
 }
@@ -538,9 +385,17 @@ fn apply_payload(account: &mut WorkbuddyAccount, payload: WorkbuddyOAuthComplete
     if !incoming_email.is_empty() {
         account.email = incoming_email;
     }
-    account.uid = payload.uid;
+    if payload
+        .uid
+        .as_deref()
+        .is_some_and(|uid| !uid.trim().is_empty())
+    {
+        account.uid = payload.uid;
+    }
     account.nickname = payload.nickname;
-    account.enterprise_id = payload.enterprise_id;
+    if payload.enterprise_id.is_some() {
+        account.enterprise_id = payload.enterprise_id;
+    }
     account.enterprise_name = payload.enterprise_name;
     account.access_token = payload.access_token;
     account.refresh_token = payload.refresh_token;
@@ -591,36 +446,48 @@ pub(crate) fn upsert_account_with_target(
         .lock()
         .map_err(|_| "获取 WorkBuddy 账号锁失败".to_string())?;
     let now = now_ts();
-    let mut index = load_account_index();
+    let _writer = index_store()?.lock_writes()?;
 
     let incoming_uid = normalize_identity(payload.uid.as_deref());
     let incoming_email = normalize_email_identity(Some(payload.email.as_str()));
 
-    let identity_seed = incoming_uid
-        .clone()
-        .or_else(|| incoming_email.clone())
-        .unwrap_or_else(|| "workbuddy_user".to_string())
-        .to_lowercase();
-    let generated_id = format!("workbuddy_{:x}", md5::compute(identity_seed.as_bytes()));
+    let generated_id = incoming_uid
+        .or(incoming_email)
+        .map(|seed| {
+            format!(
+                "workbuddy_{:x}",
+                md5::compute(seed.to_lowercase().as_bytes())
+            )
+        })
+        .unwrap_or_else(|| {
+            crate::modules::provider_identity::unidentified_id(
+                "workbuddy",
+                payload.enterprise_id.as_deref(),
+                &payload.access_token,
+            )
+        });
+    let incoming = crate::modules::provider_identity::identity(
+        "workbuddy",
+        payload.uid.as_deref(),
+        &payload.email,
+        payload.enterprise_id.as_deref(),
+    );
+    let mut index = crate::modules::provider_identity::matching_index(
+        &index_store()?,
+        &incoming,
+        reauth_account_id.unwrap_or(&generated_id),
+        load_account_index_checked,
+    )?;
 
-    let existing = if let Some(id) = reauth_account_id {
+    let (account_id, existing) = if let Some(id) = reauth_account_id {
         let account = load_account(id).ok_or(REAUTH_ACCOUNT_MISMATCH)?;
         if !matches_reauthorization_target(&account, &payload) {
             return Err(REAUTH_ACCOUNT_MISMATCH.into());
         }
-        Some(account)
+        (account.id.clone(), Some(account))
     } else {
-        index
-            .accounts
-            .iter()
-            .filter_map(|item| load_account(&item.id))
-            .find(|account| matches_workbuddy_identity(account, incoming_uid.as_ref(), incoming_email.as_ref()))
-            .or_else(|| load_account(&generated_id))
+        resolve_account(&index, &incoming, generated_id)?
     };
-    let account_id = existing
-        .as_ref()
-        .map_or(generated_id, |account| account.id.clone());
-
     let tags = existing.as_ref().and_then(|a| a.tags.clone());
     let created_at = existing.as_ref().map(|a| a.created_at).unwrap_or(now);
 
@@ -672,9 +539,7 @@ pub(crate) fn upsert_account_with_target(
     account.created_at = created_at;
     account.last_used = now;
 
-    save_account_file(&account)?;
-    refresh_summary(&mut index, &account);
-    save_account_index(&index)?;
+    save_indexed_account(&mut index, &account)?;
 
     logger::log_info(&format!(
         "WorkBuddy 账号已保存:id={}, email={}",
@@ -887,6 +752,160 @@ mod switch_source_tests {
     use super::*;
     use base64::Engine;
 
+    fn login(dir: &Path, uid: &str) -> PathBuf {
+        let path = dir.join(WORKBUDDY_AUTH_FILE_NAME);
+        fs::create_dir_all(dir).unwrap();
+        let session = serde_json::json!({
+            "account": {"uid": uid},
+            "auth": {"accessToken": format!("test-{uid}")}
+        });
+        fs::write(&path, session.to_string()).unwrap();
+        path
+    }
+
+    fn target() -> WorkbuddyAccount {
+        serde_json::from_value(serde_json::json!({
+            "id": "target", "uid": "target", "email": "target@example.test",
+            "access_token": "test-target", "created_at": 1, "last_used": 1
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn keeper_refresh_does_not_reactivate_logout_or_overwrite_another_login() {
+        let tmp = tempfile::tempdir().unwrap();
+        let before = target();
+        let mut refreshed = before.clone();
+        refreshed.access_token = "rotated".into();
+        let path = login(tmp.path(), "target");
+        let marker = workbuddy_logout_marker_path(&path);
+        fs::write(&marker, b"logout").unwrap();
+        let original = fs::read(&path).unwrap();
+        write_auth_if_current(&refreshed, &path, Some(&before)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(marker.exists());
+        fs::remove_file(&marker).unwrap();
+        login(tmp.path(), "other");
+        let switched = fs::read(&path).unwrap();
+        write_auth_if_current(&refreshed, &path, Some(&before)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), switched);
+        fs::remove_file(&path).unwrap();
+        write_auth_if_current(&refreshed, &path, Some(&before)).unwrap();
+        assert!(!path.exists());
+        login(tmp.path(), "target");
+        let mut other_org = before.clone();
+        other_org.enterprise_id = Some("other-org".into());
+        write_auth_if_current(&refreshed, &path, Some(&other_org)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        write_auth_if_current(&refreshed, &path, Some(&before)).unwrap();
+        assert_eq!(
+            import_payload_from_auth_file(&path, false)
+                .unwrap()
+                .unwrap()
+                .access_token,
+            "rotated"
+        );
+    }
+
+    #[test]
+    fn switch_follows_migration_even_when_the_shared_copy_still_exists() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join(".workbuddy");
+        let shared = tmp.path().join("shared");
+        let old = login(&shared, "old");
+        let resolve = || resolve_auth_file(&root, &root, &shared).unwrap();
+        assert_eq!(resolve(), old);
+        let mut legacy_target = target();
+        legacy_target.uid = Some("legacy-target".into());
+        write_account_to_auth_file(&legacy_target, &resolve()).unwrap();
+        assert!(!root.join("auth").exists());
+        let legacy = fs::read(&old).unwrap();
+
+        let live = login(&root.join("auth"), "current");
+        let selected = resolve();
+        let imported = import_payload_from_auth_file(&selected, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(imported.uid.as_deref(), Some("current"));
+        write_account_to_auth_file(&target(), &selected).unwrap();
+        let current = import_payload_from_auth_file(&live, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(current.uid.as_deref(), Some("target"));
+        assert_eq!(current.access_token, "test-target");
+        assert_eq!(fs::read(old).unwrap(), legacy);
+    }
+
+    #[test]
+    fn migration_and_logout_markers_prevent_reviving_a_stale_shared_login() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join(".workbuddy");
+        let shared = tmp.path().join("shared");
+        let old = login(&shared, "old");
+        let legacy = fs::read(&old).unwrap();
+        let dir = root.join("auth");
+        fs::create_dir_all(&dir).unwrap();
+        let migrated = dir.join("workbuddy-desktop.info.migrated");
+        let logout = dir.join("workbuddy-desktop.info.logged-out");
+        let live = dir.join(WORKBUDDY_AUTH_FILE_NAME);
+
+        for marker in [&migrated, &logout] {
+            fs::write(marker, "{}").unwrap();
+            let selected = resolve_auth_file(&root, &root, &shared).unwrap();
+            assert_eq!(selected, live);
+            assert!(import_payload_from_auth_file(&selected, true)
+                .unwrap()
+                .is_none());
+            if marker == &migrated {
+                fs::remove_file(marker).unwrap();
+            }
+        }
+        write_account_to_auth_file(&target(), &live).unwrap();
+        assert!(!logout.exists());
+        assert_eq!(fs::read(old).unwrap(), legacy);
+    }
+
+    #[test]
+    fn managed_instances_use_their_own_auth_even_on_first_launch_after_migration() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join(".workbuddy");
+        let shared = tmp.path().join("shared");
+        let old = login(&shared, "legacy");
+        let instance = tmp.path().join("instance");
+        let resolve = || resolve_auth_file(&instance, &root, &shared).unwrap();
+        assert_eq!(resolve(), old);
+        let default_file = login(&root.join("auth"), "default");
+        let initial = fs::read(&default_file).unwrap();
+        let live = instance.join("auth").join(WORKBUDDY_AUTH_FILE_NAME);
+        assert_eq!(resolve(), live);
+        assert!(import_switch_source_from_auth_file(&live)
+            .unwrap()
+            .is_none());
+        write_account_to_auth_file(&target(), &resolve()).unwrap();
+        assert_eq!(fs::read(&default_file).unwrap(), initial);
+        fs::remove_file(default_file).unwrap();
+        assert_eq!(resolve(), live);
+        let source = import_switch_source_from_auth_file(&resolve())
+            .unwrap()
+            .unwrap();
+        assert_eq!(source.uid.as_deref(), Some("target"));
+        assert_eq!(resolve_auth_file(&root, &root, &shared).unwrap(), old);
+    }
+
+    #[test]
+    fn invalid_instance_login_does_not_redirect_a_switch_to_the_shared_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().join("shared");
+        let old = login(&shared, "old");
+        let initial = fs::read(&old).unwrap();
+        let live = login(&tmp.path().join("auth"), "current");
+        fs::write(&live, "{").unwrap();
+        let selected = resolve_auth_file(tmp.path(), tmp.path(), &shared).unwrap();
+        assert!(write_account_to_auth_file(&target(), &selected).is_err());
+        assert_eq!(fs::read_to_string(live).unwrap(), "{");
+        assert_eq!(fs::read(old).unwrap(), initial);
+    }
+
     #[test]
     fn reads_previous_identity_even_with_logout_marker() {
         // 回归：401 掉线留下 .logged-out 标记后，切号仍要能拿到上一账号 uid，
@@ -909,6 +928,9 @@ mod switch_source_tests {
         fs::write(&auth_file, serde_json::to_string(&session).unwrap()).unwrap();
         fs::write(dir.join("workbuddy-desktop.info.logged-out"), b"logged out").unwrap();
 
+        assert!(import_payload_from_auth_file(&auth_file, true)
+            .unwrap()
+            .is_none());
         let imported = import_switch_source_from_auth_file(&auth_file)
             .unwrap()
             .expect("登出标记不应阻止读取迁移源");
@@ -932,6 +954,7 @@ async fn refresh_account_token_once(account_id: &str) -> Result<WorkbuddyAccount
         let _lock = WORKBUDDY_ACCOUNT_INDEX_LOCK
             .lock()
             .map_err(|_| "获取 WorkBuddy 账号锁失败".to_string())?;
+        let _writer = index_store()?.lock_writes()?;
         let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
         // A refresh started before reauthorization must not overwrite the new credentials.
         if account.access_token != original.access_token
@@ -945,10 +968,8 @@ async fn refresh_account_token_once(account_id: &str) -> Result<WorkbuddyAccount
         }
         let reauth_required = apply_refresh_result(&mut account, payload, quota_refresh_error);
 
-        let mut index = load_account_index();
-        save_account_file(&account)?;
-        refresh_summary(&mut index, &account);
-        save_account_index(&index)?;
+        let mut index = load_account_index_checked()?;
+        save_indexed_account(&mut index, &account)?;
         if reauth_required {
             return Err(workbuddy_oauth::REAUTH_REQUIRED.into());
         }
@@ -1005,8 +1026,11 @@ pub fn remove_account(account_id: &str) -> Result<(), String> {
     let _lock = WORKBUDDY_ACCOUNT_INDEX_LOCK
         .lock()
         .map_err(|_| "获取 WorkBuddy 账号锁失败".to_string())?;
-    let mut index = load_account_index();
+    let _writer = index_store()?.lock_writes()?;
+    let mut index = load_account_index_checked()?;
     index.accounts.retain(|item| item.id != account_id);
+    index.identity_revision = index.identity_revision.wrapping_add(1);
+    index.identity_maintenance_version = 0;
     save_account_index(&index)?;
     delete_account_file(account_id)?;
     Ok(())
@@ -1023,134 +1047,28 @@ pub fn update_account_tags(
     account_id: &str,
     tags: Vec<String>,
 ) -> Result<WorkbuddyAccount, String> {
+    let _guard = WORKBUDDY_ACCOUNT_INDEX_LOCK
+        .lock()
+        .map_err(|e| e.to_string())?;
+    let _writer = index_store()?.lock_writes()?;
     let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
     account.tags = Some(tags);
     account.last_used = now_ts();
-    let updated = account.clone();
-    upsert_account_record(account)?;
-    Ok(updated)
+    save_indexed_account(&mut load_account_index_checked()?, &account)?;
+    Ok(account)
 }
 
-pub fn import_from_json(json_content: &str) -> Result<Vec<WorkbuddyAccount>, String> {
-    if let Ok(account) = serde_json::from_str::<WorkbuddyAccount>(json_content) {
-        let saved = upsert_account_record(account)?;
-        return Ok(vec![saved]);
-    }
-
-    if let Ok(accounts) = serde_json::from_str::<Vec<WorkbuddyAccount>>(json_content) {
-        let mut result = Vec::new();
-        for account in accounts {
-            let saved = upsert_account_record(account)?;
-            result.push(saved);
-        }
-        return Ok(result);
-    }
-
-    if let Ok(value) = serde_json::from_str::<Value>(json_content) {
-        return import_from_json_value(value);
-    }
-
-    Err("无法解析 WorkBuddy JSON 导入内容".to_string())
-}
-
-fn import_from_json_value(value: Value) -> Result<Vec<WorkbuddyAccount>, String> {
-    match value {
-        Value::Array(items) => {
-            if items.is_empty() {
-                return Err("导入数组为空".to_string());
-            }
-            let mut results = Vec::new();
-            for (idx, item) in items.into_iter().enumerate() {
-                let payload = payload_from_import_value(item)
-                    .map_err(|e| format!("第 {} 条记录解析失败: {}", idx + 1, e))?;
-                let account = upsert_account_record_from_payload(payload)?;
-                results.push(account);
-            }
-            Ok(results)
-        }
-        Value::Object(mut obj) => {
-            let object_value = Value::Object(obj.clone());
-            if let Ok(payload) = payload_from_import_value(object_value) {
-                let account = upsert_account_record_from_payload(payload)?;
-                return Ok(vec![account]);
-            }
-
-            if let Some(accounts) = obj
-                .remove("accounts")
-                .or_else(|| obj.remove("items"))
-                .and_then(|raw| raw.as_array().cloned())
-            {
-                if accounts.is_empty() {
-                    return Err("导入数组为空".to_string());
-                }
-                let mut results = Vec::new();
-                for (idx, item) in accounts.into_iter().enumerate() {
-                    let payload = payload_from_import_value(item)
-                        .map_err(|e| format!("第 {} 条记录解析失败: {}", idx + 1, e))?;
-                    let account = upsert_account_record_from_payload(payload)?;
-                    results.push(account);
-                }
-                return Ok(results);
-            }
-
-            Err("无法解析 WorkBuddy 导入对象".to_string())
-        }
-        _ => Err("WorkBuddy 导入 JSON 必须是对象或数组".to_string()),
-    }
-}
-
-fn upsert_account_record_from_payload(
-    payload: WorkbuddyOAuthCompletePayload,
-) -> Result<WorkbuddyAccount, String> {
-    drop(
-        WORKBUDDY_ACCOUNT_INDEX_LOCK
-            .lock()
-            .map_err(|_| "获取锁失败".to_string())?,
-    );
-    let now = now_ts();
-    let incoming_uid = normalize_identity(payload.uid.as_deref());
-    let incoming_email = normalize_email_identity(Some(payload.email.as_str()));
-    let identity_seed = incoming_uid
-        .or_else(|| incoming_email)
-        .unwrap_or_else(|| "workbuddy_user".to_string());
-    let generated_id = format!("workbuddy_{:x}", md5::compute(identity_seed.as_bytes()));
-
-    let account = WorkbuddyAccount {
-        last_switched_at: None,
-        id: generated_id,
-        email: payload.email,
-        uid: payload.uid,
-        nickname: payload.nickname,
-        enterprise_id: payload.enterprise_id,
-        enterprise_name: payload.enterprise_name,
-        tags: None,
-        access_token: payload.access_token,
-        refresh_token: payload.refresh_token,
-        token_type: payload.token_type,
-        expires_at: payload.expires_at,
-        domain: payload.domain,
-        plan_type: payload.plan_type,
-        dosage_notify_code: payload.dosage_notify_code,
-        dosage_notify_zh: payload.dosage_notify_zh,
-        dosage_notify_en: payload.dosage_notify_en,
-        payment_type: payload.payment_type,
-        quota_raw: payload.quota_raw,
-        auth_raw: payload.auth_raw,
-        profile_raw: payload.profile_raw,
-        usage_raw: payload.usage_raw,
-        status: payload.status,
-        status_reason: payload.status_reason,
-        quota_query_last_error: None,
-        quota_query_last_error_at: None,
-        usage_updated_at: None,
-        last_checkin_time: None,
-        checkin_streak: None,
-        checkin_rewards: None,
-        created_at: now,
-        last_used: now,
-        web_session_enabled: None,
-    };
-    upsert_account_record(account)
+pub async fn import_from_json(
+    content: String,
+    progress: Option<tauri::ipc::Channel<crate::modules::provider_json_import::Progress>>,
+) -> Result<Vec<WorkbuddyAccount>, String> {
+    crate::modules::provider_json_import::run(
+        content,
+        progress,
+        upsert_account_record,
+        import_payload_saver(),
+    )
+    .await
 }
 
 fn payload_from_import_value(raw: Value) -> Result<WorkbuddyOAuthCompletePayload, String> {
@@ -1290,8 +1208,43 @@ pub(super) fn get_workbuddy_shared_auth_dir() -> Option<PathBuf> {
     None
 }
 
-pub fn get_default_workbuddy_auth_file_path() -> Option<PathBuf> {
-    get_workbuddy_shared_auth_dir().map(|dir| dir.join(WORKBUDDY_AUTH_FILE_NAME))
+fn auth_path_exists(path: &Path) -> Result<bool, String> {
+    path.try_exists()
+        .map_err(|error| format!("读取本机 WorkBuddy 登录信息失败: {error}"))
+}
+
+// 5.13 迁移时会保留共享目录里的旧副本。退出登录后也不能再从该副本恢复身份。
+fn uses_instance_auth(path: &Path) -> Result<bool, String> {
+    Ok(auth_path_exists(path)?
+        || auth_path_exists(&path.with_extension("info.migrated"))?
+        || auth_path_exists(&workbuddy_logout_marker_path(path))?)
+}
+
+fn resolve_auth_file(
+    config_dir: &Path,
+    default_config_dir: &Path,
+    shared_dir: &Path,
+) -> Result<PathBuf, String> {
+    let local = config_dir.join("auth").join(WORKBUDDY_AUTH_FILE_NAME);
+    // 新建空白实例尚无登录文件。默认实例已迁移时，只在目标实例中创建文件。
+    if uses_instance_auth(&local)?
+        || (config_dir != default_config_dir
+            && uses_instance_auth(
+                &default_config_dir
+                    .join("auth")
+                    .join(WORKBUDDY_AUTH_FILE_NAME),
+            )?)
+    {
+        return Ok(local);
+    }
+    Ok(shared_dir.join(WORKBUDDY_AUTH_FILE_NAME))
+}
+
+pub(super) fn workbuddy_auth_file(config_dir: Option<&Path>) -> Result<PathBuf, String> {
+    let default_dir = crate::modules::workbuddy_instance::get_default_workbuddy_config_dir()?;
+    let shared = get_workbuddy_shared_auth_dir()
+        .ok_or_else(|| "无法定位默认 WorkBuddy 登录信息路径".to_string())?;
+    resolve_auth_file(config_dir.unwrap_or(&default_dir), &default_dir, &shared)
 }
 
 pub(super) fn workbuddy_logout_marker_path(auth_file: &Path) -> PathBuf {
@@ -1834,13 +1787,13 @@ fn build_default_client_auth_session(account: &WorkbuddyAccount) -> Value {
 }
 
 pub fn import_payload_from_local() -> Result<Option<WorkbuddyOAuthCompletePayload>, String> {
-    import_payload_from_local_with_key_preparation(false)
+    import_payload_from_auth_file(&workbuddy_auth_file(None)?, false)
 }
 
 /// 显式导入使用后台线程等待有界密钥准备；托盘等读取入口仅使用内存缓存。
 pub fn import_payload_from_local_prepared() -> Result<Option<WorkbuddyOAuthCompletePayload>, String>
 {
-    import_payload_from_local_with_key_preparation(true)
+    import_payload_from_auth_file(&workbuddy_auth_file(None)?, true)
 }
 
 /// 切号迁移专用：忽略 `.logged-out` 标记，从旧认证文件读取上一账号身份。
@@ -1849,17 +1802,10 @@ pub fn import_payload_from_local_prepared() -> Result<Option<WorkbuddyOAuthCompl
 /// 掉线后标记仍在，而旧认证文件里仍保留着上一账号的 uid；若此时切号拿不到
 /// source uid，迁移会被整段跳过，上一账号的本地对话与工作空间就会“消失”。
 /// 登出只代表凭据失效，不代表本地会话数据失效，因此迁移场景允许读取旧身份。
-pub fn import_switch_source_from_local() -> Result<Option<WorkbuddyOAuthCompletePayload>, String> {
-    let Some(auth_file) = get_default_workbuddy_auth_file_path() else {
-        return Ok(None);
-    };
-    import_switch_source_from_auth_file(&auth_file)
-}
-
-fn import_switch_source_from_auth_file(
+pub(super) fn import_switch_source_from_auth_file(
     auth_file: &Path,
 ) -> Result<Option<WorkbuddyOAuthCompletePayload>, String> {
-    if !auth_file.exists() {
+    if !auth_path_exists(auth_file)? {
         return Ok(None);
     }
     let secret = fs::read_to_string(auth_file)
@@ -1867,17 +1813,18 @@ fn import_switch_source_from_auth_file(
     parse_local_auth_secret(&secret, true).map(Some)
 }
 
-fn import_payload_from_local_with_key_preparation(
+pub(super) fn import_payload_from_auth_file(
+    auth_file: &Path,
     prepare_key: bool,
 ) -> Result<Option<WorkbuddyOAuthCompletePayload>, String> {
-    read_local_auth_secret()?
+    read_local_auth_secret(auth_file)?
         .map(|secret| parse_local_auth_secret(&secret, prepare_key))
         .transpose()
 }
 
 /// Call on a blocking worker before an explicit desktop-backed catalog probe.
 pub(super) fn prepare_local_auth_key() -> Result<(), String> {
-    if let Some(secret) = read_local_auth_secret()? {
+    if let Some(secret) = read_local_auth_secret(&workbuddy_auth_file(None)?)? {
         if serde_json::from_str::<Value>(&secret)
             .is_ok_and(|value| workbuddy_auth_crypto::contains_encrypted_wrapper(&value))
         {
@@ -1887,12 +1834,9 @@ pub(super) fn prepare_local_auth_key() -> Result<(), String> {
     Ok(())
 }
 
-fn read_local_auth_secret() -> Result<Option<String>, String> {
-    let auth_file = match get_default_workbuddy_auth_file_path() {
-        Some(path) => path,
-        None => return Ok(None),
-    };
-    if !auth_file.exists() || workbuddy_logout_marker_path(&auth_file).exists() {
+fn read_local_auth_secret(auth_file: &Path) -> Result<Option<String>, String> {
+    if !auth_path_exists(auth_file)? || auth_path_exists(&workbuddy_logout_marker_path(auth_file))?
+    {
         return Ok(None);
     }
 
@@ -1946,21 +1890,55 @@ fn parse_local_auth_secret(
 }
 
 pub fn write_account_to_default_client(account: &WorkbuddyAccount) -> Result<(), String> {
-    let auth_file = get_default_workbuddy_auth_file_path()
-        .ok_or_else(|| "无法定位默认 WorkBuddy 登录信息路径".to_string())?;
-    write_account_to_auth_file(account, &auth_file)
+    write_account_to_auth_file(account, &workbuddy_auth_file(None)?)
 }
 
-fn write_account_to_auth_file(account: &WorkbuddyAccount, auth_file: &Path) -> Result<(), String> {
+pub(super) fn write_account_to_auth_file(
+    account: &WorkbuddyAccount,
+    auth_file: &Path,
+) -> Result<(), String> {
+    write_auth_if_current(account, auth_file, None)
+}
+
+// Explicit switches may create a session and clear a logout marker. A keeper
+// refresh can only replace the login that was active before the request.
+fn write_auth_if_current(
+    account: &WorkbuddyAccount,
+    auth_file: &Path,
+    before: Option<&WorkbuddyAccount>,
+) -> Result<(), String> {
     let marker_path = workbuddy_logout_marker_path(auth_file);
     let marker_hash_before: Option<[u8; 32]> = fs::read(&marker_path)
         .ok()
         .map(|bytes| Sha256::digest(&bytes).into());
-    let existing = if auth_file.exists() {
+    let existing = if auth_path_exists(auth_file)? {
         Some(fs::read(auth_file).map_err(|e| format!("读取现有 WorkBuddy 登录信息失败: {}", e))?)
     } else {
         None
     };
+    if let Some(previous) = before {
+        if auth_path_exists(&marker_path)? {
+            return Ok(());
+        }
+        let Some(bytes) = existing.as_deref() else {
+            return Ok(());
+        };
+        let local =
+            parse_local_auth_secret(std::str::from_utf8(bytes).map_err(|e| e.to_string())?, true)?;
+        if !super::provider_token_keeper::same_session(
+            &previous.access_token,
+            previous.refresh_token.as_deref(),
+            &local.access_token,
+            local.refresh_token.as_deref(),
+        ) || !super::provider_token_keeper::same_buddy_owner(
+            previous.uid.as_deref(),
+            previous.enterprise_id.as_deref(),
+            local.uid.as_deref(),
+            local.enterprise_id.as_deref(),
+        ) {
+            return Ok(());
+        }
+    }
     let existing_json = existing
         .as_deref()
         .map(serde_json::from_slice::<Value>)
@@ -2019,6 +1997,9 @@ fn write_account_to_auth_file(account: &WorkbuddyAccount, auth_file: &Path) -> R
     };
     let content =
         serde_json::to_string_pretty(&session).map_err(|e| format!("序列化登录信息失败: {}", e))?;
+    if before.is_some() && auth_path_exists(&marker_path)? {
+        return Ok(());
+    }
     if let Some(existing) = existing {
         let expected_hash: [u8; 32] = Sha256::digest(&existing).into();
         let written = crate::modules::atomic_write::write_string_atomic_if_hash_matches(
@@ -2037,7 +2018,7 @@ fn write_account_to_auth_file(account: &WorkbuddyAccount, auth_file: &Path) -> R
             .map_err(|e| format!("写入 WorkBuddy 登录信息失败: {}", e))?;
     }
 
-    if let Some(expected_hash) = marker_hash_before {
+    if let Some(expected_hash) = marker_hash_before.filter(|_| before.is_none()) {
         let _ =
             crate::modules::atomic_write::remove_file_if_hash_matches(&marker_path, expected_hash)
                 .map_err(|e| format!("清理 WorkBuddy 登出标记失败: {}", e))?;
@@ -2073,34 +2054,32 @@ fn write_account_to_auth_file(account: &WorkbuddyAccount, auth_file: &Path) -> R
     Ok(())
 }
 
-pub fn sync_account_to_default_client(account_id: &str) -> Result<(), String> {
+pub(super) fn sync_account_to_default_client(before: &WorkbuddyAccount) -> Result<(), String> {
     let account =
-        load_account(account_id).ok_or_else(|| format!("WorkBuddy 账号不存在: {}", account_id))?;
-    write_account_to_default_client(&account)
+        load_account(&before.id).ok_or_else(|| format!("WorkBuddy 账号不存在: {}", before.id))?;
+    write_auth_if_current(&account, &workbuddy_auth_file(None)?, Some(before))
 }
 
 pub(crate) fn resolve_current_account_id(accounts: &[WorkbuddyAccount]) -> Option<String> {
     match import_payload_from_local() {
         Ok(Some(payload)) => {
-            let incoming_uid = normalize_identity(payload.uid.as_deref());
-            let incoming_email = normalize_email_identity(Some(payload.email.as_str()));
-
-            if let Some(account_id) = accounts
+            return accounts
                 .iter()
                 .find(|account| {
-                    let existing_uid = normalize_identity(account.uid.as_deref());
-                    let existing_email = normalize_email_identity(Some(account.email.as_str()));
-                    account_matches_payload_identity(
-                        existing_uid.as_ref(),
-                        existing_email.as_ref(),
-                        incoming_uid.as_ref(),
-                        incoming_email.as_ref(),
-                    )
+                    account.access_token == payload.access_token
+                        && super::provider_token_keeper::same_buddy_owner(
+                            account.uid.as_deref(),
+                            account.enterprise_id.as_deref(),
+                            payload.uid.as_deref(),
+                            payload.enterprise_id.as_deref(),
+                        )
                 })
-                .map(|account| account.id.clone())
-            {
-                return Some(account_id);
-            }
+                .or_else(|| {
+                    accounts
+                        .iter()
+                        .find(|account| matches_reauthorization_target(account, &payload))
+                })
+                .map(|account| account.id.clone());
         }
         Ok(None) => {}
         Err(err) => logger::log_warn(&format!(
@@ -2236,6 +2215,10 @@ pub fn update_checkin_info(
     streak: i32,
     rewards: Option<serde_json::Value>,
 ) -> Result<WorkbuddyAccount, String> {
+    let _guard = WORKBUDDY_ACCOUNT_INDEX_LOCK
+        .lock()
+        .map_err(|e| e.to_string())?;
+    let _writer = index_store()?.lock_writes()?;
     let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
 
     if let Some(time) = last_checkin_time {

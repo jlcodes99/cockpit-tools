@@ -59,6 +59,8 @@ pub struct MinimaxCodeAccount {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MinimaxCodeAccountSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_identity: Option<crate::modules::query_identity::QueryIdentity>,
     pub id: String,
     pub email: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,6 +73,10 @@ pub struct MinimaxCodeAccountSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MinimaxCodeAccountIndex {
+    #[serde(default)]
+    pub identity_revision: u64,
+    #[serde(default)]
+    pub identity_maintenance_version: u32,
     pub version: String,
     pub accounts: Vec<MinimaxCodeAccountSummary>,
     #[serde(skip)]
@@ -78,7 +84,7 @@ pub struct MinimaxCodeAccountIndex {
 }
 
 impl MinimaxCodeAccountIndex {
-    pub fn new() -> Self { Self { version: "1.0".to_string(), accounts: Vec::new(), storage_revision: Default::default() } }
+    pub fn new() -> Self { Self { version: "1.0".to_string(), accounts: Vec::new(), identity_revision: 0, identity_maintenance_version: 0, storage_revision: Default::default() } }
 }
 impl Default for MinimaxCodeAccountIndex { fn default() -> Self { Self::new() } }
 
@@ -119,6 +125,9 @@ pub struct MinimaxCodeOAuthCompletePayload {
 impl MinimaxCodeAccount {
     pub fn summary(&self) -> MinimaxCodeAccountSummary {
         MinimaxCodeAccountSummary {
+            query_identity: Some(crate::modules::provider_identity::identity(
+                "minimax_code", self.uid.as_deref(), &self.email, self.region.as_deref(),
+            )),
             id: self.id.clone(),
             email: self.email.clone(),
             tags: self.tags.clone(),

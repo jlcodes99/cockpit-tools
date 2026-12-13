@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
+import { Folder, TriangleAlert } from 'lucide-react';
+import { ModalErrorMessage, useModalErrorState } from './ModalErrorMessage';
+import { SettingsStorageDialog } from './SettingsStorageDialog';
 import { formatStorageSize } from '../utils/storageSize';
-import './SettingsInstanceCleanupSection.css';
 
 interface OrphanDirectory {
   path: string;
@@ -11,18 +13,33 @@ interface OrphanDirectory {
   sizeError?: string | null;
 }
 
+interface CleanupPreview {
+  directories: OrphanDirectory[];
+  skippedClients: string[];
+}
+
 interface CleanupResult {
   deleted: string[];
   failed: { path: string; error: string }[];
   freeSpaceChangeBytes: number | null;
+  skippedClients: string[];
 }
 
-export function SettingsInstanceCleanupSection({ onCleanup }: { onCleanup: () => void }) {
+interface SettingsInstanceCleanupSectionProps {
+  open: boolean;
+  onClose: () => void;
+  onCleanup: () => void;
+}
+
+export function SettingsInstanceCleanupSection({
+  open, onClose, onCleanup,
+}: SettingsInstanceCleanupSectionProps) {
   const { t, i18n } = useTranslation();
   const [directories, setDirectories] = useState<OrphanDirectory[] | null>(null);
+  const [skippedClients, setSkippedClients] = useState<string[]>([]);
   const [busy, setBusy] = useState<'scan' | 'delete' | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState('');
+  const { message, scrollKey, clear, report } = useModalErrorState();
   const [deletion, setDeletion] = useState<{
     count: number;
     estimatedBytes: number;
@@ -30,27 +47,28 @@ export function SettingsInstanceCleanupSection({ onCleanup }: { onCleanup: () =>
     freeSpaceChangeBytes: number | null;
   } | null>(null);
   const operation = useRef(false);
-  const errorRef = useRef<HTMLDivElement>(null);
+  const cancelConfirmButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (error) {
-      errorRef.current?.scrollIntoView({ block: 'nearest' });
-      errorRef.current?.focus({ preventScroll: true });
-    }
-  }, [error]);
+    if (!open) setConfirming(false);
+    else if (confirming) cancelConfirmButton.current?.focus();
+  }, [open, confirming]);
 
   async function scan() {
     if (operation.current) return;
     operation.current = true;
     setBusy('scan');
-    setError('');
+    clear();
     setConfirming(false);
     setDeletion(null);
     setDirectories(null);
+    setSkippedClients([]);
     try {
-      setDirectories(await invoke<OrphanDirectory[]>('scan_orphan_instance_dirs'));
+      const preview = await invoke<CleanupPreview>('scan_orphan_instance_dirs');
+      setDirectories(preview.directories);
+      setSkippedClients(preview.skippedClients);
     } catch (cause) {
-      setError(String(cause));
+      report(String(cause));
     } finally {
       operation.current = false;
       setBusy(null);
@@ -61,15 +79,16 @@ export function SettingsInstanceCleanupSection({ onCleanup }: { onCleanup: () =>
     if (operation.current || !confirming || !directories?.length) return;
     operation.current = true;
     setBusy('delete');
-    setError('');
+    clear();
     setDeletion(null);
     try {
       const result = await invoke<CleanupResult>('delete_orphan_instance_dirs', {
         paths: directories.map(({ path }) => path),
       });
       const deleted = new Set(result.deleted);
-      setDirectories((current) => current?.filter(({ path }) => !deleted.has(path)) ?? null);
       const removed = directories.filter(({ path }) => deleted.has(path));
+      setSkippedClients((clients) => [...new Set([...clients, ...result.skippedClients])].sort());
+      setDirectories((current) => current?.filter(({ path }) => !deleted.has(path)) ?? null);
       setDeletion({
         count: result.deleted.length,
         estimatedBytes: removed.reduce((sum, item) => sum + (item.bytes ?? 0), 0),
@@ -82,93 +101,119 @@ export function SettingsInstanceCleanupSection({ onCleanup }: { onCleanup: () =>
         // Failed deletions may have moved data into a recoverable cleanup directory.
         // Require a fresh scan before retrying so we never submit stale paths.
         setDirectories(null);
-        setError(result.failed.map(({ path, error: detail }) => `${path}: ${detail}`).join('\n'));
+        report(result.failed.map(({ path, error: detail }) => `${path}: ${detail}`).join('\n'));
       }
     } catch (cause) {
-      setError(String(cause));
+      report(String(cause));
     } finally {
       operation.current = false;
       setBusy(null);
     }
   }
 
+  if (!open) return null;
+
   const knownSize = formatStorageSize(directories?.reduce((sum, item) => sum + (item.bytes ?? 0), 0) ?? 0, i18n.language);
   const size = directories?.some((item) => item.bytes === null) ? `≥ ${knownSize}` : knownSize;
+  const groups = new Map<string, OrphanDirectory[]>();
+  for (const directory of directories ?? []) {
+    const group = groups.get(directory.platform);
+    if (group) group.push(directory);
+    else groups.set(directory.platform, [directory]);
+  }
+
   return (
-    <section className="instance-cleanup-section" aria-busy={busy !== null}>
-      <div className="group-title">{t('settings.instanceCleanup.title')}</div>
-      <div className="settings-group">
-        <div className="settings-row">
-          <div className="row-label">
-            <div className="row-title">{t('settings.instanceCleanup.title')}</div>
-            <div className="row-desc">{t('settings.instanceCleanup.description')}</div>
-          </div>
-          <div className="row-control">
-            <button type="button" className="btn btn-secondary" disabled={busy !== null} onClick={() => void scan()}>
-              {t(busy === 'scan' ? 'settings.instanceCleanup.scanning' : 'settings.instanceCleanup.scan')}
-            </button>
-          </div>
-        </div>
-        <div className="instance-cleanup-content">
-          <div role="status" aria-live="polite">
-            {deletion && deletion.count > 0 && (
-              <>
-                <p>{t('settings.instanceCleanup.done', { count: deletion.count })}</p>
-                <p>{t('settings.storageOverview.deletedEstimate', {
-                  size: `${deletion.incomplete ? '≥ ' : ''}${formatStorageSize(deletion.estimatedBytes, i18n.language)}`,
-                })}</p>
-                {deletion.freeSpaceChangeBytes !== null && (
-                  <p>{t('settings.storageOverview.freeSpaceChange', {
-                    size: formatStorageSize(deletion.freeSpaceChangeBytes, i18n.language, true),
-                  })}</p>
-                )}
-              </>
-            )}
-            {directories !== null && (
-              <p>{directories.length
-                ? t('settings.instanceCleanup.summary', { count: directories.length, size })
-                : t('settings.instanceCleanup.empty')}</p>
-            )}
-          </div>
-          {!!directories?.length && (
+    <SettingsStorageDialog title={t('settings.instanceCleanup.title')} onClose={onClose}
+      notice={confirming && (
+        <p className="storage-management-warning" role="status">
+          <TriangleAlert size={17} aria-hidden="true" />
+          {t('settings.instanceCleanup.confirm')}
+        </p>
+      )}
+      actions={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.close')}</button>
+          {confirming || busy === 'delete' ? (
             <>
-              <div className="instance-cleanup-list">
-                {directories.map((item) => (
-                  <div key={item.path} className="instance-cleanup-entry">
-                    <span>{item.platform}</span>
-                    <code>{item.path}</code>
-                    <span>{item.bytes === null ? '—' : formatStorageSize(item.bytes, i18n.language)}</span>
-                    {item.sizeError && <small className="instance-cleanup-size-error">{item.sizeError}</small>}
-                  </div>
-                ))}
-              </div>
-              {confirming && <p className="instance-cleanup-warning">{t('settings.instanceCleanup.confirm')}</p>}
-              <div className="instance-cleanup-actions">
-                {confirming ? (
-                  <>
-                    <button type="button" className="btn btn-secondary" disabled={busy !== null}
-                      onClick={() => { setConfirming(false); setError(''); }}>
-                      {t('settings.instanceCleanup.cancel')}
-                    </button>
-                    <button type="button" className="btn btn-danger" disabled={busy !== null} onClick={() => void remove()}>
-                      {t(busy === 'delete' ? 'settings.instanceCleanup.removing' : 'settings.instanceCleanup.confirmRemove')}
-                    </button>
-                  </>
-                ) : (
-                  <button type="button" className="btn btn-danger" disabled={busy !== null}
-                    onClick={() => { setConfirming(true); setError(''); }}>
-                    {t('settings.instanceCleanup.remove')}
-                  </button>
-                )}
-              </div>
+              <button ref={cancelConfirmButton} type="button" className="btn btn-secondary" disabled={busy !== null}
+                onClick={() => { setConfirming(false); clear(); }}>
+                {t('settings.instanceCleanup.cancel')}
+              </button>
+              <button key="confirm-remove" type="button" className="btn btn-danger" disabled={busy !== null} onClick={() => void remove()}>
+                {t(busy === 'delete' ? 'settings.instanceCleanup.removing' : 'settings.instanceCleanup.confirmRemove')}
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className={directories?.length ? 'btn btn-secondary' : 'btn btn-primary'}
+                disabled={busy !== null} onClick={() => void scan()}>
+                {t(busy === 'scan' ? 'settings.instanceCleanup.scanning' : 'settings.instanceCleanup.scan')}
+              </button>
+              {!!directories?.length && (
+                <button key="remove" type="button" className="btn btn-danger" onClick={() => { setConfirming(true); clear(); }}>
+                  {t('settings.instanceCleanup.remove')}
+                </button>
+              )}
             </>
           )}
-          {error && <div ref={errorRef} tabIndex={-1} role="alert" className="instance-cleanup-error">
-            <strong>{t('settings.instanceCleanup.failed')}</strong>
-            <div>{error}</div>
-          </div>}
-        </div>
+        </>
+      }>
+      <ModalErrorMessage message={message && `${t('settings.instanceCleanup.failed')}\n${message}`} scrollKey={scrollKey} />
+      <p className="storage-management-description">{t('settings.instanceCleanup.description')}</p>
+      <div className="storage-cleanup-status" role="status">
+        {deletion && deletion.count > 0 && (
+          <div className="storage-management-summary storage-cleanup-result">
+            <strong>{t('settings.instanceCleanup.done', { count: deletion.count })}</strong>
+            <span>{t('settings.storageOverview.deletedEstimate', {
+              size: `${deletion.incomplete ? '≥ ' : ''}${formatStorageSize(deletion.estimatedBytes, i18n.language)}`,
+            })}</span>
+            {deletion.freeSpaceChangeBytes !== null && (
+              <span>{t('settings.storageOverview.freeSpaceChange', {
+                size: formatStorageSize(deletion.freeSpaceChangeBytes, i18n.language, true),
+              })}</span>
+            )}
+          </div>
+        )}
+        {busy === 'scan' && <p className="storage-management-status">{t('settings.instanceCleanup.scanning')}</p>}
+        {skippedClients.length > 0 && (
+          <p className="storage-management-status storage-overview-scan-status">
+            {t('settings.instanceCleanup.skippedClients', { clients: skippedClients.join(', ') })}
+          </p>
+        )}
+        {directories !== null && (directories.length > 0 || skippedClients.length === 0) && (
+          <p className={directories.length ? 'storage-cleanup-summary' : 'storage-management-status'}>
+            {directories.length
+              ? t('settings.instanceCleanup.summary', { count: directories.length, size })
+              : t('settings.instanceCleanup.empty')}
+          </p>
+        )}
       </div>
-    </section>
+      {groups.size > 0 && (
+        <div className="storage-management-list">
+          {Array.from(groups, ([platform, items]) => (
+            <div className="storage-cleanup-group" key={platform}>
+              <h3 title={platform}>{platform}</h3>
+              <ul>
+                {items.map((item) => (
+                  <li key={item.path} className="storage-cleanup-directory">
+                    <Folder className="storage-management-icon" size={17} aria-hidden="true" />
+                    <span className="storage-management-identity">
+                      <span className="storage-management-name" title={item.path} dir="auto">
+                        {item.path.split(/[\\/]/).pop() || item.path}
+                      </span>
+                      <code className="storage-management-path" title={item.path} dir="auto">{item.path}</code>
+                    </span>
+                    <strong className="storage-management-size" title={item.sizeError ?? undefined}>
+                      {item.bytes === null ? '—' : formatStorageSize(item.bytes, i18n.language)}
+                    </strong>
+                    {item.sizeError && <small className="storage-cleanup-size-error">{item.sizeError}</small>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </SettingsStorageDialog>
   );
 }

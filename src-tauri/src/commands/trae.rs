@@ -1,3 +1,4 @@
+use crate::modules::login_quota_refresh::{schedule, Login};
 use std::collections::BTreeMap;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter};
@@ -40,16 +41,8 @@ pub async fn import_trae_from_local(
 ) -> Result<Vec<TraeAccount>, String> {
     let platform = trae_account::TraePlatformKind::parse(platform_id.as_deref())?;
     match trae_account::import_from_local_for_platform(platform)? {
-        Some(mut account) => {
-            match trae_account::refresh_account_async(account.id.as_str()).await {
-                Ok(refreshed) => account = refreshed,
-                Err(err) => {
-                    logger::log_warn(&format!(
-                        "[Trae Import] 本地导入后自动刷新配额失败: {}",
-                        err
-                    ));
-                }
-            }
+        Some(account) => {
+            schedule(Login::Trae(platform.provider_key()), &account.id, false);
             let _ = crate::modules::tray::update_tray_menu(&app);
             Ok(vec![account])
         }
@@ -83,15 +76,8 @@ pub async fn trae_oauth_login_complete(
     ));
 
     let payload = trae_oauth::complete_login(login_id.as_str(), platform).await?;
-    let mut account = trae_account::upsert_account(payload)?;
-
-    match trae_account::refresh_account_async(account.id.as_str()).await {
-        Ok(refreshed) => account = refreshed,
-        Err(err) => {
-            logger::log_warn(&format!("[Trae OAuth] 登录后自动刷新配额失败: {}", err));
-        }
-    }
-
+    let account = trae_account::upsert_account(payload)?;
+    schedule(Login::Trae(platform.provider_key()), &account.id, false);
     let _ = crate::modules::tray::update_tray_menu(&app);
     Ok(account)
 }
@@ -358,50 +344,25 @@ pub(crate) async fn switch_trae(
         platform_key, account_id
     ));
 
-    let existing = trae_account::load_account(&account_id)
+    let target_id = account_id.clone();
+    let account = tauri::async_runtime::spawn_blocking(move || trae_account::load_account(&target_id))
+        .await.map_err(|error| error.to_string())?
         .ok_or_else(|| format!("Trae account not found: {}", account_id))?;
-    logger::log_info(&format!(
-        "[Trae Switch] 切号前刷新账号: account_id={}, email={}",
-        existing.id, existing.email
-    ));
-    // Token refresh is best-effort on switch. Expired ExchangeToken must not block
-    // inject + relaunch; local credentials can still be written and Trae may re-auth.
-    let mut refresh_warning: Option<String> = None;
-    let account = {
-        let refresh_result = if let Ok(accounts) = trae_account::list_accounts_checked() {
-            let protection_map = resolve_trae_refresh_protection_map(&accounts);
-            if let Some(storage_path) = protection_map.get(account_id.as_str()) {
-                logger::log_info(&format!(
-                    "[Trae Switch] 切号前命中运行中账号保护，改为仅额度刷新: platform={}, account_id={}, storage_path={}",
-                    platform_key,
-                    account_id,
-                    storage_path
-                        .as_ref()
-                        .map(|path| path.display().to_string())
-                        .unwrap_or_else(|| "-".to_string())
-                ));
-                trae_account::refresh_account_usage_only_async(&account_id, storage_path.as_deref())
-                    .await
-            } else {
-                trae_account::refresh_account_async(&account_id).await
-            }
-        } else {
-            trae_account::refresh_account_async(&account_id).await
-        };
-        match refresh_result {
-            Ok(account) => account,
-            Err(err) => {
-                logger::log_warn(&format!(
-                    "[Trae Switch] 切号前刷新失败，继续用本地缓存注入并启动: platform={}, account_id={}, email={}, error={}",
-                    platform_key, existing.id, existing.email, err
-                ));
-                refresh_warning = Some(err);
-                existing
-            }
-        }
-    };
+    // 官方客户端仍在运行时先确认是否可轮换，失败保留原有的本地凭据切号行为。
+    let launch = crate::modules::platform_account_proxy::PreparedLaunch::prepare(
+        platform_key, Some(&account_id),
+    ).await?;
+    let refresh_warning = trae_account::launch::prepare_for_launch(&account_id).await.err();
+    if let Some(error) = &refresh_warning {
+        logger::log_warn(&format!(
+            "[Trae Switch] 切号前续期失败，继续用本地缓存注入: account_id={account_id}, error={error}"
+        ));
+    }
 
-    if let Err(err) = crate::modules::process::close_trae_platform_default(platform_key, 20) {
+    let stopped = tokio::task::spawn_blocking(move || {
+        crate::modules::process::close_trae_platform_default(platform_key, 20)
+    }).await.map_err(|error| error.to_string())?;
+    if let Err(err) = stopped {
         logger::log_warn(&format!(
             "[Trae Switch] 关闭 {} 旧进程失败，切号中止: {}",
             platform_label, err
@@ -418,27 +379,23 @@ pub(crate) async fn switch_trae(
     )?;
 
     let launch_warning = {
-        if let Err(err) = crate::modules::trae_instance::update_default_settings_for_platform(
+        let settings = match crate::modules::trae_instance::update_default_settings_for_platform(
             platform,
             Some(Some(account_id.clone())),
             None,
             Some(false),
         ) {
-            if require_binding {
-                return Err(err);
+            Ok(settings) => settings,
+            Err(error) if require_binding => return Err(error),
+            Err(error) => {
+                logger::log_warn(&format!("更新 {platform_label} 默认实例绑定账号失败: {error}"));
+                let mut settings = crate::modules::trae_instance::load_default_settings_for_platform(platform)?;
+                settings.bind_account_id = Some(account_id.clone());
+                settings
             }
-            logger::log_warn(&format!(
-                "更新 {} 默认实例绑定账号失败: {}",
-                platform_label, err
-            ));
-        }
+        };
 
-        match crate::commands::trae_instance::trae_start_instance(
-            Some(platform_key.to_string()),
-            "__default__".to_string(),
-        )
-        .await
-        {
+        match super::trae_instance::start_prepared_default(platform, settings, launch).await {
             Ok(_) => None,
             Err(err) => {
                 if err.starts_with("APP_PATH_MISSING_AFTER_SWITCH:")

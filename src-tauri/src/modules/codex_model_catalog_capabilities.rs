@@ -187,23 +187,38 @@ pub(crate) fn remove_legacy_references(base_dir: &Path, doc: &mut toml_edit::Doc
     changed
 }
 
-/// Only clear references we own; user-supplied catalogs and model choices are preserved.
+pub(crate) fn remove_unreferenced_catalog(path: &Path) -> bool {
+    crate::modules::atomic_write::remove_file_locked(path).unwrap_or_else(|error| {
+        crate::modules::logger::log_warn(&format!(
+            "[Codex模型目录] 已解除引用，暂未删除 {}: {error}", path.display()
+        ));
+        false
+    })
+}
+
+fn references_catalog(doc: &toml_edit::Document, matches: impl Fn(&str) -> bool) -> bool {
+    doc.get("model_catalog_json").and_then(|v| v.as_str()).is_some_and(&matches)
+        || doc.get("profiles").and_then(|v| v.as_table_like()).is_some_and(|profiles| {
+            profiles.iter().any(|(_, profile)| {
+                profile.get("model_catalog_json").and_then(|v| v.as_str()).is_some_and(&matches)
+            })
+        })
+}
+
 /// Commit config before deleting the old file so an interrupted cleanup is retryable.
-pub(crate) fn clear_reference(base_dir: &Path) -> Result<(), String> {
-    if base_dir.join("config.toml").is_file() {
-        let mut doc = read_doc(base_dir)?;
-        let changed = remove_legacy_references(base_dir, &mut doc);
-        if changed {
-            let text = crate::modules::codex_config_format::codex_config_doc_to_string(&mut doc);
-            crate::modules::codex_config_format::write_codex_config_toml_atomic(
-                &base_dir.join("config.toml"),
-                &text,
-            )
-            .map_err(|e| e.to_string())?;
-        }
+pub(crate) fn clear_reference(base_dir: &Path) -> Result<toml_edit::Document, String> {
+    let config = base_dir.join("config.toml");
+    let mut doc = if config.try_exists().map_err(|e| e.to_string())? {
+        read_doc(base_dir)?
+    } else {
+        toml_edit::Document::new()
+    };
+    if remove_legacy_references(base_dir, &mut doc) {
+        let text = crate::modules::codex_config_format::codex_config_doc_to_string(&mut doc);
+        crate::modules::codex_config_format::write_codex_config_toml_atomic(&config, &text)?;
     }
-    crate::modules::atomic_write::remove_file_locked(&base_dir.join(FILE_NAME))?;
-    Ok(())
+    remove_unreferenced_catalog(&base_dir.join(FILE_NAME));
+    Ok(doc)
 }
 
 /// Startup maintenance, independent of authentication and Fast adaptation.
@@ -212,25 +227,19 @@ pub(crate) fn clear_reference(base_dir: &Path) -> Result<(), String> {
 pub(crate) fn prepare_managed_catalog(base_dir: &Path) -> Result<(), String> {
     if base_dir.join("config.toml").is_file() {
         let doc = read_doc(base_dir)?;
-        let legacy = doc
-            .get("model_catalog_json")
-            .and_then(|v| v.as_str())
-            .is_some_and(|v| is_reference(base_dir, v))
-            || doc
-                .get("profiles")
-                .and_then(|v| v.as_table_like())
-                .is_some_and(|profiles| {
-                    profiles.iter().any(|(_, p)| {
-                        p.get("model_catalog_json")
-                            .and_then(|v| v.as_str())
-                            .is_some_and(|v| is_reference(base_dir, v))
-                    })
-                });
-        if legacy {
+        if references_catalog(&doc, |value| is_reference(base_dir, value)) {
             crate::modules::codex_account::reapply_experimental_model_policy_if_enabled(base_dir)?;
         }
     }
-    clear_reference(base_dir)?;
+    let doc = clear_reference(base_dir)?;
+    // A dynamic API service may switch back to its static file for older clients.
+    if !uses_dynamic_api_service_catalog(&doc)
+        && !references_catalog(&doc, |value| {
+            crate::modules::codex_account::catalog_ref_targets_profile_file(value, base_dir, MANAGED_FILE)
+        })
+    {
+        return Ok(());
+    }
     let path = base_dir.join(MANAGED_FILE);
     if path.is_file() {
         if let Err(error) = crate::modules::codex_account::rebuild_stale_managed_model_catalog(base_dir) {
@@ -269,33 +278,86 @@ pub(crate) fn supplement(catalog: &mut Value) -> Result<bool, String> {
                 .iter()
                 .find(|model| model["slug"].as_str() == Some(slug))
         });
-        let Some(tier) = template
-            .and_then(|model| model["service_tiers"].as_array())
-            .and_then(|tiers| tiers.iter().find(|tier| tier["id"] == "ultrafast"))
-        else {
+        let Some(official) = template.and_then(|entry| entry["service_tiers"].as_array()) else {
             continue;
         };
         let Some(object) = model.as_object_mut() else {
             continue;
         };
-        let tiers = object
-            .entry("additional_speed_tiers")
-            .or_insert_with(|| serde_json::json!([]))
-            .as_array_mut()
-            .ok_or("受管 additional_speed_tiers 格式错误")?;
-        if !tiers.iter().any(|v| v == "ultrafast") {
-            tiers.push(Value::String("ultrafast".into()));
-            changed = true;
-        }
-        let tiers = object
-            .entry("service_tiers")
-            .or_insert_with(|| serde_json::json!([]))
-            .as_array_mut()
-            .ok_or("受管 service_tiers 格式错误")?;
-        if !tiers.iter().any(|v| v["id"] == "ultrafast") {
-            tiers.push(tier.clone());
-            changed = true;
+        for tier in official {
+            let (id, speed) = match tier["id"].as_str() {
+                Some("priority") => ("priority", "fast"),
+                Some("ultrafast") => ("ultrafast", "ultrafast"),
+                _ => continue,
+            };
+            let tiers = object
+                .entry("additional_speed_tiers")
+                .or_insert_with(|| serde_json::json!([]))
+                .as_array_mut()
+                .ok_or("受管 additional_speed_tiers 格式错误")?;
+            if !tiers.iter().any(|v| v == speed) {
+                tiers.push(Value::String(speed.into()));
+                changed = true;
+            }
+            let tiers = object
+                .entry("service_tiers")
+                .or_insert_with(|| serde_json::json!([]))
+                .as_array_mut()
+                .ok_or("受管 service_tiers 格式错误")?;
+            if !tiers.iter().any(|v| v["id"] == id || v["id"] == speed) {
+                tiers.push(tier.clone());
+                changed = true;
+            }
         }
     }
     Ok(changed)
+}
+
+#[cfg(test)]
+mod speed_catalog_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn launch_ignores_only_unreferenced_catalog_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let config = home.join("config.toml");
+        let catalog = home.join(MANAGED_FILE);
+        // A directory at the old file path makes remove_file fail on every OS.
+        std::fs::create_dir(home.join(FILE_NAME)).unwrap();
+        std::fs::write(&catalog, "{broken").unwrap();
+        std::fs::write(&config, format!("model_catalog_json = '{FILE_NAME}'\n")).unwrap();
+        prepare_managed_catalog(home).unwrap();
+        assert!(read_doc(home).unwrap().get("model_catalog_json").is_none());
+        assert!(home.join(FILE_NAME).is_dir());
+        assert_eq!(std::fs::read_to_string(&catalog).unwrap(), "{broken");
+
+        std::fs::write(&config, "model_catalog_json = 'custom.json'\n").unwrap();
+        prepare_managed_catalog(home).unwrap();
+        assert_eq!(read_doc(home).unwrap()["model_catalog_json"].as_str(), Some("custom.json"));
+
+        for prefix in ["", "profile = 'work'\n[profiles.work]\n"] {
+            std::fs::write(&config, format!("{prefix}model_catalog_json = '{MANAGED_FILE}'\n")).unwrap();
+            assert!(prepare_managed_catalog(home).is_err());
+        }
+    }
+
+    #[test]
+    fn restore_missing_supported_tiers_without_overwriting_user_metadata() {
+        let mut catalog = json!({"models":[
+            {"slug":"gpt-6.2-sol","service_tiers":[{"id":"ultrafast","name":"Custom"}]},
+            {"slug":"gpt-6.3-astra","service_tiers":[]},
+            {"slug":"other","service_tiers":[]}
+        ]});
+        assert!(supplement(&mut catalog).unwrap());
+        let models = &catalog["models"];
+        assert_eq!(models[0]["service_tiers"][0]["name"], "Custom");
+        assert_eq!(models[0]["service_tiers"][1]["id"], "priority");
+        assert_eq!(models[0]["additional_speed_tiers"], json!(["fast", "ultrafast"]));
+        assert_eq!(models[1]["additional_speed_tiers"], json!(["fast"]));
+        assert_eq!(models[1]["service_tiers"][0]["id"], "priority");
+        assert_eq!(models[2], json!({"slug":"other","service_tiers":[]}));
+        assert!(!supplement(&mut catalog).unwrap());
+    }
 }

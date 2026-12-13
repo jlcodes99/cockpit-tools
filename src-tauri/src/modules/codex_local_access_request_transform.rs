@@ -1130,17 +1130,16 @@ fn normalize_proxy_reasoning_effort(value: &str) -> Option<&'static str> {
 }
 
 fn normalize_recorded_reasoning_effort(value: &str) -> Option<&'static str> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "none" => Some("none"),
-        "minimal" | "min" => Some("minimal"),
-        "low" => Some("low"),
-        "medium" | "med" | "default" => Some("medium"),
-        "high" => Some("high"),
-        "xhigh" | "x-high" | "extra_high" | "extrahigh" => Some("xhigh"),
-        "max" => Some("max"),
-        "auto" => Some("auto"),
-        "ultra" => Some("ultra"),
-        _ => None,
+    use native_api::diagnostics::RecordedEffort;
+    let value = value.trim();
+    match value {
+        "" => None, // Historical missing values stay unknown.
+        "unspecified" => Some("unspecified"),
+        "unknown" => Some("unknown"),
+        _ => match RecordedEffort::parse(value) {
+            RecordedEffort::Unknown => None,
+            effort => Some(effort.label()),
+        },
     }
 }
 

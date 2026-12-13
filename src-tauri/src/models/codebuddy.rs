@@ -73,6 +73,26 @@ pub struct CodebuddyAccount {
 }
 
 impl CodebuddyAccount {
+    pub(crate) fn allows_refresh(
+        &self,
+        automatic: bool,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> bool {
+        const AUTH_RETRY_MS: i64 = 60 * 60 * 1_000;
+        !automatic
+            || self.status.as_deref() != Some("expired")
+            || self.quota_query_last_error_at.is_none_or(|failed_at| {
+                // Current failures are recorded in milliseconds. Older records may use seconds.
+                let failed_at_ms = if (1..100_000_000_000).contains(&failed_at) {
+                    failed_at * 1_000
+                } else {
+                    failed_at
+                };
+                let now_ms = now.timestamp_millis();
+                now_ms < failed_at_ms || now_ms.saturating_sub(failed_at_ms) >= AUTH_RETRY_MS
+            })
+    }
+
     pub(crate) fn record_quota_refresh_result(&mut self, error: Option<String>) {
         if let Some(error) = error {
             let normalized = error.to_ascii_lowercase();
@@ -138,12 +158,48 @@ mod quota_auth_status_tests {
             account.record_quota_refresh_result(Some(error.to_owned()));
             assert!(account.status.is_none());
             assert_eq!(account.quota_query_last_error.as_deref(), Some(error));
+            assert!(account.allows_refresh(true, chrono::Utc::now()));
         }
+    }
+
+    #[test]
+    fn codebuddy_automatic_refresh_observes_recorded_failure_time() {
+        let mut account = account();
+        account.record_quota_refresh_result(Some("http=401".into()));
+        let failed_at_ms = account.quota_query_last_error_at.unwrap();
+        let at = |elapsed_ms: i64| {
+            chrono::DateTime::from_timestamp_millis(failed_at_ms + elapsed_ms).unwrap()
+        };
+        for elapsed_ms in [0, 60_000, 3_599_000, 3_599_999] {
+            assert!(!account.allows_refresh(true, at(elapsed_ms)));
+        }
+        assert!(account.allows_refresh(true, at(3_600_000)));
+        assert!(account.allows_refresh(false, at(60_000)));
+        account.record_quota_refresh_result(None);
+        assert!(account.quota_query_last_error_at.is_none());
+        assert!(account.allows_refresh(true, at(60_000)));
+    }
+
+    #[test]
+    fn codebuddy_automatic_refresh_supports_legacy_seconds_and_missing_times() {
+        let mut account = account();
+        account.record_quota_refresh_result(Some("http=401".into()));
+        let failed_at = 1_797_070_257;
+        let at = |seconds: i64| chrono::DateTime::from_timestamp(failed_at + seconds, 0).unwrap();
+        account.quota_query_last_error_at = Some(failed_at);
+        assert!(!account.allows_refresh(true, at(60)));
+        assert!(!account.allows_refresh(true, at(3_599)));
+        assert!(account.allows_refresh(true, at(3_600)));
+        assert!(account.allows_refresh(true, at(-1)));
+        account.quota_query_last_error_at = None;
+        assert!(account.allows_refresh(true, at(60)));
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CodebuddyAccountSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_identity: Option<crate::modules::query_identity::QueryIdentity>,
     pub id: String,
     pub email: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -156,6 +212,10 @@ pub struct CodebuddyAccountSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodebuddyAccountIndex {
+    #[serde(default)]
+    pub identity_revision: u64,
+    #[serde(default)]
+    pub identity_maintenance_version: u32,
     pub version: String,
     pub accounts: Vec<CodebuddyAccountSummary>,
     #[serde(skip)]
@@ -167,7 +227,7 @@ impl CodebuddyAccountIndex {
         Self {
             version: "1.0".to_string(),
             accounts: Vec::new(),
-            storage_revision: Default::default(),
+            identity_revision: 0, identity_maintenance_version: 0, storage_revision: Default::default(),
         }
     }
 }
@@ -226,6 +286,9 @@ pub struct CodebuddyOAuthCompletePayload {
 impl CodebuddyAccount {
     pub fn summary(&self) -> CodebuddyAccountSummary {
         CodebuddyAccountSummary {
+            query_identity: Some(crate::modules::provider_identity::identity(
+                "codebuddy", self.uid.as_deref(), &self.email, self.enterprise_id.as_deref(),
+            )),
             id: self.id.clone(),
             email: self.email.clone(),
             tags: self.tags.clone(),

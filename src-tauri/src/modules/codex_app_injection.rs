@@ -9,6 +9,9 @@
 //! 也不修改官方额度或速度逻辑。输出速度与缓存命中率在后台读取真实请求记录，
 //! 严格关联当前聊天、实例、API Key、所选模型与速度档位。
 
+#[path = "codex_app_injection_acp.rs"]
+mod acp;
+
 #[path = "codex_app_injection_recent_account.rs"]
 mod recent_account;
 
@@ -38,6 +41,15 @@ mod live;
 #[path = "codex_app_injection_binding.rs"]
 mod binding;
 
+#[path = "codex_app_injection_transport.rs"]
+mod transport;
+
+#[path = "codex_app_injection_profile.rs"]
+mod profile;
+
+#[path = "codex_app_injection_diagnostics.rs"]
+mod diagnostics;
+
 #[path = "codex_app_injection_resume.rs"]
 mod resume;
 pub(crate) use resume::{
@@ -50,7 +62,7 @@ mod activity;
 pub(crate) use activity::{
     capture_before_desktop_stop, capture_default_desktop_thread,
     capture_desktop_thread_for_guardian_repair, default_desktop_activity,
-    record_after_desktop_stop, reopen_desktop_thread_after_switch, DesktopActivity,
+    record_after_desktop_stop, reload_extensions, reopen_desktop_thread_after_switch, DesktopActivity,
 };
 
 use crate::commands::codex::{
@@ -78,7 +90,6 @@ use std::time::{Instant, UNIX_EPOCH};
 #[cfg(not(target_os = "macos"))]
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tauri::AppHandle;
-use tokio::sync::Mutex as TokioMutex;
 use tokio::task::JoinSet;
 use tokio::time::{timeout, Duration};
 use tokio_tungstenite::connect_async;
@@ -92,7 +103,7 @@ const QUOTA_REFRESH_INTERVAL: Duration = Duration::from_secs(15);
 const DEEPSEEK_BALANCE_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const DEEPSEEK_BALANCE_QUERY_TIMEOUT: Duration = Duration::from_secs(8);
 /// 绑定账号有变更（模型列表、接入方式等）时最多延迟这么久生效，避免每 2 秒读取账号文件。
-const DEEPSEEK_ACCOUNT_CACHE_TTL: Duration = Duration::from_secs(15);
+const BOUND_PROVIDER_CACHE_TTL: Duration = Duration::from_secs(15);
 /// 页面读不到当前模型时，用实例 config.toml 兜底刷新的最小间隔，避免每轮都读文件。
 const MODEL_RESYNC_INTERVAL: Duration = Duration::from_secs(10);
 /// 新文档脚本按「脚本种类 | CDP target」记录，同一实例可同时运行多套注入。
@@ -136,31 +147,6 @@ fn runtimes() -> &'static Mutex<HashMap<String, InjectionRuntime>> {
 fn auth_diagnostic_runtimes() -> &'static Mutex<HashMap<String, AuthDiagnosticRuntime>> {
     static RUNTIMES: OnceLock<Mutex<HashMap<String, AuthDiagnosticRuntime>>> = OnceLock::new();
     RUNTIMES.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn quota_refresh_lock() -> &'static TokioMutex<()> {
-    static LOCK: OnceLock<TokioMutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| TokioMutex::new(()))
-}
-
-fn new_document_scripts() -> &'static Mutex<HashSet<String>> {
-    static INSTALLED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    INSTALLED.get_or_init(|| Mutex::new(HashSet::new()))
-}
-
-/// 同一个 CDP target 可能同时跑多套注入脚本（DeepSeek 模型列表 + 余额），
-/// 因此“已安装新文档脚本”按 `脚本标识|websocket` 记录，避免互相顶掉。
-fn should_install_new_document_script(install_key: &str) -> bool {
-    let Ok(installed) = new_document_scripts().lock() else {
-        return true;
-    };
-    !installed.contains(install_key)
-}
-
-fn mark_new_document_script_installed(install_key: &str) {
-    if let Ok(mut installed) = new_document_scripts().lock() {
-        installed.insert(install_key.to_string());
-    }
 }
 
 fn profile_key(profile_dir: &Path) -> String {
@@ -289,7 +275,8 @@ fn bind_uses_deepseek_balance_injection(bind_account_id: Option<&str>) -> bool {
 pub fn should_enable_injection(bind_account_id: Option<&str>) -> bool {
     (enabled_for_app() && supports_bind_account(bind_account_id))
         || (enabled_for_app() && bound_api_key_account(bind_account_id)
-            .is_some_and(|account| crate::modules::codex_remote_service::for_routing_account(&account).is_some()))
+            .is_some_and(|account| codex_account::acp_source(&account).is_some()
+                || crate::modules::codex_remote_service::for_routing_account(&account).is_some()))
         || bind_uses_cdp_model_injection(bind_account_id)
         || (enabled_for_app() && bind_uses_deepseek_balance_injection(bind_account_id))
 }
@@ -343,6 +330,7 @@ enum ProfileOAuthIdentityObservation {
 async fn observe_profile_oauth_identity(
     profile_dir: PathBuf,
     bind_account_id: Option<String>,
+    gate: std::sync::Arc<tokio::sync::Semaphore>,
 ) -> ProfileOAuthIdentityObservation {
     let fallback_account_id = bind_account_id.as_deref().and_then(|bind| {
         if bind.is_empty() || crate::modules::codex_instance::is_api_service_bind_account_id(bind) {
@@ -353,9 +341,16 @@ async fn observe_profile_oauth_identity(
                 .unwrap_or_else(|| bind.to_string()),
         )
     });
+    let Ok(permit) = gate.try_acquire_owned() else {
+        return ProfileOAuthIdentityObservation::Unknown {
+            account_id: fallback_account_id,
+            reason: "official_identity_read_in_progress",
+        };
+    };
     let result = timeout(
         CDP_CONNECT_TIMEOUT,
         tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             let Some(account_id) = observed_oauth_account_id(bind_account_id.as_deref()) else {
                 return ProfileOAuthIdentityObservation::Unknown {
                     account_id: None,
@@ -697,44 +692,7 @@ struct ProfileGatewayConfig {
 }
 
 fn read_profile_gateway_config(profile_dir: &Path) -> Option<ProfileGatewayConfig> {
-    let config_text = fs::read_to_string(profile_dir.join("config.toml")).ok()?;
-    let document = config_text.parse::<Document>().ok()?;
-    let provider_id = document.get("model_provider")?.as_str()?.trim();
-    let provider = document
-        .get("model_providers")?
-        .as_table()?
-        .get(provider_id)?
-        .as_table()?;
-    let base_url = provider.get("base_url")?.as_str()?.trim().to_string();
-    let api_key = provider
-        .get("experimental_bearer_token")
-        .and_then(|item| item.as_str())
-        .or_else(|| provider.get("api_key").and_then(|item| item.as_str()))
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .or_else(|| {
-            let auth = fs::read_to_string(profile_dir.join("auth.json")).ok()?;
-            let value = serde_json::from_str::<Value>(&auth).ok()?;
-            value
-                .get("OPENAI_API_KEY")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string)
-        })?;
-    let provider_name = provider
-        .get("name")
-        .and_then(|item| item.as_str())
-        .unwrap_or(provider_id)
-        .trim()
-        .to_string();
-    Some(ProfileGatewayConfig {
-        base_url,
-        api_key,
-        provider_name,
-        managed_voice: codex_local_access::has_managed_voice_gateway_config(&config_text),
-    })
+    profile::read_profile(profile_dir).ok()?.gateway
 }
 
 pub(super) fn profile_uses_api_key(profile_dir: &Path, key: &str) -> bool {
@@ -840,6 +798,7 @@ const VOICE_INSTALL_SCRIPT: &str = r#"(() => {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InjectionBadgeKind {
+    Platform(&'static str),
     CodexQuota,
     GrokQuota,
     DeepSeekBalance,
@@ -848,6 +807,7 @@ enum InjectionBadgeKind {
 impl InjectionBadgeKind {
     fn as_js_str(self) -> &'static str {
         match self {
+            Self::Platform(platform) => platform,
             Self::CodexQuota => "codex",
             Self::GrokQuota => "grok",
             Self::DeepSeekBalance => "deepseek",
@@ -855,16 +815,20 @@ impl InjectionBadgeKind {
     }
 }
 
-fn read_profile_selected_model(profile_dir: &Path) -> Option<String> {
-    let config_text = fs::read_to_string(profile_dir.join("config.toml")).ok()?;
-    let document = config_text.parse::<Document>().ok()?;
-    normalize_injection_model_slug(document.get("model")?.as_str().unwrap_or(""))
+fn pool_model_platform(model: &str) -> Option<&'static str> {
+    let lower = model.trim().to_ascii_lowercase();
+    ["workbuddy", "antigravity"].into_iter().find(|platform| {
+        lower.starts_with(&format!("{platform} · ")) || lower.split('/').any(|part| part == *platform)
+    })
 }
 
 fn normalize_injection_model_slug(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return None;
+    }
+    if pool_model_platform(trimmed).is_some() {
+        return Some(trimmed.to_owned());
     }
     let lower = trimmed.to_ascii_lowercase();
     if lower.contains("deepseek") {
@@ -911,6 +875,9 @@ fn injection_badge_kind_for_model(model: Option<&str>) -> InjectionBadgeKind {
     let Some(model) = model.map(str::trim).filter(|value| !value.is_empty()) else {
         return InjectionBadgeKind::CodexQuota;
     };
+    if let Some(platform) = pool_model_platform(model) {
+        return InjectionBadgeKind::Platform(platform);
+    }
     let lower = model.to_ascii_lowercase();
     if lower.contains("deepseek") {
         InjectionBadgeKind::DeepSeekBalance
@@ -984,6 +951,8 @@ struct QuotaResponse {
     #[serde(default)]
     plans: Vec<QuotaPlanSummary>,
     #[serde(default)]
+    acp_pools: Vec<Value>,
+    #[serde(default)]
     provider_quotas: Vec<crate::modules::codex_provider_pool_quota::ProviderPoolQuota>,
 }
 
@@ -1000,12 +969,13 @@ impl QuotaResponse {
             abnormal_account_count: Some(0),
             cooldown_account_count: Some(0),
             plans: Vec::new(),
+            acp_pools: Vec::new(),
             provider_quotas: Vec::new(),
         }
     }
 
     fn normalize_empty_pool(self) -> Self {
-        if self.account_count == Some(0) {
+        if self.account_count == Some(0) && self.acp_pools.is_empty() {
             Self { provider_quotas: self.provider_quotas, ..Self::empty_pool() }
         } else {
             self
@@ -1055,7 +1025,7 @@ pub(crate) async fn read_t3code_api_service_quota() -> Option<Vec<T3CodeQuotaWin
 }
 
 fn t3code_api_service_quota_windows(quota: &QuotaResponse) -> Vec<T3CodeQuotaWindowView> {
-    [
+    let mut windows = [
         ("5h", "5h", quota.five_hour_remaining_percent),
         ("weekly", "7d", quota.weekly_remaining_percent),
     ]
@@ -1069,7 +1039,12 @@ fn t3code_api_service_quota_windows(quota: &QuotaResponse) -> Vec<T3CodeQuotaWin
             reset_time: None,
         })
     })
-    .collect()
+    .collect();
+    if !quota.acp_pools.is_empty() {
+        let locale = crate::modules::config::get_user_config().language;
+        acp::append_pool_windows(&mut windows, &quota.acp_pools, &locale);
+    }
+    windows
 }
 
 fn t3code_gateway_windows(quota: &QuotaResponse) -> Value {
@@ -1140,6 +1115,7 @@ pub(super) async fn t3code_gateway_usage(
         "abnormalAccountCount": quota.abnormal_account_count.unwrap_or(0),
         "cooldownAccountCount": quota.cooldown_account_count.unwrap_or(0),
         "plans": quota.plans,
+        "acpPools": quota.acp_pools,
         "gptApiKeyCount": api_count,
         "balanceLines": balance_lines.unwrap_or_default(),
         "grokLines": grok_lines.unwrap_or_default(),
@@ -1163,15 +1139,14 @@ pub(super) fn t3code_gateway_speed(
     serde_json::to_value(speed).ok()
 }
 
-pub(super) async fn refresh_t3code_gateway_quota() -> bool {
-    if codex_local_access::running_api_service_connection().await.is_none() {
-        return false;
+pub(super) async fn refresh_t3code_gateway_quota() -> Result<(), &'static str> {
+    let (_, bearer) = codex_local_access::running_api_service_connection().await.ok_or("refreshFailed")?;
+    let app = crate::get_app_handle().ok_or("refreshFailed")?;
+    match timeout(Duration::from_secs(120), refresh_api_service_quota_pool(app, &bearer)).await {
+        Ok(Ok(Some((success, total)))) if (success as usize) < total => Err("refreshPartial"),
+        Ok(Ok(Some(_))) => Ok(()),
+        _ => Err("refreshFailed"),
     }
-    let Some(app) = crate::get_app_handle() else { return false };
-    matches!(
-        timeout(Duration::from_secs(120), run_quota_refresh_singleflight(app)).await,
-        Ok(Ok(_))
-    )
 }
 
 /// 查询绑定账号的 DeepSeek 余额；失败时保留上一次的有效快照，不清空已显示的额度。
@@ -1474,306 +1449,21 @@ const AUTH_DIAGNOSTIC_SCRIPT: &str = r#"
 "#;
 
 fn deepseek_model_injection_script(
-    _locale: &str,
-    payload: &serde_json::Value,
+    payload: &Value,
     handled_selected_model: Option<&str>,
-) -> String {
-    let payload = serde_json::to_string(payload).unwrap_or_else(|_| "{\"models\":[]}".to_string());
-    let reasoning_levels = serde_json::json!(crate::modules::codex_protocol::DEEPSEEK_REASONING_EFFORTS);
-    let handled =
-        serde_json::to_string(&handled_selected_model).unwrap_or_else(|_| "null".to_string());
-    format!(
-        r#"(() => {{
-      const payload = {payload};
-      const models = Array.isArray(payload.models)
-        ? payload.models.filter((item) => item && typeof item.id === "string" && item.id.trim() !== "")
-        : [];
-      const modelIds = models.map((item) => String(item.id));
-      const modelMeta = {{}};
-      for (const item of models) modelMeta[String(item.id).trim().toLowerCase()] = item;
-      const shellToUpstream = {{}};
-      const rawShells = payload.shells && typeof payload.shells === "object" ? payload.shells : {{}};
-      for (const [shell, upstream] of Object.entries(rawShells)) {{
-        const key = String(shell || "").trim().toLowerCase();
-        const value = String(upstream || "").trim();
-        if (key && value) shellToUpstream[key] = value;
-      }}
-      const selectedModel =
-        typeof payload.selectedModel === "string" && payload.selectedModel.trim() !== ""
-          ? payload.selectedModel.trim()
-          : (modelIds[0] || "");
-      const handledSelectedModel = {handled};
-      const root = window.__cockpitCodexInjection || (window.__cockpitCodexInjection = {{}});
-      root.hostHeartbeatAt = Date.now();
-      root.hostAvailable = true;
-      root.mode = "deepseek-official-picker";
-      root.selectedModel = selectedModel;
-      const staleBar = document.querySelector("[data-cockpit-deepseek-bar]");
-      if (staleBar) staleBar.remove();
-      if (handledSelectedModel && root.pendingSelectedModel === handledSelectedModel) {{
-        root.pendingSelectedModel = null;
-      }}
-      const displayName = {{}};
-      for (const item of models) displayName[String(item.id)] = item.name || String(item.id);
-      const reasoningLevels = payload.reasoningLevels || {reasoning_levels};
-      const defaultReasoningEffort = payload.defaultReasoningEffort || "high";
-      const reasoningDescriptors = () => reasoningLevels.map((effort) => ({{
-        effort,
-        reasoningEffort: effort,
-        description: effort,
-      }}));
-      const applyReasoningMetadata = (item) => {{
-        if (!item || typeof item !== "object") return;
-        const levels = reasoningDescriptors();
-        // The desktop app has used both camelCase and snake_case model metadata
-        // across releases. Keep both shapes in sync so DeepSeek exposes its
-        // actual low/high/max picker instead of inheriting Codex defaults.
-        item.defaultReasoningEffort = defaultReasoningEffort;
-        item.supportedReasoningEfforts = levels;
-        item.default_reasoning_level = defaultReasoningEffort;
-        item.supported_reasoning_levels = levels;
-      }};
-      const applyVisionMetadata = (item, official) => {{
-        if (!item || typeof item !== "object") return;
-        const meta = modelMeta[String(official || "").trim().toLowerCase()];
-        const supportsImage = Boolean(meta && meta.vision);
-        const modalities = supportsImage ? ["text", "image"] : ["text"];
-        // Same dual-shape rule as reasoning metadata: the app reads one of these
-        // depending on release, and a missing value would hide image input.
-        item.inputModalities = modalities;
-        item.input_modalities = modalities;
-        item.supportsImageDetailOriginal = false;
-        item.supports_image_detail_original = false;
-      }};
-      const listMethods = {{ "model/list": true, "list-models-for-host": true }};
-      const writeMethods = {{
-        "thread/start": true,
-        "turn/start": true,
-        "thread/resume": true,
-        "thread/compact/start": true,
-        "set-default-model-config-for-host": true,
-        "config/value/write": true,
-      }};
-      const normalize = (value) => String(value || "").trim().toLowerCase();
-      const toUpstream = (value) => {{
-        const slug = normalize(value);
-        if (!slug) return null;
-        if (shellToUpstream[slug]) return shellToUpstream[slug];
-        return modelMeta[slug] ? String(modelMeta[slug].id) : null;
-      }};
-      const keepSlug = (value) => Boolean(toUpstream(value));
-      const reportSelected = (value) => {{
-        const upstream = toUpstream(value);
-        if (!upstream || upstream === selectedModel || upstream === handledSelectedModel) return;
-        root.pendingSelectedModel = upstream;
-      }};
-      const descriptor = (official) => {{
-        const item = {{
-          model: official,
-          id: official,
-          slug: official,
-          name: displayName[official] || official,
-          displayName: displayName[official] || official,
-          display_name: displayName[official] || official,
-          description: displayName[official] || official,
-          hidden: false,
-          visibility: "list",
-          isDefault: official === selectedModel,
-        }};
-        applyReasoningMetadata(item);
-        applyVisionMetadata(item, official);
-        return item;
-      }};
-      const patchItem = (item) => {{
-        if (!item || typeof item !== "object") return false;
-        const official = toUpstream(item.model || item.slug || item.id);
-        if (!official) return false;
-        item.hidden = false;
-        item.visibility = "list";
-        const name = displayName[official];
-        item.displayName = name;
-        item.display_name = name;
-        item.name = name;
-        item.description = name;
-        item.model = official;
-        item.slug = official;
-        item.id = official;
-        applyReasoningMetadata(item);
-        applyVisionMetadata(item, official);
-        return true;
-      }};
-      // 只认真正的模型描述符：每一项都必须有 slug，并带模型展示字段。
-      // 队列、线程、项目列表同样是数组，宽松判定会把它们当成模型列表改写。
-      const isModelArray = (value) => Array.isArray(value) && value.length > 0 && value.every((item) => {{
-        if (!item || typeof item !== "object") return false;
-        if (typeof item.slug !== "string" || item.slug.trim() === "") return false;
-        return (
-          typeof item.display_name === "string" ||
-          typeof item.displayName === "string" ||
-          typeof item.description === "string"
-        );
-      }});
-      const patchModelArray = (value) => {{
-        if (!isModelArray(value)) return false;
-        for (let index = value.length - 1; index >= 0; index -= 1) {{
-          const slug = value[index]?.model || value[index]?.slug || value[index]?.id;
-          if (!keepSlug(slug)) {{
-            value.splice(index, 1);
-            continue;
-          }}
-          patchItem(value[index]);
-        }}
-        const have = new Set(value.map((item) => normalize(item.model || item.slug || item.id)));
-        for (const official of modelIds) {{
-          if (!have.has(official)) value.unshift(descriptor(official));
-        }}
-        return true;
-      }};
-      const patchContainer = (value, depth) => {{
-        if (!value || typeof value !== "object" || depth > 5) return false;
-        let changed = patchModelArray(value);
-        if (patchModelArray(value.models)) changed = true;
-        if (patchModelArray(value.data)) changed = true;
-        if (value.result && patchContainer(value.result, depth + 1)) changed = true;
-        if (value.message?.result && patchContainer(value.message.result, depth + 1)) changed = true;
-        return changed;
-      }};
-      // 只有用户在 Codex 里显式切模型（默认模型配置、config 写入）才算切换；
-      // 发消息时的 turn/start、thread/start 也会带 model 字段，那是当次请求用的模型，
-      // 不能据此写配置——turn 进行中改后端状态会让服务端队列失效。
-      const switchMethods = {{ "set-default-model-config-for-host": true, "config/value/write": true }};
-      const rewriteOutgoing = (method, params) => {{
-        if (!params || typeof params !== "object") return;
-        const reportable = switchMethods[method] === true;
-        if (method === "set-default-model-config-for-host" && params.model) {{
-          reportSelected(params.model);
-          const upstream = toUpstream(params.model);
-          if (upstream) params.model = upstream;
-        }}
-        if (method === "config/value/write") {{
-          const key = String(params.key || params.path || params.name || "");
-          if (key.toLowerCase().includes("model") && params.value != null) {{
-            reportSelected(String(params.value));
-            const upstream = toUpstream(params.value);
-            if (upstream) params.value = upstream;
-          }}
-        }}
-        if (params.model) {{
-          if (reportable) reportSelected(params.model);
-          const upstream = toUpstream(params.model);
-          if (upstream) params.model = upstream;
-        }}
-        if (params.params && typeof params.params === "object" && params.params.model) {{
-          if (reportable) reportSelected(params.params.model);
-          const upstream = toUpstream(params.params.model);
-          if (upstream) params.params.model = upstream;
-        }}
-        if (params.request && typeof params.request === "object") rewriteOutgoing(params.request.method, params.request.params || params.request);
-      }};
-      const wrapResult = (method, result) => {{
-        if (listMethods[method]) {{
-          try {{ patchContainer(result, 0); }} catch {{}}
-        }}
-        return result;
-      }};
-      const wrapInvoke = (method, params, invoke) => {{
-        if (writeMethods[method]) {{
-          try {{ rewriteOutgoing(method, params); }} catch {{}}
-        }}
-        const result = invoke();
-        if (!listMethods[method] || result == null) return result;
-        if (typeof result.then === "function") return result.then((value) => wrapResult(method, value));
-        return wrapResult(method, result);
-      }};
-      const patchStatsigConfig = (name, config) => {{
-        if (String(name || "") !== "107580212" || !config?.value || typeof config.value !== "object") return config;
-        const available = Array.isArray(config.value.available_models) ? [...config.value.available_models] : [];
-        for (const slug of modelIds) if (!available.includes(slug)) available.push(slug);
-        config.value = {{ ...config.value, available_models: available, use_hidden_models: false }};
-        return config;
-      }};
-      const patchStatsig = () => {{
-        const statsig = window.__STATSIG__ || globalThis.__STATSIG__;
-        if (!statsig || typeof statsig !== "object") return;
-        const clients = [statsig.firstInstance, typeof statsig.instance === "function" ? statsig.instance() : null]
-          .concat(statsig.instances && typeof statsig.instances === "object" ? Object.values(statsig.instances) : [])
-          .filter(Boolean);
-        for (const client of clients) {{
-          if (typeof client.getDynamicConfig !== "function" || client.__cockpitModelPatched) continue;
-          const original = client.getDynamicConfig.bind(client);
-          client.getDynamicConfig = (name, options) => patchStatsigConfig(name, original(name, options));
-          client.__cockpitModelPatched = true;
-        }}
-      }};
-      const wrapFunction = (original) => {{
-        if (typeof original !== "function" || original.__cockpitOfficialPickerWrapped) return original;
-        const wrapped = function(method, params, options) {{
-          return wrapInvoke(String(method || ""), params, () => options == null ? original.call(this, method, params) : original.call(this, method, params, options));
-        }};
-        wrapped.__cockpitOfficialPickerWrapped = true;
-        return wrapped;
-      }};
-      const patchSendRequest = (target) => {{
-        if (!target || typeof target.sendRequest !== "function" || target.__cockpitOfficialPickerPatched) return false;
-        target.sendRequest = wrapFunction(target.sendRequest.bind(target));
-        target.__cockpitOfficialPickerPatched = true;
-        return true;
-      }};
-      const wrapBridge = () => {{
-        const bridge = window.electronBridge;
-        if (!bridge || typeof bridge.sendMessageFromView !== "function" || bridge.__cockpitOfficialPickerPatched) return;
-        const original = bridge.sendMessageFromView.bind(bridge);
-        bridge.sendMessageFromView = function(message) {{
-          try {{
-            const method = message?.type || message?.method;
-            if (method) rewriteOutgoing(String(method), message);
-            if (message?.request) rewriteOutgoing(String(message.request.method || ""), message.request.params || message.request);
-          }} catch {{}}
-          return original(message);
-        }};
-        bridge.__cockpitOfficialPickerPatched = true;
-      }};
-      const installHooks = () => {{
-        if (root.officialPickerInstalled) return;
-        root.officialPickerInstalled = true;
-        const originalParse = JSON.parse;
-        JSON.parse = function(text, reviver) {{
-          const value = originalParse.apply(this, arguments);
-          try {{ patchContainer(value, 0); }} catch {{}}
-          return value;
-        }};
-        const originalDefine = Object.defineProperty;
-        Object.defineProperty = function(obj, prop, desc) {{
-          if (desc && (prop === "sendRequest" || prop === "setMessageHandler") && typeof desc.value === "function") {{
-            if (prop === "sendRequest") {{
-              desc = Object.assign({{}}, desc, {{ value: wrapFunction(desc.value) }});
-            }} else {{
-              const originalSet = desc.value;
-              desc = Object.assign({{}}, desc, {{
-                value: function(handler) {{
-                  return originalSet.call(this, typeof handler === "function" ? wrapFunction(handler) : handler);
-                }},
-              }});
-            }}
-          }}
-          return originalDefine.call(this, obj, prop, desc);
-        }};
-      }};
-      installHooks();
-      wrapBridge();
-      patchStatsig();
-      patchSendRequest(root.appServerClient);
-      const pendingMeta = typeof root.pendingSelectedModel === "string"
-        ? modelMeta[normalize(root.pendingSelectedModel)]
-        : null;
-      const pendingSelectedModel = pendingMeta
-        && pendingMeta.id !== selectedModel
-        && pendingMeta.id !== handledSelectedModel
-        ? String(pendingMeta.id)
-        : null;
-      return {{ selectedModel: pendingSelectedModel }};
-    }})()"#
-    )
+) -> transport::RendererUpdate<'static> {
+    static REASONING: OnceLock<Value> = OnceLock::new();
+    transport::RendererUpdate {
+        kind: DEEPSEEK_MODEL_SCRIPT_KIND,
+        definition: include_str!("codex_app_injection_model_picker.js"),
+        configuration_key: "",
+        configuration: REASONING
+            .get_or_init(|| json!(crate::modules::codex_protocol::DEEPSEEK_REASONING_EFFORTS)),
+        payload: std::sync::Arc::new(
+            json!({"payload": payload, "handledSelectedModel": handled_selected_model}),
+        ),
+        install_before_document: true,
+    }
 }
 
 include!("codex_app_injection_statusline.rs");
@@ -1784,259 +1474,59 @@ include!("codex_app_injection_dialog_poll.rs");
 ///
 /// 独立的 `window.__cockpitDeepSeekBalance` 命名空间与 `data-cockpit-deepseek-balance*`
 /// 标记，避免与 CDP 模式下的模型列表注入脚本互相覆盖渲染函数。
-fn deepseek_balance_injection_script(
-    locale: &str,
-    balance: Option<&DeepSeekBalanceSnapshot>,
-    refresh_in_progress: bool,
-    handled_refresh_token: Option<&str>,
-) -> String {
-    let balance = serde_json::to_string(&balance).unwrap_or_else(|_| "null".to_string());
-    let balance_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.modelProviders.usage.fields.balance",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Balance\"".to_string());
-    let account_balance_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.modelProviders.usage.accountBalance",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Account Balance\"".to_string());
-    let total_balance_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.modelProviders.usage.fields.totalBalance",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Total balance\"".to_string());
-    let granted_balance_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.modelProviders.usage.fields.grantedBalance",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Granted balance\"".to_string());
-    let topped_up_balance_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.modelProviders.usage.fields.toppedUpBalance",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Topped-up balance\"".to_string());
-    let available_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.localAccess.healthAvailable",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Available\"".to_string());
-    let unavailable_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.localAccess.healthUnavailable",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Unavailable\"".to_string());
-    let refresh_label =
-        serde_json::to_string(&i18n::translate(locale, "common.shared.refreshQuota", &[]))
-            .unwrap_or_else(|_| "\"Refresh quota\"".to_string());
-    let close_label = serde_json::to_string(&i18n::translate(locale, "common.close", &[]))
-        .unwrap_or_else(|_| "\"Close\"".to_string());
-    let refresh_in_progress = if refresh_in_progress { "true" } else { "false" };
-    let handled_refresh_token =
-        serde_json::to_string(&handled_refresh_token).unwrap_or_else(|_| "null".to_string());
-    let badge_layout = include_str!("codex_app_injection_layout.js");
-    let usage_metrics = include_str!("codex_app_injection_usage.js");
-    format!(
-        r#"(() => {{
-      const balance = {balance};
-      const balanceLabel = {balance_label};
-      const accountBalanceLabel = {account_balance_label};
-      const totalBalanceLabel = {total_balance_label};
-      const grantedBalanceLabel = {granted_balance_label};
-      const toppedUpBalanceLabel = {topped_up_balance_label};
-      const availableLabel = {available_label};
-      const unavailableLabel = {unavailable_label};
-      const refreshLabel = {refresh_label};
-      const closeLabel = {close_label};
-      const refreshInProgress = {refresh_in_progress};
-      const handledRefreshToken = {handled_refresh_token};
-      const hostHeartbeatTimeoutMs = 8000;
-      const badgeLayout = {badge_layout};
-      const usageMetrics = {usage_metrics};
-      const root = window.__cockpitDeepSeekBalance || (window.__cockpitDeepSeekBalance = {{}});
-      root.hostHeartbeatAt = Date.now();
-      root.hostAvailable = true;
-      root.hasBalance = Boolean(balance);
-      // 余额注入运行期间不再叠加 API 服务额度徽章：清掉切换绑定后残留的宿主、定时器与
-      // 额度脚本专属状态，共享命名空间里的模型注入字段保持不变。
-      const staleQuotaRoot = window.__cockpitCodexInjection;
-      if (staleQuotaRoot) {{
-        if (staleQuotaRoot.watchdogTimer) window.clearInterval(staleQuotaRoot.watchdogTimer);
-        if (staleQuotaRoot.observer) staleQuotaRoot.observer.disconnect();
-        if (staleQuotaRoot.resizeHandler) window.removeEventListener('resize', staleQuotaRoot.resizeHandler);
-        if (staleQuotaRoot.scrollHandler) window.removeEventListener('scroll', staleQuotaRoot.scrollHandler, true);
-        if (staleQuotaRoot.keyHandler) window.removeEventListener('keydown', staleQuotaRoot.keyHandler);
-        if (staleQuotaRoot.focusHandler) window.removeEventListener('focusin', staleQuotaRoot.focusHandler);
-        if (staleQuotaRoot.outsidePointerHandler) window.removeEventListener('pointerdown', staleQuotaRoot.outsidePointerHandler, true);
-        badgeLayout.disconnect(staleQuotaRoot);
-        for (const key of ['keyHandler', 'focusHandler', 'outsidePointerHandler', 'statuslineVersion', 'layoutCard', 'card', 'threadId', 'usageState', 'poolState', 'lastTrigger', 'lastTriggerIndex', 'refreshError', 'refreshResultKey']) delete staleQuotaRoot[key];
-        delete staleQuotaRoot.watchdogTimer;
-        delete staleQuotaRoot.observer;
-        delete staleQuotaRoot.resizeHandler;
-        delete staleQuotaRoot.layoutObserver;
-        delete staleQuotaRoot.layoutNodes;
-        delete staleQuotaRoot.scrollHandler;
-        delete staleQuotaRoot.render;
-        delete staleQuotaRoot.scheduleRender;
-        delete staleQuotaRoot.renderScheduled;
-        delete staleQuotaRoot.providerName;
-        delete staleQuotaRoot.weeklyPercent;
-        delete staleQuotaRoot.fiveHourPercent;
-        delete staleQuotaRoot.refreshRequestToken;
-        delete staleQuotaRoot.refreshing;
-        delete staleQuotaRoot.quotaDetailsOpen;
-        delete staleQuotaRoot.layoutFooter;
-        delete staleQuotaRoot.layoutPermissions;
-        delete staleQuotaRoot.visibleModelFooter;
-      }}
-      document.querySelectorAll('[data-cockpit-quota-footer], [data-cockpit-quota-details]').forEach((node) => node.remove());
-      const pendingRefreshToken = typeof root.refreshRequestToken === 'string' && root.refreshRequestToken !== handledRefreshToken
-        ? root.refreshRequestToken
-        : null;
-      root.refreshing = refreshInProgress || Boolean(pendingRefreshToken);
-      if (handledRefreshToken && root.refreshRequestToken === handledRefreshToken) root.refreshRequestToken = null;
-      const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[char]));
-      const currencySymbol = (code) => {{
-        const key = String(code || '').toUpperCase();
-        if (key === 'CNY' || key === 'RMB') return '¥';
-        if (key === 'USD') return '$';
-        if (key === 'EUR') return '€';
-        return '';
-      }};
-      const formatMoney = (value, currency) => {{
-        if (!Number.isFinite(value)) return '—';
-        const symbol = currencySymbol(currency);
-        const amount = Number(value).toFixed(2);
-        return symbol ? symbol + amount : (currency ? amount + ' ' + String(currency) : amount);
-      }};
-      const render = () => {{
-        let host = document.querySelector('[data-cockpit-deepseek-balance]');
-        let details = document.querySelector('[data-cockpit-deepseek-balance-details]');
-        const card = usageMetrics.visibleCard(root.card);
-        const footer = usageMetrics.composerFooter(card);
-        const permissions = footer && [...footer.querySelectorAll('[data-composer-navigation-target="permissions"]')].find((node) => node.getClientRects().length > 0);
-        if (root.card !== card) root.detailsOpen = false;
-        root.card = card;
-        if (!permissions || !footer || !balance) {{
-          if (host) host.style.display = 'none';
-          if (details) details.style.display = 'none';
-          root.detailsOpen = false;
-          badgeLayout.disconnect(root);
-          return;
-        }}
-        if (!host) {{
-          host = document.createElement('div');
-          host.setAttribute('data-cockpit-deepseek-balance', 'true');
-          document.body.appendChild(host);
-        }}
-        if (!details) {{
-          details = document.createElement('div');
-          details.setAttribute('data-cockpit-deepseek-balance-details', 'true');
-          document.body.appendChild(details);
-        }}
-        const permissionsRect = permissions.getBoundingClientRect();
-        host.style.cssText = 'position:fixed;transform:translate(-50%,-50%);z-index:2;display:flex;align-items:center;justify-content:center;gap:6px;width:max-content;color:var(--color-token-text-secondary,#737373);font-size:12px;line-height:1;white-space:nowrap;pointer-events:none;';
-        const badgeStyle = 'display:inline-flex;align-items:center;gap:6px;height:24px;border:1px solid var(--color-token-border-subtle,rgba(127,127,127,.20));border-radius:999px;padding:0 9px;background:var(--color-token-main-surface-primary,rgba(127,127,127,.10));color:inherit;font:inherit;box-shadow:0 1px 2px rgba(0,0,0,.08);backdrop-filter:blur(8px);font-weight:500;cursor:pointer;pointer-events:auto;';
-        const currency = balance.currency || null;
-        const totalText = formatMoney(balance.totalBalance, currency);
-        const badgeHtml = '<button type="button" data-cockpit-deepseek-balance-open style="' + badgeStyle + '"><span style="width:6px;height:6px;border-radius:999px;background:#3b82f6"></span>' + escapeHtml(balanceLabel) + ' ' + escapeHtml(totalText) + '</button>'
-          + '<button type="button" data-cockpit-deepseek-balance-refresh title="' + escapeHtml(refreshLabel) + '" aria-label="' + escapeHtml(refreshLabel) + '" style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:1px solid var(--color-token-border-subtle,rgba(127,127,127,.20));border-radius:999px;padding:0;background:var(--color-token-main-surface-primary,rgba(127,127,127,.10));color:inherit;box-shadow:0 1px 2px rgba(0,0,0,.08);backdrop-filter:blur(8px);cursor:pointer;pointer-events:auto;"><svg data-cockpit-deepseek-balance-refresh-icon viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6v5h-5"></path><path d="M4 18v-5h5"></path><path d="M6.1 9a7 7 0 0 1 11.6-2.6L20 11"></path><path d="M4 13l2.3 4.6A7 7 0 0 0 17.9 15"></path></svg></button>';
-        if (host.innerHTML !== badgeHtml) host.innerHTML = badgeHtml;
-        const placement = badgeLayout.place(root, host, footer, permissions);
-        if (!placement) root.detailsOpen = false;
-        const badgeAnchorLeft = placement ? placement.left : 0;
-        const row = (label, value) => '<div style="display:flex;align-items:center;justify-content:space-between;gap:9px;padding:6px 0;border-bottom:1px solid var(--color-token-border-subtle,rgba(127,127,127,.10));"><span style="color:var(--color-token-text-secondary,#737373);font-weight:500;white-space:nowrap;">' + escapeHtml(label) + '</span><span style="color:var(--color-token-text-secondary,#737373);text-align:right;white-space:nowrap;">' + escapeHtml(value) + '</span></div>';
-        details.style.cssText = 'position:fixed;z-index:4;width:min(240px,calc(100vw - 24px));box-sizing:border-box;padding:9px 11px;border:1px solid var(--color-token-border-subtle,rgba(127,127,127,.16));border-radius:10px;background:var(--color-token-main-surface-primary,#fff);color:var(--color-token-text-secondary,#737373);box-shadow:0 4px 14px rgba(0,0,0,.09);font-family:inherit;font-size:12px;line-height:1.3;letter-spacing:normal;pointer-events:auto;';
-        details.style.left = badgeAnchorLeft + 'px';
-        details.style.top = Math.max(12, Math.round(permissionsRect.top - 2)) + 'px';
-        details.style.transform = 'translate(-50%,-100%)';
-        details.style.display = root.detailsOpen ? 'block' : 'none';
-        if (root.detailsOpen) {{
-          const detailsHtml = '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 4px;padding-bottom:6px;border-bottom:1px solid var(--color-token-border-subtle,rgba(127,127,127,.10));"><span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--color-token-text-secondary,#737373);"><i style="width:6px;height:6px;border-radius:999px;background:#3b82f6;box-shadow:0 0 0 2px rgba(59,130,246,.12);"></i>' + escapeHtml(accountBalanceLabel) + '</span><button type="button" data-cockpit-deepseek-balance-close aria-label="' + escapeHtml(closeLabel) + '" title="' + escapeHtml(closeLabel) + '" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:0;border-radius:4px;background:transparent;color:var(--color-token-text-secondary,#737373);font:inherit;font-size:14px;line-height:1;cursor:pointer;padding:0;opacity:.72;">×</button></div>'
-            + '<div>'
-            + row(totalBalanceLabel, totalText)
-            + row(grantedBalanceLabel, formatMoney(balance.grantedBalance, currency))
-            + row(toppedUpBalanceLabel, formatMoney(balance.toppedUpBalance, currency))
-            + '</div>'
-            + '<div style="display:flex;justify-content:space-between;gap:10px;padding-top:7px;font-size:11px;opacity:.78;"><span>' + escapeHtml(balance.isAvailable ? availableLabel : unavailableLabel) + '</span><span>' + escapeHtml(currency || '') + '</span></div>';
-          if (details.innerHTML !== detailsHtml) details.innerHTML = detailsHtml;
-        }}
-        const openButton = host.querySelector('[data-cockpit-deepseek-balance-open]');
-        if (openButton) openButton.onclick = () => {{ root.detailsOpen = !root.detailsOpen; root.render(); }};
-        const closeButton = details.querySelector('[data-cockpit-deepseek-balance-close]');
-        if (closeButton) closeButton.onclick = () => {{ root.detailsOpen = false; root.render(); }};
-        const refreshButton = host.querySelector('[data-cockpit-deepseek-balance-refresh]');
-        if (refreshButton) {{
-          const refreshDisabled = root.refreshing || root.hostAvailable === false;
-          refreshButton.disabled = refreshDisabled;
-          refreshButton.style.cursor = refreshDisabled ? 'not-allowed' : 'pointer';
-          refreshButton.style.opacity = root.refreshing ? '.7' : (root.hostAvailable === false ? '.45' : '1');
-          const refreshIcon = refreshButton.querySelector('[data-cockpit-deepseek-balance-refresh-icon]');
-          if (refreshIcon) refreshIcon.style.animation = root.refreshing ? 'cockpit-quota-spin .8s linear infinite' : 'none';
-          refreshButton.onclick = () => {{
-            if (refreshDisabled) return;
-            root.refreshRequestToken = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-            root.refreshing = true;
-            root.render();
-          }};
-        }}
-      }};
-      root.render = render;
-      root.scheduleRender = () => {{
-        if (root.renderScheduled) return;
-        root.renderScheduled = true;
-        requestAnimationFrame(() => {{ root.renderScheduled = false; root.render(); }});
-      }};
-      if (!root.resizeHandler) {{
-        root.resizeHandler = () => root.scheduleRender();
-        window.addEventListener('resize', root.resizeHandler, {{passive:true}});
-      }}
-      if (!root.scrollHandler) {{
-        root.scrollHandler = () => root.scheduleRender();
-        window.addEventListener('scroll', root.scrollHandler, {{passive:true,capture:true}});
-      }}
-      if (!root.focusHandler) {{
-        root.focusHandler = () => root.scheduleRender();
-        window.addEventListener('focusin', root.focusHandler);
-      }}
-      if (!root.observer) {{
-        root.observer = new MutationObserver((mutations) => {{
-          const host = document.querySelector('[data-cockpit-deepseek-balance]');
-          const details = document.querySelector('[data-cockpit-deepseek-balance-details]');
-          if (host && mutations.every((mutation) => mutation.target === host || host.contains(mutation.target) || (details && (mutation.target === details || details.contains(mutation.target))))) return;
-          root.scheduleRender();
-        }});
-        root.observer.observe(document.documentElement, {{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','style','hidden','aria-hidden','data-state','data-dictation-view']}});
-      }}
-      if (!document.querySelector('[data-cockpit-quota-style]')) {{
-        const style = document.createElement('style');
-        style.setAttribute('data-cockpit-quota-style', 'true');
-        style.textContent = '@keyframes cockpit-quota-spin{{to{{transform:rotate(360deg)}}}}';
-        document.head.appendChild(style);
-      }}
-      if (!root.watchdogTimer) {{
-        root.watchdogTimer = window.setInterval(() => {{
-          const hostAvailable = Date.now() - (root.hostHeartbeatAt || 0) <= hostHeartbeatTimeoutMs;
-          if (root.hostAvailable === hostAvailable && (hostAvailable || (!root.refreshing && !root.refreshRequestToken))) return;
-          root.hostAvailable = hostAvailable;
-          if (!hostAvailable) {{
-            root.refreshing = false;
-            root.refreshRequestToken = null;
-          }}
-          if (root.render) root.render();
-        }}, 1000);
-      }}
-      render();
-      return {{refreshRequestToken: pendingRefreshToken}};
-    }})()"#
-    )
+#[derive(Default)]
+struct BalanceLocale {
+    locale: String,
+    labels: Value,
+}
+
+impl BalanceLocale {
+    fn update(&mut self, locale: &str) {
+        if self.locale == locale && !self.labels.is_null() {
+            return;
+        }
+        self.locale = locale.to_owned();
+        let translate = |key| i18n::translate(locale, key, &[]);
+        self.labels = json!({
+            "balanceLabel": translate("codex.modelProviders.usage.fields.balance"),
+            "accountBalanceLabel": translate("codex.modelProviders.usage.accountBalance"),
+            "totalBalanceLabel": translate("codex.modelProviders.usage.fields.totalBalance"),
+            "grantedBalanceLabel": translate("codex.modelProviders.usage.fields.grantedBalance"),
+            "toppedUpBalanceLabel": translate("codex.modelProviders.usage.fields.toppedUpBalance"),
+            "availableLabel": translate("codex.localAccess.healthAvailable"),
+            "unavailableLabel": translate("codex.localAccess.healthUnavailable"),
+            "refreshLabel": translate("common.shared.refreshQuota"),
+            "closeLabel": translate("common.close"),
+        });
+    }
+
+    fn script(
+        &self,
+        balance: Option<&DeepSeekBalanceSnapshot>,
+        handled_refresh_token: Option<&str>,
+    ) -> transport::RendererUpdate<'_> {
+        static BALANCE: OnceLock<String> = OnceLock::new();
+        transport::RendererUpdate {
+            kind: DEEPSEEK_BALANCE_SCRIPT_KIND,
+            definition: BALANCE.get_or_init(|| {
+                include_str!("codex_app_injection_balance.js")
+                    .replace(
+                        "__COCKPIT_BADGE_LAYOUT__",
+                        include_str!("codex_app_injection_layout.js"),
+                    )
+                    .replace(
+                        "__COCKPIT_USAGE_METRICS__",
+                        include_str!("codex_app_injection_usage.js"),
+                    )
+            }),
+            configuration_key: &self.locale,
+            configuration: &self.labels,
+            payload: std::sync::Arc::new(
+                json!({"balance": balance, "refreshInProgress": false, "handledRefreshToken": handled_refresh_token}),
+            ),
+            install_before_document: false,
+        }
+    }
 }
 
 fn refresh_request_token_from_cdp_response(value: &Value) -> Option<String> {
@@ -2057,6 +1547,7 @@ fn selected_model_from_cdp_response(value: &Value) -> Option<String> {
 
 #[derive(Debug, Default)]
 struct InjectionEvalResult {
+    runtime_help: bool,
     refresh_request_token: Option<String>,
     selected_model: Option<String>,
     thread_id: Option<String>,
@@ -2088,136 +1579,23 @@ fn usage_selection_from_cdp_response(value: &Value) -> Option<output_speed::Outp
     })
 }
 
-async fn evaluate_target(
-    target: &CdpTarget,
-    script: &str,
-    script_kind: &str,
-) -> Option<InjectionEvalResult> {
-    if target.target_type != "page" && target.target_type != "webview" {
-        return None;
+impl InjectionEvalResult {
+    fn from_cdp(value: &Value) -> Self {
+        Self {
+            runtime_help: value.pointer("/result/result/value/runtimeHelp") == Some(&Value::Bool(true)),
+            refresh_request_token: refresh_request_token_from_cdp_response(value),
+            selected_model: selected_model_from_cdp_response(value),
+            usage_selection: usage_selection_from_cdp_response(value),
+            dialog_request: value
+                .pointer("/result/result/value/dialogRequest")
+                .and_then(dialog_data::parse_query),
+            thread_id: value
+                .pointer("/result/result/value/threadId")
+                .and_then(Value::as_str)
+                .filter(|id| uuid::Uuid::parse_str(id).is_ok())
+                .map(str::to_owned),
+        }
     }
-    let Some(websocket_url) = target.websocket_url.as_deref() else {
-        return None;
-    };
-    let install_key = format!("{}|{}", script_kind, websocket_url);
-    let Ok(Ok((mut socket, _))) = timeout(CDP_CONNECT_TIMEOUT, connect_async(websocket_url)).await
-    else {
-        return None;
-    };
-    let install_on_new_document = should_install_new_document_script(&install_key);
-    if install_on_new_document {
-        let enable_page = socket
-            .send(Message::Text(
-                json!({
-                    "id": 0,
-                    "method": "Page.enable",
-                    "params": {}
-                })
-                .to_string()
-                .into(),
-            ))
-            .await
-            .is_ok();
-        if !enable_page {
-            return None;
-        }
-        let install = socket
-            .send(Message::Text(
-                json!({
-                    "id": 1,
-                    "method": "Page.addScriptToEvaluateOnNewDocument",
-                    "params": {"source": script}
-                })
-                .to_string()
-                .into(),
-            ))
-            .await
-            .is_ok();
-        if !install {
-            return None;
-        }
-        if script_kind == VOICE_SCRIPT_KIND {
-            timeout(CDP_CONNECT_TIMEOUT, async {
-                while let Some(message) = socket.next().await {
-                    let Ok(Message::Text(text)) = message else {
-                        continue;
-                    };
-                    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-                        continue;
-                    };
-                    if value.get("error").is_some() {
-                        return None;
-                    }
-                    if value.get("id").and_then(Value::as_u64) == Some(1) {
-                        value
-                            .pointer("/result/identifier")
-                            .and_then(Value::as_str)
-                            .filter(|identifier| !identifier.is_empty())?;
-                        return Some(());
-                    }
-                }
-                None
-            })
-            .await
-            .ok()
-            .flatten()?;
-        }
-        mark_new_document_script_installed(&install_key);
-    }
-    if !socket
-        .send(Message::Text(
-            json!({
-                "id": 2,
-                "method": "Runtime.evaluate",
-                "params": {"expression": script, "returnByValue": true, "awaitPromise": false}
-            })
-            .to_string()
-            .into(),
-        ))
-        .await
-        .is_ok()
-    {
-        return None;
-    }
-    timeout(CDP_CONNECT_TIMEOUT, async {
-        while let Some(message) = socket.next().await {
-            let Ok(Message::Text(text)) = message else {
-                continue;
-            };
-            let Ok(value) = serde_json::from_str::<Value>(&text) else {
-                continue;
-            };
-            if value.get("id").and_then(Value::as_i64) == Some(2) {
-                if script_kind == VOICE_SCRIPT_KIND
-                    && (value.get("error").is_some()
-                        || value.pointer("/result/exceptionDetails").is_some()
-                        || value
-                            .pointer("/result/result/value")
-                            .and_then(Value::as_bool)
-                            != Some(true))
-                {
-                    return None;
-                }
-                return Some(InjectionEvalResult {
-                    refresh_request_token: refresh_request_token_from_cdp_response(&value),
-                    selected_model: selected_model_from_cdp_response(&value),
-                    usage_selection: usage_selection_from_cdp_response(&value),
-                    dialog_request: value
-                        .pointer("/result/result/value/dialogRequest")
-                        .and_then(dialog_data::parse_query),
-                    thread_id: value
-                        .pointer("/result/result/value/threadId")
-                        .and_then(Value::as_str)
-                        .filter(|id| uuid::Uuid::parse_str(id).is_ok())
-                        .map(str::to_string),
-                });
-            }
-        }
-        None
-    })
-    .await
-    .ok()
-    .flatten()
 }
 
 async fn query_targets(client: &Client, port: u16) -> Vec<CdpTarget> {
@@ -2267,102 +1645,6 @@ async fn query_targets(client: &Client, port: u16) -> Vec<CdpTarget> {
 
 fn is_codex_app_target(target: &CdpTarget) -> bool {
     matches!(target.target_type.as_str(), "page" | "webview") && target.url.starts_with("app://-/")
-}
-
-#[cfg(target_os = "macos")]
-fn app_server_socket_endpoints(pid: u32) -> Vec<String> {
-    let output = Command::new("lsof")
-        .args(["-nP", "-a", "-p", &pid.to_string(), "-i"])
-        .output();
-    let Ok(output) = output else {
-        return Vec::new();
-    };
-    if !output.status.success() {
-        return Vec::new();
-    }
-
-    let mut endpoints = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| {
-            if !(line.contains(" TCP ") || line.contains(" UDP ")) {
-                return None;
-            }
-            let value = line
-                .split("->")
-                .nth(1)
-                .and_then(|part| part.split_whitespace().next())
-                .or_else(|| line.split_whitespace().last())?
-                .trim_matches(['(', ')'])
-                .to_string();
-            (!value.is_empty()).then_some(value)
-        })
-        .collect::<Vec<_>>();
-    endpoints.sort();
-    endpoints.dedup();
-    endpoints
-}
-
-#[cfg(not(target_os = "macos"))]
-fn app_server_socket_endpoints(_pid: u32) -> Vec<String> {
-    Vec::new()
-}
-
-fn app_server_auth_file_snapshot(profile_dir: &Path) -> String {
-    let auth_path = profile_dir.join("auth.json");
-    let Ok(bytes) = fs::read(&auth_path) else {
-        return "exists=false".to_string();
-    };
-    let modified = fs::metadata(&auth_path)
-        .and_then(|metadata| metadata.modified())
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
-    let digest = Sha256::digest(&bytes);
-    format!(
-        "exists=true,size={},mtime={},sha256={:x}",
-        bytes.len(),
-        modified,
-        digest
-    )
-}
-
-fn collect_app_server_diagnostic_observation(profile_dir: &Path) -> AppServerDiagnosticObservation {
-    let mut pids = crate::modules::process::collect_codex_app_server_pids_for_profile(profile_dir);
-    pids.sort_unstable();
-    pids.dedup();
-    let mut sockets = pids
-        .iter()
-        .flat_map(|pid| {
-            app_server_socket_endpoints(*pid)
-                .into_iter()
-                .map(move |endpoint| format!("pid={}:{}", pid, endpoint))
-        })
-        .collect::<Vec<_>>();
-    sockets.sort();
-    sockets.dedup();
-    AppServerDiagnosticObservation {
-        pids,
-        sockets: sockets.join("|"),
-        // 官方桌面端持有 app-server 的 stdio，Cockpit 只能通过进程树、socket 和
-        // 认证存储快照诊断，不能从外部安全接管它的 stdin/stdout。
-        stdio: "owned_by_official_electron".to_string(),
-        auth_file: app_server_auth_file_snapshot(profile_dir),
-    }
-}
-
-async fn app_server_diagnostic_observation(
-    profile_dir: PathBuf,
-) -> Option<AppServerDiagnosticObservation> {
-    timeout(
-        Duration::from_secs(2),
-        tokio::task::spawn_blocking(move || {
-            collect_app_server_diagnostic_observation(&profile_dir)
-        }),
-    )
-    .await
-    .ok()?
-    .ok()
 }
 
 fn is_sensitive_cdp_key(key: &str) -> bool {
@@ -3180,7 +2462,10 @@ async fn run_auth_diagnostic_loop(
     let client = Client::new();
     let mut previous: Option<AuthDiagnosticObservation> = None;
     let mut previous_app_server: Option<AppServerDiagnosticObservation> = None;
+    let mut app_server_poller = diagnostics::AppServerPoller::default();
     let mut last_network_diagnostic_at: Option<Instant> = None;
+    let mut network_diagnostic = JoinSet::new();
+    let oauth_read_gate = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
     loop {
         if app_lifecycle::is_shutdown_started() {
             return;
@@ -3290,7 +2575,8 @@ async fn run_auth_diagnostic_loop(
         let network_diagnostic_due = last_network_diagnostic_at
             .map(|started_at| started_at.elapsed() >= AUTH_NETWORK_DIAGNOSTIC_INTERVAL)
             .unwrap_or(true);
-        if network_diagnostic_due && !targets.is_empty() {
+        while network_diagnostic.try_join_next().is_some() {}
+        if network_diagnostic_due && !targets.is_empty() && network_diagnostic.is_empty() {
             last_network_diagnostic_at = Some(Instant::now());
             logger::log_codex_auth_diagnostic(&format!(
                 "[Codex Auth Network] capture_scheduled: instance_id={}, profile={}, target_count={}, interval_secs={}",
@@ -3299,29 +2585,17 @@ async fn run_auth_diagnostic_loop(
                 targets.len(),
                 AUTH_NETWORK_DIAGNOSTIC_INTERVAL.as_secs(),
             ));
-            for target in targets.iter().cloned() {
-                let instance_id = instance_id.clone();
-                let profile_key = profile_key.clone();
-                let profile_dir = profile_dir.clone();
-                let bind_account_id = bind_account_id.clone();
-                tauri::async_runtime::spawn(async move {
-                    let started = crate::modules::codex_device_restrictions::now();
-                    let before = observe_profile_oauth_identity(profile_dir.clone(), bind_account_id.clone()).await;
-                    let result = monitor_cdp_target(&instance_id, &profile_key, &target).await;
-                    if let Some(snapshot) = result.filter(|snapshot| snapshot.device_limit_observed) {
-                        let after = observe_profile_oauth_identity(profile_dir, bind_account_id).await;
-                        // A stable auth.json alone does not identify a different account
-                        // being entered in a sign-in page. Require request identity too.
-                        let subject = confirmed_device_limit_subject(&before, &after, snapshot.device_limit_account_id.as_deref())
-                            .unwrap_or_else(|| format!("login:desktop-{instance_id}"));
-                        crate::modules::codex_device_restrictions::observe(subject,
-                            crate::modules::codex_device_restrictions::DESKTOP, "official_auth_response",
-                            Some(instance_id), started, true).await;
-                    }
-                });
-            }
+            network_diagnostic.spawn(diagnostics::capture_auth_network(
+                instance_id.clone(),
+                profile_key.clone(),
+                profile_dir.clone(),
+                bind_account_id.clone(),
+                targets.clone(),
+                oauth_read_gate.clone(),
+            ));
         }
-        if let Some(app_server) = app_server_diagnostic_observation(profile_dir.clone()).await {
+
+        if let Some(app_server) = app_server_poller.tick(&profile_dir).await {
             if previous_app_server.as_ref() != Some(&app_server) {
                 logger::log_codex_auth_diagnostic(&format!(
                     "[Codex AppServer Diagnostic] state: instance_id={}, profile={}, bind_account_id={}, app_server_pids={:?}, sockets={}, stdio={}, auth_file={}",
@@ -3380,8 +2654,31 @@ async fn run_injection_loop(
     port: u16,
     bind_account_id: Option<String>,
 ) {
+    // Resolve the profile before starting any shared API Service pollers. A
+    // platform model called DeepSeek or GPT still belongs to the bound source.
+    let mut bound_provider_cache = None;
+    if let Some(binding) = bind_account_id.clone() {
+        let account = tokio::task::spawn_blocking(move || bound_api_key_account(Some(&binding)))
+            .await
+            .ok()
+            .flatten();
+        if let Some(account) = account {
+            if let Some((platform, source)) = codex_account::acp_source(&account) {
+                acp::run(port, &profile_dir, platform, source, &account.acp_models).await;
+                return;
+            }
+            bound_provider_cache = Some(account);
+        }
+    }
     // 语音配置只在注入任务启动时读取一次。
-    let voice_script = match voice_injection_script(&profile_dir, bind_account_id.as_deref()) {
+    let voice_profile = profile_dir.clone();
+    let voice_binding = bind_account_id.clone();
+    let voice_script = match tokio::task::spawn_blocking(move || {
+        voice_injection_script(&voice_profile, voice_binding.as_deref())
+    })
+    .await
+    .unwrap_or_else(|_| Err("语音配置读取任务异常结束".into()))
+    {
         Ok(script) => script,
         Err(error) => {
             logger::log_warn(&format!(
@@ -3406,9 +2703,13 @@ async fn run_injection_loop(
     let mut api_service_grok_lines: Vec<InjectionGrokQuotaLine> = Vec::new();
     let mut handled_refresh_token: Option<String> = None;
     let mut handled_balance_token: Option<String> = None;
-    let mut deepseek_account_cache: Option<CodexAccount> = None;
-    let mut deepseek_account_at = Instant::now() - DEEPSEEK_ACCOUNT_CACHE_TTL;
-    let mut observed_model = read_profile_selected_model(&profile_dir);
+    let mut bound_provider_at = if bound_provider_cache.is_some() {
+        Instant::now()
+    } else {
+        Instant::now() - BOUND_PROVIDER_CACHE_TTL
+    };
+    let mut observed_model = None;
+    let mut profile_poller = profile::ProfilePoller::new(&profile_dir);
     let mut last_model_resync_at = Instant::now() - MODEL_RESYNC_INTERVAL;
     let mut refresh_tasks = JoinSet::new();
     let mut quota_fetch_tasks = JoinSet::new();
@@ -3424,18 +2725,21 @@ async fn run_injection_loop(
     let live_dialog = live::LiveDialogBridge::new(&profile_dir);
     let mut quota_refresh_error: Option<&str> = None;
     let mut voice_failure_logged = false;
+    let mut transport = transport::Transport::default();
+    let mut statusline_locale = StatuslineLocale::default();
+    let mut activity = crate::modules::codex_native_api::acp_activity::Subscription::new(&profile_dir);
+    let mut balance_locale = BalanceLocale::default();
     loop {
         if app_lifecycle::is_shutdown_started() {
             tokio::time::sleep(Duration::from_millis(50)).await;
             continue;
         }
+        let mut polled_targets = None;
         if let Some(script) = &voice_script {
-            let targets = query_targets(&client, port).await;
+            let targets = transport.targets(&client, port, &mut polled_targets).await;
             let mut failed = false;
             for target in targets.iter().filter(|target| is_codex_app_target(target)) {
-                failed |= evaluate_target(target, script, VOICE_SCRIPT_KIND)
-                    .await
-                    .is_none();
+                failed |= !transport.voice(target, script).await;
             }
             if failed && !voice_failure_logged {
                 logger::log_warn(&format!("[Codex Voice] 页面接入失败: instance_id={}, reason=cdp_install_or_evaluation_failed", instance_id));
@@ -3540,17 +2844,19 @@ async fn run_injection_loop(
         let locale = config::get_user_config().language;
         // DeepSeek 绑定（网关列出 / CDP 注入 / 直连官方）统一在底部显示账号余额；
         // 只有 CDP 接入方式才需要额外的模型列表注入；官方 DeepSeek 仍额外注入余额。
-        if deepseek_account_at.elapsed() >= DEEPSEEK_ACCOUNT_CACHE_TTL {
-            deepseek_account_at = Instant::now();
+        if bound_provider_at.elapsed() >= BOUND_PROVIDER_CACHE_TTL {
+            bound_provider_at = Instant::now();
             // 账号文件短暂读取失败时保留上一份快照，不因为一次读取失败就撤掉余额。
             if let Some(account) = bound_api_key_account(bind_account_id.as_deref()) {
-                deepseek_account_cache = Some(account);
+                bound_provider_cache = Some(account);
             }
         }
         // 只有「CDP 模型注入」或「可查官方余额」时才需要进入注入分支：
         // 第三方中转没有官方余额接口，只做模型清单注入。
-        let remote_account = deepseek_account_cache.as_ref().filter(|account| crate::modules::codex_remote_service::for_routing_account(account).is_some());
-        let deepseek_account = deepseek_account_cache.as_ref().filter(|account| {
+        let remote_account = bound_provider_cache.as_ref().filter(|account| {
+            crate::modules::codex_remote_service::for_routing_account(account).is_some()
+        });
+        let deepseek_account = bound_provider_cache.as_ref().filter(|account| {
             crate::modules::codex_account::account_uses_cdp_model_injection(account)
                 || deepseek_balance_endpoint(account).is_some()
         });
@@ -3562,17 +2868,12 @@ async fn run_injection_loop(
                 let payload = crate::modules::codex_account::provider_injection_model_payload(
                     deepseek_account,
                 );
-                let script = deepseek_model_injection_script(
-                    &locale,
-                    &payload,
-                    handled_refresh_token.as_deref(),
-                );
-                let targets = query_targets(&client, port).await;
+                let script =
+                    deepseek_model_injection_script(&payload, handled_refresh_token.as_deref());
+                let targets = transport.targets(&client, port, &mut polled_targets).await;
                 let mut pending_model = None;
-                for target in &targets {
-                    if let Some(result) =
-                        evaluate_target(target, &script, DEEPSEEK_MODEL_SCRIPT_KIND).await
-                    {
+                for target in targets {
+                    if let Some(result) = transport.update(target, &script).await {
                         if let Some(model) = result.selected_model {
                             if handled_refresh_token.as_deref() != Some(model.as_str()) {
                                 pending_model = Some(model);
@@ -3620,18 +2921,13 @@ async fn run_injection_loop(
                     }
                     last_balance_at = Instant::now();
                 }
-                let script = deepseek_balance_injection_script(
-                    &locale,
-                    balance.as_ref(),
-                    false,
-                    handled_balance_token.as_deref(),
-                );
-                let targets = query_targets(&client, port).await;
+                balance_locale.update(&locale);
+                let script =
+                    balance_locale.script(balance.as_ref(), handled_balance_token.as_deref());
+                let targets = transport.targets(&client, port, &mut polled_targets).await;
                 let mut pending_refresh_token = None;
-                for target in &targets {
-                    if let Some(result) =
-                        evaluate_target(target, &script, DEEPSEEK_BALANCE_SCRIPT_KIND).await
-                    {
+                for target in targets {
+                    if let Some(result) = transport.update(target, &script).await {
                         if let Some(token) = result.refresh_request_token {
                             if handled_balance_token.as_deref() != Some(token.as_str()) {
                                 pending_refresh_token = Some(token);
@@ -3648,19 +2944,10 @@ async fn run_injection_loop(
                     }
                     last_balance_at = Instant::now();
                     // 立刻重绘一次，让刷新按钮结束 loading 状态。
-                    let refreshed_script = deepseek_balance_injection_script(
-                        &locale,
-                        balance.as_ref(),
-                        false,
-                        handled_balance_token.as_deref(),
-                    );
-                    for target in &targets {
-                        let _ = evaluate_target(
-                            target,
-                            &refreshed_script,
-                            DEEPSEEK_BALANCE_SCRIPT_KIND,
-                        )
-                        .await;
+                    let refreshed_script =
+                        balance_locale.script(balance.as_ref(), handled_balance_token.as_deref());
+                    for target in targets {
+                        let _ = transport.update(target, &refreshed_script).await;
                     }
                 }
             }
@@ -3670,7 +2957,8 @@ async fn run_injection_loop(
             }
         }
         if (!supports_bind_account(bind_account_id.as_deref()) && remote_account.is_none())
-            || (remote_account.is_some() && !enabled_for_app()) {
+            || (remote_account.is_some() && !enabled_for_app())
+        {
             tokio::time::sleep(INJECTION_INTERVAL).await;
             continue;
         }
@@ -3695,13 +2983,21 @@ async fn run_injection_loop(
                 let remote = remote_account.is_some();
                 // Discover through the profile's actual hop. This also primes
                 // the same endpoint identity used by dialog/speed readers.
-                let gateway = gateway.or_else(||remote_account.and_then(|account| Some(ProfileGatewayConfig {
-                    base_url: account.api_base_url?, api_key: account.openai_api_key?,
-                    provider_name: "Cockpit Tools".into(), managed_voice: false,
-                })));
+                let gateway = gateway.or_else(|| {
+                    remote_account.and_then(|account| {
+                        Some(ProfileGatewayConfig {
+                            base_url: account.api_base_url?,
+                            api_key: account.openai_api_key?,
+                            provider_name: "Cockpit Tools".into(),
+                            managed_voice: false,
+                        })
+                    })
+                });
                 let value = fetch_quota(&client, gateway.as_ref(), remote).await?;
                 if value.account_count == Some(0)
-                    && !api_service_account_pool_is_empty()
+                    && value.acp_pools.is_empty()
+                    && value.provider_quotas.is_empty()
+                    && !api_service_account_pool_is_empty(gateway.as_ref())
                         .await
                         .ok()
                         .flatten()
@@ -3713,9 +3009,10 @@ async fn run_injection_loop(
             });
         }
         // Slow balance requests must never delay the usage status line or its heartbeat.
-        if remote_account.is_none() && (balance_fetch_due
-            || last_api_service_balance_at.elapsed() >= DEEPSEEK_BALANCE_REFRESH_INTERVAL
-        ) {
+        if remote_account.is_none()
+            && (balance_fetch_due
+                || last_api_service_balance_at.elapsed() >= DEEPSEEK_BALANCE_REFRESH_INTERVAL)
+        {
             if balance_fetch_tasks.is_empty() {
                 let client = balance_client.clone();
                 let locale = locale.clone();
@@ -3729,26 +3026,27 @@ async fn run_injection_loop(
                 last_api_service_balance_at = Instant::now();
             }
         }
-        let gateway = read_profile_gateway_config(&profile_dir);
+        let profile = profile_poller.tick().await;
+        let gateway = profile.gateway.as_ref();
         if let Some(state) = usage_state.as_object_mut() {
-            if let Some(remote) = &quota.remote { state.insert("__remoteService".into(), remote.clone()); }
-            state.insert(
-                "__accountPool".into(),
-                pool_poller.collect(gateway.as_ref()),
-            );
+            if let Some(remote) = &quota.remote {
+                state.insert("__remoteService".into(), remote.clone());
+            }
+            state.insert("__acpProgress".into(), activity.snapshot());
+            state.insert("__accountPool".into(), pool_poller.collect(gateway));
         }
         let provider_name = gateway
-            .as_ref()
             .map(|value| value.provider_name.as_str())
             .unwrap_or("Codex");
         if observed_model.is_none() {
-            observed_model = read_profile_selected_model(&profile_dir);
+            observed_model = profile.selected_model.clone();
         }
         let badge_kind = injection_badge_kind_for_model(observed_model.as_deref());
+        statusline_locale.update(&locale);
         let script = injection_script(
             provider_name,
             &quota,
-            &locale,
+            &statusline_locale,
             !refresh_tasks.is_empty() || quota_snapshot_pending || balance_snapshot_pending,
             handled_refresh_token.as_deref(),
             &api_service_balance_lines,
@@ -3758,21 +3056,24 @@ async fn run_injection_loop(
             &usage_state,
             quota_refresh_error,
         );
-        let targets = query_targets(&client, port).await;
-        live_dialog.reconcile(&targets, port);
+        let targets = transport.targets(&client, port, &mut polled_targets).await;
+        live_dialog.reconcile(targets, port);
         let mut refresh_request_token = None;
         let mut visible_model = None;
         let mut model_reported = false;
         let mut visible_threads = Vec::new();
         let mut dialog_requests = Vec::new();
-        for target in &targets {
-            if let Some(result) = evaluate_target(target, &script, QUOTA_SCRIPT_KIND).await {
+        for target in targets {
+            if let Some(result) = transport.update(target, &script).await {
                 if !live_dialog.ready(target) {
                     if let Some(query) = result.dialog_request {
                         dialog_requests.push(query);
                     }
                 }
                 if let Some(thread_id) = result.thread_id {
+                    if result.runtime_help {
+                        activity.open_help(&thread_id);
+                    }
                     visible_threads.push((
                         thread_id,
                         result
@@ -3801,7 +3102,7 @@ async fn run_injection_loop(
                     let switched_script = injection_script(
                         provider_name,
                         &quota,
-                        &locale,
+                        &statusline_locale,
                         !refresh_tasks.is_empty()
                             || quota_snapshot_pending
                             || balance_snapshot_pending,
@@ -3813,8 +3114,8 @@ async fn run_injection_loop(
                         &usage_state,
                         quota_refresh_error,
                     );
-                    for target in &targets {
-                        let _ = evaluate_target(target, &switched_script, QUOTA_SCRIPT_KIND).await;
+                    for target in targets {
+                        let _ = transport.update(target, &switched_script).await;
                     }
                 }
             }
@@ -3823,8 +3124,8 @@ async fn run_injection_loop(
         // 已选模型兜底刷新，避免底部徽章长期停在切换前的模型上。
         if !model_reported && last_model_resync_at.elapsed() >= MODEL_RESYNC_INTERVAL {
             last_model_resync_at = Instant::now();
-            if let Some(model) = read_profile_selected_model(&profile_dir) {
-                observed_model = Some(model);
+            if let Some(model) = &profile.selected_model {
+                observed_model = Some(model.clone());
             }
         }
         if let Some(token) = refresh_request_token.filter(|_| refresh_tasks.is_empty()) {
@@ -3844,7 +3145,7 @@ async fn run_injection_loop(
             let refreshing_script = injection_script(
                 provider_name,
                 &quota,
-                &locale,
+                &statusline_locale,
                 true,
                 handled_refresh_token.as_deref(),
                 &api_service_balance_lines,
@@ -3854,19 +3155,23 @@ async fn run_injection_loop(
                 &usage_state,
                 quota_refresh_error,
             );
-            for target in &targets {
-                let _ = evaluate_target(target, &refreshing_script, QUOTA_SCRIPT_KIND).await;
+            for target in targets {
+                let _ = transport.update(target, &refreshing_script).await;
             }
             let app = app.clone();
+            let profile = profile_dir.clone();
             refresh_tasks.spawn(async move {
                 timeout(
                     Duration::from_secs(120),
-                    run_quota_refresh_singleflight(&app),
+                    refresh_profile_quota(&app, profile),
                 )
                 .await
                 .unwrap_or_else(|_| Err("API 服务额度刷新超时".to_string()))
             });
         }
-        tokio::time::sleep(INJECTION_INTERVAL).await;
+        tokio::select! {
+            _ = activity.changed() => {},
+            _ = tokio::time::sleep(INJECTION_INTERVAL) => {},
+        }
     }
 }

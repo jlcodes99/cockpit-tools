@@ -1,3 +1,4 @@
+import { acpSource } from '../services/acpCodexService';
 import { formatOpenAIUsageMoney, currentOpenAIUsageState, isOpenAIOfficialUsageAccount } from "../utils/openaiOfficialUsage";
 import { codexOverviewMutableAccountIds } from "../utils/chatgptPlanOverview";
 import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
@@ -345,9 +346,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
           : null;
   
         return {
-          badgeLabel:
-            account.plan_type?.trim() ||
-            (isApiKey ? providerName : presentation.planLabel),
+          badgeLabel: presentation.planLabel,
           contextText: isApiKey
             ? providerName
             : [meta.accountContextText, meta.signedInWithText]
@@ -513,7 +512,9 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
         });
       }
   
-      if (localAccessAccountIdSet.has(account.id)) {
+      const platform = acpSource(account);
+      const memberId = platform ? platform.platform + "-oauth:" + platform.sourceId : account.id;
+      if (localAccessAccountIdSet.has(memberId)) {
         actions.push({
           id: "api-service-membership",
           label: t("codex.localAccess.removeAction", "移除 API 服务"),
@@ -521,10 +522,10 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
           actionLabel: t("codex.localAccess.removeAction", "移除 API 服务"),
           disabled: addingLocalAccessAccountId !== null,
           onAction: async () => {
-            await handleRemoveLocalAccessAccount(account.id);
+            await handleRemoveLocalAccessAccount(memberId);
           },
         });
-      } else if (canDirectlyAddLocalAccessAccount(account)) {
+      } else if (platform || canDirectlyAddLocalAccessAccount(account)) {
         actions.push({
           id: "api-service-membership",
           label: t("codex.localAccess.entryAction", "添加至 API 服务"),
@@ -532,7 +533,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
           actionLabel: t("codex.localAccess.entryAction", "添加至 API 服务"),
           disabled: addingLocalAccessAccountId !== null,
           onAction: async () => {
-            await handleAddLocalAccessAccount(account.id);
+            await handleAddLocalAccessAccount(memberId);
           },
         });
       }

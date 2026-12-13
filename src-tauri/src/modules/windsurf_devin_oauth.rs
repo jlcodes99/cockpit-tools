@@ -605,6 +605,12 @@ async fn get_current_user_proto(
 /// 任何一步失败都返回 Err（GetCurrentUser 除外，它失败不致命），
 /// 避免产出"能登录但不能对话"的脏号。
 pub async fn full_refresh_from_auth1(auth1_token: &str) -> Result<DevinFullRefreshResult, String> {
+    let mut result = launch_credentials_from_auth1(auth1_token).await?;
+    refresh_user_status_proto(&mut result).await;
+    Ok(result)
+}
+
+pub(super) async fn launch_credentials_from_auth1(auth1_token: &str) -> Result<DevinFullRefreshResult, String> {
     let auth1 = auth1_token.trim();
     if !auth1.starts_with("auth1_") {
         return Err(format!(
@@ -637,37 +643,29 @@ pub async fn full_refresh_from_auth1(auth1_token: &str) -> Result<DevinFullRefre
         ide_token.len()
     ));
 
-    // Step 4: GetCurrentUser → UserStatusProto（失败不致命）
-    // 注意：必须用 RegisterUser 产出的 ide_token（机器绑定）调用，
-    // 用 session_token 调可能会拿到旧/错的 UserStatus。
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let user_status_proto_b64 = match get_current_user_proto(
-        &client,
-        &ide_token,
-        &auth1_back,
-        &account_id,
-        &org_id,
-    )
-    .await
-    {
-        Ok(bytes) => Some(base64::engine::general_purpose::STANDARD.encode(bytes)),
-        Err(err) => {
-            logger::log_warn(&format!(
-                "[Windsurf Devin] GetCurrentUser 失败（不致命）: {}",
-                err
-            ));
-            None
-        }
-    };
-
     Ok(DevinFullRefreshResult {
         ide_token,
         session_token,
         auth1_token: auth1_back,
         account_id,
         org_id,
-        user_status_proto_b64,
+        user_status_proto_b64: None,
     })
+}
+
+// Status is optional. Keep the original delay only for the metadata request.
+pub(super) async fn refresh_user_status_proto(refresh: &mut DevinFullRefreshResult) {
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let result = async {
+        get_current_user_proto(
+            &build_client()?, &refresh.ide_token, &refresh.auth1_token,
+            &refresh.account_id, &refresh.org_id,
+        ).await
+    }.await;
+    match result {
+        Ok(bytes) => refresh.user_status_proto_b64 = Some(base64::engine::general_purpose::STANDARD.encode(bytes)),
+        Err(err) => logger::log_warn(&format!("[Windsurf Devin] GetCurrentUser 失败（不致命）: {err}")),
+    }
 }
 
 // ========== GetUserStatus: 查 Devin 账号的计划/配额 ==========

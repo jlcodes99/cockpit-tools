@@ -2139,29 +2139,95 @@ fn inject_secret_batch_with_mode(
             Err(_) => None,
         };
 
-        let encrypted = encrypt_secret_payload_with_mode(
-            plaintext.as_bytes(),
-            existing_prefix.as_deref(),
-            Some(data_root),
-            mode,
-        )?;
-
-        if cn_ide
-            && decrypt_secret_payload_with_mode(&encrypted, Some(data_root), mode)? != plaintext.as_bytes()
-        {
-            return Err("QODER_NATIVE_READBACK_FAILED".into());
-        }
-
-        let buffer_json = serde_json::json!({
-            "type": "Buffer",
-            "data": encrypted
-        });
-        let buffer_str = serde_json::to_string(&buffer_json)
-            .map_err(|e| format!("Failed to serialize Buffer: {}", e))?;
-
+        let buffer_str = encode_secret_update(plaintext, existing_prefix.as_deref(), data_root, mode)?;
         prepared.push((db_key.to_string(), buffer_str));
     }
     write_secret_snapshot(&mut conn, &prepared)
+}
+
+fn encode_secret_update(
+    plaintext: &str,
+    existing_prefix: Option<&str>,
+    data_root: &Path,
+    mode: SafeStorageReadMode,
+) -> Result<String, String> {
+    let encrypted = encrypt_secret_payload_with_mode(
+        plaintext.as_bytes(),
+        existing_prefix,
+        Some(data_root),
+        mode,
+    )?;
+
+    if matches!(mode, SafeStorageReadMode::QoderCnIdeOnly)
+        && decrypt_secret_payload_with_mode(&encrypted, Some(data_root), mode)?
+            != plaintext.as_bytes()
+    {
+        return Err("QODER_NATIVE_READBACK_FAILED".into());
+    }
+
+    let buffer_json = serde_json::json!({
+        "type": "Buffer",
+        "data": encrypted
+    });
+    serde_json::to_string(&buffer_json).map_err(|e| format!("Failed to serialize Buffer: {}", e))
+}
+
+// Automatic refresh must never recreate a deleted login. Compare the original
+// stored value in the UPDATE itself, after all keychain work has finished.
+fn refresh_existing_secret(
+    conn: &Connection,
+    key: &str,
+    prepare: impl FnOnce(&str) -> Result<Option<String>, String>,
+) -> Result<(), String> {
+    use rusqlite::OptionalExtension;
+    let original: Option<String> = conn
+        .query_row("SELECT value FROM ItemTable WHERE key=?1", [key], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let Some(original) = original else {
+        return Ok(());
+    };
+    let Some(next) = prepare(&original)? else {
+        return Ok(());
+    };
+    conn.execute(
+        "UPDATE ItemTable SET value=?1 WHERE key=?2 AND value=?3",
+        [&next, key, &original],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub(crate) fn refresh_codebuddy_session(
+    db_path: &Path,
+    extension: &str,
+    key: &str,
+    cn: bool,
+    next: &str,
+    still_current: impl FnOnce(&str) -> Result<bool, String>,
+) -> Result<(), String> {
+    let mode = if cn {
+        SafeStorageReadMode::CodeBuddyCnOnly
+    } else {
+        SafeStorageReadMode::CodeBuddyOnly
+    };
+    let root = resolve_data_root_from_state_db_path(db_path)?;
+    let conn = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|e| e.to_string())?;
+    let key = build_secret_storage_item_key(extension, key);
+    refresh_existing_secret(&conn, &key, |raw| {
+        let current = decode_secret_storage_value_with_mode(raw, Some(root), mode)?;
+        if !still_current(&current)? {
+            return Ok(None);
+        }
+        let prefix = serde_json::from_str(raw)
+            .ok()
+            .and_then(|value| decode_buffer_data(&value).ok())
+            .and_then(|bytes| detect_prefix(&bytes).map(str::to_owned));
+        encode_secret_update(next, prefix.as_deref(), root, mode).map(Some)
+    })
 }
 
 fn write_secret_snapshot(
@@ -2191,6 +2257,34 @@ fn write_secret_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeper_refresh_preserves_concurrent_switch_and_logout() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE ItemTable(key TEXT PRIMARY KEY,value TEXT);
+            INSERT INTO ItemTable VALUES('login','a');",
+        )
+        .unwrap();
+        refresh_existing_secret(&conn, "login", |raw| {
+            assert_eq!(raw, "a");
+            Ok(Some("rotated".into()))
+        })
+        .unwrap();
+        refresh_existing_secret(&conn, "login", |raw| {
+            assert_eq!(raw, "rotated");
+            conn.execute("UPDATE ItemTable SET value='b'", []).unwrap();
+            Ok(Some("stale".into()))
+        })
+        .unwrap();
+        refresh_existing_secret(&conn, "login", |raw| {
+            assert_eq!(raw, "b");
+            conn.execute("DELETE FROM ItemTable", []).unwrap();
+            Ok(Some("stale".into()))
+        })
+        .unwrap();
+        refresh_existing_secret(&conn, "login", |_| panic!("logged out")).unwrap();
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

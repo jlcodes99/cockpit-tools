@@ -30,3 +30,10 @@ export function sshSyncClass(status: Pick<SshCodexSyncStatus, 'verified' | 'erro
   if (sshSyncSucceeded(status)) return ' is-ok';
   return sshRefreshMessageKey(status) === 'daemonBusy' ? ' is-pending' : ' is-fail';
 }
+
+// The restart intent belongs to the verified upload visible when the user clicked.
+export function restartableUpload(status: SshCodexSyncStatus | null): string | undefined {
+  if (!status?.bundle_hash) return undefined;
+  const reason = sshRefreshMessageKey(status);
+  return reason === 'daemonBusy' || reason === 'daemonStillBusy' ? status.bundle_hash : undefined;
+}

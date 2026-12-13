@@ -287,6 +287,10 @@ fn native_apply_profile_catalog_capabilities(
             );
         }
     }
+    if !collection.antigravity_account_models.is_empty() || !collection.workbuddy_account_models.is_empty() {
+        acp_windows::restore();
+    }
+    append_acp_pool_catalog(catalog, collection, key);
 }
 
 fn profile_catalog_account_ids(
@@ -307,12 +311,27 @@ fn profile_catalog_account_ids(
     ids
 }
 
+fn retain_custom_profile_acp_models(
+    catalog: &mut Value,
+    key: Option<&CodexLocalAccessApiKey>,
+    models: &[crate::models::codex::CodexExperimentalModelDefinition],
+) {
+    let allowed: HashSet<_> = models.iter().map(|model| model.model_id.to_ascii_lowercase()).collect();
+    for (list, id_field) in [("models", "slug"), ("data", "id")] {
+        if let Some(entries) = catalog[list].as_array_mut() {
+            entries.retain(|entry| entry[id_field].as_str().is_none_or(|id|
+                !is_acp_pool_model(id, key) || allowed.contains(&id.to_ascii_lowercase())));
+        }
+    }
+}
+
 /// Apply the actual key's route capabilities when the user saves model management
 /// or the versioned catalog is rebuilt. Never borrow another profile/key's scope.
 /// Runs in the existing blocking catalog writer, without starting a gateway.
 pub(crate) fn apply_attached_catalog_route_capabilities(
     doc: &Document,
     catalog: &mut Value,
+    custom_models: Option<&[crate::models::codex::CodexExperimentalModelDefinition]>,
 ) -> Result<(), String> {
     let provider_id = doc.get("model_provider").and_then(|item| item.as_str()).map(str::trim);
     if provider_id != Some(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID) {
@@ -388,6 +407,13 @@ pub(crate) fn apply_attached_catalog_route_capabilities(
                 );
             }
         }
+        if !collection.antigravity_account_models.is_empty() || !collection.workbuddy_account_models.is_empty() {
+            acp_windows::restore();
+        }
+        append_acp_pool_catalog(catalog, &collection, key);
+        if let Some(models) = custom_models {
+            retain_custom_profile_acp_models(catalog, key, models);
+        }
     } else {
         let capabilities =
             automatic_api_service_profile_extra_models(&collection, &resolved_key, &accounts)
@@ -452,6 +478,9 @@ async fn native_sync_profile_catalog_tool_capabilities(
                 key.as_ref(),
                 &accounts,
             );
+            if !profile_models.is_empty() && codex_account::has_saved_experimental_model_definitions(&profile) {
+                retain_custom_profile_acp_models(&mut catalog, key.as_ref(), &profile_models);
+            }
             codex_account::apply_model_context_config_to_catalog(&mut catalog, &profile_models);
             changed = catalog != original;
             if changed {

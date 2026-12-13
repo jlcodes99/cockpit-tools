@@ -1,6 +1,6 @@
 import type { Account, QuotaSummaryWindow } from '../types/account';
 import type { QuotaCalibrationResponse } from '../types/antigravityTokenUsage';
-import { isGcpTosAccount, resolveAntigravityTierBadge } from './account';
+import { getAntigravityTierBadge, isGcpTosAccount } from './account';
 import { canonicalSummaryWindowKey, resolveSummaryWindowPeriod } from './antigravityModels';
 
 const DAY_COUNT = 14;
@@ -154,7 +154,7 @@ export function buildAntigravityQuotaForecast(
 ) {
   const scopedIds = new Set(data.accounts.filter((account) => account.inScope).map((account) => account.accountId));
   const tierBadges = new Map(accounts.map((account) => [
-    account.id, resolveAntigravityTierBadge(account.quota),
+    account.id, getAntigravityTierBadge(account.quota),
   ]));
   const proIds = new Set(accounts.filter((account) => tierBadges.get(account.id)?.label === 'PRO'
     && !isGcpTosAccount(account)).map((account) => account.id));

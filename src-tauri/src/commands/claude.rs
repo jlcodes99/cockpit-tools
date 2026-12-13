@@ -367,10 +367,14 @@ pub async fn claude_get_desktop_login_component_storage(
 pub async fn import_claude_from_json(
     app: AppHandle,
     json_content: String,
-) -> Result<Vec<ClaudeAccount>, String> {
-    let accounts = claude_account::import_from_json(&json_content)?;
-    let _ = crate::modules::tray::update_tray_menu(&app);
-    Ok(accounts)
+) -> Result<claude_account::ClaudeJsonImportResult, String> {
+    let result = tauri::async_runtime::spawn_blocking(move || claude_account::import_from_json(&json_content))
+        .await
+        .map_err(|error| error.to_string())??;
+    if !result.imported.is_empty() {
+        let _ = crate::modules::tray::update_tray_menu(&app);
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -798,7 +802,11 @@ fn switch_claude_account_impl(account_id: String) -> Result<String, String> {
         None
     };
     let sync_warning = claude_account::inject_to_claude(&account_id)?;
-    claude_account::touch_last_used(&account_id)?;
+    crate::modules::provider_current_state::record_switch_time(
+        "Claude",
+        &account_id,
+        claude_account::touch_last_used,
+    );
     let current_platform = if matches!(
         account.auth_mode,
         ClaudeAuthMode::DesktopOAuth | ClaudeAuthMode::DesktopGateway

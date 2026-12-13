@@ -88,6 +88,56 @@ fn set_result(
     }
 }
 
+const WAITING: &str = "ssh_connection_refresh_failed: ssh_daemon_busy";
+const TIMED_OUT: &str = "ssh_connection_refresh_failed: ssh_daemon_busy_timeout";
+const CHANGED: &str = "ssh_connection_refresh_failed: ssh_projection_changed";
+
+pub(super) fn can_interrupt(
+    status: &SshCodexSyncStatus,
+    restart_for: Option<&str>,
+    account_id: &str,
+    generation: u64,
+) -> bool {
+    status.verified
+        && !status.bundle_hash.is_empty()
+        && restart_for == Some(status.bundle_hash.as_str())
+        && status.account_id == account_id
+        && status.token_generation == generation
+        && matches!(status.error.as_deref(), Some(WAITING | TIMED_OUT))
+}
+
+// Only a live task may promise an automatic retry. Two manual uploads may
+// have identical status fields in the same second, so track task ownership.
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+static RETRIES: LazyLock<Mutex<HashMap<String, Uuid>>> = LazyLock::new(Mutex::default);
+
+struct Retry(String, Uuid);
+impl Retry {
+    fn begin(id: &str) -> Self {
+        let token = Self(id.to_owned(), Uuid::new_v4());
+        RETRIES.lock().unwrap().insert(token.0.clone(), token.1);
+        token
+    }
+    fn current(&self) -> bool {
+        RETRIES.lock().unwrap().get(&self.0) == Some(&self.1)
+    }
+}
+impl Drop for Retry {
+    fn drop(&mut self) {
+        let mut tasks = RETRIES.lock().unwrap();
+        if tasks.get(&self.0) == Some(&self.1) {
+            tasks.remove(&self.0);
+        }
+    }
+}
+
+pub(super) fn reconcile_waiting(id: &str, status: &mut SshCodexSyncStatus) {
+    if status.error.as_deref() == Some(WAITING) && !RETRIES.lock().unwrap().contains_key(id) {
+        status.error = Some(CHANGED.into());
+    }
+}
+
 fn pending(server: &SshServer, status: &SshCodexSyncStatus) -> bool {
     server.last_sync.as_ref().is_some_and(|last| {
         last.verified
@@ -105,10 +155,14 @@ fn defer(
     mut plan: daemon::Plan,
     mut status: SshCodexSyncStatus,
 ) {
+    let retry = Retry::begin(&server.id);
     tauri::async_runtime::spawn(async move {
         for attempt in 1..=RETRY_COUNT {
             tokio::time::sleep(RETRY_DELAY).await;
-            let _guard = ACCOUNT_SYNC_LOCK.lock().await;
+            let _guard = batch::lock(&server).await;
+            if !retry.current() {
+                return;
+            }
             let Ok(store) = load_store() else {
                 return;
             };
@@ -116,7 +170,6 @@ fn defer(
                 .servers
                 .iter()
                 .any(|s| same_target(&server, s) && pending(s, &status))
-                || target.check(&server).await.is_err()
             {
                 return;
             }
@@ -128,7 +181,7 @@ fn defer(
                 result = Err("ssh_daemon_busy_timeout".into());
             }
             if target.check(&server).await.is_err() {
-                return;
+                result = Err("ssh_projection_changed".into());
             }
             set_result(&server, &mut status, result);
             let result = publish_sync_status(&server, status);
@@ -146,15 +199,45 @@ pub(super) async fn run(
     account: &CodexAccount,
     bundle: &codex_account::CodexAccountProjectionBundle,
     status: &mut SshCodexSyncStatus,
+    interrupt: bool,
 ) {
-    let mut plan = match daemon::Plan::new(account, bundle, target.selected) {
+    let mut plan = match daemon::Plan::new(account, bundle, interrupt) {
         Ok(plan) => plan,
         Err(error) => return set_result(server, status, Err(error)),
     };
     let result = plan.refresh(server, || target.check(server)).await;
     let busy = result.as_ref().err().is_some_and(|e| e == daemon::BUSY);
     set_result(server, status, result);
-    if busy && !target.selected {
+    if busy {
         defer(server.clone(), target.clone(), plan, status.clone());
     }
+}
+
+#[test]
+fn retry_status_expires_and_replaced_tasks_do_not_cancel_new_retries() {
+    let id = "ssh-test";
+    let mut status = SshCodexSyncStatus {
+        account_id: "test".into(),
+        account_email: String::new(),
+        token_generation: 1,
+        bundle_hash: "bundle".into(),
+        synced_at: 0,
+        daemon_receipt: None,
+        verified: true,
+        error: Some(WAITING.into()),
+    };
+    let first = Retry::begin(id);
+    let next = Retry::begin(id);
+    assert!(!first.current());
+    drop(first);
+    reconcile_waiting(id, &mut status);
+    assert!(!can_interrupt(&status, None, "test", 1));
+    assert!(!can_interrupt(&status, Some("old"), "test", 1));
+    assert!(!can_interrupt(&status, Some("bundle"), "other", 1));
+    assert!(!can_interrupt(&status, Some("bundle"), "test", 2));
+    assert!(can_interrupt(&status, Some("bundle"), "test", 1));
+    drop(next);
+    reconcile_waiting(id, &mut status);
+    assert_eq!(status.error.as_deref(), Some(CHANGED));
+    assert!(!can_interrupt(&status, Some("bundle"), "test", 1));
 }

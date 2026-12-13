@@ -765,15 +765,6 @@ pub fn patch_general_config(
         }
     };
 
-    if t3code_injection_changed && new_config.t3code_app_ui_injection_enabled {
-        std::thread::spawn(|| {
-            if let Err(error) = modules::t3code_app_injection::restore_running_instances() {
-                modules::logger::log_warn(&format!(
-                    "[T3 Code Injection] 恢复运行实例失败: {error}"
-                ));
-            }
-        });
-    }
     if t3code_injection_changed || language_changed {
         modules::t3code_app_injection::notify_config_changed();
     }

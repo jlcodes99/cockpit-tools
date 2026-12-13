@@ -1,6 +1,9 @@
 // Claude 账号模块：Desktop authentication export, session validation and login helpers。
 // 通过 include! 保持原 modules::claude_account 作用域和私有调用关系。
 
+#[path = "claude_desktop_probe_process.rs"]
+mod desktop_probe_process;
+
 #[cfg(target_os = "windows")]
 fn electron_cli_path_arg(path: &Path) -> String {
     let value = path.display().to_string();
@@ -16,19 +19,90 @@ fn electron_cli_path_arg(path: &Path) -> String {
     path.display().to_string()
 }
 
-fn launch_platform_desktop_auth_helper(
-    user_data_dir: &Path,
-    status_file: &Path,
-    export_file: &Path,
-    mode: &str,
-) -> Result<u32, String> {
-    launch_platform_desktop_auth_helper_with_args(
-        user_data_dir,
-        status_file,
-        export_file,
-        mode,
-        &[],
-    )
+type DesktopLoginHelper = std::sync::Arc<Mutex<std::process::Child>>;
+
+// Interactive helpers may exit without a cancel callback (for example, the
+// verification window is closed). Reap them without blocking a runtime worker.
+fn watch_desktop_login_helper(helper: desktop_probe_process::Helper) -> DesktopLoginHelper {
+    let child = std::sync::Arc::new(Mutex::new(helper.child));
+    let watched = child.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let mut child = match watched.try_lock() {
+                Ok(child) => child,
+                Err(std::sync::TryLockError::WouldBlock) => continue,
+                Err(std::sync::TryLockError::Poisoned(_)) => break,
+            };
+            match child.try_wait() {
+                Ok(None) => continue,
+                Ok(Some(_)) => break,
+                Err(error) => {
+                    logger::log_warn(&format!("[Claude Auth] helper wait failed: {error}"));
+                    break;
+                }
+            }
+        }
+    });
+    child
+}
+
+fn stop_desktop_login_helper(state: &PendingClaudeDesktopLoginState) {
+    if let Some(helper) = &state.helper {
+        // Hold the handle until signalling so reaping cannot race with PID reuse.
+        let Ok(mut child) = helper.lock() else { return };
+        if matches!(child.try_wait(), Ok(None)) {
+            terminate_desktop_auth_helper(Some(child.id()));
+        }
+    } else if let Some(pid) = state.helper_pid {
+        // A persisted PID may have been reused after the host exited.
+        let mut system = sysinfo::System::new();
+        let handle = sysinfo::Pid::from_u32(pid);
+        system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&[handle]),
+            true,
+            sysinfo::ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::Always),
+        );
+        if system.process(handle).is_some_and(|process| {
+            desktop_login_helper_owns_profile(process.cmd(), &state.user_data_dir)
+        }) {
+            terminate_desktop_auth_helper(Some(pid));
+        }
+    }
+}
+
+fn desktop_login_helper_owns_profile(args: &[std::ffi::OsString], profile: &Path) -> bool {
+    let filter = |path: &std::ffi::OsStr| {
+        Path::new(path).file_name() == Some(std::ffi::OsStr::new("claude-desktop-auth-helper.cjs"))
+    };
+    if !args.iter().skip(1).any(|arg| filter(arg)) {
+        return false;
+    }
+    let profile = crate::modules::instance_storage_cleanup::path_key(profile);
+    args.windows(2).any(|pair| {
+        pair[0] == "--user-data-dir"
+            && crate::modules::instance_storage_cleanup::path_key(Path::new(&pair[1])) == profile
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn desktop_probe_restored_login_pid_requires_the_exact_helper_and_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("login profile");
+    let mut args = vec![
+        "electron".into(),
+        "claude-desktop-auth-helper.cjs".into(),
+        "--user-data-dir".into(),
+        path.as_os_str().to_owned(),
+    ];
+    assert!(desktop_login_helper_owns_profile(&args, &path));
+    assert!(!desktop_login_helper_owns_profile(
+        &args,
+        &path.with_extension("other")
+    ));
+    args[1] = "another-app.js".into();
+    assert!(!desktop_login_helper_owns_profile(&args, &path));
 }
 
 fn launch_platform_desktop_auth_helper_with_args(
@@ -37,7 +111,7 @@ fn launch_platform_desktop_auth_helper_with_args(
     export_file: &Path,
     mode: &str,
     extra_args: &[(&str, &Path)],
-) -> Result<u32, String> {
+) -> Result<DesktopLoginHelper, String> {
     launch_platform_desktop_auth_helper_with_args_and_progress(
         user_data_dir,
         status_file,
@@ -46,6 +120,7 @@ fn launch_platform_desktop_auth_helper_with_args(
         extra_args,
         None,
     )
+    .map(watch_desktop_login_helper)
 }
 
 fn launch_platform_desktop_auth_helper_with_progress(
@@ -54,7 +129,7 @@ fn launch_platform_desktop_auth_helper_with_progress(
     export_file: &Path,
     mode: &str,
     progress: Option<&ClaudeDesktopLoginProgressContext>,
-) -> Result<u32, String> {
+) -> Result<DesktopLoginHelper, String> {
     launch_platform_desktop_auth_helper_with_args_and_progress(
         user_data_dir,
         status_file,
@@ -63,6 +138,7 @@ fn launch_platform_desktop_auth_helper_with_progress(
         &[],
         progress,
     )
+    .map(watch_desktop_login_helper)
 }
 
 fn launch_platform_desktop_auth_helper_with_args_and_progress(
@@ -72,7 +148,7 @@ fn launch_platform_desktop_auth_helper_with_args_and_progress(
     mode: &str,
     extra_args: &[(&str, &Path)],
     progress: Option<&ClaudeDesktopLoginProgressContext>,
-) -> Result<u32, String> {
+) -> Result<desktop_probe_process::Helper, String> {
     emit_desktop_login_progress(progress, "resolve-runtime", Some(2.0), None, None);
     let helper_script = find_desktop_auth_helper_script()?;
     let electron = find_electron_executable_for_desktop_auth(progress)?;
@@ -123,25 +199,46 @@ fn launch_platform_desktop_auth_helper_with_args_and_progress(
         } else {
             "https://claude.ai/"
         });
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    let mut child = command
-        .spawn()
+    let is_probe = matches!(mode, "cookie_probe" | "probe");
+    let mut child = desktop_probe_process::Helper::spawn(&mut command, is_probe)
         .map_err(|e| format!("启动 Claude 授权窗口失败: {}", e))?;
-    let child_id = child.id();
+    let child_id = child.child.id();
+    if !is_probe {
+        check_desktop_auth_helper_started(&mut child.child, user_data_dir)?;
+    }
+    logger::log_info(&format!(
+        "[Claude Auth] helper 已启动: pid={}, stdout={}, stderr={}",
+        child_id,
+        stdout_log.display(),
+        stderr_log.display()
+    ));
+    emit_desktop_login_progress(progress, "ready", Some(100.0), None, None);
+    Ok(child)
+}
+
+fn check_desktop_auth_helper_started(
+    child: &mut std::process::Child,
+    user_data_dir: &Path,
+) -> Result<(), String> {
     std::thread::sleep(Duration::from_millis(300));
     if let Some(status) = child
         .try_wait()
         .map_err(|e| format!("检查 Claude 授权窗口进程失败: {}", e))?
     {
-        let stderr = fs::read_to_string(&stderr_log).unwrap_or_default();
-        let stdout = fs::read_to_string(&stdout_log).unwrap_or_default();
-        let detail = [stderr.trim(), stdout.trim()]
+        let detail = ["stderr", "stdout"]
             .into_iter()
-            .filter(|value| !value.is_empty())
+            .filter_map(|stream| {
+                let mut file = fs::File::open(
+                    user_data_dir.join(format!("claude_desktop_auth_helper.{stream}.log")),
+                )
+                .ok()?;
+                let len = file.metadata().ok()?.len();
+                let (text, _) =
+                    logger::read_log_tail_lines(&mut file, len, 12, len.saturating_sub(4096))
+                        .ok()?;
+                let trimmed = text.trim();
+                (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            })
             .collect::<Vec<_>>()
             .join("\n");
         return Err(format!(
@@ -154,51 +251,34 @@ fn launch_platform_desktop_auth_helper_with_args_and_progress(
             }
         ));
     }
-    logger::log_info(&format!(
-        "[Claude Auth] helper 已启动: pid={}, stdout={}, stderr={}",
-        child_id,
-        stdout_log.display(),
-        stderr_log.display()
-    ));
-    emit_desktop_login_progress(progress, "ready", Some(100.0), None, None);
-    Ok(child_id)
+    Ok(())
 }
 
-#[cfg(target_os = "macos")]
 fn terminate_desktop_auth_helper(pid: Option<u32>) {
     let Some(pid) = pid else {
         return;
     };
-    let _ = std::process::Command::new("kill")
-        .arg("-TERM")
-        .arg(pid.to_string())
-        .status();
-}
-
-#[cfg(target_os = "windows")]
-fn terminate_desktop_auth_helper(pid: Option<u32>) {
-    let Some(pid) = pid else {
-        return;
-    };
-    use std::os::windows::process::CommandExt;
-    let _ = std::process::Command::new("taskkill")
-        .args(["/PID", &pid.to_string(), "/T", "/F"])
-        .creation_flags(0x08000000)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-}
-
-#[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-fn terminate_desktop_auth_helper(pid: Option<u32>) {
-    let Some(pid) = pid else {
-        return;
-    };
-    let _ = std::process::Command::new("kill")
-        .arg("-TERM")
-        .arg(pid.to_string())
-        .status();
+    #[cfg(unix)]
+    if let Ok(pid) = libc::pid_t::try_from(pid) {
+        if pid > 0 {
+            // Only the tracked helper, never the parent process group.
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut command = std::process::Command::new("taskkill");
+        command
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(0x08000000);
+        if let Err(error) = crate::modules::process_timeout::output_with_timeout(
+            &mut command,
+            Duration::from_secs(1),
+        ) {
+            logger::log_warn(&format!("[Claude Auth] helper stop failed: {error}"));
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -380,11 +460,26 @@ fn quit_claude_desktop_for_profile_write() -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn launch_default_claude_desktop() -> Result<(), String> {
-    std::process::Command::new("open")
-        .args(["-b", CLAUDE_DESKTOP_BUNDLE_ID_MACOS])
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Failed to launch Claude Desktop: {}", e))
+    // 默认客户端按 bundle ID 交给 LaunchServices；open 启动成功仍可能找不到应用。
+    let output = crate::modules::process_timeout::output_with_timeout(
+        std::process::Command::new("open").args(["-b", CLAUDE_DESKTOP_BUNDLE_ID_MACOS]),
+        Duration::from_secs(10),
+    )
+    .map_err(|error| format!("Failed to launch Claude Desktop: {error}"))?;
+    check_claude_open_result(output)
+}
+
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn check_claude_open_result(output: std::process::Output) -> Result<(), String> {
+    if output.status.success() {
+        return Ok(());
+    }
+    let reason = String::from_utf8_lossy(&output.stderr);
+    Err(format!(
+        "Failed to launch Claude Desktop ({}): {}",
+        output.status,
+        reason.trim()
+    ))
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -672,7 +767,7 @@ pub fn start_desktop_login(
     fs::create_dir_all(&user_data_dir)
         .map_err(|e| format!("创建 Claude 登录 profile 失败: {}", e))?;
     emit_desktop_login_progress(progress.as_ref(), "profile", Some(1.0), None, None);
-    let helper_pid = launch_platform_desktop_auth_helper_with_progress(
+    let helper = launch_platform_desktop_auth_helper_with_progress(
         &user_data_dir,
         &status_file,
         &export_file,
@@ -684,7 +779,8 @@ pub fn start_desktop_login(
         user_data_dir,
         status_file,
         export_file,
-        helper_pid: Some(helper_pid),
+        helper_pid: helper.lock().ok().map(|child| child.id()),
+        helper: Some(helper.clone()),
         expires_at: now_ts() + CLAUDE_DESKTOP_LOGIN_TIMEOUT_SECONDS,
         cancelled: false,
     };
@@ -698,7 +794,7 @@ pub fn complete_desktop_login(
 ) -> Result<ClaudeAccount, String> {
     let pending = get_pending_desktop_login_for(login_id)?;
     let export = wait_for_desktop_auth_export_logged_in(&pending.user_data_dir)?;
-    terminate_desktop_auth_helper(pending.helper_pid);
+    stop_desktop_login_helper(&pending);
     rewrite_desktop_cookies_with_exported_plaintext(&pending.user_data_dir, &export)?;
     let account =
         import_desktop_profile_snapshot(&pending.user_data_dir, account_name, "platform_login")?;
@@ -717,7 +813,7 @@ pub fn cancel_desktop_login(login_id: Option<&str>) -> Result<(), String> {
             .filter(|state| state.login_id == login_id);
         clear_pending_desktop_login_if_matches(&login_id);
         if let Some(state) = state {
-            terminate_desktop_auth_helper(state.helper_pid);
+            stop_desktop_login_helper(&state);
             let _ = remove_path_if_exists(&state.user_data_dir);
         }
         return Ok(());
@@ -728,7 +824,7 @@ pub fn cancel_desktop_login(login_id: Option<&str>) -> Result<(), String> {
         .ok()
         .and_then(|guard| guard.as_ref().cloned())
     {
-        terminate_desktop_auth_helper(state.helper_pid);
+        stop_desktop_login_helper(&state);
         let _ = remove_path_if_exists(&state.user_data_dir);
     }
     set_pending_desktop_login(None);
@@ -750,7 +846,7 @@ pub fn open_desktop_verification_window(account_id: &str) -> Result<(), String> 
     let status_file = profile_dir.join("claude_desktop_verification_status.json");
     let export_file = desktop_auth_export_path(&profile_dir);
     let _ = remove_path_if_exists(&status_file);
-    let helper_pid = launch_platform_desktop_auth_helper_with_args(
+    let helper = launch_platform_desktop_auth_helper_with_args(
         &profile_dir,
         &status_file,
         &export_file,
@@ -759,7 +855,8 @@ pub fn open_desktop_verification_window(account_id: &str) -> Result<(), String> 
     )?;
     logger::log_info(&format!(
         "[Claude Auth] verification helper 已启动: account_id={}, pid={}",
-        account_id, helper_pid
+        account_id,
+        helper.lock().map_err(|e| e.to_string())?.id()
     ));
     Ok(())
 }
@@ -1152,16 +1249,87 @@ fn is_desktop_oauth_json_import(value: &Value) -> bool {
         .is_some()
 }
 
-pub fn import_from_json(json_content: &str) -> Result<Vec<ClaudeAccount>, String> {
+#[derive(Serialize)]
+pub struct ClaudeJsonImportResult {
+    pub imported: Vec<ClaudeAccount>,
+    pub failed: Vec<ClaudeJsonImportFailure>,
+}
+
+#[derive(Serialize)]
+pub struct ClaudeJsonImportFailure {
+    pub index: usize,
+    pub error: String,
+}
+
+pub fn import_from_json(json_content: &str) -> Result<ClaudeJsonImportResult, String> {
     let value: Value =
         serde_json::from_str(json_content).map_err(|e| format!("解析 JSON 失败: {}", e))?;
-    if let Some(arr) = value.as_array() {
-        return arr.iter().map(parse_import_item).collect();
+    let items = value
+        .as_array()
+        .or_else(|| value.get("accounts").and_then(Value::as_array))
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(&value));
+    let mut imported = Vec::new();
+    let mut failed = Vec::new();
+    // Each successful row is already committed by parse_import_item.
+    for (index, item) in items.iter().enumerate() {
+        match parse_import_item(item) {
+            Ok(account) => imported.push(account),
+            Err(error) => failed.push(ClaudeJsonImportFailure { index, error }),
+        }
     }
-    if let Some(arr) = value.get("accounts").and_then(|item| item.as_array()) {
-        return arr.iter().map(parse_import_item).collect();
+    Ok(ClaudeJsonImportResult { imported, failed })
+}
+
+#[cfg(test)]
+#[test]
+fn claude_json_import_keeps_saved_rows_and_continues_after_a_bad_key() {
+    const CHILD: &str = "COCKPIT_TEST_CLAUDE_JSON_IMPORT_DIR";
+    let Some(root) = std::env::var_os(CHILD) else {
+        let root = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            child.creation_flags(0x08000000);
+        }
+        let output = child
+            .arg("claude_json_import_keeps_saved_rows_and_continues_after_a_bad_key")
+            .env(CHILD, root.path())
+            .env("COCKPIT_TOOLS_TEST_DATA_DIR", root.path())
+            .env("COCKPIT_TOOLS_DATA_DIR", root.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}", String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    };
+    assert_eq!(get_data_dir().unwrap(), PathBuf::from(root));
+    let rows = json!([
+        {"auth_mode": "api_key", "api_key": "sk-ant-fixture-a"},
+        {"auth_mode": "api_key", "api_key": ""},
+        {"auth_mode": "api_key", "api_key": "sk-ant-fixture-b"}
+    ]);
+    for payload in [rows.clone(), json!({"accounts": rows})] {
+        let result = import_from_json(&payload.to_string()).unwrap();
+        assert_eq!(result.failed.len(), 1);
+        assert_eq!(result.failed[0].index, 1);
+        assert!(result.failed[0].error.contains("API Key"));
+        assert_eq!(result.imported.len(), 2);
+        let index = load_index().unwrap();
+        assert_eq!(index.accounts.len(), 2);
+        for account in result.imported {
+            assert!(index.accounts.iter().any(|item| item.id == account.id));
+            assert_eq!(load_account_file(&account.id).unwrap().api_key, account.api_key);
+        }
     }
-    Ok(vec![parse_import_item(&value)?])
+    let rejected = import_from_json(r#"{"auth_mode":"desktop_oauth"}"#).unwrap();
+    assert!(rejected.imported.is_empty());
+    assert_eq!(rejected.failed.len(), 1);
+    assert!(import_from_json("not JSON").is_err());
 }
 
 fn first_string_path_candidates(value: Option<&Value>, paths: &[&[&str]]) -> Option<String> {
@@ -2603,6 +2771,21 @@ fn inject_oauth_account_to_claude_code(
     Ok(())
 }
 
+fn record_claude_last_used(account_id: &str, mut account: ClaudeAccount) {
+    crate::modules::provider_current_state::record_switch_time("Claude", account_id, |id| {
+        if matches!(account.auth_mode, ClaudeAuthMode::OAuth | ClaudeAuthMode::SetupToken) {
+            // 只在凭据仍匹配时更新时间，不覆盖 CLI 已轮换的登录态。
+            return update_oauth_account_if_current(id, &account.claude_credentials_raw, |current| {
+                current.last_used = now_ts_ms();
+                Ok(())
+            })
+            .map(|_| ());
+        }
+        account.last_used = now_ts_ms();
+        save_account_and_index(account).map(|_| ())
+    });
+}
+
 pub fn inject_to_claude_config(
     account_id: &str,
     config_dir: Option<&Path>,
@@ -2627,12 +2810,11 @@ pub fn inject_to_claude_config(
             logger::log_warn(&format!("[Claude Switch] 无法安排原账号登录态回写: {error}"));
         }
         write_default_desktop_gateway_profile(&account)?;
+        #[cfg(not(target_os = "macos"))]
         crate::modules::claude_instance::ensure_claude_launch_path_configured()?;
         launch_default_claude_desktop()?;
 
-        let mut updated = account.clone();
-        updated.last_used = now_ts_ms();
-        save_account_and_index(updated)?;
+        record_claude_last_used(account_id, account);
         return Ok(None);
     }
     if account.auth_mode == ClaudeAuthMode::DesktopOAuth {
@@ -2683,27 +2865,20 @@ pub fn inject_to_claude_config(
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let sync_warning = None;
 
-        let mut updated = account.clone();
-        updated.last_used = now_ts_ms();
-        save_account_and_index(updated)?;
+        record_claude_last_used(account_id, account);
         launch_default_claude_desktop()?;
         return Ok(sync_warning);
     }
     if account.auth_mode == ClaudeAuthMode::ApiKey {
         inject_api_key_to_claude_code_settings(&account, config_dir)?;
-        let mut updated = account.clone();
-        updated.last_used = now_ts_ms();
-        save_account_and_index(updated)?;
+        record_claude_last_used(account_id, account);
         return Ok(None);
     }
     let config_dir_path = get_effective_claude_code_config_dir(config_dir)?;
     clear_api_key_env_from_claude_code_settings(&config_dir_path)?;
     inject_oauth_account_to_claude_code(&account, config_dir)?;
 
-    update_oauth_account_if_current(account_id, &account.claude_credentials_raw, |current| {
-        current.last_used = now_ts_ms();
-        Ok(())
-    })?;
+    record_claude_last_used(account_id, account);
     Ok(None)
 }
 

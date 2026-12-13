@@ -74,12 +74,6 @@
       [data-cockpit-t3-capsule][data-cockpit-quota-footer]{transform:none;z-index:30;border-color:var(--border)}
       [data-cockpit-t3-capsule][hidden],[data-cockpit-t3-capsule] [hidden],[data-cockpit-t3-details][hidden]{display:none}
       [data-cockpit-t3-details][data-cockpit-quota-details]{max-width:calc(100vw - 24px);z-index:99999}
-      [data-cockpit-t3-details] .direct-account{display:flex;align-items:center;gap:7px;min-width:0;padding:0 0 6px}
-      [data-cockpit-t3-details] .direct-account > span:first-child{flex:0 1 auto}
-      [data-cockpit-t3-details] .direct-account span,[data-cockpit-t3-details] .direct-windows td{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      [data-cockpit-t3-details] .direct-account .badge{flex:none;max-width:50%}
-      [data-cockpit-t3-details] .direct-windows td:first-child{width:40%}
-      [data-cockpit-t3-details] .direct-windows td:last-child{width:40%}
     `;
     document.head.appendChild(style);
   }
@@ -162,7 +156,7 @@
       endRefresh();
     }
     if (root.refreshToken && state.refresh?.token === root.refreshToken) {
-      endRefresh(state.refresh.success ? null : 'refreshFailed');
+      endRefresh(state.refresh.success ? null : state.refresh.error || 'refreshFailed');
     }
 
     root.threadId = gateway ? thread?.usage?.nativeThreadId || null : selection.threadId;
@@ -227,12 +221,15 @@
     }
 
     root.dialog = createUsageDialog(gateway);
-    const badgeKind = gateway && gateway.model === selection.model ? gateway.badgeKind : 'codex';
+    const badgeKind = gateway && (root.dialog.platformKind(selection.model) ||
+      (gateway.model === selection.model ? gateway.badgeKind : null)) || 'codex';
     const windows = quotaSelection.capsuleWindows(source, resolvedLocale);
     let quotaFields = [];
     if (source.apiServiceStopped) {
       quotaFields = [{ key: 'service-stopped', value: `${labels.gatewayName} · ${labels.disabled || serviceStoppedText}`,
         title: serviceStoppedText, tone: 'low' }];
+    } else if (badgeKind === 'workbuddy' || badgeKind === 'antigravity') {
+      quotaFields = root.dialog.poolFields(badgeKind, selection.model, resolvedLocale);
     } else if (badgeKind === 'deepseek') {
       const balance = gateway.balanceLines[0];
       quotaFields = [{ key: 'deepseek', label: labels.balance,
@@ -325,7 +322,7 @@
     const updated = quotaSelection.formatUpdatedAgo(source.quotaUpdatedAt, resolvedLocale, nowMs, labels);
     root.dialog.render(root, details, {
       contextDetail: contextUsage.amount ?? labels.noData, contextLabel: labels.context,
-      accountBadge: quotaSelection.accountBadge(source, selection, root.dialog.badge, state.codexPlanBadgeStyle),
+      accountBadge: quotaSelection.accountBadge(source, selection, root.dialog, state.codexPlanBadgeStyle),
       badgeKind, formatMoney, shortProductLabel, locale: resolvedLocale,
       canRefresh: Boolean(local && (gateway || source.apiServiceStopped || source.refreshAccountId)),
       updatedText: gateway ? updated.text : '',

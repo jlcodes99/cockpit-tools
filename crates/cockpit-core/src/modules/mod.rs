@@ -55,6 +55,8 @@ pub(crate) mod legacy_json_input;
 pub(crate) mod antigravity_account_index_store;
 pub(crate) mod codex_account_index_store;
 pub(crate) mod provider_account_index;
+pub(crate) mod provider_identity;
+pub(crate) mod provider_json_import;
 pub(crate) mod query_identity;
 pub(crate) mod account_query_identity;
 pub(crate) use account::schedule_index_job as schedule_identity_job;

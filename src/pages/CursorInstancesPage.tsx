@@ -3,6 +3,7 @@ import { PlatformInstancesContent } from '../components/platform/PlatformInstanc
 import { useCursorInstanceStore } from '../stores/useCursorInstanceStore';
 import { useCursorAccountStore } from '../stores/useCursorAccountStore';
 import type { CursorAccount } from '../types/cursor';
+import { getCursorPlanPresentation } from '../presentation/editorPlanBadge';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
 import {
   buildCursorAccountPresentation,
@@ -47,12 +48,8 @@ export function CursorInstancesContent({
       fetchAccounts={fetchAccounts}
       renderAccountQuotaPreview={renderCursorQuotaPreview}
       renderAccountBadge={(account) => {
-        const presentation = buildCursorAccountPresentation(account, t);
-        return (
-          <span className={`tier-badge account-picker-plan raw-value ${presentation.planClass}`}>
-            {presentation.planLabel}
-          </span>
-        );
+        const { label, className } = getCursorPlanPresentation(account);
+        return <span className={`tier-badge account-picker-plan ${className}`} title={label}>{label}</span>;
       }}
       getAccountSearchText={(account) => {
         const presentation = buildCursorAccountPresentation(account, t);

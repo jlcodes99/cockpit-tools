@@ -154,6 +154,61 @@ fn is_codex_process_descendant(
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+fn codex_app_server_owners(
+    entries: &[CodexProcessTreeEntry],
+    roots: &HashMap<u32, String>,
+    executable: &str,
+) -> HashMap<String, Vec<u32>> {
+    let parents: HashMap<_, _> = entries
+        .iter()
+        .map(|entry| (entry.pid, entry.parent_pid))
+        .collect();
+    let mut servers = HashMap::<String, Vec<u32>>::new();
+    for entry in entries {
+        if !is_codex_direct_app_server_command_line(&entry.command_line, executable) {
+            continue;
+        }
+        let mut parent = entry.parent_pid;
+        let mut visited = HashSet::new();
+        while parent != 0 && visited.insert(parent) {
+            if let Some(profile) = roots.get(&parent) {
+                servers.entry(profile.clone()).or_default().push(entry.pid);
+                break;
+            }
+            parent = parents.get(&parent).copied().unwrap_or(0);
+        }
+    }
+    for pids in servers.values_mut() {
+        pids.sort_unstable();
+        pids.dedup();
+    }
+    servers
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn codex_app_server_snapshot_assigns_each_process_to_its_own_profile() {
+    let entry = |pid, parent_pid, command_line: &str| CodexProcessTreeEntry {
+        pid,
+        parent_pid,
+        command_line: command_line.into(),
+    };
+    let executable = "/fixture/Contents/Resources/codex";
+    let roots = HashMap::from([(101, "default".to_owned()), (102, "managed".to_owned())]);
+    let entries = [
+        entry(103, 101, "official helper"),
+        entry(201, 103, "/fixture/Contents/Resources/codex app-server"),
+        entry(202, 102, "/fixture/Contents/Resources/codex app-server"),
+        entry(203, 101, "/unrelated/codex app-server"),
+        entry(204, 999, "/fixture/Contents/Resources/codex app-server"),
+        entry(999, 204, "recorded process cycle"),
+    ];
+    let snapshot = codex_app_server_owners(&entries, &roots, executable);
+    assert_eq!(snapshot["default"], vec![201]);
+    assert_eq!(snapshot["managed"], vec![202]);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn select_codex_direct_app_server_descendants(
     entries: &[CodexProcessTreeEntry],
     root_pids: &[u32],

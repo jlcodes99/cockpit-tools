@@ -38,7 +38,7 @@ fn resolve_local_account_id() -> Option<String> {
         match resolve_auth_mode() {
             AntigravityDesktopAuthMode::SystemCredential => {
                 if let Ok(Some(system_credential)) =
-                    modules::antigravity_credential::read_antigravity_system_credential()
+                    modules::antigravity_credential::read_antigravity_desktop_credential()
                 {
                     if let Ok(accounts) = modules::list_accounts() {
                         for account in accounts {
@@ -312,6 +312,10 @@ pub async fn antigravity_legacy_start_instance(
             Some(id) => modules::antigravity_proxy::launch_proxy(id).await?,
             None => modules::antigravity_proxy::LaunchProxy::Follow,
         };
+        if let Some(account_id) = default_bind_account_id.as_deref() {
+            let writes_db = desktop_writes_state_db().await?;
+            modules::account::prepare_antigravity_switch(account_id, writes_db).await?;
+        }
         let extra_args = modules::process::antigravity_restart_args(
             AntigravityRestartClient::Desktop,
             default_dir_str.clone(),
@@ -332,7 +336,6 @@ pub async fn antigravity_legacy_start_instance(
         )?;
         let _ = modules::antigravity_legacy_instance::update_default_pid(None)?;
         if let Some(ref account_id) = default_bind_account_id {
-            let _ = modules::prepare_account_for_injection(account_id).await?;
             modules::antigravity_legacy_instance::inject_account_to_profile(
                 &default_dir,
                 account_id,
@@ -478,7 +481,13 @@ async fn start_named_instance(
         None => modules::antigravity_proxy::LaunchProxy::Follow,
     };
     let account = match bound_account_id.as_deref() {
-        Some(id) => Some(modules::prepare_account_for_injection(id).await?),
+        Some(id) => {
+            #[cfg(target_os = "windows")]
+            let writes_db = isolation.is_none();
+            #[cfg(not(target_os = "windows"))]
+            let writes_db = desktop_writes_state_db().await?;
+            Some(modules::account::prepare_antigravity_switch(id, writes_db).await?)
+        },
         None => None,
     };
     #[cfg(target_os = "windows")]
@@ -727,4 +736,11 @@ mod launch_picker_tests {
         ).await.unwrap_err();
         assert_eq!(error, "主实例切号请使用 switch_account");
     }
+}
+
+
+async fn desktop_writes_state_db() -> Result<bool, String> {
+    use modules::antigravity_legacy_instance::{resolve_auth_mode, AntigravityDesktopAuthMode};
+    tokio::task::spawn_blocking(|| resolve_auth_mode() == AntigravityDesktopAuthMode::LegacyStateDb)
+        .await.map_err(|error| error.to_string())
 }

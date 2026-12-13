@@ -138,6 +138,7 @@ export function OrcaDashboardCard({
             </span>
             <T3codeAccountPlanBadge
               driver={binding.driver}
+              accountId={binding.boundAccountId}
               plan={binding.boundAccountPlan}
               apiService={binding.boundIsApiService}
               antigravity={agAccount}

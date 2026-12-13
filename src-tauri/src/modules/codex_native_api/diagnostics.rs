@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{contract::ServiceError, server::AppState};
+pub use super::reasoning_diagnostics::{ReasoningSnapshot, RecordedEffort};
 pub use super::request_metrics::{OverloadRetry, RequestSize, ResponsesHistoryRejection};
 
 #[path = "diagnostic_error.rs"]
@@ -201,6 +202,12 @@ impl ConnectionRecoveryDiagnostic {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticAttempt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_reasoning: Option<ReasoningSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_reasoning: Option<ReasoningSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_affinity: Option<crate::models::codex_local_access::CodexSessionAffinity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_request: Option<crate::models::codex_local_access::CodexLocalAccessImageRequestDiagnostic>,
     #[serde(skip)]

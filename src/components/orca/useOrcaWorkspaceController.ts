@@ -177,6 +177,7 @@ export function useOrcaWorkspaceController() {
     (driver: OrcaDriverKind, id?: string, plan?: string, apiService?: boolean): ReactNode =>
       createElement(T3codeAccountPlanBadge, {
         driver,
+        accountId: id,
         plan,
         apiService,
         antigravity: id ? antigravityById.get(id) : undefined,

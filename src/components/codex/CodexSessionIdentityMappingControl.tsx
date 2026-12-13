@@ -16,6 +16,7 @@ export function CodexSessionIdentityMappingControl({ checked, disabled, onChange
   compact?: boolean;
 }) {
   const { t } = useTranslation();
+  const label = t("codex.apiService.routing.sessionIdentityMapping");
   const titleId = useId();
   const descriptionId = useId();
   const dialog = useRef<HTMLDivElement>(null);
@@ -40,10 +41,10 @@ export function CodexSessionIdentityMappingControl({ checked, disabled, onChange
   return (
     <div className={`codex-session-identity-mapping${compact ? " codex-session-identity-mapping-compact" : ""}`}>
       <label>
-        <span>{t("codex.apiService.routing.sessionIdentityMapping")}</span>
+        <span title={compact ? label : undefined}>{label}</span>
         <input
           type="checkbox"
-          role="switch"
+          role={compact ? undefined : "switch"}
           checked={checked}
           disabled={disabled}
           aria-haspopup="dialog"
@@ -59,7 +60,7 @@ export function CodexSessionIdentityMappingControl({ checked, disabled, onChange
           <div ref={dialog} className="modal codex-session-identity-confirm" role="alertdialog"
             aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} tabIndex={-1}>
             <div className="modal-header">
-              <h2 id={titleId}>{t("codex.apiService.routing.sessionIdentityMapping")}</h2>
+              <h2 id={titleId}>{label}</h2>
               <button type="button" className="btn btn-secondary" aria-label={t("common.close")} onClick={close}><X size={16} /></button>
             </div>
             <div className="modal-body" id={descriptionId}>

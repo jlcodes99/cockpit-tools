@@ -449,5 +449,35 @@ where
 
 pub fn set_current_account_id(platform: &str, account_id: Option<&str>) -> Result<(), String> {
     let key = normalize_platform(platform)?;
-    store()?.write(key, normalize_id(account_id), None)
+    let store = store()?;
+    let _binding = super::provider_identity::binding_writes(&store.root, [key])?;
+    store.write(key, normalize_id(account_id), None)
+}
+
+/// 客户端凭据写入成功后，切号时间仅用于展示，保存失败不影响启动。
+pub(crate) fn record_switch_time(
+    platform: &str,
+    account_id: &str,
+    save: impl FnOnce(&str) -> Result<(), String>,
+) {
+    if let Err(error) = save(account_id) {
+        super::logger::log_warn(&format!(
+            "[{platform}] 记录切号时间失败: account_id={account_id}, error={error}"
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::record_switch_time;
+
+    #[test]
+    fn switch_time_write_failure_does_not_abort_after_injection() {
+        let mut attempts = Vec::new();
+        record_switch_time("Cursor", "switched-account", |id| {
+            attempts.push(id.to_owned());
+            Err("read-only account directory".into())
+        });
+        assert_eq!(attempts, ["switched-account"]);
+    }
 }

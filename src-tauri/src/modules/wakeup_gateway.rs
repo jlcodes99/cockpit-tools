@@ -6,11 +6,11 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
-use std::process::Stdio;
+use super::antigravity_background::{self, Child, Input};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::{oneshot, Mutex as TokioMutex, Notify};
 use tokio::time::{timeout, Duration};
 use tokio_rustls::TlsAcceptor;
@@ -1582,10 +1582,9 @@ fn configure_official_ls_auth(cmd: &mut Command, standalone: bool, access_token:
         // The App's server selects its standalone auth provider only in this
         // mode. Give it this wakeup account's access token in the child env.
         cmd.arg("--standalone")
-            .env("JETSKI_OAUTH_TOKEN", access_token)
-            .stdin(Stdio::null());
+            .env("JETSKI_OAUTH_TOKEN", access_token);
     } else {
-        cmd.arg("--enable_lsp").stdin(Stdio::piped());
+        cmd.arg("--enable_lsp");
     }
 }
 
@@ -1708,7 +1707,7 @@ async fn start_official_ls_process(
     })
     .await
     .map_err(|error| error.to_string())??;
-    let mut cmd = super::antigravity_background::command(&runtime.binary)
+    let mut cmd = antigravity_background::command(&runtime.binary)
         .map_err(|error| format!("启动官方 Language Server 失败: {error}"))?;
     let isolated_gemini_dir = create_isolated_standalone_gemini_dir(runtime.standalone)?;
     let mut extension_server = start_official_ls_extension_server(token).await?;
@@ -1727,18 +1726,20 @@ async fn start_official_ls_process(
         .arg("--cloud_code_endpoint")
         .arg(cloud_code_endpoint)
         .arg("--app_data_dir")
-        .arg(&app_data_dir)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .arg(&app_data_dir);
     configure_isolated_standalone_gemini_dir(
         &mut cmd,
         isolated_gemini_dir.as_ref().map(|dir| dir.path()),
     );
     configure_official_ls_proxy(&mut cmd, cloud_code_endpoint, launch_proxy)?;
 
-    let mut child = cmd
-        .spawn()
+    let input = if runtime.standalone {
+        Input::Null
+    } else {
+        Input::Piped
+    };
+    let mut child = antigravity_background::spawn(cmd, input)
+        .await
         .map_err(|e| format!("启动官方 Language Server 失败: {}", e))?;
 
     if let Some(stdout) = child.stdout.take() {

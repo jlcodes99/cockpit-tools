@@ -451,9 +451,6 @@ static LOCAL_ACCESS_LOGS_DB_WRITE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static PROVIDER_GATEWAY_RUNTIMES: OnceLock<TokioMutex<HashMap<String, ProviderGatewayRuntime>>> =
     OnceLock::new();
 static PROVIDER_GATEWAY_LIFECYCLE_LOCK: OnceLock<TokioMutex<()>> = OnceLock::new();
-/// 手动恢复账号状态的后台单飞锁：多次点击时按顺序执行，避免“移出再加回”的
-/// 成员保存互相穿插导致集合状态错乱。
-static LOCAL_ACCESS_RECOVERY_LOCK: OnceLock<TokioMutex<()>> = OnceLock::new();
 static GATEWAY_ROUND_ROBIN_CURSOR: AtomicUsize = AtomicUsize::new(0);
 static UPSTREAM_HTTP_CLIENT: OnceLock<Mutex<Option<CachedUpstreamHttpClient>>> = OnceLock::new();
 static BOUND_OAUTH_QUOTA_REFRESH_FAILURES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -582,6 +579,7 @@ struct GatewayRuntime {
     collection: Option<CodexLocalAccessCollection>,
     collection_dirty: bool,
     stats: CodexLocalAccessStats,
+    stats_snapshot_pending: bool,
     stats_dirty: bool,
     stats_revision: u64,
     stats_flush_inflight: bool,
@@ -594,6 +592,8 @@ struct GatewayRuntime {
     account_pool_request_watermarks: HashMap<String, (i64, String)>,
     /// Monotonic diagnostic timestamp, retained across individual dismissals.
     account_pool_failure_clock: i64,
+    /// Deduplicate overlapping manual resets without serializing different accounts.
+    recovery_pending: HashSet<String>,
     /// 手动恢复的“先清显示、后干活”抑制窗口：account_id -> 抑制截止时间（毫秒）。
     recovery_suppressed_accounts: HashMap<String, i64>,
     prepared_accounts: HashMap<String, CachedPreparedAccount>,
@@ -663,6 +663,7 @@ struct ProviderGatewayRuntime {
     task: Option<tokio::task::JoinHandle<()>>,
     sidecar_child: Option<Child>,
     native_handle: Option<crate::modules::codex_native_api::Handle>,
+    native_binding_source: Option<std::sync::Weak<NativeHostBridge>>,
     sidecar_dir: Option<PathBuf>,
     collection: Option<CodexLocalAccessCollection>,
     oauth_account_ids: Vec<String>,
@@ -1011,10 +1012,6 @@ fn lock_local_access_logs_db_write() -> Result<std::sync::MutexGuard<'static, ()
 
 fn gateway_lifecycle_lock() -> &'static TokioMutex<()> {
     GATEWAY_LIFECYCLE_LOCK.get_or_init(|| TokioMutex::new(()))
-}
-
-fn local_access_recovery_lock() -> &'static TokioMutex<()> {
-    LOCAL_ACCESS_RECOVERY_LOCK.get_or_init(|| TokioMutex::new(()))
 }
 
 fn gateway_lifecycle_notify() -> &'static Notify {
@@ -1959,6 +1956,8 @@ fn sync_runtime_collection(
         handle.set_cooling_disabled(collection.disable_cooling);
         handle.set_session_affinity_enabled(collection.session_affinity);
         handle.set_session_identity_mapping_enabled(collection.session_identity_mapping_enabled);
+        let (body, request, idle) = native_listener_timeouts(&collection.timeouts);
+        handle.set_timeouts(body, request, idle);
     }
     // Start the maintenance thread without waiting for SQLite/schema/body cleanup.
     let _ = request_diagnostics_writer();
@@ -2053,7 +2052,7 @@ async fn prepare_direct_codex_account(account_id: &str) -> Result<CodexAccount, 
     }) {
         return Ok(account);
     }
-    codex_account::prepare_account_for_injection_from_store(account_id).await
+    Box::pin(codex_account::prepare_account_for_injection_from_store(account_id)).await
 }
 
 fn sidecar_account_needs_background_refresh(account: &CodexAccount) -> bool {
@@ -2311,10 +2310,10 @@ pub async fn run_official_wakeup_chat(
     if prompt.is_empty() {
         return Err("唤醒提示词不能为空".to_string());
     }
-    if let Some(authorization) = prepare_official_background_authorization(account_id).await? {
-        return run_bound_official_wakeup(authorization, model, reasoning_effort, prompt).await;
+    if let Some(authorization) = Box::pin(prepare_official_background_authorization(account_id)).await? {
+        return Box::pin(run_bound_official_wakeup(authorization, model, reasoning_effort, prompt)).await;
     }
-    let account = prepare_direct_codex_account(account_id).await?;
+    let account = Box::pin(prepare_direct_codex_account(account_id)).await?;
     if account.is_api_key_auth() {
         return Err("Codex API 直连唤醒仅支持 OAuth / Agent Identity 账号。".to_string());
     }
@@ -2386,7 +2385,7 @@ pub async fn run_official_wakeup_chat(
         )
     };
     let (account, status, body_text) = if account.is_agent_identity_auth() {
-        let response = send_agent_identity_wakeup_request_with_base_urls(
+        let response = Box::pin(send_agent_identity_wakeup_request_with_base_urls(
             &account,
             &upstream_target,
             &headers,
@@ -2396,12 +2395,12 @@ pub async fn run_official_wakeup_chat(
             &timeouts,
             UPSTREAM_CODEX_BASE_URL,
             codex_agent_identity::AGENT_IDENTITY_AUTH_API_BASE_URL,
-        )
+        ))
         .await
         .map_err(format_transport_error)?;
         (response.account, response.status, response.body)
     } else {
-        let response = send_upstream_request(
+        let response = Box::pin(send_upstream_request(
             "POST",
             &upstream_target,
             &headers,
@@ -2412,7 +2411,7 @@ pub async fn run_official_wakeup_chat(
             &timeouts,
             CodexLocalAccessImageGenerationMode::Disabled,
             CodexLocalAccessRequestKind::Text,
-        )
+        ))
         .await
         .map_err(format_transport_error)?;
         let status = response.status();
@@ -2447,6 +2446,14 @@ pub async fn run_official_wakeup_chat(
     })
 }
 
+fn take_pending_stats_flush(runtime: &mut GatewayRuntime) -> Option<CodexLocalAccessStats> {
+    if !runtime.stats_dirty || runtime.stats_snapshot_pending {
+        return None;
+    }
+    runtime.stats_dirty = false;
+    Some(stats_snapshot_without_events(&runtime.stats))
+}
+
 async fn schedule_stats_flush_if_needed() {
     let should_spawn = {
         let mut runtime = gateway_runtime().lock().await;
@@ -2468,47 +2475,49 @@ async fn schedule_stats_flush_if_needed() {
 
             let (stats_snapshot, key_usage_snapshot) = {
                 let mut runtime = gateway_runtime().lock().await;
-                if !runtime.stats_dirty && !runtime.collection_dirty {
+                let stats_snapshot = take_pending_stats_flush(&mut runtime);
+                if stats_snapshot.is_none() && !runtime.collection_dirty {
                     runtime.stats_flush_inflight = false;
                     return;
                 }
-                let key_usage_snapshot = runtime
-                    .collection
-                    .as_ref()
+                let keys = runtime.collection.as_ref()
                     .filter(|_| runtime.collection_dirty)
                     .map(|collection| collection.api_keys.clone());
-                runtime.stats_dirty = false;
                 runtime.collection_dirty = false;
-                (
-                    stats_snapshot_without_events(&runtime.stats),
-                    key_usage_snapshot,
-                )
+                (stats_snapshot, keys)
             };
 
-            if let Err(err) = save_stats_to_disk(&stats_snapshot) {
-                logger::log_codex_api_warn(&format!(
-                    "[CodexLocalAccess] 后台写入请求统计失败: {}",
-                    err
-                ));
+            // Keep key accounting independent of statistics file availability.
+            let has_stats = stats_snapshot.is_some();
+            let has_keys = key_usage_snapshot.is_some();
+            let writes = tokio::task::spawn_blocking(move || {
+                let keys = key_usage_snapshot.map(|keys| {
+                    local_access_file_path().and_then(|path| save_collection_key_usage_to_path(&path, &keys))
+                }).transpose();
+                let stats = stats_snapshot.map(|stats| save_stats_to_disk(&stats)).transpose();
+                (stats, keys)
+            }).await;
+            let (stats_failed, keys_failed) = match writes {
+                Ok((stats, keys)) => {
+                    if let Err(error) = &stats {
+                        logger::log_codex_api_warn(&format!("后台写入请求统计失败: {error}"));
+                    }
+                    if let Err(error) = &keys {
+                        logger::log_codex_api_warn(&format!("后台写入 Key 用量失败: {error}"));
+                    }
+                    (stats.is_err(), keys.is_err())
+                }
+                Err(error) => {
+                    logger::log_codex_api_warn(&format!("用量写入任务失败: {error}"));
+                    (has_stats, has_keys)
+                }
+            };
+            if stats_failed || keys_failed {
                 let mut runtime = gateway_runtime().lock().await;
-                runtime.stats_dirty = true;
-                runtime.collection_dirty |= key_usage_snapshot.is_some();
+                runtime.stats_dirty |= stats_failed;
+                runtime.collection_dirty |= keys_failed;
                 runtime.stats_flush_inflight = false;
                 return;
-            }
-            if let Some(key_usage_snapshot) = key_usage_snapshot {
-                let result = local_access_file_path()
-                    .and_then(|path| save_collection_key_usage_to_path(&path, &key_usage_snapshot));
-                if let Err(err) = result {
-                    logger::log_codex_api_warn(&format!(
-                        "[CodexLocalAccess] background API key token usage save failed: {}",
-                        err
-                    ));
-                    let mut runtime = gateway_runtime().lock().await;
-                    runtime.collection_dirty = true;
-                    runtime.stats_flush_inflight = false;
-                    return;
-                }
             }
         }
     });
@@ -2763,17 +2772,15 @@ async fn account_id_blocked_by_health(account_id: &str) -> bool {
     account_health_blocks_dispatch(runtime.account_health.get(account_id), now_ms())
 }
 
-fn selected_accounts_have_image_generation_capacity(
-    collection: &CodexLocalAccessCollection,
-    health_by_account_id: Option<&HashMap<String, RuntimeAccountHealth>>,
-) -> bool {
-    let accounts = codex_account::list_accounts_checked().ok();
-    selected_account_ids_have_image_generation_capacity(
-        &collection.account_ids,
-        collection.image_generation_mode,
-        accounts.as_deref(),
-        health_by_account_id,
-    )
+// ACP 的模型来自成员目录，不能把带平台前缀的成员 ID 当作 Codex 详情路径。
+fn local_model_account_ids(ids: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    ids.iter()
+        .filter(|id| !id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX)
+            && !id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX)
+            && seen.insert(id.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn selected_account_ids_have_image_generation_capacity(
@@ -2803,8 +2810,16 @@ fn base_codex_model_ids_for_collection(
     collection: &CodexLocalAccessCollection,
     health_by_account_id: Option<&HashMap<String, RuntimeAccountHealth>>,
 ) -> Vec<String> {
-    let image_allowed =
-        selected_accounts_have_image_generation_capacity(collection, health_by_account_id);
+    // 用同一批成员的详情生成可见模型和生图能力，不读取无关账号或触发索引维护。
+    let ids = local_model_account_ids(&collection.account_ids);
+    let mut accounts: Vec<_> = if ids.is_empty() {
+        Vec::new()
+    } else {
+        codex_account::load_accounts_for_routing(&ids).collect()
+    };
+    let image_allowed = selected_account_ids_have_image_generation_capacity(
+        &ids, collection.image_generation_mode, Some(&accounts), health_by_account_id,
+    );
     let mut model_ids =
         apply_codex_image_model_visibility(api_service_supported_codex_model_ids(), image_allowed);
     if !model_ids
@@ -2813,17 +2828,8 @@ fn base_codex_model_ids_for_collection(
     {
         model_ids.push(CODEX_GPT_RESERVE_MODEL_ID.to_string());
     }
-    let accounts: Vec<_> = collection
-        .account_ids
-        .iter()
-        .filter_map(|id| codex_account::load_account(id))
-        .filter(|account| {
-            is_local_access_eligible_account(account)
-        })
-        .collect();
-    model_ids = automatic_api_service_pool_model_ids(&accounts, model_ids);
-
-    model_ids
+    accounts.retain(is_local_access_eligible_account);
+    automatic_api_service_pool_model_ids(&accounts, model_ids)
 }
 
 fn normalize_model_rule_value(value: &str) -> String {

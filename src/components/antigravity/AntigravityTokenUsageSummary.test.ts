@@ -17,6 +17,7 @@ test('changing the usage range during a refresh clears stale totals and releases
     '../../services/antigravityTokenUsageService': {
       useAntigravityUsageRange: () => [range, (next: string) => { range = next; }],
       peekCachedAntigravitySummaryByPreset: () => null,
+      readCachedAntigravityUsageOverview: async () => null,
       hasRecentAntigravityTokenSync: () => false,
       queryAntigravityTokenUsage: ({ preset }: { preset: string }) =>
         preset === '30d' ? Promise.resolve(totals(321)) : nextQuery.promise,
@@ -58,6 +59,7 @@ test('a superseded startup query cannot trigger a refresh for its old range', as
     '../../services/antigravityTokenUsageService': {
       useAntigravityUsageRange: () => [range],
       peekCachedAntigravitySummaryByPreset: () => null,
+      readCachedAntigravityUsageOverview: async () => null,
       hasRecentAntigravityTokenSync: () => false,
       queryAntigravityTokenUsage: ({ preset }: { preset: string }) =>
         preset === '30d' ? initialQuery.promise : nextQuery.promise,
@@ -81,4 +83,57 @@ test('a superseded startup query cannot trigger a refresh for its old range', as
   await settlePromises();
   assert.deepEqual(syncs, ['today']);
   assert.match(renderToStaticMarkup(hook.flush()), />25</);
+});
+
+test('the cold account card paints its saved KPI before the background scan completes', async context => {
+  const refresh = deferred<ReturnType<typeof totals>>();
+  let syncs = 0;
+  const hook = loadHookModule(new URL('./AntigravityTokenUsageSummary.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) },
+    '../SingleSelectFilterDropdown': { SingleSelectFilterDropdown: () => null },
+    '../../services/antigravityTokenUsageService': {
+      useAntigravityUsageRange: () => ['30d'],
+      peekCachedAntigravitySummaryByPreset: () => null,
+      readCachedAntigravityUsageOverview: async () => totals(77).summary.kpi,
+      hasRecentAntigravityTokenSync: () => false,
+      queryAntigravityTokenUsage: async () => { throw new Error('Expected the direct background sync'); },
+      syncAntigravityTokenUsage: () => { syncs++; return refresh.promise; },
+    },
+  });
+  context.after(hook.unmount);
+  hook.render(() => hook.exports.AntigravityTokenUsageSummary({ onOpenDetail() {} }));
+  await settlePromises();
+  assert.equal(syncs, 1);
+  assert.match(renderToStaticMarkup(hook.flush()), />77</);
+  assert.match(renderToStaticMarkup(hook.flush()), /Updating/);
+  refresh.resolve(totals(88));
+  await settlePromises();
+  assert.equal(syncs, 1);
+  assert.match(renderToStaticMarkup(hook.flush()), />88</);
+});
+
+test('a failed cold refresh leaves the saved figures visible and reports the failure', async context => {
+  const hook = loadHookModule(new URL('./AntigravityTokenUsageSummary.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({
+      t: (key: string, vars?: { error: string }) => vars?.error ? String(vars.error) : key,
+      i18n: { language: 'en' },
+    }) },
+    '../SingleSelectFilterDropdown': { SingleSelectFilterDropdown: () => null },
+    '../../services/antigravityTokenUsageService': {
+      useAntigravityUsageRange: () => ['today'],
+      peekCachedAntigravitySummaryByPreset: () => null,
+      readCachedAntigravityUsageOverview: async () => totals(73).summary.kpi,
+      hasRecentAntigravityTokenSync: () => false,
+      syncAntigravityTokenUsage: async () => { throw new Error('Fixture scan unavailable'); },
+    },
+  });
+  context.after(hook.unmount);
+  hook.render(() => hook.exports.AntigravityTokenUsageSummary({ onOpenDetail() {} }));
+  await settlePromises();
+
+  const current = renderToStaticMarkup(hook.flush());
+  assert.match(current, />73</);
+  assert.match(current, /role="alert"/);
+  assert.match(current, /Fixture scan unavailable/);
+  assert.doesNotMatch(current, /disabled=""/);
 });

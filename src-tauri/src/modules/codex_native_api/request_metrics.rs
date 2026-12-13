@@ -10,6 +10,10 @@ use serde_json::Value;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestSize {
+    /// Observed alongside the input metrics, before WS history expansion or
+    /// HTTP adaptation. Stored on the attempt, not as a byte count.
+    #[serde(skip)]
+    pub(super) client_reasoning: Option<super::diagnostics::ReasoningSnapshot>,
     /// Decoded client JSON bytes, including whitespace. Field sizes use compact JSON.
     pub total_bytes: u64,
     pub input_bytes: u64,
@@ -91,6 +95,13 @@ impl Write for ByteCounter {
     }
 }
 
+pub(super) fn json_bytes(value: &Value) -> usize {
+    let mut counter = ByteCounter::default();
+    // Serializing a Value to an infallible counting writer cannot fail.
+    serde_json::to_writer(&mut counter, value).expect("count JSON bytes");
+    counter.0 as usize
+}
+
 fn text_characters(value: &Value) -> u64 {
     value.as_str().map_or(0, |text| text.chars().count() as u64)
 }
@@ -157,13 +168,11 @@ fn input_text_characters(body: &Value, path: &str) -> Option<u64> {
 
 pub(super) fn measure(body: &Value, total_bytes: usize, path: &str) -> RequestSize {
     fn field(body: &Value, key: &str) -> u64 {
-        let Some(value) = body.get(key) else { return 0 };
-        let mut counter = ByteCounter::default();
-        // Serializing a Value to an infallible counting writer cannot fail.
-        serde_json::to_writer(&mut counter, value).expect("count JSON bytes");
-        counter.0
+        body.get(key).map_or(0, |value| json_bytes(value) as u64)
     }
     RequestSize {
+        client_reasoning: (path.ends_with("/responses") || path.ends_with("/responses/compact"))
+            .then(|| super::diagnostics::ReasoningSnapshot::capture(body)),
         total_bytes: total_bytes as u64,
         input_bytes: field(body, "input"),
         tools_bytes: field(body, "tools"),

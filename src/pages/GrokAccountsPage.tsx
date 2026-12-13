@@ -28,15 +28,13 @@ import { useLaunchTerminalOptions } from "../hooks/useLaunchTerminalOptions";
 import * as grokInstanceService from "../services/grokInstanceService";
 import * as grokService from "../services/grokService";
 import { useGrokAccountStore } from "../stores/useGrokAccountStore";
+import { getGrokPlanPresentation } from "../presentation/providerPlanBadge";
 import { APIKEY_FUN_PREFILL_EVENT, consumeApiKeyFunPrefill } from "../utils/apiKeyFunPrefill";
 import { resolveApiKeyFunGrokModel } from "../utils/apikeyFunClientConfigs";
 import {
   formatGrokQuotaResetTime,
   formatGrokQuotaUsedTotal,
   getGrokAccountDisplayEmail,
-  getGrokPlanBadge,
-  getGrokPlanBadgeClass,
-  getGrokPlanRawValue,
   getGrokQuotaClass,
   getGrokQuotaGroups,
   getGrokQuotaSummaryItems,
@@ -1036,11 +1034,7 @@ export function GrokAccountsPage() {
     importLocalClientKey: "grok.import.localClient",
     importLocalClientDefault: "从本机 Grok CLI 导入",
     getDisplayEmail: getGrokAccountDisplayEmail,
-    getPlanBadge: (account) =>
-      getGrokPlanBadge(account) || t("common.none", "暂无"),
-    getPlanBadgeTitle: (account) =>
-      getGrokPlanRawValue(account) || t("common.none", "暂无"),
-    getPlanBadgeClass: getGrokPlanBadgeClass,
+    getPlanBadge: getGrokPlanPresentation,
     getSearchText: (account) =>
       [
         getGrokAccountDisplayEmail(account),
@@ -1051,7 +1045,7 @@ export function GrokAccountsPage() {
         account.api_base_url,
         account.api_model,
         account.quota?.subscriptionStatus,
-        getGrokPlanBadge(account) || t("common.none", "暂无"),
+        getGrokPlanPresentation(account, t).label,
       ]
         .filter(Boolean)
         .join(" "),

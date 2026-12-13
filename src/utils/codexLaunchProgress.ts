@@ -1,5 +1,17 @@
 import { codexCountryErrorKey } from './codexProxyCountry';
 import type { CodexSwitchAuthFailure } from './codexSwitchAuthFailure';
+import { CODEX_API_SERVICE_BIND_ID, type InstanceProfile } from '../types/instance';
+import type { PendingCodexSwitch } from '../services/codexInstanceService';
+
+// An already activated API Service retries against its committed binding.
+// Starting the same CLI instance directly still opens the command dialog.
+export function shouldDispatchSwitchedCli(
+  instance: Pick<InstanceProfile, 'launchMode'>,
+  retry: { pendingSwitch?: PendingCodexSwitch; expectedSwitchBinding?: string },
+): boolean {
+  return retry.pendingSwitch?.launchMode === 'cli'
+    || (retry.expectedSwitchBinding === CODEX_API_SERVICE_BIND_ID && instance.launchMode === 'cli');
+}
 
 /** Lifecycle failures are retryable setup errors, not requests to reauthorize. */
 export function codexLaunchErrorKey(error: unknown): string | null {

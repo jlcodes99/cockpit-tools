@@ -287,7 +287,7 @@ pub async fn run_task_now(
     trigger_type: &str,
     run_id: Option<String>,
 ) -> Result<codex_wakeup::CodexWakeupBatchResult, String> {
-    run_task(app, task_id, trigger_type, run_id, None)
+    Box::pin(run_task(app, task_id, trigger_type, run_id, None))
         .await?
         .ok_or_else(|| "唤醒任务已停用、删除或正在执行中".to_string())
 }
@@ -379,7 +379,7 @@ async fn run_task(
                 return Err("CODEX_WAKEUP_POOL_EMPTY".to_string());
             }
         }
-        crate::modules::codex_wakeup_confirmation::dispatch(
+        Box::pin(crate::modules::codex_wakeup_confirmation::dispatch(
             app, &batch_task, require_enabled, cancel_flag, async {
                 let mut ids = batch_task.account_ids.clone();
                 if task.use_api_service_pool && require_enabled && task.execution_mode.as_deref() == Some("confirm") {
@@ -394,16 +394,16 @@ async fn run_task(
                 codex_wakeup::run_state_task(move || {
                     codex_wakeup::authorize_task_dispatch(&expected, require_enabled)
                 }).await?;
-                codex_wakeup::run_batch(
+                Box::pin(codex_wakeup::run_batch(
                     app, ids, task.prompt.clone(),
                     codex_wakeup::CodexWakeupExecutionConfig {
                         model: task.model.clone(),
                         model_display_name: task.model_display_name.clone(),
                         model_reasoning_effort: task.model_reasoning_effort.clone(),
                     }, context, run_id, Some(&scope),
-                ).await
+                )).await
             },
-        ).await
+        )).await
     }.await;
 
     let completed = task.clone();
@@ -664,13 +664,13 @@ async fn run_scheduler_once(app: &AppHandle) {
         .to_string();
         let app_handle = app.clone();
         tauri::async_runtime::spawn(async move {
-            let result = run_task(
+            let result = Box::pin(run_task(
                 Some(&app_handle),
                 &task_id,
                 &trigger_type,
                 None,
                 Some(due_at),
-            )
+            ))
             .await;
             if let Err(err) = result {
                 logger::log_warn(&format!(
@@ -696,3 +696,7 @@ pub fn ensure_started(app: AppHandle) {
         }
     });
 }
+
+#[cfg(test)]
+#[path = "codex_wakeup_stack_test.rs"]
+mod stack_test;

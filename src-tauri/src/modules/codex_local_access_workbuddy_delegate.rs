@@ -3,8 +3,109 @@
 use crate::models::codex_local_access::CodexLocalAccessWorkbuddyDelegate;
 
 const WORKBUDDY_DELEGATE_PROFILE_OWNER: &str = "cockpit-workbuddy-native-delegate-v1";
-const WORKBUDDY_DELEGATE_PROVIDER_ID: &str = "cockpit_workbuddy_native_delegate";
 const WORKBUDDY_DELEGATE_PROFILE_MARKER: &str = "cockpit-workbuddy-profile.json";
+pub(crate) fn referenced_workbuddy_sources<'a>(
+    ids: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<String>, String> {
+    // Maintenance only observes bindings. An unreadable configuration must
+    // defer retirement without moving the gateway's configuration file.
+    let file = match std::fs::File::open(local_access_file_path()?) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let collection: CodexLocalAccessCollection = serde_json::from_reader(std::io::BufReader::new(file))
+        .map_err(|error| error.to_string())?;
+    Ok(ids
+        .into_iter()
+        .filter(|id| {
+            let member = format!("{WORKBUDDY_ACP_SOURCE_PREFIX}{id}");
+            collection.account_ids.contains(&member)
+                || collection
+                    .account_pools
+                    .iter()
+                    .any(|pool| pool.account_ids.contains(&member))
+                || collection.api_keys.iter().any(|key| {
+                    key.account_ids.contains(&member)
+                        || key
+                            .workbuddy_delegate
+                            .as_ref()
+                            .is_some_and(|delegate| delegate.provider_account_id == member)
+                })
+        })
+        .map(str::to_owned)
+        .collect())
+}
+
+const WORKBUDDY_ACP_SOURCE_PREFIX: &str = "workbuddy-oauth:";
+
+async fn load_workbuddy_acp_source(source_id: &str) -> Result<crate::models::workbuddy::WorkbuddyAccount, String> {
+    if !antigravity_acp_model_id(source_id) || source_id.contains(['/', ':']) {
+        return Err("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".into());
+    }
+    let source_id = source_id.to_owned();
+    let mut source = tokio::task::spawn_blocking(move || {
+        crate::modules::workbuddy_account::load_account(&source_id)
+            .filter(|source| source.id == source_id)
+    })
+    .await
+    .map_err(|_| "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?
+    .ok_or("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?;
+    if source.quota_query_last_error.as_deref() == Some(crate::modules::workbuddy_oauth::REAUTH_REQUIRED)
+        || source.status.as_deref() == Some("reauth_required")
+    {
+        return Err("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".into());
+    }
+    if source.expires_at.is_some_and(|expiry| expiry <= now_ms())
+        && source.refresh_token.as_deref().is_some_and(|token| !token.is_empty())
+    {
+        source = crate::modules::workbuddy_account::refresh_account_token(&source.id).await
+            .map_err(|_| "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?;
+    }
+    workbuddy_delegate_validate_source(&source)?;
+    Ok(source)
+}
+
+fn workbuddy_acp_source_error(reason: String) -> native_contract::ServiceError {
+    let message = if reason == "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE" {
+        "The bound WorkBuddy account is unavailable. Check its login in Cockpit and reauthorize that account if needed."
+    } else {
+        &reason
+    };
+    let status = if reason == "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE" { 401 } else { 403 };
+    native_error(status, "workbuddy_delegate_source_unavailable", message)
+}
+
+async fn select_workbuddy_acp_source(
+    member: &str,
+    model: &str,
+    effort: String,
+    shared_catalog: bool,
+) -> Result<native_contract::WorkbuddyDelegateSelection, native_contract::ServiceError> {
+    let source_id = member.strip_prefix(WORKBUDDY_ACP_SOURCE_PREFIX).unwrap_or_default();
+    let source = load_workbuddy_acp_source(source_id).await.map_err(workbuddy_acp_source_error)?;
+    Ok(native_contract::WorkbuddyDelegateSelection {
+        image_generation: false,
+        acp_tools: Default::default(),
+        source_generation: workbuddy_delegate_source_generation(source_id, &source),
+        route: native_workbuddy::delegate_route(member, model)?,
+        domestic: workbuddy_delegate_domestic(&source).map_err(|error| {
+            native_error(400, "workbuddy_delegate_region_unsupported", &error)
+        })?,
+        access_token: source.access_token,
+        effort,
+        antigravity_source: None,
+        shared_model_catalog: shared_catalog,
+    })
+}
+
+async fn probe_workbuddy_acp_models(source_id: &str) -> Result<Vec<AcpPoolModel>, String> {
+    let models = discover_acp_desktop_models(AcpLaunchPlatform::Workbuddy, source_id).await?;
+    if models.is_empty() {
+        return Err("WORKBUDDY_DELEGATE_CATALOG_INVALID".into());
+    }
+    Ok(models)
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,7 +133,8 @@ pub struct CodexWorkbuddyDelegateProfile {
     pub public_model: String,
     pub model_id: String,
     pub reasoning_effort: String,
-    pub launch_command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_account_label: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -42,6 +144,8 @@ struct WorkbuddyDelegateProfileBackup {
     profile: CodexWorkbuddyDelegateProfile,
     configuration: CodexLocalAccessWorkbuddyDelegate,
     local_key_sha256: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    previous_local_key_hashes: Vec<String>,
     // The profile is created in a new directory: restore means removing only
     // these unchanged owned files, never overwriting another user's profile.
     config_sha256: String,
@@ -65,12 +169,15 @@ fn workbuddy_delegate_validate_config(
             .iter()
             .any(|alias| value.eq_ignore_ascii_case(alias))
     };
+    let antigravity = config.provider_account_id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX);
+    let acp_account = antigravity || config.provider_account_id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX);
+    let prefix = if antigravity { ANTIGRAVITY_ACP_PREFIX } else { WORKBUDDY_ACP_PREFIX };
     if config.provider_account_id.trim().is_empty()
         || automatic_alias(&config.model_id)
         || automatic_alias(&config.reasoning_effort)
         || !valid_id(&config.model_id)
-        || config.public_model != format!("workbuddy/{}", config.model_id)
-        || !valid_id(&config.reasoning_effort)
+        || config.public_model != format!("{prefix}{}", config.model_id)
+        || !(valid_id(&config.reasoning_effort) || acp_account && config.reasoning_effort.is_empty())
     {
         return Err("WORKBUDDY_DELEGATE_INVALID_CONFIGURATION".into());
     }
@@ -85,43 +192,63 @@ fn workbuddy_delegate_validate_key_scope(
 ) -> Result<(), native_contract::ServiceError> {
     workbuddy_delegate_validate_config(config).map_err(|_| {
         native_error(
-            409,
+            503,
             "workbuddy_delegate_configuration_invalid",
             "WorkBuddy bridge configuration is invalid",
         )
     })?;
     if collection.gateway_mode != CodexLocalAccessGatewayMode::Native {
         return Err(native_error(
-            409,
+            503,
             "workbuddy_delegate_native_required",
             "WorkBuddy tool bridging requires the Native API service",
         ));
     }
+    let prefix = acp_desktop_model_prefix(config);
+    let model_in_scope = if let Some(catalog) = &key.acp_desktop_catalog {
+        catalog.models.iter().any(|item| model.strip_prefix(prefix) == Some(item.id.as_str()))
+    } else {
+        model == config.public_model
+    };
+    let valid_allowlist = if let Some(catalog) = &key.acp_desktop_catalog {
+        (config.provider_account_id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX)
+            || config.provider_account_id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX))
+            && !catalog.models.is_empty()
+            && key.allowed_models.iter().map(|slug| slug.strip_prefix(prefix))
+                .eq(catalog.models.iter().map(|item| Some(item.id.as_str())))
+    } else {
+        key.allowed_models == [config.public_model.clone()]
+    };
     if key.inherit_account_pool != Some(false)
         || key.account_pool_id.is_some()
         || key.account_ids != [config.provider_account_id.clone()]
         || key.provider_gateway.is_some()
         || key.model_routing.is_some()
         || key.model_prefix.is_some()
-        || key.allowed_models != [config.public_model.clone()]
+        || !valid_allowlist
         || key.preferred_account_id.is_some()
         || !key.priority_account_ids.is_empty()
     {
         return Err(native_error(
-            409,
+            403,
             "workbuddy_delegate_scope_invalid",
             "WorkBuddy bridge must use its dedicated fixed-source API key",
         ));
     }
-    if model != config.public_model || native_model_for_key(collection, Some(key), model)? != model
+    let bare_excluded = key.acp_desktop_catalog.is_some() && model.strip_prefix(prefix).is_some_and(|bare| {
+        native_excluded(&collection.excluded_models, bare) || native_excluded(&key.excluded_models, bare)
+    });
+    if !model_in_scope || bare_excluded || native_model_for_key(collection, Some(key), model)? != model
     {
         return Err(native_error(
             403,
             "model_not_allowed",
-            "Only the exact configured WorkBuddy model is allowed",
+            "Select a model from this account's verified ACP catalog",
         ));
     }
-    if service_account_paused(collection, &config.provider_account_id) {
+    if !config.provider_account_id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX)
+        && !config.provider_account_id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX)
+        && service_account_paused(collection, &config.provider_account_id) {
         return Err(native_error(
             403,
             "workbuddy_delegate_source_paused",
@@ -148,7 +275,7 @@ fn workbuddy_delegate_validate_source(
         || source
             .status
             .as_deref()
-            .is_some_and(|status| !matches!(status, "normal" | "active" | "ok"))
+            .is_some_and(|status| matches!(status, "expired" | "reauth_required" | "reauthorization_required"))
     {
         return Err("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".into());
     }
@@ -159,18 +286,8 @@ fn workbuddy_delegate_source_generation(
     reference: &str,
     source: &crate::models::workbuddy::WorkbuddyAccount,
 ) -> String {
-    // Credential changes invalidate the actor, without storing or exposing the
-    // credential itself in a Route, public identifier, profile, or log.
-    let credential_hash = format!("{:x}", Sha256::digest(source.access_token.as_bytes()));
-    let identity = json!([
-        reference,
-        source.id,
-        source.uid,
-        source.enterprise_id,
-        source.domain,
-        credential_hash
-    ]);
-    format!("{:x}", Sha256::digest(identity.to_string().as_bytes()))
+    let scope = codex_account::workbuddy_model_catalog_scope(source);
+    format!("wb2:{}", workbuddy_delegate_hash(&json!([reference, scope]).to_string()))
 }
 
 fn workbuddy_delegate_domestic(
@@ -182,73 +299,58 @@ fn workbuddy_delegate_domestic(
 }
 
 async fn native_workbuddy_delegate_selection(
-    host: &NativeHostBridge,
-    caller: &native_contract::Caller,
+    collection: &CodexLocalAccessCollection,
+    key: &CodexLocalAccessApiKey,
+    config: &CodexLocalAccessWorkbuddyDelegate,
     public_model: &str,
-) -> Result<Option<native_contract::WorkbuddyDelegateSelection>, native_contract::ServiceError> {
-    let collection = host.collection().await?;
-    let Some(key) = native_caller_key(&collection, caller)? else {
-        return Ok(None);
+    requested_effort: Option<&str>,
+) -> Result<native_contract::WorkbuddyDelegateSelection, native_contract::ServiceError> {
+    workbuddy_delegate_validate_key_scope(collection, key, config, public_model)?;
+    let (model_id, effort, capabilities) = if let Some(catalog) = &key.acp_desktop_catalog {
+        let model = catalog.models.iter()
+            .find(|item| public_model.strip_prefix(acp_desktop_model_prefix(config)) == Some(item.id.as_str()))
+            .ok_or_else(|| native_error(403, "model_not_allowed", "Model is unavailable for this ACP account"))?;
+        (model.id.as_str(), acp_desktop_select_effort(key, model, requested_effort)?, model.tool_capabilities)
+    } else {
+        (config.model_id.as_str(), config.reasoning_effort.clone(), Default::default())
     };
-    let Some(config) = key.workbuddy_delegate.as_ref() else {
-        return Ok(None);
-    };
-    workbuddy_delegate_validate_key_scope(&collection, key, config, public_model)?;
-    let config = config.clone();
-    let paused = collection.paused_account_ids.clone();
-    let (account, source) = tokio::task::spawn_blocking(move || {
-        let loaded_account = codex_account::load_account(&config.provider_account_id);
-        let account = loaded_account
-            .ok_or_else(|| "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".to_string())?;
-        if account.id != config.provider_account_id {
-            return Err("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".into());
-        }
-        native_workbuddy::validate_reference(&account)?;
-        let reference = account.api_credential_ref.as_deref().ok_or("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?;
-        if paused.iter().any(|id| id == reference) || account.requires_reauth {
-            return Err("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".into());
-        }
-        let loaded_source = codex_account::workbuddy_upstream_account(&account);
-        let source = loaded_source
-            .ok_or_else(|| "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".to_string())?;
-        if source.id != reference {
-            return Err("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".into());
-        }
-        workbuddy_delegate_validate_source(&source)?;
-        Ok::<_, String>((account, source))
-    }).await.map_err(|_| native_error(503, "workbuddy_delegate_unavailable", "Unable to read the configured WorkBuddy source"))?
-      .map_err(|_| native_error(403, "workbuddy_delegate_source_unavailable", "The configured WorkBuddy source is unavailable; restore it or start a new conversation"))?;
-    let config = key.workbuddy_delegate.as_ref().unwrap();
-    let mut route = native_workbuddy::route(
-        &account,
-        codex_account::WORKBUDDY_ACP_BASE_URL,
-        config.model_id.clone(),
-        None,
-    )?;
-    route.base_url = "workbuddy-delegate://native".into();
-    let domestic = workbuddy_delegate_domestic(&source).map_err(|_| {
-        native_error(
-            409,
-            "workbuddy_delegate_region_unsupported",
-            "This WorkBuddy source region is unsupported",
-        )
-    })?;
-    let reference = account.api_credential_ref.as_deref().unwrap_or_default();
-    Ok(Some(native_contract::WorkbuddyDelegateSelection {
-        route,
-        source_generation: workbuddy_delegate_source_generation(reference, &source),
-        access_token: source.access_token,
-        domestic,
-        effort: config.reasoning_effort.clone(),
-    }))
+    if let Some(source_id) = config.provider_account_id.strip_prefix(ANTIGRAVITY_ACP_SOURCE_PREFIX) {
+        let mut selection = select_antigravity_source(source_id, public_model, false).await?;
+        selection.acp_tools = capabilities;
+        selection.effort = effort;
+        return Ok(selection);
+    }
+    if config.provider_account_id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX) {
+        let mut selection = select_workbuddy_acp_source(&config.provider_account_id, model_id, effort, false).await?;
+        selection.acp_tools = capabilities;
+        return Ok(selection);
+    }
+    // Previously issued keys name the Codex account rather than the
+    // platform member. Resolve that reference once, then use the same actor.
+    let legacy_id = config.provider_account_id.clone();
+    let reference = tokio::task::spawn_blocking(move || {
+        let account = codex_account::load_account(&legacy_id)?;
+        let (AcpLaunchPlatform::Workbuddy,source) = codex_account::acp_source(&account)? else {return None;};
+        (account.id == legacy_id && !account.requires_reauth).then(||source.to_owned())
+    }).await.map_err(|_|native_error(503,"workbuddy_delegate_unavailable","Could not read the linked account"))?
+        .ok_or_else(||workbuddy_acp_source_error("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE".into()))?;
+    if collection.paused_account_ids.contains(&reference){
+        return Err(native_error(403,"workbuddy_delegate_source_paused","The configured WorkBuddy source is paused"));
+    }
+    let mut selection=select_workbuddy_acp_source(&format!("{WORKBUDDY_ACP_SOURCE_PREFIX}{reference}"),model_id,effort,false).await?;
+    selection.acp_tools=capabilities;
+    // Keep the existing conversation owner for pre-upgrade external clients.
+    selection.route.account_id=config.provider_account_id.clone();
+    Ok(selection)
 }
 
 fn workbuddy_delegate_catalog(config: &CodexLocalAccessWorkbuddyDelegate) -> Value {
+    let owner = if config.public_model.starts_with(ANTIGRAVITY_ACP_PREFIX) { "antigravity" } else { "workbuddy" };
     json!({"object":"list", "data":[{
-        "id":config.public_model, "object":"model", "created":0, "owned_by":"workbuddy",
-        "display_name":format!("WorkBuddy / {}", config.model_id),
+        "id":config.public_model, "object":"model", "created":0, "owned_by":owner,
+        "display_name":config.public_model,
         "capabilities":["completion","tools","thinking"],
-        "supported_endpoints":["responses"], "supports_websockets":false,
+        "supported_endpoints":["responses"], "supports_websockets":true,
         "supports_images":false, "supports_hosted_tools":false,
         "model_info":{"upstream_id":config.model_id, "input_modalities":["text"],
             "supported_reasoning_efforts":[config.reasoning_effort], "default_reasoning_effort":config.reasoning_effort}
@@ -362,29 +464,24 @@ fn workbuddy_delegate_parse_catalog(raw: &Value) -> Result<CodexWorkbuddyDelegat
     })
 }
 
-pub async fn get_workbuddy_delegate_catalog(
+async fn load_workbuddy_delegate_catalog(
     workbuddy_account_id: String,
     model_id: Option<String>,
-) -> Result<CodexWorkbuddyDelegateCatalog, String> {
-    let source = tokio::task::spawn_blocking(move || {
-        use crate::modules::workbuddy_account;
-
-        let source = workbuddy_account::load_account(&workbuddy_account_id)
-            .ok_or("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?;
-        workbuddy_delegate_validate_source(&source)?;
-        workbuddy_delegate_domestic(&source)?;
-        workbuddy_account::prepare_local_auth_key()
-            .map_err(|error| format!("WORKBUDDY_DELEGATE_KEY_ERROR: {error}"))?;
-        Ok::<_, String>(source)
-    })
-    .await
-    .map_err(|_| "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")??;
-    let raw = match model_id.filter(|model| !model.trim().is_empty()) {
+) -> Result<Value, String> {
+    let source = load_workbuddy_acp_source(&workbuddy_account_id).await?;
+    tokio::task::spawn_blocking(crate::modules::workbuddy_account::prepare_local_auth_key)
+        .await
+        .map_err(|_| "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?
+        .map_err(|error| format!("WORKBUDDY_DELEGATE_KEY_ERROR: {error}"))?;
+    match model_id.filter(|model| !model.trim().is_empty()) {
         Some(model) => native_api::workbuddy_delegate_catalog_for_model(source, model).await,
         None => native_api::workbuddy_delegate_catalog_for_source(source).await,
     }
-    .map_err(|_| "WORKBUDDY_DELEGATE_CATALOG_UNAVAILABLE".to_string())?;
-    workbuddy_delegate_parse_catalog(&raw)
+    .map_err(|reason| if native_api::acp_runtime::issue(&reason).is_some() {
+        reason
+    } else {
+        "WORKBUDDY_DELEGATE_CATALOG_UNAVAILABLE".to_string()
+    })
 }
 
 fn workbuddy_delegate_profile_root() -> Result<PathBuf, String> {
@@ -398,115 +495,6 @@ fn workbuddy_delegate_profile_id_valid(id: &str) -> bool {
 
 fn workbuddy_delegate_hash(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
-}
-
-fn workbuddy_delegate_launch_command(path: &Path) -> String {
-    let raw = path.to_string_lossy();
-    #[cfg(windows)]
-    {
-        format!("$env:CODEX_HOME = '{}'; codex", raw.replace('\'', "''"))
-    }
-    #[cfg(not(windows))]
-    {
-        format!("CODEX_HOME='{}' codex", raw.replace('\'', "'\"'\"'"))
-    }
-}
-
-fn workbuddy_delegate_profile_contents(
-    config: &CodexLocalAccessWorkbuddyDelegate,
-    local_key: &str,
-    port: u16,
-) -> Result<(String, String), String> {
-    workbuddy_delegate_validate_config(config)?;
-    if local_key.trim().is_empty() || port == 0 {
-        return Err("WORKBUDDY_DELEGATE_PROFILE_INVALID".into());
-    }
-    let mut doc = toml_edit::Document::new();
-    doc["model_provider"] = toml_edit::value(WORKBUDDY_DELEGATE_PROVIDER_ID);
-    doc["model"] = toml_edit::value(config.public_model.as_str());
-    doc["model_reasoning_effort"] = toml_edit::value(config.reasoning_effort.as_str());
-    doc["cli_auth_credentials_store"] = toml_edit::value("file");
-    // Codex defaults to a hosted web_search declaration. This provider cannot
-    // execute hosted tools; declare that production capability boundary in its
-    // isolated profile rather than stripping tools from a client request.
-    doc["web_search"] = toml_edit::value("disabled");
-    doc["model_providers"] = toml_edit::table();
-    let provider = &mut doc["model_providers"][WORKBUDDY_DELEGATE_PROVIDER_ID];
-    *provider = toml_edit::table();
-    provider["name"] = toml_edit::value("WorkBuddy Native Tool Bridge");
-    provider["base_url"] = toml_edit::value(format!("http://127.0.0.1:{port}/v1"));
-    provider["wire_api"] = toml_edit::value("responses");
-    provider["requires_openai_auth"] = toml_edit::value(false);
-    provider["experimental_bearer_token"] = toml_edit::value(local_key);
-    provider["supports_websockets"] = toml_edit::value(false);
-    for key in LOCAL_ACCESS_CLIENT_RETRY_KEYS {
-        provider[key] = toml_edit::value(managed_local_access_client_retry_value(key, false));
-    }
-    let auth = serde_json::to_string_pretty(&json!({"OPENAI_API_KEY":local_key}))
-        .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_INVALID")?;
-    Ok((doc.to_string(), auth))
-}
-
-fn workbuddy_delegate_write_profile(
-    root: &Path,
-    key: &CodexLocalAccessApiKey,
-    workbuddy_account_id: &str,
-    port: u16,
-) -> Result<CodexWorkbuddyDelegateProfile, String> {
-    let config = key
-        .workbuddy_delegate
-        .as_ref()
-        .ok_or("WORKBUDDY_DELEGATE_PROFILE_INVALID")?;
-    fs::create_dir_all(root).map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_WRITE_FAILED")?;
-    if fs::symlink_metadata(root)
-        .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_WRITE_FAILED")?
-        .file_type()
-        .is_symlink()
-    {
-        return Err("WORKBUDDY_DELEGATE_PROFILE_UNSAFE".into());
-    }
-    let id = format!("wb-native-{}", uuid::Uuid::new_v4().simple());
-    let dir = root.join(&id);
-    fs::create_dir(&dir).map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_WRITE_FAILED")?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
-            .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_WRITE_FAILED")?;
-    }
-    let (config_content, auth_content) =
-        workbuddy_delegate_profile_contents(config, &key.key, port)?;
-    let profile = CodexWorkbuddyDelegateProfile {
-        id,
-        api_key_id: key.id.clone(),
-        workbuddy_account_id: workbuddy_account_id.into(),
-        profile_dir: dir.to_string_lossy().into(),
-        public_model: config.public_model.clone(),
-        model_id: config.model_id.clone(),
-        reasoning_effort: config.reasoning_effort.clone(),
-        launch_command: workbuddy_delegate_launch_command(&dir),
-    };
-    let backup = WorkbuddyDelegateProfileBackup {
-        owner: WORKBUDDY_DELEGATE_PROFILE_OWNER.into(),
-        profile: profile.clone(),
-        configuration: config.clone(),
-        local_key_sha256: workbuddy_delegate_hash(&key.key),
-        config_sha256: workbuddy_delegate_hash(&config_content),
-        auth_sha256: workbuddy_delegate_hash(&auth_content),
-        config_was_absent: true,
-        auth_was_absent: true,
-    };
-    write_secret_string_atomic(&dir.join("config.toml"), &config_content)
-        .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_WRITE_FAILED")?;
-    write_secret_string_atomic(&dir.join("auth.json"), &auth_content)
-        .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_WRITE_FAILED")?;
-    write_secret_string_atomic(
-        &dir.join(WORKBUDDY_DELEGATE_PROFILE_MARKER),
-        &serde_json::to_string_pretty(&backup)
-            .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_WRITE_FAILED")?,
-    )
-    .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_WRITE_FAILED")?;
-    Ok(profile)
 }
 
 fn workbuddy_delegate_read_backup(
@@ -536,7 +524,7 @@ fn workbuddy_delegate_read_backup(
     {
         return Err("WORKBUDDY_DELEGATE_PROFILE_NOT_OWNED".into());
     }
-    let mut backup: WorkbuddyDelegateProfileBackup = serde_json::from_str(
+    let backup: WorkbuddyDelegateProfileBackup = serde_json::from_str(
         &fs::read_to_string(marker).map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_NOT_OWNED")?,
     )
     .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_NOT_OWNED")?;
@@ -552,233 +540,5 @@ fn workbuddy_delegate_read_backup(
         return Err("WORKBUDDY_DELEGATE_PROFILE_NOT_OWNED".into());
     }
     workbuddy_delegate_validate_config(&backup.configuration)?;
-    // Never execute or display a command taken verbatim from a mutable marker.
-    backup.profile.launch_command = workbuddy_delegate_launch_command(&dir);
     Ok((dir, backup))
-}
-
-fn workbuddy_delegate_check_profile_unchanged(
-    dir: &Path,
-    backup: &WorkbuddyDelegateProfileBackup,
-) -> Result<(), String> {
-    for (name, expected) in [
-        ("config.toml", &backup.config_sha256),
-        ("auth.json", &backup.auth_sha256),
-    ] {
-        let path = dir.join(name);
-        let metadata = match fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => return Err("WORKBUDDY_DELEGATE_PROFILE_CHANGED".into()),
-        };
-        if !metadata.is_file()
-            || metadata.file_type().is_symlink()
-            || workbuddy_delegate_hash(
-                &fs::read_to_string(path).map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_CHANGED")?,
-            ) != *expected
-        {
-            return Err("WORKBUDDY_DELEGATE_PROFILE_CHANGED".into());
-        }
-    }
-    Ok(())
-}
-
-fn workbuddy_delegate_restore_owned_files(
-    root: &Path,
-    id: &str,
-    expected: &WorkbuddyDelegateProfileBackup,
-) -> Result<(), String> {
-    // Recheck ownership after any awaited collection transaction. A moved,
-    // replaced, modified or symlinked profile is not an authorized target.
-    let (dir, backup) = workbuddy_delegate_read_backup(root, id)?;
-    if backup.profile.api_key_id != expected.profile.api_key_id
-        || backup.configuration != expected.configuration
-        || backup.local_key_sha256 != expected.local_key_sha256
-        || backup.config_sha256 != expected.config_sha256
-        || backup.auth_sha256 != expected.auth_sha256
-    {
-        return Err("WORKBUDDY_DELEGATE_PROFILE_CHANGED".into());
-    }
-    workbuddy_delegate_check_profile_unchanged(&dir, &backup)?;
-    // Never remove the directory: Codex may have added user sessions/state.
-    for name in [
-        "config.toml",
-        "auth.json",
-        WORKBUDDY_DELEGATE_PROFILE_MARKER,
-    ] {
-        match fs::remove_file(dir.join(name)) {
-            Ok(()) => (),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-            Err(_) => return Err("WORKBUDDY_DELEGATE_PROFILE_RESTORE_FAILED".into()),
-        }
-    }
-    Ok(())
-}
-
-pub async fn create_workbuddy_delegate_profile(
-    workbuddy_account_id: String,
-    model_id: String,
-    reasoning_effort: String,
-) -> Result<CodexWorkbuddyDelegateProfile, String> {
-    ensure_runtime_loaded_without_start().await?;
-    // Fail before launching a metadata CLI when the selected service mode cannot work.
-    {
-        let runtime = gateway_runtime().lock().await;
-        let collection = runtime
-            .collection
-            .as_ref()
-            .ok_or("WORKBUDDY_DELEGATE_NATIVE_SERVICE_REQUIRED")?;
-        if !collection.enabled || collection.gateway_mode != CodexLocalAccessGatewayMode::Native {
-            return Err("WORKBUDDY_DELEGATE_NATIVE_SERVICE_REQUIRED".into());
-        }
-    }
-    let catalog =
-        get_workbuddy_delegate_catalog(workbuddy_account_id.clone(), Some(model_id.clone()))
-            .await?;
-    if catalog.current_model_id != model_id
-        || !catalog.reasoning_efforts.contains(&reasoning_effort)
-    {
-        return Err("WORKBUDDY_DELEGATE_MODEL_OR_EFFORT_UNAVAILABLE".into());
-    }
-    let source_id = workbuddy_account_id.clone();
-    let account = tokio::task::spawn_blocking(move || {
-        codex_account::upsert_workbuddy_provider_account(&source_id, None)
-    })
-    .await
-    .map_err(|_| "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?
-    .map_err(|_| "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?;
-    let config = CodexLocalAccessWorkbuddyDelegate {
-        provider_account_id: account.id.clone(),
-        public_model: format!("workbuddy/{model_id}"),
-        model_id,
-        reasoning_effort,
-    };
-    workbuddy_delegate_validate_config(&config)?;
-    let mut key =
-        build_local_access_api_key(Some(&format!("WorkBuddy Native: {}", config.model_id)));
-    key.inherit_account_pool = Some(false);
-    key.account_pool_id = None;
-    key.account_ids = vec![account.id];
-    key.allowed_models = vec![config.public_model.clone()];
-    key.workbuddy_delegate = Some(config);
-    let root = workbuddy_delegate_profile_root()?;
-    let profile = {
-        // Read the latest collection only while holding the runtime lock; never
-        // publish a pre-catalog snapshot over intervening key/settings changes.
-        let mut runtime = gateway_runtime().lock().await;
-        let mut collection = runtime
-            .collection
-            .clone()
-            .ok_or("WORKBUDDY_DELEGATE_NATIVE_SERVICE_REQUIRED")?;
-        if !collection.enabled || collection.gateway_mode != CodexLocalAccessGatewayMode::Native {
-            return Err("WORKBUDDY_DELEGATE_NATIVE_SERVICE_REQUIRED".into());
-        }
-        workbuddy_delegate_validate_key_scope(
-            &collection,
-            &key,
-            key.workbuddy_delegate.as_ref().unwrap(),
-            &key.workbuddy_delegate.as_ref().unwrap().public_model,
-        )
-        .map_err(|_| "WORKBUDDY_DELEGATE_SCOPE_UNAVAILABLE")?;
-        let profile =
-            workbuddy_delegate_write_profile(&root, &key, &workbuddy_account_id, collection.port)?;
-        normalize_collection_api_keys(&mut collection);
-        collection.api_keys.push(key);
-        collection.updated_at = now_ms();
-        if save_collection_to_disk(&collection).is_err() {
-            if let Ok((_, backup)) = workbuddy_delegate_read_backup(&root, &profile.id) {
-                let _ = workbuddy_delegate_restore_owned_files(&root, &profile.id, &backup);
-            }
-            return Err("WORKBUDDY_DELEGATE_CONFIGURATION_WRITE_FAILED".into());
-        }
-        sync_runtime_collection(&mut runtime, collection);
-        profile
-    };
-    ensure_gateway_matches_runtime()
-        .await
-        .map_err(|_| "WORKBUDDY_DELEGATE_SERVICE_START_FAILED")?;
-    emit_local_access_state_updated();
-    Ok(profile)
-}
-
-pub fn list_workbuddy_delegate_profiles() -> Result<Vec<CodexWorkbuddyDelegateProfile>, String> {
-    let root = workbuddy_delegate_profile_root()?;
-    if !root.exists() {
-        return Ok(Vec::new());
-    }
-    if fs::symlink_metadata(&root)
-        .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_READ_FAILED")?
-        .file_type()
-        .is_symlink()
-    {
-        return Err("WORKBUDDY_DELEGATE_PROFILE_UNSAFE".into());
-    }
-    let mut profiles = Vec::new();
-    for entry in fs::read_dir(&root)
-        .map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_READ_FAILED")?
-        .flatten()
-    {
-        let id = entry.file_name().to_string_lossy().into_owned();
-        if let Ok((_, backup)) = workbuddy_delegate_read_backup(&root, &id) {
-            profiles.push(backup.profile);
-        }
-    }
-    Ok(profiles)
-}
-
-fn workbuddy_delegate_revoke_owned_key(
-    collection: &mut CodexLocalAccessCollection,
-    backup: &WorkbuddyDelegateProfileBackup,
-) -> Result<bool, String> {
-    let Some(key) = collection
-        .api_keys
-        .iter_mut()
-        .find(|key| key.id == backup.profile.api_key_id)
-    else {
-        // Already deleted is already revoked; it does not authorize modifying
-        // any replacement key with a different identity.
-        return Ok(false);
-    };
-    let config = key
-        .workbuddy_delegate
-        .as_ref()
-        .ok_or("WORKBUDDY_DELEGATE_PROFILE_NOT_OWNED")?;
-    if *config != backup.configuration
-        || workbuddy_delegate_hash(&key.key) != backup.local_key_sha256
-    {
-        return Err("WORKBUDDY_DELEGATE_PROFILE_NOT_OWNED".into());
-    }
-    if !key.enabled {
-        return Ok(false);
-    }
-    key.enabled = false;
-    key.updated_at = now_ms();
-    collection.updated_at = now_ms();
-    Ok(true)
-}
-
-pub async fn restore_workbuddy_delegate_profile(profile_id: String) -> Result<(), String> {
-    ensure_runtime_loaded_without_start().await?;
-    let root = workbuddy_delegate_profile_root()?;
-    let (_, backup) = workbuddy_delegate_read_backup(&root, &profile_id)?;
-    {
-        let mut runtime = gateway_runtime().lock().await;
-        let mut collection = runtime
-            .collection
-            .clone()
-            .ok_or("WORKBUDDY_DELEGATE_CONFIGURATION_UNAVAILABLE")?;
-        if workbuddy_delegate_revoke_owned_key(&mut collection, &backup)? {
-            // Revoke first. A user's changes to profile files must never prevent
-            // withdrawal of a matching owned key's authorization.
-            save_collection_to_disk(&collection)
-                .map_err(|_| "WORKBUDDY_DELEGATE_CONFIGURATION_WRITE_FAILED")?;
-            sync_runtime_collection(&mut runtime, collection);
-        }
-    }
-    emit_local_access_state_updated();
-    // Changed files, symlinks or replaced ownership are preserved. The marker
-    // remains visible for a later retry, but the matching key is already off.
-    workbuddy_delegate_restore_owned_files(&root, &profile_id, &backup)
-        .map_err(|_| "WORKBUDDY_DELEGATE_KEY_REVOKED_FILES_PRESERVED".to_string())?;
-    Ok(())
 }

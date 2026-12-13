@@ -98,6 +98,60 @@ async fn handle(
         .await
 }
 
+// A delegated image stays inside the authorized request. Never forward
+// client headers, account credentials or the transcript to the image model.
+pub(crate) async fn generate_acp(state: Arc<AppState>, caller: Caller, args:Value)->Result<Vec<Value>,ServiceError>{
+    let request=ImageRequest::from_json(ImageOperation::Generation,json!({"prompt":args["prompt"],"response_format":"b64_json"}))?;
+    let mut tracker=state.begin()?;
+    tracker.set_operation("image_generation");
+    tracker.authorized(&caller,"");
+    let policy=super::super::retry::execution_policy(&state).await?.for_images();
+    let budget=super::super::execution::Execution::new(&tracker,&policy);
+    let response=budget.run(handle_prepared(state,caller,HeaderMap::new(),request,tracker)).await?;
+    let data=to_bytes(response.into_body(),32*1024*1024).await.map_err(|_|super::result::missing_image_output())?;
+    let images:Value=serde_json::from_slice(&data).map_err(|_|super::result::missing_image_output())?;
+    let items:Vec<Value>=images["data"].as_array().into_iter().flatten()
+        .filter_map(|image|image["b64_json"].as_str().filter(|s|!s.is_empty()).map(|data|
+            json!({"type":"image_generation_call","id":format!("ig_{}",uuid::Uuid::new_v4().simple()),"status":"completed","result":data})
+        )).collect();
+    if items.is_empty(){return Err(super::result::missing_image_output());}
+    Ok(items)
+}
+
+impl ImageRouteRequest {
+    // Called only before the first send. Subsequent images in a batch, forced
+    // refreshes and upstream retries retain their existing owner and budget.
+    pub(crate) async fn select_initial_source(
+        &mut self,
+        host: &dyn super::super::contract::Host,
+        caller: &Caller,
+        portable: bool,
+    ) -> Result<ImageRoute, ServiceError> {
+        let automatic = portable && !self.force_refresh
+            && self.target_account_id.is_none() && self.preferred_account_id.is_none()
+            && !super::super::execution::has_thread_choice();
+        let mut first = None;
+        loop {
+            match host.image_route(caller, self.clone()).await {
+                Err(error) if automatic && error.upstream_not_sent && error.oauth_preparation_failed() => {
+                    let Some(id) = error.local_rejected_account_id.as_ref() else {
+                        return Err(error);
+                    };
+                    if id.is_empty() || self.excluded_account_ids.contains(id) {
+                        return Err(first.unwrap_or(error));
+                    }
+                    self.excluded_account_ids.push(id.clone());
+                    first.get_or_insert(error);
+                }
+                Err(error) if error.code == "image_source_unavailable" => {
+                    return Err(first.unwrap_or(error));
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
 async fn handle_prepared(
     state: Arc<AppState>,
     caller: Caller,
@@ -105,7 +159,7 @@ async fn handle_prepared(
     mut request: ImageRequest,
     mut tracker: RequestTracker,
 ) -> Result<Response, ServiceError> {
-    let route_request = ImageRouteRequest {
+    let mut route_request = ImageRouteRequest {
         model: request.model.clone(),
         responses_model: None,
         edit: request.operation == ImageOperation::Edit,
@@ -120,7 +174,10 @@ async fn handle_prepared(
     let prepared = async {
         let selected = super::super::execution::within(
             &state,
-            state.host.image_route(&caller, route_request.clone()),
+            route_request.select_initial_source(
+                state.host.as_ref(), &caller,
+                !super::bridge::external_history_is_opaque(&request.original, &headers),
+            ),
         )
         .await?;
         if !selected.route.chatgpt

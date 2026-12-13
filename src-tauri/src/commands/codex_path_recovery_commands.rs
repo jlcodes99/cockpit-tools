@@ -35,6 +35,8 @@ pub async fn switch_codex_account(
     reauth_token_generation: Option<u64>,
     launch_after_switch: Option<bool>,
     path_recovery_managed: Option<bool>,
+    launch_mode: Option<crate::models::InstanceLaunchMode>,
+    model_routing: Option<crate::models::CodexInstanceModelRouting>,
 ) -> Result<CodexAccount, String> {
     Box::pin(switch_codex_account_with_path_recovery(
         app,
@@ -43,6 +45,8 @@ pub async fn switch_codex_account(
         reauth_token_generation,
         launch_after_switch,
         path_recovery_managed,
+        launch_mode,
+        model_routing,
         None,
     ))
     .await
@@ -55,6 +59,8 @@ async fn switch_codex_account_with_path_recovery(
     reauth_token_generation: Option<u64>,
     launch_after_switch: Option<bool>,
     path_recovery_managed: Option<bool>,
+    launch_mode: Option<crate::models::InstanceLaunchMode>,
+    model_routing: Option<crate::models::CodexInstanceModelRouting>,
     automatic: Option<codex_account::CodexAutoSwitchSelection>,
 ) -> Result<CodexAccount, String> {
     let args = serde_json::json!({
@@ -62,6 +68,8 @@ async fn switch_codex_account_with_path_recovery(
         "autoRepairMode": auto_repair_mode,
         "reauthTokenGeneration": reauth_token_generation,
         "launchAfterSwitch": launch_after_switch,
+        "launchMode": launch_mode,
+        "modelRouting": model_routing,
     });
     let result = Box::pin(switch_codex_account_internal(
         app.clone(),
@@ -69,6 +77,8 @@ async fn switch_codex_account_with_path_recovery(
         auto_repair_mode,
         reauth_token_generation,
         launch_after_switch,
+        launch_mode,
+        model_routing,
         automatic,
     ))
     .await;

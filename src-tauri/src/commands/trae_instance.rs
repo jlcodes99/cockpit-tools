@@ -42,37 +42,6 @@ async fn inject_bound_account(
         return Ok(());
     };
 
-    // Pre-start refresh is best-effort. Expired tokens must not block inject/start.
-    let refresh_result = if let Ok(accounts) = modules::trae_account::list_accounts_checked() {
-        let protection_map =
-            modules::trae_account::resolve_running_account_refresh_protection_map(&accounts);
-        if let Some(storage_path) = protection_map.get(account_id) {
-            modules::logger::log_info(&format!(
-                "[Trae Instance] 启动前命中运行中账号保护，改为仅额度刷新: account_id={}, storage_path={}",
-                account_id,
-                storage_path
-                    .as_ref()
-                    .map(|path| path.display().to_string())
-                    .unwrap_or_else(|| "-".to_string())
-            ));
-            modules::trae_account::refresh_account_usage_only_async(
-                account_id,
-                storage_path.as_deref(),
-            )
-            .await
-        } else {
-            modules::trae_account::refresh_account_async(account_id).await
-        }
-    } else {
-        modules::trae_account::refresh_account_async(account_id).await
-    };
-    if let Err(err) = refresh_result {
-        modules::logger::log_warn(&format!(
-            "[Trae Instance] 启动前刷新失败，继续注入本地缓存并启动: account_id={}, error={}",
-            account_id, err
-        ));
-    }
-
     let user_data_dir = user_data_dir.to_string();
     let account_id = account_id.to_string();
     tauri::async_runtime::spawn_blocking(move || {
@@ -84,45 +53,11 @@ async fn inject_bound_account(
     .map_err(|error| format!("Trae 账号切换后台任务失败: {}", error))?
 }
 
-async fn verify_bound_account_after_start(user_data_dir: &str, bind_account_id: Option<&str>) {
-    let Some(account_id) = bind_account_id
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    else {
-        return;
-    };
-
-    match modules::trae_account::check_login_then_refresh_if_needed(account_id).await {
-        Ok(true) => {
-            // After start the instance is live; inject_to_trae_at_path refuses live storage.
-            // Only attempt write-back when the process is no longer holding this path.
-            let storage_path = modules::trae_instance::build_storage_json_path(user_data_dir);
-            match modules::trae_account::inject_to_trae_at_path(storage_path.as_path(), account_id)
-            {
-                Ok(()) => {
-                    modules::logger::log_info(&format!(
-                        "[Trae Instance] 启动后严格校验触发静默刷新并回写: account_id={}",
-                        account_id
-                    ));
-                }
-                Err(err) => {
-                    modules::logger::log_warn(&format!(
-                        "[Trae Instance] 启动后静默刷新成功，但账号回写实例失败（运行中拒绝回写属预期）: account_id={}, error={}",
-                        account_id, err
-                    ));
-                }
-            }
-        }
-        Ok(false) => {
-            modules::logger::log_info(&format!(
-                "[Trae Instance] 启动后无需执行 Token 静默刷新: account_id={}",
-                account_id
-            ));
-        }
-        Err(err) => {
+async fn prepare_bound_account(bind_account_id: Option<&str>) {
+    if let Some(id) = bind_account_id.map(str::trim).filter(|id| !id.is_empty()) {
+        if let Err(error) = modules::trae_account::launch::prepare_for_launch(id).await {
             modules::logger::log_warn(&format!(
-                "[Trae Instance] 启动后严格校验失败，跳过静默刷新: account_id={}, error={}",
-                account_id, err
+                "[Trae Instance] 启动前续期失败，继续注入本地缓存: account_id={id}, error={error}"
             ));
         }
     }
@@ -297,24 +232,78 @@ pub async fn trae_launch_current(
     instance_id: Option<String>,
 ) -> Result<(), String> {
     let platform = parse_platform(platform_id)?;
-    tokio::task::spawn_blocking(move || {
-        let Some(instance_id) = instance_id.filter(|id| id != DEFAULT_INSTANCE_ID) else {
-            let settings = modules::trae_instance::load_default_settings_for_platform(platform)?;
+    let Some(instance_id) = instance_id.filter(|id| id != DEFAULT_INSTANCE_ID) else {
+        let settings = modules::trae_instance::load_default_settings_for_platform(platform)?;
+        let launch = modules::platform_account_proxy::PreparedLaunch::prepare(
+            platform.provider_key(), settings.bind_account_id.as_deref(),
+        ).await?;
+        return launch.run_blocking(move || {
             let args = modules::process::parse_extra_args(&settings.extra_args);
             let pid = modules::process::start_trae_platform_default_with_args_with_new_window(
                 platform.provider_key(), &args, true,
             )?;
-            return modules::trae_instance::update_default_pid_for_platform(platform, Some(pid)).map(|_| ());
-        };
-        let profile = modules::trae_instance::load_instance_store_for_platform(platform)?
-            .instances.into_iter().find(|profile| profile.id == instance_id)
-            .ok_or("实例不存在")?;
+            modules::trae_instance::update_default_pid_for_platform(platform, Some(pid)).map(|_| ())
+        }).await;
+    };
+    let profile = modules::trae_instance::load_instance_store_for_platform(platform)?
+        .instances.into_iter().find(|profile| profile.id == instance_id)
+        .ok_or("实例不存在")?;
+    let launch = modules::platform_account_proxy::PreparedLaunch::prepare(
+        platform.provider_key(), profile.bind_account_id.as_deref(),
+    ).await?;
+    launch.run_blocking(move || {
         let args = modules::process::parse_extra_args(&profile.extra_args);
         let pid = modules::process::start_trae_platform_with_args_with_new_window(
             platform.provider_key(), &profile.user_data_dir, &args, true,
         )?;
         modules::trae_instance::update_instance_after_start_for_platform(platform, &profile.id, pid).map(|_| ())
-    }).await.map_err(|error| error.to_string())?
+    }).await
+}
+
+/// 账号页和实例页都已完成凭据准备和进程关闭，启动时直接注入最新落盘凭据。
+pub(super) async fn start_prepared_default(
+    platform: modules::trae_account::TraePlatformKind,
+    default_settings: crate::models::DefaultInstanceSettings,
+    launch: modules::platform_account_proxy::PreparedLaunch,
+) -> Result<InstanceProfileView, String> {
+    let default_dir = modules::trae_instance::get_default_trae_user_data_dir_for_platform(platform)?;
+    let default_dir_str = default_dir.to_string_lossy().to_string();
+    inject_bound_account(
+        platform,
+        default_dir_str.as_str(),
+        default_settings.bind_account_id.as_deref(),
+    )
+    .await?;
+
+    let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
+    // 冷启动不传 --new-window，沿用客户端的工作区首选项。
+    let pid = launch.run_blocking(move || {
+        modules::process::start_trae_platform_default_with_args_with_new_window(
+            platform.provider_key(), &extra_args, false,
+        ).map_err(path_error_after_injection)
+    }).await?;
+    let _ = modules::trae_instance::update_default_pid_for_platform(platform, Some(pid))?;
+    modules::trae_account::launch::schedule_metadata(
+        default_settings.bind_account_id.as_deref(),
+        &default_dir_str,
+    );
+    let running_pid = resolve_running_pid(platform, Some(pid), None);
+
+    Ok(InstanceProfileView {
+        id: DEFAULT_INSTANCE_ID.to_string(),
+        name: String::new(),
+        user_data_dir: default_dir_str,
+        working_dir: None,
+        extra_args: default_settings.extra_args,
+        bind_account_id: default_settings.bind_account_id,
+        created_at: 0,
+        last_launched_at: None,
+        last_pid: running_pid,
+        running: running_pid.is_some(),
+        initialized: is_profile_initialized(&default_dir.to_string_lossy()),
+        is_default: true,
+        follow_local_account: false,
+    })
 }
 
 #[tauri::command]
@@ -331,54 +320,21 @@ pub async fn trae_start_instance(
         let default_settings =
             modules::trae_instance::load_default_settings_for_platform(platform)?;
 
-        if let Some(pid) = resolve_running_pid(platform, default_settings.last_pid, None) {
-            modules::process::close_pid(pid, 20)?;
-            let _ = modules::trae_instance::update_default_pid_for_platform(platform, None)?;
-        }
-        modules::process::close_trae_platform_instances(platform, &[default_dir_str.clone()], 20)?;
-        let _ = modules::trae_instance::update_default_pid_for_platform(platform, None)?;
-
-        inject_bound_account(
-            platform,
-            default_dir_str.as_str(),
-            default_settings.bind_account_id.as_deref(),
-        )
-        .await?;
-
-        let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
-        let pid = modules::platform_account_proxy::launch(
+        let launch = modules::platform_account_proxy::PreparedLaunch::prepare(
             platform.provider_key(), default_settings.bind_account_id.as_deref(),
-            || modules::process::start_trae_platform_default_with_args_with_new_window(
-            platform.provider_key(),
-            &extra_args,
-            // 切号前已关闭客户端，属冷启动：不传 --new-window，让 Trae 按
-            // window.startupWindowType 决定打开 Agent（SOLO）还是 IDE 窗口。
-            false,
-        ).map_err(path_error_after_injection),
         ).await?;
-        let _ = modules::trae_instance::update_default_pid_for_platform(platform, Some(pid))?;
-        verify_bound_account_after_start(
-            default_dir_str.as_str(),
-            default_settings.bind_account_id.as_deref(),
-        )
-        .await;
-        let running_pid = resolve_running_pid(platform, Some(pid), None);
-
-        return Ok(InstanceProfileView {
-            id: DEFAULT_INSTANCE_ID.to_string(),
-            name: String::new(),
-            user_data_dir: default_dir_str,
-            working_dir: None,
-            extra_args: default_settings.extra_args,
-            bind_account_id: default_settings.bind_account_id,
-            created_at: 0,
-            last_launched_at: None,
-            last_pid: running_pid,
-            running: running_pid.is_some(),
-            initialized: is_profile_initialized(&default_dir.to_string_lossy()),
-            is_default: true,
-            follow_local_account: false,
-        });
+        prepare_bound_account(default_settings.bind_account_id.as_deref()).await;
+        let last_pid = default_settings.last_pid;
+        tokio::task::spawn_blocking(move || {
+            if let Some(pid) = resolve_running_pid(platform, last_pid, None) {
+                modules::process::close_pid(pid, 20)?;
+                let _ = modules::trae_instance::update_default_pid_for_platform(platform, None)?;
+            }
+            modules::process::close_trae_platform_instances(platform, &[default_dir_str.clone()], 20)?;
+            let _ = modules::trae_instance::update_default_pid_for_platform(platform, None)?;
+            Ok::<_, String>(())
+        }).await.map_err(|error| error.to_string())??;
+        return start_prepared_default(platform, default_settings, launch).await;
     }
 
     let store = modules::trae_instance::load_instance_store_for_platform(platform)?;
@@ -388,19 +344,26 @@ pub async fn trae_start_instance(
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
 
-    if let Some(pid) =
-        resolve_running_pid(platform, instance.last_pid, Some(&instance.user_data_dir))
-    {
-        modules::process::close_pid(pid, 20)?;
-        let _ =
-            modules::trae_instance::update_instance_pid_for_platform(platform, &instance.id, None)?;
-    }
-    modules::process::close_trae_platform_instances(
-        platform,
-        &[instance.user_data_dir.clone()],
-        20,
-    )?;
-    let _ = modules::trae_instance::update_instance_pid_for_platform(platform, &instance.id, None)?;
+    let launch = modules::platform_account_proxy::PreparedLaunch::prepare(
+        platform.provider_key(), instance.bind_account_id.as_deref(),
+    ).await?;
+    prepare_bound_account(instance.bind_account_id.as_deref()).await;
+    let instance = tokio::task::spawn_blocking(move || {
+        if let Some(pid) =
+            resolve_running_pid(platform, instance.last_pid, Some(&instance.user_data_dir))
+        {
+            modules::process::close_pid(pid, 20)?;
+            let _ =
+                modules::trae_instance::update_instance_pid_for_platform(platform, &instance.id, None)?;
+        }
+        modules::process::close_trae_platform_instances(
+            platform,
+            &[instance.user_data_dir.clone()],
+            20,
+        )?;
+        let _ = modules::trae_instance::update_instance_pid_for_platform(platform, &instance.id, None)?;
+        Ok::<_, String>(instance)
+    }).await.map_err(|error| error.to_string())??;
 
     inject_bound_account(
         platform,
@@ -410,24 +373,21 @@ pub async fn trae_start_instance(
     .await?;
 
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
-    let pid = modules::platform_account_proxy::launch(
-        platform.provider_key(), instance.bind_account_id.as_deref(),
-        || modules::process::start_trae_platform_with_args_with_new_window(
-        platform.provider_key(),
-        &instance.user_data_dir,
-        &extra_args,
-        // 启动实例前已关闭旧进程，属冷启动：不传 --new-window，让 Trae 按
-        // window.startupWindowType 决定打开 Agent（SOLO）还是 IDE 窗口。
-        false,
-    ).map_err(path_error_after_injection),
-    ).await?;
+    let user_data_dir = instance.user_data_dir.clone();
+    let pid = launch.run_blocking(move || {
+        modules::process::start_trae_platform_with_args_with_new_window(
+            platform.provider_key(), &user_data_dir, &extra_args, false,
+        ).map_err(path_error_after_injection)
+    }).await?;
     let updated = modules::trae_instance::update_instance_after_start_for_platform(
         platform,
         &instance.id,
         pid,
     )?;
-    verify_bound_account_after_start(&instance.user_data_dir, instance.bind_account_id.as_deref())
-        .await;
+    modules::trae_account::launch::schedule_metadata(
+        instance.bind_account_id.as_deref(),
+        &instance.user_data_dir,
+    );
 
     let running_pid = resolve_running_pid(platform, Some(pid), Some(&updated.user_data_dir));
     let initialized = is_profile_initialized(&updated.user_data_dir);

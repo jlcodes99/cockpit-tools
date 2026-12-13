@@ -1073,18 +1073,19 @@ async fn maintain_live_speed(registration: &mut Registration, context: ContextKe
         Ok(service_tier_live::Attach::Armed) => {
             registration.live_speed_attempt.done = true;
             registration.live_speed_armed = true;
+            registration.report("speed", "speed-hooks-armed").await;
         }
         Err(error) => {
-            let retryable = matches!(
-                error.as_str(),
-                "context-changed" | "speed-requirements-unavailable"
-            );
-            registration.live_speed_attempt.failed(retryable);
             let reason = if error.starts_with("native enhancement ") {
                 command_reason(&error)
             } else {
                 error
             };
+            registration.live_speed_attempt.failed(matches!(
+                reason.as_str(),
+                "context-changed" | "speed-requirements-unavailable" | "speed-modules-pending"
+                    | "evaluation-timeout"
+            ));
             registration.report("speed", &reason).await;
         }
     }

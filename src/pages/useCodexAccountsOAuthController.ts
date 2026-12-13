@@ -7,6 +7,8 @@ import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { useModalErrorState } from "../components/ModalErrorMessage";
 import { isCodexApiKeyAccount, type CodexApiProviderMode } from "../types/codex";
 import { isCodexOAuthBindingEligibleAccount } from "../utils/codexLocalAccessAccounts";
+import { isCodexLaunchUnconfirmed } from "../utils/codexLaunchConfirmation";
+import { shouldDispatchSwitchedCli } from "../utils/codexLaunchProgress";
 import { mergeIdListsPreferExisting, subscribeUserMemory } from "../utils/userMemory";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
@@ -51,10 +53,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   | "page"
   | "pendingOAuthEmailInput"
   | "pendingOAuthNoteForm"
-  | "reauthRetryInstanceId"
+  | "reauthRetryInstance"
   | "reauthRetryOAuthBinding"
-  | "reauthRetryLaunchAfterSwitch"
-  | "reauthRetrySwitchAccountId"
+  | "reauthRetrySwitch"
   | "reauthTargetAccountId"
   | "reloadLocalAccessState"
   | "savingPendingOAuthAccount"
@@ -91,10 +92,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     page,
     pendingOAuthEmailInput,
     pendingOAuthNoteForm,
-    reauthRetryInstanceId,
+    reauthRetryInstance,
     reauthRetryOAuthBinding,
-    reauthRetryLaunchAfterSwitch,
-    reauthRetrySwitchAccountId,
+    reauthRetrySwitch,
     reauthTargetAccountId,
     reloadLocalAccessState,
     savingPendingOAuthAccount,
@@ -1016,7 +1016,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             remark: noteUpdate.note,
           }).then(setSavedMfaRecords);
         }
-        await fetchAccounts();
+        applyAccountSnapshot(account);
         await assignCodexAccountsToTargetGroup([account]);
         await emitAccountsChanged({
           platformId: "codex",
@@ -1026,7 +1026,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         setAddStatus("success");
         setAddMessage(t("codex.pendingAuth.saved", "待授权账号已保存"));
         setReauthTargetAccount(account);
+        const savedAttempt = oauthAttemptSeqRef.current;
         window.setTimeout(() => {
+          if (savedAttempt !== oauthAttemptSeqRef.current || addStatusRef.current !== "success") return;
           setShowAddModal(false);
           resetAddModalState();
         }, 900);
@@ -1044,7 +1046,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     }, [
       buildPendingOAuthNoteUpdate,
       assignCodexAccountsToTargetGroup,
-      fetchAccounts,
+      applyAccountSnapshot,
       pendingOAuthEmailInput,
       resetAddModalState,
       savingPendingOAuthAccount,
@@ -1164,8 +1166,8 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           // 覆盖旧的 localStorage/store 状态，再执行后台回读和额度刷新。
           applyAccountSnapshot(account);
         }
-        await fetchAccounts();
-        await fetchCurrentAccount();
+        if (!useCodexAccountStore.getState().loading) void fetchAccounts();
+        void fetchCurrentAccount();
         // API Service 的 OAuth 绑定信息也依赖账号授权状态，重新授权后后台回读，
         // 避免卡片继续展示重新授权前的运行态快照。
         void reloadLocalAccessState();
@@ -1213,6 +1215,12 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           platformId: "codex",
           reason: "oauth",
         });
+        const clearCompletedLogin = () => {
+          oauthActiveRef.current = false;
+          oauthCompletingRef.current = false;
+          oauthLoginIdRef.current = null;
+          oauthCompletedAccountRef.current = null;
+        };
         if (!reauthTargetAccountId && account?.id) {
           try {
             await syncImportedAccountsToApiService([account.id]);
@@ -1224,15 +1232,21 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
                 "账号已导入，但加入 API 服务失败：{{error}}",
               ).replace("{{error}}", String(error).replace(/^Error:\s*/, "")),
             );
-            oauthActiveRef.current = false;
-            oauthCompletingRef.current = false;
-            oauthLoginIdRef.current = null;
-            oauthCompletedAccountRef.current = null;
+            clearCompletedLogin();
             return;
           }
         }
-        setAddStatus("success");
-        if (reauthRetrySwitchAccountId && account?.id) {
+        if (!isCurrentSession()) return;
+        // Windows already dispatched the client. Only the launch dialog can
+        // confirm its new process, so do not report a result or retry here.
+        const deferToLaunchConfirmation = (error: unknown) => {
+          if (!isCodexLaunchUnconfirmed(error instanceof Error ? error.message : error)) return false;
+          clearCompletedLogin();
+          setShowAddModal(false);
+          resetAddModalState();
+          return true;
+        };
+        if (reauthRetrySwitch && account?.id) {
           setAddStatus("loading");
           setAddMessage(
             t(
@@ -1241,23 +1255,25 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             ),
           );
           try {
-            const refreshedAccount =
-              useCodexAccountStore
-                .getState()
-                .accounts.find((item) => item.id === account.id) || account;
-            const tokenGeneration = refreshedAccount.token_generation;
-            if (
-              typeof tokenGeneration !== "number" ||
-              !Number.isFinite(tokenGeneration)
-            ) {
+            const { accountId, launchAfterSwitch, launchMode, modelRouting } = reauthRetrySwitch;
+            // Only a direct OAuth switch can use the generation returned by
+            // this login. A provider must prepare its own binding again.
+            const direct = accountId === reauthTargetAccountId;
+            if (direct && !Number.isFinite(account.token_generation)) {
               throw new Error(t("codex.switchAuth.reauthGenerationMissing"));
             }
-            await useCodexAccountStore.getState().switchAccount(account.id, {
-              reauthTokenGeneration: tokenGeneration,
+            await useCodexAccountStore.getState().switchAccount(direct ? account.id : accountId, {
+              ...(direct && { reauthTokenGeneration: account.token_generation }),
               reconcileAfterSwitch: true,
-              launchAfterSwitch: reauthRetryLaunchAfterSwitch,
+              launchAfterSwitch,
+              launchMode,
+              modelRouting,
             });
+            if (launchAfterSwitch && launchMode === "cli" && isCurrentSession()) {
+              await codexInstanceService.executeCodexInstanceLaunchCommand("__default__", undefined, undefined, { afterSwitch: true });
+            }
           } catch (error) {
+            if (!isCurrentSession() || deferToLaunchConfirmation(error)) return;
             setAddStatus("error");
             setAddMessage(
               t("codex.switchAuth.switchAfterReauthFailed", {
@@ -1268,7 +1284,8 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             return;
           }
         }
-        if (reauthRetryInstanceId && account?.id) {
+        let cliPrepared = false;
+        if (reauthRetryInstance && account?.id) {
           setAddStatus("loading");
           setAddMessage(
             t(
@@ -1277,8 +1294,22 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             ),
           );
           try {
-            await codexInstanceService.startInstance(reauthRetryInstanceId);
+            const { instanceId, pendingSwitch, expectedSwitchBinding } = reauthRetryInstance;
+            const instance = await codexInstanceService.startInstance(instanceId,
+              pendingSwitch || expectedSwitchBinding ? { pendingSwitch, expectedSwitchBinding } : undefined,
+            );
+            if (!isCurrentSession()) return;
+            if (shouldDispatchSwitchedCli(instance, reauthRetryInstance)) {
+              await codexInstanceService.executeCodexInstanceLaunchCommand(instanceId, undefined, undefined, { afterSwitch: true });
+            } else if (!pendingSwitch && instance.launchMode === "cli") {
+              // 普通实例启动只准备命令，交还多开页让用户选择终端或复制命令。
+              cliPrepared = true;
+              window.dispatchEvent(
+                new CustomEvent("codex:instance-launch-transferred", { detail: { instance } }),
+              );
+            }
           } catch (error) {
+            if (!isCurrentSession() || deferToLaunchConfirmation(error)) return;
             setAddStatus("error");
             setAddMessage(
               t("codex.switchAuth.startInstanceAfterReauthFailed", {
@@ -1289,21 +1320,15 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             return;
           }
         }
+        if (!isCurrentSession()) return;
         setAddStatus("success");
         setAddMessage(
-          reauthRetrySwitchAccountId
-            ? t("codex.switchAuth.reauthorizedAndSwitched", "重新授权并切换成功")
-            : reauthRetryInstanceId
-              ? t(
-                  "codex.switchAuth.reauthorizedAndStartedInstance",
-                  "重新授权并启动实例成功",
-                )
-              : t("common.shared.oauth.success", "授权成功"),
+          cliPrepared ? t("instances.messages.launchPrepared")
+            : reauthRetrySwitch ? t("codex.switchAuth.reauthorizedAndSwitched", "重新授权并切换成功")
+            : reauthRetryInstance ? t("codex.switchAuth.reauthorizedAndStartedInstance", "重新授权并启动实例成功")
+            : t("common.shared.oauth.success", "授权成功"),
         );
-        oauthActiveRef.current = false;
-        oauthCompletingRef.current = false;
-        oauthLoginIdRef.current = null;
-        oauthCompletedAccountRef.current = null;
+        clearCompletedLogin();
         setOauthUrl("");
         setOauthUrlCopied(false);
         setOauthPrepareError(null);
@@ -1317,7 +1342,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         setDeviceAuthError(null);
         setOauthMethod("browser");
         setDeviceCodeCopied(false);
+        const completedAttempt = oauthAttemptSeqRef.current;
         setTimeout(() => {
+          if (completedAttempt !== oauthAttemptSeqRef.current || addStatusRef.current !== "success") return;
           setShowAddModal(false);
           resetAddModalState();
         }, 1200);
@@ -1333,9 +1360,8 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         fetchCurrentAccount,
         reloadLocalAccessState,
         reauthTargetAccountId,
-        reauthRetrySwitchAccountId,
-        reauthRetryLaunchAfterSwitch,
-        reauthRetryInstanceId,
+        reauthRetrySwitch,
+        reauthRetryInstance,
         reauthRetryOAuthBinding,
         syncImportedAccountsToApiService,
         updateApiKeyBoundOAuthAccount,
@@ -1480,12 +1506,12 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   
     // Keep the old session identity until cancellation succeeds, so a failure can
     // be retried without accidentally starting a second, differently routed login.
-    const cancelOauthSession = useCallback((loginId: string): Promise<void> => {
+    const cancelOauthSession = useCallback((loginId: string, source: codexService.OAuthCancelSource): Promise<void> => {
       if (oauthCancelTask.current && oauthCancelLoginId.current === loginId) {
         return oauthCancelTask.current;
       }
       oauthCancelLoginId.current = loginId;
-      const task = codexService.cancelCodexOAuthLogin(loginId).then(() => {
+      const task = codexService.cancelCodexOAuthLogin(loginId, source).then(() => {
         if (oauthCancelLoginId.current === loginId) oauthCancelLoginId.current = null;
         if (oauthLoginIdRef.current === loginId) oauthLoginIdRef.current = null;
         if (oauthCompletedAccountRef.current?.loginId === loginId) oauthCompletedAccountRef.current = null;
@@ -1512,7 +1538,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       // A start already in flight must finish its stale-session cleanup before a
       // replacement is allowed to start. Concurrent edits share cancellation.
       await Promise.all([
-        loginId ? cancelOauthSession(loginId) : Promise.resolve(),
+        loginId ? cancelOauthSession(loginId, "proxy_changed") : Promise.resolve(),
         oauthStartTask.current,
       ]);
     };
@@ -1619,7 +1645,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         .then(async ({ loginId, authUrl, proxy }) => {
           if (attemptSeq !== oauthAttemptSeqRef.current) {
             if (loginId) {
-              await cancelOauthSession(loginId);
+              await cancelOauthSession(loginId, "stale_start");
             }
             oauthLog("忽略过期 OAuth start 响应", { loginId, attemptSeq });
             return;
@@ -1700,6 +1726,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       if (
         !showAddModal ||
         addTab !== "oauth" ||
+        // Success clears the authorization URL before the dialog closes.
+        // Do not start another login during that delay.
+        addStatus === "success" ||
         oauthUrl ||
         oauthPrepareError ||
         oauthTimeoutInfo ||
@@ -1714,6 +1743,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         return;
       prepareOauthUrl();
     }, [
+      addStatus,
       showAddModal,
       addTab,
       oauthUrl,
@@ -1765,7 +1795,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         return;
       oauthAttemptSeqRef.current += 1;
       if (loginId) {
-        void cancelOauthSession(loginId).catch(() => {});
+        void cancelOauthSession(loginId, showAddModal ? "tab_changed" : "modal_closed").catch(() => {});
       }
       oauthActiveRef.current = false;
       oauthCompletingRef.current = false;
@@ -1821,7 +1851,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         const loginId = oauthLoginIdRef.current ?? undefined;
         if (loginId) {
           oauthLog("页面卸载，准备取消授权流程", { loginId });
-          void cancelOauthSession(loginId).catch(() => {});
+          void cancelOauthSession(loginId, "unmount").catch(() => {});
         }
         oauthActiveRef.current = false;
         oauthCompletingRef.current = false;
@@ -2023,7 +2053,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         await pendingStart;
         if (!isCurrent()) return;
         const loginId = oauthCancelLoginId.current ?? oauthLoginIdRef.current;
-        if (loginId) await cancelOauthSession(loginId);
+        if (loginId) await cancelOauthSession(loginId, "device_start");
         if (!isCurrent()) return;
         const info = await codexService.startCodexDeviceAuth().catch((error) => {
           if (isCurrent()) setDeviceAuthError(String(error).replace(/^Error:\s*/, ""));
@@ -2031,7 +2061,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         });
         if (!info) return;
         if (!isCurrent()) {
-          await cancelOauthSession(info.loginId);
+          await cancelOauthSession(info.loginId, "stale_device");
           return;
         }
         oauthLoginIdRef.current = info.loginId;
@@ -2066,7 +2096,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         await oauthStartTask.current;
         if (!isCurrent()) return;
         const loginId = oauthCancelLoginId.current ?? oauthLoginIdRef.current;
-        if (loginId) await cancelOauthSession(loginId);
+        if (loginId) await cancelOauthSession(loginId, "device_cancel");
       } catch (error) {
         if (isCurrent()) {
           setDeviceAuthStarting(false);

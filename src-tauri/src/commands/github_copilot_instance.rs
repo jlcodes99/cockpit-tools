@@ -49,7 +49,11 @@ pub(super) fn inject_bound_account_for_instance_start(
 
     modules::logger::log_info(&format!("实例绑定账号注入完成: {}", account.github_login));
 
-    modules::github_copilot_account::touch_last_used(bind_id)?;
+    modules::provider_current_state::record_switch_time(
+        "GitHub Copilot",
+        bind_id,
+        modules::github_copilot_account::touch_last_used,
+    );
     Ok(())
 }
 
@@ -209,6 +213,13 @@ pub async fn github_copilot_delete_instance(instance_id: String) -> Result<(), S
 pub async fn github_copilot_start_instance(
     instance_id: String,
 ) -> Result<InstanceProfileView, String> {
+    start_prepared_instance(instance_id, None).await
+}
+
+pub(super) async fn start_prepared_instance(
+    instance_id: String,
+    prepared: Option<modules::platform_account_proxy::PreparedLaunch>,
+) -> Result<InstanceProfileView, String> {
     modules::logger::log_info(&format!("开始启动 GitHub Copilot 实例: {}", instance_id));
     tauri::async_runtime::spawn_blocking(modules::process::ensure_vscode_launch_path_configured)
         .await
@@ -218,18 +229,22 @@ pub async fn github_copilot_start_instance(
         let default_dir = modules::github_copilot_instance::get_default_vscode_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::github_copilot_instance::load_default_settings()?;
+        let launch = modules::platform_account_proxy::PreparedLaunch::for_binding(
+            prepared, "github-copilot", default_settings.bind_account_id.as_deref(),
+        ).await?;
         let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
         let _initialization = if default_settings.bind_account_id.is_some() {
             let directory = default_dir.clone();
             let root = directory.clone();
             let last_pid = default_settings.last_pid;
             let args = extra_args.clone();
+            let init = launch.clone();
             modules::client_initialization::prepare_profile(
                 "github_copilot", instance_id.clone(),
                 move || modules::vscode_inject::client_secret_storage_ready("github_copilot", &root),
                 move || {
                     if modules::process::resolve_vscode_pid(last_pid, None).is_none() {
-                        modules::process::start_vscode_default_with_args(&args)?;
+                        init.run(|| modules::process::start_vscode_default_with_args(&args))?;
                     }
                     Ok(())
                 },
@@ -244,10 +259,7 @@ pub async fn github_copilot_start_instance(
             &default_dir_str,
             default_settings.bind_account_id.as_deref(),
         )?;
-        let pid = modules::platform_account_proxy::launch(
-            "github-copilot", default_settings.bind_account_id.as_deref(),
-            || modules::process::start_vscode_default_with_args(&extra_args),
-        ).await?;
+        let pid = launch.run(|| modules::process::start_vscode_default_with_args(&extra_args))?;
         modules::logger::log_info(&format!("GitHub Copilot 默认实例已启动: pid={}", pid));
         let _ = modules::github_copilot_instance::update_default_pid(Some(pid))?;
         let running = modules::process::is_pid_running(pid);
@@ -274,6 +286,9 @@ pub async fn github_copilot_start_instance(
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let launch = modules::platform_account_proxy::PreparedLaunch::for_binding(
+        prepared, "github-copilot", instance.bind_account_id.as_deref(),
+    ).await?;
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
     let _initialization = if instance.bind_account_id.is_some() {
         let directory = std::path::PathBuf::from(&instance.user_data_dir);
@@ -281,12 +296,13 @@ pub async fn github_copilot_start_instance(
         let dir = directory.to_string_lossy().into_owned();
         let last_pid = instance.last_pid;
         let args = extra_args.clone();
+        let init = launch.clone();
         modules::client_initialization::prepare_profile(
             "github_copilot", instance_id.clone(),
             move || modules::vscode_inject::client_secret_storage_ready("github_copilot", &root),
             move || {
                 if modules::process::resolve_vscode_pid(last_pid, directory.to_str()).is_none() {
-                    modules::process::start_vscode_with_args(&dir, &args)?;
+                    init.run(|| modules::process::start_vscode_with_args(&dir, &args))?;
                 }
                 Ok(())
             },
@@ -303,10 +319,7 @@ pub async fn github_copilot_start_instance(
         &instance.user_data_dir,
         instance.bind_account_id.as_deref(),
     )?;
-    let pid = modules::platform_account_proxy::launch(
-        "github-copilot", instance.bind_account_id.as_deref(),
-        || modules::process::start_vscode_with_args(&instance.user_data_dir, &extra_args),
-    ).await?;
+    let pid = launch.run(|| modules::process::start_vscode_with_args(&instance.user_data_dir, &extra_args))?;
     modules::logger::log_info(&format!(
         "GitHub Copilot 实例已启动: instance_id={}, pid={}",
         instance.id, pid

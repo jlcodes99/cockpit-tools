@@ -14,10 +14,11 @@ import * as zcodeService from '../services/zcodeService';
 import * as codexService from '../services/codexService';
 import { emitAccountsChanged } from '../utils/accountSyncEvents';
 import { useZcodeAccountStore } from '../stores/useZcodeAccountStore';
+import { getZcodePlanPresentation } from '../presentation/providerPlanBadge';
 import {
   getZcodeAccountDisplayEmail,
-  getZcodePlanBadge,
   getZcodeQuotaGroups,
+  getZcodeRemainingOnly,
   getZcodeUsage,
   hasZcodeQuotaData,
   type ZcodeAccount,
@@ -174,20 +175,30 @@ export function ZcodeAccountsPage() {
     importLocalClientKey: 'zcode.import.localClient',
     importLocalClientDefault: '从本机 ZCode 导入',
     getDisplayEmail: getZcodeAccountDisplayEmail,
-    getPlanBadge: getZcodePlanBadge,
+    getPlanBadge: getZcodePlanPresentation,
     getSearchText: (account) =>
       [
         getZcodeAccountDisplayEmail(account),
         account.display_name,
         account.user_id,
         account.provider,
-        getZcodePlanBadge(account),
+        getZcodePlanPresentation(account).label,
       ]
         .filter(Boolean)
         .join(' '),
     getUsage: getZcodeUsage,
     getQuotaGroups: getZcodeQuotaGroups,
     hasQuotaData: (account) => hasZcodeQuotaData(account),
+    renderQuotaSummary: (account) => {
+      const remaining = getZcodeRemainingOnly(account);
+      if (remaining == null) return null;
+      return (
+        <div className="quota-header">
+          <span className="quota-name">{t('common.remainingQuota')}</span>
+          <span>{remaining.toLocaleString()}</span>
+        </div>
+      );
+    },
     renderCardActionExtra: (account) => account.auth_mode === 'api_key' || account.auth_mode === 'oauth' ? (
       <button
         type="button"

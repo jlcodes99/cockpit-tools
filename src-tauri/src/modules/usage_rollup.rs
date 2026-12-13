@@ -195,13 +195,29 @@ impl Rollup {
             .map(|d| format!("trim(s.{d}) AS {d}"))
             .collect::<Vec<_>>()
             .join(",");
-        let pending = if self.ready(conn) {
-            String::new()
-        } else {
-            format!(" OR NOT EXISTS(SELECT 1 FROM {p}_members m WHERE m.log_id=s.rowid)")
+        let source = self.source;
+        let details = |low: i64, high: i64| {
+            format!("SELECT s.timestamp,{dimension_values},1 AS request_count,s.timestamp AS updated_at,s.rowid AS last_id,{expressions} FROM {source} s WHERE s.timestamp>={low} AND s.timestamp<={high}")
         };
-        format!("SELECT timestamp,{dims},request_count,updated_at,last_id,{names} FROM {p}_buckets WHERE timestamp>={first} AND timestamp<{last}
-            UNION ALL SELECT s.timestamp,{dimension_values},1 AS request_count,s.timestamp AS updated_at,s.rowid AS last_id,{expressions} FROM {source} s
-            WHERE s.timestamp>={start} AND s.timestamp<={end} AND (s.timestamp<{first} OR s.timestamp>={last}{pending})",source=self.source)
+        if first >= last || start > end {
+            return details(start, end);
+        }
+        let mut parts=vec![format!("SELECT timestamp,{dims},request_count,updated_at,last_id,{names} FROM {p}_buckets WHERE timestamp>={first} AND timestamp<{last}")];
+        // Separate index ranges keep SQLite from walking every detail between
+        // the two boundary minutes. During backfill only uncounted rows in
+        // the interior are read from the source.
+        if start < first {
+            parts.push(details(start, first - 1));
+        }
+        if end >= last {
+            parts.push(details(last, end));
+        }
+        if !self.ready(conn) {
+            parts.push(format!(
+                "{} AND NOT EXISTS(SELECT 1 FROM {p}_members m WHERE m.log_id=s.rowid)",
+                details(first, last - 1)
+            ));
+        }
+        parts.join(" UNION ALL ")
     }
 }

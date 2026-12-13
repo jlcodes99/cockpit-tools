@@ -39,7 +39,11 @@ fn inject_bound_account_for_instance_start(
     modules::kiro_instance::inject_account_to_profile(Path::new(user_data_dir), bind_id)?;
 
     modules::logger::log_info(&format!("Kiro 账号注入完成: {}", account.email));
-    modules::kiro_account::touch_last_used(bind_id)?;
+    modules::provider_current_state::record_switch_time(
+        "Kiro",
+        bind_id,
+        modules::kiro_account::touch_last_used,
+    );
     Ok(())
 }
 
@@ -199,6 +203,13 @@ pub async fn kiro_delete_instance(instance_id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn kiro_start_instance(instance_id: String) -> Result<InstanceProfileView, String> {
+    start_prepared_instance(instance_id, None).await
+}
+
+pub(super) async fn start_prepared_instance(
+    instance_id: String,
+    prepared: Option<modules::platform_account_proxy::PreparedLaunch>,
+) -> Result<InstanceProfileView, String> {
     modules::logger::log_info(&format!("开始启动 Kiro 实例: {}", instance_id));
     modules::kiro_instance::ensure_kiro_launch_path_configured()?;
 
@@ -206,6 +217,9 @@ pub async fn kiro_start_instance(instance_id: String) -> Result<InstanceProfileV
         let default_dir = modules::kiro_instance::get_default_kiro_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::kiro_instance::load_default_settings()?;
+        let launch = modules::platform_account_proxy::PreparedLaunch::for_binding(
+            prepared, "kiro", default_settings.bind_account_id.as_deref(),
+        ).await?;
 
         if let Some(pid) = modules::kiro_instance::resolve_kiro_pid(default_settings.last_pid, None)
         {
@@ -220,13 +234,10 @@ pub async fn kiro_start_instance(instance_id: String) -> Result<InstanceProfileV
         )?;
 
         let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
-        let pid = modules::platform_account_proxy::launch(
-            "kiro", default_settings.bind_account_id.as_deref(),
-            || modules::kiro_instance::start_kiro_default_with_args_with_new_window(
+        let pid = launch.run(|| modules::kiro_instance::start_kiro_default_with_args_with_new_window(
             &extra_args,
             true,
-        ),
-        ).await?;
+        ))?;
         let _ = modules::kiro_instance::update_default_pid(Some(pid))?;
 
         let running = modules::kiro_instance::resolve_kiro_pid(Some(pid), None).is_some();
@@ -253,6 +264,9 @@ pub async fn kiro_start_instance(instance_id: String) -> Result<InstanceProfileV
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let launch = modules::platform_account_proxy::PreparedLaunch::for_binding(
+        prepared, "kiro", instance.bind_account_id.as_deref(),
+    ).await?;
 
     if let Some(pid) =
         modules::kiro_instance::resolve_kiro_pid(instance.last_pid, Some(&instance.user_data_dir))
@@ -268,14 +282,11 @@ pub async fn kiro_start_instance(instance_id: String) -> Result<InstanceProfileV
     )?;
 
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
-    let pid = modules::platform_account_proxy::launch(
-        "kiro", instance.bind_account_id.as_deref(),
-        || modules::kiro_instance::start_kiro_with_args_with_new_window(
+    let pid = launch.run(|| modules::kiro_instance::start_kiro_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    ),
-    ).await?;
+    ))?;
     let updated = modules::kiro_instance::update_instance_after_start(&instance.id, pid)?;
 
     let running =

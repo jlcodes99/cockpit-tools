@@ -445,3 +445,88 @@ fn persist_takeover_connection(
     }
     Ok(())
 }
+
+// A port edit changes only the endpoint of managed profiles. Do not rebuild
+// catalogs, refresh OAuth, rotate keys or adopt a user-edited connection.
+fn sync_owned_profile_port(
+    profile: &Path,
+    previous_port: u16,
+    current: &CodexLocalAccessCollection,
+) -> Result<(), String> {
+    let path = profile_config_path(profile);
+    let _lease = codex_account::try_acquire_profile_mutation_lease(profile, "api-port-sync")?;
+    let Some(original) = read_optional_profile_file(&path)? else { return Ok(()) };
+    let mut doc = crate::modules::codex_config_format::read_codex_config_doc_from_str(&original)?;
+    let owned = match recorded_takeover_ownership_matches(profile, &doc)? {
+        Some(owned) => owned,
+        None => {
+            let mut previous = current.clone();
+            previous.port = previous_port;
+            inspect_local_access_profile_attachment(profile, Some(&previous)).attached
+                && doc.get("model_catalog_json").and_then(|item| item.as_str())
+                    .is_some_and(|name| codex_account::catalog_ref_targets_cockpit_managed_file(name, profile))
+        }
+    };
+    if !owned { return Ok(()) }
+    let realtime = profile_has_managed_realtime_sideband(profile, &doc)?;
+    let base = build_collection_base_url(current);
+    let provider = &mut doc["model_providers"][CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID];
+    if provider.get("experimental_bearer_token").and_then(|item| item.as_str())
+        .map(str::trim) != Some(current.api_key.trim())
+        || provider.get("base_url").and_then(|item| item.as_str()) == Some(base.as_str())
+    {
+        return Ok(());
+    }
+    provider["base_url"] = value(base.clone());
+    if realtime { doc["experimental_realtime_ws_base_url"] = value(base); }
+    let config = crate::modules::codex_config_format::codex_config_doc_to_string(&mut doc);
+    let auth = read_optional_profile_file(&profile_auth_path(profile))?;
+    persist_takeover_connection(profile, &original, auth.as_deref(), &config, None, || {
+        remember_takeover_ownership(profile)
+    })
+}
+
+fn schedule_owned_port_sync(previous_port: u16) {
+    static SYNC: TokioMutex<()> = TokioMutex::const_new(());
+    tauri::async_runtime::spawn(async move {
+        let _guard = SYNC.lock().await;
+        let current = {
+            let runtime = gateway_runtime().lock().await;
+            runtime.collection.clone().filter(|c| c.enabled && runtime.actual_port == Some(c.port))
+        };
+        let Some(current) = current else { return };
+        let result = tokio::task::spawn_blocking(move || {
+            for profile in collect_local_access_profile_takeover_dirs() {
+                if let Err(error) = sync_owned_profile_port(&profile, previous_port, &current) {
+                    logger::log_codex_api_warn(&format!("[NativeAPI] Port changed; profile sync deferred: {error}"));
+                }
+            }
+        }).await;
+        if let Err(error) = result {
+            logger::log_codex_api_warn(&format!("[NativeAPI] Port sync worker failed: {error}"));
+        }
+        emit_local_access_state_updated();
+    });
+}
+
+#[cfg(test)]
+#[test]
+fn service_availability_sync_only_owned_port_without_replacing_user_edits() {
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp.path();
+    let path = profile_config_path(profile);
+    let current: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled": true, "port": 2456, "apiKey": "fixture", "accountIds": [],
+        "createdAt": 1, "updatedAt": 1,
+    })).unwrap();
+    let provider = CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID;
+    let old = format!("model_provider = '{provider}'\n[model_providers.{provider}]\nbase_url = 'http://127.0.0.1:1455/v1'\nexperimental_bearer_token = 'fixture'\n");
+    fs::write(&path, &old).unwrap();
+    remember_takeover_ownership(profile).unwrap();
+    sync_owned_profile_port(profile, 1455, &current).unwrap();
+    assert!(fs::read_to_string(&path).unwrap().contains(&build_collection_base_url(&current)));
+    let manual = old.replace("1455", "3555");
+    fs::write(&path, &manual).unwrap();
+    sync_owned_profile_port(profile, 2456, &current).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), manual);
+}

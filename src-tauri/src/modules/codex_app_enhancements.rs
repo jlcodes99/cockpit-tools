@@ -200,9 +200,8 @@ pub(crate) fn prepare_native_fast_for_profile(base_dir: &Path, desktop: bool) ->
     }
     enable_native_fast_feature(base_dir)?;
     if desktop {
-        // Prepare while the launch worker is still outside the client startup
-        // window. The renderer only reads the small set of candidate modules.
-        let _ = rspack_speed_assets::for_client();
+        // The profile worker shares this lookup. Never hold up launch on a cold ASAR scan.
+        tauri::async_runtime::spawn_blocking(rspack_speed_assets::for_client);
     }
     Ok(())
 }

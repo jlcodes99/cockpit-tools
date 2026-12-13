@@ -37,6 +37,12 @@ export function requestAuthorizationRouteKey(accountId?: string | null, authoriz
     ? 'codex.requestDiagnostics.routeOfficial' : 'codex.requestDiagnostics.routeLocal';
 }
 
+export function recordedReasoningLabel(mode: string, translate: (key: string) => string): string {
+  if (mode === 'unspecified') return translate('codex.requestDiagnostics.reasoning.unspecified');
+  if (mode === 'unknown') return translate('codex.requestDiagnostics.reasoning.unknown');
+  return mode === 'persistent' ? 'Persistent' : mode;
+}
+
 export function requestedServiceTierLabelKey(tier: string): string | null {
   if (tier.toLowerCase() === 'auto') return 'codex.contextOverride.automatic';
   if (['priority', 'fast'].includes(tier.toLowerCase())) return 'codex.speed.fast';

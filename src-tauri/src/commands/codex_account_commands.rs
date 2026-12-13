@@ -812,30 +812,42 @@ fn restart_codex_specified_app_if_enabled(user_config: &config::UserConfig) {
     }
 }
 
+fn default_switch_uses_desktop(
+    requested: Option<&crate::models::InstanceLaunchMode>,
+    saved: &crate::models::InstanceLaunchMode,
+) -> bool {
+    *requested.unwrap_or(saved) == crate::models::InstanceLaunchMode::App
+}
+
+#[test]
+fn default_switch_uses_requested_mode_before_saving_credentials() {
+    use crate::models::InstanceLaunchMode::{App, Cli};
+    assert!(!default_switch_uses_desktop(Some(&Cli), &App));
+    assert!(default_switch_uses_desktop(Some(&App), &Cli));
+    assert!(default_switch_uses_desktop(None, &App));
+    assert!(!default_switch_uses_desktop(None, &Cli));
+}
+
 async fn stop_default_codex_runtime_before_auth_commit(
     selected: Option<Option<uuid::Uuid>>,
+    desktop: bool,
 ) -> Result<(), String> {
     let codex_home = codex_account::get_codex_home();
-    let launch_mode = crate::modules::codex_instance::load_default_settings()?.launch_mode;
     let instance = crate::commands::codex_instance::DEFAULT_INSTANCE_ID;
-    crate::modules::codex_app_injection::stop_for_profile(&codex_home);
-
-    if launch_mode == crate::models::InstanceLaunchMode::App {
+    if desktop {
+        crate::modules::codex_app_injection::stop_for_profile(&codex_home);
         tauri::async_runtime::spawn_blocking(|| process::close_codex_default(20))
             .await
             .map_err(|error| format!("停止 Codex 旧授权运行态后台任务失败: {}", error))??;
-    } else {
-        logger::log_info("[Codex Switch][Backend] CLI 模式无需关闭桌面运行态，继续提交新授权");
+        crate::modules::codex_app_injection::record_after_desktop_stop(instance, selected).await;
+        if let Err(error) = crate::modules::codex_instance::update_default_pid(None) {
+            logger::log_warn(&format!(
+                "[Codex Switch][Backend] 清理默认实例 PID 失败，继续提交新授权: {}",
+                error
+            ));
+        }
     }
-
-    crate::modules::codex_app_injection::record_after_desktop_stop(instance, selected).await;
     codex_local_access::stop_provider_gateways_for_profile(&codex_home).await;
-    if let Err(error) = crate::modules::codex_instance::update_default_pid(None) {
-        logger::log_warn(&format!(
-            "[Codex Switch][Backend] 清理默认实例 PID 失败，继续提交新授权: {}",
-            error
-        ));
-    }
     Ok(())
 }
 
@@ -849,6 +861,22 @@ pub async fn list_codex_accounts() -> Result<Vec<CodexAccount>, String> {
     })
     .await
     .map_err(|error| format!("读取 Codex 账号后台任务失败: {}", error))?
+}
+
+// 启动缓存只有展示字段。补读目标详情时沿用总览的可见范围和删除状态。
+#[tauri::command]
+pub async fn get_codex_account(account_id: String) -> Result<Option<CodexAccount>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let filename = format!("{account_id}.json");
+        if std::path::Path::new(&filename).file_name() != Some(std::ffi::OsStr::new(&filename)) {
+            return Ok(None);
+        }
+        Ok(codex_account::load_account_checked(&account_id)?.filter(|account| {
+            account.id == account_id && !codex_account::is_chatgpt_plan_account(account)
+        }))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// 获取当前激活的 Codex 账号
@@ -1259,51 +1287,15 @@ pub async fn force_refresh_codex_tokens(account_id: String) -> Result<CodexAccou
     codex_account::force_refresh_managed_account(&account_id, "用户手动强制刷新 Token").await
 }
 
-/// 清除账号上由 CDP 记录的“客户端跳转登录页”观测标识。
-///
-/// 该操作只影响账号卡片上的客户端观测状态，不会修改 Token、远端授权状态或
-/// API 服务可用性判断。
-
-/// 切换 Codex 账号（包含 token 刷新检查）
-/// 默认实例切换到非 OAuth 账号时，关闭它的混合模型路由并释放对应的实例网关。
-///
-/// 混合路由只在绑定「可直接登录的 OAuth 订阅账号」时有意义，切换账号不应该被它拦住。
-async fn disable_default_model_routing_for_non_oauth_switch() {
-    let routing_enabled = crate::modules::codex_instance::load_default_settings()
-        .ok()
-        .and_then(|settings| settings.model_routing)
-        .is_some_and(|routing| routing.enabled);
-    if !routing_enabled {
-        return;
-    }
-    if let Err(error) = crate::modules::codex_instance::disable_model_routing(
-        crate::modules::codex_instance::CODEX_DEFAULT_INSTANCE_ID,
-    ) {
-        logger::log_warn(&format!(
-            "[Codex切号] 关闭默认实例混合模型路由失败: {}",
-            error
-        ));
-        return;
-    }
-    if let Ok(default_dir) = crate::modules::codex_instance::get_default_codex_home() {
-        if let Err(error) =
-            crate::modules::codex_local_access::release_instance_gateway_for_profile(&default_dir)
-                .await
-        {
-            logger::log_warn(&format!(
-                "[Codex切号] 停止默认实例混合模型路由网关失败: {}",
-                error
-            ));
-        }
-    }
-}
-
+/// Credential preparation must finish before the current runtime or routing is changed.
 async fn switch_codex_account_internal(
     app: AppHandle,
     account_id: String,
     auto_repair_mode: Option<codex_session_visibility::CodexSessionVisibilityAutoRepairMode>,
     reauth_token_generation: Option<u64>,
     launch_after_switch: Option<bool>,
+    launch_mode: Option<crate::models::InstanceLaunchMode>,
+    model_routing: Option<crate::models::CodexInstanceModelRouting>,
     automatic: Option<codex_account::CodexAutoSwitchSelection>,
 ) -> Result<CodexAccount, String> {
     let codex_home = codex_account::get_codex_home();
@@ -1333,8 +1325,13 @@ async fn switch_codex_account_internal(
         "[Codex Switch][Backend] switch_codex_account started: account_id={}",
         account_id
     ));
-    let initial_account = codex_account::load_account(&account_id)
-        .ok_or_else(|| format!("账号不存在: {}", account_id))?;
+    let initial_account = get_codex_account(account_id.clone()).await?.ok_or_else(|| {
+        crate::modules::i18n::translate(
+            &config::get_user_config().language,
+            "codex.authError.staleAccount",
+            &[],
+        )
+    })?;
     ensure_codex_switch_not_cancelled(&account_id)?;
     let is_oauth_account = !initial_account.is_api_key_auth()
         && !initial_account.is_agent_identity_auth()
@@ -1354,13 +1351,20 @@ async fn switch_codex_account_internal(
     // Country policy gates the desktop switch itself, including switches that
     // do not auto-launch. Do not mutate routing or refresh credentials first.
     let default_settings = crate::modules::codex_instance::load_default_settings()?;
-    if default_settings.launch_mode != crate::models::InstanceLaunchMode::Cli {
+    let desktop = default_switch_uses_desktop(launch_mode.as_ref(), &default_settings.launch_mode);
+    let disable_routing = !is_oauth_account || !desktop;
+    let routing_update = model_routing.filter(|_| !disable_routing)
+        .map(|routing| codex_local_access::validate_mixed_model_routing_config(Some(&account_id), &routing))
+        .transpose()?;
+    let release_mixed = disable_routing && default_settings.model_routing.as_ref().is_some_and(|r| r.enabled);
+    let mut country_check = None;
+    if desktop {
         if let Err(error) = async {
             let target = crate::commands::codex_instance::resolve_codex_instance_start_target(
                 crate::commands::codex_instance::DEFAULT_INSTANCE_ID,
             )?;
-            crate::modules::codex_proxy_launch_guard::check_launch(
-                &app, Some(&account_id), &target.user_data_dir, None,
+            country_check = crate::modules::codex_proxy_launch_guard::preflight_launch(
+                Some(&app), Some(&account_id), &target.user_data_dir, None,
             ).await?;
             ensure_codex_switch_not_cancelled(&account_id)?;
             if launch_after_switch {
@@ -1378,12 +1382,6 @@ async fn switch_codex_account_internal(
             return Err(error);
         }
         ensure_codex_switch_not_cancelled(&account_id)?;
-    }
-
-    if !is_oauth_account && automatic.is_none() {
-        // 默认实例切到普通 API Key / 其他非 OAuth 账号时，混合模型路由必须自动关闭：
-        // 路由的底座账号已经不存在，继续保留会拦住启动，并让后台监控反复尝试恢复网关。
-        disable_default_model_routing_for_non_oauth_switch().await;
     }
 
     emit_codex_switch_step(
@@ -1453,16 +1451,20 @@ async fn switch_codex_account_internal(
     }
     let mut selected_desktop_thread = None;
     let selected_desktop_thread_out = &mut selected_desktop_thread;
-    let repair_capture_profile = (launch_after_switch
-        && default_settings.launch_mode == crate::models::InstanceLaunchMode::App)
-        .then(|| codex_home.clone());
+    let mut commit_started = false;
+    let committing = &mut commit_started;
+    let repair_capture_profile = (launch_after_switch && desktop).then(|| codex_home.clone());
     let before_commit = move || {
         let step_app = step_app.clone();
         let step_account_id = step_account_id.clone();
         async move {
-            let resume_selection = crate::modules::codex_app_injection::capture_before_desktop_stop(
-                crate::commands::codex_instance::DEFAULT_INSTANCE_ID,
-            ).await;
+            let resume_selection = if desktop {
+                crate::modules::codex_app_injection::capture_before_desktop_stop(
+                    crate::commands::codex_instance::DEFAULT_INSTANCE_ID,
+                ).await
+            } else {
+                None
+            };
             if automatic.is_none() {
                 if let Some(profile) = repair_capture_profile {
                     let thread = match resume_selection.flatten() {
@@ -1503,9 +1505,6 @@ async fn switch_codex_account_internal(
                     return Err(CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string());
                 }
                 require_current_auto_switch_selection(selection)?;
-                if !is_oauth_account {
-                    disable_default_model_routing_for_non_oauth_switch().await;
-                }
             }
             if credentials_need_refresh {
                 let prepared_account = codex_account::load_account(&step_account_id);
@@ -1551,7 +1550,15 @@ async fn switch_codex_account_internal(
                 serde_json::json!({}),
             );
             let stopped_selection = if automatic.is_some() { Some(None) } else { resume_selection };
-            stop_default_codex_runtime_before_auth_commit(stopped_selection).await?;
+            ensure_codex_switch_not_cancelled(&step_account_id)?;
+            stop_default_codex_runtime_before_auth_commit(stopped_selection, desktop).await?;
+            if release_mixed {
+                if let Err(error) = codex_local_access::release_instance_gateway_for_profile(
+                    &codex_account::get_codex_home(),
+                ).await {
+                    logger::log_warn(&format!("[Codex切号] 停止默认实例混合模型路由网关失败: {error}"));
+                }
+            }
             emit_codex_switch_step(
                 &step_app,
                 &step_account_id,
@@ -1568,24 +1575,53 @@ async fn switch_codex_account_internal(
                 58,
                 serde_json::json!({}),
             );
+            *committing = true;
             Ok(())
         }
     };
-    let switch_result = if let Some(expected_generation) = reauth_token_generation {
-        codex_account::switch_account_managed_after_reauth_with_before_commit(
-            &account_id,
-            expected_generation,
-            before_commit,
-        )
-        .await
-    } else {
-        codex_account::switch_account_managed_with_before_commit_and_revalidation_options(
-            &account_id,
-            before_commit,
-        )
-        .await
+    let switch_write = async {
+        if let Some(expected_generation) = reauth_token_generation {
+            codex_account::switch_account_managed_after_reauth_with_before_commit(
+                &account_id,
+                expected_generation,
+                before_commit,
+            )
+            .await
+        } else {
+            codex_account::switch_account_managed_with_before_commit_and_revalidation_options(
+                &account_id,
+                before_commit,
+            )
+            .await
+        }
     };
-    ensure_codex_switch_not_cancelled(&account_id)?;
+    let (switch_result, credentials_changed) =
+        codex_account::observe_switch_auth_write(&codex_home, switch_write).await;
+    // An error writing projection metadata can occur after the official credentials
+    // changed. Finish the binding in that case and still report the original error.
+    let written = switch_result.as_ref().unwrap_or(&initial_account);
+    let default_bind_account_id =
+        if crate::modules::codex_local_access::account_requires_provider_gateway(written) {
+            crate::modules::codex_instance::provider_gateway_bind_account_id(&written.id)
+                .unwrap_or_else(|| written.id.clone())
+        } else {
+            written.id.clone()
+        };
+    if switch_result.is_ok() || (commit_started && credentials_changed) {
+        if let Err(error) = crate::modules::codex_instance::bind_default_account_for_switch(
+            &default_bind_account_id, launch_mode, disable_routing,
+            routing_update.map(|routing| (&default_settings.model_routing, routing)),
+        ) {
+            let _ = app.emit("codex:switch-progress", serde_json::json!({
+                "accountId": account_id, "type": "error", "error": error,
+                "canRetry": true,
+            }));
+            progress_guard.completed = true;
+            return Err(error);
+        }
+    } else {
+        ensure_codex_switch_not_cancelled(&account_id)?;
+    }
     let account = match switch_result {
         Ok(account) => account,
         Err(error) if is_deferred_auto_switch(&error) => {
@@ -1597,7 +1633,11 @@ async fn switch_codex_account_internal(
             return Err(error);
         }
         Err(error) => {
-            let formatted_error = codex_account::format_account_switch_error(&account_id, error);
+            // Retry the provider switch, but renew the OAuth credential it actually used.
+            let oauth_id = codex_local_access::profile_binding_oauth(Some(&account_id), &codex_home);
+            let formatted_error = codex_account::format_account_switch_error(
+                oauth_id.as_deref().unwrap_or(&account_id), error,
+            );
             let auth_failure = formatted_error.starts_with("CODEX_SWITCH_AUTH_REQUIRED:");
             let _ = app.emit(
                 "codex:switch-progress",
@@ -1634,12 +1674,15 @@ async fn switch_codex_account_internal(
         72,
         serde_json::json!({}),
     );
-    let project_state_deferred = !launch_after_switch
+    let default_settings_started = Instant::now();
+    logger::log_info(&format!(
+        "已同步更新 Codex 默认实例绑定账号: {}", default_bind_account_id
+    ));
+    let project_state_deferred = !launch_after_switch && desktop
         && crate::commands::codex_instance::profile_switch::prepare_desktop_state_after_switch(
             crate::commands::codex_instance::DEFAULT_INSTANCE_ID.to_string(),
             codex_home,
-            previous_provider.filter(|_| crate::modules::codex_instance::load_default_settings()
-                .is_ok_and(|settings| settings.launch_mode == crate::models::InstanceLaunchMode::App)),
+            previous_provider,
         )
         .await;
     if is_reauth_handoff {
@@ -1683,28 +1726,6 @@ async fn switch_codex_account_internal(
         flow_started.elapsed().as_millis()
     ));
 
-    // 同步更新 Codex 默认实例的绑定账号（不同步到 Antigravity，因为账号体系不同）
-    let default_settings_started = Instant::now();
-    let default_bind_account_id =
-        if crate::modules::codex_local_access::account_requires_provider_gateway(&account) {
-            crate::modules::codex_instance::provider_gateway_bind_account_id(&account.id)
-                .unwrap_or_else(|| account.id.clone())
-        } else {
-            account.id.clone()
-        };
-    if let Err(error) = crate::modules::codex_instance::bind_default_account_for_switch(
-        &default_bind_account_id,
-    ) {
-        let _ = app.emit("codex:switch-progress", serde_json::json!({
-            "accountId": account_id, "type": "error", "error": error,
-            "canRetry": true,
-        }));
-        progress_guard.completed = true;
-        return Err(error);
-    }
-    logger::log_info(&format!(
-        "已同步更新 Codex 默认实例绑定账号: {}", default_bind_account_id
-    ));
     if let Err(e) = crate::modules::codex_instance::update_default_app_speed(account_speed) {
         logger::log_warn(&format!("更新 Codex 默认实例速度失败: {}", e));
     }
@@ -1779,7 +1800,10 @@ async fn switch_codex_account_internal(
                 Some("switch-and-start"),
                 None,
                 Some(&default_bind_account_id),
-                selected_desktop_thread,
+                Some(crate::commands::codex_instance::PreparedDesktopSwitch {
+                    selection: selected_desktop_thread,
+                    country_check,
+                }),
             )
             .await
             {
@@ -1910,7 +1934,7 @@ async fn default_runtime_auto_switch_block_reason() -> Option<&'static str> {
         Ok(Ok(crate::models::InstanceLaunchMode::App)) => match default_desktop_activity().await {
             DesktopActivity::Idle => None,
             DesktopActivity::Busy => Some("desktop_busy"),
-            DesktopActivity::Unknown => Some("desktop_activity_unknown"),
+            DesktopActivity::Unknown(reason) => Some(reason),
         },
         Ok(Ok(crate::models::InstanceLaunchMode::Cli)) => {
             if crate::commands::codex_instance::cli_resume::cli_allows_auto_switch(
@@ -1972,6 +1996,8 @@ async fn run_codex_post_refresh_check_once(app: &AppHandle) {
                 match Box::pin(switch_codex_account_with_path_recovery(
                     app.clone(),
                     target_id.clone(),
+                    None,
+                    None,
                     None,
                     None,
                     None,
@@ -2329,8 +2355,16 @@ pub async fn confirm_codex_batch_import(
     app: AppHandle,
     session_id: String,
     item_ids: Vec<String>,
+    tags: Option<Vec<String>>,
 ) -> Result<codex_account::CodexBatchImportConfirmResult, String> {
-    let result = codex_account::confirm_codex_batch_import(&app, &session_id, &item_ids)?;
+    let progress_app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        codex_account::confirm_codex_batch_import(
+            &progress_app, &session_id, &item_ids, tags.as_deref().unwrap_or_default(),
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     reactivate_imported_current_if_needed(&result.imported).await;
     let _ = crate::modules::tray::update_tray_menu(&app);
     Ok(result)
@@ -2486,18 +2520,12 @@ async fn save_codex_oauth_tokens(
         codex_account::upsert_account(tokens)?
     };
 
-    // 旧官方客户端可能仍持有同一账号的旧 auth.json。普通新增授权使用刚落库的
-    // 凭据直接查询配额，避免 live authority 把新 Token 覆盖回旧 Token；重新授权
-    // 则等自动切号提交完成后再按正常流程刷新。
+    // Only a newly authorized credential generation may receive its quota result.
     if reauth_target.is_none() {
-        if let Err(e) = codex_quota::refresh_freshly_authorized_account_quota(
-            &account.id,
-            account.token_generation,
-        )
-        .await
-        {
-            logger::log_error(&format!("刷新配额失败: {}", e));
-        }
+        crate::modules::login_quota_refresh::schedule(
+            crate::modules::login_quota_refresh::Login::Codex(account.token_generation),
+            &account.id, false,
+        );
     }
 
     let loaded =
@@ -2627,18 +2655,24 @@ pub async fn codex_oauth_login_completed(
 pub fn codex_oauth_login_cancel(
     app_handle: AppHandle,
     login_id: Option<String>,
+    source: Option<String>,
 ) -> Result<(), String> {
-    logger::log_info(&format!(
-        "Codex OAuth cancel 命令触发: login_id={}",
-        login_id.as_deref().unwrap_or("<none>")
-    ));
+    let source = match source.as_deref() {
+        Some(value @ ("modal_closed" | "tab_changed" | "proxy_changed" | "stale_start"
+            | "unmount" | "device_start" | "stale_device" | "device_cancel")) => value,
+        _ => "unknown",
+    };
     let result = codex_oauth::cancel_oauth_flow_for(login_id.as_deref());
-    logger::log_info(&format!(
-        "Codex OAuth cancel 命令返回: {:?}",
-        result.as_ref().map(|_| "ok").map_err(|e| e)
-    ));
-    result?;
-    codex_oauth::close_oauth_window(&app_handle)
+    let outcome = match &result {
+        Ok(true) => "cancelled",
+        Ok(false) => "absent",
+        Err(_) => "failed",
+    };
+    logger::log_info(&format!("Codex OAuth cancel source={source} outcome={outcome}"));
+    if result? {
+        codex_oauth::close_oauth_window(&app_handle)?;
+    }
+    Ok(())
 }
 
 /// OAuth：手动提交回调链接（用于本地端口不可达时）
@@ -2822,20 +2856,6 @@ pub fn add_codex_account_from_grok(
         account_name,
     )?;
     codex_account::load_account(&account.id).ok_or_else(|| "账号保存后无法读取".to_string())
-}
-
-#[tauri::command]
-pub async fn add_codex_account_from_workbuddy(
-    workbuddy_account_id: String,
-    account_name: Option<String>,
-) -> Result<CodexAccount, String> {
-    let account = tokio::task::spawn_blocking(move || {
-        codex_account::upsert_workbuddy_provider_account(&workbuddy_account_id, account_name)
-    })
-    .await
-    .map_err(|_| "WORKBUDDY_MODEL_CATALOG_ACCOUNT_UNAVAILABLE")??;
-    crate::modules::codex_workbuddy_models::schedule_after_link(account.id.clone());
-    Ok(account)
 }
 
 #[tauri::command]
@@ -3198,7 +3218,7 @@ pub async fn codex_wakeup_test(
     run_id: Option<String>,
     cancel_scope_id: Option<String>,
 ) -> Result<codex_wakeup::CodexWakeupBatchResult, String> {
-    codex_wakeup::run_batch(
+    Box::pin(codex_wakeup::run_batch(
         Some(&app),
         account_ids,
         prompt,
@@ -3214,7 +3234,7 @@ pub async fn codex_wakeup_test(
         },
         run_id,
         cancel_scope_id.as_deref(),
-    )
+    ))
     .await
 }
 
@@ -3234,7 +3254,13 @@ pub async fn codex_wakeup_run_task(
     task_id: String,
     run_id: Option<String>,
 ) -> Result<codex_wakeup::CodexWakeupBatchResult, String> {
-    codex_wakeup_scheduler::run_task_now(Some(&app), &task_id, "manual_task", run_id).await
+    Box::pin(codex_wakeup_scheduler::run_task_now(
+        Some(&app),
+        &task_id,
+        "manual_task",
+        run_id,
+    ))
+    .await
 }
 
 #[tauri::command]
@@ -3243,7 +3269,11 @@ pub async fn codex_wakeup_run_enabled_tasks(
     trigger_type: Option<String>,
 ) -> Result<u32, String> {
     let trigger = trigger_type.unwrap_or_else(|| "startup".to_string());
-    codex_wakeup_scheduler::run_enabled_tasks_now(Some(&app), &trigger).await
+    Box::pin(codex_wakeup_scheduler::run_enabled_tasks_now(
+        Some(&app),
+        &trigger,
+    ))
+    .await
 }
 
 /// 启动时根据配置自动恢复可见模型目录与代理接管状态
@@ -3266,32 +3296,18 @@ pub async fn restore_codex_active_takeover_if_enabled(app: AppHandle) -> Result<
 
 /// Read live CLI model/effort metadata only; never starts a model prompt.
 #[tauri::command]
-pub async fn get_codex_workbuddy_delegate_catalog(
-    workbuddy_account_id: String,
-    model_id: Option<String>,
-) -> Result<crate::modules::codex_local_access::CodexWorkbuddyDelegateCatalog, String> {
-    crate::modules::codex_local_access::get_workbuddy_delegate_catalog(workbuddy_account_id, model_id).await
+pub async fn codex_acp_preview(platform: codex_local_access::AcpLaunchPlatform, source_id: String, instance_id: String) -> Result<codex_local_access::AcpLaunchPreview, String> {
+    codex_local_access::acp_preview(platform, source_id, instance_id).await
 }
 
 #[tauri::command]
-pub async fn create_codex_workbuddy_delegate_profile(
-    workbuddy_account_id: String,
-    model_id: String,
-    reasoning_effort: String,
-) -> Result<crate::modules::codex_local_access::CodexWorkbuddyDelegateProfile, String> {
-    crate::modules::codex_local_access::create_workbuddy_delegate_profile(workbuddy_account_id, model_id, reasoning_effort).await
+pub async fn codex_refresh_acp_models(platform: codex_local_access::AcpLaunchPlatform, source_id: String) -> Result<Vec<crate::models::codex_local_access::AcpPoolModel>, String> {
+    codex_local_access::refresh_acp_models(platform, source_id).await
 }
 
 #[tauri::command]
-pub async fn list_codex_workbuddy_delegate_profiles(
-) -> Result<Vec<crate::modules::codex_local_access::CodexWorkbuddyDelegateProfile>, String> {
-    tokio::task::spawn_blocking(crate::modules::codex_local_access::list_workbuddy_delegate_profiles)
-        .await.map_err(|_| "WORKBUDDY_DELEGATE_PROFILE_READ_FAILED".to_string())?
-}
-
-#[tauri::command]
-pub async fn restore_codex_workbuddy_delegate_profile(profile_id: String) -> Result<(), String> {
-    crate::modules::codex_local_access::restore_workbuddy_delegate_profile(profile_id).await
+pub async fn codex_save_acp_launch(platform: codex_local_access::AcpLaunchPlatform, source_id: String, instance_id: String, settings: codex_local_access::AcpLaunchSettings, launch_cli: bool) -> Result<CodexAccount, String> {
+    codex_local_access::save_acp_launch(platform, source_id, instance_id, settings, launch_cli).await
 }
 
 // ─── Codex 账号分组持久化 ────────────────────────────────────────────

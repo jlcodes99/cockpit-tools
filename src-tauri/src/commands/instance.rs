@@ -223,6 +223,10 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
             prepare_ide_for_start(&instance_id, default_dir.clone(), None, default_settings.last_pid,
                 &default_settings.extra_args, launch_proxy.clone()).await?
         } else { None };
+        let prepared = match default_bind_account_id.as_deref() {
+            Some(id) => Some(modules::account::prepare_antigravity_switch(id, true).await?),
+            None => None,
+        };
         let extra_args = modules::process::antigravity_restart_args(
             AntigravityRestartClient::Ide,
             default_dir_str.clone(),
@@ -241,8 +245,8 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
             modules::process::AntigravityCloseMode::Restart,
         )?;
         let _ = modules::instance::update_default_pid(None)?;
-        if let Some(ref account_id) = default_bind_account_id {
-            inject_instance_account(default_dir.clone(), account_id, shared_switch_permit.clone())
+        if let Some(account) = prepared {
+            inject_instance_account(default_dir.clone(), account, shared_switch_permit.clone())
                 .await?;
         }
         let pid = modules::process::start_antigravity_with_args_proxy(
@@ -285,6 +289,10 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
             &instance.extra_args, launch_proxy.clone()).await?
     } else { None };
 
+    let prepared = match instance.bind_account_id.as_deref() {
+        Some(id) => Some(modules::account::prepare_antigravity_switch(id, true).await?),
+        None => None,
+    };
     let extra_args = modules::process::antigravity_restart_args(
         AntigravityRestartClient::Ide,
         instance.user_data_dir.clone(),
@@ -304,10 +312,10 @@ pub async fn start_instance(instance_id: String) -> Result<InstanceProfileView, 
     )?;
     let _ = modules::instance::update_instance_pid(&instance.id, None)?;
 
-    if let Some(ref account_id) = instance.bind_account_id {
+    if let Some(account) = prepared {
         inject_instance_account(
             std::path::PathBuf::from(&instance.user_data_dir),
-            account_id,
+            account,
             shared_switch_permit.clone(),
         )
         .await?;
@@ -358,10 +366,9 @@ async fn prepare_ide_for_start(
 
 async fn inject_instance_account(
     profile_dir: std::path::PathBuf,
-    account_id: &str,
+    account: crate::models::Account,
     shared_switch_permit: Option<std::sync::Arc<tokio::sync::OwnedSemaphorePermit>>,
 ) -> Result<(), String> {
-    let account = modules::prepare_account_for_injection(account_id).await?;
     tokio::task::spawn_blocking(move || {
         if let Some(_permit) = shared_switch_permit {
             modules::antigravity_shared_switch::sync_ide_profile(Some(&profile_dir), &account, || {

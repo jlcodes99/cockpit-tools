@@ -19,10 +19,9 @@ import {
   CodexResetCreditsSnapshot,
   CodexResetCreditConfirmation,
   CodexResetRedemptionOutcome,
-  CodexWorkbuddyDelegateCatalog,
-  CodexWorkbuddyDelegateProfile,
 } from '../types/codex';
 import { normalizeCodexSwitchError } from '../utils/codexSwitchAuthFailure';
+import type { CodexInstanceModelRouting, InstanceLaunchMode } from '../types/instance';
 import type { CodexOAuthProxyUse } from '../utils/codexOAuthReauthProxy';
 import { getCachedCodexLaunchPreviewConfig, rememberCodexLaunchPreviewConfig } from './codexLaunchPreviewConfigService';
 
@@ -40,35 +39,15 @@ export interface CodexDeviceAuthStartResponse {
   pollIntervalSeconds: number;
 }
 
-/** Read CLI initialization metadata only; this does not run a model prompt. */
-export function getCodexWorkbuddyDelegateCatalog(
-  workbuddyAccountId: string,
-  modelId?: string,
-): Promise<CodexWorkbuddyDelegateCatalog> {
-  return invoke('get_codex_workbuddy_delegate_catalog', { workbuddyAccountId, modelId: modelId ?? null });
-}
-
-export function createCodexWorkbuddyDelegateProfile(
-  workbuddyAccountId: string,
-  modelId: string,
-  reasoningEffort: string,
-): Promise<CodexWorkbuddyDelegateProfile> {
-  return invoke('create_codex_workbuddy_delegate_profile', { workbuddyAccountId, modelId, reasoningEffort });
-}
-
-export function listCodexWorkbuddyDelegateProfiles(): Promise<CodexWorkbuddyDelegateProfile[]> {
-  return invoke('list_codex_workbuddy_delegate_profiles');
-}
-
-export function restoreCodexWorkbuddyDelegateProfile(profileId: string): Promise<void> {
-  return invoke('restore_codex_workbuddy_delegate_profile', { profileId });
-}
-
 /** 列出所有 Codex 账号 */
 export async function listCodexAccounts(): Promise<CodexAccount[]> {
   const accounts = await invoke<CodexAccount[]>('list_codex_accounts');
   discoverCodexRemoteServices(accounts);
   return accounts;
+}
+
+export async function getCodexAccount(accountId: string): Promise<CodexAccount | null> {
+  return invoke('get_codex_account', { accountId });
 }
 
 /** 获取当前激活的 Codex 账号 */
@@ -257,6 +236,8 @@ export async function switchCodexAccount(
   options?: {
     reauthTokenGeneration?: number;
     launchAfterSwitch?: boolean;
+    launchMode?: InstanceLaunchMode;
+    modelRouting?: CodexInstanceModelRouting;
   },
 ): Promise<CodexAccount> {
   const startedAt = performance.now();
@@ -274,6 +255,8 @@ export async function switchCodexAccount(
             stage: 'preparing',
             progress: 4,
             launchAfterSwitch,
+            launchMode: options?.launchMode,
+            modelRouting: options?.modelRouting,
           },
         }),
       );
@@ -287,6 +270,8 @@ export async function switchCodexAccount(
               isDefault: true,
               accountId,
               operation: 'switch-and-start',
+              launchMode: options?.launchMode,
+              modelRouting: options?.modelRouting,
               source: 'switch-service',
               progress: 4,
             },
@@ -298,6 +283,8 @@ export async function switchCodexAccount(
       accountId,
       autoRepairMode: null,
       pathRecoveryManaged: true,
+      ...(options?.launchMode && { launchMode: options.launchMode }),
+      ...(options?.modelRouting && { modelRouting: options.modelRouting }),
       reauthTokenGeneration:
         typeof options?.reauthTokenGeneration === 'number' ? options.reauthTokenGeneration : null,
       launchAfterSwitch:
@@ -397,6 +384,8 @@ export async function switchCodexAccount(
             isDefault: true,
             accountId,
             operation: 'switch-and-start',
+            launchMode: options?.launchMode,
+            modelRouting: options?.modelRouting,
             error: normalizedError.message,
             authFailure: normalizedError.authFailure,
             canRetry: true,
@@ -545,6 +534,7 @@ export interface CodexBatchImportPreview {
 export interface CodexBatchImportConfirmResult {
   imported: CodexAccount[];
   failed: { email: string; error: string }[];
+  tagFailures: { email: string; error: string }[];
   cancelled: boolean;
   processed: number;
   total: number;
@@ -577,8 +567,9 @@ export async function getCodexBatchImportPreview(
 export async function confirmCodexBatchImport(
   sessionId: string,
   itemIds: string[],
+  tags: string[],
 ): Promise<CodexBatchImportConfirmResult> {
-  return await invoke('confirm_codex_batch_import', { sessionId, itemIds });
+  return await invoke('confirm_codex_batch_import', { sessionId, itemIds, tags });
 }
 
 /** 刷新单个账号配额 */
@@ -666,8 +657,11 @@ export async function completeCodexOAuthLogin(
 }
 
 /** 新 OAuth 流程：取消登录 */
-export async function cancelCodexOAuthLogin(loginId?: string): Promise<void> {
-  return await invoke('codex_oauth_login_cancel', { loginId: loginId ?? null });
+export type OAuthCancelSource = 'modal_closed' | 'tab_changed' | 'proxy_changed' | 'stale_start'
+  | 'unmount' | 'device_start' | 'stale_device' | 'device_cancel';
+
+export async function cancelCodexOAuthLogin(loginId?: string, source?: OAuthCancelSource): Promise<void> {
+  return await invoke('codex_oauth_login_cancel', { loginId: loginId ?? null, source });
 }
 
 /** 新 OAuth 流程：手动提交回调链接 */
@@ -755,16 +749,6 @@ export async function addCodexAccountFromGrok(
     grokAccountId,
     apiModelCatalog: options?.apiModelCatalog ?? null,
     accountName: options?.accountName ?? null,
-  });
-}
-
-export async function addCodexAccountFromWorkbuddy(
-  workbuddyAccountId: string,
-  accountName?: string | null,
-): Promise<CodexAccount> {
-  return await invoke('add_codex_account_from_workbuddy', {
-    workbuddyAccountId,
-    accountName: accountName ?? null,
   });
 }
 

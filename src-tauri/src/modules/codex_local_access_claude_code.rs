@@ -256,12 +256,7 @@ async fn claude_code_connection(key_id: &str) -> Result<(String, String, Vec<Str
             .as_ref()
             .filter(|item| item.enabled && runtime.running)
             .ok_or("CODEX_CLAUDE_CODE_SERVICE_UNAVAILABLE")?;
-        let key = if key_id == "legacy"
-            && !collection
-                .api_keys
-                .iter()
-                .any(|key| key.key == collection.api_key)
-        {
+        let key = if key_id == "legacy" && collection.api_keys.is_empty() {
             Some(collection.api_key.as_str())
         } else {
             collection

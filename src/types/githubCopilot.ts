@@ -96,7 +96,11 @@ function resolvePlanFromSku(sku: string): GitHubCopilotPlanBadge | null {
   return null;
 }
 
-function getPremiumSnapshot(account: GitHubCopilotAccount): Record<string, unknown> | null {
+export type GitHubCopilotPlanSource = Partial<Pick<GitHubCopilotAccount,
+  'copilot_plan' | 'plan_type' | 'copilot_token' | 'copilot_quota_snapshots'
+>>;
+
+function getPremiumSnapshot(account: GitHubCopilotPlanSource): Record<string, unknown> | null {
   const raw = account.copilot_quota_snapshots as unknown;
   if (!raw || typeof raw !== 'object') return null;
   const snapshots = raw as Record<string, unknown>;
@@ -106,14 +110,14 @@ function getPremiumSnapshot(account: GitHubCopilotAccount): Record<string, unkno
   return snapshot && typeof snapshot === 'object' ? (snapshot as Record<string, unknown>) : null;
 }
 
-function getPremiumEntitlement(account: GitHubCopilotAccount): number | null {
+function getPremiumEntitlement(account: GitHubCopilotPlanSource): number | null {
   const snapshot = getPremiumSnapshot(account);
   if (!snapshot) return null;
   const entitlement = getNumber(snapshot['entitlement']);
   return entitlement != null && entitlement > 0 ? entitlement : null;
 }
 
-function isIndividualLikePlan(account: GitHubCopilotAccount, tokenMap: Record<string, string>): boolean {
+function isIndividualLikePlan(account: GitHubCopilotPlanSource, tokenMap: Record<string, string>): boolean {
   const raw = [
     account.copilot_plan,
     account.plan_type,
@@ -128,7 +132,7 @@ function isIndividualLikePlan(account: GitHubCopilotAccount, tokenMap: Record<st
   return raw.includes('individual') || raw.includes('pro');
 }
 
-export function getGitHubCopilotPlanBadge(account: GitHubCopilotAccount): GitHubCopilotPlanBadge {
+export function getGitHubCopilotPlanBadge(account: GitHubCopilotPlanSource): GitHubCopilotPlanBadge {
   const tokenMap = parseTokenMap(account.copilot_token || '');
   const skuBadge = resolvePlanFromSku(tokenMap['sku'] || '');
   const premiumEntitlement = getPremiumEntitlement(account);

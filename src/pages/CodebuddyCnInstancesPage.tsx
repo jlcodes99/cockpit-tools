@@ -5,9 +5,9 @@ import { useCodebuddyCnAccountStore } from '../stores/useCodebuddyCnAccountStore
 import type { CodebuddyCnAccount } from '../types/codebuddy';
 import {
   getCodebuddyAccountDisplayEmail,
-  getCodebuddyPlanBadge,
   getCodebuddyUsage,
 } from '../types/codebuddy';
+import { getCodebuddySuitePlanBadge } from '../presentation/codebuddyPlanBadge';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
 import { DosageNotifyQuotaPreview } from '../components/platform/DosageNotifyQuotaPreview';
 
@@ -46,16 +46,15 @@ export function CodebuddyCnInstancesContent({
       fetchAccounts={fetchAccounts}
       renderAccountQuotaPreview={renderCodebuddyCnQuotaPreview}
       renderAccountBadge={(account) => {
-        const planBadge = getCodebuddyPlanBadge(account);
-        const normalizedClass = planBadge.toLowerCase();
+        const badge = getCodebuddySuitePlanBadge('codebuddy_cn', account);
 
         return (
           <div className="badge-group inline-flex items-center gap-1">
-            <span className={`tier-badge account-picker-plan ${normalizedClass}`}>{planBadge}</span>
+            <span className={`tier-badge account-picker-plan ${badge.className}`} title={badge.label}>{badge.label}</span>
           </div>
         );
       }}
-      getAccountSearchText={(account) => `${getCodebuddyAccountDisplayEmail(account)} ${getCodebuddyPlanBadge(account)}`}
+      getAccountSearchText={(account) => `${getCodebuddyAccountDisplayEmail(account)} ${getCodebuddySuitePlanBadge('codebuddy_cn', account).label}`}
       appType="codebuddy_cn"
       isSupported={isSupportedPlatform}
       unsupportedTitleKey="common.shared.instances.unsupported.title"

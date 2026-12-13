@@ -55,6 +55,34 @@ pub(crate) enum IndexRead<T = AccountIndex> {
     InvalidLegacy(String),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum AccountSummaryMatch<'a> {
+    Id(&'a str),
+    Email(&'a str),
+}
+
+const NORMALIZED_EMAIL_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS summary_by_normalized_email ON summaries(source,lower(trim(email)));";
+
+fn summary_lookup_sql(index: &str, condition: &str) -> String {
+    format!(
+        "SELECT account_id,email,name,created_at,last_used,plan_type,
+             subscription_active_until,provider_login,provider_user_id,NULL
+         FROM summaries {index} WHERE source=?1 AND {condition} ORDER BY position"
+    )
+}
+
+pub(crate) fn ensure_normalized_email_index(path: &Path) -> Result<bool, String> {
+    use rusqlite::OpenFlags;
+    if !path.try_exists().map_err(error)? {
+        return Ok(true);
+    }
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(error)?;
+    conn.busy_timeout(Duration::from_millis(10)).map_err(error)?;
+    conn.execute_batch(NORMALIZED_EMAIL_INDEX).map_err(error)?;
+    Ok(true)
+}
+
 #[derive(Default, Deserialize)]
 pub(crate) struct StoredSummary {
     pub id: String,
@@ -146,6 +174,10 @@ pub(crate) struct State {
     pub identity_revision: u64,
     #[serde(default)]
     pub identity_maintenance_version: u32,
+    #[serde(default)]
+    identity_cursor: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retired_provider_detail: Option<provider_identity_store::RetiredProviderDetail>,
     #[serde(default)]
     pub detail_recovery_complete: bool,
     #[serde(default)]
@@ -404,6 +436,7 @@ impl<T: IndexDocument> IndexStore<T> {
                         "CREATE INDEX IF NOT EXISTS summary_by_id ON summaries(source,account_id);",
                     )
                     .map_err(error)?;
+                    tx.execute_batch(NORMALIZED_EMAIL_INDEX).map_err(error)?;
                 } else if version == 1 {
                     tx.execute_batch(
                         "ALTER TABLE summaries ADD COLUMN plan_type TEXT;
@@ -500,6 +533,61 @@ impl<T: IndexDocument> IndexStore<T> {
         rows.collect::<Result<Vec<_>, _>>().map(Some).map_err(error)
     }
 
+    /// Read only summary columns for account identity. A legacy JSON document
+    /// can still supply candidates while its SQLite migration is in progress.
+    pub(crate) fn matching_summaries(
+        &self,
+        matcher: AccountSummaryMatch<'_>,
+        schedule_email_index: impl FnOnce(PathBuf),
+    ) -> Result<Vec<StoredSummary>, String> {
+        if self.database_path().try_exists().map_err(error)? {
+            let mut conn = self.open()?;
+            let tx = conn.transaction().map_err(error)?;
+            let state = read_state(&tx)?;
+            if state.complete {
+                let (index, condition, needle) = match &matcher {
+                    AccountSummaryMatch::Id(id) => {
+                        ("INDEXED BY summary_by_id", "account_id=?2", (*id).to_owned())
+                    }
+                    AccountSummaryMatch::Email(email) => {
+                        let indexed = tx.query_row(
+                            "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+                             WHERE type='index' AND name='summary_by_normalized_email')",
+                            [],
+                            |row| row.get::<_, bool>(0),
+                        ).map_err(error)?;
+                        if !indexed {
+                            schedule_email_index(self.database_path());
+                        }
+                        let index = if indexed {
+                            "INDEXED BY summary_by_normalized_email"
+                        } else {
+                            ""
+                        };
+                        (index, "lower(trim(email))=?2", email.trim().to_ascii_lowercase())
+                    }
+                };
+                // The primary key provides position order, so without an index
+                // hint SQLite may scan the complete source to avoid sorting
+                // the small set of matches.
+                let mut query = tx.prepare(&summary_lookup_sql(index, condition)).map_err(error)?;
+                let rows = query.query_map(params![state.source, needle], summary_row).map_err(error)?;
+                return rows.collect::<Result<_, _>>().map_err(error);
+            }
+        }
+        match self.load()? {
+            IndexRead::Active(index) | IndexRead::Legacy(index) => index
+                .storage_rows()
+                .filter(|row| row.as_ref().map_or(true, |row| match matcher {
+                    AccountSummaryMatch::Id(id) => row.id == id,
+                    AccountSummaryMatch::Email(email) => row.email.trim().eq_ignore_ascii_case(email.trim()),
+                }))
+                .collect(),
+            IndexRead::Missing => Ok(Vec::new()),
+            IndexRead::InvalidLegacy(error) => Err(error),
+        }
+    }
+
     pub(crate) fn active_revision(&self) -> Result<Option<u64>, String> {
         if !self.database_path().try_exists().map_err(error)? {
             return Ok(None);
@@ -571,6 +659,7 @@ impl<T: IndexDocument> IndexStore<T> {
         // Newly restored identities can reveal duplicates that the old pass
         // could not see, even when the legacy metadata claimed it was complete.
         state.identity_maintenance_version = 0;
+        state.identity_cursor = 0;
         state.revision = Some(revision.checked_add(1).ok_or("账号索引版本超出范围")?);
         write_state(&tx, &state)?;
         tx.commit().map_err(error)?;
@@ -613,6 +702,10 @@ impl<T: IndexDocument> IndexStore<T> {
                     .ok_or("账号索引版本超出范围")?,
             );
         }
+        if state.identity_revision == before.identity_revision && before.source == 0 {
+            state.identity_cursor = before.identity_cursor;
+        }
+        state.retired_provider_detail = before.retired_provider_detail.clone();
         state.detail_recovery_complete = before.detail_recovery_complete;
         state.detail_recovery_requires_account = before.detail_recovery_requires_account;
         if T::RECOVER_DETAILS && !state.detail_recovery_complete {
@@ -944,6 +1037,9 @@ fn read_document<T: IndexDocument>(path: &Path) -> Result<Option<T>, LegacyFailu
     })
 }
 
+#[path = "provider_identity_store.rs"]
+mod provider_identity_store;
+
 fn read_state(conn: &Connection) -> Result<State, String> {
     let value: Option<String> = conn
         .query_row(
@@ -1109,5 +1205,56 @@ fn legacy_error(cause: ReadError) -> String {
         ReadError::Budget => "旧账号索引单项超出迁移预算，原文件已保留".into(),
         ReadError::Format => "旧账号索引格式无效，原文件已保留".into(),
         ReadError::Io(cause) => error(cause),
+    }
+}
+
+#[cfg(test)]
+mod account_summary_lookup_tests {
+    use super::*;
+
+    #[test]
+    fn email_lookup_uses_index_and_preserves_ambiguity_during_upgrade() {
+        let root = tempfile::tempdir().unwrap();
+        let store = AccountIndexStore::new(root.path().to_owned());
+        let index: AccountIndex = serde_json::from_value(serde_json::json!({
+            "version": "1.0",
+            "accounts": [
+                {"id": "a", "email": "account@example.invalid", "created_at": 1, "last_used": 2},
+                {"id": "b", "email": "Account@example.invalid", "created_at": 1, "last_used": 2},
+                {"id": "other", "email": "other@example.invalid", "created_at": 1, "last_used": 2}
+            ]
+        })).unwrap();
+        store.replace(&index).unwrap();
+        let conn = store.open().unwrap();
+        conn.execute_batch("DROP INDEX summary_by_normalized_email").unwrap();
+
+        let mut pending = None;
+        let matcher = AccountSummaryMatch::Email(" ACCOUNT@example.invalid ");
+        let ids = |rows: Vec<StoredSummary>| rows.into_iter().map(|row| row.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(store.matching_summaries(matcher, |path| pending = Some(path)).unwrap()),
+            ["a", "b"]
+        );
+        assert_eq!(pending.as_deref(), Some(store.database_path().as_path()));
+        ensure_normalized_email_index(&pending.unwrap()).unwrap();
+        assert_eq!(
+            ids(store.matching_summaries(matcher, |_| panic!("index is ready")).unwrap()),
+            ["a", "b"]
+        );
+        let sql = summary_lookup_sql(
+            "INDEXED BY summary_by_normalized_email", "lower(trim(email))=?2",
+        );
+        let plan: String = conn.query_row(
+            &format!("EXPLAIN QUERY PLAN {sql}"),
+            params![0, "account@example.invalid"],
+            |row| row.get(3),
+        ).unwrap();
+        assert!(plan.contains("summary_by_normalized_email"), "{plan}");
+        assert_eq!(
+            ids(store.matching_summaries(AccountSummaryMatch::Id("b"), |_| panic!("not email")).unwrap()),
+            ["b"]
+        );
+        let version: u32 = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 4);
     }
 }

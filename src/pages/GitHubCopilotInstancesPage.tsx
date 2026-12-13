@@ -4,6 +4,7 @@ import { PlatformInstancesContent } from '../components/platform/PlatformInstanc
 import { useGitHubCopilotInstanceStore } from '../stores/useGitHubCopilotInstanceStore';
 import { useGitHubCopilotAccountStore } from '../stores/useGitHubCopilotAccountStore';
 import type { GitHubCopilotAccount } from '../types/githubCopilot';
+import { getGitHubCopilotPlanPresentation } from '../presentation/editorPlanBadge';
 import { getGitHubCopilotAccountDisplayEmail } from '../types/githubCopilot';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
 import {
@@ -62,8 +63,8 @@ export function GitHubCopilotInstancesContent({
       fetchAccounts={fetchAccounts}
       renderAccountQuotaPreview={renderGitHubCopilotQuotaPreview}
       renderAccountBadge={(account) => {
-        const presentation = buildGitHubCopilotAccountPresentation(account, t);
-        return <span className={`tier-badge account-picker-plan ${presentation.planClass}`}>{presentation.planLabel}</span>;
+        const { label, className } = getGitHubCopilotPlanPresentation(account);
+        return <span className={`tier-badge account-picker-plan ${className}`} title={label}>{label}</span>;
       }}
       getAccountSearchText={(account) => {
         const presentation = buildGitHubCopilotAccountPresentation(account, t);

@@ -630,13 +630,9 @@ fn account_api_model_mapping_ids(account: &CodexAccount) -> HashSet<String> {
 }
 
 fn legacy_api_key_is_active(collection: &CodexLocalAccessCollection) -> bool {
-    let key = collection.api_key.trim();
-    !key.is_empty()
+    collection.api_keys.is_empty()
+        && !collection.api_key.trim().is_empty()
         && !collection.account_ids.is_empty()
-        && !collection
-            .api_keys
-            .iter()
-            .any(|item| item.key.trim() == key)
 }
 
 fn sidecar_api_key_manifest_values(collection: &CodexLocalAccessCollection) -> Vec<Value> {
@@ -1138,6 +1134,8 @@ fn remove_account_refs_from_collection(
 
     let before_account_ids = collection.account_ids.clone();
     collection.account_ids.retain(|id| !remove_ids.contains(id));
+    collection.antigravity_account_models.retain(|id, _| !remove_ids.contains(id));
+    collection.workbuddy_account_models.retain(|id, _| !remove_ids.contains(id));
     collection
         .official_account_bindings
         .retain(|id, _| !remove_ids.contains(id));
@@ -1164,6 +1162,13 @@ fn remove_account_refs_from_collection(
     changed |= before_image_models != collection.image_generation_account_models.len();
 
     for api_key in &mut collection.api_keys {
+        if api_key.workbuddy_delegate.as_ref().is_some_and(|profile| {
+            profile.provider_account_id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX)
+                || profile.provider_account_id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX)
+        }) {
+            // Removing shared membership must not revoke a separate launch profile.
+            continue;
+        }
         let before = api_key.account_ids.clone();
         api_key.account_ids.retain(|id| !remove_ids.contains(id));
         changed |= api_key.account_ids != before;

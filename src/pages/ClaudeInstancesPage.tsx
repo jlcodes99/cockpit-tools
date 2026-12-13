@@ -10,11 +10,10 @@ import * as claudeInstanceService from '../services/claudeInstanceService';
 import { useClaudeAccountStore } from '../stores/useClaudeAccountStore';
 import { useClaudeInstanceStore } from '../stores/useClaudeInstanceStore';
 import type { ClaudeAccount } from '../types/claude';
+import { getClaudePlanPresentation } from '../presentation/editorPlanBadge';
 import {
   formatClaudeResetTime,
   getClaudeAccountDisplayEmail,
-  getClaudePlanBadge,
-  getClaudePlanBadgeClass,
   isClaudeDesktopRuntimeAccount,
 } from '../types/claude';
 import {
@@ -211,13 +210,12 @@ export function ClaudeInstancesContent({
             t('claude.quota.sevenDay', 'Current week (all models)'),
           )
         }
-        renderAccountBadge={(account) => (
-          <span className={`tier-badge account-picker-plan ${getClaudePlanBadgeClass(account)}`}>
-            {getClaudePlanBadge(account) || t('claude.desktopOAuth.planUnknown', '订阅未知')}
-          </span>
-        )}
+        renderAccountBadge={(account) => {
+          const { label, className } = getClaudePlanPresentation(account, t);
+          return <span className={`tier-badge account-picker-plan ${className}`} title={label}>{label}</span>;
+        }}
         getAccountSearchText={(account) =>
-          `${getClaudeAccountDisplayEmail(account)} ${getClaudePlanBadge(account)} ${account.organization_name ?? ''}`
+          `${getClaudeAccountDisplayEmail(account)} ${getClaudePlanPresentation(account, t).label} ${account.organization_name ?? ''}`
         }
         appType="claude"
         isSupported={isSupportedPlatform}

@@ -6,9 +6,7 @@ export interface CodexApiServiceTestDialogProps {
   open: boolean;
   onClose: () => void;
   t: CodexApiServiceViewProps["t"];
-  selectedModelId: string;
-  testModelIds: string[];
-  onSelectModel: (modelId: string) => void;
+  testCatalog: CodexApiServiceViewProps["testCatalog"];
   running: boolean;
   onClearChat: () => void;
   messages: CodexApiServiceViewProps["testChatMessages"];
@@ -24,9 +22,7 @@ export function CodexApiServiceTestDialog({
   open,
   onClose,
   t,
-  selectedModelId,
-  testModelIds,
-  onSelectModel,
+  testCatalog,
   running,
   onClearChat,
   messages,
@@ -70,15 +66,15 @@ export function CodexApiServiceTestDialog({
             <div className="codex-local-access-test-chat-model">
               <span>{t("codex.localAccess.testChatModel", "模型")}</span>
               <SingleSelectDropdown
-                value={selectedModelId}
-                options={testModelIds.map((modelId) => ({
+                value={testCatalog.modelId}
+                options={testCatalog.ids.map((modelId) => ({
                   value: modelId,
                   label: modelId,
                 }))}
-                onChange={onSelectModel}
-                disabled={testModelIds.length === 0 || running}
+                onChange={testCatalog.select}
+                disabled={testCatalog.ids.length === 0 || running}
                 ariaLabel={t("codex.localAccess.testChatModel", "模型")}
-                placeholder={t("codex.localAccess.modelIdPlaceholder", "选择模型 ID")}
+                placeholder={testCatalog.loading ? t("common.loading") : t("codex.localAccess.modelIdPlaceholder")}
                 menuPlacement="down"
                 menuMaxHeight={240}
               />
@@ -146,10 +142,15 @@ export function CodexApiServiceTestDialog({
             )}
           </div>
 
-          {error && (
-            <div className="codex-local-access-inline-error" aria-live="assertive">
+          {(testCatalog.error || error) && (
+            <div className="codex-local-access-inline-error codex-local-access-inline-error-with-action" aria-live="assertive">
               <CircleAlert size={14} />
-              <span>{error}</span>
+              <span>{testCatalog.error || error}</span>
+              {testCatalog.error && (
+                <button type="button" className="btn btn-secondary btn-sm codex-local-access-inline-action" onClick={testCatalog.retry}>
+                  {t("common.retry")}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -175,7 +176,7 @@ export function CodexApiServiceTestDialog({
           <button
             className="btn btn-primary codex-local-access-test-chat-send"
             onClick={() => void onSend()}
-            disabled={running || !chatInput.trim() || !selectedModelId}
+            disabled={running || !chatInput.trim() || !testCatalog.modelId}
           >
             <Send size={15} />
             {t("codex.localAccess.testChatSend", "发送")}

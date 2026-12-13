@@ -91,7 +91,7 @@ def stop_listener(handle, control, pid, exe, args, check_files):
     reply = os.read(0, 1) if select.select([0], [], [], 5)[0] else b""
     if select.select([handle], [], [], 0)[0]:
         return
-    # Only a still-selected target can get explicit approval from the client.
+    # Only an explicit restart on a still-current target may interrupt work.
     if reply == b"F":
         check_files()
         try:

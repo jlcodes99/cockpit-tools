@@ -7,8 +7,7 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let env = ENV_LOCK.lock()
+        let env = account::TEST_DATA_DIR_LOCK.lock()
             .unwrap_or_else(|e| e.into_inner());
         let root = tempfile::tempdir().unwrap();
         let keys = ["COCKPIT_TOOLS_TEST_DATA_DIR", "COCKPIT_TOOLS_DATA_DIR"];
@@ -133,12 +132,11 @@ async fn missing_store_preserves_legacy_then_clear_tombstone_prevents_resurrecti
         LaunchProxy::Follow
     );
     assert!(!get(account.id.clone()).await.unwrap().legacy_bound);
-    assert!(
-        super::super::codex_proxy_runtime::load(&route_id(&account.id))
-            .await
-            .unwrap()
-            .egress_proxy_disabled
-    );
+    let route = super::super::codex_proxy_runtime::load(&route_id(&account.id))
+        .await
+        .unwrap();
+    assert!(!route.egress_proxy_disabled);
+    assert!(route.egress_proxy_url.is_none());
 }
 
 #[tokio::test]

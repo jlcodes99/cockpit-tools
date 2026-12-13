@@ -9,6 +9,10 @@ use std::{
     time::Duration,
 };
 
+#[path = "codex_cli_daemon_extensions.rs"]
+mod extensions;
+pub(crate) use extensions::reload_extensions;
+
 #[cfg(unix)]
 const CONTROL_SOCKET: &str = "app-server-control/app-server-control.sock";
 
@@ -59,36 +63,34 @@ async fn daemon_is_listening(codex_home: &Path) -> bool {
 }
 
 #[cfg(windows)]
-async fn windows_control_socket_path(codex_home: &Path) -> Option<PathBuf> {
+async fn windows_control_socket_path(codex_home: &Path) -> std::io::Result<PathBuf> {
     let control_dir = tokio::time::timeout(
         Duration::from_millis(250),
         tokio::fs::canonicalize(codex_home.join("app-server-control")),
     )
     .await
-    .ok()?
-    .ok()?;
-    Some(control_dir.join("app-server-control.sock"))
+    .map_err(|_| std::io::ErrorKind::TimedOut)??;
+    Ok(control_dir.join("app-server-control.sock"))
 }
 
 #[cfg(windows)]
-fn connect_windows_control_socket(path: &Path) -> Option<socket2::Socket> {
+fn connect_windows_control_socket(path: &Path) -> std::io::Result<socket2::Socket> {
     use socket2::{Domain, SockAddr, Socket, Type};
 
-    let path = crate::modules::process::normalize_windows_user_facing_path(path.to_str()?);
-    let address = SockAddr::unix(path).ok()?;
-    let socket = Socket::new(Domain::UNIX, Type::STREAM, None).ok()?;
-    socket
-        .connect_timeout(&address, Duration::from_millis(250))
-        .ok()?;
-    Some(socket)
+    let path = path.to_str().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let path = crate::modules::process::normalize_windows_user_facing_path(path);
+    let address = SockAddr::unix(path)?;
+    let socket = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+    socket.connect_timeout(&address, Duration::from_millis(250))?;
+    Ok(socket)
 }
 
 #[cfg(windows)]
 async fn daemon_is_listening(codex_home: &Path) -> bool {
-    let Some(path) = windows_control_socket_path(codex_home).await else {
+    let Ok(path) = windows_control_socket_path(codex_home).await else {
         return false;
     };
-    tokio::task::spawn_blocking(move || connect_windows_control_socket(&path).is_some())
+    tokio::task::spawn_blocking(move || connect_windows_control_socket(&path).is_ok())
         .await
         .unwrap_or(false)
 }
@@ -99,9 +101,9 @@ async fn daemon_peer_pid(codex_home: &Path) -> Option<u32> {
     use windows::Win32::Networking::WinSock::{
         WSAIoctl, SIO_AF_UNIX_GETPEERPID, SOCKET, SOCKET_ERROR,
     };
-    let path = windows_control_socket_path(codex_home).await?;
+    let path = windows_control_socket_path(codex_home).await.ok()?;
     tokio::task::spawn_blocking(move || {
-        let socket = connect_windows_control_socket(&path)?;
+        let socket = connect_windows_control_socket(&path).ok()?;
         let mut pid = 0u32;
         let mut returned = 0;
         // The IOCTL returns the kernel's peer PID for this connected AF_UNIX socket.

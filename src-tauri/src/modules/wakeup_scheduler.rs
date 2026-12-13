@@ -1062,6 +1062,15 @@ fn quota_reset_window_available(
         model_key
     };
     if let Some(last_reset_at) = state.last_reset_trigger_timestamps.get(key) {
+        // Full five-hour buckets can omit resetTime until the next request.
+        // An empty timestamp must neither block every future reset nor let a
+        // newly populated timestamp trigger a second wakeup in this window.
+        if last_reset_at.is_empty() {
+            let window_ms = chrono::Duration::hours(5).num_milliseconds();
+            return state.last_reset_trigger_at.get(key).is_some_and(|at| {
+                now.saturating_sub(*at) >= cooldown_ms.max(window_ms + RESET_SAFETY_MARGIN_MS)
+            });
+        }
         if last_reset_at == reset_at
             || DateTime::parse_from_rfc3339(last_reset_at).is_ok_and(|last_reset_time| {
                 now < last_reset_time.timestamp_millis() + RESET_SAFETY_MARGIN_MS
@@ -1090,13 +1099,29 @@ fn selected_accounts<'a>(accounts: &'a [Account], emails: &[String]) -> Vec<&'a 
 }
 
 fn quota_for_model<'a>(account: &'a Account, model: &str) -> Option<&'a ModelQuota> {
-    account
+    use modules::account::{model_summary_family, summary_bucket_window, SummaryWindow};
+    use modules::quota::{summary_bucket_family, SummaryBucketFamily};
+
+    let quota = account
         .quota
         .as_ref()
-        .filter(|quota| !quota.quota_data_stale && !quota.is_forbidden)?
-        .models
-        .iter()
-        .find(|item| item.name == model)
+        .filter(|q| !q.quota_data_stale && !q.is_forbidden)?;
+    if !quota.quota_summary_stale {
+        let family = if model == "gemini-4-neon" || model.starts_with("gemini-4-neon-") {
+            Some(SummaryBucketFamily::Gemini)
+        } else {
+            model_summary_family(model)
+        };
+        if let Some(family) = family {
+            if let Some(bucket) = quota.models.iter().find(|item| {
+                summary_bucket_family(&item.name) == Some(family)
+                    && summary_bucket_window(&item.name) == Some(SummaryWindow::FiveHour)
+            }) {
+                return Some(bucket);
+            }
+        }
+    }
+    quota.models.iter().find(|item| item.name == model)
 }
 
 fn plan_quota_reset(

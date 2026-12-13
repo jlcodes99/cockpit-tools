@@ -1,5 +1,8 @@
 use serde_json::{json, Value};
 
+#[path = "deepseek_responses_compaction.rs"]
+pub(super) mod compaction;
+
 pub(super) fn is_reasoning_placeholder(raw: &str) -> bool {
     raw.rsplit_once('-').is_some_and(|(id, index)| {
         id.len() == 36

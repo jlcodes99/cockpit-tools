@@ -5,6 +5,8 @@
  * 仅 CodeBuddy CN 有额外的签到相关字段。
  */
 
+import rules from './codebuddyPackages.json' with { type: 'json' };
+
 /**
  * CodeBuddy Suite 账号基础类型
  * 包含 CodeBuddy CN 和 WorkBuddy 的所有共享字段
@@ -77,49 +79,27 @@ export type CodebuddyAccount = CodebuddySuiteAccountBase;
  */
 export type CodebuddyPlanBadge = 'FREE' | 'PRO' | 'TRIAL' | 'ENTERPRISE' | 'UNKNOWN';
 
+export type CodebuddySuitePlanSource = Pick<CodebuddySuiteAccountBase,
+  'plan_type' | 'payment_type' | 'profile_raw' | 'quota_raw' | 'usage_raw'>;
+
+export function resolveCodebuddySuiteTierBadgeClass(plan: string): string {
+  switch (plan.toUpperCase()) {
+    case 'FREE': return 'free';
+    case 'TRIAL': return 'trial';
+    case 'PRO': return 'pro';
+    case 'ENTERPRISE': return 'enterprise';
+    default: return 'unknown';
+  }
+}
+
 /**
  * 套餐代码常量
  * 与官方 CodeBuddy web client 的 PackageCode enum 对齐
  */
-export const PACKAGE_CODE = {
-  free: 'TCACA_code_001_PqouKr6QWV',
-  proMon: 'TCACA_code_002_AkiJS3ZHF5',
-  proYear: 'TCACA_code_003_FAnt7lcmRT',
-  proMonPlus: 'TCACA_code_005_maRGyrHhw1',
-  gift: 'TCACA_code_006_DbXS0lrypC',
-  activity: 'TCACA_code_007_nzdH5h4Nl0',
-  freeMon: 'TCACA_code_008_cfWoLwvjU4',
-  extra: 'TCACA_code_009_0XmEQc2xOf',
-  youth: 'TCACA_code_023_4xbGhMrE6q',
-  advanced: 'TCACA_code_026_BaESVICNoi',
-  flagship: 'TCACA_code_027_0FCGVA6vSa',
-  bonus28: 'TCACA_code_028_NtpWi0jzXs',
-  bonus29: 'TCACA_code_029_6wCGEWquYy',
-  bonus30: 'TCACA_code_030_BjSt89qTvr',
-  freeMonIntl: 'TCACA_code_035_ArVxJcGDsm',
-  extraIntl: 'TCACA_code_036_lupO5WgNdG',
-  bonusIntl: 'TCACA_code_037_WxOD3MpI2o',
-  extra38: 'TCACA_code_038_OhvqZtiPKr',
-  proTrialMon: 'TCACA_code_039_KRcQj7wUat',
-  proTrialYear: 'TCACA_code_040_mi9rCYg46x',
-  enterprise: 'TCACA_code_enterprise',
-} as const;
-
-/**
- * 资源状态常量
- * 与官方 CodeBuddy web client 的 resource status enum 对齐
- */
-export const RESOURCE_STATUS = {
-  valid: 0,
-  refund: 1,
-  expired: 2,
-  usedUp: 3,
-} as const;
-
-/**
- * 企业账号类型列表
- */
-export const ENTERPRISE_ACCOUNT_TYPES = ['ultimate', 'exclusive', 'premise'];
+export const PACKAGE_CODE = Object.freeze({ ...rules.proPackages, ...rules.packages });
+export const PRO_PACKAGE_CODES: ReadonlySet<string> = new Set(Object.values(rules.proPackages));
+export const RESOURCE_STATUS = Object.freeze(rules.resourceStatus);
+export const ENTERPRISE_ACCOUNT_TYPES = Object.freeze(rules.enterpriseAccountTypes);
 
 /**
  * 套餐详情

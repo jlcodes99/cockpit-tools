@@ -10,6 +10,7 @@ use axum::{
     response::Response,
 };
 use futures_util::{FutureExt, SinkExt, StreamExt};
+use super::diagnostics::ReasoningSnapshot;
 use super::websocket_io::ClientSocket as WebSocket;
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::protocol::Message as UpstreamMessage;
@@ -22,6 +23,8 @@ use super::{
     server::AppState,
 };
 
+#[path = "websocket_antigravity.rs"]
+mod antigravity;
 #[path = "websocket_history.rs"]
 mod history;
 #[path = "websocket_protocol.rs"]
@@ -132,6 +135,13 @@ async fn run(
             return;
         }
     };
+    if super::antigravity_acp::is_model(&first) || super::workbuddy_delegate::is_workbuddy_model(&first) {
+        antigravity::run(&state, caller, &headers, &mut socket, tracker, &policy, first, request_size).await;
+        return;
+    }
+    tracker.desktop_switches(super::acp_local_history::resolve(
+        &state, tracker.peer_ip(), &client_headers, &first,
+    ).await.as_ref());
     tracker.request_size(request_size);
     if let Err(error) = tracker.admit(&caller).await {
         tracker.fail(&error).await;
@@ -199,6 +209,7 @@ async fn run(
         &mut pending_messages,
         &mut heartbeat,
         turn_deadline,
+        None,
         transport_bridge::open(
             &state,
             &caller,
@@ -383,6 +394,9 @@ async fn run(
                                     } else { history.resolve_local(&prepared, body)? };
                                     let capture = deadline::timeout_at((tokio::time::Instant::now()+state.options.request_timeout).min(execution.prepare_deadline()), state.host.payload_logging_enabled()).await.unwrap_or(false);
                                     tracker.context("GET", "/v1/responses", &client_headers, capture);
+                                    tracker.desktop_switches(super::acp_local_history::resolve(
+                                        &state, tracker.peer_ip(), &client_headers, &body,
+                                    ).await.as_ref());
                                     tracker.request_size(request_size);
                                     tracker.authorized(&caller, &requested_model);
                                     if let Err(error) = tracker.admit(&caller).await {
@@ -538,6 +552,7 @@ async fn run(
                                             reconnect = true;
                                             reconnect_reason = "codex_routing_hint_changed";
                                         } else {
+                                            let reasoning = ReasoningSnapshot::capture(&wire_body);
                                             let wire_text = wire_body.to_string();
                                             if wire_text.len() > context_seed::MESSAGE_BYTES
                                                 && context_seed::eligible(&prepared, &wire_body) {
@@ -561,18 +576,18 @@ async fn run(
                                                 match plan {
                                                     Ok(Some(plan)) => {
                                                         reused_seed = Some((body, Ok(plan)));
-                                                        reused_wire = Some((wire_headers, String::new()));
+                                                        reused_wire = Some((wire_headers, String::new(), reasoning));
                                                     }
-                                                    Ok(None) => reused_wire = Some((wire_headers, body.to_string())),
+                                                    Ok(None) => reused_wire = Some((wire_headers, body.to_string(), reasoning)),
                                                     Err(error) => {
                                                         // An indivisible tool group or image may
                                                         // exceed the budget; use full HTTP replay.
                                                         reused_seed = Some((body, Err(error)));
-                                                        reused_wire = Some((wire_headers, String::new()));
+                                                        reused_wire = Some((wire_headers, String::new(), reasoning));
                                                     }
                                                 }
                                             } else {
-                                                reused_wire = Some((wire_headers, wire_text));
+                                                reused_wire = Some((wire_headers, wire_text, reasoning));
                                             }
                                         }
                                     } else if let Err(error) = prepared.execution.run(super::reasoning_policy::check_dispatch_with_parent(
@@ -626,7 +641,7 @@ async fn run(
                                         reused_hold_deadline = tokio::time::Instant::now();
                                     } else {
                                         reused_turn = true;
-                                        let (wire_headers, mut wire_text) = reused_wire.ok_or_else(|| ServiceError::new(500, "websocket_transport_unavailable", "WebSocket frame is unavailable"))?;
+                                        let (wire_headers, mut wire_text, mut reasoning) = reused_wire.ok_or_else(|| ServiceError::new(500, "websocket_transport_unavailable", "WebSocket frame is unavailable"))?;
                                         let sink = upstream_sink.as_mut().ok_or_else(|| ServiceError::new(500, "websocket_transport_unavailable", "Upstream transport is unavailable"))?;
                                         history.begin(&prepared);
                                         let mut seeded_bytes = 0;
@@ -650,7 +665,9 @@ async fn run(
                                                         chunks=plan.ranges.len(), seeded_bytes=seed.bytes, largest_message_bytes=seed.largest_message,
                                                         preload_input_tokens=seed.input_tokens, preload_cached_tokens=seed.cached_tokens,
                                                         "[NativeAPI][websocket] bootstrap=segmented_append");
-                                                    wire_text = plan.final_body(&body, &seed.previous_id).to_string();
+                                                    let final_body = plan.final_body(&body, &seed.previous_id);
+                                                    reasoning = ReasoningSnapshot::capture(&final_body);
+                                                    wire_text = final_body.to_string();
                                                     seeded_bytes = seed.bytes;
                                                 }
                                                 Err(error) if error.code == "websocket_context_seed_unavailable" => {
@@ -756,6 +773,7 @@ async fn run(
                                             tracker.capability_fallback(prepared.capability_fallback.clone());
                                             if let Some(identity) = &connection_identity { tracker.upstream_identity(identity.diagnostic.clone()); }
                                             tracker.upstream_request_bytes(seeded_bytes.saturating_add(wire_text.len()));
+                                            tracker.upstream_reasoning(reasoning);
                                             tracker.payload("upstream_request", "websocket", &wire_headers, &wire_text);
                                             sink.send(UpstreamMessage::Text(wire_text.into())).await
                                         }).await;
@@ -1107,6 +1125,9 @@ async fn run(
                                         requested_model = prepared.request.model.clone();
                                         let capture = tokio::time::timeout(state.options.request_timeout, state.host.payload_logging_enabled()).await.unwrap_or(false);
                                         tracker.context("GET", "/v1/responses", &client_headers, capture);
+                                        tracker.desktop_switches(super::acp_local_history::resolve(
+                                            &state, tracker.peer_ip(), &client_headers, &prepared.source_body,
+                                        ).await.as_ref());
                                         tracker.routed(&caller, &prepared.route, &requested_model);
                                         tracker.routing_identity(&prepared.request);
                                         tracker.prepared_metadata(&prepared);
@@ -1321,7 +1342,13 @@ async fn run(
                                 tracker.response_tier(observation.service_tier.as_deref());
                                 tracker.capture_usage(&observation.usage);
                                 let wire_changed = super::replay_wire::instructions(&prepared.source_body, &mut event) | wire.stamp_event(&mut event);
-                                if wire_changed { text = event.to_string(); }
+                                if !upstream_local && super::response_wire::visible(&event, super::output_error::is_codex_client(&client_headers)) {
+                                    for notice in wire.present_switch(&mut event, &tracker, &prepared).await {
+                                        timed_client_until(&state, active.then_some(turn_deadline).and_then(Deadline::instant),
+                                            client_sink.send(Message::Text(notice.to_string().into()))).await?;
+                                    }
+                                }
+                                if wire_changed || wire.has_switch_notice() { text = event.to_string(); }
                                 if active && observation.terminal {
                                     steering.completed(event.pointer("/response/id").and_then(Value::as_str).or(response_id.as_deref()));
                                     if prepared.continuation_recovered {
@@ -1404,6 +1431,7 @@ fn while_connected<'a, T: Send + 'a>(
     pending: &'a mut VecDeque<String>,
     heartbeat: &'a mut ClientHeartbeat,
     deadline: Deadline,
+    interrupt_target: Option<&'a str>,
     future: impl std::future::Future<Output = Result<T, ServiceError>> + Send + 'a,
 ) -> futures_util::future::BoxFuture<'a, Result<T, ServiceError>> {
     Box::pin(async move {
@@ -1417,7 +1445,8 @@ fn while_connected<'a, T: Send + 'a>(
                 Some(Ok(Message::Pong(_))) => {},
                 None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return Err(ServiceError::new(499, "client_disconnected", "Client WebSocket disconnected")),
                 Some(Ok(Message::Text(text))) => {
-                    if let Some(error) = opening_control(state, text, pending, None).await {
+                    if let Some(error) = opening_control(state, text, pending, interrupt_target).await {
+                        if error.code == "client_interrupted" { return Err(error); }
                         timed_client_until(state, deadline.instant(), socket.send(Message::Text(error_event(&error).to_string().into()))).await?;
                     }
                 },
@@ -1780,6 +1809,7 @@ async fn open_response(
             }
         } else { 0 };
         let wire_text = wire_body.to_string();
+        tracker.upstream_reasoning(ReasoningSnapshot::capture(&wire_body));
         tracker.upstream_request_bytes(seeded_bytes.saturating_add(wire_text.len()));
         tracker.payload("upstream_request", "websocket", &wire_headers, &wire_text);
         let initial = async {
@@ -2525,6 +2555,15 @@ async fn first_create(
     state: &AppState,
     socket: &mut WebSocket,
 ) -> Result<(Value, super::diagnostics::RequestSize), ServiceError> {
+    next_create(state, socket, None, None).await
+}
+
+async fn next_create(
+    state: &AppState,
+    socket: &mut WebSocket,
+    previous: Option<&Value>,
+    last_response: Option<&str>,
+) -> Result<(Value, super::diagnostics::RequestSize), ServiceError> {
     let deadline = Deadline::NONE;
     loop {
         let mut stop = state.stop.clone();
@@ -2535,7 +2574,7 @@ async fn first_create(
         match next {
             Some(Ok(Message::Text(text))) => {
                 let parsed = super::request_body::websocket_json_measured(state, text).await;
-                match parsed.and_then(|(body, size)| protocol::normalize_create(body, None, None).map(|body| (body, size))) {
+                match parsed.and_then(|(body, size)| protocol::normalize_create(body, previous, last_response).map(|body| (body, size))) {
                     Ok(body) => return Ok(body),
                     Err(error) if error.status == 400 => {
                         timed_client_until(
@@ -2802,6 +2841,7 @@ async fn prepare_next_turn(
                 && (error.owner_quota.is_some() || matches!(
                     error.code,
                     "account_binding_unavailable" | "account_cooling" | "no_available_account" | "quota_reserved"
+                        | "thread_account_history_required"
                 )) =>
         {
             let Some(full) = history.completed_replay(previous, &original)? else {

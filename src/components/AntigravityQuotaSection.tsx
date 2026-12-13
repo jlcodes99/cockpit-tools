@@ -1,3 +1,4 @@
+import { useModernAccounts } from './platform/AccountAppearance';
 import type { TFunction } from 'i18next';
 import type { AgQuotaDisplayItem } from '../presentation/platformAccountPresentation';
 import { formatResetTimeDisplay, getQuotaClass } from '../utils/account';
@@ -29,6 +30,7 @@ export function AntigravityQuotaSection({
   isNeedsReauth = false,
   t,
 }: Props) {
+  const modern = useModernAccounts();
   if (items.length === 0 && modelItems.length === 0) {
     return (
       <div className="quota-empty" style={{ gridColumn: '1 / -1', textAlign: 'center' }}>
@@ -101,7 +103,7 @@ export function AntigravityQuotaSection({
     if (!hasShortWindow) {
       return renderCell(weekly, weeklyTitle, weeklyItem, { fullWidth: totalCells === 1 });
     }
-    if (isList) {
+    if (isList || !modern) {
       return [renderCell(short, shortTitle, shortItem), renderCell(weekly, weeklyTitle, weeklyItem)];
     }
     return (

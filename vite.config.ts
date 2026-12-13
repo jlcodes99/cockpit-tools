@@ -4,6 +4,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { codexModelProjection } from "./scripts/codex-model-projection";
 import { assertReactSingleton } from "./scripts/react-singleton";
 
 // Resolve linked checkouts and Windows SUBST aliases through one physical root.
@@ -13,7 +14,7 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   root: projectRoot,
-  plugins: [react(), assertReactSingleton()],
+  plugins: [codexModelProjection(projectRoot), react(), assertReactSingleton()],
   resolve: {
     dedupe: ["react", "react-dom", "scheduler"],
     preserveSymlinks: false,

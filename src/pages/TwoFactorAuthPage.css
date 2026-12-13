@@ -1,48 +1,25 @@
-.two-factor-query-page {
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+.main-content.two-factor-query-page {
   min-width: 0;
-  gap: 20px;
+  container: mfa-vault / inline-size;
 }
 
 .two-factor-query-page .mfa-vault-workspace {
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 0;
   min-width: 0;
-  gap: 24px;
+  gap: 16px;
 }
 
 .two-factor-query-page .query-section,
 .two-factor-query-page .list-panel {
-  position: relative;
-  background: var(--bg-secondary);
+  background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-}
-
-.two-factor-query-page .query-section::before,
-.two-factor-query-page .list-panel::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 18px;
-  right: 18px;
-  height: 2px;
-  background: var(--primary-light);
-  pointer-events: none;
 }
 
 .two-factor-query-page .query-section {
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin: 0;
+  padding: 14px 16px;
   flex-shrink: 0;
 }
 
@@ -50,53 +27,55 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 40px;
+  flex-wrap: wrap;
+  gap: 8px;
   min-width: 0;
+  color: var(--primary);
 }
 
 .two-factor-query-page .mfa-query-header h1 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.4;
+  min-width: 0;
+  font-size: 22px;
+  line-height: 1.35;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
-.two-factor-query-page .mfa-query-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 40px;
-  height: 40px;
-  border: 1px solid var(--primary-light);
-  border-radius: 12px;
-  background: var(--primary-light);
-  color: var(--primary);
+.two-factor-query-page .mfa-query-header .query-actions-row {
+  margin-inline-start: auto;
 }
 
 .two-factor-query-page .mfa-storage-info {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 32px;
-  height: 32px;
-  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  appearance: none;
+  font: inherit;
   padding: 0;
-  border: 1px solid var(--border);
+  border: none;
   border-radius: var(--radius-full);
-  background: var(--bg-tertiary);
+  background: transparent;
   color: var(--text-secondary);
   cursor: help;
+}
+
+.two-factor-query-page .mfa-storage-info:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.two-factor-query-page .mfa-storage-info:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .two-factor-query-page .mfa-storage-tooltip {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  inset-inline-start: 0;
   z-index: 20;
   width: min(360px, calc(100vw - 64px));
   max-width: 100%;
@@ -108,7 +87,7 @@
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.6;
-  text-align: left;
+  text-align: start;
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -123,87 +102,73 @@
 .two-factor-query-page .query-main {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  align-items: stretch;
+  align-items: center;
+  gap: 12px;
 }
 
 .two-factor-query-page .query-inputs {
-  flex: 1.6 1 430px;
-  min-width: 0;
-  padding: 4px 2px;
+  flex: 2 1 330px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  min-width: 0;
+  gap: 8px;
 }
 
-.two-factor-query-page .query-input-header {
+.two-factor-query-page .query-inputs > label,
+.two-factor-query-page .query-result-label {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.two-factor-query-page .query-toolbar,
+.two-factor-query-page .query-actions-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 12px;
-}
-
-.two-factor-query-page .query-input-header > label {
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-.two-factor-query-page .query-toolbar {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
+  min-width: 0;
+  gap: 8px;
 }
 
 .two-factor-query-page .query-toolbar .form-group {
-  flex: 1 1 220px;
+  flex: 1 1 180px;
   min-width: 0;
   margin: 0;
 }
 
 .two-factor-query-page .query-toolbar input {
   min-width: 0;
-  height: 46px;
-  padding: 10px 14px;
+  height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
 }
 
-.two-factor-query-page .query-section .btn {
+.two-factor-query-page .query-toolbar input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.two-factor-query-page :is(.query-toolbar, .query-actions-row, .list-actions) .btn {
   min-height: 36px;
+  min-width: 0;
   padding: 6px 12px;
   font-size: 13px;
-  white-space: nowrap;
-}
-
-.two-factor-query-page .query-actions-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.two-factor-query-page .query-toolbar > .btn-primary {
-  min-width: 140px;
-  min-height: 46px;
-  padding: 10px 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .two-factor-query-page .query-result-box {
-  flex: 1 1 260px;
+  flex: 1 1 194px;
   min-width: 0;
-  min-height: 124px;
-  max-width: 100%;
-  padding: 16px 20px;
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 4px;
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 12px;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .two-factor-query-page .query-result-value {
@@ -215,24 +180,12 @@
   max-width: 100%;
 }
 
-.two-factor-query-page .query-result-icon {
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.two-factor-query-page .query-result-label {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.5;
-  color: var(--text-primary);
-}
-
 .two-factor-query-page .query-result-code {
   font-family: var(--font-mono);
   font-size: 22px;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
   color: var(--primary);
 }
@@ -251,25 +204,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-.two-factor-query-page .lists-section {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  margin: 0;
-}
-
+.two-factor-query-page .lists-section,
 .two-factor-query-page .list-panel {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
+  flex: 1 0 auto;
+  min-width: 0;
 }
 
 .two-factor-query-page .list-header {
-  padding: 18px 20px 14px;
+  padding: 14px 16px 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -284,12 +228,14 @@
   gap: 4px;
   padding: 4px;
   background: var(--bg-tertiary);
-  border-radius: 14px;
+  border-radius: var(--radius-md);
 }
 
 .two-factor-query-page .list-tab {
-  min-height: 38px;
-  padding: 8px 16px;
+  appearance: none;
+  font: inherit;
+  min-height: 32px;
+  padding: 5px 12px;
   background: transparent;
   border: none;
   font-size: 14px;
@@ -299,11 +245,16 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   transition: color 0.2s, background 0.2s, box-shadow 0.2s;
 }
 
-.two-factor-query-page .list-tab:hover {
+.two-factor-query-page .list-tab:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.two-factor-query-page .list-tab:hover:enabled {
   color: var(--text-primary);
   background: var(--bg-hover);
 }
@@ -339,7 +290,7 @@
   justify-content: space-between;
   flex-shrink: 0;
   gap: 12px;
-  padding: 0 20px 16px;
+  padding: 0 16px 12px;
 }
 
 .two-factor-query-page .mfa-list-search {
@@ -349,7 +300,7 @@
   gap: 8px;
   min-width: 0;
   max-width: 360px;
-  min-height: 40px;
+  min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -364,7 +315,7 @@
 .two-factor-query-page .mfa-list-search input {
   width: 100%;
   min-width: 0;
-  padding: 9px 0;
+  padding: 6px 0;
   border: none;
   outline: none;
   background: transparent;
@@ -387,32 +338,22 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
-.two-factor-query-page .list-actions .btn {
-  min-height: 40px;
-  white-space: nowrap;
-}
-
-.list-header h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
+/* Let the page grow for migration or recovery messages. Only the rows scroll
+   when the table itself is long. Keep the toolbar popup outside that scroller. */
 .two-factor-query-page .list-content {
-  flex: 1;
-  min-height: 0;
-  padding: 0 20px 12px;
+  flex: 1 1 148px;
+  min-height: 148px;
+  min-width: 0;
+  padding: 0 16px 12px;
   overflow: auto;
   scrollbar-gutter: stable;
 }
 
 .tfa-table {
   width: 100%;
-  min-width: 680px;
   table-layout: fixed;
   border-collapse: collapse;
 }
@@ -463,8 +404,8 @@
 
 .tfa-table th,
 .tfa-table td {
-  padding: 12px;
-  text-align: left;
+  padding: 8px 10px;
+  text-align: start;
   border-bottom: 1px solid var(--border-light);
   font-size: 13px;
 }
@@ -483,7 +424,7 @@
 .tfa-sort-toggle {
   min-height: 28px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
   display: inline-flex;
@@ -525,7 +466,7 @@
 }
 
 .tfa-table td {
-  height: 68px;
+  height: 56px;
   color: var(--text-primary);
   vertical-align: middle;
 }
@@ -556,11 +497,27 @@
   color: var(--text-primary);
 }
 
+.tfa-table .tfa-code-column {
+  width: 198px;
+}
+
+.tfa-table .tfa-time-column {
+  width: 176px;
+}
+
+.tfa-code-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
 .tfa-code-cell {
   font-family: var(--font-mono);
   font-weight: 600;
   font-size: 22px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
   color: var(--primary);
   flex-shrink: 0;
 }
@@ -597,7 +554,7 @@
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   padding: 2px 6px;
-  border-radius: 99px;
+  border-radius: var(--radius-full);
   background: var(--primary-light);
   color: var(--primary);
   flex-shrink: 0;
@@ -605,7 +562,7 @@
 
 .tfa-time-badge.warning {
   color: var(--danger);
-  background: rgba(239, 68, 68, 0.1);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
 /* MFA Type Switcher */
@@ -699,9 +656,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 40px;
-  height: 40px;
-  border-radius: 12px;
+  flex: 0 0 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
   background: var(--primary-light);
   color: var(--primary);
   font-size: 18px;
@@ -733,7 +690,7 @@
 
 .two-factor-query-page .mfa-export-error {
   margin: 0 20px 12px;
-  color: var(--danger);
+  color: var(--text-negative);
   font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -849,56 +806,85 @@
   border-color: var(--primary);
 }
 
-@media (max-width: 880px) {
-  .two-factor-query-page .query-section {
-    padding: 16px;
+@container mfa-vault (max-width: 880px) {
+  .two-factor-query-page .list-content {
+    padding-inline: 10px;
   }
 
-  .two-factor-query-page .query-inputs {
-    padding: 0;
+  .tfa-table th,
+  .tfa-table td {
+    padding-inline: 5px;
+    overflow-wrap: anywhere;
   }
 
+  .tfa-table .tfa-time-column {
+    width: 92px;
+  }
+
+  .tfa-table .tfa-time-cell {
+    white-space: normal;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tfa-table .tfa-code-column {
+    width: 154px;
+  }
+
+  .tfa-code-cell {
+    font-size: 18px;
+  }
+
+  .two-factor-query-page .tfa-code-heading {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .tfa-table .tfa-actions-column {
+    width: 76px;
+  }
+
+  .two-factor-query-page .mfa-account-avatar {
+    display: none;
+  }
+
+  .mfa-vault-account-edit-row {
+    flex-wrap: wrap;
+  }
+
+  .tfa-sort-toggle {
+    min-width: 0;
+    max-width: 100%;
+    text-align: start;
+  }
+
+  .tfa-sort-toggle svg {
+    flex-shrink: 0;
+  }
+}
+
+@container mfa-vault (max-width: 575px) {
   .two-factor-query-page .query-result-box {
     flex-basis: 100%;
-    min-height: 116px;
+    padding-inline-start: 0;
+    border-inline-start: none;
   }
 
-  .mfa-vault-manual-input-wrap {
-    min-width: 100%;
-  }
-}
-
-@media (max-width: 600px), (max-height: 600px) {
-  .two-factor-query-page .lists-section {
-    min-height: 280px;
+  .tfa-table {
+    min-width: 530px;
   }
 }
 
-@media (max-width: 600px) {
+@media (max-height: 670px) {
+  .two-factor-query-page .mfa-vault-workspace {
+    gap: 10px;
+  }
+
+  .two-factor-query-page .query-section {
+    padding-block: 10px;
+  }
+
   .two-factor-query-page .list-header {
-    padding: 16px 12px 12px;
-  }
-
-  .two-factor-query-page .mfa-list-toolbar {
-    padding: 0 12px 12px;
-  }
-
-  .two-factor-query-page .mfa-list-search {
-    max-width: none;
-    flex-basis: 100%;
-  }
-
-  .two-factor-query-page .mfa-migration-dialog {
-    padding: 16px;
-  }
-
-  .two-factor-query-page .list-content {
-    padding-right: 12px;
-    padding-left: 12px;
-  }
-
-  .two-factor-query-page .query-input-header > .query-actions-row {
-    width: 100%;
+    padding-block: 10px 8px;
   }
 }
 

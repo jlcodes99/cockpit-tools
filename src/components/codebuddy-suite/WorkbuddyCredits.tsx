@@ -43,12 +43,14 @@ export function WorkbuddyCreditsSummary({
   onDetails,
   international = false,
   showBreakdown = false,
+  showGroupTimes = false,
 }: {
   credits: Credits;
   account?: WorkbuddyAccount;
   onDetails?: () => void;
   international?: boolean;
   showBreakdown?: boolean;
+  showGroupTimes?: boolean;
   onGroup?: (group: WorkbuddyCreditGroup) => void;
 }) {
   const { t } = useTranslation();
@@ -120,7 +122,7 @@ export function WorkbuddyCreditsSummary({
             <div className="workbuddy-credit-track" aria-hidden="true">
               <span style={{ width: `${usedPercent}%` }} />
             </div>
-            {(international || onGroup) && timeText && (
+            {(international || onGroup || showGroupTimes) && timeText && (
               <div className="workbuddy-credit-muted workbuddy-credit-time" title={timeText}>{timeText}</div>
             )}
             {onGroup && (

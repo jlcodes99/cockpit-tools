@@ -418,6 +418,11 @@ fn local_access_chat_completions_url(base_url: &str) -> String {
 }
 
 fn is_local_access_image_test_model(collection: &CodexLocalAccessCollection, model: &str) -> bool {
+    // Strip the namespace only for endpoint selection. The gateway must receive the public ID.
+    let prefix = collection.api_keys.iter()
+        .find(|key| key.enabled && key.key == collection.api_key)
+        .and_then(|key| key.model_prefix.as_deref());
+    let model = strip_model_prefix(model, prefix);
     let model = collection.model_aliases.iter()
         .find(|alias| alias.alias.eq_ignore_ascii_case(model))
         .map_or(model, |alias| alias.source_model.as_str());
@@ -648,10 +653,112 @@ fn classify_gateway_probe_failure(
     }
 }
 
+// A dialog is a client of the running gateway. It neither launches a desktop
+// instance nor needs the optional OAuth login or a profile takeover.
+async fn local_access_test_runtime() -> Result<(Option<CodexLocalAccessCollection>, bool), String> {
+    ensure_runtime_loaded_without_start().await?;
+    let enabled = gateway_runtime().lock().await.collection.as_ref().is_some_and(|c| c.enabled);
+    if enabled {
+        ensure_gateway_matches_runtime().await?;
+    }
+    let runtime = gateway_runtime().lock().await;
+    Ok((runtime.collection.clone(), runtime.running))
+}
+
+async fn local_access_test_models_for(
+    host: &NativeHostBridge,
+    collection: &CodexLocalAccessCollection,
+    include_images: bool,
+) -> Result<Vec<String>, String> {
+    use native_contract::Host;
+    // Use the same local catalog and admission checks as GET /v1/models. No upstream discovery.
+    let catalog = timeout(Duration::from_secs(10), async {
+        let caller = host.authorize(&collection.api_key).await?;
+        host.models(&caller).await
+    })
+    .await
+    .map_err(|_| "service_unavailable")?
+    .map_err(|error| error.code.to_owned())?;
+    let models = catalog["data"].as_array().ok_or("catalog_unavailable")?;
+    Ok(models.iter().filter_map(|entry| {
+        let id = entry["id"].as_str()?.trim();
+        if id.is_empty() {
+            return None;
+        }
+        if is_local_access_image_test_model(collection, id)
+            && (!include_images || entry["cockpit_image"] != true)
+        {
+            return None;
+        }
+        Some(id.to_owned())
+    }).collect())
+}
+
+pub async fn local_access_test_model_ids() -> Result<Vec<String>, String> {
+    ensure_runtime_loaded_without_start().await?;
+    let collection = gateway_runtime().lock().await.collection.clone().ok_or("service_unavailable")?;
+    local_access_test_models_for(&NativeHostBridge::default(), &collection, true).await
+}
+
+#[cfg(test)]
+mod local_access_probe_tests {
+    use super::*;
+
+    fn fixture() -> CodexLocalAccessCollection {
+        serde_json::from_value(json!({
+            "enabled": true, "port": 1455, "apiKey": "client-key",
+            "apiKeys": [{"id": "client", "key": "client-key", "label": "Client",
+                "modelPrefix": "team", "inheritAccountPool": false, "accountIds": ["provider"],
+                "allowedModels": ["chat-*", "gpt-image-2"], "excludedModels": ["chat-hidden"]}],
+            "accountIds": [], "boundOauthAccountId": "unavailable-desktop-login",
+            "createdAt": 1, "updatedAt": 1
+        })).unwrap()
+    }
+
+    async fn ids(collection: &CodexLocalAccessCollection, images: bool) -> Result<Vec<String>, String> {
+        let mut host = NativeHostBridge::for_collection(collection.clone());
+        let provider = CodexAccount::new_api_key(
+            "provider".into(), "provider@example.invalid".into(), "fixture".into(),
+            crate::models::codex::CodexApiProviderMode::Custom,
+            Some("https://provider.invalid/v1".into()), None, None,
+            vec!["chat-visible".into(), "chat-hidden".into(), "other".into(), "gpt-image-2".into()],
+        );
+        host.account_overrides.insert(provider.id.clone(), provider);
+        local_access_test_models_for(&host, collection, images).await
+    }
+
+    #[tokio::test]
+    async fn local_access_probe_uses_key_scope_and_prefix_without_desktop_login() {
+        let mut collection = fixture();
+        assert!(collection.bound_oauth_account_id.is_some());
+        assert!(collection.account_ids.is_empty());
+        let models = ids(&collection, false).await.unwrap();
+        assert_eq!(models, ["team/chat-visible"]);
+        let key = Some(&collection.api_keys[0]);
+        assert_eq!(native_model_for_key(&collection, key, &models[0]).unwrap(), "chat-visible");
+        assert!(native_model_for_key(&collection, key, "chat-visible").is_err());
+        collection.api_keys[0].enabled = false;
+        assert_eq!(ids(&collection, true).await.unwrap_err(), "invalid_api_key");
+    }
+
+    #[tokio::test]
+    async fn local_access_probe_image_models_require_authorized_source_and_explicit_test() {
+        let mut collection = fixture();
+        collection.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
+        collection.image_generation_model = "gpt-image-2".into();
+        collection.image_generation_account_ids = vec!["provider".into()];
+        let image = "team/gpt-image-2".to_owned();
+        assert!(ids(&collection, true).await.unwrap().contains(&image));
+        assert!(is_local_access_image_test_model(&collection, &image));
+        assert!(!ids(&collection, false).await.unwrap().contains(&image));
+        collection.api_keys[0].excluded_models.push("gpt-image-2".into());
+        assert!(!ids(&collection, true).await.unwrap().contains(&image));
+    }
+}
+
 pub async fn test_local_access_with_dialog() -> Result<CodexLocalAccessTestResult, String> {
-    ensure_runtime_loaded().await?;
-    let state = snapshot_state().await?;
-    let Some(collection) = state.collection.clone() else {
+    let (collection, running) = local_access_test_runtime().await?;
+    let Some(collection) = collection else {
         return Ok(build_failure_result(local_access_test_failure(
             "API 服务集合尚未创建",
             "检测前置条件",
@@ -669,7 +776,7 @@ pub async fn test_local_access_with_dialog() -> Result<CodexLocalAccessTestResul
             None,
         )));
     }
-    if !state.running {
+    if !running {
         return Ok(build_failure_result(local_access_test_failure(
             "API 服务未运行",
             "本地网关进程",
@@ -678,21 +785,9 @@ pub async fn test_local_access_with_dialog() -> Result<CodexLocalAccessTestResul
             None,
         )));
     }
-    if collection.account_ids.is_empty() {
-        return Ok(build_failure_result(local_access_test_failure(
-            "账号集合为空",
-            "账号池配置",
-            "API 服务集合中没有账号，网关没有可路由的上游账号。",
-            "在 API 服务账号集合中加入可用的 Codex OAuth 或 API Key 账号后再测试。",
-            None,
-        )));
-    }
-
-    let base_url = state
-        .base_url
-        .clone()
-        .unwrap_or_else(|| build_collection_base_url(&collection));
-    let Some(model_id) = state.model_ids.first().cloned() else {
+    let base_url = build_collection_base_url(&collection);
+    let models = local_access_test_models_for(&NativeHostBridge::default(), &collection, false).await?;
+    let Some(model_id) = models.into_iter().next() else {
         return Ok(build_failure_result(local_access_test_failure(
             "API 服务暂无可用模型",
             "模型配置",
@@ -701,21 +796,6 @@ pub async fn test_local_access_with_dialog() -> Result<CodexLocalAccessTestResul
             None,
         )));
     };
-    if model_id.trim().is_empty() {
-        return Ok(build_failure_result(local_access_test_failure(
-            "API 服务暂无可用模型",
-            "模型配置",
-            "当前 API 服务没有可用于检测的模型 ID。",
-            "确认账号集合中至少有一个可用账号，并刷新模型/账号状态后再测试。",
-            None,
-        )));
-    }
-    let bound_oauth_account_id =
-        normalize_optional_account_ref(collection.bound_oauth_account_id.as_deref());
-    if let Some(bound_id) = bound_oauth_account_id.as_deref() {
-        let _ = validate_local_access_bound_oauth_account(bound_id)?;
-        let _ = codex_account::ensure_managed_account_fresh(bound_id).await?;
-    }
 
     match run_local_access_test_dialog(&base_url, &collection.api_key, &model_id).await {
         Ok((latency_ms, output)) => Ok(CodexLocalAccessTestResult {
@@ -735,8 +815,7 @@ pub async fn chat_local_access_with_dialog(
     model_id: String,
     messages: Vec<CodexLocalAccessChatMessage>,
 ) -> Result<CodexLocalAccessChatResult, String> {
-    ensure_runtime_loaded().await?;
-    let state = snapshot_state().await?;
+    let (collection, running) = local_access_test_runtime().await?;
     let model_id = model_id.trim().to_string();
     if model_id.is_empty() {
         return Err("请选择用于测试的模型 ID。".to_string());
@@ -764,7 +843,7 @@ pub async fn chat_local_access_with_dialog(
         return Err("请输入至少一条用户消息后再发送。".to_string());
     }
 
-    let Some(collection) = state.collection.clone() else {
+    let Some(collection) = collection else {
         return Ok(CodexLocalAccessChatResult {
             model_id,
             latency_ms: None,
@@ -792,7 +871,7 @@ pub async fn chat_local_access_with_dialog(
             )),
         });
     }
-    if !state.running {
+    if !running {
         return Ok(CodexLocalAccessChatResult {
             model_id,
             latency_ms: None,
@@ -806,31 +885,7 @@ pub async fn chat_local_access_with_dialog(
             )),
         });
     }
-    if collection.account_ids.is_empty() {
-        return Ok(CodexLocalAccessChatResult {
-            model_id,
-            latency_ms: None,
-            output: None,
-            failure: Some(local_access_test_failure(
-                "账号集合为空",
-                "账号池配置",
-                "API 服务集合中没有账号，网关没有可路由的上游账号。",
-                "在 API 服务账号集合中加入可用的 Codex OAuth 或 API Key 账号后再对话。",
-                None,
-            )),
-        });
-    }
-
-    let base_url = state
-        .base_url
-        .clone()
-        .unwrap_or_else(|| build_collection_base_url(&collection));
-    let bound_oauth_account_id =
-        normalize_optional_account_ref(collection.bound_oauth_account_id.as_deref());
-    if let Some(bound_id) = bound_oauth_account_id.as_deref() {
-        let _ = validate_local_access_bound_oauth_account(bound_id)?;
-        let _ = codex_account::ensure_managed_account_fresh(bound_id).await?;
-    }
+    let base_url = build_collection_base_url(&collection);
 
     match run_local_access_chat_dialog(
         &base_url,
@@ -861,8 +916,7 @@ pub async fn stream_chat_local_access_with_dialog(
     model_id: String,
     messages: Vec<CodexLocalAccessChatMessage>,
 ) -> Result<(), String> {
-    ensure_runtime_loaded().await?;
-    let state = snapshot_state().await?;
+    let (collection, running) = local_access_test_runtime().await?;
     let session_id = session_id.trim().to_string();
     if session_id.is_empty() {
         return Err("测试会话 ID 不能为空。".to_string());
@@ -905,7 +959,7 @@ pub async fn stream_chat_local_access_with_dialog(
         );
     };
 
-    let Some(collection) = state.collection.clone() else {
+    let Some(collection) = collection else {
         emit_failure(local_access_test_failure(
             "API 服务集合尚未创建",
             "检测前置条件",
@@ -925,7 +979,7 @@ pub async fn stream_chat_local_access_with_dialog(
         ));
         return Ok(());
     }
-    if !state.running {
+    if !running {
         emit_failure(local_access_test_failure(
             "API 服务未运行",
             "本地网关进程",
@@ -935,10 +989,7 @@ pub async fn stream_chat_local_access_with_dialog(
         ));
         return Ok(());
     }
-    let base_url = state
-        .base_url
-        .clone()
-        .unwrap_or_else(|| build_collection_base_url(&collection));
+    let base_url = build_collection_base_url(&collection);
     if is_local_access_image_test_model(&collection, &model_id) {
         let prompt = normalized_messages
             .iter()
@@ -969,23 +1020,6 @@ pub async fn stream_chat_local_access_with_dialog(
             Err(failure) => emit_failure(classify_gateway_probe_failure(&model_id, failure)),
         }
         return Ok(());
-    }
-    if collection.account_ids.is_empty() {
-        emit_failure(local_access_test_failure(
-            "账号集合为空",
-            "账号池配置",
-            "API 服务集合中没有账号，网关没有可路由的上游账号。",
-            "在 API 服务账号集合中加入可用的 Codex OAuth 或 API Key 账号后再对话。",
-            None,
-        ));
-        return Ok(());
-    }
-
-    let bound_oauth_account_id =
-        normalize_optional_account_ref(collection.bound_oauth_account_id.as_deref());
-    if let Some(bound_id) = bound_oauth_account_id.as_deref() {
-        let _ = validate_local_access_bound_oauth_account(bound_id)?;
-        let _ = codex_account::ensure_managed_account_fresh(bound_id).await?;
     }
 
     match run_local_access_chat_stream_dialog(

@@ -398,7 +398,12 @@ fn write_app_speed_for_base_dir(
         get_config_toml_path_for_dir(base_dir),
         speed.clone(),
     )?;
-    sync_legacy_service_tier_state(base_dir, &speed, defer_legacy_replace_denial)?;
+    if let Err(error) = sync_legacy_service_tier_state(base_dir, &speed, defer_legacy_replace_denial) {
+        crate::modules::logger::log_warn(&format!(
+            "[Codex Speed] config.toml 已写入，旧版桌面速度同步失败: path={}, error={error}",
+            base_dir.display()
+        ));
+    }
     Ok(config)
 }
 
@@ -416,10 +421,42 @@ pub fn write_app_speed_for_dir(
 pub(crate) fn write_app_speed_for_launch(
     base_dir: &Path,
     speed: CodexAppSpeed,
+    desktop: bool,
 ) -> Result<CodexAppSpeedConfig, String> {
-    // Launch uses config.toml as the authority. An occupied legacy atom file
-    // can be synced the next time the profile starts.
+    if !desktop {
+        return write_app_speed_for_config_toml_path(get_config_toml_path_for_dir(base_dir), speed);
+    }
     write_app_speed_for_base_dir(base_dir, speed, true)
+}
+
+#[cfg(test)]
+mod launch_speed_tests {
+    use super::*;
+
+    #[test]
+    fn cli_does_not_touch_legacy_desktop_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        write_app_speed_for_launch(home, CodexAppSpeed::Fast, false).unwrap();
+        assert_eq!(get_app_speed_config_for_dir(home).unwrap().speed, CodexAppSpeed::Fast);
+        assert!(!home.join(GLOBAL_STATE_FILE).exists());
+    }
+
+    #[test]
+    fn legacy_sync_error_keeps_primary_speed_but_primary_failure_propagates() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let state = home.join(GLOBAL_STATE_FILE);
+        fs::write(&state, [0xff]).unwrap();
+        write_app_speed_for_launch(home, CodexAppSpeed::Fast, true).unwrap();
+        assert_eq!(get_app_speed_config_for_dir(home).unwrap().speed, CodexAppSpeed::Fast);
+        write_app_speed_for_dir(home, CodexAppSpeed::Standard).unwrap();
+        assert_eq!(get_app_speed_config_for_dir(home).unwrap().speed, CodexAppSpeed::Standard);
+        assert_eq!(fs::read(state).unwrap(), [0xff]);
+        fs::remove_file(home.join(CONFIG_FILE)).unwrap();
+        fs::create_dir(home.join(CONFIG_FILE)).unwrap();
+        assert!(write_app_speed_for_launch(home, CodexAppSpeed::Fast, true).is_err());
+    }
 }
 
 pub fn get_api_service_app_speed_config() -> Result<CodexAppSpeedConfig, String> {

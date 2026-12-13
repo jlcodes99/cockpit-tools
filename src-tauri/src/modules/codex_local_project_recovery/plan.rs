@@ -245,6 +245,7 @@ fn catalog_paths(home: &Path, quick: bool) -> Vec<PathBuf> {
 fn catalog_memberships(
     home: &Path,
     quick: bool,
+    deadline: Option<std::time::Instant>,
 ) -> Result<HashMap<String, HashSet<String>>, String> {
     let mut memberships: HashMap<String, HashSet<String>> = HashMap::new();
     for path in catalog_paths(home, quick) {
@@ -252,6 +253,7 @@ fn catalog_memberships(
             continue;
         }
         let db = open(&path, false)?;
+        super::limit_launch_read(&db, deadline)?;
         let columns = super::table_columns(&db, "local_thread_catalog")?;
         if !["thread_id", "host_id", "project_id"]
             .iter()
@@ -304,17 +306,20 @@ pub(super) fn scan_for_repair(
     home: &Path,
     selected: Option<&HashSet<String>>,
     quick: bool,
+    deadline: Option<std::time::Instant>,
 ) -> Result<Option<Plan>, String> {
+    super::check_launch_maintenance_budget(deadline)?;
     if project_database(home)?.is_none() {
         return Ok(None);
     }
-    scan_impl(home, selected, quick, &|p| quick || Path::new(p).is_dir()).map(Some)
+    scan_impl(home, selected, quick, deadline, &|p| quick || Path::new(p).is_dir()).map(Some)
 }
 
 fn scan_impl(
     home: &Path,
     selected: Option<&HashSet<String>>,
     quick: bool,
+    deadline: Option<std::time::Instant>,
     exists: &dyn Fn(&str) -> bool,
 ) -> Result<Plan, String> {
     let before_bytes = read_bytes(&home.join(STATE))?;
@@ -358,10 +363,11 @@ fn scan_impl(
     let old_host = host_key(&old, home);
     let primary = project_database(home)?.ok_or("CODEX_PROJECT_SCHEMA_UNSUPPORTED")?;
     let db = open(&home.join(&primary), false)?;
+    super::limit_launch_read(&db, deadline)?;
     db.execute_batch("BEGIN").map_err(|e| e.to_string())?;
     let db_projects = read_projects(&db)?;
     let db_threads = read_threads(&db, None)?;
-    let catalog_memberships = catalog_memberships(home, quick)?;
+    let catalog_memberships = catalog_memberships(home, quick, deadline)?;
     let project_fingerprint = fingerprint(&db_projects);
     let mut after = before.clone();
     let mut recovered = object(&before["local-projects"]);
@@ -380,6 +386,7 @@ fn scan_impl(
     let mut allowed: BTreeMap<String, String> = BTreeMap::new();
     let mut counts = Counts::default();
     for project in &db_projects {
+        super::check_launch_maintenance_budget(deadline)?;
         let roots: HashSet<_> = project.roots.iter().map(|p| path_key(p)).collect();
         let explicit: Vec<_> = mapping
             .iter()
@@ -516,6 +523,7 @@ fn scan_impl(
     let mut rows = Vec::new();
     let mut migrated = Vec::new();
     for thread in db_threads {
+        super::check_launch_maintenance_budget(deadline)?;
         if !thread.root
             || selected.is_some_and(|ids| !ids.contains(&thread.id))
             || current_projectless.contains(&thread.id)
@@ -666,6 +674,7 @@ fn scan_impl(
             .cloned()
             .unwrap_or_default();
         for id in migrated {
+            super::check_launch_maintenance_budget(deadline)?;
             if !pending.contains(&id) {
                 pending.push(id);
             }
@@ -684,6 +693,7 @@ fn scan_impl(
             continue;
         }
         let db = open(&path, false)?;
+        super::limit_launch_read(&db, deadline)?;
         let cols = super::table_columns(&db, "local_thread_catalog")?;
         if !["thread_id", "host_id", "project_id", "cwd"]
             .iter()

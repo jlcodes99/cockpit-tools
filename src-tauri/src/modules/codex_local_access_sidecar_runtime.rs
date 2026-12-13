@@ -658,37 +658,21 @@ async fn restore_removed_local_access_accounts(account_ids: &[String]) {
     clear_runtime_quota_cooldowns(&mut runtime, &account_ids);
 }
 
-fn local_access_recovery_membership(
-    current_account_ids: &[String],
-    requested_account_ids: &[String],
-) -> Result<(Vec<String>, Vec<String>, Vec<String>), String> {
-    let requested: HashSet<String> = requested_account_ids
-        .iter()
-        .map(|account_id| account_id.trim().to_string())
-        .filter(|account_id| !account_id.is_empty())
-        .collect();
-    let selected: Vec<String> = current_account_ids
-        .iter()
-        .filter(|account_id| requested.contains(account_id.as_str()))
-        .cloned()
-        .collect();
-    if selected.is_empty() {
-        return Err("没有找到可恢复的账号".to_string());
-    }
-    let remaining_account_ids = current_account_ids
-        .iter()
-        .filter(|account_id| !requested.contains(account_id.as_str()))
-        .cloned()
-        .collect::<Vec<_>>();
-    Ok((
-        selected,
-        remaining_account_ids,
-        current_account_ids.to_vec(),
-    ))
+// The health view and manual reset cover both the shared pool and independent
+// client key scopes. Internal provider gateways keep their own scheduler.
+fn service_health_account_ids(collection: &CodexLocalAccessCollection) -> Vec<&String> {
+    let mut seen = HashSet::new();
+    collection.account_ids.iter()
+        .chain(collection.account_pools.iter().flat_map(|pool| &pool.account_ids))
+        .chain(collection.api_keys.iter()
+            .filter(|key| !api_key_inherits_account_pool(key)
+                && !api_key_has_fixed_account_scope(collection, key)
+                && key.workbuddy_delegate.is_none())
+            .flat_map(|key| &key.account_ids))
+        .filter(|id| seen.insert(id.as_str()))
+        .collect()
 }
 
-/// 手动恢复开始后的抑制窗口：这段时间内被恢复账号不再显示账号池异常行，
-/// 避免恢复过程中（账号被短暂移出集合）产生的失败状态立刻把行重新点亮。
 const LOCAL_ACCESS_RECOVERY_SUPPRESS_WINDOW: Duration = Duration::from_secs(120);
 /// 后台恢复流程结束后的短暂抑制窗口，用于吸收仍在飞行的迟到失败事件。
 const LOCAL_ACCESS_RECOVERY_SETTLE_WINDOW: Duration = Duration::from_secs(20);
@@ -711,142 +695,84 @@ fn suppress_local_access_recovery_rows(
     }
 }
 
-fn emit_local_access_recovery_result(account_ids: &[String], error: Option<&str>) {
+fn emit_local_access_recovery_result(account_ids: &[String], errors: &HashMap<String, String>) {
     let Some(app) = crate::get_app_handle() else {
         return;
     };
     let _ = app.emit(
         LOCAL_ACCESS_RECOVERY_RESULT_EVENT,
-        serde_json::json!({
-            "accountIds": account_ids,
-            "status": if error.is_some() { "failed" } else { "completed" },
-            "error": error.unwrap_or_default(),
-        }),
+        serde_json::json!({ "accountIds": account_ids, "errors": errors }),
     );
-}
-
-/// 手动恢复的后台部分：刷新凭据 → 移出集合 → 加回集合（两次网关重载）。
-///
-/// 这一段的耗时不可控（凭据刷新最长 15s/批，网关重载含 sidecar 重启），因此不再
-/// 阻塞界面：宿主先清掉异常状态并返回快照，这里在后台继续执行并回报结果。
-#[allow(clippy::too_many_arguments)]
-async fn run_local_access_recovery_in_background(
-    selected_account_ids: Vec<String>,
-    remaining_account_ids: Vec<String>,
-    restored_account_ids: Vec<String>,
-    restrict_free_accounts: bool,
-    backup_account_ids: Vec<String>,
-    preferred_account_ids: Vec<String>,
-    image_generation_account_policies: HashMap<String, CodexLocalAccessImageGenerationPolicy>,
-) -> Result<(), String> {
-    refresh_managed_accounts_before_recovery(&selected_account_ids).await;
-
-    // Manual recovery must match "remove then add back": persist membership
-    // through the same save path so sidecar auth, quota pool, and scheduler
-    // state are rebuilt from a fresh account instead of only resetting runtime
-    // flags on the still-loaded credential.
-    save_local_access_accounts_with_reload(
-        remaining_account_ids,
-        restrict_free_accounts,
-        Some(backup_account_ids.clone()),
-        Some(preferred_account_ids.clone()),
-        None,
-        None,
-        Some(image_generation_account_policies.clone()),
-        LocalAccessGatewayReload::Await,
-    )
-    .await?;
-    save_local_access_accounts_with_reload(
-        restored_account_ids,
-        restrict_free_accounts,
-        Some(backup_account_ids),
-        Some(preferred_account_ids),
-        None,
-        None,
-        Some(image_generation_account_policies),
-        LocalAccessGatewayReload::Await,
-    )
-    .await?;
-    Ok(())
 }
 
 pub async fn recover_local_access_accounts(
     account_ids: Vec<String>,
 ) -> Result<CodexLocalAccessState, String> {
     ensure_runtime_loaded_without_start().await?;
-    let collection = {
-        let runtime = gateway_runtime().lock().await;
-        runtime
-            .collection
-            .clone()
-            .ok_or_else(|| "API 服务集合尚未创建".to_string())?
+    let requested: HashSet<_> = account_ids.iter().map(|id| id.trim()).collect();
+    let (selected, bridge) = {
+        let mut runtime = gateway_runtime().lock().await;
+        let collection = runtime.collection.as_ref().ok_or("API 服务集合尚未创建")?;
+        let selected: Vec<_> = service_health_account_ids(collection)
+            .into_iter()
+            .filter(|id| requested.contains(id.as_str()))
+            .cloned().collect();
+        if selected.is_empty() {
+            return Err("没有找到可恢复的账号".to_string());
+        }
+        let selected: Vec<_> = selected.into_iter()
+            .filter(|id| runtime.recovery_pending.insert(id.clone())).collect();
+        (selected, runtime.native_health_source.as_ref().and_then(|host| host.upgrade()))
     };
-    let (selected, remaining_account_ids, restored_account_ids) =
-        local_access_recovery_membership(&collection.account_ids, &account_ids)?;
+    if selected.is_empty() {
+        return snapshot_state_without_gateway_reload().await;
+    }
 
-    // 先清宿主侧状态并立即把快照返回给界面，让“恢复”点下去就能看到异常行消失；
-    // 凭据刷新与网关重载交给后台任务，失败会通过事件回报。
+    // Reset runtime state in place. Replacing pool membership even briefly
+    // drops ACP catalogs, key policies and edits made during token refresh.
+    if let Some(bridge) = bridge {
+        let ids = selected.iter().cloned().collect();
+        if let Err(error) = reset_native_scheduler_accounts(&bridge, &ids).await {
+            gateway_runtime().lock().await.recovery_pending.retain(|id| !ids.contains(id));
+            return Err(error);
+        }
+    }
     {
         let mut runtime = gateway_runtime().lock().await;
-        let now = now_ms();
         clear_runtime_account_health(&mut runtime, &selected, false);
         clear_runtime_quota_cooldowns(&mut runtime, &selected);
         suppress_local_access_recovery_rows(
-            &mut runtime,
-            &selected,
-            now.saturating_add(duration_to_millis(LOCAL_ACCESS_RECOVERY_SUPPRESS_WINDOW) as i64),
+            &mut runtime, &selected, now_ms() + duration_to_millis(LOCAL_ACCESS_RECOVERY_SUPPRESS_WINDOW) as i64,
         );
     }
     emit_local_access_state_updated();
-
-    let (backup_account_ids, preferred_account_ids) = routing_priority_ids(&collection);
-    let image_generation_account_policies = collection.image_generation_account_policies.clone();
-    let restrict_free_accounts = collection.restrict_free_accounts;
-    let background_account_ids = selected.clone();
     tauri::async_runtime::spawn(async move {
-        let _recovery_guard = local_access_recovery_lock().lock().await;
-        let error = run_local_access_recovery_in_background(
-            selected,
-            remaining_account_ids,
-            restored_account_ids,
-            restrict_free_accounts,
-            backup_account_ids,
-            preferred_account_ids,
-            image_generation_account_policies,
-        )
-        .await
-        .err();
-        {
+        let mut results = stream::iter(selected).map(|id| async move {
+            let result = refresh_managed_account_for_recovery(&id).await;
+            (id, result)
+        }).buffer_unordered(GATEWAY_ACCOUNT_REFRESH_CONCURRENCY);
+        let mut failures = HashMap::new();
+        let mut completed = Vec::new();
+        while let Some((id, result)) = results.next().await {
             let mut runtime = gateway_runtime().lock().await;
-            if error.is_none() {
-                // 成功：再用一小段抑制窗口吸收仍在飞行的旧请求结果。
-                let now = now_ms();
-                suppress_local_access_recovery_rows(
-                    &mut runtime,
-                    &background_account_ids,
-                    now.saturating_add(
-                        duration_to_millis(LOCAL_ACCESS_RECOVERY_SETTLE_WINDOW) as i64
-                    ),
-                );
+            runtime.recovery_pending.remove(&id);
+            if let Err(error) = result {
+                runtime.recovery_suppressed_accounts.remove(&id);
+                failures.insert(id.clone(), error);
             } else {
-                // 失败：立即解除抑制，让真实的异常行可以重新出现并允许重试。
-                for account_id in &background_account_ids {
-                    runtime
-                        .recovery_suppressed_accounts
-                        .remove(account_id.trim());
-                }
+                suppress_local_access_recovery_rows(
+                    &mut runtime, std::slice::from_ref(&id),
+                    now_ms() + duration_to_millis(LOCAL_ACCESS_RECOVERY_SETTLE_WINDOW) as i64,
+                );
             }
+            completed.push(id);
         }
-        if let Some(error) = error.as_deref() {
-            logger::log_codex_api_warn(&format!(
-                "[CodexLocalAccess] 手动恢复账号状态失败（异常行已先清空，界面会提示重试）: account_ids={:?}, error={}",
-                background_account_ids, error
-            ));
+        if !failures.is_empty() {
+            logger::log_codex_api_warn(&format!("[CodexLocalAccess] 恢复账号失败: {failures:?}"));
         }
-        emit_local_access_recovery_result(&background_account_ids, error.as_deref());
+        emit_local_access_recovery_result(&completed, &failures);
         emit_local_access_state_updated();
     });
-
     snapshot_state_without_gateway_reload().await
 }
 
@@ -928,42 +854,28 @@ async fn reset_scheduler_state_after_credentials_update(account_id: String) {
 /// 仅重置调度状态后下一次请求仍会立刻 401，表现为「点了恢复没反应」。这里复用后台
 /// 刷新链路做一次强制刷新并同步 sidecar auth 文件；刷新失败时保持原状，由界面引导
 /// 用户重新授权。
-async fn refresh_managed_accounts_before_recovery(account_ids: &[String]) {
-    const RECOVERY_REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
-    stream::iter(account_ids.iter().cloned())
-        .for_each_concurrent(GATEWAY_ACCOUNT_REFRESH_CONCURRENCY, |account_id| async move {
-            let Some(account) = codex_account::load_account(&account_id) else {
-                return;
-            };
-            if account.is_api_key_auth() || !codex_account::account_has_refresh_token(&account) {
-                return;
-            }
-            match timeout(
-                RECOVERY_REFRESH_TIMEOUT,
-                codex_account::force_refresh_managed_account(&account_id, "recover"),
-            )
-            .await
-            {
-                Ok(Ok(account)) => {
-                    if let Err(error) = sync_sidecar_auth_file_for_account(&account) {
-                        logger::log_codex_api_warn(&format!(
-                            "[CodexLocalAccess] 恢复账号后同步 sidecar 认证失败: account_id={}, error={}",
-                            account_id, error
-                        ));
-                    }
-                }
-                Ok(Err(error)) => logger::log_codex_api_warn(&format!(
-                    "[CodexLocalAccess] 恢复账号时刷新凭据失败（需要重新授权）: account_id={}, error={}",
-                    account_id, error
-                )),
-                Err(_) => logger::log_codex_api_warn(&format!(
-                    "[CodexLocalAccess] 恢复账号时刷新凭据超时: account_id={}, timeout_secs={}",
-                    account_id,
-                    RECOVERY_REFRESH_TIMEOUT.as_secs()
-                )),
-            }
-        })
-        .await;
+async fn refresh_managed_account_for_recovery(account_id: &str) -> Result<(), String> {
+    if account_id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX)
+        || account_id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX) {
+        return Ok(());
+    }
+    let id = account_id.to_owned();
+    let generation = tokio::task::spawn_blocking(move || {
+        let account = codex_account::load_account_checked(&id)?
+            .ok_or_else(|| "CODEX_ACCOUNT_NOT_FOUND".to_string())?;
+        Ok::<_, String>((!account.is_api_key_auth() && codex_account::account_has_refresh_token(&account))
+            .then_some(account.token_generation))
+    }).await.map_err(|error| error.to_string())??;
+    if let Some(generation) = generation {
+        // Use the refresh client's own deadline. Cancelling a successful
+        // rotation before it is persisted can lose the replacement token.
+        let account = codex_account::force_refresh_managed_account_after_observed(
+            account_id, generation, "recover",
+        ).await?;
+        tokio::task::spawn_blocking(move || sync_sidecar_auth_file_for_account(&account))
+            .await.map_err(|error| error.to_string())??;
+    }
+    Ok(())
 }
 
 async fn update_sidecar_account_health_from_values(
@@ -1883,9 +1795,17 @@ pub(crate) fn api_service_preview_model_definitions(
     profile_dir: &Path,
 ) -> Option<Vec<crate::models::codex::CodexExperimentalModelDefinition>> {
     let collection = load_collection_from_disk().ok().flatten()?;
-    let definitions =
-        local_access_profile_model_definitions(profile_dir, &collection, &collection.api_key, true)
-            .ok()?;
+    let accounts = profile_model_accounts(&collection);
+    let mut definitions = local_access_profile_model_definitions_with_accounts(
+        profile_dir, &collection, &collection.api_key, true, &accounts, true,
+    ).ok()?;
+    let key = collection.api_keys.iter().find(|key| key.enabled && key.key == collection.api_key);
+    let mut seen: HashSet<_> = definitions.iter().map(|model| model.model_id.to_ascii_lowercase()).collect();
+    for (id, _, model) in acp_pool_display_models(&collection, key) {
+        if seen.insert(id.to_ascii_lowercase()) {
+            definitions.push(ProfileModelDefinition::plain(&id, &model.name));
+        }
+    }
     // 客户端内部隐藏条目（生图、自动审查等）只服务于请求链路，不进入启动预览列表。
     let hidden: HashSet<String> = local_access_profile_hidden_model_definitions()
         .into_iter()
@@ -1910,28 +1830,34 @@ pub(crate) fn api_service_preview_model_definitions(
     )
 }
 
+fn profile_model_accounts(collection: &CodexLocalAccessCollection) -> Vec<CodexAccount> {
+    let ids = local_model_account_ids(&conversation_sidecar_account_ids(collection));
+    codex_account::load_accounts_for_routing(&ids).collect()
+}
+
 fn local_access_profile_model_definitions(
     profile_dir: &Path,
     collection: &CodexLocalAccessCollection,
     api_key: &str,
     include_account_pool_models: bool,
 ) -> Result<Vec<ProfileModelDefinition>, String> {
-    let accounts=codex_account::list_accounts_checked().unwrap_or_default();
-    local_access_profile_model_definitions_with_accounts(profile_dir,collection,api_key,include_account_pool_models,&accounts)
+    let accounts = profile_model_accounts(collection);
+    local_access_profile_model_definitions_with_accounts(profile_dir,collection,api_key,include_account_pool_models,&accounts,false)
 }
 
 fn local_access_profile_model_definitions_with_accounts(profile_dir:&Path,collection:&CodexLocalAccessCollection,
-    api_key:&str,include_account_pool_models:bool,accounts:&[CodexAccount])->Result<Vec<ProfileModelDefinition>,String> {
-    let experimental_model_catalog_enabled =
+    api_key:&str,include_account_pool_models:bool,accounts:&[CodexAccount],follow_pool_for_preview: bool)->Result<Vec<ProfileModelDefinition>,String> {
+    let experimental_model_catalog_enabled = !follow_pool_for_preview &&
         codex_account::read_quick_config_from_config_toml(profile_dir)?
             .experimental_model_catalog_enabled;
     // 该 profile 能承接的账号池里没有 GPT / Codex 能力时，客户端选择器只展示账号池自己的模型
     // （例如只加了 Grok 账号就只显示 Grok 模型），不再无条件塞入官方推荐 GPT 集。
     // 这里必须只看对话账号：仅用于生图转发的 OAuth 账号不承接对话模型，否则「绑定 OAuth
     // 生图账号」会让只加了 DeepSeek / Grok 的池也展示整套官方 GPT 模型。
+    let by_account_id: HashMap<_, _> = accounts.iter().map(|a| (a.id.as_str(), a)).collect();
     let pool_accounts: Vec<CodexAccount> = conversation_sidecar_account_ids(collection)
         .into_iter()
-        .filter_map(|account_id| accounts.iter().find(|account|account.id==account_id).cloned())
+        .filter_map(|id| by_account_id.get(id.as_str()).copied().cloned())
         .filter(|account| {
             is_local_access_eligible_account(account)
         })
@@ -2011,6 +1937,9 @@ fn local_access_profile_model_definitions_with_accounts(profile_dir:&Path,collec
             // A user-defined row controls presentation; capabilities still
             // come from the account route for that exact client model.
             definitions[index].image_capable = Some(image_capable);
+            continue;
+        }
+        if experimental_model_catalog_enabled && user_took_over_catalog {
             continue;
         }
         by_id.insert(id, definitions.len());
@@ -2187,7 +2116,7 @@ fn write_local_access_profile_transport_config_with_retry_preservation(
     collection: &CodexLocalAccessCollection,
     api_key: &str,
     managed_realtime_sideband: Option<&str>,
-    client_controls_speed: bool,
+    api_service_profile: bool,
     preserve_explicit_retry_overrides: bool,
 ) -> Result<(), String> {
     use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
@@ -2204,7 +2133,7 @@ fn write_local_access_profile_transport_config_with_retry_preservation(
         .and_then(|providers| providers.get_mut(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_ID))
         .and_then(|provider| provider.as_table_mut())
     {
-        if client_controls_speed {
+        if api_service_profile {
             if provider_header_value(provider, CLIENT_SERVICE_TIER_HEADER)
                 .as_ref().and_then(toml_edit::Value::as_str) != Some(CLIENT_SERVICE_TIER_VALUE)
             {
@@ -2223,6 +2152,29 @@ fn write_local_access_profile_transport_config_with_retry_preservation(
             };
         }
         if selected_local {
+            // Instance headers are diagnostic labels. Only the locally installed,
+            // bearer-bound grant can authorize recovery from this Codex home.
+            use crate::modules::codex_native_api::acp_local_history::{profile_grant, PROFILE_HEADER};
+            let acp_profile = collection.api_keys.iter().any(|key| {
+                key.key == api_key && key.acp_desktop_catalog.is_some()
+            });
+            let base = provider.get("base_url").and_then(|v| v.as_str());
+            if collection.gateway_mode == CodexLocalAccessGatewayMode::Native
+                && (api_service_profile || acp_profile)
+                && base.is_some_and(is_loopback_realtime_sideband_url)
+                && profile_base_url_matches(base, &build_collection_base_url(collection))
+                && provider.get("experimental_bearer_token").and_then(|v| v.as_str()) == Some(api_key)
+            {
+                let existing = provider_header_value(provider, PROFILE_HEADER);
+                let existing = existing.as_ref().and_then(toml_edit::Value::as_str);
+                let grant = profile_grant(profile_dir, api_key, existing)?;
+                if existing != Some(&grant) {
+                    set_provider_header_value(provider, PROFILE_HEADER, grant.into());
+                    changed = true;
+                }
+            } else if let Some(headers) = provider.get_mut("http_headers").and_then(|h| h.as_table_like_mut()) {
+                changed |= headers.remove(PROFILE_HEADER).is_some();
+            }
             let supports_websockets = provider
                 .get("supports_websockets")
                 .and_then(|item| item.as_bool())
@@ -2553,6 +2505,57 @@ async fn ensure_profile_takeover(
         .map_err(|error| format!("API profile maintenance task failed: {error}"))?
 }
 
+// Passive maintenance does not participate in enabling the listener. Coalesce
+// concurrent reloads and read current settings again before touching each profile.
+fn schedule_service_profile_maintenance(mut startup: Option<CodexLocalAccessCollection>) {
+    static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if PENDING.fetch_add(1, Ordering::AcqRel) != 0 {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let requests = PENDING.load(Ordering::Acquire);
+            let generation = current_gateway_lifecycle_generation();
+            // Only a cold restore can skip already-synced profiles. A concurrent
+            // explicit enable must still refresh the catalogs. Probe processes
+            // and profile files once, off the async runtime.
+            let check = startup.take().filter(|_| requests == 1);
+            let dirs = tokio::task::spawn_blocking(move || {
+                let dirs = collect_local_access_profile_takeover_dirs();
+                if let Some(collection) = check {
+                    if !dirs.iter().any(|dir| local_access_profile_takeover_needs_sync(dir, &collection)) {
+                        return Vec::new();
+                    }
+                }
+                dirs
+            }).await;
+            match dirs {
+                Ok(dirs) => {
+                    for dir in dirs {
+                        if gateway_lifecycle_generation_changed(generation) {
+                            break;
+                        }
+                        let current = gateway_runtime().lock().await.collection.clone();
+                        let Some(collection) = current.filter(|c| c.enabled) else { break };
+                        if let Err(error) = ensure_profile_takeover(&dir, &collection).await {
+                            logger::log_codex_api_warn(&format!(
+                                "[CodexLocalAccess] 实例配置同步失败，API 服务保持运行: {}: {error}", dir.display()
+                            ));
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                }
+                Err(error) => logger::log_codex_api_warn(&format!(
+                    "[CodexLocalAccess] 读取绑定实例失败: {error}"
+                )),
+            }
+            if PENDING.fetch_sub(requests, Ordering::AcqRel) == requests {
+                break;
+            }
+        }
+    });
+}
+
 async fn ensure_local_access_profile_takeovers(
     collection: &CodexLocalAccessCollection,
 ) -> Result<(), String> {
@@ -2697,13 +2700,6 @@ fn local_access_profile_takeover_needs_sync(
             }))
 }
 
-fn local_access_profile_takeovers_need_sync(collection: &CodexLocalAccessCollection) -> bool {
-    collection.enabled
-        && collect_local_access_profile_takeover_dirs()
-            .iter()
-            .any(|profile_dir| local_access_profile_takeover_needs_sync(profile_dir, collection))
-}
-
 pub(crate) async fn ensure_local_access_profile_takeovers_from_runtime() -> Result<(), String> {
     let collection = {
         let runtime = gateway_runtime().lock().await;
@@ -2759,6 +2755,8 @@ fn build_local_access_api_key(label: Option<&str>) -> CodexLocalAccessApiKey {
     let now = now_ms();
     CodexLocalAccessApiKey {
         workbuddy_delegate: None,
+        acp_desktop_catalog: None,
+        switch_notice_mode: Default::default(),
         max_reasoning_effort: None,
         id: generate_local_api_key_id(),
         label: normalize_api_key_label(label, &default_local_api_key_label()),
@@ -2796,6 +2794,8 @@ fn normalize_collection_api_keys(collection: &mut CodexLocalAccessCollection) ->
         };
         collection.api_keys.push(CodexLocalAccessApiKey {
             workbuddy_delegate: None,
+            acp_desktop_catalog: None,
+            switch_notice_mode: Default::default(),
             max_reasoning_effort: None,
             id: generate_local_api_key_id(),
             label: default_local_api_key_label(),
@@ -2924,6 +2924,8 @@ fn normalize_collection_api_keys(collection: &mut CodexLocalAccessCollection) ->
         changed = true;
     }
 
+    // The profile still needs a stable key for status queries when all keys are disabled.
+    // Only an enabled entry in api_keys grants inference access once the list exists.
     let primary_key = normalized
         .iter()
         .find(|item| item.enabled)
@@ -2964,7 +2966,7 @@ fn resolve_collection_api_key(
             token_used: item.token_used,
         })
         .or_else(|| {
-            if collection.api_key == normalized {
+            if collection.api_keys.is_empty() && collection.api_key == normalized {
                 Some(ResolvedLocalApiKey {
                     id: "legacy".to_string(),
                     label: default_local_api_key_label(),

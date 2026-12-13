@@ -505,30 +505,25 @@ fn build_account_health_snapshot(runtime: &GatewayRuntime) -> Vec<CodexLocalAcce
         .map(|item| (item.account_id.as_str(), item.email.as_str()))
         .collect();
 
-    let mut snapshot: Vec<_> = collection
-        .account_ids
-        .iter()
+    let mut by_account: HashMap<&str, Vec<CodexLocalAccessAccountCooldown>> = HashMap::new();
+    for (key, cooldown) in &runtime.model_cooldowns {
+        if cooldown.next_retry_at_ms <= now {
+            continue;
+        }
+        if let Some((id, _)) = key.split_once(COOLDOWN_KEY_SEPARATOR) {
+            by_account.entry(id).or_default().push(CodexLocalAccessAccountCooldown {
+                model_id: cooldown.model_key.clone(),
+                next_retry_at: cooldown.next_retry_at_ms,
+                remaining_ms: cooldown.next_retry_at_ms.saturating_sub(now),
+                reason: cooldown.reason.clone(),
+            });
+        }
+    }
+    let mut snapshot: Vec<_> = service_health_account_ids(collection)
+        .into_iter()
         .map(|account_id| {
             let health = runtime.account_health.get(account_id);
-            let mut cooldowns = runtime
-                .model_cooldowns
-                .iter()
-                .filter_map(|(key, cooldown)| {
-                    if cooldown.next_retry_at_ms <= now {
-                        return None;
-                    }
-                    key.strip_prefix(&format!("{}{}", account_id, COOLDOWN_KEY_SEPARATOR))
-                        .map(|_| {
-                            let remaining_ms = cooldown.next_retry_at_ms.saturating_sub(now).max(0);
-                            CodexLocalAccessAccountCooldown {
-                                model_id: cooldown.model_key.clone(),
-                                next_retry_at: cooldown.next_retry_at_ms,
-                                remaining_ms,
-                                reason: cooldown.reason.clone(),
-                            }
-                        })
-                })
-                .collect::<Vec<_>>();
+            let mut cooldowns = by_account.remove(account_id.as_str()).unwrap_or_default();
             let quota_cooldown = runtime
                 .account_quota_cooldowns
                 .get(account_id)
@@ -866,42 +861,15 @@ fn stats_model_id_from_response_capture(
         .to_string()
 }
 
-fn build_state_snapshot_inner(
+// 只在网关锁内截取同一时刻的内存状态。目录、配置和局域网地址在释放锁后读取。
+fn prepare_state_snapshot(
     runtime: &GatewayRuntime,
-    include_default_profile: bool,
-) -> CodexLocalAccessState {
+) -> impl FnOnce(&Path) -> CodexLocalAccessState + Send + 'static {
     let collection = runtime.collection.clone();
-    let member_count = collection
-        .as_ref()
-        .map(|item| item.account_ids.len())
-        .unwrap_or(0);
-    let api_port_url = collection
-        .as_ref()
-        .map(|item| build_api_port_url(item.port));
-    let base_url = collection.as_ref().map(build_collection_base_url);
-    let default_profile = if include_default_profile {
-        collection.as_ref().map(|collection| {
-            inspect_local_access_profile_attachment(
-                &codex_account::get_codex_home(),
-                Some(collection),
-            )
-        })
-    } else {
-        None
-    };
-    let lan_base_url = collection.as_ref().and_then(|item| {
-        if item.access_scope == CodexLocalAccessScope::Lan {
-            build_lan_base_url(item.port)
-        } else {
-            None
-        }
-    });
-    let model_ids = collection
-        .as_ref()
-        .map(|collection| {
-            visible_codex_model_ids_for_collection(collection, Some(&runtime.account_health))
-        })
-        .unwrap_or_else(supported_codex_model_ids);
+    let health = runtime.account_health.clone();
+    let running = runtime.running;
+    let stats_snapshot_pending = runtime.stats_snapshot_pending;
+    let last_error = runtime.last_error.clone();
     let mut stats = stats_snapshot_without_events(&runtime.stats);
     stats.events = runtime
         .stats
@@ -928,59 +896,99 @@ fn build_state_snapshot_inner(
         .is_some_and(|collection| collection.enabled);
 
     let (recovering, recovery_attempt) = gateway_key_recovery_snapshot();
-    CodexLocalAccessState {
-        project_state_deferred: false,
-        service_members: collection.as_ref().map(service_member_snapshot).unwrap_or_default(),
-        collection,
-        recovering: service_enabled && recovering,
-        recovery_attempt,
-        recovery_total: KEY_RECOVERY_DELAYS.len(),
-        running: runtime.running,
-        preparing: service_enabled && GATEWAY_PREPARING.load(Ordering::SeqCst),
-        preparation_total: GATEWAY_PREPARATION_TOTAL.load(Ordering::SeqCst),
-        preparation_completed: GATEWAY_PREPARATION_COMPLETED.load(Ordering::SeqCst),
-        refreshing_accounts: service_enabled
-            && GATEWAY_ACCOUNT_REFRESH_RUNNING.load(Ordering::SeqCst),
-        account_refresh_total: GATEWAY_ACCOUNT_REFRESH_TOTAL.load(Ordering::SeqCst),
-        account_refresh_completed: GATEWAY_ACCOUNT_REFRESH_COMPLETED.load(Ordering::SeqCst),
-        default_profile,
-        api_port_url,
-        base_url,
-        lan_base_url,
-        model_ids,
-        model_pricing_presets: default_model_pricing_presets(),
-        last_error: if recovering {
-            None
-        } else {
-            runtime.last_error.clone()
-        },
-        member_count,
-        stats,
-        account_health,
-        account_pool_health,
-        recovery_suppressed_account_ids,
-        quota_reserve_status,
+    let preparing = service_enabled && GATEWAY_PREPARING.load(Ordering::SeqCst);
+    let preparation_total = GATEWAY_PREPARATION_TOTAL.load(Ordering::SeqCst);
+    let preparation_completed = GATEWAY_PREPARATION_COMPLETED.load(Ordering::SeqCst);
+    let refreshing_accounts = service_enabled && GATEWAY_ACCOUNT_REFRESH_RUNNING.load(Ordering::SeqCst);
+    let account_refresh_total = GATEWAY_ACCOUNT_REFRESH_TOTAL.load(Ordering::SeqCst);
+    let account_refresh_completed = GATEWAY_ACCOUNT_REFRESH_COMPLETED.load(Ordering::SeqCst);
+    move |profile_dir| {
+        let member_count = collection
+            .as_ref()
+            .map(|item| item.account_ids.len())
+            .unwrap_or(0);
+        let api_port_url = collection
+            .as_ref()
+            .map(|item| build_api_port_url(item.port));
+        let base_url = collection.as_ref().map(build_collection_base_url);
+        let default_profile = collection.as_ref().map(|collection| {
+            inspect_local_access_profile_attachment(profile_dir, Some(collection))
+        });
+        let lan_base_url = collection.as_ref().and_then(|item| {
+            if item.access_scope == CodexLocalAccessScope::Lan {
+                build_lan_base_url(item.port)
+            } else {
+                None
+            }
+        });
+        let model_ids = collection
+            .as_ref()
+            .map(|collection| {
+                let mut models = visible_codex_model_ids_for_collection(collection, Some(&health));
+                models.extend(acp_pool_display_models(collection, None).into_iter().map(|(id, _, _)| id));
+                let mut seen = HashSet::new();
+                models.retain(|model| seen.insert(model.clone()));
+                models
+            })
+            .unwrap_or_else(supported_codex_model_ids);
+        CodexLocalAccessState {
+            project_state_deferred: false,
+            terminal_launch_error: None,
+            service_members: collection.as_ref().map(service_member_snapshot).unwrap_or_default(),
+            collection,
+            recovering: service_enabled && recovering,
+            recovery_attempt,
+            recovery_total: KEY_RECOVERY_DELAYS.len(),
+            running,
+            preparing,
+            preparation_total,
+            preparation_completed,
+            refreshing_accounts,
+            account_refresh_total,
+            account_refresh_completed,
+            default_profile,
+            api_port_url,
+            base_url,
+            lan_base_url,
+            model_ids,
+            model_pricing_presets: default_model_pricing_presets(),
+            last_error: if recovering { None } else { last_error },
+            member_count,
+            stats_snapshot_pending,
+            stats,
+            account_health,
+            account_pool_health,
+            recovery_suppressed_account_ids,
+            quota_reserve_status,
+        }
     }
 }
 
-fn build_state_snapshot(runtime: &GatewayRuntime) -> CodexLocalAccessState {
-    build_state_snapshot_inner(runtime, true)
-}
-
-fn build_request_state_snapshot(runtime: &GatewayRuntime) -> CodexLocalAccessState {
-    build_state_snapshot_inner(runtime, false)
-}
-
-fn build_fresh_state_snapshot(runtime: &mut GatewayRuntime) -> CodexLocalAccessState {
-    ensure_stats_windows_current(&mut runtime.stats, now_ms());
-    build_state_snapshot(runtime)
-}
-
 async fn snapshot_state() -> Result<CodexLocalAccessState, String> {
+    read_gateway_state(true).await
+}
+
+async fn snapshot_state_without_gateway_reload() -> Result<CodexLocalAccessState, String> {
+    read_gateway_state(false).await
+}
+
+async fn read_gateway_state(check_process: bool) -> Result<CodexLocalAccessState, String> {
     ensure_runtime_loaded_without_start().await?;
-    let mut runtime = gateway_runtime().lock().await;
-    let process_exit = refresh_gateway_process_status(&mut runtime);
-    if runtime
+    snapshot_loaded_gateway(gateway_runtime(), check_process, codex_account::get_codex_home).await
+}
+
+async fn snapshot_loaded_gateway(
+    gateway: &TokioMutex<GatewayRuntime>,
+    check_process: bool,
+    profile_dir: impl FnOnce() -> PathBuf + Send + 'static,
+) -> Result<CodexLocalAccessState, String> {
+    let mut runtime = gateway.lock().await;
+    let process_exit = if check_process {
+        refresh_gateway_process_status(&mut runtime)
+    } else {
+        None
+    };
+    if check_process && runtime
         .last_error
         .as_deref()
         .map(|message| {
@@ -991,18 +999,72 @@ async fn snapshot_state() -> Result<CodexLocalAccessState, String> {
     {
         runtime.last_error = None;
     }
-    let state = build_fresh_state_snapshot(&mut runtime);
+    ensure_stats_windows_current(&mut runtime.stats, now_ms());
+    let build = prepare_state_snapshot(&runtime);
     drop(runtime);
     if let Some(process_exit) = process_exit {
         schedule_sidecar_crash_recovery(process_exit);
     }
-    Ok(state)
+    tokio::task::spawn_blocking(move || build(&profile_dir()))
+        .await
+        .map_err(|error| error.to_string())
 }
 
-async fn snapshot_state_without_gateway_reload() -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded_without_start().await?;
-    let mut runtime = gateway_runtime().lock().await;
-    Ok(build_fresh_state_snapshot(&mut runtime))
+#[cfg(test)]
+#[tokio::test]
+async fn gateway_snapshot_slow_profile_does_not_block_requests_or_mix_newer_settings() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = root.path().to_owned();
+    let mut runtime = GatewayRuntime::default();
+    runtime.collection = Some(serde_json::from_value(json!({
+        "enabled": true, "port": 1455, "apiKey": "fixture", "accountIds": [],
+        "createdAt": 1, "updatedAt": 1,
+    })).unwrap());
+    let gateway = Arc::new(TokioMutex::new(runtime));
+    let reader = gateway.clone();
+    let (started, waiting) = tokio::sync::oneshot::channel();
+    let (resume, paused) = std::sync::mpsc::channel();
+    let task = tokio::spawn(async move {
+        snapshot_loaded_gateway(&reader, true, move || {
+            started.send(()).unwrap();
+            paused.recv_timeout(Duration::from_secs(5)).unwrap();
+            profile
+        }).await
+    });
+    waiting.await.unwrap();
+    {
+        let mut live = gateway.try_lock().expect("authentication can still read the pool");
+        live.collection.as_mut().unwrap().port = 2000;
+    }
+    resume.send(()).unwrap();
+    let snapshot = task.await.unwrap().unwrap();
+    assert_eq!(snapshot.collection.unwrap().port, 1455);
+    assert_eq!(gateway.lock().await.collection.as_ref().unwrap().port, 2000);
+}
+
+#[cfg(test)]
+#[test]
+fn gateway_snapshot_separates_platform_catalogs_and_member_cooldowns() {
+    let ids = vec![
+        "a".to_string(), format!("{WORKBUDDY_ACP_SOURCE_PREFIX}one"),
+        "ab".to_string(), format!("{ANTIGRAVITY_ACP_SOURCE_PREFIX}two"), "a".to_string(),
+    ];
+    assert_eq!(local_model_account_ids(&ids), ["a", "ab"]);
+    let mut runtime = GatewayRuntime::default();
+    runtime.collection = Some(serde_json::from_value(json!({
+        "enabled": true, "port": 1455, "apiKey": "fixture", "accountIds": ["a", "ab"],
+        "createdAt": 1, "updatedAt": 1,
+    })).unwrap());
+    for (id, model, ttl) in [("a", "expired", -1), ("ab", "live", 60_000), ("other", "hidden", 60_000)] {
+        runtime.model_cooldowns.insert(build_cooldown_key(id, model).unwrap(), AccountModelCooldown {
+            model_key: model.into(), next_retry_at_ms: now_ms() + ttl, reason: "rate_limit".into(),
+        });
+    }
+    let health = build_account_health_snapshot(&runtime);
+    assert_eq!(health.len(), 2);
+    assert!(health[0].cooldowns.is_empty());
+    assert_eq!(health[1].cooldowns.len(), 1);
+    assert_eq!(health[1].cooldowns[0].model_id, "live");
 }
 
 pub async fn get_local_access_state() -> Result<CodexLocalAccessState, String> {
@@ -1098,28 +1160,79 @@ pub(crate) fn api_service_model_catalog_for_ssh() -> Result<Option<String>, Stri
     read_optional_profile_file(&api_service_ssh_catalog_path())
 }
 
-pub async fn activate_local_access_for_dir(
-    profile_dir: &Path,
+// Resolve the endpoint before stopping the selected client. An already enabled
+// service needs no settings rewrite or maintenance of every other bound profile.
+pub(crate) async fn prepare_local_access_activation(
+    expected_oauth: Option<&str>,
 ) -> Result<CodexLocalAccessState, String> {
     ensure_runtime_loaded_without_start().await?;
-    let api_key = {
+    let enabled = {
         let runtime = gateway_runtime().lock().await;
-        runtime
-            .collection
-            .as_ref()
-            .map(|collection| collection.api_key.clone())
-            .ok_or_else(|| "API 服务集合尚未创建".to_string())?
+        let collection = runtime.collection.as_ref().ok_or("API 服务集合尚未创建")?;
+        verify_activation_oauth(collection, expected_oauth)?;
+        collection.enabled
     };
-    cleanup_provider_gateway_profile_model_overrides(profile_dir)?;
-    save_profile_takeover_backup(profile_dir, &api_key)?;
-    let state = set_local_access_enabled(true).await?;
-    let collection = state
-        .collection
-        .clone()
-        .ok_or_else(|| "API 服务集合尚未创建".to_string())?;
-    write_local_access_profile_takeover(profile_dir, &collection, None, true).await?;
-    crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
+    let state = if enabled {
+        ensure_gateway_matches_runtime().await?;
+        snapshot_state().await?
+    } else {
+        set_local_access_enabled(true).await?
+    };
+    verify_activation_oauth(state.collection.as_ref().ok_or("API 服务集合尚未创建")?, expected_oauth)?;
     Ok(state)
+}
+
+fn verify_activation_oauth(
+    collection: &CodexLocalAccessCollection,
+    expected: Option<&str>,
+) -> Result<(), String> {
+    if normalize_optional_account_ref(collection.bound_oauth_account_id.as_deref()).as_deref() != expected {
+        return Err("CODEX_SWITCH_BINDING_FAILED".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn api_activation_respects_the_preflighted_oauth_identity() {
+    let mut collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled": true, "port": 1455, "apiKey": "fixture", "accountIds": ["pool-a"],
+        "createdAt": 1, "updatedAt": 1,
+    })).unwrap();
+    assert!(verify_activation_oauth(&collection, None).is_ok());
+    collection.bound_oauth_account_id = Some("login".into());
+    assert!(verify_activation_oauth(&collection, None).is_err());
+    assert!(verify_activation_oauth(&collection, Some("another")).is_err());
+    assert!(verify_activation_oauth(&collection, Some("login")).is_ok());
+    collection.bound_oauth_account_id = None;
+    assert!(verify_activation_oauth(&collection, Some("login")).is_err());
+}
+
+pub(crate) async fn activate_local_access_for_dir(
+    profile_dir: &Path,
+    state: &CodexLocalAccessState,
+) -> Result<(), String> {
+    let collection = state.collection.as_ref().ok_or("API 服务集合尚未创建")?;
+    {
+        // Never write a disabled or rotated endpoint after a concurrent settings change.
+        let runtime = gateway_runtime().lock().await;
+        let current = runtime.collection.as_ref().ok_or("API 服务集合尚未创建")?;
+        if !current.enabled || current.api_key != collection.api_key || current.port != collection.port {
+            return Err("CODEX_SWITCH_BINDING_FAILED".into());
+        }
+        verify_activation_oauth(current, collection.bound_oauth_account_id.as_deref())?;
+    }
+    // A concurrent account refresh may have rotated credentials while the old
+    // client exited. Project the newest durable generation without renewing twice.
+    let oauth = normalize_optional_account_ref(collection.bound_oauth_account_id.as_deref())
+        .as_deref().map(validate_local_access_bound_oauth_account).transpose()?;
+    cleanup_provider_gateway_profile_model_overrides(profile_dir)?;
+    save_profile_takeover_backup(profile_dir, &collection.api_key)?;
+    write_local_access_profile_takeover_with_provider_name(
+        profile_dir, collection, None, true, None, oauth.as_ref(),
+    ).await?;
+    crate::modules::t3code_provider_bindings::schedule_codex_proxy_sync();
+    Ok(())
 }
 
 pub(crate) async fn running_api_service_connection() -> Option<(String, String)> {
@@ -1129,6 +1242,28 @@ pub(crate) async fn running_api_service_connection() -> Option<(String, String)>
         return None;
     }
     Some((build_collection_base_url(collection), collection.api_key.clone()))
+}
+
+pub(crate) const SERVICE_ENABLE_REQUIRED: &str = "CODEX_API_SERVICE_ENABLE_REQUIRED";
+
+/// Disabling API Service restores the login that was in the profile before takeover.
+/// Resolve service availability before closing that client or preparing a CLI command.
+pub(crate) async fn prepare_bound_service_launch(enable: bool) -> Result<(), String> {
+    ensure_runtime_loaded_without_start().await?;
+    let (enabled, running) = {
+        let runtime = gateway_runtime().lock().await;
+        let collection = runtime.collection.as_ref().ok_or("API 服务集合尚未创建")?;
+        (collection.enabled, runtime.running)
+    };
+    if !enabled {
+        if !enable {
+            return Err(SERVICE_ENABLE_REQUIRED.into());
+        }
+        set_local_access_enabled(true).await?;
+    } else if !running {
+        ensure_gateway_matches_runtime().await?;
+    }
+    Ok(())
 }
 
 pub async fn prepare_local_access_for_bound_profile_dir(
@@ -1159,6 +1294,10 @@ pub async fn prepare_local_access_for_bound_profile_dir(
 
 fn new_empty_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
     Ok(CodexLocalAccessCollection {
+        antigravity_account_models: HashMap::new(),
+        workbuddy_account_models: HashMap::new(),
+
+
         enabled: false,
         port: allocate_initial_local_port(CODEX_LOCAL_ACCESS_LOCALHOST_BIND_HOST)?,
         api_key: generate_local_api_key(),
@@ -1205,6 +1344,7 @@ fn new_empty_local_access_collection() -> Result<CodexLocalAccessCollection, Str
         session_affinity_ttl_ms: DEFAULT_SESSION_AFFINITY_TTL_MS,
         session_affinity_default_enabled_migrated: true,
         responses_websockets_enabled: false,
+        switch_notice_mode: Default::default(),
         max_retry_credentials: 0,
         max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,
         availability_defaults_v1_migrated: true,
@@ -1212,7 +1352,6 @@ fn new_empty_local_access_collection() -> Result<CodexLocalAccessCollection, Str
         active_timeout_preset_id: BUILTIN_TIMEOUT_PRESET_LONG_WAIT_ID.to_string(),
         timeout_presets: Vec::new(),
         disable_cooling: false,
-        restrict_free_accounts: true,
         debug_logs: true,
         request_payload_logging: false,
         immediate_sse_response: false,

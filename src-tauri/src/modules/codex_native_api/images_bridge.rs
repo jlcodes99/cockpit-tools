@@ -38,7 +38,7 @@ pub(crate) async fn responses(
             return Err(error);
         }
     };
-    let route_request = ImageRouteRequest {
+    let mut route_request = ImageRouteRequest {
         model: request.model.clone(),
         responses_model: input
             .body
@@ -57,7 +57,10 @@ pub(crate) async fn responses(
     };
     let selected = super::super::execution::within(
         &state,
-        state.host.image_route(&input.caller, route_request.clone()),
+        route_request.select_initial_source(
+            state.host.as_ref(), &input.caller,
+            super::super::mapping::local_quota_replay_is_portable(&input.headers, &input.body),
+        ),
     )
     .await;
     let selected = match selected {
@@ -322,7 +325,7 @@ fn prepare_request(body: &Value) -> Result<ImageRequest, ServiceError> {
     )
 }
 
-fn external_history_is_opaque(body: &Value, headers: &axum::http::HeaderMap) -> bool {
+pub(super) fn external_history_is_opaque(body: &Value, headers: &axum::http::HeaderMap) -> bool {
     fn opaque(value: &Value) -> bool {
         match value {
             Value::Object(object) => {

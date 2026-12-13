@@ -364,7 +364,8 @@ fn update_pid(instance_id: Option<&str>, pid: Option<u32>, launched: bool) -> Re
     } else {
         store.default_settings.last_pid = pid;
     }
-    save_instance_store(&store)
+    instance_store::record_process_state(INSTANCES_FILE, save_instance_store(&store));
+    Ok(())
 }
 
 pub fn mark_started(instance_id: Option<&str>, pid: u32) -> Result<(), String> {
@@ -914,9 +915,8 @@ pub fn start_default(extra_args: &[String]) -> Result<u32, String> {
         modules::process::spawn_open_app_with_options(app_root, &[], false)?;
         return Ok(pid);
     }
-    let injection_enabled = modules::t3code_app_injection::enabled_for_app();
     let args = modules::process::platform_electron_launch_args(extra_args, "t3code");
-    let launch = modules::t3code_app_injection::build_launch_args(&args, injection_enabled)?;
+    let launch = modules::t3code_app_injection::build_launch_args(&args)?;
     let environment = modules::t3code_privacy::launch_environment()?;
     #[cfg(target_os = "macos")]
     let pid = match app_root {
@@ -925,10 +925,12 @@ pub fn start_default(extra_args: &[String]) -> Result<u32, String> {
     };
     #[cfg(not(target_os = "macos"))]
     let pid = launch_default_executable(&executable, &launch.args, &environment)?;
-    if let Some(port) = launch.port {
-        let state_dir = modules::t3code_account::default_state_dir()?;
-        modules::t3code_app_injection::start_for_launched_instance("__default__", &state_dir, port);
-    }
+    let state_dir = modules::t3code_account::default_state_dir()?;
+    modules::t3code_app_injection::start_for_launched_instance(
+        "__default__",
+        &state_dir,
+        launch.port,
+    );
     Ok(pid)
 }
 
@@ -978,7 +980,6 @@ pub fn start_managed(instance: &InstanceProfile, extra_args: &[String]) -> Resul
     let root = Path::new(&instance.user_data_dir);
     initialize_empty_root(root)?;
     let preload_script = ensure_user_data_preload_script(root)?;
-    let injection_enabled = modules::t3code_app_injection::enabled_for_app();
     let mut args = extra_args.to_vec();
     let electron_dir = root.join("electron");
     args.push(format!(
@@ -986,7 +987,7 @@ pub fn start_managed(instance: &InstanceProfile, extra_args: &[String]) -> Resul
         electron_dir.to_string_lossy()
     ));
     let args = modules::process::platform_electron_launch_args(&args, "t3code");
-    let launch = modules::t3code_app_injection::build_launch_args(&args, injection_enabled)?;
+    let launch = modules::t3code_app_injection::build_launch_args(&args)?;
 
     let mut command = base_command(&executable);
     let t3_home = root.join("t3");
@@ -1012,10 +1013,12 @@ pub fn start_managed(instance: &InstanceProfile, extra_args: &[String]) -> Resul
         .map_err(|error| format!("启动 T3 Code 多开实例失败: {}", error))?;
     let spawned_pid = modules::process::background_child_pid(child);
     let pid = wait_for_started_pid(Some(root), spawned_pid);
-    if let Some(port) = launch.port {
-        let state_dir = modules::t3code_account::state_dir_for_instance_root(root);
-        modules::t3code_app_injection::start_for_launched_instance(&instance.id, &state_dir, port);
-    }
+    let state_dir = modules::t3code_account::state_dir_for_instance_root(root);
+    modules::t3code_app_injection::start_for_launched_instance(
+        &instance.id,
+        &state_dir,
+        launch.port,
+    );
     Ok(pid)
 }
 

@@ -10,8 +10,10 @@ use crate::modules::{
 };
 
 #[tauri::command]
-pub fn list_t3code_accounts() -> Result<Vec<T3CodeAccount>, String> {
-    t3code_account::list_accounts_checked()
+pub async fn list_t3code_accounts() -> Result<Vec<T3CodeAccount>, String> {
+    tokio::task::spawn_blocking(t3code_account::list_accounts_checked)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

@@ -1,3 +1,4 @@
+use super::activity::SESSION_RPC;
 use super::{activity, is_codex_app_target, query_targets};
 use crate::commands::codex_instance::codex_instance_start_cancelled;
 use crate::modules::{codex_session_resume, logger, process};
@@ -21,7 +22,7 @@ pub(crate) struct DesktopResumeAnchor {
 pub(crate) async fn capture_desktop_resume_anchor(thread: Uuid) -> Option<DesktopResumeAnchor> {
     let client = activity::local_desktop_client()?;
     let ports = activity::default_app_ports().await?;
-    let script = format!(r#"({SCRIPT})("snapshot", {{}}, {})"#, json!(thread));
+    let script = format!(r#"({SCRIPT})("snapshot", {{}}, {}, {SESSION_RPC})"#, json!(thread));
     timeout(Duration::from_secs(8), async {
         for port in ports.into_iter().flatten() {
             for target in query_targets(&client, port)
@@ -147,7 +148,7 @@ async fn execute(instance: &str, job: ResumeJob) -> &'static str {
             return "unavailable";
         }
     };
-    if result == "notReady" {
+    if codex_session_resume::can_retry(result) {
         if job.selected.is_none() || !process::is_pid_running(job.pid) {
             return "unavailable";
         }
@@ -175,10 +176,11 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         prepare_settings["expectedTurn"] = json!(anchor.last_turn);
     }
     let prepare = format!(
-        r#"({SCRIPT})("prepare", {}, {})"#,
+        r#"({SCRIPT})("prepare", {}, {}, {SESSION_RPC})"#,
         prepare_settings,
         json!(selected)
     );
+    let mut stage = String::from("window");
     let prepared = timeout(Duration::from_secs(25), async {
         loop {
             if codex_instance_start_cancelled(instance) {
@@ -203,6 +205,11 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
                 .ok()
                 .flatten();
                 let Some(result) = result else { continue };
+                if let Some(known @ ("connection" | "list" | "read" | "resume" | "turn")) =
+                    result.get("stage").and_then(Value::as_str)
+                {
+                    stage = known.to_owned();
+                }
                 match status(&result) {
                     Some("ready") => {
                         let id = result["threadId"]
@@ -232,7 +239,14 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         Ok(Err("changed")) => return Ok("changed"),
         Ok(Err("cancelled")) => return Ok("cancelled"),
         Ok(Err(error)) => return Err(error.into()),
-        Err(_) => return Ok("notReady"),
+        Err(_) => {
+            logger::log_warn(&format!("[Codex Session Resume] timeout stage={stage}"));
+            return Ok(match stage.as_str() {
+                "turn" => "turnNotReady",
+                "window" | "connection" => "clientNotReady",
+                _ => "notReady",
+            });
+        }
     };
 
     if codex_instance_start_cancelled(instance) {
@@ -268,7 +282,7 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         "exited"
     } else {
         let send = format!(
-            "({SCRIPT})(\"send\", {}, {})",
+            "({SCRIPT})(\"send\", {}, {}, {SESSION_RPC})",
             json!({"prompt": settings.prompt, "expectedTurn": last_turn}),
             json!(thread)
         );
@@ -287,6 +301,7 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
             Some("changed") => "changed",
             Some("rejected") => "rejected",
             Some("unavailableThread") => "unavailableThread",
+            Some("notReady") if result.as_ref().and_then(|r| r["stage"].as_str()) == Some("turn") => "turnNotReady",
             Some("pending" | "notReady") => "notReady",
             _ => "uncertain",
         }

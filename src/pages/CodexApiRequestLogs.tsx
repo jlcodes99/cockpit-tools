@@ -10,7 +10,7 @@ import { SingleSelectDropdown } from "../components/SingleSelectDropdown";
 import { PaginationControls } from "../components/PaginationControls";
 import { CodexRequestProxyLabel } from "../components/codex/CodexRequestProxyLabel";
 import { CodexRequestDetailModal } from "../components/codex/CodexRequestDetailModal";
-import { authorizationFallbackReasonKey, authorizationFallbackSummaryKey, hasRequestFirstResponse, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestedServiceTierLabelKey } from "../utils/codexRequestDiagnostics";
+import { authorizationFallbackReasonKey, authorizationFallbackSummaryKey, hasRequestFirstResponse, recordedReasoningLabel, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestedServiceTierLabelKey } from "../utils/codexRequestDiagnostics";
 import { resolveCodexApiServiceLogModelPair } from "../utils/codexApiServiceLogModel";
 import type { CodexLocalAccessUsageEvent } from "../types/codexLocalAccess";
 import type { RequestLogKindFilter, RequestLogStatusFilter } from "./CodexApiServicePage";
@@ -52,6 +52,7 @@ function readLogColumns(raw: string | null): LogColumn[] {
 }
 
 type Props = Pick<CodexApiServiceViewProps,
+  "localAccessAccounts" |
   "accountDisplayNames" |
   "openTimeoutSettings" |
   "cleanRequestLogErrorDetail" |
@@ -467,6 +468,11 @@ export function CodexApiRequestLogs(props: Props) {
                         <th scope="col" className="codex-request-log-actions" title={t("codex.apiService.logs.columns.actions")}>{t("codex.apiService.logs.columns.actions")}</th>
                       </tr></thead>
                       <tbody>{requestLogEvents.map((event, index) => {
+                        const acp = event.tokenBreakdown?.acp;
+                        const contextUsage = acp?.context_used != null
+                          ? [acp.context_used, acp.context_window].filter((n): n is number => n != null).map(formatCompactNumber).join(" / ")
+                          : null;
+                        const knownTokens = event.tokenBreakdown?.quality !== "unknown";
                         const fullErrorDetail = cleanRequestLogErrorDetail(event.errorMessage);
                         const fallbackSummaryKey = authorizationFallbackSummaryKey(event.authorizationFallback);
                         const fallbackAccount = event.authorizationFallback ? maskAccountText(resolveCodexAccountReferenceDisplayName(event.authorizationFallback.fromAccountId, null, accountDisplayNames, t("common.apiKeyAccount"))) : "";
@@ -489,6 +495,7 @@ export function CodexApiRequestLogs(props: Props) {
                           ? `${sourceLabels[event.connectionSource.kind]} · ${event.connectionSource.peerIp}`
                           : sourceLabels.unknown;
                         const instanceLabel = resolveClientInstanceLabel(event.clientInstanceId, codexInstances, t);
+                        const reasoning = event.reasoningEffort && recordedReasoningLabel(event.reasoningEffort, t);
                         return <tr key={`${event.timestamp}-${event.requestId || event.apiKeyId}-${index}`}>
                           {columnVisible("time") && <td><span className="codex-request-log-time">{formatDateTime(event.timestamp)}</span></td>}
                           {columnVisible("model") && <td>
@@ -497,7 +504,7 @@ export function CodexApiRequestLogs(props: Props) {
                               {upstreamModel && <span className="codex-request-log-truncate codex-request-log-upstream" title={`${t("codex.apiService.logs.upstreamModel", "实际模型")}: ${upstreamModel}`}>↳ {upstreamModel}</span>}
                               <div className="codex-request-log-tags">
                                 <span className="codex-api-service-pill muted">{requestKindLabel(event.requestKind, t)}</span>
-                                {event.reasoningEffort && <span className="codex-api-service-pill muted" title={t("codex.apiService.logs.reasoningEffort", "思考强度")}>{event.reasoningEffort}</span>}
+                                {reasoning && <span className="codex-api-service-pill muted" title={t("codex.apiService.logs.reasoningEffort") + " · " + reasoning}>{reasoning}</span>}
                                 {adaptation?.reason === 'official_default_only' ? <span className="codex-request-log-speed standard adjusted" title={t("codex.apiService.logs.officialDefaultSpeed")}>
                                   {t("codex.apiService.logs.speedAdjusted", { tier: originalTierKey ? t(originalTierKey) : originalTier })}
                                 </span> : speed && <span className={`codex-request-log-speed ${speed}`} title={t(adaptation ? "codex.apiService.logs.sentTier" : "codex.apiService.logs.requestedTier", { tier: t(`codex.speed.${speed}`) })}>
@@ -524,8 +531,20 @@ export function CodexApiRequestLogs(props: Props) {
                           {columnVisible("account") && <td><span className="codex-request-log-truncate" title={maskedAccount}>{maskedAccount}</span></td>}
                           {columnVisible("tokens") && <td><div className="codex-request-log-token-grid">
                             {([["tokenInput", event.inputTokens], ["tokenOutput", event.outputTokens], ["tokenCache", event.cachedTokens], ["tokenTotal", event.totalTokens]] as const).map(([key, count]) => <span key={key} className={key === "tokenTotal" ? "codex-request-log-token-total" : undefined}>
-                              <span className="codex-request-log-label" title={t(`codex.apiService.logs.${key}`)}>{t(`codex.apiService.logs.${key}`)}</span><span className="codex-request-log-token-value" title={String(count)}>{formatCompactNumber(count)}</span>
+                              <span className="codex-request-log-label" title={t(`codex.apiService.logs.${key}`)}>{t(`codex.apiService.logs.${key}`)}</span><span className="codex-request-log-token-value" title={knownTokens ? String(count) : undefined}>{knownTokens ? formatCompactNumber(count) : "—"}</span>
                             </span>)}
+                            {contextUsage && (
+                              <span title={[acp?.context_used, acp?.context_window].filter((n) => n != null).join(" / ")}>
+                                <span className="codex-request-log-label" title={t("codex.apiService.logs.acpContext")}>{t("codex.apiService.logs.acpContext")}</span>
+                                <span className="codex-request-log-token-value">{contextUsage}</span>
+                              </span>
+                            )}
+                            {acp?.credits != null && (
+                              <span title={String(acp.credits)}>
+                                <span className="codex-request-log-label" title={t("codex.apiService.logs.acpCredits")}>{t("codex.apiService.logs.acpCredits")}</span>
+                                <span className="codex-request-log-token-value">{acp.credits.toLocaleString(undefined, { maximumFractionDigits: 6 })}</span>
+                              </span>
+                            )}
                             {event.inputTextCharacters != null && (
                               <span title={t("codex.apiService.logs.inputTextCharactersHint")}>
                                 <span className="codex-request-log-label">{t("codex.apiService.logs.inputTextCharacters")}</span>
@@ -539,7 +558,9 @@ export function CodexApiRequestLogs(props: Props) {
                               </span>
                             )}
                           </div></td>}
-                          {columnVisible("cost") && <td className="numeric">{formatUsdCost(event.estimatedCostUsd)}</td>}
+                          {columnVisible("cost") && <td className="numeric">{acp?.cost
+                            ? <span className="codex-request-log-truncate" title={String(acp.cost.amount) + " " + acp.cost.currency}>{acp.cost.amount.toLocaleString(undefined, { maximumFractionDigits: 6 })} {acp.cost.currency}</span>
+                            : formatUsdCost(event.estimatedCostUsd)}</td>}
                           {columnVisible("performance") && <td><div className="codex-request-log-stack codex-request-log-performance">
                             <span title={t("codex.requestDiagnostics.firstResponseHint")}><span className="codex-request-log-label" title={t("codex.requestDiagnostics.firstResponse")}>{t("codex.requestDiagnostics.firstResponse")}</span><span>{hasRequestFirstResponse(event.firstResponseMs) ? formatLatencyMs(event.firstResponseMs) : "—"}</span></span>
                             <span><span className="codex-request-log-label" title={t("codex.requestDiagnostics.totalLatency")}>{t("codex.requestDiagnostics.totalLatency")}</span><span>{formatLatencyMs(event.latencyMs)}</span></span>
@@ -585,7 +606,7 @@ export function CodexApiRequestLogs(props: Props) {
                     )
                   }
                 />
-                {selectedRequest && <CodexRequestDetailModal onOpenTimeoutSettings={(field) => { setSelectedRequest(null); props.openTimeoutSettings(field); }} accountDisplayNames={accountDisplayNames} event={selectedRequest} maskAccountText={maskAccountText} onClose={() => setSelectedRequest(null)} />}
+                {selectedRequest && <CodexRequestDetailModal accounts={props.localAccessAccounts} onOpenTimeoutSettings={(field) => { setSelectedRequest(null); props.openTimeoutSettings(field); }} accountDisplayNames={accountDisplayNames} event={selectedRequest} maskAccountText={maskAccountText} onClose={() => setSelectedRequest(null)} />}
               </>
   );
 }

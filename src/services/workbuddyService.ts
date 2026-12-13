@@ -1,3 +1,4 @@
+import { invokeProviderJsonImport, type ProviderImportProgress } from './providerJsonImport';
 import { invoke } from '@tauri-apps/api/core';
 import i18n from '../i18n';
 import type { WorkbuddyAccount } from '../types/workbuddy';
@@ -80,8 +81,11 @@ export async function deleteWorkbuddyAccounts(accountIds: string[]): Promise<voi
   return await invoke('delete_workbuddy_accounts', { accountIds });
 }
 
-export async function importWorkbuddyFromJson(jsonContent: string): Promise<WorkbuddyAccount[]> {
-  return await invoke('import_workbuddy_from_json', { jsonContent });
+export async function importWorkbuddyFromJson(
+  jsonContent: string,
+  onProgress?: ProviderImportProgress,
+): Promise<WorkbuddyAccount[]> {
+  return invokeProviderJsonImport('import_workbuddy_from_json', jsonContent, onProgress);
 }
 
 export async function importWorkbuddyFromLocal(): Promise<WorkbuddyAccount[]> {

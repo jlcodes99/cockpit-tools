@@ -16,6 +16,8 @@ const CONFIG_LIMIT: u64 = 4 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub(super) struct RecentUsedAccount {
     pub account_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_platform: Option<&'static str>,
     pub display_name: String,
     pub email: Option<String>,
     pub plan: Option<String>,
@@ -85,31 +87,25 @@ pub(super) fn read_recent_account(
     let Some(actual) = read_actual_account(&conn, &thread, &scope)? else {
         return Ok(None);
     };
-    let mut display_name = actual
-        .email
-        .clone()
-        .unwrap_or_else(|| actual.account_id.clone());
-    let mut email = actual.email;
-    let mut plan = None;
-    // Stored logs are untrusted too; never turn an account ID into a path until
-    // it has passed the same narrow filename-safe boundary as official IDs.
-    if safe_account_id(&actual.account_id) {
-        if let Some(account) = crate::modules::codex_account::load_account(&actual.account_id) {
-            let name = account.display_name("");
-            if !name.trim().is_empty() {
-                display_name = name;
-            }
-            if email.is_none() {
-                email = nonempty(Some(account.email));
-            }
-            plan = account.plan_type.or(account.auth_file_plan_type);
-        }
-    }
+    let identity = conn
+        .path()
+        .and_then(|path| Path::new(path).parent())
+        .and_then(|dir| super::dialog_data::read_display_identity(dir, &actual.account_id))
+        .unwrap_or_default();
+    let account_platform =
+        crate::modules::codex_local_access::injection_acp_member(&actual.account_id)
+            .map(|(platform, _)| platform.name());
+    let email = actual.email.or(identity.email);
+    let display_name = identity
+        .name
+        .or_else(|| email.clone())
+        .unwrap_or_else(|| account_platform.unwrap_or(&actual.account_id).to_owned());
     Ok(Some(RecentUsedAccount {
         account_id: actual.account_id,
+        account_platform,
         display_name,
         email,
-        plan,
+        plan: identity.plan,
         last_used_at_ms: actual.last_used_at_ms,
     }))
 }
@@ -142,6 +138,10 @@ pub(super) fn open_gateway_logs(
         return Ok(None);
     };
     scope.key_id = key_id;
+    Ok(open_request_log(&data_dir)?.map(|conn| (conn, scope)))
+}
+
+pub(super) fn open_request_log(data_dir: &Path) -> Result<Option<Connection>, String> {
     let path = data_dir.join("codex_local_access_logs.sqlite");
     if !path.exists() {
         return Ok(None);
@@ -153,7 +153,7 @@ pub(super) fn open_gateway_logs(
     .map_err(|error| format!("recent-account database unavailable: {error}"))?;
     conn.busy_timeout(Duration::from_millis(50))
         .map_err(|error| error.to_string())?;
-    Ok(Some((conn, scope)))
+    Ok(Some(conn))
 }
 
 pub(super) fn read_only_data_dir() -> Result<std::path::PathBuf, String> {
@@ -402,7 +402,10 @@ fn nonempty(value: Option<String>) -> Option<String> {
     })
 }
 
-fn safe_account_id(value: &str) -> bool {
+pub(super) fn safe_account_id(value: &str) -> bool {
+    if crate::modules::codex_local_access::injection_acp_member(value).is_some() {
+        return true;
+    }
     !value.is_empty()
         && value.len() <= 256
         && value != "."

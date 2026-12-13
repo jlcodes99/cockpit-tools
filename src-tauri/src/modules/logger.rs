@@ -2,8 +2,6 @@ use crate::modules::account::get_data_dir;
 use chrono::{DateTime, Duration, Local};
 use regex::{Captures, Regex};
 use std::fs;
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use tracing::{error, info, warn};
@@ -28,7 +26,6 @@ const LOG_RETENTION_DAYS: i64 = 3;
 const DEFAULT_LOG_TAIL_LINES: usize = 200;
 const MIN_LOG_TAIL_LINES: usize = 20;
 const MAX_LOG_TAIL_LINES: usize = 5000;
-const LOG_TAIL_SCAN_CHUNK_BYTES: usize = 8192;
 static EMAIL_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b")
         .expect("email regex should be valid")
@@ -143,51 +140,9 @@ pub fn get_latest_app_log_file() -> Result<PathBuf, String> {
         .ok_or_else(|| "未找到可用日志文件".to_string())
 }
 
-pub fn read_log_tail_lines(
-    file: &mut File,
-    file_len: u64,
-    line_limit: usize,
-    minimum_offset: u64,
-) -> Result<String, String> {
-    let line_limit = line_limit.max(1);
-    if minimum_offset >= file_len {
-        return Ok(String::new());
-    }
-
-    let mut pos = file_len;
-    let mut newline_count = 0usize;
-    let mut start_offset = minimum_offset;
-    let mut buffer = [0u8; LOG_TAIL_SCAN_CHUNK_BYTES];
-
-    'scan: while pos > minimum_offset {
-        let read_size = (pos - minimum_offset).min(LOG_TAIL_SCAN_CHUNK_BYTES as u64) as usize;
-        pos -= read_size as u64;
-
-        file.seek(SeekFrom::Start(pos))
-            .map_err(|e| format!("读取日志定位失败: {}", e))?;
-        file.read_exact(&mut buffer[..read_size])
-            .map_err(|e| format!("读取日志内容失败: {}", e))?;
-
-        for idx in (0..read_size).rev() {
-            if buffer[idx] != b'\n' {
-                continue;
-            }
-            newline_count += 1;
-            if newline_count > line_limit {
-                start_offset = pos + idx as u64 + 1;
-                break 'scan;
-            }
-        }
-    }
-
-    file.seek(SeekFrom::Start(start_offset))
-        .map_err(|e| format!("读取日志定位失败: {}", e))?;
-    let mut bytes = Vec::new();
-    file.take(file_len - start_offset)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("读取日志内容失败: {}", e))?;
-    Ok(String::from_utf8_lossy(&bytes).to_string())
-}
+#[path = "../../../crates/cockpit-core/src/modules/log_tail.rs"]
+mod log_tail;
+pub use log_tail::read_log_tail_lines;
 
 fn cleanup_expired_logs(log_dir: &Path) {
     let cutoff = Local::now() - Duration::days(LOG_RETENTION_DAYS);

@@ -11,7 +11,7 @@ desktop = ["dep:tauri", "dep:tauri-plugin-notification", "dep:mac-notification-s
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 anyhow.workspace = true
 thiserror.workspace = true
 chrono.workspace = true

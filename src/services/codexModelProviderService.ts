@@ -624,6 +624,21 @@ export async function listCodexModelProviders(): Promise<CodexModelProvider[]> {
   return serializeProviderMutation(async () => (await ensureProvidersLoaded()).filter(provider => !provider.deletedAt));
 }
 
+function providerCredentialForMerge(account: CodexAccount) {
+  if ((account.auth_mode ?? '').trim().toLowerCase() !== 'apikey'
+    || account.api_provider_id === 'cockpit_chatgpt_plan' || account.upstream_grok_account_id?.trim()) return null;
+  const apiKey = sanitizeApiKey(account.openai_api_key ?? '');
+  const baseUrl = normalizeBaseUrlForStore(resolveAccountUsageBaseUrl(account));
+  const endpoint = normalizeCodexModelProviderBaseUrl(baseUrl);
+  return apiKey && endpoint ? { apiKey, baseUrl, endpoint } : null;
+}
+
+/** Imports without provider credentials need neither the provider file nor its write queue. */
+export async function syncImportedCodexModelProviders(accounts: CodexAccount[]): Promise<void> {
+  if (!accounts.some(providerCredentialForMerge)) return;
+  await mergeCodexModelProviderApiKeysFromAccounts(accounts, { explicitImport: true });
+}
+
 /** Every account entry path converges here; existing provider settings remain authoritative. */
 export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMutation(async function (
   accounts: CodexAccount[],
@@ -642,12 +657,9 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
   const now = Date.now();
   for (const [index, account] of accounts.entries()) {
     if (index > 0 && index % 100 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
-    if ((account.auth_mode ?? '').trim().toLowerCase() !== 'apikey'
-      || account.api_provider_id === 'cockpit_chatgpt_plan' || account.upstream_grok_account_id?.trim()) continue;
-    const apiKey = sanitizeApiKey(account.openai_api_key ?? '');
-    const baseUrl = normalizeBaseUrlForStore(resolveAccountUsageBaseUrl(account));
-    const endpoint = normalizeCodexModelProviderBaseUrl(baseUrl);
-    if (!apiKey || !endpoint) continue;
+    const credential = providerCredentialForMerge(account);
+    if (!credential) continue;
+    const { apiKey, baseUrl, endpoint } = credential;
     const candidates = byEndpoint.get(endpoint) ?? [];
     const recordedId = account.api_provider_id?.trim() ?? '';
     let provider = byId.get(recordedId) ?? (isManagedProviderId(recordedId)

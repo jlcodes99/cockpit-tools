@@ -1,3 +1,4 @@
+import { invokeProviderJsonImport, type ProviderImportProgress } from './providerJsonImport';
 import { invoke } from '@tauri-apps/api/core';
 import type { CodebuddyAccount, CheckinStatusResponse, CheckinResponse } from '../types/codebuddy';
 import type { InjectOutcome } from './injectOutcome';
@@ -22,8 +23,11 @@ export async function deleteCodebuddyCnAccounts(accountIds: string[]): Promise<v
   return await invoke('delete_codebuddy_cn_accounts', { accountIds });
 }
 
-export async function importCodebuddyCnFromJson(jsonContent: string): Promise<CodebuddyAccount[]> {
-  return await invoke('import_codebuddy_cn_from_json', { jsonContent });
+export async function importCodebuddyCnFromJson(
+  jsonContent: string,
+  onProgress?: ProviderImportProgress,
+): Promise<CodebuddyAccount[]> {
+  return invokeProviderJsonImport('import_codebuddy_cn_from_json', jsonContent, onProgress);
 }
 
 export async function importCodebuddyCnFromLocal(): Promise<CodebuddyAccount[]> {

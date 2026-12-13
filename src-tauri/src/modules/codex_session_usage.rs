@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use chrono::{DateTime, Datelike, Local, TimeZone, Utc};
+use chrono::{DateTime, Local, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
@@ -42,7 +42,7 @@ static SYNC_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static REPLAY_CACHE: OnceLock<Mutex<ReplayCaches>> = OnceLock::new();
 static LAST_CLEAN_SYNC_AT: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 static USAGE_SNAPSHOT_REVISION: AtomicU64 = AtomicU64::new(1);
-static USAGE_BUCKET_SNAPSHOT: OnceLock<RwLock<Option<Arc<UsageBucketSnapshot>>>> = OnceLock::new();
+static USAGE_REPORT_CACHE: OnceLock<RwLock<Option<Arc<UsageReportSnapshot>>>> = OnceLock::new();
 static INITIALIZED_DB_PATHS: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
 
 fn sync_lock() -> &'static Mutex<()> {
@@ -78,13 +78,13 @@ fn record_clean_sync(clean: bool) {
     }
 }
 
-fn usage_bucket_snapshot_cache() -> &'static RwLock<Option<Arc<UsageBucketSnapshot>>> {
-    USAGE_BUCKET_SNAPSHOT.get_or_init(|| RwLock::new(None))
+fn usage_report_cache() -> &'static RwLock<Option<Arc<UsageReportSnapshot>>> {
+    USAGE_REPORT_CACHE.get_or_init(|| RwLock::new(None))
 }
 
-fn invalidate_usage_bucket_snapshot() {
+fn invalidate_usage_report() {
     USAGE_SNAPSHOT_REVISION.fetch_add(1, Ordering::AcqRel);
-    if let Ok(mut guard) = usage_bucket_snapshot_cache().write() {
+    if let Ok(mut guard) = usage_report_cache().write() {
         *guard = None;
     }
 }
@@ -235,7 +235,7 @@ pub struct CodexSessionUsageSyncResult {
     pub report: Option<CodexSessionUsageReport>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexSessionUsageQuery {
     pub from_timestamp: Option<i64>,
@@ -344,6 +344,7 @@ struct FileSyncResult {
 }
 
 include!("codex_session_usage_checkpoint.rs");
+include!("codex_session_usage_cursor_index.rs");
 include!("codex_session_usage_rollup.rs");
 include!("codex_session_usage_parent.rs");
 include!("codex_session_usage_rewrite.rs");
@@ -513,6 +514,21 @@ impl SessionUsageStore {
             .map_err(|error| format!("配置会话用量库连接失败: {error}"))?;
             return Ok(conn);
         }
+        Self::initialize_schema(&conn)?;
+        if get_meta_i64(&conn, CURSOR_INDEX_DONE) != Some(1) {
+            schedule_checkpoint_index(self.db_path.clone());
+        }
+        if !usage_projects_complete(&conn) {
+            schedule_usage_projects(self.db_path.clone());
+        }
+        schedule_session_rollup_backfill(self.db_path.clone());
+        if let Ok(mut paths) = initialized_db_paths().lock() {
+            paths.insert(self.db_path.clone());
+        }
+        Ok(conn)
+    }
+
+    fn initialize_schema(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(
             "
             PRAGMA journal_mode = WAL;
@@ -561,18 +577,83 @@ impl SessionUsageStore {
         )
         .map_err(|error| format!("初始化会话用量库失败: {error}"))?;
         SESSION_USAGE_ROLLUP
-            .ensure(&conn)
+            .ensure(conn)
             .map_err(|e| e.to_string())?;
-        ensure_rewrite_schema(&conn)?;
-        ensure_usage_projects(&conn)?;
-        if !usage_projects_complete(&conn) {
-            schedule_usage_projects(self.db_path.clone());
+        ensure_rewrite_schema(conn)?;
+        ensure_checkpoint_index(conn)?;
+        ensure_usage_projects(conn)?;
+        Ok(())
+    }
+
+    fn rebuild(
+        &self,
+        active: &mut Connection,
+        instances: &[UsageInstance],
+    ) -> Result<CodexSessionUsageSyncResult, String> {
+        // An unmounted profile must not look like a newly empty instance.
+        for instance in instances {
+            if !instance
+                .data_dir
+                .try_exists()
+                .map_err(|error| error.to_string())?
+                && active
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM session_log_sync WHERE instance_id=?1)",
+                        [&instance.id],
+                        |row| row.get::<_, bool>(0),
+                    )
+                    .map_err(|error| error.to_string())?
+            {
+                return Err(format!(
+                    "SESSION_USAGE_REBUILD_INCOMPLETE {}",
+                    instance.data_dir.display()
+                ));
+            }
         }
-        schedule_session_rollup_backfill(self.db_path.clone());
-        if let Ok(mut paths) = initialized_db_paths().lock() {
-            paths.insert(self.db_path.clone());
+        // An empty SQLite filename creates a private temporary database.
+        // SQLite owns its disk spill and removes it when the connection closes.
+        let mut staged = Connection::open("").map_err(|error| error.to_string())?;
+        Self::initialize_schema(&staged)?;
+        // The new DB starts empty. Every insertion populates the same rollup,
+        // project and checkpoint tables as a normal incremental sync.
+        staged
+            .execute(
+                "UPDATE session_usage_v1_state SET complete=1 WHERE id=1",
+                [],
+            )
+            .map_err(|error| error.to_string())?;
+        set_meta(&staged, CURSOR_INDEX_DONE, "1")?;
+        set_meta(&staged, PROJECT_BACKFILL_COMPLETE, "1")?;
+
+        let mut previous = std::mem::take(
+            &mut *replay_caches()
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()),
+        );
+        let result = (|| {
+            let result = self.sync_files(&mut staged, true, instances)?;
+            if let Some(error) = result.errors.first() {
+                return Err(error.clone());
+            }
+            if crate::modules::app_lifecycle::is_shutdown_started()
+                || incomplete_usage_would_be_lost(active, &staged)?
+            {
+                return Err("SESSION_USAGE_REBUILD_INCOMPLETE".into());
+            }
+            Self::write_sync_metadata(&staged, &result)?;
+            publish_usage_rebuild(&staged, active)?;
+            invalidate_usage_report();
+            Ok(result)
+        })();
+        if result.is_err() {
+            std::mem::swap(
+                &mut previous,
+                &mut *replay_caches()
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()),
+            );
         }
-        Ok(conn)
+        result
     }
 
     fn sync(
@@ -582,26 +663,41 @@ impl SessionUsageStore {
     ) -> Result<CodexSessionUsageSyncResult, String> {
         let mut conn = self.open_conn()?;
         if rebuild {
-            conn.execute_batch(
-                "
-                DELETE FROM session_usage_events;
-                DELETE FROM session_log_sync;
-                DELETE FROM session_parser_checkpoints;
-                DELETE FROM session_parent_sync;
-                DELETE FROM session_parent_signatures;
-                DELETE FROM session_rewrite_state;
-                DELETE FROM session_rewrite_events;
-                DELETE FROM session_usage_meta;
-                ",
-            )
-            .map_err(|error| format!("清空会话用量缓存失败: {error}"))?;
-            if let Ok(mut caches) = replay_caches().lock() {
-                *caches = ReplayCaches::default();
-            }
-            invalidate_usage_bucket_snapshot();
+            return self.rebuild(&mut conn, instances);
         }
+        let before = conn.total_changes();
+        let result = self.sync_files(&mut conn, rebuild, instances);
+        // A partial commit followed by an error must also invalidate a report.
+        if conn.total_changes() != before {
+            invalidate_usage_report();
+        }
+        let result = result?;
+        Self::write_sync_metadata(&conn, &result)?;
+        Ok(result)
+    }
 
-        let mut cursors = load_cursors(&conn)?;
+    fn write_sync_metadata(
+        conn: &Connection,
+        result: &CodexSessionUsageSyncResult,
+    ) -> Result<(), String> {
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        set_meta(&tx, "last_synced_at", &now_unix_seconds().to_string())?;
+        set_meta(&tx, "last_error_count", &result.errors.len().to_string())?;
+        set_meta(
+            &tx,
+            "last_deferred_files",
+            &result.deferred_files.to_string(),
+        )?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    fn sync_files(
+        &self,
+        conn: &mut Connection,
+        rebuild: bool,
+        instances: &[UsageInstance],
+    ) -> Result<CodexSessionUsageSyncResult, String> {
+        let mut cursors = load_cursors(conn)?;
         let mut result = CodexSessionUsageSyncResult {
             rebuilt: rebuild,
             ..CodexSessionUsageSyncResult::default()
@@ -609,7 +705,6 @@ impl SessionUsageStore {
 
         for instance in instances {
             if crate::modules::app_lifecycle::is_shutdown_started() {
-                invalidate_usage_bucket_snapshot();
                 return Ok(result);
             }
             let no_existing_checkpoints = !conn
@@ -619,11 +714,17 @@ impl SessionUsageStore {
                     |row| row.get::<_, bool>(0),
                 )
                 .unwrap_or(true);
-            let files = collect_codex_session_files_with_meta(&instance.data_dir);
+            let files =
+                collect_codex_session_files_with_meta(&instance.data_dir, &mut result.errors);
+            if rebuild {
+                if let Some(error) = result.errors.first() {
+                    return Err(error.clone());
+                }
+            }
             let rollout_index = build_rollout_index(&files);
             result.files_scanned = result.files_scanned.saturating_add(files.len() as u32);
             sync_instance_files(
-                &mut conn,
+                conn,
                 instance,
                 &files,
                 &rollout_index,
@@ -633,148 +734,83 @@ impl SessionUsageStore {
             )?;
         }
 
-        set_meta(&conn, "last_synced_at", &now_unix_seconds().to_string())?;
-        set_meta(&conn, "last_error_count", &result.errors.len().to_string())?;
-        set_meta(
-            &conn,
-            "last_deferred_files",
-            &result.deferred_files.to_string(),
-        )?;
-        invalidate_usage_bucket_snapshot();
         Ok(result)
     }
 
-    fn try_query_from_snapshot_cache(
+    fn cached_usage(
         &self,
         query: &CodexSessionUsageQuery,
-        instances: &[UsageInstance],
-    ) -> Result<Option<CodexSessionUsageReport>, String> {
-        if query
-            .session_id
-            .as_deref()
-            .is_some_and(|value| !value.is_empty())
-        {
-            return Ok(None);
-        }
-        let current_revision = USAGE_SNAPSHOT_REVISION.load(Ordering::Acquire);
-        if let Ok(guard) = usage_bucket_snapshot_cache().read() {
-            if let Some(snapshot) = guard.as_ref() {
-                if snapshot.db_path == self.db_path && snapshot.revision == current_revision {
-                    if snapshot_covers_query(snapshot, query) {
-                        return Ok(Some(query_report_from_snapshot(snapshot, query, instances)));
-                    }
-                    return Ok(None);
-                }
-            }
-        }
-        let conn = self.open_conn()?;
-        conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
-        let Some(snapshot) = load_usage_bucket_snapshot(&conn, &self.db_path)? else {
-            return Ok(None);
-        };
-        let snapshot = Arc::new(snapshot);
-        if USAGE_SNAPSHOT_REVISION.load(Ordering::Acquire) == snapshot.revision {
-            if let Ok(mut guard) = usage_bucket_snapshot_cache().write() {
-                if USAGE_SNAPSHOT_REVISION.load(Ordering::Acquire) == snapshot.revision {
-                    *guard = Some(Arc::clone(&snapshot));
-                }
-            }
-        }
-        if snapshot_covers_query(&snapshot, query) {
-            Ok(Some(query_report_from_snapshot(&snapshot, query, instances)))
-        } else {
-            Ok(None)
-        }
+        projects_complete: bool,
+    ) -> Option<Arc<UsageReportSnapshot>> {
+        let revision = USAGE_SNAPSHOT_REVISION.load(Ordering::Acquire);
+        let timezone = report_timezone();
+        usage_report_cache()
+            .read()
+            .ok()?
+            .as_ref()
+            .filter(|snapshot| {
+                snapshot.db_path == self.db_path
+                    && snapshot.revision == revision
+                    && snapshot.timezone == timezone
+                    && snapshot.projects_complete == projects_complete
+                    && snapshot.query == *query
+            })
+            .cloned()
     }
 
     fn query(&self, query: &CodexSessionUsageQuery) -> Result<CodexSessionUsageReport, String> {
-        let usage_instances = collect_usage_instances().unwrap_or_default();
-        if let Some(report) = self.try_query_from_snapshot_cache(query, &usage_instances)? {
-            return Ok(report);
-        }
+        self.query_for_instances(query, collect_usage_instances().unwrap_or_default())
+    }
 
+    fn query_for_instances(
+        &self,
+        query: &CodexSessionUsageQuery,
+        usage_instances: Vec<UsageInstance>,
+    ) -> Result<CodexSessionUsageReport, String> {
         let conn = self.open_conn()?;
+        let revision = USAGE_SNAPSHOT_REVISION.load(Ordering::Acquire);
         conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
-        let (from, to) = (
-            query.from_timestamp.unwrap_or(0),
-            query.to_timestamp.unwrap_or(i64::MAX / 2),
-        );
-        let rollup_source = session_report_source(&conn, from, to);
-        let source = if query.session_id.is_some() {
-            format!("SELECT *, 1 AS request_count FROM ({})", usage_detail_source())
-        } else {
-            rollup_source.clone()
-        };
-        let source = if query.include_projects || query.project_key.is_some() {
-            format!(
-                "SELECT u.*, p.project_key, COALESCE(p.project_path,'') AS project_path
-                 FROM ({source}) u LEFT JOIN session_usage_projects p USING(file_path)"
-            )
-        } else {
-            source
-        };
-        conn.execute_batch(&format!("CREATE TEMP VIEW session_usage_report AS {source}"))
-            .map_err(|e| e.to_string())?;
-
         let projects_complete = usage_projects_complete(&conn);
-        let (where_sql, params) = usage_filters(query, projects_complete);
-        let instance_names: HashMap<String, String> = usage_instances
+        let snapshot = if let Some(snapshot) = self
+            .cached_usage(query, projects_complete)
+            .filter(|s| s.revision == revision)
+        {
+            snapshot
+        } else {
+            let snapshot =
+                Arc::new(self.read_usage_groups(&conn, query, projects_complete, revision)?);
+            if snapshot.cacheable() {
+                if let Ok(mut cache) = usage_report_cache().write() {
+                    if USAGE_SNAPSHOT_REVISION.load(Ordering::Acquire) == revision {
+                        *cache = Some(Arc::clone(&snapshot));
+                    }
+                }
+            }
+            snapshot
+        };
+        let instance_names = usage_instances
             .iter()
             .map(|instance| (instance.id.clone(), instance.name.clone()))
             .collect();
-        let include_hour = query
-            .from_timestamp
-            .is_some_and(|from_ts| to.saturating_sub(from_ts) <= 48 * 3600);
-        let aggregates = query_report_aggregates(
-            &conn,
-            &where_sql,
-            &params,
-            query.include_projects,
-            include_hour,
-            &instance_names,
-        )?;
-        // Keep every model/project choice available within the selected time and instance.
-        let has_dimension_filter =
-            query.model.is_some() || query.project_key.is_some() || query.session_id.is_some();
-        let (model_options, project_options) = if query.include_projects && has_dimension_filter {
-            let scope = CodexSessionUsageQuery {
-                model: None,
-                project_key: None,
-                session_id: None,
-                ..query.clone()
-            };
-            usage_filter_options(&conn, &scope, &rollup_source)?
-        } else {
+        let aggregates = snapshot
+            .data
+            .summarize(query.include_projects, &instance_names);
+        let (model_options, project_options) = snapshot.choices.clone().unwrap_or_else(|| {
             (
                 usage_options(&aggregates.by_model),
                 usage_options(&aggregates.by_project),
             )
-        };
-        let totals = aggregates.totals;
-        let by_model = aggregates.by_model;
-        let by_instance = aggregates.by_instance;
-        let by_project = aggregates.by_project;
-        let by_day = aggregates.by_day;
-        let by_hour = aggregates.by_hour;
-
-        let files_tracked = conn
-            .query_row("SELECT COUNT(*) FROM session_log_sync", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .unwrap_or(0)
-            .max(0) as u64;
-        let event_count = conn
-            .query_row(
-                &format!(
-                    "SELECT COALESCE(SUM(request_count),0) FROM ({})",
-                    session_report_source(&conn, 0, i64::MAX / 2)
-                ),
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .unwrap_or(0)
-            .max(0) as u64;
-
+        });
+        let files_tracked = snapshot.files_tracked;
+        let event_count = snapshot.event_count;
+        let ReportAggregates {
+            totals,
+            by_model,
+            by_instance,
+            by_project,
+            by_day,
+            by_hour,
+        } = aggregates;
         Ok(CodexSessionUsageReport {
             totals,
             by_model,
@@ -801,6 +837,82 @@ impl SessionUsageStore {
                 .unwrap_or(0)
                 .max(0) as u32,
             last_error_count: get_meta_i64(&conn, "last_error_count").unwrap_or(0).max(0) as u32,
+        })
+    }
+
+    fn read_usage_groups(
+        &self,
+        conn: &Connection,
+        query: &CodexSessionUsageQuery,
+        projects_complete: bool,
+        revision: u64,
+    ) -> Result<UsageReportSnapshot, String> {
+        let (from, to) = (
+            query.from_timestamp.unwrap_or(0),
+            query.to_timestamp.unwrap_or(i64::MAX / 2),
+        );
+        let rollup_source = session_report_source(&conn, from, to);
+        let source = if query.session_id.is_some() {
+            format!(
+                "SELECT *, 1 AS request_count FROM ({})",
+                usage_detail_source()
+            )
+        } else {
+            rollup_source.clone()
+        };
+        let source = if query.include_projects || query.project_key.is_some() {
+            format!(
+                "SELECT u.*, p.project_key, COALESCE(p.project_path,'') AS project_path
+                 FROM ({source}) u LEFT JOIN session_usage_projects p USING(file_path)"
+            )
+        } else {
+            source
+        };
+        conn.execute_batch(&format!(
+            "CREATE TEMP VIEW session_usage_report AS {source}"
+        ))
+        .map_err(|e| e.to_string())?;
+
+        let (where_sql, params) = usage_filters(query, projects_complete);
+        let include_hour = query
+            .from_timestamp
+            .is_some_and(|from_ts| to.saturating_sub(from_ts) <= 48 * 3600);
+        let data = query_report_aggregates(
+            &conn,
+            &where_sql,
+            &params,
+            query.include_projects,
+            include_hour,
+        )?;
+        // Keep every model/project choice available within the selected time and instance.
+        let has_dimension_filter =
+            query.model.is_some() || query.project_key.is_some() || query.session_id.is_some();
+        let choices = if query.include_projects && has_dimension_filter {
+            let scope = CodexSessionUsageQuery {
+                model: None,
+                project_key: None,
+                session_id: None,
+                ..query.clone()
+            };
+            Some(usage_filter_options(conn, &scope, &rollup_source)?)
+        } else {
+            None
+        };
+        let files_tracked = conn
+            .query_row("SELECT COUNT(*) FROM session_log_sync", [], |row| {
+                row.get(0)
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(UsageReportSnapshot {
+            revision,
+            db_path: self.db_path.clone(),
+            query: query.clone(),
+            timezone: report_timezone(),
+            projects_complete,
+            data,
+            choices,
+            files_tracked,
+            event_count: usage_event_count(conn)?,
         })
     }
 }
@@ -853,12 +965,124 @@ impl AsRef<Path> for DiscoveredRolloutFile {
     }
 }
 
-fn collect_codex_session_files_with_meta(codex_dir: &Path) -> Vec<DiscoveredRolloutFile> {
-    let mut files = Vec::new();
-    let sessions_dir = codex_dir.join("sessions");
-    if sessions_dir.is_dir() {
-        collect_jsonl_recursive_with_meta(&sessions_dir, &mut files, 0, 3);
+// A new orphan or incomplete rollout is normally deferred. It must not
+// prevent other sessions from being rebuilt. An existing session can move
+// between sessions/ and archived_sessions/ or change compression.
+fn incomplete_usage_would_be_lost(
+    active: &Connection,
+    staged: &Connection,
+) -> Result<bool, String> {
+    let mut names = HashSet::new();
+    {
+        let caches = replay_caches()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        for (path, entry) in &caches.pending {
+            if matches!(entry.reason, PendingReason::Retryable(_)) {
+                return Ok(true);
+            }
+            if let Some(name) = logical_rollout_path(path).file_name() {
+                names.insert(name.to_string_lossy().into_owned());
+            }
+        }
     }
+    // An unterminated last line is normal on a live rollout. Publish the
+    // complete prefix only if it still covers the previously counted events.
+    let mut partial = HashMap::new();
+    let mut checkpoints = staged
+        .prepare("SELECT file_path FROM session_checkpoint_index_v1 WHERE complete=0")
+        .map_err(|error| error.to_string())?;
+    let paths = checkpoints
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?;
+    fn file_name(path: &str) -> &str {
+        path.rsplit(['/', '\\']).next().unwrap_or(path)
+    }
+    for path in paths {
+        let path = path.map_err(|error| error.to_string())?;
+        partial.insert(file_name(&path).to_owned(), path);
+    }
+    if names.is_empty() && partial.is_empty() {
+        return Ok(false);
+    }
+    let mut stmt = active
+        .prepare("SELECT file_path FROM session_log_sync")
+        .map_err(|error| error.to_string())?;
+    let mut rows = stmt.query([]).map_err(|error| error.to_string())?;
+    while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+        let path = row
+            .get_ref(0)
+            .map_err(|error| error.to_string())?
+            .as_str()
+            .map_err(|error| error.to_string())?;
+        let name = file_name(path);
+        if names.contains(name) {
+            return Ok(true);
+        }
+        if let Some(next) = partial.get(name) {
+            let previous: i64 = active.query_row(
+                "SELECT CASE WHEN EXISTS(SELECT 1 FROM session_rewrite_state WHERE file_path=?1 AND phase>0)
+                 THEN (SELECT COUNT(*) FROM session_rewrite_events WHERE file_path=?1)
+                 ELSE (SELECT COUNT(*) FROM session_usage_events WHERE file_path=?1) END",
+                 [path], |row| row.get(0),
+            ).map_err(|error| error.to_string())?;
+            let rebuilt: i64 = staged
+                .query_row(
+                    "SELECT COUNT(*) FROM session_usage_events WHERE file_path=?1",
+                    [next],
+                    |row| row.get(0),
+                )
+                .map_err(|error| error.to_string())?;
+            if rebuilt < previous {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+// The destination remains readable in WAL mode. SQLite rolls back a backup
+// dropped before Done, including cancellation and disk-write failures.
+fn publish_usage_rebuild(staged: &Connection, active: &mut Connection) -> Result<(), String> {
+    use rusqlite::backup::{Backup, StepResult};
+    active
+        .busy_timeout(Duration::from_millis(50))
+        .map_err(|error| error.to_string())?;
+    let copy = Backup::new(staged, active).map_err(|error| error.to_string())?;
+    loop {
+        if crate::modules::app_lifecycle::is_shutdown_started() {
+            return Err("SESSION_USAGE_REBUILD_INCOMPLETE".into());
+        }
+        match copy.step(256).map_err(|error| error.to_string())? {
+            StepResult::Done => return Ok(()),
+            StepResult::More => std::thread::yield_now(),
+            StepResult::Busy | StepResult::Locked => {
+                return Err(crate::modules::background_maintenance::busy_message())
+            }
+            _ => return Err("SESSION_USAGE_REBUILD_INCOMPLETE".into()),
+        }
+    }
+}
+
+const SESSION_DIRECTORY_DEPTH: u32 = 3;
+
+fn collect_codex_session_files_with_meta(
+    codex_dir: &Path,
+    errors: &mut Vec<String>,
+) -> Vec<DiscoveredRolloutFile> {
+    let mut files = Vec::new();
+    let mut report = |path: &Path, error: std::io::Error| {
+        if errors.len() < 20 {
+            errors.push(format!("{}: {error}", path.display()));
+        }
+    };
+    collect_rollout_directory(
+        &codex_dir.join("sessions"),
+        SESSION_DIRECTORY_DEPTH,
+        None,
+        &mut files,
+        &mut report,
+    );
     let active_names: HashSet<_> = files
         .iter()
         .filter_map(|file| {
@@ -867,23 +1091,13 @@ fn collect_codex_session_files_with_meta(codex_dir: &Path) -> Vec<DiscoveredRoll
                 .map(ToOwned::to_owned)
         })
         .collect();
-    let archived_dir = codex_dir.join("archived_sessions");
-    if archived_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&archived_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if is_rollout_path(&path)
-                    && !logical_rollout_path(&path)
-                        .file_name()
-                        .is_some_and(|name| active_names.contains(name))
-                {
-                    if let Some(discovered) = discovered_rollout_from_entry(&entry, path) {
-                        files.push(discovered);
-                    }
-                }
-            }
-        }
-    }
+    collect_rollout_directory(
+        &codex_dir.join("archived_sessions"),
+        0,
+        Some(&active_names),
+        &mut files,
+        &mut report,
+    );
     let plain_paths: HashSet<PathBuf> = files
         .iter()
         .filter(|file| !is_compressed_rollout(&file.path))
@@ -900,50 +1114,75 @@ fn collect_codex_session_files_with_meta(codex_dir: &Path) -> Vec<DiscoveredRoll
     files
 }
 
-fn discovered_rollout_from_entry(
-    entry: &fs::DirEntry,
-    path: PathBuf,
-) -> Option<DiscoveredRolloutFile> {
-    let is_symlink = entry
-        .file_type()
-        .map(|file_type| file_type.is_symlink())
-        .unwrap_or(false);
-    let metadata = if is_symlink {
-        fs::metadata(&path).ok()?
-    } else {
-        entry.metadata().ok()?
-    };
-    if !metadata.is_file() {
-        return None;
-    }
-    Some(DiscoveredRolloutFile {
-        path,
-        modified: metadata_modified_nanos(&metadata),
-        size: metadata.len(),
-    })
-}
-
-fn collect_jsonl_recursive_with_meta(
+// A missing optional root is normal. Other I/O failures make a rebuild
+// incomplete, but incremental sync can still process readable siblings.
+fn collect_rollout_directory(
     dir: &Path,
+    remaining: u32,
+    active_names: Option<&HashSet<std::ffi::OsString>>,
     files: &mut Vec<DiscoveredRolloutFile>,
-    depth: u32,
-    max_depth: u32,
+    report: &mut dyn FnMut(&Path, std::io::Error),
 ) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && (remaining == SESSION_DIRECTORY_DEPTH || active_names.is_some()) =>
+        {
+            return
+        }
+        Err(error) => return report(dir, error),
     };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let is_dir = entry
-            .file_type()
-            .map(|file_type| file_type.is_dir() || (file_type.is_symlink() && path.is_dir()))
-            .unwrap_or_else(|_| path.is_dir());
-        if is_dir && depth < max_depth {
-            collect_jsonl_recursive_with_meta(&path, files, depth + 1, max_depth);
-        } else if !is_dir && is_rollout_path(&path) {
-            if let Some(discovered) = discovered_rollout_from_entry(&entry, path) {
-                files.push(discovered);
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                report(dir, error);
+                continue;
             }
+        };
+        let path = entry.path();
+        let is_rollout = is_rollout_path(&path);
+        if remaining == 0 && !is_rollout {
+            continue;
+        }
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(error) => {
+                report(&path, error);
+                continue;
+            }
+        };
+        if remaining > 0 && kind.is_dir() {
+            collect_rollout_directory(&path, remaining - 1, None, files, report);
+            continue;
+        }
+        if !is_rollout && !kind.is_symlink() {
+            continue;
+        }
+        if active_names.is_some_and(|names| {
+            logical_rollout_path(&path)
+                .file_name()
+                .is_some_and(|name| names.contains(name))
+        }) {
+            continue;
+        }
+        let metadata = if kind.is_symlink() {
+            fs::metadata(&path)
+        } else {
+            entry.metadata()
+        };
+        match metadata {
+            Ok(meta) if meta.is_dir() && remaining > 0 => {
+                collect_rollout_directory(&path, remaining - 1, None, files, report);
+            }
+            Ok(meta) if is_rollout && meta.is_file() => files.push(DiscoveredRolloutFile {
+                path,
+                modified: metadata_modified_nanos(&meta),
+                size: meta.len(),
+            }),
+            Ok(_) => (),
+            Err(error) => report(&path, error),
         }
     }
 }
@@ -1026,28 +1265,18 @@ fn build_rollout_index<P: AsRef<Path>>(files: &[P]) -> RolloutIndex {
 
 fn load_cursors(conn: &Connection) -> Result<HashMap<String, SyncCursorState>, String> {
     let mut statement = conn
-        .prepare(
-            "SELECT
-                s.file_path,
-                s.last_modified,
-                s.last_size,
-                s.last_line_offset,
-                CASE WHEN c.file_path IS NOT NULL THEN 1 ELSE 0 END,
-                CASE WHEN c.state IS NOT NULL AND json_valid(c.state) THEN COALESCE(CAST(json_extract(c.state, '$.complete') AS INTEGER), 0) ELSE 0 END,
-                CASE WHEN c.state IS NOT NULL AND json_valid(c.state) THEN COALESCE(CAST(json_extract(c.state, '$.compressed') AS INTEGER), 0) ELSE 0 END,
-                CASE WHEN c.state IS NOT NULL AND json_valid(c.state) THEN COALESCE(CAST(json_extract(c.state, '$.version') AS INTEGER), 0) ELSE 0 END,
-                CASE WHEN c.state IS NOT NULL AND json_valid(c.state) THEN COALESCE(CAST(json_extract(c.state, '$.parent') AS TEXT), '') ELSE '' END,
-                CASE WHEN c.state IS NOT NULL AND json_valid(c.state) THEN COALESCE(CAST(json_extract(c.state, '$.byte_offset') AS INTEGER), 0) ELSE 0 END
-             FROM session_log_sync s
-             LEFT JOIN session_parser_checkpoints c USING (file_path)",
-        )
+        .prepare(if get_meta_i64(conn, CURSOR_INDEX_DONE) == Some(1) {
+            INDEXED_CURSORS
+        } else {
+            LEGACY_CURSORS
+        })
         .map_err(|error| format!("读取会话用量游标失败: {error}"))?;
     let rows = statement
         .query_map([], |row| {
             let version = row.get::<_, i64>(7)?;
-            let parent = row.get::<_, String>(8)?;
-            let checkpoint_version_valid = version == i64::from(PARSER_VERSION)
-                || (version == 1 && parent != "Parent");
+            let parent = row.get::<_, bool>(8)?;
+            let checkpoint_version_valid =
+                version == i64::from(PARSER_VERSION) || (version == 1 && !parent);
             Ok((
                 row.get::<_, String>(0)?,
                 SyncCursorState {
@@ -2701,7 +2930,7 @@ fn now_unix_seconds() -> i64 {
 fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
     conn.execute(
         "INSERT INTO session_usage_meta (key, value) VALUES (?1, ?2)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value IS NOT excluded.value",
         params![key, value],
     )
     .map_err(|error| format!("写入会话用量元数据失败: {error}"))?;
@@ -2729,7 +2958,7 @@ struct ReportAggregates {
     by_hour: Vec<CodexSessionUsageBreakdownRow>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct BreakdownAccumulator {
     label: String,
     input_tokens: u64,
@@ -2794,362 +3023,105 @@ impl BreakdownAccumulator {
     }
 }
 
-struct CachedUsageBucket {
-    timestamp: i64,
-    instance_id: String,
-    instance_name: String,
-    model: String,
-    project_key: String,
-    project_path: String,
-    input_tokens: u64,
-    cached_input_tokens: u64,
-    output_tokens: u64,
-    request_count: u64,
-}
-
-struct UsageBucketSnapshot {
+// Only retain the most recent grouped result, never a copy of historical
+// minute buckets. Pricing, instance names and sync status are read on demand.
+struct UsageReportSnapshot {
     db_path: PathBuf,
     revision: u64,
-    buckets: Vec<CachedUsageBucket>,
-    max_updated_at: i64,
+    timezone: ReportTimezone,
+    query: CodexSessionUsageQuery,
     projects_complete: bool,
+    data: UsageGroups,
     files_tracked: u64,
     event_count: u64,
-    last_synced_at: Option<i64>,
-    deferred_files: u32,
-    last_error_count: u32,
+    choices: Option<(
+        Vec<CodexSessionUsageInstanceOption>,
+        Vec<CodexSessionUsageInstanceOption>,
+    )>,
 }
 
-fn snapshot_covers_query(snapshot: &UsageBucketSnapshot, query: &CodexSessionUsageQuery) -> bool {
-    if query
-        .session_id
-        .as_deref()
-        .is_some_and(|value| !value.is_empty())
-    {
-        return false;
-    }
-    let from_ok = query
-        .from_timestamp
-        .map_or(true, |from| from <= 0 || from % 60 == 0);
-    let to_ok = query.to_timestamp.map_or(true, |to| {
-        to >= 0 && (to >= snapshot.max_updated_at || (to + 1) % 60 == 0)
-    });
-    from_ok && to_ok
+struct UsageGroups {
+    totals: CodexSessionUsageTotals,
+    models: HashMap<String, BreakdownAccumulator>,
+    instances: HashMap<String, BreakdownAccumulator>,
+    projects: HashMap<String, BreakdownAccumulator>,
+    days: HashMap<String, BreakdownAccumulator>,
+    hours: HashMap<i64, BreakdownAccumulator>,
 }
 
-fn load_usage_bucket_snapshot(
-    conn: &Connection,
-    db_path: &Path,
-) -> Result<Option<UsageBucketSnapshot>, String> {
-    if !SESSION_USAGE_ROLLUP.ready(conn) {
-        return Ok(None);
-    }
-    let active_rewrite: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM session_rewrite_state WHERE phase>=1)",
-            [],
-            |row| row.get(0),
+impl UsageGroups {
+    fn summarize(&self, projects: bool, names: &HashMap<String, String>) -> ReportAggregates {
+        finalize_report_aggregates(
+            self.totals.clone(),
+            self.models.clone(),
+            self.instances.clone(),
+            self.projects.clone(),
+            self.days.clone(),
+            self.hours.clone(),
+            projects,
+            names,
         )
-        .unwrap_or(true);
-    if active_rewrite {
-        return Ok(None);
     }
-    let revision = USAGE_SNAPSHOT_REVISION.load(Ordering::Acquire);
-    let mut statement = conn
-        .prepare(
-            "SELECT
-                b.timestamp,
-                b.instance_id,
-                COALESCE(MAX(b.instance_name), ''),
-                b.model,
-                COALESCE(p.project_key, ''),
-                COALESCE(MAX(p.project_path), ''),
-                COALESCE(SUM(b.input_tokens), 0),
-                COALESCE(SUM(b.cached_input_tokens), 0),
-                COALESCE(SUM(b.output_tokens), 0),
-                COALESCE(SUM(b.request_count), 0),
-                COALESCE(MAX(b.updated_at), 0)
-             FROM session_usage_v1_buckets b
-             LEFT JOIN session_usage_projects p USING (file_path)
-             GROUP BY b.timestamp, b.instance_id, b.model, COALESCE(p.project_key, '')",
-        )
-        .map_err(|error| format!("加载会话用量快照失败: {error}"))?;
-    let mut rows = statement
-        .query([])
-        .map_err(|error| format!("查询会话用量快照失败: {error}"))?;
-    let mut buckets = Vec::new();
-    let mut max_updated_at = 0i64;
-    let mut event_count = 0u64;
-    while let Some(row) = rows
-        .next()
-        .map_err(|error| format!("遍历会话用量快照失败: {error}"))?
-    {
-        let bucket = (|| -> rusqlite::Result<(CachedUsageBucket, i64)> {
-            let request_count = row.get::<_, i64>(9)?.max(0) as u64;
-            let updated_at = row.get::<_, i64>(10)?;
-            Ok((
-                CachedUsageBucket {
-                    timestamp: row.get::<_, i64>(0)?,
-                    instance_id: row.get::<_, String>(1)?,
-                    instance_name: row.get::<_, String>(2)?,
-                    model: row.get::<_, String>(3)?,
-                    project_key: row.get::<_, String>(4)?,
-                    project_path: row.get::<_, String>(5)?,
-                    input_tokens: row.get::<_, i64>(6)?.max(0) as u64,
-                    cached_input_tokens: row.get::<_, i64>(7)?.max(0) as u64,
-                    output_tokens: row.get::<_, i64>(8)?.max(0) as u64,
-                    request_count,
-                },
-                updated_at,
-            ))
-        })()
-        .map_err(|error| format!("解析会话用量快照失败: {error}"))?;
-        max_updated_at = max_updated_at.max(bucket.1);
-        event_count = event_count.saturating_add(bucket.0.request_count);
-        buckets.push(bucket.0);
-    }
-
-    let projects_complete = usage_projects_complete(conn);
-    let files_tracked = conn
-        .query_row("SELECT COUNT(*) FROM session_log_sync", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .unwrap_or(0)
-        .max(0) as u64;
-
-    Ok(Some(UsageBucketSnapshot {
-        db_path: db_path.to_path_buf(),
-        revision,
-        buckets,
-        max_updated_at,
-        projects_complete,
-        files_tracked,
-        event_count,
-        last_synced_at: get_meta_i64(conn, "last_synced_at"),
-        deferred_files: get_meta_i64(conn, "last_deferred_files")
-            .unwrap_or(0)
-            .max(0) as u32,
-        last_error_count: get_meta_i64(conn, "last_error_count").unwrap_or(0).max(0) as u32,
-    }))
 }
 
-fn query_report_from_snapshot(
-    snapshot: &UsageBucketSnapshot,
-    query: &CodexSessionUsageQuery,
-    usage_instances: &[UsageInstance],
-) -> CodexSessionUsageReport {
-    let to = query.to_timestamp.unwrap_or(i64::MAX / 2);
-    let include_hour = query
-        .from_timestamp
-        .is_some_and(|from_ts| to.saturating_sub(from_ts) <= 48 * 3600);
-    let instance_names: HashMap<String, String> = usage_instances
-        .iter()
-        .map(|instance| (instance.id.clone(), instance.name.clone()))
-        .collect();
-    let filter_instance = query
-        .instance_id
-        .as_deref()
-        .filter(|value| !value.is_empty());
-    let filter_model = query.model.as_deref().filter(|value| !value.is_empty());
-    let filter_project = query.project_key.as_deref();
-    let has_dimension_filter =
-        query.model.is_some() || query.project_key.is_some() || query.session_id.is_some();
-    let collect_scope_options = query.include_projects && has_dimension_filter;
-
-    let mut totals = CodexSessionUsageTotals::default();
-    let mut models: HashMap<String, BreakdownAccumulator> = HashMap::new();
-    let mut instances: HashMap<String, BreakdownAccumulator> = HashMap::new();
-    let mut projects: HashMap<String, BreakdownAccumulator> = HashMap::new();
-    let mut days: HashMap<String, BreakdownAccumulator> = HashMap::new();
-    let mut hours: HashMap<i64, BreakdownAccumulator> = HashMap::new();
-    let mut scope_models: HashMap<&str, u64> = HashMap::new();
-    let mut scope_projects: HashMap<&str, (&str, u64)> = HashMap::new();
-    let mut day_cache: HashMap<i64, String> = HashMap::new();
-
-    for bucket in &snapshot.buckets {
-        if let Some(from) = query.from_timestamp {
-            if bucket.timestamp < from {
-                continue;
-            }
-        }
-        if let Some(to_ts) = query.to_timestamp {
-            if bucket.timestamp > to_ts {
-                continue;
-            }
-        }
-        if let Some(instance_id) = filter_instance {
-            if bucket.instance_id != instance_id {
-                continue;
-            }
-        }
-
-        let bucket_total = bucket.input_tokens.saturating_add(bucket.output_tokens);
-        if collect_scope_options {
-            let model_entry = scope_models.entry(bucket.model.as_str()).or_insert(0);
-            *model_entry = model_entry.saturating_add(bucket_total);
-            let project_entry = scope_projects
-                .entry(bucket.project_key.as_str())
-                .or_insert(("", 0));
-            if bucket.project_path.as_str() > project_entry.0 {
-                project_entry.0 = bucket.project_path.as_str();
-            }
-            project_entry.1 = project_entry.1.saturating_add(bucket_total);
-        }
-
-        if let Some(model) = filter_model {
-            if bucket.model != model {
-                continue;
-            }
-        }
-        if let Some(project_key) = filter_project {
-            if bucket.project_key != project_key {
-                continue;
-            }
-        }
-
-        totals.input_tokens = totals.input_tokens.saturating_add(bucket.input_tokens);
-        totals.cached_input_tokens = totals
-            .cached_input_tokens
-            .saturating_add(bucket.cached_input_tokens);
-        totals.output_tokens = totals.output_tokens.saturating_add(bucket.output_tokens);
-        totals.total_tokens = totals.total_tokens.saturating_add(bucket_total);
-        totals.request_count = totals.request_count.saturating_add(bucket.request_count);
-
-        models.entry(bucket.model.clone()).or_default().add(
-            &bucket.model,
-            None,
-            bucket.input_tokens,
-            bucket.cached_input_tokens,
-            bucket.output_tokens,
-            bucket.request_count,
-        );
-        instances
-            .entry(bucket.instance_id.clone())
-            .or_default()
-            .add(
-                &bucket.instance_name,
-                query.include_projects.then_some(bucket.model.as_str()),
-                bucket.input_tokens,
-                bucket.cached_input_tokens,
-                bucket.output_tokens,
-                bucket.request_count,
-            );
-        if query.include_projects {
-            projects
-                .entry(bucket.project_key.clone())
-                .or_default()
-                .add(
-                    &bucket.project_path,
-                    Some(bucket.model.as_str()),
-                    bucket.input_tokens,
-                    bucket.cached_input_tokens,
-                    bucket.output_tokens,
-                    bucket.request_count,
-                );
-        }
-        let day = if bucket.timestamp <= 0 {
-            String::new()
-        } else {
-            let slot = bucket.timestamp / 900;
-            day_cache
-                .entry(slot)
-                .or_insert_with(|| local_day_key(bucket.timestamp))
-                .clone()
-        };
-        days.entry(day).or_default().add(
-            "",
-            Some(bucket.model.as_str()),
-            bucket.input_tokens,
-            bucket.cached_input_tokens,
-            bucket.output_tokens,
-            bucket.request_count,
-        );
-        if include_hour && bucket.timestamp > 0 {
-            let hour_bucket = (bucket.timestamp / 3600) * 3600;
-            if hour_bucket > 0 {
-                hours.entry(hour_bucket).or_default().add(
-                    "",
-                    Some(bucket.model.as_str()),
-                    bucket.input_tokens,
-                    bucket.cached_input_tokens,
-                    bucket.output_tokens,
-                    bucket.request_count,
-                );
-            }
-        }
-    }
-
-    let aggregates = finalize_report_aggregates(
-        totals,
-        models,
-        instances,
-        projects,
-        days,
-        hours,
-        query.include_projects,
-        &instance_names,
-    );
-
-    let (model_options, project_options) = if collect_scope_options {
-        let mut model_list: Vec<(&str, u64)> = scope_models.into_iter().collect();
-        model_list.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(right.0)));
-        let mut project_list: Vec<(&str, &str, u64)> = scope_projects
-            .into_iter()
-            .map(|(key, (label, total))| (key, label, total))
-            .collect();
-        project_list
-            .sort_by(|left, right| right.2.cmp(&left.2).then_with(|| left.0.cmp(right.0)));
-        (
-            model_list
-                .into_iter()
-                .map(|(key, _)| CodexSessionUsageInstanceOption {
-                    id: key.to_owned(),
-                    name: key.to_owned(),
-                })
-                .collect(),
-            project_list
-                .into_iter()
-                .map(|(key, label, _)| CodexSessionUsageInstanceOption {
-                    id: key.to_owned(),
-                    name: label.to_owned(),
-                })
-                .collect(),
-        )
-    } else {
-        (
-            usage_options(&aggregates.by_model),
-            usage_options(&aggregates.by_project),
-        )
-    };
-
-    CodexSessionUsageReport {
-        totals: aggregates.totals,
-        by_model: aggregates.by_model,
-        by_instance: aggregates.by_instance,
-        by_project: aggregates.by_project,
-        projects_pending: query.include_projects && !snapshot.projects_complete,
-        model_options,
-        project_options,
-        by_day: aggregates.by_day,
-        by_hour: aggregates.by_hour,
-        instances: usage_instances
+impl UsageReportSnapshot {
+    fn cacheable(&self) -> bool {
+        // Bound retained memory by dimensions as well as their text sizes.
+        const MAX_GROUPS: usize = 8192;
+        const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
+        let mut count = 0;
+        let mut bytes = 0;
+        for (key, group) in self
+            .data
+            .models
             .iter()
-            .map(|instance| CodexSessionUsageInstanceOption {
-                id: instance.id.clone(),
-                name: instance.name.clone(),
-            })
-            .collect(),
-        from_timestamp: query.from_timestamp,
-        to_timestamp: query.to_timestamp,
-        last_synced_at: snapshot.last_synced_at,
-        files_tracked: snapshot.files_tracked,
-        event_count: snapshot.event_count,
-        deferred_files: snapshot.deferred_files,
-        last_error_count: snapshot.last_error_count,
+            .chain(&self.data.instances)
+            .chain(&self.data.projects)
+            .chain(&self.data.days)
+            .map(|(key, group)| (key.len(), group))
+            .chain(self.data.hours.values().map(|group| (0, group)))
+        {
+            count += 1 + group.by_model.len();
+            bytes += key + group.label.len();
+            bytes += group.by_model.keys().map(String::len).sum::<usize>();
+            if count > MAX_GROUPS || bytes > MAX_TEXT_BYTES {
+                return false;
+            }
+        }
+        if let Some((models, projects)) = &self.choices {
+            count += models.len() + projects.len();
+            bytes += models
+                .iter()
+                .chain(projects)
+                .map(|option| option.id.len() + option.name.len())
+                .sum::<usize>();
+        }
+        count <= MAX_GROUPS && bytes <= MAX_TEXT_BYTES
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+type ReportTimezone = (Option<String>, i32, Option<std::ffi::OsString>);
+
+fn report_timezone() -> ReportTimezone {
+    (
+        iana_time_zone::get_timezone().ok(),
+        Local::now().offset().local_minus_utc(),
+        std::env::var_os("TZ"),
+    )
+}
+
+fn usage_event_count(conn: &Connection) -> Result<u64, String> {
+    // COUNT(*) is SQLite's fast B-tree count. Only files currently being
+    // rewritten need a correction, using their file_path indexes.
+    let count=conn.query_row(
+        "SELECT (SELECT COUNT(*) FROM session_usage_events)
+            +COALESCE(SUM((SELECT COUNT(*) FROM session_rewrite_events b WHERE b.file_path=r.file_path)
+                         -(SELECT COUNT(*) FROM session_usage_events e WHERE e.file_path=r.file_path)),0)
+         FROM session_rewrite_state r WHERE r.phase>=1",[],|row|row.get::<_,u64>(0)
+    ).map_err(|error|error.to_string())?;
+    Ok(count)
+}
+
 fn finalize_report_aggregates(
     mut totals: CodexSessionUsageTotals,
     models: HashMap<String, BreakdownAccumulator>,
@@ -3255,8 +3227,7 @@ fn query_report_aggregates(
     params: &[rusqlite::types::Value],
     include_projects: bool,
     include_hour: bool,
-    instance_names: &HashMap<String, String>,
-) -> Result<ReportAggregates, String> {
+) -> Result<UsageGroups, String> {
     let (project_select, project_group) = if include_projects {
         (
             "COALESCE(project_key,''), COALESCE(MAX(project_path),'')",
@@ -3365,32 +3336,16 @@ fn query_report_aggregates(
         }
     }
 
-    Ok(finalize_report_aggregates(
+    Ok(UsageGroups {
         totals,
         models,
         instances,
         projects,
         days,
         hours,
-        include_projects,
-        instance_names,
-    ))
+    })
 }
 
-fn local_day_key(timestamp: i64) -> String {
-    if timestamp <= 0 {
-        return String::new();
-    }
-    Local
-        .timestamp_opt(timestamp, 0)
-        .single()
-        .map(|value| {
-            format!(
-                "{:04}-{:02}-{:02}",
-                value.year(),
-                value.month(),
-                value.day()
-            )
-        })
-        .unwrap_or_default()
-}
+#[cfg(test)]
+#[path = "codex_session_usage_report_tests.rs"]
+mod session_report_tests;

@@ -14,6 +14,7 @@ use crate::models::{
     CodexInstanceModelRouting, DefaultInstanceSettings, InstanceLaunchMode, InstanceProfile,
 };
 use crate::modules;
+use crate::modules::codex_instance::CodexLaunchSwitch;
 
 #[path = "codex_instance_terminal.rs"]
 pub(super) mod terminal;
@@ -39,7 +40,6 @@ pub(crate) const DEFAULT_INSTANCE_ID: &str = "__default__";
 const CODEX_INSTANCE_LAUNCH_PROGRESS_EVENT: &str = "codex:instance-launch-progress";
 static CODEX_INSTANCE_STARTS_IN_PROGRESS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static CODEX_INSTANCE_START_CANCEL_REQUESTS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-static CODEX_INSTANCE_START_FLOW_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
 fn request_codex_instance_start_cancel(instance_id: &str) {
     CODEX_INSTANCE_START_CANCEL_REQUESTS
@@ -152,23 +152,56 @@ pub(crate) struct CodexInstanceStartTarget {
     pub(crate) is_default: bool,
     pub(crate) launch_operation: Option<String>,
     expected_switch_binding: Option<String>,
+    pending_switch: Option<CodexLaunchSwitch>,
 }
 
 impl CodexInstanceStartTarget {
+    fn may_skip_credentials(&self, skip_failed_step: Option<&str>) -> bool {
+        // A disabled service can leave an unrelated login in this profile.
+        self.pending_switch.is_none()
+            && !self.is_service_bound()
+            && should_skip_launch_step(skip_failed_step, "prepareCredentials")
+    }
+
+    fn is_service_bound(&self) -> bool {
+        self.bind_account_id.as_deref()
+            .is_some_and(modules::codex_instance::is_api_service_bind_account_id)
+    }
+
+    async fn write_launch_credentials(&self, account_id: &str) -> Result<(), String> {
+        ensure_codex_instance_start_not_cancelled(&self.instance_id)?;
+        let (write, changed) = modules::codex_account::observe_switch_auth_write(
+            &self.user_data_dir,
+            inject_preflighted_bound_account_to_profile(&self.user_data_dir, account_id),
+        ).await;
+        // Keep this inside the profile lease, before any further cancellation,
+        // CLI preparation, process confirmation or session repair.
+        if let Some(pending) = self.pending_switch.clone().filter(|_| write.is_ok() || changed) {
+            let id = self.instance_id.clone();
+            tokio::task::spawn_blocking(move || {
+                modules::codex_instance::commit_launch_switch(&id, &pending)
+            }).await.map_err(|error| error.to_string())??;
+        }
+        write?;
+        ensure_codex_instance_start_not_cancelled(&self.instance_id)
+    }
+
     pub(crate) async fn preflight_desktop_proxy(&self, app: Option<&AppHandle>) -> Result<(), String> {
+        self.preflight_desktop_proxy_after_switch(app, None).await
+    }
+
+    async fn preflight_desktop_proxy_after_switch(
+        &self,
+        app: Option<&AppHandle>,
+        switch_check: Option<&modules::codex_proxy_launch_guard::RecordedCheck>,
+    ) -> Result<(), String> {
         if launch_mode_uses_desktop_runtime(&self.launch_mode) {
             modules::codex_instance::preflight_egress_proxy_for_bind_account(
                 self.bind_account_id.as_deref(),
             ).await?;
-            if let Some(app) = app {
-                modules::codex_proxy_launch_guard::check_launch(
-                    app, self.bind_account_id.as_deref(), &self.user_data_dir, None,
-                ).await?;
-            } else {
-                modules::codex_proxy_launch_guard::check_for_launch(
-                    self.bind_account_id.as_deref(), &self.user_data_dir,
-                ).await?;
-            }
+            modules::codex_proxy_launch_guard::preflight_launch(
+                app, self.bind_account_id.as_deref(), &self.user_data_dir, switch_check,
+            ).await?;
         }
         Ok(())
     }
@@ -199,6 +232,9 @@ fn emit_codex_instance_launch_progress(
     payload.entry("accountId".to_string()).or_insert_with(|| serde_json::json!(target.bind_account_id));
     if let Some(operation) = target.launch_operation.as_deref() {
         payload.insert("operation".to_string(), serde_json::json!(operation));
+    }
+    if let Some(pending) = &target.pending_switch {
+        payload.insert("pendingSwitch".to_string(), serde_json::json!(pending));
     }
     if let Some(binding) = target.expected_switch_binding.as_deref() {
         payload.insert("expectedSwitchBinding".to_string(), serde_json::json!(binding));
@@ -256,9 +292,8 @@ async fn finish_desktop_launch(
         (Some(_), None) => Some("unavailable"),
         (None, _) => None,
     };
-    if outcome == Some("cancelled") {
-        return;
-    }
+    // The verified process and its binding have already committed. The
+    // remaining cancellation controls session resume only.
     let mut details = serde_json::json!({ "pid": pid });
     if let Some(outcome) = outcome {
         details["desktopResumeStatus"] = serde_json::json!(outcome);
@@ -273,6 +308,11 @@ async fn finish_desktop_launch(
 pub(crate) struct SwitchDesktopSelection {
     pub(crate) thread: Option<uuid::Uuid>,
     pub(crate) automatic_anchor: Option<Option<modules::codex_app_injection::DesktopResumeAnchor>>,
+}
+
+pub(crate) struct PreparedDesktopSwitch {
+    pub(crate) selection: Option<SwitchDesktopSelection>,
+    pub(crate) country_check: Option<modules::codex_proxy_launch_guard::RecordedCheck>,
 }
 
 async fn repair_guardian_for_switched_desktop(
@@ -317,6 +357,7 @@ pub(crate) fn resolve_codex_instance_start_target(
             is_default: true,
             launch_operation: None,
             expected_switch_binding: None,
+            pending_switch: None,
         });
     }
 
@@ -336,6 +377,7 @@ pub(crate) fn resolve_codex_instance_start_target(
         is_default: false,
         launch_operation: None,
         expected_switch_binding: None,
+        pending_switch: None,
     })
 }
 
@@ -522,8 +564,14 @@ async fn inject_preflighted_bound_account_to_profile(
     bind_account_id: &str,
 ) -> Result<(), String> {
     if modules::codex_instance::is_api_service_bind_account_id(bind_account_id) {
-        modules::codex_local_access::prepare_local_access_for_bound_profile_dir(profile_dir)
-            .await?;
+        if !modules::codex_local_access::prepare_local_access_for_bound_profile_dir(profile_dir).await? {
+            // The service was disabled between preflight and injection. Never replay the launch here.
+            return Err(modules::i18n::translate(
+                &modules::config::get_user_config().language,
+                "codex.localAccess.disabledSuccess",
+                &[],
+            ));
+        }
         return Ok(());
     }
 
@@ -571,6 +619,7 @@ async fn ensure_provider_gateway_for_bind_account(
         return Ok(());
     };
     if modules::codex_instance::is_api_service_bind_account_id(bind_account_id) {
+        modules::codex_local_access::check_active_acp_runtimes().await;
         modules::codex_local_access::stop_provider_gateways_for_profile(profile_dir).await;
         return Ok(());
     }
@@ -587,6 +636,9 @@ async fn ensure_provider_gateway_for_bind_account(
     modules::codex_local_access::stop_provider_gateways_for_profile(profile_dir).await;
     let requires_gateway = modules::codex_local_access::account_requires_provider_gateway(&account);
     let has_discovered_models = discovered.is_some_and(|models| models.apply_to(&mut account));
+    if let Some((platform, _)) = modules::codex_account::acp_source(&account) {
+        modules::codex_native_api::acp_runtime::check_on_launch(platform);
+    }
     if requires_gateway {
         if has_discovered_models {
             return modules::codex_local_access::ensure_provider_gateway_for_account(
@@ -647,7 +699,7 @@ async fn apply_launch_speed_and_catalog_after_auth(
         } else {
             speed
         };
-        modules::codex_speed::write_app_speed_for_launch(&profile_dir, speed.clone())?;
+        modules::codex_speed::write_app_speed_for_launch(&profile_dir, speed.clone(), desktop)?;
         if let Err(error) = modules::codex_app_enhancements::prepare_native_fast_for_profile(&profile_dir, desktop) {
             if speed == CodexAppSpeed::Ultrafast {
                 return Err(format!("无法准备超高速请求能力: {error}"));
@@ -744,7 +796,11 @@ fn resolve_instance_launch_context(instance_id: &str) -> Result<CodexLaunchConte
         let default_dir = modules::codex_instance::get_default_codex_home()?;
         return Ok(CodexLaunchContext {
             user_data_dir: default_dir.to_string_lossy().to_string(),
-            working_dir: None,
+            working_dir: default_settings.bind_account_id.as_deref()
+                .map(|id|modules::codex_instance::parse_provider_gateway_bind_account_id(id).unwrap_or_else(||id.to_owned()))
+                .filter(|id|id.starts_with("codex_workbuddy_")||id.starts_with("codex_antigravity_"))
+                .and_then(|id|modules::codex_account::load_account(&id))
+                .and_then(|a|a.acp_launch_settings.get("default")?.working_dir.clone()),
             extra_args: default_settings.extra_args,
         });
     }
@@ -831,7 +887,6 @@ async fn apply_bound_account_to_initialized_profile(
     model_routing: Option<&CodexInstanceModelRouting>,
     context: &str,
 ) -> Result<(), String> {
-    modules::codex_account::reject_workbuddy_client_binding(bind_account_id)?;
     if !is_profile_initialized(&profile_dir.to_string_lossy()) {
         return Ok(());
     }
@@ -845,7 +900,7 @@ async fn apply_bound_account_to_initialized_profile(
         // 已初始化 profile 的绑定变更也可能立即被官方客户端读取。
         // 先刷新实际 OAuth 账号，再写入目标 profile，避免投影旧凭据。
         if let Some(oauth_account_id) =
-            modules::codex_account::oauth_account_id_for_runtime_binding(Some(account_id))
+            modules::codex_local_access::profile_binding_oauth(Some(account_id), profile_dir)
         {
             modules::codex_account::prepare_account_for_instance_launch_preflight(
                 &oauth_account_id,
@@ -1243,16 +1298,14 @@ pub async fn codex_get_instance_quick_config(
             if let Some(models) =
                 modules::codex_local_access::api_service_preview_model_definitions(base_dir)
             {
-                config.experimental_model_catalog_models = models
-                    .into_iter()
-                    .map(|model| {
-                        config.experimental_model_catalog_models
-                            .iter()
-                            .find(|saved| saved.model_id == model.model_id)
-                            .cloned()
-                            .unwrap_or(model)
-                    })
-                    .collect();
+                config.experimental_model_catalog_reset_default_model_id =
+                    models.first().map(|model| model.model_id.clone());
+                config.experimental_model_catalog_reset_models = models.clone();
+                if !config.experimental_model_catalog_enabled
+                    || !modules::codex_account::has_saved_experimental_model_definitions(base_dir)
+                {
+                    config.experimental_model_catalog_models = models;
+                }
             }
         } else if !target.model_routing.as_ref().is_some_and(|routing| routing.enabled) {
             if let Some(account) = binding
@@ -2161,35 +2214,33 @@ pub async fn codex_delete_instance(instance_id: String) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
-/// 执行默认实例和多开实例共用的完整启动事务。
-///
-/// 调用方传入实例 ID、profile 是否已经由上游准备、启动来源等差异参数；本方法统一完成
-/// Token 预检/刷新、profile 写入、provider gateway 准备和客户端启动，并按需发出统一进度事件。
 async fn codex_start_instance_internal(
     app: AppHandle,
-    instance_id: String,
-    skip_default_bind_account_injection: bool,
+    mut launch_target: CodexInstanceStartTarget,
+    skip_bind_account_injection: bool,
     _transfer_conflicting_account: bool,
     skip_failed_step: Option<&str>,
     emit_launch_progress: bool,
     launch_operation: Option<&str>,
     expected_prepared_binding: Option<&str>,
     runtime_state: StartRuntimeState,
-    switched_desktop_selection: Option<SwitchDesktopSelection>,
+    desktop_switch: Option<PreparedDesktopSwitch>,
 ) -> Result<CodexInstanceProfileView, String> {
+    let instance_id = launch_target.instance_id.clone();
     let _start_guard = CodexInstanceStartGuard::acquire(&instance_id)?;
     clear_codex_instance_start_cancel(&instance_id);
     modules::codex_app_injection::clear_desktop_resume_retry(&instance_id);
-    let mut launch_target = resolve_codex_instance_start_target(&instance_id)?;
     modules::codex_instance::verify_prepared_launch_binding(
         expected_prepared_binding, launch_target.bind_account_id.as_deref(),
     )?;
+    let skip_credentials = launch_target.may_skip_credentials(skip_failed_step);
     let configured_launch_mode = launch_target.launch_mode.clone();
     let switched_desktop = configured_launch_mode == InstanceLaunchMode::App
         && (launch_operation == Some("switch-and-start")
-            || (launch_operation.is_none() && expected_prepared_binding.is_some()));
+            || (launch_operation.is_none() && (expected_prepared_binding.is_some() || launch_target.pending_switch.is_some())));
     let resume_cli = should_resume_cli_after_start(
-        runtime_state, expected_prepared_binding, skip_failed_step,
+        runtime_state, expected_prepared_binding.or_else(|| launch_target.pending_switch.as_ref()
+            .map(|pending| pending.bind_account_id.as_str())), skip_failed_step,
     );
     if matches!(runtime_state, StartRuntimeState::NeedsStop) {
         launch_target.expected_switch_binding = expected_prepared_binding.map(str::to_owned);
@@ -2215,6 +2266,12 @@ async fn codex_start_instance_internal(
         &configured_launch_mode,
         launch_target.model_routing.as_ref(),
     )?;
+    if let Some(pending) = &mut launch_target.pending_switch {
+        if pending.model_routing.is_some() {
+            pending.model_routing = launch_target.model_routing.clone();
+        }
+        pending.disable_routing = launch_target.model_routing.as_ref().is_some_and(|routing| !routing.enabled);
+    }
     launch_target.launch_operation = launch_operation.map(str::to_owned);
     emit_codex_instance_launch_progress(
         &app,
@@ -2235,16 +2292,13 @@ async fn codex_start_instance_internal(
         4,
         serde_json::json!({}),
     );
-    let start_flow_lock =
-        CODEX_INSTANCE_START_FLOW_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
-    let _start_flow_guard = start_flow_lock.lock().await;
+    // The caller leases the target profile. Unrelated instances must not
+    // wait for this one's network preflight, credential refresh or shutdown.
     ensure_codex_instance_start_not_cancelled(&instance_id)?;
-    // Check after waiting for the launch lock, but before credentials, profile
-    // writes or stopping the previous client. A skipped step cannot bypass this.
-    modules::codex_account::reject_workbuddy_client_binding(
-        launch_target.bind_account_id.as_deref(),
-    )?;
-    launch_target.preflight_desktop_proxy(Some(&app)).await?;
+    launch_target.preflight_desktop_proxy_after_switch(
+        Some(&app), desktop_switch.as_ref().and_then(|switch| switch.country_check.as_ref()),
+    ).await?;
+    let switched_desktop_selection = desktop_switch.and_then(|switch| switch.selection);
     ensure_codex_instance_start_not_cancelled(&instance_id)?;
     let discovered_models = if should_skip_launch_step(skip_failed_step, "writeProfile") {
         None
@@ -2274,21 +2328,13 @@ async fn codex_start_instance_internal(
         12,
         serde_json::json!({}),
     );
-    let is_api_service_binding = launch_target
-        .bind_account_id
-        .as_deref()
-        .is_some_and(modules::codex_instance::is_api_service_bind_account_id);
+    let is_api_service_binding = launch_target.is_service_bound();
     let oauth_account_id = if is_api_service_binding {
         modules::codex_local_access::bound_oauth_account_id_for_instance_start().await?
     } else {
-        // 未显式绑定账号时，默认实例/多开实例仍可能已经落盘了官方 OAuth
-        // 凭据。按实际 profile 快照解析账号并刷新，避免跳过凭据准备。
-        modules::codex_account::oauth_account_id_for_runtime_binding(
-            launch_target.bind_account_id.as_deref(),
+        modules::codex_local_access::profile_binding_oauth(
+            launch_target.bind_account_id.as_deref(), &launch_target.user_data_dir,
         )
-        .or_else(|| {
-            modules::codex_account::oauth_account_id_for_runtime_dir(&launch_target.user_data_dir)
-        })
     };
     ensure_codex_instance_start_not_cancelled(&instance_id)?;
     let oauth_account = oauth_account_id
@@ -2418,14 +2464,17 @@ async fn codex_start_instance_internal(
     );
     let flow_started = Instant::now();
     modules::logger::log_info(&format!(
-        "[Codex Start] start_instance_internal started: instance_id={}, skip_default_bind_account_injection={}",
-        instance_id, skip_default_bind_account_injection
+        "[Codex Start] start_instance_internal started: instance_id={}, skip_bind_account_injection={}",
+        instance_id, skip_bind_account_injection
     ));
     if instance_id == DEFAULT_INSTANCE_ID {
         let prepare_started = Instant::now();
         let default_dir = modules::codex_instance::get_default_codex_home()?;
         let previous_kind = read_applied_launch_credential_kind_for_dir(&default_dir);
-        let default_settings = modules::codex_instance::load_default_settings()?;
+        let mut default_settings = modules::codex_instance::load_default_settings()?;
+        if let Some(pending) = &launch_target.pending_switch {
+            pending.apply_to_default(&mut default_settings)?;
+        }
         let default_bind_account_id = resolve_default_account_id(&default_settings);
         modules::codex_instance::verify_prepared_launch_binding(
             expected_prepared_binding, default_bind_account_id.as_deref(),
@@ -2449,18 +2498,20 @@ async fn codex_start_instance_internal(
         } else {
             None
         };
-        modules::codex_app_injection::stop_for_profile(&default_dir);
+        ensure_codex_instance_start_not_cancelled(&instance_id)?;
         let close_mode = if launch_mode_uses_desktop_runtime(&default_settings.launch_mode) {
-            stop_runtime_for_start(runtime_state, || modules::process::close_codex_default(20))
-                .await?
+            modules::codex_app_injection::stop_for_profile(&default_dir);
+            let result = stop_runtime_for_start(runtime_state, || modules::process::close_codex_default(20))
+                .await?;
+            modules::codex_app_injection::record_after_desktop_stop(&instance_id, selected).await;
+            result
         } else {
             modules::logger::log_info("[Codex Start] CLI 模式无需关闭桌面运行态，继续准备实例配置");
             "cli-no-desktop"
         };
-        modules::codex_app_injection::record_after_desktop_stop(&instance_id, selected).await;
         if default_bind_account_id.is_some()
-            && !skip_default_bind_account_injection
-            && !should_skip_launch_step(skip_failed_step, "prepareCredentials")
+            && !skip_bind_account_injection
+            && !skip_credentials
         {
             modules::codex_account::preserve_profile_oauth_before_replacement(&default_dir, None).await?;
         }
@@ -2504,7 +2555,7 @@ async fn codex_start_instance_internal(
             }),
         );
         if let Some(ref account_id) = default_bind_account_id {
-            if should_skip_launch_step(skip_failed_step, "prepareCredentials") {
+            if skip_credentials {
                 modules::logger::log_warn(&format!(
                     "[Codex Start] 用户选择跳过凭据准备步骤: instance_id={}, account_id={}",
                     instance_id, account_id
@@ -2518,14 +2569,13 @@ async fn codex_start_instance_internal(
                     62,
                     serde_json::json!({ "skippedByUser": true }),
                 );
-            } else if skip_default_bind_account_injection {
+            } else if skip_bind_account_injection {
                 modules::logger::log_info(&format!(
                     "[Codex Start] skip default bind-account injection because upstream already prepared profile: account_id={}",
                     account_id
                 ));
             } else {
-                inject_preflighted_bound_account_to_profile(&default_dir, account_id).await?;
-                ensure_codex_instance_start_not_cancelled(&instance_id)?;
+                launch_target.write_launch_credentials(account_id).await?;
             }
         } else {
             modules::codex_local_access::cleanup_provider_gateway_profile_model_overrides(
@@ -2644,7 +2694,8 @@ async fn codex_start_instance_internal(
         if default_settings.launch_mode == InstanceLaunchMode::Cli {
             let cli_prepare_started = Instant::now();
             prepare_cli_instance_launch(DEFAULT_INSTANCE_ID, default_bind_account_id.as_deref()).await?;
-            let _ = modules::codex_instance::update_default_pid(None)?;
+            ensure_codex_instance_start_not_cancelled(&instance_id)?;
+            modules::codex_instance::update_default_pid(None)?;
             let resume =
                 resume_cli_after_start(resume_cli, DEFAULT_INSTANCE_ID, &default_dir).await;
             modules::logger::log_info(&format!(
@@ -2719,7 +2770,7 @@ async fn codex_start_instance_internal(
             modules::process::start_codex_default_prepared_with_egress(
                 &launch_args,
                 &prepared_home,
-                skip_default_bind_account_injection,
+                skip_bind_account_injection,
                 &launch_proxy,
             )
         })
@@ -2755,14 +2806,11 @@ async fn codex_start_instance_internal(
             finalize_started.elapsed().as_millis(),
             flow_started.elapsed().as_millis()
         ));
-        // The runtime is registered. Waiting for its conversation should not block other profiles.
-        drop(_start_flow_guard);
         finish_desktop_launch(
             &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings,
             switched_desktop_selection.and_then(|selection| selection.automatic_anchor),
         ).await;
-        ensure_codex_instance_start_not_cancelled(&instance_id)?;
-        if let Some(thread) = repaired_thread.filter(|_| running) {
+        if let Some(thread) = repaired_thread.filter(|_| running && !codex_instance_start_cancelled(&instance_id)) {
             tauri::async_runtime::spawn(modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread));
         }
         emit_codex_instance_launch_progress(
@@ -2782,12 +2830,15 @@ async fn codex_start_instance_internal(
 
     let prepare_started = Instant::now();
     let store = modules::codex_instance::load_instance_store()?;
-    let instance = store
+    let mut instance = store
         .instances
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
 
+    if let Some(pending) = &launch_target.pending_switch {
+        pending.apply_to_instance(&mut instance)?;
+    }
     modules::codex_instance::verify_prepared_launch_binding(
         expected_prepared_binding, instance.bind_account_id.as_deref(),
     )?;
@@ -2818,14 +2869,20 @@ async fn codex_start_instance_internal(
     } else {
         selected.flatten()
     };
-    modules::codex_app_injection::stop_for_profile(instance_dir);
-    let target_home = instance.user_data_dir.clone();
-    stop_runtime_for_start(runtime_state, move || {
-        modules::process::close_codex_instances(&[target_home], 20)
-    }).await?;
-    modules::codex_app_injection::record_after_desktop_stop(&instance_id, selected).await;
+    if launch_mode_uses_desktop_runtime(&instance.launch_mode) {
+        tauri::async_runtime::spawn_blocking(modules::process::ensure_codex_launch_path_configured)
+            .await.map_err(|error| error.to_string())??;
+        ensure_codex_instance_start_not_cancelled(&instance_id)?;
+        modules::codex_app_injection::stop_for_profile(instance_dir);
+        let target_home = instance.user_data_dir.clone();
+        stop_runtime_for_start(runtime_state, move || {
+            modules::process::close_codex_instances(&[target_home], 20)
+        }).await?;
+        modules::codex_app_injection::record_after_desktop_stop(&instance_id, selected).await;
+    }
     if instance.bind_account_id.is_some()
-        && !should_skip_launch_step(skip_failed_step, "prepareCredentials")
+        && !skip_bind_account_injection
+        && !skip_credentials
     {
         modules::codex_account::preserve_profile_oauth_before_replacement(instance_dir, None).await?;
     }
@@ -2860,7 +2917,7 @@ async fn codex_start_instance_internal(
         }),
     );
     if let Some(ref account_id) = instance.bind_account_id {
-        if should_skip_launch_step(skip_failed_step, "prepareCredentials") {
+        if skip_credentials {
             modules::logger::log_warn(&format!(
                 "[Codex Start] 用户选择跳过凭据准备步骤: instance_id={}, account_id={}",
                 instance.id, account_id
@@ -2874,9 +2931,8 @@ async fn codex_start_instance_internal(
                 62,
                 serde_json::json!({ "skippedByUser": true }),
             );
-        } else {
-            inject_preflighted_bound_account_to_profile(instance_dir, account_id).await?;
-            ensure_codex_instance_start_not_cancelled(&instance_id)?;
+        } else if !skip_bind_account_injection {
+            launch_target.write_launch_credentials(account_id).await?;
         }
     } else {
         modules::codex_local_access::cleanup_provider_gateway_profile_model_overrides(
@@ -2995,7 +3051,8 @@ async fn codex_start_instance_internal(
     if instance.launch_mode == InstanceLaunchMode::Cli {
         let cli_prepare_started = Instant::now();
         prepare_cli_instance_launch(&instance.id, instance.bind_account_id.as_deref()).await?;
-        let updated = modules::codex_instance::update_instance_after_cli_prepare(&instance.id)?;
+        ensure_codex_instance_start_not_cancelled(&instance_id)?;
+        let updated = modules::codex_instance::finish_instance_start(&instance.id, None)?;
         let initialized = is_profile_initialized(&updated.user_data_dir);
         let resume = resume_cli_after_start(resume_cli, &instance.id, instance_dir).await;
         modules::logger::log_info(&format!(
@@ -3018,8 +3075,6 @@ async fn codex_start_instance_internal(
         ));
     }
 
-    tauri::async_runtime::spawn_blocking(modules::process::ensure_codex_launch_path_configured)
-        .await.map_err(|error| error.to_string())??;
     let launch_proxy = modules::codex_instance::resolve_egress_proxy_for_bind_account(
         instance.bind_account_id.as_deref(),
     ).await?;
@@ -3085,7 +3140,7 @@ async fn codex_start_instance_internal(
         flow_started.elapsed().as_millis()
     ));
     let finalize_started = Instant::now();
-    let updated = modules::codex_instance::update_instance_after_start(&instance.id, pid)?;
+    let updated = modules::codex_instance::finish_instance_start(&instance.id, Some(pid))?;
     let running = modules::process::is_pid_running(pid);
     let initialized = is_profile_initialized(&updated.user_data_dir);
     modules::logger::log_info(&format!(
@@ -3094,12 +3149,10 @@ async fn codex_start_instance_internal(
         finalize_started.elapsed().as_millis(),
         flow_started.elapsed().as_millis()
     ));
-    drop(_start_flow_guard);
     finish_desktop_launch(
         &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings, None,
     ).await;
-    ensure_codex_instance_start_not_cancelled(&instance_id)?;
-    if let Some(thread) = repaired_thread.filter(|_| running) {
+    if let Some(thread) = repaired_thread.filter(|_| running && !codex_instance_start_cancelled(&instance_id)) {
         tauri::async_runtime::spawn(modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread));
     }
     emit_codex_instance_launch_progress(
@@ -3178,13 +3231,16 @@ pub(crate) async fn codex_start_default_with_prepared_profile(
     launch_operation: Option<&str>,
     skip_failed_step: Option<&str>,
     expected_prepared_binding: Option<&str>,
-    switched_desktop_selection: Option<SwitchDesktopSelection>,
+    desktop_switch: Option<PreparedDesktopSwitch>,
 ) -> Result<CodexInstanceProfileView, String> {
     let mut launch_target = resolve_codex_instance_start_target(DEFAULT_INSTANCE_ID)?;
     launch_target.launch_operation = launch_operation.map(str::to_owned);
+    if expected_prepared_binding.is_some_and(modules::codex_instance::is_api_service_bind_account_id) {
+        launch_target.expected_switch_binding = expected_prepared_binding.map(str::to_owned);
+    }
     let result = codex_start_instance_internal(
         app.clone(),
-        DEFAULT_INSTANCE_ID.to_string(),
+        launch_target.clone(),
         true,
         false,
         skip_failed_step,
@@ -3192,7 +3248,7 @@ pub(crate) async fn codex_start_default_with_prepared_profile(
         launch_operation,
         expected_prepared_binding,
         StartRuntimeState::Stopped,
-        switched_desktop_selection,
+        desktop_switch,
     )
     .await;
     let result = match result {
@@ -3208,14 +3264,7 @@ pub(crate) async fn codex_start_default_with_prepared_profile(
                     .ok()
                     .flatten()
             } else {
-                modules::codex_account::oauth_account_id_for_runtime_binding(
-                    launch_target.bind_account_id.as_deref(),
-                )
-                .or_else(|| {
-                    modules::codex_account::oauth_account_id_for_runtime_dir(
-                        &launch_target.user_data_dir,
-                    )
-                })
+                modules::codex_local_access::profile_binding_oauth(launch_target.bind_account_id.as_deref(), &launch_target.user_data_dir)
             };
             Err(auth_account_id
                 .as_deref()
@@ -3252,19 +3301,21 @@ pub(crate) async fn codex_start_instance_with_prepared_profile(
     emit_launch_progress: bool,
     launch_operation: Option<&str>,
     skip_failed_step: Option<&str>,
+    prepared: Option<PreparedDesktopSwitch>,
 ) -> Result<CodexInstanceProfileView, String> {
-    let launch_target = resolve_codex_instance_start_target(&instance_id)?;
+    let mut launch_target = resolve_codex_instance_start_target(&instance_id)?;
+    launch_target.expected_switch_binding = Some(modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID.to_owned());
     let result = codex_start_instance_internal(
         app.clone(),
-        instance_id.clone(),
-        false,
+        launch_target.clone(),
+        true,
         false,
         skip_failed_step,
         emit_launch_progress,
         launch_operation,
-        launch_target.bind_account_id.as_deref(),
+        Some(modules::codex_instance::CODEX_API_SERVICE_BIND_ACCOUNT_ID),
         StartRuntimeState::Stopped,
-        None,
+        prepared,
     )
     .await;
     let result = match result {
@@ -3280,14 +3331,7 @@ pub(crate) async fn codex_start_instance_with_prepared_profile(
                     .ok()
                     .flatten()
             } else {
-                modules::codex_account::oauth_account_id_for_runtime_binding(
-                    launch_target.bind_account_id.as_deref(),
-                )
-                .or_else(|| {
-                    modules::codex_account::oauth_account_id_for_runtime_dir(
-                        &launch_target.user_data_dir,
-                    )
-                })
+                modules::codex_local_access::profile_binding_oauth(launch_target.bind_account_id.as_deref(), &launch_target.user_data_dir)
             };
             Err(auth_account_id
                 .as_deref()
@@ -3322,26 +3366,54 @@ pub async fn codex_start_instance(
     transfer_conflicting_account: Option<bool>,
     skip_failed_step: Option<String>,
     expected_switch_binding: Option<String>,
+    pending_switch: Option<CodexLaunchSwitch>,
+    enable_api_service: Option<bool>,
 ) -> Result<CodexInstanceProfileView, String> {
     let mut launch_target = resolve_codex_instance_start_target(&instance_id)?;
     launch_target.expected_switch_binding = expected_switch_binding;
+    if let Some(mut pending) = pending_switch {
+        pending.previous = if launch_target.is_default {
+            modules::codex_instance::load_default_settings()?.bind_account_id
+        } else {
+            launch_target.bind_account_id.clone()
+        };
+        launch_target.bind_account_id = Some(pending.bind_account_id.clone());
+        if let Some(mode) = &pending.launch_mode {
+            launch_target.launch_mode = mode.clone();
+        }
+        if let Some(edited) = pending.model_routing.as_ref() {
+            pending.previous_routing = launch_target.model_routing.replace(edited.clone());
+        }
+        launch_target.pending_switch = Some(pending);
+    }
     let _profile_lease = modules::codex_account::try_acquire_profile_mutation_lease(
         &launch_target.user_data_dir,
         "instance-start",
     )?;
-    let result = codex_start_instance_internal(
-        app.clone(),
-        instance_id,
-        false,
-        transfer_conflicting_account.unwrap_or(false),
-        skip_failed_step.as_deref(),
-        true,
-        None,
-        launch_target.expected_switch_binding.as_deref(),
-        StartRuntimeState::NeedsStop,
-        None,
-    )
-    .await;
+    let result = async {
+        if launch_target.is_service_bound() {
+            modules::codex_local_access::prepare_bound_service_launch(enable_api_service == Some(true)).await?;
+        } else if enable_api_service == Some(true) {
+            // The instance was rebound while the enable prompt was open.
+            return Err("CODEX_SWITCH_BINDING_FAILED".into());
+        }
+        codex_start_instance_internal(
+            app.clone(),
+            launch_target.clone(),
+            false,
+            transfer_conflicting_account.unwrap_or(false),
+            skip_failed_step.as_deref(),
+            true,
+            None,
+            launch_target.expected_switch_binding.as_deref(),
+            StartRuntimeState::NeedsStop,
+            None,
+        )
+        .await
+    }.await;
+    if result.as_ref().err().is_some_and(|error| error == modules::codex_local_access::SERVICE_ENABLE_REQUIRED) {
+        return result;
+    }
     if let Err(error) = &result {
         let auth_account_id = if launch_target
             .bind_account_id
@@ -3353,9 +3425,7 @@ pub async fn codex_start_instance(
                 .ok()
                 .flatten()
         } else {
-            modules::codex_account::oauth_account_id_for_runtime_binding(
-                launch_target.bind_account_id.as_deref(),
-            )
+            modules::codex_local_access::profile_binding_oauth(launch_target.bind_account_id.as_deref(), &launch_target.user_data_dir)
         }
         .or_else(|| launch_target.bind_account_id.clone());
         let error_for_ui = auth_account_id
@@ -3428,6 +3498,19 @@ pub async fn codex_stop_instance(instance_id: String) -> Result<CodexInstancePro
         ));
     }
 
+    let updated = stop_managed_instance_runtime(instance_id).await?;
+    let initialized = is_profile_initialized(&updated.user_data_dir);
+    sync_codex_threads_across_idle_instances("after-stop-instance").await;
+    Ok(CodexInstanceProfileView::from_profile(
+        updated,
+        false,
+        initialized,
+    ))
+}
+
+// A switch immediately reuses the profile. Only an explicit stop initiates
+// idle thread synchronization across instances.
+pub(super) async fn stop_managed_instance_runtime(instance_id: String) -> Result<InstanceProfile, String> {
     let store = modules::codex_instance::load_instance_store()?;
     let instance = store
         .instances
@@ -3460,14 +3543,7 @@ pub async fn codex_stop_instance(instance_id: String) -> Result<CodexInstancePro
         &instance.user_data_dir,
     ))
     .await;
-    let updated = modules::codex_instance::update_instance_pid(&instance.id, None)?;
-    let initialized = is_profile_initialized(&updated.user_data_dir);
-    sync_codex_threads_across_idle_instances("after-stop-instance").await;
-    Ok(CodexInstanceProfileView::from_profile(
-        updated,
-        false,
-        initialized,
-    ))
+    modules::codex_instance::update_instance_pid(&instance.id, None)
 }
 
 #[tauri::command]
@@ -3647,12 +3723,18 @@ pub async fn codex_execute_instance_launch_command(
     instance_id: String,
     terminal: Option<String>,
     custom_command: Option<String>,
-) -> Result<String, String> {
+    after_switch: Option<bool>,
+) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let context = resolve_instance_launch_context(&instance_id)?;
-        let command = if custom_command.as_ref().is_none_or(|value| value.trim().is_empty())
-            && modules::codex_session_resume::get(&instance_id)?.enabled
-        {
+        let launch = cli_resume::terminal_launch(
+            custom_command.as_deref(), after_switch.unwrap_or(false),
+            || modules::codex_session_resume::get(&instance_id),
+        );
+        if launch == cli_resume::TerminalLaunch::HandledBySwitch {
+            return Ok(None);
+        }
+        let command = if launch == cli_resume::TerminalLaunch::Resume {
             let executable = std::env::current_exe().map_err(|error| error.to_string())?;
             let data_dir = std::path::absolute(modules::config::get_data_dir()?)
                 .map_err(|error| error.to_string())?;
@@ -3664,8 +3746,28 @@ pub async fn codex_execute_instance_launch_command(
             build_launch_command(&context, custom_command.as_deref(), false)?
         };
         let terminal = resolve_codex_launch_terminal(terminal);
-        terminal::execute_codex_terminal_command(&command, &terminal)
+        terminal::execute_codex_terminal_command(&command, &terminal).map(Some)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+#[path = "codex_instance_switch_tests.rs"]
+mod switch_tests;
+
+#[cfg(test)]
+#[test]
+fn concurrent_instance_launch_keeps_cancellation_and_duplicate_guards_local() {
+    let first = "fixture-start-first";
+    let second = "fixture-start-second";
+    let running = CodexInstanceStartGuard::acquire(first).unwrap();
+    let _other = CodexInstanceStartGuard::acquire(second).unwrap();
+    assert!(CodexInstanceStartGuard::acquire(first).is_err());
+    request_codex_instance_start_cancel(first);
+    assert!(ensure_codex_instance_start_not_cancelled(first).is_err());
+    assert!(ensure_codex_instance_start_not_cancelled(second).is_ok());
+    clear_codex_instance_start_cancel(first);
+    drop(running);
+    assert!(CodexInstanceStartGuard::acquire(first).is_ok());
 }

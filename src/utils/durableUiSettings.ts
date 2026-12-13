@@ -17,6 +17,7 @@ interface Snapshot {
 const bool = (value: string) => value === '0' || value === '1';
 export const FLOATING_CARD_PLATFORM_STORAGE_KEY = 'agtools.floating_card.platform';
 export const ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY = 'agtools.antigravity.launch_client.v1';
+export const ACCOUNT_STYLE_KEY = 'agtools.account_style.modern.v1';
 export const ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY = 'agtools.antigravity.common_settings_visible.v1';
 export const CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY = 'agtools.codebuddy_cn.launch_mode.v1';
 export const T3CODE_PLATFORM_ORDER_STORAGE_KEY = 'agtools.t3code.platform_order.v1';
@@ -167,6 +168,7 @@ const settings = {
     valid: (value: string) => value === 'antigravity' || value === 'antigravity_ide' || value === 'cli',
     portable: false,
   },
+  [ACCOUNT_STYLE_KEY]: { valid: bool },
   [ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY]: { valid: bool },
   [CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY]: {
     valid: (value: string) => value === 'desktop' || value === 'cli',

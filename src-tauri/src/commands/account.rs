@@ -203,7 +203,11 @@ pub async fn sync_from_extension(app: tauri::AppHandle) -> Result<usize, String>
 }
 
 #[tauri::command]
-pub async fn add_account(refresh_token: String) -> Result<models::Account, String> {
+pub async fn add_account(
+    app: AppHandle,
+    refresh_token: String,
+    refresh_quota: Option<bool>,
+) -> Result<models::Account, String> {
     let token_res = modules::oauth::refresh_access_token(&refresh_token).await?;
     let user_info = modules::oauth::get_user_info(&token_res.access_token).await?;
 
@@ -227,6 +231,9 @@ pub async fn add_account(refresh_token: String) -> Result<models::Account, Strin
     .await
     .map_err(|error| error.to_string())??;
     modules::logger::log_info(&format!("添加账号成功: {}", account.email));
+    if refresh_quota == Some(true) {
+        super::import::refresh_imported_quotas(&app, std::slice::from_ref(&account));
+    }
 
     // 广播通知
     modules::websocket::broadcast_data_changed("account_added");
@@ -563,11 +570,13 @@ async fn refresh_current_quota_for_target(
             &account.id,
         )
     {
-        modules::logger::log_info(&format!(
-            "[Antigravity AutoRefresh] 当前账号 {} 已通过 Quota Capsule 实时同步，跳过后台刷新",
-            account.email
-        ));
-        return Ok(false);
+        // An unchanged live snapshot can still need a switch, e.g. when a
+        // candidate just became available. Skip only the network quota fetch.
+        return auto_refresh::recheck_live_quota(
+            modules::config::get_user_config().auto_switch_enabled,
+            || run_auto_switch_for_runtime_target(&app, runtime_target.as_deref()),
+        )
+        .await;
     }
     let mut account = account;
     let quota = modules::fetch_quota_with_fresh_token(&mut account, true)

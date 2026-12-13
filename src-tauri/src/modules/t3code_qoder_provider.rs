@@ -126,6 +126,15 @@ impl QoderProvider {
             .collect()
     }
 
+    pub(super) fn load_account(self, id: &str) -> Option<T3CodeBindableAccountView> {
+        let account = if self.domestic {
+            QoderCnAccountStore::default_store().ok()?.load_account(id).ok().flatten()
+        } else {
+            qoder_account::load_account(id)
+        }?;
+        self.account_view(account)
+    }
+
     fn account_view(self, account: QoderAccount) -> Option<T3CodeBindableAccountView> {
         if qoder_channel::credential_source(&account).ok()? != self.source() {
             return None;

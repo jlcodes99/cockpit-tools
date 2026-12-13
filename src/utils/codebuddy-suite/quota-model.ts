@@ -7,9 +7,11 @@
 import {
   PACKAGE_CODE,
   ENTERPRISE_ACCOUNT_TYPES,
+  resolveCodebuddySuiteTierBadgeClass,
 } from '../../types/codebuddy-suite.ts';
 import type {
   CodebuddySuiteAccountBase,
+  CodebuddySuitePlanSource,
   CodebuddyPlanDetail,
   OfficialQuotaResource,
   OfficialQuotaModel,
@@ -81,7 +83,7 @@ export function toOfficialQuotaResource(raw: Record<string, unknown>): OfficialQ
  * 获取套餐详情
  * 遵循官方 CodeBuddy web client 逻辑
  */
-export function getPlanDetail(account: CodebuddySuiteAccountBase): CodebuddyPlanDetail {
+export function getPlanDetail(account: CodebuddySuitePlanSource): CodebuddyPlanDetail {
   const profile = asRecord(account.profile_raw);
   const accountType = typeof profile?.type === 'string' ? profile.type.toLowerCase() : '';
 
@@ -93,10 +95,7 @@ export function getPlanDetail(account: CodebuddySuiteAccountBase): CodebuddyPlan
   const all = extractResourceAccounts(account);
   const active = all.filter(isActiveResource);
 
-  const proPkg = active.find((a) => {
-    const c = typeof a.PackageCode === 'string' ? a.PackageCode : '';
-    return c === PACKAGE_CODE.proYear || c === PACKAGE_CODE.proMon || c === PACKAGE_CODE.proMonPlus || c === PACKAGE_CODE.advanced || c === PACKAGE_CODE.flagship || c === PACKAGE_CODE.youth;
-  });
+  const proPkg = active.find(isProPackage);
 
   const hasGift = active.some((a) => {
     const c = typeof a.PackageCode === 'string' ? a.PackageCode : '';
@@ -122,7 +121,7 @@ export function getPlanDetail(account: CodebuddySuiteAccountBase): CodebuddyPlan
 /**
  * 套餐徽章回退逻辑
  */
-function planBadgeFallback(account: CodebuddySuiteAccountBase): CodebuddyPlanDetail {
+function planBadgeFallback(account: CodebuddySuitePlanSource): CodebuddyPlanDetail {
   const payment = account.payment_type?.toLowerCase() || '';
   const plan = account.plan_type?.toLowerCase() || '';
   const source = payment || plan;
@@ -141,7 +140,7 @@ function planBadgeFallback(account: CodebuddySuiteAccountBase): CodebuddyPlanDet
 /**
  * 获取套餐徽章
  */
-export function getPlanBadge(account: CodebuddySuiteAccountBase): string {
+export function getPlanBadge(account: CodebuddySuitePlanSource): string {
   return getPlanDetail(account).badge;
 }
 
@@ -149,18 +148,7 @@ export function getPlanBadge(account: CodebuddySuiteAccountBase): string {
  * 获取套餐徽章样式类
  */
 export function getPlanBadgeClass(badge: string): string {
-  switch (badge) {
-    case 'FREE':
-      return 'plan-badge plan-free';
-    case 'PRO':
-      return 'plan-badge plan-pro';
-    case 'TRIAL':
-      return 'plan-badge plan-trial';
-    case 'ENTERPRISE':
-      return 'plan-badge plan-enterprise';
-    default:
-      return 'plan-badge plan-unknown';
-  }
+  return `plan-badge plan-${resolveCodebuddySuiteTierBadgeClass(badge)}`;
 }
 
 /**

@@ -182,8 +182,7 @@ async fn native_image_retry_cooldown_wait(
             || request.excluded_account_ids.contains(&account.id)
             || account.is_web_session_auth()
             || account.is_agent_identity_auth()
-            || account.requires_reauth
-            || codex_account::account_has_remote_api_auth_rejection(&account)
+            || !codex_account::api_account_auth_allows_routing(&account)
             || request
                 .preferred_account_id
                 .as_ref()

@@ -1919,6 +1919,7 @@ pub struct CodexBatchImportPreview {
 pub struct CodexBatchImportConfirmResult {
     pub imported: Vec<CodexAccount>,
     pub failed: Vec<CodexFileImportFailure>,
+    pub tag_failures: Vec<CodexFileImportFailure>,
     pub cancelled: bool,
     pub processed: usize,
     pub total: usize,
@@ -3195,10 +3196,61 @@ pub fn get_codex_batch_import_preview(session_id: &str) -> Result<CodexBatchImpo
     Ok(codex_batch_import_preview_from_session(session_id, session))
 }
 
+fn merge_batch_import_tags(
+    account: &mut CodexAccount,
+    batch_tags: &[String],
+    save: impl FnOnce(&CodexAccount) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    let tags: Vec<_> = account.tags.iter().flatten().chain(batch_tags)
+        .map(|tag| tag.trim().to_lowercase())
+        .filter(|tag| !tag.is_empty() && seen.insert(tag.clone()))
+        .collect();
+    if account.tags.as_ref() == Some(&tags) {
+        return Ok(());
+    }
+    let previous = account.tags.replace(tags);
+    if let Err(error) = save(account) {
+        account.tags = previous;
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn tag_imported_account(account: &mut CodexAccount, tags: &[String]) -> Result<(), String> {
+    // 导入成功后可能已经有凭据或配额更新，只在锁内按最新详情追加标签。
+    let _guard = CODEX_ACCOUNT_MUTATION_LOCK.lock().map_err(|error| error.to_string())?;
+    let mut latest = load_account_checked(&account.id)?
+        .filter(|current| current.id == account.id)
+        .ok_or_else(|| "CODEX_STALE_ACCOUNT".to_owned())?;
+    merge_batch_import_tags(&mut latest, tags, save_account_with_tombstone_guard)?;
+    *account = latest;
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn batch_import_tags_preserve_existing_and_report_failed_writes() {
+    let mut account = CodexAccount::new("id".into(), "a@example.invalid".into(), CodexTokens {
+        id_token: String::new(), access_token: String::new(), refresh_token: None,
+    });
+    account.tags = Some(vec![" Old ".into(), "old".into()]);
+    let tags = vec!["old".into(), "New".into()];
+    let error = merge_batch_import_tags(&mut account, &tags, |_| Err("busy".into())).unwrap_err();
+    assert_eq!(error, "busy");
+    assert_eq!(account.tags.as_ref().unwrap(), &[" Old ", "old"]);
+    merge_batch_import_tags(&mut account, &tags, |latest| {
+        assert_eq!(latest.tags.as_ref().unwrap(), &["old", "new"]);
+        Ok(())
+    }).unwrap();
+    merge_batch_import_tags(&mut account, &tags, |_| panic!("unchanged tags")).unwrap();
+}
+
 pub fn confirm_codex_batch_import(
     app: &tauri::AppHandle,
     session_id: &str,
     item_ids: &[String],
+    tags: &[String],
 ) -> Result<CodexBatchImportConfirmResult, String> {
     ensure_storage_writable_for_import()?;
     ensure_codex_batch_import_session_loaded(session_id)?;
@@ -3225,6 +3277,7 @@ pub fn confirm_codex_batch_import(
 
     let mut imported = Vec::new();
     let mut failed = Vec::new();
+    let mut tag_failures = Vec::new();
     let total = cached_items.len();
     let mut processed = 0usize;
     emit_codex_batch_import_progress(
@@ -3310,7 +3363,12 @@ pub fn confirm_codex_batch_import(
             Ok(account)
         })();
         match result {
-            Ok(account) => {
+            Ok(mut account) => {
+                if !tags.is_empty() {
+                    if let Err(error) = tag_imported_account(&mut account, tags) {
+                        tag_failures.push(CodexFileImportFailure { email: account.email.clone(), error });
+                    }
+                }
                 apply_imported_group_assignment(&account, &cached.metadata);
                 imported.push(account);
             }
@@ -3347,6 +3405,7 @@ pub fn confirm_codex_batch_import(
     Ok(CodexBatchImportConfirmResult {
         imported,
         failed,
+        tag_failures,
         cancelled,
         processed,
         total,

@@ -13,7 +13,6 @@ use tokio::time::{timeout, Duration};
 use url::Url;
 
 use super::config::PORT_RANGE;
-use crate::models::workbuddy::WorkbuddyAccount;
 use crate::models::zed::ZedAccount;
 
 const MAX_HTTP_REQUEST_BYTES: usize = 32 * 1024;
@@ -197,10 +196,10 @@ async fn run_refresh_for_service(policy: ServiceRefreshPolicy) -> Result<(), Str
         "grok" => super::grok_account::refresh_all_accounts()
             .await
             .map(|_| ()),
-        "codebuddy" => super::codebuddy_account::refresh_all_tokens()
+        "codebuddy" => super::codebuddy_account::refresh_all_tokens(true, None)
             .await
             .map(|_| ()),
-        "codebuddy_cn" => super::codebuddy_cn_account::refresh_all_tokens()
+        "codebuddy_cn" => super::codebuddy_cn_account::refresh_all_tokens(true, None)
             .await
             .map(|_| ()),
         "qoder" => super::qoder_oauth::refresh_all_accounts_from_openapi()
@@ -1605,54 +1604,36 @@ fn append_codebuddy_rows(
 }
 
 fn append_workbuddy_rows(rows: &mut Vec<ReportRow>) {
+    let language = super::config::get_user_config().language;
     let accounts = super::workbuddy_account::list_accounts();
     for account in accounts {
         let account_name = account.email.clone();
         let status = account.status.as_deref().unwrap_or("normal");
-        let resources = extract_workbuddy_resources(&account);
+        let credits = super::automation::workbuddy_credits::read(
+            &account, chrono::Utc::now().timestamp_millis(),
+        );
         let mut pushed = false;
-
-        for item in resources {
-            let total = pick_number_in_item(
-                item,
-                &[
-                    "CycleCapacitySizePrecise",
-                    "CycleCapacitySize",
-                    "CapacitySizePrecise",
-                    "CapacitySize",
-                ],
-            );
-            let remaining = pick_number_in_item(
-                item,
-                &[
-                    "CycleCapacityRemainPrecise",
-                    "CycleCapacityRemain",
-                    "CapacityRemainPrecise",
-                    "CapacityRemain",
-                ],
-            );
-
-            let (Some(total), Some(remaining)) = (total, remaining) else {
-                continue;
+        for package in credits.packages {
+            let usage = match (package.total, package.remaining) {
+                (Some(total), Some(left)) if total > 0.0 => {
+                    let used = (total - left).max(0.0);
+                    let percent = clamp_percent(used / total * 100.0);
+                    format!("{:.2}/{:.2} ({})", used, total, percent_text(percent))
+                }
+                _ => "-".to_string(),
             };
-            if total <= 0.0 {
-                continue;
-            }
-
-            let used = (total - remaining).max(0.0);
-            let used_percent = clamp_percent((used / total) * 100.0);
-            let metric = pick_string_in_item(item, &["PackageName", "PackageCode"])
-                .unwrap_or_else(|| "Package".to_string());
-            let reset = pick_string_in_item(item, &["CycleEndTime", "ExpiredTime"])
-                .unwrap_or_else(|| "-".to_string());
-
+            let remaining = package.remaining.map(|v| format!("{v:.2}")).unwrap_or_else(|| "-".into());
+            let label = match package.group {
+                Some(kind) => super::i18n::translate(&language, &format!("workbuddy.credits.{kind}"), &[]),
+                None => package.name,
+            };
             rows.push(make_row(
                 "Workbuddy",
                 &account_name,
-                &metric,
-                &format!("{:.2}/{:.2} ({})", used, total, percent_text(used_percent)),
-                &format!("{:.2}", remaining.max(0.0)),
-                &normalize_reset_text(&reset),
+                &label,
+                &usage,
+                &remaining,
+                &format_unix_timestamp(package.expires_at_ms.or(package.reset_at_ms)),
                 status,
                 "",
             ));
@@ -2029,42 +2010,6 @@ fn pick_copilot_reset_text(reset_unix: Option<i64>, reset_iso: Option<&str>) -> 
 }
 
 pub(super) fn extract_codebuddy_resources(account: &CodebuddyAccount) -> Vec<&serde_json::Map<String, Value>> {
-    let mut out = Vec::new();
-
-    if let Some(quota_raw) = account.quota_raw.as_ref() {
-        if let Some(list) = get_nested_value(
-            quota_raw,
-            &["userResource", "data", "Response", "Data", "Accounts"],
-        )
-        .and_then(Value::as_array)
-        {
-            for item in list {
-                if let Some(obj) = item.as_object() {
-                    out.push(obj);
-                }
-            }
-        }
-    }
-
-    if out.is_empty() {
-        if let Some(usage_raw) = account.usage_raw.as_ref() {
-            if let Some(list) =
-                get_nested_value(usage_raw, &["data", "Response", "Data", "Accounts"])
-                    .and_then(Value::as_array)
-            {
-                for item in list {
-                    if let Some(obj) = item.as_object() {
-                        out.push(obj);
-                    }
-                }
-            }
-        }
-    }
-
-    out
-}
-
-pub(super) fn extract_workbuddy_resources(account: &WorkbuddyAccount) -> Vec<&serde_json::Map<String, Value>> {
     let mut out = Vec::new();
 
     if let Some(quota_raw) = account.quota_raw.as_ref() {

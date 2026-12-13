@@ -1,4 +1,52 @@
 {
+  "switchNotice": {
+    "label": "切換帳號提示",
+    "inherit": "沿用服務（{{mode}}）",
+    "off": "關閉",
+    "simple": "簡潔 · 原因",
+    "detailed": "詳細 · 遮罩信箱與額度",
+    "full": "完整 · 信箱、方案與額度",
+    "hint": "在支援的用戶端顯示一次切換提示。額度取自最近紀錄。",
+    "privacy": "使用此設定的金鑰持有人可在對話中看到完整信箱、方案、額度和重設時間。",
+    "exhausted": "原帳號額度已用盡，已切換帳號繼續。",
+    "limit": "原帳號受到用量限制，已切換帳號繼續。",
+    "auth": "原帳號未獲授權，已切換帳號繼續。",
+    "model": "原帳號無法使用目前的模型，已切換帳號繼續。",
+    "unavailable": "原帳號的請求未成功，已切換帳號繼續。",
+    "saved": "記錄於 {{time}}",
+    "reset": "重設於 {{time}}",
+    "credits": "{{count}} 點數"
+  },
+  "acpRuntime": {
+    "workbuddy": "WorkBuddy 執行環境無法使用。請安裝或更新 WorkBuddy 桌面應用程式，或設定正確的應用程式路徑。",
+    "antigravity": "Antigravity CLI（agy）無法使用。請安裝、更新或設定正確的 CLI 路徑。",
+    "help": "{{platform}} 環境無法使用 · 點此處理"
+  },
+  "acpProgress": {
+    "reviewQuota": "審核已達上限 · 可改用要求核准",
+    "reviewRetry": "審核已達上限 · {{time}} 後重試",
+    "reviewFailed": "自動審核失敗 · 可改用要求核准",
+    "reviewHint": "操作尚未執行。可改用「要求核准」後重新提出要求。",
+    "rebuilding": "正在重建工作階段",
+    "reading": "正在讀取對話記錄",
+    "starting": "正在啟動 {{platform}}",
+    "connecting": "正在連線至 {{platform}}",
+    "resuming": "正在還原 {{platform}} 工作階段",
+    "waiting": "正在等候 {{platform}} 回應",
+    "switching": "正在切換 {{platform}} 帳號",
+    "quota": "目前帳號額度不足或已受限，正在切換帳號",
+    "auth": "目前帳號授權無效，正在切換帳號",
+    "seconds": "{{count}} 秒"
+  },
+  "acpSwitch": {
+    "noFinalAnswer": "模型未傳回最終答覆。可在目前的對話中繼續。",
+    "continuationConflict": "{{platform}} 無法核對工作階段或工具結果。請在目前對話新增訊息，已執行的操作不會自動重做。",
+    "noAnswer": "模型查閱歷史紀錄後停止，未回覆。可在目前的對話中繼續。",
+    "platform": "正在從 {{from}} 切換至 {{to}}，將視需要查閱本次對話的歷史紀錄。",
+    "account": "{{to}} 帳號已變更，正在還原原有對話。",
+    "quota": "目前的 {{to}} 帳號額度不足或受到流量限制，正在切換帳號以繼續。",
+    "auth": "目前的 {{to}} 帳號授權無法使用，正在切換帳號以繼續。"
+  },
   "antigravityLaunch": {
     "desktopRestartRequired": "帳號已切換。請關閉並重新開啟 Antigravity 桌面版，讓新帳號生效。",
     "standaloneAcp": "同步獨立 ACP / IDE 外掛",
@@ -40,6 +88,7 @@
     "pathLabel": "啟動路徑",
     "switchAndCopy": "切換並複製",
     "sharedInstanceStart": "切換共用帳號並啟動",
+    "desktopSignInHint": "此帳號儲存的 Google 授權缺少新版 Antigravity 桌面版所需的權限。如果應用程式自動登出，請透過 Google 重新授權此帳號。",
     "ideSharedAccountHint": "Antigravity IDE 2.6 起，所有執行個體共用 Google 登入。在此切換帳號也會影響其他已開啟的執行個體。",
     "sharedInstanceHint": "其他已開啟的 Antigravity 執行個體會繼續運作，也可能同步至新帳號。",
     "sharedInstanceRestart": "只重新啟動選取的執行個體。",
@@ -242,6 +291,8 @@
     "inheritsPlatformHint": "啟用時使用平台代理伺服器，否則依照預設代理伺服器設定。"
   },
   "common": {
+    "remainingQuota": "剩餘額度",
+    "secondUnit": "秒",
     "diagnosticOriginal": "錯誤原文",
     "moreActions": "更多操作",
     "activeFilters": "篩選 · {{count}}",
@@ -334,12 +385,23 @@
       "localProxyUnavailable": "無法連線至本機代理「{{proxy}}」，請檢查代理服務是否執行中。",
       "directConnection": "連線至 {{target}} 失敗，請檢查網路後重試。",
       "directTimeout": "連線至 {{target}} 逾時，請檢查網路後重試。",
-      "upstreamPayloadTooLarge": "請求大小（{{size}}）超出上游限制，請求已遭拒絕。請壓縮對話記錄或開啟新對話後再試。",
+      "upstreamPayloadTooLarge": "請求大小（{{size}}）超出上游限制，請求已遭拒絕。可嘗試壓縮對話記錄後再試。如果壓縮也失敗，請開啟新對話，只帶入簡短摘要。",
+      "deepseekCompactionTooLarge": "此對話無法在 DeepSeek 的請求大小上限內完成壓縮。請開啟新對話並帶上必要的上下文。",
       "recoveryExhaustedLargeRequest": "目前請求體積較大（{{size}}），連線至上游時多次失敗或逾時，本次自動重試已停止。可能是歷史對話或圖片資料過多導致上傳或等待回應逾時，建議先壓縮會話或開啟新對話後重試；此錯誤不代表帳號額度耗盡。",
       "proxyLargeRequestTimeout": "透過代理「{{proxy}}」向 {{target}} 傳送較大請求（{{size}}）逾時，可能因歷史對話或圖片體積過大導致上傳或上游處理逾時，建議壓縮會話、開啟新對話或檢查代理。",
       "directLargeRequestTimeout": "向 {{target}} 傳送較大請求（{{size}}）逾時，可能因歷史對話或圖片體積過大導致上傳或上游處理逾時，建議先壓縮會話或開啟新對話後重試。"
     },
     "codexUsage": {
+      "averageRemaining": "平均剩餘",
+      "choiceNext": "後續請求",
+      "choiceAuto": "自動選擇",
+      "choiceHint": "僅套用於此對話，從下次請求開始使用所選帳號。",
+      "choiceUnavailable": "指定帳號無法使用或不支援目前模型，請改選帳號或恢復自動選擇。",
+      "choiceHistory": "無法安全地將對話紀錄轉至指定帳號。請恢復自動選擇，或在新對話中使用此帳號。",
+      "choiceFailed": "暫時無法確認帳號選擇，請重新整理。",
+      "choiceChanged": "其他視窗已變更此對話的帳號，請重新整理後再選。",
+      "choiceSaved": "已儲存，下次請求生效。",
+      "choiceEmpty": "目前平台沒有可選帳號。",
       "fiveHourRemaining": "5 小時剩餘配額",
       "weeklyRemaining": "每週剩餘配額",
       "sonnetWeeklyRemaining": "Sonnet 每週剩餘配額",
@@ -352,6 +414,7 @@
       "overallSpeedWithThinking": "含思考總速度",
       "streamingSpeed": "串流速度",
       "contextShort": "上下文",
+      "contextWindowPending": "待確認",
       "title": "額度與用量",
       "session": "目前對話",
       "available": "可用",
@@ -982,6 +1045,14 @@
     "oauthIdentityExists": "此 Google 帳號已存在，請勿重複綁定至其他帳號。"
   },
   "nav": {
+    "toolLabels": {
+      "proxy": "代理",
+      "mcp": "MCP",
+      "skills": "技能",
+      "twoFactor": "2FA",
+      "logs": "日誌",
+      "settings": "設定"
+    },
     "gemini": "Gemini",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE",
@@ -1024,7 +1095,9 @@
     "claude": "Claude",
     "openrouter": "OpenRouter",
     "opencode": "OpenCode",
-    "qoderCn": "Qoder CN"
+    "qoderCn": "Qoder CN",
+    "mcpManager": "MCP 管理",
+    "skillsManager": "技能管理"
   },
   "sponsors": {
     "pageTitle": "贊助商",
@@ -1248,6 +1321,7 @@
         "deselectModel": "取消選取",
         "selectModel": "選取",
         "manageAction": "管理管道",
+        "chatgptSubscription": "ChatGPT 訂閱",
         "missingSource": "缺少路由",
         "disabledSource": "路由已停用",
         "unavailableSource": "帳號無法使用",
@@ -1442,6 +1516,10 @@
   },
   "settings": {
     "storageOverview": {
+      "runtimeIncluded": "執行套件明細（已計入總量）",
+      "referenced": "偵測到參照，已保留",
+      "unconfirmed": "用途未確認，已保留",
+      "stalled": "儲存空間掃描連續 30 秒沒有進展，已停止。請重試。",
       "title": "儲存空間總覽",
       "estimated": "估計用量",
       "available": "磁碟剩餘 {{size}}",
@@ -1456,6 +1534,19 @@
       "deletedEstimate": "估計已刪除 {{size}}",
       "freeSpaceChange": "磁碟可用空間變化 {{size}}"
     },
+    "acpStorage": {
+      "title": "Antigravity 與 WorkBuddy 工作階段快取",
+      "active": "使用中（保留）",
+      "runtime": "可清除的執行快取",
+      "recovery": "可清除的復原記錄",
+      "clearRuntime": "僅清除執行快取",
+      "clearAll": "一併清除復原記錄",
+      "description": "系統會略過使用中的工作階段。超過 1 GiB 時優先清除最久未用的執行快取，30 天未使用的工作階段會連同復原記錄一起清除。",
+      "confirmRuntime": "將永久刪除 {{size}} 執行快取，保留復原記錄。下次繼續對話可能稍慢。",
+      "confirmAll": "將永久刪除 {{size}} 執行快取和復原記錄。依賴這些記錄的用戶端可能無法繼續對話。Codex 原始對話會保留。",
+      "skipped": "部分工作階段已變更，請重新掃描。",
+      "more": "本次僅列出最早一批可清除的資料。清除後可重新掃描。"
+    },
     "instanceCleanup": {
       "title": "執行個體殘留清理",
       "description": "手動掃描受管執行個體目錄，清理未被執行個體設定或執行中程序參照的資料。不會自動刪除。",
@@ -1463,6 +1554,7 @@
       "scanning": "掃描中…",
       "remove": "永久刪除",
       "removing": "刪除中…",
+      "skippedClients": "無法讀取 {{clients}} 的處理程序資訊，已略過相關平台。請結束這些應用程式後重新掃描。",
       "empty": "未發現可清理的殘留目錄",
       "summary": "發現 {{count}} 個目錄，共 {{size}}",
       "confirm": "將永久刪除下列目錄及其中的工作階段、工作區和快取，無法復原。",
@@ -1495,6 +1587,9 @@
       "languageDesc": "選擇介面的顯示語言",
       "theme": "應用程式主題",
       "themeDesc": "切換深色或淺色模式",
+      "modernAccounts": "新版帳號介面",
+      "modernAccountsDesc": "統一各平台的分頁、平台切換選單、工具列與帳號卡片。關閉後恢復經典樣式。",
+      "modernAccountsSaveFailed": "無法儲存介面樣式，請再試一次。",
       "themeLight": "淺色 (Light)",
       "themeDark": "深色 (Dark)",
       "themeSystem": "跟隨系統",
@@ -1569,8 +1664,8 @@
       "codexPathReset": "重設預設值",
       "codexSyncWsl": "同步 Codex 到 WSL",
       "codexSyncWslDesc": "切換預設 Codex 帳號後，也會把 auth.json 和 config.toml 寫入 WSL 的 Codex 設定目錄。",
-      "codexAppUiInjection": "顯示 API 服務額度",
-      "codexAppUiInjectionDesc": "綁定 API 服務的 Codex 底列顯示所選模型的額度（GPT 5 小時／週配額、DeepSeek 餘額或 Grok 額度），以及目前對話的輸出速度、快取命中率。點擊可查看額度、對話指標和 API 服務統計，切換目前對話／全部服務的請求記錄，查看更多或重新整理。無法確認對話關聯或有效計時不足時，對應指標顯示 —。需保持 Cockpit Tools 在背景執行；額度更新需要網路。",
+      "codexAppUiInjection": "顯示 Codex 底列額度",
+      "codexAppUiInjectionDesc": "綁定 API 服務的 Codex 底列顯示所選模型的額度（GPT 5 小時／週配額、DeepSeek 餘額或 Grok 額度），以及目前對話的輸出速度、快取命中率。點擊可查看額度、對話指標和 API 服務統計，切換目前對話／全部服務的請求記錄，查看更多或重新整理。無法確認對話關聯或有效計時不足時，對應指標顯示 —。需保持 Cockpit Tools 在背景執行；額度更新需要網路。使用 WorkBuddy 時顯示綁定帳號的剩餘點數，使用 Antigravity 時顯示目前模型額度與可用 AI 點數。點擊底列可查看詳情並重新整理。使用本機原生 API 服務時，可在用量視窗為此對話指定帳號或恢復自動選擇。",
       "codexAppUiInjectionPoolLabel": "帳號",
       "codexAppUiInjectionWeeklyLabel": "週",
       "codexAppUiInjectionFiveHourLabel": "5 小時",
@@ -2028,6 +2123,7 @@
         "feedback": {
           "running": "正在建立備份...",
           "runSuccess": "備份已儲存到 {{path}}",
+          "timeSaveFailed": "無法記錄備份時間：{{error}}",
           "runSuccessWithCleanup": "備份已儲存到 {{path}}，並清理了 {{count}} 個過期備份",
           "runFailed": "備份失敗：{{error}}",
           "deleteSuccess": "備份已刪除",
@@ -2328,6 +2424,7 @@
           "checksum": "安裝套件 SHA-512 驗證未通過，已中止安裝並清除暫存檔。",
           "permission": "沒有權限寫入預設安裝目錄，請檢查目錄權限或手動安裝後指定路徑。",
           "unsupportedPlatform": "目前系統架構暫不支援內建一鍵安裝，請開啟官方說明手動安裝。",
+          "archiveTooLarge": "解壓縮後的 CLI 超過安裝大小限制，請依官方指南手動安裝。",
           "invalidPackage": "官方清單或安裝套件格式異常，請稍後再試。",
           "verifyFailed": "下載的 agy 無法在目前系統正常啟動驗證，已取消替換。",
           "generic": "安裝 agy 失敗：{{error}}"
@@ -2765,6 +2862,7 @@
     "antigravitySwitchBusy": "Antigravity 帳號正在切換，請稍後重試。",
     "antigravitySwitchPrepareTimeout": "Antigravity 帳號準備逾時，請重試。",
     "antigravityWindowsCredentialStoreCapacity": "Windows 認證管理員可能已滿。請在「控制台 → 使用者帳戶 → 認證管理員」中，只移除不再使用的 Windows 認證，再試一次。",
+    "antigravityUnifiedLoginUnavailable": "無法確認 Antigravity 統一登入狀態。請在桌面版重新登入後再切換帳號。",
     "antigravityWindowsCredentialTooLarge": "此認證超過 Windows 單筆認證 2,560 位元組的上限。",
     "antigravitySwitchStateSaveFailed": "用戶端憑據已切換，但儲存本機帳號狀態失敗：{{error}}。請重試切換帳號。",
     "antigravityLegacyUnsupported": "暫不支援 Antigravity 2.0.0 及以上版本，請選擇小於 Antigravity 2.0.0 的版本，或使用 Antigravity IDE",
@@ -3047,7 +3145,10 @@
     "updateCancelled": "更新已取消。",
     "cancelDownload": "取消下載",
     "installing": "安裝中...",
-    "authorizing": "等待系統授權安裝...",
+    "authorizing": "等待系統授權...",
+    "debAuthorizationHint": "請在系統授權視窗中確認安裝，或在該視窗中取消。",
+    "debAuthorizationDelayed": "仍在等候？請檢查授權視窗是否被遮住。WSL 可能不會顯示此視窗。",
+    "debManualInstall": "本次更新停止後，可在終端機執行以下指令安裝已下載的套件。",
     "installFailed": "系統安裝失敗，請稍後重試或手動下載安裝。",
     "restartRequiredAfterInstall": "更新已安裝，請手動重新啟動應用程式完成切換。",
     "stoppingApiService": "正在關閉 API 服務...",
@@ -3075,11 +3176,24 @@
     "other_group": "其他模型"
   },
   "codex": {
+    "acpLaunch": {
+      "effortManagedByModel": "由模型決定",
+      "instanceUnavailable": "該執行個體已無法使用，請重新開啟預覽以選擇執行個體。",
+      "modelUnavailable": "模型或思考等級已變更，請重新開啟預覽。",
+      "terminalHint": "使用此帳號在終端機開啟 Codex。可選擇專案資料夾。",
+      "removeTitle": "刪除啟動設定？",
+      "profileOutdated": "此設定已失效。請刪除後重新啟動以建立新設定。",
+      "managedKeyRotation": "此金鑰由 Codex 連線管理，無法單獨輪替。"
+    },
     "desktopResume": {
+      "cancel": "取消接續",
+      "cancelled": "用戶端已啟動，已取消接續原工作階段。",
       "waiting": "正在等待原工作階段就緒…",
       "started": "原工作階段的新一輪已開始。",
       "submitted": "已送出續跑請求，尚未確認新一輪已開始。",
       "uncertain": "無法確認續跑請求是否送達，已停止重送。",
+      "clientNotReady": "桌面連線尚未就緒，請在用戶端視窗開啟後重試。",
+      "turnNotReady": "無法確認最後一輪訊息，請等對話載入後重試。",
       "notReady": "原工作階段尚未就緒，可以重試。",
       "missingThread": "找不到要恢復的工作階段。",
       "missingAnchor": "無法確認切換前的工作階段或最後一輪。",
@@ -3277,6 +3391,8 @@
       "apply": "套用上下文"
     },
     "modelManagement": {
+      "onlyThisModel": "僅顯示 {{model}}",
+      "selectVisible": "選擇顯示模型",
       "title": "模型管理",
       "enabled": "已啟用",
       "disabled": "跟隨官方",
@@ -3284,10 +3400,10 @@
       "disable": "停用模型管理",
       "manage": "管理模型",
       "disabledDescription": "預設關閉；關閉時模型、排序、預設模型與推理強度皆跟隨官方目錄。",
-      "enabledDescription": "目前以設定的模型目錄為準，可新增或移除模型，不再自動跟隨官方目錄。",
+      "enabledDescription": "目前的執行個體使用已儲存的模型清單。直接使用 ChatGPT 帳號時，新推出的官方模型會自動加入。",
       "routingManagedHint": "混合模型路由只在執行個體時暫時使用這份模型目錄，停止後自動還原；不會更動這裡的開關狀態。",
       "enableConfirmTitle": "啟用模型管理？",
-      "enableConfirmDescription": "啟用後，Codex 將以這裡設定的模型目錄為準。你可以新增、刪除及調整模型，但清單不會再自動跟隨官方變更。",
+      "enableConfirmDescription": "開啟後，Codex 將使用這裡設定的模型清單。你可以新增、移除及調整模型。",
       "enableConfirmAction": "啟用並設定"
     },
     "experimentalModelCatalog": {
@@ -3578,6 +3694,8 @@
       "savedPath": "儲存路徑"
     },
     "localAccess": {
+      "antigravityNativeRequired": "請使用 Native Rust 模式接入 Antigravity 帳號。",
+      "antigravityNoModels": "所選 Antigravity 帳號未傳回可用模型。",
       "title": "API 服務",
       "accountCount": "{{count}} 個帳號",
       "baseUrl": "位址",
@@ -3621,7 +3739,6 @@
         "save": "儲存集合",
         "freeNotice": "暫不支援 Free 帳號，Free 帳號不可勾選。",
         "freeUnsupported": "暫不支援 Free 帳號",
-        "restrictFreeToggle": "隱藏未加入的 Free 帳號",
         "sessionAffinityConfirmTitle": "開啟會話親和？",
         "sessionAffinityDescription": "開啟後，同一個會話會盡量持續使用同一個帳號進行對話；帳號不可用時仍會依調度策略切換，超過過期時間後會重新選擇帳號。",
         "pendingOauthUnsupported": "待授權不可加入",
@@ -3669,6 +3786,7 @@
       "testHttpFailed": "服務可達，但請求返回 HTTP {{status}}：{{detail}}。",
       "activateAction": "啟動 API 服務",
       "activateSuccess": "已切換到 API 服務",
+      "terminalLaunchFailed": "已切換到 API 服務，無法開啟終端機。{{error}}",
       "dashboardAction": "服務面板",
       "manageDesc": "在這裡統一管理 API 服務的統計、成員、連接埠、密鑰與連通性測試。",
       "memberOnlyLocal": "本機/區網",
@@ -3809,6 +3927,8 @@
       },
       "modelIdViewOnly": "僅查看，無切換",
       "quotaPool": {
+        "average": "平均 {{value}}%",
+        "credits": "{{value}} 點數",
         "title": "額度池",
         "hourlyShort": "5h",
         "weeklyShort": "週",
@@ -4009,6 +4129,8 @@
         "invalid": "請輸入不含空白的模型 ID，最長 200 字元。"
       },
       "requestDetail": {
+        "affinityBusy": "暫時無法確認工作階段偏好，請重新整理後再試。",
+        "affinityChanged": "工作階段偏好已變更或失效，請重新整理。",
         "invalidRequestId": "請求 ID 無效。",
         "settingsChanged": "設定已被其他操作修改，請重試。"
       }
@@ -4174,6 +4296,7 @@
     },
     "import": {
       "localDesc": "從本機已登入的會話匯入 Codex 帳號。",
+      "providerSyncFailed": "帳號已匯入，但模型供應商同步失敗：{{error}}",
       "localInstanceTitle": "選擇實例",
       "localInstanceDesc": "偵測到多個 Codex 實例，請選擇要從哪個實例取得本機帳號：",
       "importing": "正在匯入本地帳號...",
@@ -4875,10 +4998,11 @@
       },
       "rebuildConfirm": {
         "title": "重新掃描",
-        "message": "會清空已彙總的會話用量快取，再重新讀取全部會話日誌。官方配額和 API 服務日誌不受影響。確認繼續？"
+        "message": "將重新讀取所有工作階段記錄，掃描成功後才更新統計。官方配額和 API 服務記錄不受影響。確定繼續？"
       },
       "errors": {
         "loadFailed": "讀取會話用量失敗：{{error}}",
+        "rebuildIncomplete": "重新掃描未完成，已保留原有統計。請檢查工作階段目錄後再試。",
         "syncFailed": "掃描會話用量失敗：{{error}}"
       },
       "summary": {
@@ -5475,6 +5599,7 @@
       "launchHint": "切換帳號及透過 Cockpit 啟動時寫入客戶端設定。執行中的客戶端需重新啟動；新對話使用預設檔位，既有對話的獨立速度設定需在客戶端調整。"
     },
     "apiService": {
+      "statsPending": "尚未載入歷史統計，用量可能不完整。重新整理可重試。",
       "providerQuotaStale": "額度資料已過期",
       "providerQuotaUnitUnknown": "單位未知",
       "inspection": {
@@ -5485,6 +5610,8 @@
       "navTitle": "Codex API 服務",
       "title": "Codex API 服務",
       "openPage": "進入 API 服務",
+      "useInCodex": "切換至 API 服務",
+      "useInCodexHint": "停止預設 Codex 執行個體並切換至 API 服務。是否重新啟動取決於切換帳號時的自動啟動設定。",
       "openFullPage": "檢視全部功能",
       "tabs": {
         "overview": "服務總覽",
@@ -5720,10 +5847,11 @@
         "reasoningEffortValue": "思考 {{effort}}",
         "serviceTier": "服務等級",
         "serviceTierValue": "等級 {{tier}}",
-        "requestedTier": "請求: {{tier}}",
-        "responseTier": "回報: {{tier}}",
+        "requestedTier": "用戶端請求：{{tier}}",
+        "responseTier": "上游回報：{{tier}}",
         "billingTier": "估算級別：{{tier}}",
         "legacyTier": "舊檔位: {{tier}}",
+        "accelerationUnconfirmed": "上游回報 default，暫時無法確認是否加速。",
         "serviceTierHint": "請求檔位是傳送至上游的 service_tier，不代表已確認上游實際處理檔位。Codex OAuth 回報 default 不能據此認定快速已降級。「自動」表示未指定具體檔位（省略欄位或使用 auto）。",
         "legacyTierHint": "舊記錄混合了請求與回應檔位，無法確認來源及實際處理檔位。",
         "upstreamModel": "傳送模型",
@@ -5744,6 +5872,8 @@
         "tokenInput": "輸入",
         "tokenOutput": "輸出",
         "tokenCache": "快取",
+        "acpContext": "上下文",
+        "acpCredits": "耗用點數",
         "tokenTotal": "總量",
         "inputTextCharacters": "輸入字元數",
         "inputTextCharactersHint": "統計用戶端此次提交的訊息與指令文字的 Unicode 碼點數，包含隨要求傳送的文字歷史。",
@@ -5753,8 +5883,8 @@
         "highTokenHint": "單次記錄達到 {{threshold}} Token 時標記",
         "speedAdjusted": "{{tier}} → 標準",
         "officialDefaultSpeed": "官方方案通道不支援速度覆寫，本次已以預設速度傳送。",
-        "sentTier": "傳送：{{tier}}",
-        "originalTier": "原檔位：{{tier}}",
+        "sentTier": "閘道送出：{{tier}}",
+        "originalTier": "原始請求：{{tier}}",
         "moreFilters": "更多篩選"
       },
       "timeouts": {
@@ -6034,6 +6164,7 @@
       "projectionChanged": "遠端設定或服務已變更，已停止重新整理。請確認目前帳號再同步。",
       "accountUnconfirmed": "設定已同步，但無法確認遠端帳號。請檢查帳號和工作區。",
       "restartUnconfirmed": "設定已同步，無法確認重新啟動結果，已停止自動重試。",
+      "interruptRestart": "中斷工作並重新啟動",
       "connectionRefreshFailed": "驗證資料已同步，SSH 連線尚未重新整理完成。請稍後再試。",
       "syncFailed": "SSH 同步失敗",
       "syncedAs": "已同步 {{email}} · {{time}}",
@@ -6045,7 +6176,7 @@
       "footerHint": "儲存後開關打開；隨時將其關閉以停止自動同步。",
       "formLead": "遠端主機詳細資訊",
       "namePlaceholder": "例如家庭網路存儲",
-      "syncOnSwitchHint": "選取後，切換帳號時立即同步。必要時會重新啟動遠端 Codex，可能中斷執行中的工作。",
+      "syncOnSwitchHint": "切換帳號後同步設定，等遠端工作結束再重新啟動 Codex。",
       "addAndSave": "添加並保存",
       "serverList": "伺服器",
       "serverListLead": "選擇同步目標（可複選）",
@@ -6911,6 +7042,24 @@
       }
     },
     "requestDiagnostics": {
+      "reasoning": {
+        "client": "用戶端推理模式",
+        "upstream": "上游推理模式",
+        "unspecified": "未指定",
+        "unknown": "無法辨識",
+        "persistentRetry": "上游不支援目前的推理參數，Persistent 重試時已移除 reasoning.effort。",
+        "disabledHint": "Codex 可能以 disabled 表示 Persistent，僅憑此值無法確認。"
+      },
+      "affinity": {
+        "assigned": "已為工作階段分配帳號",
+        "reused": "沿用本工作階段帳號",
+        "parent": "沿用上層工作階段帳號",
+        "pinned": "使用指定帳號",
+        "inactive": "此工作階段偏好已失效。",
+        "clear": "清除工作階段偏好",
+        "hint": "僅清除此呼叫端在目前模型和工作階段的帳號偏好。歷史紀錄歸屬不變，手動重試仍可能選到同一帳號。",
+        "cleared": "已清除偏好，請在用戶端手動重試。"
+      },
       "cloudflareGatewayError": "Cloudflare 閘道錯誤（HTTP {{status}}，Ray ID {{ray}}）",
       "responseModel": "上游回報模型",
       "responseModelDiffers": "上游回報的模型與送出的模型不同。",
@@ -7382,7 +7531,7 @@
       "enable": "自動切換",
       "threshold": "切換閾值",
       "thresholdDesc": "命中監控的模型分組閾值時觸發自動切號",
-      "hint": "命中監控的模型分組閾值時會自動切號；啟用 Credits 監控後，剩餘 Credits 低於閾值時也會觸發。",
+      "hint": "此開關同時適用於 Antigravity 桌面版和 Antigravity IDE。監控的模型分組剩餘配額小於或等於閾值時，可觸發自動切換帳號。啟用 Credits 監控後，剩餘 Credits 小於或等於其閾值時也可觸發。",
       "creditsEnable": "監控 Credits",
       "creditsThreshold": "Credits 閾值",
       "windowThresholdsEnable": "分設 5 小時與週額度門檻",
@@ -8548,7 +8697,7 @@
     "flowNotice": {
       "title": "WorkBuddy 帳號管理說明（點擊展開/收起）",
       "desc": "切換帳號會依新版 WorkBuddy 官方用戶端規則寫入本機登入檔；本機匯入讀取同一檔案，資料僅在本機處理。",
-      "permission": "權限範圍：讀取並寫入 WorkBuddy 登入檔（CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info），用於本機匯入與帳號切換；不再讀取或修改舊版 state.vscdb。",
+      "permission": "權限範圍：讀取並寫入 WorkBuddy 登入檔（移轉後為執行個體設定目錄下的 auth/workbuddy-desktop.info，預設位於 ~/.workbuddy/auth，移轉前位於 CodeBuddyExtension/Data/Public/auth），用於本機匯入與帳號切換；不再讀取或修改舊版 state.vscdb。",
       "network": "OAuth 登入與 Token 更新會連線至 WorkBuddy 服務。點數餘額與明細會使用帳號 Token 向 WorkBuddy 計費服務查詢。本機登入檔案和系統金鑰保留在裝置上。 模型探測亦會向 WorkBuddy 對話服務及其工作階段端點傳送所選模型和測試訊息，並讀取回覆。"
     },
     "nickname": "暱稱",
@@ -8727,39 +8876,9 @@
       "logUnknownUntil": "用戶端日誌偵測到限流，恢復時間 {{time}}",
       "logHits": "日誌命中 {{count}} 次"
     },
-    "exposeToCodex": {
-      "title": "僅透過 Native Rust 閘道接入，不會複製 WorkBuddy Token",
-      "textOnlyTitle": "舊版 Native ACP 僅支援純文字；如需讀寫檔案與執行命令，請使用「Codex 工具橋接」。",
-      "textOnlyAction": "接入 Codex（純文字）"
-    },
     "nativeCodex": {
-      "managedKeyRotation": "此 Key 由 WorkBuddy 原生工具橋接管理；如需更換，請撤銷此設定後重新建立。",
-      "nativeRequired": "請先在 API 服務頁面建立並啟用 Native Rust 服務；不會自動切換模式。",
       "enterpriseUnsupported": "首版尚無法嚴格綁定企業租用戶，僅支援個人 WorkBuddy 來源。",
-      "revokedFilesPreserved": "專用 Key 已撤銷。設定檔已被修改或無法安全清理，所有修改過的檔案與工作階段資料均已保留；可檢查檔案後重試還原。",
-      "notOwned": "設定的所有權憑證與專用 Key 不符，未修改任何 Key。請檢查設定目錄的所有權標記。",
-      "profileChanged": "此獨立設定已被修改，程式不會覆寫你的修改。",
-      "selectionChanged": "模型或推理強度已無法使用，請重新讀取目錄並選擇。",
-      "sourceUnavailable": "此 WorkBuddy 來源無法使用，請檢查登入狀態。不會嘗試其他帳號。",
-      "operationFailed": "操作失敗，請檢查 WorkBuddy CLI 是否已安裝、帳號是否有效，並重新讀取目錄。",
-      "title": "WorkBuddy → Codex 原生工具橋接",
-      "scope": "建立綁定固定來源的專用本機 Key 與獨立 CODEX_HOME。Codex 自行執行工具；WorkBuddy 權杖不會寫入 Codex 設定，也不會修改預設登入或 API 服務主 Key。",
-      "account": "WorkBuddy 來源",
-      "noSourceSelected": "目前沒有可用來源；仍可管理已建立的設定",
-      "model": "CLI 即時模型",
-      "readCatalog": "請讀取即時目錄",
-      "effort": "推理強度",
-      "metadataOnly": "讀取目錄僅會初始化 CLI，不會傳送模型提示詞。建立前會再次驗證模型與強度；來源失效時會直接報錯，不會改用其他帳號。僅支援 HTTP Responses；獨立設定已停用網路搜尋（web_search），不支援圖片、其他託管工具、compact 或 WebSocket。",
-      "refreshCatalog": "重新讀取目錄",
-      "managedProfile": "已建立的獨立設定",
-      "profileSource": "來源：",
-      "profileSourceMissing": "來源已刪除；仍可撤銷此專用 Key 並還原獨立設定。",
-      "profileSourceUnavailable": "來源目前無法使用；撤銷與還原不依賴來源的登入狀態。",
-      "launchHelp": "在終端機進入你的專案目錄，再執行下方命令。僅此次 Codex 啟動會使用此設定。",
-      "retryRestore": "重試還原（Key 已撤銷）",
-      "restore": "撤銷專用 Key 並還原此設定",
-      "create": "建立專用 Key 與獨立設定",
-      "open": "Codex 工具橋接"
+      "sourceUnavailable": "此 WorkBuddy 來源無法使用，請檢查登入狀態。不會嘗試其他帳號。"
     }
   },
   "minimaxCode": {
@@ -9099,32 +9218,32 @@
     "lockedPlatform": "實例已鎖定平台"
   },
   "twoFactorAuth": {
-    "pageTitle": "2FA 查询器",
-    "pageDescNew": "输入或粘贴 2FA Base32 秘钥即可即时生成验证码，查询系统会自动矫正并去除非标准字符。",
-    "panelQuery": "功能区 (查询面板)",
+    "pageTitle": "2FA",
+    "pageDescNew": "2FA 金鑰只儲存在本機。刪除紀錄、清除快取、更換或遺失裝置都可能造成資料遺失，請自行備份。",
+    "panelQuery": "查詢驗證碼",
     "inputSecretPlaceholder": "在此粘贴 2FA 秘钥 (如: JBSWY3DPEHPK3PXP)",
     "inputRemarkPlaceholder": "[选填] 给这个秘钥设置一个备注名称",
-    "btnQuery": "查 询",
-    "btnSaveToFavorites": "保存到列表",
-    "refreshInSeconds": "{{time}} 秒后刷新",
-    "emptyQueryData": "暂未查询数据",
+    "btnQuery": "查詢",
+    "btnSaveToFavorites": "儲存到清單",
+    "refreshInSeconds": "{{time}} 秒後更新",
+    "emptyQueryData": "尚無驗證碼",
     "invalidSecretFormat": "检测到无效秘钥格式",
-    "tabSaved": "★ 已保存",
-    "tabHistory": "近期查询",
+    "tabSaved": "已儲存",
+    "tabHistory": "近期查詢",
     "btnImport": "导入",
     "btnExport": "导出",
     "btnClear": "清空",
     "tableRemark": "备注",
-    "tableSecret": "秘钥",
+    "tableSecret": "金鑰",
     "tableCode": "动态码",
     "tableAddedTime": "添加时间",
     "tableQueryTime": "查询时间",
     "tableActions": "操作",
-    "emptyHistory": "暂无查询历史",
+    "emptyHistory": "尚無查詢紀錄",
     "emptySaved": "您尚未保存任何 2FA 认证",
     "invalidSecretVal": "无效秘钥",
     "actionCopy": "复制验证码",
-    "actionReload": "重新加载到查询器",
+    "actionReload": "重新載入查詢欄",
     "actionDelete": "删除",
     "confirmDeleteSavedTitle": "删除确认",
     "confirmDeleteSavedMsg": "确定要永久删除 \n{{secret}}\n 这条认证记录吗？",
@@ -9207,11 +9326,13 @@
     "migrationImageAlt": "移轉 QR 碼，第 {{current}} 張，共 {{total}} 張",
     "migrationInvalidRecord": "部分記錄的密鑰無效，請檢查後再匯出移轉 QR 碼。",
     "migrationRecordTooLarge": "單一帳號的資訊過長，無法放入移轉 QR 碼。請縮短帳號名稱後重試。",
-    "migrationUnsupportedParameters": "目前移轉匯出僅支援 SHA1、6 位數、30 秒驗證碼；部分帳號的參數不受支援。",
+    "migrationSkipped": "已略過 {{count}} 筆無效或不支援的憑證。",
+    "migrationUnsupportedParameters": "Google 移轉 QR 碼支援 30 秒週期、6 或 8 位數及 SHA1、SHA256 或 SHA512。其他設定請使用 JSON 匯出。",
     "migrationQrFailed": "無法產生移轉 QR 碼，請重試。",
     "exportFailed": "匯出失敗，請檢查儲存位置後重試。"
   },
   "logViewer": {
+    "previewTruncated": "記錄過長，僅顯示最後 1 MiB。原始檔案完整保留。",
     "fileLabel": "日誌檔案",
     "levelLabel": "級別",
     "noMatches": "目前篩選下沒有符合的日誌",
@@ -10253,7 +10374,7 @@
     },
     "rebuildConfirm": {
       "title": "重新掃描",
-      "message": "將清空 Cockpit Tools 的本機掃描快取，並以唯讀方式重新讀取全部 Antigravity 工作階段資料。確認繼續？"
+      "message": "將以唯讀方式重新掃描所有 Antigravity 工作階段。若無法讀取目錄，會保留原有統計。確定繼續？"
     },
     "status": {
       "scanning": "正在掃描 Antigravity 工作階段資料庫…",
@@ -10915,6 +11036,129 @@
       "notRunningDesc": "啟動 Orca 並執行代理對話後，即可在本機統計多平台 Token 與參考費用。",
       "startOrca": "啟動 Orca",
       "offlineCachedNotice": "目前顯示上次掃描的本機用量快照（{{time}}）。"
+    }
+  },
+  "clientExtensions": {
+    "library": {
+      "title": "Cockpit 資料庫",
+      "clientOnly": "僅在用戶端",
+      "import": "匯入資料庫",
+      "importZip": "匯入 ZIP",
+      "pending": "待同步",
+      "remove": "從資料庫刪除",
+      "removeDescription": "從 Cockpit 資料庫刪除 {{name}}。用戶端中的副本會保留。",
+      "removeFromClients": "從用戶端移除",
+      "save": "儲存至資料庫",
+      "saveOnly": "儲存後，可另行選擇要同步的用戶端。"
+    },
+    "common": {
+      "builtin": "內建",
+      "confirmRemove": "移除",
+      "defaultInstance": "預設",
+      "notDetected": "未偵測到",
+      "remove": "移除",
+      "searchPlaceholder": "搜尋服務或技能",
+      "selectAllDetected": "選擇已偵測",
+      "sync": "同步",
+      "warningsTitle": "警告",
+      "resetFilters": "重設篩選",
+      "noMatchingTitle": "沒有相符項目"
+    },
+    "mcp": {
+      "addServer": "新增服務",
+      "conflictHint": "各目標設定不同，請先選擇一個作為同步來源。",
+      "errorCommandRequired": "STDIO 傳輸需要填寫指令。",
+      "errorKeyValueFormat": "每行必須是 KEY=VALUE 格式。",
+      "errorServerIdRequired": "請填寫服務 ID。",
+      "errorUrlRequired": "HTTP 傳輸需要填寫位址。",
+      "fieldArgs": "參數",
+      "fieldArgsPlaceholder": "每行一個參數",
+      "fieldCommand": "指令",
+      "fieldCommandPlaceholder": "例如 npx",
+      "fieldEnv": "環境變數",
+      "fieldEnvPlaceholder": "KEY=VALUE，每行一個",
+      "fieldHeaders": "HTTP 標頭",
+      "fieldHeadersPlaceholder": "Header=Value，每行一個",
+      "fieldServerId": "服務 ID",
+      "fieldServerIdPlaceholder": "例如 context7",
+      "fieldTransport": "傳輸方式",
+      "fieldUrl": "位址",
+      "fieldUrlPlaceholder": "https://example.tw/mcp",
+      "pageTitle": "MCP 服務",
+      "removeModalDesc": "以下目標將移除該 MCP 服務。",
+      "removeModalTitle": "移除 MCP 服務",
+      "runtimeBoundaryNote": "變更會寫入各用戶端自己的 MCP 設定；執行中的用戶端可能需要重新啟動。",
+      "syncTargets": "同步目標",
+      "serversTab": "服務列表",
+      "configSectionTitle": "連線設定",
+      "builtinUnavailableHint": "需先安裝 Cockpit CLI 才能啟用內建 MCP 服務。"
+    },
+    "skills": {
+      "detailFilesLabel": "檔案",
+      "pageTitle": "技能",
+      "removeModalDesc": "以下目標將移除該技能。",
+      "removeModalTitle": "移除技能",
+      "sharedBoundaryNote": "部分用戶端共用同一個技能目錄，同步其中一個可能影響其他用戶端。",
+      "sharedGroupBadge": "共用 ({{count}})",
+      "sharedImpactHint": "同時影響：{{targets}}",
+      "sourceTargetLabel": "來源",
+      "viewDetail": "查看",
+      "skillsTab": "技能列表"
+    },
+    "status": {
+      "disabled": "已停用",
+      "notInstalled": "未安裝",
+      "variantConflict": "存在差異"
+    },
+    "reload": {
+      "desktop": "桌面版",
+      "pending": "正在重新載入…",
+      "mcpAccepted": "已接受 MCP 重新載入要求",
+      "skillsRefreshed": "已更新技能清單",
+      "automatic": "由用戶端依照自身設定自動偵測。若未生效，請重新整理或建立新對話。",
+      "nextStart": "尚未連線。下次啟動或建立新對話時會讀取。",
+      "manual": "請在用戶端重新整理或建立新對話。若未更新，請重新啟動用戶端。",
+      "failed": "無法確認是否已重新載入。請再試一次或重新啟動用戶端。",
+      "retry": "重試載入"
+    },
+    "matrix": {
+      "pluginCache": "外掛快取（唯讀）",
+      "services": "服務名稱",
+      "platforms": "所有平台",
+      "columns": "平台欄位設定",
+      "pin": "釘選欄位",
+      "unpin": "取消釘選",
+      "sidebarOrder": "欄位順序與側邊欄相同。翻頁時優先顯示固定欄位。",
+      "different": "差異",
+      "unconfigured": "未設定",
+      "installed": "已安裝",
+      "install": "安裝",
+      "addSkill": "新增技能",
+      "addEnable": "新增並啟用",
+      "enableTo": "啟用至…",
+      "installTo": "安裝至…",
+      "saveEnable": "儲存並啟用",
+      "selected": "已選 {{count}} 項",
+      "platformCount": "{{count}} 個平台",
+      "ratio": "{{state}}執行個體 / 總數",
+      "pickSource": "選擇來源",
+      "replace": "將取代 {{count}} 處現有設定或技能。",
+      "applied": "所選位置皆已啟用或安裝。",
+      "cwd": "工作目錄",
+      "hideValues": "隱藏值",
+      "showValues": "顯示值",
+      "paste": "貼上 JSON",
+      "badJson": "請貼上單一服務的 JSON，包含指令或網址。",
+      "local": "本機匯入",
+      "market": "技能市場",
+      "repos": "儲存庫",
+      "folder": "選擇資料夾",
+      "repoHint": "請輸入 GitHub 儲存庫，格式為 owner/repo。",
+      "localHint": "選取含 SKILL.md 的技能目錄或單一技能的 ZIP。檔案會複製到本機庫，保留原檔。",
+      "onlineHint": "搜尋詞會送至 skills.sh。瀏覽和匯入公開儲存庫會存取 GitHub。",
+      "pauseNote": "停用時，Cockpit 會將設定保留在本機並從用戶端移出，啟用時還原。",
+      "libraryNote": "設定和憑證儲存在本機庫。勾選平台只會新增或啟用，不會取代現有設定。",
+      "syncNote": "同步會寫入指令、參數、環境變數或請求標頭中的憑證。用戶端可能需要重新啟動。"
     }
   }
 }

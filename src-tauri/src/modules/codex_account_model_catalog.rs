@@ -52,7 +52,7 @@ struct ExperimentalModelCatalogState {
     conflict: Option<String>,
 }
 
-fn catalog_ref_targets_profile_file(value: &str, base_dir: &Path, file_name: &str) -> bool {
+pub(crate) fn catalog_ref_targets_profile_file(value: &str, base_dir: &Path, file_name: &str) -> bool {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return false;
@@ -330,6 +330,8 @@ struct ExperimentalModelCatalogConfig {
     default_model_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     migrations: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seen_official_models: Option<std::collections::BTreeSet<String>>,
 }
 
 const GPT_6_ASTRA_DEFAULT_REPAIR_MIGRATION_ID: &str = "repair-gpt-6-astra-default-model";
@@ -384,6 +386,8 @@ fn prefixed_builtin_display_name(
 }
 
 fn migrate_builtin_model_display_names(base_dir: &Path, doc: &Document) -> Result<bool, String> {
+    use sha2::{Digest, Sha256};
+
     let configured_catalog = doc
         .get(CODEX_CONFIG_MODEL_CATALOG_JSON_KEY)
         .and_then(|item| item.as_str())
@@ -456,7 +460,7 @@ fn migrate_builtin_model_display_names(base_dir: &Path, doc: &Document) -> Resul
                 }
             }
         }
-        cached_config = Some(config);
+        cached_config = Some((Sha256::digest(content.as_bytes()).into(), config));
     }
 
     if migration_already_applied {
@@ -507,24 +511,21 @@ fn migrate_builtin_model_display_names(base_dir: &Path, doc: &Document) -> Resul
                 }
             }
         }
-        catalog = Some(parsed);
+        catalog = Some((Sha256::digest(content.as_bytes()).into(), parsed));
     }
 
     if catalog_changed {
-        let mut content = serde_json::to_string_pretty(
-            catalog
-                .as_ref()
-                .expect("catalog is present when marked changed"),
-        )
-        .map_err(|error| format!("序列化 Codex 受管模型目录失败: {}", error))?;
-        content.push('\n');
-        write_string_atomic(&catalog_path, &content).map_err(|error| {
-            format!(
-                "写入 Codex 受管模型目录迁移失败: path={}, error={}",
-                catalog_path.display(),
-                error
-            )
-        })?;
+        let (expected, catalog) = catalog.expect("catalog is present when marked changed");
+        let saved = crate::modules::atomic_write::write_string_atomic_if_hash_matches(
+            &catalog_path, expected, || {
+                let mut content = serde_json::to_string_pretty(&catalog).map_err(|error| error.to_string())?;
+                content.push('\n');
+                Ok(content)
+            },
+        )?;
+        if !saved {
+            return Ok(false);
+        }
         if let Err(error) =
             crate::modules::codex_local_access::invalidate_codex_model_cache(base_dir)
         {
@@ -536,20 +537,14 @@ fn migrate_builtin_model_display_names(base_dir: &Path, doc: &Document) -> Resul
     }
 
     if cached_config_needs_write {
-        let mut content = serde_json::to_string_pretty(
-            cached_config
-                .as_ref()
-                .expect("cached config is present when marked changed"),
-        )
-        .map_err(|error| format!("序列化 Codex 模型配置缓存失败: {}", error))?;
-        content.push('\n');
-        write_string_atomic(&config_path, &content).map_err(|error| {
-            format!(
-                "写入 Codex 模型配置缓存迁移失败: path={}, error={}",
-                config_path.display(),
-                error
-            )
-        })?;
+        let (expected, config) = cached_config.expect("cached config is present when marked changed");
+        cached_config_needs_write = crate::modules::atomic_write::write_string_atomic_if_hash_matches(
+            &config_path, expected, || {
+                let mut content = serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?;
+                content.push('\n');
+                Ok(content)
+            },
+        )?;
     }
 
     Ok(catalog_changed || cached_config_needs_write)
@@ -1217,6 +1212,7 @@ pub(crate) fn read_experimental_model_definitions(
         .and_then(|config| {
             let requires_catalog_migration =
                 config.version < EXPERIMENTAL_MODEL_CATALOG_CONFIG_VERSION;
+            let keep_saved_order = config.migrations.iter().any(|id| id == OFFICIAL_MODEL_ORDER_MIGRATION);
             let should_add_astra = config.version == EXPERIMENTAL_MODEL_CATALOG_CONFIG_VERSION
                 && !config
                     .migrations
@@ -1238,6 +1234,7 @@ pub(crate) fn read_experimental_model_definitions(
                     (
                         models,
                         requires_catalog_migration,
+                        keep_saved_order,
                         should_add_astra,
                         should_add_sol_luna,
                         should_add_sol_61,
@@ -1246,13 +1243,14 @@ pub(crate) fn read_experimental_model_definitions(
                 },
             )
         }) {
-        Ok((_models, true, _, _, _, _)) => {
+        Ok((_models, true, _, _, _, _, _)) => {
             // A release migration intentionally resets all pre-release lists to the
             // shipped visible-model preset. Later user edits are preserved by version 4+
             // and the additive Astra / GPT-6 Sol-Luna migration markers.
             default_experimental_model_definitions(base_dir)
         }
-        Ok((models, false, should_add_astra, should_add_sol_luna, should_add_sol_61, should_add_terra_61)) => {
+        Ok((models, false, true, _, _, _, _)) => models,
+        Ok((models, false, false, should_add_astra, should_add_sol_luna, should_add_sol_61, should_add_terra_61)) => {
             let models = if should_add_astra {
                 maybe_add_gpt_6_astra_to_previous_shipped_model_definitions(base_dir, models)
             } else {
@@ -1322,9 +1320,14 @@ fn persist_experimental_model_definitions(
         .and_then(|config| config.default_model_id.as_deref())
         .is_some_and(|model_id| model_id.eq_ignore_ascii_case(GPT_6_ASTRA_MODEL_ID));
     let models = without_retired_gpt55_models(base_dir, models);
-    let models = prioritize_gpt_6_model_definitions(
-        normalize_experimental_model_definitions_for_profile(Some(base_dir), models)?,
-    );
+    let models = normalize_experimental_model_definitions_for_profile(Some(base_dir), models)?;
+    let models = if previous_config.as_ref().is_some_and(|config| {
+        config.migrations.iter().any(|id| id == OFFICIAL_MODEL_ORDER_MIGRATION)
+    }) {
+        models
+    } else {
+        prioritize_gpt_6_model_definitions(models)
+    };
     validate_profile_reasoning_efforts(base_dir, &models)?;
     let mut default_model_id = default_model_id.and_then(|value| {
         models
@@ -1374,16 +1377,7 @@ fn persist_experimental_model_definitions(
     if !migrations.iter().any(|item| item == GPT_6_1_TERRA_MODEL_CATALOG_MIGRATION_ID) {
         migrations.push(GPT_6_1_TERRA_MODEL_CATALOG_MIGRATION_ID.to_string());
     }
-    let mut content = serde_json::to_string_pretty(&ExperimentalModelCatalogConfig {
-        version: EXPERIMENTAL_MODEL_CATALOG_CONFIG_VERSION,
-        models: models.clone(),
-        default_model_id,
-        migrations,
-    })
-    .map_err(|_| "EXPERIMENTAL_MODEL_CATALOG_CONFIG_SERIALIZE_FAILED".to_string())?;
-    content.push('\n');
-    write_string_atomic(&experimental_model_config_path(base_dir), &content)
-        .map_err(|_| "EXPERIMENTAL_MODEL_CATALOG_CONFIG_WRITE_FAILED".to_string())?;
+    save_model_definitions_with_official_history(base_dir, &models, default_model_id, migrations)?;
     Ok(models)
 }
 
@@ -1849,11 +1843,13 @@ fn apply_experimental_model_catalog_to_doc(
     let has_saved_model_definitions = experimental_model_config_path(base_dir).is_file();
     let migrate_saved_model_definitions = has_saved_model_definitions
         && experimental_model_config_requires_catalog_migration(base_dir);
-    let mut experimental_models =
-        crate::modules::codex_local_access::overlay_rendered_pool_models_on_experimental_catalog(
+    let mut experimental_models = read_experimental_model_definitions(base_dir);
+    if !has_saved_model_definitions || migrate_saved_model_definitions {
+        experimental_models = crate::modules::codex_local_access::overlay_rendered_pool_models_on_experimental_catalog(
             base_dir,
-            read_experimental_model_definitions(base_dir),
+            experimental_models,
         );
+    }
     let user_catalog_reference = configured_catalog
         .as_deref()
         .filter(|catalog| !catalog_ref_targets_cockpit_managed_file(catalog, base_dir)
@@ -1928,10 +1924,15 @@ fn apply_experimental_model_catalog_to_doc(
     };
     let mut catalog = serde_json::from_str(&content)
         .map_err(|_| "EXPERIMENTAL_MODEL_CATALOG_SERIALIZE_FAILED".to_string())?;
-    crate::modules::codex_local_access::apply_attached_catalog_route_capabilities(doc, &mut catalog)?;
+    crate::modules::codex_local_access::apply_attached_catalog_route_capabilities(
+        doc, &mut catalog, Some(&experimental_models),
+    )?;
     apply_model_context_config_to_catalog(&mut catalog, &experimental_models);
     apply_model_reasoning_config_to_catalog(&mut catalog, &experimental_models)?;
     crate::modules::codex_model_catalog_capabilities::supplement(&mut catalog)?;
+    if experimental_model_catalog_has_migration(base_dir, OFFICIAL_MODEL_ORDER_MIGRATION) {
+        apply_saved_model_order_to_catalog(&mut catalog, &experimental_models);
+    }
     let content = serde_json::to_string_pretty(&catalog)
         .map_err(|_| "EXPERIMENTAL_MODEL_CATALOG_SERIALIZE_FAILED".to_string())?;
     let path = experimental_model_catalog_path(base_dir);
@@ -3011,17 +3012,7 @@ fn cleanup_experimental_model_catalog_for_dir(base_dir: &Path) -> Result<(), Str
     }
 
     cleanup_standalone_profile_managed_catalog_references(base_dir)?;
-    if managed_catalog_path.exists() {
-        crate::modules::atomic_write::remove_file_locked(&managed_catalog_path).map_err(
-            |error| {
-                format!(
-                    "清理 Codex 实验模型目录失败: path={}, error={}",
-                    managed_catalog_path.display(),
-                    error
-                )
-            },
-        )?;
-    }
+    crate::modules::codex_model_catalog_capabilities::remove_unreferenced_catalog(&managed_catalog_path);
     cleanup_legacy_managed_model_catalogs(base_dir);
     let _ = crate::modules::codex_local_access::invalidate_codex_model_cache(base_dir);
     clear_previous_experimental_catalog_reference(base_dir)?;
@@ -3262,14 +3253,7 @@ fn cleanup_managed_model_catalog_for_dir(base_dir: &Path) -> Result<bool, String
         CODEX_LEGACY_LOCAL_ACCESS_MODEL_CATALOG_FILE,
     ] {
         let catalog_path = base_dir.join(file_name);
-        if catalog_path.exists() {
-            fs::remove_file(&catalog_path).map_err(|e| {
-                format!(
-                    "删除 Codex 模型目录失败: path={}, error={}",
-                    catalog_path.display(),
-                    e
-                )
-            })?;
+        if crate::modules::codex_model_catalog_capabilities::remove_unreferenced_catalog(&catalog_path) {
             crate::modules::codex_managed_model_catalog_version::remove_managed_catalog_meta(
                 &catalog_path,
             );
@@ -3467,10 +3451,15 @@ fn rebuild_managed_catalog_from_existing(catalog_path: &Path) -> Result<(), Stri
             Ok(text) => {
                 let doc = crate::modules::codex_config_format::read_codex_config_doc_from_str(&text)
                     .map_err(|error| error.to_string())?;
-                crate::modules::codex_local_access::apply_attached_catalog_route_capabilities(&doc, &mut rebuilt)?;
+                crate::modules::codex_local_access::apply_attached_catalog_route_capabilities(
+                    &doc, &mut rebuilt, experimental_model_policy_enabled(profile).then_some(configured.as_slice()),
+                )?;
                 if experimental_model_policy_enabled(profile) {
                     apply_model_context_config_to_catalog(&mut rebuilt, &configured);
                     apply_model_reasoning_config_to_catalog(&mut rebuilt, &configured)?;
+                    if experimental_model_catalog_has_migration(profile, OFFICIAL_MODEL_ORDER_MIGRATION) {
+                        apply_saved_model_order_to_catalog(&mut rebuilt, &configured);
+                    }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -3650,6 +3639,14 @@ fn remove_imagegen_headers(provider_table: &mut toml_edit::Table) {
     remove_provider_static_header(provider_table, CODEX_DISABLE_HOSTED_IMAGE_GENERATION_HEADER);
 }
 
+pub(crate) fn configure_acp_image_headers(provider: &mut toml_edit::Table, enabled: bool) {
+    if enabled {
+        set_imagegen_headers(provider, false);
+    } else {
+        remove_imagegen_headers(provider);
+    }
+}
+
 fn set_imagegen_headers(provider_table: &mut toml_edit::Table, images_only_for_chat: bool) {
     remove_imagegen_headers(provider_table);
     set_provider_static_header(
@@ -3768,6 +3765,10 @@ fn write_api_key_bearer_provider_override_to_config_toml(
         );
     } else {
         remove_provider_static_header(provider_table, CODEX_CLIENT_INSTANCE_ID_HEADER);
+        remove_provider_static_header(
+            provider_table,
+            crate::modules::codex_native_api::acp_local_history::PROFILE_HEADER,
+        );
     }
 
     if let Some(parent) = config_path.parent() {

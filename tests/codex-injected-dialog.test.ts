@@ -1,0 +1,348 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
+
+const source = (name: string) => readFileSync(new URL('../src-tauri/src/modules/' + name, import.meta.url), 'utf8');
+
+// Bind the same static layout and usage helpers as the Rust installer.
+function balanceScript() {
+  const definition = source('codex_app_injection_balance.js')
+    .replace('__COCKPIT_BADGE_LAYOUT__', () => source('codex_app_injection_layout.js'))
+    .replace('__COCKPIT_USAGE_METRICS__', () => source('codex_app_injection_usage.js'));
+  return `(${definition})({ balance: null }, {})`;
+}
+
+function statuslineFactory(acp = false, helpers: { BADGE_LAYOUT?: string; USAGE_METRICS?: string } = {}) {
+  const assets = {
+    BADGE_LAYOUT: source('codex_app_injection_layout.js'),
+    USAGE_METRICS: source('codex_app_injection_usage.js'),
+    ANTIGRAVITY_TIER: '(() => null)',
+    FOOTER_STYLES: JSON.stringify(source('codex_app_injection_footer.css')),
+    DIALOG_STYLES: JSON.stringify(source('codex_app_injection_dialog.css')),
+    QUOTA_SELECTION: source('t3code_app_injection_selection.js'),
+    FOOTER_ACTIVITY: source('codex_app_injection_activity.js'),
+    ACP_ADAPTER: acp ? source('codex_app_injection_acp.js') : 'null',
+    CONTEXT_USAGE: acp ? source('composer_context_usage.js') : 'null',
+    USAGE_DIALOG: source('codex_app_injection_dialog.js'),
+    STATUSLINE: source('codex_app_injection_statusline.js'),
+    ...helpers,
+  };
+  return source('codex_app_injection_statusline_factory.js').replace(
+    /__COCKPIT_(\w+)__/g, (_, key: keyof typeof assets) => assets[key],
+  );
+}
+
+test('one static Codex renderer accepts successive quota payloads and acknowledgement tokens', () => {
+  const window = {
+    addEventListener() {}, removeEventListener() {},
+    setInterval: () => 1, clearInterval() {},
+    __cockpitCodexInjection: {} as Record<string, any>,
+  };
+  const document = {
+    querySelectorAll: () => [],
+    querySelector: (selector: string) => selector === '[data-cockpit-quota-style]' ? {} : null,
+  };
+  const context = { window, document, MutationObserver: class { observe() {} disconnect() {} } };
+  const update = runInNewContext(statuslineFactory(), context);
+  const labels = { usageLabels: {} };
+  const state = { providerName: 'fixture-provider', weeklyPercent: 32, acpPools: [],
+    usageState: {}, refreshInProgress: false };
+  assert.equal(update(state, labels).refreshRequestToken, null);
+  const root = window.__cockpitCodexInjection;
+  root.refreshRequestToken = 'click-1';
+  assert.equal(update(state, labels).refreshRequestToken, 'click-1');
+  assert.equal(root.refreshing, true);
+  assert.equal(update({ ...state, weeklyPercent: 82, handledRefreshToken: 'click-1' }, labels)
+    .refreshRequestToken, null);
+  assert.equal(root.weeklyPercent, 82);
+  assert.equal(root.refreshing, false);
+  const updateAcp = runInNewContext(statuslineFactory(true), context);
+  assert.equal(updateAcp({ ...state, usageState: { __acp: {} } }, labels).dialogRequest, null);
+});
+
+test('Antigravity switches quotas and shows only matching chat speed and cache when they fit', () => {
+  let modelId = '';
+  const model = {textContent:'Gemini 4 Neon 极高', getClientRects:() => [{}],
+    getAttribute:(key:string) => key === 'data-model-selection-label' ? modelId : null};
+  const trigger = { ...model, querySelector:() => model, querySelectorAll:() => [], getAttribute:() => null };
+  const footer = {querySelectorAll:(key:string) => key.includes('reasoning') ? [trigger] : key.includes('permissions') ? [model] : []};
+  const children: any[] = [];
+  const host = {style:{}, children, limit:4, attrs:new Map(),
+    setAttribute(k:string,v:string){this.attrs.set(k,v);},
+    insertBefore(node: any, next: any) {
+      node.remove();
+      children.splice(next ? children.indexOf(next) : children.length, 0, node);
+    }};
+  const document = {
+    querySelectorAll:() => [],
+    querySelector:(key:string) => key.endsWith('-footer]') ? host : {style:{}},
+    createElement:() => ({
+      attrs: new Map(), style:{setProperty(){}},
+      setAttribute(key:string, value:string) { this.attrs.set(key, value); },
+      removeAttribute(key:string) { this.attrs.delete(key); },
+      remove() { if (children.includes(this)) children.splice(children.indexOf(this),1); },
+    }),
+  };
+  let now = Date.now();
+  let tick!: () => void;
+  let notify!: (changes: object[]) => void;
+  const update = runInNewContext(statuslineFactory(true, {
+    BADGE_LAYOUT: '({place:(_,host)=>host.children.length <= host.limit,bindOutsideDismiss(){}})',
+    USAGE_METRICS: '({visibleCard:()=>({}),composerFooter:()=>footer,threadId:()=>"chat"})',
+  }), {
+    Date: class extends Date { static now() { return now; } },
+    window: {addEventListener(){}, setInterval:(fn:()=>void)=>{tick=fn;return 1;}}, document, footer,
+    requestAnimationFrame:(callback:() => void) => callback(),
+    MutationObserver: class { constructor(callback: typeof notify) { notify = callback; } observe() {} },
+  });
+  const models = [{id:'gemini-4-neon',name:'Gemini 4 Neon'}, {id:'gemini-4-carbon',name:'Gemini 4 Carbon'}];
+  const groups = models.map(({id},i) => ({id, models:[id], windows:[
+    {id:id+'-week',period:'weekly',percentage:i ? 0 : 8},
+    {id:id+'-hours',period:'5h',percentage:i ? 40 : 100},
+  ]}));
+  const state = {acpPools:[], providerName:'Antigravity', usageState:{
+    __acp:{driver:'antigravity',models,source:{credits:0,groups,windows:[]}},
+    __binding:{binding:'account'},
+    chat:{threadId:'chat',model:models[0].id,context:{usedTokens:12,maxTokens:100},outputSpeed:{
+      threadId:'chat',binding:'account',tokensPerSecond:24,samples:2,observedAtMs:Date.now(),totalInputTokens:12,totalCachedTokens:5,
+    }},
+  }};
+  const labels = {acpProgressLabels: {
+    unavailable:'{{platform}} 环境不可用 · 点击处理', antigravity:'检查 CLI 路径',
+    starting:'启动 {{platform}}', connecting:'连接 {{platform}}', waiting:'等待 {{platform}}', resuming:'恢复 {{platform}}',
+    reading:'读取对话历史', rebuilding:'重建会话',
+    reviewQuota:'审批已限额',reviewRetry:'审批已限额 · {{time}} 后重试',reviewFailed:'自动审批失败',reviewHint:'可切换请求批准',
+    auth:'授权失效', quota:'额度不足', switching:'切换 {{platform}} 账号', seconds:'{{count}} 秒',
+  },usageLabels:{cacheShort:'缓存',accountPool:'账号池',aiCredits:'AI 积分',poolAverage:'平均 {{value}}%',
+    remoteBudget:'预算'},weeklyLabel:'周',fiveHourLabel:'5h',missingLabel:'—',balanceLabel:'余额'};
+  const render = () => update(state, labels);
+  render();
+  const summary = () => children.map(node => node.attrs.get('aria-label')).join(' · ');
+  assert.equal(summary(), '5h 100% · 周 8% · 24 tok/s · 缓存 41.6%');
+  assert.deepEqual(children.slice(0,2).map(node => node.attrs.get('data-cockpit-quota-tone')), ['high','critical']);
+  model.textContent = 'Gemini 4 Carbon 高';
+  notify([{type:'childList',target:{closest:(key:string) => key.includes('reasoning') ? trigger : null},
+    addedNodes:[{nodeType:3}],removedNodes:[{nodeType:3}]}]);
+  const carbon = '5h 40% · 周 0%';
+  assert.equal(summary(), carbon + ' · 24 tok/s · 缓存 41.6%');
+  host.limit = 3;
+  render();
+  assert.equal(summary(), carbon + ' · 24 tok/s');
+  host.limit = 2;
+  render();
+  assert.equal(summary(), carbon);
+  host.limit = 4;
+  const sample = state.usageState.chat.outputSpeed;
+  sample.threadId = 'other';
+  render();
+  assert.equal(summary(), carbon);
+  sample.threadId = 'chat';
+  sample.binding = 'other';
+  render();
+  assert.equal(summary(), carbon);
+  sample.binding = 'account';
+  sample.samples = 0;
+  sample.totalCachedTokens = 0;
+  render();
+  assert.equal(summary(), carbon + ' · 缓存 0%');
+  sample.samples = 2;
+  sample.totalInputTokens = 0;
+  render();
+  assert.equal(summary(), carbon + ' · 24 tok/s');
+
+  model.textContent = 'Antigravity · Gemini 4 Neon';
+  const pool = {driver:'antigravity', count:1, credits:80, windows:[
+    {id:'gemini-5h',remainingPercent:95,count:1}, {id:'gemini-weekly',remainingPercent:32,count:1},
+  ]};
+  const {chat, __binding} = state.usageState;
+  sample.totalInputTokens = 100;
+  sample.totalCachedTokens = 86;
+  sample.tokensPerSecond = 45;
+  modelId = 'antigravity/gemini-4-hydrogen';
+  model.textContent = 'Antigravity · Gemini 4 Hydrogen 极高Antigravity · Gemini 4 Hydrogen 极高低中高极高';
+  const member = {driver:'antigravity', windows:[
+    {id:'gemini-5h',remainingPercent:72,group:{id:'gemini',models:['Gemini 4 Hydrogen'],period:'5h'}},
+    {id:'gemini-weekly',remainingPercent:89,group:{id:'gemini',models:['Gemini 4 Hydrogen'],period:'weekly'}},
+  ]};
+  const show = (accountQuota:unknown, binding = 'account') =>
+    update({acpPools:[pool],usageState:{chat:{...chat,outputSpeed:{...sample,accountQuota,binding}},__binding}}, labels);
+  assert.equal(show(member).selectedModel,modelId);
+  assert.equal(summary(), '5h 72% · 周 89% · 45 tok/s · 缓存 86%');
+  show({...member,windows:member.windows.map(w=>({...w, remainingPercent:0}))});
+  assert.equal(summary(), '5h 0% · 周 0% · 45 tok/s · 缓存 86%');
+  show(member,'old-binding');
+  assert.equal(summary(), 'Antigravity —');
+  modelId = 'workbuddy/deepseek-v4.1-flash';
+  show(member);
+  assert.doesNotMatch(summary(), /72%|89%|95%/);
+  show({driver:'workbuddy',credits:55,windows:[]});
+  assert.equal(summary(), 'AI 积分 55 · 45.0 tok/s · 缓存 86.0%');
+  const wbPool = {driver:'workbuddy', count:2, reported:2, credits:15291.06, windows:[]};
+  const mixed = {acpPools:[wbPool,{...pool,count:3}],balanceLines:[{currency:'USD',totalBalance:0.25}],
+    grokBadgeProduct:'Grok Build',grokBadgePercent:0,weeklyPercent:78,fiveHourPercent:0};
+  const preview = (accountQuota?:unknown) => update({...mixed,usageState:{__binding,
+    chat:{...chat,outputSpeed:{...sample,accountQuota,samples:0,totalInputTokens:1000,totalCachedTokens:305}}}},labels);
+  model.textContent = 'WorkBuddy · DeepSeek-V4.1-Flash MaxWorkBuddy · DeepSeek-V4.1-Flash Max';
+  preview(member);
+  assert.equal(summary(),'账号池 · AI 积分 15,291.06 · 缓存 30.5%');
+  preview({driver:'workbuddy',credits:0,windows:[]});
+  assert.equal(summary(),'AI 积分 0 · 缓存 30.5%');
+  modelId = 'antigravity/gemini-4-hydrogen';
+  preview({driver:'workbuddy',credits:55,windows:[]});
+  assert.equal(summary(),'5h 平均 95% (1/3) · 周 平均 32% (1/3) · 缓存 30.5%');
+  modelId = 'workbuddy/deepseek-v4.1-flash';
+  update({...state,providerName:'WorkBuddy',usageState:{chat,__binding,__acp:{driver:'workbuddy',
+    models:[{id:'deepseek-v4.1-flash',name:'DeepSeek-V4.1-Flash'}],
+    source:{windows:[{id:'credits',remainingAmount:77}]}}}},labels);
+  assert.match(summary(),/77.*45.0 tok\/s.*86.0%/);
+  for (const [id,expected] of [['gpt-5','5h 0% · 周 78%'],['deepseek-chat','余额 $0.25'],['grok-code','Build 0%']]) {
+    modelId = id;
+    preview();
+    assert.equal(summary(),expected + ' · 缓存 30.5%');
+  }
+  update({...mixed,usageState:{__binding,__remoteService:{product:'cockpit-tools',
+    budget:{remainingMicrousd:1250000}}}},labels);
+  assert.equal(summary(),'预算 $1.25');
+  modelId = '';
+  model.textContent = 'Antigravity · Gemini 4 Neon';
+  // Exercise the same quota button with both a dedicated account and API Service.
+  const api = {acpPools:[pool],usageState:{chat:{...chat,outputSpeed:{...sample,accountQuota:pool}},__binding}};
+  for (const client of [state, api]) {
+    update(client, labels);
+    const original = summary();
+    const renderStatus = (phase:string, change:string | null, warm = false, thread = 'chat') => {
+      const progress = {phase, change, warm, started:now, platform:'Antigravity', model:models[0].id};
+      return update({...client,usageState:{...client.usageState,__acpProgress:{[thread]:progress}}},labels);
+    };
+    renderStatus('reviewFailed',null);
+    assert.equal(summary(),'自动审批失败');
+    renderStatus('reviewQuota',null);
+    assert.equal(summary(),'审批已限额');
+    update({...client,usageState:{...client.usageState,__acpProgress:{chat:{phase:'reviewQuota',retryAt:'22:23'}}}},labels);
+    assert.equal(summary(),'审批已限额 · 22:23 后重试');
+    renderStatus('platform','platform');
+    assert.equal(summary(), 'WorkBuddy → Antigravity 0 秒');
+    const metric = children[0];
+    renderStatus('rebuilding','rebuilding');
+    assert.equal(summary(), '重建会话 0 秒');
+    renderStatus('reading','platform');
+    assert.equal(summary(), 'WorkBuddy → Antigravity · 读取对话历史 0 秒');
+    assert.equal(children[0],metric);
+    for (const phase of ['starting','connecting','resuming','waiting']) {
+      renderStatus(phase,'platform');
+      assert.equal(children.length,1);
+      assert.equal(children[0],metric);
+      assert.match(summary(), /WorkBuddy → Antigravity/);
+    }
+    now += 2000;
+    tick();
+    assert.match(summary(), /2 秒$/);
+    renderStatus('waiting','quota');
+    assert.match(summary(), /额度不足/);
+    renderStatus('starting','auth');
+    assert.match(summary(), /授权失效/);
+    renderStatus('connecting','switching');
+    assert.match(summary(), /切换 Antigravity 账号/);
+    assert.equal(renderStatus('unavailable','platform').runtimeHelp,false);
+    assert.equal(summary(),'Antigravity 环境不可用 · 点击处理');
+    assert.equal(host.attrs.get('data-cockpit-activity'),'help');
+    (host as typeof host & {onclick:()=>void}).onclick();
+    assert.equal(renderStatus('unavailable',null).runtimeHelp,true);
+    assert.equal(renderStatus('unavailable',null).runtimeHelp,false);
+    renderStatus('waiting',null,false,'other');
+    assert.equal(summary(),original);
+    renderStatus('waiting',null,true);
+    assert.equal(summary(),original);
+    now += 2000;
+    tick();
+    assert.equal(summary(),'等待 Antigravity 2 秒');
+    update(client,labels);
+    assert.equal(summary(),original);
+    assert.equal(host.attrs.get('data-cockpit-activity'),'false');
+    renderStatus('waiting',null);
+    now += 10000;
+    tick();
+    assert.equal(summary(),original);
+  }
+  update({acpPools:[pool],usageState:{__binding}}, labels);
+  assert.equal(summary(), '5h 95% · 周 32%');
+});
+
+test('DeepSeek keeps its native picker hook current when the model payload changes', () => {
+  const context = createContext({
+    window: {},
+    document: { querySelector: () => null },
+  });
+  runInContext(`
+    const install = (${source('codex_app_injection_model_picker.js')});
+    const update = (model) => install({ payload: { models: [{id:model}], selectedModel:model } }, []);
+    update('deepseek-old');
+    const parse = JSON.parse;
+    update('deepseek-new');
+    if (parse !== JSON.parse) throw new Error('picker hook was installed twice');
+  `, context);
+  const models = runInContext(`JSON.parse('{"models":[{"slug":"deepseek-old","display_name":"Old"}]}').models`, context);
+  assert.equal(models[0].id, 'deepseek-new');
+});
+
+test('Codex usage and standalone balance dismiss on outside press across reinjection and switching', () => {
+  const listeners = new Set<(event: object) => void>();
+  const window = {
+    addEventListener(type: string, fn: (event: object) => void, capture: boolean) {
+      if (type === 'pointerdown' && capture) listeners.add(fn);
+    },
+    removeEventListener(type: string, fn: (event: object) => void, capture: boolean) {
+      if (type === 'pointerdown' && capture) listeners.delete(fn);
+    },
+    setInterval: () => 1, clearInterval() {},
+    __cockpitCodexInjection: {} as Record<string, any>,
+    __cockpitDeepSeekBalance: {} as Record<string, any>,
+  };
+  const footer = { style: {}, isConnected: true, focus: () => assert.fail('outside press should keep its own focus') };
+  const document = {
+    querySelectorAll: () => [],
+    querySelector(selector: string) {
+      if (selector === '[data-cockpit-quota-footer]') return footer;
+      return selector.endsWith('-style]') ? {} : null;
+    },
+  };
+  const context = {
+    window, document, MutationObserver: class { observe() {} disconnect() {} },
+    badgeLayout: runInNewContext(source('codex_app_injection_layout.js'), { window }),
+    usageMetrics: runInNewContext(source('codex_app_injection_usage.js'), { document }),
+    usageDialog: runInNewContext(source('codex_app_injection_dialog.js'), { window }),
+    labels: {}, acpPools: [], footerActivity: runInNewContext(source('codex_app_injection_activity.js'), { document }),
+    providerName: '', weeklyPercent: null, fiveHourPercent: null, refreshInProgress: false,
+    handledRefreshToken: null, refreshError: null, usageState: {}, acpQuota: null, footerStyles: '', dialogStyles: '',
+  };
+  const press = (selector: string) => {
+    const parent = { matches: (selectors: string) => selectors.split(/,\s*/).includes(selector) };
+    for (const listener of listeners) listener({ composedPath: () => [{}, parent, document, window] });
+  };
+  const usage = source('codex_app_injection_statusline.js');
+  const balance = balanceScript();
+  for (const script of [usage, balance, usage]) {
+    runInNewContext(script, context);
+    runInNewContext(script, context);
+    assert.equal(listeners.size, 1);
+    const isUsage = script === usage;
+    const root = isUsage ? window.__cockpitCodexInjection : window.__cockpitDeepSeekBalance;
+    const open = isUsage ? 'quotaDetailsOpen' : 'detailsOpen';
+    let renders = 0;
+    root.render = () => { renders++; };
+    root[open] = true;
+    if (isUsage) root.dialogState = { pending: {}, picker: {} };
+    press(isUsage ? '[data-cockpit-quota-details]' : '[data-cockpit-deepseek-balance-details]');
+    press(isUsage ? '[data-cockpit-quota-footer]' : '[data-cockpit-deepseek-balance]');
+    assert.equal(root[open], true);
+    press('body');
+    assert.equal(root[open], false);
+    if (isUsage) {
+      assert.equal(root.dialogState.pending, null);
+      assert.equal(root.dialogState.picker, null);
+    }
+    press('body');
+    assert.equal(renders, 1);
+  }
+});

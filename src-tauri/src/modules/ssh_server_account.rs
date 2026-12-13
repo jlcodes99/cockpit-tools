@@ -35,8 +35,10 @@ impl ReconnectIdentity {
                             !expected.trim().is_empty()
                                 && expected.trim().eq_ignore_ascii_case(actual.trim())
                         }))
-                    && ids
-                        .is_none_or(|(expected, actual)| !expected.is_empty() && expected == actual)
+                    && (self.account_id.is_none()
+                        || ids.is_some_and(|(expected, actual)| {
+                            !expected.is_empty() && expected == actual
+                        }))
             }
             _ => return Err("account_unavailable".into()),
         };
@@ -154,6 +156,11 @@ mod tests {
             "workspaceRouting": {"chatgptAccountId": "team-b"}
         });
         assert!(expected.verify_daemon(&reply).is_err());
+        reply["workspaceRouting"] = Value::Null;
+        assert!(
+            expected.verify_daemon(&reply).is_err(),
+            "email alone cannot verify the selected workspace"
+        );
         reply["workspaceRouting"]["chatgptAccountId"] = json!("team-a");
         assert!(expected.verify_daemon(&reply).is_ok());
         reply["account"]["email"] = json!("stale@example.invalid");

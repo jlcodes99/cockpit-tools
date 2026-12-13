@@ -90,7 +90,11 @@ async function main() {
   // Rust already cleared the OS environment. Rebuild the application environment
   // as well, so neither Electron nor future launcher changes inherit credentials.
   const platform = {};
-  for (const key of ['PATH', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT']) {
+  for (const key of [
+    'PATH', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT',
+    'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
+    'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
+  ]) {
     if (process.env[key]) platform[key] = process.env[key];
   }
   for (const key of Object.keys(process.env)) delete process.env[key];
@@ -124,6 +128,26 @@ async function main() {
   fs.mkdirSync(path.join(root, 'tmp'), { recursive: true, mode: 0o700 });
   // This settings file contains no credentials. The CLI cannot load caller
   // hooks/plugins/MCP/agents from either the real HOME or a real project.
+  const tools = secret.webSearch === true ? ['DelegateTool', 'WebSearch'] : ['DelegateTool'];
+  // Only enable built-ins backed by the corresponding ACP client callbacks.
+  const capabilities = secret.clientCapabilities;
+  // The trusted Rust owner resolves this per turn. Keep native operations
+  // routed through the client's callbacks even with full access.
+  const mode = secret.fullAccess === true ? 'bypassPermissions' : 'dontAsk';
+  const cliPath = fs.realpathSync(secret.cliPath);
+  // WorkBuddy falls back to its host implementation if it lacks a client
+  // callback. On such builds leave that operation on DelegateTool instead.
+  const cli = capabilities ? fs.readFileSync(cliPath) : null;
+  const routes = name => cli?.includes('tryAcpIntercept(')
+    && cli.includes('.isSupport' + name + '()') && cli.includes('.call' + name + '(');
+  if (capabilities?.fs?.readTextFile && routes('Read')) tools.push('Read');
+  if (capabilities?.fs?.writeTextFile && routes('Write')) {
+    tools.push('Write');
+    if (tools.includes('Read')) {
+      for (const name of ['Edit', 'MultiEdit']) if (routes(name)) tools.push(name);
+    }
+  }
+  if (capabilities?.terminal && routes('Bash')) tools.push('Bash');
   fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
     autoUpdates: false, daemon: { preventSleep: false }, autoCompactEnabled: false,
     promptSuggestionEnabled: false, fileCheckpointingEnabled: false,
@@ -132,22 +156,23 @@ async function main() {
     disableWorkflows: true,
     memory: { enabled: false, autoMemoryEnabled: false, parentDiscovery: false },
     subagents: {},
-    permissions: { defaultMode: 'dontAsk', allow: ['DelegateTool'] },
+    permissions: { defaultMode: mode, allow: tools },
   }), { mode: 0o600 });
-  const cliPath = fs.realpathSync(secret.cliPath);
   const model = secret.model;
   const effort = secret.effort;
   secret.accessToken = '';
   acpOnlyStdout();
   process.argv = [process.execPath, cliPath,
     '--serve', '--host', '127.0.0.1', '--port', '0', '--auth', 'password',
-    '--acp', '--acp-transport', 'stdio', '--tools', 'DelegateTool',
-    '--allowedTools', 'DelegateTool', '--permission-mode', 'dontAsk',
-    '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence',
+    '--acp', '--acp-transport', 'stdio', '--tools', tools.join(','),
+    '--allowedTools', tools.join(','), '--permission-mode', mode,
+    '--strict-mcp-config', '--setting-sources', '',
     '--settings', path.join(profile, 'settings.json'),
-    '--system-prompt', 'Use only the explicitly registered external DelegateTool tools. '
-      + 'The client executes all file and terminal operations. Never use built-in tools, '
-      + 'plugins, subagents, MCP servers, or other execution paths. Return tool results accurately.'];
+    '--system-prompt', 'Use the available built-in tools and registered DelegateTool operations. '
+      + 'File and terminal operations run through the client. Use DelegateTool for patches, '
+      + 'long-running commands, background work and any operations without a native interface. '
+      + 'Respect denied requests. Report tool results accurately and complete the response.'];
+  if (secret.persistSession !== true) process.argv.push('--no-session-persistence');
   if (model) process.argv.push('--model', model);
   if (effort) process.argv.push('--effort', effort);
   if (cliPath.endsWith('.mjs')) await import(pathToFileURL(cliPath).href);

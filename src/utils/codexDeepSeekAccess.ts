@@ -38,6 +38,7 @@ export const DEEPSEEK_DIRECT_MODELS = [
 export type DeepSeekAccessMode = "gateway" | "direct" | "cdp";
 
 export function codexProviderAccessModes(account: DeepSeekStartTarget): DeepSeekAccessMode[] {
+  if (account.api_provider_id === "workbuddy_acp" || account.api_provider_id === "antigravity_acp") return ["gateway"];
   const needsGateway = Boolean(account.upstream_grok_account_id?.trim())
     || account.api_provider_id === "cockpit_chatgpt_plan"
     || codexProviderNeedsProtocolGateway(account);
@@ -46,6 +47,7 @@ export function codexProviderAccessModes(account: DeepSeekStartTarget): DeepSeek
 
 export function resolveCodexProviderAccessMode(account?: DeepSeekStartTarget | null): DeepSeekAccessMode | undefined {
   if (!account) return undefined;
+  if (account.api_provider_id === "workbuddy_acp" || account.api_provider_id === "antigravity_acp") return "gateway";
   const stored = account.api_instance_access_mode?.trim().toLowerCase();
   return codexProviderAccessModes(account).find((mode) => mode === stored)
     ?? (isDeepSeekAccount(account) ? "gateway" : undefined);

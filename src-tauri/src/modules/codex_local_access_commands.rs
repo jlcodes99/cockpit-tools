@@ -3,6 +3,10 @@
 fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
     let now = now_ms();
     Ok(CodexLocalAccessCollection {
+        antigravity_account_models: HashMap::new(),
+        workbuddy_account_models: HashMap::new(),
+
+
         enabled: false,
         port: allocate_initial_local_port(CODEX_LOCAL_ACCESS_LOCALHOST_BIND_HOST)?,
         api_key: generate_local_api_key(),
@@ -49,6 +53,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         session_affinity_ttl_ms: DEFAULT_SESSION_AFFINITY_TTL_MS,
         session_affinity_default_enabled_migrated: true,
         responses_websockets_enabled: false,
+        switch_notice_mode: Default::default(),
         max_retry_credentials: 0,
         max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,
         availability_defaults_v1_migrated: true,
@@ -56,7 +61,6 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         active_timeout_preset_id: BUILTIN_TIMEOUT_PRESET_LONG_WAIT_ID.to_string(),
         timeout_presets: Vec::new(),
         disable_cooling: false,
-        restrict_free_accounts: true,
         debug_logs: true,
         request_payload_logging: false,
         immediate_sse_response: false,
@@ -76,6 +80,7 @@ fn append_eligible_local_access_account_ids(
     current_account_ids: &[String],
     requested_account_ids: Vec<String>,
     accounts: &[CodexAccount],
+    has_acp_catalog: impl Fn(&str) -> bool,
 ) -> (
     Vec<String>,
     Vec<String>,
@@ -98,14 +103,14 @@ fn append_eligible_local_access_account_ids(
         if account_id.is_empty() || !requested_seen.insert(account_id.clone()) {
             continue;
         }
-        let Some(account) = account_by_id.get(account_id.as_str()).copied() else {
-            skipped_accounts.push(CodexLocalAccessAppendAccountSkipped {
-                account_id,
-                reason: "not_found".to_string(),
-            });
-            continue;
+        let reason = if has_acp_catalog(&account_id) {
+            None
+        } else {
+            account_by_id
+                .get(account_id.as_str())
+                .map_or(Some("not_found"), |account| local_access_ineligible_reason(account))
         };
-        if let Some(reason) = local_access_ineligible_reason(account) {
+        if let Some(reason) = reason {
             skipped_accounts.push(CodexLocalAccessAppendAccountSkipped {
                 account_id,
                 reason: reason.to_string(),
@@ -195,193 +200,78 @@ fn apply_account_usage_priority_ids(
     );
 }
 
-enum LocalAccessGatewayReload {
-    Background,
-    Await,
-}
-
-fn routing_priority_ids(collection: &CodexLocalAccessCollection) -> (Vec<String>, Vec<String>) {
-    let backup_account_ids = collection
-        .custom_routing_rules
-        .iter()
-        .filter(|rule| rule.is_backup)
-        .map(|rule| rule.account_id.clone())
-        .collect();
-    let preferred_account_ids = collection
-        .custom_routing_rules
-        .iter()
-        .filter(|rule| rule.is_preferred)
-        .map(|rule| rule.account_id.clone())
-        .collect();
-    (backup_account_ids, preferred_account_ids)
-}
-
-pub async fn save_local_access_accounts(
-    account_ids: Vec<String>,
-    restrict_free_accounts: bool,
-    backup_account_ids: Option<Vec<String>>,
-    preferred_account_ids: Option<Vec<String>>,
-    session_affinity: Option<bool>,
-    session_affinity_ttl_ms: Option<i64>,
-    image_generation_account_policies: Option<
-        HashMap<String, CodexLocalAccessImageGenerationPolicy>,
-    >,
-) -> Result<CodexLocalAccessState, String> {
-    save_local_access_accounts_with_reload(
-        account_ids,
-        restrict_free_accounts,
-        backup_account_ids,
-        preferred_account_ids,
-        session_affinity,
-        session_affinity_ttl_ms,
-        image_generation_account_policies,
-        LocalAccessGatewayReload::Background,
-    )
-    .await
-}
-
-async fn save_local_access_accounts_with_reload(
-    account_ids: Vec<String>,
-    restrict_free_accounts: bool,
-    backup_account_ids: Option<Vec<String>>,
-    preferred_account_ids: Option<Vec<String>>,
-    session_affinity: Option<bool>,
-    session_affinity_ttl_ms: Option<i64>,
-    image_generation_account_policies: Option<
-        HashMap<String, CodexLocalAccessImageGenerationPolicy>,
-    >,
-    reload: LocalAccessGatewayReload,
-) -> Result<CodexLocalAccessState, String> {
-    let _image_update_guard = image_configuration_update_lock().lock().await;
-    ensure_runtime_loaded_without_start().await?;
-
-    let mut collection = {
-        let runtime = gateway_runtime().lock().await;
-        match runtime.collection.clone() {
-            Some(collection) => collection,
-            None => new_local_access_collection()?,
-        }
-    };
-
-    let accounts = tokio::task::spawn_blocking(codex_account::list_accounts_checked)
-        .await.map_err(|_| "CODEX_ACCOUNT_LOAD_FAILED".to_string())??;
-    let valid_account_ids: HashSet<String> = accounts
-        .iter()
-        .filter(|account| is_local_access_eligible_account(account))
-        .map(|account| account.id.clone())
-        .collect();
-
-    let mut next_account_ids = Vec::new();
-    let mut seen = HashSet::new();
-    for account_id in account_ids {
-        if !valid_account_ids.contains(&account_id) && !(collection.account_ids.contains(&account_id) && service_account_paused(&collection, &account_id)) {
-            continue;
-        }
-        if seen.insert(account_id.clone()) {
-            next_account_ids.push(account_id);
-        }
-    }
-    let removed_account_ids = collection
-        .account_ids
-        .iter()
-        .filter(|account_id| !next_account_ids.iter().any(|next| next == *account_id))
-        .cloned()
-        .collect::<Vec<_>>();
-    crate::modules::chatgpt_plan_service::remember_modes_before_removal(&collection.account_ids, &removed_account_ids).await?;
-    if !removed_account_ids.is_empty() {
-        restore_removed_local_access_accounts(&removed_account_ids).await;
-    }
-
-    collection.restrict_free_accounts = restrict_free_accounts;
-    collection.account_ids = next_account_ids;
-    if let Some(policies) = image_generation_account_policies {
-        collection.image_generation_account_policies = policies
-            .into_iter()
-            .map(|(account_id, policy)| (account_id.trim().to_string(), policy))
-            .filter(|(account_id, _)| collection.account_ids.iter().any(|id| id == account_id))
-            .collect();
-        remove_disabled_image_generation_sources(&mut collection);
-    } else {
-        collection
-            .image_generation_account_policies
-            .retain(|account_id, _| collection.account_ids.iter().any(|id| id == account_id));
-    }
-    if let Some(session_affinity) = session_affinity {
-        collection.session_affinity = session_affinity;
-        collection.session_affinity_default_enabled_migrated = true;
-    }
-    if let Some(session_affinity_ttl_ms) = session_affinity_ttl_ms {
-        collection.session_affinity_ttl_ms =
-            session_affinity_ttl_ms.clamp(SESSION_AFFINITY_TTL_MIN_MS, SESSION_AFFINITY_TTL_MAX_MS);
-    }
-    collection.updated_at = now_ms();
-    let (mut changed, _) = sanitize_collection_with_accounts(&mut collection, &accounts)?;
-    if backup_account_ids.is_some() || preferred_account_ids.is_some() {
-        let before = collection.custom_routing_rules.clone();
-        apply_account_usage_priority_ids(
-            &mut collection,
-            backup_account_ids.as_deref(),
-            preferred_account_ids.as_deref(),
-        );
-        if collection.custom_routing_rules != before {
-            changed = true;
-        }
-    }
-    if changed {
-        collection.updated_at = now_ms();
-    }
-    save_collection_to_disk(&collection)?;
-
-    let should_reload_gateway = collection.enabled;
-    {
-        let mut runtime = gateway_runtime().lock().await;
-        sync_runtime_collection(&mut runtime, collection);
-        sync_runtime_quota_cooldowns(&mut runtime, &accounts, now_ms());
-    }
-
-    if should_reload_gateway {
-        match reload {
-            LocalAccessGatewayReload::Await => {
-                ensure_gateway_matches_runtime().await?;
-            }
-            LocalAccessGatewayReload::Background => {
-                trigger_gateway_reload_in_background("保存 API 服务账号集合");
-            }
-        }
-    }
-    snapshot_state_without_gateway_reload().await
-}
-
 pub async fn append_local_access_accounts(
     account_ids: Vec<String>,
 ) -> Result<CodexLocalAccessAppendAccountsResult, String> {
-    // Pool edits share this lock, including the member picker and its image settings.
-    let update_guard = image_configuration_update_lock().lock().await;
     ensure_runtime_loaded_without_start().await?;
+    let account_ids = normalize_account_id_list(account_ids);
+    let AcpMemberCatalogs {
+        antigravity: antigravity_models, workbuddy: workbuddy_models, skipped,
+    } = if account_ids.iter().any(|id| {
+        id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX) || id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX)
+    }) {
+        let snapshot = gateway_runtime().lock().await.collection.clone();
+        prepare_acp_pool_members(snapshot.as_ref(), &account_ids, probe_acp_pool_member).await?
+    } else {
+        AcpMemberCatalogs::default()
+    };
+    if account_ids.len() == 1 {
+        if let Some(failure) = skipped.first() {
+            return Err(failure.reason.clone());
+        }
+    }
+    let failed: HashSet<_> = skipped.iter().map(|item| &item.account_id).collect();
+    let account_ids = account_ids.into_iter().filter(|id| !failed.contains(id)).collect();
 
+    // Read the latest collection so an append never overwrites other pool edits.
+    let update_guard = image_configuration_update_lock().lock().await;
     let existing_collection = {
         let runtime = gateway_runtime().lock().await;
         runtime.collection.clone()
     };
+    if existing_collection.as_ref().is_some_and(|collection| {
+        collection.gateway_mode != CodexLocalAccessGatewayMode::Native
+    }) {
+        if !antigravity_models.is_empty() {
+            return Err("ANTIGRAVITY_ACP_NATIVE_REQUIRED".into());
+        }
+        if !workbuddy_models.is_empty() {
+            return Err("WORKBUDDY_DELEGATE_NATIVE_SERVICE_REQUIRED".into());
+        }
+    }
     let accounts = tokio::task::spawn_blocking(codex_account::list_accounts_checked)
         .await.map_err(|_| "CODEX_ACCOUNT_LOAD_FAILED".to_string())??;
     let current_account_ids = existing_collection
         .as_ref()
         .map(|collection| collection.account_ids.as_slice())
         .unwrap_or(&[]);
-    let (next_account_ids, synced_account_ids, added_account_ids, skipped_accounts) =
+    let (next_account_ids, synced_account_ids, added_account_ids, mut skipped_accounts) =
         append_eligible_local_access_account_ids(
             current_account_ids,
             account_ids,
             &accounts,
+            |id| {
+                antigravity_models.contains_key(id) || workbuddy_models.contains_key(id)
+                    || existing_collection.as_ref().is_some_and(|collection| {
+                        collection.antigravity_account_models.contains_key(id)
+                            || collection.workbuddy_account_models.contains_key(id)
+                    })
+            },
         );
 
-    if !added_account_ids.is_empty() {
+    skipped_accounts.extend(skipped);
+    if !added_account_ids.is_empty() || !antigravity_models.is_empty() || !workbuddy_models.is_empty() {
         let mut collection = match existing_collection {
             Some(collection) => collection,
             None => new_local_access_collection()?,
         };
         collection.account_ids = next_account_ids;
+        for (id, models) in antigravity_models {
+            collection.antigravity_account_models.entry(id).or_insert(models);
+        }
+        for (id, models) in workbuddy_models {
+            collection.workbuddy_account_models.entry(id).or_insert(models);
+        }
         collection.chatgpt_plan_service_revision = collection
             .chatgpt_plan_service_revision
             .checked_add(1)
@@ -413,10 +303,31 @@ pub async fn append_local_access_accounts(
     })
 }
 
+#[cfg(test)]
+#[test]
+fn append_accepts_both_acp_catalogs_without_codex_launch_cards() {
+    let workbuddy = "workbuddy-oauth:fixture".to_owned();
+    let antigravity = "antigravity-oauth:fixture".to_owned();
+    let already_selected = "codex-existing".to_owned();
+    let unprepared = "antigravity-oauth:missing".to_owned();
+    let (next, synced, added, skipped) = append_eligible_local_access_account_ids(
+        std::slice::from_ref(&already_selected),
+        vec![workbuddy.clone(), workbuddy.clone(), antigravity.clone(), unprepared.clone()],
+        &[],
+        |id| id == workbuddy || id == antigravity,
+    );
+    assert_eq!(next, [already_selected, workbuddy.clone(), antigravity.clone()]);
+    assert_eq!(synced, [workbuddy.clone(), antigravity.clone()]);
+    assert_eq!(added, [workbuddy, antigravity]);
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0].account_id, unprepared);
+    assert_eq!(skipped[0].reason, "not_found");
+}
+
 pub async fn update_local_access_routing_strategy(
     strategy: CodexLocalAccessRoutingStrategy,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
 
     let maybe_collection = {
         let runtime = gateway_runtime().lock().await;
@@ -447,7 +358,7 @@ pub async fn update_local_access_routing_strategy(
 pub async fn update_local_access_custom_routing(
     rules: Vec<CodexLocalAccessCustomRoutingRule>,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
 
     let maybe_collection = {
         let runtime = gateway_runtime().lock().await;
@@ -471,7 +382,7 @@ pub async fn update_local_access_custom_routing(
     }
 
     if should_reload_gateway {
-        trigger_gateway_reload_in_background("删除 API 服务账号集合引用");
+        reload_gateway_in_background("更新 API 服务自定义路由", ensure_gateway_matches_runtime());
     }
     snapshot_state_without_gateway_reload().await
 }
@@ -479,7 +390,7 @@ pub async fn update_local_access_custom_routing(
 pub async fn update_local_access_account_model_rules(
     rules: Vec<CodexLocalAccessAccountModelRule>,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
 
     let maybe_collection = {
         let runtime = gateway_runtime().lock().await;
@@ -593,7 +504,7 @@ pub async fn update_local_access_model_rules(
     model_aliases: Vec<CodexLocalAccessModelAlias>,
     excluded_models: Vec<String>,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
 
     let maybe_collection = {
         let runtime = gateway_runtime().lock().await;
@@ -622,7 +533,7 @@ pub async fn update_local_access_model_pricings(
     app: AppHandle,
     model_pricings: Vec<CodexLocalAccessModelPricing>,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
 
     let maybe_collection = {
         let runtime = gateway_runtime().lock().await;
@@ -685,6 +596,7 @@ pub async fn reprice_local_access_request_logs() -> Result<CodexLocalAccessState
     {
         let mut runtime = gateway_runtime().lock().await;
         runtime.stats = loaded_stats;
+        runtime.stats_snapshot_pending = false;
         runtime.stats_dirty = false;
         runtime.stats_revision = runtime.stats_revision.wrapping_add(1);
         runtime.stats_flush_inflight = false;
@@ -713,8 +625,9 @@ pub async fn update_local_access_routing_options(
     max_account_concurrency: u16,
     account_concurrency_wait_ms: u64,
     session_identity_mapping_enabled: Option<bool>,
+    switch_notice_mode: Option<crate::models::codex_local_access::SwitchNoticeMode>,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
 
     let maybe_collection = {
         let runtime = gateway_runtime().lock().await;
@@ -727,10 +640,9 @@ pub async fn update_local_access_routing_options(
 
     let responses_websockets_changed =
         collection.responses_websockets_enabled != responses_websockets_enabled;
-    let profile_websocket_sync_needed = !responses_websockets_changed
-        && collect_local_access_routing_sync_dirs(&collection)
-            .iter()
-            .any(|profile_dir| local_access_profile_takeover_needs_sync(profile_dir, &collection));
+    if let Some(mode) = switch_notice_mode {
+        collection.switch_notice_mode = mode;
+    }
     collection.session_affinity = session_affinity;
     if let Some(enabled) = session_identity_mapping_enabled {
         collection.session_identity_mapping_enabled = enabled;
@@ -762,7 +674,7 @@ pub async fn update_local_access_routing_options(
     }
 
     ensure_gateway_matches_runtime().await?;
-    if responses_websockets_changed || profile_websocket_sync_needed {
+    if responses_websockets_changed {
         let collection = gateway_runtime().lock().await.collection.clone();
         if let Some(collection) = collection.as_ref().filter(|collection| collection.enabled) {
             maintain_local_access_takeover_dirs(
@@ -772,9 +684,8 @@ pub async fn update_local_access_routing_options(
             .await?;
         }
     }
-    // The automatic collector skips the shared default path while an OAuth
-    // client is running. This explicit command may sync its recorded profile.
-    if !account::is_dev_profile() {
+    // Only a change to the client WebSocket setting needs a profile write.
+    if responses_websockets_changed && !account::is_dev_profile() {
         tokio::task::spawn_blocking(|| {
             let collection = gateway_runtime().blocking_lock().collection.clone();
             if let Some(collection) = collection {
@@ -792,7 +703,7 @@ pub async fn update_local_access_timeouts(
     timeouts: CodexLocalAccessTimeouts,
     active_timeout_preset_id: Option<String>,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
 
     let maybe_collection = {
         let runtime = gateway_runtime().lock().await;
@@ -816,15 +727,14 @@ pub async fn update_local_access_timeouts(
         sync_runtime_collection(&mut runtime, collection);
     }
 
-    ensure_gateway_matches_runtime().await?;
-    snapshot_state().await
+    snapshot_state_without_gateway_reload().await
 }
 
 pub async fn update_local_access_timeout_presets(
     timeout_presets: Vec<CodexLocalAccessTimeoutPreset>,
     active_timeout_preset_id: Option<String>,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
 
     let maybe_collection = {
         let runtime = gateway_runtime().lock().await;
@@ -855,7 +765,7 @@ pub async fn update_local_access_timeout_presets(
 pub async fn update_local_access_upstream_proxy_config(
     upstream_proxy_url: Option<String>,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
     let normalized_upstream_proxy_url = validate_upstream_proxy_config(upstream_proxy_url)?;
 
     let maybe_collection = {
@@ -889,7 +799,7 @@ pub async fn update_local_access_upstream_proxy_config(
 pub async fn update_local_access_debug_logs(
     debug_logs: bool,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
 
     let maybe_collection = {
         let runtime = gateway_runtime().lock().await;
@@ -1079,32 +989,7 @@ pub async fn update_local_access_image_generation_accounts_with_models(
 pub async fn update_local_access_scope(
     access_scope: CodexLocalAccessScope,
 ) -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
-
-    let maybe_collection = {
-        let runtime = gateway_runtime().lock().await;
-        runtime.collection.clone()
-    };
-
-    let Some(mut collection) = maybe_collection else {
-        return Err("本地接入集合尚未创建".to_string());
-    };
-
-    if collection.access_scope == access_scope {
-        return snapshot_state().await;
-    }
-
-    collection.access_scope = access_scope;
-    collection.updated_at = now_ms();
-    save_collection_to_disk(&collection)?;
-
-    {
-        let mut runtime = gateway_runtime().lock().await;
-        sync_runtime_collection(&mut runtime, collection);
-    }
-
-    ensure_gateway_matches_runtime().await?;
-    snapshot_state().await
+    update_gateway_endpoint(EndpointChange::Scope(access_scope)).await
 }
 
 pub async fn update_local_access_client_base_url_host(
@@ -1432,7 +1317,7 @@ pub async fn update_local_access_api_key(
     account_ids: Option<Vec<String>>, inherit_account_pool: Option<bool>,
 ) -> Result<CodexLocalAccessState, String> {
     update_local_access_api_key_with_budget(api_key_id, label, enabled, model_prefix, allowed_models,
-        excluded_models, token_limit, account_ids, inherit_account_pool, None, None).await
+        excluded_models, token_limit, account_ids, inherit_account_pool, None, None, None).await
 }
 
 pub async fn update_local_access_api_key_with_budget(
@@ -1447,6 +1332,7 @@ pub async fn update_local_access_api_key_with_budget(
     inherit_account_pool: Option<bool>,
     budget: Option<CodexApiKeyBudget>,
     max_reasoning_effort: Option<String>,
+    switch_notice_mode: Option<String>,
 ) -> Result<CodexLocalAccessState, String> {
     ensure_runtime_loaded_without_start().await?;
     let (maybe_collection, historical_token_used) = {
@@ -1472,22 +1358,9 @@ pub async fn update_local_access_api_key_with_budget(
     else {
         return Err("API Key 不存在".to_string());
     };
-    let normalized_account_ids = account_ids.map(normalize_account_id_list);
-    validate_api_key_account_scope_update(
-        &collection,
-        &collection.api_keys[index],
-        normalized_account_ids.as_deref(),
-        inherit_account_pool,
-    )?;
-    if let Some(label) = label {
-        collection.api_keys[index].label = normalize_api_key_label(Some(label.as_str()), "API Key");
-    }
     if let Some(budget) = budget {
         validate_key_budget(&budget)?;
         collection.api_keys[index].budget = budget;
-    }
-    if let Some(enabled) = enabled {
-        collection.api_keys[index].enabled = enabled;
     }
     if model_prefix.is_some() {
         collection.api_keys[index].model_prefix = normalize_model_prefix_value(model_prefix);
@@ -1497,6 +1370,13 @@ pub async fn update_local_access_api_key_with_budget(
     }
     if let Some(excluded_models) = excluded_models {
         collection.api_keys[index].excluded_models = normalize_model_rule_list(excluded_models);
+    }
+    if let Some(mode) = switch_notice_mode {
+        collection.api_keys[index].switch_notice_mode = match mode.as_str() {
+            "inherit" => None,
+            _ => Some(serde_json::from_value(serde_json::Value::String(mode))
+                .map_err(|e| e.to_string())?),
+        };
     }
     if let Some(value) = max_reasoning_effort {
         collection.api_keys[index].max_reasoning_effort = if value.is_empty() {
@@ -1514,22 +1394,9 @@ pub async fn update_local_access_api_key_with_budget(
         }
         collection.api_keys[index].token_limit = (token_limit > 0).then_some(token_limit);
     }
-    if let Some(account_ids) = normalized_account_ids {
-        if inherit_account_pool.is_none() {
-            collection.api_keys[index].inherit_account_pool = Some(account_ids.is_empty());
-        }
-        collection.api_keys[index].account_ids = account_ids;
-    }
-    if let Some(inherit_account_pool) = inherit_account_pool {
-        collection.api_keys[index].inherit_account_pool = Some(inherit_account_pool);
-    }
-    collection.api_keys[index].updated_at = now_ms();
-    if !collection.api_keys.iter().any(|item| item.enabled) {
-        collection.api_keys[index].enabled = true;
-    }
-    normalize_collection_api_keys(&mut collection);
-    let _ = sanitize_collection(&mut collection)?;
-    collection.updated_at = now_ms();
+    apply_local_access_key_settings(
+        &mut collection, index, label, enabled, account_ids, inherit_account_pool,
+    )?;
     save_collection_to_disk(&collection)?;
     {
         let mut runtime = gateway_runtime().lock().await;
@@ -1537,6 +1404,117 @@ pub async fn update_local_access_api_key_with_budget(
     }
     ensure_gateway_matches_runtime().await?;
     snapshot_state().await
+}
+
+fn apply_local_access_key_settings(
+    collection: &mut CodexLocalAccessCollection,
+    index: usize,
+    label: Option<String>,
+    enabled: Option<bool>,
+    account_ids: Option<Vec<String>>,
+    inherit_account_pool: Option<bool>,
+) -> Result<(), String> {
+    let account_ids = account_ids.map(normalize_account_id_list);
+    validate_api_key_account_scope_update(
+        collection, &collection.api_keys[index], account_ids.as_deref(), inherit_account_pool,
+    )?;
+    let key = &mut collection.api_keys[index];
+    if let Some(label) = label {
+        key.label = normalize_api_key_label(Some(&label), "API Key");
+    }
+    if let Some(enabled) = enabled {
+        key.enabled = enabled;
+    }
+    let inherit = inherit_account_pool.or_else(|| account_ids.as_ref().map(Vec::is_empty));
+    let scope_changed = account_ids.as_ref().is_some_and(|ids| ids != &key.account_ids)
+        || inherit.is_some_and(|value| value != api_key_inherits_account_pool(key));
+    if let Some(ids) = account_ids {
+        key.account_ids = ids;
+    }
+    if let Some(inherit) = inherit {
+        key.inherit_account_pool = Some(inherit);
+    }
+    key.updated_at = now_ms();
+    normalize_collection_api_keys(collection);
+    // Unrelated key edits (especially revocation) must work even if the account index is unreadable.
+    if scope_changed {
+        sanitize_collection(collection)?;
+    }
+    collection.updated_at = now_ms();
+    Ok(())
+}
+
+#[cfg(test)]
+mod api_service_key_tests {
+    use super::*;
+    use native_contract::Host;
+
+    fn fixture() -> CodexLocalAccessCollection {
+        serde_json::from_value(json!({
+            "enabled": true, "port": 1455, "apiKey": "fixture-key",
+            "accountIds": ["workbuddy-oauth:wb"], "createdAt": 1, "updatedAt": 1,
+            "apiKeys": [{"id": "fixture", "label": "Local", "key": "fixture-key",
+                         "inheritAccountPool": false, "accountIds": ["workbuddy-oauth:wb"]}]
+        })).unwrap()
+    }
+
+    #[tokio::test]
+    async fn api_service_key_last_disabled_survives_reload_and_can_resume() {
+        let mut collection = fixture();
+        apply_local_access_key_settings(&mut collection, 0, None, Some(false), None, None).unwrap();
+        let mut restored: CodexLocalAccessCollection =
+            serde_json::from_value(serde_json::to_value(collection).unwrap()).unwrap();
+        normalize_collection_api_keys(&mut restored);
+        assert_eq!(restored.api_keys.len(), 1);
+        assert!(!restored.api_keys[0].enabled);
+        let token = restored.api_key.clone();
+        assert_eq!(token, "fixture-key");
+        assert!(resolve_collection_api_key(&restored, &token).is_none());
+        assert!(injection_account_ids_for_bearer(&restored, &token).is_none());
+        assert!(sidecar_api_key_manifest_values(&restored).is_empty());
+        let host = NativeHostBridge::for_collection(restored.clone());
+        assert_eq!(host.authorize(&token).await.unwrap_err().status, 401);
+        // A disabled client can still read its own status, never run a model.
+        let caller = host.authorize_management(&token).await.unwrap();
+        assert_eq!(caller.id, "fixture");
+        assert_eq!(native_caller_key(&restored, &caller).unwrap_err().status, 401);
+        apply_local_access_key_settings(&mut restored, 0, None, Some(true), None, None).unwrap();
+        assert_eq!(
+            resolve_collection_api_key(&restored, &token).unwrap().account_ids,
+            ["workbuddy-oauth:wb"]
+        );
+        let host = NativeHostBridge::for_collection(restored);
+        assert_eq!(host.authorize(&token).await.unwrap().id, "fixture");
+    }
+
+    #[test]
+    fn api_service_key_metadata_edits_leave_account_settings_untouched() {
+        let mut collection = fixture();
+        collection.api_keys.push(build_local_access_api_key(Some("Other")));
+        let other = collection.api_keys[1].key.clone();
+        // A full account cleanup would prune this unrelated pending image mapping.
+        collection.image_generation_account_models.insert("unavailable".into(), "model".into());
+        apply_local_access_key_settings(
+            &mut collection, 0, Some("Renamed".into()), Some(false),
+            Some(vec!["workbuddy-oauth:wb".into()]), Some(false),
+        ).unwrap();
+        assert_eq!(collection.api_keys[0].label, "Renamed");
+        assert!(!collection.api_keys[0].enabled);
+        assert_eq!(collection.api_keys[0].account_ids, ["workbuddy-oauth:wb"]);
+        assert_eq!(collection.image_generation_account_models["unavailable"], "model");
+        assert_eq!(collection.api_key, other);
+    }
+
+    #[test]
+    fn api_service_key_legacy_primary_requires_an_empty_key_list() {
+        let mut collection = fixture();
+        collection.api_key = "old-key".into();
+        assert!(resolve_collection_api_key(&collection, "old-key").is_none());
+        assert!(!legacy_api_key_is_active(&collection));
+        collection.api_keys.clear();
+        assert!(legacy_api_key_is_active(&collection));
+        assert_eq!(resolve_collection_api_key(&collection, "old-key").unwrap().id, "legacy");
+    }
 }
 
 pub async fn rotate_local_access_named_api_key(
@@ -1673,7 +1651,7 @@ pub async fn update_local_access_bound_oauth_account(
 }
 
 pub async fn clear_local_access_stats() -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded().await?;
+    ensure_runtime_loaded_without_start().await?;
     let identity_store = {
         let runtime = gateway_runtime().lock().await;
         runtime
@@ -1718,6 +1696,7 @@ pub async fn clear_local_access_stats() -> Result<CodexLocalAccessState, String>
     {
         let mut runtime = gateway_runtime().lock().await;
         runtime.stats = cleared;
+        runtime.stats_snapshot_pending = false;
         runtime.stats_dirty = true;
         runtime.stats_revision = runtime.stats_revision.wrapping_add(1);
     }
@@ -1740,8 +1719,8 @@ pub async fn prepare_local_access_gateway_for_restart() -> Result<CodexLocalAcce
     ensure_runtime_loaded_without_start().await?;
     stop_all_sidecar_processes_for_app_shutdown(Some(&mut recovery)).await?;
 
-    let runtime = gateway_runtime().lock().await;
-    Ok(build_state_snapshot(&runtime))
+    drop(recovery);
+    snapshot_state_without_gateway_reload().await
 }
 
 pub async fn resume_local_access_after_failed_update() -> Result<(), String> {
@@ -1824,56 +1803,117 @@ pub async fn kill_local_access_port_processes() -> Result<CodexLocalAccessPortCl
 }
 
 pub async fn change_random_local_access_port() -> Result<CodexLocalAccessState, String> {
-    ensure_runtime_loaded_without_start().await?;
-    let lifecycle = gateway_lifecycle_lock().lock().await;
-    let (bind_host, previous_port) = {
-        let runtime = gateway_runtime().lock().await;
-        let collection = runtime
-            .collection
-            .as_ref()
-            .ok_or_else(|| "本地接入集合尚未创建".to_string())?;
-        (bind_host_for_collection(collection).to_owned(), collection.port)
-    };
-    let port = allocate_random_local_port_excluding(&bind_host, Some(previous_port))?;
-    persist_recovered_local_access_port(port).await?;
-    let result = ensure_gateway_matches_runtime_once_locked().await;
-    if let Err(error) = &result {
-        gateway_runtime().lock().await.last_error = Some(error.clone());
-    }
-    drop(lifecycle);
-    emit_local_access_state_updated();
-    result?;
-    ensure_local_access_profile_takeovers_from_runtime().await?;
-    snapshot_state().await
+    update_gateway_endpoint(EndpointChange::Random).await
 }
 
 pub async fn update_local_access_port(port: u16) -> Result<CodexLocalAccessState, String> {
+    update_gateway_endpoint(EndpointChange::Port(port)).await
+}
+
+#[derive(Clone, Copy)]
+enum EndpointChange {
+    Port(u16),
+    Scope(CodexLocalAccessScope),
+    Random,
+}
+
+// Only touch endpoint fields, including on rollback. Another settings command
+// may have updated the pool or key usage while the listener was being replaced.
+async fn publish_gateway_endpoint(port: u16, scope: CodexLocalAccessScope) -> Result<(), String> {
+    let updated = now_ms();
+    tokio::task::spawn_blocking(move || {
+        update_string_atomic(&local_access_file_path()?, |current| {
+            let mut value: Value = serde_json::from_str(current.ok_or("本地接入集合尚未创建")?)
+                .map_err(|error| error.to_string())?;
+            let object = value.as_object_mut().ok_or("本地接入集合尚未创建")?;
+            object.insert("port".into(), json!(port));
+            object.insert("accessScope".into(), json!(scope));
+            object.insert("updatedAt".into(), json!(updated));
+            serde_json::to_string_pretty(&value).map_err(|error| error.to_string())
+        })
+    }).await.map_err(|error| error.to_string())??;
+    let mut runtime = gateway_runtime().lock().await;
+    let current = runtime.collection.as_mut().ok_or("本地接入集合尚未创建")?;
+    current.port = port;
+    current.access_scope = scope;
+    current.updated_at = current.updated_at.max(updated);
+    Ok(())
+}
+
+fn endpoint_change_needed(
+    saved: (u16, CodexLocalAccessScope),
+    live: Option<(u16, CodexLocalAccessScope)>,
+    requested: (u16, CodexLocalAccessScope),
+    should_run: bool,
+    busy: bool,
+) -> Result<bool, String> {
+    if saved == requested && (!should_run || live == Some(requested)) {
+        return Ok(false);
+    }
+    if busy && live != Some(requested) {
+        return Err("NATIVE_API_BUSY".into());
+    }
+    Ok(true)
+}
+
+async fn update_gateway_endpoint(change: EndpointChange) -> Result<CodexLocalAccessState, String> {
     ensure_runtime_loaded_without_start().await?;
     let lifecycle = gateway_lifecycle_lock().lock().await;
-
-    let maybe_collection = {
+    let (saved, live, should_run, busy) = {
         let runtime = gateway_runtime().lock().await;
-        runtime.collection.clone()
+        let current = runtime.collection.as_ref().ok_or("本地接入集合尚未创建")?;
+        let handle = runtime.native_handle.as_ref().filter(|h| !h.is_finished());
+        let live = handle.map(|h| (h.addr.port(), if h.addr.ip().is_loopback() {
+            CodexLocalAccessScope::Localhost
+        } else {
+            CodexLocalAccessScope::Lan
+        }));
+        ((current.port, current.access_scope), live, local_access_gateway_should_run(current),
+            handle.is_some_and(|h| h.active_requests() > 0))
     };
-
-    let Some(collection) = maybe_collection else {
-        return Err("本地接入集合尚未创建".to_string());
+    let previous = live.unwrap_or(saved);
+    let (port, scope) = match change {
+        EndpointChange::Port(port) => (port, saved.1),
+        EndpointChange::Scope(scope) => (saved.0, scope),
+        EndpointChange::Random => (
+            allocate_random_local_port_excluding(bind_host_for_access_scope(saved.1), Some(previous.0))?,
+            saved.1,
+        ),
     };
-
-    ensure_local_port_available(
-        bind_host_for_collection(&collection),
-        port,
-        Some(collection.port),
-    )?;
-    if collection.port == port {
+    // A previous failed change can have the desired address on disk but an
+    // older listener. Only skip a retry when the actual endpoint agrees.
+    if !endpoint_change_needed(saved, live, (port, scope), should_run, busy)? {
         drop(lifecycle);
         return snapshot_state().await;
     }
-
-    persist_recovered_local_access_port(port).await?;
+    if matches!(change, EndpointChange::Port(_)) {
+        ensure_local_port_available(bind_host_for_access_scope(scope), port, Some(previous.0))?;
+    }
+    publish_gateway_endpoint(port, scope).await?;
+    // pause_if_idle checks again under the lifecycle lock in case a request
+    // started during persistence. Never stop that request to force a reload.
+    let applied = match change {
+        // Scope changes keep the existing bind-conflict recovery. A user-entered
+        // port must either bind exactly or leave the previous listener usable.
+        EndpointChange::Scope(_) => ensure_gateway_matches_runtime_locked().await,
+        _ => ensure_gateway_matches_runtime_once_locked().await,
+    };
+    if let Err(error) = applied {
+        publish_gateway_endpoint(previous.0, previous.1).await.map_err(|restore| format!("{error}; {restore}"))?;
+        if live.is_some() && !gateway_runtime().lock().await.running {
+            ensure_gateway_matches_runtime_once_locked().await.map_err(|restore| format!("{error}; {restore}"))?;
+        }
+        return Err(error);
+    }
     drop(lifecycle);
-
-    ensure_gateway_matches_runtime().await?;
+    emit_local_access_state_updated();
+    if matches!(change, EndpointChange::Random) {
+        ensure_local_access_profile_takeovers_from_runtime().await?;
+    } else if let Some(current) = gateway_runtime().lock().await.collection.as_ref() {
+        if current.enabled && current.port != previous.0 {
+            schedule_owned_port_sync(previous.0);
+        }
+    }
     snapshot_state().await
 }
 
@@ -1898,6 +1938,18 @@ fn finish_local_access_disable(
     }
 }
 
+pub(crate) async fn check_active_acp_runtimes() {
+    let runtime = gateway_runtime().lock().await;
+    let Some(collection) = runtime.collection.as_ref().filter(|c| c.enabled) else { return };
+    for platform in [AcpLaunchPlatform::Workbuddy, AcpLaunchPlatform::Antigravity] {
+        if collection.account_ids.iter().any(|id| {
+            id.starts_with(platform.source_prefix()) && !service_account_paused(collection, id)
+        }) {
+            native_api::acp_runtime::check_on_launch(platform);
+        }
+    }
+}
+
 pub async fn set_local_access_enabled(enabled: bool) -> Result<CodexLocalAccessState, String> {
     // Concurrent entry points must not duplicate file restoration or overwrite a newer toggle.
     let _transition_guard = local_access_enable_transition_lock()
@@ -1906,7 +1958,8 @@ pub async fn set_local_access_enabled(enabled: bool) -> Result<CodexLocalAccessS
     let mut result = async {
         if enabled {
             advance_gateway_lifecycle_generation();
-            ensure_runtime_loaded().await?;
+            ensure_runtime_loaded_without_start_with_profile_restore(false).await?;
+            ensure_bound_oauth_quota_monitor_started();
         } else {
             ensure_runtime_loaded_without_start().await?;
         }
@@ -1935,7 +1988,11 @@ pub async fn set_local_access_enabled(enabled: bool) -> Result<CodexLocalAccessS
 
         if enabled {
             ensure_gateway_matches_runtime().await?;
-            ensure_local_access_profile_takeovers(&next_collection).await?;
+            check_active_acp_runtimes().await;
+            schedule_service_profile_maintenance(None);
+            trigger_bound_oauth_quota_refresh_in_background(
+                "API service quota monitor", BOUND_OAUTH_QUOTA_RESERVE_REFRESH_INTERVAL,
+            );
             snapshot_state().await
         } else {
             let gateway_result = stop_gateway_and_wait_for_release(
@@ -1989,7 +2046,6 @@ pub async fn set_local_access_enabled(enabled: bool) -> Result<CodexLocalAccessS
 pub async fn restore_local_access_gateway() {
     if let Err(err) = ensure_runtime_loaded_for_app_startup().await {
         let mut runtime = gateway_runtime().lock().await;
-        runtime.loaded = true;
         runtime.last_error = Some(err.clone());
         logger::log_codex_api_warn(&format!("[CodexLocalAccess] 初始化失败: {}", err));
     } else {

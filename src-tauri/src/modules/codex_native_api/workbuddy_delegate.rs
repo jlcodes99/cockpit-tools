@@ -10,6 +10,8 @@ use axum::{
 use serde_json::{json, Value};
 
 use super::{
+    acp_activity::{Activity, Phase},
+    acp_local_history::LocalProfile,
     contract::{ServiceError, WorkbuddyDelegateSelection},
     http::Input,
     server::{downstream_response, AppState},
@@ -18,6 +20,12 @@ use super::{
 };
 
 pub(super) const BASE_URL: &str = "workbuddy-delegate://native";
+
+pub(super) fn is_workbuddy_model(body: &Value) -> bool {
+    body["model"].as_str().is_some_and(|model| {
+        model.starts_with("workbuddy/") || model.contains("/workbuddy/")
+    })
+}
 
 /// Reserved, server-issued references must never fall through to another
 /// provider after key reconfiguration, process loss or gateway restart.
@@ -56,10 +64,7 @@ fn unsupported(message: &str) -> ServiceError {
     ServiceError::new(400, "workbuddy_delegate_unsupported", message)
 }
 
-fn validate_request(body: &Value, compact: bool, effort: &str) -> Result<(), ServiceError> {
-    if compact {
-        return Err(unsupported("WorkBuddy native-delegate does not support /responses/compact; start a new thread if its context is full"));
-    }
+fn validate_request(body: &Value, effort: &str) -> Result<(), ServiceError> {
     if body.get("conversation").is_some_and(|v| !v.is_null()) {
         return Err(unsupported("Use the pinned native-delegate thread or previous_response_id, not a hosted conversation"));
     }
@@ -81,10 +86,10 @@ fn validate_request(body: &Value, compact: bool, effort: &str) -> Result<(), Ser
     }
     if body
         .get("tool_choice")
-        .is_some_and(|v| !v.is_null() && v.as_str() != Some("auto"))
+        .is_some_and(|v| !v.is_null() && !matches!(v.as_str(), Some("auto" | "none")))
     {
         return Err(unsupported(
-            "Native-delegate currently supports tool_choice=auto only",
+            "ACP supports automatic or disabled tool selection",
         ));
     }
     if body
@@ -101,16 +106,8 @@ fn validate_request(body: &Value, compact: bool, effort: &str) -> Result<(), Ser
             "Native-delegate cannot honor max_output_tokens on the installed CLI",
         ));
     }
-    if body
-        .pointer("/text/format/type")
-        .and_then(Value::as_str)
-        .is_some_and(|s| s != "text")
-    {
-        return Err(unsupported(
-            "Structured output formats are not supported by this native bridge",
-        ));
-    }
-    if let Some(requested) = body.pointer("/reasoning/effort").filter(|v| !v.is_null()) {
+    protocol::validate_output_format(body)?;
+    if let Some(requested) = body.pointer("/reasoning/effort").filter(|v| !v.is_null() && !effort.is_empty()) {
         if requested.as_str() != Some(effort) {
             return Err(ServiceError::new(400, "workbuddy_reasoning_effort_mismatch", "The requested reasoning effort must match this dedicated profile's verified WorkBuddy effort"));
         }
@@ -120,17 +117,148 @@ fn validate_request(body: &Value, compact: bool, effort: &str) -> Result<(), Ser
     Ok(())
 }
 
+pub(super) fn acp_caller(input: &Input) -> String {
+    let Some(instance) = input.headers.get("x-cockpit-acp-instance").and_then(|id| id.to_str().ok()) else {
+        return if input.caller.id.starts_with("local-acp:") {
+            format!("external:{}", input.caller.id)
+        } else { input.caller.id.clone() };
+    };
+    use sha2::{Digest, Sha256};
+    let owner = json!([input.caller.id, instance]);
+    format!("acp-{:x}", Sha256::digest(owner.to_string().as_bytes()))
+}
+
+fn owner_scope(input: &Input, local: Option<&LocalProfile>) -> String {
+    local.map(|profile| profile.scope().to_owned()).unwrap_or_else(|| acp_caller(input))
+}
+
+pub(super) async fn continuation(
+    state: &AppState, input: &Input, local: Option<&LocalProfile>,
+) -> Result<Option<runtime::Continuation>, ServiceError> {
+    let (thread, _) = super::identity::acp_ids(&input.headers, &input.body)?;
+    let ag = super::antigravity_acp::is_model(&input.body);
+    state.workbuddy_delegate.pool_continuation(&owner_scope(input, local), &input.body, thread.as_deref(), ag, local).await
+}
+
 pub(super) async fn dispatch(
     state: Arc<AppState>,
     mut input: Input,
     selection: WorkbuddyDelegateSelection,
     compact: bool,
+    local: Option<LocalProfile>,
+    member_required: bool,
 ) -> Result<Response, ServiceError> {
-    let result = dispatch_inner(&state, &mut input, selection, compact).await;
-    if let Err(error) = &result {
-        input.tracker.fail(error).await;
+    let streaming = !compact && input.body["stream"] == true && !protocol::structured_output(&input.body);
+    let model = input.body["model"].as_str().unwrap_or_default().to_owned();
+    let dispatch = move |progress: Option<super::acp_stream::Progress>| async move {
+        let result = dispatch_with_retry(&state, &mut input, selection, compact, progress.as_ref(), local.as_ref(), member_required).await;
+        let result = result.map_err(|mut error| {
+            if error.code == "workbuddy_continuation_conflict" {
+                let platform = if super::antigravity_acp::is_model(&input.body) { "Antigravity" } else { "WorkBuddy" };
+                error.message = crate::modules::i18n::translate(
+                    &crate::modules::config::get_user_config().language,
+                    "acpSwitch.continuationConflict", &[("platform", platform)],
+                );
+            }
+            error
+        });
+        if let Err(error) = &result { input.tracker.fail(error).await; }
+        result
+    };
+    if streaming {
+        super::acp_stream::run(model, |progress| dispatch(Some(progress))).await
+    } else {
+        dispatch(None).await
     }
-    result
+}
+
+async fn dispatch_with_retry(
+    state: &Arc<AppState>,
+    input: &mut Input,
+    mut selection: WorkbuddyDelegateSelection,
+    compact: bool,
+    progress: Option<&super::acp_stream::Progress>,
+    local: Option<&LocalProfile>,
+    member_required: bool,
+) -> Result<Response, ServiceError> {
+    if input.body["input"].as_array().is_some_and(|items| items.iter().any(|i| i["type"] == "additional_tools")) {
+        super::client_tool_discovery::promote(&mut input.body)?;
+    }
+    let reasoning = input.body.get("reasoning").cloned();
+    let effort = reasoning.as_ref().and_then(|value| value["effort"].as_str());
+    let model = input.body["model"].as_str().unwrap_or_default().to_owned();
+    let mut excluded = Vec::new();
+    let mut retry_status = None;
+    let antigravity = selection.antigravity_source.is_some();
+    let mut stop = state.stop.clone();
+    loop {
+        let current = selection.route.account_id.clone();
+        // Restrict just this attempt. A rate-limited pool member must not
+        // silently disable capabilities for a subsequent eligible member.
+        let parallel = input.body.get("parallel_tool_calls").cloned();
+        if !selection.acp_tools.parallel {
+            input.body["parallel_tool_calls"] = json!(false);
+        }
+        let mut original_tools = None;
+        if let Some(tools) = input.body.get_mut("tools").and_then(Value::as_array_mut) {
+            let allowed = |tool: &Value| (selection.acp_tools.web_search || !super::anthropic_search::is_tool(tool))
+                && (selection.image_generation || tool["type"] != "image_generation");
+            if tools.iter().any(|tool| !allowed(tool)) {
+                original_tools = Some(tools.clone());
+                tools.retain(allowed);
+            }
+        }
+        let shared = selection.shared_model_catalog;
+        let retry = retry_status.zip(excluded.first().map(String::as_str));
+        let result = dispatch_inner(state, input, selection, compact, progress, local, retry).await;
+        let Err(error) = result else { return result };
+        if !shared || compact || progress.is_some_and(super::acp_stream::Progress::started)
+            || !matches!(error.code, "antigravity_acp_initial_rate_limit" | "acp_pool_member_rejected")
+            || excluded.contains(&current) {
+            return Err(error);
+        }
+        input.tracker.attempt_error(&error);
+        state.host.route_failed_for_model(&current, &model, error.status, error.retry_after,
+            matches!(error.status, 401 | 403)).await;
+        if member_required {
+            return Err(error);
+        }
+        if let Some(progress) = progress {
+            progress.phase(if error.status == 429 { Phase::Quota } else { Phase::Auth });
+        }
+        if let Some(body) = input.body.as_object_mut() {
+            for (key, value) in [("reasoning", reasoning.clone()), ("parallel_tool_calls", parallel)] {
+                if let Some(value) = value {
+                    body.insert(key.into(), value);
+                } else {
+                    body.remove(key);
+                }
+            }
+            if let Some(tools) = original_tools {
+                body.insert("tools".into(), Value::Array(tools));
+            }
+        }
+        excluded.push(current);
+        retry_status.get_or_insert(error.status);
+        // The account lookup has its own deadline. A slow ACP response can
+        // consume the entire lookup timeout before it reports exhaustion.
+        let retry = state.host.workbuddy_delegate_route(&input.caller, &model, None, false, effort, &excluded);
+        let next = tokio::select! {
+            _ = stop.wait() => return Err(super::lifecycle::stopping_error()),
+            result = tokio::time::timeout(state.options.request_timeout, retry) => result
+                .map_err(|_| ServiceError::new(504, "workbuddy_grant_timeout", "Timed out selecting another ACP account"))?,
+        };
+        selection = match next {
+            Ok(Some(selection)) if selection.shared_model_catalog
+                && selection.antigravity_source.is_some() == antigravity
+                && !excluded.contains(&selection.route.account_id) => selection,
+            // Native pool selection reports an empty candidate list as model
+            // unavailable. Preserve the upstream rejection and Retry-After.
+            Ok(_) => return Err(error),
+            Err(lookup) if matches!(lookup.code, "workbuddy_acp_model_unavailable" | "antigravity_acp_model_unavailable") => return Err(error),
+            Err(lookup) => return Err(lookup),
+        };
+    }
 }
 
 async fn dispatch_inner(
@@ -138,15 +266,45 @@ async fn dispatch_inner(
     input: &mut Input,
     selection: WorkbuddyDelegateSelection,
     compact: bool,
+    progress: Option<&super::acp_stream::Progress>,
+    local: Option<&LocalProfile>,
+    retry: Option<(u16, &str)>,
 ) -> Result<Response, ServiceError> {
-    if selection.route.base_url != BASE_URL || selection.route.account_id.is_empty() {
+    let expected_base = if selection.antigravity_source.is_some() { "antigravity-acp://native" } else { BASE_URL };
+    if selection.route.base_url != expected_base || selection.route.account_id.is_empty() {
         return Err(ServiceError::new(
             500,
             "invalid_workbuddy_delegate_grant",
             "The native-delegate route is not configured correctly",
         ));
     }
-    validate_request(&input.body, compact, &selection.effort)?;
+    let inline_summary = !compact && super::identity::is_summary_request(&input.headers, &input.body)?
+        && input.body["input"].as_array().and_then(|items| items.last())
+            .is_some_and(|last| last["role"] == "user");
+    if inline_summary {
+        // A summary is a text response, even when Codex supplied earlier tool declarations.
+        input.body["tools"] = json!([]);
+        input.body["tool_choice"] = json!("none");
+    }
+    if compact {
+        if let Some(items)=input.body["input"].as_array_mut() {
+            items.retain(|item|item["type"]!="compaction_trigger");
+        }
+    }
+    if selection.antigravity_source.is_some()
+        && !selection.effort.is_empty() && input.body.pointer("/reasoning/effort").is_none_or(Value::is_null)
+    {
+        if !input.body["reasoning"].is_object() { input.body["reasoning"] = json!({}); }
+        input.body["reasoning"]["effort"] = json!(selection.effort);
+    }
+    if selection.antigravity_source.is_some() && !selection.shared_model_catalog
+        && selection.effort.is_empty() && input.body.pointer("/reasoning/effort").and_then(Value::as_str) == Some("none")
+    {
+        if let Some(reasoning) = input.body["reasoning"].as_object_mut() {
+            reasoning.remove("effort");
+        }
+    }
+    validate_request(&input.body, &selection.effort)?;
     if input.raw_chat.is_some() {
         return Err(unsupported("Use HTTP Responses with the dedicated native-delegate profile; chat compatibility conversion is not supported"));
     }
@@ -159,110 +317,128 @@ async fn dispatch_inner(
         .tracker
         .routed(&input.caller, &selection.route, requested_model);
     input.tracker.request_metadata(&input.body);
-    // Reuse the durable identity ownership/checkpoint observer, but never use a
-    // rewritten/rebuilt history as input to the live actor. Public IDs and the
-    // original Codex history remain authoritative at the actor boundary.
-    let identity = state.identity.clone();
-    let caller_id = input.caller.id.clone();
-    let headers = input.headers.clone();
-    let body = input.body.clone();
-    let mut context = super::blocking::run_tracked(state, move || {
-        identity.inspect_for_forwarding(&caller_id, &headers, &body, false)
-    })
-    .await?;
-    let hint = if context.generated_session {
-        None
-    } else {
-        context.thread_id.as_deref()
-    };
-    let continuation =
-        state
-            .workbuddy_delegate
-            .continuation(&input.caller.id, &input.body, hint)?;
-    if continuation.is_none()
-        && (has_native_reference(&input.body) || has_assistant_history(&input.body))
-    {
-        return Err(ServiceError::new(
-            409,
-            "workbuddy_delegate_session_lost",
-            "The live WorkBuddy session is unavailable; history cannot recreate its upstream state. Start a new thread instead of replaying this conversation",
-        ));
-    }
-    let thread_id = if let Some(previous) = continuation {
-        if previous.account_id != selection.route.account_id
-            || previous.model != selection.route.model
-            || previous.source_generation != selection.source_generation
-        {
-            return Err(ServiceError::new(409, "workbuddy_delegate_source_changed", "The pinned WorkBuddy source or model changed; this live session cannot be migrated or replayed"));
+    let (thread, turn_id) = super::identity::acp_ids(&input.headers, &input.body)?;
+    let previous = continuation(state, input, local).await?;
+    if previous.is_none() && (has_native_reference(&input.body) || has_assistant_history(&input.body)) {
+        let items = protocol::input_items(&input.body)?;
+        // Native authorization is already resolved. If the response index has
+        // been cleared, a new question needs no access to the lost response.
+        // Only a verified local thread can use the ID to match its own rollout.
+        if !compact && protocol::standalone_question(&input.body) {
+            if local.is_none() || thread.is_none() {
+                input.body.as_object_mut().unwrap().remove("previous_response_id");
+            }
+        } else if thread.is_none() || protocol::recovery_turn(&items).is_none() {
+            return Err(ServiceError::new(409, "workbuddy_delegate_session_lost",
+                "The original ACP session is unavailable and the request lacks recoverable history"));
         }
-        if context.generated_session {
-            let mut headers = input.headers.clone();
-            headers.insert(
-                "thread-id",
-                HeaderValue::from_str(&previous.thread_id).map_err(|_| {
-                    ServiceError::new(
-                        409,
-                        "invalid_workbuddy_thread",
-                        "The pinned thread identity is invalid",
-                    )
-                })?,
-            );
-            let identity = state.identity.clone();
-            let caller_id = input.caller.id.clone();
-            let body = input.body.clone();
-            context = super::blocking::run_tracked(state, move || {
-                identity.inspect_for_forwarding(&caller_id, &headers, &body, false)
-            })
-            .await?;
+    }
+    let mut notice = None;
+    let thread_id = if let Some(previous) = previous {
+        let changed = previous.account_id != selection.route.account_id;
+        if (changed && !selection.shared_model_catalog && local.is_none())
+            || (!changed && !previous.source_generation.is_empty() && previous.source_generation != selection.source_generation
+                && !runtime::legacy_workbuddy_scope(&previous.source_generation, &selection.source_generation)
+                && (compact || input.body["previous_response_id"].is_string()
+                    || !protocol::fresh_user_turn(&protocol::input_items(&input.body)?)))
+        {
+            return Err(ServiceError::new(403, "workbuddy_delegate_source_changed", "This response belongs to another ACP source"));
+        }
+        if changed && !compact {
+            let was_ag = previous.account_id.starts_with("antigravity-oauth:");
+            notice = Some((previous.account_id, if was_ag != selection.antigravity_source.is_some() {
+                "acpSwitch.platform"
+            } else {
+                "acpSwitch.account"
+            }));
         }
         previous.thread_id
     } else {
-        context
-            .thread_id
-            .clone()
-            .or_else(|| context.session_id.clone())
-            .ok_or_else(|| {
-                ServiceError::new(
-                    400,
-                    "workbuddy_thread_required",
-                    "A stable native-delegate thread identity is required",
-                )
-            })?
+        thread.unwrap_or_else(|| uuid::Uuid::now_v7().to_string())
     };
-    let identity = state.identity.clone();
-    let account_id = selection.route.account_id.clone();
-    let owner_id = selection.route.owner_id.clone();
-    let mut headers = input.headers.clone();
-    let mut observed_body = input.body.clone();
-    let binding = super::blocking::run_tracked(state, move || {
-        identity.rewrite(
-            &context,
-            &account_id,
-            &owner_id,
-            &mut headers,
-            &mut observed_body,
-        )
-    })
-    .await?;
     input.tracker.check_quota_before_send()?;
     input.tracker.start_turn()?;
-    input.tracker.begin_attempt("workbuddy-native-delegate");
+    input.tracker.begin_attempt(if selection.antigravity_source.is_some() {
+        "antigravity-acp"
+    } else {
+        "workbuddy-native-delegate"
+    });
+    let notice = match retry {
+        Some((429, id)) => Some((id.to_owned(), "acpSwitch.quota")),
+        Some((_, id)) => Some((id.to_owned(), "acpSwitch.auth")),
+        None => notice,
+    };
+    let platform = if selection.antigravity_source.is_some() { "Antigravity" } else { "WorkBuddy" };
+    if let (Some(progress), Some(profile)) = (progress, local) {
+        if progress.activity.get().is_none() {
+            if let Some(activity) = Activity::new(profile, &thread_id, platform, &selection.route.model) {
+                let _ = progress.activity.set(activity);
+            }
+        }
+        match notice.as_ref().map(|(_, key)| *key) {
+            Some("acpSwitch.platform") => progress.phase(Phase::Platform),
+            Some("acpSwitch.account") => progress.phase(Phase::Switching),
+            _ => {}
+        }
+    }
+    // Desktop status belongs to the local quota footer, never to the transcript.
+    // External clients retain their configured account failover notifications.
+    let notice = if let Some((from_id, key)) = notice.filter(|(_, key)| {
+        local.is_none() && *key != "acpSwitch.platform"
+    }) {
+        let reason = crate::modules::i18n::translate(&crate::modules::config::get_user_config().language,
+            key, &[("to", platform)]);
+        state.host.switch_notice(&input.caller, &from_id, &selection.route.account_id,
+            &selection.route.model, reason).await
+    } else { None };
+    if let Some(progress) = progress {
+        progress.queue_notice(notice.clone());
+    }
     let owner = Owner {
-        caller_id: input.caller.id.clone(),
+        caller_id: owner_scope(input, local),
         thread_id,
     };
     let config = LaunchConfig {
+        inline_summary,
+        local: local.cloned(),
+        shared_pool: selection.shared_model_catalog,
+        image_context: (selection.image_generation && !inline_summary).then(|| (state.clone(), input.caller.clone())),
         account_id: selection.route.account_id.clone(),
         source_generation: selection.source_generation,
         model: selection.route.model.clone(),
         effort: selection.effort,
         access_token: selection.access_token,
         domestic: selection.domestic,
+        antigravity_source: selection.antigravity_source,
+        turn_id,
     };
-    let document = state
+    let (document, turn) = state
         .workbuddy_delegate
-        .respond(owner, config, &input.body, state.stop.clone())
-        .await?;
+        .respond_for_delivery(owner.clone(), config, &input.body, state.stop.clone(), compact, progress)
+        .await.map_err(|mut error| {
+            if let Some(platform) = super::acp_runtime::issue(error.code) {
+                if let Some(progress) = progress {
+                    progress.phase(Phase::Unavailable);
+                }
+                error.message = super::acp_runtime::message(platform);
+            }
+            error
+        })?;
+    if compact {
+        input.tracker.complete(200, true, document.get("usage").filter(|value| value.is_object()).cloned(), None).await;
+        let headers = HeaderMap::from_iter([(header::CONTENT_TYPE, HeaderValue::from_static("application/json"))]);
+        return Ok(downstream_response(StatusCode::OK, &headers, Body::from(document.to_string())));
+    }
+    let mut document = document;
+    if let Some(progress) = progress {
+        progress.clear_activity();
+        progress.finish_notice().await?;
+    } else {
+        if let Some(text) = notice {
+            document["metadata"]["cockpit_switch"] = json!(text);
+        }
+    }
+    let turn_usage = super::acp_usage::split_response_usage(&mut document);
     let response_id = document.get("id").and_then(Value::as_str).ok_or_else(|| {
         ServiceError::new(
             502,
@@ -270,9 +446,19 @@ async fn dispatch_inner(
             "The native-delegate response has no server-issued identity",
         )
     })?;
-    let delivery = state
+    let mut delivery = state
         .workbuddy_delegate
-        .delivery_guard(&input.caller.id, response_id)?;
+        .delivery_guard(&owner_scope(input, local), response_id)?;
+    if let Some(profile) = local {
+        if document["output"].as_array().into_iter().flatten().any(|item| {
+            item["type"] == "function_call"
+                && protocol::is_codex_reader(item["namespace"].as_str(), item["name"].as_str().unwrap_or_default())
+                && item["arguments"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok())
+                    .is_some_and(|args| args["threadId"] == owner.thread_id)
+        }) {
+            delivery.reading = Activity::new(profile, &owner.thread_id, platform, &selection.route.model);
+        }
+    }
     let completed = json!({"type":"response.completed","response":document});
     let mut observation = super::events::ResponseObservation::default();
     observation.observe(&completed);
@@ -283,10 +469,11 @@ async fn dispatch_inner(
             "The native-delegate turn did not produce a completed response",
         ));
     }
-    let identity = state.identity.clone();
-    let observed = completed.clone();
-    super::blocking::run_tracked(state, move || identity.observe_event(&binding, &observed))
-        .await?;
+    // Progress is streamed while respond() is still pending. Timing only the
+    // completed document would measure serialization instead of generation.
+    if let Some(first) = progress.and_then(|stream| stream.first_output()) {
+        input.tracker.first_response_at(first);
+    }
     input.tracker.first_response_event(&completed);
     input
         .tracker
@@ -295,12 +482,9 @@ async fn dispatch_inner(
     // debit that same upstream work a second time in the gateway ledger.
     let usage = if state
         .workbuddy_delegate
-        .claim_accounting(&input.caller.id, response_id)?
+        .claim_accounting(&owner_scope(input, local), response_id)?
     {
-        document
-            .get("usage")
-            .filter(|value| value.is_object())
-            .cloned()
+        turn_usage
     } else {
         None
     };
@@ -322,7 +506,8 @@ async fn dispatch_inner(
     };
     let mut guard = input.tracker.defer_downstream();
     let body = Body::from_stream(futures_util::stream::once(async move {
-        delivery.commit();
+        let _turn = turn;
+        delivery.commit().await.map_err(|error| std::io::Error::other(error.message))?;
         guard.success();
         Ok::<_, std::io::Error>(bytes)
     }));
@@ -375,15 +560,41 @@ pub(crate) async fn workbuddy_delegate_catalog_for_model(
     let (_sender, receiver) = tokio::sync::watch::channel(false);
     runtime::catalog(
         LaunchConfig {
+            inline_summary: false,
+            local: None,
+            shared_pool: false,
+            image_context: None,
             account_id: source.id,
             source_generation: "catalog-only".into(),
             model: model_id,
             effort: String::new(),
             access_token: source.access_token,
             domestic: true,
+            antigravity_source: None,
+            turn_id: None,
         },
         super::lifecycle::StopSignal(receiver),
+        false,
     )
     .await
-    .map_err(|error| error.message)
+    .map_err(|error| if super::acp_runtime::issue(error.code).is_some() {
+        error.code.to_owned()
+    } else { error.message })
+}
+
+pub(crate) async fn antigravity_delegate_catalog(source: crate::models::Account, discover_efforts: bool) -> Result<Value, String> {
+    let (_sender, receiver) = tokio::sync::watch::channel(false);
+    runtime::catalog(
+        LaunchConfig {
+            inline_summary: false,
+            local: None,
+            shared_pool: false,
+            image_context: None,
+            account_id: source.id.clone(), source_generation: "catalog-only".into(),
+            model: String::new(), effort: String::new(), access_token: String::new(),
+            domestic: false, antigravity_source: Some(source), turn_id: None,
+        },
+        super::lifecycle::StopSignal(receiver),
+        discover_efforts,
+    ).await.map_err(|error| error.code.to_owned())
 }

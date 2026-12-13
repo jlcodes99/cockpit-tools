@@ -26,6 +26,7 @@ export interface GoogleAuthenticatorMigrationBatch {
   batchIndex: number;
   batchSize: number;
   credentials: ParsedMfaCredential[];
+  skipped: number;
 }
 
 export const MFA_STORAGE_KEY_SAVED = 'agtools.mfa.vault.v3';
@@ -40,6 +41,8 @@ interface GoogleAuthenticatorMigrationOtp {
   secret?: Uint8Array;
   name?: string;
   issuer?: string;
+  algorithm?: number;
+  digits?: number;
   type?: number;
 }
 
@@ -159,6 +162,17 @@ export function toMfaSecretIdentity(secret: string): string {
   return normalized || secret.trim().toUpperCase();
 }
 
+// Keep standard keys compatible with existing encrypted vault identities. For
+// other settings use a stable URI independent of the editable display name.
+function storedTotpSecret(secret: string, algorithm: string, digits: number, period: number): string {
+  if (algorithm === 'SHA1' && digits === 6 && period === 30) return secret;
+  const key = normalizeStrictBase32(secret)!.replace(/=+$/, '');
+  return `otpauth://totp/TOTP?secret=${key}&algorithm=${algorithm}&digits=${digits}&period=${period}`;
+}
+
+const migrationAlgorithms = ['SHA1', 'SHA256', 'SHA512'] as const;
+const migrationDigits = [6, 8] as const;
+
 export function parseGoogleAuthenticatorMigrationBatch(rawInput: string): GoogleAuthenticatorMigrationBatch | null {
   const input = rawInput.trim();
   if (!input.startsWith('otpauth-migration://')) return null;
@@ -176,17 +190,22 @@ export function parseGoogleAuthenticatorMigrationBatch(rawInput: string): Google
     const decoded = googleAuthenticatorMigrationPayloadType.decode(bytes) as unknown as GoogleAuthenticatorMigrationPayload;
     const credentials = (decoded.otpParameters || [])
       .filter(item => item.type === 2 && item.secret && item.secret.length > 0)
-      .map(item => ({
-        accountName: buildAccountDisplayName(item.issuer || '', item.name || ''),
-        secret: encodeBase32(item.secret!),
-      }))
-      .filter(item => !!normalizeStrictBase32(item.secret));
+      .flatMap(item => {
+        const algorithm = migrationAlgorithms[(item.algorithm || 1) - 1];
+        const digits = migrationDigits[(item.digits || 1) - 1];
+        if (!algorithm || !digits) return [];
+        return [{
+          accountName: buildAccountDisplayName(item.issuer || '', item.name || ''),
+          secret: storedTotpSecret(encodeBase32(item.secret!), algorithm, digits, 30),
+        }];
+      });
 
     return {
       batchId: Number(decoded.batchId) || 0,
       batchIndex: Math.max(0, Number(decoded.batchIndex) || 0),
       batchSize: Math.max(1, Number(decoded.batchSize) || 1),
       credentials,
+      skipped: (decoded.otpParameters?.length ?? 0) - credentials.length,
     };
   } catch {
     return null;
@@ -212,12 +231,10 @@ export function parseMfaCredentialInputs(rawInput: string): ParsedMfaCredential[
     if (parsed instanceof OTPAuth.TOTP) {
       const rawSecret = extractSecretFromOtpAuthUri(input) || parsed.secret?.base32 || '';
       const validated = normalizeStrictBase32(rawSecret);
-      if (!validated) return [];
-      const accountName = buildAccountDisplayName(parsed.issuer || '', parsed.label || '');
-      return [{
-        accountName,
-        secret: rawSecret,
-      }];
+      if (!validated || !Number.isSafeInteger(parsed.period) || parsed.period <= 0) return [];
+      const secret = storedTotpSecret(rawSecret, parsed.algorithm, parsed.digits, parsed.period);
+      const accountName = input === secret ? '' : buildAccountDisplayName(parsed.issuer || '', parsed.label || '');
+      return [{ accountName, secret }];
     }
   } catch {}
 
@@ -306,13 +323,14 @@ export function exportGoogleAuthenticatorMigrationUris(
       }
     } catch { totp = null; }
     if (!totp || totp.secret.bytes.length === 0) throw new Error('mfaVault.migrationInvalidRecord');
-    // The existing vault stores 30-second, six-digit SHA1 credentials.
-    // Reject settings the vault cannot round-trip instead of changing their codes.
-    if (totp.algorithm !== 'SHA1' || totp.digits !== 6 || totp.period !== 30) {
+    // Google migration protobuf has no period field. JSON preserves the full URI.
+    const algorithm = migrationAlgorithms.findIndex(value => value === totp.algorithm) + 1;
+    const digits = migrationDigits.findIndex(value => value === totp.digits) + 1;
+    if (!algorithm || !digits || totp.period !== 30) {
       throw new Error('mfaVault.migrationUnsupportedParameters');
     }
     const { issuer } = splitMfaAccountName(record.accountName);
-    return { secret: totp.secret.bytes, name: record.accountName.trim(), issuer, algorithm: 1, digits: 1, type: 2 };
+    return { secret: totp.secret.bytes, name: record.accountName.trim(), issuer, algorithm, digits, type: 2 };
   });
   const encode = (otpParameters: typeof entries, batchIndex: number, batchSize: number) => {
     const payload = googleAuthenticatorMigrationPayloadType.encode({
@@ -350,10 +368,15 @@ export function getMfaOtpToken(secret: string): string {
   }
 }
 
-export function getMfaTimeRemaining(): number {
-  const now = Math.floor(Date.now() / 1000);
-  const value = 30 - (now % 30);
-  return value === 0 ? 30 : value;
+export function getMfaPeriod(secret?: string): number {
+  if (!secret || !secret.includes('?')) return 30;
+  const period = buildMfaTotp(secret)?.period;
+  return period && Number.isSafeInteger(period) && period > 0 ? period : 30;
+}
+
+export function getMfaTimeRemaining(now = Math.floor(Date.now() / 1000), secret?: string): number {
+  const period = getMfaPeriod(secret);
+  return period - now % period;
 }
 
 export function normalizeMfaRecord(raw: unknown): MfaRecord | null {

@@ -1,7 +1,7 @@
 use super::{accounts::StoredAccount, Failure, Platform};
 use crate::modules::web_report::{
     compute_cursor_used_percent_from_amount, extract_codebuddy_resources,
-    extract_workbuddy_resources, get_copilot_snapshot, pick_first_number, pick_first_string,
+    get_copilot_snapshot, pick_first_number, pick_first_string,
     pick_number_in_item, pick_preferred_trae_pack, pick_string_in_item, pick_trae_pack_reset,
 };
 use crate::{commands, models};
@@ -152,11 +152,22 @@ pub(super) fn snapshot(account: StoredAccount) -> QuotaSnapshot {
             "credits": { "used": a.credits_used, "total": a.credits_total, "remaining": a.credits_remaining,
                 "usedPercent": a.credits_usage_percent },
         })),
-        StoredAccount::Zcode(a) => status!(a, json!({
-            "used": a.quota_used, "total": a.quota_total, "remaining": a.quota_remaining, "resetAt": a.quota_reset_at
-        })),
+        StoredAccount::Zcode(a) => {
+            let has_amount = a.quota_used.is_some() || a.quota_total.is_some() || a.quota_remaining.is_some();
+            status!(a, if has_amount {
+                json!({
+                    "used": a.quota_used, "total": a.quota_total,
+                    "remaining": a.quota_remaining, "resetAt": a.quota_reset_at
+                })
+            } else {
+                Value::Null
+            })
+        }
         StoredAccount::Trae(a) => status!(a, trae_quota(&a)),
-        StoredAccount::Workbuddy(a) => status!(a, json!({ "packages": buddy_packages(extract_workbuddy_resources(&a)) })),
+        StoredAccount::Workbuddy(a) => {
+            let credits = super::workbuddy_credits::read(&a, chrono::Utc::now().timestamp_millis());
+            status!(a, json!(credits))
+        }
         StoredAccount::Minimax(a) => status!(a, a.quota_raw.as_ref().map(minimax_quota).unwrap_or(Value::Null)),
     }
 }
@@ -423,4 +434,91 @@ pub(super) async fn refresh(app: AppHandle, platform: Platform, id: String) -> R
             .map(|_| ()),
     };
     result.map_err(Failure::host)
+}
+
+#[cfg(test)]
+mod release_quota_tests {
+    use super::*;
+
+    fn workbuddy(data: Value) -> QuotaSnapshot {
+        let account = serde_json::from_value(json!({
+            "id":"wb", "email":"fixture@example.test", "access_token":"local",
+            "created_at":1, "last_used":1, "quota_raw":{"userResource":{"data":data}}
+        })).unwrap();
+        snapshot(StoredAccount::Workbuddy(account))
+    }
+
+    #[test]
+    fn credits_use_current_resources_and_do_not_count_summary_twice() {
+        let result = workbuddy(json!({
+            "resourceSummary":{"Packages":[{"CycleRemainCapacity":"560.25"}]},
+            "resources":[
+                {"PackageCode":"TCACA_code_008_cfWoLwvjU4","Status":0,
+                 "CycleCapacitySizePrecise":"500","CycleCapacityRemainPrecise":"500"},
+                {"commodity_code":"TCACA_code_029_6wCGEWquYy","name":"bonus",
+                 "total":90,"remaining":"60.25","expire_at":4102444800_i64},
+                {"commodity_code":"TCACA_code_029_6wCGEWquYy","total":90,"remaining":90,"expire_at":100}
+            ]
+        }));
+        assert_eq!(result.status, "available");
+        assert_eq!(result.data["remainingCredits"], 560.25);
+        let rows = result.data["packages"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["remaining"], 500.0);
+        assert_eq!(rows[1]["expiresAtMs"], 4102444800000_i64);
+        assert_eq!(rows[1]["remaining"], 60.25);
+    }
+
+    #[test]
+    fn workbuddy_legacy_and_summary_only_preserve_explicit_zero() {
+        let legacy = workbuddy(json!({"Response":{"Data":{"Accounts":[
+            {"PackageName":"base","CycleCapacitySize":20,"CycleCapacityRemain":0}
+        ]}}}));
+        assert_eq!(legacy.data["packages"][0]["remaining"], 0.0);
+        let summary = workbuddy(json!({"resourceSummary":{"Packages":[
+            {"PackageCode":"base","CycleTotalCapacity":20,"CycleRemainCapacity":0}
+        ]}}));
+        assert_eq!(summary.data["remainingCredits"], 0.0);
+        assert_eq!(workbuddy(json!({})).status, "unavailable");
+    }
+
+    #[test]
+    fn workbuddy_incomplete_summaries_only_use_resource_details_for_the_total() {
+        let vip = "TCACA_code_043_6oIkxT7Z0S";
+        let addon = "TCACA_code_038_OhvqZtiPKr";
+        let resources = json!([
+            {"PackageCode": vip, "Status": 0, "CycleCapacitySizePrecise": "3000", "CycleCapacityRemainPrecise": "222"},
+            {"PackageCode": addon, "Status": 0, "CycleCapacitySizePrecise": 100, "CycleCapacityRemainPrecise": 44}
+        ]);
+        for packages in [
+            json!([]),
+            json!([{"PackageCode": vip}]),
+            json!([{"PackageCode": vip, "CycleRemainCapacity": 10}, {"PackageCode": addon}]),
+        ] {
+            let result = workbuddy(json!({"resourceSummary": {"Packages": packages}, "resources": resources}));
+            assert_eq!(result.data["remainingCredits"], 266.0);
+            assert_eq!(result.data["packages"][0]["remaining"], 222.0);
+            assert_eq!(result.data["packages"][1]["remaining"], 44.0);
+            let no_details = workbuddy(json!({"resourceSummary": {"Packages": packages}}));
+            assert!(no_details.data["remainingCredits"].is_null());
+        }
+        let zero = workbuddy(json!({
+            "resourceSummary": {"Packages": [{"PackageCode": vip, "CycleRemainCapacity": "0"}]},
+            "resources": resources
+        }));
+        assert_eq!(zero.data["remainingCredits"], 0.0);
+    }
+
+    #[test]
+    fn zcode_reset_time_alone_is_not_a_balance() {
+        let mut account: crate::models::zcode::ZcodeAccount = serde_json::from_value(json!({
+            "id":"z", "email":"fixture@example.test", "provider":"zai",
+            "created_at":1, "last_used":1, "quota_reset_at":4102444800_i64
+        })).unwrap();
+        assert_eq!(snapshot(StoredAccount::Zcode(account.clone())).status, "unavailable");
+        account.quota_remaining = Some(0.0);
+        let result = snapshot(StoredAccount::Zcode(account));
+        assert_eq!(result.status, "available");
+        assert_eq!(result.data["remaining"], 0.0);
+    }
 }

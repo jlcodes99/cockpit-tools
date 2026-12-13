@@ -2,7 +2,7 @@
 use super::*;
 use crate::modules::codex_local_access::SshApiService;
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use tauri::Emitter;
 use tokio::sync::Notify;
 
@@ -187,6 +187,7 @@ pub(super) async fn sync_server(
     server: SshServer,
     service: &SshApiService,
     automatic: bool,
+    restart_for: Option<&str>,
 ) -> SshCodexSyncResult {
     let generation = tunnels().generation;
     let route = SyncRoute {
@@ -215,9 +216,19 @@ pub(super) async fn sync_server(
         }
     };
     let account = service.remote_account(port);
-    let result =
-        sync_account_to_server(server.clone(), &account, automatic, Some(&route)).await;
-    if result.error.as_deref().is_some_and(|e| e.starts_with("ssh_sync_superseded:")) {
+    let result = sync_account_to_server(
+        server.clone(),
+        &account,
+        automatic,
+        Some(&route),
+        restart_for,
+    )
+    .await;
+    if result
+        .error
+        .as_deref()
+        .is_some_and(|e| e.starts_with("ssh_sync_superseded:"))
+    {
         return result;
     }
     let mut tunnels = tunnels();
@@ -265,25 +276,38 @@ async fn reconcile() -> bool {
         .filter(|(_, tunnel)| !tunnel.automatic)
         .map(|(id, _)| id.clone())
         .collect();
-    for server in store.servers {
-        let automatic = is_selected(&server, &store.selected_server_ids);
-        if !automatic && !manual_ids.contains(&server.id) {
-            continue;
-        }
-        let _guard = ACCOUNT_SYNC_LOCK.lock().await;
-        let synced = tunnels()
-            .by_server
-            .get_mut(&server.id)
-            .is_some_and(|tunnel| {
-                same_target(&server, &tunnel.server)
-                    && tunnel.applied.as_ref() == Some(&service)
-                    && tunnel.forward.is_running()
-            });
-        if synced {
-            continue;
-        }
-        publish_result(sync_server(server, &service, automatic).await);
-    }
+    use futures_util::{stream, StreamExt};
+    stream::iter(store.servers)
+        .for_each_concurrent(batch::PARALLEL_HOSTS, |server| {
+            let service = &service;
+            let manual_ids = &manual_ids;
+            let selected_ids = &store.selected_server_ids;
+            async move {
+                let automatic = is_selected(&server, selected_ids);
+                if !automatic && !manual_ids.contains(&server.id) {
+                    return;
+                }
+                let _guard = batch::lock(&server).await;
+                let synced = tunnels()
+                    .by_server
+                    .get_mut(&server.id)
+                    .is_some_and(|tunnel| {
+                        same_target(&server, &tunnel.server)
+                            && tunnel.applied.as_ref() == Some(service)
+                            && tunnel.forward.is_running()
+                    });
+                if synced {
+                    return;
+                }
+                let Ok(latest) = load_store() else { return };
+                let Some(server) = latest.servers.into_iter().find(|s| same_target(s, &server))
+                else {
+                    return;
+                };
+                publish_result(sync_server(server, service, automatic, None).await);
+            }
+        })
+        .await;
     true
 }
 

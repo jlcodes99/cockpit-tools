@@ -4,9 +4,9 @@ import { DosageNotifyQuotaPreview } from '../components/platform/DosageNotifyQuo
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
 import { useZcodeAccountStore } from '../stores/useZcodeAccountStore';
 import { useZcodeInstanceStore } from '../stores/useZcodeInstanceStore';
+import { getZcodePlanPresentation } from '../presentation/providerPlanBadge';
 import {
   getZcodeAccountDisplayEmail,
-  getZcodePlanBadge,
   getZcodeUsage,
   type ZcodeAccount,
 } from '../types/zcode';
@@ -40,12 +40,12 @@ export function ZcodeInstancesContent({
         />
       )}
       renderAccountBadge={(account) => {
-        const plan = getZcodePlanBadge(account);
-        return <span className={`tier-badge account-picker-plan ${plan.toLowerCase()}`}>{plan}</span>;
+        const { label, className } = getZcodePlanPresentation(account);
+        return <span className={`tier-badge account-picker-plan ${className}`} title={label}>{label}</span>;
       }}
       getAccountDisplayText={getZcodeAccountDisplayEmail}
       getAccountSearchText={(account) =>
-        `${getZcodeAccountDisplayEmail(account)} ${getZcodePlanBadge(account)} ${account.provider}`
+        `${getZcodeAccountDisplayEmail(account)} ${getZcodePlanPresentation(account).label} ${account.provider}`
       }
       appType="zcode"
       isSupported={isSupported}

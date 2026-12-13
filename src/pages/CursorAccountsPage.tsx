@@ -1,3 +1,4 @@
+import { AccountCard } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { useTranslation } from 'react-i18next';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
@@ -49,8 +50,6 @@ import { MultiSelectFilterDropdown, type MultiSelectFilterOption } from '../comp
 import { SingleSelectFilterDropdown } from '../components/SingleSelectFilterDropdown';
 import {
   getCursorPlanBadge,
-  getCursorPlanDisplayName,
-  getCursorPlanBadgeClass,
   getCursorAccountDisplayEmail,
   getCursorUsage,
   hasCursorQuotaQueryError,
@@ -60,6 +59,7 @@ import {
   buildCursorAccountPresentation,
   type UnifiedQuotaMetric,
 } from '../presentation/platformAccountPresentation';
+import { getCursorPlanPresentation } from '../presentation/editorPlanBadge';
 import type { CursorAccount } from '../types/cursor';
 import { compareCurrentAccountFirst } from '../utils/currentAccountSort';
 import { ACCOUNTS_CHANGED_EVENT, type AccountSyncEventPayload } from '../utils/accountSyncEvents';
@@ -234,20 +234,9 @@ export function CursorAccountsPage() {
     [],
   );
 
-  const resolvePlanLabel = useCallback(
-    (account: CursorAccount) => getCursorPlanDisplayName(account),
-    [],
-  );
-
   const isAbnormalAccount = useCallback(
     (account: CursorAccount) =>
       isCursorAccountBanned(account) || (account.status || '').toLowerCase() === 'error',
-    [],
-  );
-
-  const resolvePlanBadgeClass = useCallback(
-    (account: CursorAccount) =>
-      getCursorPlanBadgeClass(account.membership_type?.trim() || account.plan_type, account),
     [],
   );
 
@@ -313,7 +302,7 @@ export function CursorAccountsPage() {
         knownCounts[tier as keyof typeof knownCounts] += 1;
       }
       if (!displayLabels.has(tier)) {
-        displayLabels.set(tier, resolvePlanLabel(account));
+        displayLabels.set(tier, getCursorPlanPresentation(account).label);
       }
     });
     const validCount = accounts.reduce(
@@ -330,7 +319,7 @@ export function CursorAccountsPage() {
       .sort((a, b) => a.localeCompare(b));
 
     return { all: accounts.length, validCount, quotaFailedCount, knownCounts, dynamicCounts, extraKeys, displayLabels };
-  }, [accounts, isAbnormalAccount, resolvePlanKey, resolvePlanLabel]);
+  }, [accounts, isAbnormalAccount, resolvePlanKey]);
 
   useEffect(() => {
     setFilterTypes((prev) => {
@@ -569,8 +558,7 @@ export function CursorAccountsPage() {
       const emailText = displayEmail || account.id;
       const authIdText = (account.auth_id || '').trim();
       const maskedAuthIdText = authIdText ? maskAccountText(authIdText) : '--';
-      const planLabel = resolvePlanLabel(account);
-      const { quotaItems } = buildCursorAccountPresentation(account, t);
+      const { quotaItems, planClass, planLabel } = buildCursorAccountPresentation(account, t);
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
       const visibleTags = accountTags.slice(0, 2);
       const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
@@ -584,7 +572,7 @@ export function CursorAccountsPage() {
       const errorTitle = statusReason || t('accounts.status.refreshFailed');
 
       return (
-        <div
+        <AccountCard
           key={groupKey ? `${groupKey}-${account.id}` : account.id}
           className={`ghcp-account-card ${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''} ${isBanned ? 'disabled' : ''}`}
         >
@@ -614,7 +602,7 @@ export function CursorAccountsPage() {
                 {t('accounts.status.forbidden')}
               </span>
             )}
-            <span className={`tier-badge ${resolvePlanBadgeClass(account)}`}>{planLabel}</span>
+            <span className={`tier-badge ${planClass}`} title={planLabel}>{planLabel}</span>
           </div>
           <div className="provider-account-proxy-row">
             <ProviderAccountProxyButton platform={'cursor'} accountId={account.id} />
@@ -664,7 +652,7 @@ export function CursorAccountsPage() {
               </button>
             </div>
           </div>
-        </div>
+        </AccountCard>
       );
     });
 
@@ -674,8 +662,7 @@ export function CursorAccountsPage() {
       const emailText = displayEmail || account.id;
       const authIdText = (account.auth_id || '').trim();
       const maskedAuthIdText = authIdText ? maskAccountText(authIdText) : '--';
-      const planLabel = resolvePlanLabel(account);
-      const { quotaItems: [primaryQuota, ...otherQuotas] } = buildCursorAccountPresentation(account, t);
+      const { quotaItems: [primaryQuota, ...otherQuotas], planClass, planLabel } = buildCursorAccountPresentation(account, t);
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
       const visibleTags = accountTags.slice(0, 3);
       const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
@@ -721,7 +708,7 @@ export function CursorAccountsPage() {
               )}
             </div>
           </td>
-          <td><span className={`tier-badge ${resolvePlanBadgeClass(account)}`}>{planLabel}</span></td>
+          <td><span className={`tier-badge ${planClass}`} title={planLabel}>{planLabel}</span></td>
           <td>{primaryQuota && renderQuotaMetric(primaryQuota, true)}</td>
           <td>{otherQuotas.map((item) => renderQuotaMetric(item, true))}</td>
           <td className="sticky-action-cell table-action-cell">
@@ -912,12 +899,15 @@ export function CursorAccountsPage() {
                 <CircleAlert size={14} />
               </button>
             )}
-            <PlatformQuotaHistoryButton platform="cursor" accounts={accounts.map((account) => ({
-              value: account.id,
-              label: maskAccountText(getCursorAccountDisplayEmail(account)),
-              createdAt: account.created_at,
-              badge: <span className={`tier-badge ${resolvePlanBadgeClass(account)}`}>{resolvePlanLabel(account)}</span>,
-            }))} />
+            <PlatformQuotaHistoryButton platform="cursor" accounts={accounts.map((account) => {
+              const { label, className } = getCursorPlanPresentation(account);
+              return {
+                value: account.id,
+                label: maskAccountText(getCursorAccountDisplayEmail(account)),
+                createdAt: account.created_at,
+                badge: <span className={`tier-badge ${className}`} title={label}>{label}</span>,
+              };
+            })} />
             <QuickSettingsPopover type="cursor" />
           </ResponsiveDisclosure>
         </div>

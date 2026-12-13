@@ -40,6 +40,8 @@ impl OutputSpeedSelection {
 pub(super) struct ThreadOutputSpeed {
     pub thread_id: String,
     pub binding: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_quota: Option<serde_json::Value>,
     /// Session aggregate; deliberately independent from the currently selected mode.
     pub tokens_per_second: f64,
     pub samples: u32,
@@ -272,7 +274,11 @@ pub(super) fn read_output_speed_with_selection(
         {
             return Ok(None);
         }
-        let mut result = read_with_budget(&conn, &thread, &scope, &selection);
+        let mut member = None;
+        let mut result = read_with_budget(&conn, &thread, &scope, &selection, Some(&mut member));
+        if let (Ok(Some(speed)), Some(id)) = (&mut result, member) {
+            speed.account_quota = current_quota(&conn, &scope, &id);
+        }
         // Check both success and failure; an old measurement cannot survive a
         // key/account/service change during the query.
         if binding_snapshot(profile)?.as_deref() != Some(binding.as_str()) {
@@ -297,6 +303,13 @@ pub(super) fn read_output_speed_with_selection(
     }
 }
 
+fn current_quota(conn: &Connection, scope: &RequestScope, member: &str) -> Option<serde_json::Value> {
+    let root = Path::new(conn.path()?).parent()?;
+    let raw = read_small_file(&root.join("codex_local_access.json")).ok()??;
+    let collection = serde_json::from_str(&raw).ok()?;
+    super::codex_local_access::injection_member_quota(root, &collection, &scope.key_id, member)
+}
+
 fn transient_query_error(error: &str) -> bool {
     let error = error.to_ascii_lowercase();
     error.contains("database is locked")
@@ -307,11 +320,109 @@ fn transient_query_error(error: &str) -> bool {
         || error == "output-speed query budget exceeded"
 }
 
+// A dedicated listener has a private grant, absent from the global API service.
+// Scope reads to the same grant and instance header written at profile launch.
+pub(super) struct DedicatedMetrics {
+    scope: RequestScope,
+    pub binding: String,
+}
+
+impl DedicatedMetrics {
+    pub fn new(profile: &Path, account_id: &str) -> Self {
+        Self {
+            scope: RequestScope {
+                key_id: super::codex_local_access::provider_gateway_api_key_id(account_id),
+                instance_id: Some(super::codex_account::client_instance_id_for_profile_dir(profile)),
+                installation_id: None,
+            },
+            // A new injection task replaces this binding on account/profile changes.
+            binding: uuid::Uuid::new_v4().to_string(),
+        }
+    }
+
+    pub fn read(&self, thread: &str) -> SpeedRead {
+        let selection = OutputSpeedSelection::default();
+        let result = read_only_data_dir().and_then(|dir| {
+            let Some(conn) = super::recent_account::open_request_log(&dir)? else {
+                return Ok(None);
+            };
+            self.query(&conn, thread)
+        });
+        SpeedRead {
+            binding: Some(self.binding.clone()),
+            selection,
+            transient_failure: result.as_ref().is_err_and(|error| transient_query_error(error)),
+            result,
+        }
+    }
+
+    fn query(&self, conn: &Connection, thread: &str) -> Result<Option<ThreadOutputSpeed>, String> {
+        let mut sample = read_with_budget(conn, thread, &self.scope, &OutputSpeedSelection::default(), None)?;
+        if let Some(speed) = &mut sample {
+            speed.binding = Some(self.binding.clone());
+        }
+        Ok(sample)
+    }
+}
+
+#[test]
+fn dedicated_footer_scopes_generation_and_cache_to_the_dedicated_chat() {
+    let conn = Connection::open_in_memory().unwrap();
+    crate::modules::codex_request_summary::ensure_schema(&conn).unwrap();
+    let metrics = DedicatedMetrics::new(Path::new("profiles/desk"), "account");
+    let chat = uuid::Uuid::new_v4().to_string();
+    let other = uuid::Uuid::new_v4().to_string();
+    let key = "provider_gateway_account";
+    for (id, grant, instance, thread, success, output, ms, input, cached) in [
+        (1, key, "desk", &chat, true, 120, 3000, 100, 80),
+        (2, key, "desk", &chat, true, 240, 5000, 300, 60),
+        (3, key, "desk", &chat, false, 999, 200, 999, 999),
+        (4, key, "desk", &other, true, 999, 200, 999, 999),
+        (5, key, "other", &chat, true, 999, 200, 999, 999),
+        (6, "other", "desk", &chat, true, 999, 200, 999, 999),
+    ] {
+        let data = serde_json::json!({"success": success, "outputTokens": output,
+            "outputGenerationMs": ms, "inputTokens": input, "cachedTokens": cached});
+        conn.execute(
+            "INSERT INTO request_display_summaries (log_id,request_id,timestamp,api_key_id,
+             client_instance_id,client_thread_id,client_identity_captured,
+             client_identity_metadata_captured,dispatched,data_json)
+             VALUES (?1,?1,?1,?2,?3,?4,1,1,1,?5)",
+            rusqlite::params![id, grant, instance, thread, data.to_string()],
+        ).unwrap();
+    }
+    let speed = metrics.query(&conn, &chat).unwrap().unwrap();
+    assert_eq!(speed.binding.as_ref(), Some(&metrics.binding));
+    assert_eq!(speed.thread_id, chat);
+    assert_eq!(speed.samples, 2);
+    assert_eq!(speed.tokens_per_second, 45.0);
+    assert_eq!(speed.total_input_tokens, Some(400));
+    assert_eq!(speed.total_cached_tokens, Some(140));
+    // Only the second request belongs to this instance, key and thread and
+    // succeeded. Neither a failed retry nor another chat can move the quota.
+    let mut member = None;
+    let mut current = || {
+        let data = read_with_budget(&conn, &chat, &metrics.scope,
+            &OutputSpeedSelection::default(), Some(&mut member)).unwrap();
+        (member.take(), data.map(|s| s.samples))
+    };
+    conn.execute("UPDATE request_display_summaries SET data_json=json_set(data_json,
+        '$.accountId','antigravity-oauth:member-' || log_id,'$.outputTokens',0,'$.inputTokens',0)", []).unwrap();
+    assert_eq!(current(), (Some("antigravity-oauth:member-2".into()), Some(0)));
+    conn.execute("UPDATE request_display_summaries SET data_json=json_set(data_json,
+        '$.success',1,'$.accountId','workbuddy-oauth:next') WHERE log_id=3", []).unwrap();
+    assert_eq!(current(), (Some("workbuddy-oauth:next".into()), Some(0)));
+    conn.execute("UPDATE request_display_summaries SET data_json=json_set(data_json,
+        '$.accountId','other') WHERE log_id=3", []).unwrap();
+    assert_eq!(current(), (None, None));
+}
+
 fn read_with_budget(
     conn: &Connection,
     thread: &str,
     scope: &RequestScope,
     selection: &OutputSpeedSelection,
+    member: Option<&mut Option<String>>,
 ) -> Result<Option<ThreadOutputSpeed>, String> {
     let started = Instant::now();
     let interrupt = conn.get_interrupt_handle();
@@ -328,7 +439,7 @@ fn read_with_budget(
                 }
             })
             .map_err(|error| format!("output-speed query timer unavailable: {error}"))?;
-        let result = read_samples_with_selection(conn, thread, scope, selection, started);
+        let result = read_samples_with_selection(conn, thread, scope, selection, started, member);
         let _ = finished.send(());
         result
     })
@@ -354,7 +465,8 @@ fn summary_query() -> &'static str {
             json_extract(s.data_json,'$.requestedServiceTier'),
             json_extract(s.data_json,'$.responseServiceTier'),
             json_extract(s.data_json,'$.inputTokens'),
-            json_extract(s.data_json,'$.cachedTokens')
+            json_extract(s.data_json,'$.cachedTokens'),
+            json_extract(s.data_json,'$.accountId')
         FROM request_display_summaries AS s INDEXED BY idx_request_display_chat
         WHERE s.api_key_id=?1 AND s.client_instance_id=?2 AND s.client_thread_id=?3
             AND s.dispatched=1 AND length(CAST(s.data_json AS BLOB))<=16384
@@ -385,9 +497,9 @@ fn legacy_query(conn: &Connection) -> Result<String, String> {
             d.client_identity_metadata_captured,d.client_installation_id,
             recent.request_id,recent.model_id,recent.requested_model,
             recent.requested_service_tier,recent.response_service_tier,
-            recent.input_tokens,recent.cached_tokens
+            recent.input_tokens,recent.cached_tokens,recent.account_id
         FROM (SELECT id,timestamp,client_instance_id,success,error_category,
-                     output_tokens,output_generation_ms,request_id,{},{},{},{},{},{}
+                     output_tokens,output_generation_ms,request_id,{},{},{},{},{},{},{}
               FROM request_logs INDEXED BY idx_codex_local_access_logs_api_key
               WHERE api_key_id=?1 ORDER BY timestamp DESC,id DESC LIMIT ?2) AS recent
         LEFT JOIN request_diagnostics AS d INDEXED BY sqlite_autoindex_request_diagnostics_1
@@ -398,7 +510,8 @@ fn legacy_query(conn: &Connection) -> Result<String, String> {
         optional("requested_service_tier"),
         optional("response_service_tier"),
         optional("input_tokens"),
-        optional("cached_tokens")
+        optional("cached_tokens"),
+        optional("account_id")
     ))
 }
 
@@ -408,6 +521,7 @@ fn read_samples_with_selection(
     scope: &RequestScope,
     selection: &OutputSpeedSelection,
     started: Instant,
+    mut member: Option<&mut Option<String>>,
 ) -> Result<Option<ThreadOutputSpeed>, String> {
     // New summaries have a direct thread index. Legacy reads remain bounded
     // and never migrate history, load request bodies or parse attempts JSON.
@@ -439,6 +553,7 @@ fn read_samples_with_selection(
     let mut latest = None;
     let mut cache_totals = Some((0_i64, 0_i64));
     let mut cache_samples = 0;
+    let mut has_member = false;
     while let Some(row) = rows.next().map_err(|error| error.to_string())? {
         if started.elapsed() > QUERY_BUDGET {
             return Err("output-speed query budget exceeded".into());
@@ -470,6 +585,13 @@ fn read_samples_with_selection(
         let output_ms: Option<i64> = row.get(5).map_err(|error| error.to_string())?;
         if success != 1 || !error_category.is_empty() {
             continue;
+        }
+        // The first successful scoped request owns this chat, even when a
+        // short tool turn did not produce a measurable speed or cache ratio.
+        if let Some(target) = member.take() {
+            *target = row.get::<_, Option<String>>(17).ok().flatten().filter(|id|
+                super::codex_local_access::injection_acp_member(id).is_some());
+            has_member = target.is_some();
         }
         // Match src/utils/codexOutputSpeed.ts. No latency-based inference.
         let rate = (output_tokens.is_some_and(|tokens| (100..=MAX_SAFE_INTEGER).contains(&tokens))
@@ -555,9 +677,10 @@ fn read_samples_with_selection(
         return Err("output-speed query budget exceeded".into());
     }
     Ok(
-        (samples > 0 || cache_samples > 0 || latest.is_some()).then(|| ThreadOutputSpeed {
+        (has_member || samples > 0 || cache_samples > 0 || latest.is_some()).then(|| ThreadOutputSpeed {
             thread_id: thread_id.to_string(),
             binding: None,
+            account_quota: None,
             tokens_per_second: if generation_ms > 0 {
                 tokens as f64 / (generation_ms as f64 / 1000.0)
             } else {
@@ -609,7 +732,7 @@ pub(super) fn key_session_metrics(
         model: model.map(str::to_owned),
         service_tier: tier.map(str::to_owned),
     };
-    let sample = read_samples_with_selection(conn, thread, &scope, &selection, Instant::now())?;
+    let sample = read_samples_with_selection(conn, thread, &scope, &selection, Instant::now(), None)?;
     Ok(sample.map(|s| serde_json::json!({"tokensPerSecond":s.tokens_per_second,"samples":s.samples,
         "totalInputTokens":s.total_input_tokens,"totalCachedTokens":s.total_cached_tokens,"averageCacheHitRate":s.avg_cache_hit_rate,
         "observedAt":s.observed_at_ms,

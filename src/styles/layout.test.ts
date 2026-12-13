@@ -14,3 +14,22 @@ test('the floating sidebar uses theme colors for the selected item', () => {
 
   assert.deepEqual(colors, { background: 'var(--text-primary)', color: 'var(--bg-primary)' });
 });
+
+test('classic sidebar keeps a single icon column when collapsed and fits six tools into three rows when expanded', () => {
+  const stylesheet = postcss.parse(readFileSync(new URL('./layout.css', import.meta.url), 'utf8'));
+  function styles(selector: string) {
+    const values: Record<string, string> = {};
+    stylesheet.walkRules(selector, (rule) => {
+      rule.walkDecls((declaration) => { values[declaration.prop] = declaration.value; });
+    });
+    return values;
+  }
+
+  const classic = '.side-nav.side-nav-classic';
+  const expanded = styles(`${classic}:not(.side-nav-classic-collapsed) .nav-bottom-actions`);
+  assert.equal(styles('.nav-bottom-actions')['flex-direction'], 'column');
+  assert.equal(expanded.display, 'grid');
+  assert.equal(expanded['grid-template-columns'], 'repeat(2, minmax(0, 1fr))');
+  assert.equal(styles(classic)['--side-nav-classic-nav-item-height-scaled'], 'calc(38px * var(--side-nav-classic-adaptive-scale))');
+  assert.equal(expanded['--side-nav-classic-nav-item-height-scaled'], 'calc(36px * var(--side-nav-classic-adaptive-scale))');
+});

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { loadHookModule } from '../../tests/helpers/reactHookHarness';
 import type { TFunction } from 'i18next';
 import type { GeminiDesktopAccount, GeminiUsageSnapshot } from '../types/geminiDesktop';
 import {
@@ -25,6 +27,37 @@ const account: GeminiDesktopAccount = {
   created_at: 1,
   updated_at: 1,
 };
+
+test('Gemini quota bars share the horizontal meter with their percentage in cards, lists and details', (t) => {
+  const component = loadHookModule(new URL('../components/gemini/GeminiQuotaSection.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({
+      t: (key: string, args?: { percent?: number }) =>
+        args?.percent != null ? `已使用 ${args.percent}%` : key,
+      i18n: { language: 'zh-CN' },
+    }) },
+    '@tauri-apps/plugin-opener': {},
+  });
+  t.after(component.unmount);
+  const usage: GeminiUsageSnapshot = {
+    schema_version: 1, fetched_at: 1, source: 'test', status: 'ok',
+    five_hour: { budget_pool_type: 1, pct_used: 0, tooltip: 'Details for this window only' },
+    weekly: { budget_pool_type: 2, pct_used: 0 },
+  };
+  const render = (snapshot: GeminiUsageSnapshot, props = {}) => {
+    const presentation = buildGeminiAccountPresentation({ ...account, usage: snapshot }, 'zh-CN');
+    return renderToStaticMarkup(component.render(() =>
+      component.exports.GeminiQuotaSection({ presentation, ...props })));
+  };
+  for (const props of [{}, { compact: true }, { detailed: true }]) {
+    const html = render(usage, props);
+    assert.equal(html.split('class="ag-quota-cell-meter"><div class="ag-quota-bar-track"').length - 1, 2);
+    assert.equal(html.split('aria-valuenow="0"').length - 1, 2);
+    assert.equal(html.split('>已使用 0%</span>').length - 1, 2);
+  }
+  const partial = render({ ...usage, weekly: undefined });
+  assert.equal(partial.split('class="ag-quota-bar-track"').length - 1, 1);
+  assert.match(partial, /ag-quota-cell-pct neutral[^>]*>—<\/span>/);
+});
 
 test('Gemini does not report a launched client as signed in if the session is rejected or unconfirmed', () => {
   const switched = { account, user_alias: 'user1', switched: true, launched: true };

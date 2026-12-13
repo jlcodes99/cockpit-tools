@@ -43,6 +43,15 @@ pub fn save_instance_store(
     super::instance_registry::save(path, store, false)
 }
 
+/// 仅用于已完成的进程操作。PID 可按实例目录重新探测，账号绑定等配置仍须严格保存。
+pub(super) fn record_process_state(registry: &str, saved: Result<(), String>) {
+    if let Err(error) = saved {
+        super::logger::log_warn(&format!(
+            "[Instance] 记录实例 PID 或启动时间失败: registry={registry}, error={error}"
+        ));
+    }
+}
+
 pub(crate) fn schedule_legacy_registries() -> Result<(), String> {
     schedule_registries(&super::account::get_data_dir()?);
     Ok(())

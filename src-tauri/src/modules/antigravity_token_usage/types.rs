@@ -326,6 +326,8 @@ pub struct HeatmapDayPoint {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanMetadata {
+    #[serde(skip)]
+    pub discovery_error: Option<String>,
     pub data_dir: String,
     pub data_dir_exists: bool,
     pub scanned_at: String,
@@ -368,7 +370,7 @@ pub struct FilterOptionsCatalog {
     pub max_date: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KpiSummary {
     pub exact: ExactTokenTotals,

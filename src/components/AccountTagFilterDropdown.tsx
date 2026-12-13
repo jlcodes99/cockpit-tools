@@ -9,6 +9,7 @@ import './AccountFilterDropdown.css'
 interface AccountTagFilterDropdownProps {
   availableTags: string[]
   selectedTags: string[]
+  formatTag?: (tag: string) => string
   onToggleTag: (tag: string) => void
   onSelectAll?: () => void
   onClear: () => void
@@ -20,6 +21,7 @@ interface AccountTagFilterDropdownProps {
 export function AccountTagFilterDropdown({
   availableTags,
   selectedTags,
+  formatTag,
   onToggleTag,
   onSelectAll,
   onClear,
@@ -97,37 +99,40 @@ export function AccountTagFilterDropdown({
             </div>
           ) : (
             <div className="tag-filter-options" style={scrollContainerStyle}>
-              {availableTags.map((tag) => (
-                <label
-                  key={tag}
-                  className={`tag-filter-option ${selectedTags.includes(tag) ? 'selected' : ''}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedTags.includes(tag)}
-                    onChange={() => onToggleTag(tag)}
-                  />
-                  <span className="tag-filter-name">{tag}</span>
-                  {onDeleteTag && (
-                    <button
-                      type="button"
-                      className="tag-filter-delete"
-                      onClick={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        onDeleteTag(tag)
-                        restoreFocusFrom(event.currentTarget)
-                      }}
-                      aria-label={t('accounts.deleteTagAria', {
-                        tag,
-                        defaultValue: '删除标签 {{tag}}',
-                      })}
-                    >
-                      <X size={12} />
-                    </button>
-                  )}
-                </label>
-              ))}
+              {availableTags.map((tag) => {
+                const label = formatTag ? formatTag(tag) : tag
+                return (
+                  <label
+                    key={tag}
+                    className={`tag-filter-option ${selectedTags.includes(tag) ? 'selected' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedTags.includes(tag)}
+                      onChange={() => onToggleTag(tag)}
+                    />
+                    <span className="tag-filter-name" title={label}>{label}</span>
+                    {onDeleteTag && (
+                      <button
+                        type="button"
+                        className="tag-filter-delete"
+                        onClick={(event) => {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          onDeleteTag(tag)
+                          restoreFocusFrom(event.currentTarget)
+                        }}
+                        aria-label={t('accounts.deleteTagAria', {
+                          tag: label,
+                          defaultValue: '删除标签 {{tag}}',
+                        })}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </label>
+                )
+              })}
             </div>
           )}
           {onToggleGroupByTag && (

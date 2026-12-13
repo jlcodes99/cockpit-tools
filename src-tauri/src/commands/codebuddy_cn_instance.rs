@@ -213,7 +213,9 @@ fn inject_bound_account_for_instance_start_blocking(
         state_db_path.to_string_lossy()
     ));
 
-    modules::codebuddy_cn_account::touch_last_used(bind_id)?;
+    modules::provider_current_state::record_switch_time(
+        "CodeBuddy CN", bind_id, modules::codebuddy_cn_account::touch_last_used,
+    );
     Ok(())
 }
 

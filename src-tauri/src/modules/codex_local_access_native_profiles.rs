@@ -110,7 +110,14 @@ impl NativeHostBridge {
         ids: Vec<String>,
         official: bool,
     ) -> Result<Vec<CodexAccount>, native_contract::ServiceError> {
-        let accounts = self.load_accounts(ids).await?;
+        self.apply_routing_state(self.load_accounts(ids).await?, official).await
+    }
+
+    async fn apply_routing_state(
+        &self,
+        accounts: Vec<CodexAccount>,
+        official: bool,
+    ) -> Result<Vec<CodexAccount>, native_contract::ServiceError> {
         let bindings = self.collection().await?.official_account_bindings;
         let mut accounts = if !official || self.profile_dir.is_some() || bindings.is_empty() {
             accounts
@@ -263,6 +270,46 @@ fn native_provider_runtime_alive(runtime: &mut ProviderGatewayRuntime) -> bool {
             .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
 }
 
+// Each desktop profile owns a separate listener. The same source account
+// can have different sessions (even copied thread IDs) in separate homes.
+pub(crate) async fn acp_composer_contexts(
+    profile: &Path,
+    account_id: &str,
+    platform: AcpLaunchPlatform,
+    threads: &std::collections::HashSet<String>,
+    previous: &Value,
+) -> Value {
+    let mut contexts = json!({});
+    let key = provider_gateway_runtime_key(profile, account_id);
+    use native_api::acp_local_history::LocalProfile;
+    let caller = LocalProfile::scope_for(profile);
+    let antigravity = platform == AcpLaunchPlatform::Antigravity;
+    let root = if threads.iter().any(|thread| previous.get(thread).is_none()) {
+        LocalProfile::composer_root(antigravity).await
+    } else {
+        None
+    };
+    for thread in threads {
+        let saved = {
+            let runtimes = provider_gateway_runtime_store().lock().await;
+            let Some(handle) = runtimes.get(&key).and_then(|runtime| runtime.native_handle.as_ref()) else {
+                break;
+            };
+            if let Some(context) = handle.acp_context(&caller, thread).or_else(|| previous.get(thread).cloned()) {
+                contexts[thread] = context;
+                continue;
+            }
+            let Some(root) = root.clone() else { continue };
+            handle.saved_acp_context(&caller, thread, antigravity, Some(root))
+        };
+        // Cold thread only. No disk work under the runtime lock or on every
+        // footer refresh, even for a conversation with no saved measurement.
+        contexts[thread] = tokio::time::timeout(std::time::Duration::from_millis(500), saved)
+            .await.ok().flatten().unwrap_or(Value::Null);
+    }
+    contexts
+}
+
 fn native_profile_identity_path(profile: &Path, runtime_id: &str) -> Result<PathBuf, String> {
     Ok(provider_gateway_sidecar_dir(profile, runtime_id)?.join("native-identity.sqlite"))
 }
@@ -271,7 +318,7 @@ async fn native_start_profile_listener(
     profile: &Path,
     runtime_id: &str,
     collection: &CodexLocalAccessCollection,
-) -> Result<native_api::Handle, String> {
+) -> Result<(native_api::Handle, std::sync::Weak<NativeHostBridge>), String> {
     let address = format!(
         "{}:{}",
         CODEX_LOCAL_ACCESS_LOCALHOST_BIND_HOST, collection.port
@@ -302,13 +349,12 @@ async fn native_start_profile_listener(
     };
     let mut host = NativeHostBridge::for_collection(collection.clone());
     host.profile_dir = Some(profile.to_path_buf());
-    native_api::start(
-        address,
-        Arc::new(host),
-        native_profile_identity_path(profile, runtime_id)?,
-        options,
-    )
-    .await
+    let host = Arc::new(host);
+    let source = Arc::downgrade(&host);
+    let handle = native_api::start(
+        address, host, native_profile_identity_path(profile, runtime_id)?, options,
+    ).await?;
+    Ok((handle, source))
 }
 
 async fn native_activate_profile<P, F>(
@@ -323,12 +369,12 @@ where
     P: FnOnce() -> F,
     F: std::future::Future<Output = Result<(), String>>,
 {
-    let handle = activate_provider_gateway_profile(
+    let (handle, source) = activate_provider_gateway_profile(
         profile,
         key,
         || native_start_profile_listener(profile, runtime_id, &collection),
         publish,
-        |mut handle| async move {
+        |(mut handle, _)| async move {
             let _ = handle.shutdown(GATEWAY_SHUTDOWN_TIMEOUT).await;
         },
     )
@@ -338,6 +384,7 @@ where
         actual_port: Some(handle.addr.port()),
         actual_bind_host: Some(handle.addr.ip().to_string()),
         native_handle: Some(handle),
+        native_binding_source: Some(source),
         collection: Some(collection),
         oauth_account_ids,
         ..Default::default()
@@ -384,6 +431,12 @@ async fn native_ensure_provider_profile(
                 let profile = profile_owned.as_path();
                 let account = &account_owned;
                 save_profile_takeover_backup(profile, &key_owned)?;
+                if codex_account::acp_source(account).is_some() {
+                    runtime.block_on(write_local_access_profile_credentials(
+                        profile, &published, Some(&key_owned), account.api_provider_name.as_deref(), None,
+                    ))?;
+                    return write_acp_instance_catalog(profile, account);
+                }
                 let preserve_catalog =
                     slots.is_empty() && account_requires_responses_compatibility_gateway(account);
                 runtime.block_on(write_provider_gateway_profile_takeover_with_provider_name(

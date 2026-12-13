@@ -6,6 +6,7 @@
 @import './styles/pages.css';
 @import './components/ResponsiveDisclosure.css';
 @import './components/AccountOverviewToolbar.css';
+@import './components/platform/AccountAppearance.css';
 
 .quota-alert-modal-content {
   display: flex;

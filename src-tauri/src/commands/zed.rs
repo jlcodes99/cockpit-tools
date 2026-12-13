@@ -5,8 +5,10 @@ use crate::models::zed::{ZedAccount, ZedOAuthStartResponse, ZedRuntimeStatus};
 use crate::modules::{logger, zed_account, zed_instance, zed_oauth};
 
 #[tauri::command]
-pub fn list_zed_accounts() -> Result<Vec<ZedAccount>, String> {
-    zed_account::list_accounts_checked()
+pub async fn list_zed_accounts() -> Result<Vec<ZedAccount>, String> {
+    tokio::task::spawn_blocking(zed_account::list_accounts_checked)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -158,11 +160,16 @@ pub async fn inject_zed_account(app: AppHandle, account_id: String) -> Result<St
         account_id
     ));
 
-    let account = zed_account::inject_account(&account_id)?;
-    zed_account::touch_last_used(&account_id)?;
-    let restart_result = crate::modules::platform_account_proxy::launch(
-        "zed", Some(&account_id), zed_instance::restart_default_session,
-    ).await;
+    let launch = crate::modules::platform_account_proxy::PreparedLaunch::prepare("zed", Some(&account_id)).await?;
+    let target = account_id.clone();
+    let account = tokio::task::spawn_blocking(move || zed_account::inject_account(&target))
+        .await.map_err(|error| error.to_string())??;
+    crate::modules::provider_current_state::record_switch_time(
+        "Zed",
+        &account_id,
+        zed_account::touch_last_used,
+    );
+    let restart_result = launch.run_blocking(zed_instance::restart_default_session).await;
     let _ = crate::modules::tray::update_tray_menu(&app);
 
     match restart_result {

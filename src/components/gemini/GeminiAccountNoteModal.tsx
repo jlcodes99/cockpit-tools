@@ -33,7 +33,7 @@ export function GeminiAccountNoteModal({ account, maskedEmail, onSave, onClose }
   const [mfaPickerOpen, setMfaPickerOpen] = useState(false);
   const [savedMfaRecords, setSavedMfaRecords] = useState(loadSavedMfaRecords);
   const [copied, setCopied] = useState<string | null>(null);
-  const mfaTimeRemaining = useMfaCountdown(loaded && Boolean(form.twoFactorSecret.trim()));
+  const mfaTimeRemaining = useMfaCountdown(loaded && Boolean(form.twoFactorSecret.trim()), form.twoFactorSecret);
   useEffect(() => {
     start(
       () => getGeminiDesktopAccountNote(account.id),

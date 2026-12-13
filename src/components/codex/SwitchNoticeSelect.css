@@ -1,0 +1,22 @@
+.codex-switch-notice,
+.codex-switch-notice-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.codex-switch-notice-field .single-select-dropdown {
+  width: 100%;
+  min-width: 0;
+}
+.codex-local-access-member-head-actions .codex-switch-notice {
+  width: min(270px, 100%);
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+}
+.codex-switch-notice-field small {
+  color: var(--text-secondary);
+  line-height: 1.4;
+  white-space: normal;
+}

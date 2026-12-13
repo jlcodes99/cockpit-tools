@@ -38,37 +38,13 @@ async fn inject_bound_account_for_instance_start(
         bind_id, safe_dir
     ));
 
-    // ===== Devin 账号: 切号前用 auth1 预刷新 token =====
-    // ide_token 是机器绑定 + 短期有效，每次切号必须重新走 4 步链路拿新鲜 token，
-    // 否则切号成功但 IDE 启动后用过期 token 调消息接口会被服务端 deny (error 12)。
-    // Firebase 账号没这个机制，跳过。
-    let is_devin = account
-        .devin_auth1_token
-        .as_deref()
-        .map(|s| s.starts_with("auth1_"))
-        .unwrap_or(false);
-    if is_devin {
-        modules::logger::log_info(&format!(
-            "[Windsurf Switch] Devin 账号 preflight refresh: account_id={}",
-            bind_id
-        ));
-        match modules::windsurf_account::refresh_account_token(bind_id).await {
-            Ok(_) => {
-                modules::logger::log_info("[Windsurf Switch] Devin preflight refresh 成功");
-            }
-            Err(err) => {
-                // 失败不致命：降级用账号文件里的旧 token，IDE 可能能登录但发消息会失败
-                modules::logger::log_warn(&format!(
-                    "[Windsurf Switch] Devin preflight refresh 失败（继续切号，可能影响发消息）: {}",
-                    err
-                ));
-            }
-        }
-    }
-
     modules::windsurf_instance::inject_account_to_profile(Path::new(user_data_dir), bind_id)?;
     modules::logger::log_info(&format!("Windsurf 账号注入完成: {}", account.github_login));
-    modules::windsurf_account::touch_last_used(bind_id)?;
+    modules::provider_current_state::record_switch_time(
+        "Windsurf",
+        bind_id,
+        modules::windsurf_account::touch_last_used,
+    );
     Ok(())
 }
 
@@ -231,6 +207,13 @@ pub async fn windsurf_delete_instance(instance_id: String) -> Result<(), String>
 
 #[tauri::command]
 pub async fn windsurf_start_instance(instance_id: String) -> Result<InstanceProfileView, String> {
+    start_prepared_instance(instance_id, None).await
+}
+
+pub(super) async fn start_prepared_instance(
+    instance_id: String,
+    prepared: Option<modules::platform_account_proxy::PreparedLaunch>,
+) -> Result<InstanceProfileView, String> {
     modules::logger::log_info(&format!("开始启动 Windsurf 实例: {}", instance_id));
     modules::windsurf_instance::ensure_windsurf_launch_path_configured()?;
 
@@ -238,16 +221,21 @@ pub async fn windsurf_start_instance(instance_id: String) -> Result<InstanceProf
         let default_dir = modules::windsurf_instance::get_default_windsurf_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::windsurf_instance::load_default_settings()?;
+        let launch = modules::platform_account_proxy::PreparedLaunch::for_binding(
+            prepared, "windsurf", default_settings.bind_account_id.as_deref(),
+        ).await?;
+        let devin = modules::windsurf_account::prepare_windsurf_launch(default_settings.bind_account_id.as_deref(), &launch).await?;
         let extra_args = modules::process::parse_extra_args(&default_settings.extra_args);
         let _initialization = if default_settings.bind_account_id.is_some() {
             let root = default_dir.clone();
             let args = extra_args.clone();
+            let init = launch.clone();
             let last_pid = default_settings.last_pid;
             modules::client_initialization::prepare_profile(
                 "windsurf", instance_id.clone(), move || modules::client_initialization::state_db_ready(&root),
                 move || {
                     if modules::windsurf_instance::resolve_windsurf_pid(last_pid, None).is_none() {
-                        modules::windsurf_instance::start_windsurf_default_with_args_with_new_window(&args, true)?;
+                        init.run(|| modules::windsurf_instance::start_windsurf_default_with_args_with_new_window(&args, true))?;
                     }
                     Ok(())
                 },
@@ -261,13 +249,11 @@ pub async fn windsurf_start_instance(instance_id: String) -> Result<InstanceProf
             default_settings.bind_account_id.as_deref(),
         )
         .await?;
-        let pid = modules::platform_account_proxy::launch(
-            "windsurf", default_settings.bind_account_id.as_deref(),
-            || modules::windsurf_instance::start_windsurf_default_with_args_with_new_window(
+        let pid = launch.run(|| modules::windsurf_instance::start_windsurf_default_with_args_with_new_window(
             &extra_args,
             true,
-        ),
-        ).await?;
+        ))?;
+        modules::windsurf_account::schedule_devin_details(devin);
         let _ = modules::windsurf_instance::update_default_pid(Some(pid))?;
         let running = modules::windsurf_instance::resolve_windsurf_pid(Some(pid), None).is_some();
         return Ok(InstanceProfileView {
@@ -293,17 +279,22 @@ pub async fn windsurf_start_instance(instance_id: String) -> Result<InstanceProf
         .into_iter()
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
+    let launch = modules::platform_account_proxy::PreparedLaunch::for_binding(
+        prepared, "windsurf", instance.bind_account_id.as_deref(),
+    ).await?;
+    let devin = modules::windsurf_account::prepare_windsurf_launch(instance.bind_account_id.as_deref(), &launch).await?;
     let extra_args = modules::process::parse_extra_args(&instance.extra_args);
     let _initialization = if instance.bind_account_id.is_some() {
         let directory = instance.user_data_dir.clone();
         let root = std::path::PathBuf::from(&directory);
         let args = extra_args.clone();
+        let init = launch.clone();
         let last_pid = instance.last_pid;
         modules::client_initialization::prepare_profile(
             "windsurf", instance_id.clone(), move || modules::client_initialization::state_db_ready(&root),
             move || {
                 if modules::windsurf_instance::resolve_windsurf_pid(last_pid, Some(&directory)).is_none() {
-                    modules::windsurf_instance::start_windsurf_with_args_with_new_window(&directory, &args, true)?;
+                    init.run(|| modules::windsurf_instance::start_windsurf_with_args_with_new_window(&directory, &args, true))?;
                 }
                 Ok(())
             },
@@ -318,14 +309,12 @@ pub async fn windsurf_start_instance(instance_id: String) -> Result<InstanceProf
         instance.bind_account_id.as_deref(),
     )
     .await?;
-    let pid = modules::platform_account_proxy::launch(
-        "windsurf", instance.bind_account_id.as_deref(),
-        || modules::windsurf_instance::start_windsurf_with_args_with_new_window(
+    let pid = launch.run(|| modules::windsurf_instance::start_windsurf_with_args_with_new_window(
         &instance.user_data_dir,
         &extra_args,
         true,
-    ),
-    ).await?;
+    ))?;
+    modules::windsurf_account::schedule_devin_details(devin);
     let updated = modules::windsurf_instance::update_instance_after_start(&instance.id, pid)?;
     let running =
         modules::windsurf_instance::resolve_windsurf_pid(Some(pid), Some(&updated.user_data_dir))

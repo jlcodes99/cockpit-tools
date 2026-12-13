@@ -74,6 +74,17 @@ pub(super) fn usage_dialog_labels(locale: &str) -> Value {
             "recentAccount",
             "noRecentAccount",
             "recentAccountHint",
+            "averageRemaining",
+            "choiceNext",
+            "choiceAuto",
+            "choiceHint",
+            "choiceUnavailable",
+            "choiceHistory",
+            "choiceFailed",
+            "choiceChanged",
+            "choiceSaved",
+            "choiceEmpty",
+            "contextWindowPending",
         ]
         .into_iter()
         .map(|name| {
@@ -86,37 +97,190 @@ pub(super) fn usage_dialog_labels(locale: &str) -> Value {
                 )),
             )
         })
-        .chain([
-            ("remoteBudget", "common.apiBudget.budget"),
-            ("remoteGatewayName", "common.apiBudget.gatewayName"),
-            ("remoteKeyScope", "common.apiBudget.keyScope"),
-            ("remoteUpgradeRequired", "common.apiBudget.upgradeRequired"),
-            ("remotePreparing", "common.apiBudget.preparing"),
-            ("requestId", "common.requestId"),
-            ("imageGeneration", "codex.localAccess.requestKind.imageGeneration"),
-            ("imageEdit", "codex.localAccess.requestKind.imageEdit"),
-            ("remoteUsed", "common.apiBudget.consumed"),
-            ("remoteUnlimited", "codex.apiService.keys.tokenLimitUnlimited"),
-            ("providerQuotaStale", "codex.apiService.providerQuotaStale"),
-            ("providerQuotaUnitUnknown", "codex.apiService.providerQuotaUnitUnknown"),
-            ("providerQuotaFailed", "common.shared.quota.queryFailed"),
-            ("providerQuotaUnavailable", "common.shared.quota.noData"),
-            ("remoteBudgetHint", "common.apiBudget.hint"),
-            ("speedAdjusted", "codex.apiService.logs.speedAdjusted"),
-            ("officialDefaultSpeed", "codex.apiService.logs.officialDefaultSpeed"),
-            ("tierFast", "codex.speed.fast"),
-            ("tierUltrafast", "codex.speed.ultrafast"),
-            ("tierStandard", "codex.speed.standard"),
-            ("tierAuto", "codex.contextOverride.automatic"),
-        ].into_iter().map(|(name, key)| (name.to_string(), json!(i18n::translate(locale, key, &[])))))
+        .chain(
+            [
+                ("aiCredits", "accounts.credits.label"),
+                ("poolAverage", "codex.localAccess.quotaPool.average"),
+                ("accountPool", "codex.apiService.tabs.accounts"),
+                ("nextReset", "common.apiBudget.resetsAt"),
+                ("choicePrevPage", "pagination.prev"),
+                ("choiceNextPage", "pagination.next"),
+                ("choicePaused", "codex.localAccess.accountPoolHealth.paused"),
+                ("choiceUnknown", "common.unknown"),
+                ("choiceApiKey", "common.apiKeyAccount"),
+                ("remoteBudget", "common.apiBudget.budget"),
+                ("remoteGatewayName", "common.apiBudget.gatewayName"),
+                ("remoteKeyScope", "common.apiBudget.keyScope"),
+                ("remoteUpgradeRequired", "common.apiBudget.upgradeRequired"),
+                ("remotePreparing", "common.apiBudget.preparing"),
+                ("requestId", "common.requestId"),
+                (
+                    "imageGeneration",
+                    "codex.localAccess.requestKind.imageGeneration",
+                ),
+                ("imageEdit", "codex.localAccess.requestKind.imageEdit"),
+                ("remoteUsed", "common.apiBudget.consumed"),
+                (
+                    "remoteUnlimited",
+                    "codex.apiService.keys.tokenLimitUnlimited",
+                ),
+                ("providerQuotaStale", "codex.apiService.providerQuotaStale"),
+                (
+                    "providerQuotaUnitUnknown",
+                    "codex.apiService.providerQuotaUnitUnknown",
+                ),
+                ("providerQuotaFailed", "common.shared.quota.queryFailed"),
+                ("providerQuotaUnavailable", "common.shared.quota.noData"),
+                ("remoteBudgetHint", "common.apiBudget.hint"),
+                ("speedAdjusted", "codex.apiService.logs.speedAdjusted"),
+                (
+                    "officialDefaultSpeed",
+                    "codex.apiService.logs.officialDefaultSpeed",
+                ),
+                ("tierFast", "codex.speed.fast"),
+                ("tierUltrafast", "codex.speed.ultrafast"),
+                ("tierStandard", "codex.speed.standard"),
+                ("tierAuto", "codex.contextOverride.automatic"),
+            ]
+            .into_iter()
+            .map(|(name, key)| (name.to_string(), json!(i18n::translate(locale, key, &[])))),
+        )
         .collect(),
     )
 }
 
-fn injection_script(
+#[derive(Default)]
+struct StatuslineLocale {
+    renderer_key: String,
+    locale: String,
+    labels: Value,
+}
+
+impl StatuslineLocale {
+    fn update(&mut self, locale: &str) {
+        if self.locale == locale && !self.labels.is_null() {
+            return;
+        }
+        self.locale = locale.to_owned();
+        // Replace a pre-update renderer even if the language stayed the same.
+        self.renderer_key = format!("footer-scoped-metrics-v6:{locale}");
+        let translate = |key| i18n::translate(locale, key, &[]);
+        self.labels = json!({
+            "accountPoolLabel": translate("settings.general.codexAppUiInjectionPoolLabel"),
+            "planLabel": translate("floatingCard.plan"),
+            "weeklyLabel": translate("settings.general.codexAppUiInjectionWeeklyLabel"),
+            "fiveHourLabel": translate("settings.general.codexAppUiInjectionFiveHourLabel"),
+            "accountPoolTitle": translate("codex.localAccess.accountPoolHealth.title"),
+            "quotaEmptyLabel": translate("codex.localAccess.quotaPool.empty"),
+            "refreshLabel": translate("common.shared.refreshQuota"),
+            "closeLabel": translate("common.close"),
+            "missingLabel": translate("settings.general.codexAppUiInjectionMissingLabel"),
+            "balanceLabel": translate("codex.modelProviders.usage.fields.balance"),
+            "accountBalanceLabel": translate("codex.modelProviders.usage.accountBalance"),
+            "totalBalanceLabel": translate("codex.modelProviders.usage.fields.totalBalance"),
+            "quotaOverviewLabel": translate("codex.modelProviders.usage.title"),
+            "grokEmptyLabel": translate("grok.quotaQuery.empty"),
+            "officialLabel": translate("chatgptPlan.officialFlow.badge"),
+            "usageLabels": usage_dialog_labels(locale),
+            "acpProgressLabels": {
+                "unavailable": translate("acpRuntime.help"),
+                "antigravity": translate("acpRuntime.antigravity"),
+                "workbuddy": translate("acpRuntime.workbuddy"),
+                "reviewQuota": translate("acpProgress.reviewQuota"),
+                "reviewRetry": translate("acpProgress.reviewRetry"),
+                "reviewFailed": translate("acpProgress.reviewFailed"),
+                "reviewHint": translate("acpProgress.reviewHint"),
+                "starting": translate("acpProgress.starting"),
+                "connecting": translate("acpProgress.connecting"),
+                "resuming": translate("acpProgress.resuming"),
+                "rebuilding": translate("acpProgress.rebuilding"),
+                "reading": translate("acpProgress.reading"),
+                "waiting": translate("acpProgress.waiting"),
+                "switching": translate("acpProgress.switching"),
+                "quota": translate("acpProgress.quota"),
+                "auth": translate("acpProgress.auth"),
+                "seconds": translate("acpProgress.seconds"),
+            },
+            "acpLabels": {
+                "context": translate("common.codexUsage.contextShort"),
+                "contextWindowPending": translate("common.codexUsage.contextWindowPending"),
+                "token": translate("common.codexUsage.token"),
+                "noData": translate("common.noData"),
+                "credits": translate("accounts.credits.label"),
+                "aiCredits": translate("common.shared.credits.availableAiCredits"),
+                "unknownPlan": translate("common.unknown"),
+                "resetsAt": translate("common.apiBudget.resetsAt"),
+                "resetsSoon": translate("common.codexUsage.resetsSoon"),
+                "updatedAt": translate("common.codexUsage.updatedAt"),
+                "justNow": translate("common.codexUsage.justNow"),
+                "fiveHourRemaining": translate("common.codexUsage.fiveHourRemaining"),
+                "weeklyRemaining": translate("common.codexUsage.weeklyRemaining"),
+            }
+        });
+    }
+}
+
+fn statusline_definition(acp: bool) -> &'static str {
+    static STANDARD: OnceLock<String> = OnceLock::new();
+    static ACP: OnceLock<String> = OnceLock::new();
+    let definition = if acp { &ACP } else { &STANDARD };
+    definition.get_or_init(|| {
+        let footer_styles = json!(include_str!("codex_app_injection_footer.css")).to_string();
+        let plan_tokens = include_str!("../../../src/styles/plan-badge-tokens.css").replacen(
+            ":root",
+            "[data-cockpit-quota-details]",
+            1,
+        );
+        let dialog_styles =
+            json!(plan_tokens + include_str!("codex_app_injection_dialog.css")).to_string();
+        let (adapter, context_usage) = if acp {
+            (
+                include_str!("codex_app_injection_acp.js"),
+                include_str!("composer_context_usage.js"),
+            )
+        } else {
+            ("null", "null")
+        };
+        let tier = crate::modules::antigravity_tier::injected_resolver().trim_end_matches(';');
+        let mut source = include_str!("codex_app_injection_statusline_factory.js").to_owned();
+        for (marker, replacement) in [
+            (
+                "__COCKPIT_BADGE_LAYOUT__",
+                include_str!("codex_app_injection_layout.js"),
+            ),
+            (
+                "__COCKPIT_USAGE_METRICS__",
+                include_str!("codex_app_injection_usage.js"),
+            ),
+            ("__COCKPIT_ANTIGRAVITY_TIER__", tier),
+            ("__COCKPIT_FOOTER_STYLES__", footer_styles.as_str()),
+            ("__COCKPIT_DIALOG_STYLES__", dialog_styles.as_str()),
+            (
+                "__COCKPIT_QUOTA_SELECTION__",
+                include_str!("t3code_app_injection_selection.js"),
+            ),
+            ("__COCKPIT_ACP_ADAPTER__", adapter),
+            ("__COCKPIT_FOOTER_ACTIVITY__", include_str!("codex_app_injection_activity.js")),
+            ("__COCKPIT_CONTEXT_USAGE__", context_usage),
+            (
+                "__COCKPIT_USAGE_DIALOG__",
+                include_str!("codex_app_injection_dialog.js"),
+            ),
+            (
+                "__COCKPIT_STATUSLINE__",
+                include_str!("codex_app_injection_statusline.js"),
+            ),
+        ] {
+            source = source.replace(marker, replacement);
+        }
+        source
+    })
+}
+
+fn injection_script<'a>(
     provider_name: &str,
     quota: &QuotaResponse,
-    locale: &str,
+    local: &'a StatuslineLocale,
     refresh_in_progress: bool,
     handled_refresh_token: Option<&str>,
     balance_lines: &[InjectionBalanceLine],
@@ -125,199 +289,100 @@ fn injection_script(
     fallback_model: Option<&str>,
     usage_state: &Value,
     refresh_error: Option<&str>,
-) -> String {
-    let provider = serde_json::to_string(provider_name).unwrap_or_else(|_| "\"Codex\"".to_string());
-    let weekly = quota.weekly_remaining_percent;
-    let five_hour = quota.five_hour_remaining_percent;
+) -> transport::RendererUpdate<'a> {
     let account_count = quota.account_count;
-    let available_account_count = quota.available_account_count.or(account_count);
-    let abnormal_account_count = quota.abnormal_account_count.unwrap_or(0);
-    let cooldown_account_count = quota.cooldown_account_count.unwrap_or(0);
-    let plans = serde_json::to_string(&quota.plans).unwrap_or_else(|_| "[]".to_string());
-    let provider_quotas = serde_json::to_string(&quota.provider_quotas).unwrap_or_else(|_| "[]".to_string());
-    let grok_lines_value = serde_json::to_string(grok_lines).unwrap_or_else(|_| "[]".to_string());
+    let available = quota.available_account_count.or(account_count);
+    let abnormal = quota.abnormal_account_count.unwrap_or(0);
+    let cooldown = quota.cooldown_account_count.unwrap_or(0);
     let grok_badge_line = grok_lines.iter().max_by_key(|line| line.remaining_percent);
-    let grok_badge_percent =
-        serde_json::to_string(&grok_badge_line.map(|line| line.remaining_percent))
-            .unwrap_or_else(|_| "null".to_string());
-    let grok_badge_product =
-        serde_json::to_string(&grok_badge_line.map(|line| line.product.clone()))
-            .unwrap_or_else(|_| "null".to_string());
-    let badge_kind_value =
-        serde_json::to_string(badge_kind.as_js_str()).unwrap_or_else(|_| "\"codex\"".to_string());
-    let fallback_model_value =
-        serde_json::to_string(&fallback_model).unwrap_or_else(|_| "null".to_string());
-    let weekly = serde_json::to_string(&weekly).unwrap_or_else(|_| "null".to_string());
-    let five_hour = serde_json::to_string(&five_hour).unwrap_or_else(|_| "null".to_string());
-    let account_count_value =
-        serde_json::to_string(&account_count).unwrap_or_else(|_| "null".to_string());
-    let available_account_count_value =
-        serde_json::to_string(&available_account_count).unwrap_or_else(|_| "null".to_string());
-    let abnormal_account_count_value =
-        serde_json::to_string(&abnormal_account_count).unwrap_or_else(|_| "0".to_string());
-    let cooldown_account_count_value =
-        serde_json::to_string(&cooldown_account_count).unwrap_or_else(|_| "0".to_string());
-    let account_pool_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "settings.general.codexAppUiInjectionPoolLabel",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Accounts\"".to_string());
-    let plan_label = serde_json::to_string(&i18n::translate(locale, "floatingCard.plan", &[]))
-        .unwrap_or_default();
-    let weekly_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "settings.general.codexAppUiInjectionWeeklyLabel",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Weekly\"".to_string());
-    let five_hour_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "settings.general.codexAppUiInjectionFiveHourLabel",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"5h\"".to_string());
-    let account_pool_title = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.localAccess.accountPoolHealth.title",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Account Pool\"".to_string());
-    let quota_empty_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.localAccess.quotaPool.empty",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"No quota stats yet\"".to_string());
-    let available_text = {
-        let available = available_account_count.unwrap_or(0).to_string();
-        let total = account_count.unwrap_or(0).to_string();
-        serde_json::to_string(&i18n::translate(
-            locale,
-            "codex.localAccess.accountPoolHealth.availableRatio",
-            &[("available", available.as_str()), ("total", total.as_str())],
-        ))
-        .unwrap_or_else(|_| "\"Available\"".to_string())
-    };
-    let issue_text = {
-        let abnormal = abnormal_account_count.to_string();
-        let cooldown = cooldown_account_count.to_string();
-        serde_json::to_string(&i18n::translate(
-            locale,
-            "codex.localAccess.accountPoolHealth.issueSummary",
-            &[
-                ("abnormal", abnormal.as_str()),
-                ("cooldown", cooldown.as_str()),
-            ],
-        ))
-        .unwrap_or_else(|_| "\"Issues\"".to_string())
-    };
-    let refresh_label =
-        serde_json::to_string(&i18n::translate(locale, "common.shared.refreshQuota", &[]))
-            .unwrap_or_else(|_| "\"Refresh quota\"".to_string());
-    let close_label = serde_json::to_string(&i18n::translate(locale, "common.close", &[]))
-        .unwrap_or_else(|_| "\"Close\"".to_string());
-    let missing_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "settings.general.codexAppUiInjectionMissingLabel",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"\u{2014}\"".to_string());
-    let refresh_in_progress = if refresh_in_progress { "true" } else { "false" };
-    let handled_refresh_token =
-        serde_json::to_string(&handled_refresh_token).unwrap_or_else(|_| "null".to_string());
-    let balance_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.modelProviders.usage.fields.balance",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Balance\"".to_string());
-    let account_balance_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.modelProviders.usage.accountBalance",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Account Balance\"".to_string());
-    let total_balance_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.modelProviders.usage.fields.totalBalance",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Total balance\"".to_string());
-    // Grok 弹框只讲 Grok 额度：标题复用额度概览，空态复用 Grok 平台的空数据文案。
-    let quota_overview_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "codex.modelProviders.usage.title",
-        &[],
-    ))
-    .unwrap_or_else(|_| "\"Quota Overview\"".to_string());
-    let grok_empty_label =
-        serde_json::to_string(&i18n::translate(locale, "grok.quotaQuery.empty", &[]))
-            .unwrap_or_else(|_| "\"No quota\"".to_string());
-    let balance_lines = serde_json::to_string(balance_lines).unwrap_or_else(|_| "[]".to_string());
-    let official_label = serde_json::to_string(&i18n::translate(
-        locale,
-        "chatgptPlan.officialFlow.badge",
-        &[],
-    ))
-    .unwrap_or_default();
-    let badge_layout = include_str!("codex_app_injection_layout.js");
-    let usage_metrics = include_str!("codex_app_injection_usage.js");
-    let renderer = include_str!("codex_app_injection_statusline.js");
-    let dialog_renderer = include_str!("codex_app_injection_dialog.js");
-    let footer_styles = serde_json::to_string(include_str!("codex_app_injection_footer.css")).unwrap_or_default();
-    let dialog_styles = serde_json::to_string(include_str!("codex_app_injection_dialog.css")).unwrap_or_default();
-    let usage_state = usage_state.to_string();
-    let refresh_error = serde_json::to_string(&refresh_error).unwrap_or_else(|_| "null".into());
-    let usage_labels = usage_dialog_labels(locale).to_string();
-    format!(
-        r#"(() => {{
-      const providerName = {provider};
-      const weeklyPercent = {weekly};
-      const fiveHourPercent = {five_hour};
-      const accountCount = {account_count_value};
-      const availableAccountCount = {available_account_count_value};
-      const abnormalAccountCount = {abnormal_account_count_value};
-      const cooldownAccountCount = {cooldown_account_count_value};
-      const plans = {plans};
-      const providerQuotas = {provider_quotas};
-      const officialLabel = {official_label};
-      const grokLines = {grok_lines_value};
-      const grokBadgePercent = {grok_badge_percent};
-      const grokBadgeProduct = {grok_badge_product};
-      const hostBadgeKind = {badge_kind_value};
-      const fallbackModel = {fallback_model_value};
-      const accountPoolLabel = {account_pool_label};
-      const planLabel = {plan_label};
-      const weeklyLabel = {weekly_label};
-      const fiveHourLabel = {five_hour_label};
-      const accountPoolTitle = {account_pool_title};
-      const quotaEmptyLabel = {quota_empty_label};
-      const availableText = {available_text};
-      const issueText = {issue_text};
-      const refreshLabel = {refresh_label};
-      const closeLabel = {close_label};
-      const missingLabel = {missing_label};
-      const balanceLabel = {balance_label};
-      const accountBalanceLabel = {account_balance_label};
-      const totalBalanceLabel = {total_balance_label};
-      const quotaOverviewLabel = {quota_overview_label};
-      const grokEmptyLabel = {grok_empty_label};
-      const balanceLines = {balance_lines};
-      const refreshInProgress = {refresh_in_progress};
-      const handledRefreshToken = {handled_refresh_token};
-      const hostHeartbeatTimeoutMs = 8000;
-      const badgeLayout = {badge_layout};
-      const usageMetrics = {usage_metrics};
-      const usageState = {usage_state};
-      const usageLabels = {usage_labels};
-      const refreshError = {refresh_error};
-      const usageDialog = {dialog_renderer};
-      const footerStyles = {footer_styles};
-      const dialogStyles = {dialog_styles};
-      return (
-{renderer}
-      );
-    }})()"#
-    )
+    let acp = usage_state.get("__acp").is_some();
+    transport::RendererUpdate {
+        kind: if acp { "acp-quota" } else { QUOTA_SCRIPT_KIND },
+        definition: statusline_definition(acp),
+        configuration_key: &local.renderer_key,
+        configuration: &local.labels,
+        install_before_document: false,
+        payload: std::sync::Arc::new(json!({
+            "providerName": provider_name,
+            "weeklyPercent": quota.weekly_remaining_percent,
+            "fiveHourPercent": quota.five_hour_remaining_percent,
+            "accountCount": account_count,
+            "availableAccountCount": available,
+            "abnormalAccountCount": abnormal,
+            "cooldownAccountCount": cooldown,
+            "plans": quota.plans,
+            "acpPools": quota.acp_pools,
+            "providerQuotas": quota.provider_quotas,
+            "grokLines": grok_lines,
+            "grokBadgePercent": grok_badge_line.map(|line| line.remaining_percent),
+            "grokBadgeProduct": grok_badge_line.map(|line| &line.product),
+            "hostBadgeKind": badge_kind.as_js_str(),
+            "fallbackModel": fallback_model,
+            "availableText": i18n::translate(&local.locale, "codex.localAccess.accountPoolHealth.availableRatio", &[
+                ("available", &available.unwrap_or(0).to_string()), ("total", &account_count.unwrap_or(0).to_string()),
+            ]),
+            "issueText": i18n::translate(&local.locale, "codex.localAccess.accountPoolHealth.issueSummary", &[
+                ("abnormal", &abnormal.to_string()), ("cooldown", &cooldown.to_string()),
+            ]),
+            "balanceLines": balance_lines,
+            "refreshInProgress": refresh_in_progress,
+            "handledRefreshToken": handled_refresh_token,
+            "usageState": usage_state,
+            "refreshError": refresh_error,
+        })),
+    }
+}
+
+#[cfg(test)]
+mod platform_pool_statusline_tests {
+    use super::*;
+
+    #[test]
+    fn platform_names_take_precedence_over_the_underlying_provider() {
+        for (model, expected) in [
+            ("workbuddy/deepseek-v4.1-flash", "workbuddy"),
+            ("personal/antigravity/gemini-4-neon", "antigravity"),
+            ("WorkBuddy · DeepSeek-V4-Pro", "workbuddy"),
+            ("Antigravity · GPT", "antigravity"),
+            ("deepseek-v4.1-flash", "deepseek"),
+            ("gpt-6.2-sol", "codex"),
+        ] {
+            let normalized = normalize_injection_model_slug(model);
+            assert_eq!(
+                injection_badge_kind_for_model(normalized.as_deref()).as_js_str(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn platform_only_quota_survives_normalization_without_fake_chatgpt_windows() {
+        let response: QuotaResponse = serde_json::from_value(json!({
+            "accountCount": 0,
+            "acpPools": [
+                {"driver":"workbuddy","name":"WorkBuddy","count":1,"reported":1,"credits":0},
+                {"driver":"antigravity","name":"Antigravity","count":2,"windows":[
+                    {"id":"gemini-weekly","remainingPercent":38,"count":1,"resetTime":"2027-01-01T00:00:00Z"}
+                ]}
+            ]
+        })).unwrap();
+        let quota = response.normalize_empty_pool();
+        assert_eq!(quota.acp_pools[0]["credits"], 0);
+        assert!(quota.plans.is_empty());
+        assert!(quota.five_hour_remaining_percent.is_none());
+        let mut windows = Vec::new();
+        acp::append_pool_windows(&mut windows, &quota.acp_pools, "zh-CN");
+        assert_eq!(windows.len(), 2);
+        assert_eq!(
+            windows[0].remaining,
+            T3CodeQuotaRemaining::Amount {
+                remaining_amount: 0.0
+            }
+        );
+        assert_eq!(windows[1].label, "Antigravity · gemini · 周 (1/2)");
+        assert_eq!(
+            windows[1].reset_time.as_deref(),
+            Some("2027-01-01T00:00:00Z")
+        );
+    }
 }

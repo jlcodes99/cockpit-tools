@@ -94,7 +94,7 @@ pub(super) async fn prepare(
         incoming,
         body,
         preferred,
-        Vec::new(),
+        None,
         None,
         false,
         false,
@@ -133,7 +133,7 @@ pub(super) async fn prepare_websocket_preferred(
         incoming,
         body,
         preferred,
-        Vec::new(),
+        None,
         None,
         false,
         true,
@@ -154,7 +154,7 @@ pub(super) async fn prepare_compact(
         incoming,
         body,
         preferred,
-        Vec::new(),
+        None,
         None,
         true,
         false,
@@ -168,7 +168,7 @@ async fn prepare_excluding(
     incoming: &HeaderMap,
     body: Value,
     preferred: Option<&str>,
-    excluded_account_ids: Vec<String>,
+    retry_exclusions: Option<Vec<String>>,
     capability_fallback_from: Option<String>,
     compact: bool,
     websocket: bool,
@@ -184,7 +184,7 @@ async fn prepare_excluding(
                 let original = expanded.as_ref().map(|_| body.clone());
                 let mut prepared = prepare_excluding_inner(
                     state, caller, incoming, expanded.as_ref().map(|partial|partial.body.clone()).unwrap_or(body), preferred,
-                    excluded_account_ids, capability_fallback_from, compact, websocket,
+                    retry_exclusions, capability_fallback_from, compact, websocket,
                     expanded.as_ref().map(|partial| partial.account_id.as_str()),
                 ).await?;
                 if let Some(original) = original {
@@ -212,13 +212,31 @@ pub(super) async fn expand_partial_history(
     super::blocking::run_prepared(state, move || identity.expand_partial_history(&caller, &headers, &body, limit)).await
 }
 
+pub(super) fn choice_unavailable() -> ServiceError {
+    let message = crate::modules::i18n::translate(
+        &crate::modules::config::get_user_config().language,
+        "common.codexUsage.choiceUnavailable",
+        &[],
+    );
+    ServiceError::new(409, "thread_account_unavailable", message).with_upstream_not_sent(true)
+}
+
+fn choice_requires_history() -> ServiceError {
+    let message = crate::modules::i18n::translate(
+        &crate::modules::config::get_user_config().language,
+        "common.codexUsage.choiceHistory",
+        &[],
+    );
+    ServiceError::new(409, "thread_account_history_required", message).with_upstream_not_sent(true)
+}
+
 async fn prepare_excluding_inner(
     state: &AppState,
     caller: &Caller,
     incoming: &HeaderMap,
     mut body: Value,
     preferred: Option<&str>,
-    excluded_account_ids: Vec<String>,
+    retry_exclusions: Option<Vec<String>>,
     capability_fallback_from: Option<String>,
     compact: bool,
     websocket: bool,
@@ -235,8 +253,8 @@ async fn prepare_excluding_inner(
         .to_string();
     let (prepared_body, boundary_tools_prepared) = super::multi_agent_transport::ingress(state, caller, incoming, body, &model).await?;
     body = prepared_body;
-    let requested_rebuild = super::execution::current()
-        .is_some_and(|execution| execution.policy.account_switch_rebuild);
+    let execution = super::execution::current_or_new(state).await?;
+    let requested_rebuild = execution.policy.account_switch_rebuild;
     let mut context =
         inspect_mode(state, caller, incoming, &body, requested_rebuild || compact).await?;
     if let Some(owner) = partial_owner { context.prefer_partial_owner(owner)?; }
@@ -277,6 +295,7 @@ async fn prepare_excluding_inner(
         (context, None, body)
     };
     let mut context = context_next;
+    let selected_account = execution.bind_thread_choice(context.thread_choice.take());
     if preferred.is_some_and(|account| {
         context
             .state_account_id
@@ -289,14 +308,41 @@ async fn prepare_excluding_inner(
             "The continuation belongs to a different account; reconnect with full input",
         ));
     }
+    // A new cooldown round can also have an empty exclusion list, but it has
+    // already sent an upstream request. Never treat it as first selection.
+    let initial_selection = retry_exclusions.is_none() && partial_owner.is_none();
+    let excluded_account_ids = retry_exclusions.unwrap_or_default();
+    // A selection only chooses the destination. It never transfers the
+    // original owner's opaque continuation or an interrupted tool turn.
+    if let Some(account) = selected_account {
+        if preferred.is_some_and(|owner| owner != account)
+            || partial_owner.is_some_and(|owner| owner != account)
+        {
+            return Err(choice_requires_history());
+        }
+        if context.state_account_id.as_deref().is_some_and(|owner| owner != account) {
+            if let Some(plan) = rebuild_plan {
+                return prepare_rebuilt(
+                    state, caller, incoming, &body, plan, excluded_account_ids,
+                    capability_fallback_from, websocket, compact,
+                ).await;
+            }
+            if !context.replay_without_owner()
+                || !body["input"].as_array().is_some_and(|items| {
+                    !items.is_empty() && super::responses_custom_results::replayable(items)
+                })
+            {
+                return Err(choice_requires_history());
+            }
+        }
+    }
     let mut request = RouteRequest {
         model,
         session_id: context.session_id.clone(),
         thread_id: context.thread_id.clone(),
         parent_thread_id: context.parent_thread_id.clone(),
-        preferred_account_id: context
-            .state_account_id
-            .clone()
+        preferred_account_id: selected_account.map(str::to_owned)
+            .or_else(|| context.state_account_id.clone())
             .or_else(|| preferred.map(str::to_string)),
         soft_preferred_account_id: None,
         target_account_id: target_account(incoming),
@@ -315,13 +361,14 @@ async fn prepare_excluding_inner(
         && request.target_account_id.is_none()
         && request.capability_fallback_from.is_none()
         && local_quota_replay_is_portable(incoming, &body);
-    let selected = if !compact && rebuild_plan.is_some() && request.preferred_account_id.is_some() {
+    let selected = if selected_account.is_none() && !compact && rebuild_plan.is_some() && request.preferred_account_id.is_some() {
         super::execution::within(state, state.host.route_for_rebuild(caller, request.clone())).await
     } else {
-        route_skipping_local_quota(state, caller, &mut request, allow_local_reselect).await
+        route_skipping_local_rejections(state, caller, &mut request, allow_local_reselect, initial_selection).await
     };
     let selected = match selected {
         Ok(selected) => selected,
+        Err(error) if selected_account.is_some() => return Err(error),
         Err(error)
             if (error.account_binding_unavailable()
                 || (!compact && matches!(
@@ -370,7 +417,7 @@ async fn prepare_excluding_inner(
             // with 409 account_binding_unavailable; the selected account
             // republishes affinity and accepted history on success.
             request.preferred_account_id = None;
-            route_skipping_local_quota(state, caller, &mut request, allow_local_reselect).await?
+            route_skipping_local_rejections(state, caller, &mut request, allow_local_reselect, false).await?
         }
         Err(error)
             if !compact
@@ -724,6 +771,11 @@ async fn finalize(
     transport_pinned: bool,
     boundary_tools_prepared: bool,
 ) -> Result<Prepared, ServiceError> {
+    let execution = super::execution::current_or_new(state).await?;
+    if execution.selected_account().is_some_and(|id| id != selected.account_id) {
+        return Err(choice_unavailable());
+    }
+    let transport_pinned = transport_pinned || execution.selected_account().is_some();
     if request.excluded_account_ids.contains(&selected.account_id) {
         return Err(ServiceError::new(
             503,
@@ -896,7 +948,7 @@ async fn finalize(
     }
     Ok(Prepared {
         reasoning_ceiling_proof: None,
-        execution: super::execution::current_or_new(state).await?,
+        execution,
         route: selected,
         headers,
         body,
@@ -928,17 +980,26 @@ async fn route(
     caller: &Caller,
     request: RouteRequest,
 ) -> Result<Route, ServiceError> {
-    super::execution::route(state, caller, request).await
+    let result = super::execution::route(state, caller, request).await;
+    if super::execution::has_thread_choice() {
+        if let Err(error) = &result {
+            if error.account_binding_unavailable() || matches!(error.code, "no_available_account" | "service_member_paused") {
+                return Err(choice_unavailable());
+            }
+        }
+    }
+    result
 }
 
 /// Exclude only a locally rejected, unsent candidate. Scope and authorization
 /// are re-evaluated by the host for every selection, and each identity is tried
 /// at most once within the same opening deadline.
-async fn route_skipping_local_quota(
+async fn route_skipping_local_rejections(
     state: &AppState,
     caller: &Caller,
     request: &mut RouteRequest,
     allow_reselect: bool,
+    initial_selection: bool,
 ) -> Result<Route, ServiceError> {
     let mut first_local_error: Option<ServiceError> = None;
     loop {
@@ -947,10 +1008,10 @@ async fn route_skipping_local_quota(
             Err(error)
                 if allow_reselect
                     && error.upstream_not_sent
-                    && matches!(
+                    && (matches!(
                         error.code,
                         "quota_reserved" | "official_fallback_authorization_changed"
-                    ) =>
+                    ) || (initial_selection && error.oauth_preparation_failed())) =>
             {
                 let Some(account_id) = error.local_rejected_account_id.as_ref() else {
                     return Err(error);
@@ -1114,7 +1175,7 @@ pub(super) fn local_quota_replay_is_portable(headers: &HeaderMap, body: &Value) 
 /// Match the branch `retry_other_account_inner` will actually execute. A
 /// rebuild plan is not used for raw Chat or dedicated Images requests.
 pub(super) fn local_quota_prepared_replay_is_safe(prepared: &Prepared) -> bool {
-    if prepared.request.capability_fallback_from.is_some() {
+    if prepared.execution.selected_account().is_some() || prepared.request.capability_fallback_from.is_some() {
         return false;
     }
     if let Some(plan) = prepared
@@ -1156,81 +1217,88 @@ pub(super) async fn websocket_checkpoint_plan(
         .await
 }
 
-async fn prepare_rebuilt(
-    state: &AppState,
-    caller: &Caller,
-    original_headers: &HeaderMap,
-    original_body: &Value,
+// A rebuild can run inside a cooldown retry. Allocate its transport and
+// history future here so nested preparation does not put a copy of each
+// branch on the HTTP worker stack.
+fn prepare_rebuilt<'a>(
+    state: &'a AppState,
+    caller: &'a Caller,
+    original_headers: &'a HeaderMap,
+    original_body: &'a Value,
     mut plan: super::identity::rebuild::Plan,
     excluded: Vec<String>,
     capability_fallback_from: Option<String>,
     websocket: bool,
     compact: bool,
-) -> Result<Prepared, ServiceError> {
-    let model = plan.body["model"].as_str().unwrap_or_default().to_owned();
-    let (body, boundary_tools_prepared) = super::multi_agent_transport::ingress(
-        state, caller, &plan.headers, plan.body, &model,
-    ).await?;
-    plan.body = body;
-    let mut context = inspect_mode(state, caller, &plan.headers, &plan.body, true).await?;
-    let identity = state.identity.clone();
-    let headers = plan.headers.clone();
-    let body = plan.body.clone();
-    context = super::blocking::run_prepared(state, move || {
-        identity.configure_rebuild(&mut context, &headers, &body, true)?;
-        Ok::<_, ServiceError>(context)
+) -> futures_util::future::BoxFuture<'a, Result<Prepared, ServiceError>> {
+    Box::pin(async move {
+        let model = plan.body["model"].as_str().unwrap_or_default().to_owned();
+        let (body, boundary_tools_prepared) = super::multi_agent_transport::ingress(
+            state, caller, &plan.headers, plan.body, &model,
+        ).await?;
+        plan.body = body;
+        let mut context = inspect_mode(state, caller, &plan.headers, &plan.body, true).await?;
+        let identity = state.identity.clone();
+        let headers = plan.headers.clone();
+        let body = plan.body.clone();
+        context = super::blocking::run_prepared(state, move || {
+            identity.configure_rebuild(&mut context, &headers, &body, true)?;
+            Ok::<_, ServiceError>(context)
+        })
+        .await?;
+        context.start_rebuild_generation(&plan);
+        let execution = super::execution::current_or_new(state).await?;
+        let mut request = RouteRequest {
+            model: plan.body["model"].as_str().unwrap_or_default().to_owned(),
+            session_id: context.session_id.clone(),
+            thread_id: context.thread_id.clone(),
+            parent_thread_id: context.parent_thread_id.clone(),
+            preferred_account_id: execution.selected_account().map(str::to_owned),
+            soft_preferred_account_id: None,
+            target_account_id: target_account(original_headers),
+            force_refresh: false,
+            image_generation_requested: image_generation_requested(&plan.body),
+            image_input: image_input(&plan.body),
+            excluded_account_ids: excluded,
+            requires_permit: true,
+            required_capabilities: super::capabilities::collect(&plan.body, compact),
+            capability_fallback_from,
+            auxiliary: websocket.then(|| "responses.websocket".to_owned()),
+        };
+        let allow_local_reselect = request.preferred_account_id.is_none()
+            && request.target_account_id.is_none()
+            && request.capability_fallback_from.is_none()
+            && local_quota_references_are_clean(&plan.headers, &plan.body, true);
+        let selected = route_skipping_local_rejections(state, caller, &mut request, allow_local_reselect, false).await?;
+        if selected.wire_api != super::contract::WireApi::Responses {
+            return Err(ServiceError::new(
+                503,
+                "rebuild_protocol_unavailable",
+                "Context rebuilding requires a Responses account",
+            ));
+        }
+        let mut next = finalize(
+            state,
+            caller,
+            &plan.headers,
+            plan.body.clone(),
+            context,
+            selected,
+            request,
+            None,
+            compact,
+            false,
+            boundary_tools_prepared,
+        )
+        .await?;
+        if !compact {
+            next.source_headers = original_headers.clone();
+            next.source_body = original_body.clone();
+            next.rebuild_plan = Some(plan);
+        }
+        next.rebuild_applied = true;
+        Ok(next)
     })
-    .await?;
-    context.start_rebuild_generation(&plan);
-    let mut request = RouteRequest {
-        model: plan.body["model"].as_str().unwrap_or_default().to_owned(),
-        session_id: context.session_id.clone(),
-        thread_id: context.thread_id.clone(),
-        parent_thread_id: context.parent_thread_id.clone(),
-        preferred_account_id: None,
-        soft_preferred_account_id: None,
-        target_account_id: target_account(original_headers),
-        force_refresh: false,
-        image_generation_requested: image_generation_requested(&plan.body),
-        image_input: image_input(&plan.body),
-        excluded_account_ids: excluded,
-        requires_permit: true,
-        required_capabilities: super::capabilities::collect(&plan.body, compact),
-        capability_fallback_from,
-        auxiliary: websocket.then(|| "responses.websocket".to_owned()),
-    };
-    let allow_local_reselect = request.target_account_id.is_none()
-        && request.capability_fallback_from.is_none()
-        && local_quota_references_are_clean(&plan.headers, &plan.body, true);
-    let selected = route_skipping_local_quota(state, caller, &mut request, allow_local_reselect).await?;
-    if selected.wire_api != super::contract::WireApi::Responses {
-        return Err(ServiceError::new(
-            503,
-            "rebuild_protocol_unavailable",
-            "Context rebuilding requires a Responses account",
-        ));
-    }
-    let mut next = finalize(
-        state,
-        caller,
-        &plan.headers,
-        plan.body.clone(),
-        context,
-        selected,
-        request,
-        None,
-        compact,
-        false,
-        boundary_tools_prepared,
-    )
-    .await?;
-    if !compact {
-        next.source_headers = original_headers.clone();
-        next.source_body = original_body.clone();
-        next.rebuild_plan = Some(plan);
-    }
-    next.rebuild_applied = true;
-    Ok(next)
 }
 
 fn target_account(headers: &HeaderMap) -> Option<String> {
@@ -1551,18 +1619,85 @@ fn apply_route_service_tier(body: &mut Value, incoming: &HeaderMap, policy: Opti
     use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
     use super::contract::RouteServiceTier;
 
-    // Codex omits the wire field for Standard, even when the app-server
-    // received an explicit default. The managed profile already chose a tier.
+    // Managed Desktop profiles send the client marker even in builds where
+    // the composer omits an accelerated tier. Honor the explicit API Service
+    // preference for an omitted field, and keep the marker for instance defaults.
     let client_controls_tier = incoming.get(CLIENT_SERVICE_TIER_HEADER)
         .is_some_and(|value| value == CLIENT_SERVICE_TIER_VALUE);
     match policy {
         Some(RouteServiceTier::MemberOverride(speed)) => {
             body["service_tier"] = Value::String(speed.service_tier().unwrap_or("default").into());
         }
+        Some(RouteServiceTier::ApiServiceDefault(tier)) if body.get("service_tier").is_none() => {
+            body["service_tier"] = Value::String(tier.clone());
+        }
         Some(RouteServiceTier::Default(tier)) if !client_controls_tier && body.get("service_tier").is_none() => {
             body["service_tier"] = Value::String(tier.clone());
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod route_service_tier_tests {
+    use super::*;
+    use crate::models::codex::CodexAppSpeed;
+    use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
+    use axum::http::HeaderValue;
+    use serde_json::json;
+    use super::super::contract::RouteServiceTier;
+
+    fn managed_desktop_headers() -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(CLIENT_SERVICE_TIER_HEADER, HeaderValue::from_static(CLIENT_SERVICE_TIER_VALUE));
+        headers
+    }
+
+    #[test]
+    fn api_service_speed_fills_missing_desktop_tier() {
+        for tier in ["priority", "ultrafast"] {
+            let mut body = json!({"model": "gpt-6.2-sol"});
+            apply_route_service_tier(
+                &mut body,
+                &managed_desktop_headers(),
+                Some(&RouteServiceTier::ApiServiceDefault(tier.into())),
+            );
+            assert_eq!(body["service_tier"], tier);
+        }
+    }
+
+    #[test]
+    fn api_service_speed_preserves_explicit_request_tiers() {
+        for requested in ["default", "priority", "ultrafast"] {
+            let mut body = json!({"model": "gpt-6.2-sol", "service_tier": requested});
+            apply_route_service_tier(
+                &mut body,
+                &managed_desktop_headers(),
+                Some(&RouteServiceTier::ApiServiceDefault("ultrafast".into())),
+            );
+            assert_eq!(body["service_tier"], requested);
+        }
+    }
+
+    #[test]
+    fn managed_instance_defaults_and_pool_overrides_keep_their_precedence() {
+        let headers = managed_desktop_headers();
+        let mut body = json!({"model": "gpt-6.2-sol"});
+        apply_route_service_tier(&mut body, &headers, None);
+        assert!(body.get("service_tier").is_none());
+        apply_route_service_tier(
+            &mut body,
+            &headers,
+            Some(&RouteServiceTier::Default("ultrafast".into())),
+        );
+        assert!(body.get("service_tier").is_none());
+        body["service_tier"] = json!("ultrafast");
+        apply_route_service_tier(
+            &mut body,
+            &headers,
+            Some(&RouteServiceTier::MemberOverride(CodexAppSpeed::Standard)),
+        );
+        assert_eq!(body["service_tier"], "default");
     }
 }
 
@@ -1649,6 +1784,9 @@ async fn retry_other_account_inner(
     state: &AppState,
     prepared: &mut Prepared,
 ) -> Result<(), ServiceError> {
+    if prepared.execution.selected_account().is_some() {
+        return Err(choice_unavailable());
+    }
     if let Some(plan) = prepared
         .rebuild_plan
         .clone()
@@ -1725,7 +1863,7 @@ async fn retry_other_account_inner(
             &prepared.source_headers,
             prepared.source_body.clone(),
             None,
-            excluded,
+            Some(excluded),
             prepared.request.capability_fallback_from.clone(),
             prepared.compact,
             prepared.request.auxiliary.as_deref() == Some("responses.websocket"),
@@ -1818,7 +1956,7 @@ async fn retry_cooldown_round_inner(
             &prepared.source_headers,
             prepared.source_body.clone(),
             pinned.as_deref(),
-            excluded,
+            Some(excluded),
             prepared.request.capability_fallback_from.clone(),
             prepared.compact,
             prepared.request.auxiliary.as_deref() == Some("responses.websocket"),
@@ -1897,5 +2035,34 @@ fn inherit_capability_trace(previous: &Prepared, next: &mut Prepared) {
             trace.to_model = next.route.model.clone();
             trace
         });
+    }
+}
+
+#[cfg(test)]
+mod managed_speed_tests {
+    use super::*;
+    use crate::modules::codex_native_api::contract::RouteServiceTier;
+    use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
+    use serde_json::json;
+
+    #[test]
+    fn desktop_standard_omits_tier_and_explicit_acceleration_survives() {
+        let mut managed = HeaderMap::new();
+        managed.insert(CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE.parse().unwrap());
+        let policy = RouteServiceTier::Default("ultrafast".into());
+        let mut standard = json!({});
+        apply_route_service_tier(&mut standard, &managed, Some(&policy));
+        assert!(standard.get("service_tier").is_none());
+        for tier in ["priority", "ultrafast", "default"] {
+            let mut request = json!({"service_tier":tier});
+            apply_route_service_tier(&mut request, &managed, Some(&policy));
+            assert_eq!(request["service_tier"], tier);
+        }
+        let mut external = json!({});
+        apply_route_service_tier(&mut external, &HeaderMap::new(), Some(&policy));
+        assert_eq!(external["service_tier"], "ultrafast");
+        let member = RouteServiceTier::MemberOverride(crate::models::codex::CodexAppSpeed::Standard);
+        apply_route_service_tier(&mut external, &managed, Some(&member));
+        assert_eq!(external["service_tier"], "default");
     }
 }

@@ -1,4 +1,4 @@
-//! Quota and usage capsule for the T3 Code composer over CDP.
+//! T3 Code desktop provider control and optional composer capsule over CDP.
 
 use reqwest::Client;
 use serde::Deserialize;
@@ -14,7 +14,8 @@ use tokio::sync::{oneshot, Notify};
 use tokio::time::timeout;
 
 use super::app_cdp::{self, evaluate_target, is_safe_cdp_websocket_url, CdpTarget};
-use crate::models::t3code::{T3CodeProviderRuntimeView, T3CodeProviderWorkspaceView};
+use crate::models::t3code::T3CodeProviderRuntimeView;
+use crate::modules::t3code_provider_bindings::InjectionProviderWorkspace;
 use crate::modules::{
     app_lifecycle, codex_app_injection, codex_local_access, config, i18n, logger, t3code_instance,
     t3code_provider_bindings,
@@ -32,7 +33,7 @@ const AUTO_QUOTA_REFRESH_INTERVAL: Duration = Duration::from_secs(45);
 #[derive(Debug, Clone)]
 pub struct T3CodeAppInjectionLaunch {
     pub args: Vec<String>,
-    pub port: Option<u16>,
+    pub port: u16,
 }
 
 struct InjectionRuntime {
@@ -200,6 +201,9 @@ fn clerk_force_refresh_tokens() -> &'static Mutex<HashMap<String, String>> {
 }
 
 pub(crate) fn request_clerk_refresh(instance_id: &str) -> Option<String> {
+    if !config::get_user_config().t3code_app_ui_injection_enabled {
+        return None;
+    }
     let is_running = runtimes()
         .lock()
         .ok()
@@ -228,21 +232,7 @@ fn is_debug_arg(value: &str, name: &str) -> bool {
     value == name || value.starts_with(&format!("{}=", name))
 }
 
-pub fn enabled_for_app() -> bool {
-    config::get_user_config().t3code_app_ui_injection_enabled
-}
-
-pub fn build_launch_args(
-    existing: &[String],
-    enabled: bool,
-) -> Result<T3CodeAppInjectionLaunch, String> {
-    if !enabled {
-        return Ok(T3CodeAppInjectionLaunch {
-            args: existing.to_vec(),
-            port: None,
-        });
-    }
-
+pub fn build_launch_args(existing: &[String]) -> Result<T3CodeAppInjectionLaunch, String> {
     let mut args = Vec::with_capacity(existing.len() + 2);
     let mut skip_next = false;
     for value in existing {
@@ -264,10 +254,7 @@ pub fn build_launch_args(
     let port = reserve_cdp_port()?;
     args.push("--remote-debugging-address=127.0.0.1".to_string());
     args.push(format!("--remote-debugging-port={}", port));
-    Ok(T3CodeAppInjectionLaunch {
-        args,
-        port: Some(port),
-    })
+    Ok(T3CodeAppInjectionLaunch { args, port })
 }
 
 pub fn stop_for_instance(instance_id: &str) {
@@ -312,7 +299,7 @@ fn attach_running_instance(instance_id: &str, state_dir: &Path, port: u16) -> bo
     let Ok(mut map) = runtimes().lock() else {
         return false;
     };
-    if port == 0 || !enabled_for_app() || app_lifecycle::is_shutdown_started() {
+    if port == 0 || app_lifecycle::is_shutdown_started() {
         return false;
     }
     if map
@@ -344,9 +331,6 @@ fn attach_running_instance(instance_id: &str, state_dir: &Path, port: u16) -> bo
 }
 
 pub fn restore_running_instances() -> Result<usize, String> {
-    if !enabled_for_app() {
-        return Ok(0);
-    }
     let running = t3code_instance::collect_running_instance_cdp_ports()?;
     let restored = running
         .iter()
@@ -389,6 +373,7 @@ async fn cleanup_targets(client: &Client, port: u16) {
         if (root) {
             root.observer?.disconnect();
             root.layoutObserver?.disconnect();
+            if (root.heartbeatTimer != null) window.clearInterval(root.heartbeatTimer);
             if (root.resizeHandler) {
                 window.removeEventListener('scroll', root.resizeHandler, true);
                 window.removeEventListener('resize', root.resizeHandler);
@@ -538,6 +523,7 @@ fn build_composer_injection_script(state: Value, locale: &str) -> String {
         include_str!("t3code_app_injection_badges.css"),
     ]);
     let usage_dialog = include_str!("codex_app_injection_dialog.js");
+    let antigravity_tier = crate::modules::antigravity_tier::injected_resolver();
     let composer_js = include_str!("t3code_app_injection_composer.js");
     let selection_js = include_str!("t3code_app_injection_selection.js");
     let clerk_js = include_str!("t3code_app_injection_clerk.js");
@@ -547,9 +533,10 @@ fn build_composer_injection_script(state: Value, locale: &str) -> String {
         const quotaSelection = {selection_js};
         const clerkSync = {clerk_js};
         const formatContextUsage = {context_usage};
+        const antigravityTierBadge = {antigravity_tier}
         const createUsageDialog = ({{
             accountCount, availableAccountCount, abnormalAccountCount, cooldownAccountCount,
-            plans = [], providerQuotas = [], grokLines = [], balanceLines = [],
+            plans = [], acpPools = [], providerQuotas = [], grokLines = [], balanceLines = [],
         }} = {{}}) => {{
             const missingLabel = labels.missing, closeLabel = labels.close, officialLabel = labels.official;
             const accountPoolLabel = labels.accountPool, planLabel = labels.plan, weeklyLabel = labels.weekly;
@@ -564,13 +551,13 @@ fn build_composer_injection_script(state: Value, locale: &str) -> String {
 }
 
 type WorkspaceRead = (
-    Option<T3CodeProviderWorkspaceView>,
+    Option<InjectionProviderWorkspace>,
     Option<String>,
     Option<String>,
 );
 
 fn load_workspace(instance_id: String, state_dir: PathBuf) -> WorkspaceRead {
-    let workspace = t3code_provider_bindings::get_provider_workspace(Some(&instance_id)).ok();
+    let workspace = t3code_provider_bindings::read_injection_workspace(&instance_id, &state_dir).ok();
     let environment_id = std::fs::read_to_string(state_dir.join("environment-id"))
         .ok()
         .map(|value| value.trim().to_owned())
@@ -593,10 +580,11 @@ async fn read_workspace_after_refresh(
         return (view, false);
     };
     let target_id = instance_id.clone();
+    let target_dir = state_dir.clone();
     let success = matches!(
         timeout(Duration::from_secs(25), async move {
             let workspace = tokio::task::spawn_blocking(move || {
-                t3code_provider_bindings::get_provider_workspace(Some(&target_id))
+                t3code_provider_bindings::read_injection_workspace(&target_id, &target_dir)
             })
             .await
             .map_err(|error| error.to_string())??;
@@ -631,7 +619,7 @@ struct GatewaySelection {
 }
 
 fn gateway_selection(
-    workspace: &T3CodeProviderWorkspaceView,
+    workspace: &InjectionProviderWorkspace,
     instance_id: &str,
 ) -> Option<GatewaySelection> {
     let instance = workspace.provider_instances.iter().find(|instance| {
@@ -661,6 +649,7 @@ struct ThreadSelection {
 struct ThreadSnapshot {
     selection: ThreadSelection,
     usage: thread_usage::ThreadUsage,
+    usage_stamp: Option<thread_usage::ThreadUsageStamp>,
     speed: Option<Value>,
 }
 
@@ -697,7 +686,7 @@ fn auto_quota_refresh_due(last_refresh: Option<&Instant>, now: Instant) -> bool 
 }
 
 fn auto_quota_target(
-    workspace: &T3CodeProviderWorkspaceView,
+    workspace: &InjectionProviderWorkspace,
     provider_id: &str,
 ) -> Option<(String, String)> {
     let provider = workspace
@@ -708,15 +697,8 @@ fn auto_quota_target(
         .bound_account_id
         .as_ref()
         .or(provider.matched_account_id.as_ref())?;
-    let accounts = match provider.driver.as_str() {
-        t3code_provider_bindings::DRIVER_CODEX => &workspace.codex_accounts,
-        t3code_provider_bindings::DRIVER_ANTIGRAVITY => &workspace.antigravity_accounts,
-        t3code_provider_bindings::DRIVER_CLAUDE => &workspace.claude_accounts,
-        _ => workspace.extra_accounts.get(&provider.driver)?,
-    };
-    accounts
-        .iter()
-        .any(|account| &account.id == account_id && account.auth_mode != "apikey")
+    workspace
+        .can_auto_refresh_quota(&provider.driver, account_id)
         .then(|| (provider_id.to_owned(), account_id.clone()))
 }
 
@@ -745,8 +727,64 @@ fn take_ready<T>(
     Some(result)
 }
 
-type GatewayRefresh = (GatewaySelection, String, bool);
-type GatewayRead = (GatewaySelection, Option<(String, bool)>, Option<Value>);
+type QuotaRefreshResult = Result<(), &'static str>;
+type GatewayRefresh = (GatewaySelection, String, QuotaRefreshResult);
+type GatewayRead = (GatewaySelection, Option<(String, QuotaRefreshResult)>, Option<Value>);
+
+fn startup_provider_has_models(providers: &[Value], provider_id: &str) -> bool {
+    providers.iter().any(|row| {
+        row["instanceId"] == provider_id
+            && row["auth"]["status"] == "authenticated"
+            && row["modelsRetained"] != true
+            && row["models"]
+                .as_array()
+                .is_some_and(|models| !models.is_empty())
+    })
+}
+
+async fn schedule_startup_model_refreshes(instance_id: String, state_dir: PathBuf) -> bool {
+    use t3code_provider_bindings::live::{ProviderControl, RPC_TIMEOUT};
+
+    let Ok(Some(mut control)) = ProviderControl::connect(&instance_id, &state_dir).await else {
+        return false;
+    };
+    let Ok(config) = control
+        .call("server.getConfig", json!({}), RPC_TIMEOUT)
+        .await
+    else {
+        return false;
+    };
+    let Some(providers) = config["providers"].as_array() else {
+        return false;
+    };
+    drop(control);
+    let id = instance_id.clone();
+    let dir = state_dir.clone();
+    let Ok(Ok(workspace)) = tokio::task::spawn_blocking(move || {
+        t3code_provider_bindings::read_injection_workspace(&id, &dir)
+    })
+    .await
+    else {
+        return false;
+    };
+    // Antigravity's normal startup check only resolves the executable.
+    for provider in &workspace.provider_instances {
+        if provider.driver == t3code_provider_bindings::DRIVER_ANTIGRAVITY
+            && provider.enabled
+            && provider.bound_account_id.is_some()
+            && !provider.model_refresh_pending
+            && provider.model_refresh_error.is_none()
+            && !startup_provider_has_models(providers, &provider.instance_id)
+        {
+            t3code_provider_bindings::live::schedule_model_refresh(
+                &instance_id,
+                &state_dir,
+                &provider.instance_id,
+            );
+        }
+    }
+    true
+}
 
 async fn run_injection_loop(
     instance_id: String,
@@ -755,7 +793,7 @@ async fn run_injection_loop(
     signals: Arc<InjectionSignals>,
 ) {
     let client = Client::new();
-    let mut workspace: Option<T3CodeProviderWorkspaceView> = None;
+    let mut workspace: Option<InjectionProviderWorkspace> = None;
     let mut workspace_read = None::<oneshot::Receiver<(WorkspaceRead, bool)>>;
     let mut workspace_refresh = None;
     let mut discard_workspace_read = false;
@@ -774,17 +812,24 @@ async fn run_injection_loop(
     let mut observed_thread_revisions = HashMap::new();
     let mut last_auto_quota_refresh = HashMap::new();
     let mut environment_id = None;
+    let mut startup_model_refresh = tokio::task::JoinSet::new();
+    let mut next_startup_model_refresh = Instant::now();
     let mut startup_model_refresh_scheduled = false;
+    // A reattached desktop window may still contain a capsule from the prior Cockpit process.
+    let mut capsule_needs_cleanup = true;
     let mut codex_plan_badge_style = None;
-    let mut refresh_result = None::<(String, bool)>;
+    let mut refresh_result = None::<(String, QuotaRefreshResult)>;
     let mut previous: Option<EvaluationResult> = None;
     let mut last_clerk_sync: Option<ObservedClerkAccount> = None;
     let mut clerk_sync_task =
         None::<tokio::task::JoinHandle<(ObservedClerkAccount, Result<bool, String>)>>;
 
     loop {
-        if app_lifecycle::is_shutdown_started() || !enabled_for_app() {
-            cleanup_targets(&client, port).await;
+        if app_lifecycle::is_shutdown_started() {
+            startup_model_refresh.abort_all();
+            if capsule_needs_cleanup {
+                cleanup_targets(&client, port).await;
+            }
             let Ok(mut map) = runtimes().lock() else {
                 break;
             };
@@ -793,9 +838,6 @@ async fn run_injection_loop(
                 .is_some_and(|runtime| Arc::ptr_eq(&runtime.signals, &signals))
             {
                 break;
-            }
-            if !app_lifecycle::is_shutdown_started() && enabled_for_app() {
-                continue;
             }
             map.remove(&instance_id);
             if let Ok(mut statuses) = provider_statuses().lock() {
@@ -808,6 +850,30 @@ async fn run_injection_loop(
             crate::modules::t3code_account::forget_observed_clerk_state(Some(&instance_id));
             break;
         }
+        if let Some(result) = startup_model_refresh.try_join_next() {
+            startup_model_refresh_scheduled = result.unwrap_or(false);
+        }
+        if !startup_model_refresh_scheduled
+            && startup_model_refresh.is_empty()
+            && Instant::now() >= next_startup_model_refresh
+        {
+            next_startup_model_refresh = Instant::now() + INJECTION_INTERVAL;
+            startup_model_refresh.spawn(schedule_startup_model_refreshes(
+                instance_id.clone(),
+                state_dir.clone(),
+            ));
+        }
+        let config = config::get_user_config();
+        if !config.t3code_app_ui_injection_enabled {
+            if std::mem::take(&mut capsule_needs_cleanup) {
+                cleanup_targets(&client, port).await;
+                previous = None;
+                last_clerk_sync = None;
+                crate::modules::t3code_account::forget_observed_clerk_state(Some(&instance_id));
+            }
+            wait_for_next_iteration(&signals.wakeup).await;
+            continue;
+        }
         let targets = query_targets(&client, port).await;
         if targets.is_empty() {
             crate::modules::t3code_account::forget_observed_clerk_state(Some(&instance_id));
@@ -815,7 +881,7 @@ async fn run_injection_loop(
             wait_for_next_iteration(&signals.wakeup).await;
             continue;
         }
-        let locale = config::get_user_config().language;
+        let locale = config.language;
 
         if clerk_sync_task
             .as_ref()
@@ -852,7 +918,7 @@ async fn run_injection_loop(
         if let Some(completed) = take_ready(&mut workspace_read) {
             let success = completed.as_ref().is_ok_and(|(_, success)| *success);
             if let Some(token) = workspace_refresh.take() {
-                refresh_result = Some((token, success));
+                refresh_result = Some((token, if success { Ok(()) } else { Err("refreshFailed") }));
             }
             let discard = std::mem::take(&mut discard_workspace_read);
             match completed {
@@ -882,7 +948,7 @@ async fn run_injection_loop(
                     gateway_data.remove(&choice.instance_id);
                 }
                 if let Some((token, refreshed)) = refresh {
-                    refresh_result = Some((token, refreshed && service_ok));
+                    refresh_result = Some((token, if service_ok { refreshed } else { Err("refreshFailed") }));
                 }
             }
         }
@@ -990,14 +1056,19 @@ async fn run_injection_loop(
                 })
         }) {
             let (choice, dir) = (choice.clone(), state_dir.clone());
+            let cached = thread_snapshot
+                .as_ref()
+                .filter(|snapshot| snapshot.selection == choice)
+                .and_then(|snapshot| Some((snapshot.usage.clone(), snapshot.usage_stamp.clone()?)));
             thread_at = Some((choice.clone(), Instant::now()));
             thread_task = Some(tokio::task::spawn_blocking(move || {
                 let snapshot = thread_usage::read_thread_usage(
                     &dir,
                     &choice.conversation,
                     choice.model.as_deref(),
+                    cached,
                 )
-                .map(|usage| {
+                .map(|(usage, usage_stamp)| {
                     let speed = choice
                         .gateway
                         .as_ref()
@@ -1012,6 +1083,7 @@ async fn run_injection_loop(
                     ThreadSnapshot {
                         selection: choice.clone(),
                         usage,
+                        usage_stamp,
                         speed,
                     }
                 });
@@ -1119,7 +1191,8 @@ async fn run_injection_loop(
                     .and_then(|result| result.dialog_query.as_ref())
                     .and_then(dialog_data::parse_query)
                     .filter(|query| {
-                        query.binding.as_deref() == usage["binding"].as_str()
+                        query.choice.is_none()
+                            && query.binding.as_deref() == usage["binding"].as_str()
                             && query.thread_id.as_deref() == native_thread
                     });
                 let poller = dialogs
@@ -1153,14 +1226,15 @@ async fn run_injection_loop(
                     "model": snapshot.selection.model,
                 })),
                 "dialog": dialog_data,
-                "refresh": refresh_result.as_ref().map(|(token, success)| json!({
-                    "token": token, "success": success,
+                "refresh": refresh_result.as_ref().map(|(token, result)| json!({
+                    "token": token, "success": result.is_ok(), "error": result.as_ref().err(),
                 })),
                 "clerkForceRefresh": clerk_force_refresh,
             }),
             &locale,
         );
 
+        capsule_needs_cleanup = true;
         let results = futures_util::future::join_all(
             targets
                 .iter()
@@ -1215,32 +1289,6 @@ async fn run_injection_loop(
             .max_by_key(|status| status.len())
         {
             remember_observed_provider_status(&instance_id, status);
-            if let Some(workspace) = workspace
-                .as_ref()
-                .filter(|_| !startup_model_refresh_scheduled)
-            {
-                startup_model_refresh_scheduled = true;
-                for provider in &workspace.provider_instances {
-                    // Antigravity's normal startup check only resolves the executable.
-                    if provider.driver == t3code_provider_bindings::DRIVER_ANTIGRAVITY
-                        && provider.enabled
-                        && provider.bound_account_id.is_some()
-                        && !provider.model_refresh_pending
-                        && provider.model_refresh_error.is_none()
-                        && !status.iter().any(|row| {
-                            row.instance_id == provider.instance_id
-                                && row.auth_status.as_deref() == Some("authenticated")
-                                && row.model_count > 0
-                        })
-                    {
-                        t3code_provider_bindings::live::schedule_model_refresh(
-                            &instance_id,
-                            &state_dir,
-                            &provider.instance_id,
-                        );
-                    }
-                }
-            }
         }
         previous = results
             .into_iter()
@@ -1255,5 +1303,45 @@ async fn wait_for_next_iteration(wakeup: &Notify) {
     tokio::select! {
         _ = tokio::time::sleep(INJECTION_INTERVAL) => {},
         _ = wakeup.notified() => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t3code_provider_launch_prepares_local_control() {
+        let launch = build_launch_args(&[
+            "--remote-debugging-address=0.0.0.0".to_owned(),
+            "--remote-debugging-port".to_owned(),
+            "9222".to_owned(),
+            "--flag".to_owned(),
+        ])
+        .unwrap();
+        assert_ne!(launch.port, 0);
+        assert_eq!(
+            launch.args,
+            [
+                "--flag".to_owned(),
+                "--remote-debugging-address=127.0.0.1".to_owned(),
+                format!("--remote-debugging-port={}", launch.port),
+            ],
+        );
+    }
+
+    #[test]
+    fn t3code_startup_refresh_requires_models_from_the_active_provider() {
+        let providers = json!([
+            {"instanceId": "ready", "auth": {"status": "authenticated"}, "models": [{"slug": "model"}]},
+            {"instanceId": "empty", "auth": {"status": "authenticated"}, "models": []},
+            {"instanceId": "retained", "auth": {"status": "authenticated"}, "models": [{"slug": "old"}], "modelsRetained": true},
+            {"instanceId": "signed-out", "models": [{"slug": "old"}]},
+        ]);
+        let providers = providers.as_array().unwrap();
+        assert!(startup_provider_has_models(providers, "ready"));
+        for instance in ["empty", "retained", "signed-out", "missing"] {
+            assert!(!startup_provider_has_models(providers, instance));
+        }
     }
 }

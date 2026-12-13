@@ -1,3 +1,4 @@
+import { AccountCard } from '../components/platform/AccountAppearance';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
@@ -1203,7 +1204,7 @@ export function WindsurfAccountsPage() {
       const quotaError = account.quota_query_last_error?.trim();
 
       return (
-        <div key={groupKey ? `${groupKey}-${account.id}` : account.id} className={`ghcp-account-card ${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''}`}>
+        <AccountCard key={groupKey ? `${groupKey}-${account.id}` : account.id} className={`ghcp-account-card ${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''}`}>
           <div className="card-top">
             <div className="card-select"><input type="checkbox" checked={isSelected} onChange={() => toggleSelect(account.id)} /></div>
             <span className="account-email" title={maskAccountText(emailText)}>{maskAccountText(emailText)}</span>
@@ -1247,7 +1248,7 @@ export function WindsurfAccountsPage() {
               <button className="card-action-btn danger" onClick={() => handleDelete(account.id)} title={t('common.delete', '删除')}><Trash2 size={14} /></button>
             </div>
           </div>
-        </div>
+        </AccountCard>
       );
     });
 

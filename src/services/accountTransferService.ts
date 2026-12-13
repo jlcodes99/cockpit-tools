@@ -36,7 +36,9 @@ async function listClaudeManagerTransferAccounts(): Promise<AccountWithId[]> {
 interface TransferAdapter {
   listAccounts: () => Promise<AccountWithId[]>;
   exportAccounts: (accountIds: string[]) => Promise<string>;
-  importFromJson: (jsonContent: string) => Promise<unknown[]>;
+  importFromJson: (jsonContent: string) => Promise<
+    unknown[] | accountService.FileImportResult | claudeService.ClaudeJsonImportResult
+  >;
 }
 
 // Grok and Gemini Desktop sessions are bound to the local device/client state
@@ -45,12 +47,12 @@ const PLATFORM_ADAPTERS: Partial<Record<PlatformId, TransferAdapter>> = {
   antigravity: {
     listAccounts: accountService.listAccounts,
     exportAccounts: accountService.exportAccounts,
-    importFromJson: accountService.importFromJson,
+    importFromJson: (content) => accountService.importFromJsonWithResults(content, false),
   },
   antigravity_ide: {
     listAccounts: accountService.listAccounts,
     exportAccounts: accountService.exportAccounts,
-    importFromJson: accountService.importFromJson,
+    importFromJson: (content) => accountService.importFromJsonWithResults(content, false),
   },
   codex: {
     listAccounts: codexService.listCodexAccounts,
@@ -60,7 +62,7 @@ const PLATFORM_ADAPTERS: Partial<Record<PlatformId, TransferAdapter>> = {
   claude_manager: {
     listAccounts: listClaudeManagerTransferAccounts,
     exportAccounts: claudeService.exportClaudeAccounts,
-    importFromJson: claudeService.importClaudeFromJson,
+    importFromJson: claudeService.importClaudeFromJsonWithResults,
   },
   zed: {
     listAccounts: zedService.listZedAccounts,
@@ -385,6 +387,23 @@ function parseAccountTransferBundle(jsonContent: string): Record<PlatformId, Acc
   return platforms;
 }
 
+// A platform can commit records on both sides of a bad row. Preserve those
+// counts and the row errors for bundles and single-platform backups alike.
+export async function importAccountTransferPlatform(
+  platform: PlatformId,
+  jsonContent: string,
+): Promise<AccountTransferPlatformImportDetail> {
+  const adapter = PLATFORM_ADAPTERS[platform];
+  if (!adapter) throw new Error('unsupported_legacy_account_json');
+  const result = await adapter.importFromJson(jsonContent);
+  const accounts = Array.isArray(result) ? result : result.imported;
+  const error = Array.isArray(result) ? undefined : result.failed.slice(0, 3).map((row) => {
+    const label = 'index' in row ? '#' + (row.index + 1) : row.email.startsWith('#') ? row.email : '';
+    return [label, row.error].filter(Boolean).join(' ');
+  }).join('\n') || undefined;
+  return { platform, imported_count: accounts.length, skipped: false, error };
+}
+
 export async function importAllAccountsFromTransferJson(
   jsonContent: string,
   options: AccountTransferImportOptions = {},
@@ -460,12 +479,12 @@ export async function importAllAccountsFromTransferJson(
     emitProgress(platform);
 
     try {
-      const imported = await adapter.importFromJson(JSON.stringify(data));
+      const result = await importAccountTransferPlatform(platform, JSON.stringify(data));
       progressDetails[detailIndex] = {
         ...progressDetails[detailIndex],
-        status: 'success',
-        imported_count: Array.isArray(imported) ? imported.length : 0,
-        error: undefined,
+        status: result.error ? 'failed' : 'success',
+        imported_count: result.imported_count,
+        error: result.error,
       };
       emitProgress(null);
     } catch (error) {

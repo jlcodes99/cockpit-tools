@@ -76,8 +76,20 @@ impl Default for Options {
     }
 }
 
+// Each request gets one immutable snapshot. Listener, permits and session
+// state are shared even when new timeout settings are published.
+#[derive(Clone)]
+struct LiveState(watch::Sender<Arc<AppState>>);
+
+impl axum::extract::FromRef<LiveState> for Arc<AppState> {
+    fn from_ref(state: &LiveState) -> Self {
+        state.0.borrow().clone()
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct AppState {
-    pub reasoning_proofs: super::reasoning_policy::ProofCache,
+    pub reasoning_proofs: Arc<super::reasoning_policy::ProofCache>,
     pub host: Arc<dyn Host>,
     pub identity: Arc<IdentityStore>,
     pub options: Options,
@@ -171,6 +183,8 @@ pub(super) fn request_peer(request: &axum::http::Extensions) -> Option<SocketAdd
 }
 
 pub struct Handle {
+    state: LiveState,
+    delegate: Arc<super::workbuddy_delegate_runtime::Registry>,
     pub addr: SocketAddr,
     host: Arc<dyn Host>,
     identity: Arc<IdentityStore>,
@@ -181,6 +195,35 @@ pub struct Handle {
 }
 
 impl Handle {
+    pub(crate) fn set_timeouts(&self, body: Duration, request: Duration, idle: Duration) {
+        self.state.0.send_if_modified(|snapshot| {
+            let options = &snapshot.options;
+            if (options.request_body_timeout, options.request_timeout, options.idle_timeout)
+                == (Some(body), request, idle) {
+                return false;
+            }
+            let options = &mut Arc::make_mut(snapshot).options;
+            options.request_body_timeout = Some(body);
+            options.request_timeout = request;
+            options.idle_timeout = idle;
+            true
+        });
+    }
+
+    pub(crate) fn acp_context(&self, caller: &str, thread: &str) -> Option<serde_json::Value> {
+        self.delegate.context(caller, thread)
+    }
+
+    pub(crate) fn saved_acp_context(
+        &self, caller: &str, thread: &str, antigravity: bool, root: Option<std::path::PathBuf>,
+    ) -> impl std::future::Future<Output = Option<serde_json::Value>> + Send + 'static {
+        let registry = Arc::clone(&self.delegate);
+        let owner = super::workbuddy_delegate_runtime::Owner {
+            caller_id: caller.to_owned(), thread_id: thread.to_owned(),
+        };
+        async move { registry.saved_context(owner, antigravity, root).await }
+    }
+
     pub fn identity_store(&self) -> Arc<IdentityStore> {
         Arc::clone(&self.identity)
     }
@@ -284,6 +327,8 @@ pub async fn start(
     {
         return Err("Native API limits must be greater than zero".to_string());
     }
+    let antigravity_sessions = identity_path.with_extension("antigravity-sessions");
+    let workbuddy_sessions = identity_path.with_extension("workbuddy-sessions");
     let handoff = super::identity::begin_handoff(&identity_path)?;
     let (stop, receiver) = watch::channel(false);
     let identity = super::blocking::run(
@@ -317,10 +362,13 @@ pub async fn start(
     identity.set_session_identity_mapping_enabled(options.session_identity_mapping_enabled);
     identity.set_shared_continuation_references(options.shared_continuation_references);
     let identity = Arc::new(identity);
+    let delegate = super::workbuddy_delegate_runtime::Registry::new(antigravity_sessions, workbuddy_sessions);
+    #[cfg(test)]
+    let delegate = delegate.with_antigravity_fixture(host.antigravity_fixture());
     let state = Arc::new(AppState {
         reasoning_proofs: Default::default(),
         anthropic_search: Default::default(),
-        workbuddy_delegate: Default::default(),
+        workbuddy_delegate: Arc::new(delegate),
         host: host.clone(),
         identity: identity.clone(),
         capacity: Arc::new(Semaphore::new(options.max_in_flight)),
@@ -328,7 +376,7 @@ pub async fn start(
         stop: StopSignal(receiver.clone()),
         activity: activity.clone(),
     });
-    let mut router = Router::new()
+    let mut router = Router::<LiveState>::new()
         .route("/v1/models", get(models))
         .route("/models", get(models))
         .route("/v1/cockpit/quota", get(super::diagnostics::management))
@@ -444,6 +492,8 @@ pub async fn start(
             post(super::auxiliary::http).get(super::auxiliary::http),
         );
     let delegate_registry = Arc::clone(&state.workbuddy_delegate);
+    let delegate = Arc::clone(&delegate_registry);
+    let live = LiveState(watch::channel(state.clone()).0);
     let router = router
         .fallback(|| async {
             ServiceError::new(
@@ -458,9 +508,9 @@ pub async fn start(
                 .max_body_bytes
                 .max(state.options.max_upload_bytes),
         ))
-        .layer(axum::middleware::from_fn_with_state(state.clone(), super::http_compression::response))
+        .layer(axum::middleware::from_fn_with_state(live.clone(), super::http_compression::response))
         .layer(axum::middleware::from_fn(cors))
-        .with_state(state);
+        .with_state(live.clone());
     let maintenance_task = spawn_identity_maintenance_loop(
         Arc::clone(&identity),
         Arc::clone(&activity),
@@ -478,6 +528,8 @@ pub async fn start(
         .await
     });
     Ok(Handle {
+        state: live,
+        delegate,
         addr,
         host,
         identity,
@@ -692,6 +744,7 @@ pub(super) fn outbound_headers(headers: &HeaderMap) -> HeaderMap {
         .iter()
         .filter(|(name, _)| {
             !name.as_str().starts_with("x-cockpit-")
+                && !name.as_str().starts_with("cf-access-")
                 && !matches!(
                     name.as_str(),
                     "chatgpt-account-id"
@@ -801,4 +854,25 @@ pub(super) fn downstream_response(status: StatusCode, headers: &HeaderMap, body:
         }
     }
     response
+}
+
+#[test]
+fn outbound_headers_strip_cloudflare_access_but_keep_provider_headers() {
+    let mut incoming = HeaderMap::new();
+    for name in [
+        "Cf-Access-Jwt-Assertion",
+        "CF-Access-Client-Id",
+        "cf-access-client-secret",
+        "cf-access-authenticated-user-email",
+    ] {
+        let name = name.parse::<header::HeaderName>().unwrap();
+        incoming.insert(name, HeaderValue::from_static("private"));
+    }
+    incoming.insert("cf-aig-authorization", HeaderValue::from_static("provider"));
+    incoming.insert("x-request-id", HeaderValue::from_static("request"));
+
+    let outgoing = outbound_headers(&incoming);
+    assert_eq!(outgoing.len(), 2);
+    assert_eq!(outgoing["cf-aig-authorization"], "provider");
+    assert_eq!(outgoing["x-request-id"], "request");
 }

@@ -1,3 +1,4 @@
+import { AccountCard } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
@@ -286,24 +287,11 @@ export function KiroAccountsPage() {
     [resolvePresentation],
   );
 
-  const resolvePlanLabel = useCallback(
-    (account: KiroAccount, planKey: string) => {
-      const label = resolvePresentation(account).planLabel?.trim();
-      return label || planKey;
-    },
-    [resolvePresentation],
-  );
-
   const isAbnormalAccount = useCallback(
     (account: KiroAccount) => {
       const presentation = resolvePresentation(account);
       return presentation.isBanned || presentation.hasStatusError;
     },
-    [resolvePresentation],
-  );
-
-  const resolvePlanBadgeClass = useCallback(
-    (account: KiroAccount) => resolvePresentation(account).planClass,
     [resolvePresentation],
   );
 
@@ -446,7 +434,7 @@ export function KiroAccountsPage() {
         knownCounts[tier as keyof typeof knownCounts] += 1;
       }
       if (!displayLabels.has(tier)) {
-        displayLabels.set(tier, resolvePlanLabel(account, tier));
+        displayLabels.set(tier, resolvePresentation(account).planLabel);
       }
     });
     const validCount = accounts.reduce(
@@ -459,7 +447,7 @@ export function KiroAccountsPage() {
       .sort((a, b) => a.localeCompare(b));
 
     return { all: accounts.length, validCount, knownCounts, dynamicCounts, extraKeys, displayLabels };
-  }, [accounts, isAbnormalAccount, resolvePlanKey, resolvePlanLabel]);
+  }, [accounts, isAbnormalAccount, resolvePlanKey, resolvePresentation]);
 
   useEffect(() => {
     setFilterTypes((prev) => {
@@ -632,8 +620,7 @@ export function KiroAccountsPage() {
       const cycleDisplay = resolveCycleDisplay(credits);
       const promptMetrics = resolvePromptMetrics(account);
       const addOnMetrics = resolveAddOnMetrics(account);
-      const planKey = resolvePlanKey(account);
-      const planLabel = resolvePlanLabel(account, planKey);
+      const { planClass, planLabel } = presentation;
       const bonusExpiryValue = resolveBonusExpiryValue(account);
       const showAddOnCredits = shouldShowAddOnCredits(account);
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
@@ -652,7 +639,7 @@ export function KiroAccountsPage() {
       const errorTitle = statusReason || t('accounts.status.refreshFailed');
 
       return (
-        <div
+        <AccountCard
           key={groupKey ? `${groupKey}-${account.id}` : account.id}
           className={`ghcp-account-card ${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''} ${isBanned ? 'disabled' : ''}`}
         >
@@ -682,7 +669,7 @@ export function KiroAccountsPage() {
                 {t('accounts.status.forbidden')}
               </span>
             )}
-            <span className={`tier-badge ${resolvePlanBadgeClass(account)}`}>{planLabel}</span>
+            <span className={`tier-badge ${planClass}`} title={planLabel}>{planLabel}</span>
           </div>
           <div className="provider-account-proxy-row">
             <ProviderAccountProxyButton platform={'kiro'} accountId={account.id} />
@@ -774,7 +761,7 @@ export function KiroAccountsPage() {
               </button>
             </div>
           </div>
-        </div>
+        </AccountCard>
       );
     });
 
@@ -790,8 +777,7 @@ export function KiroAccountsPage() {
       const cycleDisplay = resolveCycleDisplay(credits);
       const promptMetrics = resolvePromptMetrics(account);
       const addOnMetrics = resolveAddOnMetrics(account);
-      const planKey = resolvePlanKey(account);
-      const planLabel = resolvePlanLabel(account, planKey);
+      const { planClass, planLabel } = presentation;
       const bonusExpiryValue = resolveBonusExpiryValue(account);
       const showAddOnCredits = shouldShowAddOnCredits(account);
       const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
@@ -844,7 +830,7 @@ export function KiroAccountsPage() {
               )}
             </div>
           </td>
-          <td><span className={`tier-badge ${resolvePlanBadgeClass(account)}`}>{planLabel}</span></td>
+          <td><span className={`tier-badge ${planClass}`} title={planLabel}>{planLabel}</span></td>
           <td>
             {hasQuotaData ? (
               <div className="quota-item windsurf-table-credit-item">

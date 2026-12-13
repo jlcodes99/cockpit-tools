@@ -21,6 +21,7 @@ pub struct LogSnapshot {
     pub log_file_name: String,
     pub file_identity: String,
     pub content: Option<String>,
+    pub preview_truncated: Option<bool>,
     pub content_revision: Option<String>,
     pub line_limit: usize,
     pub file_size: u64,
@@ -220,13 +221,13 @@ fn read_log_snapshot_from_files(
         .map_or(0, |mark| mark.offset);
     let mut content_revision =
         log_content_revision(&file_identity, &metadata, line_limit, minimum_offset);
-    let content = if content_revision
+    let (content, preview_truncated) = if content_revision
         .as_deref()
         .is_some_and(|revision| Some(revision) == known_content_revision)
     {
-        None
+        (None, None)
     } else {
-        let content =
+        let (content, truncated) =
             logger::read_log_tail_lines(&mut file, metadata.len(), line_limit, minimum_offset)?;
         let revision_after_read = file
             .metadata()
@@ -237,7 +238,7 @@ fn read_log_snapshot_from_files(
         if revision_after_read != content_revision {
             content_revision = None;
         }
-        Some(content)
+        (Some(content), Some(truncated))
     };
     let available_files = build_available_log_files(log_files)?;
 
@@ -247,6 +248,7 @@ fn read_log_snapshot_from_files(
         log_file_name: selected_file.log_file_name,
         file_identity,
         content,
+        preview_truncated,
         content_revision,
         line_limit,
         file_size: selected_file.file_size,

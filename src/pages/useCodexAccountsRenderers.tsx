@@ -1,7 +1,9 @@
+import { AccountCard } from '../components/platform/AccountAppearance';
+import { getCodexOverviewPlanBadge } from "../presentation/platformPlanBadge";
+import { CodexAcpPoolQuota } from "../components/codex/CodexAcpPoolQuota";
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
-import { CodexWorkbuddyCredits } from '../components/codex/CodexWorkbuddyCredits';
-import { codexWorkbuddySourceId, resolveCodexWorkbuddySource } from '../utils/codexWorkbuddyCredits';
-import { useCodexWorkbuddyCredits } from '../hooks/useCodexWorkbuddyCredits';
+import { CodexPlatformAccount, usePlatformAccountData } from '../components/codex/CodexPlatformAccount';
+import { acpSource } from '../services/acpCodexService';
 import { CodexDeviceRestrictionBadge } from "../components/codex/CodexDeviceRestrictions";
 import { resolveNewApiQuotaSnapshot } from "../services/modelProviderUsageService";
 import { ModelProviderUsagePanel } from "../components/model-provider/ModelProviderUsagePanel";
@@ -120,6 +122,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
   | "localAccessPortKilling"
   | "localAccessQuotaHiddenCount"
   | "localAccessQuotaPoolLabels"
+  | "localAccessQuotaPoolSummary"
   | "localAccessQuotaPreviewItems"
   | "localAccessRefreshing"
   | "localAccessScopeLabel"
@@ -265,6 +268,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     localAccessPortKilling,
     localAccessQuotaHiddenCount,
     localAccessQuotaPoolLabels,
+    localAccessQuotaPoolSummary,
     localAccessQuotaPreviewItems,
     localAccessRefreshing,
     localAccessScopeLabel,
@@ -334,15 +338,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     toggleAccountApiKeyVisible,
     visibleApiKeyAccountIds,
   } = context;
-  const { sources: workbuddySources, loaded: workbuddySourcesLoaded, readFailed: workbuddyReadFailed } = useCodexWorkbuddyCredits(accounts);
-  const renderWorkbuddyCredits = (account: (typeof accounts)[number], compact = false) => (
-    <CodexWorkbuddyCredits
-      source={resolveCodexWorkbuddySource(account, workbuddySources)}
-      loading={!workbuddySourcesLoaded}
-      readFailed={workbuddyReadFailed}
-      compact={compact}
-    />
-  );
+  usePlatformAccountData(accounts);
   const [accountRefreshStates, setAccountRefreshStates] = useState(
     () => new Map<string, "pending" | CodexAccountRefreshMessage>(),
   );
@@ -371,7 +367,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     timers.delete(accountId);
     setAccountRefreshStates((previous) => new Map(previous).set(accountId, "pending"));
     const message = await getCodexAccountRefreshFeedback(async () => {
-      if (!codexWorkbuddySourceId(account) && canRefreshApiKeyUsage(account, provider)) return refreshApiKeyUsage(account, provider);
+      if (canRefreshApiKeyUsage(account, provider)) return refreshApiKeyUsage(account, provider);
       await context.store.refreshQuota(accountId);
       return { ok: true };
     }, t);
@@ -451,6 +447,13 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       groupKey?: string,
     ) =>
       items.map((account) => {
+        if (acpSource(account)) return (
+          <CodexPlatformAccount key={groupKey ? groupKey + '-' + account.id : account.id}
+            account={account} view="compact" current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
+            mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
+            onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
+          />
+        );
         const presentation = resolvePresentation(account);
         const isCurrent = overviewCurrentAccountId === account.id;
         const isSelected = selected.has(account.id);
@@ -515,7 +518,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
             </div>
             <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
             <div className="codex-compact-quotas">
-              {codexWorkbuddySourceId(account) ? renderWorkbuddyCredits(account, true) : isApiKeyAccount ? (
+              {isApiKeyAccount ? (
                 (!hideRelayQuota || apiKeyUsageMap[account.id]?.summary?.cockpit || shouldShowCodexApiKeyUsagePanel(account, hideRelayQuota)) &&
                 (isOpenAIOfficialUsageAccount(account) || isMoonshotBalanceUrl(account.api_base_url)
                   ? renderApiKeyUsagePanel(account, resolveUsageProviderForApiKeyAccount(account), 'table')
@@ -605,6 +608,14 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
   
     const renderGridCards = (items: typeof filteredAccounts, groupKey?: string) =>
       items.map((account) => {
+        if (acpSource(account)) return (
+          <CodexPlatformAccount key={groupKey ? groupKey + '-' + account.id : account.id}
+            account={account} view="grid" current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
+            mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
+            onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
+            drag={cardProps(account.id, items.map(item => item.id))}
+          />
+        );
         const presentation = resolvePresentation(account);
         const meta = resolveAccountMeta(account);
         const isCurrent = overviewCurrentAccountId === account.id;
@@ -620,7 +631,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
         const isEditingApiKeyName =
           isApiKeyAccount && editingApiKeyNameId === account.id;
         const isSavingApiKeyName = savingApiKeyNameId === account.id;
-        const planClass = presentation.planClass || "unknown";
         const isSelected = selected.has(account.id);
         const quotaItems = applyWindowStatsToQuotaItems(
           account,
@@ -714,19 +724,16 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
             apiKeyUsageProvider?.integrationType === "new_api" ||
             apiKeyUsageProvider?.integrationType === "sub2api");
         const shouldRenderQuotaSection =
-          Boolean(codexWorkbuddySourceId(account)) ||
           showApiKeyUsagePanel ||
           !isApiKeyAccount ||
           (isNewApiAccount && !hideRelayQuota);
         const officialApi = isCodexOfficialApiAccount(account);
-        const displayPlanClass = isCockpitAccount ? "codex-cockpit" : officialApi ? planClass : isSponsorApiKeyAccount
-          ? "sponsor-api"
-          : isQuotaAwareApiKeyAccount
-            ? "new-api-exclusive"
-            : planClass;
-        const displayPlanLabel = isCockpitAccount ? "Cockpit" : officialApi ? presentation.planLabel : isSponsorApiKeyAccount && cardSkin !== "codex-card-skin-apikey-fun"
-          ? apiProviderName
-          : presentation.planLabel;
+        const { className: displayPlanClass, label: displayPlanLabel } = getCodexOverviewPlanBadge(
+          presentation, {
+            isCockpitAccount, officialApi, isSponsorApiKeyAccount, isQuotaAwareApiKeyAccount,
+            providerName: isSponsorApiKeyAccount && cardSkin !== "codex-card-skin-apikey-fun" ? apiProviderName : undefined,
+          },
+        );
         const accountTags = (account.tags || [])
           .map((tag) => tag.trim())
           .filter(Boolean);
@@ -750,7 +757,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
         const quotaRefreshPending = isQuotaRefreshPending(account, apiKeyUsageProvider);
         const resetCreditControls = renderResetCreditControls(account);
         return (
-          <div
+          <AccountCard
             key={groupKey ? `${groupKey}-${account.id}` : account.id}
             className={`codex-account-card ${isCurrent ? "current" : ""} ${isSelected ? "selected" : ""} ${isPendingOAuthAccount ? "pending-auth" : ""} ${isNewApiAccount ? "new-api-exclusive" : ""} ${isQuotaAwareApiKeyAccount ? "api-key-usage-account" : ""} ${isSponsorApiKeyAccount ? "sponsor-api-account" : ""} ${cardSkin}`}
             {...cardProps(account.id, items.map((item) => item.id))}
@@ -940,7 +947,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
             )}
             {shouldRenderQuotaSection && (
               <div className="codex-quota-section">
-                {codexWorkbuddySourceId(account) ? renderWorkbuddyCredits(account) : showApiKeyUsagePanel ? (
+                {showApiKeyUsagePanel ? (
                   renderApiKeyUsagePanel(account, apiKeyUsageProvider)
                 ) : (
                   <>
@@ -1111,7 +1118,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   </button>
                   {!isPendingOAuthAccount &&
                     (!isApiKeyAccount ||
-                      Boolean(codexWorkbuddySourceId(account)) ||
                       (isNewApiAccount && !hideRelayQuota) ||
                       canRefreshApiKeyUsage(account, apiKeyUsageProvider)) && (
                       <button
@@ -1148,7 +1154,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 </div>
               </div>
             </div>
-          </div>
+          </AccountCard>
         );
       });
   
@@ -1513,7 +1519,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 )}
               </div>
   
-              {localAccessQuotaPreviewItems.length > 0 && (
+              {(localAccessQuotaPreviewItems.length > 0 || localAccessQuotaPoolSummary.platforms.length > 0) && (
                 <div
                   className="codex-local-access-pool-row"
                   aria-label={localAccessQuotaPoolLabels.title}
@@ -1533,6 +1539,9 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                         </span>
                       ))}
                     </div>
+                  ))}
+                  {localAccessQuotaPoolSummary.platforms.map(pool => (
+                    <CodexAcpPoolQuota key={pool.platform} pool={pool} open={() => setShowLocalAccessQuotaStatsModal(true)} />
                   ))}
                   {localAccessQuotaHiddenCount > 0 && (
                     <button
@@ -1836,6 +1845,13 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
   
     const renderTableRows = (items: typeof filteredAccounts, groupKey?: string) =>
       items.map((account) => {
+        if (acpSource(account)) return (
+          <CodexPlatformAccount key={groupKey ? groupKey + '-' + account.id : account.id}
+            account={account} view="table" current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
+            mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
+            onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
+          />
+        );
         const presentation = resolvePresentation(account);
         const meta = resolveAccountMeta(account);
         const isCurrent = overviewCurrentAccountId === account.id;
@@ -1852,7 +1868,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
         const isEditingApiKeyName =
           isApiKeyAccount && editingApiKeyNameId === account.id;
         const isSavingApiKeyName = savingApiKeyNameId === account.id;
-        const planClass = presentation.planClass || "unknown";
         const quotaItems = applyWindowStatsToQuotaItems(
           account,
           resolveVisibleQuotaItems(
@@ -1945,14 +1960,12 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
             apiKeyUsageProvider?.integrationType === "new_api" ||
             apiKeyUsageProvider?.integrationType === "sub2api");
         const officialApi = isCodexOfficialApiAccount(account);
-        const displayPlanClass = isCockpitAccount ? "codex-cockpit" : officialApi ? planClass : isSponsorApiKeyAccount
-          ? "sponsor-api"
-          : isQuotaAwareApiKeyAccount
-            ? "new-api-exclusive"
-            : planClass;
-        const displayPlanLabel = isCockpitAccount ? "Cockpit" : officialApi ? presentation.planLabel : isSponsorApiKeyAccount
-          ? apiProviderName
-          : presentation.planLabel;
+        const { className: displayPlanClass, label: displayPlanLabel } = getCodexOverviewPlanBadge(
+          presentation, {
+            isCockpitAccount, officialApi, isSponsorApiKeyAccount, isQuotaAwareApiKeyAccount,
+            providerName: isSponsorApiKeyAccount ? apiProviderName : undefined,
+          },
+        );
         const isInLocalAccess = chatGptPlanSourceMemberIds(account.id, planOverview.accounts, localAccessAccountIdSet, accounts).length > 0;
         const subscriptionInfo = resolveSubscriptionPresentation(account);
         const showSubscriptionRefreshAction =
@@ -2194,7 +2207,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               )}
             </td>
             <td>
-              {codexWorkbuddySourceId(account) ? renderWorkbuddyCredits(account) : showApiKeyUsagePanel ? (
+              {showApiKeyUsagePanel ? (
                 renderApiKeyUsagePanel(account, apiKeyUsageProvider, "table")
               ) : isChatCompletionsApiKey || (isApiKeyAccount && hideRelayQuota) ? (
                 <span className="codex-subscription-table-empty">-</span>
@@ -2285,7 +2298,6 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 </button>
                 {!isPendingOAuthAccount &&
                   (!isApiKeyAccount ||
-                    Boolean(codexWorkbuddySourceId(account)) ||
                     (isNewApiAccount && !hideRelayQuota) ||
                     canRefreshApiKeyUsage(account, apiKeyUsageProvider)) && (
                     <button

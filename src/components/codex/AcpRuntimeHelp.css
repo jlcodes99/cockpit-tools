@@ -1,0 +1,21 @@
+.codex-runtime-help {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  padding-block: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.codex-runtime-message,
+.codex-runtime-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.codex-runtime-message svg { flex: none; color: var(--text-warning, var(--text-secondary)); }
+.codex-runtime-actions { flex-wrap: wrap; }
+.codex-runtime-actions .btn { max-width: 100%; min-width: 0; white-space: normal; }
+.codex-runtime-help [role="alert"] { color: var(--text-danger); }

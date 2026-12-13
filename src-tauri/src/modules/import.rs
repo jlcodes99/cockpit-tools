@@ -592,30 +592,45 @@ async fn import_delimited_account_line(
     import_account_profile_only(parsed.email, parsed.note_update)
 }
 
-/// 从 JSON 导入账号
-pub async fn import_from_json_logic(json_content: String) -> Result<Vec<models::Account>, String> {
-    modules::logger::log_info("开始从 JSON 导入账号...");
-
+/// 每条记录分别解析和保存，成功项仍可入组，失败项带回具体原因。
+pub async fn import_from_json_logic(json_content: String) -> Result<FileImportResult, String> {
     let trimmed = json_content.trim();
+    let mut result = FileImportResult::default();
     if trimmed.contains("----") && !trimmed.starts_with('{') && !trimmed.starts_with('[') {
-        let mut imported = Vec::new();
         for (index, line) in trimmed
             .lines()
             .map(str::trim)
-            .filter(|line| !line.is_empty())
+            .filter(|s| !s.is_empty())
             .enumerate()
         {
-            let parsed = parse_delimited_account_line(line)
-                .map_err(|error| format!("第 {} 行{}", index + 1, error))?;
-            imported.push(import_delimited_account_line(parsed).await?);
+            let account = match parse_delimited_account_line(line) {
+                Ok(parsed) => import_delimited_account_line(parsed).await,
+                Err(error) => Err(error),
+            };
+            result.record(index, account);
         }
-        modules::logger::log_info(&format!("分隔行导入完成，共导入 {} 个账号", imported.len()));
-        if !imported.is_empty() {
-            modules::websocket::broadcast_data_changed("import_from_json");
+    } else {
+        let value: serde_json::Value =
+            serde_json::from_str(trimmed).map_err(|error| format!("JSON 格式错误: {error}"))?;
+        let entries = match value {
+            serde_json::Value::Array(entries) => entries,
+            value => vec![value],
+        };
+        for (index, entry) in entries.into_iter().enumerate() {
+            let account = import_json_account(entry, &mut result.failed).await;
+            result.record(index, account);
         }
-        return Ok(imported);
     }
+    if !result.imported.is_empty() {
+        modules::websocket::broadcast_data_changed("import_from_json");
+    }
+    Ok(result)
+}
 
+async fn import_json_account(
+    entry: serde_json::Value,
+    failed: &mut Vec<FileImportFailure>,
+) -> Result<models::Account, String> {
     // 简化格式: [{"email": "xxx", "refresh_token": "..."}]
     #[derive(Debug, serde::Deserialize)]
     struct SimpleAccount {
@@ -673,214 +688,138 @@ pub async fn import_from_json_logic(json_content: String) -> Result<Vec<models::
         aux_email: Option<String>,
     }
 
-    // 尝试解析为简化格式数组
-    let simple_accounts: Result<Vec<SimpleAccount>, _> = serde_json::from_str(&json_content)
-        .or_else(|_| {
-            // 单个简化账号
-            serde_json::from_str::<SimpleAccount>(&json_content).map(|a| vec![a])
-        });
-
-    if let Ok(accounts) = simple_accounts {
-        let mut imported = Vec::new();
-
-        for simple in accounts {
-            modules::logger::log_info(&format!(
-                "正在导入账号: {}",
-                simple.email.as_deref().unwrap_or("<auto>")
-            ));
-
-            let has_pending_authorization_status = simple
-                .authorization_status
-                .as_deref()
-                .map(str::trim)
-                .map(|value| {
-                    value.eq_ignore_ascii_case("pending")
-                        || value.eq_ignore_ascii_case("pending_oauth")
-                })
-                .unwrap_or(false);
-            if simple.pending_oauth
-                || has_pending_authorization_status
-                || simple
-                    .refresh_token
-                    .as_deref()
-                    .unwrap_or("")
-                    .trim()
-                    .is_empty()
-            {
-                let Some(email) = simple.email.clone().filter(|value| value.contains('@')) else {
-                    continue;
-                };
-                match modules::account::create_pending_oauth_account_with_tags(
-                    email,
-                    modules::account::AccountNoteUpdate {
-                        note: simple.notes,
-                        two_factor_secret: simple.two_factor_secret,
-                        account_password: simple.account_password,
-                        phone_number: simple.phone_number,
-                        mail_url: simple.mail_url,
-                        aux_email: simple.aux_email,
-                    },
-                    simple.tags,
-                ) {
-                    Ok(account) => imported.push(account),
-                    Err(error) => {
-                        modules::logger::log_error(&format!("保存待授权账号失败: {}", error))
-                    }
-                }
-                continue;
-            }
-            let refresh_token = simple.refresh_token.clone().unwrap_or_default();
-            // 使用 refresh_token 获取 access_token
-            match modules::oauth::refresh_access_token(&refresh_token).await {
-                Ok(token_response) => {
-                    let email = match simple
-                        .email
-                        .clone()
-                        .filter(|value| !value.trim().is_empty())
-                    {
-                        Some(email) => email,
-                        None => match modules::oauth::get_user_info(&token_response.access_token)
-                            .await
-                        {
-                            Ok(info) => info.email,
-                            Err(error) => {
-                                modules::logger::log_error(&format!(
-                                    "自动识别导入账号邮箱失败: {}",
-                                    error
-                                ));
-                                continue;
-                            }
-                        },
-                    };
-                    // 构建 TokenData
-                    let token = models::TokenData::new(
-                        token_response.access_token,
-                        token_response.refresh_token.unwrap_or(refresh_token),
-                        token_response.expires_in,
-                        Some(email.clone()),
-                        None,
-                        None,
-                    )
-                    .with_oauth_metadata(token_response.oauth_client_key, token_response.id_token)
-                    .with_granted_scopes(token_response.scope);
-
-                    match modules::upsert_account(email.clone(), None, token) {
-                        Ok(mut new_account) => {
-                            if !simple.tags.is_empty() {
-                                if let Ok(acc) = modules::account::update_account_tags(
-                                    &new_account.id,
-                                    simple.tags,
-                                ) {
-                                    new_account = acc;
-                                }
-                            }
-                            let note_update = modules::account::AccountNoteUpdate {
-                                note: simple.notes,
-                                two_factor_secret: simple.two_factor_secret,
-                                account_password: simple.account_password,
-                                phone_number: simple.phone_number,
-                                mail_url: simple.mail_url,
-                                aux_email: simple.aux_email,
-                            };
-                            match modules::account::update_account_note(
-                                &new_account.id,
-                                note_update,
-                            ) {
-                                Ok(acc) => new_account = acc,
-                                Err(error) => {
-                                    modules::logger::log_error(&format!(
-                                        "保存账号备注失败 {}: {}",
-                                        new_account.email, error
-                                    ));
-                                    continue;
-                                }
-                            }
-                            modules::logger::log_info(&format!(
-                                "导入账号成功: {}",
-                                new_account.email
-                            ));
-                            imported.push(new_account);
-                        }
-                        Err(e) => {
-                            modules::logger::log_error(&format!("保存账号失败 {}: {}", email, e));
-                        }
-                    }
-                }
-                Err(e) => {
-                    modules::logger::log_error(&format!(
-                        "刷新 Token 失败 {}: {}",
-                        simple.email.as_deref().unwrap_or("<auto>"),
-                        e
-                    ));
-                }
-            }
-        }
-
-        modules::logger::log_info(&format!("JSON 导入完成，共导入 {} 个账号", imported.len()));
-        return Ok(imported);
+    if let Ok(simple) = SimpleAccount::deserialize(&entry) {
+        let note_update = modules::account::AccountNoteUpdate {
+            note: simple.notes,
+            two_factor_secret: simple.two_factor_secret,
+            account_password: simple.account_password,
+            phone_number: simple.phone_number,
+            mail_url: simple.mail_url,
+            aux_email: simple.aux_email,
+        };
+        let pending = simple
+            .authorization_status
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|status| {
+                status.eq_ignore_ascii_case("pending")
+                    || status.eq_ignore_ascii_case("pending_oauth")
+            });
+        let input = ImportEntry {
+            email: simple.email,
+            refresh_token: if simple.pending_oauth || pending {
+                None
+            } else {
+                simple.refresh_token.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .or_else(|| entry.get("token").and_then(import_refresh_token))
+            },
+            tags: simple.tags,
+            note_update,
+        };
+        return import_account_entry(input, failed).await;
     }
-
-    // 尝试解析为完整账号格式（向后兼容）
-    let accounts: Vec<models::Account> = serde_json::from_str(&json_content)
-        .or_else(|_| serde_json::from_str::<models::Account>(&json_content).map(|a| vec![a]))
-        .map_err(|e| format!("JSON 格式错误: {}", e))?;
-
-    let mut imported = Vec::new();
-
-    for old_account in accounts {
-        match modules::upsert_account(
-            old_account.email.clone(),
-            old_account.name.clone(),
-            old_account.token.clone(),
-        ) {
-            Ok(mut new_account) => {
-                if !old_account.tags.is_empty() {
-                    if let Ok(acc) =
-                        modules::account::update_account_tags(&new_account.id, old_account.tags)
-                    {
-                        new_account = acc;
-                    }
-                }
-                match modules::account::update_account_note(
-                    &new_account.id,
-                    modules::account::AccountNoteUpdate {
-                        note: old_account.notes,
-                        two_factor_secret: old_account.two_factor_secret,
-                        account_password: old_account.account_password,
-                        phone_number: old_account.phone_number,
-                        mail_url: old_account.mail_url,
-                        aux_email: old_account.aux_email,
-                    },
-                ) {
-                    Ok(acc) => new_account = acc,
-                    Err(error) => {
-                        modules::logger::log_error(&format!(
-                            "保存账号备注失败 {}: {}",
-                            new_account.email, error
-                        ));
-                        continue;
-                    }
-                }
-                modules::logger::log_info(&format!("导入账号: {}", new_account.email));
-                imported.push(new_account);
-            }
-            Err(e) => {
-                modules::logger::log_error(&format!("导入账号失败 {}: {}", old_account.email, e));
-            }
-        }
-    }
-
-    modules::logger::log_info(&format!("JSON 导入完成，共导入 {} 个账号", imported.len()));
-
-    // 广播数据变更通知
-    if !imported.is_empty() {
-        modules::websocket::broadcast_data_changed("import_from_json");
-    }
-
-    Ok(imported)
+    let old = serde_json::from_value::<models::Account>(entry)
+        .map_err(|error| format!("JSON 格式错误: {error}"))?;
+    let note_update = modules::account::AccountNoteUpdate {
+        note: old.notes,
+        two_factor_secret: old.two_factor_secret,
+        account_password: old.account_password,
+        phone_number: old.phone_number,
+        mail_url: old.mail_url,
+        aux_email: old.aux_email,
+    };
+    save_imported_account(old.email, old.name, old.token, old.tags, note_update, failed).await
 }
 
-#[derive(serde::Serialize, Clone)]
+// File and paste imports both accept the complete profile and compact export shapes.
+fn import_refresh_token(entry: &serde_json::Value) -> Option<String> {
+    ["refresh_token", "refreshToken"].into_iter()
+        .filter_map(|key| entry.get(key)?.as_str())
+        .map(str::trim).find(|s| !s.is_empty()).map(str::to_owned)
+}
+
+async fn import_account_entry(
+    input: ImportEntry,
+    failed: &mut Vec<FileImportFailure>,
+) -> Result<models::Account, String> {
+    let ImportEntry { email, refresh_token, tags, note_update } = input;
+    let Some(refresh_token) = refresh_token else {
+        return tokio::task::spawn_blocking(move || {
+            modules::account::create_pending_oauth_account_with_tags(
+                email.unwrap_or_default(), note_update, tags,
+            )
+        }).await.map_err(|error| error.to_string())?;
+    };
+    let response = modules::oauth::refresh_access_token(&refresh_token).await?;
+    let email = match email.filter(|value| !value.trim().is_empty()) {
+        Some(email) => email,
+        None => modules::oauth::get_user_info(&response.access_token).await?.email,
+    };
+    let token = models::TokenData::new(
+        response.access_token,
+        response.refresh_token.filter(|value| !value.trim().is_empty()).unwrap_or(refresh_token),
+        response.expires_in,
+        Some(email.clone()),
+        None,
+        None,
+    )
+    .with_oauth_metadata(response.oauth_client_key, response.id_token)
+    .with_granted_scopes(response.scope);
+    save_imported_account(email, None, token, tags, note_update, failed).await
+}
+
+async fn save_imported_account(
+    email: String,
+    name: Option<String>,
+    token: models::TokenData,
+    tags: Vec<String>,
+    note_update: modules::account::AccountNoteUpdate,
+    failed: &mut Vec<FileImportFailure>,
+) -> Result<models::Account, String> {
+    let (account, warnings) = tokio::task::spawn_blocking(move || {
+        let mut account = modules::upsert_account(email, name, token)?;
+        let mut warnings = Vec::new();
+        if !tags.is_empty() {
+            match modules::account::update_account_tags(&account.id, tags) {
+                Ok(updated) => account = updated,
+                Err(error) => warnings.push(error),
+            }
+        }
+        match modules::account::update_account_note(&account.id, note_update) {
+            Ok(updated) => account = updated,
+            Err(error) => warnings.push(error),
+        }
+        Ok::<_, String>((account, warnings))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    if !warnings.is_empty() {
+        failed.push(FileImportFailure {
+            email: account.email.clone(),
+            error: warnings.join(", "),
+        });
+    }
+    Ok(account)
+}
+
+impl FileImportResult {
+    fn record(&mut self, index: usize, result: Result<models::Account, String>) {
+        match result {
+            Ok(account) => self.imported.push(account),
+            Err(error) => {
+                let label = format!("#{}", index + 1);
+                modules::logger::log_error(&format!("导入账号失败 {label}: {error}"));
+                self.failed.push(FileImportFailure {
+                    email: label,
+                    error,
+                });
+            }
+        }
+    }
+}
+
+#[derive(serde::Serialize, Clone, Default)]
 pub struct FileImportResult {
     pub imported: Vec<models::Account>,
     pub failed: Vec<FileImportFailure>,
@@ -892,198 +831,146 @@ pub struct FileImportFailure {
     pub error: String,
 }
 
+#[cfg(test)]
+mod import_json_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reports_each_unusable_row_even_when_no_account_was_saved() {
+        // Neither entry can reach storage or a network request.
+        let result = import_from_json_logic("[null,{}]".into()).await.unwrap();
+        assert!(result.imported.is_empty());
+        assert_eq!(result.failed.len(), 2);
+        assert_eq!(result.failed[0].email, "#1");
+        assert_eq!(result.failed[1].email, "#2");
+        assert!(result.failed.iter().all(|row| !row.error.is_empty()));
+    }
+
+    #[test]
+    fn file_import_recognizes_exported_and_nested_credentials_without_overriding_pending() {
+        for row in [
+            serde_json::json!({"refresh_token": "fixture"}),
+            serde_json::json!({"refreshToken": "fixture"}),
+            serde_json::json!({"token": {"refresh_token": "fixture"}}),
+        ] {
+            let input = extract_import_entry(&row, &None).unwrap();
+            assert_eq!(input.refresh_token.as_deref(), Some("fixture"));
+        }
+        let pending = serde_json::json!({"pendingOAuth": true, "refreshToken": "unused"});
+        assert!(extract_import_entry(&pending, &None).unwrap().refresh_token.is_none());
+    }
+
+    #[tokio::test]
+    async fn mixed_file_import_reports_each_skipped_file_and_row() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = |name: &str| tmp.path().join(name).to_string_lossy().into_owned();
+        std::fs::write(path("bad.json"), "{").unwrap();
+        std::fs::write(path("batch.json"), r#"[null, {"pending_oauth":true}, {}]"#).unwrap();
+        // These entries fail before touching an account file or the network.
+        let result = import_from_files_logic(vec![
+            path("missing.json"), path("bad.json"), path("batch.json"),
+        ]).await.unwrap();
+        assert!(result.imported.is_empty());
+        assert_eq!(result.failed.len(), 5);
+        assert!(result.failed.iter().all(|failure| !failure.error.is_empty()));
+    }
+
+    #[test]
+    fn keeps_successes_on_both_sides_of_failed_rows() {
+        let mut result = FileImportResult::default();
+        for index in 0..3 {
+            let account = if index == 1 {
+                Err("quota provider offline".to_owned())
+            } else {
+                Ok(models::Account::new(
+                    index.to_string(),
+                    format!("fixture-{index}@example.invalid"),
+                    models::TokenData::new(String::new(), String::new(), 0, None, None, None),
+                ))
+            };
+            result.record(index, account);
+        }
+        assert_eq!(result.imported.len(), 2);
+        assert_eq!(result.imported[1].id, "2");
+        assert_eq!(result.failed.len(), 1);
+        assert_eq!(result.failed[0].error, "quota provider offline");
+        assert_eq!(result.failed[0].email, "#2");
+    }
+}
+
 /// 从本地文件导入账号（支持多种 JSON 格式）
 pub async fn import_from_files_logic(file_paths: Vec<String>) -> Result<FileImportResult, String> {
-    use std::fs;
-    use std::path::Path;
-
     if file_paths.is_empty() {
         return Err("未选择任何文件".to_string());
     }
 
-    modules::logger::log_info(&format!("开始从 {} 个文件导入账号...", file_paths.len()));
-
-    // 收集所有候选条目
-    let mut candidates: Vec<ImportEntry> = Vec::new();
-
-    for file_path in &file_paths {
-        let path = Path::new(file_path);
-        let content = match fs::read_to_string(path) {
-            Ok(c) => c,
-            Err(e) => {
-                modules::logger::log_error(&format!("读取文件失败 {:?}: {}", file_path, e));
+    let mut result = FileImportResult::default();
+    let language = modules::config::get_user_config().language;
+    let invalid = modules::i18n::translate(&language, "common.shared.import.invalidJson", &[]);
+    let no_account = modules::i18n::translate(&language, "modals.import.noAccountsFound", &[]);
+    let mut candidates = Vec::new();
+    for (index, path) in file_paths.into_iter().enumerate() {
+        // Parse one file at a time off the async runtime. A bad file or row is a
+        // reported outcome, not a reason to discard the rest of the selection.
+        let source = format!("#{}", index + 1);
+        let parsed = tokio::task::spawn_blocking(move || read_import_file(&path))
+            .await.map_err(|error| error.to_string()).and_then(|value| value);
+        let (entries, fallback_email) = match parsed {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                result.failed.push(FileImportFailure { email: source, error });
                 continue;
             }
         };
-
-        let trimmed = content.trim();
-        if trimmed.is_empty() {
+        if entries.is_empty() {
+            result.failed.push(FileImportFailure { email: source, error: no_account.clone() });
             continue;
         }
-
-        // 从文件名推断 email
-        let filename_email = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .map(|s| s.replace("_at_", "@").replace("_AT_", "@"))
-            .filter(|s| s.contains('@'));
-
-        // 尝试解析为 JSON
-        let parsed: serde_json::Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(e) => {
-                modules::logger::log_error(&format!("JSON 解析失败 {:?}: {}", file_path, e));
+        let rows = entries.len();
+        for (row, item) in entries.into_iter().enumerate() {
+            let label = if rows > 1 { format!("{source}.{}", row + 1) } else { source.clone() };
+            let Some(entry) = extract_import_entry(&item, &fallback_email) else {
+                let error = if item.is_object() { &no_account } else { &invalid };
+                result.failed.push(FileImportFailure { email: label, error: error.clone() });
                 continue;
-            }
-        };
-
-        match parsed {
-            serde_json::Value::Array(arr) => {
-                // Format B: JSON 数组
-                for item in arr {
-                    if let Some(entry) = extract_import_entry(&item, &filename_email) {
-                        candidates.push(entry);
-                    }
-                }
-            }
-            serde_json::Value::Object(_) => {
-                // Format A / D: 单个对象
-                if let Some(entry) = extract_import_entry(&parsed, &filename_email) {
-                    candidates.push(entry);
-                }
-            }
-            _ => {
-                modules::logger::log_error(&format!("不支持的 JSON 格式 {:?}", file_path));
-            }
+            };
+            candidates.push((label, entry));
         }
     }
 
-    if candidates.is_empty() {
-        return Err("未找到有效的 refresh_token".to_string());
-    }
-
-    modules::logger::log_info(&format!(
-        "发现 {} 个候选账号，开始导入...",
-        candidates.len()
-    ));
-
-    let mut imported = Vec::new();
-    let mut failed: Vec<FileImportFailure> = Vec::new();
+    // Keep progress per account, including a single file containing many accounts.
     let total = candidates.len();
-
-    for (index, entry) in candidates.into_iter().enumerate() {
-        // 发送进度事件
+    for (index, (label, entry)) in candidates.into_iter().enumerate() {
         if let Some(app_handle) = crate::get_app_handle() {
-            let _ = app_handle.emit(
-                "accounts:file-import-progress",
-                serde_json::json!({
-                    "current": index + 1,
-                    "total": total,
-                    "email": entry.email.as_deref().unwrap_or(""),
-                }),
-            );
+            let _ = app_handle.emit("accounts:file-import-progress", serde_json::json!({
+                "current": index + 1, "total": total,
+                "email": entry.email.as_deref().unwrap_or(""),
+            }));
         }
-
-        let Some(refresh_token) = entry.refresh_token else {
-            let email = entry.email.unwrap_or_default();
-            match modules::account::create_pending_oauth_account_with_tags(
-                email.clone(),
-                entry.note_update,
-                entry.tags,
-            ) {
-                Ok(account) => imported.push(account),
-                Err(error) => {
-                    modules::logger::log_error(&format!("保存待授权账号失败 {}: {}", email, error));
-                    failed.push(FileImportFailure { email, error });
-                }
-            }
-            continue;
-        };
-
-        // 使用 refresh_token 获取 access_token
-        match modules::oauth::refresh_access_token(&refresh_token).await {
-            Ok(token_response) => {
-                // 尝试获取用户信息以确定 email
-                let email = if let Some(ref e) = entry.email {
-                    e.clone()
-                } else {
-                    match modules::oauth::get_user_info(&token_response.access_token).await {
-                        Ok(info) => info.email,
-                        Err(e) => {
-                            modules::logger::log_error(&format!(
-                                "获取用户信息失败，跳过此条目: {}",
-                                e
-                            ));
-                            continue;
-                        }
-                    }
-                };
-
-                let token = models::TokenData::new(
-                    token_response.access_token,
-                    token_response.refresh_token.unwrap_or(refresh_token),
-                    token_response.expires_in,
-                    Some(email.clone()),
-                    None,
-                    None,
-                )
-                .with_oauth_metadata(token_response.oauth_client_key, token_response.id_token)
-                .with_granted_scopes(token_response.scope);
-
-                match modules::upsert_account(email.clone(), None, token) {
-                    Ok(mut new_account) => {
-                        if !entry.tags.is_empty() {
-                            if let Ok(acc) =
-                                modules::account::update_account_tags(&new_account.id, entry.tags)
-                            {
-                                new_account = acc;
-                            }
-                        }
-                        match modules::account::update_account_note(
-                            &new_account.id,
-                            entry.note_update,
-                        ) {
-                            Ok(acc) => new_account = acc,
-                            Err(error) => {
-                                let msg = format!("保存账号备注失败: {}", error);
-                                modules::logger::log_error(&format!("{}: {}", email, msg));
-                                failed.push(FileImportFailure { email, error: msg });
-                                continue;
-                            }
-                        }
-                        modules::logger::log_info(&format!("导入账号成功: {}", new_account.email));
-                        imported.push(new_account);
-                    }
-                    Err(e) => {
-                        let msg = format!("保存失败: {}", e);
-                        modules::logger::log_error(&format!("保存账号失败 {}: {}", email, msg));
-                        failed.push(FileImportFailure { email, error: msg });
-                    }
-                }
-            }
-            Err(e) => {
-                let label = entry.email.as_deref().unwrap_or("unknown").to_string();
-                let msg = format!("Token 刷新失败: {}", e);
-                modules::logger::log_error(&format!("{}: {}", label, msg));
-                failed.push(FileImportFailure {
-                    email: label,
-                    error: msg,
-                });
-            }
+        let email = entry.email.clone().unwrap_or(label);
+        match import_account_entry(entry, &mut result.failed).await {
+            Ok(account) => result.imported.push(account),
+            Err(error) => result.failed.push(FileImportFailure { email, error }),
         }
     }
-
-    modules::logger::log_info(&format!(
-        "文件导入完成，成功 {} 个，失败 {} 个",
-        imported.len(),
-        failed.len()
-    ));
-
-    if !imported.is_empty() {
+    if !result.imported.is_empty() {
         modules::websocket::broadcast_data_changed("import_from_files");
     }
+    Ok(result)
+}
 
-    Ok(FileImportResult { imported, failed })
+fn read_import_file(path: &str) -> Result<(Vec<serde_json::Value>, Option<String>), String> {
+    let path = std::path::Path::new(path);
+    let content = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let value = serde_json::from_str(content.trim()).map_err(|error| error.to_string())?;
+    let entries = match value {
+        serde_json::Value::Array(items) => items,
+        item => vec![item],
+    };
+    let filename_email = path.file_stem().and_then(|s| s.to_str())
+        .map(|s| s.replace("_at_", "@").replace("_AT_", "@"))
+        .filter(|s| s.contains('@'));
+    Ok((entries, filename_email))
 }
 
 struct ImportEntry {
@@ -1106,21 +993,10 @@ fn extract_import_entry(
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
 
-    // 提取 refresh_token：顶层 或 token.refresh_token
-    let refresh_token = obj
-        .get("refresh_token")
-        .and_then(|v| v.as_str())
-        .or_else(|| {
-            obj.get("token")
-                .and_then(|t| t.get("refresh_token"))
-                .and_then(|v| v.as_str())
-        })
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
     let refresh_token = if pending_oauth {
         None
     } else {
-        Some(refresh_token?)
+        Some(import_refresh_token(value).or_else(|| value.get("token").and_then(import_refresh_token))?)
     };
 
     // 提取 email：顶层

@@ -32,13 +32,18 @@ async fn websocket_numeric_string_error_status_still_retries_before_output() {
 #[tokio::test]
 async fn websocket_request_fault_first_event_keeps_original_error_without_account_penalty() {
     for (status, code) in [
+        (400, "unsupported_value"),
         (403, "cyber_policy"),
         (401, "invalid_request_error"),
         (503, "invalid_request_error"),
     ] {
         let event = json!({"type":"error","status":status,"error":{"code":code,"type":"invalid_request_error","message":"Rejected request"}});
         let fixture = Fixture::start(Behavior::FirstError(event.clone()), policy(), false).await;
-        let events = fixture.request(request(), 1).await;
+        let mut body = request();
+        if code == "unsupported_value" {
+            body["reasoning"] = json!({"effort":"disabled"});
+        }
+        let events = fixture.request(body, 1).await;
         assert_eq!(events[0], event);
         assert_eq!(fixture.host.selections.lock().unwrap().len(), 1);
         assert_eq!(fixture.first.attempts.load(Ordering::SeqCst), 1);
@@ -61,7 +66,18 @@ async fn websocket_request_fault_first_event_keeps_original_error_without_accoun
                 .unwrap()
                 .upstream_request_scoped
         );
-        assert!(!reports.last().unwrap().credential_scope);
+        let report = reports.last().unwrap();
+        assert!(!report.credential_scope);
+        if code == "unsupported_value" {
+            let attempts = &report.diagnostics.as_ref().unwrap().attempts;
+            assert_eq!(attempts.len(), 1);
+            assert_eq!(attempts[0].client_reasoning.unwrap().summary(), "disabled");
+            assert_eq!(
+                attempts[0].upstream_reasoning.unwrap().summary(),
+                "disabled"
+            );
+            assert_eq!(report.reasoning_effort.as_deref(), Some("disabled"));
+        }
         drop(reports);
         fixture.finish().await;
     }

@@ -1,9 +1,10 @@
 import { X } from 'lucide-react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useGlobalModalStore, type GlobalModalAction } from '../stores/useGlobalModalStore';
-import { useEscClose } from '../hooks/useEscClose';
+import { useEscCloseTopmost } from '../hooks/useEscClose';
 import { useEnterConfirm } from '../hooks/useEnterConfirm';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import './GlobalModal.css';
 
 function resolveActionClass(variant: GlobalModalAction['variant']): string {
@@ -41,8 +42,12 @@ export function GlobalModal() {
 
   const [actionError, setActionError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  const open = Boolean(visible && modal);
 
-  useEscClose(visible, closeModal);
+  useEscCloseTopmost(open, closeModal, dialogRef);
+  useModalFocusTrap(dialogRef, open);
 
   const handleActionClick = useCallback(async (action: GlobalModalAction) => {
     if (action.disabled) return;
@@ -82,7 +87,7 @@ export function GlobalModal() {
   useEnterConfirm(Boolean(visible && modal && enterAction), () => {
     if (!enterAction) return;
     void handleActionClick(enterAction);
-  }, { dialog: dialogRef });
+  }, { dialog: dialogRef, requireFocusWithinDialog: true });
 
   if (!visible || !modal) return null;
 
@@ -94,9 +99,18 @@ export function GlobalModal() {
 
   return (
     <div className="modal-overlay global-modal-overlay">
-      <div ref={dialogRef} className={modalSizeClass} onClick={(event) => event.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className={modalSizeClass}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={modal.description ? descriptionId : undefined}
+        tabIndex={-1}
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="modal-header">
-          <h2>{modal.title || t('common.notice')}</h2>
+          <h2 id={titleId}>{modal.title || t('common.notice')}</h2>
           {modal.showCloseButton !== false && (
             <button
               className="modal-close"
@@ -110,7 +124,7 @@ export function GlobalModal() {
 
         <div className="modal-body global-modal-body">
           {modal.description && (
-            <p className="global-modal-description">{modal.description}</p>
+            <p id={descriptionId} className="global-modal-description">{modal.description}</p>
           )}
           {modal.content}
           {actionError && (

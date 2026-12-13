@@ -328,6 +328,11 @@ pub(crate) fn save(path: &Path, store: &InstanceStore, preserve_extra: bool) -> 
     let (root, name) = registry_parts(path)?;
     fs::create_dir_all(root).map_err(error)?;
     let _gate = cleanup_gate(root, false)?;
+    let platform = match name {
+        "minimax_code_instances.json" => "minimaxcode",
+        _ => name.strip_suffix("_instances.json").unwrap_or_default(),
+    };
+    let _binding = super::provider_identity::binding_writes(root, [platform])?;
     let mut next_defaults = serde_json::to_value(&store.default_settings).map_err(error)?;
     let mut next_profiles = store
         .instances

@@ -126,6 +126,20 @@
   min-width: 0;
 }
 
+.gemini-desktop-quota-wrap .ag-quota-cell-label,
+.gemini-desktop-quota-wrap .ag-quota-cell-pct {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gemini-desktop-quota-wrap .ag-quota-cell-pct {
+  margin-inline-start: auto;
+  line-height: 1.25;
+}
+
 .gemini-desktop-credits-cell {
   gap: 2px;
 }
@@ -299,8 +313,18 @@
 }
 
 /* Dashboard Mini Card */
+.gemini-desktop-mini-card .gemini-desktop-quota-wrap {
+  container: gemini-mini-quota / inline-size;
+}
+
 .gemini-desktop-mini-card .ag-quota-grid--list {
   min-width: 0;
+}
+
+@container gemini-mini-quota (max-width: 239px) {
+  .gemini-desktop-mini-card .ag-quota-grid--list {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .gemini-desktop-mini-card .account-info-row > .tier-badge {

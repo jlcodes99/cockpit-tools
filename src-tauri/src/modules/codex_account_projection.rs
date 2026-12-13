@@ -137,7 +137,6 @@ fn build_merged_auth_file_value(
 
 fn build_auth_file_value(account: &CodexAccount) -> Result<serde_json::Value, String> {
     reject_chatgpt_plan_client_injection(account)?;
-    reject_workbuddy_client_injection(account)?;
     if account.is_api_key_auth() {
         let api_key = normalize_optional_ref(account.openai_api_key.as_deref())
             .ok_or("API Key 账号缺少 OPENAI_API_KEY")?;
@@ -631,16 +630,36 @@ pub(crate) fn resolve_oauth_auth_backup_for_restore(
 fn ensure_directory_writable_for_import(path: &Path) -> Result<(), String> {
     fs::create_dir_all(path).map_err(|e| format_io_error("创建导入目录", path, &e))?;
     let probe_path = build_temp_file_path(path, path, "import-probe");
-    fs::write(&probe_path, b"probe")
-        .map_err(|e| format_io_error("导入前磁盘写入预检", &probe_path, &e))?;
-    fs::remove_file(&probe_path).map_err(|e| {
-        format!(
-            "导入预检清理失败: path={}, error={}",
-            probe_path.display(),
-            e
-        )
-    })?;
+    write_import_probe(&probe_path, |file| fs::remove_file(file))
+}
+
+fn write_import_probe(
+    path: &Path,
+    cleanup: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    fs::write(path, b"probe")
+        .map_err(|e| format_io_error("导入前磁盘写入预检", path, &e))?;
+    if let Err(error) = cleanup(path) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            logger::log_warn(&format!("导入预检已写入，清理探测文件失败: path={}, error={error}", path.display()));
+        }
+    }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn codex_import_probe_only_requires_successful_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let probe = dir.path().join("probe");
+    write_import_probe(&probe, |_| Err(std::io::ErrorKind::PermissionDenied.into())).unwrap();
+    assert_eq!(fs::read(&probe).unwrap(), b"probe");
+    write_import_probe(&probe, |file| {
+        fs::remove_file(file)?;
+        fs::remove_file(file)
+    }).unwrap();
+    assert!(!probe.exists());
+    assert!(write_import_probe(dir.path(), |_| panic!("write should fail first")).is_err());
 }
 
 fn ensure_storage_writable_for_import() -> Result<(), String> {
@@ -735,6 +754,41 @@ pub(super) fn restore_profile_keychain(base_dir: &Path, auth: Option<serde_json:
     }
 }
 
+// A profile write may fail after auth.json or the keychain was updated (for
+// example while writing the separate account projection). Track that boundary
+// within this switch only, without retaining credentials or rereading a keychain.
+tokio::task_local! {
+    static SWITCH_AUTH_WRITE: (PathBuf, std::sync::Arc<std::sync::atomic::AtomicBool>);
+}
+
+pub(crate) async fn observe_switch_auth_write<T>(
+    profile: &Path,
+    operation: impl std::future::Future<Output = T>,
+) -> (T, bool) {
+    let changed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let result = SWITCH_AUTH_WRITE.scope((profile.to_owned(), changed.clone()), operation).await;
+    (result, changed.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn record_switch_auth_write(base_dir: &Path) {
+    let _ = SWITCH_AUTH_WRITE.try_with(|(profile, changed)| {
+        if profile == base_dir {
+            changed.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+}
+
+// Provider profiles are projected on a blocking worker, outside the caller's task.
+pub(crate) fn spawn_profile_write<T: Send + 'static>(
+    write: impl FnOnce() -> T + Send + 'static,
+) -> tokio::task::JoinHandle<T> {
+    let scope = SWITCH_AUTH_WRITE.try_with(Clone::clone).ok();
+    tokio::task::spawn_blocking(move || match scope {
+        Some(state) => SWITCH_AUTH_WRITE.sync_scope(state, write),
+        None => write(),
+    })
+}
+
 fn write_auth_value_to_configured_store(
     base_dir: &Path,
     auth_path: &Path,
@@ -801,7 +855,6 @@ fn write_auth_file_to_dir_with_after_commit_and_bridge(
     bridge_url: Option<String>,
     cleanup_api_service_overrides: bool,
 ) -> Result<(), String> {
-    reject_workbuddy_client_injection(account)?;
     let auth_path = base_dir.join("auth.json");
     logger::log_info(&format!(
         "[Codex切号] 准备写入登录信息: account_id={}, email={}, target_dir={}, target_file={}",
@@ -910,7 +963,11 @@ pub(crate) fn write_prepared_account_bundle_to_dir(
     write_bundle_with_cli_daemon_notice(
         base_dir,
         |credentials_changed| {
-            write_prepared_account_bundle(base_dir, account, credentials_changed, true)
+            let write = write_prepared_account_bundle(base_dir, account, credentials_changed, true);
+            if write.is_ok() || credentials_changed.get() {
+                record_switch_auth_write(base_dir);
+            }
+            write
         },
         |complete| notify_after_account_bundle_write(base_dir, account, complete),
     )
@@ -920,7 +977,6 @@ pub(crate) fn write_saved_account_bundle_to_dir(
     base_dir: &Path, account_id: &str,
 ) -> Result<(), String> {
     let account = load_account(account_id).ok_or_else(|| format!("账号不存在: {account_id}"))?;
-    reject_workbuddy_client_injection(&account)?;
     if account.is_api_key_auth() {
         if let Some(oauth) = load_optional_bound_oauth_account_for_api_key(&account)? {
             return write_api_key_account_bundle_with_oauth_to_dir(base_dir, &account, &oauth);
@@ -969,7 +1025,6 @@ fn write_prepared_account_bundle(
     cleanup_api_service_overrides: bool,
 ) -> Result<(), String> {
     reject_chatgpt_plan_client_injection(account)?;
-    reject_workbuddy_client_injection(account)?;
     let account = resolve_account_for_bundle_write(base_dir, account)?;
     write_auth_file_to_dir_with_after_commit(
         base_dir,
@@ -1079,7 +1134,6 @@ pub(crate) fn write_api_key_account_bundle_with_oauth_to_dir(
     api_key_account: &CodexAccount,
     oauth_account: &CodexAccount,
 ) -> Result<(), String> {
-    reject_workbuddy_client_injection(api_key_account)?;
     if !api_key_account.is_api_key_auth() {
         return Err("仅 API Key 账号支持 OAuth 绑定写入".to_string());
     }
@@ -1115,6 +1169,9 @@ pub(crate) fn write_api_key_account_bundle_with_oauth_to_dir(
             )?;
             let provider_config =
                 write_api_key_provider_override_to_config_toml(base_dir, api_key_account)?;
+            // Two providers may share the exact same OAuth credentials. Only the
+            // final provider override identifies this switch, not the OAuth write.
+            record_switch_auth_write(base_dir);
             // Provider 归 API Key 账号，凭据及其刷新链归绑定的 OAuth 账号。
             write_managed_projection_with_credential_owner_to_dir(
                 base_dir,
@@ -1136,7 +1193,6 @@ pub(crate) fn write_api_key_account_bundle_with_oauth_to_dir(
 }
 
 pub fn write_account_bundle_to_dir(base_dir: &Path, account: &CodexAccount) -> Result<(), String> {
-    reject_workbuddy_client_injection(account)?;
     if account.is_api_key_auth() {
         if let Some(oauth_account) = load_optional_bound_oauth_account_for_api_key(account)? {
             return write_api_key_account_bundle_with_oauth_to_dir(

@@ -313,7 +313,8 @@ fn update_pid(instance_id: Option<&str>, pid: Option<u32>, launched: bool) -> Re
     } else {
         store.default_settings.last_pid = pid;
     }
-    save_instance_store(&store)
+    instance_store::record_process_state(INSTANCES_FILE, save_instance_store(&store));
+    Ok(())
 }
 
 pub fn mark_started(instance_id: Option<&str>, pid: u32) -> Result<(), String> {

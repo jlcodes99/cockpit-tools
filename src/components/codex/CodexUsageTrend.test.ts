@@ -14,6 +14,51 @@ function findRequestToggle(node: ReactNode): (() => void) | undefined {
   return findRequestToggle(node.props.children);
 }
 
+test('token curves use the measured intervals and a separate running total, including plateaus', (t) => {
+  const chart = loadHookModule(new URL('./CodexUsageTrend.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
+    '../usage/usageMonotoneMath': usageMonotoneMath,
+    '../../utils/codexSessionUsageFormat': usageFormat,
+  });
+  t.after(chart.unmount);
+  const hours = [0, 1, 2, 4, 5];
+  const points: UsageTrendPoint[] = [0, 40, 0, 0, 60].map((totalTokens, index) => ({
+    bucketStart: Date.UTC(2026, 11, 1, hours[index]),
+    usage: { totalTokens, requestCount: 1, estimatedCostUsd: 0 },
+  }));
+  const markup = renderToStaticMarkup(chart.render(() => chart.exports.CodexUsageTrend({
+    statsWindow: { trend: points, trendHourly: true },
+  })));
+  assert.doesNotMatch(markup, /period-bar/);
+  const period = markup.match(/class="codex-usage-trend__period-line" d="([^"]+)"/)?.[1];
+  const cumulative = markup.match(/class="codex-usage-trend__cumulative-line" d="([^"]+)"/)?.[1];
+  assert.ok(period && cumulative);
+  for (const [path, values] of [[period, [0, 40, 0, 0, 60]], [cumulative, [0, 40, 40, 40, 100]]] as const) {
+    const segments = path.split(' C ').map(part => part.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? []);
+    assert.equal(segments.length, points.length);
+    const [left, bottom] = segments[0];
+    const [, , , , right, top] = segments[segments.length - 1];
+    assert.ok(bottom > top && right > left);
+    for (let i = 1; i < segments.length; i++) {
+      const [, firstY, , secondY, x, y] = segments[i];
+      const previous = segments[i - 1];
+      const previousY = previous[previous.length - 1];
+      assert.ok(Math.abs(x - (left + (right - left) * hours[i] / 5)) < 0.01);
+      assert.ok(Math.abs(y - (bottom - (bottom - top) * values[i] / values[4])) < 0.01);
+      for (const control of [firstY, secondY]) {
+        assert.ok(control >= Math.min(previousY, y) && control <= Math.max(previousY, y));
+      }
+    }
+  }
+
+  for (const point of [points[0], points[1]]) {
+    const single = renderToStaticMarkup(chart.render(() => chart.exports.CodexUsageTrend({ points: [point] })));
+    assert.doesNotMatch(single, /period-line|cumulative-line|period-bar/);
+    assert.match(single, /codex-usage-trend__cumulative-point/);
+    assert.match(single, /codex-usage-trend__point/);
+  }
+});
+
 test('keeps the request trend flat between two equally quiet days after a spike', () => {
   const chart = loadHookModule(new URL('./CodexUsageTrend.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },

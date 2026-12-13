@@ -581,7 +581,6 @@ pub async fn prepare_account_for_instance_launch_preflight(
     account_id: &str,
 ) -> Result<CodexAccount, String> {
     let account = load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
-    reject_workbuddy_client_injection(&account)?;
     if account.is_agent_identity_auth() {
         return Err("Agent Identity 账号仅支持 API 服务，无法用于客户端或 CLI 启动".to_string());
     }
@@ -613,7 +612,6 @@ pub async fn project_preflighted_account_for_instance_launch(
     auth_dir: &Path,
 ) -> Result<CodexAccount, String> {
     let account = load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
-    reject_workbuddy_client_injection(&account)?;
     if account.is_agent_identity_auth() {
         return Err("Agent Identity 账号仅支持 API 服务，无法用于客户端或 CLI 启动".to_string());
     }
@@ -669,7 +667,6 @@ async fn prepare_account_for_injection_from_auth_dir_impl(
 ) -> Result<CodexAccount, String> {
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
-    reject_workbuddy_client_injection(&account)?;
     if account.is_agent_identity_auth() {
         return Err("Agent Identity 账号仅支持 API 服务，无法用于客户端或 CLI 启动".to_string());
     }
@@ -758,15 +755,19 @@ fn switch_account_with_prepared(
         account_for_write.email,
         codex_home.display()
     ));
-    write_prepared_account_bundle_to_dir(&codex_home, &account_for_write)?;
+    if acp_source(&account_for_write).is_none() {
+        write_prepared_account_bundle_to_dir(&codex_home, &account_for_write)?;
+    }
     logger::log_info(&format!(
         "[Codex切号] 已替换目录登录信息: target_dir={}, target_file={}",
         codex_home.display(),
         auth_path.display()
     ));
-    sync_default_codex_account_to_wsl(&account_for_write.id, |wsl_dir| {
-        write_prepared_account_bundle_to_dir(wsl_dir, &account_for_write)
-    });
+    if acp_source(&account_for_write).is_none() {
+        sync_default_codex_account_to_wsl(&account_for_write.id, |wsl_dir| {
+            write_prepared_account_bundle_to_dir(wsl_dir, &account_for_write)
+        });
+    }
 
     // 更新索引中的 current_account_id
     let mut index = load_account_index();
@@ -823,6 +824,51 @@ async fn activate_provider_gateway_after_switch_if_needed(
     Ok(())
 }
 
+// The account list can retain A after the default instance was switched to B
+// from the provider manager. Importing A must not undo that explicit switch.
+fn imported_account_owns_default_profile(home: &Path, account: &CodexAccount) -> Result<bool, String> {
+    use crate::modules::{codex_instance, codex_local_access};
+    let settings = codex_instance::load_default_settings()?;
+    if !settings.follow_local_account {
+        if let Some(binding) = settings.bind_account_id.as_deref() {
+            let provider = codex_instance::parse_provider_gateway_bind_account_id(binding);
+            if provider.as_deref().unwrap_or(binding) != account.id {
+                return Ok(false);
+            }
+        }
+    }
+    // A gateway writes a synthetic runtime identity. Its profile-specific
+    // endpoint, not the OAuth account underlying that provider, owns the login.
+    if codex_local_access::profile_uses_provider_gateway_account(home, &account.id) {
+        return Ok(true);
+    }
+    let projection = read_managed_projection_account_id_from_dir(home);
+    if projection.as_deref().is_some_and(|id| id != account.id) {
+        return Ok(false);
+    }
+    let Some(auth) = read_configured_codex_auth_value(home)? else {
+        return Ok(false);
+    };
+    let auth: CodexAuthFile = serde_json::from_value(auth).map_err(|error| error.to_string())?;
+    if let Some(key) = extract_api_key_from_auth_file(&auth) {
+        return Ok(account.openai_api_key.as_deref() == Some(key.as_str()));
+    }
+    if let Some(token) = auth.personal_access_token.as_deref() {
+        return Ok(!token.is_empty() && token == account.tokens.access_token);
+    }
+    let owner = if account.is_api_key_auth() {
+        if projection.is_none() {
+            return Ok(false);
+        }
+        account.bound_oauth_account_id.as_deref().and_then(load_account)
+    } else {
+        None
+    };
+    Ok(load_local_oauth_snapshot_from_auth_file(auth).is_some_and(|snapshot| {
+        local_oauth_snapshot_matches_account(&snapshot, owner.as_ref().unwrap_or(account))
+    }))
+}
+
 /// 若导入结果包含当前激活账号，则重新切号落盘，避免库内 token 已更新但运行中仍用旧凭证。
 /// 成功时返回已重新激活的账号，便于调用方补跑 Hermes/OpenCode/OpenClaw 等切号副作用。
 /// 重新激活失败只记日志，不打断导入成功结果。
@@ -837,6 +883,26 @@ pub async fn reactivate_if_imported_matches_current(
         return None;
     }
 
+    // Only this optional follow-up uses the lease. A busy or unreadable
+    // profile must never make a completed account import fail.
+    let id = current_id.clone();
+    let check = tokio::task::spawn_blocking(move || {
+        let home = get_codex_home();
+        let lease = try_acquire_profile_mutation_lease(&home, "import-current")?;
+        if load_account_index().current_account_id.as_deref() != Some(id.as_str()) {
+            return Ok(None);
+        }
+        let Some(account) = load_account(&id) else { return Ok(None) };
+        imported_account_owns_default_profile(&home, &account).map(|owned| owned.then_some(lease))
+    }).await.map_err(|error| error.to_string()).and_then(|value| value);
+    let _lease = match check {
+        Ok(Some(lease)) => lease,
+        Ok(None) => return None,
+        Err(error) => {
+            logger::log_warn(&format!("[Codex导入] 已保存账号，跳过默认实例凭据同步: {error}"));
+            return None;
+        }
+    };
     match switch_account_managed(&current_id).await {
         Ok(account) => {
             logger::log_info(&format!(
@@ -956,15 +1022,19 @@ async fn commit_account_switch_locked(
                 oauth_account.id,
                 codex_home.display()
             ));
-            write_api_key_account_bundle_with_oauth_to_dir(&codex_home, &account, &oauth_account)?;
+            if acp_source(&account).is_none() {
+                write_api_key_account_bundle_with_oauth_to_dir(&codex_home, &account, &oauth_account)?;
+            }
             logger::log_info(&format!(
                 "[Codex切号] 已替换目录登录信息: target_dir={}, target_file={}",
                 codex_home.display(),
                 auth_path.display()
             ));
-            sync_default_codex_account_to_wsl(&account.id, |wsl_dir| {
-                write_api_key_account_bundle_with_oauth_to_dir(wsl_dir, &account, &oauth_account)
-            });
+            if acp_source(&account).is_none() {
+                sync_default_codex_account_to_wsl(&account.id, |wsl_dir| {
+                    write_api_key_account_bundle_with_oauth_to_dir(wsl_dir, &account, &oauth_account)
+                });
+            }
 
             let mut index = load_account_index();
             index.current_account_id = Some(account_id.to_string());
@@ -1131,7 +1201,6 @@ where
     let _switch_guard = CODEX_ACCOUNT_SWITCH_LOCK.lock().await;
     if let Some(account) = load_account(account_id) {
         reject_chatgpt_plan_client_injection(&account)?;
-        reject_workbuddy_client_injection(&account)?;
     }
     sync_active_official_account_before_switch().await?;
 

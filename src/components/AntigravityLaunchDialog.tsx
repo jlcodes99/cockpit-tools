@@ -19,16 +19,19 @@ import { AntigravityClientIcon } from './AntigravityClientIcon';
 import { ClientInitializationStatus } from './ClientInitializationStatus';
 import { CliLaunchFields } from './CliLaunchFields';
 import { PlatformLaunchPathField } from './PlatformLaunchPathField';
+import { renderPlatformIcon } from '../utils/platformMeta';
 import './ClientLaunchDialog.css';
 import './AntigravityLaunchDialog.css';
 
 const LAST_DIRECTORY_KEY = 'agtools.antigravity.cli_working_dir.v1';
 const CLIENTS = [...ANTIGRAVITY_DESKTOP_CLIENTS, 'cli'] as const;
+const DESKTOP_SIGN_IN_SCOPE = 'https://www.googleapis.com/auth/aicode';
 type Action = 'launch' | 'switch' | 'copy';
 
 interface Props {
   initialClient: AntigravityLaunchClient;
   accountId?: string;
+  desktopGrantedScopes?: string | null;
   ideInstanceId?: string;
   ideInstanceHasBoundAccount?: boolean;
   account?: { label: string; badge: ReactNode };
@@ -40,11 +43,12 @@ interface Props {
   onSwitchOnly?: (client: AntigravityLaunchClient) => Promise<void>;
   onPrepareCopy?: () => Promise<void>;
   onSyncStandaloneAcp?: () => Promise<void>;
+  onOpenCodexLaunch?: () => void;
 }
 
 export function AntigravityLaunchDialog({
-  initialClient, accountId, account, ideInstanceId, ideInstanceHasBoundAccount, renderClientDetails, primaryLabel, canSubmit,
-  onClose, onLaunch, onSwitchOnly, onPrepareCopy, onSyncStandaloneAcp,
+  initialClient, accountId, account, desktopGrantedScopes, ideInstanceId, ideInstanceHasBoundAccount, renderClientDetails, primaryLabel, canSubmit,
+  onClose, onLaunch, onSwitchOnly, onPrepareCopy, onSyncStandaloneAcp, onOpenCodexLaunch,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -52,6 +56,9 @@ export function AntigravityLaunchDialog({
   const [selectedClient, setSelectedClient] = useState<AntigravityLaunchClient>();
   const client = selectedClient ?? CLIENTS.find((target) => target === rememberedClient) ?? initialClient;
   const isCli = client === 'cli';
+  const grantedScopes = desktopGrantedScopes?.trim().toLowerCase();
+  const showDesktopSignInHint = client === 'antigravity' && !!grantedScopes
+    && !grantedScopes.split(/\s+/).some((scope) => scope === DESKTOP_SIGN_IN_SCOPE);
   const initializationId = client === 'antigravity_ide' ? (ideInstanceId ?? (account ? '__default__' : undefined)) : undefined;
   const rememberedDirectory = useDurableUiSetting(LAST_DIRECTORY_KEY);
   const [directoryDraft, setDirectoryDraft] = useState<string>();
@@ -217,8 +224,14 @@ export function AntigravityLaunchDialog({
                 <span>{ANTIGRAVITY_CLIENT_LABELS[target]}</span>
               </button>
             ))}
+            {onOpenCodexLaunch && <button type="button" disabled={disabled} onClick={onOpenCodexLaunch} aria-label="Codex">
+              {renderPlatformIcon('codex', 16)}<span>Codex</span>
+            </button>}
           </div>
           {renderClientDetails?.(client, disabled || !!pathRecovery)}
+          {showDesktopSignInHint && (
+            <p className="client-launch-hint" role="status">{t('antigravityLaunch.desktopSignInHint')}</p>
+          )}
           {client === 'antigravity_ide' && (account || ideInstanceHasBoundAccount) && (
             <p className="client-launch-hint">{t('antigravityLaunch.ideSharedAccountHint')}</p>
           )}

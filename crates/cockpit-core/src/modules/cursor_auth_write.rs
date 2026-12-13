@@ -13,6 +13,14 @@ fn write_cursor_auth(conn: &mut Connection, account: &CursorAccount) -> Result<(
     conn.busy_timeout(std::time::Duration::from_secs(3))
         .map_err(|e| e.to_string())?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    write_cursor_auth_fields(&tx, account)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn write_cursor_auth_fields(
+    tx: &rusqlite::Transaction<'_>,
+    account: &CursorAccount,
+) -> Result<(), String> {
     for key in [
         "cursorAuth/refreshToken",
         "cursorAuth/stripeMembershipType",
@@ -32,7 +40,7 @@ fn write_cursor_auth(conn: &mut Connection, account: &CursorAccount) -> Result<(
         ("cursor.accessToken", account.access_token.as_str()),
         ("cursor.email", account.email.as_str()),
     ] {
-        upsert_vscdb_item(&tx, key, value)?;
+        upsert_vscdb_item(tx, key, value)?;
     }
     for (key, value) in [
         ("cursorAuth/refreshToken", account.refresh_token.as_deref()),
@@ -50,14 +58,13 @@ fn write_cursor_auth(conn: &mut Connection, account: &CursorAccount) -> Result<(
         ),
     ] {
         if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
-            upsert_vscdb_item(&tx, key, value)?;
+            upsert_vscdb_item(tx, key, value)?;
         }
     }
     if account.membership_type.is_some() {
         if let Some(auth_id) = extract_auth_id_from_access_token(&account.access_token) {
-            upsert_vscdb_item(&tx, "cursorAuth/stripeMembershipAuthId", &auth_id)?;
+            upsert_vscdb_item(tx, "cursorAuth/stripeMembershipAuthId", &auth_id)?;
         }
     }
-    tx.commit().map_err(|e| e.to_string())
+    Ok(())
 }
-

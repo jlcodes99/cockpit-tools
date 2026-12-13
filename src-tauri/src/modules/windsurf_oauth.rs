@@ -721,7 +721,7 @@ async fn build_payload_from_devin_auth1_token(
 /// - `devin_*` 字段全填，便于 refresh 时识别走 Devin 路径
 /// - GitHub 字段用 email 兜底（Devin 账号没有 GitHub 概念）
 /// - 调用 GetUserStatus 拉配额数据填 plan_status/quota（失败不致命）
-async fn build_devin_payload(
+pub(super) async fn build_devin_payload(
     email_hint: Option<&str>,
     name_hint: Option<&str>,
     refresh: &crate::modules::windsurf_devin_oauth::DevinFullRefreshResult,

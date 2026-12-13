@@ -778,10 +778,6 @@ export function getTraePlanBadge(account: TraeAccount): string {
   return raw;
 }
 
-export function getTraePlanDisplayName(account: TraeAccount): string {
-  return getTraePlanBadge(account);
-}
-
 export function getTraePlanBadgeClass(planType?: string | null): string {
   const normalized = (planType || '').trim().toLowerCase();
   if (!normalized) return 'unknown';

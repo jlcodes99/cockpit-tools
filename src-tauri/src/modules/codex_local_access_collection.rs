@@ -239,6 +239,22 @@ fn old_official_members_switch_to_local_without_losing_membership_or_scopes() {
 
 fn save_collection_to_disk(collection: &CodexLocalAccessCollection) -> Result<(), String> {
     let path = local_access_file_path()?;
+    let has_workbuddy = |ids: &[String]| ids.iter().any(|id| id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX));
+    let _binding = if has_workbuddy(&collection.account_ids)
+        || collection.account_pools.iter().any(|pool| has_workbuddy(&pool.account_ids))
+        || collection.api_keys.iter().any(|key| {
+            has_workbuddy(&key.account_ids)
+                || key.workbuddy_delegate.as_ref().is_some_and(|delegate| {
+                    delegate.provider_account_id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX)
+                })
+        })
+    {
+        Some(crate::modules::provider_identity::binding_writes(
+            &account::get_data_dir()?, ["workbuddy"],
+        )?)
+    } else {
+        None
+    };
     save_collection_to_path(&path, collection)
 }
 
@@ -444,69 +460,69 @@ fn invalid_stats_backup_path(path: &Path) -> PathBuf {
     path.with_file_name(format!("{}.invalid-{}", file_name, timestamp))
 }
 
-fn recover_invalid_stats_file(
-    path: &Path,
-    parse_error: &serde_json::Error,
-) -> CodexLocalAccessStats {
-    let empty = empty_stats_snapshot();
-    let backup_path = invalid_stats_backup_path(path);
-    match std::fs::rename(path, &backup_path) {
-        Ok(()) => {
+fn read_stats_snapshot(path: &Path) -> Result<CodexLocalAccessStats, String> {
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(empty_stats_snapshot()),
+        Err(error) => return Err(format!("读取 API 服务统计失败: {error}")),
+    };
+    match serde_json::from_str(&content) {
+        Ok(snapshot) => Ok(snapshot),
+        Err(error) => {
+            // Never overwrite the only copy if quarantine itself fails.
+            let backup = invalid_stats_backup_path(path);
+            std::fs::rename(path, &backup)
+                .map_err(|e| format!("API 服务统计解析失败且无法隔离: {error}, {e}"))?;
             logger::log_codex_api_warn(&format!(
-                "API 服务统计文件解析失败，已隔离并重建空统计: path={}, backup={}, error={}",
-                path.display(),
-                backup_path.display(),
-                parse_error
+                "API 服务统计解析失败，已隔离: backup={}, error={error}", backup.display()
             ));
-        }
-        Err(rename_error) => {
-            logger::log_codex_api_warn(&format!(
-                "API 服务统计文件解析失败，隔离失败，尝试直接重建空统计: path={}, backup={}, parse_error={}, rename_error={}",
-                path.display(),
-                backup_path.display(),
-                parse_error,
-                rename_error
-            ));
-            match serde_json::to_string_pretty(&empty) {
-                Ok(content) => {
-                    if let Err(write_error) = write_string_atomic(path, &content) {
-                        logger::log_codex_api_warn(&format!(
-                            "API 服务统计文件重建失败，本次启动使用空统计: path={}, error={}",
-                            path.display(),
-                            write_error
-                        ));
-                    }
-                }
-                Err(serialize_error) => {
-                    logger::log_codex_api_warn(&format!(
-                        "API 服务空统计序列化失败，本次启动使用内存空统计: path={}, error={}",
-                        path.display(),
-                        serialize_error
-                    ));
-                }
-            }
+            Ok(empty_stats_snapshot())
         }
     }
-    empty
 }
 
-fn load_stats_snapshot_from_disk() -> Result<CodexLocalAccessStats, String> {
-    let path = local_access_stats_file_path()?;
-    if path.exists() {
-        let content =
-            std::fs::read_to_string(&path).map_err(|e| format!("读取 API 服务统计失败: {}", e))?;
-        match serde_json::from_str::<CodexLocalAccessStats>(&content) {
-            Ok(parsed) => Ok(parsed),
-            Err(error) => Ok(recover_invalid_stats_file(&path, &error)),
-        }
-    } else {
-        Ok(empty_stats_snapshot())
+// The snapshot is never flushed while pending. Its lifetime totals and the
+// requests accumulated since startup are therefore disjoint, even after a retry.
+fn restore_stats_snapshot(runtime: &mut GatewayRuntime, mut saved: CodexLocalAccessStats) {
+    if !runtime.stats_snapshot_pending {
+        return; // A manual clear or rebuild already superseded this read.
     }
+    let live = &mut runtime.stats;
+    if !runtime.stats_dirty {
+        *live = saved;
+    } else {
+        // Preserve the compact windows until the SQLite rollups are ready.
+        let now = now_ms();
+        for event in &live.events {
+            apply_usage_event_to_current_windows(&mut saved, event, now);
+        }
+        merge_snapshot_usage(&mut live.totals, &saved.totals);
+        merge_snapshot_rows(&mut live.accounts, saved.accounts, |r| &r.account_id, |r| &mut r.usage);
+        merge_snapshot_rows(&mut live.models, saved.models, |r| &r.model_id, |r| &mut r.usage);
+        merge_snapshot_rows(&mut live.api_keys, saved.api_keys, |r| &r.api_key_id, |r| &mut r.usage);
+        live.since = live.since.min(saved.since);
+        live.updated_at = live.updated_at.max(saved.updated_at);
+        replace_stats_window_if_more_complete(&mut live.daily, saved.daily);
+        replace_stats_window_if_more_complete(&mut live.weekly, saved.weekly);
+        replace_stats_window_if_more_complete(&mut live.monthly, saved.monthly);
+        sort_stats_rows(live);
+    }
+    runtime.stats_snapshot_pending = false;
 }
 
 fn load_stats_from_disk() -> Result<CodexLocalAccessStats, String> {
-    let mut parsed = load_stats_snapshot_from_disk()?;
-    let json_events = std::mem::take(&mut parsed.events);
+    let mut snapshot = read_stats_snapshot(&local_access_stats_file_path()?)?;
+    normalize_stats_metadata(&mut snapshot);
+    let json_events = std::mem::take(&mut snapshot.events);
+    {
+        let mut runtime = gateway_runtime().blocking_lock();
+        if !runtime.stats_snapshot_pending {
+            return Ok(empty_stats_snapshot());
+        }
+        restore_stats_snapshot(&mut runtime, snapshot);
+    }
+    emit_local_access_state_updated();
+    let mut parsed = empty_stats_snapshot();
     let request_logs_schema_state = match inspect_request_logs_schema_state() {
         Ok(state) => state,
         Err(error) => {
@@ -618,6 +634,18 @@ fn run_collection_account_sanitize_once() -> Result<bool, String> {
                 None => return Ok(false),
             }
         };
+        if attempt == 0 {
+            match migrate_acp_connections(&base) {
+                Ok(true) => {
+                    use tauri::Emitter;
+                    if let Some(app) = crate::get_app_handle() {
+                        let _ = app.emit("codex:acp-accounts-changed", ());
+                    }
+                }
+                Err(error) => logger::log_warn(&format!("ACP instance import: {error}")),
+                _ => {}
+            }
+        }
         let base_fingerprint = collection_content_fingerprint(&base)?;
         let Some((collection_path, expected_disk_hash)) =
             collection_disk_snapshot_for_cas(&base_fingerprint)?
@@ -635,7 +663,9 @@ fn run_collection_account_sanitize_once() -> Result<bool, String> {
         let accounts = codex_account::list_accounts_checked()?;
 
         let mut next = base;
-        let (changed, _) = sanitize_collection_with_accounts(&mut next, &accounts)?;
+        let migrated = migrate_acp_pool_references(&mut next, &accounts);
+        let (sanitized, _) = sanitize_collection_with_accounts(&mut next, &accounts)?;
+        let changed = migrated || sanitized;
         if !changed {
             let mut runtime = gateway_runtime().blocking_lock();
             sync_runtime_quota_cooldowns(&mut runtime, &accounts, now_ms());
@@ -770,15 +800,6 @@ fn ensure_stats_maintenance_started() {
                     }
                     sort_stats_rows(&mut maintained);
 
-                    // Keep runtime top-level lifetime aggregates (they include live traffic).
-                    // Only backfill account/model/api_key rows that runtime never saw.
-                    merge_missing_usage_accounts(&mut runtime.stats.accounts, &maintained.accounts);
-                    merge_missing_usage_models(&mut runtime.stats.models, &maintained.models);
-                    merge_missing_usage_api_keys(&mut runtime.stats.api_keys, &maintained.api_keys);
-                    sort_usage_accounts(&mut runtime.stats.accounts);
-                    sort_usage_models(&mut runtime.stats.models);
-                    sort_usage_api_keys(&mut runtime.stats.api_keys);
-
                     runtime.stats.events = maintained.events;
                     replace_stats_window_if_more_complete(
                         &mut runtime.stats.daily,
@@ -792,18 +813,18 @@ fn ensure_stats_maintenance_started() {
                         &mut runtime.stats.monthly,
                         maintained.monthly,
                     );
-                    runtime.stats.updated_at = runtime.stats.updated_at.max(maintained.updated_at);
-                    if runtime.stats.since <= 0 {
-                        runtime.stats.since = maintained.since;
-                    } else if maintained.since > 0 {
-                        runtime.stats.since = runtime.stats.since.min(maintained.since);
-                    }
                 } else if runtime.loaded {
                     logger::log_codex_api_info(
                         "API 服务统计后台维护期间运行态已更新，保留当前统计以避免覆盖新结果",
                     );
                 }
+                let needs_flush = runtime.stats_dirty && !runtime.stats_snapshot_pending;
+                drop(runtime);
                 GATEWAY_STATS_MAINTENANCE_COMPLETED.store(true, Ordering::SeqCst);
+                if needs_flush {
+                    schedule_stats_flush_if_needed().await;
+                }
+                emit_local_access_state_updated();
             }
             Ok(Err(error)) => logger::log_codex_api_warn(&format!(
                 "API 服务统计后台维护失败，将在下次状态读取时重试: {}",
@@ -2075,7 +2096,7 @@ fn sanitize_collection_with_accounts(
         .chain(collection.account_pools.iter().flat_map(|pool| pool.account_ids.iter().cloned()))
         .chain(collection.bound_oauth_account_id.iter().cloned())
         .filter(|id| {
-            matches!(
+            !id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX) && !id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX) && matches!(
                 codex_account::account_storage_status(id),
                 Ok(codex_account::CodexAccountStorageStatus::Deleted)
             )
@@ -2233,8 +2254,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
         }
     }
 
-    // Load only the compact collection/stat snapshot before publishing runtime. SQLite migration
-    // and month-event rebuilding start independently after the base state becomes available.
+    // Publish the configuration first. Snapshot loading and SQLite maintenance run separately.
     let load_guard = GatewayRuntimeLoadGuard;
     tauri::async_runtime::spawn_blocking(move || {
         let _load_guard = load_guard;
@@ -2245,6 +2265,10 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
 
         if next_collection.is_none() {
             next_collection = Some(CodexLocalAccessCollection {
+                antigravity_account_models: HashMap::new(),
+                workbuddy_account_models: HashMap::new(),
+
+
                 enabled: false,
                 port: allocate_initial_local_port(CODEX_LOCAL_ACCESS_LOCALHOST_BIND_HOST)?,
                 api_key: generate_local_api_key(),
@@ -2290,6 +2314,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 session_affinity_ttl_ms: DEFAULT_SESSION_AFFINITY_TTL_MS,
                 session_affinity_default_enabled_migrated: true,
                 responses_websockets_enabled: false,
+                switch_notice_mode: Default::default(),
                 max_retry_credentials: 0,
                 max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,
                 availability_defaults_v1_migrated: true,
@@ -2297,7 +2322,6 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 active_timeout_preset_id: "long_wait".to_string(),
                 timeout_presets: Vec::new(),
                 disable_cooling: false,
-                restrict_free_accounts: true,
                 debug_logs: true,
         request_payload_logging: false,
                 immediate_sse_response: false,
@@ -2330,22 +2354,12 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
             }
         }
 
-        let mut loaded_stats = load_stats_snapshot_from_disk()?;
-        sort_usage_accounts(&mut loaded_stats.accounts);
-        sort_usage_models(&mut loaded_stats.models);
-        sort_usage_api_keys(&mut loaded_stats.api_keys);
-        loaded_stats.events.sort_by_key(|event| event.timestamp);
-        if loaded_stats.events.len() > STATE_RECENT_USAGE_EVENT_LIMIT {
-            let remove_count = loaded_stats.events.len() - STATE_RECENT_USAGE_EVENT_LIMIT;
-            loaded_stats.events.drain(..remove_count);
-        }
-
+        // Publish the usable configuration before reading statistics. The
+        // existing single-flight maintenance task loads the snapshot separately.
         {
             let mut runtime = gateway_runtime().blocking_lock();
-            runtime.stats_dirty = false;
-            runtime.stats_flush_inflight = false;
-            runtime.stats_revision = 0;
-            runtime.stats = loaded_stats;
+            runtime.stats_snapshot_pending = true;
+            runtime.stats = empty_stats_snapshot();
             if let Some(collection) = next_collection.clone() {
                 sync_runtime_collection(&mut runtime, collection);
             } else {
@@ -2425,7 +2439,7 @@ async fn ensure_runtime_loaded() -> Result<(), String> {
 
     if should_start {
         ensure_gateway_matches_runtime().await?;
-        ensure_local_access_profile_takeovers_from_runtime().await?;
+        schedule_service_profile_maintenance(None);
     }
 
     trigger_bound_oauth_quota_refresh_in_background("API service quota monitor", BOUND_OAUTH_QUOTA_RESERVE_REFRESH_INTERVAL);
@@ -2447,15 +2461,10 @@ async fn ensure_runtime_loaded_for_app_startup() -> Result<(), String> {
 
     if should_start {
         ensure_gateway_matches_runtime().await?;
-        let collection = {
-            let runtime = gateway_runtime().lock().await;
-            runtime.collection.clone()
-        };
-        if let Some(collection) = collection.as_ref() {
-            if crate::modules::config::get_user_config().codex_auto_restore_takeover_on_launch
-                && local_access_profile_takeovers_need_sync(collection)
-            {
-                ensure_local_access_profile_takeovers_from_runtime().await?;
+        if crate::modules::config::get_user_config().codex_auto_restore_takeover_on_launch {
+            let startup = gateway_runtime().lock().await.collection.clone();
+            if let Some(collection) = startup.filter(|collection| collection.enabled) {
+                schedule_service_profile_maintenance(Some(collection));
             }
         }
     }

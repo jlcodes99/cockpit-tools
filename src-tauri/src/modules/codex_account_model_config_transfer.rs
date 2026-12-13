@@ -675,7 +675,7 @@ fn model_config_stage(
     let models_changed = document.models != snapshot.models;
     let default_model_changed = document.default_model_id != snapshot.default_model_id;
     if models_changed || default_model_changed {
-        let mut config = files
+        let previous = files
             .iter()
             .find(|file| file.name == CODEX_EXPERIMENTAL_MODEL_CONFIG_FILE)
             .and_then(|file| file.before.as_deref())
@@ -683,16 +683,19 @@ fn model_config_stage(
                 serde_json::from_str::<ExperimentalModelCatalogConfig>(raw)
                     .map_err(|_| "MODEL_CONFIG_EXISTING_INVALID".to_string())
             })
-            .transpose()?
-            .unwrap_or(ExperimentalModelCatalogConfig {
+            .transpose()?;
+        let history = official_history_for_save(previous.as_ref(), &document.models);
+        let mut config = previous.unwrap_or(ExperimentalModelCatalogConfig {
                 version: EXPERIMENTAL_MODEL_CATALOG_CONFIG_VERSION,
                 models: Vec::new(),
                 default_model_id: None,
                 migrations: Vec::new(),
+                seen_official_models: None,
             });
         config.models = document.models.clone();
         config.default_model_id = document.default_model_id.clone();
         config.version = EXPERIMENTAL_MODEL_CATALOG_CONFIG_VERSION;
+        config.seen_official_models = Some(history);
         for migration in [
             GPT_6_ASTRA_MODEL_CATALOG_MIGRATION_ID,
             GPT_6_SOL_LUNA_MODEL_CATALOG_MIGRATION_ID,
@@ -756,6 +759,9 @@ fn model_config_stage(
             crate::modules::codex_model_catalog_capabilities::supplement(&mut catalog)?;
             apply_model_context_config_to_catalog(&mut catalog, &document.models);
             apply_model_reasoning_config_to_catalog(&mut catalog, &document.models)?;
+            if config.migrations.iter().any(|id| id == OFFICIAL_MODEL_ORDER_MIGRATION) {
+                apply_saved_model_order_to_catalog(&mut catalog, &document.models);
+            }
             set_file(
                 &mut files,
                 CODEX_MANAGED_MODEL_CATALOG_FILE,

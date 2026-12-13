@@ -58,6 +58,14 @@
 .codex-request-attempt-latency { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-variant-numeric: tabular-nums; }
 .codex-request-attempts time { display: block; margin-top: 8px; color: var(--text-secondary); font-size: 11px; }
 .codex-request-attempt-error { margin: 10px 0 0; color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; }
+.codex-request-detail-section > .codex-request-reasoning { margin-bottom: 10px; }
+.codex-request-reasoning > span { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; min-width: 0; overflow-wrap: anywhere; }
+.codex-request-reasoning strong, .codex-request-affinity strong { color: var(--text-primary); font-weight: 600; }
+.codex-request-reasoning code { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 11px; }
+.codex-request-affinity { min-width: 0; overflow-wrap: anywhere; }
+.codex-request-affinity .btn { min-width: 0; max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; }
+.codex-request-affinity .btn svg { flex-shrink: 0; }
+.codex-request-affinity p { margin: 4px 0 0; }
 .codex-request-history-rejection { margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
 .codex-request-history-rejection > summary { cursor: pointer; }
 .codex-request-history-rejection .codex-request-attempt-meta { margin-top: 4px; }

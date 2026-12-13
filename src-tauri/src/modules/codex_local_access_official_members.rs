@@ -1,8 +1,103 @@
+// Preserve existing membership during partial reads. This does not supply
+// credentials or allow a new member or a change of authorization.
+fn retain_unreadable_service_member(
+    unchanged: bool,
+    status: impl FnOnce() -> Result<codex_account::CodexAccountStorageStatus, String>,
+) -> bool {
+    unchanged && !matches!(status(), Ok(codex_account::CodexAccountStorageStatus::Deleted))
+}
+
+#[cfg(test)]
+#[test]
+fn partial_account_read_only_preserves_existing_non_deleted_members() {
+    use codex_account::CodexAccountStorageStatus::*;
+    assert!(retain_unreadable_service_member(true, || Ok(Missing)));
+    assert!(retain_unreadable_service_member(true, || Ok(Present)));
+    assert!(retain_unreadable_service_member(true, || Err("busy".into())));
+    assert!(!retain_unreadable_service_member(true, || Ok(Deleted)));
+    assert!(!retain_unreadable_service_member(false, || panic!("new or rebound")));
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberSaveResult {
+    #[serde(flatten)]
+    state: CodexLocalAccessState,
+    skipped_accounts: Vec<CodexLocalAccessAppendAccountSkipped>,
+}
+
+#[derive(Default)]
+struct AcpMemberCatalogs {
+    antigravity: HashMap<String, Vec<AcpPoolModel>>,
+    workbuddy: HashMap<String, Vec<AcpPoolModel>>,
+    skipped: Vec<CodexLocalAccessAppendAccountSkipped>,
+}
+
+async fn probe_acp_pool_member(id: String) -> Result<Vec<AcpPoolModel>, String> {
+    if let Some(source) = id.strip_prefix(WORKBUDDY_ACP_SOURCE_PREFIX) {
+        probe_workbuddy_acp_models(source).await
+    } else {
+        probe_antigravity_pool_member(&id).await
+    }
+}
+
+// Metadata discovery starts a CLI. Share the runtime's two metadata slots
+// across platforms and finish discovery before taking the pool write lock.
+async fn prepare_acp_pool_members<F, Fut>(
+    collection: Option<&CodexLocalAccessCollection>,
+    ids: &[String],
+    probe: F,
+) -> Result<AcpMemberCatalogs, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<AcpPoolModel>, String>>,
+{
+    let mut pending = Vec::new();
+    let mut seen = HashSet::new();
+    for id in ids {
+        let workbuddy = id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX);
+        if !(workbuddy || id.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX)) || !seen.insert(id) {
+            continue;
+        }
+        if let Some(current) = collection {
+            if current.workbuddy_account_models.contains_key(id)
+                || current.antigravity_account_models.contains_key(id)
+            {
+                continue;
+            }
+            if current.gateway_mode != CodexLocalAccessGatewayMode::Native {
+                return Err(if workbuddy { "WORKBUDDY_DELEGATE_NATIVE_SERVICE_REQUIRED" }
+                    else { "ANTIGRAVITY_ACP_NATIVE_REQUIRED" }.into());
+            }
+        }
+        pending.push(id.clone());
+    }
+    let mut probes = stream::iter(pending).map(|id| {
+        let result = probe(id.clone());
+        async move { (id, result.await) }
+    }).buffer_unordered(2);
+    let mut catalogs = AcpMemberCatalogs::default();
+    while let Some((id, result)) = probes.next().await {
+        match result {
+            Ok(models) if id.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX) => {
+                catalogs.workbuddy.insert(id, models);
+            }
+            Ok(models) => {
+                catalogs.antigravity.insert(id, models);
+            }
+            Err(reason) => {
+                logger::log_warn(&format!("[Codex API] member catalog unavailable: {id}, {reason}"));
+                catalogs.skipped.push(CodexLocalAccessAppendAccountSkipped { account_id: id, reason });
+            }
+        }
+    }
+    Ok(catalogs)
+}
+
 // The member is always the original account. Independent authorization is a
 // selected credential, never an account replacement in business configuration.
 pub async fn save_local_access_accounts_with_official_bindings(
     account_ids: Vec<String>,
-    restrict_free_accounts: bool,
     backup_account_ids: Option<Vec<String>>,
     preferred_account_ids: Option<Vec<String>>,
     session_affinity: Option<bool>,
@@ -12,7 +107,8 @@ pub async fn save_local_access_accounts_with_official_bindings(
     >,
     official_account_bindings: Option<HashMap<String, String>>,
     session_identity_mapping_enabled: Option<bool>,
-) -> Result<CodexLocalAccessState, String> {
+    switch_notice_mode: Option<crate::models::codex_local_access::SwitchNoticeMode>,
+) -> Result<MemberSaveResult, String> {
     ensure_runtime_loaded_without_start().await?;
     let original = gateway_runtime()
         .lock()
@@ -21,7 +117,7 @@ pub async fn save_local_access_accounts_with_official_bindings(
         .clone()
         .map(Ok)
         .unwrap_or_else(new_local_access_collection)?;
-    let account_ids = normalize_account_id_list(account_ids);
+    let mut account_ids = normalize_account_id_list(account_ids);
     if account_ids.iter().any(|id| {
         id.starts_with(codex_account::CHATGPT_PLAN_ACCOUNT_PREFIX)
             && !(original.account_ids.contains(id) && service_account_paused(&original, id))
@@ -40,6 +136,18 @@ pub async fn save_local_access_accounts_with_official_bindings(
     if !bindings.is_empty() && original.gateway_mode != CodexLocalAccessGatewayMode::Native {
         return Err("CHATGPT_PLAN_NATIVE_REQUIRED".into());
     }
+    let AcpMemberCatalogs {
+        antigravity: antigravity_members, workbuddy: workbuddy_members, skipped,
+    } = prepare_acp_pool_members(Some(&original), &account_ids, probe_acp_pool_member).await?;
+    let failed: HashSet<_> = skipped.iter().map(|item| item.account_id.clone()).collect();
+    account_ids.retain(|id| !failed.contains(id) || original.account_ids.contains(id));
+    // A failed replacement must not silently turn into clearing the entire pool.
+    if account_ids.is_empty() && !skipped.is_empty() {
+        return Ok(MemberSaveResult {
+            state: snapshot_state_without_gateway_reload().await?, skipped_accounts: skipped,
+        });
+    }
+    bindings.retain(|id, _| account_ids.contains(id));
     let mut snapshots = HashMap::new();
     for (source, registration) in &bindings {
         if original.account_ids.contains(source)
@@ -100,23 +208,39 @@ pub async fn save_local_access_accounts_with_official_bindings(
             if next.chatgpt_plan_service_revision != expected_revision {
                 return Err("CHATGPT_PLAN_SERVICE_CHANGED".into());
             }
+            next.antigravity_account_models.extend(antigravity_members.clone());
+            next.workbuddy_account_models.extend(workbuddy_members.clone());
+            let existing: HashSet<_> = next.account_ids.iter().collect();
             for id in &account_ids {
+                if next.antigravity_account_models.contains_key(id) || next.workbuddy_account_models.contains_key(id)
+                    || (existing.contains(id) && failed.contains(id)) {
+                    if bindings.contains_key(id) {
+                        return Err("CHATGPT_PLAN_SOURCE_INVALID".into());
+                    }
+                    continue;
+                }
                 if id.starts_with(codex_account::CHATGPT_PLAN_ACCOUNT_PREFIX)
-                    && next.account_ids.contains(id)
+                    && existing.contains(id)
                     && service_account_paused(&next, id)
                 {
                     continue;
                 }
-                let account =
-                    codex_account::load_account(id).ok_or("CHATGPT_PLAN_SOURCE_INVALID")?;
+                let unchanged = existing.contains(id)
+                    && next.official_account_bindings.get(id) == bindings.get(id);
+                let Some(account) = codex_account::load_account(id) else {
+                    if retain_unreadable_service_member(unchanged, || codex_account::account_storage_status(id)) {
+                        logger::log_warn(&format!("[Codex API] 暂时无法读取账号详情，保留原成员: {id}"));
+                        continue;
+                    }
+                    return Err("CHATGPT_PLAN_SOURCE_INVALID".into());
+                };
                 if !bindings.contains_key(id)
                     && !service_account_paused(&next, id)
                     && !is_local_access_eligible_account(&account)
                 {
                     return Err("CHATGPT_PLAN_SERVICE_ACCOUNT_INELIGIBLE".into());
                 }
-                if !(next.account_ids.contains(id)
-                    && next.official_account_bindings.get(id) == bindings.get(id))
+                if !unchanged
                     && next
                         .service_account_identity_fingerprints
                         .get(id)
@@ -157,10 +281,12 @@ pub async fn save_local_access_accounts_with_official_bindings(
                 .collect::<HashSet<_>>();
             remove_account_refs_from_collection(&mut next, &removed);
             next.account_ids = account_ids.clone();
+            next.antigravity_account_models.retain(|id, _| account_ids.contains(id));
+            next.workbuddy_account_models.retain(|id, _| account_ids.contains(id));
             next.official_account_bindings = bindings.clone();
             next.paused_account_ids
                 .retain(|id| account_ids.contains(id) && !snapshots.contains_key(id));
-            next.restrict_free_accounts = restrict_free_accounts;
+            if let Some(mode) = switch_notice_mode { next.switch_notice_mode = mode; }
             if let Some(enabled) = session_identity_mapping_enabled {
                 next.session_identity_mapping_enabled = enabled;
             }
@@ -233,7 +359,9 @@ pub async fn save_local_access_accounts_with_official_bindings(
     if next.enabled {
         trigger_gateway_reload_in_background("API service members updated");
     }
-    snapshot_state_without_gateway_reload().await
+    Ok(MemberSaveResult {
+        state: snapshot_state_without_gateway_reload().await?, skipped_accounts: skipped,
+    })
 }
 
 /// Background-only migration. A persisted alias alone never transfers an ACL:

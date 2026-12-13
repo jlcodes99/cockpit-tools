@@ -662,6 +662,77 @@
   border-top: 1px solid var(--border-light);
 }
 
+.codex-visible-models {
+  min-width: 0;
+  border-block: 1px solid var(--border-light);
+  margin-block: 4px 12px;
+}
+
+.codex-visible-models summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 8px;
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.codex-visible-models summary::-webkit-details-marker {
+  display: none;
+}
+
+.codex-visible-models-count {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.codex-visible-models[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.codex-visible-models-content {
+  padding: 4px 8px 10px;
+}
+
+.codex-visible-models-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 4px 12px;
+  max-height: min(12rem, 25vh);
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.codex-visible-models-options label {
+  min-width: 0;
+  min-height: 32px;
+  flex: 1;
+}
+
+.codex-visible-models-option {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.codex-visible-models-option .btn {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding-inline: 8px;
+}
+
+.codex-visible-models-options label span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .codex-launch-preview-maintenance-group {
   min-width: 0;
 }

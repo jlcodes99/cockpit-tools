@@ -10,10 +10,9 @@ import {
   type CodebuddyOfficialQuotaResource,
   getCodebuddyAccountDisplayEmail,
   getCodebuddyOfficialQuotaModel,
-  getCodebuddyPlanBadge,
-  getCodebuddyTierBadgeClass,
   getCodebuddyQuotaCategoryGroups,
 } from '../types/codebuddy';
+import { getCodebuddySuitePlanBadge } from '../presentation/codebuddyPlanBadge';
 import { getUsage as getCodebuddyUsage } from '../utils/codebuddy-suite/quota-model';
 import { useProviderAccountsPage } from '../hooks/useProviderAccountsPage';
 import { useWorkbuddyProbeAutoRecheck } from '../hooks/useWorkbuddyProbeAutoRecheck';
@@ -97,8 +96,7 @@ const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyA
     failedMessage: (t, error) => t('codebuddyCn.syncFailed', '同步失败: {{error}}', { error }),
   },
   getDisplayEmail: (account) => getCodebuddyAccountDisplayEmail(account),
-  getPlanBadge: (account) => getCodebuddyPlanBadge(account),
-  getPlanBadgeClass: getCodebuddyTierBadgeClass,
+  getPlanBadge: (account) => getCodebuddySuitePlanBadge('codebuddy_cn', account),
   getUsage: getCodebuddyUsage,
   isAuthExpired: (account) => account.status === 'expired',
   getQuotaGroups: (account, t) => getCodebuddyQuotaCategoryGroups(account, t).map((group) => ({
@@ -116,7 +114,6 @@ const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyA
 
 export function CodebuddyCnAccountsPage() {
   const [activeTab, setActiveTab] = useState<PlatformOverviewTab>('overview');
-  const [probeOpen, setProbeOpen] = useState(false);
   const [probeAccountId, setProbeAccountId] = useState<string | null>(null);
   const [probeVersion, setProbeVersion] = useState(0);
   const [launchAccountId, setLaunchAccountId] = useState<string | null>(null);
@@ -213,7 +210,7 @@ export function CodebuddyCnAccountsPage() {
   });
 
   const launchAccount = store.accounts.find((account) => account.id === launchAccountId);
-  const launchPlan = launchAccount ? getCodebuddyPlanBadge(launchAccount) : '';
+  const launchPlan = launchAccount && getCodebuddySuitePlanBadge('codebuddy_cn', launchAccount);
 
   async function launchDesktop(accountId: string) {
     try {
@@ -257,11 +254,10 @@ export function CodebuddyCnAccountsPage() {
         <button
           type="button"
           className="card-action-btn"
-          onClick={() => {
-            setProbeAccountId(account.id);
-            setProbeOpen(true);
-          }}
-          title={page.t('workbuddy.modelProbe.title', '探测模型')}
+          onClick={() => setProbeAccountId(account.id)}
+          title={page.t('workbuddy.modelProbe.title')}
+          aria-label={page.t('workbuddy.modelProbe.title')}
+          aria-haspopup="dialog"
         >
           <Crosshair size={14} />
         </button>
@@ -273,19 +269,6 @@ export function CodebuddyCnAccountsPage() {
 
   return (
     <div className={`ghcp-accounts-page ${codebuddyCnPlatformConfig.pageClassName}`}>
-      <div className="page-toolbar workbuddy-probe-toolbar">
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => {
-            setProbeAccountId(null);
-            setProbeOpen(true);
-          }}
-        >
-          <Crosshair size={14} aria-hidden="true" />
-          {page.t('workbuddy.modelProbe.open', '批量探测模型')}
-        </button>
-      </div>
       <PlatformOverviewTabsHeader
         platform="codebuddy_cn"
         active={activeTab}
@@ -320,21 +303,22 @@ export function CodebuddyCnAccountsPage() {
           onRefreshAccounts={() => { store.fetchAccounts(); }}
         />
       )}
-      {probeOpen && (
+      {probeAccountId && (
         <WorkbuddyModelProbeModal
           platform="codebuddy_cn"
           accounts={store.accounts}
-          currentAccountId={probeAccountId ?? store.currentAccountId}
-          onClose={() => setProbeOpen(false)}
+          currentAccountId={store.currentAccountId}
+          lockedAccountId={probeAccountId}
+          onClose={() => setProbeAccountId(null)}
         />
       )}
-      {launchAccount && (
+      {launchAccount && launchPlan && (
         <CodebuddyLaunchDialog
           key={launchAccount.id}
           account={{ region: 'china', accountId: launchAccount.id }}
           accountLabel={page.maskAccountText(getCodebuddyAccountDisplayEmail(launchAccount))}
-          plan={launchPlan}
-          planClass={getCodebuddyTierBadgeClass(launchPlan)}
+          plan={launchPlan.label}
+          planClass={launchPlan.className}
           onLaunchDesktop={() => launchDesktop(launchAccount.id)}
           onInjectVscodeExt={() => handleInjectToVSCodeExt(launchAccount.id)}
           onInjectJetBrains={hasJetBrainsTarget ? () => handleInjectToJetBrains(launchAccount.id) : undefined}

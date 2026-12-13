@@ -226,9 +226,10 @@ export function getGrokPlanRawValue(account: GrokAccount): string | null {
   );
 }
 
-export function getGrokPlanBadgeClass(planBadge: string, account: GrokAccount): string {
-  if (isGrokApiKeyAccount(account) || planBadge === "API_KEY") return "pro";
-  return !getGrokPlanRawValue(account) || planBadge === "Free" || planBadge === "--" ? "free" : "pro";
+export function getGrokPlanBadgeClass(planBadge: string, account?: GrokAccount): string {
+  if ((account && isGrokApiKeyAccount(account)) || planBadge === "API_KEY") return "pro";
+  const raw = account ? getGrokPlanRawValue(account) : planBadge;
+  return !raw || planBadge === "Free" || planBadge === "--" ? "free" : "pro";
 }
 
 /** The empty tier is rendered with the platform's localized unknown label. */

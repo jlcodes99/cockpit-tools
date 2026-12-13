@@ -1,5 +1,6 @@
 //! Explicit, fail-closed cleanup of unregistered managed instance directories.
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock, RwLockReadGuard};
@@ -30,6 +31,13 @@ pub struct OrphanInstanceDir {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupPreview {
+    pub directories: Vec<OrphanInstanceDir>,
+    pub skipped_clients: BTreeSet<&'static str>,
+}
+
+#[derive(Debug, Serialize)]
 pub struct CleanupFailure {
     pub path: String,
     pub error: String,
@@ -41,6 +49,8 @@ pub struct CleanupResult {
     pub failed: Vec<CleanupFailure>,
     #[serde(rename = "freeSpaceChangeBytes")]
     pub free_space_change_bytes: Option<i64>,
+    #[serde(rename = "skippedClients")]
+    pub skipped_clients: BTreeSet<&'static str>,
 }
 
 struct PlatformRoot {
@@ -67,7 +77,7 @@ struct Protection {
     runtime_paths: Vec<PathBuf>,
 }
 
-fn path_key(path: &Path) -> PathBuf {
+pub(super) fn path_key(path: &Path) -> PathBuf {
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     #[cfg(windows)]
     {
@@ -153,6 +163,11 @@ fn registered_references(
         references.extend(registry.instances);
     }
     Ok(references)
+}
+
+pub(super) fn registered_instance_paths(data: &Path) -> Result<Vec<PathBuf>, String> {
+    registered_references(data, false).map(|rows| rows.into_iter()
+        .map(|entry| PathBuf::from(entry.user_data_dir)).collect())
 }
 
 fn roots_and_defaults() -> Result<(Vec<PlatformRoot>, Vec<PathBuf>), String> {
@@ -379,7 +394,80 @@ fn read_recovery_paths(path: &Path, protected: &mut Vec<PathBuf>) -> Result<(), 
     Ok(())
 }
 
-fn process_references() -> Result<Vec<String>, String> {
+struct CleanupContext {
+    data: PathBuf,
+    roots: Vec<PlatformRoot>,
+    defaults: Vec<PathBuf>,
+    process_text: Vec<String>,
+    skipped_clients: BTreeSet<&'static str>,
+}
+
+impl CleanupContext {
+    fn record_process(
+        &mut self,
+        name: &OsStr,
+        cmd: &[OsString],
+        environ: &[OsString],
+        cwd: Option<&Path>,
+    ) {
+        if cmd.is_empty() && cwd.is_none() {
+            // Without arguments we cannot tell which variant owns this process.
+            // Remove the entire family from the allowed roots, never from the
+            // cross-platform registry, default path or runtime protections.
+            const CLIENTS: &[(&str, &str, &[&str])] = &[
+                ("codex", "Codex", &["codex", "codex-app-data"]),
+                ("claude", "Claude", &["claude"]),
+                (
+                    "antigravity",
+                    "Antigravity",
+                    &["antigravity", "antigravity-legacy"],
+                ),
+                ("windsurf", "Windsurf", &["windsurf"]),
+                ("cursor", "Cursor", &["cursor"]),
+                ("kiro", "Kiro", &["kiro"]),
+                (
+                    "trae",
+                    "Trae",
+                    &["trae", "trae-cn", "trae-solo", "trae-solo-cn"],
+                ),
+                ("codebuddy", "CodeBuddy", &["codebuddy", "codebuddy_cn"]),
+                ("workbuddy", "WorkBuddy", &["workbuddy"]),
+                ("qoder", "Qoder", &["qoder"]),
+                ("zcode", "ZCode", &["zcode"]),
+                ("t3code", "T3 Code", &["t3code"]),
+                ("t3 code", "T3 Code", &["t3code"]),
+                ("grok", "Grok", &["grok"]),
+            ];
+            let name = name.to_string_lossy().to_lowercase();
+            for &(marker, client, platforms) in CLIENTS {
+                if name.contains(marker) {
+                    let count = self.roots.len();
+                    self.roots
+                        .retain(|root| !platforms.contains(&root.platform.as_str()));
+                    if self.roots.len() != count {
+                        self.skipped_clients.insert(client);
+                    }
+                }
+            }
+        }
+        for value in cmd.iter().chain(environ) {
+            self.process_text.push(value.to_string_lossy().into_owned());
+        }
+        if let Some(cwd) = cwd {
+            self.process_text.push(cwd.to_string_lossy().into_owned());
+        }
+    }
+}
+
+fn cleanup_context() -> Result<CleanupContext, String> {
+    let (roots, defaults) = roots_and_defaults()?;
+    let mut context = CleanupContext {
+        data: modules::account::get_data_dir()?,
+        roots,
+        defaults,
+        process_text: Vec::new(),
+        skipped_clients: BTreeSet::new(),
+    };
     let mut system = System::new();
     system.refresh_processes_specifics(
         ProcessesToUpdate::All,
@@ -392,45 +480,23 @@ fn process_references() -> Result<Vec<String>, String> {
     if system.processes().is_empty() {
         return Err("Cannot inspect running processes safely".into());
     }
-    let mut refs = Vec::new();
     for process in system.processes().values() {
-        let name = process.name().to_string_lossy().to_lowercase();
-        let relevant = [
-            "codex",
-            "claude",
-            "antigravity",
-            "windsurf",
-            "cursor",
-            "kiro",
-            "trae",
-            "codebuddy",
-            "workbuddy",
-            "qoder",
-            "zcode",
-            "t3code",
-            "t3 code",
-            "grok",
-        ]
-        .iter()
-        .any(|item| name.contains(item));
-        if relevant && process.cmd().is_empty() && process.cwd().is_none() {
-            return Err(format!("Cannot safely inspect running client {}", name));
-        }
-        for value in process.cmd().iter().chain(process.environ()) {
-            refs.push(value.to_string_lossy().into_owned());
-        }
-        if let Some(cwd) = process.cwd() {
-            refs.push(cwd.to_string_lossy().into_owned());
-        }
+        context.record_process(
+            process.name(),
+            process.cmd(),
+            process.environ(),
+            process.cwd(),
+        );
     }
     #[cfg(windows)]
     {
-        refs = refs
+        context.process_text = context
+            .process_text
             .into_iter()
             .map(|value| value.replace('/', "\\").to_lowercase())
             .collect();
     }
-    Ok(refs)
+    Ok(context)
 }
 
 fn collect_protection(
@@ -480,7 +546,7 @@ fn collect_protection_with_runtime(
             }
         }
         for root in roots.iter().filter(|root| root.platform == "codex") {
-            if root.root.is_dir() && !has_link_ancestor(&root.root)? {
+            if root.root.is_dir() && can_scan_instance_root(&root.root, data)? {
                 for entry in fs::read_dir(&root.root).map_err(|error| error.to_string())? {
                     let entry = entry.map_err(|error| error.to_string())?;
                     let key = path_key(&entry.path());
@@ -555,6 +621,26 @@ fn has_link_ancestor(path: &Path) -> Result<bool, String> {
     Ok(false)
 }
 
+fn can_scan_instance_root(root: &Path, data: &Path) -> Result<bool, String> {
+    if !has_link_ancestor(root)? {
+        return Ok(true);
+    }
+    // Resolve ancestors above the configured data directory only. A link at
+    // the data directory itself or inside its instance storage remains excluded.
+    let Ok(relative) = root.strip_prefix(data.join("instances")) else {
+        return Ok(false);
+    };
+    let mut components = relative.components();
+    if !matches!(components.next(), Some(std::path::Component::Normal(_)))
+        || components.next().is_some()
+        || is_link(&fs::symlink_metadata(data).map_err(|error| error.to_string())?)
+    {
+        return Ok(false);
+    }
+    let resolved = data.canonicalize().map_err(|error| error.to_string())?;
+    Ok(!has_link_ancestor(&resolved.join("instances").join(relative))?)
+}
+
 #[derive(Serialize, Deserialize)]
 struct CleanupJournal {
     original: PathBuf,
@@ -604,6 +690,7 @@ fn read_cleanup_journal(path: &Path) -> Result<Option<CleanupJournal>, String> {
 fn candidate_paths(
     roots: &[PlatformRoot],
     protection: &Protection,
+    data: &Path,
 ) -> Result<Vec<(String, PathBuf)>, String> {
     let mut result = Vec::new();
     for root in roots {
@@ -612,7 +699,7 @@ fn candidate_paths(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e.to_string()),
         };
-        if !metadata.is_dir() || has_link_ancestor(&root.root)? {
+        if !metadata.is_dir() || !can_scan_instance_root(&root.root, data)? {
             continue;
         }
         for entry in fs::read_dir(&root.root).map_err(|e| e.to_string())? {
@@ -678,21 +765,26 @@ fn directory_bytes(path: &Path, deadline: Instant) -> Result<u64, String> {
     Ok(bytes)
 }
 
-pub fn scan_orphan_instance_dirs() -> Result<Vec<OrphanInstanceDir>, String> {
+pub fn scan_orphan_instance_dirs() -> Result<CleanupPreview, String> {
     let _operation = CLEANUP_OPERATION
         .try_lock()
         .map_err(|_| "Instance storage cleanup is busy; please retry")?;
-    let (roots, defaults) = roots_and_defaults()?;
-    let protection = collect_protection(
-        &modules::account::get_data_dir()?,
-        &roots,
+    scan_snapshot(cleanup_context()?)
+}
+
+fn scan_snapshot(context: CleanupContext) -> Result<CleanupPreview, String> {
+    let CleanupContext {
+        data,
+        roots,
         defaults,
-        process_references()?,
-    )?;
+        process_text,
+        skipped_clients,
+    } = context;
+    let protection = collect_protection(&data, &roots, defaults, process_text)?;
     modules::logger::log_info("[Instance cleanup] Manual scan started");
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut rows = Vec::new();
-    for (platform, path) in candidate_paths(&roots, &protection)? {
+    for (platform, path) in candidate_paths(&roots, &protection, &data)? {
         let (bytes, size_error) = match directory_bytes(&path, deadline) {
             Ok(bytes) => (Some(bytes), None),
             Err(error) => {
@@ -713,10 +805,13 @@ pub fn scan_orphan_instance_dirs() -> Result<Vec<OrphanInstanceDir>, String> {
     }
     rows.sort_by(|left, right| right.bytes.cmp(&left.bytes));
     modules::logger::log_info(&format!(
-        "[Instance cleanup] Manual scan completed: candidates={}",
+        "[Instance cleanup] Manual scan completed: candidates={}, skipped_clients={skipped_clients:?}",
         rows.len()
     ));
-    Ok(rows)
+    Ok(CleanupPreview {
+        directories: rows,
+        skipped_clients,
+    })
 }
 
 pub(super) fn remove_directory_bounded(
@@ -724,6 +819,86 @@ pub(super) fn remove_directory_bounded(
     deadline: Instant,
     max_entries: usize,
 ) -> Result<(), String> {
+    remove_directory_bounded_with(path, deadline, max_entries, |_, _| Ok(()))
+}
+
+pub(super) fn remove_owned_runtime_directory(path: &Path) -> Result<(), String> {
+    remove_directory_bounded_with(
+        path,
+        Instant::now() + Duration::from_secs(30),
+        250_000,
+        make_isolated_directory_writable,
+    )
+}
+
+fn make_isolated_directory_writable(
+    directory: &Path,
+    metadata: &fs::Metadata,
+) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        use std::io::{Error, ErrorKind};
+        use std::os::fd::{AsRawFd, FromRawFd};
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::path::Component;
+
+        // SAFETY: geteuid takes no arguments and has no memory preconditions.
+        let owner = unsafe { libc::geteuid() };
+        if metadata.mode() & 0o200 != 0 || metadata.uid() != owner {
+            return Ok(());
+        }
+
+        // Open each component relative to its parent so a replaced path cannot
+        // redirect chmod through a symlink. Change permissions on the verified inode.
+        let relative = directory.strip_prefix("/").map_err(Error::other)?;
+        let mut handle = fs::File::open("/")?;
+        for component in relative.components() {
+            let Component::Normal(name) = component else {
+                return Err(Error::new(
+                    ErrorKind::InvalidInput,
+                    "Invalid directory component",
+                ));
+            };
+            let name = CString::new(name.as_bytes())?;
+            // SAFETY: the parent handle and NUL-terminated component live through the call.
+            let fd = unsafe {
+                libc::openat(
+                    handle.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if fd < 0 {
+                return Err(Error::last_os_error());
+            }
+            // SAFETY: successful openat returned a new descriptor owned by this call.
+            handle = unsafe { fs::File::from_raw_fd(fd) };
+        }
+        let current = handle.metadata()?;
+        if current.dev() != metadata.dev()
+            || current.ino() != metadata.ino()
+            || current.uid() != owner
+        {
+            return Err(Error::other("Directory changed during cleanup"));
+        }
+        handle.set_permissions(fs::Permissions::from_mode(current.mode() | 0o200))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (directory, metadata);
+        Ok(())
+    }
+}
+
+fn remove_directory_bounded_with(
+    path: &Path,
+    deadline: Instant,
+    max_entries: usize,
+    prepare_directory: impl Fn(&Path, &fs::Metadata) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let error_at = |path: &Path, error| format!("{}: {error}", path.display());
     let mut pending = vec![(path.to_path_buf(), false)];
     let mut visited = 0usize;
     while let Some((directory, remove)) = pending.pop() {
@@ -731,33 +906,40 @@ pub(super) fn remove_directory_bounded(
             return Err("Cleanup time limit reached; retry to continue".into());
         }
         if remove {
-            fs::remove_dir(&directory).map_err(|error| error.to_string())?;
+            fs::remove_dir(&directory).map_err(|error| error_at(&directory, error))?;
             continue;
         }
-        let metadata = fs::symlink_metadata(&directory).map_err(|error| error.to_string())?;
+        let metadata =
+            fs::symlink_metadata(&directory).map_err(|error| error_at(&directory, error))?;
         if is_link(&metadata) {
-            return Err("Directory changed into a link during cleanup".into());
+            return Err(format!(
+                "{}: Directory changed into a link during cleanup",
+                directory.display()
+            ));
         }
+        prepare_directory(&directory, &metadata).map_err(|error| error_at(&directory, error))?;
         pending.push((directory.clone(), true));
-        for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
+        for entry in fs::read_dir(&directory).map_err(|error| error_at(&directory, error))? {
             if Instant::now() > deadline || visited >= max_entries {
                 return Err("Cleanup work limit reached; retry to continue".into());
             }
             visited += 1;
-            let entry = entry.map_err(|error| error.to_string())?;
-            let metadata = fs::symlink_metadata(entry.path()).map_err(|error| error.to_string())?;
+            let entry = entry.map_err(|error| error_at(&directory, error))?;
+            let entry_path = entry.path();
+            let metadata =
+                fs::symlink_metadata(&entry_path).map_err(|error| error_at(&entry_path, error))?;
             if metadata.is_dir() && !is_link(&metadata) {
-                pending.push((entry.path(), false));
+                pending.push((entry_path, false));
             } else {
                 #[cfg(windows)]
                 let removal = if metadata.is_dir() && is_link(&metadata) {
-                    fs::remove_dir(entry.path())
+                    fs::remove_dir(&entry_path)
                 } else {
-                    fs::remove_file(entry.path())
+                    fs::remove_file(&entry_path)
                 };
                 #[cfg(not(windows))]
-                let removal = fs::remove_file(entry.path());
-                removal.map_err(|error| error.to_string())?;
+                let removal = fs::remove_file(&entry_path);
+                removal.map_err(|error| error_at(&entry_path, error))?;
             }
             if visited % 256 == 0 {
                 std::thread::yield_now();
@@ -767,25 +949,10 @@ pub(super) fn remove_directory_bounded(
     Ok(())
 }
 
-struct CleanupContext {
-    data: PathBuf,
-    roots: Vec<PlatformRoot>,
-    defaults: Vec<PathBuf>,
-    process_text: Vec<String>,
-}
-
 pub fn delete_orphan_instance_dirs(paths: Vec<String>) -> Result<CleanupResult, String> {
     let data = modules::account::get_data_dir()?;
     let before = fs2::available_space(&data).ok();
-    let mut result = delete_selected(paths, || {
-        let (roots, defaults) = roots_and_defaults()?;
-        Ok(CleanupContext {
-            data: modules::account::get_data_dir()?,
-            roots,
-            defaults,
-            process_text: process_references()?,
-        })
-    })?;
+    let mut result = delete_selected(paths, cleanup_context)?;
     if let (Some(before), Ok(after)) = (before, fs2::available_space(&data)) {
         result.free_space_change_bytes = i64::try_from(i128::from(after) - i128::from(before)).ok();
     }
@@ -816,7 +983,9 @@ fn delete_selected(
                 roots,
                 defaults,
                 process_text,
+                skipped_clients,
             } = snapshot()?;
+            result.skipped_clients.extend(skipped_clients);
             let runtime_paths = process_paths(&process_text);
             let guard = INSTANCE_CREATION
                 .try_write()
@@ -829,7 +998,7 @@ fn delete_selected(
                 process_text,
                 runtime_paths,
             )?;
-            let candidates = candidate_paths(&roots, &protection)?;
+            let candidates = candidate_paths(&roots, &protection, &data)?;
             let path = candidates
                 .into_iter()
                 .map(|(_, path)| path)
@@ -861,13 +1030,17 @@ fn delete_selected(
                     .map_err(|e| format!("Cannot isolate directory: {}", e))?;
                 (quarantine, path.clone())
             };
+            // Resolve only the verified managed parent. Keep the journal's
+            // original path and do not follow links inside the isolated tree.
+            let managed_root = quarantine
+                .parent()
+                .ok_or("Missing parent directory")?
+                .canonicalize()
+                .map_err(|error| error.to_string())?;
+            let cleanup_path = managed_root.join(quarantine.file_name().ok_or("Missing directory name")?);
             drop(registry_guard);
             drop(guard);
-            if let Err(error) = remove_directory_bounded(
-                &quarantine,
-                Instant::now() + Duration::from_secs(30),
-                250_000,
-            ) {
+            if let Err(error) = remove_owned_runtime_directory(&cleanup_path) {
                 // Keep the journal and surviving data together, so retries cannot lose track
                 // of partially deleted directories or overwrite a newly created profile.
                 return Err(format!(
@@ -877,7 +1050,7 @@ fn delete_selected(
                     original.display()
                 ));
             }
-            fs::remove_file(journal_path(&quarantine)).map_err(|error| {
+            fs::remove_file(journal_path(&cleanup_path)).map_err(|error| {
                 format!(
                     "Data deleted; cannot remove cleanup recovery record: {}",
                     error
@@ -906,4 +1079,196 @@ fn delete_selected(
         result.failed.len()
     ));
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::{OsStr, OsString};
+    #[cfg(unix)]
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    // Both tests exercise the production nonblocking cleanup gate.
+    static DELETIONS: Mutex<()> = Mutex::new(());
+
+    fn context(data: &Path, platforms: &[&str]) -> CleanupContext {
+        CleanupContext {
+            data: data.to_path_buf(),
+            roots: platforms
+                .iter()
+                .map(|platform| PlatformRoot {
+                    platform: platform.to_string(),
+                    root: data.join("instances").join(platform),
+                })
+                .collect(),
+            defaults: Vec::new(),
+            process_text: Vec::new(),
+            skipped_clients: Default::default(),
+        }
+    }
+
+    #[test]
+    fn unreadable_workbuddy_only_skips_its_roots_and_rechecks_before_delete() {
+        let _serial = DELETIONS.lock().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().canonicalize().unwrap();
+        let codex = data.join("instances/codex");
+        let blocked = data.join("instances/workbuddy/blocked");
+        let registered = codex.join("registered-to-workbuddy");
+        let referenced = codex.join("running");
+        let free = codex.join("free");
+        for path in [&blocked, &registered, &referenced, &free] {
+            fs::create_dir_all(path).unwrap();
+        }
+        let registry = serde_json::json!({"instances":[{"userDataDir":registered}]});
+        fs::write(data.join("workbuddy_instances.json"), registry.to_string()).unwrap();
+        let snapshot = || {
+            let mut state = context(&data, &["codex", "workbuddy"]);
+            let env = OsString::from(format!("WORKSPACE={}", referenced.display()));
+            for _ in 0..2 {
+                state.record_process(
+                    OsStr::new("WorkBuddy-app.exe"),
+                    &[],
+                    std::slice::from_ref(&env),
+                    None,
+                );
+            }
+            state
+        };
+        let preview = scan_snapshot(snapshot()).unwrap();
+        assert_eq!(preview.skipped_clients, BTreeSet::from(["WorkBuddy"]));
+        assert_eq!(preview.directories.len(), 1);
+        assert_eq!(preview.directories[0].path, free.to_string_lossy());
+
+        // The protected client can become unreadable after a successful preview.
+        let earlier = scan_snapshot(context(&data, &["workbuddy"])).unwrap();
+        assert!(earlier.skipped_clients.is_empty());
+        assert_eq!(earlier.directories[0].path, blocked.to_string_lossy());
+        let targets = [&blocked, &free].map(|path| path.to_string_lossy().into_owned());
+        let result = delete_selected(targets.to_vec(), || Ok(snapshot())).unwrap();
+        assert_eq!(result.skipped_clients, BTreeSet::from(["WorkBuddy"]));
+        assert_eq!(result.failed.len(), 1);
+        assert_eq!(result.failed[0].path, targets[0]);
+        assert_eq!(result.deleted, [targets[1].clone()]);
+        assert!(blocked.is_dir() && registered.is_dir() && referenced.is_dir());
+        assert!(!free.exists());
+    }
+
+    #[test]
+    fn shared_executable_names_exclude_all_related_roots_but_keep_searchable_clients() {
+        let mut state = context(
+            Path::new("data"),
+            &[
+                "codex",
+                "codex-app-data",
+                "antigravity",
+                "antigravity-legacy",
+                "codebuddy",
+                "codebuddy_cn",
+                "trae",
+                "trae-cn",
+                "trae-solo",
+                "trae-solo-cn",
+                "t3code",
+                "workbuddy",
+            ],
+        );
+        for name in [
+            "Codex.exe",
+            "Antigravity",
+            "CodeBuddy",
+            "Trae",
+            "T3 Code",
+            "other",
+        ] {
+            state.record_process(OsStr::new(name), &[], &[], None);
+        }
+        state.record_process(
+            OsStr::new("WorkBuddy.exe"),
+            &[OsString::from("app")],
+            &[],
+            None,
+        );
+        assert_eq!(state.roots.len(), 1);
+        assert_eq!(state.roots[0].platform, "workbuddy");
+        assert_eq!(state.skipped_clients.len(), 5);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deletes_read_only_runtime_in_new_and_previously_isolated_instances() {
+        let _serial = DELETIONS.lock().unwrap();
+        for linked_ancestor in [false, true] {
+            check_read_only_runtime_deletion(linked_ancestor);
+        }
+    }
+
+    #[cfg(unix)]
+    fn check_read_only_runtime_deletion(linked_ancestor: bool) {
+        let temp = tempfile::tempdir().unwrap();
+        let test_root = temp.path().canonicalize().unwrap();
+        let real = test_root.join("real");
+        fs::create_dir(&real).unwrap();
+        let base = if linked_ancestor {
+            let link = test_root.join("alias");
+            symlink(&real, &link).unwrap();
+            link
+        } else {
+            real
+        };
+        let data = base.join("data");
+        let managed = data.join("instances/codex-app-data");
+        let fresh = managed.join("fresh");
+        let original = managed.join("previous");
+        let isolated = managed.join(format!(".cleanup-{}", uuid::Uuid::new_v4()));
+        let journal = journal_path(&isolated);
+        let runtime = "artifact-sessions/runtime-generations/generation-stale/runtime";
+        for instance in [&fresh, &isolated] {
+            let dir = instance.join(runtime);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("fixture"), b"runtime").unwrap();
+        }
+        fs::write(
+            &journal,
+            serde_json::to_vec(&CleanupJournal { original }).unwrap(),
+        )
+        .unwrap();
+        let outside = test_root.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), b"outside").unwrap();
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).unwrap();
+        let linked_root = data.join("instances/linked");
+        symlink(&outside, &linked_root).unwrap();
+        assert!(!can_scan_instance_root(&linked_root, &data).unwrap());
+        symlink(&outside, isolated.join(runtime).join("external-link")).unwrap();
+        for instance in [&fresh, &isolated] {
+            let dir = instance.join(runtime);
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+            fs::set_permissions(dir.parent().unwrap(), fs::Permissions::from_mode(0o500)).unwrap();
+        }
+
+        let paths: Vec<_> = [&fresh, &isolated]
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        let result =
+            delete_selected(paths.clone(), || Ok(context(&data, &["codex-app-data"]))).unwrap();
+
+        let external_mode = fs::metadata(&outside).unwrap().permissions().mode() & 0o777;
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o700)).unwrap();
+        for entry in fs::read_dir(&managed).unwrap() {
+            let dir = entry.unwrap().path().join(runtime);
+            for leftover in [dir.parent().unwrap(), dir.as_path()] {
+                if leftover.is_dir() {
+                    fs::set_permissions(leftover, fs::Permissions::from_mode(0o700)).unwrap();
+                }
+            }
+        }
+
+        assert!(result.failed.is_empty(), "{:?}", result.failed);
+        assert_eq!(result.deleted, paths);
+        assert!(fs::read_dir(&managed).unwrap().next().is_none());
+        assert_eq!(external_mode, 0o500);
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"outside");
+    }
 }

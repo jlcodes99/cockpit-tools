@@ -13,8 +13,8 @@ export function syncAntigravityStandaloneAcp(accountId: string): Promise<void> {
     return invoke('sync_antigravity_standalone_acp', { accountId });
 }
 
-export async function addAccountWithToken(refreshToken: string): Promise<Account> {
-    return await invoke('add_account', { refreshToken });
+export async function addAccountWithToken(refreshToken: string, refreshQuota = false): Promise<Account> {
+    return await invoke('add_account', { refreshToken, refreshQuota });
 }
 
 export async function addAccount(_email: string, refreshToken: string): Promise<Account> {
@@ -225,8 +225,10 @@ export async function importFromLocal(runtimeTarget: AntigravityRuntimeTarget): 
     return await invoke('import_from_local', { runtimeTarget });
 }
 
-export async function importFromJson(jsonContent: string): Promise<Account[]> {
-    return await invoke('import_from_json', { jsonContent });
+export async function importFromJson(jsonContent: string, refreshQuota = false): Promise<Account[]> {
+    const { imported, failed } = await importFromJsonWithResults(jsonContent, refreshQuota);
+    if (!imported.length && failed.length) throw new Error(failed[0].error);
+    return imported;
 }
 
 export interface FileImportResult {
@@ -234,8 +236,12 @@ export interface FileImportResult {
     failed: { email: string; error: string }[];
 }
 
+export async function importFromJsonWithResults(jsonContent: string, refreshQuota: boolean): Promise<FileImportResult> {
+    return await invoke('import_from_json', { jsonContent, refreshQuota });
+}
+
 export async function importFromFiles(filePaths: string[]): Promise<FileImportResult> {
-    return await invoke('import_from_files', { filePaths });
+    return await invoke('import_from_files', { filePaths, refreshQuota: true });
 }
 
 export async function exportAccounts(accountIds: string[]): Promise<string> {

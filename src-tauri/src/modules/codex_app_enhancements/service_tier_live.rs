@@ -21,6 +21,10 @@ pub(super) async fn attach(session: &mut Session, context: ContextKey) -> Result
         .await?;
     let bindings = match result.get("state").and_then(Value::as_str) {
         Some("pending") => return Ok(Attach::Pending),
+        Some("modules-pending") => return Err("speed-modules-pending".into()),
+        Some("ambiguous") => return Err("speed-modules-ambiguous".into()),
+        Some("hook-mismatch") => return Err("speed-hook-mismatch".into()),
+        Some("policy-mismatch") => return Err("speed-policy-mismatch".into()),
         Some("active") => return Ok(Attach::Active),
         Some("ready") => result["bindings"].as_array(),
         Some("requirements-unavailable") => return Err("speed-requirements-unavailable".into()),

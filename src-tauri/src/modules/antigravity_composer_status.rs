@@ -301,7 +301,10 @@ async fn wait_for_desktop_account(
     port: impl Fn() -> Option<u16>,
     email: &str,
 ) -> Result<(), String> {
-    let client = Client::builder().no_proxy().build().map_err(|error| error.to_string())?;
+    let client = Client::builder()
+        .no_proxy()
+        .build()
+        .map_err(|error| error.to_string())?;
     let expression = format!(
         "({})({})",
         include_str!("antigravity_desktop_readiness.js"),
@@ -314,7 +317,7 @@ async fn wait_for_desktop_account(
                 if let Some(targets) = app_cdp::query_targets(&client, port, is_chat_target).await {
                     for target in &targets {
                         if let Some(status) =
-                            app_cdp::evaluate_target::<String>(target, &expression, true).await
+                            evaluate_on_hub::<String>(target, &expression, true).await
                         {
                             if status == "ready" {
                                 return;
@@ -403,9 +406,11 @@ pub fn stop_all() {
                     else {
                         return;
                     };
-                    futures_util::future::join_all(targets.iter().map(|target| {
-                        app_cdp::evaluate_target::<bool>(target, DISPOSE_SCRIPT, false)
-                    }))
+                    futures_util::future::join_all(
+                        targets
+                            .iter()
+                            .map(|target| evaluate_on_hub::<bool>(target, DISPOSE_SCRIPT, false)),
+                    )
                     .await;
                 }
             }))
@@ -422,11 +427,25 @@ fn is_chat_target(target: &app_cdp::CdpTarget) -> bool {
     target.target_type.as_deref() == Some("page")
         && target.url.as_deref().is_some_and(|raw| {
             reqwest::Url::parse(raw).is_ok_and(|url| {
-                url.scheme() == "https"
+                matches!(url.scheme(), "https" | "http")
+                    && url.username().is_empty()
+                    && url.password().is_none()
                     && url.host_str() == Some("127.0.0.1")
-                    && url.port().is_some()
+                    && url.port().is_some_and(|port| port != 0)
             })
         })
+}
+
+// A target can navigate between discovery and evaluation. Check the live page in
+// the same evaluation as the script, including readiness, refresh and cleanup.
+async fn evaluate_on_hub<T: serde::de::DeserializeOwned>(
+    target: &app_cdp::CdpTarget,
+    script: &str,
+    await_promise: bool,
+) -> Option<T> {
+    let is_hub = include_str!("antigravity_hub_page.js");
+    let guarded = format!("if (({is_hub})()) {{\n{script}\n}}");
+    app_cdp::evaluate_target(target, &guarded, await_promise).await
 }
 
 #[derive(serde::Deserialize)]
@@ -627,7 +646,7 @@ async fn attach(port: u16, attached_account_id: Option<String>) {
                 .map(std::slice::from_ref)
                 .unwrap_or(&targets);
             for target in candidates {
-                match app_cdp::evaluate_target::<String>(target, &expression, false)
+                match evaluate_on_hub::<String>(target, &expression, false)
                     .await
                     .as_deref()
                 {
@@ -676,22 +695,22 @@ async fn attach(port: u16, attached_account_id: Option<String>) {
             "window.__cockpitAntigravityComposer?.quotaSnapshot?.({last_quota_snapshot_at}) ?? null"
         );
         let results = futures_util::future::join_all(targets.iter().map(|target| async {
-            let (status_ready, language_ready) =
-                app_cdp::evaluate_target::<(bool, bool)>(target, &refresh, false)
-                    .await
-                    .unwrap_or_default();
+            let Some((status_ready, language_ready)) =
+                evaluate_on_hub::<(bool, bool)>(target, &refresh, false).await
+            else {
+                // Skip previews and navigating pages before sending the install scripts.
+                return (false, None);
+            };
             let status_ready = if let Some(script) = install.as_deref() {
-                status_ready
-                    || app_cdp::evaluate_target::<bool>(target, script, false).await == Some(true)
+                status_ready || evaluate_on_hub::<bool>(target, script, false).await == Some(true)
             } else {
                 false
             };
             if !language_ready && chinese_enabled {
-                app_cdp::evaluate_target::<bool>(target, LOCALIZATION_SCRIPT, false).await;
+                evaluate_on_hub::<bool>(target, LOCALIZATION_SCRIPT, false).await;
             }
             let snapshot = if status_ready {
-                app_cdp::evaluate_target::<RawComposerQuotaSnapshot>(target, &snapshot_expr, false)
-                    .await
+                evaluate_on_hub::<RawComposerQuotaSnapshot>(target, &snapshot_expr, false).await
             } else {
                 None
             };
@@ -762,6 +781,28 @@ fn build_script(settings: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_targets_accept_both_hub_origins_and_require_a_local_page() {
+        let matches = |kind: &str, url: &str| {
+            let target = serde_json::from_value(json!({ "type": kind, "url": url })).unwrap();
+            is_chat_target(&target)
+        };
+        assert!(matches("page", "https://127.0.0.1:43210/"));
+        assert!(matches("page", "http://127.0.0.1:54321/c/example?tab=chat"));
+        assert!(!matches("webview", "http://127.0.0.1:54321/"));
+        for url in [
+            "http://127.0.0.1/",
+            "https://127.0.0.1:0/",
+            "http://localhost:54321/",
+            "http://127.0.0.1.example.org:54321/",
+            "http://user@127.0.0.1:54321/",
+            "ws://127.0.0.1:54321/",
+            "about:blank",
+        ] {
+            assert!(!matches("page", url), "{url}");
+        }
+    }
 
     #[test]
     fn only_fresh_complete_cdp_snapshots_qualify_to_pause_refresh() {

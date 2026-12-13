@@ -9,12 +9,15 @@ include!("codex_account_workbuddy_provider.rs");
 include!("codex_account_check.rs");
 include!("codex_account_model_retirement.rs");
 include!("codex_account_model_catalog.rs");
+include!("codex_account_official_model_sync.rs");
 include!("codex_account_context_management.rs");
 include!("codex_account_model_instructions.rs");
 include!("codex_account_subagent_defaults.rs");
 include!("codex_account_storage_locks.rs");
 include!("codex_account_token_refresh.rs");
 include!("codex_account_revoked_access.rs");
+#[path = "codex_account_routing_cache.rs"]
+mod routing_cache;
 include!("codex_account_index.rs");
 include!("codex_account_quota_sync.rs");
 include!("codex_account_lifecycle.rs");

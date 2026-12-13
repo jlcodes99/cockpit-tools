@@ -918,15 +918,6 @@ select.wakeup-input::-ms-expand,
   background: linear-gradient(170deg, rgba(15, 23, 42, 0.95), rgba(15, 23, 42, 0.8));
 }
 
-[data-theme="dark"] .accounts-page .card-actions {
-  background: rgba(15, 23, 42, 0.7);
-  border-color: rgba(148, 163, 184, 0.2);
-}
-
 [data-theme="dark"] .accounts-page .card-date {
   background: rgba(148, 163, 184, 0.12);
-}
-
-[data-theme="dark"] .accounts-page .card-action-btn.export-btn {
-  color: #5eead4;
 }

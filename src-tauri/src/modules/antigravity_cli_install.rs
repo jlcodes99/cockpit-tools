@@ -42,7 +42,7 @@ const CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 const INSTALL_DEADLINE: Duration = Duration::from_secs(180);
 const MISSING_CACHE_TTL: Duration = Duration::from_secs(2);
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
-const MAX_EXTRACTED_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_EXTRACTED_BYTES: u64 = 1024 * 1024 * 1024;
 const PROGRESS_REPORT_STEP_BYTES: u64 = 64 * 1024;
 const PUBLISH_RENAME_ATTEMPTS: u32 = 10;
 const PUBLISH_RENAME_INITIAL_DELAY: Duration = Duration::from_millis(50);
@@ -80,10 +80,10 @@ struct ReleaseManifest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct BinaryFingerprint {
+pub(super) struct BinaryFingerprint {
     path: PathBuf,
     len: u64,
-    modified: Option<SystemTime>,
+    pub(super) modified: Option<SystemTime>,
 }
 
 #[derive(Clone, Debug)]
@@ -253,7 +253,7 @@ pub(crate) fn platform_manifest_slug() -> Option<&'static str> {
     }
 }
 
-fn binary_fingerprint(path: &Path) -> Option<BinaryFingerprint> {
+pub(super) fn binary_fingerprint(path: &Path) -> Option<BinaryFingerprint> {
     let metadata = fs::metadata(path).ok()?;
     if !metadata.is_file() {
         return None;
@@ -300,9 +300,15 @@ async fn probe_binary_version(binary: &Path) -> Result<(String, (u32, u32, u32))
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    let mut child = command
+    let child = command
         .spawn()
         .map_err(|_| "ANTIGRAVITY_CLI_PROBE_IO".to_owned())?;
+    #[cfg(not(unix))]
+    let mut child = child;
+    #[cfg(unix)]
+    let mut owner = super::antigravity_background::ProbeChild::new(child);
+    #[cfg(unix)]
+    let child = owner.child();
     let stdout = child
         .stdout
         .take()
@@ -781,26 +787,12 @@ pub(crate) fn extract_or_copy_binary(
             continue;
         }
 
+        if entry.size() > MAX_EXTRACTED_BYTES {
+            return Err("ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE".into());
+        }
         let mut out = File::create(staged_binary_path)
             .map_err(|_| "ANTIGRAVITY_CLI_INSTALL_IO".to_owned())?;
-        let mut reader = entry.take(MAX_EXTRACTED_BYTES + 1);
-        let mut buf = [0u8; 32 * 1024];
-        let mut written: u64 = 0;
-        loop {
-            control.check()?;
-            let count = reader
-                .read(&mut buf)
-                .map_err(|_| "ANTIGRAVITY_CLI_ARCHIVE_INVALID".to_owned())?;
-            if count == 0 {
-                break;
-            }
-            written = written.saturating_add(count as u64);
-            if written > MAX_EXTRACTED_BYTES {
-                return Err("ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE".into());
-            }
-            out.write_all(&buf[..count])
-                .map_err(|_| "ANTIGRAVITY_CLI_INSTALL_IO".to_owned())?;
-        }
+        copy_archived_cli(entry, &mut out, control)?;
         out.sync_all()
             .map_err(|_| "ANTIGRAVITY_CLI_INSTALL_IO".to_owned())?;
         extracted = true;
@@ -809,6 +801,32 @@ pub(crate) fn extract_or_copy_binary(
 
     if !extracted {
         return Err("ANTIGRAVITY_CLI_ARCHIVE_BINARY_MISSING".into());
+    }
+    Ok(())
+}
+
+fn copy_archived_cli(
+    source: impl Read,
+    mut out: impl Write,
+    control: &InstallControl,
+) -> Result<(), String> {
+    let mut reader = source.take(MAX_EXTRACTED_BYTES + 1);
+    let mut buf = [0u8; 32 * 1024];
+    let mut written: u64 = 0;
+    loop {
+        control.check()?;
+        let count = reader
+            .read(&mut buf)
+            .map_err(|_| "ANTIGRAVITY_CLI_ARCHIVE_INVALID".to_owned())?;
+        if count == 0 {
+            break;
+        }
+        written = written.saturating_add(count as u64);
+        if written > MAX_EXTRACTED_BYTES {
+            return Err("ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE".into());
+        }
+        out.write_all(&buf[..count])
+            .map_err(|_| "ANTIGRAVITY_CLI_INSTALL_IO".to_owned())?;
     }
     Ok(())
 }
@@ -1191,6 +1209,42 @@ mod tests {
             validate_manifest(&bad_sha).unwrap_err(),
             "ANTIGRAVITY_CLI_MANIFEST_INVALID"
         );
+    }
+
+    #[test]
+    fn archive_accepts_large_official_cli_binaries_and_stops_at_the_limit() {
+        // Stream the macOS arm64 1.5.29 and 1.5.30 sizes without staging hundreds of MiB.
+        let control = InstallControl::new("archive-size".into());
+        let copy =
+            |size| copy_archived_cli(std::io::repeat(0).take(size), std::io::sink(), &control);
+        copy(275_538_896).unwrap();
+        copy(278_092_704).unwrap();
+        copy(MAX_EXTRACTED_BYTES).unwrap();
+        assert_eq!(
+            copy(MAX_EXTRACTED_BYTES + 1).unwrap_err(),
+            "ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE"
+        );
+    }
+
+    #[test]
+    fn oversized_cli_header_is_rejected_before_creating_the_staged_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("cli.tar.gz");
+        let staged = dir.path().join("staged-agy");
+        let mut header = tar::Header::new_gnu();
+        header.set_path("antigravity").unwrap();
+        header.set_size(MAX_EXTRACTED_BYTES + 1);
+        header.set_cksum();
+        let mut encoder = GzEncoder::new(File::create(&archive).unwrap(), Compression::fast());
+        encoder.write_all(header.as_bytes()).unwrap();
+        encoder.finish().unwrap();
+
+        let control = InstallControl::new("oversized-header".into());
+        assert_eq!(
+            extract_or_copy_binary(&archive, true, &staged, &control).unwrap_err(),
+            "ANTIGRAVITY_CLI_ARCHIVE_TOO_LARGE"
+        );
+        assert!(!staged.exists());
     }
 
     #[test]

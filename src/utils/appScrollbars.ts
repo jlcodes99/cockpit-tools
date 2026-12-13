@@ -14,6 +14,7 @@ export function installAppScrollbars(doc: Document = document): () => void {
   const entries = new Map<HTMLElement, Entry>();
   const candidates = new Set<HTMLElement>();
   const pending = new Set<HTMLElement>();
+  const dirty = new Set<HTMLElement>();
   const layer = doc.createElement('div');
   layer.className = 'app-scrollbars';
   layer.setAttribute('aria-hidden', 'true');
@@ -120,7 +121,7 @@ export function installAppScrollbars(doc: Document = document): () => void {
     for (const record of records) {
       const target = record.target;
       if (target instanceof win.HTMLElement && !isOwned(target)) {
-        pending.add(target);
+        markLocal(target);
         added = true;
       }
     }
@@ -172,16 +173,32 @@ export function installAppScrollbars(doc: Document = document): () => void {
     entries.set(element, { element, slot, instance, overflow: `${style.overflowX}/${style.overflowY}` });
   }
 
+  function markLocal(target: HTMLElement): void {
+    dirty.add(target);
+    for (let owner = target.parentElement; owner; owner = owner.parentElement) {
+      if (candidates.has(owner)) dirty.add(owner);
+    }
+  }
+
+  function coveredByTree(target: HTMLElement): boolean {
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+      if (pending.has(parent)) return true;
+    }
+    return false;
+  }
+
   function scan(): void {
     scanFrame = 0;
-    const roots = [...pending];
-    pending.clear();
-    for (const root of roots) {
-      if (!root.isConnected || isOwned(root)) continue;
-      if (roots.some(parent => parent !== root && parent.contains(root))) continue;
+    for (const root of pending) {
+      if (!root.isConnected || isOwned(root) || coveredByTree(root)) continue;
       enhance(root);
       root.querySelectorAll<HTMLElement>('*').forEach(enhance);
     }
+    for (const element of dirty) {
+      if (element.isConnected && !pending.has(element) && !coveredByTree(element)) enhance(element);
+    }
+    pending.clear();
+    dirty.clear();
     for (const element of candidates) {
       if (element.isConnected) continue;
       const entry = entries.get(element);
@@ -208,10 +225,19 @@ export function installAppScrollbars(doc: Document = document): () => void {
         schedulePosition();
         continue;
       }
-      const target = record.target instanceof HTMLElement ? record.target : record.target.parentElement;
-      if (target) pending.add(target);
+      const target = record.target instanceof win.HTMLElement ? record.target : record.target.parentElement;
+      if (!target) continue;
+      markLocal(target);
+      if (record.type === 'attributes') {
+        // Class and visibility changes can affect descendants.
+        pending.add(target);
+      } else if (record.type === 'childList') {
+        record.addedNodes.forEach(node => {
+          if (node instanceof win.HTMLElement && !isOwned(node)) pending.add(node);
+        });
+      }
     }
-    if (pending.size) scheduleScan();
+    if (pending.size || dirty.size) scheduleScan();
     schedulePosition();
   });
   observer.observe(doc.documentElement, {
@@ -219,14 +245,33 @@ export function installAppScrollbars(doc: Document = document): () => void {
     attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open'],
   });
   const rescan = () => { pending.add(doc.documentElement); scheduleScan(); };
+  const localChange = (event: Event) => {
+    const target = event.target;
+    if (!(target instanceof win.HTMLElement) || isOwned(target)) return;
+    markLocal(target);
+    scheduleScan();
+  };
+  const loaded = (event: Event) => {
+    const el = event.target as HTMLLinkElement | null;
+    if (el?.tagName === 'LINK' && el.rel === 'stylesheet') rescan();
+    else localChange(event);
+  };
+  const transitionEnd = (event: TransitionEvent) => {
+    const prop = event.propertyName;
+    if (prop === 'opacity' || prop === 'color' || prop.endsWith('-color')
+      || prop === 'box-shadow' || prop === 'text-shadow' || prop === 'filter') return;
+    // Transforms can extend an ancestor's scrollable area even if no element
+    // resized. Re-measure those owners and reposition the existing overlays.
+    localChange(event);
+  };
   const input = (event: Event) => {
-    if (event.target instanceof HTMLElement && !isOwned(event.target)) {
+    if (event.target instanceof win.HTMLElement && !isOwned(event.target)) {
       if (isTextarea(event.target)) {
         detach(event.target);
         return;
       }
       entries.get(event.target)?.instance.update(true);
-      pending.add(event.target);
+      markLocal(event.target);
       scheduleScan();
     }
   };
@@ -234,10 +279,11 @@ export function installAppScrollbars(doc: Document = document): () => void {
   doc.addEventListener('scroll', schedulePosition, true);
   doc.addEventListener('pointerover', schedulePosition, true);
   doc.addEventListener('input', input, true);
-  doc.addEventListener('load', rescan, true); // lazy-loaded page styles
-  doc.addEventListener('transitionend', rescan, true);
-  doc.addEventListener('animationend', rescan, true);
-  doc.addEventListener('animationcancel', rescan, true);
+  doc.addEventListener('load', loaded, true); // lazy-loaded page styles
+  doc.addEventListener('transitionend', transitionEnd, true);
+  doc.addEventListener('transitioncancel', transitionEnd, true);
+  doc.addEventListener('animationend', localChange, true);
+  doc.addEventListener('animationcancel', localChange, true);
   doc.fonts?.addEventListener('loadingdone', rescan);
   rescan();
   return () => {
@@ -250,10 +296,11 @@ export function installAppScrollbars(doc: Document = document): () => void {
     doc.removeEventListener('scroll', schedulePosition, true);
     doc.removeEventListener('pointerover', schedulePosition, true);
     doc.removeEventListener('input', input, true);
-    doc.removeEventListener('load', rescan, true);
-    doc.removeEventListener('transitionend', rescan, true);
-    doc.removeEventListener('animationend', rescan, true);
-    doc.removeEventListener('animationcancel', rescan, true);
+    doc.removeEventListener('load', loaded, true);
+    doc.removeEventListener('transitionend', transitionEnd, true);
+    doc.removeEventListener('transitioncancel', transitionEnd, true);
+    doc.removeEventListener('animationend', localChange, true);
+    doc.removeEventListener('animationcancel', localChange, true);
     doc.fonts?.removeEventListener('loadingdone', rescan);
     entries.forEach(({ instance }) => instance.destroy());
     layer.remove();

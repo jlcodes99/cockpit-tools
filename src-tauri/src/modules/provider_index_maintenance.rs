@@ -16,12 +16,21 @@ provider_index!(
     current_account_id
 );
 
+impl super::account_query_identity::IdentitySummary for minimax_code::MinimaxCodeAccountSummary {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn identity(&self) -> Option<&super::query_identity::QueryIdentity> {
+        self.query_identity.as_ref().filter(|v| v.version == 1)
+    }
+}
+
 provider_index!(
     crate::models::minimax_code::MinimaxCodeAccountIndex,
     crate::models::minimax_code::MinimaxCodeAccountSummary,
     "minimax_code",
     false,
-    None
+    None; identity
 );
 
 provider_index!(
@@ -60,7 +69,7 @@ pub(crate) fn schedule<T: IndexDocument>(store: IndexStore<T>) {
     }
 }
 
-type Batch = Box<dyn Fn() -> Result<bool, String> + Send>;
+use super::provider_identity_maintenance::Batch;
 
 fn batch<T: IndexDocument + Send + 'static>(root: &Path, file: &str) -> Batch {
     let path = root.join(file);
@@ -90,6 +99,10 @@ fn schedule_root(root: &Path) {
         batch::<crate::models::windsurf::WindsurfAccountIndex>(root, "windsurf_accounts.json"),
         batch::<crate::models::trae::TraeAccountIndex>(root, "trae_accounts.json"),
         batch::<codebuddy::CodebuddyAccountIndex>(root, "codebuddy_cn_accounts.json"),
+        super::workbuddy_account::identity_maintenance(),
+        super::codebuddy_account::identity_maintenance(),
+        super::codebuddy_cn_account::identity_maintenance(),
+        super::minimax_code_account::identity_maintenance(),
     ]
     .into_iter()
     .map(|batch| (batch, 0))
@@ -97,7 +110,7 @@ fn schedule_root(root: &Path) {
     super::background_maintenance::schedule(
         format!("provider-indexes:{}", root.display()),
         move || {
-            if let Some((batch, failures)) = work.pop_front() {
+            if let Some((mut batch, failures)) = work.pop_front() {
                 match batch() {
                     Ok(true) => {}
                     Ok(false) => work.push_back((batch, 0)),

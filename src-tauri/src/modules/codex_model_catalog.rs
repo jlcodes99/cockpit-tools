@@ -23,16 +23,17 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(60 * 60);
 pub(crate) const GPT_6_2_SOL_MODEL_ID: &str = "gpt-6.2-sol";
 pub(crate) const GPT_6_2_ASTRA_MODEL_ID: &str = "gpt-6.2-astra";
 pub(crate) const GPT_6_2_MODELS: [&str; 2] = [GPT_6_2_SOL_MODEL_ID, GPT_6_2_ASTRA_MODEL_ID];
-pub(crate) const RECOMMENDED_FRONTIER_MODELS: [&str; 7] = [
-    "gpt-6.1-sol",
+pub(crate) const RECOMMENDED_FRONTIER_MODELS: [&str; 8] = [
+    "gpt-6.3-astra",
     GPT_6_2_SOL_MODEL_ID,
     GPT_6_2_ASTRA_MODEL_ID,
     "gpt-6.1-terra",
+    "gpt-6.1-sol",
     "gpt-6-astra",
     "gpt-6-sol",
     "gpt-6-luna",
 ];
-const RECOMMENDED_5_6_MODELS: [&str; 3] = ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"];
+const RECOMMENDED_5_6_MODELS: [&str; 3] = ["gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"];
 const EMBEDDED_JSON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../resources/codex/codex_client_models.json"
@@ -155,6 +156,9 @@ pub(crate) async fn refresh() -> RefreshReport {
     REFRESH_GENERATION.fetch_add(1, Ordering::Release);
     if report.models_updated || report.prices_updated {
         super::codex_local_access::emit_local_access_state_updated();
+    }
+    if source() != CatalogSource::Embedded {
+        super::codex_account::schedule_official_model_sync();
     }
     report
 }

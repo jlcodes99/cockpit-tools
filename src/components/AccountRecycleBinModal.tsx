@@ -8,7 +8,7 @@ import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import * as service from '../services/accountRecycleBinService';
-import { getAntigravityTierBadge } from '../utils/account';
+import { getSnapshotPlanBadge } from '../presentation/platformPlanBadge';
 import './AccountRecycleBinModal.css';
 
 interface Props {
@@ -138,11 +138,10 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
   );
   const name = (account: service.RecycledAccount) => maskAccountText(displayName(account));
   const accountPlans = useMemo(() => accounts.map((account) => {
-    const rawPlan = account.plan_type?.trim();
-    const tier = platform === 'antigravity' ? getAntigravityTierBadge({ subscription_tier: rawPlan }) : null;
-    const label = rawPlan && rawPlan.toLowerCase() !== 'unknown' ? tier?.label ?? rawPlan : '';
-    return { account, tier, label, filterValue: `plan:${label}` };
-  }), [accounts, platform]);
+    const tier = getSnapshotPlanBadge(platform, account.account_id, account.plan_type, t);
+    const filterValue = 'plan:' + (tier.className === 'unknown' && tier.label === '—' ? '' : tier.label);
+    return { account, tier, filterValue };
+  }), [accounts, platform, t]);
   const planOptions = Array.from(new Set([
     ...accountPlans.map(({ filterValue }) => filterValue),
     ...(selectedPlan ? [selectedPlan] : []),
@@ -216,13 +215,11 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
                 </div>
               ) : (
                 <ul className="account-recycle-bin-list">
-                  {visibleAccounts.map(({ account, tier, label }) => (
+                  {visibleAccounts.map(({ account, tier }) => (
                     <li key={account.id} className="account-recycle-bin-row">
                       <div className="account-recycle-bin-account">
                         <div className="account-recycle-bin-identity"><strong title={name(account)}>{name(account)}</strong>
-                        {tier
-                          ? <span className={`tier-badge ${tier.className}`} title={tier.rawTier || t('common.unknown')}>{tier.label}</span>
-                          : <span className="account-recycle-bin-plan" title={label || t('common.unknown')}>{label || t('common.unknown')}</span>}
+                        <span className={`tier-badge ${tier.className}`} title={tier.title || tier.label}>{tier.label}</span>
                         </div>
                         <small>{t('common.recycleBin.deletedAt', { time: new Date(account.deleted_at * 1000).toLocaleString() })}</small>
                       </div>

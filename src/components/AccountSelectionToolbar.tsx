@@ -49,6 +49,7 @@ export function AccountSelectionToolbar({
       activeGroupId={grouping.activeGroupId}
       onSelectGroup={grouping.setActiveGroupId}
       onOpenManage={() => grouping.setShowManageModal(true)}
+      onReorderGroups={grouping.handleReorderGroups}
       accounts={accounts || []}
     />
   ) : null);

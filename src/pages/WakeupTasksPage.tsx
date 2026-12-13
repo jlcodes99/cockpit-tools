@@ -1,3 +1,4 @@
+import '../styles/pages/wakeup-verification.css';
 import {
   DEFAULT_QUOTA_RESET_COOLDOWN_MINUTES,
   MAX_QUOTA_RESET_COOLDOWN_MINUTES,

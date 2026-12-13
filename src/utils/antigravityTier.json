@@ -1,0 +1,22 @@
+{
+  "prefixes": ["antigravity-", "google-one-ai-", "google-one-", "google-ai-", "g1-"],
+  "suffix": "-tier",
+  "badges": [
+    {"tier": "ULTRA", "label": "ULTRA 5X", "className": "ultra", "aliases": ["g1-ultra-lite-tier", "g1-ultra-lite", "ultra-lite"], "tokens": ["ultra-lite", "ultra-5x"]},
+    {"tier": "ULTRA", "label": "ULTRA 20X", "className": "ultra", "aliases": ["g1-ultra-tier", "g1-ultra"], "tokens": ["ultra-20x"]},
+    {"tier": "ULTRA", "label": "ULTRA", "className": "ultra", "aliases": ["gcp-ge-ultra-tier", "ws-ai-ultra-business-tier", "ultra-tier", "ultra"], "tokens": ["ultra"]},
+    {"tier": "PRO", "label": "EDU PRO", "className": "pro", "aliases": ["gcp-ge-edu-pro-tier", "gcp-ge-edu-pro-emerging-tier", "edu-pro"]},
+    {"tier": "PRO", "label": "PREMIUM", "className": "pro", "aliases": ["gdp-premium-tier", "gdp-premium", "premium"]},
+    {"tier": "PRO", "label": "PRO", "className": "pro", "aliases": ["g1-pro-tier", "g1-pro", "pro-tier", "pro"], "tokens": ["pro"]},
+    {"tier": "PRO", "label": "PLUS", "className": "plus", "aliases": ["g1-plus-tier", "g1-plus", "gcp-ge-plus-tier", "plus-tier", "plus"], "tokens": ["plus"]},
+    {"tier": "FREE", "label": "FREE", "className": "free", "aliases": ["free-tier", "free", "standard-tier", "standard", "cs-standard-tier", "gcp-standard-tier", "gcp-ge-standard-tier", "gcp-ge-standard-emerging-tier", "legacy-tier", "legacy", "unlicensed-tier", "unlicensed"], "tokens": ["free", "standard", "legacy", "unlicensed"]},
+    {"tier": "PRO", "label": "ENTERPRISE", "className": "enterprise", "aliases": ["gcp-enterprise-tier", "enterprise-agent-tier", "enterprise-tier", "enterprise"]},
+    {"tier": "PRO", "label": "BUSINESS", "className": "business", "aliases": ["ge-business-tier", "business-tier", "business"]},
+    {"tier": "PRO", "label": "TRIAL", "className": "trial", "aliases": ["ge-business-trial-tier", "trial-tier", "trial"]},
+    {"tier": "PRO", "label": "PAYGO", "className": "business", "aliases": ["agy-business-paygo-tier", "gcp-ge-paygo-tier", "paygo-tier", "paygo"]},
+    {"tier": "PRO", "label": "EDU", "className": "individual", "aliases": ["gcp-ge-edu-tier", "gcp-ge-edu-emerging-tier", "edu-tier", "edu"]},
+    {"tier": "PRO", "label": "FRONTLINE", "className": "business", "aliases": ["gcp-ge-frontline-worker-tier", "gcp-ge-frontline-starter-tier"]},
+    {"tier": "PRO", "label": "GOOGLER", "className": "pro", "aliases": ["googler-tier", "googler-dogfood-tier"]},
+    {"tier": "FREE", "label": "AIDA", "className": "free", "aliases": ["aida-tier"]}
+  ]
+}

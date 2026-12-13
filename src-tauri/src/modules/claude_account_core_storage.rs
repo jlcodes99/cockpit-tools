@@ -176,6 +176,8 @@ struct PendingClaudeDesktopLoginState {
     export_file: PathBuf,
     #[serde(default)]
     helper_pid: Option<u32>,
+    #[serde(skip)]
+    helper: Option<DesktopLoginHelper>,
     expires_at: i64,
     cancelled: bool,
 }

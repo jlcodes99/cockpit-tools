@@ -101,10 +101,13 @@ export function AntigravityInstanceLaunchDialog({ source, onClose }: Props) {
     }
   }
 
+  const desktopAccountId = resolveInstance('antigravity')?.bindAccountId;
+  const desktopAccount = accounts.find((account) => account.id === desktopAccountId);
   const ideInstance = resolveInstance('antigravity_ide');
   return <AntigravityLaunchDialog
     initialClient={source.target}
     accountId={cliAccountId ?? undefined}
+    desktopGrantedScopes={desktopAccount?.token.granted_scopes}
     ideInstanceId={ideInstance?.id}
     ideInstanceHasBoundAccount={!!ideInstance?.bindAccountId}
     onClose={onClose}

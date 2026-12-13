@@ -1294,7 +1294,7 @@ pub async fn refresh_payload_for_account(
     refresh_payload_for_account_inner(account, false).await
 }
 
-pub async fn build_payload_from_token(
+pub(crate) async fn build_login_from_token(
     access_token: &str,
 ) -> Result<WorkbuddyOAuthCompletePayload, String> {
     let client = build_client()?;
@@ -1361,6 +1361,46 @@ pub async fn build_payload_from_token(
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
 
+    let email_final = if email.is_empty() {
+        nickname
+            .clone()
+            .or_else(|| uid.clone())
+            .unwrap_or_else(|| "unknown".to_string())
+    } else {
+        email
+    };
+
+    Ok(WorkbuddyOAuthCompletePayload {
+        email: email_final,
+        uid,
+        nickname,
+        enterprise_id,
+        enterprise_name,
+        access_token: access_token.to_string(),
+        refresh_token: None,
+        token_type: Some("Bearer".to_string()),
+        expires_at: None,
+        domain: None,
+        plan_type: None,
+        dosage_notify_code: None,
+        dosage_notify_zh: None,
+        dosage_notify_en: None,
+        payment_type: None,
+        quota_raw: None,
+        auth_raw: None,
+        profile_raw: Some(account_data),
+        usage_raw: None,
+        status: Some("normal".to_string()),
+        status_reason: None,
+    })
+}
+
+pub async fn build_payload_from_token(
+    access_token: &str,
+) -> Result<WorkbuddyOAuthCompletePayload, String> {
+    let mut account = build_login_from_token(access_token).await?;
+    let uid = &account.uid;
+    let enterprise_id = &account.enterprise_id;
     let dosage = fetch_dosage_notify(access_token, uid.as_deref(), enterprise_id.as_deref(), None)
         .await
         .ok();
@@ -1422,36 +1462,11 @@ pub async fn build_payload_from_token(
         Some(Value::Object(combined_quota))
     };
 
-    let email_final = if email.is_empty() {
-        nickname
-            .clone()
-            .or_else(|| uid.clone())
-            .unwrap_or_else(|| "unknown".to_string())
-    } else {
-        email
-    };
-
-    Ok(WorkbuddyOAuthCompletePayload {
-        email: email_final,
-        uid,
-        nickname,
-        enterprise_id,
-        enterprise_name,
-        access_token: access_token.to_string(),
-        refresh_token: None,
-        token_type: Some("Bearer".to_string()),
-        expires_at: None,
-        domain: None,
-        plan_type: None,
-        dosage_notify_code,
-        dosage_notify_zh,
-        dosage_notify_en,
-        payment_type,
-        quota_raw,
-        auth_raw: None,
-        profile_raw: Some(account_data),
-        usage_raw: user_resource,
-        status: Some("normal".to_string()),
-        status_reason: None,
-    })
+    account.dosage_notify_code = dosage_notify_code;
+    account.dosage_notify_zh = dosage_notify_zh;
+    account.dosage_notify_en = dosage_notify_en;
+    account.payment_type = payment_type;
+    account.quota_raw = quota_raw;
+    account.usage_raw = user_resource;
+    Ok(account)
 }

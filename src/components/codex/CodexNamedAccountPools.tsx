@@ -6,6 +6,7 @@ import type { CodexAccount } from "../../types/codex";
 import type { CodexLocalAccessAccountPool } from "../../types/codexLocalAccess";
 import { selectCodexApiKeyScopeAccounts } from "../../utils/codexApiKeyAccountScope";
 import { buildCodexAccountPresentation } from "../../presentation/platformAccountPresentation";
+import { CodexApiServiceAccountLabel } from "./CodexApiServiceFields";
 import "./CodexNamedAccountPools.css";
 
 interface Props {
@@ -114,8 +115,7 @@ export function CodexNamedAccountPools({
                           }));
                         }}
                       />
-                      <span>{maskAccountText(presentation.displayName)}</span>
-                      <small>{presentation.planLabel}</small>
+                      <CodexApiServiceAccountLabel presentation={presentation} mask={maskAccountText} />
                     </label>
                   );
                 })}

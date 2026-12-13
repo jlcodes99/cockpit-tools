@@ -37,27 +37,34 @@ use windows::{
     },
 };
 
+#[path = "antigravity_background_worker.rs"]
+pub(super) mod worker;
+
 pub(super) const RUN_ARG: &str = "--antigravity-background-worker";
 pub(super) const PID_MODE: &str = "pid";
 pub(super) const DIRECT_MODE: &str = "direct";
 const SCRIPT_PID_MODE: &str = "script-pid";
 const SCRIPT_DIRECT_MODE: &str = "script-direct";
 const DESKTOP_PREFIX: &str = "CockpitAntigravityBackground-";
-static SHARED_DESKTOP_NAME: Mutex<Option<String>> = Mutex::new(None);
+static SHARED_DESKTOP_READY: Mutex<bool> = Mutex::new(false);
 
-pub(super) fn shared_desktop_name() -> io::Result<String> {
-    let mut shared = SHARED_DESKTOP_NAME
+pub(super) fn shared_desktop_name() -> String {
+    format!("{DESKTOP_PREFIX}{}", process::id())
+}
+
+pub(super) fn ensure_shared_desktop() -> io::Result<()> {
+    let mut ready = SHARED_DESKTOP_READY
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    if let Some(name) = shared.as_ref() {
-        return Ok(name.clone());
+    if *ready {
+        return Ok(());
     }
 
     // Creating a desktop can associate it with the calling thread, so keep
     // creation off threads used by the GUI or async runtime.
-    let name = thread::Builder::new()
-        .spawn(|| -> io::Result<_> {
-            let name = format!("{DESKTOP_PREFIX}{}", process::id());
+    thread::Builder::new()
+        .spawn(|| -> io::Result<()> {
+            let name = shared_desktop_name();
             let wide_name = wide(OsStr::new(&name));
             // Keep this non-inheritable handle open until the host exits so
             // the desktop survives even when no workers are running.
@@ -71,12 +78,12 @@ pub(super) fn shared_desktop_name() -> io::Result<String> {
                     None,
                 )
             }?;
-            Ok(name)
+            Ok(())
         })?
         .join()
         .map_err(|_| io::Error::other("Antigravity desktop setup thread panicked"))??;
-    *shared = Some(name.clone());
-    Ok(name)
+    *ready = true;
+    Ok(())
 }
 
 fn wide(name: &OsStr) -> Vec<u16> {
@@ -156,6 +163,23 @@ fn append_quoted_arg(command_line: &mut Vec<u16>, arg: &OsStr) {
     command_line.push(QUOTE);
 }
 
+fn command_line(
+    binary: &OsStr,
+    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+) -> io::Result<Vec<u16>> {
+    let mut command_line = Vec::new();
+    append_quoted_arg(&mut command_line, binary);
+    for arg in args {
+        command_line.push(b' ' as u16);
+        append_quoted_arg(&mut command_line, arg.as_ref());
+    }
+    if command_line.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    command_line.push(0);
+    Ok(command_line)
+}
+
 fn spawn_cli(
     desktop: &mut [u16],
     binary: &OsStr,
@@ -163,13 +187,7 @@ fn spawn_cli(
     report_pid: bool,
 ) -> io::Result<(OwnedHandle, u32)> {
     let application = wide(binary);
-    let mut command_line = Vec::new();
-    append_quoted_arg(&mut command_line, binary);
-    for arg in args {
-        command_line.push(b' ' as u16);
-        append_quoted_arg(&mut command_line, arg.as_ref());
-    }
-    command_line.push(0);
+    let mut command_line = command_line(binary, args)?;
 
     let stdin = unsafe { GetStdHandle(STD_INPUT_HANDLE) }.ok();
     let stdout = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }.ok();
@@ -319,11 +337,10 @@ pub(crate) fn try_run() -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{spawn, Input};
     use super::*;
-    use std::{
-        io::{BufRead, BufReader, Write},
-        time::Duration,
-    };
+    use std::{io::Write, time::Duration};
+    use tokio::io::{AsyncBufReadExt, BufReader};
     use windows::Win32::System::{
         StationsAndDesktops::{GetThreadDesktop, GetUserObjectInformationW, UOI_NAME},
         Threading::{GetCurrentThreadId, OpenProcess, CREATE_NEW_CONSOLE, PROCESS_SYNCHRONIZE},
@@ -343,12 +360,41 @@ mod tests {
         command
     }
 
-    fn worker_fixture() -> Command {
+    async fn worker_fixture(input: Input) -> worker::Child {
         let mut worker = fixture("worker");
-        worker
-            .creation_flags(CREATE_NO_WINDOW.0)
-            .env(FIXTURE_DESKTOP, shared_desktop_name().unwrap());
-        worker
+        worker.env(FIXTURE_DESKTOP, shared_desktop_name());
+        spawn(worker.into(), input).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn worker_startup_suppresses_feedback_and_preserves_the_launch_context() {
+        use windows::Win32::System::Threading::{GetStartupInfoW, STARTF_FORCEOFFFEEDBACK};
+        if std::env::var(STAGE).as_deref() == Ok("startup") {
+            let mut info = STARTUPINFOW::default();
+            unsafe { GetStartupInfoW(&mut info) };
+            assert!(info.dwFlags.contains(STARTF_FORCEOFFFEEDBACK));
+            assert!(info.dwFlags.contains(STARTF_USESTDHANDLES));
+            assert_eq!(std::env::args_os().last().unwrap(), FIXTURE_ARGUMENT);
+            assert_eq!(std::env::var("COCKPIT_FIXTURE_ENV").unwrap(), "测试=value");
+            assert!(std::env::var_os("PATH").is_none());
+            assert!(Path::new("cwd-marker").is_file());
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        File::create(dir.path().join("cwd-marker")).unwrap();
+        let mut command = fixture("startup");
+        command
+            .args(["--skip", FIXTURE_ARGUMENT])
+            .current_dir(dir.path())
+            .env("COCKPIT_FIXTURE_ENV", "测试=value")
+            .env_remove("Path");
+        let output = spawn(command.into(), Input::Null)
+            .await
+            .unwrap()
+            .wait_with_output()
+            .await
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
     }
 
     fn run_worker_fixture(report_pid: bool) -> ! {
@@ -381,18 +427,18 @@ mod tests {
         String::from_utf16_lossy(&buffer[..buffer.iter().position(|value| *value == 0).unwrap()])
     }
 
-    #[test]
-    fn sequential_and_parallel_workers_share_a_private_desktop_with_their_descendants() {
-        assert_worker_desktop_reuse(CREATE_NO_WINDOW.0);
+    #[tokio::test]
+    async fn sequential_and_parallel_workers_share_a_private_desktop_with_their_descendants() {
+        assert_worker_desktop_reuse(CREATE_NO_WINDOW.0).await;
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "creates a console and requires an isolated Windows runner"]
-    fn forced_console_descendant_uses_the_private_desktop() {
-        assert_worker_desktop_reuse(CREATE_NEW_CONSOLE.0);
+    async fn forced_console_descendant_uses_the_private_desktop() {
+        assert_worker_desktop_reuse(CREATE_NEW_CONSOLE.0).await;
     }
 
-    fn assert_worker_desktop_reuse(descendant_flags: u32) {
+    async fn assert_worker_desktop_reuse(descendant_flags: u32) {
         match std::env::var(STAGE).as_deref() {
             Ok("worker") => run_worker_fixture(false),
             Ok("cli") => {
@@ -413,47 +459,53 @@ mod tests {
             Ok("descendant") => println!("desktop={}", desktop_name()),
             _ => {
                 let caller_desktop = desktop_name();
-                let shared_name = shared_desktop_name().unwrap();
+                let shared_name = shared_desktop_name();
                 assert_ne!(shared_name, caller_desktop);
                 assert_eq!(desktop_name(), caller_desktop);
                 let marker = format!("desktop={shared_name}");
 
-                let output = worker_fixture().output().unwrap();
+                let output = worker_fixture(Input::Null)
+                    .await
+                    .wait_with_output()
+                    .await
+                    .unwrap();
                 assert!(output.status.success(), "{output:?}");
                 let stdout = String::from_utf8_lossy(&output.stdout);
                 assert!(stdout.lines().any(|line| line == marker), "{stdout}");
                 // No worker is running. The host still holds the desktop open.
                 drop(Desktop::open(&wide(OsStr::new(&shared_name))).unwrap());
 
-                let mut workers: Vec<_> = (0..2)
-                    .map(|_| {
-                        let mut worker = worker_fixture()
-                            .stdin(Stdio::piped())
-                            .stdout(Stdio::piped())
-                            .spawn()
-                            .unwrap();
-                        let stdout = BufReader::new(worker.stdout.take().unwrap());
-                        (worker, stdout)
-                    })
-                    .collect();
+                let (a, b) =
+                    tokio::join!(worker_fixture(Input::Piped), worker_fixture(Input::Piped));
+                let mut workers = [a, b];
                 // Observe both CLIs before allowing either one to exit.
-                for (_, stdout) in &mut workers {
-                    assert!(stdout
-                        .lines()
-                        .map_while(Result::ok)
-                        .any(|line| line == marker));
+                for worker in &mut workers {
+                    let mut lines = BufReader::new(worker.stdout.as_mut().unwrap()).lines();
+                    loop {
+                        let line = lines
+                            .next_line()
+                            .await
+                            .unwrap()
+                            .expect("CLI exited before ready");
+                        if line == marker {
+                            break;
+                        }
+                    }
                 }
-                for (mut worker, mut stdout) in workers {
-                    drop(worker.stdin.take());
-                    io::copy(&mut stdout, &mut io::sink()).unwrap();
-                    assert!(worker.wait().unwrap().success());
+                for worker in workers {
+                    let output =
+                        tokio::time::timeout(Duration::from_secs(5), worker.wait_with_output())
+                            .await
+                            .expect("another worker kept stdin open")
+                            .unwrap();
+                    assert!(output.status.success(), "{output:?}");
                 }
             }
         }
     }
 
-    #[test]
-    fn terminating_the_worker_stops_its_cli_process() {
+    #[tokio::test]
+    async fn terminating_the_worker_stops_its_cli_process() {
         match std::env::var(STAGE).as_deref() {
             Ok("worker") => run_worker_fixture(false),
             Ok("cli") => {
@@ -462,16 +514,21 @@ mod tests {
                 std::thread::sleep(Duration::from_secs(10));
             }
             _ => {
-                let mut worker = worker_fixture().stdout(Stdio::piped()).spawn().unwrap();
-                let pid = BufReader::new(worker.stdout.take().unwrap())
-                    .lines()
-                    .map_while(Result::ok)
-                    .find_map(|line| line.strip_prefix("cli-pid=")?.parse::<u32>().ok())
-                    .expect("CLI fixture did not start");
+                let mut worker = worker_fixture(Input::Null).await;
+                let mut lines = BufReader::new(worker.stdout.take().unwrap()).lines();
+                let pid = loop {
+                    let line = lines
+                        .next_line()
+                        .await
+                        .unwrap()
+                        .expect("CLI fixture did not start");
+                    if let Some(pid) = line.strip_prefix("cli-pid=") {
+                        break pid.parse::<u32>().unwrap();
+                    }
+                };
                 let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.unwrap();
                 let child = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-                worker.kill().unwrap();
-                worker.wait().unwrap();
+                drop(worker);
                 let outcome = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), 2000) };
                 assert_eq!(outcome, WAIT_OBJECT_0, "CLI process outlived its worker");
             }
@@ -493,17 +550,10 @@ mod tests {
                 process::exit(7);
             }
             _ => {
-                let mut worker = tokio::process::Command::from(worker_fixture());
-                let mut worker = worker
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .kill_on_drop(true)
-                    .spawn()
-                    .unwrap();
+                let mut worker = worker_fixture(Input::Piped).await;
                 tokio::time::timeout(Duration::from_secs(5), async {
                     let pid = super::super::child_pid(&mut worker).await.unwrap();
-                    assert_ne!(Some(pid), worker.id());
+                    assert_ne!(pid, worker.id());
                     let mut stdin = worker.stdin.take().unwrap();
                     stdin.write_all(b"initialize\n").await.unwrap();
                     drop(stdin);

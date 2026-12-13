@@ -15,6 +15,7 @@ import {
   isCodexAccountDisplayCache,
 } from '../types/codex';
 import * as codexService from '../services/codexService';
+import type { CodexInstanceModelRouting, InstanceLaunchMode } from '../types/instance';
 import { removeAccountIdsFromAllCodexGroups } from '../services/codexAccountGroupService';
 import { emitAccountsChanged, emitCurrentAccountChanged } from '../utils/accountSyncEvents';
 import { toCodexAccountDisplayCache } from '../utils/codexProxyCache';
@@ -32,7 +33,7 @@ const reconcileAccountUpdates = (account: CodexAccount) => mergeCodexSubscriptio
   subscriptionUpdates.get(account.id),
 );
 
-const APP_PROFILE = (import.meta.env.VITE_COCKPIT_TOOLS_PROFILE || '').trim();
+const APP_PROFILE = (import.meta.env?.VITE_COCKPIT_TOOLS_PROFILE || '').trim();
 const STORAGE_PROFILE_SUFFIX = APP_PROFILE && APP_PROFILE !== 'prod' ? `.${APP_PROFILE}` : '';
 const CODEX_ACCOUNTS_CACHE_KEY = `agtools.codex.accounts.cache${STORAGE_PROFILE_SUFFIX}`;
 const CODEX_CURRENT_ACCOUNT_CACHE_KEY = `agtools.codex.accounts.current${STORAGE_PROFILE_SUFFIX}`;
@@ -87,7 +88,7 @@ export async function readCodexAccountForEditing(account: CodexAccount): Promise
   const current = readCurrent();
   if (!current) throw new Error(CODEX_STALE_ACCOUNT_ERROR);
   if (!isCodexAccountDisplayCache(current)) return current;
-  const fetched = (await codexService.listCodexAccounts()).find(item => item.id === account.id);
+  const fetched = await codexService.getCodexAccount(account.id);
   const latest = readCurrent();
   if (!latest) throw new Error(CODEX_STALE_ACCOUNT_ERROR);
   if (!isCodexAccountDisplayCache(latest)) return latest;
@@ -156,6 +157,8 @@ type FetchCodexCurrentAccountOptions = {
 };
 
 type SwitchCodexAccountOptions = {
+  launchMode?: InstanceLaunchMode;
+  modelRouting?: CodexInstanceModelRouting;
   reauthTokenGeneration?: number;
   reconcileAfterSwitch?: boolean;
   launchAfterSwitch?: boolean;
@@ -178,7 +181,7 @@ interface CodexAccountState {
   switchAccount: (accountId: string, options?: SwitchCodexAccountOptions) => Promise<CodexAccount>;
   deleteAccount: (accountId: string) => Promise<void>;
   deleteAccounts: (accountIds: string[]) => Promise<void>;
-  refreshQuota: (accountId: string) => Promise<CodexQuota>;
+  refreshQuota: (accountId: string, options?: { deferRefresh?: boolean }) => Promise<CodexQuota>;
   refreshSubscriptionInfo: (accountId: string) => Promise<CodexAccount>;
   refreshAllQuotas: () => Promise<number>;
   hydrateAccountProfilesIfNeeded: (accountIds?: string[]) => Promise<void>;
@@ -207,7 +210,7 @@ interface CodexAccountState {
     accountId: string,
     boundOauthAccountId: string | null,
   ) => Promise<CodexAccount>;
-  updateAccountTags: (accountId: string, tags: string[]) => Promise<CodexAccount>;
+  updateAccountTags: (accountId: string, tags: string[], options?: { deferRefresh?: boolean }) => Promise<CodexAccount>;
   updateAccountEgressProxy: (
     accountId: string,
     egressProxyUrl: string | null,
@@ -291,6 +294,7 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
 
     // 授权/切号返回的账号是后端刚落盘的权威快照，先写入内存和 localStorage，
     // 同时使旧的异步回读失效，避免旧结果把刚更新的状态覆盖回去。
+    const resumeInitialRead = get().loading && !get().accountsLoaded;
     invalidateCodexFetchRequests();
     set((state) => {
       const nextAccounts = mergeCodexAccountIntoList(state.accounts, account);
@@ -301,9 +305,11 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
       return {
         accounts: nextAccounts,
         currentAccount: nextCurrentAccount,
+        loading: false,
         error: null,
       };
     });
+    if (resumeInitialRead) void get().fetchAccounts();
   },
 
   applyQuotaUpdate: (update) => {
@@ -352,30 +358,14 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
     console.info('[Codex Switch][Store] switchAccount started', {
       accountId,
     });
-    const accounts = (await codexService.listCodexAccounts()).map(reconcileAccountUpdates);
-    console.info('[Codex Switch][Store] listCodexAccounts finished', {
-      accountId,
-      elapsedMs: Math.round(performance.now() - flowStartedAt),
-    });
-    // Drop any in-flight fetch results before applying mutation state.
-    invalidateCodexFetchRequests();
-    set({ accounts, accountsLoaded: true, loading: false, error: null });
-    persistCodexAccountsCache(accounts);
-
-    const targetExists = accounts.some((account) => account.id === accountId);
-    if (!targetExists) {
-      const currentAccount = await codexService.getCurrentCodexAccount();
-      invalidateCodexFetchRequests();
-      set({ currentAccount });
-      persistCodexCurrentAccountCache(currentAccount);
-      throw new Error(CODEX_STALE_ACCOUNT_ERROR);
-    }
-
+    // 先进入切号进度。目标是否存在由同一切号事务按 ID 回读确认。
     let account: CodexAccount;
     try {
       account = await codexService.switchCodexAccount(accountId, {
         reauthTokenGeneration: options?.reauthTokenGeneration,
         launchAfterSwitch: options?.launchAfterSwitch,
+        launchMode: options?.launchMode,
+        modelRouting: options?.modelRouting,
       });
       account = reconcileAccountUpdates(account);
     } catch (error) {
@@ -389,6 +379,7 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
       accountId,
       elapsedMs: Math.round(performance.now() - flowStartedAt),
     });
+    const refreshList = !get().accountsLoaded || get().loading;
     invalidateCodexFetchRequests();
     set((state) => {
       const nextAccounts = mergeCodexAccountIntoList(state.accounts, account);
@@ -406,6 +397,8 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
     if (options?.reconcileAfterSwitch) {
       await get().fetchAccounts();
       await get().fetchCurrentAccount();
+    } else if (refreshList) {
+      void get().fetchAccounts();
     } else {
       void get().hydrateAccountProfilesIfNeeded([account.id]);
     }
@@ -488,7 +481,7 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
     }
   },
 
-  refreshQuota: async (accountId: string) => {
+  refreshQuota: async (accountId: string, options) => {
     const account = get().accounts.find((item) => item.id === accountId);
     if (account && isCodexPendingOAuthAccount(account)) {
       throw new Error('CODEX_PENDING_OAUTH_ACCOUNT');
@@ -496,8 +489,10 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
     try {
       return await codexService.refreshCodexQuota(accountId);
     } finally {
-      await get().fetchAccounts();
-      await get().fetchCurrentAccount();
+      if (!options?.deferRefresh) {
+        await get().fetchAccounts();
+        await get().fetchCurrentAccount();
+      }
     }
   },
 
@@ -597,9 +592,9 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
     return account;
   },
 
-  updateAccountTags: async (accountId: string, tags: string[]) => {
+  updateAccountTags: async (accountId: string, tags: string[], options) => {
     const account = await codexService.updateCodexAccountTags(accountId, tags);
-    await get().fetchAccounts();
+    if (!options?.deferRefresh) await get().fetchAccounts();
     return account;
   },
 

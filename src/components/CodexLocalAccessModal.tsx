@@ -1,12 +1,19 @@
 import { useRefreshSafeDraft } from "../hooks/useRefreshSafeDraft";
+import { useApiServiceKeyVisibility } from "./codex/CodexApiServiceFields";
+import { SwitchNoticeSelect } from "./codex/SwitchNoticeSelect";
 import { CodexSessionIdentityMappingControl } from "./codex/CodexSessionIdentityMappingControl";
 import { canChooseCodexServiceAuthorization } from '../utils/codexAccountServiceNavigation';
 import { chatGptPlanErrorKey } from "../services/chatgptPlanService";
+import { formatAcpCodexError } from "../services/acpCodexService";
+import { AcpRuntimeHelp } from "./codex/AcpRuntimeHelp";
+import { acpRuntimeIssue, acpRuntimeMembers } from "../utils/acpRuntime";
+import { antigravityMemberError } from "../utils/antigravityApiServiceAccounts";
 import { useChatGptPlanOverview } from "../hooks/useChatGptPlanOverview";
 import { useCodexMemberAuthorizationSync } from "../hooks/useCodexMemberAuthorizationSync";
+import { useCodexTestModels } from "../hooks/useCodexTestModels";
 import { codexServiceDisplayRows, codexServiceRelatedEndpointIds, getCodexServicePlanFilterKey, codexServiceOriginalAccounts } from "../utils/chatgptPlanOverview";
 import { CODEX_ACCOUNT_SERVICE_APPLIED, type CodexAccountServiceApplied } from "../utils/codexAccountServiceNavigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatCodexGatewayModeError } from "../utils/codexGatewayError";
 import {
   Activity,
@@ -51,10 +58,13 @@ import type {
   CodexLocalAccessRoutingStrategy,
   CodexLocalAccessScope,
   CodexLocalAccessState,
+  CodexLocalAccessMemberSaveResult,
   CodexLocalAccessStatsWindow,
   CodexLocalAccessUsageStats,
 } from "../types/codexLocalAccess";
-import { buildCodexServiceMemberView, filterCodexServiceMemberView, getCodexServiceMemberName } from "../utils/codexServiceMemberView";
+import { buildCodexServiceMemberView, filterCodexServiceMemberView, getCodexServiceMemberName, getCodexServiceMemberPlatform } from "../utils/codexServiceMemberView";
+import { getPlatformLabel, renderPlatformIcon } from "../utils/platformMeta";
+import type { PlatformId } from "../types/platform";
 import { aggregateCodexServiceAccountStats } from "../utils/codexServiceAccountStats";
 import { scrollElementTo } from "../utils/reducedMotion";
 import {
@@ -78,6 +88,7 @@ import {
   summarizeCodexQuotaPool,
 } from "../utils/codexQuotaPool";
 import {
+  filterCodexLocalAccessAccountIds,
   getCodexLocalAccessAccountIneligibleReason,
   isCodexLocalAccessEligibleAccount,
   resolveCodexLocalAccessInitialAccountIds,
@@ -87,6 +98,8 @@ import { isBlockingCodexAccountQuotaError } from "../utils/codexQuotaError";
 import { CODEX_LOCAL_ACCESS_STATUS_KEYS, resolveCodexLocalAccessRuntimeStatus } from "../utils/codexLocalAccessStatus";
 import { AccountTagFilterDropdown } from "./AccountTagFilterDropdown";
 import { CodexAccountPoolHealthModal } from "./CodexAccountPoolHealthModal";
+import { CodexAcpPoolQuota } from "./codex/CodexAcpPoolQuota";
+import type { serviceQuotaPools } from "../presentation/codexAcpQuotaPool";
 import {
   MultiSelectFilterDropdown,
   type MultiSelectFilterOption,
@@ -128,7 +141,6 @@ import {
   formatCompactNumber,
   formatLatencyMs,
   formatQuotaPoolLabel,
-  getLocalAccessTestModelIds,
   formatRequestResultDetail as formatLocalAccessRequestResultDetail,
   normalizeAccessScope,
   normalizeCustomRoutingPriority,
@@ -168,6 +180,7 @@ export interface CodexLocalAccessMemberViewConfig {
 
 interface CodexLocalAccessModalProps {
   isOpen: boolean;
+  pageActive: boolean;
   mode: "panel" | "members";
   state: CodexLocalAccessState | null;
   onStateChange: (state: CodexLocalAccessState) => void;
@@ -175,6 +188,9 @@ interface CodexLocalAccessModalProps {
   addressOptions: Array<{ value: string; label: string }>;
   onAddressKindChange: (value: string) => void;
   accounts: CodexAccount[];
+  healthAccounts: CodexAccount[];
+  unconfirmedAccountIds: ReadonlySet<string>;
+  currentQuotaPoolSummary: ReturnType<typeof serviceQuotaPools>;
   accountsLoaded: boolean;
   accountGroups: CodexAccountGroup[];
   /**
@@ -191,15 +207,15 @@ interface CodexLocalAccessModalProps {
   onOpenFullPage?: () => void;
   onSaveAccounts: (payload: {
     accountIds: string[];
-    restrictFreeAccounts: boolean;
     backupAccountIds: string[];
     preferredAccountIds: string[];
     sessionIdentityMappingEnabled: boolean;
+    switchNoticeMode: import("../types/codexLocalAccess").SwitchNoticeMode;
     sessionAffinity: boolean;
     sessionAffinityTtlMs: number;
     imageGenerationAccountPolicies: Record<string, CodexLocalAccessImageGenerationPolicy>;
     officialAccountBindings: Record<string, string>;
-  }) => Promise<unknown> | unknown;
+  }) => Promise<CodexLocalAccessMemberSaveResult>;
   onClearStats: () => Promise<unknown> | unknown;
   onRefreshStats: () => Promise<unknown> | unknown;
   onUpdatePort: (port: number) => Promise<unknown> | unknown;
@@ -250,12 +266,16 @@ function isManagedWorkbuddyRotationTarget(collection: CodexLocalAccessState["col
 
 export function CodexLocalAccessModal({
   isOpen,
+  pageActive,
   mode,
   state,
   addressKind,
   addressOptions,
   onAddressKindChange,
   accounts,
+  healthAccounts,
+  unconfirmedAccountIds,
+  currentQuotaPoolSummary,
   accountsLoaded,
   accountGroups,
   onAddGrokMember,
@@ -295,21 +315,25 @@ export function CodexLocalAccessModal({
   const latestRotationCollectionRef = useRef(collection);
   latestRotationCollectionRef.current = collection;
   const managedRotationNotice = isManagedWorkbuddyRotationTarget(collection) ? t(
-    "workbuddy.nativeCodex.managedKeyRotation",
-    "This key is managed by the WorkBuddy native bridge. To change it, revoke the profile and create a new one.",
+    "codex.acpLaunch.managedKeyRotation",
+    "Codex manages this connection key. It cannot be rotated separately.",
   ) : undefined;
   const localAccessStatus = resolveCodexLocalAccessRuntimeStatus(state?.collection, state);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [failedRuntimes, setFailedRuntimes] = useState<string[]>([]);
   const [filterTypes, setFilterTypes] = useState<string[]>([]);
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [groupFilter, setGroupFilter] = useState<string[]>([]);
-  const [restrictFreeAccounts, setRestrictFreeAccounts] = useState(true);
+  const [switchNoticeMode, setSwitchNoticeMode] = useState<import("../types/codexLocalAccess").SwitchNoticeMode>("simple");
   const [sessionIdentityMappingEnabled, setSessionIdentityMappingEnabled] = useState(true);
   const [sessionAffinity, setSessionAffinity] = useState(true);
   const [sessionAffinityTtlSeconds, setSessionAffinityTtlSeconds] =
     useState("3600");
   const [sessionAffinityTtlError, setSessionAffinityTtlError] = useState("");
+  const sessionAffinityTtlErrorId = useId();
+  const sessionAffinityLabel = t("codex.apiService.routing.sessionAffinity");
+  const sessionAffinityTtlLabel = t("codex.apiService.routing.sessionAffinityTtl");
   const [imageGenerationPolicies, setImageGenerationPolicies] = useState<Record<string, CodexLocalAccessImageGenerationPolicy>>({});
   const [membersDraftDirty, setMembersDraftDirty] = useState(false);
   const modalSessionRef = useRef<CodexLocalAccessModalProps["mode"] | null>(null);
@@ -340,7 +364,7 @@ export function CodexLocalAccessModal({
   const [testDialogError, setTestDialogError] = useState("");
   const [portInput, setPortInput] = useRefreshSafeDraft(collection?.port ? String(collection.port) : "");
   const [upstreamProxyDraftUrl, setUpstreamProxyDraftUrl] = useRefreshSafeDraft(collection?.upstreamProxyUrl ?? "");
-  const [keyVisible, setKeyVisible] = useState(false);
+  const keyField = useApiServiceKeyVisibility(collection?.apiKey, pageActive && isOpen && mode === "panel");
   const [copiedField, setCopiedField] = useState<CopyableField | null>(null);
   const [selectedModelId, setSelectedModelId] = useState("");
   const savedStatsRange = useDurableUiSetting(CODEX_LOCAL_ACCESS_STATS_RANGE_STORAGE_KEY);
@@ -380,7 +404,7 @@ export function CodexLocalAccessModal({
   const displayBaseUrl =
     addressKind === "lan" && state?.lanBaseUrl ? state.lanBaseUrl : baseUrl;
   const modelIds = state?.modelIds ?? [];
-  const testModelIds = useMemo(() => getLocalAccessTestModelIds(modelIds, collection), [modelIds, collection]);
+  const testCatalog = useCodexTestModels(isOpen && testDialogOpen, collection, selectedModelId);
   const stats = state?.stats;
   const quotaPoolLabels = useMemo(
     () => ({
@@ -445,18 +469,12 @@ export function CodexLocalAccessModal({
     () => summarizeCodexQuotaPool(localAccessAccounts),
     [localAccessAccounts],
   );
-  const currentQuotaPoolSummary = useMemo(() => {
-    const accountIds = new Set(collection?.accountIds ?? []);
-    return summarizeCodexQuotaPool(
-      localAccessAccounts.filter((account) => accountIds.has(account.id)),
-      { sourceAccounts: accounts, grants: planGrants.accounts, displaySourceIds: planGrants.displaySourceIds },
-    );
-  }, [collection?.accountIds, localAccessAccounts, accounts, planGrants.accounts, planGrants.displaySourceIds]);
   const accountPoolHealthSummary = useMemo(
-    () => summarizeAccountPoolHealth(localAccessAccounts, collection?.accountIds ?? [], state),
+    () => summarizeAccountPoolHealth(healthAccounts, collection?.accountIds ?? [], state, unconfirmedAccountIds),
     [
       collection?.accountIds,
-      localAccessAccounts,
+      healthAccounts,
+      unconfirmedAccountIds,
       state?.accountHealth,
       state?.accountPoolHealth,
       state?.recoverySuppressedAccountIds,
@@ -465,7 +483,7 @@ export function CodexLocalAccessModal({
       state?.serviceMembers,
     ],
   );
-  const initialRestrictFreeAccounts = collection?.restrictFreeAccounts ?? true;
+  const initialSwitchNoticeMode = collection?.switchNoticeMode ?? "simple";
   const initialSessionIdentityMappingEnabled = collection?.sessionIdentityMappingEnabled ?? true;
   const initialSessionAffinity = collection?.sessionAffinity ?? true;
   useEffect(() => {
@@ -504,14 +522,13 @@ export function CodexLocalAccessModal({
         initialSelectedIds,
         completeLocalAccessAccounts,
         accountsLoaded,
-        collection?.pausedAccountIds?.filter((id) => collection.accountIds.includes(id)),
+        collection,
       ),
     [
       accountsLoaded,
       initialSelectedIds,
       completeLocalAccessAccounts,
-      collection?.pausedAccountIds,
-      collection?.accountIds,
+      collection,
     ],
   );
 
@@ -533,7 +550,7 @@ export function CodexLocalAccessModal({
       ((mode !== "members" || !membersDraftDirty) && !customRoutingOpen);
     if (shouldResetMembersDraft) {
       setSelected(new Set(normalizedInitialSelectedIds));
-      setRestrictFreeAccounts(initialRestrictFreeAccounts);
+      setSwitchNoticeMode(initialSwitchNoticeMode);
       setSessionIdentityMappingEnabled(initialSessionIdentityMappingEnabled);
       setSessionAffinity(initialSessionAffinity);
       setSessionAffinityTtlSeconds(String(initialSessionAffinityTtlSeconds));
@@ -568,6 +585,7 @@ export function CodexLocalAccessModal({
     setTagFilter([]);
     setGroupFilter([]);
     setSessionAffinityTtlError("");
+    setFailedRuntimes([]);
     setError("");
     setNotice("");
     setTestDialogOpen(false);
@@ -575,7 +593,6 @@ export function CodexLocalAccessModal({
     setTestChatMessages([]);
     setTestChatInput("");
     setTestDialogError("");
-    setKeyVisible(false);
     setCopiedField(null);
     setPortInput(collection?.port ? String(collection.port) : "");
     setUpstreamProxyDraftUrl(collection?.upstreamProxyUrl ?? "");
@@ -599,8 +616,7 @@ export function CodexLocalAccessModal({
     collection?.imageGenerationAccountPolicies,
     collection?.officialAccountBindings,
     customRoutingOpen,
-    initialRestrictFreeAccounts,
-    initialSessionIdentityMappingEnabled,
+    initialSessionIdentityMappingEnabled, initialSwitchNoticeMode,
     initialSessionAffinity,
     initialSessionAffinityTtlSeconds,
     isOpen,
@@ -610,15 +626,10 @@ export function CodexLocalAccessModal({
   ]);
 
   useEffect(() => {
-    const options = testDialogOpen ? testModelIds : modelIds;
-    if (options.length === 0) {
-      setSelectedModelId("");
-      return;
-    }
     setSelectedModelId((current) =>
-      options.includes(current) ? current : options[0],
+      modelIds.includes(current) ? current : modelIds[0] ?? "",
     );
-  }, [modelIds, testDialogOpen, testModelIds]);
+  }, [modelIds]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -737,13 +748,16 @@ export function CodexLocalAccessModal({
   const memberAvailableTags = availableTags;
   const memberGroupFilterOptions = groupFilterOptions;
 
-  // 平台筛选：默认全部平台（Codex + Grok），后续可继续追加平台。
-  const platformFilterActive =
-    platformFilter.length > 0 && platformFilter.length < 2;
-  const showCodexPlatform =
-    !platformFilterActive || platformFilter.includes("codex");
-  const showGrokPlatform =
-    !platformFilterActive || platformFilter.includes("grok");
+  const memberPlatforms = useMemo(() => {
+    const platforms = new Set<PlatformId>(["codex"]);
+    if (onAddGrokMember) platforms.add("grok");
+    completeLocalAccessAccounts.forEach((account) => platforms.add(getCodexServiceMemberPlatform(account)));
+    return [...platforms];
+  }, [completeLocalAccessAccounts, onAddGrokMember]);
+  const selectedMemberPlatforms = platformFilter.filter((platform) =>
+    memberPlatforms.some((available) => available === platform),
+  );
+  const showGrokPlatform = selectedMemberPlatforms.length === 0 || selectedMemberPlatforms.includes("grok");
 
   // Grok 平台账号：仅 OAuth(订阅) 账号可作为 API 服务上游，API Key 账号不在此处展示。
   const grokMemberCandidates = useMemo(
@@ -782,6 +796,7 @@ export function CodexLocalAccessModal({
     const { requireValidAccounts, selectedTypes } =
       splitValidityFilterValues(memberFilterTypes);
     return buildGrokMemberRowAccounts({
+      t,
       accounts: grokMemberCandidates,
       searchQuery: memberSearchQuery,
       tagFilterActive: memberTagFilter.length > 0,
@@ -790,6 +805,7 @@ export function CodexLocalAccessModal({
       selectedTypes,
     });
   }, [
+    t,
     grokMemberCandidates,
     memberFilterTypes,
     memberGroupFilter,
@@ -846,10 +862,7 @@ export function CodexLocalAccessModal({
     grokRows: grokMemberRowAccounts,
     grokAccounts: grokMemberCandidates,
     manageGrok: Boolean(onAddGrokMember),
-    showCodexPlatform,
-    showGrokPlatform,
-    restrictFreeAccounts,
-    isSelected: isMemberRowSelected,
+    selectedPlatforms: selectedMemberPlatforms,
     legacyGrokBindings,
     selectedEndpointIds: selected,
   });
@@ -868,7 +881,7 @@ export function CodexLocalAccessModal({
     memberGroupFilter,
     memberPagination.setCurrentPage,
     memberSearchQuery,
-    restrictFreeAccounts,
+    platformFilter,
     memberTagFilter,
   ]);
 
@@ -964,7 +977,7 @@ export function CodexLocalAccessModal({
   const selectionDirty = useMemo(
     () =>
       !areSetsEqual(selected, new Set(normalizedInitialSelectedIds)) ||
-      restrictFreeAccounts !== (collection?.restrictFreeAccounts ?? true) ||
+      switchNoticeMode !== initialSwitchNoticeMode ||
       sessionIdentityMappingEnabled !== initialSessionIdentityMappingEnabled ||
       sessionAffinity !== initialSessionAffinity ||
       sessionAffinityTtlSeconds !== String(initialSessionAffinityTtlSeconds) ||
@@ -973,17 +986,15 @@ export function CodexLocalAccessModal({
       JSON.stringify(imageGenerationPolicies) !==
         JSON.stringify(collection?.imageGenerationAccountPolicies ?? {}),
     [
-      collection?.restrictFreeAccounts,
       currentBackupAccountIds,
       currentPreferredAccountIds,
-      initialSessionIdentityMappingEnabled,
+      initialSessionIdentityMappingEnabled, initialSwitchNoticeMode,
       initialSessionAffinity,
       initialSessionAffinityTtlSeconds,
       initialBackupAccountIds,
       initialPreferredAccountIds,
       normalizedInitialSelectedIds,
-      restrictFreeAccounts,
-      sessionIdentityMappingEnabled,
+      sessionIdentityMappingEnabled, switchNoticeMode,
       sessionAffinity,
       sessionAffinityTtlSeconds,
       selected,
@@ -1345,8 +1356,8 @@ export function CodexLocalAccessModal({
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message.replace(/^Error:\s*/, "") === "WORKBUDDY_DELEGATE_KEY_ROTATION_UNSUPPORTED" ? t(
-        "workbuddy.nativeCodex.managedKeyRotation",
-        "This key is managed by the WorkBuddy native bridge. To change it, revoke the profile and create a new one.",
+        "codex.acpLaunch.managedKeyRotation",
+        "Codex manages this connection key. It cannot be rotated separately.",
       ) : message);
     }
   };
@@ -1374,12 +1385,6 @@ export function CodexLocalAccessModal({
       if (id) setSelected((prev) => new Set(prev).add(id));
       else await handleToggleGrokMember(grokAccount, true);
     }
-  };
-
-  const handleToggleRestrictFreeAccounts = () => {
-    if (membersInteractionDisabled) return;
-    setMembersDraftDirty(true);
-    setRestrictFreeAccounts((prev) => !prev);
   };
 
   const handleToggleSessionAffinity = async () => {
@@ -1449,20 +1454,11 @@ export function CodexLocalAccessModal({
     setMemberSavePending(true);
     try {
       const selectedIds = Array.from(selected);
-      const isPersistedPausedMember = (id: string) =>
-        collection?.pausedAccountIds?.includes(id) && collection.accountIds.includes(id);
-      const missingIds = selectedIds.filter((id) =>
-        !localAccessAccountById.has(id) && !isPersistedPausedMember(id),
-      );
-      if (missingIds.length > 0) {
+      const persisted = new Set(collection?.accountIds);
+      if (selectedIds.some((id) => !localAccessAccountById.has(id) && !persisted.has(id))) {
         throw new Error(t("codex.localAccess.noEligibleAccountsSelected"));
       }
-      const filtered = selectedIds.filter((accountId) => {
-        if (isPersistedPausedMember(accountId)) return true;
-        const account = localAccessAccountById.get(accountId);
-        if (!account) return false;
-        return isCodexLocalAccessEligibleAccount(account);
-      });
+      const filtered = filterCodexLocalAccessAccountIds(selectedIds, completeLocalAccessAccounts, collection);
       const backupAccountIds = filtered.filter((accountId) => {
         const isBackup =
           customRoutingDraft[accountId]?.isBackup ??
@@ -1477,12 +1473,11 @@ export function CodexLocalAccessModal({
           false;
         return isPreferred;
       });
-      await onSaveAccounts({
+      const saved = await onSaveAccounts({
         accountIds: filtered,
-        restrictFreeAccounts,
         backupAccountIds,
         preferredAccountIds,
-        sessionIdentityMappingEnabled,
+        sessionIdentityMappingEnabled, switchNoticeMode,
         sessionAffinity,
         sessionAffinityTtlMs: parsedSessionAffinityTtlSeconds * 1000,
         officialAccountBindings: {},
@@ -1494,7 +1489,25 @@ export function CodexLocalAccessModal({
           }),
         ),
       });
-      if (memberSaveEpoch.current === saveEpoch) onClose();
+      if (memberSaveEpoch.current !== saveEpoch) return;
+      if (saved.skippedAccounts?.length) {
+        setFailedRuntimes(saved.skippedAccounts.flatMap(({reason}) => acpRuntimeIssue(reason) ?? []));
+        const failures = saved.skippedAccounts.map(({ accountId, reason }) => {
+          const account = localAccessAccountById.get(accountId);
+          const label = account ? getCodexServiceMemberName(account, t("common.unknown")) : accountId;
+          const detail = accountId.startsWith("workbuddy-oauth:")
+            ? formatAcpCodexError(t, reason) : antigravityMemberError(t, reason);
+          return `${maskAccountText(label)}: ${detail}`;
+        });
+        const committed = new Set(saved.collection?.accountIds);
+        const added = filtered.some((id) => !persisted.has(id) && committed.has(id));
+        const details = t("messages.importPartialFailed", {
+          failCount: failures.length, failList: failures.join("\n"),
+        });
+        setError(added ? `${t("codex.localAccess.saveSuccess")}\n${details}` : details);
+        return;
+      }
+      onClose();
     } catch (err) {
       if (memberSaveEpoch.current !== saveEpoch) return;
       const message = String(err).replace(/^Error:\s*/, "");
@@ -1793,8 +1806,8 @@ export function CodexLocalAccessModal({
       if (!isManagedWorkbuddyRotationTarget(latestRotationCollectionRef.current)) return false;
       setNotice("");
       setError(t(
-        "workbuddy.nativeCodex.managedKeyRotation",
-        "This key is managed by the WorkBuddy native bridge. To change it, revoke the profile and create a new one.",
+        "codex.acpLaunch.managedKeyRotation",
+        "Codex manages this connection key. It cannot be rotated separately.",
       ));
       return true;
     };
@@ -1819,7 +1832,6 @@ export function CodexLocalAccessModal({
     await runAction(
       async () => {
         await onRotateApiKey();
-        setKeyVisible(true);
       },
       t("codex.localAccess.rotateSuccess", "API 服务密钥已重置"),
     );
@@ -1908,7 +1920,7 @@ export function CodexLocalAccessModal({
   };
 
   const handleSendTestChatMessage = async () => {
-    if (testDialogBusy) return;
+    if (testDialogBusy || testCatalog.loading || testCatalog.error) return;
     const content = testChatInput.trim();
     if (!content) {
       setTestDialogError(
@@ -1916,7 +1928,7 @@ export function CodexLocalAccessModal({
       );
       return;
     }
-    if (!selectedModelId) {
+    if (!testCatalog.modelId) {
       setTestDialogError(
         t("codex.localAccess.testChatModelRequired", "请选择模型 ID"),
       );
@@ -1996,7 +2008,7 @@ export function CodexLocalAccessModal({
       );
       await onStreamTestMessage({
         sessionId,
-        modelId: selectedModelId,
+        modelId: testCatalog.modelId,
         messages: apiMessages,
       });
     } catch (err) {
@@ -2306,6 +2318,14 @@ export function CodexLocalAccessModal({
           )}
 
           <div className="modal-body codex-local-access-modal-body">
+            {isOpen && pageActive && acpRuntimeMembers(
+              isMembersMode ? selected : collection?.accountIds ?? [], collection?.pausedAccountIds,
+            ).map(platform => <AcpRuntimeHelp key={platform} platform={platform}
+              reported={isMembersMode && failedRuntimes.includes(platform)}
+              onReady={() => setFailedRuntimes(current => current.filter(id => id !== platform))} />)}
+            {!isMembersMode && state?.statsSnapshotPending && (
+              <p className="codex-local-access-config-hint" role="status">{t("codex.apiService.statsPending")}</p>
+            )}
             {notice && (
               <div className="codex-local-access-inline-success">
                 <Check size={14} />
@@ -2359,17 +2379,16 @@ export function CodexLocalAccessModal({
                     </div>
                   ))}
                 </div>
-                {currentQuotaPoolSummary.visiblePlans.length > 0 && (
+                {accountPoolHealthSummary.total > 0 && (
                   <div
                     className="codex-local-access-quota-pool-grid"
                     aria-label={quotaPoolLabels.title}
                   >
-                    {accountPoolHealthSummary.total > 0 && (
                       <button
                         type="button"
                         className={`codex-local-access-quota-pool-card codex-local-access-health-pool-card${
                           accountPoolHealthSummary.available <
-                          accountPoolHealthSummary.total ||
+                          accountPoolHealthSummary.total - accountPoolHealthSummary.unconfirmed ||
                         accountPoolHealthSummary.abnormal > 0 ||
                         accountPoolHealthSummary.cooldown > 0
                             ? " has-issue"
@@ -2434,7 +2453,9 @@ export function CodexLocalAccessModal({
                           </span>
                         )}
                       </button>
-                    )}
+                    {currentQuotaPoolSummary.platforms.map(pool => (
+                      <CodexAcpPoolQuota key={pool.platform} pool={pool} compact="panel" />
+                    ))}
                     {currentQuotaPoolSummary.visiblePlans.map((item) => (
                       <div
                         key={item.key}
@@ -2524,14 +2545,14 @@ export function CodexLocalAccessModal({
                             <button
                               type="button"
                               className="folder-icon-btn"
-                              onClick={() => setKeyVisible((prev) => !prev)}
+                              onClick={keyField.toggle}
                               title={
-                                keyVisible
+                                keyField.visible
                                   ? t("codex.localAccess.hideKey", "隐藏密钥")
                                   : t("codex.localAccess.showKey", "显示密钥")
                               }
                             >
-                              {keyVisible ? (
+                              {keyField.visible ? (
                                 <EyeOff size={14} />
                               ) : (
                                 <Eye size={14} />
@@ -2578,11 +2599,9 @@ export function CodexLocalAccessModal({
                         )}
                         <code
                           className="codex-local-access-code"
-                          title={collection.apiKey}
+                          title={keyField.title}
                         >
-                          {keyVisible
-                            ? collection.apiKey
-                            : `${collection.apiKey.slice(0, 10)}••••••••••••`}
+                          {keyField.display}
                         </code>
                       </div>
 
@@ -2876,47 +2895,28 @@ export function CodexLocalAccessModal({
                     </span>
                   </div>
                   <div className="codex-local-access-member-head-actions">
-                    <label className="codex-local-access-free-toggle">
-                      <input
-                        type="checkbox"
-                        checked={restrictFreeAccounts}
-                        onChange={handleToggleRestrictFreeAccounts}
-                        disabled={membersInteractionDisabled}
-                      />
-                      <span>
-                        {t("codex.localAccess.modal.restrictFreeToggle")}
-                      </span>
-                    </label>
                     <div className="codex-local-access-session-affinity-settings">
-                      <div className="codex-local-access-session-affinity-row">
-                        <label className="codex-local-access-session-affinity-toggle">
+                      <div className="codex-local-access-member-setting">
+                        <label className="codex-local-access-member-toggle">
                           <input
                             type="checkbox"
                             checked={sessionAffinity}
                             onChange={() => void handleToggleSessionAffinity()}
                             disabled={membersInteractionDisabled}
                           />
-                          <span>
-                            {t(
-                              "codex.apiService.routing.sessionAffinity",
-                              "会话亲和",
-                            )}
-                          </span>
+                          <span title={sessionAffinityLabel}>{sessionAffinityLabel}</span>
                         </label>
-                        <label className="codex-local-access-session-affinity-expiry">
-                          <span>
-                            {t(
-                              "codex.apiService.routing.sessionAffinityTtl",
-                              "过期时间（秒）",
-                            )}
-                          </span>
+                        <div className="codex-local-access-session-affinity-expiry">
                           <input
                             ref={sessionAffinityTtlInputRef}
                             type="number"
                             min={60}
                             max={86400}
                             value={sessionAffinityTtlSeconds}
+                            aria-label={sessionAffinityTtlLabel}
+                            title={sessionAffinityTtlLabel}
                             aria-invalid={Boolean(sessionAffinityTtlError)}
+                            aria-describedby={sessionAffinityTtlError ? sessionAffinityTtlErrorId : undefined}
                             onChange={(event) => {
                               setMembersDraftDirty(true);
                               setSessionAffinityTtlError("");
@@ -2924,14 +2924,17 @@ export function CodexLocalAccessModal({
                             }}
                             disabled={membersInteractionDisabled}
                           />
-                        </label>
+                          <span aria-hidden="true">{t("common.secondUnit")}</span>
+                        </div>
                       </div>
                       {sessionAffinityTtlError && (
-                        <small className="codex-local-access-session-affinity-error">
+                        <small id={sessionAffinityTtlErrorId} className="codex-local-access-session-affinity-error">
                           {sessionAffinityTtlError}
                         </small>
                       )}
                     </div>
+                    <SwitchNoticeSelect value={switchNoticeMode} disabled={membersInteractionDisabled}
+                      onChange={mode => { setMembersDraftDirty(true); setSwitchNoticeMode(mode); }} />
                     <CodexSessionIdentityMappingControl
                       compact
                       checked={sessionIdentityMappingEnabled}
@@ -2944,21 +2947,19 @@ export function CodexLocalAccessModal({
                       }}
                     />
                     {collection && (
-                      <>
-                        <div className="codex-local-access-member-routing">
-                          <SingleSelectDropdown
-                            value={routingStrategy}
-                            options={routingStrategyOptions}
-                            onChange={(value) =>
-                              void handleChangeRoutingStrategy(value)
-                            }
-                            disabled={saving || testing || starting}
-                            ariaLabel={t(
-                              "codex.localAccess.routingLabel",
-                              "调度策略",
-                            )}
-                          />
-                        </div>
+                      <div className="codex-local-access-member-routing">
+                        <SingleSelectDropdown
+                          value={routingStrategy}
+                          options={routingStrategyOptions}
+                          onChange={(value) =>
+                            void handleChangeRoutingStrategy(value)
+                          }
+                          disabled={saving || testing || starting}
+                          ariaLabel={t(
+                            "codex.localAccess.routingLabel",
+                            "调度策略",
+                          )}
+                        />
                         {routingStrategy === "custom" && (
                           <button
                             type="button"
@@ -2977,7 +2978,7 @@ export function CodexLocalAccessModal({
                             <SlidersHorizontal size={14} />
                           </button>
                         )}
-                      </>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -3000,13 +3001,10 @@ export function CodexLocalAccessModal({
                     />
                   </div>
                   <div className="group-account-picker-filters">
-                    {onAddGrokMember && (
+                    {memberPlatforms.length > 1 && (
                       <MultiSelectFilterDropdown
-                        options={[
-                          { value: "codex", label: "Codex" },
-                          { value: "grok", label: "Grok" },
-                        ]}
-                        selectedValues={platformFilter}
+                        options={memberPlatforms.map((platform) => ({ value: platform, label: getPlatformLabel(platform, t) }))}
+                        selectedValues={selectedMemberPlatforms}
                         allLabel={t(
                           "codex.localAccess.memberPlatformAll",
                           "全部平台",
@@ -3151,6 +3149,8 @@ export function CodexLocalAccessModal({
                         ? buildGrokAccountPresentation(grokRowAccount, t)
                         : buildCodexAccountPresentation(account, t);
                       const memberLabel = maskAccountText(getCodexServiceMemberName(account, t("common.unknown")));
+                      const platform = getCodexServiceMemberPlatform(account);
+                      const platformLabel = platform === "codex" ? null : getPlatformLabel(platform, t);
                       const ineligibleReason =
                         getCodexLocalAccessAccountIneligibleReason(account);
                       const isPendingOauthUnsupported =
@@ -3203,27 +3203,37 @@ export function CodexLocalAccessModal({
                           <div className="group-account-main">
                             <div className="codex-local-access-member-mainline">
                               <div className="codex-member-identity-slot">
-                              <button
-                                type="button"
-                                className="group-account-email"
-                                title={memberLabel}
-                                aria-label={memberLabel}
-                                disabled={
-                                  membersInteractionDisabled ||
-                                  (isJoinUnsupported && !isChecked) ||
-                                  grokRowBusy
-                                }
-                                onClick={() =>
-                                  grokRowAccount
-                                    ? void handleToggleGrokMember(
-                                        grokRowAccount,
-                                        !isChecked,
-                                      )
-                                    : toggleSelect(account.id)
-                                }
-                              >
-                                {memberLabel}
-                              </button>
+                                {platformLabel && (
+                                  <span
+                                    className="codex-local-access-member-platform-icon"
+                                    role="img"
+                                    aria-label={platformLabel}
+                                    title={platformLabel}
+                                  >
+                                    {renderPlatformIcon(platform, 15)}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  className="group-account-email"
+                                  title={memberLabel}
+                                  aria-label={memberLabel}
+                                  disabled={
+                                    membersInteractionDisabled ||
+                                    (isJoinUnsupported && !isChecked) ||
+                                    grokRowBusy
+                                  }
+                                  onClick={() =>
+                                    grokRowAccount
+                                      ? void handleToggleGrokMember(
+                                          grokRowAccount,
+                                          !isChecked,
+                                        )
+                                      : toggleSelect(account.id)
+                                  }
+                                >
+                                  {memberLabel}
+                                </button>
                               </div>
                               <span
                                 className="codex-local-access-member-priority-slot"
@@ -3786,15 +3796,12 @@ export function CodexLocalAccessModal({
                 <div className="codex-local-access-test-chat-model">
                   <span>{t("codex.localAccess.testChatModel", "模型")}</span>
                   <SingleSelectDropdown
-                    value={selectedModelId}
-                    options={testModelIds.map((id) => ({ value: id, label: id }))}
-                    onChange={setSelectedModelId}
-                    disabled={testModelIds.length === 0 || testDialogBusy}
+                    value={testCatalog.modelId}
+                    options={testCatalog.ids.map((id) => ({ value: id, label: id }))}
+                    onChange={testCatalog.select}
+                    disabled={testCatalog.ids.length === 0 || testDialogBusy}
                     ariaLabel={t("codex.localAccess.testChatModel", "模型")}
-                    placeholder={t(
-                      "codex.localAccess.modelIdPlaceholder",
-                      "选择模型 ID",
-                    )}
+                    placeholder={testCatalog.loading ? t("common.loading") : t("codex.localAccess.modelIdPlaceholder")}
                     menuPlacement="down"
                     menuMaxHeight={240}
                   />
@@ -3866,13 +3873,18 @@ export function CodexLocalAccessModal({
                 )}
               </div>
 
-              {testDialogError && (
+              {(testCatalog.error || testDialogError) && (
                 <div
-                  className="codex-local-access-inline-error"
+                  className="codex-local-access-inline-error codex-local-access-inline-error-with-action"
                   aria-live="assertive"
                 >
                   <CircleAlert size={14} />
-                  <span>{testDialogError}</span>
+                  <span>{testCatalog.error || testDialogError}</span>
+                  {testCatalog.error && (
+                    <button type="button" className="btn btn-secondary btn-sm codex-local-access-inline-action" onClick={testCatalog.retry}>
+                      {t("common.retry")}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -3899,7 +3911,7 @@ export function CodexLocalAccessModal({
                 className="btn btn-primary codex-local-access-test-chat-send"
                 onClick={() => void handleSendTestChatMessage()}
                 disabled={
-                  testDialogBusy || !testChatInput.trim() || !selectedModelId
+                  testDialogBusy || !testChatInput.trim() || !testCatalog.modelId
                 }
               >
                 <Send size={15} />
@@ -3920,7 +3932,8 @@ export function CodexLocalAccessModal({
         accountIds={collection?.accountIds ?? []}
         pausedAccountIds={collection?.pausedAccountIds}
         officialAccountBindings={collection?.officialAccountBindings}
-        accounts={accounts}
+        accounts={healthAccounts}
+        unconfirmedAccountIds={unconfirmedAccountIds}
         accountHealth={state?.accountHealth ?? []}
         accountPoolHealth={state?.accountPoolHealth ?? []}
         recoverySuppressedAccountIds={

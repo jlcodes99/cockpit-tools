@@ -131,7 +131,7 @@ export function SettingsPageView(props: SettingsPageViewProps) {
 
         {(dataVisited || activeTab === 'data') && (
           <div hidden={activeTab !== 'data'}>
-            <SettingsStorageOverviewSection />
+            <SettingsStorageOverviewSection active={activeTab === 'data'} />
             <SettingsAccountTransferSection />
             <SettingsWebdavSyncSection />
           </div>

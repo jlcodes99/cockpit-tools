@@ -29,7 +29,7 @@ pub(super) const BUSY: &str = "ssh_daemon_busy";
 pub(super) struct Plan {
     hashes: [String; 4],
     identity: Result<ReconnectIdentity, String>,
-    selected: bool,
+    interrupt: bool,
     busy_pid: Option<u32>,
 }
 
@@ -128,7 +128,7 @@ impl Plan {
     pub(super) fn new(
         account: &CodexAccount,
         bundle: &CodexAccountProjectionBundle,
-        selected: bool,
+        interrupt: bool,
     ) -> Result<Self, String> {
         let digest = |name: &str| match bundle.files.iter().find(|f| f.relative_path == name) {
             Some(f) if f.sha256.len() == 64 && f.sha256.bytes().all(|b| b.is_ascii_hexdigit()) => {
@@ -145,20 +145,19 @@ impl Plan {
                 digest("cockpit-model-catalog.json")?,
             ],
             identity: projected_identity(account, bundle),
-            selected,
+            interrupt,
             busy_pid: None,
         })
     }
 
-    async fn check_manual_activity(
+    async fn check_activity(
         &mut self,
         pid: u32,
         socket: &mut WebSocketStream<impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>,
         id: &mut u64,
     ) -> Result<(), String> {
-        // Explicitly selected targets must not issue thread/loaded/list or thread/read
-        // requests, wait for idle, or schedule a retry based on remote activity.
-        if self.selected {
+        // Selection only opts into uploads. Only an explicit restart may interrupt work.
+        if self.interrupt {
             return Ok(());
         }
         match rpc::check_threads(socket, id).await {
@@ -202,8 +201,7 @@ impl Plan {
             {
                 return Ok(Probe::Confirmed(signature));
             }
-            self.check_manual_activity(pid, &mut socket, &mut id)
-                .await?;
+            self.check_activity(pid, &mut socket, &mut id).await?;
             Ok(Probe::NeedsReload(pid, _child, socket, id))
         })
         .await
@@ -218,9 +216,8 @@ impl Plan {
             if channel.header(UNAVAILABLE).await? != (*b"RDY2", pid) {
                 return Err("ssh_daemon_changed".to_string());
             }
-            // Only unselected manual targets require a second activity check.
-            self.check_manual_activity(pid, &mut socket, &mut id)
-                .await?;
+            // Recheck after SSH setup because a turn may have started meanwhile.
+            self.check_activity(pid, &mut socket, &mut id).await?;
             check().await
         })
         .await
@@ -233,15 +230,15 @@ impl Plan {
             let mut result = channel.header(UNCONFIRMED).await?;
             if result == (*b"DRN2", pid) {
                 // The same direct listener is draining active turns. Only a
-                // selected, still-current target may interrupt those turns.
-                let approval = if self.selected {
+                // still-current explicit restart may interrupt those turns.
+                let approval = if self.interrupt {
                     timeout(Duration::from_secs(3), check())
                         .await
                         .map_err(|_| UNCONFIRMED)?
                 } else {
                     Ok(())
                 };
-                let finish = self.selected && approval.is_ok();
+                let finish = self.interrupt && approval.is_ok();
                 channel
                     .send_control(if finish { b'F' } else { b'W' })
                     .await?;
@@ -269,7 +266,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn selected_target_skips_both_activity_queries_even_if_thread_rpc_is_unavailable() {
+    async fn only_explicit_restart_skips_activity_checks() {
         use tokio_tungstenite::tungstenite::protocol::Role;
         let (client, peer) = tokio::io::duplex(128);
         drop(peer);
@@ -277,20 +274,18 @@ mod tests {
         let mut plan = Plan {
             hashes: Default::default(),
             identity: Err("unused".into()),
-            selected: true,
+            interrupt: true,
             busy_pid: None,
         };
         let mut id = 7;
         for _ in 0..2 {
-            plan.check_manual_activity(44, &mut socket, &mut id)
-                .await
-                .unwrap();
+            plan.check_activity(44, &mut socket, &mut id).await.unwrap();
         }
         assert_eq!(id, 7);
         assert_eq!(plan.busy_pid, None);
-        plan.selected = false;
+        plan.interrupt = false;
         assert_eq!(
-            plan.check_manual_activity(44, &mut socket, &mut id)
+            plan.check_activity(44, &mut socket, &mut id)
                 .await
                 .unwrap_err(),
             "ssh_daemon_idle_unconfirmed"

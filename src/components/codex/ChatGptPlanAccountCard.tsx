@@ -1,3 +1,4 @@
+import { AccountCard } from '../platform/AccountAppearance';
 import { useRef, useState } from 'react';
 import { ExternalLink, ImageOff, Link2, RefreshCw, Server, Settings2 } from 'lucide-react';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -103,7 +104,7 @@ export function ChatGptPlanAccountCard({ account, layout = 'grid', planType, onM
     <div className="codex-compact-actions"><span className="card-date chatgpt-plan-compact-registration" title={date}>{registration}</span>{actions('codex-compact-note-btn', 13)}</div>
   </div>;
 
-  return <div className="codex-account-card chatgpt-plan-account-card">
+  return <AccountCard className="codex-account-card chatgpt-plan-account-card">
     <div className="card-top"><div className="card-select">{checkbox}</div><span className="account-email" title={displayName}>{displayName}</span>{source}</div>
     {meta}
     <div className="codex-quota-section">
@@ -115,5 +116,5 @@ export function ChatGptPlanAccountCard({ account, layout = 'grid', planType, onM
       <span className="card-date" title={registration}>{date} · {account.id.slice(0, 8)}</span>
       <div className="card-footer"><div className="card-actions">{actions('card-action-btn')}</div></div>
     </div>
-  </div>;
+  </AccountCard>;
 }

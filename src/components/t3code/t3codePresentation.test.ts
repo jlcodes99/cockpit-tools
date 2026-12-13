@@ -60,3 +60,48 @@ test('a verified model list and a confirmed authentication failure keep their ow
   assert.equal(auth.text, 't3code.providerWorkspace.authRequired');
   assert.equal(auth.canRetryModels, undefined);
 });
+
+test('T3 Code and Orca keep the Antigravity badge when only the account snapshot is loaded', async () => {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { T3codeAccountPlanBadge } = await import('./t3codePresentation');
+  const { createInstance } = await import('i18next');
+  const { I18nextProvider } = await import('react-i18next');
+  const i18n = createInstance();
+  await i18n.init({ lng: 'en', resources: {} });
+  const render = (driver: 'codex' | 'antigravity', accountId: string) =>
+    renderToStaticMarkup(createElement(I18nextProvider, { i18n },
+      createElement(T3codeAccountPlanBadge, { driver, accountId, plan: 'G1-ULTRA-LITE-TIER' })));
+  const direct = render('antigravity', 'source');
+  assert.match(direct, /tier-badge ultra.*>ULTRA 5X</);
+  assert.equal(render('codex', 'codex_antigravity_' + 'a'.repeat(32)), direct);
+  assert.match(render('codex', 'other'), />G1-ULTRA-LITE-TIER</);
+});
+
+test('API service cards show platform windows beyond the first two Codex windows', async () => {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { T3codeQuotaSection } = await import('./t3codePresentation');
+  const { createInstance } = await import('i18next');
+  const { I18nextProvider } = await import('react-i18next');
+  const i18n = createInstance();
+  await i18n.init({ lng: 'en', resources: { en: { translation: {
+    'codex.localAccess.quotaPool.average': 'Average {{value}}%',
+  } } } });
+  const section = createElement(T3codeQuotaSection, {
+    driver: 'codex',
+    allowQuotaOverflow: true,
+    compact: true,
+    windows: [
+      { id: '5h', label: '5h', remainingPercent: 100 },
+      { id: 'weekly', label: '7d', remainingPercent: 100 },
+      { id: 'acp:antigravity:window:gemini-5h', label: 'Antigravity · Gemini · 5h (2/3)', remainingPercent: 92 },
+      { id: 'acp:workbuddy:credits', label: 'WorkBuddy · AI credits', remainingAmount: 15507.210001 },
+    ],
+  });
+  const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, section));
+  assert.match(html, /Average 92%/);
+  assert.match(html, /Antigravity · Gemini · 5h \(2\/3\)/);
+  assert.match(html, /WorkBuddy · AI credits/);
+  assert.ok(html.includes((15507.21).toLocaleString(undefined)));
+});

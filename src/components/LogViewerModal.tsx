@@ -2,8 +2,8 @@ import { SingleSelectDropdown } from './SingleSelectDropdown';
 import { useLogContentFilter } from '../hooks/useLogContentFilter';
 import { isMainWindowContentVisible, subscribeMainWindowContentVisibility } from '../utils/mainWindowContentVisibility';
 import type { LogLevelFilter } from '../utils/logContentFilter';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, FileText, FolderOpen, RefreshCw, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Copy, FileText, FolderOpen, Minus, RefreshCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   getLogSnapshot,
@@ -14,12 +14,12 @@ import {
 import { useEscClose } from '../hooks/useEscClose';
 import './LogViewerModal.css';
 
+export type LogViewerMode = 'closed' | 'expanded' | 'minimized';
+
 interface LogViewerModalProps {
-  open: boolean;
-  onClose: () => void;
+  mode: LogViewerMode;
+  onModeChange: (mode: LogViewerMode) => void;
 }
-
-
 const DEFAULT_LINE_LIMIT = 200;
 const MIN_LINE_LIMIT = 20;
 const MAX_LINE_LIMIT = 5000;
@@ -32,8 +32,10 @@ function clampLineLimit(value: number): number {
   return Math.min(MAX_LINE_LIMIT, Math.max(MIN_LINE_LIMIT, Math.round(value)));
 }
 
-export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
+export function LogViewerModal({ mode, onModeChange }: LogViewerModalProps) {
   const { t } = useTranslation();
+  const open = mode === 'expanded';
+  const onClose = () => onModeChange('closed');
   useEscClose(open, onClose);
   const logsLabel = t('manual.dataPrivacy.keywords.5', '日志');
   const logDirLabel = t('manual.dataPrivacy.keywords.6', '日志目录');
@@ -61,6 +63,9 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   const [error, setError] = useState<string>('');
   const [snapshotError, setSnapshotError] = useState('');
   const displayedError = error || snapshotError;
+  const activeFileName = selectedFileName || snapshot?.log_file_name || '';
+  const activeSnapshot = snapshot?.log_file_name === activeFileName ? snapshot : null;
+  const awaitingSelectedFile = selectedFileName !== '' && !activeSnapshot && !snapshotError;
   const snapshotInFlightRef = useRef(false);
   const refreshWhenIdleRef = useRef<(() => void) | null>(null);
   const snapshotVersionRef = useRef(0);
@@ -69,25 +74,34 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   const [pathCopied, setPathCopied] = useState<boolean>(false);
 
   const viewRef = useRef<HTMLDivElement>(null);
+  const minimizeButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreButtonRef = useRef<HTMLButtonElement>(null);
+  const minimizedScrollTopRef = useRef<number | null>(null);
   const shouldStickToBottomRef = useRef<boolean>(true);
   const clearMarkerRef = useRef<LogClearMarker | null>(null);
 
   const updatedAtText = useMemo(() => {
-    if (!snapshot?.modified_at_ms) {
+    if (!activeSnapshot?.modified_at_ms) {
       return '-';
     }
-    const date = new Date(snapshot.modified_at_ms);
+    const date = new Date(activeSnapshot.modified_at_ms);
     if (Number.isNaN(date.getTime())) {
       return '-';
     }
     return date.toLocaleString();
-  }, [snapshot?.modified_at_ms]);
+  }, [activeSnapshot?.modified_at_ms]);
 
-  const filtered = useLogContentFilter(open, {
-    content: visibleRawContent, level: levelFilter, pattern: contentFilter, regex: useRegex,
-  });
-  const displayedContent = filtered.content;
-  const filterError = filtered.error ? t(`logViewer.search.errors.${filtered.error}`) : '';
+  const filtered = useLogContentFilter(open && activeSnapshot !== null, {
+    content: activeSnapshot ? visibleRawContent : '',
+    level: levelFilter,
+    pattern: contentFilter,
+    regex: useRegex,
+  }, activeSnapshot?.file_identity);
+  const activeFilter = activeSnapshot && filtered.fileIdentity === activeSnapshot.file_identity ? filtered : null;
+  const displayedContent = activeFilter?.content ?? '';
+  const filterLoading = Boolean(activeSnapshot && (!activeFilter || activeFilter.loading));
+  const filterError = activeFilter?.error ? t(`logViewer.search.errors.${activeFilter.error}`) : '';
+  const canCopyLogs = activeSnapshot !== null && !filterLoading && !filterError;
   useEffect(() => {
     if (filterError) { filterInputRef.current?.focus(); filterInputRef.current?.scrollIntoView({ block: 'nearest' }); }
   }, [filterError]);
@@ -120,7 +134,10 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           clearMarkerRef.current ?? undefined,
         );
         if (version !== snapshotVersionRef.current) return;
-        setSnapshot(next);
+        setSnapshot(previous => next.content !== null ? next : {
+          ...next,
+          preview_truncated: previous?.preview_truncated ?? null,
+        });
         setSnapshotError('');
         contentRevisionRef.current = next.content_revision ?? undefined;
         const marker = clearMarkerRef.current;
@@ -146,7 +163,14 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
 
   useEffect(() => {
     clearMarkerRef.current = null;
-  }, [selectedFileName, open]);
+  }, [selectedFileName]);
+
+  useEffect(() => {
+    if (mode === 'closed') {
+      clearMarkerRef.current = null;
+      minimizedScrollTopRef.current = null;
+    }
+  }, [mode]);
 
   useEffect(() => {
     snapshotVersionRef.current++;
@@ -200,31 +224,59 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
     view.scrollTop = view.scrollHeight;
   }, [displayedContent, open]);
 
-  if (!open) {
+  useLayoutEffect(() => {
+    if (mode === 'minimized') {
+      restoreButtonRef.current?.focus({ preventScroll: true });
+    } else if (mode === 'expanded' && minimizedScrollTopRef.current !== null) {
+      const view = viewRef.current;
+      if (view) {
+        view.scrollTop = shouldStickToBottomRef.current ? view.scrollHeight : minimizedScrollTopRef.current;
+      }
+      minimizedScrollTopRef.current = null;
+      minimizeButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [mode]);
+
+  if (mode === 'minimized') {
+    return (
+      <button
+        ref={restoreButtonRef}
+        type="button"
+        className="btn btn-secondary log-viewer-restore"
+        aria-haspopup="dialog"
+        onClick={() => onModeChange('expanded')}
+      >
+        <FileText size={16} aria-hidden="true" />
+        <span title={logsLabel}>{logsLabel}</span>
+      </button>
+    );
+  }
+
+  if (mode === 'closed') {
     return null;
   }
 
-  const activeFileName = selectedFileName || snapshot?.log_file_name || '';
   const hasFilteredOutContent =
+    activeSnapshot !== null &&
     (levelFilter !== 'ALL' || Boolean(contentFilter.trim())) &&
     visibleRawContent.trim().length > 0 &&
     displayedContent.trim().length === 0;
 
   const handleClearOutput = () => {
-    if (snapshot) {
-      snapshotVersionRef.current++;
-      contentRevisionRef.current = undefined;
-      setLoading(false);
-      clearMarkerRef.current = {
-        file_identity: snapshot.file_identity,
-        offset: snapshot.file_size,
-      };
-    }
+    if (!activeSnapshot) return;
+    snapshotVersionRef.current++;
+    contentRevisionRef.current = undefined;
+    setLoading(false);
+    clearMarkerRef.current = {
+      file_identity: activeSnapshot.file_identity,
+      offset: activeSnapshot.file_size,
+    };
     setVisibleRawContent('');
     setError('');
   };
 
   const handleCopyLogs = async () => {
+    if (!canCopyLogs) return;
     setError('');
     try {
       await navigator.clipboard.writeText(displayedContent);
@@ -236,12 +288,10 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   };
 
   const handleCopyPath = async () => {
+    if (!activeSnapshot?.log_file_path) return;
     setError('');
-    if (!snapshot?.log_file_path) {
-      return;
-    }
     try {
-      await navigator.clipboard.writeText(snapshot.log_file_path);
+      await navigator.clipboard.writeText(activeSnapshot.log_file_path);
       setPathCopied(true);
       window.setTimeout(() => setPathCopied(false), FEEDBACK_DURATION_MS);
     } catch (err) {
@@ -260,36 +310,59 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
 
   return (
     <div className="modal-overlay log-viewer-overlay">
-      <div className="modal log-viewer-modal" onClick={(event) => event.stopPropagation()}>
-        <div className="modal-header">
-          <h2>{logsLabel}</h2>
-          <button className="modal-close" onClick={onClose} aria-label={t('common.close', '关闭')}>
-            <X size={16} />
-          </button>
+      <div className="modal log-viewer-modal" role="dialog" aria-modal="true" aria-labelledby="log-viewer-title" onClick={(event) => event.stopPropagation()}>
+        <div className="modal-header log-viewer-header">
+          <div className="log-viewer-heading">
+            <h2 id="log-viewer-title">{logsLabel}</h2>
+            <div className="log-viewer-meta">
+              {snapshot?.log_dir_path && (
+                <div className="log-viewer-meta-item">
+                  <FolderOpen size={14} aria-hidden="true" />
+                  <span className="log-viewer-path-text" title={snapshot.log_dir_path}>{snapshot.log_dir_path}</span>
+                </div>
+              )}
+              {updatedAtText !== '-' && (
+                <div className="log-viewer-meta-item">
+                  <RefreshCw size={14} aria-hidden="true" />
+                  <span className="log-viewer-path-text" title={updatedAtText}>{updatedAtText}</span>
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="log-viewer-window-actions">
+            <button
+              ref={minimizeButtonRef}
+              type="button"
+              className="btn btn-ghost log-viewer-minimize"
+              title={t('common.windowMinimize')}
+              aria-label={t('common.windowMinimize')}
+              onClick={() => {
+                minimizedScrollTopRef.current = viewRef.current?.scrollTop ?? 0;
+                onModeChange('minimized');
+              }}
+            >
+              <Minus size={16} aria-hidden="true" />
+            </button>
+            <button type="button" className="modal-close" onClick={onClose} aria-label={t('common.close', '关闭')}>
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <div className="modal-body log-viewer-body">
-          <div className="log-viewer-meta">
-            <div className="log-viewer-meta-item log-viewer-file-item">
-              <FileText size={14} />
+          <div className="log-viewer-toolbar">
+            <div className="log-viewer-file-item" title={activeFileName || undefined}>
+              <FileText size={14} aria-hidden="true" />
               {snapshot?.available_files?.length ? (
                 <SingleSelectDropdown variant="compact" className="log-viewer-dropdown" value={activeFileName}
                   options={snapshot.available_files.map((file) => ({ value: file.log_file_name, label: file.log_file_name }))}
-                  onChange={(value) => { setSelectedFileName(value); setError(''); }}
+                  onChange={(value) => { setSelectedFileName(value); setError(''); setSnapshotError(''); }}
                   ariaLabel={t('logViewer.fileLabel')} />
               ) : (
                 <span className="log-viewer-path-text">-</span>
               )}
             </div>
-            <div className="log-viewer-meta-item">
-              <FolderOpen size={14} />
-              <span className="log-viewer-path-text">{snapshot?.log_dir_path || '-'}</span>
-            </div>
-            <div className="log-viewer-meta-item">
-              <RefreshCw size={14} />
-              <span>{updatedAtText}</span>
-            </div>
-            <div className="log-viewer-toolbar">
+            <div className="log-viewer-filters">
               <div className="log-viewer-filter-wrap">
                 <span className="log-viewer-line-limit-label">
                   {t('logViewer.levelLabel', '级别')}
@@ -305,6 +378,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
                 <input
                   className="log-viewer-line-limit-input"
                   type="number"
+                  aria-label={t('pagination.perPage', { count: lineLimit, defaultValue: '{{count}} / page' })}
                   min={MIN_LINE_LIMIT}
                   max={MAX_LINE_LIMIT}
                   value={lineLimitDraft}
@@ -330,20 +404,26 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
               onClick={() => setUseRegex((value) => !value)}>{t('logViewer.search.regex')}</button>
             <button type="button" className="btn btn-ghost" disabled={!contentFilter}
               onClick={() => setContentFilter('')}>{t('common.clear')}</button>
-            {filtered.loading ? <span className="log-viewer-search-status">{t('common.loading')}</span> : null}
+            {filterLoading ? <span className="log-viewer-search-status">{t('common.loading')}</span> : null}
             {filterError ? <p id="log-filter-error" className="log-viewer-error" role="alert">{filterError}</p> : null}
           </div>
 
+          {activeSnapshot?.preview_truncated && visibleRawContent && (
+            <div className="log-viewer-search-status" role="status">{t('logViewer.previewTruncated')}</div>
+          )}
           <div
             className="log-viewer-content"
             ref={viewRef}
+            tabIndex={0}
+            role="region"
+            aria-label={logsLabel}
             onScroll={(event) => {
               const target = event.currentTarget;
               const bottomDistance = target.scrollHeight - target.scrollTop - target.clientHeight;
               shouldStickToBottomRef.current = bottomDistance <= 24;
             }}
           >
-            {loading && !displayedContent ? (
+            {(loading || awaitingSelectedFile || filterLoading) && !displayedContent ? (
               <div className="log-viewer-placeholder">{t('common.loading', '加载中...')}</div>
             ) : displayedContent ? (
               <pre>{displayedContent}</pre>
@@ -366,18 +446,18 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           <button className="btn btn-secondary" onClick={() => void loadSnapshot(true)}>
             {t('common.refresh', '刷新')}
           </button>
-          <button className="btn btn-secondary" onClick={handleClearOutput}>
+          <button className="btn btn-secondary" disabled={!activeSnapshot} onClick={handleClearOutput}>
             {t('breakout.historyClear', '清空')}
           </button>
           <button className="btn btn-secondary" onClick={handleOpenDir}>
             {t('common.open', '打开')} {logDirLabel}
           </button>
-          <button className="btn btn-secondary" onClick={() => void handleCopyPath()}>
+          <button className="btn btn-secondary" disabled={!activeSnapshot?.log_file_path} onClick={() => void handleCopyPath()}>
             {pathCopied
               ? t('common.success', '成功')
               : `${t('common.copy', '复制')} ${t('error.fileCorrupted.filePath', '文件位置')}`}
           </button>
-          <button className="btn btn-primary" disabled={filtered.loading || Boolean(filterError)} onClick={() => void handleCopyLogs()}>
+          <button className="btn btn-primary" disabled={!canCopyLogs} onClick={() => void handleCopyLogs()}>
             <Copy size={14} />
             {copied ? t('common.success', '成功') : `${t('common.copy', '复制')} ${logsLabel}`}
           </button>

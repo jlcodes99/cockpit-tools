@@ -1,4 +1,4 @@
-import { PACKAGE_CODE as code, type WorkbuddyAccount } from '../types/codebuddy-suite.ts';
+import { PACKAGE_CODE as code, type CodebuddySuitePlanSource, type WorkbuddyAccount } from '../types/codebuddy-suite.ts';
 import {
   asRecord,
   extractResourceAccounts,
@@ -9,7 +9,7 @@ import {
   parseNumeric,
 } from './codebuddy-suite/parser.ts';
 
-const buddyOneVip = 'TCACA_code_043_6oIkxT7Z0S';
+const buddyOneVip = code.buddyOneVip;
 export const WORKBUDDY_CREDIT_GROUPS = {
   planBase: [
     code.proMon, code.proMonPlus, code.proYear, code.youth, code.advanced, code.flagship,
@@ -41,9 +41,20 @@ function resourceExpiry(raw: Record<string, unknown>): number | null {
   return billingTime(raw.DeductionEndTime) ?? billingTime(raw.ExpiredTime) ?? billingTime(raw.CycleEndTime);
 }
 
-function getWorkbuddyResourceSummary(account: WorkbuddyAccount) {
+function getWorkbuddyResourceSummary(account: CodebuddySuitePlanSource) {
   const userResource = asRecord(asRecord(account.quota_raw)?.userResource) ?? asRecord(account.usage_raw);
   return asRecord(asRecord(userResource?.data)?.resourceSummary);
+}
+
+function summaryRemainingCredits(packages: unknown): number | null {
+  if (!Array.isArray(packages) || packages.length === 0) return null;
+  let total = 0;
+  for (const item of packages) {
+    const remaining = parseNumeric(asRecord(item)?.CycleRemainCapacity);
+    if (remaining == null) return null;
+    total += Math.max(0, remaining);
+  }
+  return total;
 }
 
 // The international client uses the subscription name from billing when present.
@@ -55,9 +66,13 @@ const internationalPlans = [
   { id: 'pro', label: 'Pro', codes: [code.proMon, code.proMonPlus, code.proYear] },
   { id: 'pro_trial', label: 'Pro-Trial', codes: [code.proTrialMon, code.proTrialYear] },
 ];
+const internationalTeamPlans = [
+  { id: 'ultimate', label: 'Team' },
+  { id: 'exclusive', label: 'Enterprise Plan' },
+];
 const freePackageCodes: readonly string[] = [code.free, code.freeMon, code.freeMonIntl, code.gift];
 
-export function getWorkbuddyAiPlan(account: WorkbuddyAccount) {
+export function getWorkbuddyAiPlan(account: CodebuddySuitePlanSource) {
   const summary = getWorkbuddyResourceSummary(account);
   const name = typeof summary?.SubscriptionPackageName === 'string'
     ? summary.SubscriptionPackageName.trim() : '';
@@ -83,13 +98,14 @@ export function getWorkbuddyAiPlan(account: WorkbuddyAccount) {
     : known?.id ?? (recognizedFree ? 'free' : inferred?.id)
       ?? (namedFree ? 'free' : reportedEdition)
       ?? (summary && summary.IsPaidUser !== true && !packageCode ? 'free' : undefined);
-  const label = edition === 'ultimate' ? 'Team'
-    : edition === 'exclusive' ? 'Enterprise Plan'
-    : internationalPlans.find((plan) => plan.id === edition)?.label ?? edition;
+  // Saved account snapshots can contain the displayed name instead of the edition ID.
+  const team = internationalTeamPlans.find((plan) => plan.id === edition || plan.label === edition);
+  const plan = internationalPlans.find((plan) => plan.id === edition || plan.label === edition);
+  const label = team?.label ?? plan?.label ?? edition;
   const style = edition === 'free' ? 'free'
-    : edition === 'pro_trial' ? 'trial'
-    : edition === 'ultimate' || edition === 'exclusive' ? 'enterprise'
-    : internationalPlans.some((plan) => plan.id === edition) ? 'pro' : 'unknown';
+    : plan?.id === 'pro_trial' ? 'trial'
+    : team ? 'enterprise'
+    : plan ? 'pro' : 'unknown';
   return { label: style === 'free' ? 'FREE' : name || label || 'UNKNOWN', style };
 }
 
@@ -183,6 +199,9 @@ export function getWorkbuddyCredits(account: WorkbuddyAccount, now = Date.now(),
         item.left > 0 && item.expireAt != null && item.expireAt - now <= 3 * 86_400_000),
     };
   });
+  // Use a complete summary or the actual detail groups, never a partial summary row.
+  const left = summaryRemainingCredits(summary?.Packages)
+    ?? (groups.length > 0 ? groups.reduce((sum, group) => sum + group.left, 0) : null);
   // The summary can arrive without a matching package detail. Keep the
   // usage row when billing gives the base package's real cycle amounts.
   if (international && !groups.some((group) => group.kind === 'planBase') && Array.isArray(summary?.Packages)) {
@@ -200,12 +219,6 @@ export function getWorkbuddyCredits(account: WorkbuddyAccount, now = Date.now(),
       });
     }
   }
-  const left = Array.isArray(summary?.Packages)
-    ? summary.Packages.reduce<number>((sum, item) =>
-      sum + Math.max(0, parseNumeric(asRecord(item)?.CycleRemainCapacity) ?? 0), 0)
-    : groups.length > 0
-      ? groups.reduce((sum, group) => sum + group.left, 0)
-      : summary ? 0 : null;
   return { left, groups };
 }
 

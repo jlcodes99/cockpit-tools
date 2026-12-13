@@ -12,6 +12,7 @@ type EnterConfirmEntry = {
   id: number;
   run: () => void;
   dialog?: RefObject<HTMLElement | null>;
+  requireFocusWithinDialog: boolean;
 };
 
 const enterConfirmStack: EnterConfirmEntry[] = [];
@@ -43,7 +44,10 @@ function handleGlobalEnterKeyDown(event: KeyboardEvent) {
   if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.isComposing || event.keyCode === 229) return;
   const top = enterConfirmStack[enterConfirmStack.length - 1];
-  if (!top || shouldIgnoreEnterTarget(event.target, top.dialog?.current)) return;
+  if (!top) return;
+  const dialog = top.dialog?.current;
+  if (top.requireFocusWithinDialog && !(event.target instanceof Element && dialog?.contains(event.target))) return;
+  if (shouldIgnoreEnterTarget(event.target, dialog)) return;
 
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -67,6 +71,8 @@ export type UseEnterConfirmOptions = {
   enabled?: boolean;
   /** The active dialog whose focused controls can handle Enter themselves. */
   dialog?: RefObject<HTMLElement | null>;
+  /** Let Enter outside this dialog reach the focused element or a higher dialog. */
+  requireFocusWithinDialog?: boolean;
 };
 
 /**
@@ -81,6 +87,7 @@ export function useEnterConfirm(
   onConfirmRef.current = onConfirm;
   const enabled = options?.enabled !== false;
   const dialog = options?.dialog;
+  const requireFocusWithinDialog = options?.requireFocusWithinDialog === true;
 
   useEffect(() => {
     if (!isOpen || !enabled) return;
@@ -88,6 +95,7 @@ export function useEnterConfirm(
     const entry: EnterConfirmEntry = {
       id: nextEnterConfirmId++,
       dialog,
+      requireFocusWithinDialog,
       run: () => {
         onConfirmRef.current();
       },
@@ -102,5 +110,5 @@ export function useEnterConfirm(
       }
       teardownGlobalListenerIfIdle();
     };
-  }, [isOpen, enabled, dialog]);
+  }, [isOpen, enabled, dialog, requireFocusWithinDialog]);
 }

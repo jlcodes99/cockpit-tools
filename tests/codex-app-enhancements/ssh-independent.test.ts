@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { sshRefreshMessageKey, sshSyncClass, sshSyncSucceeded } from '../../src/utils/sshSyncStatus.ts';
+import { restartableUpload, sshRefreshMessageKey, sshSyncClass, sshSyncSucceeded } from '../../src/utils/sshSyncStatus.ts';
 
 const read = (path: string) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 const warning = (reason: string) => ({ verified: true, error: 'ssh_connection_refresh_failed: ' + reason });
@@ -36,9 +36,21 @@ test('failed uploads, verified uploads and unconfirmed activations remain distin
   assert.equal(sshRefreshMessageKey(warning('bridge_failed')), 'connectionRefreshFailed');
 });
 
-test('all refresh outcomes have English and Chinese explanations', () => {
-  for (const language of ['zh-CN', 'zh-tw', 'en']) {
+test('interrupt is only offered for a busy upload and is bound to its hash', () => {
+  const upload = { ...warning('ssh_daemon_busy'), bundle_hash: 'upload', account_id: 'a',
+    account_email: 'a@example.invalid', token_generation: 0, synced_at: 123 };
+  assert.equal(restartableUpload(upload), 'upload');
+  assert.equal(restartableUpload({ ...upload, verified: false }), undefined);
+  assert.equal(restartableUpload({ ...upload, ...warning('ssh_daemon_restart_unconfirmed') }), undefined);
+  assert.equal(restartableUpload({ ...upload, error: null }), undefined);
+});
+
+test('all refresh outcomes have localized explanations', () => {
+  for (const file of readdirSync(new URL('../../src/locales/', import.meta.url))) {
+    if (!file.endsWith('.json')) continue;
+    const language = file.slice(0, -5);
     const strings = JSON.parse(read('src/locales/' + language + '.json')).codex.ssh;
+    assert.ok(strings.interruptRestart && strings.syncOnSwitchHint);
     for (const error of ['ssh_daemon_busy', 'ssh_daemon_busy_timeout', 'ssh_daemon_idle_unconfirmed',
       'ssh_daemon_unavailable', 'ssh_daemon_probe_timeout', 'ssh_daemon_changed',
       'ssh_daemon_launch_unsupported', 'ssh_daemon_stop_pending', 'ssh_daemon_start_failed',

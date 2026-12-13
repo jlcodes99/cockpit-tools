@@ -100,7 +100,10 @@ impl AutoSwitchGroups {
     }
 
     pub(super) fn ranking_percentage(&self, account: &Account) -> f64 {
-        if !self.filtered && self.claude_threshold.is_none() && self.antigravity_threshold.is_none()
+        if !self.filtered
+            && self.claude_threshold.is_none()
+            && self.antigravity_threshold.is_none()
+            && account.quota.as_ref().is_some_and(|q| !q.models.is_empty())
         {
             return super::average_quota_percentage(account);
         }
@@ -269,6 +272,37 @@ mod tests {
         }
         account.quota = Some(quota);
         account
+    }
+
+    #[test]
+    fn fresh_summary_windows_are_sufficient_even_without_legacy_models() {
+        let fixture = |id: &str, fraction: f64| {
+            let mut acc = account(id, json!([{"displayName":"Gemini Models","buckets":[
+                {"bucketId":"gemini-5h","window":"5h","remainingFraction":fraction}
+            ]}]));
+            acc.quota.as_mut().unwrap().models.clear();
+            acc
+        };
+        let current = fixture("current", 0.0);
+        let groups = AutoSwitchGroups::resolve(
+            AUTO_SWITCH_SCOPE_ANY_GROUP,
+            default_auto_switch_groups(),
+            &current,
+        );
+        let hit = evaluate_auto_switch_trigger(
+            &current, 0, AUTO_SWITCH_SCOPE_ANY_GROUP, &groups, false, 0, None,
+        ).unwrap();
+        assert_eq!(hit.hit_groups[0].percentage, 0);
+        let eligible = |a: &Account| can_be_auto_switch_candidate(a, "current", 0, &groups, false, 0, None);
+        let mut ready = fixture("ready", 0.75);
+        assert!(eligible(&ready));
+        assert_eq!(groups.ranking_percentage(&ready), 75.0);
+        assert!(!eligible(&fixture("exhausted", 0.0)));
+        assert!(!eligible(&fixture("current", 0.75)));
+        ready.quota.as_mut().unwrap().quota_summary_stale = true;
+        assert!(!eligible(&ready));
+        ready.quota.as_mut().unwrap().quota_summary_groups = None;
+        assert!(!eligible(&ready));
     }
 
     #[test]

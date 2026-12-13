@@ -482,6 +482,10 @@ export function useCodexAccountsPageController() {
     stopInstanceGateway,
     restartInstanceGateway,
     localAccessAddressOptions,
+    localAccessMemberAccounts,
+    localAccessHealthAccounts,
+    localAccessUnconfirmedAccountIds,
+    localAccessMemberView,
     localAccessModalSelectedIds,
     localAccessQuotaPoolLabels,
     localAccessQuotaPoolSummary,
@@ -865,6 +869,10 @@ export function useCodexAccountsPageController() {
     localImportError,
     localImportInstances,
     localAccessModalMode,
+    localAccessMemberAccounts,
+    localAccessHealthAccounts,
+    localAccessUnconfirmedAccountIds,
+    localAccessMemberView,
     localAccessModalSelectedIds,
     localAccessPortKilling,
     localAccessQuotaPoolLabels,
@@ -1101,8 +1109,7 @@ export function useCodexAccountsPageController() {
   };
 }
 
-/** 组合业务 Controller 与独立 View，保持原组件公开调用入口不变。 */
-export function CodexAccountsPage() {
+export function CodexAccountsPage({ active }: { active: boolean }) {
   const controller = useCodexAccountsPageController();
-  return <><CodexAccountsView {...controller} />{controller.portRecoveryDialog}</>;
+  return <><CodexAccountsView {...controller} active={active} />{controller.portRecoveryDialog}</>;
 }

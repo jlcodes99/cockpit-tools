@@ -13,8 +13,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::recent_account::{open_gateway_logs, read_small_file, RequestScope};
+use super::recent_account::{open_gateway_logs, read_small_file, safe_account_id, RequestScope};
+use crate::modules::codex_local_access::{injection_acp_member, AcpLaunchPlatform};
 
+#[path = "codex_app_injection_dialog_choice.rs"]
+mod choice;
 #[path = "codex_app_injection_dialog_summary.rs"]
 mod summaries;
 
@@ -35,6 +38,8 @@ pub(in crate::modules) struct DialogQuery {
     pub period: String,
     pub cursor: Option<String>,
     pub view: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<choice::Request>,
     #[serde(default)]
     pub binding: Option<String>,
 }
@@ -58,7 +63,11 @@ pub(in crate::modules) fn parse_query(value: &Value) -> Option<DialogQuery> {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':' | b'.'))
         || !matches!(query.scope.as_str(), "chat" | "service")
         || !matches!(query.period.as_str(), "today" | "week")
-        || !matches!(query.view.as_str(), "overview" | "logs" | "openLogs")
+        || !matches!(query.view.as_str(), "overview" | "logs" | "openLogs" | "accounts")
+        || (query.view == "accounts") != query.choice.is_some()
+        || query.choice.as_ref().is_some_and(|request| {
+            !request.valid() || query.thread_id.is_none() || query.binding.is_none() || query.scope != "chat"
+        })
         || query.binding.as_ref().is_some_and(|binding| {
             binding.len() != 64 || !binding.bytes().all(|b| b.is_ascii_hexdigit())
         })
@@ -107,6 +116,9 @@ pub(super) fn read_dialog_data(profile: &Path, query: &DialogQuery) -> Result<Va
         return Err("invalid dialog query".into());
     }
     if let Some(endpoint) = super::remote_view::dialog_endpoint(profile)? {
+        if query.choice.is_some() {
+            return Ok(unavailable(query, "binding_changed"));
+        }
         return super::remote_view::dialog(profile, &endpoint, query);
     }
     if query.view == "openLogs" {
@@ -123,20 +135,45 @@ pub(super) fn read_dialog_data(profile: &Path, query: &DialogQuery) -> Result<Va
     if !matches_local_service(profile, &conn, &scope)? {
         return Ok(unavailable(query, "service_unavailable"));
     }
+    let data_dir = conn.path().and_then(|path| Path::new(path).parent());
+    if query.choice.is_some() {
+        let Some(root) = data_dir else { return Ok(unavailable(query, "service_unavailable")) };
+        let output = choice::query(profile, root, &scope, query)?;
+        if super::output_speed::binding_snapshot(profile)? != before {
+            return Ok(unavailable(query, "binding_changed"));
+        }
+        return Ok(output);
+    }
     let cache_identity = cache_identity(profile, &conn, &scope)?;
-    let mut output = with_budget(&conn, QUERY_BUDGET, |started| {
+    let (mut output, latest) = with_budget(&conn, QUERY_BUDGET, |started| {
         read_data(&conn, &scope, query, started, Some(&cache_identity))
     })?;
     // All account metadata I/O is after the SQLite read transaction and timer
     // have finished. It cannot hold the request-log snapshot or its locks.
-    if let Some(data_dir) = conn.path().and_then(|path| Path::new(path).parent()) {
-        enrich_account_display_names(data_dir, &mut output);
+    if let Some(data_dir) = data_dir {
+        enrich_account_display_names(data_dir, &mut output, latest);
         enrich_gpt_api_key_count(data_dir, &scope, query, &cache_identity, &mut output);
+        if query.view == "overview" && query.binding.is_some() && chat_available(&scope, query.thread_id.as_deref()) {
+            // A busy routing store must not hide the already loaded statistics.
+            match choice::overview(data_dir, &scope, query) {
+                Ok(Some(value)) => output["accountChoice"] = value,
+                Ok(None) => {}
+                Err(_) => output["choiceReadFailed"] = json!(true),
+            }
+        }
     }
     if super::output_speed::binding_snapshot(profile)? != before {
         return Ok(unavailable(query, "binding_changed"));
     }
     Ok(output)
+}
+
+#[cfg(test)]
+pub(in crate::modules) fn fixture_dialog(profile: &Path, mut value: Value) -> Value {
+    if value.get("binding").is_none() {
+        value["binding"] = json!(super::output_speed::binding_snapshot(profile).unwrap());
+    }
+    read_dialog_data(profile, &parse_query(&value).unwrap()).unwrap()
 }
 
 fn request_logs_target(query: &DialogQuery) -> String {
@@ -371,17 +408,18 @@ fn read_data(
     query: &DialogQuery,
     started: Instant,
     cache_identity: Option<&str>,
-) -> Result<Value, String> {
+) -> Result<(Value, Option<Value>), String> {
     let fast = summaries::available(conn)?;
     let schema = if fast { None } else { schema(conn)? };
     if !fast && schema.is_none() {
-        return Ok(unavailable(query, "schema_unavailable"));
+        return Ok((unavailable(query, "schema_unavailable"), None));
     }
     let chat_valid = chat_available(scope, query.thread_id.as_deref());
     if query.view == "logs" && query.scope == "chat" && !chat_valid {
-        return Ok(unavailable(query, "unlinked_session"));
+        return Ok((unavailable(query, "unlinked_session"), None));
     }
     let mut output = response(query, true);
+    let mut latest_account = None;
     // One read transaction keeps page rows, latest session and aggregate consistent.
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let snapshot_id: i64 = tx
@@ -426,6 +464,12 @@ fn read_data(
             .as_array()
             .and_then(|rows| rows.first())
         {
+            // Keep raw identity outside the overview payload. Resolve it only
+            // after releasing the transaction, from this exact chat's last row.
+            latest_account = Some(json!({
+                "accountId": latest["accountId"],
+                "accountEmail": latest["accountEmail"]
+            }));
             output["session"] = json!({
                 "threadId": query.thread_id,
                 "model": latest["model"],
@@ -452,7 +496,7 @@ fn read_data(
     }
     tx.commit().map_err(|e| e.to_string())?;
     check_budget(started)?;
-    Ok(output)
+    Ok((output, latest_account))
 }
 
 fn cursor_binding(scope: &RequestScope, query: &DialogQuery) -> String {
@@ -795,6 +839,35 @@ struct DisplayIdentity {
     api_provider_mode: Option<crate::models::codex::CodexApiProviderMode>,
     api_provider_id: Option<String>,
     api_provider_name: Option<String>,
+    plan_type: Option<String>,
+    auth_file_plan_type: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AcpIdentity {
+    id: String,
+    email: Option<String>,
+    nickname: Option<String>,
+    plan_type: Option<String>,
+    payment_type: Option<String>,
+    // Used only to resolve the local package. AccountDisplay carries just the label.
+    profile_raw: Option<Value>,
+    quota_raw: Option<Value>,
+    usage_raw: Option<Value>,
+    quota: Option<AntigravityTier>,
+}
+
+#[derive(Deserialize)]
+struct AntigravityTier {
+    subscription_tier: Option<String>,
+    tier_id: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct AccountDisplay {
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub plan: Option<String>,
 }
 
 fn safe_display_name(value: Option<String>) -> Option<String> {
@@ -804,6 +877,7 @@ fn safe_display_name(value: Option<String>) -> Option<String> {
             suffix.len() == 8 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
         });
         !generated_api_name
+            && injection_acp_member(value).is_none()
             && !(lower.starts_with("codex_") && !lower.contains('@'))
             && !(lower.starts_with("chatgpt_plan_") && !lower.contains('@'))
     })
@@ -863,66 +937,291 @@ fn display_identity_name(identity: DisplayIdentity) -> Option<String> {
     safe_display_name(Some(account.display_name("")))
 }
 
-fn safe_account_filename(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 256
-        && id != "."
-        && id != ".."
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-}
-
-fn read_display_identity(data_dir: &Path, id: &str) -> Option<String> {
-    if !safe_account_filename(id) {
+/// Keep log IDs out of the filesystem. Only the validated, unprefixed source
+/// can address a detail, and only in its own platform directory.
+pub(super) fn read_display_identity(data_dir: &Path, id: &str) -> Option<AccountDisplay> {
+    if !safe_account_id(id) {
         return None;
     }
-    let path = data_dir.join("codex_accounts").join(format!("{id}.json"));
+    let member = injection_acp_member(id);
+    let (directory, source) = match member {
+        Some((AcpLaunchPlatform::Workbuddy, source)) => ("workbuddy_accounts", source),
+        Some((AcpLaunchPlatform::Antigravity, source)) => ("accounts", source),
+        None => ("codex_accounts", id),
+    };
+    let directory = data_dir.join(directory);
+    if !std::fs::symlink_metadata(&directory).ok()?.is_dir() {
+        return None;
+    }
+    let path = directory.join(format!("{source}.json"));
     let metadata = std::fs::symlink_metadata(&path).ok()?;
-    // Avoid directories, symlinks and abnormally large imported records. This
-    // helper never scans the account directory or follows index repair paths.
     if !metadata.is_file() || metadata.len() > 1024 * 1024 {
         return None;
     }
-    let identity = crate::modules::secure_account_storage::read_account_file_readonly::<
-        DisplayIdentity,
-    >(&path, &data_dir.join("secure-account-storage.key"))
-    .ok()?;
+    let key = crate::modules::secure_account_storage::local_vault_key_path(data_dir);
+    match std::fs::symlink_metadata(&key) {
+        Ok(meta) if !meta.is_file() || meta.len() > 4096 => return None,
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return None,
+        _ => {}
+    }
+    use crate::modules::secure_account_storage::read_account_file_readonly;
+    if let Some((platform, _)) = member {
+        let account: AcpIdentity = read_account_file_readonly(&path, &key).ok()?;
+        if account.id != source {
+            return None;
+        }
+        let email = safe_display_name(account.email);
+        let (name, plan) = match platform {
+            AcpLaunchPlatform::Workbuddy => (
+                safe_display_name(account.nickname).or_else(|| email.clone()),
+                text(crate::modules::codebuddy_plan::display_label(
+                    account.profile_raw.as_ref(),
+                    account.quota_raw.as_ref(),
+                    account.usage_raw.as_ref(),
+                    account.payment_type.as_deref(),
+                    account.plan_type.as_deref(),
+                )),
+            ),
+            AcpLaunchPlatform::Antigravity => (
+                email.clone(),
+                account
+                    .quota
+                    .and_then(|q| text(q.subscription_tier).or_else(|| text(q.tier_id))),
+            ),
+        };
+        return Some(AccountDisplay { name, email, plan });
+    }
+    let identity: DisplayIdentity = read_account_file_readonly(&path, &key).ok()?;
     if identity.id != id {
         return None;
     }
-    display_identity_name(identity)
+    Some(AccountDisplay {
+        email: safe_display_name(Some(identity.email.clone())),
+        plan: identity
+            .plan_type
+            .clone()
+            .or_else(|| identity.auth_file_plan_type.clone()),
+        name: display_identity_name(identity),
+    })
 }
 
-fn enrich_account_display_names(data_dir: &Path, output: &mut Value) {
-    let Some(rows) = output["requests"]["rows"].as_array_mut() else {
-        return;
-    };
+fn enrich_account_display_names(data_dir: &Path, output: &mut Value, mut latest: Option<Value>) {
     let started = Instant::now();
-    let mut names = HashMap::<String, Option<String>>::new();
-    for row in rows.iter().take(PAGE_SIZE) {
-        if started.elapsed() >= Duration::from_millis(100) {
-            break;
-        }
-        let Some(id) = row["accountId"].as_str() else {
-            continue;
-        };
-        names
-            .entry(id.to_string())
-            .or_insert_with(|| read_display_identity(data_dir, id));
-    }
-    for row in rows {
-        let account_id = row["accountId"].as_str();
-        let name = account_id
-            .and_then(|id| names.get(id))
-            .and_then(Clone::clone)
+    let mut names = HashMap::<String, Option<AccountDisplay>>::new();
+    let mut enrich = |row: &mut Value| {
+        let id = row["accountId"].as_str().filter(|id| safe_account_id(id));
+        let platform = id.and_then(injection_acp_member).map(|(p, _)| p.name());
+        let identity = id.and_then(|id| names.entry(id.to_owned()).or_insert_with(|| {
+            if started.elapsed() >= Duration::from_millis(100) {
+                return None;
+            }
+            read_display_identity(data_dir, id)
+        }).as_ref());
+        let name = identity.and_then(|account| account.name.clone())
             .or_else(|| safe_display_name(row["accountEmail"].as_str().map(str::to_owned)));
         if name.is_none() {
-            if let Some(id) = account_id.filter(|id| safe_account_filename(id)) {
+            if let Some(id) = id {
                 let digest = format!("{:x}", Sha256::digest(id.as_bytes()));
                 row["accountReference"] = json!(&digest[..8]);
             }
         }
+        if row["plan"].is_null() {
+            if let Some(plan) = identity.and_then(|account| account.plan.as_ref()) {
+                row["plan"] = json!(plan);
+            }
+        }
+        if let Some(platform) = platform {
+            row["accountPlatform"] = json!(platform);
+            if name.is_none() {
+                row["accountEmail"] = Value::Null;
+            }
+        }
         row["accountDisplayName"] = json!(name);
+    };
+    if let Some(account) = latest.as_mut() {
+        enrich(account);
+        for key in ["accountPlatform", "accountDisplayName", "accountReference", "plan"] {
+            if let Some(value) = account.get(key) {
+                output["session"][key] = value.clone();
+            }
+        }
+    }
+    if let Some(rows) = output["requests"]["rows"].as_array_mut() {
+        for row in rows.iter_mut().take(PAGE_SIZE) {
+            enrich(row);
+        }
+    }
+}
+
+#[cfg(test)]
+mod account_display_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn acp_request_labels_use_exact_sources_and_safe_missing_fallbacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for folder in ["accounts", "workbuddy_accounts", "codex_accounts"] {
+            fs::create_dir(root.join(folder)).unwrap();
+        }
+        let wb = root.join("workbuddy_accounts/shared.json");
+        crate::modules::secure_account_storage::write_at(
+            root,
+            &wb,
+            "workbuddy",
+            &json!({
+                "id":"shared", "nickname":"Buddy", "email":"wb@example.test",
+                "access_token":"do-not-expose", "plan_type":"FREE",
+                "quota_raw":{"userResource":{"data":{"resources":[{
+                    "PackageCode":crate::modules::codebuddy_plan::package_code("advanced"),
+                    "Status":0, "internal":"do-not-expose"
+                }]}}}
+            }),
+            &[],
+        )
+        .unwrap();
+        let before = fs::read(&wb).unwrap();
+        fs::write(
+            root.join("accounts/shared.json"),
+            json!({
+                "id":"shared", "email":"ag@example.test", "quota":{"subscription_tier":"PRO"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("codex_accounts/shared.json"),
+            json!({
+                "id":"shared", "email":"local@example.test"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("accounts/mismatch.json"),
+            json!({
+                "id":"different", "email":"wrong@example.test"
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let mut output = json!({"requests":{"rows":[
+            {"accountId":"workbuddy-oauth:shared"},
+            {"accountId":"antigravity-oauth:shared"},
+            {"accountId":"shared"},
+            {"accountId":"antigravity-oauth:mismatch", "accountEmail":"recorded@example.test"},
+            {"accountId":"workbuddy-oauth:deleted", "accountEmail":"workbuddy-oauth:deleted"}
+        ]}});
+        enrich_account_display_names(root, &mut output, None);
+        let rows = &output["requests"]["rows"];
+        assert_eq!(rows[0]["accountDisplayName"], "Buddy");
+        assert_eq!(rows[0]["accountPlatform"], "WorkBuddy");
+        assert_eq!(rows[0]["plan"], "PRO");
+        assert_eq!(rows[1]["accountDisplayName"], "ag@example.test");
+        assert_eq!(rows[1]["accountPlatform"], "Antigravity");
+        assert_eq!(rows[2]["accountDisplayName"], "local@example.test");
+        assert!(rows[2]["accountPlatform"].is_null());
+        assert_eq!(rows[3]["accountDisplayName"], "recorded@example.test");
+        assert_eq!(rows[4]["accountPlatform"], "WorkBuddy");
+        assert!(rows[4]["accountEmail"].is_null());
+        assert_eq!(rows[4]["accountReference"].as_str().unwrap().len(), 8);
+        assert!(!output.to_string().contains("do-not-expose"));
+        assert_eq!(before, fs::read(&wb).unwrap());
+        assert!(!root.join("workbuddy_accounts/deleted.json").exists());
+        for invalid in [
+            "workbuddy-oauth:",
+            "workbuddy-oauth:../shared",
+            "antigravity-oauth:..",
+            "antigravity-oauth:workbuddy-oauth:shared",
+            "other:shared",
+        ] {
+            assert!(!safe_account_id(invalid));
+            assert!(read_display_identity(root, invalid).is_none());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&wb, root.join("accounts/link.json")).unwrap();
+            assert!(read_display_identity(root, "antigravity-oauth:link").is_none());
+        }
+    }
+
+    #[test]
+    fn acp_overview_uses_only_the_latest_matching_dispatched_chat_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("
+            CREATE TABLE request_logs(id INTEGER PRIMARY KEY, timestamp, request_id, success, input_tokens,
+                output_tokens, total_tokens, cached_tokens, reasoning_tokens, estimated_cost_usd, latency_ms, http_status);
+            CREATE INDEX idx_codex_local_access_logs_timestamp ON request_logs(timestamp);
+            CREATE TABLE request_diagnostics(request_id, attempts_json, failure_phase);
+            INSERT INTO request_logs (id) VALUES (6);
+            CREATE TABLE request_display_summaries(log_id, timestamp, api_key_id, client_instance_id,
+                client_thread_id, client_installation_id, client_identity_captured, client_identity_metadata_captured,
+                dispatched, data_json);
+            CREATE INDEX idx_request_display_chat ON request_display_summaries(api_key_id,client_instance_id,client_thread_id);
+        ").unwrap();
+        let thread = uuid::Uuid::new_v4().to_string();
+        for (id, key, instance, installation, sent) in [
+            (1, "k", "i", "a", 1),
+            (2, "k", "i", "a", 1),
+            (3, "k", "i", "a", 0),
+            (4, "other", "i", "a", 1),
+            (5, "k", "other", "a", 1),
+            (6, "k", "i", "other", 1),
+        ] {
+            let data = json!({
+                "accountId": format!("antigravity-oauth:source{id}"),
+                "accountEmail": format!("source{id}@example.test"),
+                "model": "gemini-test"
+            });
+            conn.execute(
+                "INSERT INTO request_display_summaries VALUES (?1,?1,?2,?3,?4,?5,1,1,?6,?7)",
+                params![
+                    id,
+                    key,
+                    instance,
+                    thread,
+                    installation,
+                    sent,
+                    data.to_string()
+                ],
+            )
+            .unwrap();
+        }
+        let scope = RequestScope {
+            key_id: "k".into(),
+            instance_id: Some("i".into()),
+            installation_id: Some("a".into()),
+        };
+        let query = DialogQuery {
+            request_token: "test".into(),
+            thread_id: Some(thread),
+            scope: "service".into(),
+            period: "week".into(),
+            cursor: None,
+            view: "overview".into(),
+            choice: None,
+            binding: None,
+        };
+        let (mut output, latest) = read_data(&conn, &scope, &query, Instant::now(), None).unwrap();
+        enrich_account_display_names(root.path(), &mut output, latest);
+        assert_eq!(
+            output["session"]["accountDisplayName"],
+            "source2@example.test"
+        );
+        assert_eq!(output["session"]["accountPlatform"], "Antigravity");
+        assert!(output["session"].get("accountId").is_none());
+        assert!(output["session"].get("accountEmail").is_none());
+        let (empty, latest) = read_data(
+            &conn,
+            &RequestScope::default(),
+            &query,
+            Instant::now(),
+            None,
+        )
+        .unwrap();
+        assert!(latest.is_none() && empty["session"].is_null());
     }
 }

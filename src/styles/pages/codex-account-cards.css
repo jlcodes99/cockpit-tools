@@ -1809,7 +1809,8 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   color: var(--text-secondary);
 }
 
-.codex-account-card .card-actions {
+.codex-account-card .card-actions,
+.antigravity-card-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -1819,6 +1820,7 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 }
 
 .codex-account-card .card-action-btn,
+.antigravity-card-actions .card-action-btn,
 .pelican-account-tile .card-action-btn {
   appearance: none;
   -webkit-appearance: none;
@@ -1838,6 +1840,7 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 }
 
 .codex-account-card .card-action-btn:hover:not(:disabled),
+.antigravity-card-actions .card-action-btn:hover:not(:disabled),
 .pelican-account-tile .card-action-btn:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-primary);
@@ -1850,17 +1853,20 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 }
 
 .codex-account-card .card-action-btn:disabled,
+.antigravity-card-actions .card-action-btn:disabled,
 .pelican-account-tile .card-action-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.codex-account-card .card-action-btn.success:hover {
+.codex-account-card .card-action-btn.success:hover,
+.antigravity-card-actions .card-action-btn.success:hover:not(:disabled) {
   background: var(--success);
   color: white;
 }
 
-.codex-account-card .card-action-btn.danger:hover {
+.codex-account-card .card-action-btn.danger:hover,
+.antigravity-card-actions .card-action-btn.danger:hover:not(:disabled) {
   background: var(--danger);
   color: white;
 }

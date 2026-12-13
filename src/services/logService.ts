@@ -13,6 +13,7 @@ export interface LogSnapshot {
   log_file_name: string;
   file_identity: string;
   content: string | null;
+  preview_truncated: boolean | null;
   content_revision: string | null;
   line_limit: number;
   file_size: number;

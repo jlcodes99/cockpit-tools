@@ -367,7 +367,7 @@ fn spawn_refresh(platform: PlatformId, account_id: Option<String>) {
                     .map(|_| 0)
             }
             (PlatformId::Codebuddy, None) => {
-                commands::codebuddy::refresh_all_codebuddy_tokens(app.clone()).await
+                commands::codebuddy::refresh_all_codebuddy_tokens(app.clone(), None, None).await
             }
             (PlatformId::CodebuddyCn, Some(account_id)) => {
                 commands::codebuddy_cn::refresh_codebuddy_cn_token(app.clone(), account_id)
@@ -375,7 +375,7 @@ fn spawn_refresh(platform: PlatformId, account_id: Option<String>) {
                     .map(|_| 0)
             }
             (PlatformId::CodebuddyCn, None) => {
-                commands::codebuddy_cn::refresh_all_codebuddy_cn_tokens(app.clone()).await
+                commands::codebuddy_cn::refresh_all_codebuddy_cn_tokens(app.clone(), None, None).await
             }
             (PlatformId::Qoder, Some(account_id)) => {
                 commands::qoder::refresh_qoder_token(app.clone(), account_id)
@@ -506,7 +506,7 @@ fn spawn_switch_account(platform: PlatformId, account_id: String) {
                     .map(|_| ())
             }
             PlatformId::Codex => {
-                { commands::codex::switch_codex_account(app, account_id, None, None, None, None) }
+                { commands::codex::switch_codex_account(app, account_id, None, None, None, None, None, None) }
                     .await
                     .map(|_| ())
             }
@@ -527,7 +527,7 @@ fn spawn_switch_account(platform: PlatformId, account_id: String) {
             PlatformId::Cursor => commands::cursor::inject_cursor_account(app, account_id)
                 .await
                 .map(|_| ()),
-            PlatformId::Grok => commands::grok::switch_grok_account(app, account_id).map(|_| ()),
+            PlatformId::Grok => commands::grok::switch_grok_account(app, account_id).await.map(|_| ()),
             PlatformId::Codebuddy => {
                 commands::codebuddy::inject_codebuddy_to_vscode(app, account_id, None)
                     .await
@@ -546,7 +546,7 @@ fn spawn_switch_account(platform: PlatformId, account_id: String) {
                     .await
                     .map(|_| ())
             }
-            PlatformId::Zcode => commands::zcode::inject_zcode_account(app, account_id).map(|_| ()),
+            PlatformId::Zcode => commands::zcode::inject_zcode_account(app, account_id).await.map(|_| ()),
             PlatformId::Trae
             | PlatformId::TraeSolo
             | PlatformId::TraeCn

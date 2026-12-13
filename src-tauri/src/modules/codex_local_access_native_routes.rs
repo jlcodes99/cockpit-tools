@@ -71,7 +71,6 @@ struct NativeModelRoutePlan {
     provider: bool,
     automatic: bool,
     gateway: Option<CodexLocalAccessProviderGateway>,
-    managed_workbuddy_catalog: bool,
     xai: bool,
     codex_catalog: NativeRouteCodexCatalog,
 }
@@ -132,6 +131,10 @@ fn native_model_route_plan(
             "This dedicated WorkBuddy key supports its HTTP Responses native-delegate profile only",
         ));
     }
+    if model.starts_with(ANTIGRAVITY_ACP_PREFIX) {
+        return Err(native_error(400, "antigravity_acp_responses_required",
+            "Antigravity models use the native Responses tool bridge"));
+    }
     let mut plan = NativeModelRoutePlan {
         model: model.into(),
         full_model: model.into(),
@@ -141,7 +144,6 @@ fn native_model_route_plan(
         automatic: key
             .is_none_or(|key| key.model_routing.is_none() && key.provider_gateway.is_none()),
         gateway: None,
-        managed_workbuddy_catalog: key.and_then(native_workbuddy::managed_catalog_account_id).is_some(),
         xai: false,
         codex_catalog: NativeRouteCodexCatalog::default(),
     };
@@ -238,19 +240,7 @@ fn native_plan_account_model(
     plan: &NativeModelRoutePlan,
     account: &CodexAccount,
 ) -> Option<String> {
-    if plan.managed_workbuddy_catalog
-        && (!codex_account::is_workbuddy_upstream_provider(account)
-            || !account.api_model_catalog.contains(&plan.model))
-    {
-        // The account may have changed since the listener projected the key.
-        return None;
-    }
-    let model = native_resolve_plan_account_model(plan, account)?;
-    if codex_account::is_workbuddy_upstream_provider(account) && model == "workbuddy-default" {
-        codex_account::workbuddy_default_request_model(account)
-    } else {
-        Some(model)
-    }
+    native_resolve_plan_account_model(plan, account)
 }
 
 fn native_resolve_plan_account_model(
@@ -467,9 +457,14 @@ async fn native_account_credentials(
             Some(authorization_revision),
         ));
     }
-    let permit = NATIVE_ACCOUNT_IO
-        .clone()
-        .acquire_owned()
+    // Grok and agent identity can perform network work while building headers.
+    let workers = if codex_account::is_grok_upstream_provider(&account) || account.is_agent_identity_auth() {
+        &*NATIVE_RENEWAL_IO
+    } else {
+        &**NATIVE_ACCOUNT_IO
+    };
+    let permit = workers
+        .acquire()
         .await
         .map_err(|_| {
             native_error(
@@ -529,26 +524,6 @@ async fn native_account_credentials(
                 account = updated;
                 headers = auth;
                 "https://chatgpt.com/backend-api/codex".to_string()
-            } else if codex_account::is_workbuddy_upstream_provider(&account) {
-                native_workbuddy::validate_reference(&account)?;
-                let source = codex_account::workbuddy_upstream_account(&account)
-                    .ok_or_else(|| "WorkBuddy account is unavailable".to_string())?;
-                if !codex_account::workbuddy_model_catalog_scope_matches(&account, &source) {
-                    return Err("WORKBUDDY_MODEL_CATALOG_SCOPE_CHANGED".into());
-                }
-                if source.access_token.trim().is_empty()
-                    || source
-                        .expires_at
-                        .is_some_and(|expires_at| expires_at <= chrono::Utc::now().timestamp_millis())
-                    || source.status.as_deref().is_some_and(|status| {
-                        matches!(status, "expired" | "reauth_required" | "reauthorization_required")
-                    })
-                {
-                    return Err("WorkBuddy account token is missing or expired".to_string());
-                }
-                headers = native_workbuddy::credential_headers(&source)?;
-                native_workbuddy::bind_owner(&mut account, &source);
-                codex_account::WORKBUDDY_ACP_BASE_URL.to_string()
             } else if codex_account::is_zcode_upstream_provider(&account) {
                 let source = crate::modules::zcode_account::load_account(
                     account.api_credential_ref.as_deref().unwrap_or(""),
@@ -921,6 +896,7 @@ fn native_catalog(
         .collect::<Vec<_>>();
     value["object"] = json!("list");
     value["data"] = json!(public_models);
+    append_acp_pool_catalog(&mut value, collection, key);
     Ok(value)
 }
 
@@ -948,14 +924,19 @@ async fn native_model_catalog_snapshot(host:&NativeHostBridge, caller:&native_co
     ids.extend(collection.image_generation_account_ids.iter().cloned());
     ids.sort();
     ids.dedup();
-    let raw_accounts = host.load_accounts(ids.clone()).await?;
-    let mut accounts = host
-        .load_routing_accounts(
-            ids,
-            caller.id != NATIVE_INTERNAL_CALLER
-                && key.is_none_or(|key| key.provider_gateway.is_none()),
-        )
-        .await?;
+    let loaded = host.load_accounts(ids).await?;
+    // Only image sources and explicitly mapped official accounts need the
+    // unmodified versions. Apply restrictions to the same read for routing.
+    let raw_accounts = if !collection.image_generation_account_ids.is_empty()
+        || (key.is_some_and(|key| key.model_routing.is_some()) && !collection.official_account_bindings.is_empty()) {
+        loaded.clone()
+    } else {
+        Vec::new()
+    };
+    let mut accounts = host.apply_routing_state(
+        loaded,
+        caller.id != NATIVE_INTERNAL_CALLER && key.is_none_or(|key| key.provider_gateway.is_none()),
+    ).await?;
     if key.is_some_and(|key| key.model_routing.is_some()) {
         accounts.extend(
             raw_accounts
@@ -967,6 +948,9 @@ async fn native_model_catalog_snapshot(host:&NativeHostBridge, caller:&native_co
                 })
                 .cloned(),
         );
+    }
+    if !collection.antigravity_account_models.is_empty() || !collection.workbuddy_account_models.is_empty() {
+        acp_windows::warm().await;
     }
     let mut catalog = native_catalog(&collection, key, &accounts)?;
     native_append_image_models(
@@ -1468,7 +1452,6 @@ async fn native_select_route_once(
     if host.collection_override.is_some() {
         native_contract::Host::set_session_affinity_enabled(host, collection.session_affinity);
     }
-    let binding_epoch = host.binding_epoch.load(Ordering::Acquire);
     let (local_ids, parent_id) = native_soft_binding_ids(
         request.session_id.as_deref(),
         request.thread_id.as_deref(),
@@ -1487,23 +1470,20 @@ async fn native_select_route_once(
         .then(|| parent_id.map(|id| native_soft_binding_key(&caller.id, &request.model, id)))
         .flatten();
     let mut bindings = host.bindings.lock().await;
-    native_prune_soft_bindings(
-        host,
-        &mut bindings,
+    let binding_epoch = host.binding_epoch.load(Ordering::Acquire);
+    let affinity_enabled = host.session_affinity_enabled.load(Ordering::Acquire);
+    bindings.prune(
         binding_epoch,
-        collection.session_affinity,
+        affinity_enabled,
         collection.session_affinity_ttl_ms.max(60_000),
     );
+    let mut from_parent = false;
     let preferred = request.preferred_account_id.clone().or_else(|| {
-        collection
-            .session_affinity
-            .then(|| {
-                binding_keys
-                    .iter()
-                    .chain(parent_key.iter())
-                    .find_map(|key| bindings.get(key).map(|(id, _)| id.clone()))
-            })
-            .flatten()
+        binding_keys.iter().chain(parent_key.iter()).find_map(|key| {
+            let entry = bindings.entries.get(key.as_str())?;
+            from_parent = Some(key) == parent_key.as_ref();
+            Some(entry.account.clone())
+        })
     });
     if let Some(preferred) = preferred.as_ref() {
         if let Some(position) = accounts.iter().position(|account| &account.id == preferred) {
@@ -1726,6 +1706,12 @@ async fn native_select_route_once(
     } else {
         None
     };
+    let local_oauth = !request.force_refresh
+        && !account.is_api_key_auth()
+        && !account.is_web_session_auth()
+        && !account.is_agent_identity_auth()
+        && !native_is_chatgpt_plan_account(&account)
+        && preflight_fallback.is_none();
     let route_result = native_route_for_reserved_account(
         host,
         &collection,
@@ -1745,6 +1731,11 @@ async fn native_select_route_once(
         // upstream. Let the request layer decide whether its history can be
         // safely routed elsewhere; the host cannot inspect that history.
         Err(error) if error.code == "quota_reserved" => {
+            return Err(error.with_local_rejected_account(source_id));
+        }
+        // Only failures of this account's credentials precede inference.
+        // Leave shared worker failures, proxy setup and upstream retries alone.
+        Err(error) if local_oauth && error.oauth_preparation_failed() => {
             return Err(error.with_local_rejected_account(source_id));
         }
         Err(error)
@@ -1775,18 +1766,26 @@ async fn native_select_route_once(
     } else if route.chatgpt_plan {
         route.authorization_scope_fingerprint = Some(scope_fingerprint);
     }
-    native_commit_routing_cursor(host, &routing_namespace, &route.account_id);
+    // Explicit choices are local to this chat and do not advance automatic rotation.
+    if !native_api::execution::has_thread_choice() {
+        native_commit_routing_cursor(host, &routing_namespace, &route.account_id);
+    }
     // A settings transition invalidates old in-flight preparations too. Soft
     // state has only TTL retention; capacity never blocks new conversations.
-    if collection.session_affinity && host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
+    if collection.session_affinity && affinity_enabled && host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
         let mut bindings = host.bindings.lock().await;
         if host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
-            native_publish_soft_bindings(
-                host,
-                &mut bindings,
-                binding_keys,
-                &route.account_id,
-                now_ms(),
+            let source = if request.preferred_account_id.is_some() || request.target_account_id.is_some() {
+                CodexAffinitySource::Pinned
+            } else if !use_affinity || preferred.as_deref() != Some(route.account_id.as_str()) {
+                CodexAffinitySource::Assigned
+            } else if from_parent {
+                CodexAffinitySource::Parent
+            } else {
+                CodexAffinitySource::Reused
+            };
+            route.session_affinity = bindings.publish(
+                host, binding_keys, &route.account_id, source, now_ms(),
             );
         }
     }
@@ -2314,11 +2313,6 @@ async fn native_route_for_prepared_account(
             );
         }
     }
-    if codex_account::is_workbuddy_upstream_provider(&account) {
-        // ACP owns its session/client lifecycle. Never feed its internal marker
-        // to HTTP URL validation, installation rewriting, or proxy URL setup.
-        return native_workbuddy::route(&account, &base_url, upstream_model, permit);
-    }
     let chatgpt_plan = native_is_chatgpt_plan_account(&account);
     let chatgpt = !account.is_api_key_auth() && !chatgpt_plan;
     for value in headers.values_mut() {
@@ -2396,7 +2390,8 @@ async fn native_route_for_prepared_account(
             })?;
     }
     let profile_dir = host.profile_dir.clone();
-    let member_speed = chatgpt && profile_dir.is_none();
+    let api_service = profile_dir.is_none();
+    let member_speed = chatgpt && api_service;
     let default_service_tier = if let Some(speed) = member_speed.then(|| collection.account_speeds.get(&account.id)).flatten() {
         Some(native_contract::RouteServiceTier::MemberOverride(speed.clone()))
     } else if chatgpt {
@@ -2407,7 +2402,24 @@ async fn native_route_for_prepared_account(
         .await
         .ok()
         .and_then(Result::ok)
-        .and_then(|config| config.speed.service_tier().map(|tier| native_contract::RouteServiceTier::Default(tier.into())))
+        .and_then(|config| config.speed.service_tier())
+        .map(|tier| {
+            if api_service
+                && !account.is_agent_identity_auth()
+                && !account.is_web_session_auth()
+                && account_model_template(&account, &upstream_model)
+                    .or_else(|| codex_protocol::known_codex_model_template(&upstream_model))
+                    .is_some_and(|model| {
+                        model["service_tiers"].as_array().is_some_and(|options| {
+                            options.iter().any(|option| option["id"].as_str() == Some(tier))
+                        })
+                    })
+            {
+                native_contract::RouteServiceTier::ApiServiceDefault(tier.into())
+            } else {
+                native_contract::RouteServiceTier::Default(tier.into())
+            }
+        })
     } else {
         None
     };
@@ -2436,6 +2448,7 @@ async fn native_route_for_prepared_account(
         official_fallback_authorization_revision: None,
         authorization_scope_fingerprint: None,
         official_fallback_failure: None,
+        session_affinity: None,
         continuity_account_id: account
             .official_registration_id
             .as_ref()
@@ -2480,10 +2493,7 @@ fn native_chatgpt_plan_auxiliary_error(operation: &str) -> native_contract::Serv
 }
 
 fn native_auxiliary_eligible(account: &CodexAccount, operation: Option<&str>) -> bool {
-    if codex_account::is_workbuddy_upstream_provider(account) {
-        // The ACP MVP only implements stateless text Responses over HTTP/SSE.
-        return operation.is_none();
-    }
+    if codex_account::acp_source(account).is_some() { return false; }
     if native_is_chatgpt_plan_account(account) {
         // A client Responses socket is bridged to public HTTP/SSE. It does not
         // grant access to any additional upstream endpoint or hosted tool.
@@ -2511,11 +2521,6 @@ fn native_operation_model(
     operation: Option<&str>,
     image_input: bool,
 ) -> Option<String> {
-    if codex_account::is_workbuddy_upstream_provider(account) && image_input {
-        // Do not let generic provider vision fallback silently strip images
-        // before the text-only ACP executor can enforce its capability limit.
-        return None;
-    }
     let provider_search_model = operation == Some("search") && account.is_api_key_auth();
     // Only the existing OAuth search accepts an omitted model. A provider
     // could otherwise choose an upstream default outside the caller's scope.
@@ -2617,9 +2622,6 @@ fn native_append_image_models(
     }
 }
 
-#[cfg(test)]
-#[path = "codex_local_access_native_workbuddy_route_tests.rs"]
-mod codex_local_access_native_workbuddy_route_tests;
 
 #[cfg(test)]
 #[path = "codex_local_access_native_owner_quota_tests.rs"]

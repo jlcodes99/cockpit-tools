@@ -470,6 +470,15 @@ fn is_known_test_fixture(account: &GrokAccount) -> bool {
         && account.last_used == 1
 }
 
+pub(super) fn read_indexed_account_view(id: &str) -> Option<GrokAccountView> {
+    let root = data_dir().ok()?;
+    let path = root
+        .join(ACCOUNTS_DIR)
+        .join(format!("{}.json", normalize_id(id).ok()?));
+    let account = read_account_for_index(&path, &root).ok()?;
+    (!is_known_test_fixture(&account)).then(|| GrokAccountView::from(&account))
+}
+
 fn read_account_for_index(path: &Path, root: &Path) -> Result<GrokAccount, String> {
     let key = root.join("secure-account-storage.key");
     let read = |source: &Path| {

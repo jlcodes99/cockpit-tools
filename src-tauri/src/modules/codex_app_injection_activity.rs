@@ -3,6 +3,7 @@ use crate::models::InstanceLaunchMode;
 use crate::modules::{codex_instance, codex_session_resume, process};
 use futures_util::future::join_all;
 
+pub(super) const SESSION_RPC: &str = include_str!("codex_app_enhancements/session_rpc.js");
 const ACTIVITY_SCRIPT: &str = include_str!("codex_app_enhancements/session_activity.js");
 const ACTIVITY_RPC_TIMEOUT: Duration = Duration::from_secs(6);
 const NAVIGATION_SCRIPT: &str = include_str!("codex_app_enhancements/session_navigation.js");
@@ -43,21 +44,21 @@ pub(super) async fn default_app_ports() -> Option<Vec<Option<u16>>> {
 pub(crate) enum DesktopActivity {
     Idle,
     Busy,
-    Unknown,
+    Unknown(&'static str),
 }
 
 pub(crate) async fn default_desktop_activity() -> DesktopActivity {
     use DesktopActivity::{Busy, Idle, Unknown};
 
     let Some(ports) = default_app_ports().await else {
-        return Unknown;
+        return Unknown("desktop_process_unknown");
     };
     if ports.is_empty() {
         return Idle;
     }
 
     let Some(client) = local_desktop_client() else {
-        return Unknown;
+        return Unknown("desktop_connection_failed");
     };
 
     let observations = join_all(ports.into_iter().map(|port| {
@@ -65,17 +66,63 @@ pub(crate) async fn default_desktop_activity() -> DesktopActivity {
         async move {
             match port {
                 Some(port) => instance_activity(client, port).await,
-                None => Unknown,
+                None => Unknown("desktop_port_missing"),
             }
         }
     }))
     .await;
     if observations.contains(&Busy) {
         Busy
-    } else if observations.iter().all(|state| *state == Idle) {
-        Idle
     } else {
-        Unknown
+        observations.into_iter().find(|state| matches!(state, Unknown(_))).unwrap_or(Idle)
+    }
+}
+
+/// Desktop windows of the same profile use one local app-server. Send once.
+pub(crate) async fn reload_extensions(
+    pid: Option<u32>,
+    kind: crate::modules::client_extensions::reload::ReloadKind,
+) -> crate::modules::client_extensions::reload::ReloadState {
+    use crate::modules::client_extensions::reload::ReloadState;
+    let Some(pid) = pid else {
+        return ReloadState::Absent;
+    };
+    let Ok(Some(port)) =
+        tauri::async_runtime::spawn_blocking(move || remote_debugging_port_for_pid(pid)).await
+    else {
+        return ReloadState::Unavailable;
+    };
+    let Some(client) = local_desktop_client() else {
+        return ReloadState::Failed;
+    };
+    let targets = query_targets(&client, port).await;
+    let Some(url) = targets
+        .iter()
+        .filter(|t| is_codex_app_target(t))
+        .find_map(|t| t.websocket_url.as_deref())
+    else {
+        return ReloadState::Failed;
+    };
+    const SCRIPT: &str = include_str!("codex_app_enhancements/extension_reload.js");
+    let expression = format!("{SCRIPT}({})", kind.request());
+    match evaluate_owned_target(url, &expression)
+        .await
+        .as_ref()
+        .and_then(Value::as_str)
+    {
+        Some("accepted") => ReloadState::Accepted,
+        Some("unavailable") => ReloadState::Unavailable,
+        state => {
+            let reason = match state {
+                Some(known @ ("disconnected" | "unconfirmed" | "request-failed" |
+                              "timeout" | "bridge-rejected")) => known,
+                _ => "no-response",
+            };
+            logger::log_warn(&format!(
+                "[Extensions] desktop reload {kind:?} pid={pid} reason={reason}"
+            ));
+            ReloadState::Failed
+        }
     }
 }
 
@@ -93,7 +140,7 @@ async fn instance_activity(client: &Client, port: u16) -> DesktopActivity {
                     .await
                     .ok()
                     .flatten()
-                    .unwrap_or(Unknown)
+                    .unwrap_or(Unknown("desktop_probe_failed"))
             }),
     )
     .await;
@@ -103,17 +150,20 @@ async fn instance_activity(client: &Client, port: u16) -> DesktopActivity {
     } else if observations.contains(&Idle) {
         Idle
     } else {
-        Unknown
+        observations.into_iter().next().unwrap_or(Unknown("desktop_window_missing"))
     }
 }
 
 async fn target_activity(url: &str) -> Option<DesktopActivity> {
-    match evaluate_owned_target(url, ACTIVITY_SCRIPT)
+    let expression = format!("({ACTIVITY_SCRIPT})({SESSION_RPC})");
+    match evaluate_owned_target(url, &expression)
         .await?
         .as_str()?
     {
         "idle" => Some(DesktopActivity::Idle),
         "busy" => Some(DesktopActivity::Busy),
+        "disconnected" => Some(DesktopActivity::Unknown("desktop_rpc_unavailable")),
+        "unknown" => Some(DesktopActivity::Unknown("desktop_activity_unknown")),
         _ => None,
     }
 }
@@ -152,7 +202,7 @@ pub(super) async fn evaluate_owned_target(url: &str, expression: &str) -> Option
 }
 
 fn navigation_expression(mode: &str, thread: Option<uuid::Uuid>) -> String {
-    format!("({NAVIGATION_SCRIPT})({}, {})", json!(mode), json!(thread))
+    format!("({NAVIGATION_SCRIPT})({}, {}, {SESSION_RPC})", json!(mode), json!(thread))
 }
 
 pub(crate) async fn capture_default_desktop_thread() -> Option<uuid::Uuid> {

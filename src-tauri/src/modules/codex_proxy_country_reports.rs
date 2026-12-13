@@ -18,7 +18,7 @@ pub struct CountryCheck {
     pub stale: bool,
 }
 #[derive(Clone)]
-struct RecordedCheck {
+pub(crate) struct RecordedCheck {
     result: CountryCheck,
     home: PathBuf,
     route: Option<CheckedRoute>,
@@ -32,10 +32,22 @@ pub(crate) fn invalidate_report(account: &str) {
         }
     }
 }
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct CheckedRoute {
     proxy: CodexLaunchProxy,
     signature: String,
+}
+
+impl RecordedCheck {
+    // Only the caller that just completed a switch can pass its receipt. Never
+    // use the report history as a cache for a later launch or a manual check.
+    fn matches_preflight(&self, account: &str, home: &Path, route: &CheckedRoute) -> bool {
+        self.result.status == "passed"
+            && self.result.scope == "launch"
+            && self.result.account_id == account
+            && self.home == home
+            && self.route.as_ref() == Some(route)
+    }
 }
 
 async fn current_route(
@@ -226,7 +238,8 @@ async fn run_check(
     home: &Path,
     scope: &str,
     prepared_proxy: Option<&CodexLaunchProxy>,
-) -> Result<Option<CountryCheck>, String> {
+    switch_check: Option<&RecordedCheck>,
+) -> Result<Option<RecordedCheck>, String> {
     if !cfg!(any(windows, target_os = "macos")) {
         return Ok(None);
     }
@@ -250,7 +263,10 @@ async fn run_check(
         reason: None,
         stale: false,
     };
-    record_check(app, &result, home, None);
+    let switch_check = switch_check.filter(|_| scope == "launch" && prepared_proxy.is_none());
+    if switch_check.is_none() {
+        record_check(app, &result, home, None);
+    }
     let mut guard = CountryCheckGuard {
         app: app.cloned(),
         result: result.clone(),
@@ -271,6 +287,12 @@ async fn run_check(
         };
         let ((route, bypass, source), checked) =
             current_route(&account, home, proxy, expected.as_deref()).await?;
+        if let Some(previous) = switch_check {
+            if previous.matches_preflight(&account, home, &checked) {
+                return Ok(Some(previous.clone()));
+            }
+            record_check(app, &result, home, None);
+        }
         result.source = source.into();
         guard.result = result.clone();
         guard.route = Some(checked.clone());
@@ -289,9 +311,13 @@ async fn run_check(
         if let Some(expected) = expected.as_deref() {
             compare_country(expected, &actual)?;
         }
-        Ok::<(), String>(())
+        Ok::<_, String>(None)
     }
     .await;
+    guard.completed = true;
+    if let Ok(Some(previous)) = checked {
+        return Ok(Some(previous));
+    }
     result.elapsed_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
     result.status = if checked.is_ok() { "passed" } else { "blocked" }.into();
     result.reason = checked.as_ref().err().map(|error| {
@@ -306,16 +332,20 @@ async fn run_check(
             "PROXY_COUNTRY_ROUTE_UNKNOWN".into()
         }
     });
-    guard.completed = true;
     record_check(app, &result, home, guard.route.as_ref());
-    checked.map(|_| Some(result))
+    checked.map(|_| Some(RecordedCheck {
+        result,
+        home: home.into(),
+        route: guard.route.take(),
+    }))
 }
 pub async fn check_now(
     app: &tauri::AppHandle,
     account: &str,
     home: &Path,
 ) -> Result<CountryCheck, String> {
-    run_check(Some(app), Some(account), home, "manual", None)
+    run_check(Some(app), Some(account), home, "manual", None, None)
         .await?
+        .map(|record| record.result)
         .ok_or_else(|| UNKNOWN.into())
 }

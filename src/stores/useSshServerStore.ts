@@ -14,7 +14,7 @@ interface SshServerState {
   selectServers: (serverIds: string[]) => Promise<void>;
   setServerSelected: (serverId: string, selected: boolean) => Promise<void>;
   testConnection: (serverId: string) => Promise<string>;
-  syncNow: (serverId: string) => Promise<SshCodexSyncResult>;
+  syncNow: (serverId: string, restartFor?: string) => Promise<SshCodexSyncResult>;
   applySyncResult: (result: SshCodexSyncResult) => void;
 }
 
@@ -81,9 +81,9 @@ export const useSshServerStore = create<SshServerState>((set, get) => {
 
   testConnection: async (serverId) => sshServerService.testSshServerConnection(serverId),
 
-  syncNow: async (serverId) => {
+  syncNow: async (serverId, restartFor) => {
     const result = await sshServerService.syncCurrentCodexAccountToSshServer(
-      serverId,
+      serverId, restartFor,
     );
     get().applySyncResult(result);
     return result;

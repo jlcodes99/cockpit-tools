@@ -27,6 +27,8 @@ pub(crate) use identity_handoff::begin_handoff;
 mod automatic_history;
 #[path = "identity_chat_tool_signatures.rs"]
 pub(super) mod chat_tool_signatures;
+#[path = "identity_thread_choice.rs"]
+pub(crate) mod thread_choice;
 #[path = "identity_key_continuity.rs"]
 mod key_continuity;
 #[path = "identity_partial_history.rs"]
@@ -61,6 +63,7 @@ pub struct RequestIdentity {
     pub preferred_account_id: Option<String>,
     /// Hard ownership of an upstream resource required by an incremental request.
     pub state_account_id: Option<String>,
+    pub(super) thread_choice: Option<String>,
     caller: String,
     session_identity_mapping_enabled: bool,
     pub(super) generated_session: bool,
@@ -83,6 +86,10 @@ pub struct RequestIdentity {
 }
 
 impl RequestIdentity {
+    pub(super) fn turn_id(&self) -> Option<&str> {
+        self.turn_id.as_deref()
+    }
+
     pub(super) fn restrict_session_mapping(&mut self, allowed: bool) -> bool {
         self.session_identity_mapping_enabled &= allowed;
         self.session_identity_mapping_enabled
@@ -228,6 +235,57 @@ fn primary_identity(
     header_identity(headers, header)
 }
 
+// ACP owns its own session. Read the original client IDs only, without opening
+// the Codex account mapping database or rewriting any request identifiers.
+pub(super) fn acp_ids(headers: &HeaderMap, body: &Value) -> Result<(Option<String>, Option<String>), ServiceError> {
+    let metadata = canonical_metadata(headers, body)?;
+    let flat = body.get("client_metadata");
+    let field = |name: &str| metadata.as_ref().and_then(|v| v.get(name));
+    let thread = primary_identity(field("thread_id"), flat.and_then(|v| v.get("thread_id")), headers, "thread-id")?;
+    let session = primary_identity(field("session_id"), flat.and_then(|v| v.get("session_id")), headers, "session-id")?;
+    let turn = identity_value(field("turn_id").or_else(|| flat.and_then(|v| v.get("turn_id"))))?;
+    Ok((thread.or(session).or(header_identity(headers, "session_id")?), turn))
+}
+
+pub(super) fn is_summary_request(
+    headers: &HeaderMap,
+    body: &Value,
+) -> Result<bool, ServiceError> {
+    let metadata = canonical_metadata(headers, body)?;
+    if let Some(kind) = metadata
+        .as_ref()
+        .and_then(|metadata| metadata["request_kind"].as_str())
+    {
+        return Ok(kind == "compaction");
+    }
+    // Older clients may omit request_kind. Recognize only the stock final user
+    // prompt from Codex's prompts/templates/compact/prompt.md.
+    let Some(message) = body["input"]
+        .as_array()
+        .and_then(|items| items.last())
+        .filter(|item| item["role"] == "user" && item["type"].as_str().is_none_or(|kind| kind == "message"))
+    else {
+        return Ok(false);
+    };
+    let text = message["content"].as_str().or_else(|| {
+        let [part] = message["content"].as_array()?.as_slice() else {
+            return None;
+        };
+        (part["type"] == "input_text")
+            .then(|| part["text"].as_str())
+            .flatten()
+    });
+    Ok(text.is_some_and(|text| {
+        let text = text.trim();
+        if text.len() > 512 {
+            return false;
+        }
+        let text = text.replace("\r\n", "\n");
+        format!("{:x}", Sha256::digest(text.as_bytes()))
+            == "bab68c28f14288fc320a002bf87e6e53c3bb88288eb047893a9e65c96ef9c35c"
+    }))
+}
+
 fn parse_metadata(raw: &str) -> Result<Value, ServiceError> {
     if raw.len() > MAX_METADATA_BYTES {
         return Err(invalid("Turn metadata exceeds its allowed size"));
@@ -240,7 +298,7 @@ fn parse_metadata(raw: &str) -> Result<Value, ServiceError> {
     Ok(metadata)
 }
 
-fn canonical_metadata(headers: &HeaderMap, body: &Value) -> Result<Option<Value>, ServiceError> {
+pub(super) fn canonical_metadata(headers: &HeaderMap, body: &Value) -> Result<Option<Value>, ServiceError> {
     if let Some(raw) = body.pointer("/client_metadata/x-codex-turn-metadata") {
         return raw
             .as_str()
@@ -403,6 +461,7 @@ impl IdentityStore {
         rebuild::initialize(&connection).map_err(|error| error.to_string())?;
         let connection = maintenance::migrate_and_slim_on_open(&path, connection)?;
         chat_tool_signatures::initialize(&connection).map_err(|error| error.to_string())?;
+        thread_choice::initialize(&connection).map_err(|error| error.to_string())?;
         Ok(Self {
             connection: Mutex::new(connection),
             path,
@@ -824,7 +883,14 @@ impl IdentityStore {
         let state_account_id = preferred_account_id.clone();
         // Durable affinities retain handoff history, but do not bypass the host's
         // caller/model-scoped TTL routing cache or its user-controlled switch.
+        // Never borrow a parent choice through a shared root session ID.
+        let thread_choice = if generated_session || parent_thread_id.as_deref() == thread_id.as_deref() {
+            None
+        } else {
+            thread_choice::selected(&connection, caller, thread_id.as_deref())?
+        };
         Ok(RequestIdentity {
+            thread_choice,
             session_id,
             thread_id,
             parent_thread_id,

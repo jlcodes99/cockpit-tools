@@ -10,15 +10,15 @@ const HOUR_MS: i64 = 3_600_000;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CreditPackage {
-    code: Option<String>,
-    name: Option<String>,
-    total: Option<f64>,
-    remaining: Option<f64>,
-    unlimited: bool,
+pub(super) struct CreditPackage {
+    pub(super) code: Option<String>,
+    pub(super) name: Option<String>,
+    pub(super) total: Option<f64>,
+    pub(super) remaining: Option<f64>,
+    pub(super) unlimited: bool,
     reset_date: Option<String>,
-    reset_at_ms: Option<i64>,
-    expires_at_ms: Option<i64>,
+    pub(super) reset_at_ms: Option<i64>,
+    pub(super) expires_at_ms: Option<i64>,
     expiring_soon: Option<bool>,
 }
 
@@ -107,7 +107,7 @@ pub(super) fn credit_data(
     })
 }
 
-fn parse_package(item: &Map<String, Value>, now_ms: i64, horizon_ms: i64) -> Option<CreditPackage> {
+pub(super) fn parse_package(item: &Map<String, Value>, now_ms: i64, horizon_ms: i64) -> Option<CreditPackage> {
     let amount = |keys: &[&str]| pick_number_in_item(item, keys).filter(|value| value.is_finite());
     let daily_slice = (amount(&["CapacityType"]) == Some(4.0))
         .then(|| {

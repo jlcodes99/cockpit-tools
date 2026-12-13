@@ -7,6 +7,7 @@ import type {
   ConversationDetailResponse,
   DashboardBundleResponse,
   DashboardQueryRequest,
+  KpiSummary,
   QuotaCalibrationRequest,
   QuotaCalibrationResponse,
 } from '../types/antigravityTokenUsage';
@@ -187,6 +188,10 @@ export function peekCachedAntigravitySummaryByPreset(
 
 export function hasRecentAntigravityTokenSync(maxAgeMs = 4_000): boolean {
   return lastSyncedAtMs > 0 && Date.now() - lastSyncedAtMs <= maxAgeMs;
+}
+
+export function readCachedAntigravityUsageOverview(preset: AntigravityUsageRangePreset): Promise<KpiSummary | null> {
+  return invoke('antigravity_read_cached_usage_overview', { preset });
 }
 
 export async function queryAntigravityTokenUsage(

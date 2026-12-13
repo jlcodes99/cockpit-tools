@@ -1,10 +1,12 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { X, Download, Sparkles, RefreshCw, Check, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useEscClose } from '../hooks/useEscClose';
 import { prependUpdaterReleaseHighlights } from '../utils/updaterReleaseNotes';
+import { debInstallCommand } from '../utils/linuxUpdateProgress';
+import type { UpdateActionState } from '../types/updater';
 import './UpdateNotification.css';
 
 export interface UpdateInfo {
@@ -17,7 +19,6 @@ export interface UpdateInfo {
 
 type UpdateCheckSource = 'auto' | 'manual';
 type UpdateCheckStatus = 'has_update' | 'up_to_date' | 'failed';
-type UpdateActionState = 'hidden' | 'available' | 'downloading' | 'installing' | 'ready';
 
 export interface UpdateCheckResult {
   source: UpdateCheckSource;
@@ -36,6 +37,7 @@ interface UpdateNotificationProps {
   actionState?: UpdateActionState;
   actionVersion?: string | null;
   actionProgress?: number;
+  debPackagePath?: string;
   actionRetryStatus?: string;
   actionError?: string;
   actionErrorDetails?: string;
@@ -54,6 +56,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
   actionState = 'hidden',
   actionVersion = null,
   actionProgress = 0,
+  debPackagePath,
   actionRetryStatus = '',
   actionError = '',
   actionErrorDetails = '',
@@ -63,8 +66,6 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
   onSkipUpdate,
 }) => {
   const { t, i18n } = useTranslation();
-
-  useEscClose(visible, onClose);
 
   const [showErrorDetails, setShowErrorDetails] = useState(false);
   const [isRestarting, setIsRestarting] = useState(false);
@@ -173,12 +174,24 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
 
   const versionMatched = updateInfo ? actionVersion === updateInfo.latest_version : false;
   const isDownloading = Boolean(updateInfo) && actionState === 'downloading' && versionMatched;
+  const isAuthorizing = actionState === 'authorizing';
   const isInstalling = actionState === 'installing';
   const isDownloaded = Boolean(updateInfo) && actionState === 'ready' && versionMatched;
   const clampedProgress = Math.max(0, Math.min(100, Math.round(actionProgress)));
-  const mergedRetryStatus = actionRetryStatus;
+  const mergedRetryStatus = isAuthorizing ? t('update_notification.authorizing') : actionRetryStatus;
+  const [longWait, setLongWait] = useState(false);
+  useEffect(() => {
+    setLongWait(false);
+    if (!isAuthorizing) return;
+    // A slow prompt is not proof of failure. Keep observing the current
+    // operation, including an installer which may have just gained permission.
+    const timer = setTimeout(() => setLongWait(true), 30_000);
+    return () => clearTimeout(timer);
+  }, [isAuthorizing, actionVersion]);
   const showActionError =
-    Boolean(actionError) && !checking && !isDownloading && !isInstalling;
+    Boolean(actionError) && !checking && !isDownloading && !isAuthorizing && !isInstalling;
+  const manualCommand = versionMatched && (isAuthorizing || showActionError)
+    ? debInstallCommand(debPackagePath) : undefined;
   const isError = showActionError && !isDownloaded;
   const canSkipByState = actionState === 'available' || isDownloaded;
   const showSkipAction = Boolean(onSkipUpdate)
@@ -197,6 +210,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     }
     onClose();
   };
+  useEscClose(visible, handleClose);
 
   if (!updateInfo) {
     const waitingMessage = checking
@@ -294,9 +308,21 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
           )}
 
           {mergedRetryStatus && (
-            <div className="update-status update-status-retrying">
+            <div className="update-status update-status-retrying" role="status">
               <RefreshCw size={14} className="spin" />
               <span>{mergedRetryStatus}</span>
+            </div>
+          )}
+
+          {manualCommand && (
+            <div className="update-deb-help">
+              {isAuthorizing && (
+                <p role="status">
+                  {longWait ? t('update_notification.debAuthorizationDelayed') : t('update_notification.debAuthorizationHint')}
+                </p>
+              )}
+              <p>{t('update_notification.debManualInstall')}</p>
+              <code dir="ltr">{manualCommand}</code>
             </div>
           )}
 
@@ -354,7 +380,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
             onClick={handleClose}
             disabled={isRestarting || isInstalling}
           >
-            {isDownloading
+            {isDownloading || isAuthorizing
               ? t('update_notification.later', 'Later')
               : isDownloaded
                 ? t('update_notification.later', 'Later')
@@ -380,7 +406,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
                 {t('update_notification.action')}
               </button>
             </>
-          ) : isInstalling ? (
+          ) : isAuthorizing ? null : isInstalling ? (
             <button className="btn btn-primary" disabled>
               <RefreshCw size={16} className="spin" />
               {t('update_notification.installing', 'Installing...')}

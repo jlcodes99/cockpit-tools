@@ -5,7 +5,6 @@ use crate::models::ssh_server::{
 use crate::modules::{account, codex_account, codex_instance, codex_local_access, logger};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::path::PathBuf;
-use std::sync::LazyLock;
 use std::time::Duration;
 use tokio::process::Command;
 use uuid::Uuid;
@@ -48,8 +47,6 @@ const CONNECTION_TIMEOUT_SECS: u64 = 12;
 const TEST_COMMAND_TIMEOUT_SECS: u64 = 20;
 /// 读写同步脚本墙钟超时
 const SYNC_TIMEOUT_SECS: u64 = 45;
-static ACCOUNT_SYNC_LOCK: LazyLock<tokio::sync::Mutex<()>> =
-    LazyLock::new(|| tokio::sync::Mutex::new(()));
 
 fn is_current_sync_account(account: &CodexAccount) -> bool {
     if codex_local_access::is_local_access_runtime_account_id(&account.id) {
@@ -546,7 +543,11 @@ async fn sync_account_to_server(
     account: &CodexAccount,
     automatic: bool,
     api_route: Option<&api_service::SyncRoute>,
+    restart_for: Option<&str>,
 ) -> SshCodexSyncResult {
+    let interrupt = server.last_sync.as_ref().is_some_and(|last| {
+        refresh::can_interrupt(last, restart_for, &account.id, account.token_generation)
+    });
     let target = refresh::Target::new(&server, account, automatic, api_route);
     let synced_at = now_timestamp();
     let status = match project_remote_profile(&server, account, &target).await {
@@ -561,7 +562,7 @@ async fn sync_account_to_server(
                 verified: true,
                 error: None,
             };
-            refresh::run(&server, &target, account, &bundle, &mut status).await;
+            refresh::run(&server, &target, account, &bundle, &mut status, interrupt).await;
             status
         }
         Err(error) => SshCodexSyncStatus {
@@ -603,8 +604,8 @@ fn publish_sync_status(server: &SshServer, status: SshCodexSyncStatus) -> SshCod
 
 pub async fn sync_current_account_to_server(
     server_id: Option<String>,
+    restart_for: Option<String>,
 ) -> Result<SshCodexSyncResult, String> {
-    let _guard = ACCOUNT_SYNC_LOCK.lock().await;
     let store = load_store()?;
     let server = if let Some(server_id) = server_id
         .as_deref()
@@ -624,22 +625,26 @@ pub async fn sync_current_account_to_server(
         store.servers.iter().find(|s| store.selected_server_ids.contains(&s.id)).cloned()
             .ok_or_else(|| "ssh_not_configured: no selected SSH server".to_string())?
     };
+    let _guard = batch::lock(&server).await;
+    // A deferred retry or another sync may have finished while this request waited.
+    let store = load_store()?;
+    let server = store.servers.iter().find(|s| same_target(s, &server)).cloned()
+        .ok_or_else(|| "ssh_sync_superseded: SSH target changed".to_string())?;
     if api_service::is_bound() {
         let service = codex_local_access::running_api_service_for_ssh().await
             .ok_or("ssh_tunnel_failed: Codex API Service is not running")?;
         let automatic = store::switch_targets(&store).iter().any(|target| target.id == server.id);
-        return Ok(api_service::sync_server(server, &service, automatic).await);
+        return Ok(api_service::sync_server(server, &service, automatic, restart_for.as_deref()).await);
     }
     let account = codex_account::get_current_account()
         .ok_or_else(|| "codex_bundle_failed: no current Codex account".to_string())?;
-    Ok(sync_account_to_server(server, &account, false, None).await)
+    Ok(sync_account_to_server(server, &account, false, None, restart_for.as_deref()).await)
 }
 
 pub async fn sync_selected_servers_after_codex_switch(
     account: &CodexAccount,
     mut publish: impl FnMut(SshCodexSyncResult),
 ) {
-    let _guard = ACCOUNT_SYNC_LOCK.lock().await;
     if ensure_current_sync_account(account).is_err() { return; }
     let store = match load_store() {
         Ok(store) => store,
@@ -648,13 +653,13 @@ pub async fn sync_selected_servers_after_codex_switch(
             return;
         }
     };
-    let result = batch::run(store::switch_targets(&store),
+    let failures = batch::run(store::switch_targets(&store),
         || ensure_current_sync_account(account).is_ok(),
         |server| load_store().map(|latest|
-            store::switch_targets(&latest).iter().any(|target| same_target(target, server))),
-        |server| sync_account_to_server(server, account, true, None), &mut publish).await;
-    if let Err((server, error)) = result {
-        logger::log_warn(&format!("[Codex SSH] 无法回读同步目标，停止当前队列: {}", sanitize_error(&error)));
+            store::switch_targets(&latest).into_iter().find(|target| same_target(target, server))),
+        |server| sync_account_to_server(server, account, true, None, None), &mut publish).await;
+    for (server, error) in failures {
+        logger::log_warn(&format!("[Codex SSH] 无法回读同步目标，跳过此主机: {}", sanitize_error(&error)));
         publish(result_from_status(&server, SshCodexSyncStatus {
             daemon_receipt: None,
             account_id: account.id.clone(), account_email: account.email.clone(),

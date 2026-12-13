@@ -13,7 +13,7 @@ pub(super) use result::{
 
 #[path = "images_http.rs"]
 mod transport;
-pub(super) use transport::{edits, generations};
+pub(super) use transport::{edits, generations, generate_acp};
 #[path = "images_assets.rs"]
 mod assets;
 #[path = "images_bridge.rs"]

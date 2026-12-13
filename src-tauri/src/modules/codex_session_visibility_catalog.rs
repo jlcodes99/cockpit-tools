@@ -843,19 +843,22 @@ fn collect_sqlite_cwd_normalizations(
     connection: &Connection,
     db_path: &Path,
     selection: &RepairTargetSelection,
+    deadline: Option<Instant>,
 ) -> Result<Vec<(String, String)>, String> {
+    let read_error = |error: rusqlite::Error| {
+        launch_read_error(deadline, &error, || format_sqlite_read_error(db_path, "读取 SQLite cwd 失败", &error))
+    };
     let mut statement = connection
         .prepare("SELECT id, cwd FROM threads WHERE COALESCE(cwd, '') <> ''")
-        .map_err(|error| format_sqlite_read_error(db_path, "读取 SQLite cwd 失败", &error))?;
+        .map_err(read_error)?;
     let rows = statement
         .query_map([], |row| {
             Ok((row.get::<usize, String>(0)?, row.get::<usize, String>(1)?))
         })
-        .map_err(|error| format_sqlite_read_error(db_path, "读取 SQLite cwd 失败", &error))?;
+        .map_err(read_error)?;
     let mut normalizations = Vec::new();
     for row in rows {
-        let (thread_id, cwd) =
-            row.map_err(|error| format_sqlite_read_error(db_path, "读取 SQLite cwd 失败", &error))?;
+        let (thread_id, cwd) = row.map_err(read_error)?;
         if !selection.includes_session_id(&thread_id) || !is_windows_workspace_path(cwd.trim()) {
             continue;
         }
@@ -921,7 +924,7 @@ fn normalize_sqlite_thread_cwds_for_db(
         return Ok(0);
     }
 
-    let normalizations = collect_sqlite_cwd_normalizations(&connection, db_path, selection)?;
+    let normalizations = collect_sqlite_cwd_normalizations(&connection, db_path, selection, None)?;
     if normalizations.is_empty() {
         return Ok(0);
     }

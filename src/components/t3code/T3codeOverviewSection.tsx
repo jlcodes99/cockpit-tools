@@ -1,3 +1,4 @@
+import { getSnapshotPlanBadge } from '../../presentation/platformPlanBadge';
 import { AccountOverviewToolbar } from '../AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
 import { T3codeCommonSettings } from './T3codeCommonSettings';
@@ -79,13 +80,15 @@ export function T3codeOverviewSection({
         }];
       });
       const visible = rows.filter(({ primary, secondary, email, displayName, instance }) =>
-        [spec.label, primary, secondary, email, displayName, instance.boundAccountPlan]
-          .some((value) => value?.toLowerCase().includes(query)));
+        !query || [spec.label, primary, secondary, email, displayName, instance.boundAccountPlan]
+          .some((value) => value?.toLowerCase().includes(query))
+        || (!instance.boundIsApiService && getSnapshotPlanBadge(instance.driver, instance.boundAccountId, instance.boundAccountPlan, t)
+          .label.toLowerCase().includes(query)));
       if (query && !visible.length && !spec.label.toLowerCase().includes(query)) return [];
       visible.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
       return [{ spec, count: rows.length, rows: visible }];
     });
-  }, [gatewayName, maskAccountText, providers, savedOrder, search, workspace]);
+  }, [gatewayName, maskAccountText, providers, savedOrder, search, t, workspace]);
 
   const privacyLabel = t(privacyModeEnabled ? 'privacy.showSensitive' : 'privacy.hideSensitive');
   const refreshLabel = t('common.shared.refreshAll');

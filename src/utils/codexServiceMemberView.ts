@@ -1,6 +1,7 @@
 import { isCodexApiKeyAccount, type CodexAccount } from '../types/codex';
 import type { CodexAccountGroup } from '../services/codexAccountGroupService';
 import type { CodexLocalAccessAccountHealth } from '../types/codexLocalAccess';
+import type { PlatformId } from '../types/platform';
 import {
   codexServiceDisplayRows, codexServiceRelatedEndpointIds, getCodexServiceAccountDisplay, getCodexServiceEndpoint,
   getCodexServicePlanFilterKey, getCodexServiceSourceId,
@@ -11,8 +12,24 @@ import {
 } from './codexAccountOverview';
 import { getCodexAccountCustomName } from './codexAccountDisplayName';
 
+export function getCodexServiceMemberPlatform(account: CodexAccount): PlatformId {
+  const endpoint = getCodexServiceEndpoint(account);
+  if (endpoint.upstream_grok_account_id?.trim()) return 'grok';
+
+  switch (endpoint.api_credential_kind) {
+    case 'antigravity_oauth': return 'antigravity';
+    case 'workbuddy_acp': return 'workbuddy';
+    case 'zcode_api_key':
+    case 'zcode_oauth': return 'zcode';
+    default: return 'codex';
+  }
+}
+
 export function getCodexServiceMemberName(account: CodexAccount, unnamed: string): string {
   const display = getCodexServiceAccountDisplay(account);
+  if (account.api_credential_kind === 'antigravity_oauth') {
+    return display.email?.trim() || display.account_name?.trim() || unnamed;
+  }
   const email = display.email?.trim();
   return getCodexAccountCustomName(display)
     || (email && email !== 'unknown@grok.local' && (!isCodexApiKeyAccount(display) || email.includes('@')) ? email : unnamed);

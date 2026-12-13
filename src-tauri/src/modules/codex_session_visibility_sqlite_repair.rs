@@ -83,6 +83,8 @@ fn count_sqlite_rows_to_update_for_db(
             ));
         }
     };
+    let deadline = options.launch_deadline;
+    limit_launch_read(&connection, deadline)?;
     let columns = match read_threads_table_columns(&connection) {
         Ok(columns) => columns,
         Err(error) if modules::db::is_unusable_sqlite_database_error(&error) => {
@@ -93,11 +95,11 @@ fn count_sqlite_rows_to_update_for_db(
             });
         }
         Err(error) => {
-            return Err(format_sqlite_read_error(
+            return Err(launch_read_error(deadline, &error, || format_sqlite_read_error(
                 db_path,
                 "读取 SQLite threads 表结构失败",
                 &error,
-            ));
+            )));
         }
     };
     let Some(columns) = columns else {
@@ -121,6 +123,7 @@ fn count_sqlite_rows_to_update_for_db(
                 selection,
                 facts.map(|facts| &facts.subagent_thread_ids),
                 rollout_root,
+                deadline,
             )?
             .len() as i64;
         } else if let Some(session_ids) = selection.session_ids() {
@@ -182,11 +185,11 @@ fn count_sqlite_rows_to_update_for_db(
                     });
                 }
                 Err(error) => {
-                    return Err(format!(
+                    return Err(launch_read_error(deadline, &error, || format!(
                         "统计 SQLite 会话可见性差异失败 ({}): {}",
                         db_path.display(),
                         error
-                    ));
+                    )));
                 }
             };
         }
@@ -228,7 +231,7 @@ fn count_sqlite_rows_to_update_for_db(
         }
     }
     if columns.id && columns.cwd {
-        count += collect_sqlite_cwd_normalizations(&connection, db_path, selection)?.len() as i64;
+        count += collect_sqlite_cwd_normalizations(&connection, db_path, selection, deadline)?.len() as i64;
     }
     Ok(SqliteProviderScan {
         rows_to_update: count.max(0) as usize,
@@ -323,7 +326,7 @@ fn update_sqlite_provider_for_db(
         return Ok(0);
     };
     let cwd_normalizations = if columns.id && columns.cwd {
-        collect_sqlite_cwd_normalizations(&connection, db_path, selection)?
+        collect_sqlite_cwd_normalizations(&connection, db_path, selection, None)?
     } else {
         Vec::new()
     };
@@ -346,6 +349,7 @@ fn update_sqlite_provider_for_db(
                 selection,
                 facts.map(|facts| &facts.subagent_thread_ids),
                 rollout_root,
+                None,
             )?;
             if columns.model_provider {
                 let sql = format!("UPDATE threads SET {set_clause} WHERE id = ?2");
@@ -554,6 +558,7 @@ fn collect_eligible_thread_ids_for_repair(
     selection: &RepairTargetSelection,
     excluded_thread_ids: Option<&HashSet<String>>,
     rollout_root: Option<&Path>,
+    deadline: Option<Instant>,
 ) -> Result<Vec<String>, String> {
     if !columns.id {
         return Ok(Vec::new());
@@ -566,17 +571,18 @@ fn collect_eligible_thread_ids_for_repair(
     let sql = format!("SELECT id, {rollout_column} FROM threads WHERE {where_clause}");
     let mut statement = connection
         .prepare(&sql)
-        .map_err(|error| format!("准备 SQLite 会话筛选失败: {}", error))?;
+        .map_err(|error| launch_read_error(deadline, &error, || format!("准备 SQLite 会话筛选失败: {}", error)))?;
     let mut ids = Vec::new();
     let params = rusqlite::params_from_iter(columns.model_provider.then_some(target_provider));
     let rows = statement
         .query_map(params, |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
         })
-        .map_err(|error| format!("查询 SQLite 会话筛选失败: {}", error))?;
+        .map_err(|error| launch_read_error(deadline, &error, || format!("查询 SQLite 会话筛选失败: {}", error)))?;
     for row in rows {
+        check_launch_maintenance_budget(deadline)?;
         let (thread_id, rollout_path) =
-            row.map_err(|error| format!("读取 SQLite 会话筛选失败: {}", error))?;
+            row.map_err(|error| launch_read_error(deadline, &error, || format!("读取 SQLite 会话筛选失败: {}", error)))?;
         if !selection.includes_session_id(&thread_id)
             || excluded_thread_ids.is_some_and(|ids| ids.contains(&thread_id))
         {

@@ -2,7 +2,7 @@ import type { Account } from '../types/account';
 import type { ClaudeAccount } from '../types/claude';
 import type { CodebuddyAccount } from '../types/codebuddy';
 import { getCodebuddyExtraCreditSummary, getCodebuddyOfficialQuotaModel, getCodebuddyResourceSummary } from '../types/codebuddy';
-import type { CodexAccount } from '../types/codex';
+import { type CodexAccount, getCodexQuotaWindows, isCodexAgentIdentityAccount, isCodexWebSessionAccount } from '../types/codex';
 import type { CursorAccount } from '../types/cursor';
 import { getCursorUsage } from '../types/cursor';
 import type { GrokAccount } from '../types/grok';
@@ -76,17 +76,22 @@ export function getRecommendedAntigravityAccount(
   ));
 }
 
+export function canSwitchCodexFromCard(account: CodexAccount): boolean {
+  return !isCodexAgentIdentityAccount(account) && !isCodexWebSessionAccount(account);
+}
+
 export function getRecommendedCodexAccount(
   accounts: CodexAccount[],
   currentId: string | null | undefined,
 ): CodexAccount | null {
   if (accounts.length <= 1) return null;
-  const others = accounts.filter((account) => account.id !== currentId && Boolean(account.quota));
+  const others = accounts.filter((account) => account.id !== currentId && account.quota && canSwitchCodexFromCard(account));
   if (others.length === 0) return null;
 
   const getScore = (account: CodexAccount) => {
     if (!account.quota) return -1;
-    return (account.quota.hourly_percentage + account.quota.weekly_percentage) / 2;
+    const windows = getCodexQuotaWindows(account.quota);
+    return windows.length ? windows.reduce((sum, window) => sum + window.percentage, 0) / windows.length : -1;
   };
 
   return others.reduce((best, candidate) => (

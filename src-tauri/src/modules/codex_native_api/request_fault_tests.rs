@@ -176,13 +176,16 @@ async fn persistent_effort_only_retries_an_explicit_astra_rejection_before_outpu
     let mut started = rejection.clone();
     started["output"] = json!([{"type":"message","content":[]}]);
     let astra = "gpt-6.3-astra";
-    for (model, effort, error, retry, accept) in [
-        (astra, "disabled", rejection.clone(), true, true),
-        (astra, "disabled", rejection.clone(), true, false),
-        (astra, "max", rejection.clone(), false, false),
-        ("other", "disabled", rejection, false, false),
-        (astra, "disabled", unrelated, false, false),
-        (astra, "disabled", started, false, false),
+    for (model, effort, error, marker, retry, accept) in [
+        (astra, "disabled", rejection.clone(), "developer", true, true),
+        (astra, "disabled", rejection.clone(), "deadline", true, true),
+        (astra, "disabled", rejection.clone(), "developer", true, false),
+        (astra, "disabled", rejection.clone(), "absent", false, false),
+        (astra, "disabled", rejection.clone(), "user", false, false),
+        (astra, "max", rejection.clone(), "developer", false, false),
+        ("other", "disabled", rejection, "developer", false, false),
+        (astra, "disabled", unrelated, "developer", false, false),
+        (astra, "disabled", started, "developer", false, false),
     ] {
         let received = Arc::new(Mutex::new(Vec::new()));
         let observed = received.clone();
@@ -208,14 +211,18 @@ async fn persistent_effort_only_retries_an_explicit_astra_rejection_before_outpu
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let upstream = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let host = Arc::new(CooldownHost {
-            bases: [format!("http://{addr}/a"), format!("http://{addr}/b")],
-            failures: Mutex::new(vec![]),
-            selections: Mutex::new(vec![]),
-            round_wait: None,
-            credential_retries: 2,
-            oauth: true,
-            fail_refresh: true,
+        let host = Arc::new(FaultHost {
+            chat: false,
+            reports: Mutex::new(vec![]),
+            inner: CooldownHost {
+                bases: [format!("http://{addr}/a"), format!("http://{addr}/b")],
+                failures: Mutex::new(vec![]),
+                selections: Mutex::new(vec![]),
+                round_wait: None,
+                credential_retries: 2,
+                oauth: true,
+                fail_refresh: true,
+            },
         });
         let root = tempfile::tempdir().unwrap();
         let mut service = start(
@@ -226,7 +233,7 @@ async fn persistent_effort_only_retries_an_explicit_astra_rejection_before_outpu
         )
         .await
         .unwrap();
-        let request = json!({
+        let mut request = json!({
             "model":model, "reasoning":{"effort":effort,"context":"all_turns"},
             "input":[
                 {"role":"developer","content":"<persistent_mode>deadline: fixture</persistent_mode>"},
@@ -234,6 +241,16 @@ async fn persistent_effort_only_retries_an_explicit_astra_rejection_before_outpu
                 {"role":"user","content":"continue"}
             ]
         });
+        match marker {
+            "deadline" | "absent" => {
+                request["input"].as_array_mut().unwrap().remove(0);
+                if marker == "deadline" {
+                    request["reasoning"]["experimental"] = json!({"persistent":{"deadline":"24h"}});
+                }
+            }
+            "user" => request["input"][0]["role"] = json!("user"),
+            _ => {}
+        }
         let response = reqwest::Client::builder()
             .no_proxy()
             .build()
@@ -248,10 +265,17 @@ async fn persistent_effort_only_retries_an_explicit_astra_rejection_before_outpu
         response.bytes().await.unwrap();
         service.shutdown(Duration::from_secs(2)).await.unwrap();
         upstream.abort();
-        assert_eq!(host.selections.lock().unwrap().len(), 1);
-        assert!(host.failures.lock().unwrap().is_empty());
+        assert_eq!(host.inner.selections.lock().unwrap().len(), 1);
+        assert!(host.inner.failures.lock().unwrap().is_empty());
         let requests = received.lock().unwrap();
         assert_eq!(requests.len(), if retry { 2 } else { 1 });
+        let reports = host.reports.lock().unwrap();
+        let diagnostics = reports.last().unwrap().diagnostics.as_ref().unwrap();
+        assert_eq!(
+            diagnostics.attempts.iter().filter(|a| a.error_category.as_deref()
+                == Some("persistent_effort_omitted_on_retry")).count(),
+            usize::from(retry)
+        );
         assert_eq!(requests[0]["reasoning"], request["reasoning"]);
         if retry {
             let mut expected = requests[0].clone();

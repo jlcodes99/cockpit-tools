@@ -752,6 +752,10 @@ pub fn upsert_account(mut payload: WindsurfOAuthCompletePayload) -> Result<Winds
     Ok(account)
 }
 
+#[path = "windsurf_launch.rs"]
+mod launch;
+pub(crate) use launch::{prepare_windsurf_launch, schedule_devin_details};
+
 async fn refresh_account_token_once(account_id: &str) -> Result<WindsurfAccount, String> {
     crate::modules::platform_account_proxy::with_route("windsurf", account_id, async {
         let started_at = Instant::now();

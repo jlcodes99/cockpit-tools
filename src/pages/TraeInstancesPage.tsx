@@ -3,13 +3,12 @@ import { PlatformInstancesContent } from '../components/platform/PlatformInstanc
 import { TRAE_INSTANCE_STORES } from '../stores/useTraeInstanceStore';
 import { useTraeAccountStore } from '../stores/useTraeAccountStore';
 import type { TraeAccount } from '../types/trae';
+import { getTraePlanPresentation } from '../presentation/editorPlanBadge';
 import type { TraePlatformId } from '../services/traeService';
 import {
   getTraeAccountDisplayEmail,
   getTraeAccountDisplayName,
   getTraeAccountPlatformId,
-  getTraePlanBadgeClass,
-  getTraePlanDisplayName,
   getTraeUsage,
 } from '../types/trae';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
@@ -70,14 +69,13 @@ export function TraeInstancesContent({
       accounts={sourceAccounts}
       fetchAccounts={fetchAccounts}
       renderAccountQuotaPreview={renderTraeQuotaPreview}
-      renderAccountBadge={(account) => (
-        <span className={`tier-badge account-picker-plan raw-value ${getTraePlanBadgeClass(getTraePlanDisplayName(account))}`}>
-          {getTraePlanDisplayName(account)}
-        </span>
-      )}
+      renderAccountBadge={(account) => {
+        const { label, className } = getTraePlanPresentation(account);
+        return <span className={`tier-badge account-picker-plan raw-value ${className}`} title={label}>{label}</span>;
+      }}
       getAccountDisplayText={getTraeAccountDisplayName}
       getAccountSearchText={(account) =>
-        `${getTraeAccountDisplayName(account)} ${getTraeAccountDisplayEmail(account)} ${getTraePlanDisplayName(account)}`
+        `${getTraeAccountDisplayName(account)} ${getTraeAccountDisplayEmail(account)} ${getTraePlanPresentation(account).label}`
       }
       appType={platformId}
       isSupported={isSupportedPlatform}

@@ -40,9 +40,6 @@ fn schedule_session_rollup_backfill(path: PathBuf) {
                 return Ok(false);
             }
             let done = SESSION_USAGE_ROLLUP.batch(&conn).map_err(|e| e.to_string())?;
-            if done {
-                invalidate_usage_bucket_snapshot();
-            }
             Ok(done)
         },
     );

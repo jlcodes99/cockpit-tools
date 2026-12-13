@@ -644,6 +644,9 @@ fn merge_request_diagnostics(
                 // A later completion snapshot may omit optional provenance.
                 // Retain it only for the very same account/model/attempt.
                 if same_attempt && old.model_id == attempt.model_id {
+                    attempt.client_reasoning = attempt.client_reasoning.or(old.client_reasoning);
+                    attempt.upstream_reasoning = attempt.upstream_reasoning.or(old.upstream_reasoning);
+                    attempt.session_affinity = attempt.session_affinity.or(old.session_affinity);
                     attempt.authorization_route = attempt.authorization_route.or_else(|| old.authorization_route.clone());
                     attempt.authorization_fallback = attempt.authorization_fallback.or_else(|| old.authorization_fallback.clone());
                     attempt.upstream_request_id = attempt.upstream_request_id.or_else(|| old.upstream_request_id.clone());
@@ -861,7 +864,7 @@ fn run_request_diagnostics_writer(receiver: std::sync::mpsc::Receiver<RequestDia
     }
 }
 
-pub async fn get_local_access_request_detail(
+async fn load_local_access_request_detail(
     request_id: String,
 ) -> Result<Option<CodexLocalAccessRequestDetail>, String> {
     let request_id = request_id.trim().to_string();
@@ -923,8 +926,7 @@ pub async fn update_local_access_request_payload_logging(
     REQUEST_PAYLOAD_SETTINGS_REVISION.fetch_add(1, Ordering::SeqCst);
     schedule_request_payload_settings_sync();
     emit_local_access_state_updated();
-    let runtime = gateway_runtime().lock().await;
-    Ok(build_state_snapshot(&runtime))
+    snapshot_state_without_gateway_reload().await
 }
 
 fn persist_request_payload_logging_at_path(path: &Path, enabled: bool) -> Result<i64, String> {

@@ -9,6 +9,8 @@ pub struct QueryIdentity {
     pub email: Option<String>,
     pub credential_digest: Option<String>,
     pub platform: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<String>,
 }
 
 pub(crate) fn fingerprint(value: Option<&str>) -> Option<String> {

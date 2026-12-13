@@ -46,7 +46,7 @@
 }
 
 .codex-session-identity-mapping-compact {
-  flex: 0 1 300px;
+  flex: 0 1 auto;
   max-width: 100%;
 }
 

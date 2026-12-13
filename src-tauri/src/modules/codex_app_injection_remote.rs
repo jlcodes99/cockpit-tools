@@ -268,6 +268,7 @@ pub(super) fn speed(
         };
         Ok(Some(ThreadOutputSpeed {
             thread_id: thread.into(),
+            account_quota: None,
             binding: Some(endpoint.binding.clone()),
             tokens_per_second: rate,
             samples: metrics["samples"].as_u64().unwrap_or(0) as u32,

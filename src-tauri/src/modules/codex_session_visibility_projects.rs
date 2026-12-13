@@ -193,9 +193,9 @@ fn repair_session_visibility_for_instances_with_options(
             instances.clone(),
             automatic_start,
         ) {
-            // SQLite backup ran out of space before repair writes. Leave both
-            // repair stages deferred and pass the warning to the launch dialog.
-            Ok(summary) if summary.local_project_recovery_deferred => return Ok(summary),
+            // Do not start another repair if the first one could not proceed.
+            // A timestamp-only deferral can still leave time for local projects.
+            Ok(summary) if summary.local_project_recovery_deferred && summary.items.is_empty() => return Ok(summary),
             Ok(summary) => summary,
             Err(error) if automatic_start && can_defer_launch_snapshot_error(&error) => {
                 provider_error = Some(error);
@@ -224,6 +224,7 @@ fn repair_session_visibility_for_instances_with_options(
                 &instance.data_dir,
                 selection.session_ids(),
                 !thorough_projects,
+                options.launch_deadline,
             )?
             else {
                 return Ok(None);
@@ -245,6 +246,7 @@ fn repair_session_visibility_for_instances_with_options(
                     None
                 };
                 verify_project_recovery_stopped(instance, false)?;
+                check_launch_maintenance_budget(options.launch_deadline)?;
                 let scope = modules::backup_storage::scope_for_path(&instance.data_dir);
                 let backup = modules::backup_storage::behavior_backup_dir(
                     "codex",
@@ -268,6 +270,11 @@ fn repair_session_visibility_for_instances_with_options(
         };
         let outcome = match repair() {
             Ok(outcome) => outcome,
+            Err(error) if error == LAUNCH_MAINTENANCE_DEFERRED => {
+                modules::logger::log_warn("[Codex Local Projects] automatic repair deferred before writes: launch budget exhausted");
+                summary.local_project_recovery_deferred = true;
+                continue;
+            }
             Err(error)
                 if !thorough_projects
                     && !error.contains("ROLLBACK_FAILED")

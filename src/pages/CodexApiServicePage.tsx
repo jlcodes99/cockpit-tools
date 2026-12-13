@@ -6,7 +6,6 @@ import { useSampledRevision } from "../hooks/useSampledRevision";
 import { budgetDraft, parseBudgetDraft } from '../utils/codexKeyBudget';
 import { parseModelRuleText } from '../utils/codexApiKeyModelRules';
 import { codexServiceOriginalAccounts } from "../utils/chatgptPlanOverview";
-import { useChatGptPlanOverview } from "../hooks/useChatGptPlanOverview";
 import { codexServiceRelatedEndpointIds } from "../utils/chatgptPlanOverview";
 import {
   useCallback,
@@ -36,6 +35,7 @@ import { getPlatformLabel } from "../utils/platformMeta";
 import { presentWindowsOperationError } from "../utils/windowsOperationDialog";
 import { isCodexLaunchUnconfirmed } from "../utils/codexLaunchConfirmation";
 import { useCodexAccountStore } from "../stores/useCodexAccountStore";
+import { useCodexApiServiceAccounts } from "../hooks/useCodexApiServiceAccounts";
 import {
   reconcileCodexApiKeyScopeAccountIds,
 } from "../utils/codexApiKeyAccountScope";
@@ -91,10 +91,7 @@ import type {
   CodexLocalAccessUsageEventPage,
 } from "../types/codexLocalAccess";
 import { buildCodexAccountPresentation } from "../presentation/platformAccountPresentation";
-import {
-  summarizeCodexQuotaPool,
-} from "../utils/codexQuotaPool";
-import { filterCodexLocalAccessAccountIds } from "../utils/codexLocalAccessAccounts";
+import { saveCodexApiServiceMembers } from "../utils/codexApiServiceMemberSelection";
 import { requestCodexOpenAddAccount } from "../utils/codexAddAccountRequest";
 import { scrollElementTo } from "../utils/reducedMotion";
 import { useCodexAccountOverviewMemberView } from "../hooks/useCodexAccountOverviewMemberView";
@@ -112,7 +109,8 @@ import { useCodexStatsRangeSelection } from "../hooks/useCodexStatsRangeSelectio
 import { previewDurableUiSetting } from "../utils/durableUiSettings";
 import "./CodexApiServicePage.css";
 import { CodexApiServiceView } from "./CodexApiServiceView";
-import { getLocalAccessTestModelIds } from "../components/codex/codexLocalAccessModalModel";
+import { useApiServiceAccountMask } from "../components/codex/CodexApiServiceFields";
+import { useCodexTestModels } from "../hooks/useCodexTestModels";
 
 
 type ServiceTab = "overview" | "keys" | "accounts" | "models" | "logs";
@@ -130,6 +128,7 @@ type BuiltinTimeoutPresetId = "long_wait" | "short_wait";
 type TimeoutPresetId = BuiltinTimeoutPresetId | string;
 
 interface ApiKeyPolicyDraft {
+  switchNoticeMode: import("../types/codexLocalAccess").SwitchNoticeMode | "inherit";
   budget: import('../utils/codexKeyBudget').CodexKeyBudgetDraft;
   tokenLimit: string;
   modelPrefix: string;
@@ -337,10 +336,6 @@ function truncateRequestLogErrorDetail(value: string): string {
   return `${value.slice(0, maxLength - 1).trimEnd()}...`;
 }
 
-function maskAccountText(value?: string | null): string {
-  return value?.trim() || "-";
-}
-
 function serializeModelRules(values: string[] | null | undefined): string {
   return (values ?? []).join("\n");
 }
@@ -399,6 +394,7 @@ function apiKeyPolicyDraftFromValue(
     modelPrefix: apiKey.modelPrefix ?? "",
     allowedModels: serializeModelRules(apiKey.allowedModels),
     excludedModels: serializeModelRules(apiKey.excludedModels),
+    switchNoticeMode: apiKey.switchNoticeMode ?? "inherit",
     maxReasoningEffort: apiKey.maxReasoningEffort ?? "",
     inheritAccountPool: apiKeyInheritsAccountPool(apiKey),
     accountIds: apiKey.accountIds ?? [],
@@ -423,6 +419,7 @@ function apiKeyPolicyDraftIsDirty(
     draft.modelPrefix !== persisted.modelPrefix ||
     draft.allowedModels !== persisted.allowedModels ||
     draft.excludedModels !== persisted.excludedModels ||
+    draft.switchNoticeMode !== persisted.switchNoticeMode ||
     draft.maxReasoningEffort !== persisted.maxReasoningEffort ||
     draft.inheritAccountPool !== persisted.inheritAccountPool ||
     !sameStringList(draft.accountIds, persisted.accountIds)
@@ -621,7 +618,7 @@ export function useCodexApiServicePageController() {
   const { t } = useTranslation();
   const { platformGroups } = usePlatformLayoutStore();
   const {
-    accounts,
+    accounts: codexAccounts,
     accountsLoaded,
     currentAccount,
     fetchAccounts,
@@ -633,6 +630,8 @@ export function useCodexApiServicePageController() {
   const stateRequestSeqRef = useRef(0);
   const stateReadsInFlightRef = useRef(0);
   const collection = state?.collection ?? null;
+  const { memberAccounts: accounts, healthAccounts, unconfirmedAccountIds, quotaPoolSummary } =
+    useCodexApiServiceAccounts(codexAccounts, collection);
   const [groups, setGroups] = useState<CodexAccountGroup[]>([]);
   const [activeTab, setActiveTab] = useState<ServiceTab>("overview");
   const [statsLogTab, setStatsLogTab] = useState<StatsLogTab>("logs");
@@ -664,7 +663,7 @@ export function useCodexApiServicePageController() {
     if (state) setError((current) => clearRecoveredCodexGatewayError(current, state));
   }, [state]);
   const [copiedField, setCopiedField] = useState<CopyField | null>(null);
-  const [keyVisible, setKeyVisible] = useState(false);
+  const maskAccountText = useApiServiceAccountMask();
   const [portInput, setPortInput] = useRefreshSafeDraft(collection?.port ? String(collection.port) : "");
   const [proxyInput, setProxyInput] = useRefreshSafeDraft(collection?.upstreamProxyUrl ?? "");
   const [selectedModelId, setSelectedModelId] = useState("");
@@ -722,6 +721,8 @@ export function useCodexApiServicePageController() {
     useRefreshSafeDraft(formatSeconds(collection?.sessionAffinityTtlMs ?? 60 * 60 * 1000));
   const [responsesWebsocketsEnabledDraft, setResponsesWebsocketsEnabledDraft] =
     useRefreshSafeDraft(collection?.responsesWebsocketsEnabled ?? false);
+  const [switchNoticeModeDraft, setSwitchNoticeModeDraft] =
+    useRefreshSafeDraft(collection?.switchNoticeMode ?? "simple");
   const [maxRetryCredentialsDraft, setMaxRetryCredentialsDraft] =
     useRefreshSafeDraft(String(collection?.maxRetryCredentials ?? 0));
   const [maxRetryIntervalDraft, setMaxRetryIntervalDraft] =
@@ -830,7 +831,6 @@ export function useCodexApiServicePageController() {
   );
   const totals = selectedStatsWindow?.totals;
   const memberIds = collection?.accountIds ?? [];
-  const planGrants = useChatGptPlanOverview(collection?.accountIds, collection?.officialAccountBindings);
   const localAccessAccounts = useMemo(() => codexServiceOriginalAccounts(accounts, collection?.accountIds), [accounts, collection?.accountIds]);
   const memberAccounts = useMemo(
     () =>
@@ -884,10 +884,6 @@ export function useCodexApiServicePageController() {
     state?.accountHealth.forEach((item) => next.set(item.accountId, item));
     return next;
   }, [state?.accountHealth]);
-  const quotaPoolSummary = useMemo(
-    () => summarizeCodexQuotaPool(memberAccounts, { sourceAccounts: accounts, grants: planGrants.accounts, displaySourceIds: planGrants.displaySourceIds }),
-    [memberAccounts, accounts, planGrants.accounts, planGrants.displaySourceIds],
-  );
   const baseUrl = state?.baseUrl || FALLBACK_BASE_URL;
   const displayBaseUrl =
     addressKind === "lan" && state?.lanBaseUrl ? state.lanBaseUrl : baseUrl;
@@ -895,7 +891,7 @@ export function useCodexApiServicePageController() {
   const clientBaseUrlHost = collection?.clientBaseUrlHost ?? "localhost";
   const routingStrategy = collection?.routingStrategy ?? "auto";
   const modelIds = state?.modelIds ?? [];
-  const testModelIds = useMemo(() => getLocalAccessTestModelIds(modelIds, collection), [modelIds, collection]);
+  const testCatalog = useCodexTestModels(testDialogOpen, collection, selectedModelId);
   const exampleModelId = modelIds[0] ?? "gpt-5.6-sol";
   const exampleApiKey = collection?.apiKey || "<api-key>";
   const compatibilityBaseUrls = useMemo(
@@ -1503,15 +1499,10 @@ export function useCodexApiServicePageController() {
   }, [collection?.apiKeys]);
 
   useEffect(() => {
-    const options = testDialogOpen ? testModelIds : modelIds;
-    if (options.length === 0) {
-      setSelectedModelId("");
-      return;
-    }
     setSelectedModelId((current) =>
-      options.includes(current) ? current : options[0],
+      modelIds.includes(current) ? current : modelIds[0] ?? "",
     );
-  }, [modelIds, testDialogOpen, testModelIds]);
+  }, [modelIds]);
 
   useEffect(() => {
     if (!testDialogOpen) return;
@@ -1536,8 +1527,8 @@ export function useCodexApiServicePageController() {
       const message = String(err).replace(/^Error:\s*/, "");
       if (message === "WORKBUDDY_DELEGATE_KEY_ROTATION_UNSUPPORTED") {
         setError(t(
-          "workbuddy.nativeCodex.managedKeyRotation",
-          "This key is managed by the WorkBuddy native bridge. To change it, revoke the profile and create a new one.",
+          "codex.acpLaunch.managedKeyRotation",
+          "Codex manages this connection key. It cannot be rotated separately.",
         ));
         return false;
       }
@@ -1676,12 +1667,16 @@ export function useCodexApiServicePageController() {
     setActivating(true);
     setError("");
     setNotice("");
-    try {
+    const activate = async () => {
       const next = await codexLocalAccessService.activateCodexLocalAccess();
       if (!mountedRef.current) return;
       setState(next);
       await fetchCurrentAccount();
       await refreshApiServiceCurrent();
+      if (next.terminalLaunchError) {
+        setError(t("codex.localAccess.terminalLaunchFailed", { error: next.terminalLaunchError }));
+        return;
+      }
       if (next.projectStateDeferred) {
         setError(t("codex.sessionManager.repairModal.switchProjectsDeferred"));
         return;
@@ -1689,6 +1684,9 @@ export function useCodexApiServicePageController() {
       setNotice(
         next.recovering ? "" : t("codex.localAccess.activateSuccess", "已切换到 API 服务"),
       );
+    };
+    try {
+      await activate();
     } catch (err) {
       if (!mountedRef.current) return;
       if (isCodexLaunchUnconfirmed(err)) {
@@ -1704,17 +1702,8 @@ export function useCodexApiServicePageController() {
         presentWindowsOperationError({
           error: err,
           operation: "start_sidecar",
-          summary: t("codex.localAccess.activateAction", "启动 API 服务"),
-          retry: async () => {
-            const next = await codexLocalAccessService.activateCodexLocalAccess();
-            if (!mountedRef.current) return;
-            setState(next);
-            await fetchCurrentAccount();
-            await refreshApiServiceCurrent();
-            if (next.projectStateDeferred) {
-              setError(t("codex.sessionManager.repairModal.switchProjectsDeferred"));
-            }
-          },
+          summary: t("codex.apiService.useInCodex"),
+          retry: activate,
         })
       ) {
         return;
@@ -1741,7 +1730,7 @@ export function useCodexApiServicePageController() {
   };
 
   const handleSendTestChatMessage = async () => {
-    if (testChatSessionRef.current) return;
+    if (testChatSessionRef.current || testCatalog.loading || testCatalog.error) return;
     const content = testChatInput.trim();
     if (!content) {
       setTestDialogError(
@@ -1749,7 +1738,7 @@ export function useCodexApiServicePageController() {
       );
       return;
     }
-    if (!selectedModelId) {
+    if (!testCatalog.modelId) {
       setTestDialogError(
         t("codex.localAccess.testChatModelRequired", "请选择模型 ID"),
       );
@@ -1829,7 +1818,7 @@ export function useCodexApiServicePageController() {
       if (testChatSessionRef.current !== sessionId) return;
       await codexLocalAccessService.streamCodexLocalAccessChatTest(
         sessionId,
-        selectedModelId,
+        testCatalog.modelId,
         apiMessages,
       );
     } catch (err) {
@@ -1951,7 +1940,6 @@ export function useCodexApiServicePageController() {
 
   const saveMembers = async (
     accountIds: string[],
-    restrictFreeAccounts: boolean,
     backupAccountIds?: string[],
     preferredAccountIds?: string[],
     imageGenerationAccountPolicies?: Record<string, CodexLocalAccessImageGenerationPolicy>,
@@ -1959,44 +1947,17 @@ export function useCodexApiServicePageController() {
     sessionAffinity?: boolean,
     sessionAffinityTtlMs?: number,
     sessionIdentityMappingEnabled?: boolean,
+    switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode,
   ) => {
-    const filteredAccountIds =
-      accountIds.length === 0
-        ? []
-        : filterCodexLocalAccessAccountIds(
-            accountIds,
-            accounts,
-            collection?.pausedAccountIds?.filter((id) => collection.accountIds.includes(id)),
-          );
-
-    if (accountIds.length > 0 && filteredAccountIds.length === 0) {
-      throw new Error(
-        t(
-          "codex.localAccess.noEligibleAccountsSelected",
-          "所选账号不在当前环境中，或不符合 API 服务条件。请先在当前环境导入可用 Codex 账号后再添加。",
-        ),
-      );
-    }
-
-    const filteredAccountIdSet = new Set(filteredAccountIds);
-    const nextBackupAccountIds = (backupAccountIds ?? []).filter((id) =>
-      filteredAccountIdSet.has(id),
-    );
-    const nextPreferredAccountIds = (preferredAccountIds ?? []).filter((id) =>
-      filteredAccountIdSet.has(id),
-    );
-
-    const next = await codexLocalAccessService.saveCodexLocalAccessAccounts(
-      filteredAccountIds,
-      restrictFreeAccounts,
-      nextBackupAccountIds,
-      nextPreferredAccountIds,
+    const next = await saveCodexApiServiceMembers(accountIds, accounts, collection, {
+      backupAccountIds,
+      preferredAccountIds,
       sessionAffinity,
       sessionAffinityTtlMs,
       imageGenerationAccountPolicies,
       officialAccountBindings,
-      sessionIdentityMappingEnabled,
-    );
+      sessionIdentityMappingEnabled, switchNoticeMode,
+    }, t);
     setState(next);
     void fetchAccounts().catch((error) => {
       console.error(
@@ -2004,11 +1965,11 @@ export function useCodexApiServicePageController() {
         error,
       );
     });
+    return next;
   };
 
   const handleSaveMembers = async (
     accountIds: string[],
-    restrictFreeAccounts: boolean,
     backupAccountIds?: string[],
     preferredAccountIds?: string[],
   ) => {
@@ -2016,7 +1977,6 @@ export function useCodexApiServicePageController() {
       () =>
         saveMembers(
           accountIds,
-          restrictFreeAccounts,
           backupAccountIds,
           preferredAccountIds,
         ),
@@ -2041,7 +2001,6 @@ export function useCodexApiServicePageController() {
 
   const handleSaveMembersFromModal = async (
     accountIds: string[],
-    restrictFreeAccounts: boolean,
     backupAccountIds?: string[],
     preferredAccountIds?: string[],
     imageGenerationAccountPolicies?: Record<string, CodexLocalAccessImageGenerationPolicy>,
@@ -2049,27 +2008,26 @@ export function useCodexApiServicePageController() {
     sessionAffinity?: boolean,
     sessionAffinityTtlMs?: number,
     sessionIdentityMappingEnabled?: boolean,
+    switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode,
   ) => {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      await saveMembers(
+      const next = await saveMembers(
         accountIds,
-        restrictFreeAccounts,
         backupAccountIds,
         preferredAccountIds,
         imageGenerationAccountPolicies,
         officialAccountBindings,
         sessionAffinity,
         sessionAffinityTtlMs,
-        sessionIdentityMappingEnabled,
+        sessionIdentityMappingEnabled, switchNoticeMode,
       );
-      setNotice(t("codex.localAccess.saveSuccess", "API 服务集合已更新"));
-    } catch (err) {
-      const message = String(err).replace(/^Error:\s*/, "");
-      setError(message);
-      throw new Error(message);
+      if (!next.skippedAccounts?.length) {
+        setNotice(t("codex.localAccess.saveSuccess", "API 服务集合已更新"));
+      }
+      return next;
     } finally {
       setBusy(false);
     }
@@ -2115,7 +2073,6 @@ export function useCodexApiServicePageController() {
       .map((rule) => rule.accountId);
     await handleSaveMembers(
       remainingIds,
-      collection.restrictFreeAccounts,
       backupAccountIds,
       preferredAccountIds,
     );
@@ -2257,6 +2214,7 @@ export function useCodexApiServicePageController() {
             modelPrefix: draft.modelPrefix.trim(),
             allowedModels: parseModelRuleText(draft.allowedModels),
             excludedModels: parseModelRuleText(draft.excludedModels),
+            switchNoticeMode: draft.switchNoticeMode,
             maxReasoningEffort: draft.maxReasoningEffort,
             ...(apiKey.accountPoolId ? {} : {
               accountIds,
@@ -2339,8 +2297,8 @@ export function useCodexApiServicePageController() {
       if (!key?.workbuddyDelegate) return false;
       setNotice("");
       setError(t(
-        "workbuddy.nativeCodex.managedKeyRotation",
-        "This key is managed by the WorkBuddy native bridge. To change it, revoke the profile and create a new one.",
+        "codex.acpLaunch.managedKeyRotation",
+        "Codex manages this connection key. It cannot be rotated separately.",
       ));
       return true;
     };
@@ -3050,6 +3008,7 @@ export function useCodexApiServicePageController() {
               sessionAffinity: sessionAffinityDraft,
               sessionAffinityTtlMs: sessionAffinityTtlSeconds * 1000,
               responsesWebsocketsEnabled: responsesWebsocketsEnabledDraft,
+              switchNoticeMode: switchNoticeModeDraft,
               maxRetryCredentials,
               maxRetryIntervalMs: maxRetryIntervalSeconds * 1000,
               disableCooling: disableCoolingDraft,
@@ -3723,6 +3682,8 @@ export function useCodexApiServicePageController() {
     accountModelRuleError,
     accounts,
     accountsLoaded,
+    healthAccounts,
+    unconfirmedAccountIds,
     activating,
     activeTab,
     addAccountModelMappingRow,
@@ -3821,7 +3782,6 @@ export function useCodexApiServicePageController() {
     healthModalOpen,
     imageUnavailableCount,
     immediateSseResponseDraft,
-    keyVisible,
     localAccessAccounts,
     mappingDraftsFromAccount,
     mappingMemberAccounts,
@@ -3913,9 +3873,9 @@ export function useCodexApiServicePageController() {
     setExcludedModelsText,
     setHealthModalOpen,
     setImmediateSseResponseDraft,
-    setKeyVisible,
     setMaxAccountConcurrencyDraft,
     setMaxConcurrentImageRequestsDraft,
+    setSwitchNoticeModeDraft, switchNoticeModeDraft,
     setMaxRetryCredentialsDraft,
     setMaxRetryIntervalDraft,
     setMemberModalOpen,
@@ -3969,7 +3929,7 @@ export function useCodexApiServicePageController() {
     testDialogError,
     testDialogOpen,
     testDialogRunning,
-    testModelIds,
+    testCatalog,
     timeoutDrafts,
     receiveTimeoutError,
     timeoutDraftsFromValue,
@@ -3989,10 +3949,9 @@ export function useCodexApiServicePageController() {
   };
 }
 
-/** 组合业务 Controller 与独立 View，保持原组件公开调用入口不变。 */
-export function CodexApiServicePage() {
+export function CodexApiServicePage({ active }: { active: boolean }) {
   const controller = useCodexApiServicePageController();
-  return <><CodexApiServiceView {...controller} />{controller.portRecoveryDialog}</>;
+  return <><CodexApiServiceView {...controller} active={active} />{controller.portRecoveryDialog}</>;
 }
 
 export default CodexApiServicePage;

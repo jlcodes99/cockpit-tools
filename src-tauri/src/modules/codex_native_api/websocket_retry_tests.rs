@@ -380,6 +380,7 @@ impl Host for RetryHost {
                 }),
             );
             Ok(Route {
+                session_affinity: None,
                 continuity_account_id: None,
                 installation_profile: None,
                 official_authorization_revision: None,
@@ -1145,5 +1146,45 @@ async fn websocket_connect_failures_stop_at_network_recovery_cap() {
     assert!(events[0]["error"].get("retryable").is_none());
     assert_eq!(fixture.first.attempts.load(Ordering::SeqCst), 2);
     assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn switch_notice_websocket_uses_distinct_item_before_terminal() {
+    let fixture = Fixture::start(Behavior::Handshake(429), policy(), false).await;
+    let mut req = format!("ws://{}/v1/responses", fixture.handle.addr)
+        .into_client_request()
+        .unwrap();
+    req.headers_mut()
+        .insert("authorization", HeaderValue::from_static("Bearer local"));
+    req.headers_mut()
+        .insert("user-agent", HeaderValue::from_static("codex_cli_rs"));
+    let (mut socket, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+    socket
+        .send(ClientMessage::Text(request().to_string().into()))
+        .await
+        .unwrap();
+    let mut notices = vec![];
+    loop {
+        let msg = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        if let ClientMessage::Text(text) = msg {
+            let event: Value = serde_json::from_str(&text).unwrap();
+            if event["type"] == "response.output_item.done"
+                && event["item"]["phase"] == "commentary"
+            {
+                notices.push(event["item"].clone());
+            }
+            if event["type"] == "response.completed" {
+                assert_eq!(notices.len(), 1, "{event}");
+                assert_eq!(event["response"]["output"][0], notices[0]);
+                break;
+            }
+        }
+    }
+    let _ = socket.close(None).await;
     fixture.finish().await;
 }

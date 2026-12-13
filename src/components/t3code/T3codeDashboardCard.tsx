@@ -133,6 +133,7 @@ export function T3codeDashboardCard({
             </span>
             <T3codeAccountPlanBadge
               driver={instance.driver}
+              accountId={instance.boundAccountId}
               plan={instance.boundAccountPlan}
               apiService={instance.boundIsApiService}
               antigravity={agAccount}

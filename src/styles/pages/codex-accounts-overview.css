@@ -2662,6 +2662,14 @@
   font-size: 12px;
 }
 
+.codex-ssh-panel__item-actions .codex-ssh-panel__restart {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  padding-block: 4px;
+}
+
 .codex-ssh-panel__item-actions .btn.is-active {
   color: var(--ssh-accent, var(--primary));
   border-color: color-mix(in srgb, var(--ssh-accent, var(--primary)) 34%, var(--border));
@@ -2744,4 +2752,44 @@
   .account-selection-toolbar.has-middle .codex-overview-selection-actions {
     gap: 6px;
   }
+}
+
+.codex-local-access-card .btn.codex-acp-quota-pill {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) minmax(0, max-content) 13px;
+  gap: 6px;
+  height: auto;
+  padding: 9px 12px;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  border-color: var(--border);
+  background: var(--bg-secondary);
+}
+.codex-local-access-card .btn.codex-acp-quota-pill:hover:not(:disabled) {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.codex-local-access-card .btn.codex-acp-quota-pill:disabled { opacity: 0.6; }
+.codex-acp-quota-pill > :is(strong, span),
+.codex-acp-quota-details .codex-local-access-stats-plan strong,
+.codex-acp-quota-details .codex-local-access-stats-values b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codex-acp-quota-pill > span { max-width: 12em; }
+.codex-acp-quota-details .nav-item-icon {
+  display: inline-block;
+  vertical-align: text-bottom;
+  margin-inline-end: 5px;
+}
+.codex-acp-quota-details .codex-local-access-stats-values,
+.codex-acp-quota-details .codex-local-access-stats-values span {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 540px) {
+  .codex-local-access-stats-row.codex-acp-quota-details { grid-template-columns: minmax(0, 1fr); }
 }

@@ -343,6 +343,29 @@ impl SessionVisibilityBackupError {
     }
 }
 
+fn backup_launch_database(
+    source: &Connection,
+    db_path: &Path,
+    backup_path: &Path,
+    deadline: Instant,
+) -> Result<(), SessionVisibilityBackupError> {
+    use rusqlite::backup::{Backup, StepResult};
+    check_launch_maintenance_budget(Some(deadline))?;
+    let copy_error = |error| SessionVisibilityBackupError::from_sqlite_copy(db_path, backup_path, error);
+    let mut target = Connection::open(backup_path).map_err(copy_error)?;
+    // The SQLite backup API includes committed WAL pages. A raw file copy
+    // would lose them. Never publish a partial database as a usable backup.
+    let backup = Backup::new(source, &mut target).map_err(copy_error)?;
+    loop {
+        check_launch_maintenance_budget(Some(deadline))?;
+        match backup.step(128).map_err(copy_error)? {
+            StepResult::Done => return Ok(()),
+            StepResult::More => std::thread::yield_now(),
+            _ => return Err(LAUNCH_MAINTENANCE_DEFERRED.to_string().into()),
+        }
+    }
+}
+
 fn backup_sqlite_databases(
     data_dir: &Path,
     backup_dir: &Path,
@@ -368,7 +391,11 @@ fn backup_sqlite_databases(
             )
         })?;
         connection
-            .busy_timeout(Duration::from_secs(3))
+            .busy_timeout(if options.launch_deadline.is_some() {
+                Duration::from_millis(50)
+            } else {
+                Duration::from_secs(3)
+            })
             .map_err(|error| {
                 format!(
                     "设置 SQLite 备份 busy_timeout 失败 ({}): {}",
@@ -386,12 +413,16 @@ fn backup_sqlite_databases(
                 )
             })?;
         }
-        let backup_target = backup_db_path.to_string_lossy().to_string();
-        connection
-            .execute("VACUUM main INTO ?1", [backup_target.as_str()])
-            .map_err(|error| {
-                SessionVisibilityBackupError::from_sqlite_copy(&db_path, &backup_db_path, error)
-            })?;
+        if let Some(deadline) = options.launch_deadline {
+            backup_launch_database(&connection, &db_path, &backup_db_path, deadline)?;
+        } else {
+            let backup_target = backup_db_path.to_string_lossy().to_string();
+            connection
+                .execute("VACUUM main INTO ?1", [backup_target.as_str()])
+                .map_err(|error| {
+                    SessionVisibilityBackupError::from_sqlite_copy(&db_path, &backup_db_path, error)
+                })?;
+        }
         backed_up.push(relative.to_string_lossy().replace('\\', "/"));
     }
     Ok(backed_up)
@@ -543,6 +574,7 @@ fn write_instance_backup(
     if include_sqlite {
         sqlite_backup_files = backup_sqlite_databases(data_dir, backup_dir, options)?;
     }
+    check_launch_maintenance_budget(options.launch_deadline)?;
 
     let mut session_index_backup_created = false;
     if include_session_index {

@@ -1,7 +1,9 @@
 //! Real native HTTP gateway and loopback TCP failures, with synthetic accounts only.
 //! Every case owns its identity database, listener, policy, and admission slots.
 use super::*;
-use crate::modules::codex_native_api::Handle;
+use crate::modules::codex_native_api::{
+    deepseek_responses::compaction::LIMIT as DEEPSEEK_LIMIT, request_metrics::json_bytes, Handle,
+};
 use std::sync::atomic::AtomicBool;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -24,6 +26,7 @@ struct NetworkHost {
     inner: FixtureHost,
     oauth: bool,
     wire_api: WireApi,
+    deepseek: bool,
     selections: Mutex<Vec<(usize, bool)>>,
     permits: Arc<AtomicUsize>,
     stall_replacement: AtomicBool,
@@ -75,6 +78,13 @@ impl Host for NetworkHost {
             route.account_id = index.to_string();
             route.owner_id = format!("owner-{index}");
             route.base_url = format!("{}/{index}", self.inner.base);
+            if self.deepseek {
+                route.client = reqwest::Client::builder()
+                    .proxy(reqwest::Proxy::http(&self.inner.base).unwrap())
+                    .build()
+                    .unwrap();
+                route.base_url = format!("http://api.deepseek.com/{index}");
+            }
             route.chatgpt = self.oauth;
             route.wire_api = self.wire_api;
             self.permits.fetch_add(1, Ordering::SeqCst);
@@ -130,7 +140,10 @@ fn rejection(status: u16, code: &str) -> Reply {
 
 // Read the complete request before simulating a network loss. This exercises
 // the gateway's dispatched-request transport errors, not a fake status code.
-async fn read_request(socket: &mut TcpStream) -> std::io::Result<usize> {
+async fn read_request(
+    socket: &mut TcpStream,
+    capture_body: bool,
+) -> std::io::Result<(usize, usize, Option<Value>)> {
     let mut bytes = Vec::new();
     let header_end = loop {
         if let Some(at) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
@@ -144,18 +157,17 @@ async fn read_request(socket: &mut TcpStream) -> std::io::Result<usize> {
         bytes.extend_from_slice(&block[..count]);
     };
     let headers = String::from_utf8_lossy(&bytes[..header_end]);
-    let index = headers
+    let target = headers
         .lines()
         .next()
         .unwrap()
         .split_whitespace()
         .nth(1)
-        .unwrap()
-        .split('/')
-        .nth(1)
-        .unwrap()
-        .parse::<usize>()
         .unwrap();
+    let path = target
+        .split_once("://")
+        .map_or(target, |(_, target)| &target[target.find('/').unwrap()..]);
+    let index = path.split('/').nth(1).unwrap().parse::<usize>().unwrap();
     let length = headers
         .lines()
         .filter_map(|line| line.split_once(':'))
@@ -163,6 +175,7 @@ async fn read_request(socket: &mut TcpStream) -> std::io::Result<usize> {
         .map(|(_, value)| value.trim().parse::<usize>().unwrap())
         .unwrap_or(0);
     let mut received = bytes.len() - header_end;
+    let capture_body = capture_body && length <= DEEPSEEK_LIMIT;
     while received < length {
         let mut block = [0u8; 32 * 1024];
         let count = socket.read(&mut block).await?;
@@ -170,8 +183,13 @@ async fn read_request(socket: &mut TcpStream) -> std::io::Result<usize> {
             return Err(std::io::ErrorKind::UnexpectedEof.into());
         }
         received += count;
+        if capture_body {
+            bytes.extend_from_slice(&block[..count]);
+        }
     }
-    Ok(index)
+    let body =
+        capture_body.then(|| serde_json::from_slice(&bytes[header_end..header_end + length]).unwrap());
+    Ok((index, length, body))
 }
 
 async fn serve_reply(mut socket: TcpStream, reply: Reply) -> std::io::Result<()> {
@@ -233,6 +251,7 @@ struct Fixture {
     handle: Handle,
     host: Arc<NetworkHost>,
     seen: Arc<Mutex<Vec<usize>>>,
+    deepseek_requests: Arc<Mutex<Vec<(usize, Option<Value>)>>>,
     upstream: JoinHandle<()>,
     _temp: tempfile::TempDir,
 }
@@ -252,10 +271,22 @@ impl Fixture {
         wire_api: WireApi,
         reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
     ) -> Self {
+        Self::start_with_route(policy, oauth, wire_api, false, reply).await
+    }
+
+    async fn start_with_route(
+        policy: ExecutionPolicy,
+        oauth: bool,
+        wire_api: WireApi,
+        deepseek: bool,
+        reply: impl Fn(usize, usize) -> Reply + Send + Sync + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let received = seen.clone();
+        let deepseek_requests = Arc::new(Mutex::new(Vec::new()));
+        let deepseek_received = deepseek_requests.clone();
         let reply = Arc::new(reply);
         let upstream = tokio::spawn(async move {
             let mut connections = JoinSet::new();
@@ -265,16 +296,24 @@ impl Fixture {
                         let (mut socket, peer) = accepted.unwrap();
                         assert!(peer.ip().is_loopback());
                         let received = received.clone();
+                        let deepseek_received = deepseek_received.clone();
                         let reply = reply.clone();
                         connections.spawn(async move {
-                            let Ok(account) = read_request(&mut socket).await else { return; };
+                            let Ok((account, bytes, body)) = read_request(&mut socket, deepseek).await else { return; };
                             let sequence = {
                                 let mut requests = received.lock().unwrap();
                                 let sequence = requests.len();
                                 requests.push(account);
                                 sequence
                             };
-                            let _ = serve_reply(socket, reply(sequence, account)).await;
+                            let response = if deepseek {
+                                let oversized = body.is_none();
+                                deepseek_received.lock().unwrap().push((bytes, body));
+                                if oversized { Reply::PayloadTooLargeWithoutBody } else { reply(sequence, account) }
+                            } else {
+                                reply(sequence, account)
+                            };
+                            let _ = serve_reply(socket, response).await;
                         });
                     },
                     result = connections.join_next(), if !connections.is_empty() => {
@@ -299,6 +338,7 @@ impl Fixture {
             },
             oauth,
             wire_api,
+            deepseek,
             selections: Mutex::new(vec![]),
             permits: Arc::new(AtomicUsize::new(0)),
             stall_replacement: AtomicBool::new(false),
@@ -322,6 +362,7 @@ impl Fixture {
             handle,
             host,
             seen,
+            deepseek_requests,
             upstream,
             _temp: temp,
         }
@@ -531,6 +572,101 @@ async fn network_recovery_payload_too_large_is_terminal_on_responses_and_chat() 
         drop(reports);
         fixture.finish().await;
     }
+}
+
+#[tokio::test]
+async fn deepseek_compaction_fits_oversized_history_and_continues_the_same_conversation() {
+    let fixture = Fixture::start_with_route(
+        ExecutionPolicy {
+            open_timeout: Duration::from_secs(12),
+            idle_timeout: Duration::from_secs(8),
+            ..policy()
+        },
+        false,
+        WireApi::Responses,
+        true,
+        |sequence, _| Reply::Json {
+            status: 200,
+            body: json!({
+                "id":format!("response_{sequence}"), "object":"response", "status":"completed",
+                "output":[{"type":"message","id":format!("msg_{sequence}"),"role":"assistant",
+                    "content":[{"type":"output_text","text":if sequence < 2 { "Session summary" } else { "Continued response" }}]}]
+            }),
+            delay: Duration::ZERO,
+        },
+    )
+    .await;
+    let watchdog = Duration::from_secs(20);
+    let tail = "current user message";
+    for source in ["manual", "auto"] {
+        let metadata = json!({"request_kind":"compaction","compaction_trigger":source}).to_string();
+        let old_output = format!("old head{}old tail", "界".repeat((50 * 1024 * 1024 + 512 * 1024) / 3));
+        let request = json!({
+            "model":"model", "instructions":"Preserve these instructions.",
+            "client_metadata":{"thread_id":"same-thread","x-codex-turn-metadata":metadata},
+            "input":[
+                {"role":"user","content":"old question"},
+                {"type":"function_call","name":"read","arguments":"{}","call_id":"old-call"},
+                {"type":"function_call_output","call_id":"old-call","output":old_output},
+                {"role":"user","content":tail},
+                {"role":"user","content":"Summarize the conversation."}
+            ]
+        });
+        assert!(json_bytes(&request) > DEEPSEEK_LIMIT);
+        let (status, body) = fixture.request_with_body(request, watchdog).await;
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains("Session summary"), "{body}");
+    }
+
+    let (status, body) = fixture.request_with_body(json!({
+        "model":"model",
+        "client_metadata":{"thread_id":"same-thread"},
+        "input":[
+            {"role":"user","content":"Session summary"},
+            {"role":"user","content":"Continue the task."}
+        ]
+    }), watchdog).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("Continued response"), "{body}");
+
+    let (status, body) = fixture
+        .request_with_body(
+            json!({
+                "model":"model",
+                "instructions":"x".repeat(DEEPSEEK_LIMIT),
+                "client_metadata":{"x-codex-turn-metadata":r#"{"request_kind":"compaction"}"#},
+                "input":[{"role":"user","content":"Summarize the conversation."}]
+            }),
+            watchdog,
+        )
+        .await;
+    assert_eq!(status, 413, "{body}");
+    let error = serde_json::from_str::<Value>(&body).unwrap();
+    assert_eq!(error["error"]["code"], "request_too_large");
+    assert_eq!(error["error"]["limit_bytes"], DEEPSEEK_LIMIT);
+
+    {
+        let sent = fixture.deepseek_requests.lock().unwrap();
+        assert_eq!(sent.len(), 3);
+        for (bytes, request) in &sent[..2] {
+            assert!(*bytes <= DEEPSEEK_LIMIT);
+            let request = request.as_ref().unwrap();
+            assert_eq!(request["instructions"], "Preserve these instructions.");
+            let input = request["input"].as_array().unwrap();
+            let call = input.iter().find(|item| item["type"] == "function_call").unwrap();
+            let output = input.iter().find(|item| item["type"] == "function_call_output").unwrap();
+            assert_eq!(call["call_id"], output["call_id"]);
+            let excerpt = output["output"].as_str().unwrap();
+            assert!(excerpt.starts_with("old head") && excerpt.ends_with("old tail"));
+            assert!(excerpt.len() < 9 * 1024);
+            assert_eq!(input[input.len() - 2]["content"], tail);
+            assert_eq!(input[input.len() - 1]["content"], "Summarize the conversation.");
+        }
+        let followup = sent[2].1.as_ref().unwrap();
+        assert_eq!(followup["input"][0]["content"], "Session summary");
+        assert_eq!(followup["input"][1]["content"], "Continue the task.");
+    }
+    fixture.finish().await;
 }
 
 #[tokio::test]
@@ -871,4 +1007,85 @@ async fn network_recovery_quota_response_clears_timer_before_slow_healthy_route(
     assert!(reports[0].success);
     drop(reports);
     fixture.finish().await;
+}
+
+#[tokio::test]
+async fn switch_notice_http_only_decorates_compatible_clients_after_actual_switch() {
+    for (agent, status, structured, stream, show) in [
+        ("codex_cli_rs", 429, false, true, true),
+        ("other", 429, false, true, false),
+        ("codex_cli_rs", 401, false, true, false),
+        ("codex_cli_rs", 429, true, true, false),
+        ("codex_cli_rs", 429, false, false, true),
+        ("other", 429, false, false, false),
+    ] {
+        let fixture = Fixture::start(policy(), true, move |seq, _| {
+            if seq == 0 {
+                rejection(
+                    status,
+                    if status == 429 {
+                        "usage_limit_reached"
+                    } else {
+                        "invalid_token"
+                    },
+                )
+            } else {
+                success()
+            }
+        })
+        .await;
+        let mut body = json!({"model":"model","input":[],"stream":stream});
+        if structured {
+            body["text"] = json!({"format":{"type":"json_object"}});
+        }
+        let response = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(WATCHDOG)
+            .build()
+            .unwrap()
+            .post(format!("http://{}/v1/responses", fixture.handle.addr))
+            .bearer_auth("synthetic-fixture")
+            .header("user-agent", agent)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        if !stream {
+            let doc: Value = serde_json::from_str(&response).unwrap();
+            assert_eq!(doc["metadata"]["cockpit_switch"].is_string(), show, "{doc}");
+            assert!(!doc["output"].to_string().contains("commentary"));
+            fixture.finish().await;
+            continue;
+        }
+        let events: Vec<Value> = response
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter_map(|s| serde_json::from_str(s).ok())
+            .collect();
+        let notices: Vec<_> = events
+            .iter()
+            .filter(|e| {
+                e["type"] == "response.output_item.done" && e["item"]["phase"] == "commentary"
+            })
+            .collect();
+        assert_eq!(
+            notices.len(),
+            usize::from(show),
+            "{agent} {status} {response}"
+        );
+        let delta = events.iter().find(|e| e["delta"] == "piece-0;").unwrap();
+        assert_eq!(delta["output_index"], usize::from(show));
+        if show {
+            assert_eq!(
+                events.last().unwrap()["response"]["output"][0],
+                notices[0]["item"]
+            );
+        }
+        fixture.finish().await;
+    }
 }

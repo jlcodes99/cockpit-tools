@@ -123,7 +123,7 @@ async fn run_official_background_chat(
             )
             .await?;
         let url = crate::modules::chatgpt_plan::inference_url("/responses");
-        let client = official_background_http_client(authorization, &url, &token).await?;
+        let client = Box::pin(official_background_http_client(authorization, &url, &token)).await?;
         crate::modules::chatgpt_plan::validate_source_binding(
             &authorization.registration_id,
             &authorization.account.id,
@@ -209,7 +209,7 @@ async fn run_bound_official_wakeup(
         .unwrap_or("medium");
     let started_at = Instant::now();
     let (output, http_status) =
-        run_official_background_chat(&authorization, model, effort, prompt, "", "wakeup", |_| {})
+        Box::pin(run_official_background_chat(&authorization, model, effort, prompt, "", "wakeup", |_| {}))
             .await?;
     if output.reply.trim().is_empty() {
         return Err("CHATGPT_PLAN_STREAM_INCOMPLETE".into());

@@ -30,7 +30,9 @@ macro_rules! summary_impl {
 summary_impl!(
     crate::models::kiro::KiroAccountSummary,
     crate::models::windsurf::WindsurfAccountSummary,
-    crate::models::trae::TraeAccountSummary
+    crate::models::trae::TraeAccountSummary,
+    crate::models::workbuddy::WorkbuddyAccountSummary,
+    crate::models::codebuddy::CodebuddyAccountSummary
 );
 
 #[derive(Default)]
@@ -46,6 +48,31 @@ pub(crate) enum BackfillStatus {
 }
 
 impl BackfillCursor {
+    /// An import that must match legacy identities would otherwise decrypt
+    /// every missing row on every save while holding both writer locks.
+    /// Use the same bounded, revision-checked batches as background maintenance.
+    /// On contention stop at once and let the normal lookup resolve the rest.
+    pub(crate) fn prepare_import<I: IndexDocument, S: IdentitySummary + Serialize>(
+        store: &IndexStore<I>,
+        lock: &Mutex<()>,
+        path: impl Fn(&str) -> Result<PathBuf, String>,
+        load: impl Fn(&str) -> Option<S>,
+    ) -> Result<(), String> {
+        let mut cursor = Self::default();
+        loop {
+            let before = cursor.after;
+            if !matches!(
+                cursor.step(store, lock, &path, &load)?,
+                BackfillStatus::Pending
+            ) || cursor.after.is_none()
+                || cursor.after == before
+            {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
     pub(crate) fn step<I: IndexDocument, S: IdentitySummary + Serialize>(
         &mut self,
         store: &IndexStore<I>,

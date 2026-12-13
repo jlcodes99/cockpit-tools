@@ -233,14 +233,19 @@
 
 .cards-split-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
-  /* Auto height based on content, or min-height */
-  min-height: 400px; 
+  min-height: 400px;
 }
 
-.cards-split-row.single-platform-row {
-  grid-template-columns: 1fr;
+.cards-split-row.single-platform-row,
+.cards-split-row:has(> .main-card-collapsed) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A collapsed header occupies its own track, independent of the expanded sibling. */
+.cards-split-row:has(> .main-card-collapsed) {
+  min-height: 0;
 }
 
 .main-card {
@@ -259,17 +264,9 @@
   box-shadow: var(--shadow-md);
 }
 
-.main-card.main-card-placeholder {
-  visibility: hidden;
-  border: none;
-  box-shadow: none;
-  background: transparent;
-}
-
 @media (max-width: 1120px) {
-  .cards-split-row,
-  .cards-split-row.single-platform-row {
-    grid-template-columns: 1fr;
+  .cards-split-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -344,36 +341,13 @@
   gap: 8px;
 }
 
-.main-card-collapsible .split-content,
-.main-card-collapsible .card-footer-action {
-  transition: opacity 0.2s ease, max-height 0.2s ease, margin 0.2s ease, padding 0.2s ease;
+.main-card-collapsed > .main-card-header {
+  border-bottom: 0;
 }
 
-.main-card-collapsible .split-content {
-  max-height: 700px;
-  opacity: 1;
-}
-
-.main-card-collapsed .split-content {
-  max-height: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.main-card-collapsible .card-footer-action {
-  max-height: 40px;
-  opacity: 1;
-}
-
-.main-card-collapsed .card-footer-action {
-  max-height: 0;
-  opacity: 0;
-  margin-top: 0;
-  margin-bottom: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-width: 0;
-  overflow: hidden;
+.main-card-collapsed > .split-content,
+.main-card-collapsed > .card-footer-action {
+  display: none;
 }
 
 .header-collapse-btn {
@@ -526,6 +500,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.codex-api-mini-card .codex-usage-warning {
+  min-width: 0;
+  color: var(--danger);
 }
 
 /* Match dashboard plan badges with the main accounts pages */

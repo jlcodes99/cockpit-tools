@@ -1,7 +1,8 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use std::process::ExitStatus;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{de::DeserializeOwned, Deserialize};
@@ -9,15 +10,17 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
-use tokio::sync::Semaphore;
+use tokio::sync::{OnceCell, Semaphore};
 use uuid::Uuid;
 
 use crate::commands::account::cli_launch::{antigravity_cli_proxy_pairs, find_cli};
 use crate::models::account::{AgyCliDiagnostic, AgyProxySource, AgyQuotaError};
 use crate::models::{Account, CreditInfo, QuotaData, TokenData};
 
-use super::t3code_provider_bindings::antigravity_identity::{parse_identity, FORCE_PROFILE_TOKEN};
+use super::antigravity_background::{self, Input};
+use super::antigravity_cli_install::{binary_fingerprint, BinaryFingerprint};
 use super::antigravity_proxy::LaunchProxy;
+use super::t3code_provider_bindings::antigravity_identity::{parse_identity, FORCE_PROFILE_TOKEN};
 
 pub(crate) const MINIMUM_VERSION: (u32, u32, u32) = (1, 5, 22);
 const OUTPUT_LIMIT: u64 = 256 * 1024;
@@ -150,10 +153,6 @@ pub(crate) fn parse_cli_version(bytes: &[u8]) -> Option<(String, (u32, u32, u32)
         return None;
     }
     Some((format!("{major}.{minor}.{patch}"), (major, minor, patch)))
-}
-
-pub(crate) fn version_compatible(bytes: &[u8]) -> bool {
-    parse_cli_version(bytes).is_some_and(|(_, current)| current >= MINIMUM_VERSION)
 }
 
 fn command_data<T: DeserializeOwned>(
@@ -469,7 +468,7 @@ fn read_renewed_token(path: &Path, stored: &TokenData) -> Option<TokenData> {
 }
 
 fn command(binary: &Path, home: &Path) -> Result<Command, QuotaError> {
-    let mut command = super::antigravity_background::command(binary).map_err(|_| QuotaError::Io)?;
+    let mut command = antigravity_background::command(binary).map_err(|_| QuotaError::Io)?;
     command
         .current_dir(home)
         .env("HOME", home)
@@ -486,11 +485,7 @@ fn command(binary: &Path, home: &Path) -> Result<Command, QuotaError> {
         .env_remove("GOOGLE_APPLICATION_CREDENTIALS")
         .env_remove("AGY_ADC_AUTH")
         .env_remove("GOOGLE_GEMINI_BASE_URL")
-        .env_remove("CLOUD_CODE_URL")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .env_remove("CLOUD_CODE_URL");
     Ok(command)
 }
 
@@ -507,13 +502,19 @@ async fn read_output(pipe: impl AsyncRead + Unpin) -> std::io::Result<Vec<u8>> {
 }
 
 async fn run(
-    command: &mut Command,
+    command: Command,
     timeout: Duration,
 ) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), QuotaError> {
-    let mut child = command.spawn().map_err(|_| QuotaError::Io)?;
-    let stdout = child.stdout.take().ok_or(QuotaError::Io)?;
-    let stderr = child.stderr.take().ok_or(QuotaError::Io)?;
     tokio::time::timeout(timeout, async {
+        let child = antigravity_background::spawn(command, Input::Null).await?;
+        #[cfg(not(unix))]
+        let mut child = child;
+        #[cfg(unix)]
+        let mut owner = super::antigravity_background::ProbeChild::new(child);
+        #[cfg(unix)]
+        let child = owner.child();
+        let stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let stderr = child.stderr.take().ok_or(io::ErrorKind::BrokenPipe)?;
         tokio::try_join!(child.wait(), read_output(stdout), read_output(stderr))
     })
     .await
@@ -549,38 +550,66 @@ pub(super) async fn fetch(
         })
 }
 
+// Share only the version of the current executable. No lock spans a process
+// launch, and a failed or cancelled probe leaves the cell uninitialized.
+fn version_probe(binary: &Path) -> Arc<OnceCell<String>> {
+    static LAST: Mutex<Option<(BinaryFingerprint, Arc<OnceCell<String>>)>> = Mutex::new(None);
+    let Some(file) = binary_fingerprint(binary).filter(|file| file.modified.is_some()) else {
+        return Arc::default();
+    };
+    let mut last = LAST.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some((cached, probe)) = last.as_ref() {
+        if *cached == file {
+            return probe.clone();
+        }
+    }
+    let probe = Arc::new(OnceCell::new());
+    *last = Some((file, probe.clone()));
+    probe
+}
+
 async fn fetch_with_cli(
     account: &Account,
     binary: &Path,
     proxy: Option<Vec<(String, String)>>,
     cli_version: &mut Option<String>,
 ) -> Result<QuotaSnapshot, AgyQuotaError> {
-    let home = tokio::task::spawn_blocking(create_profile_home)
-        .await
-        .map_err(|_| QuotaError::Io)?
-        .map_err(|error| AgyQuotaError {
-            detail: Some(error.to_string()),
-            ..QuotaError::Io.into()
-        })?;
-    let (status, version, stderr) = run(
-        command(binary, home.path())?.arg("--version"),
-        Duration::from_secs(4),
-    )
-    .await?;
-    *cli_version = parse_cli_version(&version).map(|(version, _)| version);
-    if !status.success() {
-        return Err(command_failure(
-            QuotaError::Io,
-            status.code(),
-            &version,
-            &stderr,
-            &account.token,
-            None,
-        ));
-    }
-    if !version_compatible(&version) {
-        return Err(QuotaError::CliOutdated.into());
-    }
+    let executable = binary.to_owned();
+    let (home, version) = tokio::task::spawn_blocking(move || {
+        create_profile_home().map(|home| (home, version_probe(&executable)))
+    })
+    .await
+    .map_err(|_| QuotaError::Io)?
+    .map_err(|error| AgyQuotaError {
+        detail: Some(error.to_string()),
+        ..QuotaError::Io.into()
+    })?;
+    let detected = version
+        .get_or_try_init(|| async {
+            let mut probe = command(binary, home.path())?;
+            probe.arg("--version");
+            let (status, stdout, stderr) = run(probe, Duration::from_secs(4)).await?;
+            let parsed = parse_cli_version(&stdout);
+            if !status.success() {
+                *cli_version = parsed.map(|(text, _)| text);
+                return Err(command_failure(
+                    QuotaError::Io,
+                    status.code(),
+                    &stdout,
+                    &stderr,
+                    &account.token,
+                    None,
+                ));
+            }
+            let (text, current) = parsed.ok_or(QuotaError::CliOutdated)?;
+            if current < MINIMUM_VERSION {
+                *cli_version = Some(text);
+                return Err(QuotaError::CliOutdated.into());
+            }
+            Ok(text)
+        })
+        .await?;
+    *cli_version = Some(detected.clone());
     if account.pending_oauth || account.token.refresh_token.trim().is_empty() {
         return Err(QuotaError::AuthRequired.into());
     }
@@ -601,7 +630,7 @@ async fn fetch_with_cli(
     usage
         .args(["usage", "--json"])
         .envs(proxy.iter().flatten().cloned());
-    let (status, stdout, stderr) = run(&mut usage, Duration::from_secs(30)).await?;
+    let (status, stdout, stderr) = run(usage, Duration::from_secs(30)).await?;
     let mut quota = normalize_usage(&stdout, &stderr, status.success()).map_err(|kind| {
         command_failure(
             kind,
@@ -626,7 +655,7 @@ async fn fetch_with_cli(
     let balance = async {
         let mut credits = command(binary, home.path())?;
         credits.args(CREDITS_ARGS).envs(proxy.into_iter().flatten());
-        let (status, stdout, stderr) = run(&mut credits, Duration::from_secs(12)).await?;
+        let (status, stdout, stderr) = run(credits, Duration::from_secs(12)).await?;
         let balance = command_data::<CreditsData>(&stdout, &stderr, status.success(), "credits")?;
         let profile = cli_profile(home.path());
         let email = account.email.clone();
@@ -657,6 +686,67 @@ async fn fetch_with_cli(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn quota_probes_share_only_successful_versions_of_the_same_binary() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("agy");
+        fs::write(
+            &binary,
+            r#"#!/bin/sh
+test "$1" = --version || exit 2
+echo probe >> "$0.calls"
+if [ ! -f "$0.ready" ]; then exit 1; fi
+echo 1.5.29
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        let probe = |path: PathBuf| async move {
+            // Stop at the existing auth check. No quota or account storage is accessed.
+            let account = Account::new(
+                "version-only".into(),
+                "probe@example.invalid".into(),
+                TokenData::new(String::new(), String::new(), 0, None, None, None),
+            );
+            let mut version = None;
+            let err = fetch_with_cli(&account, &path, None, &mut version)
+                .await
+                .err()
+                .unwrap();
+            (err.reason, version)
+        };
+        assert_eq!(probe(binary.clone()).await.0, QuotaError::Io.code());
+        fs::write(binary.with_extension("ready"), "").unwrap();
+        let expected = (
+            QuotaError::AuthRequired.code().to_owned(),
+            Some("1.5.29".to_owned()),
+        );
+        let (a, b) = tokio::join!(probe(binary.clone()), probe(binary.clone()));
+        assert_eq!(a, expected);
+        assert_eq!(b, expected);
+        assert_eq!(probe(binary.clone()).await, expected);
+        assert_eq!(
+            fs::read_to_string(binary.with_extension("calls"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+
+        fs::write(&binary, "#!/bin/sh\necho 1.5.30\n").unwrap();
+        assert_eq!(probe(binary.clone()).await.1.as_deref(), Some("1.5.30"));
+        fs::write(&binary, "#!/bin/sh\necho 1.5.21\n").unwrap();
+        File::options()
+            .write(true)
+            .open(&binary)
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(60))
+            .unwrap();
+        assert_eq!(probe(binary).await.0, QuotaError::CliOutdated.code());
+    }
 
     #[test]
     fn quota_command_disables_cli_auto_update() {
@@ -818,9 +908,9 @@ mod tests {
 
     #[test]
     fn requires_the_usage_command_and_a_compatible_cli() {
-        assert!(version_compatible(b"1.5.22\n"));
-        assert!(version_compatible(b"2.0.0"));
-        assert!(!version_compatible(b"1.5.21"));
+        assert_eq!(parse_cli_version(b"1.5.22\n").unwrap().1, MINIMUM_VERSION);
+        assert!(parse_cli_version(b"2.0.0").unwrap().1 > MINIMUM_VERSION);
+        assert!(parse_cli_version(b"1.5.21").unwrap().1 < MINIMUM_VERSION);
         assert!(matches!(
             normalize_usage(br#"{"status":"SUCCESS","response":"text"}"#, b"", true),
             Err(QuotaError::UnsupportedResponse)

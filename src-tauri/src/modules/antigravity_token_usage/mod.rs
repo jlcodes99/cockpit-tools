@@ -14,12 +14,17 @@
 mod account_cost;
 pub mod aggregator;
 pub mod audit;
+mod jsonl;
 pub mod models;
+mod overview_cache;
 pub mod pricing;
 pub mod protobuf;
 pub mod quota_calibration;
 pub mod rehydrate;
 pub mod scanner;
+mod t3_roots;
+#[cfg(test)]
+mod t3_tests;
 pub mod types;
 pub(crate) use account_cost::{
     observe_desktop_usage, query_account_window_costs, AccountWindow, AccountWindowCost,
@@ -28,7 +33,6 @@ pub use quota_calibration::{
     analyze_quota_capacity, QuotaCalibrationRequest, QuotaCalibrationResponse,
 };
 
-#[cfg(target_os = "windows")]
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Write;
@@ -42,7 +46,7 @@ use serde::{Deserialize, Serialize};
 use crate::modules::account;
 
 use self::aggregator::{aggregate_dashboard, query_conversation_list};
-use self::audit::{merge_companion_scan, resolve_companion_cli_data_dir};
+use self::audit::{finalize_companion_scan, merge_companion_scan, resolve_companion_cli_data_dir};
 use self::rehydrate::{get_rehydrate_status, set_rehydrate_enabled};
 use self::scanner::{
     build_conversation_detail, get_default_antigravity_data_dir, AntigravityScanner,
@@ -76,6 +80,7 @@ struct ScannerState {
     custom_data_dir: Option<String>,
     scanner: AntigravityScanner,
     cli_scanner: Option<AntigravityScanner>,
+    t3_scanners: HashMap<PathBuf, AntigravityScanner>,
     #[cfg(target_os = "windows")]
     instance_scanners: HashMap<PathBuf, AntigravityScanner>,
 }
@@ -101,27 +106,102 @@ fn scan_with_companions(state: &mut ScannerState, rebuild: bool) -> ScanResult {
         state.cli_scanner =
             create_cli_scanner(state.custom_data_dir.as_deref(), &state.storage_dir);
     }
-    let mut primary = state.scanner.scan(rebuild, state.cli_scanner.is_none());
+    if state.custom_data_dir.is_some() {
+        state.t3_scanners.clear();
+        return state.scanner.scan(rebuild, true);
+    }
+    let mut primary = state
+        .scanner
+        .scan_for_merge(rebuild, state.cli_scanner.is_none());
     #[cfg(target_os = "windows")]
     scan_windows_instance_roots(state, &mut primary, rebuild);
     if let Some(ref mut cli_sc) = state.cli_scanner {
-        let cli_res = cli_sc.scan(rebuild, false);
+        let cli_res = cli_sc.scan_for_merge(rebuild, false);
         merge_companion_scan(&mut primary, cli_res, ClientSourceKind::Cli);
     }
+    let (roots, warnings) = t3_roots::discover_t3_data_dirs();
+    scan_t3_roots(state, &mut primary, rebuild, roots, warnings);
+    finalize_companion_scan(&mut primary);
     primary
+}
+
+/// Reconcile discovered roots on every sync; scanner caches never live in T3's data.
+fn scan_t3_roots(
+    state: &mut ScannerState,
+    primary: &mut ScanResult,
+    rebuild: bool,
+    roots: Vec<PathBuf>,
+    warnings: Vec<String>,
+) {
+    if state.custom_data_dir.is_some() {
+        state.t3_scanners.clear();
+        return;
+    }
+    let incomplete = !warnings.is_empty();
+    if let Some(error) = warnings.first() {
+        primary
+            .scan
+            .discovery_error
+            .get_or_insert_with(|| error.clone());
+    }
+    primary.scan.warnings.extend(warnings);
+    let mut visited = HashSet::new();
+    if let Ok(path) = primary.data_dir.canonicalize() {
+        visited.insert(path);
+    }
+    for path in primary.companion_data_dirs.values() {
+        if let Ok(path) = path.canonicalize() {
+            visited.insert(path);
+        }
+    }
+    for path in &primary.scan.instance_data_dirs {
+        if let Ok(path) = Path::new(path).canonicalize() {
+            visited.insert(path);
+        }
+    }
+    // Include the official CLI root even if it contributed no conversations.
+    if let Some(path) = resolve_companion_cli_data_dir(&primary.data_dir) {
+        if let Ok(path) = path.canonicalize() {
+            visited.insert(path);
+        }
+    }
+    let mut active = HashSet::new();
+    for root in roots {
+        if !visited.insert(root.clone()) {
+            continue;
+        }
+        active.insert(root.clone());
+        let scanner = state.t3_scanners.entry(root.clone()).or_insert_with(|| {
+            AntigravityScanner::new(Some(root), state.storage_dir.join("t3_cache"), true)
+        });
+        merge_companion_scan(
+            primary,
+            scanner.scan_for_merge(rebuild, false),
+            ClientSourceKind::Cli,
+        );
+    }
+    if !incomplete {
+        state.t3_scanners.retain(|root, _| active.contains(root));
+    }
 }
 
 #[cfg(target_os = "windows")]
 fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResult, rebuild: bool) {
     use super::{antigravity_desktop_isolation, antigravity_legacy_instance};
 
+    let mut incomplete = false;
+    let mut warn = |primary: &mut ScanResult, error: String| {
+        incomplete = true;
+        primary
+            .scan
+            .discovery_error
+            .get_or_insert_with(|| error.clone());
+        primary.scan.warnings.push(error);
+    };
     let instances = match antigravity_legacy_instance::load_instance_store() {
         Ok(store) => store.instances,
         Err(error) => {
-            primary
-                .scan
-                .warnings
-                .push(format!("Antigravity instance data: {error}"));
+            warn(primary, format!("Antigravity instance data: {error}"));
             return;
         }
     };
@@ -135,24 +215,16 @@ fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResul
             Ok(Some(path)) => path,
             Ok(None) => continue,
             Err(error) => {
-                primary
-                    .scan
-                    .warnings
-                    .push(format!("{}: {error}", instance.name));
+                warn(primary, format!("{}: {error}", instance.name));
                 continue;
             }
         };
         let root = gemini.join("antigravity");
-        if !root.is_dir() {
-            continue;
-        }
         let canonical = match root.canonicalize() {
             Ok(path) => path,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => {
-                primary
-                    .scan
-                    .warnings
-                    .push(format!("{}: {error}", root.display()));
+                warn(primary, format!("{}: {error}", root.display()));
                 continue;
             }
         };
@@ -169,13 +241,15 @@ fn scan_windows_instance_roots(state: &mut ScannerState, primary: &mut ScanResul
         });
         merge_companion_scan(
             primary,
-            scanner.scan(rebuild, false),
+            scanner.scan_for_merge(rebuild, false),
             ClientSourceKind::Desktop,
         );
     }
-    state
-        .instance_scanners
-        .retain(|path, _| active_scanners.contains(path));
+    if !incomplete {
+        state
+            .instance_scanners
+            .retain(|path, _| active_scanners.contains(path));
+    }
 }
 
 static SNAPSHOT_STORE: OnceLock<RwLock<Option<SnapshotEntry>>> = OnceLock::new();
@@ -327,6 +401,7 @@ fn run_coordinated_scan(
             custom_data_dir: custom.clone(),
             scanner: AntigravityScanner::new(custom.map(PathBuf::from), storage_dir.clone(), true),
             cli_scanner,
+            t3_scanners: HashMap::new(),
             #[cfg(target_os = "windows")]
             instance_scanners: HashMap::new(),
         }
@@ -340,11 +415,28 @@ fn run_coordinated_scan(
         state.scanner =
             AntigravityScanner::new(custom.map(PathBuf::from), storage_dir.clone(), true);
         state.cli_scanner = create_cli_scanner(state.custom_data_dir.as_deref(), &storage_dir);
+        state.t3_scanners.clear();
         #[cfg(target_os = "windows")]
         state.instance_scanners.clear();
     }
 
     let scan = Arc::new(scan_with_companions(state, rebuild));
+    if let Some(error) = &scan.scan.discovery_error {
+        // Keep the existing complete snapshot, including its workspace labels
+        // and companion roots. A cold query can still show saved conversations.
+        if !reuse_if_any
+            || scan.conversations.is_empty()
+            || read_snapshot_if_matching(&storage_dir).is_some()
+        {
+            return Err(error.clone());
+        }
+        return Ok(SnapshotEntry {
+            storage_dir,
+            custom_data_dir: state.custom_data_dir.clone(),
+            completed_at: Instant::now(),
+            scan,
+        });
+    }
     let entry = SnapshotEntry {
         storage_dir,
         custom_data_dir: state.custom_data_dir.clone(),
@@ -365,29 +457,39 @@ pub fn query_token_usage(
     query: Option<DashboardQueryRequest>,
 ) -> Result<DashboardBundleResponse, String> {
     let storage_dir = resolve_storage_dir()?;
-    let entry = match read_snapshot_if_matching(&storage_dir) {
-        Some(hit) => hit,
-        None => run_coordinated_scan(storage_dir, false, true)?,
-    };
-    Ok(build_bundle(
-        &entry.scan,
-        entry.custom_data_dir.as_deref(),
-        query.as_ref(),
+    if let Some(entry) = read_snapshot_if_matching(&storage_dir) {
+        return Ok(bundle_and_cache_overview(&entry, query.as_ref()));
+    }
+    let entry = run_coordinated_scan(storage_dir, false, true)?;
+    Ok(bundle_and_cache_overview(&entry, query.as_ref()))
+}
+
+pub fn read_cached_usage_overview(preset: &str) -> Result<Option<types::KpiSummary>, String> {
+    Ok(overview_cache::read_overview(
+        &resolve_storage_dir()?,
+        preset,
     ))
 }
 
-/// Incremental WAL-aware sync (`rebuild == false`, single-flight coalesced) or full rescan (`rebuild == true`).
+fn bundle_and_cache_overview(
+    entry: &SnapshotEntry,
+    query: Option<&DashboardQueryRequest>,
+) -> DashboardBundleResponse {
+    let bundle = build_bundle(&entry.scan, entry.custom_data_dir.as_deref(), query);
+    if entry.scan.scan.discovery_error.is_none() {
+        overview_cache::save_overview(&entry.storage_dir, query, &bundle);
+    }
+    bundle
+}
+
+/// Incremental WAL-aware sync, with a full rescan only on explicit rebuild.
 pub fn sync_token_usage(
     rebuild: bool,
     query: Option<DashboardQueryRequest>,
 ) -> Result<DashboardBundleResponse, String> {
     let storage_dir = resolve_storage_dir()?;
     let entry = run_coordinated_scan(storage_dir, rebuild, false)?;
-    Ok(build_bundle(
-        &entry.scan,
-        entry.custom_data_dir.as_deref(),
-        query.as_ref(),
-    ))
+    Ok(bundle_and_cache_overview(&entry, query.as_ref()))
 }
 
 /// Extracts full per-turn breakdown for a single conversation on demand (~1–2 ms) without blocking scans.
@@ -449,6 +551,7 @@ pub fn set_custom_data_dir(
         custom_data_dir: next_custom.clone(),
         scanner,
         cli_scanner,
+        t3_scanners: HashMap::new(),
         #[cfg(target_os = "windows")]
         instance_scanners: HashMap::new(),
     };

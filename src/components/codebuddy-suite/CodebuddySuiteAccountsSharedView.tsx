@@ -1,3 +1,4 @@
+import { AccountCard } from '../platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../codex/ProviderAccountProxyButton';
@@ -47,6 +48,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { TagEditModal } from "../TagEditModal";
+import { AccountTagFilterDropdown } from "../AccountTagFilterDropdown";
 import { ExportJsonModal } from "../ExportJsonModal";
 import { ModalErrorMessage } from "../ModalErrorMessage";
 import { MfaQuickCodeSelect } from "../MfaQuickCodeSelect";
@@ -176,9 +178,7 @@ export interface CodebuddySuiteAccountsPlatformConfig<
     failedMessage: (t: UseProviderAccountsPageReturn["t"], error: string) => string;
   };
   getDisplayEmail: (account: TAccount) => string;
-  getPlanBadge: (account: TAccount) => string;
-  getPlanBadgeTitle?: (account: TAccount) => string | null;
-  getPlanBadgeClass?: (planBadge: string, account: TAccount) => string;
+  getPlanBadge: (account: TAccount, t: (key: string) => string) => { label: string; className: string };
   getSearchText?: (account: TAccount) => string;
   getUsage: (account: TAccount, authExpiredHint?: string) => CodebuddyUsage;
   isAuthExpired?: (account: TAccount) => boolean;
@@ -225,7 +225,6 @@ interface CodebuddySuiteAccountsSharedViewProps<
   page: UseProviderAccountsPageReturn;
   platformConfig: CodebuddySuiteAccountsPlatformConfig<TAccount>;
   onRefreshAccounts: () => void;
-  onSelectionChange?: (ids: string[]) => void;
   onLaunchAccount?: (account: TAccount) => void;
 }
 
@@ -237,7 +236,6 @@ export function CodebuddySuiteAccountsSharedView<
   page,
   platformConfig,
   onRefreshAccounts,
-  onSelectionChange,
   onLaunchAccount,
 }: CodebuddySuiteAccountsSharedViewProps<TAccount>) {
   const [filterTypes, setFilterTypes] = useAccountsOverviewFilterState<string[]>(page.filterPersistenceScope, FILTER_TYPES_FIELD, () =>
@@ -254,6 +252,7 @@ export function CodebuddySuiteAccountsSharedView<
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [showCheckinModal, setShowCheckinModal] = useState(false);
   const syncDialogRef = useRef<HTMLDivElement>(null);
+  const tagConfirmRef = useRef<HTMLDivElement>(null);
   const cancelSyncButtonRef = useRef<HTMLButtonElement>(null);
   const syncDialogTitleId = useId();
   const syncDialogDescriptionId = useId();
@@ -278,11 +277,9 @@ export function CodebuddySuiteAccountsSharedView<
     tagFilter,
     groupByTag,
     setGroupByTag,
-    showTagFilter,
-    setShowTagFilter,
     showTagModal,
     setShowTagModal,
-    tagFilterRef,
+    requestDeleteTag,
     availableTags,
     toggleTagFilterValue,
     clearTagFilter,
@@ -381,11 +378,6 @@ export function CodebuddySuiteAccountsSharedView<
   const hideWorkbuddyImportText = platformConfig.quickSettingsType === "workbuddy"
     && (importing || addStatus === "success");
 
-  const selectedIdsKey = useMemo(() => Array.from(selected).sort().join(","), [selected]);
-  useEffect(() => {
-    onSelectionChange?.(selectedIdsKey ? selectedIdsKey.split(",") : []);
-  }, [selectedIdsKey, onSelectionChange]);
-
   const quotaNumberFormatter = useMemo(
     () =>
       new Intl.NumberFormat(locale || undefined, { maximumFractionDigits: 2 }),
@@ -428,10 +420,7 @@ export function CodebuddySuiteAccountsSharedView<
   useEnterConfirm(!!deleteConfirm && !deleting, () => {
     void confirmDelete();
   });
-  useEscClose(!!tagDeleteConfirm && !deletingTag, () => setTagDeleteConfirm(null));
-  useEnterConfirm(!!tagDeleteConfirm && !deletingTag, () => {
-    void confirmDeleteTag();
-  });
+  useModalFocusTrap(tagConfirmRef, Boolean(tagDeleteConfirm));
   useEscClose(showCheckinModal, () => setShowCheckinModal(false));
   useEscCloseTopmost(showSyncConfirm, () => setShowSyncConfirm(false), syncDialogRef);
   useModalFocusTrap(syncDialogRef, showSyncConfirm);
@@ -488,6 +477,8 @@ export function CodebuddySuiteAccountsSharedView<
     [accounts, grouping.filterAccountsByGroup],
   );
 
+  const { getPlanBadge } = platformConfig;
+  const resolvePlanBadge = useCallback((account: TAccount) => getPlanBadge(account, t), [getPlanBadge, t]);
   const suitePage = useCodebuddySuitePage({
     accounts: groupFilteredAccounts,
     currentAccountId,
@@ -495,7 +486,7 @@ export function CodebuddySuiteAccountsSharedView<
     filterTypes,
     tagFilter,
     sortDirection,
-    getPlanBadge: platformConfig.getPlanBadge,
+    getPlanBadge: resolvePlanBadge,
     getSearchText: platformConfig.getSearchText,
     isAbnormalAccount,
     normalizeTag,
@@ -507,8 +498,6 @@ export function CodebuddySuiteAccountsSharedView<
     filteredAccounts,
     filteredIds,
     groupedAccounts,
-    resolvePlanKey,
-    resolveTierBadgeClass,
   } = suitePage;
 
   const tierFilterOptions = useMemo<MultiSelectFilterOption[]>(() => {
@@ -580,8 +569,7 @@ export function CodebuddySuiteAccountsSharedView<
     (account: TAccount) => {
       const authExpired = platformConfig.isAuthExpired?.(account);
       const usage = platformConfig.getUsage(account, authExpired ? t('common.shared.quota.authExpiredHint') : undefined);
-      const planBadge = resolvePlanKey(account);
-      const badgeClass = platformConfig.getPlanBadgeClass?.(planBadge, account) || resolveTierBadgeClass(planBadge);
+      const { label: planBadge, className: badgeClass } = resolvePlanBadge(account);
       return (
         <DosageNotifyUsageStatus
           usage={usage}
@@ -590,7 +578,7 @@ export function CodebuddySuiteAccountsSharedView<
             platformConfig.getDisplayEmail(account),
           )}
           accountBadge={<span className={`diagnostic-dialog-badge tier-badge account-picker-plan ${badgeClass}`}
-            title={platformConfig.getPlanBadgeTitle?.(account) || planBadge}>{planBadge}</span>}
+            title={planBadge}>{planBadge}</span>}
           normalText={t(`${platformConfig.usagePrefix}.usageNormal`, "正常")}
           abnormalText={authExpired
             ? t('common.shared.quota.authExpired')
@@ -608,7 +596,7 @@ export function CodebuddySuiteAccountsSharedView<
         />
       );
     },
-    [locale, maskAccountText, platformConfig, resolvePlanKey, resolveTierBadgeClass, t],
+    [locale, maskAccountText, platformConfig, resolvePlanBadge, t],
   );
 
   const getQuotaUpdatedAtMs = platformConfig.getQuotaUpdatedAtMs ?? getAccountQuotaUpdatedAtMs;
@@ -734,12 +722,7 @@ export function CodebuddySuiteAccountsSharedView<
   const renderGridCards = (items: typeof filteredAccounts, groupKey?: string) =>
     items.map((account) => {
       const displayEmail = platformConfig.getDisplayEmail(account);
-      const planBadge = resolvePlanKey(account);
-      const planBadgeTitle =
-        platformConfig.getPlanBadgeTitle?.(account) || planBadge;
-      const tierBadgeClass =
-        platformConfig.getPlanBadgeClass?.(planBadge, account) ||
-        resolveTierBadgeClass(planBadge);
+      const { label: planBadge, className: tierBadgeClass } = resolvePlanBadge(account);
       const accountTags = (account.tags || [])
         .map((tag) => tag.trim())
         .filter(Boolean);
@@ -748,7 +731,7 @@ export function CodebuddySuiteAccountsSharedView<
       const isSelected = selected.has(account.id);
       const isCurrent = currentAccountId === account.id;
       return (
-        <div
+        <AccountCard
           key={groupKey ? `${groupKey}-${account.id}` : account.id}
           className={`ghcp-account-card ${isCurrent ? "current" : ""} ${isSelected ? "selected" : ""}`}
         >
@@ -773,7 +756,7 @@ export function CodebuddySuiteAccountsSharedView<
             )}
             {planBadge && <span
               className={`tier-badge ${tierBadgeClass}`}
-              title={planBadgeTitle}
+              title={planBadge}
             >
               {planBadge}
             </span>}
@@ -873,7 +856,7 @@ export function CodebuddySuiteAccountsSharedView<
               </button>
             </div>
           </div>
-        </div>
+        </AccountCard>
       );
     });
 
@@ -883,12 +866,7 @@ export function CodebuddySuiteAccountsSharedView<
   ) =>
     items.map((account) => {
       const displayEmail = platformConfig.getDisplayEmail(account);
-      const planBadge = resolvePlanKey(account);
-      const planBadgeTitle =
-        platformConfig.getPlanBadgeTitle?.(account) || planBadge;
-      const tierBadgeClass =
-        platformConfig.getPlanBadgeClass?.(planBadge, account) ||
-        resolveTierBadgeClass(planBadge);
+      const { label: planBadge, className: tierBadgeClass } = resolvePlanBadge(account);
       const isSelected = selected.has(account.id);
       const isCurrent = currentAccountId === account.id;
       return (
@@ -933,7 +911,7 @@ export function CodebuddySuiteAccountsSharedView<
           <td>
             {planBadge && <span
               className={`tier-badge ${tierBadgeClass}`}
-              title={planBadgeTitle}
+              title={planBadge}
             >
               {planBadge}
             </span>}
@@ -1138,81 +1116,15 @@ export function CodebuddySuiteAccountsSharedView<
               onToggleValue={toggleFilterTypeValue}
               onClear={clearFilterTypes}
             />
-            <div className="tag-filter" ref={tagFilterRef}>
-              <button
-                type="button"
-                className={`tag-filter-btn ${tagFilter.length > 0 ? "active" : ""}`}
-                onClick={() => setShowTagFilter((prev) => !prev)}
-              >
-                <Tag size={14} />
-                {tagFilter.length > 0
-                  ? `${t("accounts.filterTagsCount", "标签")}(${tagFilter.length})`
-                  : t("accounts.filterTags", "标签筛选")}
-              </button>
-              {showTagFilter && (
-                <div
-                  ref={page.tagFilterPanelRef}
-                  className={`tag-filter-panel ${page.tagFilterPanelPlacement === "top" ? "open-top" : ""}`}
-                >
-                  {availableTags.length === 0 ? (
-                    <div className="tag-filter-empty">
-                      {t("accounts.noAvailableTags", "暂无可用标签")}
-                    </div>
-                  ) : (
-                    <>
-                      <div className="tag-filter-header">
-                        <label className="group-toggle">
-                          <input
-                            type="checkbox"
-                            checked={groupByTag}
-                            onChange={() => setGroupByTag(!groupByTag)}
-                          />{" "}
-                          {t("accounts.groupByTag", "按标签分组")}
-                        </label>
-                      </div>
-                      <div
-                        className="tag-filter-list"
-                        style={page.tagFilterScrollContainerStyle}
-                      >
-                        {availableTags.map((tag) => (
-                          <label key={tag} className="tag-filter-item">
-                            <input
-                              type="checkbox"
-                              checked={tagFilter.includes(tag)}
-                              onChange={() => toggleTagFilterValue(tag)}
-                            />
-                            <span>{tag}</span>
-                          </label>
-                        ))}
-                      </div>
-                      <div className="tag-filter-actions">
-                        <button
-                          type="button"
-                          className="tag-filter-action-btn"
-                          disabled={availableTags.every((tag) => tagFilter.includes(tag))}
-                          onClick={() =>
-                            availableTags.forEach((tag) => {
-                              if (!tagFilter.includes(tag)) toggleTagFilterValue(tag);
-                            })
-                          }
-                        >
-                          {t("common.selectAll", "全选")}
-                        </button>
-                        {tagFilter.length > 0 && (
-                          <button
-                            type="button"
-                            className="tag-filter-clear"
-                            onClick={clearTagFilter}
-                          >
-                            {t("common.shared.clear", "清除")}
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
+            <AccountTagFilterDropdown
+              availableTags={availableTags}
+              selectedTags={tagFilter}
+              onToggleTag={toggleTagFilterValue}
+              onClear={clearTagFilter}
+              onDeleteTag={requestDeleteTag}
+              groupByTag={groupByTag}
+              onToggleGroupByTag={setGroupByTag}
+            />
           </ResponsiveDisclosure>
         </div>
         <div className="toolbar-right">
@@ -2039,6 +1951,11 @@ export function CodebuddySuiteAccountsSharedView<
                   </div>
                 )}
 
+                {importing && addStatus === "loading" && addMessage && (
+                  <div className="add-status loading" role="status">
+                    <span>{addMessage}</span>
+                  </div>
+                )}
                 {addStatus === "success" && (
                   <div className="add-status success">
                     <Check size={16} />
@@ -2164,7 +2081,11 @@ export function CodebuddySuiteAccountsSharedView<
         <div className="modal-overlay">
           <div
             className="modal confirm-modal"
-            onClick={(e) => e.stopPropagation()}
+            ref={tagConfirmRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("common.confirmDeleteTag")}
+            tabIndex={-1}
           >
             <div className="modal-header">
               <h2>{t("common.confirmDeleteTag", "确认删除标签")}</h2>
@@ -2182,10 +2103,7 @@ export function CodebuddySuiteAccountsSharedView<
                 scrollKey={tagDeleteConfirmErrorScrollKey}
               />
               <p>
-                {t("common.deleteTagWarning", {
-                  tag: tagDeleteConfirm,
-                  defaultValue: '确定要从所有账号中移除标签 "{{tag}}" 吗？',
-                })}
+                {t("accounts.confirmDeleteTag", { tag: tagDeleteConfirm.tag, count: tagDeleteConfirm.count })}
               </p>
             </div>
             <div className="modal-footer">

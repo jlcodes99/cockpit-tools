@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { PlatformId } from '../types/platform';
 import { emitAccountsChanged, emitCurrentAccountChanged } from '../utils/accountSyncEvents';
 import { replaceLegacyAccountDisplayCache, toProviderAccountDisplayCache } from '../utils/providerAccountDisplayCache';
+import { refreshAccountBatch } from '../utils/accountRefreshBatch';
 
 type ProviderUsage = {
   inlineSuggestionsUsedPercent: number | null;
@@ -25,6 +26,8 @@ type ProviderAccountAugmentation = {
   email?: string | null;
   plan_type?: string | null;
   quota?: unknown;
+  quota_error?: { message: string } | null;
+  quota_query_last_error?: string | null;
 };
 
 type ProviderService<TAccount> = {
@@ -32,7 +35,7 @@ type ProviderService<TAccount> = {
   deleteAccount: (accountId: string) => Promise<void>;
   deleteAccounts: (accountIds: string[]) => Promise<void>;
   injectAccount: (accountId: string) => Promise<unknown>;
-  refreshToken: (accountId: string) => Promise<unknown>;
+  refreshToken: (accountId: string) => Promise<TAccount>;
   refreshAllTokens: () => Promise<unknown>;
   importFromJson: (jsonContent: string) => Promise<TAccount[]>;
   exportAccounts: (accountIds: string[]) => Promise<string>;
@@ -68,10 +71,11 @@ export interface ProviderAccountStoreState<TAccount> {
   touchLastUsed: (accountId: string) => void;
   deleteAccounts: (accountIds: string[]) => Promise<void>;
   refreshToken: (accountId: string) => Promise<void>;
+  refreshSelectedTokens: (accountIds: string[]) => ReturnType<typeof refreshAccountBatch>;
   refreshAllTokens: () => Promise<void>;
   importFromJson: (jsonContent: string) => Promise<TAccount[]>;
   exportAccounts: (accountIds: string[]) => Promise<string>;
-  updateAccountTags: (accountId: string, tags: string[]) => Promise<TAccount>;
+  updateAccountTags: (accountId: string, tags: string[], options?: { deferRefresh?: boolean }) => Promise<TAccount>;
 }
 
 export function createProviderAccountStore<TAccount extends ProviderAccountAugmentation>(
@@ -371,6 +375,16 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
       }
     },
 
+    refreshSelectedTokens: async (accountIds) => {
+      const result = await refreshAccountBatch([...new Set(accountIds)], async (id) => {
+        const account = await service.refreshToken(id);
+        const error = account.quota_error?.message || account.quota_query_last_error?.trim();
+        if (error) throw new Error(error);
+      });
+      if (accountIds.length) await get().fetchAccounts();
+      return result;
+    },
+
     refreshAllTokens: async () => {
       let error: unknown;
       try {
@@ -398,9 +412,9 @@ export function createProviderAccountStore<TAccount extends ProviderAccountAugme
       return await service.exportAccounts(accountIds);
     },
 
-    updateAccountTags: async (accountId: string, tags: string[]) => {
+    updateAccountTags: async (accountId: string, tags: string[], updateOptions) => {
       const account = await service.updateAccountTags(accountId, tags);
-      await get().fetchAccounts();
+      if (!updateOptions?.deferRefresh) await get().fetchAccounts();
       return account;
     },
   }));

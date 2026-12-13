@@ -52,12 +52,14 @@ async fn perform_desktop_switch(
         "[Antigravity] 开始桌面切号: account_id={}, launch={}",
         account_id, launch_on_switch
     ));
-    let account = tokio::time::timeout(
-        Duration::from_secs(60),
-        modules::account::prepare_account_for_injection(&account_id),
-    )
-    .await
-    .map_err(|_| "ANTIGRAVITY_SWITCH_PREPARATION_TIMEOUT".to_string())??;
+    let (auth_mode, shared_ide) = tokio::task::spawn_blocking(|| {
+        let mode = resolve_antigravity_desktop_auth_mode()?;
+        Ok::<_, String>((mode, mode == AntigravityDesktopAuthMode::SystemCredential
+            && crate::commands::system::antigravity_ide_uses_shared_credentials()))
+    }).await.map_err(|error| error.to_string())??;
+    let account = modules::account::prepare_antigravity_switch(
+        &account_id, shared_ide || auth_mode == AntigravityDesktopAuthMode::LegacyStateDb,
+    ).await?;
     // Fail before closing a working client or injecting credentials if its route is unavailable.
     let launch_proxy = modules::antigravity_proxy::launch_proxy(&account.id).await?;
 
@@ -65,13 +67,12 @@ async fn perform_desktop_switch(
     // occupy a Tokio runtime thread. The blocking worker owns the single-flight
     // permit, so dropping a caller cannot start a competing credential write.
     let (account, launch_error, permit) = tokio::task::spawn_blocking(move || {
-        let auth_mode = resolve_antigravity_desktop_auth_mode()?;
         if auth_mode == AntigravityDesktopAuthMode::SystemCredential {
             let (account, launch_error) = modules::antigravity_shared_switch::switch(
                 &account,
                 modules::antigravity_shared_switch::SwitchTarget::Desktop,
                 launch_on_switch,
-                crate::commands::system::antigravity_ide_uses_shared_credentials(),
+                shared_ide,
                 &launch_proxy,
             )?;
             return Ok::<_, String>((account, launch_error, permit));

@@ -133,7 +133,8 @@
   }
 
   function quotaModel(value) {
-    return slug(value).replace(/-(minimal|low|medium|high|xhigh|max|thinking)$/, '');
+    // Codex can include a localized effort suffix in the visible model name.
+    return slug(value).replace(/-$/, '').replace(/-(minimal|low|medium|high|xhigh|extra|max|thinking)$/, '');
   }
 
   function orchestratorSelection(model, modelLabel) {
@@ -275,9 +276,9 @@
   function windowPeriod(window) {
     const raw = window.label || '';
     if (window.id === 'sonnet-weekly' || /^sonnet\b.*\b(7d|weekly)/i.test(raw)) return 'sonnet-weekly';
-    if (window.period === '5h' || window.windowDurationMins === 300 || /(?:^|-)5h$/i.test(window.id) ||
+    if (window.period === '5h' || window.windowDurationMins === 300 || /(?:^|[-:])5h$/i.test(window.id) ||
         /^(?:5\s*h(?:our)?s?|five[\s-]*hour)(?:\s+limit)?(?:\s+remaining)?$/i.test(raw)) return '5h';
-    if (window.kind === 'weekly' || window.period === 'weekly' || /(?:^|-)(?:weekly|7d)$/i.test(window.id) ||
+    if (window.kind === 'weekly' || window.period === 'weekly' || /(?:^|[-:])(?:weekly|7d)$/i.test(window.id) ||
         /^(?:7\s*d(?:ays?)?|weekly)(?:\s+limit)?(?:\s+remaining)?$/i.test(raw)) return 'weekly';
     return null;
   }
@@ -293,12 +294,17 @@
     }
   }
 
-  function windowLabel(window) {
-    if (window.id === 'credits') return labels.credits;
+  function periodWindows(windows) {
+    return ['5h', 'weekly'].map(period => windows.find(window =>
+      Number.isFinite(window.remainingPercent) && windowPeriod(window) === period)).filter(Boolean);
+  }
+
+  function windowLabel(window, customLabels) {
+    if (window.id === 'credits') return customLabels.credits;
     const label = window.shortLabel || window.label;
     const period = windowPeriod(window);
-    if (period === 'weekly' || period === 'sonnet-weekly' || /^(7d|weekly)$/i.test(label)) return labels.weekly;
-    if (period === '5h') return '5h';
+    if (period === 'weekly' || period === 'sonnet-weekly' || /^(7d|weekly)$/i.test(label)) return customLabels.weekly;
+    if (period === '5h') return customLabels.fiveHour || '5h';
     if (/^[0-9]+[mhdw]$/i.test(label)) return label;
     if (Number.isFinite(window.remainingAmount)) return label;
     // Model-level records may report a percentage without specifying a quota period.
@@ -384,9 +390,9 @@
       ? window.remainingAmount.toLocaleString(locale, { maximumFractionDigits: 6 }) : null;
   }
 
-  function capsuleWindows(source, locale) {
+  function capsuleWindows(source, locale, customLabels = labels) {
     return source.windows.slice(0, 2).map(window => {
-      const label = windowLabel(window);
+      const label = windowLabel(window, customLabels);
       const value = remainingAmountText(window, locale) ?? `${Math.round(window.remainingPercent)}%`;
       return {
         label,
@@ -416,31 +422,9 @@
   }
 
   function displayPlan(driver, value) {
+    // Keep the full tier ID until the shared Antigravity badge resolves its label and color.
+    if (driver === 'antigravity') return value || '';
     const raw = slug(value);
-    if (driver === 'antigravity') {
-      const antigravityPlans = {
-        'g1-ultra-lite-tier': 'Ultra Lite', 'g1-ultra-lite': 'Ultra Lite', 'ultra-lite': 'Ultra Lite',
-        'g1-ultra-tier': 'Ultra', 'g1-ultra': 'Ultra', 'gcp-ge-ultra-tier': 'Ultra', 'ws-ai-ultra-business-tier': 'Ultra', ultra: 'Ultra',
-        'gcp-ge-edu-pro-tier': 'Edu Pro', 'gcp-ge-edu-pro-emerging-tier': 'Edu Pro', 'edu-pro': 'Edu Pro',
-        'gdp-premium-tier': 'Premium', premium: 'Premium',
-        'g1-pro-tier': 'Pro', 'g1-pro': 'Pro', pro: 'Pro',
-        'g1-plus-tier': 'Plus', 'g1-plus': 'Plus', 'gcp-ge-plus-tier': 'Plus', plus: 'Plus',
-        'free-tier': 'Free', free: 'Free', 'standard-tier': 'Free', standard: 'Free',
-        'cs-standard-tier': 'Free', 'gcp-standard-tier': 'Free', 'gcp-ge-standard-tier': 'Free',
-        'gcp-ge-standard-emerging-tier': 'Free', 'legacy-tier': 'Free', legacy: 'Free', 'unlicensed-tier': 'Free',
-        'gcp-enterprise-tier': 'Enterprise', 'enterprise-agent-tier': 'Enterprise', enterprise: 'Enterprise',
-        'ge-business-tier': 'Business', business: 'Business',
-        'ge-business-trial-tier': 'Trial', trial: 'Trial',
-        'agy-business-paygo-tier': 'Paygo', 'gcp-ge-paygo-tier': 'Paygo', paygo: 'Paygo',
-        'gcp-ge-edu-tier': 'Edu', 'gcp-ge-edu-emerging-tier': 'Edu', edu: 'Edu',
-        'gcp-ge-frontline-worker-tier': 'Frontline', 'gcp-ge-frontline-starter-tier': 'Frontline',
-        'googler-tier': 'Googler', 'googler-dogfood-tier': 'Googler', 'aida-tier': 'Aida',
-      };
-      const stripped = raw.replace(/^(?:antigravity|google-one-ai|google-one|google-ai|g1)-/, '').replace(/-tier$/, '');
-      if (Object.hasOwn(antigravityPlans, raw)) return antigravityPlans[raw];
-      if (Object.hasOwn(antigravityPlans, stripped)) return antigravityPlans[stripped];
-      return labels.unknownPlan;
-    }
     const plans = {
       free: 'Free', pro: 'Pro', ultra: 'Ultra', plus: 'Plus', max: 'Max',
       team: 'Team', business: 'Business', enterprise: 'Enterprise', edu: 'Edu',
@@ -452,18 +436,18 @@
     return value || '';
   }
 
-  function accountBadge(source, selection, badge, codexStyle) {
+  function accountBadge(source, selection, dialog, codexStyle) {
     const instance = source.instance;
     if (source.identityProblem || instance?.boundIsApiService) return '';
+    if (selection.driver === 'antigravity') return dialog.accountBadge(source.plan, selection.driver);
     if (!instance?.boundAccountId) return undefined;
     const plan = instance.boundAccountPlan?.trim();
     const known = plan && plan.toLowerCase() !== 'unknown';
     const kind = instance.boundAccountPlanBadgeKind;
+    if (kind === 'antigravity' || kind === 'workbuddy') return dialog.accountBadge(plan, kind);
     const appearance = kind ?? (known ? displayPlan(selection.driver, plan) : undefined);
-    const normalizedAntigravity = selection.driver === 'antigravity' &&
-      Boolean(known && appearance && appearance !== labels.unknownPlan);
-    const showRaw = !normalizedAntigravity && (!kind || kind === 'cockpit-api');
-    return badge(known ? plan : '—', showRaw, selection.driver === 'codex' ? codexStyle : '', appearance);
+    const showRaw = !kind || kind === 'cockpit-api';
+    return dialog.badge(known ? plan : '—', showRaw, selection.driver === 'codex' ? codexStyle : '', appearance);
   }
 
   function quotaSource(state, selection) {
@@ -569,6 +553,6 @@
     return position;
   }
 
-  return { readSelection, relevantWindows, quotaSource, capsuleWindows, detailWindowLabel, remainingAmountText,
-    resolveLocale, formatResetDisplay, formatUpdatedAgo, centeredCapsulePosition, displayPlan, accountBadge, providerStatus };
+  return { readSelection, relevantWindows, quotaSource, capsuleWindows, periodWindows, detailWindowLabel, remainingAmountText,
+    resolveLocale, formatResetDisplay, formatUpdatedAgo, centeredCapsulePosition, accountBadge, providerStatus };
 })()

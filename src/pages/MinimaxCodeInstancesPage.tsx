@@ -3,11 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { PlatformInstancesContent } from '../components/platform/PlatformInstancesContent';
 import { useMinimaxCodeInstanceStore } from '../stores/useMinimaxCodeInstanceStore';
 import { useMinimaxCodeAccountStore } from '../stores/useMinimaxCodeAccountStore';
-import type { MinimaxCodeAccount } from '../types/minimaxCode';
-import {
-  getMinimaxCodeAccountDisplayEmail,
-  getMinimaxCodePlanBadge,
-} from '../types/minimaxCode';
+import { getMinimaxCodeAccountDisplayEmail, type MinimaxCodeAccount } from '../types/minimaxCode';
+import { getMinimaxCodePlanPresentation } from '../presentation/providerPlanBadge';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
 
 interface MinimaxCodeInstancesContentProps {
@@ -32,11 +29,11 @@ export function MinimaxCodeInstancesContent({
       fetchAccounts={fetchAccounts}
       renderAccountQuotaPreview={renderMinimaxCodeQuotaPreview}
       renderAccountBadge={(account) => {
-        const planBadge = getMinimaxCodePlanBadge(account);
-        return <span className="tier-badge account-picker-plan free">{planBadge || t('common.unknown')}</span>;
+        const { label, className } = getMinimaxCodePlanPresentation(account, t);
+        return <span className={`tier-badge account-picker-plan ${className}`} title={label}>{label}</span>;
       }}
       getAccountDisplayText={getMinimaxCodeAccountDisplayEmail}
-      getAccountSearchText={(account) => `${getMinimaxCodeAccountDisplayEmail(account)} ${getMinimaxCodePlanBadge(account)}`}
+      getAccountSearchText={(account) => `${getMinimaxCodeAccountDisplayEmail(account)} ${getMinimaxCodePlanPresentation(account, t).label}`}
       appType="minimax_code"
       isSupported={isSupportedPlatform}
       unsupportedTitleKey="common.shared.instances.unsupported.title"

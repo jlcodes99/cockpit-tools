@@ -1,0 +1,139 @@
+//! A user's explicit choice is independent of both the scheduler's expiring
+//! affinity and the original owner of any response, tool or encrypted item.
+use super::{storage, IdentityStore, ServiceError};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct ThreadChoice {
+    pub account: Option<String>,
+    pub revision: i64,
+}
+
+pub(super) fn initialize(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS native_thread_choice_v1 (
+            caller TEXT NOT NULL, thread TEXT NOT NULL, account TEXT,
+            revision INTEGER NOT NULL, PRIMARY KEY(caller,thread)
+        ) WITHOUT ROWID;",
+    )
+}
+
+pub(crate) fn read(
+    conn: &Connection,
+    caller: &str,
+    thread: &str,
+) -> rusqlite::Result<ThreadChoice> {
+    conn.query_row(
+        "SELECT account,revision FROM native_thread_choice_v1 WHERE caller=?1 AND thread=?2",
+        params![caller, thread],
+        |row| {
+            Ok(ThreadChoice {
+                account: row.get(0)?,
+                revision: row.get(1)?,
+            })
+        },
+    )
+    .optional()
+    .map(Option::unwrap_or_default)
+}
+
+// The dialog and gateway may run in different processes. Compare the revision
+// inside a short transaction. In particular an old write must not overwrite a
+// later switch back to automatic. Re-delivering the same selection is harmless.
+pub(crate) fn set(
+    conn: &mut Connection,
+    caller: &str,
+    thread: &str,
+    expected: i64,
+    account: Option<&str>,
+) -> rusqlite::Result<Option<ThreadChoice>> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current = read(&tx, caller, thread)?;
+    if current.account.as_deref() == account {
+        return Ok(Some(current));
+    }
+    if current.revision != expected {
+        return Ok(None);
+    }
+    tx.execute(
+        "INSERT INTO native_thread_choice_v1(caller,thread,account,revision) VALUES(?1,?2,?3,1)
+         ON CONFLICT(caller,thread) DO UPDATE SET account=excluded.account,revision=revision+1",
+        params![caller, thread, account],
+    )?;
+    let result = read(&tx, caller, thread)?;
+    tx.commit()?;
+    Ok(Some(result))
+}
+
+pub(super) fn selected(
+    conn: &Connection,
+    caller: &str,
+    thread: Option<&str>,
+) -> Result<Option<String>, ServiceError> {
+    let Some(id) = thread.and_then(|id| uuid::Uuid::parse_str(id).ok()) else {
+        return Ok(None);
+    };
+    Ok(read(conn, caller, &id.to_string())
+        .map_err(storage)?
+        .account)
+}
+
+impl IdentityStore {
+    /// ACP uses its own continuation store, so it has no Responses read transaction.
+    pub(in crate::modules::codex_native_api) fn acp_thread_choice(
+        &self,
+        caller: &str,
+        thread: &str,
+    ) -> Result<Option<String>, ServiceError> {
+        selected(&self.checkpoint_reader()?, caller, Some(thread))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_dialogs_and_duplicate_deliveries_preserve_the_latest_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.sqlite");
+        let mut first = Connection::open(&path).unwrap();
+        initialize(&first).unwrap();
+        let mut other = Connection::open(&path).unwrap();
+        let thread = uuid::Uuid::new_v4().to_string();
+        assert_eq!(read(&first, "k", &thread).unwrap(), ThreadChoice::default());
+        let one = set(&mut first, "k", &thread, 0, Some("A"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            set(&mut other, "k", &thread, 0, Some("A")).unwrap(),
+            Some(one)
+        );
+        assert!(set(&mut other, "k", &thread, 0, Some("B"))
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            selected(&other, "k", Some(&thread)).unwrap().as_deref(),
+            Some("A")
+        );
+        assert_eq!(
+            selected(&other, "another-key", Some(&thread)).unwrap(),
+            None
+        );
+        assert_eq!(
+            selected(&other, "k", Some(&uuid::Uuid::new_v4().to_string())).unwrap(),
+            None
+        );
+        assert_eq!(
+            set(&mut first, "k", &thread, 1, None)
+                .unwrap()
+                .unwrap()
+                .revision,
+            2
+        );
+        assert!(set(&mut other, "k", &thread, 0, Some("A"))
+            .unwrap()
+            .is_none());
+        assert_eq!(read(&other, "k", &thread).unwrap().account, None);
+    }
+}

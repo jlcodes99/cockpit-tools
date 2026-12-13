@@ -18,6 +18,7 @@ import {
   AccountTransferImportResult,
   buildAccountTransferBundle,
   importAllAccountsFromTransferJson,
+  importAccountTransferPlatform,
 } from './accountTransferService';
 import { ALL_PLATFORM_IDS, isAccountPlatform, isPlatformAvailable, PlatformId } from '../types/platform';
 import * as claudeService from './claudeService';
@@ -337,35 +338,6 @@ const ACCOUNT_LOADERS: Record<PlatformId, AccountLoader> = {
   workbuddy: async () => (await workbuddyService.listWorkbuddyAccounts()) as unknown as TransferAccountRecord[],
   minimaxcode: async () =>
     (await minimaxCodeService.listMinimaxCodeAccounts()) as unknown as TransferAccountRecord[],
-};
-
-const LEGACY_IMPORTERS: Record<PlatformId, ((jsonContent: string) => Promise<unknown[]>) | undefined> = {
-  antigravity: accountService.importFromJson,
-  antigravity_ide: accountService.importFromJson,
-  gemini_desktop: undefined,
-  codex: codexService.importCodexFromJson,
-  codex_api_service: undefined,
-  claude_manager: claudeService.importClaudeFromJson,
-  zed: zedService.importZedFromJson,
-  'github-copilot': githubCopilotService.importGitHubCopilotFromJson,
-  windsurf: windsurfService.importWindsurfFromJson,
-  kiro: kiroService.importKiroFromJson,
-  cursor: cursorService.importCursorFromJson,
-  grok: undefined,
-  codebuddy: codebuddyService.importCodebuddyFromJson,
-  codebuddy_cn: codebuddyCnService.importCodebuddyCnFromJson,
-  qoder: qoderService.importQoderFromJson,
-  qoder_cn: qoderCnService.importQoderFromJson,
-  zcode: zcodeService.importZcodeFromJson,
-  t3code: t3codeService.importT3codeFromJson,
-  orca: undefined,
-  trae: traeService.importTraeFromJson,
-  trae_solo: traeService.importTraeFromJson,
-  trae_cn: traeService.importTraeFromJson,
-  trae_solo_cn: traeService.importTraeFromJson,
-  workbuddy: workbuddyService.importWorkbuddyFromJson,
-  workbuddy_ai: workbuddyAiService.importFromJson,
-  minimaxcode: minimaxCodeService.importMinimaxCodeFromJson,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1378,30 +1350,12 @@ async function importConfigBundle(bundle: DataTransferConfigBundle): Promise<Dat
   };
 }
 
-function synthesizeAccountImportResult(
-  platform: PlatformId,
-  importedCount: number,
-): AccountTransferImportResult {
-  return {
-    imported_count: importedCount,
-    platform_success_count: importedCount > 0 ? 1 : 0,
-    platform_failed_count: importedCount > 0 ? 0 : 1,
-    platform_skipped_count: 0,
-    details: [
-      {
-        platform,
-        imported_count: importedCount,
-        skipped: false,
-      },
-    ],
-  };
-}
-
 function detectLegacyPlatform(value: unknown): PlatformId | null {
   const sample = firstLegacySample(value);
   if (!sample) return null;
 
   const id = normalizeString(sample.id);
+  if (id?.startsWith('claude_')) return 'claude_manager';
   if (id?.startsWith('codebuddy_cn_')) return 'codebuddy_cn';
   if (id?.startsWith('workbuddy_ai_')) return 'workbuddy_ai';
   if (id?.startsWith('workbuddy_')) return 'workbuddy';
@@ -1484,13 +1438,15 @@ async function importLegacyAccountJson(
   platform: PlatformId,
   jsonContent: string,
 ): Promise<AccountTransferImportResult> {
-  const importer = LEGACY_IMPORTERS[platform];
-  if (!importer) {
-    throw new Error('unsupported_legacy_account_json');
-  }
-  const imported = await importer(jsonContent);
-  const importedCount = Array.isArray(imported) ? imported.length : 0;
-  return synthesizeAccountImportResult(platform, importedCount);
+  const detail = await importAccountTransferPlatform(platform, jsonContent);
+  const complete = detail.imported_count > 0 && !detail.error;
+  return {
+    imported_count: detail.imported_count,
+    platform_success_count: complete ? 1 : 0,
+    platform_failed_count: complete ? 0 : 1,
+    platform_skipped_count: 0,
+    details: [detail],
+  };
 }
 
 export function getDataTransferFileNameBase(selection: DataTransferSelection): string {

@@ -1,6 +1,7 @@
 import type { GrokAccount } from "../../types/grok";
-import { getCodexPlanFilterKey, isCodexAgentIdentityAccount, isCodexEffectiveFreePlan, type CodexAccount } from "../../types/codex";
-import { getCodexServiceEndpoint } from "../../utils/chatgptPlanOverview";
+import { getCodexPlanFilterKey, type CodexAccount } from "../../types/codex";
+import { getCodexServiceMemberPlatform } from "../../utils/codexServiceMemberView";
+import { getGrokPlanPresentation } from "../../presentation/providerPlanBadge";
 
 const GROK_MEMBER_ROW_ID_PREFIX = "grok:";
 
@@ -35,23 +36,19 @@ export function selectCodexLocalAccessMemberRows(input: {
   grokRows: CodexAccount[];
   grokAccounts: GrokAccount[];
   manageGrok: boolean;
-  showCodexPlatform: boolean;
-  showGrokPlatform: boolean;
-  restrictFreeAccounts: boolean;
-  isSelected: (account: CodexAccount) => boolean;
+  selectedPlatforms: readonly string[];
   legacyGrokBindings?: ReadonlyMap<string, string[]>;
   selectedEndpointIds?: ReadonlySet<string>;
 }): CodexAccount[] {
   const sourceIds = new Set(input.grokAccounts.map((account) => account.id));
   const rows = new Map<string, CodexAccount>();
+  const selectedPlatforms = new Set(input.selectedPlatforms);
   for (const account of [...input.codexAccounts, ...input.grokRows]) {
     const isGrokRow = isGrokMemberRowId(account.id);
     const upstreamId = account.upstream_grok_account_id?.trim();
-    if ((isGrokRow || upstreamId) ? !input.showGrokPlatform : !input.showCodexPlatform) continue;
+    const platform = getCodexServiceMemberPlatform(account);
+    if (selectedPlatforms.size > 0 && !selectedPlatforms.has(platform)) continue;
     if (input.manageGrok && !isGrokRow && upstreamId && sourceIds.has(upstreamId)) continue;
-    const endpoint = getCodexServiceEndpoint(account);
-    if (input.restrictFreeAccounts && !isCodexAgentIdentityAccount(endpoint)
-      && isCodexEffectiveFreePlan(endpoint) && !input.isSelected(account)) continue;
 
     const key = input.legacyGrokBindings?.get(account.id)?.[0] ?? account.id;
     const previous = rows.get(key);
@@ -69,6 +66,7 @@ export function selectCodexLocalAccessMemberRows(input: {
  * 供应商账号 ID，因此这里只负责展示与筛选，不参与保存。
  */
 export function buildGrokMemberRowAccounts(input: {
+  t: (key: string) => string;
   accounts: GrokAccount[];
   searchQuery: string;
   tagFilterActive: boolean;
@@ -118,6 +116,7 @@ export function buildGrokMemberRowAccounts(input: {
           api_provider_id: "grok",
           api_provider_name: "Grok",
           plan_type: account.plan_type ?? account.quota?.subscriptionTier,
+          service_source_plan_badge: getGrokPlanPresentation(account, input.t),
           api_model_catalog: [],
           upstream_grok_account_id: account.id,
           tokens: {

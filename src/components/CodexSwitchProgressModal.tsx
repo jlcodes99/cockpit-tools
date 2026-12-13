@@ -15,6 +15,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { useCodexAccountStore } from "../stores/useCodexAccountStore";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
+import type { CodexInstanceModelRouting, InstanceLaunchMode } from "../types/instance";
 import { requestCodexOpenAddAccount } from "../utils/codexAddAccountRequest";
 import { conciseCodexCredentialFailure } from "../utils/codexCredentialProgress";
 import { presentProxyEnginePrerequisite, proxyEnginePrerequisiteKey } from "../utils/codexProxyEnginePrerequisite";
@@ -52,6 +53,8 @@ interface SwitchProgressPayload {
   stepStatus?: SwitchStepStatus;
   details?: SwitchStepDetails;
   launchAfterSwitch?: boolean;
+  launchMode?: InstanceLaunchMode;
+  modelRouting?: CodexInstanceModelRouting;
   canRetry?: boolean;
   cancelled?: boolean;
 }
@@ -72,6 +75,8 @@ interface SwitchProgressState {
   countryPolicyDamaged?: boolean;
   authFailure?: CodexSwitchAuthFailure | null;
   launchAfterSwitch?: boolean;
+  launchMode?: InstanceLaunchMode;
+  modelRouting?: CodexInstanceModelRouting;
   canRetry?: boolean;
   projectStateDeferred?: boolean;
 }
@@ -143,7 +148,11 @@ export function CodexSwitchProgressModal() {
 
       setState((previous) => {
         if (detail.type === "start") {
-          return createProgressState(accountId, detail.launchAfterSwitch);
+          return {
+            ...createProgressState(accountId, detail.launchAfterSwitch),
+            launchMode: detail.launchMode,
+            modelRouting: detail.modelRouting,
+          };
         }
         if (detail.type === "cancelled" || detail.cancelled === true) {
           return null;
@@ -486,8 +495,11 @@ export function CodexSwitchProgressModal() {
     );
     requestCodexOpenAddAccount({
       tab: "oauth",
-      targetAccountId: accountId,
+      targetAccountId: authFailure?.accountId || accountId,
       retrySwitchAfterOAuth: true,
+      retrySwitchAccountId: accountId,
+      retrySwitchLaunchMode: state.launchMode,
+      retrySwitchModelRouting: state.modelRouting,
       retrySwitchLaunchAfterSwitch: state.launchAfterSwitch,
     });
   };
@@ -531,6 +543,8 @@ export function CodexSwitchProgressModal() {
     try {
       await useCodexAccountStore.getState().switchAccount(state.accountId, {
         launchAfterSwitch: state.launchAfterSwitch,
+        launchMode: state.launchMode,
+        modelRouting: state.modelRouting,
       });
     } catch (error) {
       const errorKey = codexLaunchErrorKey(error);

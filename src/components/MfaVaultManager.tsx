@@ -1,7 +1,8 @@
+import { useMfaSecond } from '../hooks/useMfaCountdown';
 import { ResponsiveDisclosure } from './ResponsiveDisclosure';
 import { type ChangeEvent, type ClipboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy, Download, History, Info, Key, Pencil, QrCode, Save, ScanLine, Search, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Check, Copy, Download, History, Info, Key, Pencil, QrCode, Save, Search, Trash2, Upload, X } from 'lucide-react';
 import { isTauri } from '@tauri-apps/api/core';
 import { save, open, confirm } from '@tauri-apps/plugin-dialog';
 import { writeTextFile, readTextFile } from '@tauri-apps/plugin-fs';
@@ -26,6 +27,7 @@ import {
   filterMfaRecords,
   getMfaOtpToken,
   getMfaTimeRemaining,
+  getMfaPeriod,
   normalizeMfaRecord,
   parseGoogleAuthenticatorMigrationBatch,
   parseMfaCredentialInput,
@@ -42,7 +44,7 @@ import {
 
 type ListTab = 'saved' | 'history';
 type MigrationBatchState = GoogleAuthenticatorMigrationBatch & {
-  credentialsByIndex: Record<number, ParsedMfaCredential[]>;
+  parts: Record<number, GoogleAuthenticatorMigrationBatch>;
 };
 
 async function saveExportFile(content: string, filename: string, extension: string, mime: string) {
@@ -147,13 +149,14 @@ export function MfaVaultManager() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [timeRemaining, setTimeRemaining] = useState(() => getMfaTimeRemaining());
+  const second = useMfaSecond(true);
+  const timeRemaining = getMfaTimeRemaining(second, activeQuery?.secret);
 
   const activeMigrationBatch = activeMigrationBatchId
     ? migrationBatches[activeMigrationBatchId] || null
     : null;
   const activeMigrationPartCount = activeMigrationBatch
-    ? Object.keys(activeMigrationBatch.credentialsByIndex).length
+    ? Object.keys(activeMigrationBatch.parts).length
     : 0;
   const activeMigrationIsComplete = !!activeMigrationBatch
     && activeMigrationPartCount >= activeMigrationBatch.batchSize;
@@ -176,13 +179,6 @@ export function MfaVaultManager() {
       selectAllCheckboxRef.current.indeterminate = hasPartialSelection;
     }
   }, [activeListTab, hasPartialSelection]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setTimeRemaining(getMfaTimeRemaining());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const changeSaved = async (update: (latest: MfaRecord[]) => MfaRecord[]) => {
     setStorageError('');
@@ -279,9 +275,9 @@ export function MfaVaultManager() {
         [batchId]: {
           ...batch,
           batchSize: Math.max(current?.batchSize || 0, batch.batchSize),
-          credentialsByIndex: {
-            ...(current?.credentialsByIndex || {}),
-            [batch.batchIndex]: batch.credentials,
+          parts: {
+            ...current?.parts,
+            [batch.batchIndex]: batch,
           },
         },
       };
@@ -308,11 +304,15 @@ export function MfaVaultManager() {
 
     const parsed = parseMfaCredentialInput(rawInput);
     if (!parsed) {
-      setInputError(invalidMessage || t('mfaVault.invalidOtpAuthInput'));
+      setActiveQuery(null);
+      setInputError(migrationBatch?.skipped
+        ? t('mfaVault.migrationSkipped', { count: migrationBatch.skipped })
+        : invalidMessage || t('mfaVault.invalidOtpAuthInput'));
       return null;
     }
 
     applyQueryResult(parsed);
+    if (migrationBatch?.skipped) setInputError(t('mfaVault.migrationSkipped', { count: migrationBatch.skipped }));
     return parsed;
   };
 
@@ -325,19 +325,23 @@ export function MfaVaultManager() {
     const collectedMigrationBatch = migrationBatch
       ? migrationBatches[String(migrationBatch.batchId)]
       : null;
-    const parsedCredentials = collectedMigrationBatch
-      ? Object.values(collectedMigrationBatch.credentialsByIndex).flat()
+    const parts = migrationBatch
+      ? Object.values({ ...collectedMigrationBatch?.parts, [migrationBatch.batchIndex]: migrationBatch })
+      : [];
+    const parsedCredentials = migrationBatch
+      ? parts.flatMap(part => part.credentials)
       : parseMfaCredentialInputs(inputValue);
+    const skipped = parts.reduce((count, part) => count + part.skipped, 0);
 
     if (parsedCredentials.length === 0) {
-      setInputError(t('mfaVault.invalidOtpAuthInput'));
+      setInputError(skipped ? t('mfaVault.migrationSkipped', { count: skipped }) : t('mfaVault.invalidOtpAuthInput'));
       return;
     }
 
     const saved = await changeSaved(prev => {
       let nextRecords = [...prev];
       for (const parsed of parsedCredentials) {
-        const finalAccountName = parsed.accountName || activeQuery?.accountName || '';
+        const finalAccountName = parsed.accountName || (migrationBatch ? '' : activeQuery?.accountName) || '';
         const parsedIdentity = toMfaSecretIdentity(parsed.secret);
         const existsIndex = nextRecords.findIndex(record => toMfaSecretIdentity(record.secret) === parsedIdentity);
         if (existsIndex >= 0) {
@@ -359,10 +363,9 @@ export function MfaVaultManager() {
     });
 
     if (!saved) return;
-    setInputError('');
+    setInputError(skipped ? t('mfaVault.migrationSkipped', { count: skipped }) : '');
 
-    if (migrationBatch && collectedMigrationBatch
-      && Object.keys(collectedMigrationBatch.credentialsByIndex).length >= collectedMigrationBatch.batchSize) {
+    if (migrationBatch && collectedMigrationBatch && parts.length >= collectedMigrationBatch.batchSize) {
       setMigrationBatches(prev => {
         const next = { ...prev };
         delete next[String(migrationBatch.batchId)];
@@ -592,6 +595,7 @@ export function MfaVaultManager() {
   };
 
   const handleDecodeAndQueryFromImage = async (file: Blob) => {
+    setActiveQuery(null);
     setRecognizingImage(true);
     setInputError('');
     try {
@@ -630,7 +634,11 @@ export function MfaVaultManager() {
   };
 
   const currentToken = activeQuery ? getMfaOtpToken(activeQuery.secret) : '';
-  const isWarning = timeRemaining <= 5;
+  const periods = useMemo(() => new Set(visibleRecords.map(row => getMfaPeriod(row.secret))), [visibleRecords]);
+  const countdown = (secret?: string) => {
+    const remaining = getMfaTimeRemaining(second, secret);
+    return <span className={`tfa-time-badge ${remaining <= 5 ? 'warning' : ''}`}>{remaining}s</span>;
+  };
 
   const renderRows = (source: MfaRecord[], isHistory: boolean) => {
     if (source.length === 0) {
@@ -711,7 +719,7 @@ export function MfaVaultManager() {
                 <span className="mfa-account-avatar" aria-hidden="true"><Key size={20} /></span>
                 <div className="mfa-account-details">
                   <div className="mfa-account-name-row">
-                    <span className="mfa-vault-account-text">{accountParts.issuer || accountParts.account || '--'}</span>
+                    <span className="mfa-vault-account-text" title={accountParts.issuer || accountParts.account}>{accountParts.issuer || accountParts.account || '--'}</span>
                     {!isHistory ? (
                       <button
                         type="button"
@@ -723,7 +731,7 @@ export function MfaVaultManager() {
                       </button>
                     ) : null}
                   </div>
-                  {accountParts.issuer && <span className="mfa-account-secondary">{accountParts.account}</span>}
+                  {accountParts.issuer && <span className="mfa-account-secondary" title={accountParts.account}>{accountParts.account}</span>}
                 </div>
               </div>
             )}
@@ -744,7 +752,10 @@ export function MfaVaultManager() {
           <td>
             <div className="tfa-code-wrap">
               {token ? (
-                <span className="tfa-code-cell">{token}</span>
+                <span className="tfa-code-value">
+                  <span className="tfa-code-cell">{token}</span>
+                  {periods.size > 1 && countdown(record.secret)}
+                </span>
               ) : (
                 <span style={{ color: 'var(--text-tertiary)' }}>
                   {t('mfaVault.invalidSecretVal', '无效秘钥')}
@@ -755,7 +766,7 @@ export function MfaVaultManager() {
                 className="action-btn"
                 title={t('mfaVault.copyCode', '复制验证码')}
                 disabled={!token}
-                onClick={() => handleCopy(`${record.id}-code`, token)}
+                onClick={() => handleCopy(`${record.id}-code`, getMfaOtpToken(record.secret))}
               >
                 {copiedId === `${record.id}-code` ? <Check size={14} className="is-success" /> : <Copy size={14} />}
               </button>
@@ -791,42 +802,41 @@ export function MfaVaultManager() {
 
   return (
     <div className="mfa-vault-workspace">
-      <section className="query-section" aria-label={t('twoFactorAuth.panelQuery', '功能区 (查询面板)')}>
-        <div className="mfa-query-header">
-          <span className="mfa-query-icon"><Key size={20} aria-hidden="true" /></span>
-          <h1>{t('twoFactorAuth.pageTitle')}</h1>
-          <button type="button" className="mfa-storage-info" aria-label={t('twoFactorAuth.pageDescNew')}>
-            <Info size={16} aria-hidden="true" />
+      <header className="mfa-query-header">
+        <Key size={22} aria-hidden="true" />
+        <h1>{t('twoFactorAuth.pageTitle')}</h1>
+        <button type="button" className="mfa-storage-info" aria-label={t('twoFactorAuth.pageDescNew')}>
+          <Info size={16} aria-hidden="true" />
+        </button>
+        <span className="mfa-storage-tooltip" role="tooltip">{t('twoFactorAuth.pageDescNew')}</span>
+        <div className="query-actions-row">
+          <button
+            className="btn btn-secondary"
+            onClick={openUploadDialog}
+            disabled={recognizingImage}
+            title={t('mfaVault.uploadQrImageTitle')}
+          >
+            <Upload size={14} aria-hidden="true" />
+            {recognizingImage ? t('mfaVault.recognizing') : t('mfaVault.uploadQrImage')}
           </button>
-          <span className="mfa-storage-tooltip" role="tooltip">{t('twoFactorAuth.pageDescNew')}</span>
+          <button
+            className="btn btn-secondary"
+            onClick={handleSave}
+            disabled={!inputValue.trim() || recognizingImage}
+          >
+            <Save size={14} aria-hidden="true" /> {t('twoFactorAuth.btnSaveToFavorites')}
+          </button>
         </div>
+      </header>
+      <section className="query-section" aria-label={t('twoFactorAuth.panelQuery')}>
         <div className="query-main">
           <div className="query-inputs">
-            <div className="query-input-header">
-              <label htmlFor="mfa-credential-input">{t('twoFactorAuth.tableSecret', '秘钥')}</label>
-              <div className="query-actions-row">
-                <button
-                  className="btn btn-secondary"
-                  onClick={openUploadDialog}
-                  disabled={recognizingImage}
-                  title={t('mfaVault.uploadQrImageTitle')}
-                >
-                  <Upload size={14} aria-hidden="true" />
-                  {recognizingImage ? t('mfaVault.recognizing') : t('mfaVault.uploadQrImage')}
-                </button>
-                <button
-                  className="btn btn-secondary"
-                  onClick={handleSave}
-                  disabled={!inputValue.trim() || recognizingImage}
-                >
-                  <Save size={14} aria-hidden="true" /> {t('twoFactorAuth.btnSaveToFavorites')}
-                </button>
-              </div>
-            </div>
+            <label htmlFor="mfa-credential-input">{t('twoFactorAuth.tableSecret')}</label>
             <div className="query-toolbar">
               <div className="form-group">
                 <input
                   id="mfa-credential-input"
+                  aria-invalid={Boolean(inputError)}
                   type="text"
                   aria-label={t('mfaVault.inputOtpAuthPlaceholder')}
                   placeholder={t('mfaVault.inputOtpAuthPlaceholder')}
@@ -834,6 +844,7 @@ export function MfaVaultManager() {
                   value={inputValue}
                   onChange={e => {
                     setInputValue(e.target.value);
+                    setActiveQuery(null);
                     if (inputError) setInputError('');
                   }}
                   onPaste={handlePasteImage}
@@ -849,7 +860,7 @@ export function MfaVaultManager() {
                 onClick={handleQuery}
                 disabled={!inputValue.trim() || recognizingImage}
               >
-                <Search size={18} aria-hidden="true" /> {t('twoFactorAuth.btnQuery', '查 询')}
+                <Search size={18} aria-hidden="true" /> {t('twoFactorAuth.btnQuery')}
               </button>
             </div>
 
@@ -886,11 +897,10 @@ export function MfaVaultManager() {
                 </div>
               </div>
             )}
-            {inputError && <div className="mfa-vault-inline-error">{inputError}</div>}
+            {inputError && <div className="mfa-vault-inline-error" role="alert">{inputError}</div>}
           </div>
 
           <div className="query-result-box">
-            {!currentToken && <ScanLine className="query-result-icon" size={26} aria-hidden="true" />}
             <span className="query-result-label">{t('mfaVault.dynamicCode', '动态码')}</span>
             {timeRemaining > 0 && currentToken && (
               <span
@@ -906,7 +916,7 @@ export function MfaVaultManager() {
                 <button
                   className="action-btn"
                   title={t('mfaVault.copyCode', '复制验证码')}
-                  onClick={() => handleCopy('query-code', currentToken)}
+                  onClick={() => activeQuery && handleCopy('query-code', getMfaOtpToken(activeQuery.secret))}
                 >
                   {copiedId === 'query-code' ? <Check size={18} /> : <Copy size={18} />}
                 </button>
@@ -929,7 +939,7 @@ export function MfaVaultManager() {
                 aria-pressed={activeListTab === 'saved'}
                 onClick={() => setActiveListTab('saved')}
               >
-                {t('twoFactorAuth.tabSaved', '★ 已保存')}
+                <Bookmark size={16} aria-hidden="true" /> {t('twoFactorAuth.tabSaved')}
                 <span className="list-tab-count">{records.length}</span>
               </button>
               <button
@@ -1062,7 +1072,7 @@ export function MfaVaultManager() {
                   <th className="tfa-code-column" scope="col">
                     <div className="tfa-code-heading">
                       {t('mfaVault.dynamicCode', '动态码')}
-                      <span className={`tfa-time-badge ${isWarning ? 'warning' : ''}`}>{timeRemaining}s</span>
+                      {periods.size === 1 && countdown(visibleRecords[0].secret)}
                     </div>
                   </th>
                   <th className="tfa-time-column" scope="col"

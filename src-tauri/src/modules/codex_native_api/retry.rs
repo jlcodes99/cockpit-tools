@@ -382,6 +382,9 @@ async fn send_inner(
         let deepseek_responses = path == "responses"
             && prepared.route.wire_api == WireApi::Responses
             && crate::modules::codex_account::is_official_deepseek_base_url(base_url);
+        use super::deepseek_responses::compaction as deepseek_compaction;
+        let deepseek_summary = deepseek_responses
+            && deepseek_compaction::is_summary_request(&prepared.source_headers, &prepared.source_body)?;
         if path == "responses" && prepared.route.wire_api == WireApi::Responses {
             if route_rejects_client_tool_search(&prepared.route) {
                 // A stale client catalog can still declare the hosted Codex
@@ -427,6 +430,16 @@ async fn send_inner(
             }),
         );
         tracker.field_compat.apply(&prepared.route, &mut body);
+        let summary_body = if deepseek_summary {
+            let (fitted, encoded) = attempt_execution
+                .run(super::blocking::run_prepared(state, move || deepseek_compaction::fit(body)))
+                .await?;
+            body = fitted;
+            prepared.binding.retain_transmitted_input_blobs(&body);
+            Some(encoded)
+        } else {
+            None
+        };
         let protocol = if anthropic {
             WireApi::Anthropic
         } else if chat || raw.is_some() {
@@ -450,7 +463,11 @@ async fn send_inner(
                 parent,
             ))
             .await?;
-        let request = prepared.route.client.post(url).headers(headers).json(&body);
+        let request = prepared.route.client.post(url).headers(headers);
+        let request = match summary_body {
+            Some(encoded) => request.body(encoded),
+            None => request.json(&body),
+        };
         let (client, request) = request.build_split();
         let request = request.map_err(|error| {
             super::diagnostics::transport_failure(
@@ -550,7 +567,9 @@ async fn send_inner(
             _ = stop.wait() => Err(stopping_error()),
             result = opening.run_if(progress_opening, async {
                 tracker.begin_attempt("http");
-                tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &request);
+                let reasoning = super::diagnostics::ReasoningSnapshot::capture(&body);
+                tracker.upstream_reasoning(reasoning);
+                tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &request, reasoning);
                 tracker.upstream_request_bytes(request_bytes);
                 tracker.capability_fallback(prepared.capability_fallback.clone());
                 tracker.payload_with("upstream_request", "http", request.headers(), || body.to_string());
@@ -581,7 +600,8 @@ async fn send_inner(
                         tracker.attempt_result(response.status().as_u16(), false, Some("compressed_request_rejected"));
                         drop(response);
                         tracker.begin_attempt("http");
-                        tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &plain);
+                        tracker.upstream_reasoning(reasoning);
+                        tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &plain, reasoning);
                         tracker.upstream_request_bytes(request_bytes);
                         tracker.upstream_headers(plain.headers());
                         return opening.execute(&client, plain).await.map(Ok);
@@ -751,6 +771,9 @@ async fn send_inner(
         if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
             tracker.upstream_http_version(response.version());
             tracker.upstream_response_headers(response.headers());
+            if deepseek_summary {
+                return Err(deepseek_compaction::too_large(request_bytes, false));
+            }
             return Err(super::connection_error::payload_too_large(request_bytes as u64));
         }
         response = super::http_compression::decode_response(response)?;
@@ -828,7 +851,14 @@ async fn send_inner(
                 prepared.route.chatgpt_plan,
                 Some(request_bytes as u64),
             )
-            .await?;
+            .await
+            .map_err(|error| {
+                if deepseek_summary && error.status == 413 && error.code == super::upstream_errors::REQUEST_SCOPED {
+                    deepseek_compaction::too_large(request_bytes, false)
+                } else {
+                    error
+                }
+            })?;
             if deepseek_responses && inspected.0.status() == StatusCode::BAD_REQUEST
                 && inspected.2.as_deref().is_some_and(
                     super::responses_tool_history::deepseek_rejected_missing_reasoning,
@@ -1347,6 +1377,9 @@ pub(super) fn can_refresh_credentials(prepared: &Prepared) -> bool {
 }
 
 pub(super) fn can_switch_account(prepared: &Prepared) -> bool {
+    if prepared.execution.selected_account().is_some() {
+        return false;
+    }
     // A capability replacement may only move again through the stricter
     // pre-execution capability gate, never ordinary network/status failover.
     if prepared.request.capability_fallback_from.is_some() {

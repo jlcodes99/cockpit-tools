@@ -109,39 +109,55 @@
 
 .codex-usage-trend__legend span::before {
   display: inline-block;
-  width: 9px;
-  height: 7px;
+  width: 20px;
   margin-inline-end: 5px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  vertical-align: 3px;
+  border-top: 2px solid var(--primary);
   content: '';
 }
 
 .codex-usage-trend__legend span + span::before {
-  width: 13px;
-  height: 2px;
-  vertical-align: 3px;
-  background: var(--text-primary);
+  border-top: 2px dashed var(--text-primary);
 }
 
-.codex-usage-trend__period-bar {
-  fill: color-mix(in srgb, var(--text-primary) 18%, transparent);
-}
-
-.codex-usage-trend__cumulative-line {
+.codex-usage-trend__period-line,
+.codex-usage-trend__cumulative-line,
+.codex-usage-trend__cumulative-point {
   fill: none;
   stroke: var(--text-primary);
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 2;
+  pointer-events: none;
+}
+
+.codex-usage-trend__period-line,
+.codex-usage-trend--tokens .codex-usage-trend__point:not(.is-hovered, :focus) {
+  stroke: var(--primary);
+}
+
+.codex-usage-trend__cumulative-line {
+  stroke-dasharray: 6 5;
+}
+
+.codex-usage-trend--tokens .codex-usage-trend__point.is-hovered {
+  fill: var(--primary);
+}
+
+.codex-usage-trend--tokens .codex-usage-trend__value-label {
+  pointer-events: none;
 }
 
 .codex-usage-trend__period-scale,
 .codex-usage-trend__cumulative-scale {
-  fill: var(--text-muted);
+  fill: var(--text-primary);
   font-size: 10.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+.codex-usage-trend__period-scale {
+  fill: var(--primary);
 }
 
 .codex-usage-trend__composition {

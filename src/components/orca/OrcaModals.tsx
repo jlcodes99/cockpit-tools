@@ -1,3 +1,4 @@
+import { getSnapshotPlanBadge } from '../../presentation/platformPlanBadge';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -110,12 +111,12 @@ export function OrcaModals({
         isSwitch ? modal.binding.boundAccountId : undefined,
       )
     : [];
-  const matches = accounts.filter((account) => {
-    const query = search.trim().toLowerCase();
-    return [formatAccountLabel(account, gatewayName, maskAccountText), account.planBadge].some(
-      (value) => value?.toLowerCase().includes(query),
-    );
-  });
+  const query = search.trim().toLowerCase();
+  const matches = accounts.filter((account) =>
+    !query || formatAccountLabel(account, gatewayName, maskAccountText).toLowerCase().includes(query)
+    || account.planBadge?.toLowerCase().includes(query)
+    || (!account.isApiService && getSnapshotPlanBadge(driver, account.id, account.planBadge, t).label.toLowerCase().includes(query)),
+  );
   const selected = accounts.some((account) => account.id === selectedId);
   const disabled = busy || pathSaving;
 

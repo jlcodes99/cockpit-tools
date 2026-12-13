@@ -4,8 +4,11 @@
 [data-cockpit-quota-footer] [data-cockpit-quota-metric]{display:inline-flex;align-items:baseline;justify-content:center;gap:4px;box-sizing:border-box;border:0;border-radius:0;padding:0 5px;background:transparent;color:var(--color-token-text-primary,inherit);box-shadow:none;font-variant-numeric:tabular-nums}
 [data-cockpit-quota-footer] [data-cockpit-metric-label]{font-size:11px;font-weight:400;color:var(--color-token-text-secondary,#737373)}
 [data-cockpit-quota-footer] [data-cockpit-metric-value]{font-size:12px;font-weight:500}
+[data-cockpit-quota-footer] [data-cockpit-metric-key^="antigravity-"] + [data-cockpit-metric-key^="antigravity-"]{padding-inline-start:0}
+[data-cockpit-quota-footer] [data-cockpit-metric-key^="antigravity-"] + [data-cockpit-metric-key^="antigravity-"]::before{content:"·";color:var(--color-token-text-secondary,currentColor)}
 [data-cockpit-quota-footer] [data-cockpit-metric-unit]{font-size:10px;font-weight:400;color:var(--color-token-text-secondary,#737373)}
-[data-cockpit-quota-footer] [data-cockpit-metric-key="speed"]{border-inline-start:1px solid rgba(127,127,127,.18);margin-inline-start:3px;padding-inline-start:8px}
+[data-cockpit-quota-footer] [data-cockpit-metric-key="speed"],
+[data-cockpit-quota-footer] [data-cockpit-metric-key^="antigravity-"] ~ [data-cockpit-metric-key="cache"]{border-inline-start:1px solid color-mix(in srgb,currentColor 18%,transparent);margin-inline-start:3px;padding-inline-start:8px}
 [data-cockpit-quota-footer] [data-cockpit-metric-key="speed"] [data-cockpit-metric-value],[data-cockpit-quota-footer] [data-cockpit-metric-icon]{color:#3f729f;color:color-mix(in srgb,var(--color-token-text-primary,#202123) 30%,#5594c7)}
 [data-cockpit-quota-footer] [data-cockpit-metric-icon]{display:inline-block;width:10px;font-size:11px;font-weight:500;text-align:center}
 [data-cockpit-quota-footer] [data-cockpit-quota-tone="high"] [data-cockpit-metric-value]{color:var(--cockpit-quota-high)}
@@ -44,4 +47,34 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+[data-cockpit-quota-footer][data-cockpit-activity="help"]::before {
+  background: var(--cockpit-quota-low);
+  box-shadow: none;
+}
+[data-cockpit-quota-footer][data-cockpit-activity="true"]::before {
+  width: .8em;
+  height: .8em;
+  flex-basis: .8em;
+  background: transparent;
+  box-shadow: none;
+  border: .12em solid color-mix(in srgb, currentColor 24%, transparent);
+  border-top-color: currentColor;
+  animation: cockpit-footer-spin .9s linear infinite;
+}
+[data-cockpit-quota-footer] [data-cockpit-metric-key="activity"] {
+  min-width: 0;
+  overflow: hidden;
+}
+[data-cockpit-metric-key="activity"] [data-cockpit-metric-label] {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+[data-cockpit-metric-key="activity"] [data-cockpit-metric-value] { flex: none; }
+@keyframes cockpit-footer-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  [data-cockpit-quota-footer][data-cockpit-activity="true"]::before { animation: none; }
 }

@@ -4,7 +4,7 @@
  * 用于解析账号数据、配额信息等的通用工具函数
  */
 
-import { PACKAGE_CODE, RESOURCE_STATUS } from '../../types/codebuddy-suite.ts';
+import { PACKAGE_CODE, PRO_PACKAGE_CODES, RESOURCE_STATUS } from '../../types/codebuddy-suite.ts';
 import type { CodebuddySuiteAccountBase } from '../../types/codebuddy-suite.ts';
 
 /**
@@ -100,9 +100,7 @@ export function isTrialOrFreeMonPackage(a: Record<string, unknown>): boolean {
  * 检查是否为专业版包
  */
 export function isProPackage(a: Record<string, unknown>): boolean {
-  if (isTrialOrFreeMonPackage(a)) return false;
-  const code = typeof a.PackageCode === 'string' ? a.PackageCode : '';
-  return code === PACKAGE_CODE.proMon || code === PACKAGE_CODE.proMonPlus || code === PACKAGE_CODE.proYear || code === PACKAGE_CODE.youth || code === PACKAGE_CODE.advanced || code === PACKAGE_CODE.flagship;
+  return typeof a.PackageCode === 'string' && PRO_PACKAGE_CODES.has(a.PackageCode);
 }
 
 function normalizeCreditsResource(value: unknown): Record<string, unknown> | null {
@@ -152,7 +150,7 @@ function normalizeEnterpriseResource(value: unknown): Record<string, unknown> | 
 /**
  * 提取资源账号列表
  */
-export function extractResourceAccounts(account: CodebuddySuiteAccountBase): Array<Record<string, unknown>> {
+export function extractResourceAccounts(account: Pick<CodebuddySuiteAccountBase, 'usage_raw' | 'quota_raw'>): Array<Record<string, unknown>> {
   const usageRoot = asRecord(account.usage_raw);
   const quotaRoot = asRecord(account.quota_raw);
   const userResource = asRecord(quotaRoot?.userResource) ?? usageRoot;

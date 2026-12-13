@@ -6,7 +6,7 @@ import {
   isCodexWebSessionAccount,
   type CodexAccount,
 } from '../types/codex.ts';
-import type { CodexLocalAccessImageGenerationPolicy } from '../types/codexLocalAccess';
+import type { CodexLocalAccessCollection, CodexLocalAccessImageGenerationPolicy } from '../types/codexLocalAccess';
 import { getCodexServiceEndpoint } from './chatgptPlanOverview';
 
 /** Plan grants cannot enable hosted image generation, even in a stale draft. */
@@ -127,19 +127,24 @@ export function isCodexOAuthBindingEligibleAccount(
   );
 }
 
+type SavedMembers = Pick<CodexLocalAccessCollection, 'accountIds' | 'pausedAccountIds'>;
+
 export function filterCodexLocalAccessAccountIds(
   accountIds: string[],
   accounts: CodexAccount[],
-  retainedPausedIds: readonly string[] = [],
+  collection?: SavedMembers | null,
 ): string[] {
   const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const saved = new Set(collection?.accountIds);
+  const paused = new Set(collection?.pausedAccountIds);
   const seen = new Set<string>();
   const next: string[] = [];
 
   for (const accountId of accountIds) {
     const account = accountById.get(accountId);
-    // Retaining a paused member is separate from admitting a new usable account.
-    if (!retainedPausedIds.includes(accountId) && (!account || !isCodexLocalAccessEligibleAccount(account))) {
+    // A partial account read must not turn an unchanged selection into a removal.
+    const retain = saved.has(accountId) && (!account || paused.has(accountId));
+    if (!retain && (!account || !isCodexLocalAccessEligibleAccount(account))) {
       continue;
     }
     if (!seen.has(accountId)) {
@@ -155,16 +160,12 @@ export function resolveCodexLocalAccessInitialAccountIds(
   accountIds: string[],
   accounts: CodexAccount[],
   accountsLoaded: boolean,
-  retainedPausedIds: readonly string[] = [],
+  collection?: SavedMembers | null,
 ): string[] {
   if (!accountsLoaded) {
     return Array.from(new Set(accountIds));
   }
-  return filterCodexLocalAccessAccountIds(
-    accountIds,
-    accounts,
-    retainedPausedIds,
-  );
+  return filterCodexLocalAccessAccountIds(accountIds, accounts, collection);
 }
 
 export function resolveImportedCodexAccountIdsForLocalAccess(

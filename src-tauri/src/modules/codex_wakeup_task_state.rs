@@ -267,11 +267,12 @@ pub(super) async fn await_with_cancel<T, F>(
 where
     F: Future<Output = Result<T, String>>,
 {
-    let timed_request = async {
+    let future = Box::pin(future);
+    let timed_request = Box::pin(async {
         tokio::time::timeout(Duration::from_secs(180), future)
             .await
             .map_err(|_| "Codex 唤醒请求超时".to_string())?
-    };
+    });
     let Some(flag) = flag else {
         return timed_request.await;
     };

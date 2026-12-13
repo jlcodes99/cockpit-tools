@@ -729,9 +729,13 @@ pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
     // Stage every recoverable snapshot before deleting any account. A failed
     // read/encryption/write leaves the original account available.
     let mut generations = HashMap::new();
+    let mut acp_ids = HashSet::new();
     for account_id in &remove_ids {
         validate_recycle_account_id(account_id)?;
         if let Some(account) = load_account_with_summary(account_id, None)? {
+            if acp_source(&account).is_some() {
+                acp_ids.insert(account.id.clone());
+            }
             archive_codex_account(&account)?;
             generations.insert(account_id.clone(), account.token_generation);
         }
@@ -786,6 +790,12 @@ pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
         delete_account_file_unlocked(&account_id)?;
     }
     drop(_guard);
+    if !acp_ids.is_empty() {
+        match crate::modules::codex_instance::detach_deleted_acp_accounts(&acp_ids) {
+            Ok(detached) => crate::modules::codex_local_access::release_detached_acp_gateways(detached),
+            Err(error) => logger::log_warn(&format!("ACP instance detach: {error}")),
+        }
+    }
     for id in &deleted_account_ids {
         crate::modules::codex_device_restrictions::retire_account(id);
     }

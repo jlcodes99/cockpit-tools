@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
@@ -8,12 +8,15 @@ import { activePelican, cancelPelican, cleanupExpiredPelican } from '../../../se
 import { isPelicanRunning, pelicanCompletedCount, type CodexPelicanBatch } from '../../../types/codexPelican';
 import { isPrivacyModeEnabledByDefault, maskSensitiveValue, PRIVACY_MODE_CHANGED_EVENT } from '../../../utils/privacy';
 import { ModalErrorMessage } from '../../ModalErrorMessage';
-import { PelicanSetup } from './PelicanSetup';
-import { PelicanResults } from './PelicanResults';
-import { PelicanHistory } from './PelicanHistory';
 import { PelicanConfirm } from './PelicanConfirm';
 import { pelicanError } from './pelicanUtils';
 import './pelican.css';
+
+const PelicanSetup = lazy(() => import('./PelicanSetup').then((module) => ({ default: module.PelicanSetup })));
+
+const PelicanResults = lazy(() => import('./PelicanResults').then((module) => ({ default: module.PelicanResults })));
+
+const PelicanHistory = lazy(() => import('./PelicanHistory').then((module) => ({ default: module.PelicanHistory })));
 
 export function CodexPelicanHost() {
   const { t } = useTranslation();
@@ -116,9 +119,11 @@ export function CodexPelicanHost() {
       <div className="pelican-body">
         <ModalErrorMessage message={connectionError ? pelicanError(connectionError, t) : null} />
         {connectionError && <button className="btn btn-secondary" onClick={() => setListenerAttempt((attempt) => attempt + 1)}>{t('common.refresh')}</button>}
-        {state.view === 'setup' && <PelicanSetup key={state.sourceMode} mask={mask} />}
-        {state.view === 'results' && batch && <PelicanResults batch={batch} mask={mask} />}
-        {state.view === 'history' && <PelicanHistory />}
+        <Suspense fallback={<span role="status">{t('common.loading')}</span>}>
+          {state.view === 'setup' && <PelicanSetup key={state.sourceMode} mask={mask} />}
+          {state.view === 'results' && batch && <PelicanResults batch={batch} mask={mask} />}
+          {state.view === 'history' && <PelicanHistory />}
+        </Suspense>
       </div>
       {activeView && batch && <footer className="pelican-footer"><button className="btn btn-danger" disabled={!isPelicanRunning(batch) || batch.status === 'cancelling'} onClick={() => ask('stop')}><Square size={14} />{t('pelican.stop')}</button>
         <button className="btn btn-secondary" onClick={() => ask('close')}>{t('pelican.close')}</button></footer>}

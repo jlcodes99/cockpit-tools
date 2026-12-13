@@ -4,6 +4,7 @@ import { PlatformInstancesContent } from '../components/platform/PlatformInstanc
 import { useKiroInstanceStore } from '../stores/useKiroInstanceStore';
 import { useKiroAccountStore } from '../stores/useKiroAccountStore';
 import type { KiroAccount } from '../types/kiro';
+import { getKiroPlanPresentation } from '../presentation/editorPlanBadge';
 import { getKiroAccountDisplayEmail } from '../types/kiro';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
 import {
@@ -62,8 +63,8 @@ export function KiroInstancesContent({
       fetchAccounts={fetchAccounts}
       renderAccountQuotaPreview={renderKiroQuotaPreview}
       renderAccountBadge={(account) => {
-        const presentation = buildKiroAccountPresentation(account, t);
-        return <span className={`tier-badge account-picker-plan ${presentation.planClass}`}>{presentation.planLabel}</span>;
+        const { label, className } = getKiroPlanPresentation(account);
+        return <span className={`tier-badge account-picker-plan ${className}`} title={label}>{label}</span>;
       }}
       getAccountSearchText={(account) => {
         const presentation = buildKiroAccountPresentation(account, t);

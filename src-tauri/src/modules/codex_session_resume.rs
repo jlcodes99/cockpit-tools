@@ -263,6 +263,10 @@ pub(crate) fn settle(
     settle_in_db(&open()?, instance, thread, launch, outcome)
 }
 
+pub(crate) fn can_retry(outcome: &str) -> bool {
+    matches!(outcome, "notReady" | "clientNotReady" | "turnNotReady")
+}
+
 fn settle_in_db(
     db: &Connection,
     instance: &str,
@@ -270,7 +274,7 @@ fn settle_in_db(
     launch: &str,
     outcome: &str,
 ) -> Result<(), String> {
-    if outcome == "notReady" {
+    if can_retry(outcome) {
         db.execute(
             "DELETE FROM resume_attempts WHERE instance_id = ?1 AND thread_id = ?2 AND launch_key = ?3",
             params![instance, thread.to_string(), launch],
@@ -284,4 +288,22 @@ fn settle_in_db(
         )
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+#[test]
+fn only_failures_before_turn_start_release_the_resume_claim() {
+    let mut db = Connection::open_in_memory().unwrap();
+    initialize(&db).unwrap();
+    let settings = ResumeSettings { enabled: true, prompt: "resume".into(), ..Default::default() };
+    db.execute("INSERT INTO resume_settings VALUES ('default', ?1)",
+        [serde_json::to_string(&settings).unwrap()]).unwrap();
+    for (index, outcome) in ["notReady", "clientNotReady", "turnNotReady", "uncertain", "submitted", "started"]
+        .into_iter().enumerate() {
+        let thread = Uuid::new_v4();
+        let launch = index.to_string();
+        assert!(claim_in_db(&mut db, "default", thread, &launch, &settings, 100).unwrap());
+        settle_in_db(&db, "default", thread, &launch, outcome).unwrap();
+        assert_eq!(claim_in_db(&mut db, "default", thread, &launch, &settings, 101).unwrap(),
+            index < 3, "{outcome}");
+    }
 }

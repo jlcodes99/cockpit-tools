@@ -152,17 +152,19 @@ pub async fn zcode_start_instance(instance_id: String) -> Result<InstanceProfile
     modules::zcode_instance::resolve_executable()?;
     if instance_id == DEFAULT_INSTANCE_ID {
         let settings = modules::zcode_instance::load_default_settings()?;
-        if let Some(pid) = modules::zcode_instance::resolve_pid(None, settings.last_pid) {
-            modules::process::close_pid(pid, 20)?;
-        }
-        inject_bound_account(None, settings.bind_account_id.as_deref())?;
-        let args = modules::process::parse_extra_args(&settings.extra_args);
-        let pid = modules::platform_account_proxy::launch(
+        let launch = modules::platform_account_proxy::PreparedLaunch::prepare(
             "zcode", settings.bind_account_id.as_deref(),
-            || modules::zcode_instance::start_default(&args),
         ).await?;
-        modules::zcode_instance::mark_started(None, pid)?;
-        return default_view();
+        return launch.run_blocking(move || {
+            if let Some(pid) = modules::zcode_instance::resolve_pid(None, settings.last_pid) {
+                modules::process::close_pid(pid, 20)?;
+            }
+            inject_bound_account(None, settings.bind_account_id.as_deref())?;
+            let args = modules::process::parse_extra_args(&settings.extra_args);
+            let pid = modules::zcode_instance::start_default(&args)?;
+            modules::zcode_instance::mark_started(None, pid)?;
+            default_view()
+        }).await;
     }
 
     let store = modules::zcode_instance::load_instance_store()?;
@@ -171,28 +173,30 @@ pub async fn zcode_start_instance(instance_id: String) -> Result<InstanceProfile
         .into_iter()
         .find(|profile| profile.id == instance_id)
         .ok_or_else(|| "ZCode 实例不存在".to_string())?;
-    if let Some(pid) = modules::zcode_instance::resolve_pid(
-        Some(Path::new(&profile.user_data_dir)),
-        profile.last_pid,
-    ) {
-        modules::process::close_pid(pid, 20)?;
-    }
-    inject_bound_account(
-        Some(Path::new(&profile.user_data_dir)),
-        profile.bind_account_id.as_deref(),
-    )?;
-    let args = modules::process::parse_extra_args(&profile.extra_args);
-    let pid = modules::platform_account_proxy::launch(
+    let launch = modules::platform_account_proxy::PreparedLaunch::prepare(
         "zcode", profile.bind_account_id.as_deref(),
-        || modules::zcode_instance::start_managed(&profile, &args),
     ).await?;
-    modules::zcode_instance::mark_started(Some(&profile.id), pid)?;
-    let updated = modules::zcode_instance::load_instance_store()?
-        .instances
-        .into_iter()
-        .find(|item| item.id == profile.id)
-        .ok_or_else(|| "ZCode 实例不存在".to_string())?;
-    Ok(to_view(updated, Some(pid)))
+    launch.run_blocking(move || {
+        if let Some(pid) = modules::zcode_instance::resolve_pid(
+            Some(Path::new(&profile.user_data_dir)),
+            profile.last_pid,
+        ) {
+            modules::process::close_pid(pid, 20)?;
+        }
+        inject_bound_account(
+            Some(Path::new(&profile.user_data_dir)),
+            profile.bind_account_id.as_deref(),
+        )?;
+        let args = modules::process::parse_extra_args(&profile.extra_args);
+        let pid = modules::zcode_instance::start_managed(&profile, &args)?;
+        modules::zcode_instance::mark_started(Some(&profile.id), pid)?;
+        let updated = modules::zcode_instance::load_instance_store()?
+            .instances
+            .into_iter()
+            .find(|item| item.id == profile.id)
+            .ok_or_else(|| "ZCode 实例不存在".to_string())?;
+        Ok(to_view(updated, Some(pid)))
+    }).await
 }
 
 #[tauri::command]

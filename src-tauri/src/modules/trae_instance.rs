@@ -370,7 +370,10 @@ pub fn update_instance_after_start_for_platform(
         }
     }
     let updated = updated.ok_or("实例不存在")?;
-    save_instance_store_for_platform(platform, &store)?;
+    instance_store::record_process_state(
+        instances_file_for_platform(platform),
+        save_instance_store_for_platform(platform, &store),
+    );
     Ok(updated)
 }
 
@@ -400,7 +403,10 @@ pub fn update_instance_pid_for_platform(
         }
     }
     let updated = updated.ok_or("实例不存在")?;
-    save_instance_store_for_platform(platform, &store)?;
+    instance_store::record_process_state(
+        instances_file_for_platform(platform),
+        save_instance_store_for_platform(platform, &store),
+    );
     Ok(updated)
 }
 
@@ -418,7 +424,10 @@ pub fn update_default_pid_for_platform(
     let mut store = load_instance_store_for_platform(platform)?;
     store.default_settings.last_pid = pid;
     let updated = store.default_settings.clone();
-    save_instance_store_for_platform(platform, &store)?;
+    instance_store::record_process_state(
+        instances_file_for_platform(platform),
+        save_instance_store_for_platform(platform, &store),
+    );
     Ok(updated)
 }
 

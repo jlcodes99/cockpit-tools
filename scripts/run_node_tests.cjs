@@ -28,7 +28,7 @@ const release = paths[0] === "--release";
 if (release) paths.shift();
 const suite = release ? "release script" : "TypeScript";
 const suffix = release ? ".test.cjs" : ".test.ts";
-const defaults = release ? ["scripts/release"] : ["src", "tests"];
+const defaults = release ? ["scripts"] : ["src", "tests"];
 const roots = paths.length > 0 ? paths : defaults.filter((dir) => existsSync(dir));
 let files;
 try {

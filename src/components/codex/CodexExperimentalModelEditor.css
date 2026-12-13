@@ -69,7 +69,7 @@
     18px
     minmax(110px, 1fr)
     minmax(150px, 1.4fr)
-    64px
+    116px
     minmax(80px, 0.7fr)
     repeat(2, minmax(90px, 0.7fr))
     minmax(105px, 0.85fr)
@@ -163,7 +163,8 @@
   justify-content: center;
   overflow: hidden;
   border-radius: 6px;
-  padding: 0 9px;
+  padding: 0 6px;
+  gap: 4px;
   font-size: 11px;
   font-weight: 500;
   text-overflow: ellipsis;
@@ -174,6 +175,17 @@
   color: #4f46e5;
   border: 1px solid color-mix(in srgb, #6366f1 28%, transparent);
   transition: all 0.15s ease;
+}
+
+.codex-experimental-model-source-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.codex-experimental-model-summary__source, .codex-experimental-model-editor__source-badge) > :is(img, svg) {
+  flex-shrink: 0;
 }
 
 :root[data-theme="dark"] .codex-experimental-model-summary__source,
@@ -335,7 +347,7 @@
     18px
     minmax(138px, 1.2fr)
     minmax(110px, 1fr)
-    70px
+    116px
     minmax(100px, 0.9fr)
     repeat(2, minmax(94px, 0.75fr))
     minmax(120px, 1fr)
@@ -427,7 +439,7 @@
 
 .codex-experimental-model-editor__table-head.has-source,
 .codex-experimental-model-editor__row:has(> .has-source) {
-  min-width: 910px;
+  min-width: 960px;
 }
 
 .codex-experimental-model-editor__list.is-sorting {

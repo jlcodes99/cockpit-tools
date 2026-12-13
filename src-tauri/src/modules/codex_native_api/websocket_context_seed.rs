@@ -368,14 +368,15 @@ where
         let cold_first_chunk = index == 0
             && body.get("previous_response_id").is_none_or(Value::is_null);
         check_quota(state, tracker, deadline).await?;
-        let text = plan
+        let chunk = plan
             .body(
                 body,
                 index,
                 (!seed.previous_id.is_empty()).then_some(seed.previous_id.as_str()),
                 true,
-            )
-            .to_string();
+            );
+        tracker.upstream_reasoning(super::ReasoningSnapshot::capture(&chunk));
+        let text = chunk.to_string();
         seed.bytes = seed.bytes.saturating_add(text.len());
         seed.largest_message = seed.largest_message.max(text.len());
         tracker.upstream_request_bytes(seed.bytes);

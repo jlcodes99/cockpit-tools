@@ -21,7 +21,7 @@ pub(super) mod rollback;
 #[path = "t3code_provider_sessions.rs"]
 mod sessions;
 
-const RPC_TIMEOUT: Duration = Duration::from_secs(8);
+pub(crate) const RPC_TIMEOUT: Duration = Duration::from_secs(8);
 const RELOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const MODEL_REFRESH_TIMEOUT: Duration = Duration::from_secs(100);
 const SESSION_DETACH_TIMEOUT: Duration = Duration::from_secs(30);

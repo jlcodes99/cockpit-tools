@@ -601,6 +601,7 @@ export function useSettingsPageController() {
   const [grokOpencodeAuthOverwriteOnSwitch, setGrokOpencodeAuthOverwriteOnSwitch] = useState(false);
   const [grokOpencodeSyncOnSwitch, setGrokOpencodeSyncOnSwitch] = useState(false);
   const [grokCliPath, setGrokCliPath] = useState('');
+  const grokPathRevision = useRef(0);
   const [grokCliStatus, setGrokCliStatus] = useState<GrokCliStatus | null>(null);
   const [grokCliStatusError, setGrokCliStatusError] = useState<string | null>(null);
   const [grokCliSaving, setGrokCliSaving] = useState(false);
@@ -932,32 +933,16 @@ export function useSettingsPageController() {
 
   useEffect(() => {
     let mounted = true;
-    const loadAutoSwitchScopeData = async () => {
-      try {
-        const [nextAntigravityAccounts, nextAntigravityGroups, nextCodexAccounts, nextCodexGroups] =
-          await Promise.all([
-            accountService.listAccounts(),
-            getAccountGroups(),
-            codexService.listCodexAccounts(),
-            getCodexAccountGroups(),
-          ]);
-        if (!mounted) return;
-        setAntigravityAccounts(nextAntigravityAccounts || []);
-        setAntigravityAccountGroups(nextAntigravityGroups || []);
-        setCodexAccounts(nextCodexAccounts || []);
-        setCodexGroups(nextCodexGroups || []);
-      } catch (error) {
-        console.error('加载自动切号账号范围数据失败:', error);
-        if (!mounted) return;
-        setAntigravityAccounts([]);
-        setAntigravityAccountGroups([]);
-        setCodexAccounts([]);
-        setCodexGroups([]);
-      }
-    };
-
     if (activeTab === 'general') {
-      void loadAutoSwitchScopeData();
+      const load = <T,>(read: () => Promise<T>, apply: (items: T) => void) => {
+        void read().then((items) => {
+          if (mounted) apply(items);
+        }).catch((error) => console.error('加载自动切号账号范围数据失败:', error));
+      };
+      load(() => accountService.listAccounts(), setAntigravityAccounts);
+      load(getAccountGroups, setAntigravityAccountGroups);
+      load(() => codexService.listCodexAccounts(), setCodexAccounts);
+      load(getCodexAccountGroups, setCodexGroups);
     }
 
     return () => {
@@ -2122,27 +2107,31 @@ export function useSettingsPageController() {
   };
 
   const loadGrokCliStatus = async () => {
+    const revision = grokPathRevision.current;
     try {
       const status = await invoke<GrokCliStatus>('grok_get_cli_status');
+      if (grokPathRevision.current !== revision) return;
       setGrokCliStatus(status);
       setGrokCliPath(status.configuredPath || '');
       setGrokCliStatusError(null);
     } catch (error) {
-      setGrokCliStatusError(String(error));
+      if (grokPathRevision.current === revision) setGrokCliStatusError(String(error));
     }
   };
 
   const saveGrokCliPath = async () => {
+    const revision = ++grokPathRevision.current;
     setGrokCliSaving(true);
     setGrokCliStatusError(null);
     try {
       const status = await invoke<GrokCliStatus>('grok_update_cli_runtime_config', {
         grokCliPath: grokCliPath.trim() || null,
       });
+      if (grokPathRevision.current !== revision) return;
       setGrokCliStatus(status);
       setGrokCliPath(status.configuredPath || '');
     } catch (error) {
-      setGrokCliStatusError(String(error));
+      if (grokPathRevision.current === revision) setGrokCliStatusError(String(error));
     } finally {
       setGrokCliSaving(false);
     }
@@ -3751,7 +3740,10 @@ export function useSettingsPageController() {
     setGhcpQuotaAlertThreshold,
     setGhcpQuotaAlertThresholdCustomMode,
     setGrokAutoRefresh,
-    setGrokCliPath,
+    setGrokCliPath: (path: string) => {
+      grokPathRevision.current++;
+      setGrokCliPath(path);
+    },
     setGrokCliStatusError,
     setGrokOpencodeAuthOverwriteOnSwitch,
     setGrokOpencodeSyncOnSwitch,
