@@ -167,12 +167,6 @@
   flex-wrap: nowrap;
 }
 
-.accounts-page .page-tabs.filter-tabs {
-  flex: 0 0 auto;
-  max-width: none;
-  width: fit-content;
-}
-
 .accounts-page .filter-tabs:not(.page-tabs) .filter-tab {
   font-size: 12px;
   font-weight: 600;
@@ -563,63 +557,37 @@
   visibility: hidden;
 }
 
-.accounts-page .accounts-grid {
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 20px;
-  padding-bottom: 48px;
-}
-
 .accounts-page .antigravity-grid-view .accounts-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+  padding-bottom: 0;
+  animation: none;
 }
 
 .accounts-page .accounts-grid .account-card {
   background: var(--bg-card);
-  border-radius: var(--radius-lg);
-  padding: 20px;
+  border-radius: var(--radius-md);
+  padding: 16px 14px 12px;
+  gap: 10px;
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(10px);
-  transition: all 0.25s ease;
-  min-height: 260px;
-  overflow: hidden;
-  position: relative;
-  transform: translateY(0);
-  animation: cardIn 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  animation: none;
 }
 
-.accounts-page .accounts-grid .account-card::before {
-  display: none;
+.accounts-page .account-card:hover {
+  transform: none;
+  border-color: var(--border-hover);
 }
 
-.accounts-page .accounts-grid .account-card > * {
-  position: relative;
-  z-index: 1;
-}
-
-.accounts-page .accounts-grid .account-card:hover:not(.current) {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
-  border-color: var(--border);
-}
-
-.accounts-page .account-card.current {
+.accounts-page .accounts-grid .account-card.current {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary-light), var(--shadow-md);
+  box-shadow: 0 0 0 2px var(--primary-light);
 }
 
-.accounts-page .account-card.current::before {
-  opacity: 0;
-}
-
-.accounts-page .account-card.current:hover {
+.accounts-page .accounts-grid .account-card.selected {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary-light), var(--shadow-md);
-}
-
-.accounts-page .account-card.selected {
-  border-color: var(--primary);
-  background: var(--primary-light);
+  background: color-mix(in srgb, var(--primary) 9%, var(--bg-secondary));
 }
 
 .accounts-page .account-card.disabled {
@@ -645,7 +613,9 @@
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
-  max-width: 220px;
+  max-width: none;
+  margin: 0;
+  padding: 0;
   flex: 1;
   min-width: 0;
 }
@@ -674,9 +644,9 @@
 
 .accounts-page .current-tag {
   flex-shrink: 0;
-  padding: 3px 10px;
-  background: var(--success);
-  color: white;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--text-positive);
   font-size: 11px;
   font-weight: 600;
   border-radius: var(--radius-full);
@@ -790,11 +760,35 @@
   box-shadow: 0 6px 12px rgba(239, 68, 68, 0.12);
 }
 
-.accounts-page .card-quota-grid {
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.02), rgba(15, 23, 42, 0.05));
-  border-radius: 12px;
-  padding: 12px;
-  border: none;
+.antigravity-grid-view .antigravity-account-meta-inline {
+  margin-top: -4px;
+  gap: 4px;
+}
+
+.antigravity-grid-view .antigravity-account-meta-actions .codex-account-note-chip {
+  padding-inline: 6px;
+}
+
+.antigravity-grid-view .account-last-used .alu-dropdown .single-select-dropdown-trigger {
+  padding-inline: 2px;
+  gap: 3px;
+}
+
+.antigravity-grid-view .antigravity-account-meta-inline .account-last-used.card-date {
+  flex: 1 1 10rem;
+  padding: 0;
+  font: 11px var(--font-sans);
+  letter-spacing: normal;
+  opacity: 1;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+}
+
+.accounts-page .antigravity-card-quota {
+  background: transparent;
+  padding: 0;
+  border: 0;
   box-shadow: none;
 }
 
@@ -912,16 +906,19 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: start;
-  padding-top: 6px;
+  margin-top: auto;
+  padding-top: 10px;
   border-top: 1px solid var(--border-light);
 }
 
-.accounts-page .antigravity-card-footer > .card-actions {
-  justify-self: end;
+.antigravity-grid-view .account-card .antigravity-card-footer > .card-actions {
+  width: 100%;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 4px;
-  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  border: none;
 }
 
 .accounts-page .antigravity-card-footer > .card-actions > .card-action-btn {
@@ -929,9 +926,17 @@
   -webkit-appearance: none;
   display: inline-grid;
   place-items: center;
-  flex-shrink: 0;
+  flex: 1 0 24px;
+  max-width: 36px;
+  height: 30px;
+  border-radius: var(--radius-sm);
   padding: 0;
   font: inherit;
+}
+
+.antigravity-grid-view .card-action-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 .accounts-page .card-date {
@@ -1006,26 +1011,6 @@
 .accounts-page .account-table tr.current {
   background: rgba(29, 78, 216, 0.08);
 }
-
-@keyframes cardIn {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.accounts-page .accounts-grid .account-card:nth-child(1) { animation-delay: 40ms; }
-.accounts-page .accounts-grid .account-card:nth-child(2) { animation-delay: 80ms; }
-.accounts-page .accounts-grid .account-card:nth-child(3) { animation-delay: 120ms; }
-.accounts-page .accounts-grid .account-card:nth-child(4) { animation-delay: 160ms; }
-.accounts-page .accounts-grid .account-card:nth-child(5) { animation-delay: 200ms; }
-.accounts-page .accounts-grid .account-card:nth-child(6) { animation-delay: 240ms; }
-.accounts-page .accounts-grid .account-card:nth-child(7) { animation-delay: 280ms; }
-.accounts-page .accounts-grid .account-card:nth-child(8) { animation-delay: 320ms; }
 
 /* Dark mode - list/table view tuning */
 [data-theme="dark"] .accounts-page .account-table-container {

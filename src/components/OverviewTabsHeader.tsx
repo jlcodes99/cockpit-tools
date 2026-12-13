@@ -92,7 +92,7 @@ export function OverviewTabsHeader({
   ];
 
   return (
-    <>
+    <header className="antigravity-tabs-header">
       <div className="page-top-strip">
         <div className="page-top-strip-left">
           <span className="page-top-strip-label">
@@ -129,6 +129,6 @@ export function OverviewTabsHeader({
           ))}
         </div>
       </div>
-    </>
+    </header>
   );
 }

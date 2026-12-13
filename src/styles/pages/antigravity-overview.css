@@ -1,0 +1,225 @@
+/* Keep the same navigation footprint across Antigravity tabs. */
+.antigravity-tabs-header {
+  container: antigravity-header / inline-size;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.antigravity-tabs-header .page-top-strip {
+  min-height: 44px;
+}
+
+.antigravity-tabs-header .page-tabs-row {
+  display: flex;
+  justify-content: flex-start;
+  gap: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.antigravity-tabs-header .page-tabs-leading {
+  flex: 0 0 auto;
+  max-width: 32%;
+}
+
+.antigravity-tabs-header .platform-group-switcher-trigger {
+  height: 34px;
+  padding-inline: 12px;
+  border-radius: var(--radius-sm);
+}
+
+.antigravity-tabs-header .page-tabs.filter-tabs {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+  gap: 4px;
+}
+
+.antigravity-tabs-header .page-tabs .filter-tab {
+  height: 46px;
+  padding-inline: 12px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  letter-spacing: normal;
+}
+
+.antigravity-tabs-header .page-tabs .filter-tab:hover {
+  transform: none;
+}
+
+.antigravity-tabs-header .page-tabs .filter-tab.active {
+  color: var(--text-info);
+  background: transparent;
+  border-bottom-color: var(--primary);
+}
+
+.antigravity-tabs-header .filter-tab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
+}
+
+@container antigravity-header (max-width: 880px) {
+  .antigravity-tabs-header .page-tabs .filter-tab {
+    padding-inline: 6px;
+  }
+
+  .antigravity-tabs-header .page-tabs .tab-icon {
+    display: none;
+  }
+}
+
+.main-content.antigravity-overview {
+  --overview-gap: 12px;
+  gap: var(--overview-gap);
+}
+
+.antigravity-overview .toolbar.account-overview-toolbar {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.antigravity-overview .account-overview-toolbar:has(+ .antigravity-overview-settings) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  border-bottom-color: var(--border-light);
+}
+
+.antigravity-overview .account-overview-toolbar + .antigravity-overview-settings {
+  margin-block-start: calc(-1 * var(--overview-gap));
+  border-top: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  padding: 10px 12px 12px;
+}
+
+.antigravity-overview .antigravity-common-settings-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) fit-content(26%) auto;
+}
+
+.antigravity-overview .antigravity-common-setting {
+  max-width: none;
+  font-size: 12px;
+}
+
+.antigravity-overview .account-overview-toolbar .btn-secondary.icon-only:not(:hover, .active, [aria-expanded="true"]) {
+  background: transparent;
+  border-color: transparent;
+}
+
+.antigravity-overview .account-selection-toolbar.codex-overview-selection-bar {
+  padding: 0 2px;
+  background: transparent;
+  border: 0;
+}
+
+.antigravity-overview .pagination-container {
+  margin-top: 0;
+  padding-top: 10px;
+}
+
+@media (max-width: 1100px) {
+  .antigravity-overview .toolbar.account-overview-toolbar {
+    --account-search-basis: 116px;
+    gap: 6px;
+  }
+
+  .antigravity-overview .antigravity-common-settings-controls {
+    gap: 8px;
+  }
+}
+
+/* Short and weekly windows share a model label and a common meter baseline. */
+.ag-quota-family {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 54px repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 14px;
+  padding-block: 9px;
+  border-top: 1px solid var(--border-light);
+}
+
+.ag-quota-family-name {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ag-quota-family-name::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  background: center / contain no-repeat;
+}
+
+.ag-quota-family-name[data-family="Gemini"]::before {
+  background-image: url("../../assets/icons/gemini-app.png");
+}
+
+.ag-quota-family-name[data-family="Claude"]::before {
+  background-image: url("../../assets/icons/claude.png");
+}
+
+.ag-quota-family .ag-quota-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 5px 4px;
+  background: transparent;
+  padding: 0;
+}
+
+.ag-quota-family .ag-quota-cell-meter {
+  display: contents;
+}
+
+.antigravity-card-quota .quota-empty {
+  padding: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.ag-quota-family .ag-quota-cell-pct {
+  grid-area: 1 / 2;
+  min-inline-size: 0;
+  font-size: 14px;
+}
+
+.antigravity-card-quota .ag-quota-cell-pct.medium {
+  color: var(--text-caution);
+}
+
+.antigravity-card-quota .ag-quota-cell-pct.low {
+  color: var(--text-negative);
+}
+
+.ag-quota-family .ag-quota-bar-track,
+.ag-quota-family .ag-quota-cell-footer {
+  grid-column: 1 / -1;
+}
+
+.ag-quota-family .ag-quota-bar-track {
+  height: 5px;
+}
+
+.antigravity-card-quota .ag-quota-cell-reset {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .antigravity-overview .ag-quota-bar-fill {
+    transition: none;
+  }
+}

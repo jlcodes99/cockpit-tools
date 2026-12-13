@@ -2665,6 +2665,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             <div className="card-select">
               <input
                 type="checkbox"
+                aria-label={maskAccountText(account.email)}
                 checked={isSelected}
                 onChange={() => toggleSelect(account.id)}
               />
@@ -2713,6 +2714,13 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           </div>
 
           <div className="account-sub-line antigravity-account-meta-inline">
+            <AccountLastUsed
+              accountId={account.id}
+              lastSwitchedAt={account.last_switched_at}
+              refreshAt={account.quota?.last_updated}
+              createdAt={account.created_at}
+              formatDate={formatDate}
+            />
             {renderAccountMetaActions(account, false)}
             {isPendingAntigravityAccount(account) && (
               <button type="button" className="btn btn-sm btn-outline" onClick={() => openPendingOAuthAccount(account)}>
@@ -2801,7 +2809,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
           {accountTags && <div className="card-tags">{accountTags}</div>}
           <div className="card-footer antigravity-card-footer">
             <AntigravityQuotaStatusNotice account={account} onDetails={() => setShowErrorModal(account.id)} />
-            <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
             <div className="card-actions">
               {renderAccountProxyButton(account)}
               {isPendingAntigravityAccount(account) && (
