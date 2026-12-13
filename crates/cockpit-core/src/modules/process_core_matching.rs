@@ -1189,6 +1189,24 @@ impl WindowsSysinfoProbeResult {
     fn needs_powershell_fallback(&self) -> bool {
         self.snapshot_empty || self.missing_exe > 0 || self.missing_cmd > 0
     }
+
+    #[cfg(target_os = "windows")]
+    fn verified_exe(&mut self, exe: Option<&Path>) -> Option<String> {
+        // argv[0] can be a bare or relative name, not the actual image path.
+        // Leave such candidates to PowerShell rather than trusting a match or miss.
+        let normalized = exe
+            .filter(|path| path.is_absolute())
+            .and_then(Path::to_str)
+            // sysinfo 0.33.1 uses a MAX_PATH + 1 UTF-16 buffer and does not
+            // distinguish truncation from success. A full buffer is inconclusive.
+            .filter(|path| path.encode_utf16().count() < 260)
+            .map(normalize_path_for_compare)
+            .filter(|path| !path.is_empty());
+        if normalized.is_none() {
+            self.missing_exe += 1;
+        }
+        normalized
+    }
 }
 
 #[cfg(any(test, target_os = "windows"))]
@@ -1231,9 +1249,33 @@ where
 }
 
 #[cfg(target_os = "windows")]
+fn windows_probe_name_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
+#[cfg(target_os = "windows")]
+fn refresh_windows_sysinfo_candidate_details(
+    candidate_pids: &[Pid],
+    refresh: impl FnOnce(&mut System, &[Pid]) -> usize,
+) -> (System, bool) {
+    let mut stage2 = System::new();
+    if candidate_pids.is_empty() {
+        return (stage2, false);
+    }
+
+    // A fresh System excludes exited candidates. If none refresh, sysinfo
+    // cannot tell us whether every candidate exited or the snapshot failed.
+    // Treat that result as inconclusive and let the caller fall back.
+    let refreshed = refresh(&mut stage2, candidate_pids);
+    (stage2, refreshed == 0)
+}
+
+#[cfg(target_os = "windows")]
 fn collect_windows_sysinfo_candidates(
     mut name_matches: impl FnMut(&str) -> bool,
 ) -> (System, bool) {
+    // Skip executable and command-line reads in this pass. The Windows
+    // sysinfo backend still opens process handles while making the snapshot.
     let mut stage1 = System::new();
     stage1.refresh_processes_specifics(
         sysinfo::ProcessesToUpdate::All,
@@ -1252,23 +1294,21 @@ fn collect_windows_sysinfo_candidates(
             if pid.as_u32() == current_pid {
                 return None;
             }
-            let name = process.name().to_string_lossy().to_ascii_lowercase();
+            let name = windows_probe_name_key(&process.name().to_string_lossy());
             name_matches(&name).then_some(*pid)
         })
         .collect();
-    if candidate_pids.is_empty() {
-        return (System::new(), false);
-    }
+    drop(stage1);
 
-    let mut stage2 = System::new();
-    stage2.refresh_processes_specifics(
-        sysinfo::ProcessesToUpdate::Some(&candidate_pids),
-        true,
-        ProcessRefreshKind::nothing()
-            .with_exe(UpdateKind::Always)
-            .with_cmd(UpdateKind::Always),
-    );
-    (stage2, false)
+    refresh_windows_sysinfo_candidate_details(&candidate_pids, |stage2, pids| {
+        stage2.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(pids),
+            true,
+            ProcessRefreshKind::nothing()
+                .with_exe(UpdateKind::Always)
+                .with_cmd(UpdateKind::Always),
+        )
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -1282,7 +1322,7 @@ fn collect_antigravity_process_entries_from_sysinfo(
     let expected_file_name = Path::new(expected_exe_path)
         .file_name()
         .and_then(|name| name.to_str())
-        .map(|name| name.to_ascii_lowercase());
+        .map(windows_probe_name_key);
 
     let (system, snapshot_empty) = collect_windows_sysinfo_candidates(|name| {
         expected_file_name.as_deref() == Some(name)
@@ -1318,14 +1358,12 @@ fn collect_antigravity_process_entries_from_sysinfo(
             continue;
         }
 
-        let (actual, _) = resolve_windows_process_exe_for_match(process);
-        match actual {
-            Some(actual_path) if actual_path == expected => {
+        match result.verified_exe(process.exe()) {
+            Some(actual) if actual == expected => {
                 let dir = extract_user_data_dir(args);
                 result.entries.push((pid.as_u32(), dir));
             }
-            Some(_) => {}
-            None => result.missing_exe += 1,
+            _ => {}
         }
     }
 
@@ -2066,9 +2104,8 @@ fn collect_vscode_process_entries_from_sysinfo(
             continue;
         }
 
-        let (actual, _) = resolve_windows_process_exe_for_match(process);
-        match actual {
-            Some(actual_path) if actual_path == expected => {
+        match result.verified_exe(process.exe()) {
+            Some(actual) if actual == expected => {
                 let dir = extract_user_data_dir(args).and_then(|value| {
                     let normalized = normalize_path_for_compare(&value);
                     if normalized.is_empty() {
@@ -2079,8 +2116,7 @@ fn collect_vscode_process_entries_from_sysinfo(
                 });
                 result.entries.push((pid.as_u32(), dir));
             }
-            Some(_) => {}
-            None => result.missing_exe += 1,
+            _ => {}
         }
     }
 
@@ -2313,11 +2349,12 @@ fn collect_codebuddy_process_entries_from_sysinfo(
         return WindowsSysinfoProbeResult::default();
     }
 
-    let expected_file_name = Path::new(expected_exe_path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("codebuddy.exe")
-        .to_ascii_lowercase();
+    let expected_file_name = windows_probe_name_key(
+        Path::new(expected_exe_path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("codebuddy.exe"),
+    );
 
     let (system, snapshot_empty) = collect_windows_sysinfo_candidates(|name| {
         name == expected_file_name || name == "codebuddy.exe"
@@ -2345,9 +2382,8 @@ fn collect_codebuddy_process_entries_from_sysinfo(
             continue;
         }
 
-        let (actual, _) = resolve_windows_process_exe_for_match(process);
-        match actual {
-            Some(actual_path) if actual_path == expected => {
+        match result.verified_exe(process.exe()) {
+            Some(actual) if actual == expected => {
                 let dir = extract_user_data_dir(args).and_then(|value| {
                     let normalized = normalize_path_for_compare(&value);
                     if normalized.is_empty() {
@@ -2358,8 +2394,7 @@ fn collect_codebuddy_process_entries_from_sysinfo(
                 });
                 result.entries.push((pid.as_u32(), dir));
             }
-            Some(_) => {}
-            None => result.missing_exe += 1,
+            _ => {}
         }
     }
 
@@ -2446,11 +2481,12 @@ fn collect_workbuddy_process_entries_from_sysinfo(
         return WindowsSysinfoProbeResult::default();
     }
 
-    let expected_file_name = Path::new(expected_exe_path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("workbuddy.exe")
-        .to_ascii_lowercase();
+    let expected_file_name = windows_probe_name_key(
+        Path::new(expected_exe_path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("workbuddy.exe"),
+    );
 
     let (system, snapshot_empty) = collect_windows_sysinfo_candidates(|name| {
         name == expected_file_name || name == "workbuddy.exe"
@@ -2478,9 +2514,8 @@ fn collect_workbuddy_process_entries_from_sysinfo(
             continue;
         }
 
-        let (actual, _) = resolve_windows_process_exe_for_match(process);
-        match actual {
-            Some(actual_path) if actual_path == expected => {
+        match result.verified_exe(process.exe()) {
+            Some(actual) if actual == expected => {
                 let dir = extract_user_data_dir(args).and_then(|value| {
                     let normalized = normalize_path_for_compare(&value);
                     if normalized.is_empty() {
@@ -2491,8 +2526,7 @@ fn collect_workbuddy_process_entries_from_sysinfo(
                 });
                 result.entries.push((pid.as_u32(), dir));
             }
-            Some(_) => {}
-            None => result.missing_exe += 1,
+            _ => {}
         }
     }
 
@@ -3241,6 +3275,63 @@ where
 #[cfg(test)]
 mod windows_sysinfo_first_probe_tests {
     use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn sysinfo_incomplete_second_snapshot_uses_powershell() {
+        let pid = Pid::from_u32(std::process::id());
+        let (_, absent_is_incomplete) = refresh_windows_sysinfo_candidate_details(&[], |_, _| {
+            panic!("no candidates should skip the second refresh")
+        });
+        assert!(!absent_is_incomplete);
+
+        let entries = resolve_windows_probe_with_sysinfo_first(
+            "Test",
+            false,
+            || {
+                let (_, snapshot_empty) =
+                    refresh_windows_sysinfo_candidate_details(&[pid], |_, pids| {
+                        assert_eq!(pids, &[pid]);
+                        0
+                    });
+                WindowsSysinfoProbeResult {
+                    snapshot_empty,
+                    ..Default::default()
+                }
+            },
+            || vec![(pid.as_u32(), None)],
+        );
+        assert_eq!(entries, vec![(pid.as_u32(), None)]);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn sysinfo_unverified_exe_requires_powershell() {
+        let mut result = WindowsSysinfoProbeResult::default();
+        let verified = Path::new(r"C:\Apps\Editor.exe");
+        assert_eq!(
+            result.verified_exe(Some(verified)).as_deref(),
+            Some(normalize_path_for_compare(verified.to_str().unwrap()).as_str()),
+        );
+        assert!(!result.needs_powershell_fallback());
+        assert_eq!(result.verified_exe(None), None);
+        assert_eq!(result.verified_exe(Some(Path::new(""))), None);
+        assert_eq!(result.verified_exe(Some(Path::new("Editor.exe"))), None);
+        let long_path = format!(r"C:\Apps\{}\Editor.exe", "a".repeat(255));
+        assert_eq!(result.verified_exe(Some(Path::new(&long_path))), None);
+        assert_eq!(result.missing_exe, 4);
+        let entries =
+            resolve_windows_probe_with_sysinfo_first("Test", false, || result, || vec![(45, None)]);
+        assert_eq!(entries, vec![(45, None)]);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_probe_names_use_same_case_normalization_as_paths() {
+        let expected = normalize_path_for_compare(r"C:\Apps\Éditeur.exe");
+        let basename = expected.rsplit('\\').next().unwrap();
+        assert_eq!(windows_probe_name_key("Éditeur.exe"), basename);
+    }
 
     #[test]
     fn sysinfo_first_skips_powershell_when_complete_and_falls_back_when_incomplete_or_strict() {
