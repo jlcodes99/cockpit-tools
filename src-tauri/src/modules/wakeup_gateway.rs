@@ -1736,8 +1736,8 @@ async fn start_official_ls_process(
     );
     configure_official_ls_proxy(&mut cmd, cloud_code_endpoint, launch_proxy)?;
 
-    let mut child = cmd
-        .spawn()
+    let mut child = super::antigravity_background::spawn(&mut cmd)
+        .await
         .map_err(|e| format!("启动官方 Language Server 失败: {}", e))?;
 
     if let Some(stdout) = child.stdout.take() {

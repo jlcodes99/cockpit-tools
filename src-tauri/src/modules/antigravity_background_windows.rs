@@ -3,7 +3,7 @@ use std::{
     ffi::{c_void, OsStr, OsString},
     fs::File,
     future::Future,
-    io,
+    io::{self, Read as _, Write as _},
     os::windows::{
         ffi::OsStrExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -17,7 +17,7 @@ use std::{
 };
 
 use tokio::{
-    io::AsyncReadExt,
+    io::{AsyncReadExt, AsyncWriteExt},
     net::windows::named_pipe::{NamedPipeServer, PipeMode, ServerOptions},
     sync::oneshot,
 };
@@ -25,31 +25,34 @@ use windows::{
     core::{PCWSTR, PWSTR},
     Win32::{
         Foundation::{
-            DuplicateHandle, SetHandleInformation, BOOLEAN, DUPLICATE_SAME_ACCESS,
-            ERROR_ACCESS_DENIED, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
-            WAIT_TIMEOUT,
+            DuplicateHandle, GetHandleInformation, SetHandleInformation, BOOLEAN,
+            DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, HANDLE, HANDLE_FLAG_INHERIT,
+            INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
         },
         System::{
             Console::{
-                GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+                GetConsoleMode, GetStdHandle, SetStdHandle, CONSOLE_MODE, STD_ERROR_HANDLE,
+                STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+            },
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+                TH32CS_SNAPPROCESS,
             },
             JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
                 SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
                 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
             },
+            Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
             StationsAndDesktops::{
                 CloseDesktop, CreateDesktopW, OpenDesktopW, DESKTOP_CONTROL_FLAGS,
                 DESKTOP_CREATEWINDOW, DESKTOP_READOBJECTS, HDESK,
             },
             Threading::{
-                CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess,
-                GetExitCodeProcess, InitializeProcThreadAttributeList, RegisterWaitForSingleObject,
-                TerminateProcess, UnregisterWaitEx, UpdateProcThreadAttribute, WaitForSingleObject,
-                CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
-                INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
-                PROC_THREAD_ATTRIBUTE_HANDLE_LIST, STARTF_FORCEOFFFEEDBACK, STARTF_USESTDHANDLES,
-                STARTUPINFOEXW, STARTUPINFOW, WT_EXECUTEINWAITTHREAD, WT_EXECUTEONLYONCE,
+                CreateProcessW, GetCurrentProcess, GetExitCodeProcess, RegisterWaitForSingleObject,
+                TerminateProcess, UnregisterWaitEx, WaitForSingleObject, CREATE_NO_WINDOW,
+                CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION, STARTF_FORCEOFFFEEDBACK,
+                STARTF_USESTDHANDLES, STARTUPINFOW, WT_EXECUTEINWAITTHREAD, WT_EXECUTEONLYONCE,
             },
         },
     },
@@ -62,7 +65,9 @@ const SCRIPT_PID_MODE: &str = "script-pid";
 const SCRIPT_DIRECT_MODE: &str = "script-direct";
 const DESKTOP_PREFIX: &str = "CockpitAntigravityBackground-";
 static SHARED_DESKTOP_NAME: Mutex<Option<String>> = Mutex::new(None);
-static SPAWN_LOCK: Mutex<()> = Mutex::new(());
+const BOOTSTRAP_ENV: &str = "COCKPIT_ANTIGRAVITY_WORKER_STDIO";
+const BOOTSTRAP_PREFIX: &str = r"\\.\pipe\cockpit-antigravity-stdio-";
+const BOOTSTRAP_READY: u8 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BackgroundStdio {
@@ -164,32 +169,34 @@ impl BackgroundCommand {
         &self.inner
     }
 
-    pub(crate) fn spawn(&mut self) -> io::Result<BackgroundChild> {
-        self.spawn_with_stdio(
+    pub(crate) async fn spawn(&mut self) -> io::Result<BackgroundChild> {
+        let (mut child, handoff) = self.spawn_worker(
             self.stdin.unwrap_or(BackgroundStdio::Inherit),
             self.stdout.unwrap_or(BackgroundStdio::Inherit),
             self.stderr.unwrap_or(BackgroundStdio::Inherit),
-        )
+        )?;
+        handoff.complete(&child).await?;
+        child.kill_on_drop = self.kill_on_drop;
+        Ok(child)
     }
 
-    pub(crate) fn output(&mut self) -> impl Future<Output = io::Result<Output>> + Send + 'static {
-        let spawned = self.spawn_with_stdio(
+    pub(crate) async fn output(&mut self) -> io::Result<Output> {
+        let (mut child, handoff) = self.spawn_worker(
             self.stdin.unwrap_or(BackgroundStdio::Null),
             BackgroundStdio::Piped,
             BackgroundStdio::Piped,
-        );
-        async move {
-            let child = spawned?;
-            child.wait_with_output().await
-        }
+        )?;
+        handoff.complete(&child).await?;
+        child.kill_on_drop = self.kill_on_drop;
+        child.wait_with_output().await
     }
 
-    fn spawn_with_stdio(
+    fn spawn_worker(
         &self,
         stdin_cfg: BackgroundStdio,
         stdout_cfg: BackgroundStdio,
         stderr_cfg: BackgroundStdio,
-    ) -> io::Result<BackgroundChild> {
+    ) -> io::Result<(BackgroundChild, StdioHandoff)> {
         let program = self.inner.get_program();
         let application = wide(program);
         let mut command_line = Vec::new();
@@ -200,71 +207,35 @@ impl BackgroundCommand {
         }
         command_line.push(0);
 
-        let env_block = build_windows_environment_block(self.inner.get_envs());
         let current_dir = self
             .inner
             .get_current_dir()
             .map(|dir| wide(dir.as_os_str()));
-
-        let _spawn_guard = SPAWN_LOCK.lock().unwrap_or_else(|error| error.into_inner());
-
-        let mut owned_child_handles: Vec<OwnedHandle> = Vec::new();
-        let mut null_handle: Option<HANDLE> = None;
-
-        let (stdin_pipe, stdin_handle) = prepare_child_stdio(
-            stdin_cfg,
-            STD_INPUT_HANDLE,
-            true,
-            &mut owned_child_handles,
-            &mut null_handle,
-        )?;
-        let (stdout_pipe, stdout_handle) = prepare_child_stdio(
-            stdout_cfg,
-            STD_OUTPUT_HANDLE,
-            false,
-            &mut owned_child_handles,
-            &mut null_handle,
-        )?;
-        let (stderr_pipe, stderr_handle) = prepare_child_stdio(
-            stderr_cfg,
-            STD_ERROR_HANDLE,
-            false,
-            &mut owned_child_handles,
-            &mut null_handle,
-        )?;
-
-        let mut inherit_handles = Vec::with_capacity(3);
-        for handle in [stdin_handle, stdout_handle, stderr_handle] {
-            if !handle.is_invalid() && !handle.0.is_null() && !inherit_handles.contains(&handle) {
-                inherit_handles.push(handle);
-            }
-        }
-        let attr_list = ProcThreadAttributeList::for_handle_list(&inherit_handles)?;
-
-        // Launching a GUI-subsystem binary (`current_exe()`) from a GUI host
-        // triggers Windows' `IDC_APPSTARTING` busy cursor unless
-        // `STARTF_FORCEOFFFEEDBACK` is set in `STARTUPINFOW.dwFlags`.
-        let startup_ex = STARTUPINFOEXW {
-            StartupInfo: STARTUPINFOW {
-                cb: std::mem::size_of::<STARTUPINFOEXW>() as u32,
-                dwFlags: STARTF_USESTDHANDLES | STARTF_FORCEOFFFEEDBACK,
-                hStdInput: stdin_handle,
-                hStdOutput: stdout_handle,
-                hStdError: stderr_handle,
-                ..Default::default()
-            },
-            lpAttributeList: attr_list.as_ptr(),
-        };
-
-        let mut flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
-        let env_ptr = env_block.as_ref().map(|block| {
-            flags |= CREATE_UNICODE_ENVIRONMENT;
-            block.as_ptr().cast::<c_void>()
-        });
         let cwd_ptr = current_dir
             .as_ref()
             .map_or(PCWSTR::null(), |dir| PCWSTR(dir.as_ptr()));
 
+        let (stdin, stdin_handle) = prepare_child_stdio(stdin_cfg, STD_INPUT_HANDLE, true)?;
+        let (stdout, stdout_handle) = prepare_child_stdio(stdout_cfg, STD_OUTPUT_HANDLE, false)?;
+        let (stderr, stderr_handle) = prepare_child_stdio(stderr_cfg, STD_ERROR_HANDLE, false)?;
+        let pipe_name = format!("{BOOTSTRAP_PREFIX}{}", uuid::Uuid::new_v4().simple());
+        let pipe = new_pipe(&pipe_name)?;
+        let env_block = build_windows_environment_block(
+            self.inner
+                .get_envs()
+                .chain([(OsStr::new(BOOTSTRAP_ENV), Some(OsStr::new(&pipe_name)))]),
+        )
+        .expect("worker environment contains bootstrap pipe");
+
+        // Host-side pipe handles must never be inheritable, even briefly:
+        // ordinary std::process::Command spawns do not share our locks.
+        // Transfer them only after CreateProcessW returns the exact worker
+        // process handle and the bootstrap pipe confirms its client's PID.
+        let startup = STARTUPINFOW {
+            cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+            dwFlags: STARTF_FORCEOFFFEEDBACK,
+            ..Default::default()
+        };
         let mut child = PROCESS_INFORMATION::default();
         unsafe {
             CreateProcessW(
@@ -272,33 +243,33 @@ impl BackgroundCommand {
                 PWSTR(command_line.as_mut_ptr()),
                 None,
                 None,
-                true,
-                flags,
-                env_ptr,
+                false,
+                CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+                Some(env_block.as_ptr().cast()),
                 cwd_ptr,
-                &startup_ex.StartupInfo as *const STARTUPINFOW,
+                &startup,
                 &mut child,
             )?;
             drop(OwnedHandle::from_raw_handle(child.hThread.0));
         }
 
-        // Close child-side inheritable handles before releasing SPAWN_LOCK so
-        // pipes report EOF as soon as the child exits and no other spawn can
-        // inherit them.
-        drop(attr_list);
-        drop(owned_child_handles);
-
         let process = unsafe { OwnedHandle::from_raw_handle(child.hProcess.0) };
-        Ok(BackgroundChild {
-            stdin: stdin_pipe,
-            stdout: stdout_pipe,
-            stderr: stderr_pipe,
-            process,
-            #[cfg(test)]
-            pid: child.dwProcessId,
-            kill_on_drop: self.kill_on_drop,
-            exited: None,
-        })
+        Ok((
+            BackgroundChild {
+                stdin,
+                stdout,
+                stderr,
+                process,
+                pid: child.dwProcessId,
+                // A dropped or failed bootstrap must not strand a worker.
+                kill_on_drop: true,
+                exited: None,
+            },
+            StdioHandoff {
+                pipe,
+                endpoints: [stdin_handle, stdout_handle, stderr_handle],
+            },
+        ))
     }
 }
 
@@ -307,7 +278,6 @@ pub(crate) struct BackgroundChild {
     pub(crate) stdout: Option<NamedPipeServer>,
     pub(crate) stderr: Option<NamedPipeServer>,
     process: OwnedHandle,
-    #[cfg(test)]
     pid: u32,
     kill_on_drop: bool,
     exited: Option<ExitStatus>,
@@ -466,56 +436,147 @@ unsafe extern "system" fn wait_callback(ctx: *mut c_void, _timer_fired: BOOLEAN)
     }
 }
 
-struct ProcThreadAttributeList {
-    _storage: Vec<usize>,
-    ptr: LPPROC_THREAD_ATTRIBUTE_LIST,
+struct StdioHandoff {
+    pipe: NamedPipeServer,
+    endpoints: [OwnedHandle; 3],
 }
 
-impl ProcThreadAttributeList {
-    fn for_handle_list(handles: &[HANDLE]) -> io::Result<Self> {
-        let mut size = 0usize;
-        let _ = unsafe {
-            InitializeProcThreadAttributeList(
-                LPPROC_THREAD_ATTRIBUTE_LIST(std::ptr::null_mut()),
-                1,
-                0,
-                &mut size,
+impl StdioHandoff {
+    async fn complete(mut self, child: &BackgroundChild) -> io::Result<()> {
+        let (wait, exited) = WaitingGuard::register(HANDLE(child.process.as_raw_handle()))?;
+        let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::select! {
+                result = self.pipe.connect() => result?,
+                _ = exited => return Err(io::Error::other("Antigravity worker exited before stdio setup")),
+            }
+            // After connection, EOF on the bootstrap pipe handles early
+            // exit without racing a valid ACK from a very short-lived worker.
+            self.transfer(child).await
+        })
+        .await;
+        drop(wait);
+        result.map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Antigravity worker stdio setup timed out",
             )
-        };
-        if size == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let words = size.div_ceil(std::mem::size_of::<usize>());
-        let mut storage = vec![0usize; words];
-        let ptr = LPPROC_THREAD_ATTRIBUTE_LIST(storage.as_mut_ptr().cast());
-        unsafe { InitializeProcThreadAttributeList(ptr, 1, 0, &mut size) }?;
-        let list = Self {
-            _storage: storage,
-            ptr,
-        };
-        unsafe {
-            UpdateProcThreadAttribute(
-                list.ptr,
-                0,
-                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
-                Some(handles.as_ptr().cast()),
-                std::mem::size_of_val(handles),
-                None,
-                None,
-            )?;
-        }
-        Ok(list)
+        })?
     }
 
-    fn as_ptr(&self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
-        self.ptr
+    async fn transfer(&mut self, child: &BackgroundChild) -> io::Result<()> {
+        let mut client_pid = 0;
+        // No stdio handle or data is sent to any other client.
+        unsafe {
+            GetNamedPipeClientProcessId(HANDLE(self.pipe.as_raw_handle()), &mut client_pid)?;
+        }
+        if client_pid != child.pid {
+            return Err(io::Error::other(
+                "Antigravity worker stdio client did not match child",
+            ));
+        }
+        let message = self.duplicate_into_worker(child)?;
+        self.pipe.write_all(&message).await?;
+        if self.pipe.read_u8().await? != BOOTSTRAP_READY {
+            return Err(io::Error::other("Antigravity worker rejected stdio setup"));
+        }
+        Ok(())
+    }
+
+    fn duplicate_into_worker(&self, child: &BackgroundChild) -> io::Result<[u8; 24]> {
+        let mut message = [0; 24];
+        for (endpoint, bytes) in self.endpoints.iter().zip(message.chunks_exact_mut(8)) {
+            let mut remote = HANDLE::default();
+            // The new inheritable handle belongs ONLY to the worker. That
+            // single-purpose process must pass stdio on to the CLI or relay.
+            unsafe {
+                DuplicateHandle(
+                    GetCurrentProcess(),
+                    HANDLE(endpoint.as_raw_handle()),
+                    HANDLE(child.process.as_raw_handle()),
+                    &mut remote,
+                    0,
+                    true,
+                    DUPLICATE_SAME_ACCESS,
+                )?;
+            }
+            bytes.copy_from_slice(&(remote.0 as usize as u64).to_le_bytes());
+        }
+        Ok(message)
     }
 }
 
-impl Drop for ProcThreadAttributeList {
-    fn drop(&mut self) {
-        unsafe { DeleteProcThreadAttributeList(self.ptr) };
+fn worker_parent_pid() -> io::Result<u32> {
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)? };
+    // SAFETY: CreateToolhelp32Snapshot returned a new handle.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot.0) };
+    let snapshot_handle = HANDLE(snapshot.as_raw_handle());
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    unsafe { Process32FirstW(snapshot_handle, &mut entry)? };
+    let pid = process::id();
+    while entry.th32ProcessID != pid {
+        unsafe { Process32NextW(snapshot_handle, &mut entry)? };
     }
+    Ok(entry.th32ParentProcessID)
+}
+
+fn install_worker_stdio() -> io::Result<Option<[OwnedHandle; 3]>> {
+    let Some(name) = std::env::var_os(BOOTSTRAP_ENV) else {
+        return Ok(None);
+    };
+    // Do not give the CLI or batch relay the bootstrap environment variable.
+    std::env::remove_var(BOOTSTRAP_ENV);
+    let invalid = || io::Error::other("Invalid Antigravity worker stdio pipe");
+    let nonce = name
+        .to_str()
+        .and_then(|name| name.strip_prefix(BOOTSTRAP_PREFIX))
+        .ok_or_else(invalid)?;
+    if nonce.len() != 32 || !nonce.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(invalid());
+    }
+    let mut pipe = File::options().read(true).write(true).open(name)?;
+    let mut server_pid = 0;
+    unsafe {
+        GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut server_pid)?;
+    }
+    if worker_parent_pid()? != server_pid {
+        return Err(invalid());
+    }
+
+    let mut message = [0; 24];
+    pipe.read_exact(&mut message)?;
+    let mut handles = Vec::with_capacity(3);
+    for bytes in message.chunks_exact(8) {
+        let raw = usize::try_from(u64::from_le_bytes(bytes.try_into().unwrap()))
+            .map_err(|_| invalid())?;
+        let handle = HANDLE(raw as *mut c_void);
+        if handle.is_invalid()
+            || handles
+                .iter()
+                .any(|existing: &OwnedHandle| existing.as_raw_handle() == handle.0)
+        {
+            return Err(invalid());
+        }
+        let mut flags = 0;
+        unsafe { GetHandleInformation(handle, &mut flags) }?;
+        if flags & HANDLE_FLAG_INHERIT.0 == 0 {
+            return Err(invalid());
+        }
+        // SAFETY: the verified launcher duplicated each handle into this
+        // worker, giving it ownership. Keep it open as the installed stream.
+        handles.push(unsafe { OwnedHandle::from_raw_handle(handle.0) });
+    }
+    let handles: [OwnedHandle; 3] = handles.try_into().expect("three stdio streams");
+    for (kind, handle) in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
+        .into_iter()
+        .zip(&handles)
+    {
+        unsafe { SetStdHandle(kind, HANDLE(handle.as_raw_handle())) }?;
+    }
+    pipe.write_all(&[BOOTSTRAP_READY])?;
+    Ok(Some(handles))
 }
 
 #[derive(Clone, Debug)]
@@ -602,19 +663,15 @@ fn build_windows_environment_block<'a>(
     Some(block)
 }
 
-fn open_inheritable_null(
-    owned_handles: &mut Vec<OwnedHandle>,
-    null_handle: &mut Option<HANDLE>,
-) -> io::Result<HANDLE> {
-    if let Some(handle) = *null_handle {
-        return Ok(handle);
-    }
-    let file = File::options().read(true).write(true).open("NUL")?;
-    let handle = HANDLE(file.as_raw_handle());
-    unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT) }?;
-    owned_handles.push(OwnedHandle::from(file));
-    *null_handle = Some(handle);
-    Ok(handle)
+fn new_pipe(name: &str) -> io::Result<NamedPipeServer> {
+    ServerOptions::new()
+        .first_pipe_instance(true)
+        .max_instances(1)
+        .reject_remote_clients(true)
+        .access_inbound(true)
+        .access_outbound(true)
+        .pipe_mode(PipeMode::Byte)
+        .create(name)
 }
 
 fn create_pipe_pair(child_reads: bool) -> io::Result<(NamedPipeServer, OwnedHandle)> {
@@ -623,26 +680,11 @@ fn create_pipe_pair(child_reads: bool) -> io::Result<(NamedPipeServer, OwnedHand
         process::id(),
         uuid::Uuid::new_v4().simple()
     );
-    let server = ServerOptions::new()
-        .first_pipe_instance(true)
-        .max_instances(1)
-        .reject_remote_clients(true)
-        .access_inbound(true)
-        .access_outbound(true)
-        .pipe_mode(PipeMode::Byte)
-        .create(&pipe_name)?;
-
+    let server = new_pipe(&pipe_name)?;
     let child_file = File::options()
         .read(child_reads)
         .write(!child_reads)
         .open(&pipe_name)?;
-    unsafe {
-        SetHandleInformation(
-            HANDLE(child_file.as_raw_handle()),
-            HANDLE_FLAG_INHERIT.0,
-            HANDLE_FLAG_INHERIT,
-        )
-    }?;
 
     // The client end is already open, so `connect()` transitions the server
     // into connected state and schedules overlapped reads synchronously.
@@ -667,48 +709,39 @@ fn prepare_child_stdio(
     cfg: BackgroundStdio,
     std_id: STD_HANDLE,
     child_reads: bool,
-    owned_handles: &mut Vec<OwnedHandle>,
-    null_handle: &mut Option<HANDLE>,
-) -> io::Result<(Option<NamedPipeServer>, HANDLE)> {
-    match cfg {
-        BackgroundStdio::Null => {
-            let handle = open_inheritable_null(owned_handles, null_handle)?;
-            Ok((None, handle))
-        }
-        BackgroundStdio::Piped => {
-            let (server, child) = create_pipe_pair(child_reads)?;
-            let handle = HANDLE(child.as_raw_handle());
-            owned_handles.push(child);
-            Ok((Some(server), handle))
-        }
-        BackgroundStdio::Inherit => {
-            if let Ok(raw) = unsafe { GetStdHandle(std_id) } {
-                if !raw.is_invalid() && !raw.0.is_null() {
-                    let mut dup = HANDLE::default();
-                    let current = unsafe { GetCurrentProcess() };
-                    if unsafe {
-                        DuplicateHandle(
-                            current,
-                            raw,
-                            current,
-                            &mut dup,
-                            0,
-                            true,
-                            DUPLICATE_SAME_ACCESS,
-                        )
-                    }
-                    .is_ok()
-                    {
-                        let owned = unsafe { OwnedHandle::from_raw_handle(dup.0) };
-                        owned_handles.push(owned);
-                        return Ok((None, dup));
-                    }
+) -> io::Result<(Option<NamedPipeServer>, OwnedHandle)> {
+    if cfg == BackgroundStdio::Piped {
+        let (server, child) = create_pipe_pair(child_reads)?;
+        return Ok((Some(server), child));
+    }
+    if cfg == BackgroundStdio::Inherit {
+        if let Ok(raw) = unsafe { GetStdHandle(std_id) } {
+            // Console handles cannot be duplicated into a separate child.
+            // The hidden worker doesn't attach to the parent's console.
+            let is_console = unsafe { GetConsoleMode(raw, &mut CONSOLE_MODE::default()) }.is_ok();
+            if !raw.is_invalid() && !is_console {
+                let mut dup = HANDLE::default();
+                let current = unsafe { GetCurrentProcess() };
+                if unsafe {
+                    DuplicateHandle(
+                        current,
+                        raw,
+                        current,
+                        &mut dup,
+                        0,
+                        false,
+                        DUPLICATE_SAME_ACCESS,
+                    )
+                }
+                .is_ok()
+                {
+                    return Ok((None, unsafe { OwnedHandle::from_raw_handle(dup.0) }));
                 }
             }
-            let handle = open_inheritable_null(owned_handles, null_handle)?;
-            Ok((None, handle))
         }
     }
+    let null = File::options().read(true).write(true).open("NUL")?;
+    Ok((None, OwnedHandle::from(null)))
 }
 
 pub(super) fn shared_desktop_name() -> io::Result<String> {
@@ -980,6 +1013,10 @@ pub(crate) fn try_run() -> Option<i32> {
     let Some(binary) = args.next() else {
         return Some(2);
     };
+    let _stdio = match install_worker_stdio() {
+        Ok(stdio) => stdio,
+        Err(error) => exit_with_error(error),
+    };
     run_on_hidden_desktop(&name, &binary, args, report_pid);
 }
 
@@ -1160,8 +1197,7 @@ mod tests {
 
     #[tokio::test]
     async fn pid_channel_preserves_cli_input_output_and_exit_status() {
-        use tokio::io::AsyncWriteExt;
-
+        let _stdio = install_worker_stdio().unwrap();
         match std::env::var(STAGE).as_deref() {
             Ok("worker") => run_worker_fixture(true),
             Ok("cli") => {
@@ -1180,6 +1216,7 @@ mod tests {
                     .stderr(BackgroundStdio::piped())
                     .kill_on_drop(true)
                     .spawn()
+                    .await
                     .unwrap();
                 tokio::time::timeout(Duration::from_secs(5), async {
                     let pid = super::super::child_pid(&mut worker).await.unwrap();
@@ -1200,6 +1237,7 @@ mod tests {
 
     #[tokio::test]
     async fn worker_and_cli_suppress_cursor_feedback() {
+        let _stdio = install_worker_stdio().unwrap();
         let feedback_off = || {
             let mut info = STARTUPINFOW::default();
             unsafe { GetStartupInfoW(&mut info) };
@@ -1241,7 +1279,84 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn host_pipe_endpoints_are_not_inheritable() {
+        for (config, id, child_reads) in [
+            (BackgroundStdio::Piped, STD_INPUT_HANDLE, true),
+            (BackgroundStdio::Piped, STD_OUTPUT_HANDLE, false),
+            (BackgroundStdio::Piped, STD_ERROR_HANDLE, false),
+            (BackgroundStdio::Null, STD_INPUT_HANDLE, true),
+            (BackgroundStdio::Inherit, STD_OUTPUT_HANDLE, false),
+        ] {
+            let (_server, endpoint) = prepare_child_stdio(config, id, child_reads).unwrap();
+            let mut flags = 0;
+            unsafe { GetHandleInformation(HANDLE(endpoint.as_raw_handle()), &mut flags) }.unwrap();
+            assert_eq!(flags & HANDLE_FLAG_INHERIT.0, 0, "{config:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn workers_collect_both_streams_while_an_ordinary_child_is_running() {
+        let _stdio = install_worker_stdio().unwrap();
+        match std::env::var(STAGE).as_deref() {
+            Ok("worker") => run_worker_fixture(false),
+            Ok("cli") => {
+                println!("cli-stdout");
+                eprintln!("cli-stderr");
+            }
+            Ok("ordinary") => {
+                io::stdin().read_line(&mut String::new()).unwrap();
+            }
+            _ => {
+                let mut ordinary = tokio::process::Command::from(fixture("ordinary"));
+                ordinary
+                    .creation_flags(CREATE_NO_WINDOW.0)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .kill_on_drop(true);
+                let mut first = background_worker_fixture();
+                let mut second = background_worker_fixture();
+                first.kill_on_drop(true);
+                second.kill_on_drop(true);
+                let (mut ordinary, one, two) =
+                    tokio::time::timeout(Duration::from_secs(10), async {
+                        tokio::try_join!(
+                            async { ordinary.spawn() },
+                            first.output(),
+                            second.output()
+                        )
+                    })
+                    .await
+                    .expect(
+                        "worker output should reach EOF while the ordinary child is still running",
+                    )
+                    .unwrap();
+                assert!(ordinary.try_wait().unwrap().is_none());
+                for output in [one, two] {
+                    assert!(output.status.success(), "{output:?}");
+                    assert!(String::from_utf8_lossy(&output.stdout).contains("cli-stdout"));
+                    assert!(String::from_utf8_lossy(&output.stderr).contains("cli-stderr"));
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn worker_exit_before_stdio_setup_returns_an_error() {
+        if std::env::var_os(STAGE).is_some() {
+            return;
+        }
+        let mut worker = background_worker_fixture();
+        let err = worker.output().await.unwrap_err();
+        assert!(
+            err.to_string().contains("exited before stdio setup"),
+            "{err}"
+        );
+    }
+
+    #[tokio::test]
     async fn background_command_applies_env_overrides_and_working_directory() {
+        let _stdio = install_worker_stdio().unwrap();
         const KEEP_KEY: &str = "COCKPIT_BG_TEST_KEEP";
         const REMOVE_KEY: &str = "COCKPIT_BG_TEST_REMOVE";
         match std::env::var(STAGE).as_deref() {
@@ -1250,6 +1365,7 @@ mod tests {
                 println!("keep={}", std::env::var(KEEP_KEY).unwrap_or_default());
                 println!("removed={}", std::env::var(REMOVE_KEY).is_err());
                 io::stdout().flush().unwrap();
+                process::exit(0);
             }
             _ => {
                 let dir = tempfile::tempdir().unwrap();

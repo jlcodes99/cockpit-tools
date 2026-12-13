@@ -2669,7 +2669,7 @@ async fn verify_and_cache_antigravity_profile(
         cmd.env("TEMP", &temp_root).env("TMP", &temp_root);
     }
 
-    let mut child = match cmd.spawn() {
+    let mut child = match super::antigravity_background::spawn(&mut cmd).await {
         Ok(child) => child,
         Err(err) => {
             let _ = fs::remove_dir_all(&probe_cwd);

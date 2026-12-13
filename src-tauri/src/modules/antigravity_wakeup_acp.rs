@@ -222,7 +222,9 @@ pub(super) async fn wake(
         command.envs(pairs);
     }
 
-    let mut child = command.spawn().map_err(|_| PROCESS_FAILED.to_string())?;
+    let mut child = antigravity_background::spawn(&mut command)
+        .await
+        .map_err(|_| PROCESS_FAILED.to_string())?;
     let mut input = child.stdin.take().ok_or(PROCESS_FAILED)?;
     let mut output = BufReader::new(child.stdout.take().ok_or(PROCESS_FAILED)?).lines();
     let conversation = async {

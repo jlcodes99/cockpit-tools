@@ -43,6 +43,15 @@ struct CliBinaryStamp {
 
 impl CliBinaryStamp {
     fn for_binary(binary: &Path) -> Option<Self> {
+        // A batch launcher can delegate to a CLI installed at a different
+        // path. The launcher's metadata cannot invalidate that CLI's version.
+        if cfg!(windows)
+            && binary.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat")
+            })
+        {
+            return None;
+        }
         let meta = fs::metadata(binary).ok()?;
         let modified = meta.modified().ok()?;
         Some(Self {
@@ -632,15 +641,17 @@ async fn run(
     command: &mut Command,
     timeout: Duration,
 ) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), QuotaError> {
-    let mut child = command.spawn().map_err(|_| QuotaError::Io)?;
-    let stdout = child.stdout.take().ok_or(QuotaError::Io)?;
-    let stderr = child.stderr.take().ok_or(QuotaError::Io)?;
     tokio::time::timeout(timeout, async {
+        let mut child = super::antigravity_background::spawn(command)
+            .await
+            .map_err(|_| QuotaError::Io)?;
+        let stdout = child.stdout.take().ok_or(QuotaError::Io)?;
+        let stderr = child.stderr.take().ok_or(QuotaError::Io)?;
         tokio::try_join!(child.wait(), read_output(stdout), read_output(stderr))
+            .map_err(|_| QuotaError::Io)
     })
     .await
     .map_err(|_| QuotaError::Timeout)?
-    .map_err(|_| QuotaError::Io)
 }
 
 pub(super) async fn fetch(
@@ -1108,6 +1119,40 @@ mod tests {
             .unwrap();
         assert_eq!(third, "1.5.26");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn version_cache_does_not_reuse_versions_from_batch_launchers() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("installed-version.txt");
+        let cache = CliVersionCache::default();
+        for extension in ["cmd", "BAT"] {
+            let shim = dir.path().join(format!("agy.{extension}"));
+            fs::write(
+                &shim,
+                b"@echo off\r\ntype \"%~dp0installed-version.txt\"\r\n",
+            )
+            .unwrap();
+
+            for version in ["1.5.25", "1.5.26"] {
+                // Replacing only the delegated installation leaves the shim untouched.
+                fs::write(&target, version).unwrap();
+                let detected = cache
+                    .resolve_with(CliBinaryStamp::for_binary(&shim), || async {
+                        let stdout = tokio::process::Command::new(&shim)
+                            .arg("--version")
+                            .output()
+                            .await
+                            .unwrap();
+                        assert!(stdout.status.success(), "{stdout:?}");
+                        Ok(String::from_utf8(stdout.stdout).unwrap())
+                    })
+                    .await
+                    .unwrap();
+                assert_eq!(detected.trim(), version);
+            }
+        }
     }
 
     #[tokio::test]

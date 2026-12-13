@@ -18,6 +18,13 @@ pub(super) type Child = tokio::process::Child;
 #[cfg(not(windows))]
 pub(super) type Stdio = std::process::Stdio;
 
+pub(super) async fn spawn(command: &mut Command) -> io::Result<Child> {
+    #[cfg(windows)]
+    return command.spawn().await;
+    #[cfg(not(windows))]
+    command.spawn()
+}
+
 pub(super) fn command(binary: &Path) -> io::Result<Command> {
     build_command(binary, false)
 }
