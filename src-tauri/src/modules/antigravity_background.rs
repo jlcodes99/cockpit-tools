@@ -1,9 +1,22 @@
-use std::{io, path::Path, process::Stdio};
-use tokio::process::{Child, Command};
+use std::{io, path::Path};
 
 #[cfg(windows)]
 #[path = "antigravity_background_windows.rs"]
 pub(crate) mod windows;
+
+#[cfg(windows)]
+pub(super) type Command = windows::BackgroundCommand;
+#[cfg(windows)]
+pub(super) type Child = windows::BackgroundChild;
+#[cfg(windows)]
+pub(super) type Stdio = windows::BackgroundStdio;
+
+#[cfg(not(windows))]
+pub(super) type Command = tokio::process::Command;
+#[cfg(not(windows))]
+pub(super) type Child = tokio::process::Child;
+#[cfg(not(windows))]
+pub(super) type Stdio = std::process::Stdio;
 
 pub(super) fn command(binary: &Path) -> io::Result<Command> {
     build_command(binary, false)
@@ -24,7 +37,6 @@ fn build_command(binary: &Path, report_pid: bool) -> io::Result<Command> {
     {
         let mut command = Command::new(std::env::current_exe()?);
         command
-            .creation_flags(0x0800_0000)
             .arg(windows::RUN_ARG)
             .arg(if report_pid {
                 windows::PID_MODE

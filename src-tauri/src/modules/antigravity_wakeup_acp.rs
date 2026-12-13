@@ -1,19 +1,19 @@
 use std::{
     path::{Path, PathBuf},
-    process::Stdio,
     time::{Duration, Instant},
 };
 
 use serde_json::{json, Value};
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader, Lines},
-    process::Command,
     sync::{watch, Semaphore},
 };
 
 use super::{await_with_cancel, WakeupResponse};
 use crate::modules::{
-    account, antigravity_background, antigravity_proxy, oauth, t3code_account, t3code_instance,
+    account,
+    antigravity_background::{self, Command, Stdio},
+    antigravity_proxy, oauth, t3code_account, t3code_instance,
     t3code_provider_bindings::{
         antigravity_identity::{observed_identity, FORCE_PROFILE_TOKEN},
         launch_paths::managed_antigravity_runtime,

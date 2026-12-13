@@ -1,33 +1,155 @@
+use std::collections::HashMap;
 use std::fs::{self, File};
+use std::future::Future;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
-use std::time::Duration;
+use std::process::ExitStatus;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, SystemTime};
 
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::Command;
-use tokio::sync::Semaphore;
+use tokio::sync::{watch, Semaphore};
 use uuid::Uuid;
 
 use crate::commands::account::cli_launch::{antigravity_cli_proxy_pairs, find_cli};
 use crate::models::account::{AgyCliDiagnostic, AgyProxySource, AgyQuotaError};
 use crate::models::{Account, CreditInfo, QuotaData, TokenData};
 
-use super::t3code_provider_bindings::antigravity_identity::{parse_identity, FORCE_PROFILE_TOKEN};
+use super::antigravity_background::{Command, Stdio};
 use super::antigravity_proxy::LaunchProxy;
+use super::t3code_provider_bindings::antigravity_identity::{parse_identity, FORCE_PROFILE_TOKEN};
 
 pub(crate) const MINIMUM_VERSION: (u32, u32, u32) = (1, 5, 22);
 const OUTPUT_LIMIT: u64 = 256 * 1024;
 const INSTALLATION_ID_FILE: &str = "installation_id";
 const REGION_REJECTION: &str = "your current account is not eligible for antigravity, because it is not currently available in your location";
 static CLI_SLOTS: Semaphore = Semaphore::const_new(3);
-static OAUTH_SECRET_PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+static CLI_VERSION_CACHE: LazyLock<CliVersionCache> = LazyLock::new(CliVersionCache::default);
+static OAUTH_SECRET_PATTERN: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"ya29\.[A-Za-z0-9._-]+|1//[A-Za-z0-9._/-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
         .expect("valid OAuth diagnostic redaction pattern")
 });
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct CliBinaryStamp {
+    path: PathBuf,
+    canonical_path: Option<PathBuf>,
+    len: u64,
+    modified: SystemTime,
+}
+
+impl CliBinaryStamp {
+    fn for_binary(binary: &Path) -> Option<Self> {
+        let meta = fs::metadata(binary).ok()?;
+        let modified = meta.modified().ok()?;
+        Some(Self {
+            path: binary.to_path_buf(),
+            canonical_path: fs::canonicalize(binary).ok(),
+            len: meta.len(),
+            modified,
+        })
+    }
+}
+
+#[derive(Default)]
+struct CliVersionCacheState {
+    versions: HashMap<CliBinaryStamp, String>,
+    in_flight: HashMap<CliBinaryStamp, watch::Receiver<bool>>,
+}
+
+#[derive(Default)]
+struct CliVersionCache {
+    state: Mutex<CliVersionCacheState>,
+}
+
+struct InFlightVersionProbeGuard<'a> {
+    cache: &'a CliVersionCache,
+    stamp: CliBinaryStamp,
+    tx: watch::Sender<bool>,
+    active: bool,
+}
+
+impl<'a> InFlightVersionProbeGuard<'a> {
+    fn finish_success(mut self, version: String) {
+        let mut state = self
+            .cache
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        state
+            .versions
+            .retain(|existing, _| existing.path != self.stamp.path);
+        state.versions.insert(self.stamp.clone(), version);
+        state.in_flight.remove(&self.stamp);
+        self.active = false;
+        drop(state);
+        let _ = self.tx.send(true);
+    }
+}
+
+impl Drop for InFlightVersionProbeGuard<'_> {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        let mut state = self
+            .cache
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        state.in_flight.remove(&self.stamp);
+        drop(state);
+        let _ = self.tx.send(true);
+    }
+}
+
+impl CliVersionCache {
+    async fn resolve_with<F, Fut>(
+        &self,
+        stamp: Option<CliBinaryStamp>,
+        probe: F,
+    ) -> Result<String, AgyQuotaError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<String, AgyQuotaError>>,
+    {
+        let Some(stamp) = stamp else {
+            return probe().await;
+        };
+
+        let guard = loop {
+            let waiter = {
+                let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+                if let Some(version) = state.versions.get(&stamp) {
+                    return Ok(version.clone());
+                }
+                if let Some(rx) = state.in_flight.get(&stamp) {
+                    Some(rx.clone())
+                } else {
+                    let (tx, rx) = watch::channel(false);
+                    state.in_flight.insert(stamp.clone(), rx);
+                    break InFlightVersionProbeGuard {
+                        cache: self,
+                        stamp,
+                        tx,
+                        active: true,
+                    };
+                }
+            };
+
+            if let Some(mut rx) = waiter {
+                let _ = rx.wait_for(|done| *done).await;
+            }
+        };
+
+        let version = probe().await?;
+        guard.finish_success(version.clone());
+        Ok(version)
+    }
+}
 
 const CREDITS_ARGS: [&str; 6] = [
     "-p",
@@ -549,6 +671,37 @@ pub(super) async fn fetch(
         })
 }
 
+async fn probe_cli_version(
+    binary: &Path,
+    home: &Path,
+    token: &TokenData,
+    cli_version: &mut Option<String>,
+) -> Result<String, AgyQuotaError> {
+    let (status, version, stderr) = run(
+        command(binary, home)?.arg("--version"),
+        Duration::from_secs(4),
+    )
+    .await?;
+    let parsed = parse_cli_version(&version);
+    *cli_version = parsed.as_ref().map(|(version, _)| version.clone());
+    if !status.success() {
+        return Err(command_failure(
+            QuotaError::Io,
+            status.code(),
+            &version,
+            &stderr,
+            token,
+            None,
+        ));
+    }
+    if !version_compatible(&version) {
+        return Err(QuotaError::CliOutdated.into());
+    }
+    parsed
+        .map(|(version_text, _)| version_text)
+        .ok_or_else(|| QuotaError::CliOutdated.into())
+}
+
 async fn fetch_with_cli(
     account: &Account,
     binary: &Path,
@@ -562,25 +715,17 @@ async fn fetch_with_cli(
             detail: Some(error.to_string()),
             ..QuotaError::Io.into()
         })?;
-    let (status, version, stderr) = run(
-        command(binary, home.path())?.arg("--version"),
-        Duration::from_secs(4),
-    )
-    .await?;
-    *cli_version = parse_cli_version(&version).map(|(version, _)| version);
-    if !status.success() {
-        return Err(command_failure(
-            QuotaError::Io,
-            status.code(),
-            &version,
-            &stderr,
-            &account.token,
-            None,
-        ));
-    }
-    if !version_compatible(&version) {
-        return Err(QuotaError::CliOutdated.into());
-    }
+    let binary_for_stamp = binary.to_path_buf();
+    let stamp = tokio::task::spawn_blocking(move || CliBinaryStamp::for_binary(&binary_for_stamp))
+        .await
+        .ok()
+        .flatten();
+    let resolved_version = CLI_VERSION_CACHE
+        .resolve_with(stamp, || {
+            probe_cli_version(binary, home.path(), &account.token, cli_version)
+        })
+        .await?;
+    *cli_version = Some(resolved_version);
     if account.pending_oauth || account.token.refresh_token.trim().is_empty() {
         return Err(QuotaError::AuthRequired.into());
     }
@@ -917,5 +1062,156 @@ mod tests {
             0
         );
         assert!(command_data::<CreditsData>(reply, b"", true, "usage").is_err());
+    }
+
+    #[tokio::test]
+    async fn version_cache_reuses_compatible_probe_and_invalidates_on_file_change() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("agy-stub");
+        fs::write(&binary, b"v1").unwrap();
+
+        let cache = CliVersionCache::default();
+        let calls = AtomicUsize::new(0);
+
+        let stamp1 = CliBinaryStamp::for_binary(&binary);
+        assert!(stamp1.is_some());
+
+        let first = cache
+            .resolve_with(stamp1.clone(), || async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok("1.5.25".to_string())
+            })
+            .await
+            .unwrap();
+        let second = cache
+            .resolve_with(stamp1, || async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok("should-not-run".to_string())
+            })
+            .await
+            .unwrap();
+        assert_eq!(first, "1.5.25");
+        assert_eq!(second, "1.5.25");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // Replacing the binary with different content/size invalidates the cache.
+        fs::write(&binary, b"v2-longer-binary").unwrap();
+        let stamp2 = CliBinaryStamp::for_binary(&binary);
+        let third = cache
+            .resolve_with(stamp2, || async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok("1.5.26".to_string())
+            })
+            .await
+            .unwrap();
+        assert_eq!(third, "1.5.26");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn version_cache_coalesces_concurrent_probes_and_recovers_after_failure() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use tokio::sync::Notify;
+
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("agy-stub");
+        fs::write(&binary, b"v1").unwrap();
+        let stamp = CliBinaryStamp::for_binary(&binary).unwrap();
+
+        let cache = Arc::new(CliVersionCache::default());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+
+        // First probe fails after a second waiter joins; waiter must wake and retry.
+        let leader = {
+            let cache = Arc::clone(&cache);
+            let calls = Arc::clone(&calls);
+            let entered = Arc::clone(&entered);
+            let release = Arc::clone(&release);
+            let stamp = stamp.clone();
+            tokio::spawn(async move {
+                cache
+                    .resolve_with(Some(stamp), || async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        entered.notify_one();
+                        release.notified().await;
+                        Err(QuotaError::Timeout.into())
+                    })
+                    .await
+            })
+        };
+        entered.notified().await;
+
+        let follower = {
+            let cache = Arc::clone(&cache);
+            let calls = Arc::clone(&calls);
+            let stamp = stamp.clone();
+            tokio::spawn(async move {
+                cache
+                    .resolve_with(Some(stamp), || async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        Ok("1.5.25".to_string())
+                    })
+                    .await
+            })
+        };
+        tokio::task::yield_now().await;
+        release.notify_one();
+
+        assert!(leader.await.unwrap().is_err());
+        assert_eq!(follower.await.unwrap().unwrap(), "1.5.25");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // Now test successful concurrent coalescing on a fresh stamp.
+        fs::write(&binary, b"v2-fresh").unwrap();
+        let fresh_stamp = CliBinaryStamp::for_binary(&binary).unwrap();
+        let coalesced_calls = Arc::new(AtomicUsize::new(0));
+        let started = Arc::new(Notify::new());
+        let gate = Arc::new(Notify::new());
+
+        let first = {
+            let cache = Arc::clone(&cache);
+            let coalesced_calls = Arc::clone(&coalesced_calls);
+            let started = Arc::clone(&started);
+            let gate = Arc::clone(&gate);
+            let stamp = fresh_stamp.clone();
+            tokio::spawn(async move {
+                cache
+                    .resolve_with(Some(stamp), || async move {
+                        coalesced_calls.fetch_add(1, Ordering::SeqCst);
+                        started.notify_one();
+                        gate.notified().await;
+                        Ok("1.5.27".to_string())
+                    })
+                    .await
+            })
+        };
+        started.notified().await;
+
+        let second = {
+            let cache = Arc::clone(&cache);
+            let coalesced_calls = Arc::clone(&coalesced_calls);
+            let stamp = fresh_stamp.clone();
+            tokio::spawn(async move {
+                cache
+                    .resolve_with(Some(stamp), || async move {
+                        coalesced_calls.fetch_add(1, Ordering::SeqCst);
+                        Ok("should-not-run".to_string())
+                    })
+                    .await
+            })
+        };
+        tokio::task::yield_now().await;
+        gate.notify_one();
+
+        assert_eq!(first.await.unwrap().unwrap(), "1.5.27");
+        assert_eq!(second.await.unwrap().unwrap(), "1.5.27");
+        assert_eq!(coalesced_calls.load(Ordering::SeqCst), 1);
     }
 }

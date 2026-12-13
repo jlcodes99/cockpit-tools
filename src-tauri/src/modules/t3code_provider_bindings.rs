@@ -2592,7 +2592,7 @@ fn build_antigravity_models_from_session(session_result: &Value) -> Vec<Value> {
 }
 
 async fn send_jsonrpc_line(
-    stdin: &mut tokio::process::ChildStdin,
+    stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
     payload: &Value,
 ) -> Result<(), String> {
     let line = format!("{payload}\n");
@@ -2633,8 +2633,8 @@ async fn verify_and_cache_antigravity_profile(
         .arg("--gemini-dir").arg(&profile_dir)
         .args(["--app-data-dir", "antigravity-acp"])
         .current_dir(&probe_cwd)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
+        .stdin(super::antigravity_background::Stdio::piped())
+        .stdout(super::antigravity_background::Stdio::piped())
         .kill_on_drop(true);
     if let Some(overrides) = proxy_overrides {
         cmd.envs(overrides.iter().map(|(key, value)| (key, value)));
