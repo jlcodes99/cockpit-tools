@@ -2038,22 +2038,33 @@ fn try_get_cached_account_for_routing(account_id: &str) -> Option<CodexAccount> 
         .map(|entry| entry.account.clone())
 }
 
-/// Prepare a direct background request without consulting API Service state.
-/// A still-valid access token remains usable when only refresh authorization failed.
-async fn prepare_direct_codex_account(account_id: &str) -> Result<CodexAccount, String> {
+fn load_reusable_reauth_codex_account(
+    account_id: &str,
+) -> Result<Option<Box<CodexAccount>>, String> {
     if is_hidden_chatgpt_plan_member(account_id) {
         return Err("CHATGPT_PLAN_REAUTH_REQUIRED".into());
     }
-    if let Some(account) = codex_account::load_account(account_id).filter(|account| {
-        account.requires_reauth
-            && !account.is_api_key_auth()
-            && !account.is_agent_identity_auth()
-            && !account.is_web_session_auth()
-            && !codex_oauth::is_token_expired(&account.tokens.access_token)
-    }) {
-        return Ok(account);
+    Ok(codex_account::load_account(account_id)
+        .filter(|account| {
+            account.requires_reauth
+                && !account.is_api_key_auth()
+                && !account.is_agent_identity_auth()
+                && !account.is_web_session_auth()
+                && !codex_oauth::is_token_expired(&account.tokens.access_token)
+        })
+        .map(Box::new))
+}
+
+/// Prepare a direct background request without consulting API Service state.
+/// A still-valid access token remains usable when only refresh authorization failed.
+async fn prepare_direct_codex_account(account_id: &str) -> Result<CodexAccount, String> {
+    if let Some(account) = load_reusable_reauth_codex_account(account_id)? {
+        return Ok(*account);
     }
-    codex_account::prepare_account_for_injection_from_store(account_id).await
+    Box::pin(codex_account::prepare_account_for_injection_from_store(
+        account_id,
+    ))
+    .await
 }
 
 fn sidecar_account_needs_background_refresh(account: &CodexAccount) -> bool {
@@ -2239,19 +2250,20 @@ async fn send_agent_identity_wakeup_request_with_base_urls(
     let mut expected_task_id: Option<String> = None;
 
     for attempt in 0..=1 {
-        let (updated, auth_headers, assertion_task_id) =
+        let (updated, auth_headers, assertion_task_id) = Box::pin(
             codex_agent_identity::build_authentication_headers_with_base_url(
                 &current,
                 expected_task_id.as_deref(),
                 agent_auth_base_url,
-            )
-            .await?;
+            ),
+        )
+        .await?;
         current = updated;
         let authorization = auth_headers
             .get(AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .ok_or_else(|| "Agent Identity 未生成有效 Authorization 头".to_string())?;
-        let response = send_upstream_request_with_authorization_url(
+        let response = Box::pin(send_upstream_request_with_authorization_url(
             "POST",
             &upstream_url,
             target,
@@ -2264,11 +2276,10 @@ async fn send_agent_identity_wakeup_request_with_base_urls(
             timeouts,
             CodexLocalAccessImageGenerationMode::Disabled,
             CodexLocalAccessRequestKind::Text,
-        )
+        ))
         .await?;
         let status = response.status();
-        let raw_body = response
-            .text()
+        let raw_body = Box::pin(response.text())
             .await
             .map_err(|e| format!("读取官方直连唤醒响应失败: {}", e))?;
 
@@ -2299,26 +2310,12 @@ pub struct CodexOfficialWakeupChatResult {
     pub http_status: u16,
 }
 
-/// API 直连唤醒使用所选账号的 Codex 凭据。
-/// 不需要 Codex CLI，也不经过本地 API 服务进程。
-pub async fn run_official_wakeup_chat(
-    account_id: &str,
+fn build_direct_official_wakeup_request(
+    account: &CodexAccount,
     model: Option<&str>,
     reasoning_effort: Option<&str>,
     prompt: &str,
-) -> Result<CodexOfficialWakeupChatResult, String> {
-    let prompt = prompt.trim();
-    if prompt.is_empty() {
-        return Err("唤醒提示词不能为空".to_string());
-    }
-    if let Some(authorization) = prepare_official_background_authorization(account_id).await? {
-        return run_bound_official_wakeup(authorization, model, reasoning_effort, prompt).await;
-    }
-    let account = prepare_direct_codex_account(account_id).await?;
-    if account.is_api_key_auth() {
-        return Err("Codex API 直连唤醒仅支持 OAuth / Agent Identity 账号。".to_string());
-    }
-
+) -> Result<(Vec<u8>, HashMap<String, String>, String, CodexLocalAccessTimeouts, Duration), String> {
     let model = model
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -2373,58 +2370,64 @@ pub async fn run_official_wakeup_chat(
         DEFAULT_UPSTREAM_CONNECT_TIMEOUT,
     );
     let upstream_target = resolve_upstream_target(RESPONSES_PATH)?;
-    let started_at = Instant::now();
-    let format_transport_error = |err: String| {
-        let detail = err
-            .split_once("技术细节:")
-            .map(|(_, detail)| detail.trim())
-            .filter(|detail| !detail.is_empty())
-            .unwrap_or(err.as_str());
-        format!(
-            "Codex API 直连暂时不可用，未能连接到所选账号的官方对话服务。请检查网络和代理配置。技术细节: {}",
-            detail
-        )
-    };
-    let (account, status, body_text) = if account.is_agent_identity_auth() {
-        let response = send_agent_identity_wakeup_request_with_base_urls(
-            &account,
-            &upstream_target,
-            &headers,
-            &body,
-            None,
-            upstream_connect_timeout,
-            &timeouts,
-            UPSTREAM_CODEX_BASE_URL,
-            codex_agent_identity::AGENT_IDENTITY_AUTH_API_BASE_URL,
-        )
-        .await
-        .map_err(format_transport_error)?;
-        (response.account, response.status, response.body)
-    } else {
-        let response = send_upstream_request(
-            "POST",
-            &upstream_target,
-            &headers,
-            &body,
-            &account,
-            None,
-            upstream_connect_timeout,
-            &timeouts,
-            CodexLocalAccessImageGenerationMode::Disabled,
-            CodexLocalAccessRequestKind::Text,
-        )
-        .await
-        .map_err(format_transport_error)?;
-        let status = response.status();
-        let body_text = response
-            .text()
-            .await
-            .map_err(|e| format!("读取 API 直连唤醒响应失败: {}", e))?;
-        (account, status, body_text)
-    };
+    Ok((
+        body,
+        headers,
+        upstream_target,
+        timeouts,
+        upstream_connect_timeout,
+    ))
+}
 
+fn format_wakeup_transport_error(err: String) -> String {
+    let detail = err
+        .split_once("技术细节:")
+        .map(|(_, detail)| detail.trim())
+        .filter(|detail| !detail.is_empty())
+        .unwrap_or(err.as_str());
+    format!(
+        "Codex API 直连暂时不可用，未能连接到所选账号的官方对话服务。请检查网络和代理配置。技术细节: {}",
+        detail
+    )
+}
+
+async fn send_direct_oauth_wakeup_request(
+    account: &CodexAccount,
+    upstream_target: &str,
+    headers: &HashMap<String, String>,
+    body: &[u8],
+    upstream_connect_timeout: Duration,
+    timeouts: &CodexLocalAccessTimeouts,
+) -> Result<(StatusCode, String), String> {
+    let response = Box::pin(send_upstream_request(
+        "POST",
+        upstream_target,
+        headers,
+        body,
+        account,
+        None,
+        upstream_connect_timeout,
+        timeouts,
+        CodexLocalAccessImageGenerationMode::Disabled,
+        CodexLocalAccessRequestKind::Text,
+    ))
+    .await
+    .map_err(format_wakeup_transport_error)?;
+    let status = response.status();
+    let body_text = Box::pin(response.text())
+        .await
+        .map_err(|e| format!("读取 API 直连唤醒响应失败: {}", e))?;
+    Ok((status, body_text))
+}
+
+fn finalize_direct_official_wakeup_result(
+    account: CodexAccount,
+    status: StatusCode,
+    body_text: &str,
+    started_at: Instant,
+) -> Result<CodexOfficialWakeupChatResult, String> {
     if !status.is_success() {
-        let message = extract_upstream_error_message(&body_text)
+        let message = extract_upstream_error_message(body_text)
             .unwrap_or_else(|| truncate_diagnostic_text(body_text.trim(), 4000));
         return Err(format!(
             "API 直连唤醒失败({}): {}",
@@ -2445,6 +2448,150 @@ pub async fn run_official_wakeup_chat(
         duration_ms: started_at.elapsed().as_millis() as u64,
         http_status: status.as_u16(),
     })
+}
+
+struct PreparedDirectWakeup {
+    account: CodexAccount,
+    body: Vec<u8>,
+    headers: HashMap<String, String>,
+    upstream_target: String,
+    timeouts: CodexLocalAccessTimeouts,
+    upstream_connect_timeout: Duration,
+}
+
+async fn prepare_direct_wakeup_request(
+    account_id: &str,
+    model: Option<&str>,
+    reasoning_effort: Option<&str>,
+    prompt: &str,
+) -> Result<Box<PreparedDirectWakeup>, String> {
+    let account = Box::pin(prepare_direct_codex_account(account_id)).await?;
+    if account.is_api_key_auth() {
+        return Err("Codex API 直连唤醒仅支持 OAuth / Agent Identity 账号。".to_string());
+    }
+    let (body, headers, upstream_target, timeouts, upstream_connect_timeout) =
+        build_direct_official_wakeup_request(&account, model, reasoning_effort, prompt)?;
+    Ok(Box::new(PreparedDirectWakeup {
+        account,
+        body,
+        headers,
+        upstream_target,
+        timeouts,
+        upstream_connect_timeout,
+    }))
+}
+
+async fn run_direct_oauth_wakeup_chat(
+    prepared: Box<PreparedDirectWakeup>,
+) -> Result<CodexOfficialWakeupChatResult, String> {
+    let started_at = Instant::now();
+    let (status, body_text) = Box::pin(send_direct_oauth_wakeup_request(
+        &prepared.account,
+        &prepared.upstream_target,
+        &prepared.headers,
+        &prepared.body,
+        prepared.upstream_connect_timeout,
+        &prepared.timeouts,
+    ))
+    .await?;
+    finalize_direct_official_wakeup_result(prepared.account, status, &body_text, started_at)
+}
+
+async fn run_agent_identity_wakeup_chat(
+    prepared: Box<PreparedDirectWakeup>,
+) -> Result<CodexOfficialWakeupChatResult, String> {
+    let started_at = Instant::now();
+    let response = Box::pin(send_agent_identity_wakeup_request_with_base_urls(
+        &prepared.account,
+        &prepared.upstream_target,
+        &prepared.headers,
+        &prepared.body,
+        None,
+        prepared.upstream_connect_timeout,
+        &prepared.timeouts,
+        UPSTREAM_CODEX_BASE_URL,
+        codex_agent_identity::AGENT_IDENTITY_AUTH_API_BASE_URL,
+    ))
+    .await
+    .map_err(format_wakeup_transport_error)?;
+    finalize_direct_official_wakeup_result(
+        response.account,
+        response.status,
+        &response.body,
+        started_at,
+    )
+}
+
+async fn run_direct_official_wakeup_chat(
+    account_id: &str,
+    model: Option<&str>,
+    reasoning_effort: Option<&str>,
+    prompt: &str,
+) -> Result<CodexOfficialWakeupChatResult, String> {
+    let prepared = Box::pin(prepare_direct_wakeup_request(
+        account_id,
+        model,
+        reasoning_effort,
+        prompt,
+    ))
+    .await?;
+    if prepared.account.is_agent_identity_auth() {
+        Box::pin(run_agent_identity_wakeup_chat(prepared)).await
+    } else {
+        Box::pin(run_direct_oauth_wakeup_chat(prepared)).await
+    }
+}
+
+async fn try_run_bound_official_wakeup(
+    account_id: &str,
+    model: Option<&str>,
+    reasoning_effort: Option<&str>,
+    prompt: &str,
+) -> Result<Option<CodexOfficialWakeupChatResult>, String> {
+    let Some(authorization) =
+        Box::pin(prepare_official_background_authorization(account_id)).await?
+    else {
+        return Ok(None);
+    };
+    Box::pin(run_bound_official_wakeup(
+        authorization,
+        model,
+        reasoning_effort,
+        prompt,
+    ))
+    .await
+    .map(Some)
+}
+
+/// API 直连唤醒使用所选账号的 Codex 凭据。
+/// 不需要 Codex CLI，也不经过本地 API 服务进程。
+pub async fn run_official_wakeup_chat(
+    account_id: &str,
+    model: Option<&str>,
+    reasoning_effort: Option<&str>,
+    prompt: &str,
+) -> Result<CodexOfficialWakeupChatResult, String> {
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
+        return Err("唤醒提示词不能为空".to_string());
+    }
+    if let Some(result) = Box::pin(try_run_bound_official_wakeup(
+        account_id,
+        model,
+        reasoning_effort,
+        prompt,
+    ))
+    .await?
+    {
+        return Ok(result);
+    }
+    Box::pin(run_direct_official_wakeup_chat(
+        account_id,
+        model,
+        reasoning_effort,
+        prompt,
+    ))
+    .await
 }
 
 async fn schedule_stats_flush_if_needed() {
@@ -3888,4 +4035,191 @@ fn filter_bound_oauth_quota_reserve_account(
         scoped_account_ids.retain(|account_id| account_id != bound_account_id);
     }
     scoped_account_ids
+}
+
+#[cfg(test)]
+mod wakeup_stack_tests {
+    use super::*;
+
+    const MAX_UNPOLLED_FUTURE_BYTES: usize = 16 * 1024;
+
+    fn check_future_bounded<F: std::future::Future>(
+        failures: &mut Vec<String>,
+        label: &str,
+        fut: &F,
+    ) {
+        let size = std::mem::size_of_val(fut);
+        eprintln!(
+            "[future-size] {label}: {size} B ({:.1} KiB)",
+            size as f64 / 1024.0
+        );
+        if size > MAX_UNPOLLED_FUTURE_BYTES {
+            failures.push(format!("{label}: {size} B > {MAX_UNPOLLED_FUTURE_BYTES} B"));
+        }
+    }
+
+    #[test]
+    fn codex_local_access_wakeup_futures_stay_bounded() {
+        let account = CodexAccount::new(
+            "acc-size-check".to_string(),
+            "size-check@example.invalid".to_string(),
+            crate::models::codex::CodexTokens {
+                id_token: String::new(),
+                access_token: "token".to_string(),
+                refresh_token: None,
+            },
+        );
+        let collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+            "enabled": false, "port": 0, "apiKey": "", "accountIds": [], "createdAt": 0, "updatedAt": 0
+        }))
+        .unwrap();
+        let profile = crate::modules::codex_api_identity::InstallationProfile {
+            version: 1,
+            scope: "test".to_string(),
+            installation_id: "inst-1".to_string(),
+            revision: 1,
+        };
+        let header_map = axum::http::HeaderMap::new();
+        let context = NativeTransportContext {
+            owner: "owner",
+            profile: &profile,
+            base_url: "https://chatgpt.com/backend-api/codex/responses",
+            wire_api: native_contract::WireApi::Responses,
+            http1_only: false,
+            headers: &header_map,
+            compact_endpoint: None,
+            websocket_endpoint: None,
+        };
+        let headers = HashMap::new();
+        let timeouts = CodexLocalAccessTimeouts::default();
+        let mut failures = Vec::new();
+
+        let fut_native = native_http_client(&DIRECT_REQUEST_HOST, &collection, &account, &context);
+        check_future_bounded(&mut failures, "native_http_client", &fut_native);
+
+        let fut_transport = prepare_direct_account_transport(
+            &account,
+            "https://chatgpt.com/backend-api/codex/responses",
+            &headers,
+            b"{}",
+            "Bearer token",
+            None,
+            Duration::from_secs(10),
+        );
+        check_future_bounded(
+            &mut failures,
+            "prepare_direct_account_transport",
+            &fut_transport,
+        );
+
+        let fut_send_auth = send_upstream_request_with_authorization_url(
+            "POST",
+            "https://chatgpt.com/backend-api/codex/responses",
+            "/responses",
+            &headers,
+            b"{}",
+            &account,
+            "Bearer token",
+            None,
+            Duration::from_secs(10),
+            &timeouts,
+            CodexLocalAccessImageGenerationMode::Disabled,
+            CodexLocalAccessRequestKind::Text,
+        );
+        check_future_bounded(
+            &mut failures,
+            "send_upstream_request_with_authorization_url",
+            &fut_send_auth,
+        );
+
+        let fut_send = send_upstream_request(
+            "POST",
+            "/responses",
+            &headers,
+            b"{}",
+            &account,
+            None,
+            Duration::from_secs(10),
+            &timeouts,
+            CodexLocalAccessImageGenerationMode::Disabled,
+            CodexLocalAccessRequestKind::Text,
+        );
+        check_future_bounded(&mut failures, "send_upstream_request", &fut_send);
+
+        let fut_prep_bg = prepare_official_background_authorization("acc-size-check");
+        check_future_bounded(
+            &mut failures,
+            "prepare_official_background_authorization",
+            &fut_prep_bg,
+        );
+
+        let fut_prep_direct = prepare_direct_codex_account("acc-size-check");
+        check_future_bounded(
+            &mut failures,
+            "prepare_direct_codex_account",
+            &fut_prep_direct,
+        );
+
+        let fut_agent_identity = send_agent_identity_wakeup_request_with_base_urls(
+            &account,
+            "/responses",
+            &headers,
+            b"{}",
+            None,
+            Duration::from_secs(10),
+            &timeouts,
+            UPSTREAM_CODEX_BASE_URL,
+            codex_agent_identity::AGENT_IDENTITY_AUTH_API_BASE_URL,
+        );
+        check_future_bounded(
+            &mut failures,
+            "send_agent_identity_wakeup_request_with_base_urls",
+            &fut_agent_identity,
+        );
+
+        let fut_wakeup = run_official_wakeup_chat("acc-size-check", None, None, "hi");
+        check_future_bounded(&mut failures, "run_official_wakeup_chat", &fut_wakeup);
+
+        let fut_direct_wakeup = run_direct_official_wakeup_chat("acc-size-check", None, None, "hi");
+        check_future_bounded(
+            &mut failures,
+            "run_direct_official_wakeup_chat",
+            &fut_direct_wakeup,
+        );
+
+        let fut_prep_direct_wakeup =
+            prepare_direct_wakeup_request("acc-size-check", None, None, "hi");
+        check_future_bounded(
+            &mut failures,
+            "prepare_direct_wakeup_request",
+            &fut_prep_direct_wakeup,
+        );
+
+        let fut_try_bound = try_run_bound_official_wakeup("acc-size-check", None, None, "hi");
+        check_future_bounded(
+            &mut failures,
+            "try_run_bound_official_wakeup",
+            &fut_try_bound,
+        );
+
+        let fut_direct_oauth = send_direct_oauth_wakeup_request(
+            &account,
+            "/responses",
+            &headers,
+            b"{}",
+            Duration::from_secs(10),
+            &timeouts,
+        );
+        check_future_bounded(
+            &mut failures,
+            "send_direct_oauth_wakeup_request",
+            &fut_direct_oauth,
+        );
+
+        assert!(
+            failures.is_empty(),
+            "oversized futures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

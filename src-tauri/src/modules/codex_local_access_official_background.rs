@@ -50,6 +50,23 @@ async fn prepare_official_background_authorization(
     .map_err(|_| "CHATGPT_PLAN_TIMEOUT".to_string())?
 }
 
+fn build_official_background_collection() -> Result<CodexLocalAccessCollection, String> {
+    serde_json::from_value(json!({
+        "enabled":false,"port":0,"apiKey":"","accountIds":[],"createdAt":0,"updatedAt":0
+    }))
+    .map_err(|_| "CHATGPT_PLAN_CONFIGURATION".to_string())
+}
+
+fn build_official_background_headers(token: &str) -> Result<reqwest::header::HeaderMap, String> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        AUTHORIZATION,
+        HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| "CHATGPT_PLAN_REAUTH_REQUIRED")?,
+    );
+    Ok(headers)
+}
+
 async fn official_background_http_client(
     authorization: &OfficialBackgroundAuthorization,
     url: &str,
@@ -71,17 +88,9 @@ async fn official_background_http_client(
     })
     .await
     .map_err(|_| "CHATGPT_PLAN_STORAGE")??;
-    let collection: CodexLocalAccessCollection = serde_json::from_value(json!({
-        "enabled":false,"port":0,"apiKey":"","accountIds":[],"createdAt":0,"updatedAt":0
-    }))
-    .map_err(|_| "CHATGPT_PLAN_CONFIGURATION")?;
+    let collection = build_official_background_collection()?;
     let owner = native_account_owner(&transport_account, url);
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        AUTHORIZATION,
-        HeaderValue::from_str(&format!("Bearer {token}"))
-            .map_err(|_| "CHATGPT_PLAN_REAUTH_REQUIRED")?,
-    );
+    let headers = build_official_background_headers(token)?;
     let context = NativeTransportContext {
         owner: &owner,
         profile: &profile,
@@ -94,15 +103,50 @@ async fn official_background_http_client(
     };
     // Reuse account/global/system proxy policy and isolated pools only. None of
     // the private Codex identity headers or request transformations are sent.
-    native_http_client(
+    Box::pin(native_http_client(
         &DIRECT_REQUEST_HOST,
         &collection,
         &transport_account,
         &context,
-    )
+    ))
     .await
     .map(|(client, _, _, _)| client)
     .map_err(|error| error.message)
+}
+
+fn build_official_background_request_body(
+    model: &str,
+    effort: &str,
+    prompt: &str,
+    instructions: &str,
+) -> Value {
+    json!({
+        "model":model,
+        "input":[{"role":"user","content":[{"type":"input_text","text":prompt}]}],
+        "instructions":instructions,"reasoning":{"effort":effort},"store":false,"stream":true,
+    })
+}
+
+async fn send_official_background_request(
+    client: &Client,
+    url: &str,
+    token: &str,
+    body: &Value,
+) -> Result<reqwest::Response, String> {
+    timeout(
+        PELICAN_IDLE_TIMEOUT,
+        Box::pin(
+            client
+                .post(url)
+                .bearer_auth(token)
+                .header(ACCEPT, "text/event-stream")
+                .json(body)
+                .send(),
+        ),
+    )
+    .await
+    .map_err(|_| "CHATGPT_PLAN_TIMEOUT".to_string())?
+    .map_err(|_| "CHATGPT_PLAN_NETWORK".to_string())
 }
 
 async fn run_official_background_chat(
@@ -114,20 +158,21 @@ async fn run_official_background_chat(
     purpose: &str,
     on_delta: impl Fn(String),
 ) -> Result<(PelicanChatOutput, u16), String> {
-    timeout(PELICAN_TOTAL_TIMEOUT, async {
-        let (token, authorization_revision) =
+    timeout(PELICAN_TOTAL_TIMEOUT, Box::pin(async {
+        let (token, authorization_revision) = Box::pin(
             crate::modules::chatgpt_plan::inference_snapshot_for_source(
                 &authorization.registration_id,
                 &authorization.account.id,
                 false,
-            )
-            .await?;
+            ),
+        )
+        .await?;
         let url = crate::modules::chatgpt_plan::inference_url("/responses");
-        let client = official_background_http_client(authorization, &url, &token).await?;
-        crate::modules::chatgpt_plan::validate_source_binding(
+        let client = Box::pin(official_background_http_client(authorization, &url, &token)).await?;
+        Box::pin(crate::modules::chatgpt_plan::validate_source_binding(
             &authorization.registration_id,
             &authorization.account.id,
-        )
+        ))
         .await?;
         let snapshot = authorization.snapshot.clone();
         tokio::task::spawn_blocking(move || {
@@ -135,11 +180,11 @@ async fn run_official_background_chat(
         })
         .await
         .map_err(|_| "CHATGPT_PLAN_STORAGE")??;
-        if !crate::modules::chatgpt_plan::authorization_epoch_matches(
+        if !Box::pin(crate::modules::chatgpt_plan::authorization_epoch_matches(
             &authorization.registration_id,
             Some(&authorization.account.id),
             &authorization_revision,
-        )
+        ))
         .await
         {
             return Err("CHATGPT_PLAN_REGISTRATION_CHANGED".into());
@@ -148,47 +193,32 @@ async fn run_official_background_chat(
             "[OfficialBackground] purpose={purpose} account_id={} registration_id={} model={model}",
             authorization.account.id, authorization.registration_id,
         ));
-        let body = json!({
-            "model":model,
-            "input":[{"role":"user","content":[{"type":"input_text","text":prompt}]}],
-            "instructions":instructions,"reasoning":{"effort":effort},"store":false,"stream":true,
-        });
+        let body = build_official_background_request_body(model, effort, prompt, instructions);
         // Send once. A failed/uncertain generation must never be replayed using
         // the original credential, another model, or another account.
-        let response = timeout(
-            PELICAN_IDLE_TIMEOUT,
-            client
-                .post(url)
-                .bearer_auth(&token)
-                .header(ACCEPT, "text/event-stream")
-                .json(&body)
-                .send(),
-        )
-        .await
-        .map_err(|_| "CHATGPT_PLAN_TIMEOUT")?
-        .map_err(|_| "CHATGPT_PLAN_NETWORK")?;
+        let response = Box::pin(send_official_background_request(&client, &url, &token, &body)).await?;
         let status = response.status();
         if !status.is_success() {
-            let raw = pelican_read_error_body(response).await?;
+            let raw = Box::pin(pelican_read_error_body(response)).await?;
             let value = serde_json::from_str(&raw).unwrap_or(Value::Null);
             let error = crate::modules::chatgpt_plan::inference_error(status.as_u16(), &value);
-            crate::modules::chatgpt_plan::observe_inference_result(
+            Box::pin(crate::modules::chatgpt_plan::observe_inference_result(
                 &authorization.registration_id,
                 &authorization_revision,
                 &crate::modules::chatgpt_plan::token_fingerprint(&token),
                 status.as_u16(),
                 Some(&error),
-            )
+            ))
             .await;
             return Err(error);
         }
-        let mut output = pelican_consume_response(response, PELICAN_IDLE_TIMEOUT, &on_delta)
+        let mut output = Box::pin(pelican_consume_response(response, PELICAN_IDLE_TIMEOUT, &on_delta))
             .await
             .map_err(|error| error.replace(&token, "[redacted]"))?;
         output.uses_official_authorization = true;
         output.quota = None;
         Ok((output, status.as_u16()))
-    })
+    }))
     .await
     .map_err(|_| "CHATGPT_PLAN_TIMEOUT".to_string())?
 }
@@ -208,9 +238,16 @@ async fn run_bound_official_wakeup(
         .filter(|value| !value.is_empty())
         .unwrap_or("medium");
     let started_at = Instant::now();
-    let (output, http_status) =
-        run_official_background_chat(&authorization, model, effort, prompt, "", "wakeup", |_| {})
-            .await?;
+    let (output, http_status) = Box::pin(run_official_background_chat(
+        &authorization,
+        model,
+        effort,
+        prompt,
+        "",
+        "wakeup",
+        |_| {},
+    ))
+    .await?;
     if output.reply.trim().is_empty() {
         return Err("CHATGPT_PLAN_STREAM_INCOMPLETE".into());
     }

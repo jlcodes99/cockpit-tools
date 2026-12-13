@@ -96,6 +96,7 @@ async fn after_approval<T>(
     cancel: Option<Arc<AtomicBool>>,
     dispatch: impl Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
+    let dispatch = Box::pin(dispatch);
     let cancellation = async {
         let Some(cancel) = &cancel else {
             return std::future::pending().await;
@@ -131,6 +132,7 @@ pub async fn dispatch<T>(
     cancel: Arc<AtomicBool>,
     send: impl Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
+    let send = Box::pin(send);
     if !automatic || task.execution_mode.as_deref().unwrap_or("auto") == "auto" {
         return send.await;
     }
@@ -138,7 +140,7 @@ pub async fn dispatch<T>(
         return Err("CODEX_CONFIRMATION_MODE_INVALID".into());
     }
     let app = app.ok_or("CODEX_CONFIRMATION_UI_UNAVAILABLE")?;
-    dispatch_with_confirmation(
+    Box::pin(dispatch_with_confirmation(
         app,
         ConfirmationDetails {
             task_name: task.name.clone(),
@@ -151,7 +153,7 @@ pub async fn dispatch<T>(
         },
         Some(cancel),
         send,
-    )
+    ))
     .await
 }
 
@@ -187,7 +189,7 @@ pub(super) async fn dispatch_with_confirmation<T>(
     };
     app.emit("codex:wakeup-confirmation", &request)
         .map_err(|e| e.to_string())?;
-    after_approval(receiver, timeout, cancel, send).await
+    Box::pin(after_approval(receiver, timeout, cancel, Box::pin(send))).await
 }
 
 #[cfg(test)]
@@ -222,5 +224,114 @@ mod tests {
             );
             assert_eq!(dispatched.get(), expected.is_ok());
         }
+    }
+
+    #[test]
+    fn dispatch_and_after_approval_futures_stay_bounded() {
+        const MAX_UNPOLLED_FUTURE_BYTES: usize = 16 * 1024;
+        let exec_config = crate::modules::codex_wakeup::CodexWakeupExecutionConfig {
+            model: None,
+            model_display_name: None,
+            model_reasoning_effort: None,
+        };
+        let context = crate::modules::codex_wakeup::TaskRunContext {
+            trigger_type: "scheduled".to_string(),
+            task_id: Some("task-1".to_string()),
+            task_name: Some("test".to_string()),
+        };
+
+        let (_tx, rx) = oneshot::channel::<Decision>();
+        let fut_after = after_approval(
+            rx,
+            Duration::from_secs(1),
+            None,
+            crate::modules::codex_wakeup::run_batch(
+                None,
+                vec!["acc-1".to_string()],
+                None,
+                exec_config.clone(),
+                context.clone(),
+                None,
+                None,
+            ),
+        );
+        let after_size = std::mem::size_of_val(&fut_after);
+        eprintln!(
+            "[future-size] after_approval(run_batch): {after_size} B ({:.1} KiB)",
+            after_size as f64 / 1024.0
+        );
+        drop(fut_after);
+
+        let task = CodexWakeupTask {
+            id: "task-1".to_string(),
+            name: "test".to_string(),
+            enabled: true,
+            account_ids: vec!["acc-1".to_string()],
+            use_api_service_pool: false,
+            prompt: None,
+            model: None,
+            model_display_name: None,
+            model_reasoning_effort: None,
+            schedule: crate::modules::codex_wakeup::CodexWakeupSchedule {
+                kind: "daily".to_string(),
+                daily_time: Some("09:00".to_string()),
+                weekly_days: Vec::new(),
+                weekly_time: None,
+                interval_hours: None,
+                quota_reset_window: None,
+                quota_reset_delay_minutes: None,
+                startup_delay_minutes: None,
+            },
+            created_at: 0,
+            updated_at: 0,
+            last_run_at: None,
+            last_status: None,
+            last_message: None,
+            last_success_count: None,
+            last_failure_count: None,
+            last_duration_ms: None,
+            next_run_at: None,
+            quota_reset_plan: None,
+            execution_mode: Some("auto".to_string()),
+            confirm_timeout_minutes: None,
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let fut_dispatch = dispatch(
+            None,
+            &task,
+            false,
+            cancel,
+            crate::modules::codex_wakeup::run_batch(
+                None,
+                vec!["acc-1".to_string()],
+                None,
+                exec_config,
+                context,
+                None,
+                None,
+            ),
+        );
+        let dispatch_size = std::mem::size_of_val(&fut_dispatch);
+        eprintln!(
+            "[future-size] dispatch(run_batch): {dispatch_size} B ({:.1} KiB)",
+            dispatch_size as f64 / 1024.0
+        );
+
+        let mut failures = Vec::new();
+        if after_size > MAX_UNPOLLED_FUTURE_BYTES {
+            failures.push(format!(
+                "after_approval(run_batch): {after_size} B > {MAX_UNPOLLED_FUTURE_BYTES} B"
+            ));
+        }
+        if dispatch_size > MAX_UNPOLLED_FUTURE_BYTES {
+            failures.push(format!(
+                "dispatch(run_batch): {dispatch_size} B > {MAX_UNPOLLED_FUTURE_BYTES} B"
+            ));
+        }
+        assert!(
+            failures.is_empty(),
+            "oversized futures:\n{}",
+            failures.join("\n")
+        );
     }
 }

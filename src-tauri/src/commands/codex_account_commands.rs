@@ -3198,7 +3198,7 @@ pub async fn codex_wakeup_test(
     run_id: Option<String>,
     cancel_scope_id: Option<String>,
 ) -> Result<codex_wakeup::CodexWakeupBatchResult, String> {
-    codex_wakeup::run_batch(
+    Box::pin(codex_wakeup::run_batch(
         Some(&app),
         account_ids,
         prompt,
@@ -3214,7 +3214,7 @@ pub async fn codex_wakeup_test(
         },
         run_id,
         cancel_scope_id.as_deref(),
-    )
+    ))
     .await
 }
 
@@ -3234,7 +3234,13 @@ pub async fn codex_wakeup_run_task(
     task_id: String,
     run_id: Option<String>,
 ) -> Result<codex_wakeup::CodexWakeupBatchResult, String> {
-    codex_wakeup_scheduler::run_task_now(Some(&app), &task_id, "manual_task", run_id).await
+    Box::pin(codex_wakeup_scheduler::run_task_now(
+        Some(&app),
+        &task_id,
+        "manual_task",
+        run_id,
+    ))
+    .await
 }
 
 #[tauri::command]
@@ -3243,7 +3249,11 @@ pub async fn codex_wakeup_run_enabled_tasks(
     trigger_type: Option<String>,
 ) -> Result<u32, String> {
     let trigger = trigger_type.unwrap_or_else(|| "startup".to_string());
-    codex_wakeup_scheduler::run_enabled_tasks_now(Some(&app), &trigger).await
+    Box::pin(codex_wakeup_scheduler::run_enabled_tasks_now(
+        Some(&app),
+        &trigger,
+    ))
+    .await
 }
 
 /// 启动时根据配置自动恢复可见模型目录与代理接管状态

@@ -219,15 +219,22 @@ fn native_inherited_proxy_bypass(source: &str) -> String {
     }
 }
 
-async fn native_http_client(
+struct NativeHttpClientPlan {
+    proxy: Option<String>,
+    no_proxy: String,
+    proxy_route: Option<Value>,
+    cache_key: String,
+}
+
+async fn resolve_native_http_client_plan(
     host: &NativeHostBridge,
     collection: &CodexLocalAccessCollection,
     account: &CodexAccount,
     context: &NativeTransportContext<'_>,
-) -> Result<(Client, Option<String>, Option<Value>, String), native_contract::ServiceError> {
+) -> Result<NativeHttpClientPlan, native_contract::ServiceError> {
     let api_proxy_account;
     let proxy_account = if account.is_api_key_auth() && !account.egress_proxy_disabled {
-        api_proxy_account = crate::modules::codex_client_proxy::upstream_route(account)
+        api_proxy_account = Box::pin(crate::modules::codex_client_proxy::upstream_route(account))
             .await
             .map_err(|_| native_error(503, "proxy_unavailable", "Account proxy is unavailable"))?;
         &api_proxy_account
@@ -238,7 +245,7 @@ async fn native_http_client(
     // cold native service must load it here, without relying on UI/startup work.
     // Reuse the bounded, single-flight loader; explicit account/direct
     // routes skip shared storage and load failures must not become a fallback.
-    crate::modules::codex_proxy_runtime::ensure_account_proxy_state(proxy_account)
+    Box::pin(crate::modules::codex_proxy_runtime::ensure_account_proxy_state(proxy_account))
         .await
         .map_err(|_| native_error(503, "proxy_unavailable", "Account proxy is unavailable"))?;
     let account_proxy = if proxy_account.egress_proxy_disabled {
@@ -252,7 +259,7 @@ async fn native_http_client(
     // account bindings may be node/catalog references rather than URL proxies.
     let prepared_proxy = if account_proxy.is_some() {
         Some(
-            crate::modules::codex_proxy_runtime::ensure(&proxy_account.id)
+            Box::pin(crate::modules::codex_proxy_runtime::ensure(&proxy_account.id))
                 .await
                 .map_err(|_| {
                     native_error(
@@ -286,7 +293,7 @@ async fn native_http_client(
         if signature.proxy_source == UpstreamProxySource::SystemAuto
             && signature.proxy_url.is_none()
         {
-            signature.proxy_url = resolve_native_system_proxy(host).await;
+            signature.proxy_url = Box::pin(resolve_native_system_proxy(host)).await;
         }
         let source = match signature.proxy_source {
             UpstreamProxySource::ApiService => "service",
@@ -325,11 +332,84 @@ async fn native_http_client(
         proxy.as_deref(),
         &no_proxy,
     );
+    Ok(NativeHttpClientPlan {
+        proxy,
+        no_proxy,
+        proxy_route,
+        cache_key,
+    })
+}
+
+fn build_native_http_client_uncached(
+    roots: Option<Arc<rustls::RootCertStore>>,
+    http1_only: bool,
+    connect_timeout_ms: u64,
+    proxy: Option<&str>,
+    no_proxy: &str,
+) -> Result<Client, native_contract::ServiceError> {
+    let mut builder = match roots {
+        Some(roots) => native_codex_http_client_builder(roots, http1_only)?,
+        None => native_http_client_builder(http1_only),
+    }
+    .redirect(reqwest::redirect::Policy::none())
+    .connect_timeout(Duration::from_millis(connect_timeout_ms.clamp(1000, 120_000)))
+    // Decode at the protocol boundary so repeated Content-Encoding headers and
+    // encoding chains are handled together, before SSE/bootstrap inspection.
+    .no_gzip()
+    .no_brotli()
+    .no_deflate()
+    .no_zstd()
+    .default_headers(axum::http::HeaderMap::from_iter([(
+        axum::http::header::ACCEPT_ENCODING,
+        axum::http::HeaderValue::from_static("gzip, deflate, br, zstd"),
+    )]))
+    .pool_max_idle_per_host(8)
+    .no_proxy();
+    // The current reqwest matcher checks '*' only for domain names, not IPs.
+    // An inherited wildcard excludes every target, so keep the proxy list empty.
+    let bypass_all = no_proxy.split(',').any(|entry| entry.trim() == "*");
+    if let Some(proxy) = proxy.filter(|_| !bypass_all) {
+        let normalized = crate::modules::codex_account_proxy::normalize_direct_proxy(proxy)
+            .map_err(|_| native_error(503, "proxy_unavailable", "Upstream proxy is invalid"))?;
+        builder = builder.proxy(
+            Proxy::all(normalized)
+                .map_err(|_| native_error(503, "proxy_unavailable", "Upstream proxy is invalid"))?
+                .no_proxy(reqwest::NoProxy::from_string(no_proxy)),
+        );
+    }
+    builder.build().map_err(|_| {
+        native_error(
+            503,
+            "transport_unavailable",
+            "Unable to initialize upstream transport",
+        )
+    })
+}
+
+async fn build_and_cache_native_http_client(
+    host: &NativeHostBridge,
+    collection: &CodexLocalAccessCollection,
+    account: &CodexAccount,
+    context: &NativeTransportContext<'_>,
+    plan: NativeHttpClientPlan,
+) -> Result<(Client, Option<String>, Option<Value>, String), native_contract::ServiceError> {
+    let NativeHttpClientPlan {
+        proxy,
+        no_proxy,
+        proxy_route,
+        cache_key,
+    } = plan;
+    let use_codex_alpn = native_codex_responses_alpn(account, context);
+    let connect_timeout_ms = collection.timeouts.legacy_upstream_connect_timeout_ms;
     loop {
-        let (cached, fallback) = host.clients.lock().map(|mut cache| {
-            let fallback = cache.http1_fallback(&cache_key, Instant::now());
-            (cache.get(&cache_key), fallback)
-        }).unwrap_or((None, false));
+        let (cached, fallback) = host
+            .clients
+            .lock()
+            .map(|mut cache| {
+                let fallback = cache.http1_fallback(&cache_key, Instant::now());
+                (cache.get(&cache_key), fallback)
+            })
+            .unwrap_or((None, false));
         let mut proxy_route = proxy_route.clone();
         if fallback {
             if let Some(route) = proxy_route.as_mut().and_then(Value::as_object_mut) {
@@ -340,47 +420,18 @@ async fn native_http_client(
             return Ok((client, proxy, proxy_route, identity));
         }
         let http1_only = context.http1_only || fallback;
-        let mut builder = if native_codex_responses_alpn(account, context) {
-            let roots = native_codex_tls_roots(host).await?;
-            native_codex_http_client_builder(roots, http1_only)?
+        let roots = if use_codex_alpn {
+            Some(Box::pin(native_codex_tls_roots(host)).await?)
         } else {
-            native_http_client_builder(http1_only)
-        }
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_millis(
-            collection
-                .timeouts
-                .legacy_upstream_connect_timeout_ms
-                .clamp(1000, 120_000),
-        ))
-        // Decode at the protocol boundary so repeated Content-Encoding headers and
-        // encoding chains are handled together, before SSE/bootstrap inspection.
-        .no_gzip().no_brotli().no_deflate().no_zstd()
-        .default_headers(axum::http::HeaderMap::from_iter([(
-            axum::http::header::ACCEPT_ENCODING,
-            axum::http::HeaderValue::from_static("gzip, deflate, br, zstd"),
-        )]))
-        .pool_max_idle_per_host(8)
-        .no_proxy();
-        // The current reqwest matcher checks '*' only for domain names, not IPs.
-        // An inherited wildcard excludes every target, so keep the proxy list empty.
-        let bypass_all = no_proxy.split(',').any(|entry| entry.trim() == "*");
-        if let Some(proxy) = proxy.as_deref().filter(|_| !bypass_all) {
-            let normalized = crate::modules::codex_account_proxy::normalize_direct_proxy(proxy)
-                .map_err(|_| native_error(503, "proxy_unavailable", "Upstream proxy is invalid"))?;
-            builder = builder.proxy(
-                Proxy::all(normalized)
-                    .map_err(|_| native_error(503, "proxy_unavailable", "Upstream proxy is invalid"))?
-                    .no_proxy(reqwest::NoProxy::from_string(&no_proxy)),
-            );
-        }
-        let client = builder.build().map_err(|_| {
-            native_error(
-                503,
-                "transport_unavailable",
-                "Unable to initialize upstream transport",
-            )
-        })?;
+            None
+        };
+        let client = build_native_http_client_uncached(
+            roots,
+            http1_only,
+            connect_timeout_ms,
+            proxy.as_deref(),
+            &no_proxy,
+        )?;
         if let Ok(mut clients) = host.clients.lock() {
             if clients.http1_fallback(&cache_key, Instant::now()) != fallback {
                 continue;
@@ -389,12 +440,33 @@ async fn native_http_client(
             if let Some((client, identity)) = clients.get(&cache_key) {
                 return Ok((client, proxy, proxy_route, identity));
             }
-            let identity = clients.insert_with_policy(cache_key.clone(), account.id.clone(), client.clone(), fallback);
+            let identity = clients.insert_with_policy(
+                cache_key.clone(),
+                account.id.clone(),
+                client.clone(),
+                fallback,
+            );
             return Ok((client, proxy, proxy_route, identity));
         }
         // This uncached client has no shared pool to retire.
         return Ok((client, proxy, proxy_route, cache_key));
     }
+}
+
+async fn native_http_client(
+    host: &NativeHostBridge,
+    collection: &CodexLocalAccessCollection,
+    account: &CodexAccount,
+    context: &NativeTransportContext<'_>,
+) -> Result<(Client, Option<String>, Option<Value>, String), native_contract::ServiceError> {
+    let plan = Box::pin(resolve_native_http_client_plan(
+        host, collection, account, context,
+    ))
+    .await?;
+    Box::pin(build_and_cache_native_http_client(
+        host, collection, account, context, plan,
+    ))
+    .await
 }
 
 async fn resolve_native_system_proxy_with<F>(

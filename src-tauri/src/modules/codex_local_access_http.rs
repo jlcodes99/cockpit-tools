@@ -2219,7 +2219,7 @@ async fn send_upstream_request(
     let url = build_upstream_url(account, target)?;
     let upstream_token = account_upstream_token(account)?;
     let authorization = format!("Bearer {}", upstream_token);
-    send_upstream_request_with_authorization_url(
+    Box::pin(send_upstream_request_with_authorization_url(
         method,
         &url,
         target,
@@ -2232,7 +2232,7 @@ async fn send_upstream_request(
         timeouts,
         image_generation_mode,
         request_kind,
-    )
+    ))
     .await
 }
 
@@ -2259,7 +2259,7 @@ async fn send_upstream_request_with_authorization_url(
         image_generation_mode,
         request_kind,
     )?;
-    let (client, upstream_body, headers) = prepare_direct_account_transport(
+    let (client, upstream_body, headers) = Box::pin(prepare_direct_account_transport(
         account,
         url,
         headers,
@@ -2267,7 +2267,7 @@ async fn send_upstream_request_with_authorization_url(
         authorization,
         upstream_proxy_url,
         connect_timeout,
-    )
+    ))
     .await?;
     let max_send_retries = timeouts.upstream_send_retry_attempts as usize;
     for retry_attempt in 0..=max_send_retries {
@@ -2328,7 +2328,7 @@ async fn send_upstream_request_with_authorization_url(
             request = request.body(upstream_body.clone());
         }
 
-        match request.send().await {
+        match Box::pin(request.send()).await {
             Ok(response) => return Ok(response),
             Err(error) => {
                 let should_retry =
