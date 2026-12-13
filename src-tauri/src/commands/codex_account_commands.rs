@@ -1724,7 +1724,7 @@ async fn switch_codex_account_internal(
     let ssh_sync_account = account.clone();
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
-        crate::modules::ssh_server::sync_selected_servers_after_codex_switch(&ssh_sync_account, launch_after_switch, |ssh_sync| {
+        crate::modules::ssh_server::sync_selected_servers_after_codex_switch(&ssh_sync_account, |ssh_sync| {
             if ssh_sync.succeeded() {
                 logger::log_info(&format!(
                     "[Codex SSH] 切号后同步成功: server_id={}, verified={}, elapsed_ms={}",
