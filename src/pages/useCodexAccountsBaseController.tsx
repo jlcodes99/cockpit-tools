@@ -1,5 +1,6 @@
 import { listen as listenAccountImport } from '@tauri-apps/api/event';
 import { useActiveGroupTab } from "../hooks/useActiveGroupTab";
+import { useAccountGroupRevisionSync } from "../hooks/useAccountGroupRevisionSync";
 import { useDurableUiBooleanSetting, useDurableUiSetting } from "../hooks/useDurableUiSetting";
 import { previewDurableUiSetting } from "../utils/durableUiSettings";
 import { useAccountsOverviewFilterState } from "../hooks/useAccountsOverviewFilterState";
@@ -307,9 +308,7 @@ export function useCodexAccountsBaseController() {
       [codexAddTargetGroupId, reloadCodexGroups, resolveValidCodexGroupId],
     );
 
-    useEffect(() => {
-      reloadCodexGroups();
-    }, [reloadCodexGroups]);
+    useAccountGroupRevisionSync("codex", reloadCodexGroups);
 
     const toggleGroupFilterValue = useCallback((groupId: string) => {
       setGroupFilter((prev) => {
@@ -448,7 +447,10 @@ export function useCodexAccountsBaseController() {
           () => store.refreshQuota(id), page.t, page.setMessage,
         ),
         refreshAllTokens: (): Promise<void> => refreshCodexQuotaWithFeedback(
-          () => store.refreshAllQuotas(), page.t, page.setMessage,
+          async () => {
+            try { await store.refreshAllQuotas(); }
+            finally { await reloadCodexGroups(); }
+          }, page.t, page.setMessage,
         ),
         updateAccountTags: store.updateAccountTags,
       },
