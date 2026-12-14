@@ -23,6 +23,8 @@ function renderHeatmap(
   now: Date,
   points: ReturnType<typeof point>[],
   viewport?: { scrollLeft: number; scrollWidth: number },
+  selectedDate: string | null = null,
+  inspect?: (grid: { props: { onKeyDown: (event: unknown) => void } }) => void,
 ) {
   class FixedDate extends Date {
     constructor(value?: number | string | Date) {
@@ -42,13 +44,12 @@ function renderHeatmap(
   }, { Date: FixedDate });
   return renderToStaticMarkup(h.render(() => {
     const heatmap = h.exports.AntigravityActivityHeatmap({
-      points, selectedDate: null, onSelectDate() {}, lang: 'en',
+      points, selectedDate, onSelectDate() {}, lang: 'en',
     });
-    if (viewport) {
-      const grid = heatmap.props.children.find((child: { props: { className: string } }) =>
-        child.props.className === 'ag-heatmap-grid-wrap');
-      grid.props.ref.current = viewport;
-    }
+    const wrap = heatmap.props.children.find((child: { props: { className: string } }) =>
+      child.props.className === 'ag-heatmap-grid-wrap');
+    if (viewport) wrap.props.ref.current = viewport;
+    inspect?.(wrap.props.children);
     return heatmap;
   }));
 }
@@ -90,4 +91,41 @@ test('starts at the current week when the heatmap has a horizontal scroll viewpo
   const viewport = { scrollLeft: 0, scrollWidth: 897 };
   renderHeatmap(new Date(2026, 11, 4, 12), [], viewport);
   assert.equal(viewport.scrollLeft, viewport.scrollWidth);
+});
+
+test('the heatmap has one tab stop on the selected day or today and labels each month once', () => {
+  const now = new Date(2026, 11, 4, 12);
+  for (const selected of [null, '2026-02-07', '2025-12-04']) {
+    const markup = renderHeatmap(now, [], undefined, selected);
+    const stops = markup.match(/<button[^>]*tabindex="0"[^>]*>/gi) ?? [];
+    assert.equal(stops.length, 1);
+    assert.equal(selectableDates(stops[0])[0], selected === '2026-02-07' ? selected : '2026-12-04');
+    assert.equal((markup.match(/class="ag-heatmap-month"/g) ?? []).length, 12);
+    assert.match(markup, />Jan<.*>Dec</);
+  }
+});
+
+test('arrows move by day or week without wrapping past the year or intercepting activation', () => {
+  let position = 364;
+  const days = Array.from({ length: 365 }, (_, index) => ({ focus() { position = index; } }));
+  renderHeatmap(new Date(2026, 11, 4, 12), [], undefined, null, ({ props }) => {
+    function press(key: string, expected: number, handled = true) {
+      let prevented = false;
+      props.onKeyDown({
+        key, target: days[position], currentTarget: { querySelectorAll: () => days },
+        preventDefault() { prevented = true; },
+      });
+      assert.equal(prevented, handled, key);
+      assert.equal(position, expected, key);
+    }
+    press('ArrowRight', 364);
+    press('ArrowLeft', 357);
+    press('ArrowUp', 356);
+    press('ArrowDown', 357);
+    press('Home', 0);
+    press('ArrowUp', 0);
+    press('ArrowRight', 7);
+    press('End', 364);
+    for (const key of ['Enter', ' ', 'Tab']) press(key, 364, false);
+  });
 });

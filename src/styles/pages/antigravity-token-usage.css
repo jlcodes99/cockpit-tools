@@ -1060,9 +1060,10 @@
 }
 
 .ag-heatmap-head__meta {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .ag-heatmap-head__controls {
@@ -1082,25 +1083,43 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: 11px;
 }
 
 .ag-heatmap-grid-wrap {
   overflow-x: auto;
-  padding-bottom: 2px;
+  padding: 0 4px 4px;
+  scroll-padding-inline: 4px;
 }
 
 .ag-heatmap-grid {
-  display: inline-flex;
+  display: flex;
   gap: 4px;
   min-width: max-content;
+  justify-content: space-between;
 }
 
 .ag-heatmap-col {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding-top: 24px;
+}
+
+.ag-heatmap-month {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ag-heatmap-col:nth-last-child(-n+3) .ag-heatmap-month {
+  left: auto;
+  right: 0;
 }
 
 .ag-heatmap-cell {
@@ -1149,8 +1168,20 @@ button.ag-heatmap-cell:hover {
 }
 
 .ag-heatmap-cell.is-selected {
+  border-radius: 50%;
   outline: 2px solid var(--text-primary);
   outline-offset: 1px;
+}
+
+button.ag-heatmap-cell:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.ag-heatmap-cell:hover {
+    transform: none;
+  }
 }
 
 /* Source Badge (Desktop / CLI) */
