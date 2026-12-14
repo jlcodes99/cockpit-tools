@@ -6193,7 +6193,7 @@
       "footerHint": "L'interrupteur s'allume après la sauvegarde ; éteignez-le à tout moment pour arrêter la synchronisation automatique.",
       "formLead": "Détails de l'hôte distant",
       "namePlaceholder": "par ex. NAS domestique",
-      "syncOnSwitchHint": "Synchroniser au changement de compte et redémarrer Codex après les tâches distantes.",
+      "syncOnSwitchHint": "Le changement de compte synchronise immédiatement la configuration et redémarre Codex à distance. Les tâches en cours peuvent être interrompues.",
       "addAndSave": "Ajouter et enregistrer",
       "serverList": "Serveurs",
       "serverListLead": "Choisir les cibles de synchronisation (sélection multiple possible)",

@@ -6193,7 +6193,7 @@
       "footerHint": "El interruptor se enciende después de guardar; Apáguelo en cualquier momento para detener la sincronización automática.",
       "formLead": "Detalles del host remoto",
       "namePlaceholder": "p.ej. InicioNAS",
-      "syncOnSwitchHint": "Sincronizar al cambiar de cuenta y reiniciar Codex cuando terminen las tareas remotas.",
+      "syncOnSwitchHint": "Al cambiar de cuenta, se sincroniza la configuración y se reinicia Codex en el equipo remoto de inmediato. Esto puede interrumpir las tareas en curso.",
       "addAndSave": "Agregar y guardar",
       "serverList": "Servidores",
       "serverListLead": "Elige los destinos de sincronización (puedes seleccionar varios)",

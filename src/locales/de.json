@@ -6193,7 +6193,7 @@
       "footerHint": "Der Schalter schaltet sich nach dem Speichern ein; Sie können es jederzeit ausschalten, um die automatische Synchronisierung zu stoppen.",
       "formLead": "Details zum Remote-Host",
       "namePlaceholder": "z.B. Heim-NAS",
-      "syncOnSwitchHint": "Beim Kontowechsel synchronisieren und Codex erst nach Abschluss der Remote-Aufgaben neu starten.",
+      "syncOnSwitchHint": "Beim Kontowechsel wird sofort synchronisiert und Codex auf dem Zielrechner neu gestartet. Laufende Aufgaben können unterbrochen werden.",
       "addAndSave": "Hinzufügen und speichern",
       "serverList": "Server",
       "serverListLead": "Synchronisierungsziele auswählen (Mehrfachauswahl möglich)",

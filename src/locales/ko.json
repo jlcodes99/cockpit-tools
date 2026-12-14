@@ -6193,7 +6193,7 @@
       "footerHint": "저장 후 스위치가 켜집니다. 자동 동기화를 중지하려면 언제든지 이 기능을 끄세요.",
       "formLead": "원격 호스트 세부정보",
       "namePlaceholder": "예를 들어 홈 NAS",
-      "syncOnSwitchHint": "계정 전환 시 동기화하고 원격 작업이 끝나면 Codex를 다시 시작합니다.",
+      "syncOnSwitchHint": "계정을 전환하면 즉시 동기화하고 원격 Codex를 다시 시작합니다. 실행 중인 작업이 중단될 수 있습니다.",
       "addAndSave": "추가 및 저장",
       "serverList": "서버",
       "serverListLead": "동기화 대상 선택(여러 개 선택 가능)",

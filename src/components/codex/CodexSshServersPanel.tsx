@@ -404,7 +404,7 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
                 <em>
                   {t(
                     'codex.ssh.syncOnSwitchHint',
-                    '切号后同步配置，等远端任务空闲再重启 Codex。',
+                    '切号后立即同步并重启远端 Codex，可能中断正在运行的任务。',
                   )}
                 </em>
               </span>

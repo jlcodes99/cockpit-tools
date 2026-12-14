@@ -6438,7 +6438,7 @@
       "footerHint": "保存后开关会点亮；关闭开关可随时停用自动同步。",
       "formLead": "填写远端主机信息",
       "namePlaceholder": "例如：家里 NAS",
-      "syncOnSwitchHint": "切号后同步配置，等远端任务空闲再重启 Codex。",
+      "syncOnSwitchHint": "切号后立即同步并重启远端 Codex，可能中断正在运行的任务。",
       "addAndSave": "添加并保存",
       "serverList": "服务器列表",
       "serverListLead": "选择同步目标（可多选）",

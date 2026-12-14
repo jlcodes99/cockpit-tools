@@ -6193,7 +6193,7 @@
       "footerHint": "Po uložení se spínač zapne; pro zastavení automatické synchronizace jej kdykoli vypněte.",
       "formLead": "Podrobnosti o vzdáleném hostiteli",
       "namePlaceholder": "např. Domácí NAS",
-      "syncOnSwitchHint": "Při změně účtu synchronizovat a po dokončení vzdálených úloh restartovat Codex.",
+      "syncOnSwitchHint": "Při přepnutí účtu se ihned spustí synchronizace a vzdálený Codex se restartuje. Může dojít k přerušení běžících úloh.",
       "addAndSave": "Přidat a uložit",
       "serverList": "servery",
       "serverListLead": "Vyberte cíle synchronizace (lze vybrat více)",

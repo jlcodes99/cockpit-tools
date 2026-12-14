@@ -6193,7 +6193,7 @@
       "footerHint": "Przełącznik włącza się po zapisaniu; wyłącz go w dowolnym momencie, aby zatrzymać automatyczną synchronizację.",
       "formLead": "Szczegóły zdalnego hosta",
       "namePlaceholder": "np. Domowy NAS",
-      "syncOnSwitchHint": "Synchronizuj po zmianie konta i uruchom Codex ponownie po zakończeniu zdalnych zadań.",
+      "syncOnSwitchHint": "Po zmianie konta ustawienia są natychmiast synchronizowane, a zdalny Codex jest ponownie uruchamiany. Może to przerwać trwające zadania.",
       "addAndSave": "Dodaj i zapisz",
       "serverList": "Serwery",
       "serverListLead": "Wybierz cele synchronizacji (można wybrać kilka)",

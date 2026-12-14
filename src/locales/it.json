@@ -6193,7 +6193,7 @@
       "footerHint": "L'interruttore si accende dopo il salvataggio; disattivalo in qualsiasi momento per interrompere la sincronizzazione automatica.",
       "formLead": "Dettagli dell'host remoto",
       "namePlaceholder": "per esempio. NAS domestico",
-      "syncOnSwitchHint": "Sincronizza al cambio di account e riavvia Codex al termine delle attività remote.",
+      "syncOnSwitchHint": "Al cambio di account, la configurazione viene sincronizzata subito e Codex viene riavviato sul server remoto. Le attività in corso potrebbero interrompersi.",
       "addAndSave": "Aggiungi e salva",
       "serverList": "Server",
       "serverListLead": "Scegli le destinazioni della sincronizzazione (selezione multipla)",

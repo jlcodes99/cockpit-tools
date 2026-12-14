@@ -6193,7 +6193,7 @@
       "footerHint": "Công tắc bật sau khi lưu; tắt nó bất cứ lúc nào để ngừng tự động đồng bộ hóa.",
       "formLead": "Chi tiết máy chủ từ xa",
       "namePlaceholder": "ví dụ. Trang chủ NAS",
-      "syncOnSwitchHint": "Đồng bộ khi đổi tài khoản và khởi động lại Codex sau khi tác vụ từ xa kết thúc.",
+      "syncOnSwitchHint": "Khi đổi tài khoản, hệ thống đồng bộ ngay và khởi động lại Codex từ xa. Các tác vụ đang chạy có thể bị gián đoạn.",
       "addAndSave": "Thêm và lưu",
       "serverList": "Máy chủ",
       "serverListLead": "Chọn đích đồng bộ (có thể chọn nhiều đích)",

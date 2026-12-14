@@ -6193,7 +6193,7 @@
       "footerHint": "保存後にスイッチがオンになります。いつでもオフにして自動同期を停止できます。",
       "formLead": "リモートホストの詳細",
       "namePlaceholder": "例えばホームNAS",
-      "syncOnSwitchHint": "アカウント切り替え時に同期し、リモートタスクの終了後に Codex を再起動します。",
+      "syncOnSwitchHint": "アカウントの切り替え時にすぐに同期し、リモートの Codex を再起動します。実行中のタスクが中断されることがあります。",
       "addAndSave": "追加して保存",
       "serverList": "サーバー",
       "serverListLead": "同期先を選択（複数選択可）",

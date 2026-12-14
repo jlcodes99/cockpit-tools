@@ -6193,7 +6193,7 @@
       "footerHint": "A chave liga após salvar; desligue-o a qualquer momento para interromper a sincronização automática.",
       "formLead": "Detalhes do host remoto",
       "namePlaceholder": "por exemplo NAS doméstico",
-      "syncOnSwitchHint": "Sincronizar ao trocar de conta e reiniciar o Codex quando as tarefas remotas terminarem.",
+      "syncOnSwitchHint": "Ao trocar de conta, as configurações são sincronizadas e o Codex remoto é reiniciado imediatamente. Isso pode interromper tarefas em andamento.",
       "addAndSave": "Adicionar e salvar",
       "serverList": "Servidores",
       "serverListLead": "Selecione os destinos da sincronização (seleção múltipla)",

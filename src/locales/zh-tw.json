@@ -6193,7 +6193,7 @@
       "footerHint": "儲存後開關打開；隨時將其關閉以停止自動同步。",
       "formLead": "遠端主機詳細資訊",
       "namePlaceholder": "例如家庭網路存儲",
-      "syncOnSwitchHint": "切換帳號後同步設定，等遠端工作結束再重新啟動 Codex。",
+      "syncOnSwitchHint": "切換帳號後立即同步並重新啟動遠端 Codex，可能中斷執行中的工作。",
       "addAndSave": "添加並保存",
       "serverList": "伺服器",
       "serverListLead": "選擇同步目標（可複選）",

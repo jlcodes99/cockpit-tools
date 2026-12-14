@@ -6240,7 +6240,7 @@
       "footerHint": "Sakelar menyala setelah disimpan; matikan kapan saja untuk menghentikan sinkronisasi otomatis.",
       "formLead": "Detail host jarak jauh",
       "namePlaceholder": "misalnya Beranda NAS",
-      "syncOnSwitchHint": "Sinkronkan saat berganti akun dan mulai ulang Codex setelah tugas jarak jauh selesai.",
+      "syncOnSwitchHint": "Saat akun berganti, pengaturan langsung disinkronkan dan Codex di server dimulai ulang. Tugas yang sedang berjalan dapat terhenti.",
       "addAndSave": "Tambahkan & simpan",
       "serverList": "Server",
       "serverListLead": "Pilih target sinkronisasi (bisa lebih dari satu)",
