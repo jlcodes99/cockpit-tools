@@ -937,6 +937,93 @@ async fn start_with_binary_options(
     Ok(tunnel)
 }
 
+const MIXED_PORT_ATTEMPTS: usize = 64;
+
+fn mixed_port_candidate(attempt: usize) -> u16 {
+    if attempt == 0 {
+        0
+    } else {
+        // Consecutive ephemeral TCP ports can fall in the same UDP exclusion.
+        use rand::Rng;
+        rand::thread_rng().gen_range(49_152..=u16::MAX)
+    }
+}
+
+// Mihomo's mixed listener needs both transports on the same loopback port.
+// Windows can exclude a port for UDP while still offering it to TCP bind(0).
+fn reserve_mixed_port(
+    mut candidate_port: impl FnMut(usize) -> u16,
+) -> Result<(std::net::TcpListener, std::net::UdpSocket), String> {
+    use std::io::ErrorKind::{AddrInUse, PermissionDenied};
+    use std::net::{Ipv4Addr, TcpListener, UdpSocket};
+    for attempt in 0..MIXED_PORT_ATTEMPTS {
+        let candidate = candidate_port(attempt);
+        let tcp = match TcpListener::bind((Ipv4Addr::LOCALHOST, candidate)) {
+            Ok(socket) => socket,
+            Err(e) if matches!(e.kind(), AddrInUse | PermissionDenied) => continue,
+            Err(_) => return Err("PROXY_ENGINE_START_FAILED".into()),
+        };
+        let addr = tcp.local_addr().map_err(|_| "PROXY_ENGINE_START_FAILED")?;
+        match UdpSocket::bind(addr) {
+            Ok(udp) => return Ok((tcp, udp)),
+            Err(e) if matches!(e.kind(), AddrInUse | PermissionDenied) => continue,
+            Err(_) => return Err("PROXY_ENGINE_START_FAILED".into()),
+        }
+    }
+    Err("PROXY_ENGINE_START_FAILED".into())
+}
+
+#[cfg(test)]
+mod mixed_port_tests {
+    use super::{mixed_port_candidate, reserve_mixed_port, MIXED_PORT_ATTEMPTS};
+    use std::net::{Ipv4Addr, TcpListener, UdpSocket};
+
+    #[test]
+    fn retries_when_tcp_is_available_but_udp_is_busy() {
+        let (blocker_tcp, blocker_udp) = reserve_mixed_port(mixed_port_candidate).unwrap();
+        let addr = blocker_udp.local_addr().unwrap();
+        drop(blocker_tcp);
+        // The previous TCP-only check would accept this same port.
+        drop(TcpListener::bind(addr).unwrap());
+        let mut attempts = 0;
+        let (tcp, udp_reservation) = reserve_mixed_port(|attempt| {
+            attempts += 1;
+            if attempt == 0 {
+                addr.port()
+            } else {
+                mixed_port_candidate(attempt - 1)
+            }
+        })
+        .unwrap();
+
+        assert!(attempts >= 2);
+        assert_ne!(tcp.local_addr().unwrap(), addr);
+        assert_eq!(
+            tcp.local_addr().unwrap(),
+            udp_reservation.local_addr().unwrap()
+        );
+        assert_eq!(tcp.local_addr().unwrap().ip(), Ipv4Addr::LOCALHOST);
+        assert_eq!(blocker_udp.local_addr().unwrap(), addr);
+    }
+
+    #[test]
+    fn stops_retrying_when_every_candidate_is_busy() {
+        let (tcp, udp) = reserve_mixed_port(mixed_port_candidate).unwrap();
+        let addr = udp.local_addr().unwrap();
+        drop(tcp);
+        let mut attempts = 0;
+        let error = reserve_mixed_port(|_| {
+            attempts += 1;
+            addr.port()
+        })
+        .unwrap_err();
+
+        assert_eq!(attempts, MIXED_PORT_ATTEMPTS);
+        assert_eq!(error, "PROXY_ENGINE_START_FAILED");
+        assert!(UdpSocket::bind(addr).is_err());
+    }
+}
+
 async fn start_inner(
     binary: &Path,
     outbound: Value,
@@ -976,9 +1063,7 @@ async fn start_inner(
             names
         })
         .or(names);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|_| "PROXY_ENGINE_START_FAILED")?;
+    let (listener, udp_reservation) = reserve_mixed_port(mixed_port_candidate)?;
     let port = listener
         .local_addr()
         .map_err(|_| "PROXY_ENGINE_START_FAILED")?
@@ -1044,8 +1129,6 @@ async fn start_inner(
     };
     let readiness_config = config.clone();
     let config = serde_json::to_vec(&config).map_err(|_| "PROXY_ENGINE_START_FAILED")?;
-    drop(listener);
-    drop(controller_listener);
     let runtime_dir = Arc::new(RuntimeDirectory::create().await?);
     if let Some((profile, _, _)) = &native {
         native_profile::restore(profile, runtime_dir.clone()).await?;
@@ -1057,6 +1140,8 @@ async fn start_inner(
             command.env("SAFE_PATHS", &profile.resource_directory);
         }
     }
+    // Release the port reservations only at the child handoff.
+    drop((listener, udp_reservation, controller_listener));
     let (mut child, process_lifetime) = process::spawn(&mut command).map_err(|error| {
         super::logger::log_warn(&format!(
             "[ProxyEngine] protected process spawn failed (kind={:?}, os_code={:?})",
