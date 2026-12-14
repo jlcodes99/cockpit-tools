@@ -44,9 +44,6 @@ export async function testSshServerConnection(serverId: string): Promise<string>
 
 export async function syncCurrentCodexAccountToSshServer(
   serverId: string,
-  restartFor?: string,
 ): Promise<SshCodexSyncResult> {
-  return await invoke('sync_current_codex_account_to_ssh_server', {
-    serverId, restartFor,
-  });
+  return await invoke('sync_current_codex_account_to_ssh_server', { serverId });
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { restartableUpload, sshRefreshMessageKey, sshSyncClass, sshSyncSucceeded } from '../../src/utils/sshSyncStatus.ts';
+import { sshRefreshMessageKey, sshSyncClass, sshSyncSucceeded } from '../../src/utils/sshSyncStatus.ts';
 
 const read = (path: string) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 const warning = (reason: string) => ({ verified: true, error: 'ssh_connection_refresh_failed: ' + reason });
@@ -17,13 +17,13 @@ test('SSH no longer requests Desktop debugging or imports renderer code', () => 
   }
 });
 
-test('only busy is a deferred retry, never a successful activation', () => {
-  const status = warning('ssh_daemon_busy');
-  assert.equal(sshRefreshMessageKey(status), 'daemonBusy');
-  assert.equal(sshSyncClass(status), ' is-pending');
-  assert.equal(sshSyncSucceeded(status), false);
-  assert.equal(sshSyncClass(warning('ssh_daemon_busy_timeout')), ' is-fail');
-  assert.equal(sshRefreshMessageKey(warning('ssh_daemon_busy_timeout')), 'daemonStillBusy');
+test('old busy results do not promise a retry or claim activation', () => {
+  for (const reason of ['ssh_daemon_busy', 'ssh_daemon_busy_timeout', 'ssh_daemon_idle_unconfirmed']) {
+    const status = warning(reason);
+    assert.equal(sshRefreshMessageKey(status), 'connectionRefreshFailed');
+    assert.equal(sshSyncClass(status), ' is-fail');
+    assert.equal(sshSyncSucceeded(status), false);
+  }
 });
 
 test('failed uploads, verified uploads and unconfirmed activations remain distinct', () => {
@@ -36,23 +36,13 @@ test('failed uploads, verified uploads and unconfirmed activations remain distin
   assert.equal(sshRefreshMessageKey(warning('bridge_failed')), 'connectionRefreshFailed');
 });
 
-test('interrupt is only offered for a busy upload and is bound to its hash', () => {
-  const upload = { ...warning('ssh_daemon_busy'), bundle_hash: 'upload', account_id: 'a',
-    account_email: 'a@example.invalid', token_generation: 0, synced_at: 123 };
-  assert.equal(restartableUpload(upload), 'upload');
-  assert.equal(restartableUpload({ ...upload, verified: false }), undefined);
-  assert.equal(restartableUpload({ ...upload, ...warning('ssh_daemon_restart_unconfirmed') }), undefined);
-  assert.equal(restartableUpload({ ...upload, error: null }), undefined);
-});
-
 test('all refresh outcomes have localized explanations', () => {
   for (const file of readdirSync(new URL('../../src/locales/', import.meta.url))) {
     if (!file.endsWith('.json')) continue;
     const language = file.slice(0, -5);
     const strings = JSON.parse(read('src/locales/' + language + '.json')).codex.ssh;
-    assert.ok(strings.interruptRestart && strings.syncOnSwitchHint);
-    for (const error of ['ssh_daemon_busy', 'ssh_daemon_busy_timeout', 'ssh_daemon_idle_unconfirmed',
-      'ssh_daemon_unavailable', 'ssh_daemon_probe_timeout', 'ssh_daemon_changed',
+    assert.ok(strings.syncOnSwitchHint && strings.syncNow);
+    for (const error of ['ssh_daemon_unavailable', 'ssh_daemon_probe_timeout', 'ssh_daemon_changed',
       'ssh_daemon_launch_unsupported', 'ssh_daemon_stop_pending', 'ssh_daemon_start_failed',
       'ssh_projection_changed', 'account_mismatch', 'account_unavailable',
       'ssh_daemon_restart_unconfirmed', 'ssh_daemon_restart_timeout', 'bridge_failed']) {

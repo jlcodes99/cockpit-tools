@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useSshServerStore } from '../../stores/useSshServerStore';
-import { restartableUpload, sshRefreshMessageKey, sshSyncClass, sshSyncSucceeded } from '../../utils/sshSyncStatus';
+import { sshRefreshMessageKey, sshSyncClass, sshSyncSucceeded } from '../../utils/sshSyncStatus';
 import type {
   SshAuthConfig,
   SshCodexSyncResult,
@@ -192,11 +192,11 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
     }
   };
 
-  const handleSync = async (serverId: string, restartFor?: string) => {
+  const handleSync = async (serverId: string) => {
     setBusyServerId(serverId);
     setLocalMessage(null);
     try {
-      const result = await syncNow(serverId, restartFor);
+      const result = await syncNow(serverId);
       setLocalMessage({
         kind: sshSyncSucceeded(result) ? 'success' : 'warning',
         text: sshSyncSucceeded(result)
@@ -404,7 +404,7 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
                 <em>
                   {t(
                     'codex.ssh.syncOnSwitchHint',
-                    '切号后立即同步并重启远端 Codex，可能中断正在运行的任务。',
+                    '自动或手动同步时，远端 Codex 会在需要时立即重启，可能中断正在运行的任务。',
                   )}
                 </em>
               </span>
@@ -506,7 +506,6 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
             {servers.map((server) => {
               const isSelected = selectedServerIds.includes(server.id);
               const sync = server.last_sync;
-              const restartFor = restartableUpload(sync);
               const busy = busyServerId === server.id;
               return (
                 <article
@@ -594,21 +593,12 @@ export function CodexSshServersPanel({ embedded = false }: CodexSshServersPanelP
                       className="btn btn-secondary"
                       type="button"
                       disabled={busy}
+                      title={t('codex.ssh.syncOnSwitchHint')}
                       onClick={() => void handleSync(server.id)}
                     >
                       <KeyRound size={14} />
                       <span>{t('codex.ssh.syncNow', '同步')}</span>
                     </button>
-                    {restartFor && (
-                      <button
-                        className="btn btn-danger codex-ssh-panel__restart"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleSync(server.id, restartFor)}
-                      >
-                        {t('codex.ssh.interruptRestart')}
-                      </button>
-                    )}
                     <button
                       className="btn btn-secondary icon-only"
                       type="button"
