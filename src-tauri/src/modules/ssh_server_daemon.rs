@@ -156,7 +156,7 @@ impl Plan {
         socket: &mut WebSocketStream<impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>,
         id: &mut u64,
     ) -> Result<(), String> {
-        // Selection only opts into uploads. Only an explicit restart may interrupt work.
+        // Account switches and approved manual restarts bypass both idle probes.
         if self.interrupt {
             return Ok(());
         }
@@ -229,8 +229,8 @@ impl Plan {
             channel.send_control(b'R').await?;
             let mut result = channel.header(UNCONFIRMED).await?;
             if result == (*b"DRN2", pid) {
-                // The same direct listener is draining active turns. Only a
-                // still-current explicit restart may interrupt those turns.
+                // Revalidate the switch or approved manual restart before
+                // interrupting turns that are still draining on this listener.
                 let approval = if self.interrupt {
                     timeout(Duration::from_secs(3), check())
                         .await
@@ -266,7 +266,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn only_explicit_restart_skips_activity_checks() {
+    async fn immediate_restart_skips_both_activity_checks() {
         use tokio_tungstenite::tungstenite::protocol::Role;
         let (client, peer) = tokio::io::duplex(128);
         drop(peer);

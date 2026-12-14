@@ -545,10 +545,8 @@ async fn sync_account_to_server(
     api_route: Option<&api_service::SyncRoute>,
     restart_for: Option<&str>,
 ) -> SshCodexSyncResult {
-    let interrupt = server.last_sync.as_ref().is_some_and(|last| {
-        refresh::can_interrupt(last, restart_for, &account.id, account.token_generation)
-    });
     let target = refresh::Target::new(&server, account, automatic, api_route);
+    let interrupt = target.can_interrupt(server.last_sync.as_ref(), restart_for);
     let synced_at = now_timestamp();
     let status = match project_remote_profile(&server, account, &target).await {
         Ok(bundle) => {

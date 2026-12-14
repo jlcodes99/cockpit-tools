@@ -61,6 +61,27 @@ impl Target {
         }
         Ok(())
     }
+
+    pub(super) fn can_interrupt(
+        &self,
+        last: Option<&SshCodexSyncStatus>,
+        restart_for: Option<&str>,
+    ) -> bool {
+        // Only the account-switch worker sends an automatic sync without a
+        // route. A selected API tunnel can also be refreshed by a heartbeat
+        // or a manual sync, neither of which should interrupt a running turn.
+        if self.automatic && self.route.is_none() {
+            return true;
+        }
+        last.is_some_and(|status| {
+            status.verified
+                && !status.bundle_hash.is_empty()
+                && restart_for == Some(status.bundle_hash.as_str())
+                && status.account_id == self.account_id
+                && status.token_generation == self.generation
+                && matches!(status.error.as_deref(), Some(WAITING | TIMED_OUT))
+        })
+    }
 }
 
 fn set_result(
@@ -91,20 +112,6 @@ fn set_result(
 const WAITING: &str = "ssh_connection_refresh_failed: ssh_daemon_busy";
 const TIMED_OUT: &str = "ssh_connection_refresh_failed: ssh_daemon_busy_timeout";
 const CHANGED: &str = "ssh_connection_refresh_failed: ssh_projection_changed";
-
-pub(super) fn can_interrupt(
-    status: &SshCodexSyncStatus,
-    restart_for: Option<&str>,
-    account_id: &str,
-    generation: u64,
-) -> bool {
-    status.verified
-        && !status.bundle_hash.is_empty()
-        && restart_for == Some(status.bundle_hash.as_str())
-        && status.account_id == account_id
-        && status.token_generation == generation
-        && matches!(status.error.as_deref(), Some(WAITING | TIMED_OUT))
-}
 
 // Only a live task may promise an automatic retry. Two manual uploads may
 // have identical status fields in the same second, so track task ownership.
@@ -213,6 +220,23 @@ pub(super) async fn run(
     }
 }
 
+#[cfg(test)]
+fn test_target(automatic: bool) -> Target {
+    Target {
+        account_id: "test".into(),
+        generation: 1,
+        automatic,
+        selected: true,
+        route: None,
+    }
+}
+
+#[test]
+fn account_switch_restarts_immediately_even_without_a_previous_upload() {
+    assert!(test_target(true).can_interrupt(None, None));
+    assert!(!test_target(false).can_interrupt(None, None));
+}
+
 #[test]
 fn retry_status_expires_and_replaced_tasks_do_not_cancel_new_retries() {
     let id = "ssh-test";
@@ -231,13 +255,23 @@ fn retry_status_expires_and_replaced_tasks_do_not_cancel_new_retries() {
     assert!(!first.current());
     drop(first);
     reconcile_waiting(id, &mut status);
-    assert!(!can_interrupt(&status, None, "test", 1));
-    assert!(!can_interrupt(&status, Some("old"), "test", 1));
-    assert!(!can_interrupt(&status, Some("bundle"), "other", 1));
-    assert!(!can_interrupt(&status, Some("bundle"), "test", 2));
-    assert!(can_interrupt(&status, Some("bundle"), "test", 1));
+    let manual = test_target(false);
+    assert!(test_target(true).can_interrupt(Some(&status), None));
+    assert!(!manual.can_interrupt(Some(&status), None));
+    assert!(!manual.can_interrupt(Some(&status), Some("old")));
+    assert!(!Target {
+        account_id: "other".into(),
+        ..manual.clone()
+    }
+    .can_interrupt(Some(&status), Some("bundle")));
+    assert!(!Target {
+        generation: 2,
+        ..manual.clone()
+    }
+    .can_interrupt(Some(&status), Some("bundle")));
+    assert!(manual.can_interrupt(Some(&status), Some("bundle")));
     drop(next);
     reconcile_waiting(id, &mut status);
     assert_eq!(status.error.as_deref(), Some(CHANGED));
-    assert!(!can_interrupt(&status, Some("bundle"), "test", 1));
+    assert!(!manual.can_interrupt(Some(&status), Some("bundle")));
 }
