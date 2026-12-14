@@ -105,6 +105,22 @@ pub(super) fn build_antigravity_credential_payload(account: &Account) -> Result<
         .map_err(|e| format!("序列化 Antigravity 系统凭据失败: {}", e))
 }
 
+pub(super) const CLI_TOKEN_FILE: &str = "antigravity-oauth-token";
+
+/// Publish only the file-backed CLI credential, with no keychain or backup copy.
+pub(super) fn write_cli_profile_token(
+    profile: &std::path::Path,
+    account: &Account,
+) -> std::io::Result<()> {
+    let mut payload = serde_json::to_value(credential_payload(account))?;
+    payload["id_token_email"] = serde_json::json!(account.email);
+    let mut file = tempfile::NamedTempFile::new_in(profile)?;
+    serde_json::to_writer(&mut file, &payload)?;
+    file.persist(profile.join(CLI_TOKEN_FILE))
+        .map_err(|error| error.error)?;
+    Ok(())
+}
+
 pub fn write_antigravity_system_credential(account: &Account) -> Result<(), String> {
     write_antigravity_credentials(account, CliSync::Skip)
 }

@@ -906,6 +906,7 @@ pub fn run() {
             commands::account::sync_antigravity_standalone_acp,
             commands::account::cli_launch::switch_antigravity_cli,
             commands::account::cli_launch::launch_antigravity_cli,
+            commands::account::cli_launch::launch_isolated_antigravity_cli,
             commands::account::cli_launch::antigravity_cli_launch_command,
             commands::account::load_antigravity_switch_history,
             commands::account::clear_antigravity_switch_history,

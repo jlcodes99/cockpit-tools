@@ -77,3 +77,28 @@
 .antigravity-launch-acp-option input:disabled {
   cursor: not-allowed;
 }
+
+.antigravity-launch-cli > .antigravity-launch-acp-option {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-launch-cli .antigravity-launch-acp-option label {
+  min-height: 44px;
+}
+
+@media (max-width: 560px) {
+  .antigravity-launch-dialog .client-launch-options > button,
+  .antigravity-launch-dialog .modal-footer .btn,
+  .antigravity-launch-dialog .cli-launch-fields :is(.cli-launch-input, .single-select-dropdown-trigger, .cli-launch-folder) {
+    min-height: 44px;
+  }
+
+  .antigravity-launch-dialog .cli-launch-fields .cli-launch-folder {
+    flex-basis: 44px;
+  }
+
+  .antigravity-launch-dialog .modal-footer .btn-primary {
+    min-height: 48px;
+  }
+}

@@ -25,9 +25,10 @@ function hasDesktopSignInNotice(node: ReactNode): boolean {
   return findControls(node, 'p').some(({ children }) => children === 'antigravityLaunch.desktopSignInHint');
 }
 
-function loadLaunchDialog() {
+function loadLaunchDialog(invoke = async (_command: string, _args: Record<string, unknown>) => {}) {
   const noop = () => {};
   return loadHookModule(new URL('./AntigravityLaunchDialog.tsx', import.meta.url), {
+    '@tauri-apps/api/core': { invoke },
     'react-dom': { createPortal: (node: ReactNode) => node },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '../hooks/useModalFocusTrap': { useModalFocusTrap: noop },
@@ -37,9 +38,9 @@ function loadLaunchDialog() {
     '../utils/durableUiSettings': { previewDurableUiSetting: noop },
     './AntigravityClientIcon': { AntigravityClientIcon: () => null },
     './ClientInitializationStatus': { ClientInitializationStatus: () => null },
-    './CliLaunchFields': { CliLaunchFields: () => null },
+    './CliLaunchFields': { CliLaunchFields: 'cli-fields' },
     './ModalErrorMessage': { ModalErrorMessage: () => null, useModalErrorState: () => ({ clear: noop }) },
-    './PlatformLaunchPathField': { PlatformLaunchPathField: () => null },
+    './PlatformLaunchPathField': { PlatformLaunchPathField: 'path-field' },
     '../utils/platformMeta': { renderPlatformIcon: () => null },
   }, { document: { body: {} } });
 }
@@ -187,4 +188,78 @@ test('desktop sign-in guidance follows the selected instance and launch target',
     node = launchDialog.flush();
     assert.equal(hasDesktopSignInNotice(node), expectedNotice, title);
   }
+});
+
+function actionButton(node: ReactNode, label: string) {
+  return findControls(node, 'button').find(({ children }) => Children.toArray(children).includes(label));
+}
+
+test('isolated launch bypasses shared operations and retries with the latest directory', async (t) => {
+  const calls: string[] = [];
+  const fixture = loadLaunchDialog(async (command, args) => {
+    calls.push(command);
+    assert.deepEqual(Object.keys(args).sort(), ['accountId', 'terminal', 'workingDir']);
+    assert.equal(args.accountId, 'other');
+    if (calls.length === 1) throw 'ANTIGRAVITY_CLI_NOT_FOUND';
+    assert.equal(args.workingDir, '/project');
+  });
+  t.after(fixture.unmount);
+  const node = fixture.render(() => fixture.exports.AntigravityLaunchDialog({
+    initialClient: 'cli',
+    accountId: 'other',
+    onLaunch: async () => { calls.push('shared'); },
+    onSwitchOnly: async () => { calls.push('switch'); },
+    onPrepareCopy: async () => { calls.push('copy'); },
+    onSyncStandaloneAcp: async () => { calls.push('acp'); },
+    onClose: () => { calls.push('close'); },
+  }));
+  const [isolate, acp] = findControls(node, 'input');
+  assert.ok(actionButton(node, 'antigravityLaunch.switchOnly'));
+  acp.onChange?.({ currentTarget: { checked: true } });
+  isolate.onChange?.({ currentTarget: { checked: true } });
+  const isolated = fixture.flush();
+  assert.equal(findControls(isolated, 'input').length, 1);
+  assert.equal(actionButton(isolated, 'antigravityLaunch.switchOnly'), undefined);
+  assert.equal(actionButton(isolated, 'antigravityLaunch.switchAndCopy'), undefined);
+  type Fields = { children?: ReactNode; workingDir: { onChange: (value: string) => void }; onCustomCommandChange?: unknown };
+  const [fields] = findControls<Fields>(isolated, 'cli-fields');
+  assert.equal(fields.onCustomCommandChange, undefined);
+  const launch = actionButton(isolated, 'antigravityLaunch.launchIsolated');
+  assert.ok(launch?.onClick);
+  launch.onClick();
+  launch.onClick();
+  await settlePromises();
+  assert.deepEqual(calls, ['launch_isolated_antigravity_cli']);
+  fields.workingDir.onChange('/project');
+  const [path] = findControls<{ children?: ReactNode; recovery: boolean; onSaved: () => void }>(fixture.flush(), 'path-field');
+  assert.equal(path.recovery, true);
+  path.onSaved();
+  await settlePromises();
+  assert.deepEqual(calls, ['launch_isolated_antigravity_cli', 'launch_isolated_antigravity_cli', 'close']);
+});
+
+test('shared CLI remains the default and an unbound instance cannot silently fall back', async (t) => {
+  const calls: string[] = [];
+  const fixture = loadLaunchDialog();
+  t.after(fixture.unmount);
+  const render = (accountId?: string) => fixture.render(() => fixture.exports.AntigravityLaunchDialog({
+    initialClient: 'cli',
+    accountId,
+    onLaunch: async () => { calls.push('shared'); },
+    onClose: () => { calls.push('close'); },
+  }));
+  assert.equal(findControls(render(), 'input').length, 0);
+  const shared = render('other');
+  assert.ok(actionButton(shared, 'instances.launchDialog.runInTerminal'));
+  findControls(shared, 'input')[0].onChange?.({ currentTarget: { checked: true } });
+  const unbound = render();
+  const launch = actionButton(unbound, 'antigravityLaunch.launchIsolated');
+  assert.equal(launch?.disabled, true);
+  launch?.onClick?.();
+  await settlePromises();
+  assert.deepEqual(calls, []);
+  findControls(unbound, 'input')[0].onChange?.({ currentTarget: { checked: false } });
+  actionButton(fixture.flush(), 'instances.launchDialog.runInTerminal')?.onClick?.();
+  await settlePromises();
+  assert.deepEqual(calls, ['shared', 'close']);
 });

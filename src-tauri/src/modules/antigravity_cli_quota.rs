@@ -400,10 +400,6 @@ fn write_account_profile(
     account: &Account,
 ) -> Result<(), QuotaError> {
     let profile = cli_profile(root);
-    let payload = super::antigravity_credential::build_antigravity_credential_payload(account)
-        .map_err(|_| QuotaError::Io)?;
-    let mut payload: Value = serde_json::from_str(&payload).map_err(|_| QuotaError::Io)?;
-    payload["id_token_email"] = json!(account.email);
     fs::create_dir_all(&profile).map_err(|_| QuotaError::Io)?;
     // Keep the CLI installation stable without persisting credentials, logs, or CLI caches.
     let installation_id =
@@ -413,12 +409,8 @@ fn write_account_profile(
         installation_id.to_string(),
     )
     .map_err(|_| QuotaError::Io)?;
-    let mut file = tempfile::NamedTempFile::new_in(&profile).map_err(|_| QuotaError::Io)?;
-    file.write_all(payload.to_string().as_bytes())
-        .map_err(|_| QuotaError::Io)?;
-    file.persist(profile.join("antigravity-oauth-token"))
-        .map_err(|_| QuotaError::Io)?;
-    Ok(())
+    super::antigravity_credential::write_cli_profile_token(&profile, account)
+        .map_err(|_| QuotaError::Io)
 }
 
 fn verify_profile(path: &Path, email: &str) -> Result<(), QuotaError> {

@@ -3706,6 +3706,7 @@ export function DashboardPage({
 
       {launchAgAccount && <AntigravityLaunchDialog
         key={launchAgAccount.id}
+        accountId={launchAgAccount.id}
         initialClient={antigravityRuntimeTarget}
         desktopGrantedScopes={launchAgAccount.token.granted_scopes}
         account={{ label: maskAccountText(launchAgAccount.email), badge: null }}
