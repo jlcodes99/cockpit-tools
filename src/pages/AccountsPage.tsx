@@ -1005,18 +1005,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     return map
   }, [customSortOrder])
 
-  const accountSortComparator = useMemo(
-    () =>
-      createAntigravityAccountComparator({
-        sortBy,
-        sortDirection,
-        displayGroups,
-        currentAccountId: currentAccount?.id,
-        customSortOrderIndex,
-      }),
-    [currentAccount?.id, displayGroups, sortBy, sortDirection, customSortOrderIndex]
-  )
-
   const availableTags = useMemo(() => collectAvailableAccountTags(accounts), [accounts])
 
   const isAbnormalAccount = useCallback(
@@ -1075,14 +1063,24 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       const selectedTags = new Set(tagFilter.map(normalizeAccountTag))
       result = result.filter((acc) => accountMatchesTagFilters(acc, selectedTags))
     }
-    result.sort(accountSortComparator)
+    result.sort(createAntigravityAccountComparator({
+      sortBy,
+      sortDirection,
+      displayGroups,
+      currentAccountId: currentAccount?.id,
+      customSortOrderIndex,
+    }))
     return result
   }, [
     accounts,
     searchQuery,
     filterTypes,
     tagFilter,
-    accountSortComparator,
+    sortBy,
+    sortDirection,
+    displayGroups,
+    currentAccount?.id,
+    customSortOrderIndex,
     verificationStatusMap,
     isAbnormalAccount,
     grouping.activeGroupId,
