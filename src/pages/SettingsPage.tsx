@@ -1048,6 +1048,8 @@ export function useSettingsPageController() {
   }, []);
 
   useEffect(() => {
+    // StrictMode runs cleanup and setup again with the same ref.
+    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (unlockFireworksTimerRef.current !== null) {

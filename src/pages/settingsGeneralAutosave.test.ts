@@ -6,8 +6,9 @@ import { createGeneralSaveCoordinator } from './settings/generalSaveCoordinator'
 type GeneralConfigPatch = Record<string, unknown>;
 
 async function settingsFixture(scope?: {
-  groups: () => Promise<{ id: string }[]>;
-  codexAccounts: () => Promise<never[]>;
+  replayEffects?: boolean;
+  groups?: () => Promise<{ id: string }[]>;
+  codexAccounts?: () => Promise<never[]>;
 }) {
   let saved: GeneralConfigPatch = {
     auto_refresh_minutes: 5,
@@ -102,6 +103,7 @@ async function settingsFixture(scope?: {
       console: { ...console, error() {} },
     });
     h.render(() => h.exports.useSettingsPageController());
+    if (scope?.replayEffects) h.replayEffects();
     return h;
   };
   let harness = mountController();
@@ -150,6 +152,21 @@ async function settingsFixture(scope?: {
     },
   };
 }
+
+test('StrictMode effect replay loads general settings and saves the first edit', async () => {
+  const fixture = await settingsFixture({ replayEffects: true });
+  await fixture.flushDebounce();
+  assert.equal(fixture.writes.length, 0);
+
+  fixture.controls().setThemeColor('nord');
+  fixture.controls();
+  await fixture.flushDebounce();
+  assert.deepEqual(fixture.writes.map(({ updates }) => updates), [{ theme_color: 'nord' }]);
+  fixture.writes[0].result.resolve();
+  await settlePromises();
+  assert.equal(fixture.saved().theme_color, 'nord');
+  assert.equal(fixture.notifications(), 1);
+});
 
 test('general settings saves an edit reverted while the previous value is being written', async () => {
   const fixture = await settingsFixture();
