@@ -8,7 +8,7 @@ import {
   resolveSummaryWindowPeriod,
 } from "../utils/antigravityModels";
 import { resolveEffectiveAntigravityQuota } from "../utils/antigravityQuotaReset";
-import type { Account } from "../types/account";
+import type { Account, QuotaData } from "../types/account";
 import type {
   CodebuddyAccount,
   CodebuddyOfficialQuotaResource,
@@ -533,10 +533,10 @@ export function getAntigravityQuotaDisplayItems(
   const tier = getSubscriptionTier(effectiveQuota);
   const isFree = tier === 'FREE';
   const stale = effectiveQuota?.quota_data_stale || effectiveQuota?.quota_summary_stale || undefined;
-  // Model percentages can stand in for legacy records only. A modern summary
-  // may omit a window or be unavailable while model data still succeeds.
+  // Older snapshots mix window IDs with real models. Never infer one
+  // window from another (e.g. Gemini weekly as the missing 5h reading).
   const legacyModels = inferLegacyWindows && !stale && effectiveQuota?.quota_summary_updated_at == null
-    ? models
+    ? getAntigravityModelReadings(effectiveQuota)
     : [];
   const summaryWindows = (effectiveQuota?.quota_summary_groups ?? [])
     .filter(group => !isRetiredArgonSummaryGroup(group.id))
@@ -735,30 +735,32 @@ const ANTIGRAVITY_QUOTA_WINDOW_IDS = new Set([
   'carbon:weekly', 'gemini-carbon-wtu-weekly',
 ]);
 
+function getAntigravityModelReadings(quota?: QuotaData) {
+  const summaryWindowIds = new Set(
+    (quota?.quota_summary_groups ?? []).flatMap((group) =>
+      (group.windows ?? []).map((win) => win.id),
+    ),
+  );
+  return (quota?.models ?? []).filter(({ name }) =>
+    !ANTIGRAVITY_QUOTA_WINDOW_IDS.has(name)
+    && !summaryWindowIds.has(name)
+    && !isRetiredArgonSummaryWindow(name),
+  );
+}
+
 export function getAntigravityModelQuotaDisplayItems(account: Account): AgQuotaDisplayItem[] {
   const effectiveQuota = resolveEffectiveAntigravityQuota(
     account.quota,
     Date.now(),
     Boolean(account.disabled),
   );
-  const summaryWindowIds = new Set(
-    (effectiveQuota?.quota_summary_groups ?? []).flatMap((group) =>
-      (group.windows ?? []).map((win) => win.id),
-    ),
-  );
-  return (effectiveQuota?.models ?? [])
-    .filter(({ name }) =>
-      !ANTIGRAVITY_QUOTA_WINDOW_IDS.has(name)
-      && !summaryWindowIds.has(name)
-      && !isRetiredArgonSummaryWindow(name),
-    )
-    .map((model) => ({
-      key: model.name,
-      label: model.display_name || getAntigravityModelDisplayName(model.name),
-      percentage: model.percentage,
-      resetTime: model.reset_time,
-      stale: effectiveQuota?.quota_data_stale || undefined,
-    }));
+  return getAntigravityModelReadings(effectiveQuota).map((model) => ({
+    key: model.name,
+    label: model.display_name || getAntigravityModelDisplayName(model.name),
+    percentage: model.percentage,
+    resetTime: model.reset_time,
+    stale: effectiveQuota?.quota_data_stale || undefined,
+  }));
 }
 
 export function buildAntigravityAccountPresentation(
