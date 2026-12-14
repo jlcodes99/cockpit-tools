@@ -65,6 +65,7 @@ export type CodexAccountsAccessControllerContext = Pick<ReturnType<typeof useCod
   | "oauthBindingWeeklyReserveDraft"
   | "oauthBindingWeeklyReserveInputRef"
   | "openCodexAddModal"
+  | "pastedOAuthTargetRef"
   | "page"
   | "pendingApiKeyFunCodexPrefillRef"
   | "quickSwitchAccount"

@@ -118,6 +118,8 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   // Keep the completed exchange separate from the remaining local save steps.
   // A retry must not reuse an already consumed OAuth authorization code.
   const oauthCompletedAccountRef = useRef<{ loginId: string; account: CodexAccount } | null>(null);
+  // Only the explicit single-account import action may launch a fresh OAuth session.
+  const pastedOAuthTargetRef = useRef<string | null>(null);
   const pendingOAuthNoteFormRef = useRef(pendingOAuthNoteForm);
   pendingOAuthNoteFormRef.current = pendingOAuthNoteForm;
   const [oauthUrl, setOauthUrl] = useState<string | null>(null);
@@ -1764,6 +1766,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   
     useEffect(() => {
       if (showAddModal && addTab === "oauth") return;
+      pastedOAuthTargetRef.current = null;
       // Invalidate pending proxy edits even if the dialog is reopened before
       // their cancellation IPC completes.
       oauthProxyChangeSequence.current += 1;
@@ -2004,6 +2007,25 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         );
       }
     };
+
+    const launchPastedAccount = () => {
+      const target = pastedOAuthTargetRef.current;
+      if (!target) return;
+      if (!oauthSelectedActive || target !== reauthTargetAccountId ||
+          oauthMethod !== "browser" || oauthPrepareError || oauthTimeoutInfo) {
+        pastedOAuthTargetRef.current = null;
+        return;
+      }
+      if (!oauthUrl || !oauthLoginIdRef.current) return;
+      pastedOAuthTargetRef.current = null;
+      if (oauthProxyEnabled) {
+        void handleOpenOauthIncognitoWindow();
+      } else {
+        void openOauthBrowser(browser?.id ?? null);
+      }
+    };
+    useEffect(launchPastedAccount, [oauthSelectedActive, reauthTargetAccountId, oauthMethod,
+      oauthPrepareError, oauthTimeoutInfo, oauthUrl, oauthProxyEnabled, browser?.id]);
 
     const handleOpenAuthorizationBrowser = async (target: "oauth" | "device", incognito: boolean, browserId: string | null = null) => {
       const url = target === "device" ? deviceAuthInfo?.verificationUrl : oauthUrl;
@@ -2270,6 +2292,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     oauthCallbackSubmitting,
     oauthCompletingRef,
     oauthLoginIdRef,
+    pastedOAuthTargetRef,
     oauthSelectedBrowser,
     oauthMethod,
     oauthProxyEnabled,

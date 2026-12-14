@@ -14,7 +14,7 @@ import { useAccountFormLoad } from "../hooks/useAccountFormLoad";
 import * as codexInstanceService from "../services/codexInstanceService";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { presentWindowsOperationError } from "../utils/windowsOperationDialog";
-import { isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexWebSessionAccount, isCodexNewApiAccount } from "../types/codex";
+import { isCodexPendingOAuthAccount, isCodexApiKeyAccount, isCodexAgentIdentityAccount, isCodexWebSessionAccount, isCodexNewApiAccount } from "../types/codex";
 import { isCodexOAuthBindingEligibleAccount, resolveImportedCodexAccountIdsForLocalAccess } from "../utils/codexLocalAccessAccounts";
 import { buildCodexLocalImportInstanceOptions, type CodexLocalImportInstanceOption } from "../utils/codexLocalImportInstances";
 import { buildCodexAccountPresentation } from "../presentation/platformAccountPresentation";
@@ -126,6 +126,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     oauthBindingWeeklyReserveDraft,
     oauthBindingWeeklyReserveInputRef,
     openCodexAddModal,
+    pastedOAuthTargetRef,
     page,
     pendingApiKeyFunCodexPrefillRef,
     quickSwitchAccount,
@@ -2614,7 +2615,10 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
       }
     };
 
-    const performTokenImport = async (rawContent: string) => {
+    const performTokenImport = async (
+      rawContent: string,
+      source: "token" | "accounts" = "token",
+    ) => {
       const trimmed = rawContent.trim();
       if (!trimmed) {
         page.setAddStatus("error");
@@ -2673,7 +2677,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         try {
           const accountIdsToSync = resolveImportedCodexAccountIdsForLocalAccess(
             imported,
-            syncImportedToApiService,
+            source === "token" && syncImportedToApiService,
             false,
           );
           const syncResult = await syncImportedAccountsToApiService(
@@ -2696,6 +2700,12 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         if (warnings.length) {
           page.setAddStatus("error");
           page.setAddMessage(warnings.join("\n"));
+          return;
+        }
+        if (source === "accounts" && payloads.length === 1 && imported.length === 1 &&
+            isCodexPendingOAuthAccount(imported[0])) {
+          pastedOAuthTargetRef.current = imported[0].id;
+          openCodexAddModal("oauth", imported[0]);
           return;
         }
         page.setAddStatus("success");

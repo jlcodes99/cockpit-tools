@@ -3450,6 +3450,14 @@
   min-height: 120px;
 }
 
+.codex-add-modal .codex-account-paste:not(:focus):not(:placeholder-shown) {
+  -webkit-text-security: disc;
+}
+
+.codex-add-modal .codex-paste-status:empty {
+  display: none;
+}
+
 .codex-add-modal .token-input:focus {
   outline: none;
   border-color: var(--primary);

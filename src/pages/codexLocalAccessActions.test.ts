@@ -638,3 +638,35 @@ test('API service activation displays the bound account error without exposing t
   });
   await assert.rejects(activate('second'), {message: 'expired'});
 });
+
+test('pasted accounts open OAuth only for one successfully imported pending record', async () => {
+  const file = './useCodexAccountsAccessController.tsx';
+  const pending = { id: 'pending-account', authorization_status: 'pending' };
+  const opened: unknown[][] = [];
+  const pastedOAuthTargetRef = { current: null };
+  const run = handler(file, 'performTokenImport', {
+    t: (id: string) => id, pastedOAuthTargetRef,
+    isCodexPendingOAuthAccount: (account: typeof pending) => account.authorization_status === 'pending',
+    openCodexAddModal: (...args: unknown[]) => opened.push(args),
+    splitCodexImportPayloads: (input: string) => input.split('\n'),
+    codexService: { importCodexFromJson: async (line: string) => {
+      if (line === 'bad') throw new Error('invalid');
+      return [line === 'existing' ? { id: 'existing' } : pending];
+    } },
+    page: { setAddMessage() {}, setAddStatus() {} },
+    fetchAccounts() {}, assignCodexAccountsToTargetGroup() {}, notifyImportedAccounts: async () => [],
+    setImporting() {}, setTokenImportProgress() {}, setSavedMfaRecords() {},
+    upsertSavedMfaRecords: async () => [], resolveImportedCodexAccountIdsForLocalAccess,
+    syncImportedToApiService: true, syncImportedAccountsToApiService: async () => null,
+    closeAddModal() {}, setTimeout() {},
+  });
+  await run('one');
+  await run('one\ntwo', 'accounts');
+  await run('one\nbad', 'accounts');
+  await run('existing', 'accounts');
+  assert.equal(opened.length, 0);
+  assert.equal(pastedOAuthTargetRef.current, null);
+  await run('one', 'accounts');
+  assert.deepEqual(opened, [['oauth', pending]]);
+  assert.equal(pastedOAuthTargetRef.current, pending.id);
+});

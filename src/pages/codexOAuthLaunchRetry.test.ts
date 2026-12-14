@@ -38,7 +38,7 @@ const progress = handlers('../components/CodexInstanceLaunchProgressModal.tsx', 
 ]);
 const switchOnly = handlers('../components/CodexSwitchProgressModal.tsx', ['handleReauthorize', 'retrySwitch']);
 const base = handlers('./useCodexAccountsBaseController.tsx', ['openFromRequest', 'openCodexAddModal']);
-const oauth = handlers('./useCodexAccountsOAuthController.ts', ['completeOauthSuccess']);
+const oauth = handlers('./useCodexAccountsOAuthController.ts', ['completeOauthSuccess', 'launchPastedAccount']);
 const manager = handlers('../components/InstancesManager.tsx', ['handleTransferredLaunch']);
 const instancesPage = handlers('./CodexInstancesPage.tsx', ['handleInstanceStarted']);
 
@@ -425,4 +425,35 @@ test('secondary switches stage the route change with the new binding, including 
   assert.deepEqual(f.events()[1], ['start', 'second', pendingSwitch]);
   const flow = await retry(t, { instanceId: 'second', operation: 'instance-launch', pendingSwitch: f.events()[1][2] });
   assert.deepEqual((await flow.finish()).events, [['start', 'second', { pendingSwitch }]]);
+});
+
+test('paste sign-in waits for the selected account and opens its browser once', () => {
+  const calls: string[] = [];
+  const pastedOAuthTargetRef = { current: 'imported' as string | null };
+  const state = {
+    pastedOAuthTargetRef, oauthSelectedActive: true, reauthTargetAccountId: 'imported',
+    oauthMethod: 'browser', oauthPrepareError: null, oauthTimeoutInfo: null,
+    oauthUrl: '', oauthLoginIdRef: { current: 'login' }, oauthProxyEnabled: false,
+    browser: { id: 'edge' }, openOauthBrowser: (id: string) => calls.push(id),
+    handleOpenOauthIncognitoWindow: () => calls.push('private'),
+  };
+  const launch = () => oauth('launchPastedAccount', { ...state })();
+  launch();
+  assert.deepEqual(calls, []);
+  state.oauthUrl = 'https://example.org/authorize';
+  launch();
+  launch();
+  assert.deepEqual(calls, ['edge']);
+  pastedOAuthTargetRef.current = 'different';
+  launch();
+  assert.equal(pastedOAuthTargetRef.current, null);
+  pastedOAuthTargetRef.current = 'imported';
+  state.oauthProxyEnabled = true;
+  launch();
+  assert.deepEqual(calls, ['edge', 'private']);
+  pastedOAuthTargetRef.current = 'imported';
+  state.oauthSelectedActive = false;
+  launch();
+  assert.equal(pastedOAuthTargetRef.current, null);
+  assert.equal(calls.length, 2);
 });

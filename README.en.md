@@ -98,6 +98,7 @@ Older IDE versions with separate SQLite sign-ins can run multiple instances unde
 ### 3. Codex Account Management
 
 - **Dedicated Support**: Optimized account management experience for Codex
+- **Paste accounts**: In Add Account → Import, paste one `email----password----2FA key` per line using the fixed Base32 key. A single import opens sign-in. For batches, authorize each pending card separately. Matching pending records are updated. This format cannot represent passwords with `----` or leading or trailing spaces.
 - **Quota Display**: Clear display of Hourly and Weekly quota status
 - **Plan Recognition**: Automatically identifies account Plan types (Basic, Plus, Team, etc.)
 - **Native next-step predictions (Tab)**: An optional Codex enhancement for local API connections, disabled by default, using the current conversation’s provider and model with additional API usage. Save and restart the target Codex instance through Cockpit to apply it; see the [feature guide](docs/codex-native-predictions.md).

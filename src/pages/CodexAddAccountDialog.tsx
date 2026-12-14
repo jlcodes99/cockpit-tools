@@ -1,3 +1,4 @@
+import { inspectCodexAccountPaste } from "../utils/codexAccountPaste";
 import { OpenAIUsageKeyField } from "../components/codex/OpenAIUsageSettingsDialog";
 import { isOpenAIOfficialUsageUrl, OPENAI_OFFICIAL_USAGE_BASE_URL } from "../utils/openaiOfficialUsage";
 import { createPortal } from "react-dom";
@@ -78,6 +79,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     handleSwitchBrowserOAuth,
     handleSyncImportedToApiServiceChange,
     handleTokenImport,
+    performTokenImport,
     importing,
     isMacOS,
     isOauthTimeoutState,
@@ -143,6 +145,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     tokenImportProgress,
     tokenInput,
   } = props;
+  const paste = inspectCodexAccountPaste(addTab === "import" ? tokenInput : "");
   const localPlaceholderKey = resolveOllamaLocalPlaceholderKey(apiBaseUrlInput);
   const hasApiKeyInput = Boolean(apiKeyInput.trim() || localPlaceholderKey);
   const [usageApiKeyDraft, setUsageApiKeyDraft] = useState('');
@@ -305,7 +308,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                     >
                       <Database size={14} />
                       <span className="modal-tab-label">
-                        {t("accounts.tabs.import", "本地导入")}
+                        {t("codex.token.importTab", "导入账号")}
                       </span>
                     </button>
                   </div>
@@ -1555,6 +1558,47 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                     )}
                     {addTab === "import" && (
                       <div className="add-section">
+                        <label htmlFor="codex-paste-accounts" className="section-desc">
+                          {t("codex.token.pasteHint")}
+                        </label>
+                        <textarea
+                          id="codex-paste-accounts"
+                          className="token-input codex-account-paste"
+                          rows={4}
+                          autoComplete="off"
+                          autoCapitalize="off"
+                          spellCheck={false}
+                          value={tokenInput}
+                          disabled={importing}
+                          placeholder={t("codex.token.pasteFormat")}
+                          onChange={(event) => setTokenInput(event.target.value)}
+                          aria-invalid={paste.count > 0 && !paste.ready}
+                          aria-describedby="codex-paste-status"
+                        />
+                        <div id="codex-paste-status" role="status" className="section-desc codex-paste-status">
+                          {paste.invalid.length > 0 && (
+                            <div>{t("codex.token.invalidRows", { rows: paste.invalid.join(", ") })}</div>
+                          )}
+                          {paste.duplicates.length > 0 && (
+                            <div>{t("codex.token.duplicateRows", { rows: paste.duplicates.join(", ") })}</div>
+                          )}
+                        </div>
+                        <button
+                          className="btn btn-primary btn-full"
+                          disabled={importing || !paste.ready}
+                          onClick={() => void performTokenImport(tokenInput, "accounts")}
+                        >
+                          {tokenImportProgress ? (
+                            <>{tokenImportProgress.current}/{tokenImportProgress.total}</>
+                          ) : paste.count === 1 ? (
+                            <><Globe size={16} />{t("codex.token.pasteAuthorize")}</>
+                          ) : (
+                            <><Download size={16} />{paste.count
+                              ? t("codex.token.pasteBatch", { total: paste.count })
+                              : t("common.shared.token.import", "Import")}</>
+                          )}
+                        </button>
+                        <div style={{ height: 12 }} />
                         <p className="section-desc">
                           {t(
                             "codex.import.localDesc",
