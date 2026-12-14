@@ -32,9 +32,11 @@ type Bundle = ReturnType<typeof bundle>;
 function dashboard(initial = bundle('previous', 30), {
   range = '30d',
   calendarTimers = false,
+  startupSync,
 }: {
   range?: AntigravityUsageRangePreset;
   calendarTimers?: boolean;
+  startupSync?: Promise<Bundle>;
 } = {}) {
   const folderChange = deferred<Bundle>();
   const requests: Array<{ query: DashboardQueryRequest; result: ReturnType<typeof deferred<Bundle>> }> = [];
@@ -69,13 +71,13 @@ function dashboard(initial = bundle('previous', 30), {
     },
     '../services/antigravityTokenUsageService': {
       useAntigravityUsageRange: () => h.hooks.useState(range),
-      hasRecentAntigravityTokenSync: () => true,
+      hasRecentAntigravityTokenSync: () => !startupSync,
       normalizeAntigravityUsageRange: (value: AntigravityUsageRangePreset) => value,
       peekCachedAntigravityTokenUsage: (query: DashboardQueryRequest) =>
         query.preset === '30d' && query.granularity === 'day' ? initial : null,
       queryAntigravityTokenUsage(query: DashboardQueryRequest) {
         const result = deferred<Bundle>();
-        if (requests.length === 0) result.resolve(initial);
+        if (requests.length === 0 && !startupSync) result.resolve(initial);
         requests.push({ query, result });
         return result.promise;
       },
@@ -85,7 +87,7 @@ function dashboard(initial = bundle('previous', 30), {
       },
       async syncAntigravityTokenUsage() {
         scans += 1;
-        return initial;
+        return startupSync ?? initial;
       },
     },
   }, { window, document, Date });
@@ -136,6 +138,52 @@ function dashboard(initial = bundle('previous', 30), {
     },
   };
 }
+
+test('a late startup query cannot replace a successful usage scan or report an obsolete error', async (t) => {
+  for (const failed of [false, true]) {
+    const view = dashboard(undefined, { startupSync: Promise.resolve(bundle('previous', 42)) });
+    t.after(view.close);
+    await settlePromises();
+    assert.equal(view.dbFiles(), '42 DB files');
+    const read = view.requests[0].result;
+    if (failed) read.reject(new Error('Old read failed'));
+    else read.resolve(bundle('previous', 30));
+    await settlePromises();
+    assert.equal(view.dbFiles(), '42 DB files');
+    assert.equal(view.error(), undefined);
+    assert.equal(view.requests.length, 1);
+    assert.equal(view.scanCount(), 1);
+  }
+});
+
+test('changing range during a scan refreshes the new range and ignores both earlier reads', async (t) => {
+  const scan = deferred<Bundle>();
+  const view = dashboard(undefined, { startupSync: scan.promise });
+  t.after(view.close);
+  view.change('range', '7d');
+  scan.resolve(bundle('previous', 42));
+  await settlePromises();
+  assert.deepEqual(view.requests.map(({ query }) => query.preset), ['30d', '7d', '7d']);
+  view.latestRequest().result.resolve(bundle('previous', 14));
+  await settlePromises();
+  view.requests[0].result.resolve(bundle('previous', 30));
+  view.requests[1].result.resolve(bundle('previous', 7));
+  await settlePromises();
+  assert.equal(view.dbFiles(), '14 DB files');
+  assert.equal(view.scanCount(), 1);
+});
+
+test('a failed usage scan still allows the pending dashboard read to finish', async (t) => {
+  const scan = deferred<Bundle>();
+  const view = dashboard(undefined, { startupSync: scan.promise });
+  t.after(view.close);
+  scan.reject(new Error('Sync failed'));
+  await settlePromises();
+  view.requests[0].result.resolve(bundle('previous', 31));
+  await settlePromises();
+  assert.equal(view.dbFiles(), '31 DB files');
+  assert.equal(view.error(), 'antigravityTokenUsage.errors.syncFailed');
+});
 
 test('changing the Antigravity data folder reloads the latest filters and ignores a late old-folder query', async () => {
   const view = dashboard();
