@@ -1,13 +1,8 @@
 //! Keep SSH refresh independent of renderer startup, attachment and UI state.
-//! Deferred work never repeats the upload or retries a dispatched restart.
 use super::*;
-use tauri::Emitter;
 
-const RETRY_DELAY: Duration = Duration::from_secs(20);
-const RETRY_COUNT: usize = 30;
 const SUPERSEDED: &str = "ssh_sync_superseded: account or SSH target changed";
 
-#[derive(Clone)]
 pub(super) struct Target {
     account_id: String,
     generation: u64,
@@ -61,34 +56,19 @@ impl Target {
         }
         Ok(())
     }
-
-    pub(super) fn can_interrupt(
-        &self,
-        last: Option<&SshCodexSyncStatus>,
-        restart_for: Option<&str>,
-    ) -> bool {
-        // Only the account-switch worker sends an automatic sync without a
-        // route. A selected API tunnel can also be refreshed by a heartbeat
-        // or a manual sync, neither of which should interrupt a running turn.
-        if self.automatic && self.route.is_none() {
-            return true;
-        }
-        last.is_some_and(|status| {
-            status.verified
-                && !status.bundle_hash.is_empty()
-                && restart_for == Some(status.bundle_hash.as_str())
-                && status.account_id == self.account_id
-                && status.token_generation == self.generation
-                && matches!(status.error.as_deref(), Some(WAITING | TIMED_OUT))
-        })
-    }
 }
 
-fn set_result(
+pub(super) async fn run(
     server: &SshServer,
+    target: &Target,
+    account: &CodexAccount,
+    bundle: &codex_account::CodexAccountProjectionBundle,
     status: &mut SshCodexSyncStatus,
-    result: Result<Option<String>, String>,
 ) {
+    let result = match daemon::Plan::new(account, bundle) {
+        Ok(plan) => plan.refresh(server, || target.check(server)).await,
+        Err(error) => Err(error),
+    };
     match result {
         Ok(receipt) => {
             let message = if receipt.is_some() {
@@ -107,171 +87,4 @@ fn set_result(
             ));
         }
     }
-}
-
-const WAITING: &str = "ssh_connection_refresh_failed: ssh_daemon_busy";
-const TIMED_OUT: &str = "ssh_connection_refresh_failed: ssh_daemon_busy_timeout";
-const CHANGED: &str = "ssh_connection_refresh_failed: ssh_projection_changed";
-
-// Only a live task may promise an automatic retry. Two manual uploads may
-// have identical status fields in the same second, so track task ownership.
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
-static RETRIES: LazyLock<Mutex<HashMap<String, Uuid>>> = LazyLock::new(Mutex::default);
-
-struct Retry(String, Uuid);
-impl Retry {
-    fn begin(id: &str) -> Self {
-        let token = Self(id.to_owned(), Uuid::new_v4());
-        RETRIES.lock().unwrap().insert(token.0.clone(), token.1);
-        token
-    }
-    fn current(&self) -> bool {
-        RETRIES.lock().unwrap().get(&self.0) == Some(&self.1)
-    }
-}
-impl Drop for Retry {
-    fn drop(&mut self) {
-        let mut tasks = RETRIES.lock().unwrap();
-        if tasks.get(&self.0) == Some(&self.1) {
-            tasks.remove(&self.0);
-        }
-    }
-}
-
-pub(super) fn reconcile_waiting(id: &str, status: &mut SshCodexSyncStatus) {
-    if status.error.as_deref() == Some(WAITING) && !RETRIES.lock().unwrap().contains_key(id) {
-        status.error = Some(CHANGED.into());
-    }
-}
-
-fn pending(server: &SshServer, status: &SshCodexSyncStatus) -> bool {
-    server.last_sync.as_ref().is_some_and(|last| {
-        last.verified
-            && last.error == status.error
-            && last.bundle_hash == status.bundle_hash
-            && last.account_id == status.account_id
-            && last.token_generation == status.token_generation
-            && last.synced_at == status.synced_at
-    })
-}
-
-fn defer(
-    server: SshServer,
-    target: Target,
-    mut plan: daemon::Plan,
-    mut status: SshCodexSyncStatus,
-) {
-    let retry = Retry::begin(&server.id);
-    tauri::async_runtime::spawn(async move {
-        for attempt in 1..=RETRY_COUNT {
-            tokio::time::sleep(RETRY_DELAY).await;
-            let _guard = batch::lock(&server).await;
-            if !retry.current() {
-                return;
-            }
-            let Ok(store) = load_store() else {
-                return;
-            };
-            if !store
-                .servers
-                .iter()
-                .any(|s| same_target(&server, s) && pending(s, &status))
-            {
-                return;
-            }
-            let mut result = plan.refresh(&server, || target.check(&server)).await;
-            if result.as_ref().err().is_some_and(|e| e == daemon::BUSY) {
-                if attempt < RETRY_COUNT {
-                    continue;
-                }
-                result = Err("ssh_daemon_busy_timeout".into());
-            }
-            if target.check(&server).await.is_err() {
-                result = Err("ssh_projection_changed".into());
-            }
-            set_result(&server, &mut status, result);
-            let result = publish_sync_status(&server, status);
-            if let Some(app) = crate::get_app_handle() {
-                let _ = app.emit("codex:ssh-sync-result", &result);
-            }
-            return;
-        }
-    });
-}
-
-pub(super) async fn run(
-    server: &SshServer,
-    target: &Target,
-    account: &CodexAccount,
-    bundle: &codex_account::CodexAccountProjectionBundle,
-    status: &mut SshCodexSyncStatus,
-    interrupt: bool,
-) {
-    let mut plan = match daemon::Plan::new(account, bundle, interrupt) {
-        Ok(plan) => plan,
-        Err(error) => return set_result(server, status, Err(error)),
-    };
-    let result = plan.refresh(server, || target.check(server)).await;
-    let busy = result.as_ref().err().is_some_and(|e| e == daemon::BUSY);
-    set_result(server, status, result);
-    if busy {
-        defer(server.clone(), target.clone(), plan, status.clone());
-    }
-}
-
-#[cfg(test)]
-fn test_target(automatic: bool) -> Target {
-    Target {
-        account_id: "test".into(),
-        generation: 1,
-        automatic,
-        selected: true,
-        route: None,
-    }
-}
-
-#[test]
-fn account_switch_restarts_immediately_even_without_a_previous_upload() {
-    assert!(test_target(true).can_interrupt(None, None));
-    assert!(!test_target(false).can_interrupt(None, None));
-}
-
-#[test]
-fn retry_status_expires_and_replaced_tasks_do_not_cancel_new_retries() {
-    let id = "ssh-test";
-    let mut status = SshCodexSyncStatus {
-        account_id: "test".into(),
-        account_email: String::new(),
-        token_generation: 1,
-        bundle_hash: "bundle".into(),
-        synced_at: 0,
-        daemon_receipt: None,
-        verified: true,
-        error: Some(WAITING.into()),
-    };
-    let first = Retry::begin(id);
-    let next = Retry::begin(id);
-    assert!(!first.current());
-    drop(first);
-    reconcile_waiting(id, &mut status);
-    let manual = test_target(false);
-    assert!(test_target(true).can_interrupt(Some(&status), None));
-    assert!(!manual.can_interrupt(Some(&status), None));
-    assert!(!manual.can_interrupt(Some(&status), Some("old")));
-    assert!(!Target {
-        account_id: "other".into(),
-        ..manual.clone()
-    }
-    .can_interrupt(Some(&status), Some("bundle")));
-    assert!(!Target {
-        generation: 2,
-        ..manual.clone()
-    }
-    .can_interrupt(Some(&status), Some("bundle")));
-    assert!(manual.can_interrupt(Some(&status), Some("bundle")));
-    drop(next);
-    reconcile_waiting(id, &mut status);
-    assert_eq!(status.error.as_deref(), Some(CHANGED));
-    assert!(!manual.can_interrupt(Some(&status), Some("bundle")));
 }

@@ -12,25 +12,21 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{future::Future, process::Stdio, time::Duration};
 use tokio::{
-    io::{join, AsyncReadExt, AsyncWriteExt, Join},
+    io::{join, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     process::{Child, ChildStdin, ChildStdout},
     time::timeout,
 };
-use tokio_tungstenite::{client_async, WebSocketStream};
+use tokio_tungstenite::client_async;
 
 const HELPER: &str = include_str!("ssh_server_daemon.py");
 const PROBE: Duration = Duration::from_secs(14);
 const UNAVAILABLE: &str = "ssh_daemon_unavailable";
 const UNCONFIRMED: &str = "ssh_daemon_restart_unconfirmed";
-pub(super) const BUSY: &str = "ssh_daemon_busy";
 
-/// A deferred attempt holds no raw auth files. Ignore the volatile timestamp
-/// in the marker for deduplication, but verify its exact digest before restart.
+/// Ignore the marker timestamp for deduplication, but verify its exact digest before restart.
 pub(super) struct Plan {
     hashes: [String; 4],
     identity: Result<ReconnectIdentity, String>,
-    interrupt: bool,
-    busy_pid: Option<u32>,
 }
 
 fn receipt(pid: u32, hashes: &[String; 4]) -> String {
@@ -43,16 +39,15 @@ fn receipt(pid: u32, hashes: &[String; 4]) -> String {
 }
 
 struct Channel {
-    child: Child,
+    _child: Child,
     input: ChildStdin,
     output: ChildStdout,
 }
-type Socket = WebSocketStream<Join<ChildStdout, ChildStdin>>;
 
 enum Probe {
     Offline,
     Confirmed(String),
-    NeedsReload(u32, Child, Socket, u64),
+    NeedsReload(u32),
 }
 
 impl Channel {
@@ -73,37 +68,11 @@ impl Channel {
         Ok(Self {
             output: child.stdout.take().ok_or(UNAVAILABLE)?,
             input: child.stdin.take().ok_or(UNAVAILABLE)?,
-            child,
+            _child: child,
         })
     }
 
-    async fn header(&mut self, error: &'static str) -> Result<([u8; 4], u32), String> {
-        let mut magic = [0; 4];
-        self.output
-            .read_exact(&mut magic)
-            .await
-            .map_err(|_| error)?;
-        let pid = self.output.read_u32().await.map_err(|_| error)?;
-        match &magic {
-            b"CHG2" => Err("ssh_projection_changed".into()),
-            b"PEER" => Err("ssh_daemon_changed".into()),
-            b"MODE" => Err("ssh_daemon_launch_unsupported".into()),
-            b"STOP" => Err("ssh_daemon_stop_pending".into()),
-            b"BOOT" => Err("ssh_daemon_start_failed".into()),
-            _ => Ok((magic, pid)),
-        }
-    }
-
-    async fn send_control(&mut self, byte: u8) -> Result<(), String> {
-        // On Windows flush the pipe before waiting for the helper's response.
-        self.input
-            .write_all(&[byte])
-            .await
-            .map_err(|_| UNCONFIRMED)?;
-        self.input.flush().await.map_err(|_| UNCONFIRMED.into())
-    }
-
-    async fn proxy(self, error: &'static str) -> Result<(Child, Socket, u64, Value), String> {
+    async fn read_account(self, error: &'static str) -> Result<Value, String> {
         let (mut socket, _) = client_async("ws://localhost/rpc", join(self.output, self.input))
             .await
             .map_err(|_| error)?;
@@ -120,15 +89,78 @@ impl Channel {
         if !result.is_object() || result.get("account").is_none() {
             return Err(error.into());
         }
-        Ok((self.child, socket, id, result))
+        Ok(result)
     }
+}
+
+async fn header(
+    output: &mut (impl AsyncRead + Unpin),
+    error: &'static str,
+) -> Result<([u8; 4], u32), String> {
+    let mut magic = [0; 4];
+    output.read_exact(&mut magic).await.map_err(|_| error)?;
+    let pid = output.read_u32().await.map_err(|_| error)?;
+    match &magic {
+        b"CHG2" => Err("ssh_projection_changed".into()),
+        b"PEER" => Err("ssh_daemon_changed".into()),
+        b"MODE" => Err("ssh_daemon_launch_unsupported".into()),
+        b"STOP" => Err("ssh_daemon_stop_pending".into()),
+        b"BOOT" => Err("ssh_daemon_start_failed".into()),
+        _ => Ok((magic, pid)),
+    }
+}
+
+async fn send_control(input: &mut (impl AsyncWrite + Unpin), byte: u8) -> Result<(), String> {
+    // On Windows flush the pipe before waiting for the helper's response.
+    input.write_all(&[byte]).await.map_err(|_| UNCONFIRMED)?;
+    input.flush().await.map_err(|_| UNCONFIRMED.into())
+}
+
+fn listener_pid((tag, pid): ([u8; 4], u32), previous: u32, error: &str) -> Result<u32, String> {
+    if &tag != b"CTD2" || pid <= 1 || pid == previous {
+        return Err(error.into());
+    }
+    Ok(pid)
+}
+
+// One transaction. Never replay a restart after an ambiguous response.
+async fn restart(
+    input: &mut (impl AsyncWrite + Unpin),
+    output: &mut (impl AsyncRead + Unpin),
+    pid: u32,
+    check: impl Future<Output = Result<(), String>>,
+) -> Result<u32, String> {
+    send_control(input, b'R').await?;
+    let mut result = header(output, UNCONFIRMED).await?;
+    if result == (*b"DRN2", pid) {
+        // Confirm only the same listener and projection, even if another switch raced us.
+        timeout(Duration::from_secs(3), check)
+            .await
+            .map_err(|_| UNCONFIRMED)??;
+        send_control(input, b'F').await?;
+        result = header(output, UNCONFIRMED).await?;
+    }
+    listener_pid(result, pid, UNCONFIRMED)
+}
+
+async fn with_probe_timeout<T>(
+    operation: impl Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    timeout(PROBE, operation)
+        .await
+        .map_err(|_| "ssh_daemon_probe_timeout")?
+}
+
+fn has_receipt(server: &SshServer, signature: &str) -> bool {
+    server.last_sync.as_ref().is_some_and(|last| {
+        last.verified && last.error.is_none() && last.daemon_receipt.as_deref() == Some(signature)
+    })
 }
 
 impl Plan {
     pub(super) fn new(
         account: &CodexAccount,
         bundle: &CodexAccountProjectionBundle,
-        interrupt: bool,
     ) -> Result<Self, String> {
         let digest = |name: &str| match bundle.files.iter().find(|f| f.relative_path == name) {
             Some(f) if f.sha256.len() == 64 && f.sha256.bytes().all(|b| b.is_ascii_hexdigit()) => {
@@ -145,119 +177,70 @@ impl Plan {
                 digest("cockpit-model-catalog.json")?,
             ],
             identity: projected_identity(account, bundle),
-            interrupt,
-            busy_pid: None,
         })
     }
 
-    async fn check_activity(
-        &mut self,
-        pid: u32,
-        socket: &mut WebSocketStream<impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>,
-        id: &mut u64,
-    ) -> Result<(), String> {
-        // Account switches and approved manual restarts bypass both idle probes.
-        if self.interrupt {
-            return Ok(());
+    async fn probe(&self, server: &SshServer) -> Result<Probe, String> {
+        let mut channel = Channel::open(server, 0, &self.hashes)?;
+        // Only a positive OFF2 means file-only success.
+        let response = header(&mut channel.output, UNAVAILABLE).await?;
+        if response == (*b"OFF2", 0) {
+            return Ok(Probe::Offline);
         }
-        match rpc::check_threads(socket, id).await {
-            Some(true) => Ok(()),
-            Some(false) => {
-                self.busy_pid = Some(pid);
-                Err(BUSY.into())
-            }
-            None => Err("ssh_daemon_idle_unconfirmed".into()),
+        let pid = listener_pid(response, 0, UNAVAILABLE)?;
+        let identity = self.identity.as_ref().map_err(Clone::clone)?;
+        let before = channel.read_account(UNAVAILABLE).await?;
+        let signature = receipt(pid, &self.hashes);
+        if has_receipt(server, &signature) && identity.verify_daemon(&before).is_ok() {
+            return Ok(Probe::Confirmed(signature));
         }
+        Ok(Probe::NeedsReload(pid))
     }
 
-    /// Only a positive OFF2 means file-only success. An SSH error, unsupported
-    /// runtime, malformed reply or unidentified daemon must not be treated as idle.
+    async fn prepare(
+        &self,
+        server: &SshServer,
+        pid: u32,
+        check: impl Future<Output = Result<(), String>>,
+    ) -> Result<Channel, String> {
+        let mut channel = Channel::open(server, pid, &self.hashes)?;
+        if header(&mut channel.output, UNAVAILABLE).await? != (*b"RDY2", pid) {
+            return Err("ssh_daemon_changed".into());
+        }
+        check.await?;
+        Ok(channel)
+    }
+
+    async fn reload(
+        &self,
+        mut channel: Channel,
+        pid: u32,
+        check: impl Future<Output = Result<(), String>>,
+    ) -> Result<Option<String>, String> {
+        let new_pid = restart(&mut channel.input, &mut channel.output, pid, check).await?;
+        let result = channel.read_account(UNCONFIRMED).await?;
+        self.identity
+            .as_ref()
+            .map_err(Clone::clone)?
+            .verify_daemon(&result)?;
+        Ok(Some(receipt(new_pid, &self.hashes)))
+    }
+
     pub(super) async fn refresh<F: Future<Output = Result<(), String>>>(
-        &mut self,
+        &self,
         server: &SshServer,
         check: impl Fn() -> F,
     ) -> Result<Option<String>, String> {
         check().await?;
-        let probe = timeout(PROBE, async {
-            let mut channel = Channel::open(server, 0, &self.hashes)?;
-            let (tag, pid) = channel.header(UNAVAILABLE).await?;
-            if &tag == b"OFF2" && pid == 0 {
-                return Ok::<_, String>(Probe::Offline);
-            }
-            if &tag != b"CTD2" || pid <= 1 {
-                return Err(UNAVAILABLE.into());
-            }
-            if self.busy_pid.is_some_and(|old| old != pid) {
-                return Err("ssh_daemon_changed".into());
-            }
-            let (_child, mut socket, mut id, before) = channel.proxy(UNAVAILABLE).await?;
-            let identity = self.identity.as_ref().map_err(Clone::clone)?;
-            let signature = receipt(pid, &self.hashes);
-            if server.last_sync.as_ref().is_some_and(|last| {
-                last.verified
-                    && last.error.is_none()
-                    && last.daemon_receipt.as_ref() == Some(&signature)
-            }) && identity.verify_daemon(&before).is_ok()
-            {
-                return Ok(Probe::Confirmed(signature));
-            }
-            self.check_activity(pid, &mut socket, &mut id).await?;
-            Ok(Probe::NeedsReload(pid, _child, socket, id))
-        })
-        .await
-        .map_err(|_| "ssh_daemon_probe_timeout")??;
-        let (pid, _child, mut socket, mut id) = match probe {
+        let pid = match with_probe_timeout(self.probe(server)).await? {
             Probe::Offline => return Ok(None),
             Probe::Confirmed(signature) => return Ok(Some(signature)),
-            Probe::NeedsReload(pid, child, socket, id) => (pid, child, socket, id),
+            Probe::NeedsReload(pid) => pid,
         };
-        let mut channel = Channel::open(server, pid, &self.hashes)?;
-        timeout(PROBE, async {
-            if channel.header(UNAVAILABLE).await? != (*b"RDY2", pid) {
-                return Err("ssh_daemon_changed".to_string());
-            }
-            // Recheck after SSH setup because a turn may have started meanwhile.
-            self.check_activity(pid, &mut socket, &mut id).await?;
-            check().await
-        })
-        .await
-        .map_err(|_| "ssh_daemon_probe_timeout")??;
-        drop(socket);
-        drop(_child);
-        // One restart transaction. Never open a second one on an ambiguous outcome.
-        timeout(Duration::from_secs(45), async {
-            channel.send_control(b'R').await?;
-            let mut result = channel.header(UNCONFIRMED).await?;
-            if result == (*b"DRN2", pid) {
-                // Revalidate the switch or approved manual restart before
-                // interrupting turns that are still draining on this listener.
-                let approval = if self.interrupt {
-                    timeout(Duration::from_secs(3), check())
-                        .await
-                        .map_err(|_| UNCONFIRMED)?
-                } else {
-                    Ok(())
-                };
-                let finish = self.interrupt && approval.is_ok();
-                channel
-                    .send_control(if finish { b'F' } else { b'W' })
-                    .await?;
-                approval?;
-                result = channel.header(UNCONFIRMED).await?;
-            }
-            let (tag, new_pid) = result;
-            if &tag != b"CTD2" || new_pid <= 1 || new_pid == pid {
-                return Err(UNCONFIRMED.to_string());
-            }
-            let (_child, _socket, _, result) = channel.proxy(UNCONFIRMED).await?;
-            self.identity
-                .as_ref()
-                .map_err(Clone::clone)?
-                .verify_daemon(&result)?;
-            Ok(Some(receipt(new_pid, &self.hashes)))
-        })
-        .await
-        .map_err(|_| "ssh_daemon_restart_timeout")?
+        let channel = with_probe_timeout(self.prepare(server, pid, check())).await?;
+        timeout(Duration::from_secs(45), self.reload(channel, pid, check()))
+            .await
+            .map_err(|_| "ssh_daemon_restart_timeout")?
     }
 }
 
@@ -265,30 +248,61 @@ impl Plan {
 mod tests {
     use super::*;
 
+    async fn dispatch(replies: &[u8], current: bool) -> (Vec<u8>, Result<u32, String>) {
+        let mut sent = Vec::new();
+        let mut replies = replies;
+        let check = async { current.then_some(()).ok_or_else(|| "superseded".to_owned()) };
+        let result = restart(&mut sent, &mut replies, 44, check).await;
+        (sent, result)
+    }
+
     #[tokio::test]
-    async fn immediate_restart_skips_both_activity_checks() {
-        use tokio_tungstenite::tungstenite::protocol::Role;
-        let (client, peer) = tokio::io::duplex(128);
-        drop(peer);
-        let mut socket = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
-        let mut plan = Plan {
-            hashes: Default::default(),
-            identity: Err("unused".into()),
-            interrupt: true,
-            busy_pid: None,
-        };
-        let mut id = 7;
-        for _ in 0..2 {
-            plan.check_activity(44, &mut socket, &mut id).await.unwrap();
+    async fn restart_preserves_specific_remote_failures() {
+        for (tag, error) in [
+            (b"CHG2", "ssh_projection_changed"),
+            (b"PEER", "ssh_daemon_changed"),
+            (b"MODE", "ssh_daemon_launch_unsupported"),
+            (b"STOP", "ssh_daemon_stop_pending"),
+            (b"BOOT", "ssh_daemon_start_failed"),
+        ] {
+            let reply = [tag.as_slice(), &[0; 4]].concat();
+            assert_eq!(
+                dispatch(&reply, true).await,
+                (b"R".to_vec(), Err(error.into()))
+            );
         }
-        assert_eq!(id, 7);
-        assert_eq!(plan.busy_pid, None);
-        plan.interrupt = false;
+    }
+
+    #[tokio::test]
+    async fn restart_finishes_the_same_shutdown_without_an_idle_probe() {
+        let replies = b"DRN2\0\0\0,CTD2\0\0\0-";
+        assert_eq!(dispatch(replies, true).await, (b"RF".to_vec(), Ok(45)));
         assert_eq!(
-            plan.check_activity(44, &mut socket, &mut id)
-                .await
-                .unwrap_err(),
-            "ssh_daemon_idle_unconfirmed"
+            dispatch(replies, false).await,
+            (b"R".to_vec(), Err("superseded".into()))
+        );
+        assert_eq!(
+            dispatch(b"CTD2\0\0\0-", true).await,
+            (b"R".to_vec(), Ok(45))
+        );
+    }
+
+    #[tokio::test]
+    async fn restart_never_replays_or_confirms_an_ambiguous_reply() {
+        for response in [
+            b"DRN2\0\0\0-",
+            b"CTD2\0\0\0,",
+            b"CTD2\0\0\0\x01",
+            b"????\0\0\0-",
+        ] {
+            assert_eq!(
+                dispatch(response, true).await,
+                (b"R".to_vec(), Err(UNCONFIRMED.into()))
+            );
+        }
+        assert_eq!(
+            dispatch(b"DRN2\0\0\0,", true).await,
+            (b"RF".to_vec(), Err(UNCONFIRMED.into()))
         );
     }
 

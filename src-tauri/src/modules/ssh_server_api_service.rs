@@ -6,7 +6,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use tauri::Emitter;
 use tokio::sync::Notify;
 
-const RETRY_INTERVAL: Duration = Duration::from_secs(20);
+const TUNNEL_CHECK_INTERVAL: Duration = Duration::from_secs(20);
 static CHANGED: Notify = Notify::const_new();
 static TUNNELS: LazyLock<Mutex<Tunnels>> = LazyLock::new(Mutex::default);
 
@@ -187,7 +187,6 @@ pub(super) async fn sync_server(
     server: SshServer,
     service: &SshApiService,
     automatic: bool,
-    restart_for: Option<&str>,
 ) -> SshCodexSyncResult {
     let generation = tunnels().generation;
     let route = SyncRoute {
@@ -216,14 +215,7 @@ pub(super) async fn sync_server(
         }
     };
     let account = service.remote_account(port);
-    let result = sync_account_to_server(
-        server.clone(),
-        &account,
-        automatic,
-        Some(&route),
-        restart_for,
-    )
-    .await;
+    let result = sync_account_to_server(server.clone(), &account, automatic, Some(&route)).await;
     if result
         .error
         .as_deref()
@@ -234,8 +226,7 @@ pub(super) async fn sync_server(
     let mut tunnels = tunnels();
     if let Some(tunnel) = tunnels.by_server.get_mut(&server.id) {
         if result.verified {
-            // The projection has been verified. Deferred refreshes own their
-            // own retry; never replay an uncertain restart on every heartbeat.
+            // A tunnel health check must not repeat a restart after a verified upload.
             tunnel.applied = Some(service.clone());
             tunnel.automatic = automatic;
         } else if tunnel.applied.is_none() {
@@ -304,7 +295,7 @@ async fn reconcile() -> bool {
                 else {
                     return;
                 };
-                publish_result(sync_server(server, service, automatic, None).await);
+                publish_result(sync_server(server, service, automatic).await);
             }
         })
         .await;
@@ -316,7 +307,7 @@ pub(crate) async fn run_api_service_sync() {
         if reconcile().await {
             tokio::select! {
                 _ = CHANGED.notified() => {}
-                _ = tokio::time::sleep(RETRY_INTERVAL) => {}
+                _ = tokio::time::sleep(TUNNEL_CHECK_INTERVAL) => {}
             }
         } else {
             CHANGED.notified().await;

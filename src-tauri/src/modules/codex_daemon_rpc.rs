@@ -1,6 +1,7 @@
 //! Shared Codex App Server JSON-RPC over local Unix sockets or SSH stdio.
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+#[cfg(any(unix, test))]
 use std::collections::HashSet;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_tungstenite::{tungstenite::Message, WebSocketStream};
@@ -65,7 +66,8 @@ pub(crate) async fn read_idle_status(
     check_threads(&mut socket, &mut id).await
 }
 
-pub(crate) async fn check_threads(
+#[cfg(any(unix, test))]
+async fn check_threads(
     socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
     id: &mut u64,
 ) -> Option<bool> {

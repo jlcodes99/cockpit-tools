@@ -83,7 +83,7 @@ def stop_listener(handle, control, pid, exe, args, check_files):
     # The first TERM drains running turns. Codex handles a second TERM as a
     # request to finish the same shutdown without waiting for those turns.
     signal.pidfd_send_signal(handle, signal.SIGTERM)
-    if select.select([handle], [], [], 2)[0]:
+    if select.select([handle], [], [], 0)[0]:
         return
     header(b"DRN2", pid)
     # Consume the reply even if the process just exited: stdin is reused for
@@ -91,7 +91,7 @@ def stop_listener(handle, control, pid, exe, args, check_files):
     reply = os.read(0, 1) if select.select([0], [], [], 5)[0] else b""
     if select.select([handle], [], [], 0)[0]:
         return
-    # The caller revalidates the account switch or approved manual restart.
+    # The caller revalidates the sync target before confirming this shutdown.
     if reply == b"F":
         check_files()
         try:

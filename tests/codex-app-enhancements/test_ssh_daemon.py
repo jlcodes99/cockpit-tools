@@ -261,16 +261,18 @@ class DaemonTest(unittest.TestCase):
         self.wait.return_value = 66
         return argv
 
-    def test_selected_drain_finishes_same_peer_once_and_rechecks_files(self):
+    def test_restart_revalidates_immediately_without_waiting_for_active_turns(self):
         argv = self.stub_drain()
         self.assertEqual(helper.restart_listener(*argv), 66)
+        # Only poll for exit before revalidating. Do not grant a task grace period.
+        self.assertEqual(self.select.select.call_args_list[0], call([101], [], [], 0))
         self.os.write.assert_called_once_with(1, struct.pack("!4sI", b"DRN2", 44))
         argv[-1].assert_called_once()
         self.assertEqual(self.signals.pidfd_send_signal.call_args_list, [call(101, 15)] * 2)
         self.wait.assert_called_once()
         self.spawn.assert_not_called()
 
-    def test_unselected_or_disconnected_client_cannot_interrupt_drain(self):
+    def test_missing_or_invalid_confirmation_cannot_interrupt_drain(self):
         for reply in (b"W", b"", b"R"):
             with self.subTest(reply=reply):
                 argv = self.stub_drain(reply)
