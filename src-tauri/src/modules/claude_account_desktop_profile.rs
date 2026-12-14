@@ -1751,11 +1751,11 @@ async fn fetch_desktop_web_profile_with_cookies(
         .await;
 
         let org_base = format!("https://claude.ai/api/organizations/{}", encoded_org);
-        let mut usage_headers = org_headers.clone();
-        usage_headers.insert(
-            "referer",
-            HeaderValue::from_static("https://claude.ai/settings/usage"),
-        );
+        // Keep the default `https://claude.ai/` referer. Cloudflare challenges
+        // these organization endpoints when a non-browser client claims to come
+        // from https://claude.ai/settings/usage, which forced every usage refresh
+        // onto the hidden Electron probe.
+        let usage_headers = org_headers.clone();
         fetch_desktop_web_profile_endpoint(
             &client,
             cookies,
