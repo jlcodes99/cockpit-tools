@@ -26,7 +26,7 @@ function fixture(names = repacked, hints = names.slice(0, 2)) {
   let native: object | null = null;
   const policy = { fast_mode: true, ultrafast_mode: true };
   const ctx = createContext({
-    crypto, queueMicrotask, setTimeout, clearTimeout, performance,
+    crypto, Symbol, queueMicrotask, setTimeout, clearTimeout, performance,
     __cockpitEnhancements: state,
     __cockpitServiceTierCaptured: () => notices++,
     location: new URL('app://-/index.html'),
