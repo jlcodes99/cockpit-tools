@@ -83,6 +83,8 @@ pub async fn codex_switch_instance_account(
             .map_err(|error| modules::codex_account::format_account_switch_error(&oauth_id, error))?;
     }
     if launch_mode_uses_desktop_runtime(&target.launch_mode) {
+        let snapshot =
+            modules::codex_app_injection::capture_before_profile_switch(&instance_id).await;
         modules::codex_app_injection::stop_for_profile(profile);
         let is_default = target.is_default;
         let profile = profile.to_string_lossy().into_owned();
@@ -94,6 +96,7 @@ pub async fn codex_switch_instance_account(
             }
         })
         .await?;
+        modules::codex_app_injection::record_after_desktop_stop(&instance_id, snapshot).await;
     }
     modules::codex_account::preserve_profile_oauth_before_replacement(
         profile,

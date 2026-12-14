@@ -93,14 +93,17 @@ function ResumeForm({ instanceId, cli, onSaving }: {
                 <SingleSelectDropdown
                   value={settings.target}
                   options={([
-                    "recentActivity", "lastCreated", "previousDesktopSession", "specific",
-                  ] as CodexSessionResumeTarget[]).map((value) => ({
+                    "recentActivity", "lastCreated", "previousDesktopSession", "specific", "allRunning",
+                  ] as CodexSessionResumeTarget[]).filter(value =>
+                    !cli || value !== "allRunning" || settings.target === value
+                  ).map((value) => ({
                     value, label: t(`codex.instances.sessionResume.${value}`),
                   }))}
                   onChange={(target) => edit({ ...settings, target: target as CodexSessionResumeTarget })}
                   disabled={saving}
                   ariaLabel={t("codex.instances.sessionResume.target")}
                 />
+                {settings.target === "allRunning" && <p>{t("codex.instances.sessionResume.allRunningHint")}</p>}
               </div>
               {settings.target === "specific" && (
                 <div className="form-group">

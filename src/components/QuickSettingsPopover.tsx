@@ -212,6 +212,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   auto_switch_account_scope_mode?: string;
   auto_switch_selected_account_ids?: string[];
   codex_auto_switch_enabled: boolean;
+  codex_auto_switch_while_running?: boolean;
   codex_auto_switch_primary_threshold: number;
   codex_auto_switch_secondary_threshold: number;
   codex_auto_switch_account_scope_mode?: string;
@@ -3180,6 +3181,25 @@ function StandardQuickSettingsPopover({
 
                   {config.codex_auto_switch_enabled && (
                     <div className="qs-field-group" style={{ animation: 'qsFadeUp 0.2s ease both' }}>
+                      <div className="qs-row">
+                        <div className="qs-row-label">
+                          <span>{t('codex.activeSwitch.enable')}</span>
+                        </div>
+                        <div className="qs-row-control">
+                          <label className="qs-switch">
+                            <input
+                              type="checkbox"
+                              aria-label={t('codex.activeSwitch.enable')}
+                              checked={config.codex_auto_switch_while_running ?? false}
+                              onChange={(e) => saveConfig({ codex_auto_switch_while_running: e.target.checked })}
+                            />
+                            <span className="qs-switch-slider"></span>
+                          </label>
+                        </div>
+                      </div>
+                      <div className="qs-hint">
+                        {t(config.codex_launch_on_switch ? 'codex.activeSwitch.hint' : 'codex.activeSwitch.needsRestart')}
+                      </div>
                       <div className="qs-row">
                         <div className="qs-row-label">
                           <span>

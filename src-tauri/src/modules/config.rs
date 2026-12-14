@@ -618,6 +618,9 @@ pub struct UserConfig {
     /// 是否启用 Codex 自动切号
     #[serde(default = "default_codex_auto_switch_enabled")]
     pub codex_auto_switch_enabled: bool,
+    /// 仅在自动重启桌面实例时，允许中断并恢复运行中的回合。
+    #[serde(default)]
+    pub codex_auto_switch_while_running: bool,
     /// Codex 短周期自动切号阈值；缺少时长时用于 primary_window（百分比）
     #[serde(default = "default_codex_auto_switch_primary_threshold")]
     pub codex_auto_switch_primary_threshold: i32,
@@ -1645,6 +1648,7 @@ impl Default for UserConfig {
             auto_switch_account_scope_mode: default_auto_switch_account_scope_mode(),
             auto_switch_selected_account_ids: default_auto_switch_selected_account_ids(),
             codex_auto_switch_enabled: default_codex_auto_switch_enabled(),
+            codex_auto_switch_while_running: false,
             codex_auto_switch_primary_threshold: default_codex_auto_switch_primary_threshold(),
             codex_auto_switch_secondary_threshold: default_codex_auto_switch_secondary_threshold(),
             codex_auto_switch_account_scope_mode: default_codex_auto_switch_account_scope_mode(),
@@ -1747,6 +1751,12 @@ pub(crate) fn global_proxy_applies(config: &UserConfig, platform: Option<&str>) 
 }
 
 impl UserConfig {
+    pub(crate) fn allows_codex_active_switch(&self) -> bool {
+        self.codex_auto_switch_enabled
+            && self.codex_auto_switch_while_running
+            && self.codex_launch_on_switch
+    }
+
     pub(crate) fn platform_proxy_override(&self, platform: &str) -> Option<&PlatformProxyConfig> {
         self.platform_proxies.get(platform).filter(|proxy| proxy.enabled)
     }

@@ -47,6 +47,7 @@ import {
   type CodexLaunchStepStatus,
 } from "../utils/codexLaunchProgress";
 import { CodexProxyCountryReset } from "./codex/CodexProxyCountryReset";
+import { CodexRecoveryResults, type DesktopResumeResult } from "./codex/CodexRecoveryResults";
 import { openProxyManagement } from "../utils/proxyManagementNavigation";
 import "./CodexSwitchProgressModal.css";
 import "./CodexInstanceLaunchProgressModal.css";
@@ -89,11 +90,11 @@ interface LaunchProgressPayload {
 interface LaunchStepState {
   id: LaunchStepId;
   status: LaunchStepStatus;
-  details: Record<string, unknown>;
+  details: Record<string, unknown> & { desktopResumeResults?: DesktopResumeResult[] };
 }
 
 function isDesktopResumeWarning(status: unknown): boolean {
-  return typeof status === "string" && !["started", "deduplicated", "waiting"].includes(status);
+  return typeof status === "string" && !["started", "deduplicated", "waiting", "batch"].includes(status);
 }
 
 interface LaunchProgressState {
@@ -200,7 +201,8 @@ export function CodexInstanceLaunchProgressModal() {
         // Terminal updates can arrive after the user dismissed the dialog.
         if (!previous && (payload.type === "complete" || (
           payload.step === "startClient" && payload.type !== "error" &&
-          (payload.stepStatus === "completed" || payload.details?.desktopResumeStatus === "cancelled")
+          (payload.stepStatus === "completed" || payload.details?.desktopResumeStatus === "cancelled"
+            || payload.details?.desktopResumeResults)
         ))) return previous;
         if (payload.type === "cancelled" || payload.cancelled === true) {
           if (!previous || previous.instanceId !== payload.instanceId) return previous;
@@ -240,6 +242,7 @@ export function CodexInstanceLaunchProgressModal() {
                 ? {
                     ...step,
                     status: (step.details.cliResumeError ||
+                      (step.status === "warning" && step.details.desktopResumeResults && !payload.details?.desktopResumeResults) ||
                       isDesktopResumeWarning(payload.details?.desktopResumeStatus ?? step.details.desktopResumeStatus)) &&
                       payload.stepStatus === "completed"
                       ? "warning"
@@ -385,29 +388,46 @@ export function CodexInstanceLaunchProgressModal() {
     }, target.instanceId);
   });
 
-  const desktopResumeStatus = state?.steps.find((step) => step.id === "startClient")?.details.desktopResumeStatus;
+  const desktopDetails = state?.steps.find((step) => step.id === "startClient")?.details;
+  const desktopResumeStatus = desktopDetails?.desktopResumeStatus;
   const keepDesktopResumeResult = typeof desktopResumeStatus === "string" && desktopResumeStatus !== "deduplicated";
-  const [desktopResumeRetrying, setDesktopResumeRetrying] = useState(false);
+  const [desktopResumeRetrying, setDesktopResumeRetrying] = useState<string | null>(null);
+  const recoveryResults = useRef<HTMLDivElement>(null);
+  const hasResults = !!desktopDetails?.desktopResumeResults;
+  useEffect(() => {
+    if (hasResults) recoveryResults.current?.scrollIntoView({ block: "start" });
+  }, [hasResults, state?.instanceId]);
 
-  const retryDesktopResume = async () => {
+  const retryDesktopResume = async (retryId?: string) => {
     if (!state || desktopResumeRetrying) return;
-    setDesktopResumeRetrying(true);
+    setDesktopResumeRetrying(retryId ?? "single");
     setActionError(null);
     try {
       const instanceId = state.instanceId;
-      const outcome = await invoke<string>("codex_retry_desktop_resume", { instanceId });
+      const outcome = await invoke<string>("codex_retry_desktop_resume", { instanceId, retryId });
       setState((previous) => previous !== state ? previous : {
         ...previous,
-        steps: previous.steps.map((step) => step.id === "startClient" ? {
-          ...step,
-          status: isDesktopResumeWarning(outcome) ? "warning" : "completed",
-          details: { ...step.details, desktopResumeStatus: outcome },
-        } : step),
+        steps: previous.steps.map((step) => {
+          if (step.id !== "startClient") return step;
+          if (retryId && step.details.desktopResumeResults) {
+            const retryable = ["clientNotReady", "turnNotReady", "notReady", "unavailableThread", "rejected"].includes(outcome);
+            const rows = step.details.desktopResumeResults.map(row => row.actionId === retryId
+              ? { ...row, status: outcome, actionId: retryable ? retryId : null } : row);
+            const warning = rows.some(row => !["native", "started", "changed", "approval", "skipped"].includes(row.status));
+            return { ...step, status: warning ? "warning" : "completed",
+              details: { ...step.details, desktopResumeResults: rows } };
+          }
+          return {
+            ...step,
+            status: isDesktopResumeWarning(outcome) ? "warning" : "completed",
+            details: { ...step.details, desktopResumeStatus: outcome },
+          };
+        }),
       }, instanceId);
     } catch {
       setActionError(t("codex.desktopResume.unavailable"));
     } finally {
-      setDesktopResumeRetrying(false);
+      setDesktopResumeRetrying(null);
     }
   };
 
@@ -592,6 +612,7 @@ export function CodexInstanceLaunchProgressModal() {
           ] : [])];
       case "startClient":
         if (state.status === "unconfirmed") return [t("codex.launchConfirmation.description")];
+        if (step.details.desktopResumeResults) return [t("codex.activeSwitch.results")];
         if (typeof step.details.desktopResumeStatus === "string") {
           return [t(`codex.desktopResume.${desktopResumeRetrying ? "waiting" : step.details.desktopResumeStatus}`)];
         }
@@ -980,10 +1001,18 @@ export function CodexInstanceLaunchProgressModal() {
                         {t(`codex.switchProgress.status.${step.status}`)}
                       </span>
                     </div>
-                    <div className="codex-switch-step-details">
+                    <div className="codex-switch-step-details" ref={step.details.desktopResumeResults ? recoveryResults : undefined}>
                       {renderedDetailLines.map((line, index) => (
                         <span key={`${step.id}-${index}`}>{line}</span>
                       ))}
+                      {step.details.desktopResumeResults && (
+                        <CodexRecoveryResults
+                          rows={step.details.desktopResumeResults}
+                          completed={state.status === "completed"}
+                          retrying={desktopResumeRetrying}
+                          onRetry={retryDesktopResume}
+                        />
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1064,7 +1093,7 @@ export function CodexInstanceLaunchProgressModal() {
               {t("common.close")}
             </button>
             {["notReady", "clientNotReady", "turnNotReady"].includes(String(desktopResumeStatus)) && (
-              <button type="button" className="btn btn-primary" onClick={() => void retryDesktopResume()} disabled={desktopResumeRetrying}>
+              <button type="button" className="btn btn-primary" onClick={() => void retryDesktopResume()} disabled={!!desktopResumeRetrying}>
                 {desktopResumeRetrying && <RefreshCw size={14} className="loading-spinner" />}
                 {t("codex.desktopResume.retry")}
               </button>

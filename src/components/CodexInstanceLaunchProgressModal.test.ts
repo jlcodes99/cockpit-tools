@@ -300,6 +300,52 @@ test('session retry updates its instance while a different launch is in front', 
   assert.equal(entries[0].steps[0].details.desktopResumeStatus, 'started');
 });
 
+test('a batch retry replaces just its request and a lost response cannot be retried again', async () => {
+  const h = harness();
+  const rows = [
+    { threadId: 'A', status: 'native', actionId: null },
+    { threadId: 'B', status: 'notReady', actionId: 'request-B' },
+    { threadId: 'C', status: 'turnNotReady', actionId: 'request-C' },
+  ];
+  h.send({ type: 'start' });
+  h.send({ step: 'startClient', stepStatus: 'warning',
+    details: { desktopResumeStatus: 'batch', desktopResumeResults: rows } });
+  h.send({ step: 'startClient', stepStatus: 'completed', details: { pid: 42 } });
+  h.send({ type: 'complete' });
+  assert.equal(h.state().steps.find((item: any) => item.id === 'startClient').status, 'warning');
+  Object.assign(h.context, {
+    state: h.state(), desktopResumeRetrying: null, setDesktopResumeRetrying() {},
+    invoke: async (command: string, { instanceId, retryId }: any) => {
+      assert.equal(command, 'codex_retry_desktop_resume');
+      assert.equal(instanceId, '__default__');
+      assert.equal(retryId, 'request-B');
+      return 'uncertain';
+    },
+  });
+  const action = ts.transpileModule('(' + retryDesktopResume + ')("request-B")',
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
+  await vm.runInNewContext(action.outputText, h.context);
+  const step = h.state().steps.find((item: any) => item.id === 'startClient');
+  assert.equal(step.status, 'warning');
+  const results = step.details.desktopResumeResults;
+  assert.equal(results[0], rows[0]);
+  assert.equal(results[1].status, 'uncertain');
+  assert.equal(results[1].actionId, null);
+  assert.equal(results[2], rows[2]);
+});
+
+test('late batch updates do not reopen a dismissed launch', () => {
+  const h = harness();
+  h.send({ type: 'start' });
+  h.dismiss();
+  for (const stepStatus of ['running', 'warning', 'completed']) {
+    h.send({ step: 'startClient', stepStatus, details: {
+      desktopResumeStatus: 'batch', desktopResumeResults: [{ threadId: 'A', status: 'cancelled' }],
+    } });
+    assert.equal(h.state(), null);
+  }
+});
+
 test('an explicit CLI switch retains its original provider through the native start event', () => {
   const h = harness();
   h.send({ type: 'start', operation: 'switch-and-start', source: 'switch-service', accountId: 'provider', launchMode: 'cli' });

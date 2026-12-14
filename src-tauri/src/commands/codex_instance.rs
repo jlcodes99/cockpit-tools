@@ -274,9 +274,81 @@ async fn finish_desktop_launch(
     pid: u32,
     port: Option<u16>,
     settings: Option<modules::codex_session_resume::ResumeSettings>,
-    automatic_anchor: Option<Option<modules::codex_app_injection::DesktopResumeAnchor>>,
+    switched: Option<SwitchDesktopSelection>,
 ) {
     use modules::codex_app_injection as injection;
+    let (automatic_anchor, active_recovery) = switched
+        .map(|selection| (selection.automatic_anchor, selection.active_recovery))
+        .unwrap_or_default();
+    let step = |status, details| {
+        emit_codex_instance_launch_step(
+            app,
+            emit_progress,
+            target,
+            "startClient",
+            status,
+            96,
+            details,
+        )
+    };
+    let recovery = if let Some(batch) = active_recovery {
+        Some(batch)
+    } else if let Some(settings) = settings.as_ref().filter(|s| s.uses_all_running()) {
+        let instance = target.instance_id.clone();
+        let expected = settings.clone();
+        match tauri::async_runtime::spawn_blocking(move || {
+            modules::codex_session_resume::take_stopped_turns(&instance, &expected)
+        })
+        .await
+        {
+            Ok(Ok(batch)) => batch,
+            _ => {
+                step(
+                    "warning",
+                    serde_json::json!({ "pid": pid, "desktopResumeStatus": "missingAnchor" }),
+                );
+                return;
+            }
+        }
+    } else {
+        None
+    };
+    if let Some(batch) = recovery {
+        if batch.threads.is_empty() {
+            step("completed", serde_json::json!({ "pid": pid }));
+            return;
+        }
+        let rows = Box::pin(injection::run_active_desktop_recovery(
+            &target.instance_id,
+            pid,
+            port,
+            batch,
+            |rows| {
+                step(
+                    "running",
+                    serde_json::json!({
+                        "pid": pid, "desktopResumeStatus": "waiting", "desktopResumeResults": rows,
+                    }),
+                )
+            },
+        ))
+        .await;
+        let warning = rows.iter().any(|row| {
+            !matches!(
+                row.status,
+                "started" | "native" | "approval" | "skipped" | "changed"
+            )
+        });
+        step(
+            if warning { "warning" } else { "completed" },
+            serde_json::json!({
+                "pid": pid, "desktopResumeStatus": "batch", "desktopResumeResults": rows,
+            }),
+        );
+        return;
+    }
+    // A missing or already consumed batch must never fall back to the last conversation.
+    let settings = settings.filter(|s| !s.uses_all_running());
     let outcome = match (settings, port) {
         (Some(settings), Some(port)) if emit_progress => {
             emit_codex_instance_launch_step(
@@ -305,9 +377,11 @@ async fn finish_desktop_launch(
     );
 }
 
+#[derive(Default)]
 pub(crate) struct SwitchDesktopSelection {
     pub(crate) thread: Option<uuid::Uuid>,
     pub(crate) automatic_anchor: Option<Option<modules::codex_app_injection::DesktopResumeAnchor>>,
+    pub(crate) active_recovery: Option<modules::codex_session_resume::ActiveDesktopRecovery>,
 }
 
 pub(crate) struct PreparedDesktopSwitch {
@@ -337,9 +411,17 @@ async fn repair_guardian_for_switched_desktop(
 }
 
 #[tauri::command]
-pub async fn codex_retry_desktop_resume(instance_id: String) -> Result<&'static str, String> {
+pub fn codex_cancel_pending_resume(action_id: uuid::Uuid) -> bool {
+    modules::codex_app_injection::cancel_pending_resume(action_id)
+}
+
+#[tauri::command]
+pub async fn codex_retry_desktop_resume(
+    instance_id: String,
+    retry_id: Option<uuid::Uuid>,
+) -> Result<&'static str, String> {
     let _guard = CodexInstanceStartGuard::acquire(&instance_id)?;
-    Ok(modules::codex_app_injection::retry_desktop_resume(&instance_id).await)
+    Ok(modules::codex_app_injection::retry_desktop_resume(&instance_id, retry_id).await)
 }
 
 pub(crate) fn resolve_codex_instance_start_target(
@@ -2492,12 +2574,15 @@ async fn codex_start_instance_internal(
         ));
         let close_started = Instant::now();
         let selected = if matches!(runtime_state, StartRuntimeState::NeedsStop)
-            && resume_settings.as_ref().is_some_and(|settings| settings.uses_previous_desktop_session())
+            && resume_settings
+                .as_ref()
+                .is_some_and(|settings| settings.needs_desktop_snapshot())
         {
             modules::codex_app_injection::capture_before_desktop_stop(&instance_id).await
         } else {
             None
         };
+        let selected_thread = selected.as_ref().and_then(|snapshot| snapshot.selected());
         ensure_codex_instance_start_not_cancelled(&instance_id)?;
         let close_mode = if launch_mode_uses_desktop_runtime(&default_settings.launch_mode) {
             modules::codex_app_injection::stop_for_profile(&default_dir);
@@ -2742,7 +2827,7 @@ async fn codex_start_instance_internal(
         let launch_started = Instant::now();
         let repaired_thread = repair_guardian_for_switched_desktop(
             &launch_target, switched_desktop,
-            switched_desktop_selection.as_ref().and_then(|selection| selection.thread).or_else(|| selected.flatten()),
+            switched_desktop_selection.as_ref().and_then(|selection| selection.thread).or(selected_thread),
             &launch_proxy,
         ).await;
         check_cancelled_desktop_launch(&instance_id, &mut projection, None).await?;
@@ -2808,7 +2893,7 @@ async fn codex_start_instance_internal(
         ));
         finish_desktop_launch(
             &app, emit_launch_progress, &launch_target, pid, injection_plan.port, resume_settings,
-            switched_desktop_selection.and_then(|selection| selection.automatic_anchor),
+            switched_desktop_selection,
         ).await;
         if let Some(thread) = repaired_thread.filter(|_| running && !codex_instance_start_cancelled(&instance_id)) {
             tauri::async_runtime::spawn(modules::codex_app_injection::reopen_desktop_thread_after_switch(pid, thread));
@@ -2856,18 +2941,21 @@ async fn codex_start_instance_internal(
 
     let close_started = Instant::now();
     let selected = if matches!(runtime_state, StartRuntimeState::NeedsStop)
-        && resume_settings.as_ref().is_some_and(|settings| settings.uses_previous_desktop_session())
+        && resume_settings
+            .as_ref()
+            .is_some_and(|settings| settings.needs_desktop_snapshot())
     {
         modules::codex_app_injection::capture_before_desktop_stop(&instance_id).await
     } else {
         None
     };
-    let switch_thread = if switched_desktop && selected.flatten().is_none() {
+    let selected_thread = selected.as_ref().and_then(|snapshot| snapshot.selected());
+    let switch_thread = if switched_desktop && selected_thread.is_none() {
         modules::codex_app_injection::capture_desktop_thread_for_guardian_repair(
             &instance_id, instance_dir.to_path_buf(),
         ).await
     } else {
-        selected.flatten()
+        selected_thread
     };
     if launch_mode_uses_desktop_runtime(&instance.launch_mode) {
         tauri::async_runtime::spawn_blocking(modules::process::ensure_codex_launch_path_configured)

@@ -38,6 +38,7 @@ pub(super) fn terminal_launch(
     // A switch already owns continuation dispatch. Never send a second prompt
     // from its terminal fallback, even if a claim was declined.
     match read_settings() {
+        Ok(settings) if settings.uses_all_running() => TerminalLaunch::Plain,
         Ok(settings) if settings.enabled && after_switch => TerminalLaunch::HandledBySwitch,
         Ok(settings) if settings.enabled => TerminalLaunch::Resume,
         Ok(_) => TerminalLaunch::Plain,
@@ -58,6 +59,8 @@ mod cli_launch_tests {
             assert_eq!(terminal_launch(None, switched, || Err("database is locked".into())), TerminalLaunch::Plain);
             assert_eq!(terminal_launch(None, switched, || Ok(ResumeSettings::default())), TerminalLaunch::Plain);
             assert_eq!(terminal_launch(Some("codex"), switched, || panic!("custom command")), TerminalLaunch::Plain);
+            let desktop = ResumeSettings { enabled: true, target: ResumeTarget::AllRunning, ..Default::default() };
+            assert_eq!(terminal_launch(None, switched, || Ok(desktop)), TerminalLaunch::Plain);
             let enabled = ResumeSettings { enabled: true, ..Default::default() };
             assert_eq!(terminal_launch(None, switched, || Ok(enabled)),
                 if switched { TerminalLaunch::HandledBySwitch } else { TerminalLaunch::Resume });
@@ -80,7 +83,7 @@ pub(crate) fn run_from_terminal(instance: &str, expected_home: &Path) -> Result<
 
 async fn run(instance: &str, expected_home: &Path) -> Result<i32, String> {
     let settings = store::get(instance)?;
-    if !settings.enabled {
+    if !settings.enabled || settings.uses_all_running() {
         return Err("此实例的会话续跑已关闭".into());
     }
     let context = resolve_instance_launch_context(instance)?;
@@ -105,7 +108,7 @@ pub(super) async fn start_after_switch(
     expected_home: &Path,
 ) -> Result<bool, String> {
     let settings = store::get(instance)?;
-    if !settings.enabled {
+    if !settings.enabled || settings.uses_all_running() {
         return Ok(false);
     }
     let context = resolve_instance_launch_context(instance)?;
@@ -481,6 +484,7 @@ async fn select_thread(
                 .await
                 .map_err(|error| error.to_string())?;
             let requested = match settings.target {
+                ResumeTarget::AllRunning => None,
                 ResumeTarget::Specific => settings.thread_id,
                 ResumeTarget::PreviousDesktopSession => previous,
                 ResumeTarget::RecentActivity | ResumeTarget::LastCreated => {
