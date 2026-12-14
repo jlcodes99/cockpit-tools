@@ -829,7 +829,7 @@ fn default_switch_uses_requested_mode_before_saving_credentials() {
 }
 
 async fn stop_default_codex_runtime_before_auth_commit(
-    selected: Option<Option<uuid::Uuid>>,
+    selected: Option<crate::modules::codex_app_injection::DesktopStop>,
     desktop: bool,
 ) -> Result<(), String> {
     let codex_home = codex_account::get_codex_home();
@@ -1296,14 +1296,14 @@ async fn switch_codex_account_internal(
     launch_after_switch: Option<bool>,
     launch_mode: Option<crate::models::InstanceLaunchMode>,
     model_routing: Option<crate::models::CodexInstanceModelRouting>,
-    automatic: Option<codex_account::CodexAutoSwitchSelection>,
+    automatic: Option<active_switch::Plan>,
 ) -> Result<CodexAccount, String> {
     let codex_home = codex_account::get_codex_home();
     let _profile_lease = codex_account::try_acquire_profile_mutation_lease(&codex_home, "oauth-account-switch")?;
     #[cfg(target_os = "macos")]
     let cli_refresh = crate::modules::codex_cli_daemon::SwitchRefresh::begin(&codex_home);
-    if let Some(selection) = automatic.as_ref() {
-        require_current_auto_switch_selection(selection)?;
+    if let Some(plan) = automatic.as_ref() {
+        require_current_auto_switch_selection(&plan.selection)?;
     }
     clear_codex_switch_cancel(&account_id);
     let previous_provider = codex_session_visibility::read_target_provider(&codex_home).ok();
@@ -1458,16 +1458,21 @@ async fn switch_codex_account_internal(
         let step_app = step_app.clone();
         let step_account_id = step_account_id.clone();
         async move {
-            let resume_selection = if desktop {
+            use crate::modules::codex_app_injection::DesktopStop;
+            let recover_active = automatic
+                .as_ref()
+                .is_some_and(|plan| plan.countdown_complete);
+            let retry = active_switch::take_retry(&step_account_id);
+            let mut resume_selection = if desktop && !recover_active {
                 crate::modules::codex_app_injection::capture_before_desktop_stop(
                     crate::commands::codex_instance::DEFAULT_INSTANCE_ID,
                 ).await
             } else {
                 None
             };
-            if automatic.is_none() {
+            if automatic.is_none() || recover_active {
                 if let Some(profile) = repair_capture_profile {
-                    let thread = match resume_selection.flatten() {
+                    let thread = match resume_selection.as_ref().and_then(DesktopStop::selected) {
                         Some(thread) => Some(thread),
                         None => crate::modules::codex_app_injection::capture_desktop_thread_for_guardian_repair(
                             crate::commands::codex_instance::DEFAULT_INSTANCE_ID, profile,
@@ -1477,14 +1482,39 @@ async fn switch_codex_account_internal(
                         crate::commands::codex_instance::SwitchDesktopSelection {
                             thread: Some(thread),
                             automatic_anchor: None,
+                            active_recovery: None,
                         }
                     });
                 }
             }
-            if let Some(selection) = automatic.as_ref() {
-                if launch_after_switch {
-                    let thread = match resume_selection {
-                        Some(thread) => thread,
+            if automatic.is_none() && desktop && launch_after_switch && active_switch::enabled() {
+                if let Some(batch) = retry {
+                    // Never apply a failed switch snapshot to a newly running desktop.
+                    if tauri::async_runtime::spawn_blocking(|| process::resolve_codex_pid(None, None))
+                        .await.map_err(|e| e.to_string())?.is_none() {
+                        selected_desktop_thread_out.get_or_insert_with(Default::default)
+                            .active_recovery = Some(batch);
+                    }
+                }
+            }
+            if let Some(plan) = automatic.as_ref() {
+                if recover_active {
+                    if !desktop || !launch_after_switch || !active_switch::enabled() {
+                        return Err(CODEX_AUTO_SWITCH_SELECTION_CHANGED.to_string());
+                    }
+                    let recovery = active_switch::snapshot()
+                        .await
+                        .ok_or_else(|| CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string())?;
+                    if recovery.settings.uses_all_running() {
+                        resume_selection = Some(DesktopStop::AllRunning(Some(recovery)));
+                    } else {
+                        selected_desktop_thread_out
+                            .get_or_insert_with(Default::default)
+                            .active_recovery = Some(recovery);
+                    }
+                } else if launch_after_switch {
+                    let thread = match resume_selection.as_ref() {
+                        Some(selection) => selection.selected(),
                         None => crate::modules::codex_app_injection::capture_default_desktop_thread().await,
                     };
                     let resume_enabled = tauri::async_runtime::spawn_blocking(|| {
@@ -1499,12 +1529,13 @@ async fn switch_codex_account_internal(
                     *selected_desktop_thread_out = Some(crate::commands::codex_instance::SwitchDesktopSelection {
                         thread,
                         automatic_anchor: Some(anchor),
+                        active_recovery: None,
                     });
                 }
-                if !default_runtime_allows_auto_switch().await {
+                if !recover_active && !default_runtime_allows_auto_switch().await {
                     return Err(CODEX_AUTO_SWITCH_WAITING_FOR_IDLE.to_string());
                 }
-                require_current_auto_switch_selection(selection)?;
+                require_current_auto_switch_selection(&plan.selection)?;
             }
             if credentials_need_refresh {
                 let prepared_account = codex_account::load_account(&step_account_id);
@@ -1549,9 +1580,24 @@ async fn switch_codex_account_internal(
                 44,
                 serde_json::json!({}),
             );
-            let stopped_selection = if automatic.is_some() { Some(None) } else { resume_selection };
+            let mut stopped_selection = match resume_selection {
+                Some(batch @ DesktopStop::AllRunning(_)) => Some(batch),
+                _ if automatic.is_some() => Some(DesktopStop::Previous(None)),
+                other => other,
+            };
             ensure_codex_switch_not_cancelled(&step_account_id)?;
+            let recovery = selected_desktop_thread_out
+                .as_mut()
+                .and_then(|s| s.active_recovery.as_mut());
+            let stop_started = now_unix_seconds();
+            if let Some(DesktopStop::AllRunning(Some(batch))) = stopped_selection.as_mut() {
+                batch.stop.start = stop_started;
+            }
             stop_default_codex_runtime_before_auth_commit(stopped_selection, desktop).await?;
+            if let Some(recovery) = recovery.filter(|_| recover_active) {
+                recovery.stop.start = stop_started;
+                recovery.stop.end = now_unix_seconds();
+            }
             if release_mixed {
                 if let Err(error) = codex_local_access::release_instance_gateway_for_profile(
                     &codex_account::get_codex_home(),
@@ -1793,6 +1839,7 @@ async fn switch_codex_account_internal(
         }
         // 调用统一默认实例启动方法：`codex_start_default_with_prepared_profile` 会继续进入
         // `codex_start_instance_internal`，复用多开实例的 Token 预检、profile 准备和启动流程。
+        let recovery = selected_desktop_thread.as_ref().and_then(|s| s.active_recovery.clone());
         let launch_error =
             match crate::commands::codex_instance::codex_start_default_with_prepared_profile(
                 app.clone(),
@@ -1809,6 +1856,11 @@ async fn switch_codex_account_internal(
             {
                 Ok(_) => None,
                 Err(e) => {
+                    if ensure_codex_switch_not_cancelled(&account_id).is_ok() {
+                        if let Some(batch) = recovery {
+                            active_switch::remember_failure(account_id.clone(), batch);
+                        }
+                    }
                     let formatted_error =
                         codex_account::format_account_switch_error(&account_id, e);
                     logger::log_warn(&format!("Codex 启动失败: {}", formatted_error));
@@ -1986,11 +2038,13 @@ pub(crate) fn run_codex_post_refresh_checks(
 async fn run_codex_post_refresh_check_once(app: &AppHandle) {
     let mut switched = false;
     match codex_account::pick_auto_switch_target_if_needed() {
-        Ok(Some(selection)) => {
-            if let Some(reason) = default_runtime_auto_switch_block_reason().await {
+        Ok(Some(selection)) => match active_switch::check(app, &selection).await {
+            Err("switch_cancelled") => {}
+            Err(reason) => {
                 log_codex_auto_switch_deferred(&selection.target_id, reason);
                 schedule_codex_auto_switch_recheck(app);
-            } else {
+            }
+            Ok(countdown_complete) => {
                 let target_id = selection.target_id.clone();
                 // Keep the large switch state machine out of the post-refresh Future.
                 match Box::pin(switch_codex_account_with_path_recovery(
@@ -2002,11 +2056,15 @@ async fn run_codex_post_refresh_check_once(app: &AppHandle) {
                     None,
                     None,
                     None,
-                    Some(selection),
+                    Some(active_switch::Plan {
+                        selection,
+                        countdown_complete,
+                    }),
                 ))
                 .await
                 {
                     Ok(switched_account) => {
+                        active_switch::clear();
                         clear_codex_auto_switch_defer_log();
                         logger::log_info(&format!(
                             "[AutoSwitch][Codex] 自动切号完成: target_id={}, email={}",
@@ -2027,8 +2085,9 @@ async fn run_codex_post_refresh_check_once(app: &AppHandle) {
                     }
                 }
             }
-        }
+        },
         Ok(None) => {
+            active_switch::clear();
             clear_codex_auto_switch_defer_log();
         }
         Err(error) => {

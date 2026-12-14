@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Usa il proxy della piattaforma se attivo, altrimenti le impostazioni proxy predefinite."
   },
   "common": {
+    "weeklyResetSoonFirst": "Primo rinnovo settimanale",
     "remainingQuota": "Quota residua",
     "secondUnit": "s",
     "diagnosticOriginal": "Errore originale",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "Questo profilo è obsoleto. Eliminalo e avvia di nuovo per crearne uno nuovo.",
       "managedKeyRotation": "Codex gestisce la chiave di questa connessione. Non puoi sostituirla separatamente."
     },
+    "activeSwitch": {
+      "deferFailed": "Impossibile sospendere il cambio. Il conto alla rovescia continua. Riprova.",
+      "enable": "Consenti il cambio automatico di account durante le attività",
+      "hint": "Al riavvio dell’istanza desktop predefinita riprendono solo le attività interrotte dal cambio. Si usa il prompt di ripresa della sessione se abilitato, altrimenti quello predefinito.",
+      "needsRestart": "Abilita prima l’avvio di Codex al cambio di account. Altrimenti Cockpit attenderà la fine delle attività.",
+      "prompt": "Verifica i progressi, quindi continua l’attività interrotta dal cambio di account. Evita di ripetere le operazioni già completate.",
+      "countdown": "Soglia di quota raggiunta. Codex si riavvierà tra {{seconds}} s e riprenderà le attività interrotte.",
+      "wait": "Attendi la fine delle attività",
+      "results": "Risultati del ripristino delle sessioni",
+      "native": "Codex ha ripreso l’attività o è ancora in corso",
+      "started": "Cockpit ha avviato un nuovo turno",
+      "skipped": "Ignorata, non serve riprenderla",
+      "pending": "In attesa di conferma"
+    },
     "desktopResume": {
       "cancel": "Annulla ripresa",
       "cancelled": "Il client è stato avviato. La ripresa della sessione è stata annullata.",
@@ -3478,6 +3493,8 @@
         "weekly": "Settimanale"
       },
       "sessionResume": {
+        "allRunning": "Tutte le sessioni in corso prima dell’arresto",
+        "allRunningHint": "Solo per istanze desktop. Dopo aver atteso la ripresa automatica di Codex, il prompt qui sotto viene inviato una volta a ogni sessione ancora interrotta da questo arresto.",
         "title": "Riprendi sessione",
         "enabled": "Invia un messaggio di continuazione all’avvio di questa istanza",
         "cliHint": "L’esecuzione nel terminale invia il messaggio configurato. Anteprima, copia e comandi personalizzati funzionano come sempre. Se il cambio è impostato per avviare questa istanza, il messaggio viene inviato in background.",

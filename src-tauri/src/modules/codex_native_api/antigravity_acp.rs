@@ -32,7 +32,7 @@ type Dispatch = dyn Fn(Value) -> Result<(), ServiceError> + Send + Sync;
 
 pub(super) struct McpBridge {
     token: String,
-    definitions: Vec<Value>,
+    definitions: Box<dyn Fn() -> Vec<Value> + Send + Sync>,
     dispatch: Box<Dispatch>,
     replies: Mutex<HashMap<String, oneshot::Sender<Value>>>,
 }
@@ -40,7 +40,7 @@ pub(super) struct McpBridge {
 impl McpBridge {
     pub(super) fn new(
         token: String,
-        definitions: Vec<Value>,
+        definitions: Box<dyn Fn() -> Vec<Value> + Send + Sync>,
         dispatch: Box<Dispatch>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -164,7 +164,7 @@ async fn handle_rpc(
             "capabilities":{"tools":{}},"serverInfo":{"name":"Cockpit Codex tools","version":"1"}}),
         ),
         Some("ping") => Ok(json!({})),
-        Some("tools/list") => Ok(json!({"tools":bridge.definitions})),
+        Some("tools/list") => Ok(json!({"tools":(bridge.definitions)()})),
         Some("tools/call") => bridge.call(&message["params"]).await,
         _ => Err("Unknown MCP method"),
     };
@@ -307,7 +307,7 @@ fn invalid_media() -> ServiceError {
     )
 }
 
-pub(super) fn valid_permission(catalog: &ToolCatalog, params: &Value) -> bool {
+pub(super) fn valid_permission(catalog: &ToolCatalog, discovered: &ToolCatalog, params: &Value) -> bool {
     let call = &params["toolCall"];
     let Some(name) = call["title"]
         .as_str()
@@ -315,7 +315,7 @@ pub(super) fn valid_permission(catalog: &ToolCatalog, params: &Value) -> bool {
     else {
         return false;
     };
-    call["kind"] == "other" && catalog.valid_mcp_permission(name, &call["rawInput"])
+    call["kind"] == "other" && catalog.catalog_for(discovered, name).valid_mcp_permission(name, &call["rawInput"])
 }
 
 pub(super) fn write_mcp_profile(
@@ -390,7 +390,7 @@ mod tests {
         let (published, mut calls) = tokio::sync::mpsc::unbounded_channel();
         let bridge = McpBridge::new(
             "fixture-token".into(),
-            vec![],
+            Box::new(Vec::new),
             Box::new(move |frame| {
                 published.send(frame).unwrap();
                 Ok(())
@@ -432,12 +432,12 @@ mod tests {
             .to_owned();
         let mut request = json!({"toolCall":{"kind":"other","title":format!("Run mcp_cockpit_{alias}"),
             "rawInput":{"cmd":"printf proof","toolSummary":"Print the test marker"}}});
-        assert!(valid_permission(&catalog, &request));
+        assert!(valid_permission(&catalog, &ToolCatalog::default(), &request));
         request["toolCall"]["kind"] = json!("execute");
-        assert!(!valid_permission(&catalog, &request));
+        assert!(!valid_permission(&catalog, &ToolCatalog::default(), &request));
         request["toolCall"]["kind"] = json!("other");
         request["toolCall"]["rawInput"]["cmd"] = json!(17);
-        assert!(!valid_permission(&catalog, &request));
+        assert!(!valid_permission(&catalog, &ToolCatalog::default(), &request));
     }
 }
 

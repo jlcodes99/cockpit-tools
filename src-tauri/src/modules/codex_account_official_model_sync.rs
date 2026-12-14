@@ -15,7 +15,7 @@ const PRE_SYNC_OFFICIAL_MODELS: &[&str] = &[
 
 const OFFICIAL_MODEL_ORDER_MIGRATION: &str = "official-model-order-gpt-6.3-astra";
 
-fn apply_saved_model_order_to_catalog(
+pub(crate) fn apply_saved_model_order_to_catalog(
     catalog: &mut serde_json::Value,
     definitions: &[CodexExperimentalModelDefinition],
 ) {

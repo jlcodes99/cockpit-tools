@@ -264,6 +264,41 @@ impl TurnUsage {
     }
 }
 
+/// Separate ACP prompts in one client turn are billed separately. Keep the
+/// newest context gauge, adding only the measured counters to the ledger.
+pub(super) fn finish_followup(previous: Option<Value>, current: Option<Value>) -> Option<Value> {
+    let Some(old) = previous else { return current };
+    let Some(mut new) = current else {
+        let mut unmeasured = old;
+        unmeasured["_last_inference"] = Value::Null;
+        return Some(unmeasured);
+    };
+    if new.get("_last_inference").is_none() {
+        let step = new.clone();
+        new["_last_inference"] = step;
+    }
+    for field in ["input_tokens","output_tokens","total_tokens"] {
+        if let (Some(a),Some(b)) = (old[field].as_u64(),new[field].as_u64()) {
+            new[field] = json!(a.saturating_add(b));
+        }
+    }
+    for (field, counter) in [("input_tokens_details","cached_tokens"),("input_tokens_details","cache_write_tokens"),("output_tokens_details","reasoning_tokens")] {
+        if let Some(before) = old[field][counter].as_u64().filter(|_| new[field].is_object() || new[field].is_null()) {
+            let after = new[field][counter].as_u64().unwrap_or(0);
+            new[field][counter] = json!(before.saturating_add(after));
+        }
+    }
+    Some(new)
+}
+
+#[test]
+fn image_followup_preserves_last_context_and_sums_usage() {
+    let step = |input| json!({"input_tokens":input,"output_tokens":10,"total_tokens":input+10});
+    let mut doc = json!({"usage":finish_followup(Some(step(100)),Some(step(140)))});
+    assert_eq!(split_response_usage(&mut doc).unwrap()["total_tokens"],260);
+    assert_eq!(doc["usage"]["total_tokens"],150);
+}
+
 /// Return the complete turn for the gateway ledger. The downstream Responses
 /// document carries only a measured inference, never a context gauge.
 pub(super) fn split_response_usage(document: &mut Value) -> Option<Value> {
@@ -329,13 +364,18 @@ pub(super) async fn antigravity_last_inference(
     let path = profile_dir
         .join("antigravity-acp/conversations")
         .join(format!("{session}.db"));
-    tokio::time::timeout(
-        Duration::from_millis(250),
-        tokio::task::spawn_blocking(move || latest_generator_usage(&path, used)),
-    )
-    .await
-    .ok()?
-    .ok()?
+    // The ACP completion event can arrive before the generator transaction commits.
+    // Keep the original deadline. Only accept a matching measurement, never the turn total.
+    tokio::time::timeout(Duration::from_millis(250), async {
+        for delay in [0, 20, 45, 90] {
+            if delay != 0 { tokio::time::sleep(Duration::from_millis(delay)).await; }
+            let path = path.clone();
+            if let Some(sample) = tokio::task::spawn_blocking(move || latest_generator_usage(&path, used)).await.ok()? {
+                return Some(sample);
+            }
+        }
+        None
+    }).await.ok().flatten()
 }
 
 #[cfg(test)]

@@ -221,7 +221,7 @@ mod tests {
             ToolCatalog::from_tools(Some(&tools)).unwrap().fingerprint()
         );
         let mut discovered = ToolCatalog::default();
-        let page = discovered.accept_discovery(&declarations(309)).unwrap();
+        let page = discovered.accept_discovery(&declarations(309), &mut Default::default()).unwrap();
         assert_eq!(page["tools"].as_array().unwrap().len(), 310);
     }
 }

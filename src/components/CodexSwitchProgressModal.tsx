@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 import { useCodexAccountStore } from "../stores/useCodexAccountStore";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
@@ -43,7 +44,9 @@ type SwitchStepStatus =
 type SwitchStepDetails = Record<string, unknown>;
 
 interface SwitchProgressPayload {
-  type?: "start" | "error" | "complete" | "cancelled";
+  type?: "start" | "error" | "complete" | "cancelled" | "countdown";
+  countdownId?: string;
+  seconds?: number;
   accountId?: string;
   stage?: SwitchStage;
   progress?: number;
@@ -123,6 +126,8 @@ function optionalTimestamp(value: unknown): number | null {
 export function CodexSwitchProgressModal() {
   const { t, i18n } = useTranslation();
   const [state, setState] = useState<SwitchProgressState | null>(null);
+  const [failedCountdown, setFailedCountdown] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState<{ id: string; seconds: number } | null>(null);
   useCodexCountryProgress(setState);
   const [actionBusy, setActionBusy] = useState<"api" | null>(null);
   const [retryBusy, setRetryBusy] = useState<"retry" | null>(null);
@@ -134,6 +139,11 @@ export function CodexSwitchProgressModal() {
     const handleWindowEvent = (event: Event) => {
       const detail = (event as CustomEvent<SwitchProgressPayload>).detail;
       if (!detail?.accountId || typeof detail.accountId !== "string") return;
+      if (detail.type === "countdown") {
+        setCountdown(detail.countdownId && detail.seconds
+          ? { id: detail.countdownId, seconds: detail.seconds } : null);
+        return;
+      }
       const accountId = detail.accountId;
       const isEmptyBackendError =
         detail.type === "error" &&
@@ -297,6 +307,38 @@ export function CodexSwitchProgressModal() {
     [i18n.language, i18n.resolvedLanguage],
   );
 
+  if (countdown) {
+    const defer = async (waitForIdle: boolean) => {
+      const countdownId = countdown.id;
+      const accepted = await invoke<boolean>("codex_defer_active_switch", { countdownId, waitForIdle })
+        .catch(() => false);
+      if (accepted) setCountdown(current => current?.id === countdownId ? null : current);
+      else setFailedCountdown(countdownId);
+    };
+    return (
+      <div className="modal-overlay codex-switch-progress-overlay">
+        <div className="modal codex-switch-progress-modal" role="alertdialog" aria-modal="true"
+          aria-labelledby="codex-active-switch-title">
+          <div className="codex-switch-progress-header">
+            <h2 id="codex-active-switch-title">
+              {t("codex.activeSwitch.countdown", { seconds: countdown.seconds })}
+            </h2>
+          </div>
+          {failedCountdown === countdown.id && (
+            <div className="codex-switch-progress-error" role="alert">{t("codex.activeSwitch.deferFailed")}</div>
+          )}
+          <div className="codex-switch-progress-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => void defer(false)}>
+              {t("common.cancel")}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => void defer(true)}>
+              {t("codex.activeSwitch.wait")}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (!state) return null;
   // “切号并启动”统一由实例启动弹框展示；本组件仅保留纯切号流程。
   if (state.launchAfterSwitch) return null;

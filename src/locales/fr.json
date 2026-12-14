@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Utilise le proxy de la plateforme s’il est activé, sinon les réglages de proxy par défaut."
   },
   "common": {
+    "weeklyResetSoonFirst": "Prochaine réinitialisation hebdo",
     "remainingQuota": "Quota restant",
     "secondUnit": "s",
     "diagnosticOriginal": "Erreur d’origine",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "Ce profil est obsolète. Supprimez-le puis relancez Codex pour en créer un nouveau.",
       "managedKeyRotation": "Codex gère la clé de cette connexion. Elle ne peut pas être renouvelée séparément."
     },
+    "activeSwitch": {
+      "deferFailed": "Impossible de suspendre le changement. Le compte à rebours continue. Réessayez.",
+      "enable": "Autoriser le changement automatique de compte pendant les tâches",
+      "hint": "Après le redémarrage de l’instance de bureau par défaut, seules les tâches interrompues par ce changement reprennent. La consigne de reprise de session est utilisée si elle est activée, sinon la consigne par défaut s’applique.",
+      "needsRestart": "Activez d’abord le lancement de Codex lors du changement de compte. Sinon, Cockpit attend la fin des tâches.",
+      "prompt": "Vérifiez l’avancement, puis poursuivez la tâche interrompue par le changement de compte. Ne répétez pas les actions déjà terminées.",
+      "countdown": "Seuil de quota atteint. Codex redémarrera dans {{seconds}} s et reprendra les tâches interrompues.",
+      "wait": "Attendre la fin des tâches",
+      "results": "Résultats de la restauration des sessions",
+      "native": "Codex a repris la tâche ou elle est toujours en cours",
+      "started": "Cockpit a démarré un nouveau tour",
+      "skipped": "Ignorée, aucune reprise nécessaire",
+      "pending": "En attente de confirmation"
+    },
     "desktopResume": {
       "cancel": "Annuler la reprise",
       "cancelled": "Le client a démarré. La reprise de la session a été annulée.",
@@ -3478,6 +3493,8 @@
         "weekly": "Hebdomadaire"
       },
       "sessionResume": {
+        "allRunning": "Toutes les sessions en cours avant l’arrêt",
+        "allRunningHint": "Sur ordinateur uniquement. Après la reprise automatique par Codex, la consigne ci-dessous est envoyée une fois à chaque session encore interrompue par cet arrêt.",
         "title": "Reprendre une session",
         "enabled": "Envoyer une instruction de reprise au démarrage de cette instance",
         "cliHint": "L’exécution dans le terminal envoie l’instruction configurée. L’aperçu, la copie et les commandes personnalisées fonctionnent comme d’habitude. Si le changement est configuré pour lancer cette instance, l’instruction est envoyée en arrière-plan.",

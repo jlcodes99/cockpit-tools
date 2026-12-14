@@ -1186,12 +1186,19 @@ fn observe_weekly_resets(
     now: i64,
 ) -> HashMap<String, WeeklyResetTarget> {
     use modules::account::{model_summary_family, summary_bucket_window, SummaryWindow};
-    use modules::quota::summary_bucket_family;
+    use modules::quota::{summary_bucket_family, SummaryBucketFamily};
 
     let models: Vec<_> = schedule
         .selected_models
         .iter()
-        .filter_map(|model| model_summary_family(model).map(|family| (model, family)))
+        .filter_map(|model| {
+            let family = if model == "gemini-4-neon" || model.starts_with("gemini-4-neon-") {
+                Some(SummaryBucketFamily::Gemini)
+            } else {
+                model_summary_family(model)
+            };
+            family.map(|family| (model, family))
+        })
         .collect();
     let mut due = HashMap::new();
     for email in &schedule.selected_accounts {

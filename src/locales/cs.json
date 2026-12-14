@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Použije se proxy platformy, pokud je zapnutá, jinak výchozí nastavení proxy."
   },
   "common": {
+    "weeklyResetSoonFirst": "Nejbližší týdenní obnova",
     "remainingQuota": "Zbývající kvóta",
     "secondUnit": "s",
     "diagnosticOriginal": "Původní znění chyby",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "Tento profil je zastaralý. Smažte jej a dalším spuštěním vytvořte nový.",
       "managedKeyRotation": "Tento klíč spravuje připojení ke Codexu. Nelze jej měnit samostatně."
     },
+    "activeSwitch": {
+      "deferFailed": "Přepnutí se nepodařilo pozastavit. Odpočet pokračuje. Zkuste to znovu.",
+      "enable": "Povolit automatické přepnutí účtu při běžících úlohách",
+      "hint": "Po restartu výchozí desktopové instance se obnoví jen úlohy přerušené tímto přepnutím. Použije se pokyn k obnovení relace, pokud je zapnutý, jinak výchozí pokyn.",
+      "needsRestart": "Nejprve zapněte spuštění aplikace Codex při přepnutí účtu. Jinak Cockpit počká na dokončení úloh.",
+      "prompt": "Zkontroluj dosavadní postup a pokračuj v úloze přerušené přepnutím účtu. Neopakuj dokončené kroky.",
+      "countdown": "Bylo dosaženo prahu kvóty. Za {{seconds}} s se Codex restartuje a obnoví přerušené úlohy.",
+      "wait": "Počkat na dokončení úloh",
+      "results": "Výsledky obnovení relací",
+      "native": "Codex úlohu obnovil nebo stále běží",
+      "started": "Cockpit zahájil nové kolo",
+      "skipped": "Přeskočeno, obnovení není potřeba",
+      "pending": "Čeká na potvrzení"
+    },
     "desktopResume": {
       "cancel": "Zrušit obnovení",
       "cancelled": "Klient se spustil. Obnovení relace bylo zrušeno.",
@@ -3478,6 +3493,8 @@
         "weekly": "Týdně"
       },
       "sessionResume": {
+        "allRunning": "Všechny relace běžící před zastavením",
+        "allRunningHint": "Pouze pro desktopové instance. Po vyčkání na automatické obnovení v Codexu se následující pokyn odešle jednou do každé relace, která po tomto zastavení zůstala přerušená.",
         "title": "Obnovení relace",
         "enabled": "Při spuštění této instance odeslat pokyn k pokračování",
         "cliHint": "Spuštění v terminálu odešle nastavený pokyn. Náhled, kopírování a vlastní příkazy se chovají jako obvykle. Pokud má přepnutí spustit tuto instanci, pokyn se odešle na pozadí.",

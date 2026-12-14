@@ -5,6 +5,9 @@ export const CURRENT_ACCOUNT_REFRESH_PREFERENCES_CHANGED_EVENT = 'agtools:curren
 export const DEFAULT_CURRENT_ACCOUNT_REFRESH_MINUTES = 1;
 export const MIN_CURRENT_ACCOUNT_REFRESH_MINUTES = 1;
 export const MAX_CURRENT_ACCOUNT_REFRESH_MINUTES = 999;
+export const WORKBUDDY_REFRESH_MAX_MINUTES = 7 * 24 * 60;
+export const refreshLimit = (platform?: string | null) =>
+  platform === 'workbuddy' ? WORKBUDDY_REFRESH_MAX_MINUTES : MAX_CURRENT_ACCOUNT_REFRESH_MINUTES;
 
 export type CurrentAccountRefreshPlatform =
   | 'antigravity'
@@ -55,7 +58,7 @@ export const CURRENT_ACCOUNT_REFRESH_PLATFORMS: CurrentAccountRefreshPlatform[] 
 
 export type CurrentAccountRefreshMinutesMap = Record<CurrentAccountRefreshPlatform, number>;
 
-export function sanitizeCurrentAccountRefreshMinutes(value: unknown): number {
+export function sanitizeCurrentAccountRefreshMinutes(value: unknown, platform?: CurrentAccountRefreshPlatform): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) {
     return DEFAULT_CURRENT_ACCOUNT_REFRESH_MINUTES;
@@ -64,8 +67,8 @@ export function sanitizeCurrentAccountRefreshMinutes(value: unknown): number {
   if (normalized < MIN_CURRENT_ACCOUNT_REFRESH_MINUTES) {
     return MIN_CURRENT_ACCOUNT_REFRESH_MINUTES;
   }
-  if (normalized > MAX_CURRENT_ACCOUNT_REFRESH_MINUTES) {
-    return MAX_CURRENT_ACCOUNT_REFRESH_MINUTES;
+  if (normalized > refreshLimit(platform)) {
+    return refreshLimit(platform);
   }
   return normalized;
 }
@@ -106,7 +109,7 @@ function normalizeCurrentAccountRefreshMinutesMap(
 
   const next = { ...defaults };
   for (const platform of CURRENT_ACCOUNT_REFRESH_PLATFORMS) {
-    next[platform] = sanitizeCurrentAccountRefreshMinutes(raw[platform]);
+    next[platform] = sanitizeCurrentAccountRefreshMinutes(raw[platform], platform);
   }
   return next;
 }
@@ -171,7 +174,7 @@ export function getAccountRefreshMinutes(
   if (platformOverrides && email in platformOverrides) {
     const value = platformOverrides[email];
     if (value === -1) return -1;
-    return sanitizeCurrentAccountRefreshMinutes(value);
+    return sanitizeCurrentAccountRefreshMinutes(value, platform);
   }
   return platformDefault;
 }
@@ -183,7 +186,7 @@ export function setAccountRefreshMinutes(
 ): void {
   // 验证输入：-1 表示禁用，其他值需要在有效范围内
   if (minutes !== -1) {
-    if (!Number.isFinite(minutes) || minutes < MIN_CURRENT_ACCOUNT_REFRESH_MINUTES || minutes > MAX_CURRENT_ACCOUNT_REFRESH_MINUTES) {
+    if (!Number.isFinite(minutes) || minutes < MIN_CURRENT_ACCOUNT_REFRESH_MINUTES || minutes > refreshLimit(platform)) {
       return;
     }
   }

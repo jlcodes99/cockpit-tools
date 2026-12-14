@@ -1,5 +1,8 @@
 use super::*;
 use crate::models::InstanceLaunchMode;
+use crate::modules::codex_session_resume::{
+    ActiveDesktopRecovery, ActiveDesktopThread, StopWindow,
+};
 use crate::modules::{codex_instance, codex_session_resume, process};
 use futures_util::future::join_all;
 
@@ -45,6 +48,79 @@ pub(crate) enum DesktopActivity {
     Idle,
     Busy,
     Unknown(&'static str),
+}
+
+fn merge_active_threads(
+    snapshots: impl IntoIterator<Item = Vec<ActiveDesktopThread>>,
+) -> Option<Vec<ActiveDesktopThread>> {
+    let mut threads = std::collections::BTreeMap::<_, ActiveDesktopThread>::new();
+    for thread in snapshots.into_iter().flatten() {
+        if !thread.waiting && thread.turn.as_deref().is_none_or(str::is_empty) {
+            return None;
+        }
+        if let Some(previous) = threads.get(&thread.thread_id) {
+            if thread.waiting != previous.waiting || thread.turn != previous.turn {
+                return None;
+            }
+        } else {
+            threads.insert(thread.thread_id, thread);
+        }
+    }
+    Some(threads.into_values().collect())
+}
+
+#[test]
+fn active_threads_require_consistent_turns_across_desktop_processes() {
+    let id = uuid::Uuid::new_v4();
+    let thread = |turn: Option<&str>, waiting| ActiveDesktopThread {
+        thread_id: id,
+        name: None,
+        turn: turn.map(str::to_owned),
+        waiting,
+    };
+    let first = || vec![thread(Some("turn-1"), false)];
+    assert_eq!(merge_active_threads([first(), first()]).unwrap().len(), 1);
+    assert!(merge_active_threads([first(), vec![thread(Some("turn-2"), false)]]).is_none());
+    assert!(merge_active_threads([first(), vec![thread(None, true)]]).is_none());
+    assert!(merge_active_threads([vec![thread(None, false)]]).is_none());
+    assert!(merge_active_threads([vec![thread(None, true)]]).unwrap()[0].waiting);
+}
+
+pub(crate) async fn capture_active_desktop_threads() -> Option<Vec<ActiveDesktopThread>> {
+    capture_active_threads(default_app_ports().await?).await
+}
+
+/// Windows within a process share one app-server. Every process in the
+/// profile must yield a complete snapshot before we can stop it automatically.
+async fn capture_active_threads(ports: Vec<Option<u16>>) -> Option<Vec<ActiveDesktopThread>> {
+    let client = local_desktop_client()?;
+    let script = format!("({ACTIVITY_SCRIPT})({SESSION_RPC}, true)");
+    let snapshots = timeout(ACTIVITY_RPC_TIMEOUT, async {
+        let mut snapshots = Vec::new();
+        for port in ports {
+            let mut snapshot = None;
+            for target in query_targets(&client, port?)
+                .await
+                .into_iter()
+                .filter(is_codex_app_target)
+            {
+                let Some(url) = &target.websocket_url else {
+                    continue;
+                };
+                if let Some(value) = evaluate_owned_target(url, &script).await {
+                    if let Ok(threads) = serde_json::from_value::<Vec<ActiveDesktopThread>>(value) {
+                        snapshot = Some(threads);
+                        break;
+                    }
+                }
+            }
+            snapshots.push(snapshot?);
+        }
+        Some(snapshots)
+    })
+    .await
+    .ok()??;
+    merge_active_threads(snapshots)
 }
 
 pub(crate) async fn default_desktop_activity() -> DesktopActivity {
@@ -210,10 +286,61 @@ pub(crate) async fn capture_default_desktop_thread() -> Option<uuid::Uuid> {
     capture_desktop_thread(ports.into_iter().flatten()).await
 }
 
-/// The outer option distinguishes a missing process from a running desktop
-/// whose current view could not be identified.
-pub(crate) async fn capture_before_desktop_stop(instance: &str) -> Option<Option<uuid::Uuid>> {
-    capture_instance_desktop_selection(instance, true).await
+pub(crate) enum DesktopStop {
+    Previous(Option<uuid::Uuid>),
+    AllRunning(Option<ActiveDesktopRecovery>),
+}
+
+impl DesktopStop {
+    pub(crate) fn selected(&self) -> Option<uuid::Uuid> {
+        match self {
+            Self::Previous(thread) => *thread,
+            Self::AllRunning(_) => None,
+        }
+    }
+}
+
+/// A missing process preserves a previous explicit stop. An unreadable
+/// running desktop replaces its old snapshot so we never replay stale turns.
+pub(crate) async fn capture_before_desktop_stop(instance: &str) -> Option<DesktopStop> {
+    capture_for_stop(instance, true).await
+}
+
+pub(crate) async fn capture_before_profile_switch(instance: &str) -> Option<DesktopStop> {
+    capture_for_stop(instance, false).await
+}
+
+async fn capture_for_stop(instance: &str, include_previous: bool) -> Option<DesktopStop> {
+    let id = instance.to_owned();
+    let settings = tauri::async_runtime::spawn_blocking(move || codex_session_resume::get(&id))
+        .await
+        .ok()?
+        .ok()?;
+    if !(settings.uses_all_running()
+        || (include_previous && settings.uses_previous_desktop_session()))
+    {
+        return None;
+    }
+    let ports = instance_desktop_ports(instance).await?;
+    if ports.is_empty() {
+        return None;
+    }
+    if settings.uses_all_running() {
+        let snapshot = capture_active_threads(ports)
+            .await
+            .map(|threads| ActiveDesktopRecovery {
+                threads,
+                settings,
+                stop: StopWindow {
+                    start: chrono::Utc::now().timestamp(),
+                    end: 0,
+                },
+            });
+        return Some(DesktopStop::AllRunning(snapshot));
+    }
+    Some(DesktopStop::Previous(
+        capture_desktop_thread(ports.into_iter().flatten()).await,
+    ))
 }
 
 pub(crate) async fn capture_desktop_thread_for_guardian_repair(
@@ -226,63 +353,48 @@ pub(crate) async fn capture_desktop_thread_for_guardian_repair(
     if !eligible {
         return None;
     }
-    capture_instance_desktop_selection(instance, false).await.flatten()
+    let ports = instance_desktop_ports(instance).await?;
+    capture_desktop_thread(ports.into_iter().flatten()).await
 }
 
-async fn capture_instance_desktop_selection(
-    instance: &str,
-    require_resume_settings: bool,
-) -> Option<Option<uuid::Uuid>> {
+async fn instance_desktop_ports(instance: &str) -> Option<Vec<Option<u16>>> {
+    if instance == crate::commands::codex_instance::DEFAULT_INSTANCE_ID {
+        return default_app_ports().await;
+    }
     let instance = instance.to_owned();
-    let ports = tauri::async_runtime::spawn_blocking(move || {
-        if require_resume_settings && !codex_session_resume::get(&instance)
+    tauri::async_runtime::spawn_blocking(move || {
+        let profile = codex_instance::load_instance_store()
             .ok()?
-            .uses_previous_desktop_session()
-        {
-            return None;
-        }
-        let pids = if instance == crate::commands::codex_instance::DEFAULT_INSTANCE_ID {
-            if codex_instance::load_default_settings().ok()?.launch_mode != InstanceLaunchMode::App
-            {
-                return None;
-            }
-            process::default_codex_desktop_pids().ok()?
-        } else {
-            let profile = codex_instance::load_instance_store()
-                .ok()?
-                .instances
-                .into_iter()
-                .find(|profile| {
-                    profile.id == instance && profile.launch_mode == InstanceLaunchMode::App
-                })?;
-            vec![process::resolve_codex_pid(
-                profile.last_pid,
-                Some(&profile.user_data_dir),
-            )?]
-        };
-        if pids.is_empty() {
-            return None;
-        }
-        Some(
-            pids.into_iter()
-                .filter_map(remote_debugging_port_for_pid)
-                .collect::<Vec<_>>(),
-        )
+            .instances
+            .into_iter()
+            .find(|profile| {
+                profile.id == instance && profile.launch_mode == InstanceLaunchMode::App
+            })?;
+        let pid = process::resolve_codex_pid(profile.last_pid, Some(&profile.user_data_dir))?;
+        Some(vec![remote_debugging_port_for_pid(pid)])
     })
     .await
     .ok()
-    .flatten()?;
-    Some(capture_desktop_thread(ports).await)
+    .flatten()
 }
 
 pub(crate) async fn record_after_desktop_stop(
     instance: &str,
-    selection: Option<Option<uuid::Uuid>>,
+    selection: Option<DesktopStop>,
 ) {
     let Some(selection) = selection else { return };
+    let stopped_at = chrono::Utc::now().timestamp();
     let instance = instance.to_owned();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        codex_session_resume::record_stopped_thread(&instance, selection)
+    let result = tauri::async_runtime::spawn_blocking(move || match selection {
+        DesktopStop::Previous(thread) => {
+            codex_session_resume::record_stopped_thread(&instance, thread)
+        }
+        DesktopStop::AllRunning(mut batch) => {
+            if let Some(batch) = &mut batch {
+                batch.stop.end = stopped_at;
+            }
+            codex_session_resume::record_stopped_turns(&instance, batch)
+        }
     })
     .await
     .map_err(|error| error.to_string())

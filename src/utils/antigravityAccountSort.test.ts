@@ -42,3 +42,44 @@ test('custom order and switch time take precedence over the current account', ()
   assert.deepEqual(sort('custom'), ['idle', 'main', 'secondary']);
   assert.deepEqual(sort('last_switched_at'), ['idle', 'secondary', 'main']);
 });
+
+test('quota sorting reads each account once per sort, including group ties', () => {
+  const reads = new Map<string, number>();
+  const accounts = [40, 90, 10, 60].map((other) => ({
+    id: String(other),
+    get quota() {
+      const id = String(other);
+      reads.set(id, (reads.get(id) ?? 0) + 1);
+      return { last_updated: 0, models: [
+        { name: 'claude', percentage: 50, reset_time: '' },
+        { name: 'gemini', percentage: other, reset_time: '' },
+      ] };
+    },
+  })) as Account[];
+  for (const sortBy of ['overall', 'group']) {
+    reads.clear();
+    const sorted = accounts.slice().sort(createAntigravityAccountComparator({
+      sortBy, sortDirection: 'desc',
+      displayGroups: [{ id: 'group', name: 'Claude', models: ['claude'] }],
+    }));
+    assert.deepEqual(sorted.map(({ id }) => id), ['90', '60', '40', '10']);
+    assert.deepEqual(accounts.map(({ id }) => reads.get(id)), [1, 1, 1, 1]);
+  }
+});
+
+test('the same account objects are ranked afresh after a local quota reset', (t) => {
+  const now = Date.UTC(2026, 0, 1);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const accounts = [10, 80].map((percentage, i) => ({
+    id: String(i),
+    quota: { last_updated: 0, models: [{
+      name: 'gemini-5h', percentage, reset_time: new Date(now + (i + 1) * 1000).toISOString(),
+    }] },
+  })) as Account[];
+  const sorted = () => accounts.slice().sort(createAntigravityAccountComparator({
+    sortBy: 'overall', sortDirection: 'desc', displayGroups: [],
+  })).map(({ id }) => id);
+  assert.deepEqual(sorted(), ['1', '0']);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(sorted(), ['0', '1']);
+});

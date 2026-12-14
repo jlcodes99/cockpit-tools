@@ -104,6 +104,35 @@ pub(super) fn tool_reply(output: &Value, antigravity: bool, context: Option<&str
     }
 }
 
+/// DelegateTool wraps the result twice. Images inside that wrapper are
+/// tokenized as JSON text. Submit them as ACP image blocks before releasing
+/// the pending tool, preserving the order of text, results and images.
+pub(super) fn workbuddy_images(reply: &mut Value) -> Option<Vec<Value>> {
+    let parts = reply.get_mut("output")?.as_array_mut()?;
+    let mut images = Vec::new();
+    for part in parts {
+        if part["type"] != "image_url" { continue; }
+        let (mime, data) = inline_data(part["image_url"]["url"].as_str()).ok()?;
+        images.push(json!({"type":"image","mimeType":mime,"data":data}));
+        *part = json!({"type":"text","text":format!("[Tool image {} supplied via ACP]",images.len())});
+    }
+    (!images.is_empty()).then_some(images)
+}
+
+/// Antigravity writes MCP image blocks to an agent-side media directory
+/// instead of passing pixels to Gemini. Deliver the original image as a
+/// prompt attachment in the same session, without enabling file access.
+pub(super) fn stage_mcp_images(reply: &mut Value, images: &mut Vec<Value>) {
+    let Some(parts) = reply.get_mut("output").and_then(Value::as_array_mut) else { return };
+    for part in parts {
+        if part["type"] != "image" { continue; }
+        let marker = json!({"type":"text","text":format!(
+            "[Image {} will follow as an attachment in this session. End this step now. Do not repeat the tool call or attempt file access.]", images.len()+1
+        )});
+        images.push(std::mem::replace(part, marker));
+    }
+}
+
 pub(super) fn history_media(
     items: &[Value],
     images: bool,
@@ -144,6 +173,32 @@ pub(super) fn history_media(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn antigravity_receives_pixels_without_a_local_file_read() {
+        let mut reply = tool_reply(&json!([{"type":"input_image","image_url":"data:image/png;base64,YQ=="},
+            {"type":"input_text","text":"actual result"}]),true,None);
+        let mut images = Vec::new();
+        stage_mcp_images(&mut reply,&mut images);
+        stage_mcp_images(&mut reply,&mut images);
+        assert_eq!(images,json!([{"type":"image","mimeType":"image/png","data":"YQ=="}]).as_array().unwrap().clone());
+        assert_eq!(reply["output"][1]["text"], "actual result");
+        assert!(!reply.to_string().contains("YQ=="));
+    }
+
+    #[test]
+    fn delegated_images_do_not_enter_workbuddy_text() {
+        let part = json!({"type":"input_image","image_url":"data:image/png;base64,YQ=="});
+        let output = json!([part, {"type":"input_text","text":"caption"}, part]);
+        let mut reply = tool_reply(&output, false, Some("ctx"));
+        let images = workbuddy_images(&mut reply).unwrap();
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0],json!({"type":"image","mimeType":"image/png","data":"YQ=="}));
+        assert!(!reply.to_string().contains("base64"));
+        assert_eq!(reply["output"][1]["text"], "caption");
+        assert!(reply.to_string().contains("ctx"));
+        assert!(workbuddy_images(&mut reply).is_none());
+    }
+
     #[test]
     fn acp_images_stay_structured_with_runtime_context() {
         let data = json!([{"type":"input_text","text":"exit 1"},{"type":"input_image","image_url":"data:image/png;base64,YQ==","detail":"high"}]);

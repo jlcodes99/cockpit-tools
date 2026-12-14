@@ -280,6 +280,18 @@ test('DeepSeek keeps its native picker hook current when the model payload chang
     update('deepseek-old');
     const parse = JSON.parse;
     update('deepseek-new');
+    update('deepseek-new');
+    const rewrite = window.__cockpitCodexInjection.officialPickerHooks.rewriteOutgoing;
+    for (const [method, id, expected] of [
+      ['thread/resume', 'deepseek-old', 'deepseek-new'],
+      ['thread/resume', 'external-model', 'external-model'],
+      ['turn/start', 'deepseek-old', 'deepseek-old'],
+      ['thread/resume', 'deepseek-new', 'deepseek-new'],
+    ]) {
+      const params = {model:id};
+      rewrite(method, params);
+      if (params.model !== expected) throw new Error(method + ' model mismatch');
+    }
     if (parse !== JSON.parse) throw new Error('picker hook was installed twice');
   `, context);
   const models = runInContext(`JSON.parse('{"models":[{"slug":"deepseek-old","display_name":"Old"}]}').models`, context);

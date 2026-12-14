@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "平台代理启用时使用平台代理，否则跟随默认代理设置。"
   },
   "common": {
+    "weeklyResetSoonFirst": "周额度最先重置优先",
     "remainingQuota": "剩余额度",
     "secondUnit": "秒",
     "diagnosticOriginal": "错误原文",
@@ -3430,6 +3431,20 @@
       "profileOutdated": "此配置已失效。请删除后重新启动以创建新配置。",
       "managedKeyRotation": "此密钥由 Codex 连接管理，不能单独轮换。"
     },
+    "activeSwitch": {
+      "deferFailed": "未能暂停切号，倒计时仍在继续。请重试。",
+      "enable": "允许任务运行期间自动切号",
+      "hint": "默认桌面实例重启后，只续跑本次切号中断的任务。优先使用已启用的会话续跑提示，否则使用默认提示。",
+      "needsRestart": "请先开启「切换 Codex 时自动启动 Codex App」。未开启时仍会等待空闲。",
+      "prompt": "请先核对已有进度，再继续切号中断的任务，避免重复执行已完成的操作。",
+      "countdown": "额度已达阈值，{{seconds}} 秒后将重启 Codex 并恢复中断的任务",
+      "wait": "等任务结束再切换",
+      "results": "会话恢复结果",
+      "native": "Codex 已自动恢复或仍在运行",
+      "started": "Cockpit 已续跑，新回合已启动",
+      "skipped": "已跳过，无需续跑",
+      "pending": "待确认"
+    },
     "desktopResume": {
       "cancel": "取消续跑",
       "cancelled": "客户端已启动，已取消会话续跑。",
@@ -3723,6 +3738,8 @@
         "weekly": "周"
       },
       "sessionResume": {
+        "allRunning": "停止前所有正在执行的会话",
+        "allRunningHint": "仅用于桌面实例。先等待 Codex 自行恢复，再向仍因本次停止而中断的会话各发送一次下方提示。",
         "title": "会话续跑",
         "enabled": "此实例启动时发送续跑提示",
         "cliHint": "点击「在终端中运行」时发送已配置的提示。预览、复制与自定义命令沿用原行为。切换时选择启动此实例，提示将在后台发送。",

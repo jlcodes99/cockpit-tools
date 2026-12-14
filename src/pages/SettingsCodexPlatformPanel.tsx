@@ -29,6 +29,8 @@ export function SettingsCodexPlatformPanel(props: SettingsPageViewProps) {
     codexAutoRefreshIsPreset,
     codexAutoSwitchAccountScopeMode,
     codexAutoSwitchEnabled,
+    codexAutoSwitchWhileRunning,
+    setCodexAutoSwitchWhileRunning,
     codexAutoSwitchSelectedAccountIds,
     codexGroups,
     codexHideRelayQuota,
@@ -459,6 +461,22 @@ export function SettingsCodexPlatformPanel(props: SettingsPageViewProps) {
                   </div>
                 </div>
               </div>
+              {codexAutoSwitchEnabled && (
+                <div className="settings-row">
+                  <div className="row-label">
+                    <div className="row-title">{t('codex.activeSwitch.enable')}</div>
+                    <div className="row-desc">{t(codexLaunchOnSwitch ? 'codex.activeSwitch.hint' : 'codex.activeSwitch.needsRestart')}</div>
+                  </div>
+                  <div className="row-control">
+                    <label className="switch">
+                      <input type="checkbox" aria-label={t('codex.activeSwitch.enable')}
+                        checked={codexAutoSwitchWhileRunning}
+                        onChange={(e) => setCodexAutoSwitchWhileRunning(e.target.checked)} />
+                      <span className="slider" />
+                    </label>
+                  </div>
+                </div>
+              )}
               <div className="settings-row settings-row--align-start">
                 <div className="row-label">
                   <div className="row-title">{t('settings.general.codexAutoSwitchAccountScope')}</div>

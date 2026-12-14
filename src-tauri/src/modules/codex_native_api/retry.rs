@@ -115,9 +115,7 @@ pub(super) fn stream_bootstrap_can_retry(
     tracker.stream_bootstrap_retries < policy.bootstrap_retries && !tracker.stream_metadata_retry
 }
 
-/// A remote Cockpit gateway negotiates the Codex client tool-search
-/// capability on its own, so its requests keep the hosted tool declaration.
-fn remote_cockpit_upstream(route: &Route) -> bool {
+fn responses_upstream_supports_search(route: &Route) -> bool {
     let Some(value) = route
         .headers
         .get("authorization")
@@ -132,18 +130,18 @@ fn remote_cockpit_upstream(route: &Route) -> bool {
         return false;
     };
     crate::modules::codex_remote_service::is_known(&route.base_url, key.trim())
+        || crate::modules::codex_provider_tool_search::supported(
+            &route.base_url, key, "responses", &route.model,
+        )
 }
 
-/// Third-party Responses upstreams have no Codex client tool-search adapter:
-/// their Responses API rejects the hosted `tool_search` tool type. The
-/// official Codex backend, the independent ChatGPT plan grant and Grok keep
-/// their own adapters.
+/// Only the selected upstream and model can opt in. Re-evaluate on each attempt.
 fn route_rejects_client_tool_search(route: &Route) -> bool {
     route.wire_api == WireApi::Responses
         && !route.chatgpt
         && !route.chatgpt_plan
         && !super::grok_errors::applies(route)
-        && !remote_cockpit_upstream(route)
+        && !responses_upstream_supports_search(route)
 }
 
 async fn send_inner(
@@ -387,9 +385,7 @@ async fn send_inner(
             && deepseek_compaction::is_summary_request(&prepared.source_headers, &prepared.source_body)?;
         if path == "responses" && prepared.route.wire_api == WireApi::Responses {
             if route_rejects_client_tool_search(&prepared.route) {
-                // A stale client catalog can still declare the hosted Codex
-                // tool-search tool. Third-party Responses APIs reject that
-                // tool type, so it never reaches the upstream.
+                // A stale catalog can advertise search to an incompatible route.
                 crate::modules::codex_protocol::strip_client_tool_search(&mut body);
             }
             if deepseek_responses
@@ -2015,3 +2011,31 @@ pub(super) async fn delay(
 #[cfg(test)]
 #[path = "cooldown_retry_tests.rs"]
 mod cooldown_tests;
+
+#[cfg(test)]
+#[test]
+fn provider_search_chat_adapter_roundtrips_client_tool_calls() {
+    let mut body = serde_json::json!({
+        "model":"gpt-6.3-astra",
+        "input":[{"role":"user","content":"test search"}],
+        "tools":[{"type":"tool_search","execution":"client"}]
+    });
+    let mut context = super::chatgpt_plan_tools::prepare(&mut body).unwrap();
+    let chat = super::chat_upstream::responses_to_chat(&body).unwrap();
+    let tool = &chat["tools"][0];
+    assert_eq!(tool["type"], "function");
+    let reply = serde_json::json!({"id":"chatcmpl-test", "choices":[{"index":0,"finish_reason":"tool_calls",
+        "message":{"role":"assistant","tool_calls":[{"id":"call_test","type":"function",
+        "function":{"name":tool["function"]["name"], "arguments":"{\"query\":\"weather\"}"}}]}}]});
+    let response = super::chat_upstream::chat_to_response_with_context(
+        &reply,
+        "gpt-6.3-astra",
+        &super::chat_upstream::ToolContext::from_responses(&body),
+    )
+    .unwrap();
+    let restored = super::chatgpt_plan_tools::restore_event(&mut context, response).unwrap();
+    let call = &restored[0]["output"][0];
+    assert_eq!(call["type"], "tool_search_call");
+    assert_eq!(call["execution"], "client");
+    assert_eq!(call["arguments"]["query"], "weather");
+}

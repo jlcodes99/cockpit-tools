@@ -2283,6 +2283,12 @@ async fn write_provider_account(
                     .await
                     .map_err(|error| error.to_string())??;
                 }
+                // T3 uses this isolated home directly. A compatibility slug only
+                // makes sense when a gateway is actually rewriting its requests.
+                let home = target_home.clone();
+                let id = account_id.clone();
+                tokio::task::spawn_blocking(move || sync_t3_direct_models(&home, &id))
+                    .await.map_err(|error| error.to_string())??;
             }
             routing.insert("setupMode".into(), json!("existing"));
             routing.insert("homePath".into(), json!(target_home));
@@ -3594,4 +3600,21 @@ pub(crate) fn parse_t3code_reset_ts(reset_time: Option<&str>) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(trimmed)
         .ok()
         .map(|dt| dt.timestamp())
+}
+
+fn sync_t3_direct_models(home: &std::path::Path, account_id: &str) -> Result<(), String> {
+    if codex_local_access::profile_uses_provider_gateway_account(home, account_id) {
+        return Ok(());
+    }
+    let Some(account) = codex_account::load_account(account_id) else { return Ok(()) };
+    if !account.is_api_key_auth() || !codex_account::account_wire_api_is_responses(&account) {
+        return Ok(());
+    }
+    let configured = codex_account::configured_provider_base_url(home);
+    let matched = configured.as_deref().zip(account.api_base_url.as_deref())
+        .is_some_and(|(base, upstream)| base.trim_end_matches('/') == upstream.trim_end_matches('/'));
+    if matched {
+        codex_account::sync_discovered_provider_catalog_to_dir(home, &account)?;
+    }
+    Ok(())
 }

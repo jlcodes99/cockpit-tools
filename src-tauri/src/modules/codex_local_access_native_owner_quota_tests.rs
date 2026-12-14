@@ -1981,3 +1981,81 @@ async fn service_availability_preview_and_routing_ignore_unrelated_account_files
     codex_account::delete_account_file(&account.id).unwrap();
     assert!(read().is_none());
 }
+
+#[tokio::test]
+async fn provider_search_responses_http_preserves_only_negotiated_discovery_and_history() {
+    let (root, mut bridge, _) = fixture(None);
+    let model = "gpt-6.3-astra";
+    bridge.collection_override.as_mut().unwrap().account_ids = vec!["pool-b".into()];
+    bridge
+        .account_overrides
+        .get_mut("pool-b")
+        .unwrap()
+        .api_model_catalog = vec![model.into()];
+    let mut gateway = start_owner_quota_http(root.path(), bridge).await;
+    let base = format!("{}/pool-b", gateway.host.upstream);
+    {
+        let mut bridge = gateway.host.bridge.lock().await;
+        bridge
+            .account_overrides
+            .get_mut("pool-b")
+            .unwrap()
+            .api_base_url = Some(base.clone());
+    }
+    for enabled in [true, false] {
+        crate::modules::codex_provider_tool_search::fixture(
+            &base,
+            "fixture-unused-api-key",
+            "responses",
+            json!({"data":[{"id":model,"supports_search_tool":enabled}]}),
+        );
+        let models: Value = gateway
+            .client
+            .get(format!("http://{}/v1/models", gateway.service.addr))
+            .bearer_auth("fixture-primary-key")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let astra = models["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["slug"] == model)
+            .unwrap();
+        assert_eq!(astra["supports_search_tool"], enabled);
+        let thread = uuid::Uuid::new_v4().to_string();
+        let response = gateway.client.post(format!("http://{}/v1/responses",gateway.service.addr))
+            .bearer_auth("fixture-primary-key").header("session-id",&thread).header("thread-id",&thread)
+            .json(&json!({"model":model, "stream":false,
+                "tools":[{"type":"tool_search","execution":"client"}],
+                "input":[{"type":"message","role":"user","content":"test search"},
+                    {"type":"tool_search_call","execution":"client","call_id":"call_test","arguments":{"query":"weather"}},
+                    {"type":"tool_search_output","execution":"client","call_id":"call_test","tools":[]}
+                ]}))
+            .send().await.unwrap();
+        let status = response.status();
+        let output = response.text().await.unwrap();
+        assert!(status.is_success(), "{status} {output}");
+        let calls = gateway.calls.lock().unwrap();
+        let body = &calls.last().unwrap().1;
+        assert_eq!(body["tools"][0]["type"] == "tool_search", enabled);
+        for kind in ["tool_search_call", "tool_search_output"] {
+            assert_eq!(
+                body["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["type"] == kind),
+                enabled
+            );
+        }
+    }
+    gateway
+        .service
+        .shutdown(GATEWAY_SHUTDOWN_TIMEOUT)
+        .await
+        .unwrap();
+}

@@ -76,6 +76,7 @@ fn read_acp_metrics(member: &str, model: &str) -> Option<NativeMemberMetrics> {
                 .filter(|_| source.quota_query_last_error.is_none())
                 .map(|n| (n * 100.0).round() as i32),
             expiry: base.and_then(|p| p.expires_at_ms),
+            weekly_reset: None,
             reset: base.and_then(|p| p.reset_at_ms).map(|ms| ms / 1000),
         }
     } else {
@@ -92,6 +93,10 @@ fn read_acp_metrics(member: &str, model: &str) -> Option<NativeMemberMetrics> {
                     return;
                 }
                 values.quota = Some(values.quota.map_or(percentage, |old| old.min(percentage)));
+                if name.ends_with("weekly") {
+                    values.weekly_reset = chrono::DateTime::parse_from_rfc3339(reset)
+                        .ok().map(|time| time.timestamp());
+                }
                 if name.ends_with("5h") {
                     values.reset = chrono::DateTime::parse_from_rfc3339(reset)
                         .ok()
@@ -180,6 +185,7 @@ fn order_acp_members(
     let rank = |c: &AcpCandidate<'_>| {
         let mut data = metrics.get(c.1).copied().unwrap_or_default();
         data.reset = data.reset.filter(|at| *at > now);
+        data.weekly_reset = data.weekly_reset.filter(|at| *at > now);
         native_member_rank(c.1, collection, key, data)
     };
     if collection.routing_strategy == Strategy::SingleAccount {
@@ -271,6 +277,9 @@ mod acp_scheduler_tests {
                 ..Default::default()
             },
         );
+        collection.routing_strategy = Strategy::WeeklyResetSoonFirst;
+        metrics.get_mut(a).unwrap().weekly_reset = Some(chrono::Utc::now().timestamp() + 600);
+        assert_eq!(pick("one", None, &collection, &metrics), a);
         collection.routing_strategy = Strategy::QuotaHighFirst;
         assert_eq!(pick("one", None, &collection, &metrics), b);
         collection.routing_strategy = Strategy::QuotaLowFirst;
@@ -282,6 +291,7 @@ mod acp_scheduler_tests {
 pub(crate) async fn live_acp_pool_test_route(
     model: &str,
     pinned: Option<&str>,
+    effort: Option<&str>,
     excluded: &[String],
 ) -> Result<native_contract::WorkbuddyDelegateSelection, String> {
     let mut collection = load_collection_from_disk()
@@ -301,7 +311,7 @@ pub(crate) async fn live_acp_pool_test_route(
         model,
         pinned,
         false,
-        None,
+        effort,
         excluded,
     )
     .await

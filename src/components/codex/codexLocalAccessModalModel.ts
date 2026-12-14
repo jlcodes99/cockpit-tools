@@ -413,6 +413,10 @@ export function buildLocalAccessRoutingStrategyOptions(t: TFunction) {
       label: t("codex.localAccess.routingStrategy.fiveHourResetSoonFirst"),
     },
     {
+      value: "weekly_reset_soon_first",
+      label: t("common.weeklyResetSoonFirst"),
+    },
+    {
       value: "custom",
       label: t("codex.localAccess.routingStrategy.custom", "自定义"),
     },

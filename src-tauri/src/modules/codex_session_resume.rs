@@ -14,6 +14,7 @@ pub(crate) enum ResumeTarget {
     LastCreated,
     PreviousDesktopSession,
     Specific,
+    AllRunning,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -26,6 +27,14 @@ pub(crate) struct ResumeSettings {
 }
 
 impl ResumeSettings {
+    pub(crate) fn uses_all_running(&self) -> bool {
+        self.enabled && self.target == ResumeTarget::AllRunning
+    }
+
+    pub(crate) fn needs_desktop_snapshot(&self) -> bool {
+        self.uses_previous_desktop_session() || self.uses_all_running()
+    }
+
     pub(crate) fn uses_previous_desktop_session(&self) -> bool {
         self.enabled && self.target == ResumeTarget::PreviousDesktopSession
     }
@@ -39,6 +48,30 @@ impl ResumeSettings {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ActiveDesktopThread {
+    pub thread_id: Uuid,
+    pub name: Option<String>,
+    pub turn: Option<String>,
+    pub waiting: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+pub(crate) struct StopWindow {
+    pub start: i64,
+    pub end: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub(crate) struct ActiveDesktopRecovery {
+    pub threads: Vec<ActiveDesktopThread>,
+    pub stop: StopWindow,
+    // The prompt lives only in resume_settings. Reload and verify it on consumption.
+    #[serde(skip)]
+    pub settings: ResumeSettings,
 }
 
 fn open() -> Result<Connection, String> {
@@ -62,6 +95,10 @@ fn initialize(db: &Connection) -> rusqlite::Result<()> {
         CREATE TABLE IF NOT EXISTS resume_stopped_threads (
             instance_id TEXT PRIMARY KEY NOT NULL,
             thread_id TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS resume_stopped_turns (
+            instance_id TEXT PRIMARY KEY NOT NULL,
+            snapshot_json TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS resume_attempts (
             instance_id TEXT NOT NULL,
@@ -100,11 +137,26 @@ pub(crate) fn get(instance: &str) -> Result<ResumeSettings, String> {
 
 pub(crate) fn save(instance: &str, settings: &ResumeSettings) -> Result<(), String> {
     settings.validate()?;
+    save_in_db(&mut open()?, instance, settings)
+}
+
+fn save_in_db(
+    db: &mut Connection,
+    instance: &str,
+    settings: &ResumeSettings,
+) -> Result<(), String> {
     let settings_json = serde_json::to_string(settings).map_err(|error| error.to_string())?;
-    let mut db = open()?;
     let transaction = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())?;
+    if read_settings(&transaction, instance)? != *settings {
+        transaction
+            .execute(
+                "DELETE FROM resume_stopped_turns WHERE instance_id = ?1",
+                [instance],
+            )
+            .map_err(|error| error.to_string())?;
+    }
     transaction
         .execute(
             "INSERT INTO resume_settings(instance_id, settings_json) VALUES (?1, ?2)
@@ -195,11 +247,103 @@ fn take_stopped_thread_in_db(
         .transpose()
 }
 
+pub(crate) fn record_stopped_turns(
+    instance: &str,
+    batch: Option<ActiveDesktopRecovery>,
+) -> Result<(), String> {
+    record_stopped_turns_in_db(&mut open()?, instance, batch)
+}
+
+fn record_stopped_turns_in_db(
+    db: &mut Connection,
+    instance: &str,
+    batch: Option<ActiveDesktopRecovery>,
+) -> Result<(), String> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+    let saved = read_settings(&tx, instance)?;
+    if !saved.uses_all_running() {
+        return Ok(());
+    }
+    let snapshot = batch.filter(|batch| batch.settings == saved);
+    // An unavailable snapshot replaces an older stop and can never replay it.
+    tx.execute(
+        "INSERT OR REPLACE INTO resume_stopped_turns VALUES (?1, ?2)",
+        params![
+            instance,
+            serde_json::to_string(&snapshot).map_err(|e| e.to_string())?
+        ],
+    )
+    .map_err(|error| error.to_string())?;
+    tx.commit().map_err(|error| error.to_string())
+}
+
+pub(crate) fn take_stopped_turns(
+    instance: &str,
+    settings: &ResumeSettings,
+) -> Result<Option<ActiveDesktopRecovery>, String> {
+    take_stopped_turns_in_db(&mut open()?, instance, settings)
+}
+
+fn take_stopped_turns_in_db(
+    db: &mut Connection,
+    instance: &str,
+    settings: &ResumeSettings,
+) -> Result<Option<ActiveDesktopRecovery>, String> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+    if !settings.uses_all_running() || read_settings(&tx, instance)? != *settings {
+        return Ok(None);
+    }
+    let json: Option<String> = tx
+        .query_row(
+            "DELETE FROM resume_stopped_turns WHERE instance_id = ?1 RETURNING snapshot_json",
+            [instance],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    tx.commit().map_err(|error| error.to_string())?;
+    let Some(json) = json else { return Ok(None) };
+    let mut batch = serde_json::from_str::<Option<ActiveDesktopRecovery>>(&json)
+        .map_err(|e| e.to_string())?
+        .ok_or("CODEX_SESSION_RESUME_SNAPSHOT_UNAVAILABLE")?;
+    batch.settings = settings.clone();
+    Ok(Some(batch))
+}
+
 pub(crate) fn claim(
     instance: &str,
     thread: Uuid,
     launch: &str,
     expected: &ResumeSettings,
+) -> Result<bool, String> {
+    if !expected.enabled {
+        return Ok(false);
+    }
+    claim_checked(instance, thread, launch, expected, false)
+}
+
+pub(crate) fn claim_stopped_turn(
+    instance: &str,
+    thread: Uuid,
+    launch: &str,
+    expected: &ResumeSettings,
+) -> Result<bool, String> {
+    if !expected.uses_all_running() && !config::get_user_config().allows_codex_active_switch() {
+        return Ok(false);
+    }
+    claim_checked(instance, thread, launch, expected, true)
+}
+
+fn claim_checked(
+    instance: &str,
+    thread: Uuid,
+    launch: &str,
+    expected: &ResumeSettings,
+    stopped_turn: bool,
 ) -> Result<bool, String> {
     claim_in_db(
         &mut open()?,
@@ -208,6 +352,7 @@ pub(crate) fn claim(
         launch,
         expected,
         chrono::Utc::now().timestamp(),
+        stopped_turn,
     )
 }
 
@@ -218,16 +363,18 @@ fn claim_in_db(
     launch: &str,
     expected: &ResumeSettings,
     now: i64,
+    stopped_turn: bool,
 ) -> Result<bool, String> {
     let transaction = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())?;
     let saved = read_settings(&transaction, instance)?;
-    if !saved.enabled || &saved != expected {
+    if &saved != expected {
         return Ok(false);
     }
     // A timed-out send may have reached turn/start. Commit the claim before
     // crossing that boundary and keep the same-launch claim even after a timeout.
+    // A second restart can interrupt a genuinely new, confirmed turn within 60s.
     let claimed = transaction
         .execute(
             "INSERT INTO resume_attempts(instance_id, thread_id, launch_key, claimed_at, outcome)
@@ -240,13 +387,15 @@ fn claim_in_db(
                 outcome = excluded.outcome
              WHERE resume_attempts.launch_key <> excluded.launch_key
                 AND (resume_attempts.outcome NOT IN ('started', 'submitted', 'uncertain')
+                     OR (?6 AND resume_attempts.outcome = 'started')
                      OR resume_attempts.claimed_at <= ?5)",
             params![
                 instance,
                 thread.to_string(),
                 launch,
                 now,
-                now.saturating_sub(REPEAT_INTERVAL_SECONDS)
+                now.saturating_sub(REPEAT_INTERVAL_SECONDS),
+                stopped_turn
             ],
         )
         .map_err(|error| error.to_string())?;
@@ -291,6 +440,130 @@ fn settle_in_db(
 }
 
 #[test]
+fn stopped_turns_are_scoped_to_one_instance_and_one_launch() {
+    let mut db = Connection::open_in_memory().unwrap();
+    initialize(&db).unwrap();
+    let settings = ResumeSettings {
+        enabled: true,
+        target: ResumeTarget::AllRunning,
+        prompt: "private prompt".into(),
+        ..Default::default()
+    };
+    let id = Uuid::new_v4();
+    let snapshot = || {
+        Some(ActiveDesktopRecovery {
+            settings: settings.clone(),
+            stop: StopWindow { start: 12, end: 14 },
+            threads: vec![ActiveDesktopThread {
+                thread_id: id,
+                name: None,
+                turn: Some("t1".into()),
+                waiting: false,
+            }],
+        })
+    };
+    for instance in ["default", "other"] {
+        save_in_db(&mut db, instance, &settings).unwrap();
+        record_stopped_turns_in_db(&mut db, instance, snapshot()).unwrap();
+    }
+    let json: String = db
+        .query_row(
+            "SELECT snapshot_json FROM resume_stopped_turns LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!json.contains(&settings.prompt));
+    let changed = ResumeSettings {
+        prompt: "edited".into(),
+        ..settings.clone()
+    };
+    assert!(take_stopped_turns_in_db(&mut db, "default", &changed)
+        .unwrap()
+        .is_none());
+    let batch = take_stopped_turns_in_db(&mut db, "default", &settings)
+        .unwrap()
+        .unwrap();
+    assert_eq!(batch.threads[0].thread_id, id);
+    assert_eq!(batch.settings, settings);
+    assert_eq!(batch.stop.end, 14);
+    assert!(take_stopped_turns_in_db(&mut db, "default", &settings)
+        .unwrap()
+        .is_none());
+    assert!(take_stopped_turns_in_db(&mut db, "other", &settings)
+        .unwrap()
+        .is_some());
+
+    record_stopped_turns_in_db(&mut db, "default", snapshot()).unwrap();
+    save_in_db(&mut db, "default", &changed).unwrap();
+    save_in_db(&mut db, "default", &settings).unwrap();
+    assert!(take_stopped_turns_in_db(&mut db, "default", &settings)
+        .unwrap()
+        .is_none());
+    record_stopped_turns_in_db(&mut db, "default", snapshot()).unwrap();
+    record_stopped_turns_in_db(&mut db, "default", None).unwrap();
+    assert!(take_stopped_turns_in_db(&mut db, "default", &settings).is_err());
+    assert!(take_stopped_turns_in_db(&mut db, "default", &settings)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn legacy_desktop_selection_stays_separate_from_active_turns() {
+    let mut db = Connection::open_in_memory().unwrap();
+    initialize(&db).unwrap();
+    let mut settings: ResumeSettings = serde_json::from_str(
+        r#"{"enabled":true,"target":"previousDesktopSession","prompt":"resume"}"#,
+    )
+    .unwrap();
+    let id = Uuid::new_v4();
+    save_in_db(&mut db, "default", &settings).unwrap();
+    record_stopped_thread_in_db(&mut db, "default", Some(id)).unwrap();
+    record_stopped_turns_in_db(&mut db, "default", None).unwrap();
+    assert!(take_stopped_turns_in_db(&mut db, "default", &settings)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        take_stopped_thread_in_db(&mut db, "default", &settings).unwrap(),
+        Some(id)
+    );
+    record_stopped_thread_in_db(&mut db, "default", Some(id)).unwrap();
+    settings.target = ResumeTarget::AllRunning;
+    save_in_db(&mut db, "default", &settings).unwrap();
+    settings.target = ResumeTarget::PreviousDesktopSession;
+    save_in_db(&mut db, "default", &settings).unwrap();
+    assert!(take_stopped_thread_in_db(&mut db, "default", &settings)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn rapid_restarts_only_reclaim_a_different_confirmed_turn() {
+    let mut db = Connection::open_in_memory().unwrap();
+    initialize(&db).unwrap();
+    let settings = ResumeSettings {
+        enabled: true,
+        prompt: "resume".into(),
+        target: ResumeTarget::AllRunning,
+        thread_id: None,
+    };
+    save_in_db(&mut db, "test", &settings).unwrap();
+    for outcome in ["started", "uncertain", "submitted"] {
+        let id = Uuid::new_v4();
+        let turn = format!("automatic:{id}:1");
+        let next = format!("automatic:{id}:2");
+        assert!(claim_in_db(&mut db, "test", id, &turn, &settings, 10, true).unwrap());
+        settle_in_db(&db, "test", id, &turn, outcome).unwrap();
+        assert!(!claim_in_db(&mut db, "test", id, &turn, &settings, 80, true).unwrap());
+        assert!(!claim_in_db(&mut db, "test", id, &next, &settings, 11, false).unwrap());
+        assert_eq!(
+            claim_in_db(&mut db, "test", id, &next, &settings, 11, true).unwrap(),
+            outcome == "started"
+        );
+    }
+}
+
+#[test]
 fn only_failures_before_turn_start_release_the_resume_claim() {
     let mut db = Connection::open_in_memory().unwrap();
     initialize(&db).unwrap();
@@ -301,9 +574,9 @@ fn only_failures_before_turn_start_release_the_resume_claim() {
         .into_iter().enumerate() {
         let thread = Uuid::new_v4();
         let launch = index.to_string();
-        assert!(claim_in_db(&mut db, "default", thread, &launch, &settings, 100).unwrap());
+        assert!(claim_in_db(&mut db, "default", thread, &launch, &settings, 100, false).unwrap());
         settle_in_db(&db, "default", thread, &launch, outcome).unwrap();
-        assert_eq!(claim_in_db(&mut db, "default", thread, &launch, &settings, 101).unwrap(),
+        assert_eq!(claim_in_db(&mut db, "default", thread, &launch, &settings, 101, false).unwrap(),
             index < 3, "{outcome}");
     }
 }

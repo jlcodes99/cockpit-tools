@@ -70,3 +70,12 @@ test('an unsupported migration entry is reported without changing a valid code i
   assert.equal(batch.credentials.length, 1);
   assert.match(batch.credentials[0].secret, /algorithm=SHA256&digits=8&period=30/);
 });
+
+test('invalid OTP URIs are not silently regenerated as default TOTP codes', () => {
+  for (const raw of [
+    uri('unknown', 6, 30), 'otpauth://hotp/alice?secret=' + key + '&counter=2',
+    'secret=' + key + '&period=-2', 'secret=' + key + '&algorithm=unknown',
+    'secret=%ZZ&algorithm=SHA1',
+  ]) assert.equal(getMfaOtpToken(raw), '');
+  assert.equal(getMfaOtpToken('secret=' + key + '&digits=8&period=60&algorithm=SHA256').length, 8);
+});

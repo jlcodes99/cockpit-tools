@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Dùng proxy nền tảng khi được bật, nếu không sẽ theo cài đặt proxy mặc định."
   },
   "common": {
+    "weeklyResetSoonFirst": "Đặt lại tuần sớm nhất",
     "remainingQuota": "Hạn mức còn lại",
     "secondUnit": "giây",
     "diagnosticOriginal": "Thông báo lỗi gốc",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "Hồ sơ này đã lỗi thời. Hãy xóa và khởi chạy lại để tạo hồ sơ mới.",
       "managedKeyRotation": "Codex quản lý khóa của kết nối này. Bạn không thể thay riêng khóa này."
     },
+    "activeSwitch": {
+      "deferFailed": "Không thể tạm dừng chuyển đổi. Đồng hồ vẫn đếm ngược. Hãy thử lại.",
+      "enable": "Cho phép tự động chuyển tài khoản khi tác vụ đang chạy",
+      "hint": "Sau khi khởi động lại phiên bản máy tính mặc định, chỉ tiếp tục các tác vụ bị gián đoạn do lần chuyển này. Dùng lời nhắc tiếp tục phiên nếu đã bật, nếu không thì dùng lời nhắc mặc định.",
+      "needsRestart": "Trước tiên, hãy bật tùy chọn khởi chạy Codex khi chuyển tài khoản. Nếu không, Cockpit sẽ đợi đến khi các tác vụ kết thúc.",
+      "prompt": "Kiểm tra tiến độ hiện tại rồi tiếp tục tác vụ bị gián đoạn do chuyển tài khoản. Tránh lặp lại các thao tác đã hoàn tất.",
+      "countdown": "Đã đạt ngưỡng hạn mức. Codex sẽ khởi động lại sau {{seconds}} giây và tiếp tục các tác vụ bị gián đoạn.",
+      "wait": "Đợi tác vụ kết thúc",
+      "results": "Kết quả khôi phục phiên",
+      "native": "Codex đã tiếp tục tác vụ hoặc tác vụ vẫn đang chạy",
+      "started": "Cockpit đã bắt đầu lượt mới",
+      "skipped": "Đã bỏ qua vì không cần tiếp tục",
+      "pending": "Chờ xác nhận"
+    },
     "desktopResume": {
       "cancel": "Hủy tiếp tục",
       "cancelled": "Ứng dụng đã khởi chạy. Đã hủy việc tiếp tục phiên.",
@@ -3478,6 +3493,8 @@
         "weekly": "Tuần"
       },
       "sessionResume": {
+        "allRunning": "Tất cả phiên đang chạy trước khi dừng",
+        "allRunningHint": "Chỉ dành cho phiên bản máy tính. Sau khi đợi Codex tự khôi phục, gửi lời nhắc bên dưới một lần đến mỗi phiên vẫn bị gián đoạn do lần dừng này.",
         "title": "Tiếp tục phiên",
         "enabled": "Gửi lời nhắc tiếp tục khi phiên bản này khởi động",
         "cliHint": "Chạy trong thiết bị đầu cuối sẽ gửi lời nhắc đã cấu hình. Xem trước, sao chép và lệnh tùy chỉnh vẫn hoạt động như cũ. Nếu thao tác chuyển đổi được đặt để khởi động phiên bản này, lời nhắc sẽ được gửi trong nền.",

@@ -14,7 +14,7 @@ fn acp_accepts_one_json_object_string_for_permission_and_execution() {
     let alias = catalog.delegate_definitions()[0]["id"].clone();
     let input = json!({"cmd":"fixture only","timeout_ms":5000});
     let mut params = json!({"toolId":alias,"input":input.to_string()});
-    assert!(catalog.validate_permission(&json!({"toolCall":{
+    assert!(catalog.validate_permission(&ToolCatalog::default(), &mut Default::default(), &json!({"toolCall":{
         "_meta":{"codebuddy.ai/toolName":"DelegateTool"},"rawInput":params
     }})));
     let discovered = ToolCatalog::default();
@@ -39,7 +39,7 @@ fn acp_only_strips_undeclared_tool_summary_on_mcp() {
     let input = json!({"cmd":"fixture only","toolSummary":"fixture summary"});
     let params = json!({"toolId":alias,"input":input.to_string()});
     let discovered = ToolCatalog::default();
-    assert!(antigravity_acp::valid_permission(&catalog, &json!({"toolCall":{
+    assert!(antigravity_acp::valid_permission(&catalog, &ToolCatalog::default(), &json!({"toolCall":{
         "kind":"other","title":format!("Run mcp_cockpit_{alias}"),"rawInput":params["input"]
     }})));
     let item = catalog.route_call(&params, "call_1", &discovered, true).unwrap();
@@ -47,7 +47,7 @@ fn acp_only_strips_undeclared_tool_summary_on_mcp() {
         serde_json::from_str::<Value>(item["arguments"].as_str().unwrap()).unwrap(),
         json!({"cmd":"fixture only"})
     );
-    assert!(!catalog.validate_permission(&json!({"toolCall":{
+    assert!(!catalog.validate_permission(&ToolCatalog::default(), &mut Default::default(), &json!({"toolCall":{
         "_meta":{"codebuddy.ai/toolName":"DelegateTool"},"rawInput":params
     }})));
     assert!(catalog.route_call(&params, "call_1", &discovered, false).is_err());
@@ -73,7 +73,7 @@ fn acp_rejects_invalid_encoded_inputs_before_execution() {
         json!({"toolId":alias,"input":json!({"cmd":"fixture","sandbox_permissions":"bad"}).to_string()}),
         json!({"toolId":"undeclared","input":valid}),
     ] {
-        assert!(!catalog.validate_permission(&json!({"toolCall":{
+        assert!(!catalog.validate_permission(&ToolCatalog::default(), &mut Default::default(), &json!({"toolCall":{
             "_meta":{"codebuddy.ai/toolName":"DelegateTool"},"rawInput":params
         }})));
         assert!(!catalog.valid_mcp_permission(params["toolId"].as_str().unwrap(), &params["input"]));
@@ -113,11 +113,12 @@ fn acp_both_permission_paths_use_the_arguments_codex_will_receive() {
     let input =
         json!({"cmd":"fixture only","yield_time_ms":60000,"timeout_ms":120000,"workdir":"/tmp"});
     let params = json!({"toolId":alias,"input":input});
-    assert!(catalog.validate_permission(&json!({"toolCall":{
+    assert!(catalog.validate_permission(&ToolCatalog::default(), &mut Default::default(), &json!({"toolCall":{
         "_meta":{"codebuddy.ai/toolName":"DelegateTool"},"rawInput":params
     }})));
     assert!(antigravity_acp::valid_permission(
         &catalog,
+        &ToolCatalog::default(),
         &json!({"toolCall":{
             "kind":"other","title":format!("Run mcp_cockpit_{alias}"),"rawInput":input
         }})
@@ -451,4 +452,146 @@ fn acp_interrupted_receipt_requires_matching_results_even_with_runtime_notes() {
     request["input"][0] = result;
     request["previous_response_id"] = json!("resp_wb_not_current");
     assert!(validate_checkpoint(&checkpoint, &request, false).is_err());
+}
+
+#[test]
+fn acp_discovery_is_scoped_and_cannot_override_a_declared_schema() {
+    let search = json!({"type":"tool_search","execution":"client"});
+    let catalog = ToolCatalog::from_tools(Some(&json!([search]))).unwrap();
+    let mut discovered = ToolCatalog::default();
+    let mut declaration = json!({"type":"function","name":"spawn_agent","namespace":"multi_agent_v1",
+        "parameters":{"type":"object","properties":{"message":{"type":"string"}},
+        "required":["message"],"additionalProperties":false}});
+    let mut changed = Default::default();
+    let page = discovered
+        .accept_discovery(&json!([declaration]), &mut changed)
+        .unwrap();
+    assert_eq!(
+        catalog.delegate_updates(&discovered, changed),
+        page["tools"].as_array().unwrap().clone()
+    );
+    let mut repeated = Default::default();
+    discovered
+        .accept_discovery(&json!([declaration]), &mut repeated)
+        .unwrap();
+    assert!(repeated.is_empty());
+    let alias = page["tools"][0]["id"].as_str().unwrap();
+    let check = |base: &ToolCatalog, session: &ToolCatalog, input: Value, allowed: bool| {
+        let params = json!({"toolId":alias,"input":input});
+        let wb = json!({"toolCall":{"_meta":{"codebuddy.ai/toolName":"DelegateTool"},"rawInput":params}});
+        let ag = json!({"toolCall":{"kind":"other","title":format!("Run mcp_cockpit_{alias}"),"rawInput":input}});
+        assert_eq!(base.validate_permission(session, &mut Default::default(), &wb), allowed);
+        assert_eq!(
+            antigravity_acp::valid_permission(base, session, &ag),
+            allowed
+        );
+        for mcp in [true, false] {
+            assert_eq!(
+                base.route_call(&params, "test", session, mcp).is_ok(),
+                allowed
+            );
+        }
+    };
+    let input = json!({"message":"fixture"});
+    check(&catalog, &discovered, json!(input.to_string()), true);
+    check(&catalog, &discovered, json!({"message":7}), false);
+    check(&catalog, &ToolCatalog::default(), input.clone(), false);
+    check(&ToolCatalog::default(), &discovered, input.clone(), false);
+
+    declaration["parameters"]["properties"]["message"]["type"] = json!("integer");
+    let declared = ToolCatalog::from_tools(Some(&json!([search, declaration]))).unwrap();
+    check(&declared, &discovered, input.clone(), false);
+    check(&declared, &discovered, json!({"message":7}), true);
+    let definitions = declared.session_mcp_definitions(&discovered);
+    assert_eq!(definitions.iter().filter(|t| t["name"] == alias).count(), 1);
+    let invoke = definitions
+        .iter()
+        .find(|t| t["title"] == "call_discovered_tool")
+        .unwrap();
+    let wrapped = json!({"toolId":invoke["name"],"input":{"toolId":alias,"input":input}});
+    assert!(declared
+        .route_call(&wrapped, "test", &discovered, true)
+        .is_err());
+    assert!(catalog
+        .route_call(&wrapped, "test", &discovered, true)
+        .is_ok());
+    let mut matching = wrapped;
+    matching["input"]["input"]["message"] = json!(7);
+    assert!(declared
+        .route_call(&matching, "test", &discovered, true)
+        .is_ok());
+}
+
+#[test]
+fn workbuddy_spawn_options_follow_the_matching_input_once() {
+    let catalog = ToolCatalog::from_tools(Some(&json!([{
+        "type":"function","namespace":"multi_agent_v1","name":"spawn_agent",
+        "parameters":{"type":"object","properties":{"message":{"type":"string"},
+            "model":{"type":"string"},"reasoning_effort":{"type":"string"}},
+            "required":["message"],"additionalProperties":false}
+    }])))
+    .unwrap();
+    let alias = catalog.delegate_definitions()[0]["id"].clone();
+    let mut pending = protocol::SpawnOptions::default();
+    let permit = |pending: &mut protocol::SpawnOptions, mut raw: Value| {
+        raw["toolId"] = alias.clone();
+        catalog.validate_permission(
+            &ToolCatalog::default(),
+            pending,
+            &json!({
+                "toolCall":{"_meta":{"codebuddy.ai/toolName":"DelegateTool"},"rawInput":raw}
+            }),
+        )
+    };
+    let callback =
+        |message: &str| json!({"toolId":alias,"input":{"message":message},"timeout":30000});
+    for bad in [
+        json!({"input":{"message":"a","model":"one"},"model":"two"}),
+        json!({"input":{"message":"a"},"model":7}),
+        json!({"input":{"message":"a"},"extra":true}),
+    ] {
+        assert!(!permit(&mut pending, bad));
+    }
+    assert!(permit(
+        &mut pending,
+        json!({"input":{"message":"a"},"model":"first"})
+    ));
+    assert!(permit(
+        &mut pending,
+        json!({"input":json!({"message":"b"}).to_string(),
+        "model":"second","reasoning_effort":"high"})
+    ));
+    assert_eq!(
+        pending.restore(&callback("b")).unwrap()["input"],
+        json!({"message":"b","model":"second","reasoning_effort":"high"})
+    );
+    assert_eq!(
+        pending.restore(&callback("a")).unwrap()["input"]["model"],
+        "first"
+    );
+    assert_eq!(
+        pending.restore(&callback("a")).unwrap()["input"],
+        json!({"message":"a"})
+    );
+
+    assert!(permit(
+        &mut pending,
+        json!({"input":{"message":"same"},"model":"one"})
+    ));
+    assert!(permit(
+        &mut pending,
+        json!({"input":{"message":"same"},"model":"two"})
+    ));
+    for _ in 0..2 {
+        assert_eq!(
+            pending.restore(&callback("same")).unwrap_err().code,
+            "workbuddy_delegate_invalid"
+        );
+    }
+    assert!(permit(
+        &mut pending,
+        json!({"input":{"message":"same","model":"explicit"}})
+    ));
+    let direct = json!({"toolId":alias,"input":{"message":"same","model":"explicit"}});
+    assert_eq!(pending.restore(&direct).unwrap().as_ref(), &direct);
 }

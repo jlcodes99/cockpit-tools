@@ -2,10 +2,12 @@ use super::activity::SESSION_RPC;
 use super::{activity, is_codex_app_target, query_targets};
 use crate::commands::codex_instance::codex_instance_start_cancelled;
 use crate::modules::{codex_session_resume, logger, process};
-use codex_session_resume::ResumeSettings;
+use codex_session_resume::{ActiveDesktopRecovery, ResumeSettings, StopWindow};
+use futures_util::{stream, StreamExt};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{LazyLock, Mutex},
 };
 use tokio::time::{sleep, timeout, Duration};
@@ -17,6 +19,16 @@ const SCRIPT: &str = include_str!("codex_app_enhancements/session_resume.js");
 pub(crate) struct DesktopResumeAnchor {
     pub thread: Uuid,
     last_turn: Option<String>,
+    stop: Option<StopWindow>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RecoveryResult {
+    thread_id: Uuid,
+    name: Option<String>,
+    pub status: &'static str,
+    action_id: Option<Uuid>,
 }
 
 pub(crate) async fn capture_desktop_resume_anchor(thread: Uuid) -> Option<DesktopResumeAnchor> {
@@ -38,6 +50,7 @@ pub(crate) async fn capture_desktop_resume_anchor(thread: Uuid) -> Option<Deskto
                         return Some(DesktopResumeAnchor {
                             thread,
                             last_turn: serde_json::from_value(result.get("turn")?.clone()).ok()?,
+                            stop: None,
                         });
                     }
                 }
@@ -56,14 +69,54 @@ struct ResumeJob {
     settings: ResumeSettings,
     anchor: Option<DesktopResumeAnchor>,
     selected: Option<Uuid>,
+    retry_id: Option<Uuid>,
 }
 
-static RETRY_JOBS: LazyLock<Mutex<HashMap<String, ResumeJob>>> =
+// None is the existing single-session retry. A stale dialog must not retry a
+// different turn after a subsequent launch, even for the same thread.
+type RetryKey = (String, Option<Uuid>);
+static RETRY_JOBS: LazyLock<Mutex<HashMap<RetryKey, ResumeJob>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+// Cancellation and submission compete for the same ID. Once a request has
+// crossed the send boundary, only its real outcome may update the row.
+static PENDING: LazyLock<Mutex<HashSet<Uuid>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct PendingResume(Uuid);
+
+impl PendingResume {
+    fn register(id: Uuid) -> Self {
+        PENDING.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+        Self(id)
+    }
+}
+
+impl Drop for PendingResume {
+    fn drop(&mut self) {
+        take_pending(self.0);
+    }
+}
+
+pub(crate) fn take_pending(id: Uuid) -> bool {
+    PENDING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id)
+}
+
+fn resume_cancelled(instance: &str, id: Option<Uuid>) -> bool {
+    codex_instance_start_cancelled(instance)
+        || id.is_some_and(|id| {
+            !PENDING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&id)
+        })
+}
 
 pub(crate) fn clear_desktop_resume_retry(instance: &str) {
     if let Ok(mut jobs) = RETRY_JOBS.lock() {
-        jobs.remove(instance);
+        jobs.retain(|(id, _), _| id != instance);
     }
 }
 
@@ -116,17 +169,90 @@ pub(crate) async fn run_desktop_resume(
             settings,
             anchor: automatic_anchor.flatten(),
             selected,
+            retry_id: None,
         },
     )
     .await
 }
 
-pub(crate) async fn retry_desktop_resume(instance: &str) -> &'static str {
+pub(crate) async fn run_active_desktop_recovery(
+    instance: &str,
+    pid: u32,
+    port: Option<u16>,
+    recovery: ActiveDesktopRecovery,
+    update: impl Fn(&[RecoveryResult]),
+) -> Vec<RecoveryResult> {
+    let ActiveDesktopRecovery {
+        threads,
+        settings,
+        stop,
+    } = recovery;
+    let mut rows: Vec<_> = threads
+        .iter()
+        .map(|thread| RecoveryResult {
+            thread_id: thread.thread_id,
+            name: thread.name.clone(),
+            status: if thread.waiting {
+                "approval"
+            } else {
+                "waiting"
+            },
+            action_id: (!thread.waiting && port.is_some()).then(Uuid::new_v4),
+        })
+        .collect();
+    let pending: Vec<_> = rows
+        .iter()
+        .map(|row| row.action_id.map(PendingResume::register))
+        .collect();
+    update(&rows);
+    let jobs = stream::iter(threads.into_iter().zip(pending).enumerate())
+        .map(|(index, (thread, pending))| {
+            let settings = settings.clone();
+            async move {
+                if thread.waiting {
+                    return (index, "approval", None);
+                }
+                let (Some(port), Some(pending)) = (port, pending) else {
+                    return (index, "unavailable", None);
+                };
+                let retry_id = pending.0;
+                let job = ResumeJob {
+                    pid,
+                    port,
+                    settings,
+                    selected: Some(thread.thread_id),
+                    anchor: Some(DesktopResumeAnchor {
+                        thread: thread.thread_id,
+                        last_turn: thread.turn,
+                        stop: Some(stop),
+                    }),
+                    retry_id: Some(retry_id),
+                };
+                let status = execute(instance, job).await;
+                (index, status, can_retry_active(status).then_some(retry_id))
+            }
+        })
+        .buffer_unordered(4);
+    tokio::pin!(jobs);
+    while let Some((index, status, retry_id)) = jobs.next().await {
+        rows[index].status = status;
+        rows[index].action_id = retry_id;
+        update(&rows);
+    }
+    rows
+}
+
+fn can_retry_active(status: &str) -> bool {
+    codex_session_resume::can_retry(status) || matches!(status, "rejected" | "unavailableThread")
+}
+
+pub(crate) async fn retry_desktop_resume(instance: &str, retry_id: Option<Uuid>) -> &'static str {
     let job = RETRY_JOBS
         .lock()
         .ok()
-        .and_then(|mut jobs| jobs.remove(instance));
+        .and_then(|mut jobs| jobs.remove(&(instance.to_owned(), retry_id)));
     let Some(job) = job else { return "unavailable" };
+    let _pending = retry_id.map(PendingResume::register);
     let pid = job.pid;
     let owns_port =
         tauri::async_runtime::spawn_blocking(move || super::remote_debugging_port_for_pid(pid))
@@ -148,14 +274,16 @@ async fn execute(instance: &str, job: ResumeJob) -> &'static str {
             return "unavailable";
         }
     };
-    if codex_session_resume::can_retry(result) {
+    if codex_session_resume::can_retry(result)
+        || (job.retry_id.is_some() && can_retry_active(result))
+    {
         if job.selected.is_none() || !process::is_pid_running(job.pid) {
             return "unavailable";
         }
         let Ok(mut jobs) = RETRY_JOBS.lock() else {
             return "unavailable";
         };
-        jobs.insert(instance.to_owned(), job);
+        jobs.insert((instance.to_owned(), job.retry_id), job);
     }
     logger::log_info(&format!("[Codex Session Resume] {result}"));
     result
@@ -168,12 +296,15 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         settings,
         anchor,
         selected,
+        ..
     } = job;
     let (pid, port) = (*pid, *port);
     let client = activity::local_desktop_client().ok_or("无法创建桌面连接")?;
     let mut prepare_settings = json!({"target":settings.target, "threadId":settings.thread_id});
+    let stop = anchor.as_ref().and_then(|anchor| anchor.stop);
     if let Some(anchor) = anchor {
         prepare_settings["expectedTurn"] = json!(anchor.last_turn);
+        prepare_settings["stop"] = json!(stop);
     }
     let prepare = format!(
         r#"({SCRIPT})("prepare", {}, {}, {SESSION_RPC})"#,
@@ -183,7 +314,7 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
     let mut stage = String::from("window");
     let prepared = timeout(Duration::from_secs(25), async {
         loop {
-            if codex_instance_start_cancelled(instance) {
+            if resume_cancelled(instance, job.retry_id) {
                 return Err("cancelled");
             }
             if !process::is_pid_running(pid) {
@@ -204,6 +335,9 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
                 .await
                 .ok()
                 .flatten();
+                if resume_cancelled(instance, job.retry_id) {
+                    return Err("cancelled");
+                }
                 let Some(result) = result else { continue };
                 if let Some(known @ ("connection" | "list" | "read" | "resume" | "turn")) =
                     result.get("stage").and_then(Value::as_str)
@@ -216,12 +350,22 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
                             .as_str()
                             .and_then(|raw| Uuid::parse_str(raw).ok())
                             .ok_or("返回的会话 ID 无效")?;
+                        if let Some(anchor) = anchor {
+                            if id != anchor.thread
+                                || result.get("turn") != Some(&json!(anchor.last_turn))
+                            {
+                                return Err("changed");
+                            }
+                        }
                         return Ok((url, id, result.get("turn").cloned().unwrap_or(Value::Null)));
                     }
                     Some("missingThread") => return Err("missingThread"),
                     Some("unavailableThread") => return Err("unavailableThread"),
                     Some("busy") => return Err("busy"),
                     Some("approval") => return Err("approval"),
+                    Some("native") => return Err("native"),
+                    Some("skipped") => return Err("skipped"),
+                    Some("turnNotReady") => return Err("turnNotReady"),
                     Some("changed") => return Err("changed"),
                     _ => {}
                 }
@@ -230,12 +374,18 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         }
     })
     .await;
+    if resume_cancelled(instance, job.retry_id) {
+        return Ok("cancelled");
+    }
     let (url, thread, last_turn) = match prepared {
         Ok(Ok(prepared)) => prepared,
         Ok(Err("missingThread")) => return Ok("missingThread"),
         Ok(Err("unavailableThread")) => return Ok("unavailableThread"),
         Ok(Err("busy")) => return Ok("busy"),
         Ok(Err("approval")) => return Ok("approval"),
+        Ok(Err("native")) => return Ok("native"),
+        Ok(Err("skipped")) => return Ok("skipped"),
+        Ok(Err("turnNotReady")) => return Ok("turnNotReady"),
         Ok(Err("changed")) => return Ok("changed"),
         Ok(Err("cancelled")) => return Ok("cancelled"),
         Ok(Err(error)) => return Err(error.into()),
@@ -249,9 +399,6 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         }
     };
 
-    if codex_instance_start_cancelled(instance) {
-        return Ok("cancelled");
-    }
     if !process::is_pid_running(pid) {
         return Err("桌面实例已退出".into());
     }
@@ -268,7 +415,11 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
         let launch = launch.clone();
         let settings = settings.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            codex_session_resume::claim(&instance, thread, &launch, &settings)
+            if stop.is_some() {
+                codex_session_resume::claim_stopped_turn(&instance, thread, &launch, &settings)
+            } else {
+                codex_session_resume::claim(&instance, thread, &launch, &settings)
+            }
         })
         .await
         .map_err(|error| error.to_string())??
@@ -276,14 +427,29 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
     if !claimed {
         return Ok("deduplicated");
     }
-    let outcome = if codex_instance_start_cancelled(instance) {
+    let outcome = if codex_instance_start_cancelled(instance)
+        || job.retry_id.is_some_and(|id| !take_pending(id))
+    {
         "cancelled"
     } else if !process::is_pid_running(pid) {
-        "exited"
+        if stop.is_some() {
+            "unavailable"
+        } else {
+            "exited"
+        }
     } else {
+        let prompt = if stop.is_some() && !settings.enabled {
+            crate::modules::i18n::translate(
+                &crate::modules::config::get_user_config().language,
+                "codex.activeSwitch.prompt",
+                &[],
+            )
+        } else {
+            settings.prompt.clone()
+        };
         let send = format!(
             "({SCRIPT})(\"send\", {}, {}, {SESSION_RPC})",
-            json!({"prompt": settings.prompt, "expectedTurn": last_turn}),
+            json!({"prompt": prompt, "expectedTurn": last_turn, "stop": stop}),
             json!(thread)
         );
         let result = timeout(
@@ -298,6 +464,9 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
             Some("submitted") => "submitted",
             Some("busy") => "busy",
             Some("approval") => "approval",
+            Some("native") => "native",
+            Some("skipped") => "skipped",
+            Some("turnNotReady") => "turnNotReady",
             Some("changed") => "changed",
             Some("rejected") => "rejected",
             Some("unavailableThread") => "unavailableThread",
@@ -308,7 +477,12 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
     };
     let instance = instance.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        codex_session_resume::settle(&instance, thread, &launch, outcome)
+        let recorded = if stop.is_some() && can_retry_active(outcome) {
+            "notReady"
+        } else {
+            outcome
+        };
+        codex_session_resume::settle(&instance, thread, &launch, recorded)
     })
     .await
     .map_err(|error| error.to_string())??;
@@ -317,4 +491,62 @@ async fn resume(instance: &str, job: &ResumeJob) -> Result<&'static str, String>
 
 fn status(value: &Value) -> Option<&str> {
     value.get("status")?.as_str()
+}
+
+#[tokio::test]
+async fn cancellations_apply_to_individual_queued_turns_before_any_network_access() {
+    let recovery = ActiveDesktopRecovery {
+        settings: ResumeSettings::default(),
+        stop: StopWindow { start: 1, end: 2 },
+        threads: (0..7)
+            .map(|index| codex_session_resume::ActiveDesktopThread {
+                thread_id: Uuid::new_v4(),
+                name: None,
+                turn: (index != 0).then(|| index.to_string()),
+                waiting: index == 0,
+            })
+            .collect(),
+    };
+    let first = std::cell::Cell::new(true);
+    let results = run_active_desktop_recovery("mock", 0, Some(0), recovery, |rows| {
+        if first.replace(false) {
+            assert_eq!(rows[0].status, "approval");
+            assert!(rows[0].action_id.is_none());
+            for row in &rows[1..] {
+                let id = row.action_id.unwrap();
+                assert_eq!(row.status, "waiting");
+                assert!(take_pending(id));
+                assert!(!take_pending(id));
+            }
+        }
+    })
+    .await;
+    assert_eq!(results[0].status, "approval");
+    assert!(results[1..]
+        .iter()
+        .all(|row| row.status == "cancelled" && row.action_id.is_none()));
+}
+
+#[test]
+fn uncertain_or_confirmed_sends_never_get_a_retry_action() {
+    for result in [
+        "uncertain",
+        "submitted",
+        "started",
+        "native",
+        "changed",
+        "approval",
+        "cancelled",
+    ] {
+        assert!(!can_retry_active(result));
+    }
+    for result in [
+        "turnNotReady",
+        "notReady",
+        "clientNotReady",
+        "unavailableThread",
+        "rejected",
+    ] {
+        assert!(can_retry_active(result));
+    }
 }

@@ -330,6 +330,8 @@ pub struct UserConfig {
     /// 是否启用自动切号
     #[serde(default = "default_auto_switch_enabled")]
     pub auto_switch_enabled: bool,
+    #[serde(default)]
+    pub auto_switch_weekly_reset_first: bool,
     /// 自动切号阈值（百分比），任意模型配额低于此值触发
     #[serde(default = "default_auto_switch_threshold")]
     pub auto_switch_threshold: i32,
@@ -348,6 +350,8 @@ pub struct UserConfig {
     /// 是否启用 Codex 自动切号
     #[serde(default = "default_codex_auto_switch_enabled")]
     pub codex_auto_switch_enabled: bool,
+    #[serde(default)]
+    pub codex_auto_switch_while_running: bool,
     /// Codex 短周期自动切号阈值；缺少时长时用于 primary_window（百分比）
     #[serde(default = "default_codex_auto_switch_primary_threshold")]
     pub codex_auto_switch_primary_threshold: i32,
@@ -935,12 +939,14 @@ impl Default for UserConfig {
             antigravity_desktop_layout: AntigravityDesktopLayout::default(),
             antigravity_desktop_permission: AntigravityDesktopPermission::default(),
             auto_switch_enabled: default_auto_switch_enabled(),
+            auto_switch_weekly_reset_first: false,
             auto_switch_threshold: default_auto_switch_threshold(),
             auto_switch_scope_mode: default_auto_switch_scope_mode(),
             auto_switch_selected_group_ids: default_auto_switch_selected_group_ids(),
             auto_switch_account_scope_mode: default_auto_switch_account_scope_mode(),
             auto_switch_selected_account_ids: default_auto_switch_selected_account_ids(),
             codex_auto_switch_enabled: default_codex_auto_switch_enabled(),
+            codex_auto_switch_while_running: false,
             codex_auto_switch_primary_threshold: default_codex_auto_switch_primary_threshold(),
             codex_auto_switch_secondary_threshold: default_codex_auto_switch_secondary_threshold(),
             codex_auto_switch_account_scope_mode: default_codex_auto_switch_account_scope_mode(),

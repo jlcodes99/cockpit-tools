@@ -797,6 +797,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
             plan_low_first: "planLowFirst",
             expiry_soon_first: "expirySoonFirst",
             five_hour_reset_soon_first: "fiveHourResetSoonFirst",
+            weekly_reset_soon_first: "weeklyResetSoonFirst",
             custom: "custom",
           }[routingStrategy] ?? "auto";
         const requestCount = totals?.requestCount ?? 0;
@@ -831,7 +832,7 @@ export function useCodexAccountsOverviewController(context: Pick<ReturnType<type
             {
               label: t("codex.localAccess.routingLabel", "调度策略"),
               value: t(
-                `codex.localAccess.routingStrategy.${routingTranslationKey}`,
+                routingStrategy === "weekly_reset_soon_first" ? "common.weeklyResetSoonFirst" : `codex.localAccess.routingStrategy.${routingTranslationKey}`,
                 routingStrategy,
               ),
             },

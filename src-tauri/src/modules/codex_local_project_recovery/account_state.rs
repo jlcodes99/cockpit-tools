@@ -117,6 +117,7 @@ fn local_view(
     let mut current_server_ids = HashMap::new();
     let mut presentation_projects = Vec::new();
     let mut server_to_legacy = HashMap::new();
+    let mut backed_locals = HashMap::new();
     let mut blocked = HashSet::new();
     let mut by_source = Vec::new();
     let mut nonlocal_threads = HashSet::new();
@@ -174,8 +175,9 @@ fn local_view(
     let registry = projects
         .iter()
         .filter_map(|project| {
-            if cloud(&project.metadata)
-                || project.roots.is_empty()
+            // Newer Desktop builds can attach a ChatGPT backing to a local
+            // registry row. Its metadata is never copied into another scope.
+            if project.roots.is_empty()
                 || project
                     .roots
                     .iter()
@@ -213,7 +215,9 @@ fn local_view(
                 candidates.push((source_index, *entry));
                 continue;
             }
-            if root_counts[&roots] != 1 {
+            // A backed row requires an exact local ID mapping and identical
+            // roots in local-projects. A directory match alone proves nothing.
+            if cloud(&project.metadata) || root_counts[&roots] != 1 {
                 continue;
             }
             let mut matches = entries.filter(|(id, _)| {
@@ -247,6 +251,17 @@ fn local_view(
                             .is_some_and(|mapped| mapped.as_str() != Some(project.id.as_str()))
                 })
         {
+            continue;
+        }
+        if cloud(&project.metadata) {
+            // Only restore the verified local folder entry. No source cloud
+            // metadata, account-specific presentation, or inferred assignments.
+            recovered.insert(legacy.to_string(), json!({
+                "id": legacy, "rootPaths": project.roots, "name": entry["name"],
+                "createdAt": project.created, "updatedAt": project.updated
+            }));
+            aliases.insert(legacy, legacy);
+            backed_locals.insert(project.id.as_str(), legacy);
             continue;
         }
         for (source_index, (alias, _)) in candidates {
@@ -304,7 +319,14 @@ fn local_view(
             continue;
         }
         let legacy = if let Some(server) = &thread.project {
-            server_to_legacy.get(server.as_str())
+            server_to_legacy.get(server.as_str()).or_else(|| {
+                backed_locals.get(server.as_str()).filter(|legacy| {
+                    explicit_assignments.get(thread.id.as_str()).is_some_and(|item|
+                        item["projectKind"] == "local" && item["projectId"] == **legacy)
+                        && thread.cwd.as_deref().is_some_and(|dir|
+                            root_set(&recovered[**legacy]["rootPaths"]).contains(&path_key(dir)))
+                })
+            })
         } else {
             explicit_assignments
                 .get(thread.id.as_str())
@@ -618,4 +640,24 @@ fn finish_prepare(home: &Path, bytes: &[u8], before: &Value, after: &Value) -> R
     }
     ssh::prepare_startup(home, after);
     Ok(true)
+}
+
+#[test]
+fn backed_registry_only_restores_an_explicit_local_folder() {
+    let home = std::env::temp_dir();
+    let root = home.join("local-root");
+    let project = Project {
+        id: "local-1".into(), name: "private".into(), created: 1, updated: 2,
+        roots: vec![root.to_string_lossy().into_owned()],
+        metadata: json!({"codex.chatGptBacking":{"accountId":"private"}}),
+    };
+    let target = json!({});
+    let view_for = |id: &str| {
+        let source = json!({"local-projects":{(id):{"name":"folder","rootPaths":[root],"private":"extra"}}});
+        local_view(&home, &[&target, &source], std::slice::from_ref(&project), &[]).unwrap()
+    };
+    let view = view_for("local-1");
+    assert_eq!(view["local-projects"]["local-1"]["name"], "folder");
+    assert!(!view.to_string().contains("private"));
+    assert!(view_for("unrelated")["local-projects"].get("unrelated").is_none());
 }

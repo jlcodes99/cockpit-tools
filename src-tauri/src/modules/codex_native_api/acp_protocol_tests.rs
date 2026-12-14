@@ -913,3 +913,57 @@ async fn acp_empty_end_turn_gets_one_continuation_then_a_visible_error() {
         reg.shutdown().await;
     }
 }
+
+#[tokio::test]
+async fn acp_discovered_agents_pass_permission_and_receive_their_own_results() {
+    for platform in ["workbuddy", "antigravity"] {
+        let temp = tempfile::tempdir().unwrap();
+        let reg = registry(temp.path());
+        let (_running, signal) = watch::channel(false);
+        let stop = StopSignal(signal);
+        let source = platform_config(platform);
+        let mut body = json!({"model":format!("{platform}/fixture-model"),
+            "input":"discovered agents fixture","tools":tools(),"parallel_tool_calls":true});
+        let search = exchange(&reg, &source, &body, &stop).await;
+        let item = &search["output"][0];
+        assert_eq!(item["type"], "tool_search_call");
+        body["previous_response_id"] = search["id"].clone();
+        body["input"] = json!([{"type":"tool_search_output","execution":"client","status":"completed",
+        "call_id":item["call_id"],"tools":[{"type":"namespace","name":"multi_agent_v1","tools":[
+            {"type":"function","name":"spawn_agent","parameters":{"type":"object",
+            "properties":{"message":{"type":"string"},"model":{"type":"string"}},"required":["message"],"additionalProperties":false}}
+        ]}]}]);
+        let mut ids = std::collections::HashSet::new();
+        while ids.len() < 4 {
+            let doc = exchange(&reg, &source, &body, &stop).await;
+            let output = doc["output"].as_array().unwrap();
+            assert!(!output.is_empty());
+            let mut results = vec![];
+            for call in output.iter().rev() {
+                assert_eq!(call["namespace"], "multi_agent_v1");
+                assert_eq!(call["name"], "spawn_agent");
+                assert!(ids.insert(call["call_id"].as_str().unwrap().to_owned()));
+                let args: Value =
+                    serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
+                if args["message"] == "task 4" {
+                    assert_eq!(args, json!({"message":"task 4","model":"alternate"}));
+                } else {
+                    assert_eq!(args.as_object().unwrap().len(), 1);
+                }
+                results.push(
+                    json!({"type":"function_call_output","call_id":call["call_id"],
+                    "output":format!("done {}",args["message"].as_str().unwrap())}),
+                );
+            }
+            body["input"] = json!(results);
+            body["previous_response_id"] = doc["id"].clone();
+        }
+        assert_eq!(ids.len(), 4);
+        let end = exchange(&reg, &source, &body, &stop).await;
+        assert_eq!(
+            end["output"][0]["content"][0]["text"],
+            "done task 1,done task 2,done task 3,done task 4"
+        );
+        reg.shutdown().await;
+    }
+}

@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Uses the platform proxy when enabled and the default proxy settings otherwise."
   },
   "common": {
+    "weeklyResetSoonFirst": "Soonest weekly reset",
     "remainingQuota": "Remaining quota",
     "secondUnit": "sec",
     "diagnosticOriginal": "Original error",
@@ -3430,6 +3431,20 @@
       "profileOutdated": "This profile is out of date. Delete it and start again to create a new profile.",
       "managedKeyRotation": "Codex manages this connection key. It cannot be rotated separately."
     },
+    "activeSwitch": {
+      "deferFailed": "Switching could not be paused. The countdown is still running. Try again.",
+      "enable": "Allow automatic account switching while tasks are running",
+      "hint": "After restart, resume only tasks interrupted by this switch in the default desktop instance. Use the session resume prompt if enabled, otherwise use the default prompt.",
+      "needsRestart": "Enable launching Codex App on account switch first. Otherwise Cockpit waits until the desktop is idle.",
+      "prompt": "Check the progress so far, then continue the task interrupted by the account switch. Avoid repeating completed actions.",
+      "countdown": "Quota threshold reached. Codex will restart in {{seconds}} s and resume interrupted tasks.",
+      "wait": "Wait until tasks finish",
+      "results": "Session recovery results",
+      "native": "Codex resumed this task or it is still running",
+      "started": "Cockpit started a new turn",
+      "skipped": "Skipped — no continuation needed",
+      "pending": "Pending confirmation"
+    },
     "desktopResume": {
       "cancel": "Cancel resume",
       "cancelled": "The client started. Resuming the session was canceled.",
@@ -3723,6 +3738,8 @@
         "weekly": "Weekly"
       },
       "sessionResume": {
+        "allRunning": "All sessions running before shutdown",
+        "allRunningHint": "Desktop instances only. Wait for Codex to resume tasks, then send the prompt below once to each session still interrupted by this shutdown.",
         "title": "Session resume",
         "enabled": "Send a continuation prompt when this instance starts",
         "cliHint": "Run in Terminal sends the configured prompt. Command previews, copying, and custom commands keep their usual behavior. When a switch is set to start this instance, the prompt is sent in the background.",

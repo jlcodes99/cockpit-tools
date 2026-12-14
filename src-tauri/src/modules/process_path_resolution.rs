@@ -1,6 +1,22 @@
 // Process 模块：Application path resolution, platform signatures and persisted path guards。
 // 通过 include! 保持原 modules::process 作用域和平台分支行为。
 
+/// Cockpit 为每个 Codex 实例生成的 Electron user-data 目录名。
+/// 目录布局为 `instances/codex-app-data/<md5(实例目录)>`。
+#[cfg(any(target_os = "macos", test))]
+const CODEX_APP_DATA_DIR_NAME: &str = "codex-app-data";
+
+/// macOS 主进程命令行里可用于关联实例的线索。
+///
+/// `codex_home` 来自 `open --env`（多数情况下 `ps` 看不到），
+/// `app_data_hash` 来自 `--user-data-dir`（`ps` 一定能看到）。
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct CodexMacosProfileHint {
+    codex_home: Option<String>,
+    app_data_hash: Option<String>,
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn antigravity_macos_bundle_target(
     bundle: &Path,
@@ -382,10 +398,142 @@ fn find_codex_process_exe() -> Option<std::path::PathBuf> {
     None
 }
 
+/// 列出当前登记在案的 Codex 实例目录（含默认实例），用于按目录哈希反查进程归属。
+///
+/// 读不到实例列表时返回空集合：此时行为与修复前一致，仅依赖 `CODEX_HOME`。
 #[cfg(target_os = "macos")]
+fn known_managed_codex_homes_for_match() -> Vec<String> {
+    let mut homes: Vec<String> = Vec::new();
+    if let Ok(default_home) = crate::modules::codex_instance::get_default_codex_home() {
+        homes.push(default_home.to_string_lossy().to_string());
+    }
+    if let Ok(store) = crate::modules::codex_instance::load_instance_store() {
+        for instance in store.instances {
+            if !instance.user_data_dir.trim().is_empty() {
+                homes.push(instance.user_data_dir);
+            }
+        }
+    }
+    homes.retain(|home| !home.trim().is_empty());
+    homes.sort();
+    homes.dedup();
+    homes
+}
+
+// 纯字符串判定，不依赖平台 API：macOS 运行时与 Linux 测试构建都需要它。
+#[cfg(any(target_os = "macos", test))]
 fn is_codex_macos_main_process_command_line(lower_cmdline: &str) -> bool {
-    lower_cmdline.contains("chatgpt.app/contents/macos/chatgpt")
-        || lower_cmdline.contains("codex.app/contents/macos/codex")
+    let path = lower_cmdline.trim_start_matches('"');
+    let exe = path.split_once(".app/contents/macos/");
+    exe.is_some_and(|(bundle, args)| {
+        if !bundle.starts_with('/') || bundle.contains(" /") { return false; }
+        let app = bundle.rsplit('/').next().unwrap_or(bundle);
+        let bin = args.split_whitespace().next().unwrap_or("").trim_end_matches('"');
+        matches!((app, bin), ("chatgpt" | "codex", "chatgpt") | ("codex", "codex"))
+    })
+}
+
+/// Codex macOS 辅助进程判定（renderer / GPU / crashpad 等）。
+///
+/// 与修复前 `codex_macos_process_home` 内的判定列表保持一致，
+/// 避免把主进程误判成 helper 或反过来。
+#[cfg(any(target_os = "macos", test))]
+fn is_codex_macos_helper_args(args_lower: &str) -> bool {
+    args_lower.contains("--type=")
+        || args_lower.contains("helper")
+        || args_lower.contains("renderer")
+        || args_lower.contains("gpu")
+        || args_lower.contains("crashpad")
+        || args_lower.contains("utility")
+        || args_lower.contains("audio")
+        || args_lower.contains("sandbox")
+}
+
+/// 从 Codex macOS 主进程命令行里取出它能用来匹配实例的 profile 线索。
+///
+/// 受管实例由 `open --env CODEX_HOME=...` 启动，但 `open` 是 launcher，`ps -Eww`
+/// 只能看到 `--user-data-dir=...instances/codex-app-data/<md5>`，环境变量并不可见。
+/// 因此这里把 `--user-data-dir` 一并解析出来，交给上层按哈希反查实例。
+#[cfg(any(target_os = "macos", test))]
+fn codex_macos_profile_hint(cmdline: &str) -> Option<CodexMacosProfileHint> {
+    if !is_codex_macos_main_process_command_line(&cmdline.to_lowercase()) {
+        return None;
+    }
+    let tokens = split_command_tokens(cmdline);
+    let all_tokens = tokens.clone();
+    let mut args: Vec<String> = Vec::new();
+    let mut env_tokens: Vec<String> = Vec::new();
+    let mut saw_env = false;
+    for (idx, token) in tokens.into_iter().enumerate() {
+        if idx == 0 {
+            args.push(token);
+            continue;
+        }
+        if !saw_env && is_env_token(&token) {
+            saw_env = true;
+            env_tokens.push(token);
+            continue;
+        }
+        if saw_env {
+            env_tokens.push(token);
+        } else {
+            args.push(token);
+        }
+    }
+    let args_lower = args.join(" ").to_lowercase();
+    if is_codex_macos_helper_args(&args_lower) {
+        return None;
+    }
+    // `ps` 里环境变量以独立 token 形式出现；`extract_env_value` 兜底处理
+    // 被空格拆开的 `CODEX_HOME=...`。
+    let codex_home = extract_env_value_from_tokens(&env_tokens, "CODEX_HOME")
+        .or_else(|| {
+            env_tokens
+                .iter()
+                .find_map(|token| token.strip_prefix("CODEX_HOME=").map(str::to_string))
+        })
+        .or_else(|| extract_env_value(cmdline, "CODEX_HOME"));
+    // 必须扫描全部 token：`ps` 输出里 `KEY=VALUE` 环境变量紧跟在可执行文件之后，
+    // 一旦进入 env 段，后续的 `--user-data-dir` 就不再计入 `args`。
+    let app_data_hash = all_tokens.iter().find_map(|token| {
+        token
+            .strip_prefix("--user-data-dir=")
+            .and_then(codex_app_data_hash_from_user_data_dir)
+    });
+    Some(CodexMacosProfileHint {
+        codex_home,
+        app_data_hash,
+    })
+}
+
+/// `.../instances/codex-app-data/<32 位十六进制>` → `<32 位十六进制>`。
+///
+/// 只认 cockit 自己生成的目录布局，避免把无关的 Electron profile 当成实例。
+#[cfg(any(target_os = "macos", test))]
+fn codex_app_data_hash_from_user_data_dir(raw: &str) -> Option<String> {
+    let normalized = raw.trim().trim_end_matches('/').replace('\\', "/");
+    let (parent, hash) = normalized.rsplit_once('/')?;
+    if hash.len() != 32 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let parent = parent.rsplit('/').next().unwrap_or_default();
+    (parent == CODEX_APP_DATA_DIR_NAME).then(|| hash.to_ascii_lowercase())
+}
+
+/// 由实例目录反推它对应的 Electron user-data 目录名（`md5(canonical(home))`）。
+///
+/// 与 `codex_instance::get_macos_app_user_data_dir` 使用同一规则，但只做字符串
+/// 计算，不触碰文件系统之外的平台 API，便于在测试构建里复用。
+#[cfg(any(target_os = "macos", test))]
+fn codex_app_data_hash_for_home(home: &str) -> Option<String> {
+    let trimmed = home.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let normalized = std::fs::canonicalize(trimmed)
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_else(|_| trimmed.to_string());
+    Some(format!("{:x}", md5::compute(normalized.as_bytes())))
 }
 
 #[cfg(target_os = "macos")]
@@ -3087,7 +3235,8 @@ fn extract_user_data_dir_from_command_line(command_line: &str) -> Option<String>
     None
 }
 
-#[cfg(target_os = "macos")]
+// 纯字符串解析，不依赖平台 API：macOS 运行时与 Linux 测试构建都需要它。
+#[cfg(any(target_os = "macos", test))]
 fn parse_env_value(raw: &str) -> Option<String> {
     let rest = raw.trim_start();
     if rest.is_empty() {
@@ -3114,7 +3263,8 @@ fn parse_env_value(raw: &str) -> Option<String> {
     }
 }
 
-#[cfg(target_os = "macos")]
+// 纯字符串解析，不依赖任何平台 API：macOS 运行时与 Linux 测试构建都需要它。
+#[cfg(any(target_os = "macos", test))]
 fn extract_env_value_from_tokens(tokens: &[String], key: &str) -> Option<String> {
     if tokens.is_empty() {
         return None;
@@ -3207,7 +3357,8 @@ fn is_env_token(token: &str) -> bool {
     chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
-#[cfg(target_os = "macos")]
+// 纯字符串解析，不依赖平台 API：macOS 运行时与 Linux 测试构建都需要它。
+#[cfg(any(target_os = "macos", test))]
 fn extract_env_value(command_line: &str, key: &str) -> Option<String> {
     let needle = format!("{}=", key);
     let pos = command_line.find(&needle)?;
@@ -3509,4 +3660,155 @@ fn is_linux_antigravity_process_candidate(
         exe_path_lower,
         expected_executable_match,
     )
+}
+
+#[cfg(test)]
+mod codex_macos_profile_hint_tests {
+    use super::*;
+
+    const HASH: &str = "3987a3be35a9d6d3e719572bc8ec846f";
+    const MAIN: &str = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
+
+    fn managed_cmdline(hash: &str) -> String {
+        format!(
+            "{MAIN} --user-data-dir=/Users/dev/.cockpit_tools/instances/codex-app-data/{hash}"
+        )
+    }
+
+    #[test]
+    fn renamed_binary_in_codex_bundle_matches_without_managed_environment() {
+        let path = "/Applications/Codex.app/Contents/MacOS/ChatGPT";
+        let hint = codex_macos_profile_hint(&format!("{path} /Users/dev/my-project")).unwrap();
+        assert!(hint.codex_home.is_none() && hint.app_data_hash.is_none());
+        assert!(codex_macos_profile_hint(&format!("{path} --type=renderer")).is_none());
+        assert!(codex_macos_profile_hint(&format!("/bin/echo {path}")).is_none());
+    }
+
+    #[test]
+    fn parses_executable_and_user_data_dir_without_env() {
+        // 复现 #3659：`open --env CODEX_HOME=...` 注入的变量不可见，
+        // 只有 --user-data-dir 能被 ps 看到。
+        let hint = codex_macos_profile_hint(&managed_cmdline(HASH)).expect("main process");
+        assert_eq!(hint.codex_home, None);
+        assert_eq!(hint.app_data_hash.as_deref(), Some(HASH));
+    }
+
+    #[test]
+    fn keeps_env_home_when_present() {
+        let cmdline = format!("{} CODEX_HOME=/tmp/managed", managed_cmdline(HASH));
+        let hint = codex_macos_profile_hint(&cmdline).expect("main process");
+        assert_eq!(hint.codex_home.as_deref(), Some("/tmp/managed"));
+        assert_eq!(hint.app_data_hash.as_deref(), Some(HASH));
+    }
+
+    #[test]
+    fn ignores_helper_processes() {
+        let renderer = format!("{} --type=renderer", managed_cmdline(HASH));
+        assert_eq!(codex_macos_profile_hint(&renderer), None);
+        let crashpad = format!(
+            "/Applications/Codex.app/Contents/Frameworks/Codex Framework.framework/Versions/1/Helpers/browser_crashpad_handler --user-data-dir=/tmp/x"
+        );
+        assert_eq!(codex_macos_profile_hint(&crashpad), None);
+    }
+
+    #[test]
+    fn rejects_foreign_user_data_dirs() {
+        // 非受管目录不该被当成实例，避免误认成别人的 profile。
+        assert_eq!(
+            codex_app_data_hash_from_user_data_dir("/Users/dev/Library/Application Support/ChatGPT"),
+            None
+        );
+        assert_eq!(
+            codex_app_data_hash_from_user_data_dir("/tmp/instances/other-dir/not-a-hash"),
+            None
+        );
+        assert_eq!(
+            codex_app_data_hash_from_user_data_dir(&format!("/tmp/instances/not-codex-app-data/{HASH}")),
+            None
+        );
+    }
+
+    #[test]
+    fn normalizes_hash_case_and_trailing_slash() {
+        let upper = managed_cmdline(&HASH.to_ascii_uppercase());
+        let hint = codex_macos_profile_hint(&upper).expect("main process");
+        assert_eq!(hint.app_data_hash.as_deref(), Some(HASH));
+
+        let with_slash = format!(
+            "{MAIN} --user-data-dir=/tmp/instances/codex-app-data/{HASH}/"
+        );
+        let hint = codex_macos_profile_hint(&with_slash).expect("main process");
+        assert_eq!(hint.app_data_hash.as_deref(), Some(HASH));
+    }
+
+    #[test]
+    fn home_hash_round_trips_through_user_data_dir() {
+        // 实例目录 → 哈希 → 再从命令行哈希还原实例目录，必须闭合。
+        let home = "/tmp/cockpit-tools-test-home";
+        let hash = codex_app_data_hash_for_home(home).expect("hash");
+        assert_eq!(hash.len(), 32);
+        let dir = format!("/Users/dev/.cockpit_tools/instances/codex-app-data/{hash}");
+        assert_eq!(
+            codex_app_data_hash_from_user_data_dir(&dir).as_deref(),
+            Some(hash.as_str())
+        );
+    }
+
+    #[test]
+    fn legacy_codex_executable_still_matches() {
+        let legacy = "/Applications/Codex.app/Contents/MacOS/Codex";
+        let hint = codex_macos_profile_hint(&format!(
+            "{legacy} --user-data-dir=/tmp/instances/codex-app-data/{HASH}"
+        ))
+        .expect("legacy main process");
+        assert_eq!(hint.app_data_hash.as_deref(), Some(HASH));
+    }
+}
+
+#[cfg(test)]
+mod codex_macos_hash_reverse_lookup_tests {
+    use super::*;
+
+    const MAIN: &str = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
+
+    /// #3659 的完整修复路径：CODEX_HOME 不可见时，只能靠 `--user-data-dir`
+    /// 的哈希反查出实例目录，否则永远匹配不到主进程。
+    #[test]
+    fn resolves_instance_home_from_user_data_dir_hash() {
+        // 用一个真实存在的目录，保证 canonicalize 能成功。
+        let home = std::env::temp_dir().join(format!("cockpit-reverse-{}", std::process::id()));
+        std::fs::create_dir_all(&home).expect("create temp home");
+        let home_str = home.to_string_lossy().to_string();
+        let hash = codex_app_data_hash_for_home(&home_str).expect("hash");
+        let cmdline = format!(
+            "{MAIN} --user-data-dir=/Users/dev/.cockpit_tools/instances/codex-app-data/{hash}"
+        );
+
+        let hint = codex_macos_profile_hint(&cmdline).expect("main process");
+        assert_eq!(hint.codex_home, None, "CODEX_HOME 在 ps 里不可见");
+
+        let known = vec![home_str.clone()];
+        let resolved = hint
+            .app_data_hash
+            .as_deref()
+            .and_then(|hash| resolve_codex_home_from_app_data_hash(hash, &known))
+            .expect("必须能按哈希反查到实例目录");
+        assert_eq!(resolved, home_str);
+
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    /// 不同实例目录必须得到不同哈希，否则会把两个实例认成同一个。
+    #[test]
+    fn different_homes_yield_different_hashes() {
+        let a = std::env::temp_dir().join(format!("cockpit-a-{}", std::process::id()));
+        let b = std::env::temp_dir().join(format!("cockpit-b-{}", std::process::id()));
+        std::fs::create_dir_all(&a).expect("create a");
+        std::fs::create_dir_all(&b).expect("create b");
+        let hash_a = codex_app_data_hash_for_home(&a.to_string_lossy()).expect("hash a");
+        let hash_b = codex_app_data_hash_for_home(&b.to_string_lossy()).expect("hash b");
+        assert_ne!(hash_a, hash_b);
+        std::fs::remove_dir_all(&a).ok();
+        std::fs::remove_dir_all(&b).ok();
+    }
 }

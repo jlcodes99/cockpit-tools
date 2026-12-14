@@ -85,20 +85,15 @@ export function InstancesPage({ onNavigate }: InstancesPageProps) {
     [order],
   );
 
-  const accountSortComparator = useMemo(
-    () =>
-      createAntigravityAccountComparator({
-        sortBy,
-        sortDirection,
-        displayGroups,
-        currentAccountId: currentAccount?.id ?? null,
-        customSortOrderIndex,
-      }),
-    [currentAccount?.id, customSortOrderIndex, displayGroups, sortBy, sortDirection],
-  );
   const sortedAccountsForSelect = useMemo(
-    () => [...accounts].sort(accountSortComparator),
-    [accountSortComparator, accounts, agQuotaResetTick],
+    () => [...accounts].sort(createAntigravityAccountComparator({
+      sortBy,
+      sortDirection,
+      displayGroups,
+      currentAccountId: currentAccount?.id ?? null,
+      customSortOrderIndex,
+    })),
+    [accounts, agQuotaResetTick, currentAccount?.id, customSortOrderIndex, displayGroups, sortBy, sortDirection],
   );
 
   useEffect(() => {

@@ -1017,6 +1017,13 @@ pub async fn sync_current_from_client(_app: tauri::AppHandle) -> Result<Option<S
 use modules::account_groups_store::{self, GroupSnapshot};
 
 #[tauri::command]
+pub async fn load_account_group_revision(platform: String) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || account_groups_store::store(&platform)?.revision())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn load_account_group_snapshot(platform: String) -> Result<GroupSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || account_groups_store::store(&platform)?.snapshot())
         .await

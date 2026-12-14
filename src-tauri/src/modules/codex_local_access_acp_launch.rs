@@ -489,6 +489,9 @@ mod acp_instance_tests {
             let (catalog, slug) = render_acp_catalog(platform, models.clone(), &settings, false).unwrap();
             assert_eq!(slug, format!("{}beta", platform.model_prefix()));
             assert_eq!(catalog["models"].as_array().unwrap().len(), 1);
+            let model = &catalog["models"][0];
+            assert_eq!(model["base_instructions"], ACP_CODEX_INSTRUCTIONS);
+            assert_eq!(model["model_messages"]["instructions_template"], ACP_CODEX_INSTRUCTIONS);
             settings.visible_model_ids = Some(vec!["removed-upstream".into()]);
             let (catalog, _) = render_acp_catalog(platform, models.clone(), &settings, false).unwrap();
             assert_eq!(catalog["models"].as_array().unwrap().len(), models.len());

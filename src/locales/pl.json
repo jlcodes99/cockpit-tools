@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Korzysta z proxy platformy, gdy jest włączone, lub z domyślnych ustawień proxy."
   },
   "common": {
+    "weeklyResetSoonFirst": "Najbliższy reset tygodniowy",
     "remainingQuota": "Pozostały limit",
     "secondUnit": "s",
     "diagnosticOriginal": "Oryginalny komunikat błędu",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "Ten profil jest nieaktualny. Usuń go i uruchom ponownie, aby utworzyć nowy.",
       "managedKeyRotation": "Kluczem tego połączenia zarządza Codex. Nie można go wymienić oddzielnie."
     },
+    "activeSwitch": {
+      "deferFailed": "Nie udało się wstrzymać zmiany. Odliczanie trwa. Spróbuj ponownie.",
+      "enable": "Zezwól na automatyczną zmianę konta podczas wykonywania zadań",
+      "hint": "Po ponownym uruchomieniu domyślnej instancji aplikacji wznawiane są tylko zadania przerwane przez tę zmianę. Używane jest włączone polecenie wznowienia sesji lub polecenie domyślne.",
+      "needsRestart": "Najpierw włącz uruchamianie aplikacji Codex przy zmianie konta. W przeciwnym razie Cockpit poczeka na zakończenie zadań.",
+      "prompt": "Sprawdź postęp i kontynuuj zadanie przerwane przez zmianę konta. Nie powtarzaj wykonanych czynności.",
+      "countdown": "Osiągnięto próg limitu. Za {{seconds}} s Codex uruchomi się ponownie i wznowi przerwane zadania.",
+      "wait": "Poczekaj na zakończenie zadań",
+      "results": "Wyniki przywracania sesji",
+      "native": "Codex wznowił zadanie lub nadal je wykonuje",
+      "started": "Cockpit rozpoczął nową turę",
+      "skipped": "Pominięto, wznowienie nie jest potrzebne",
+      "pending": "Oczekuje na potwierdzenie"
+    },
     "desktopResume": {
       "cancel": "Anuluj wznowienie",
       "cancelled": "Klient został uruchomiony. Anulowano wznowienie sesji.",
@@ -3478,6 +3493,8 @@
         "weekly": "Tygodniowo"
       },
       "sessionResume": {
+        "allRunning": "Wszystkie sesje aktywne przed zatrzymaniem",
+        "allRunningHint": "Tylko dla aplikacji komputerowej. Po odczekaniu na wznowienie przez Codex poniższe polecenie zostanie wysłane raz do każdej sesji nadal przerwanej przez to zatrzymanie.",
         "title": "Wznawianie sesji",
         "enabled": "Przy uruchomieniu tej instancji wyślij polecenie kontynuacji",
         "cliHint": "Uruchomienie w terminalu wysyła skonfigurowane polecenie. Podgląd, kopiowanie i własne polecenia działają jak dotąd. Jeśli przełączenie ma uruchomić tę instancję, polecenie zostanie wysłane w tle.",

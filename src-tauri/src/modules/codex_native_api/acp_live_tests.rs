@@ -54,13 +54,13 @@ impl Host for LivePool {
         model: &'a str,
         pinned: Option<&'a str>,
         _member_required: bool,
-        _: Option<&'a str>,
+        effort: Option<&'a str>,
         excluded: &'a [String],
     ) -> BoxFuture<'a, Result<Option<WorkbuddyDelegateSelection>, ServiceError>> {
         Box::pin(async move {
             if self.model == "cross" {
                 let selected = crate::modules::codex_local_access::live_acp_pool_test_route(
-                    model, pinned, excluded,
+                    model, pinned, effort, excluded,
                 )
                 .await
                 .map_err(|_| expired())?;
@@ -80,7 +80,7 @@ impl Host for LivePool {
                 }
             }
             let result =
-                crate::modules::codex_local_access::live_acp_pool_test_route(model, pinned, &skip)
+                crate::modules::codex_local_access::live_acp_pool_test_route(model, pinned, effort, &skip)
                     .await
                     .map_err(|_| expired())?;
             let index = self
@@ -104,7 +104,7 @@ async fn live_acp_pool_handoff() {
     let mut order = vec![];
     for _ in 0..3 {
         let Ok(route) =
-            crate::modules::codex_local_access::live_acp_pool_test_route(&model, None, &order)
+            crate::modules::codex_local_access::live_acp_pool_test_route(&model, None, None, &order)
                 .await
         else {
             break;
@@ -327,7 +327,7 @@ async fn live_acp_manual_handoffs_with_local_history() {
     for model in [wb, ag] {
         let mut skip = Vec::new();
         for _ in 0..2 {
-            let selection = live_acp_pool_test_route(model, None, &skip).await.unwrap();
+            let selection = live_acp_pool_test_route(model, None, None, &skip).await.unwrap();
             skip.push(selection.route.account_id.clone());
             sources.push(LaunchConfig {
                 inline_summary: false,
@@ -428,7 +428,7 @@ async fn live_acp_manual_handoffs_with_local_history() {
 #[ignore = "uses real Antigravity credits for a synthetic MCP output probe"]
 async fn live_acp_mcp_inline_history() {
     let model = "antigravity/gemini-4-hydrogen";
-    let selected = crate::modules::codex_local_access::live_acp_pool_test_route(model,None,&[]).await.unwrap();
+    let selected = crate::modules::codex_local_access::live_acp_pool_test_route(model,None,None,&[]).await.unwrap();
     let root = tempfile::tempdir().unwrap();
     let reg = Arc::new(Registry::new(root.path().join("ag"),root.path().join("wb")));
     let owner = Owner{caller_id:"local-probe".into(),thread_id:uuid::Uuid::new_v4().to_string()};
@@ -475,7 +475,7 @@ async fn live_acp_mcp_inline_history() {
 #[ignore = "Requires an explicitly authorized local platform account and spends model credits"]
 async fn live_acp_native_client_tool() {
     let model = std::env::var("COCKPIT_LIVE_POOL_MODEL").unwrap();
-    let selected = crate::modules::codex_local_access::live_acp_pool_test_route(&model,None,&[]).await.unwrap();
+    let selected = crate::modules::codex_local_access::live_acp_pool_test_route(&model,None,None,&[]).await.unwrap();
     let root = tempfile::tempdir().unwrap();
     let reg = Arc::new(Registry::new(root.path().join("ag"),root.path().join("wb")));
     let owner = Owner{caller_id:"local-probe".into(),thread_id:uuid::Uuid::new_v4().to_string()};
@@ -533,4 +533,48 @@ async fn live_acp_native_client_tool() {
         }
     }
     panic!("native test did not complete");
+}
+
+#[tokio::test]
+#[ignore = "Uses one explicitly selected account and a synthetic PNG test card"]
+async fn live_acp_delegate_image() {
+    use base64::Engine;
+    let model = std::env::var("COCKPIT_LIVE_POOL_MODEL").unwrap();
+    let selected = crate::modules::codex_local_access::live_acp_pool_test_route(&model,None,None,&[]).await.unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let reg = Arc::new(Registry::new(root.path().join("ag"),root.path().join("wb")));
+    let owner = Owner{caller_id:"local-probe".into(),thread_id:uuid::Uuid::new_v4().to_string()};
+    let config = LaunchConfig {
+        inline_summary:false, shared_pool:true, local:None, image_context:None,
+        account_id:selected.route.account_id, model:selected.route.model,
+        source_generation:selected.source_generation, effort:selected.effort,
+        access_token:selected.access_token, domestic:selected.domestic,
+        antigravity_source:selected.antigravity_source,turn_id:None,
+    };
+    let png = std::fs::read(std::env::var("COCKPIT_TEST_PNG").unwrap()).unwrap();
+    let url = format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(png));
+    let task = "Call the provided sample_card tool once, with {}. Identify the color and shape on its image. Reply with just the color and shape in English. No files or other tools.";
+    let mut body=json!({"model":model,"input":[{"type":"agent_message","author":"parent","recipient":"worker","content":[{"type":"input_text","text":task}]}],
+        "tools":[{"type":"function","name":"sample_card","description":"Return the synthetic card image","parameters":{"type":"object","properties":{"url":{"type":"string","format":"uri"}}}}]});
+    let (_keep,signal)=watch::channel(false);
+    let mut seen=false;
+    for _ in 0..2 {
+        let res=tokio::time::timeout(Duration::from_secs(80),reg.respond(owner.clone(),config.clone(),&body,StopSignal(signal.clone()),false,None)).await.unwrap();
+        let doc=match res{Ok(v)=>v,Err(e)=>{reg.shutdown().await;panic!("{} {}",e.status,e.code)}};
+        reg.delivery_guard(&owner.caller_id,doc["id"].as_str().unwrap()).unwrap().commit().await.unwrap();
+        let output=doc["output"].as_array().unwrap();
+        eprintln!("card input {} total {}",doc["usage"]["input_tokens"],doc["usage"]["total_tokens"]);
+        if let Some(call)=output.iter().find(|i|i["type"]=="function_call") {
+            assert!(!seen && call["name"]=="sample_card");
+            seen=true;
+            body["previous_response_id"]=doc["id"].clone();
+            body["input"]=json!([{"type":"function_call_output","call_id":call["call_id"],"output":[{"type":"input_image","image_url":url}]}]);
+        } else {
+            let text=output.iter().filter_map(|i|i["content"][0]["text"].as_str()).collect::<String>().to_lowercase();
+            reg.shutdown().await;
+            assert!(seen && text.contains("red") && text.contains("circle"), "card result did not match: {}",text.chars().take(160).collect::<String>());
+            return;
+        }
+    }
+    panic!("missing answer");
 }

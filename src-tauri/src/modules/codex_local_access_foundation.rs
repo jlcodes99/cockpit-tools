@@ -976,6 +976,7 @@ struct RoutingCandidate {
     remaining_quota: Option<i32>,
     subscription_expiry_ms: Option<i64>,
     five_hour_reset_at: Option<i64>,
+    weekly_reset_at: Option<i64>,
 }
 
 fn gateway_runtime() -> &'static TokioMutex<GatewayRuntime> {

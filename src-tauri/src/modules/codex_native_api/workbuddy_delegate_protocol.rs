@@ -111,7 +111,7 @@ fn digest(v: &Value) -> String {
     format!("{:x}", Sha256::digest(canonical(v).to_string().as_bytes()))
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Tool {
     alias: String,
     name: String,
@@ -124,23 +124,34 @@ struct Tool {
 }
 
 impl Tool {
-    // Interactive Codex returns a session ID after yielding. Some agents mix
-    // the one-shot timeout into that call even when a yield is already set.
-    fn arguments<'a>(&self, input: &'a Value) -> std::borrow::Cow<'a, Value> {
+    fn arguments<'a>(&self, input: &'a Value) -> Cow<'a, Value> {
         let properties = &self.schema["properties"];
+        let mut args = Cow::Borrowed(input);
+        // Codex uses a yield interval for interactive command sessions.
         if self.name == "exec_command" && self.namespace.is_none()
             && properties.get("yield_time_ms").is_some() && properties.get("timeout_ms").is_none()
             && input.get("timeout_ms").is_some()
         {
-            let mut args = input.clone();
-            if let Some(args) = args.as_object_mut() {
+            if let Some(args) = args.to_mut().as_object_mut() {
                 if let Some(timeout) = args.remove("timeout_ms") {
                     args.entry("yield_time_ms").or_insert(timeout);
                 }
             }
-            return std::borrow::Cow::Owned(args);
         }
-        std::borrow::Cow::Borrowed(input)
+        // DelegateTool sometimes quotes integer fields. Normalize before BOTH
+        // approval and dispatch, and only for exact decimal round trips. The
+        // complete schema (including bounds and enum) is still checked below.
+        if !self.custom {
+            for (key, field) in properties.as_object().into_iter().flatten() {
+                if field["type"] != "integer" { continue; }
+                let Some(raw) = args.get(key).and_then(Value::as_str) else { continue };
+                let Ok(number) = raw.parse::<i64>() else { continue };
+                if number.to_string() == raw {
+                    args.to_mut()[key] = json!(number);
+                }
+            }
+        }
+        args
     }
 }
 #[derive(Clone, Debug, Default)]
@@ -155,6 +166,58 @@ pub(super) struct ToolCatalog {
 pub(super) fn is_codex_reader(namespace: Option<&str>, name: &str) -> bool {
     name == "mcp__codex_app__read_thread"
         || (name == "read_thread" && matches!(namespace, Some("codex_app" | "mcp__codex_app")))
+}
+
+// WorkBuddy exposes the full DelegateTool request at permission time, then
+// generates a different toolCallId and forwards only toolId, input and timeout.
+// Match the original input, never the order of concurrent callbacks.
+#[derive(Default)]
+pub(super) struct SpawnOptions {
+    pending: BTreeMap<String, (usize, Option<Map<String, Value>>)>,
+}
+
+impl SpawnOptions {
+    fn record(&mut self, key: String, fields: Map<String, Value>) {
+        let (count, options) = self
+            .pending
+            .entry(key)
+            .or_insert_with(|| (0, Some(fields.clone())));
+        *count += 1;
+        if options.as_ref() != Some(&fields) {
+            *options = None;
+        }
+    }
+
+    pub(super) fn restore<'a>(
+        &mut self,
+        params: &'a Value,
+    ) -> Result<Cow<'a, Value>, ServiceError> {
+        if self.pending.is_empty() {
+            return Ok(Cow::Borrowed(params));
+        }
+        let mut request = decode_delegate_input(params, "/input")?;
+        bounded(&request)?;
+        let key = digest(&json!([request["toolId"], request["input"]]));
+        let Some((count, options)) = self.pending.get_mut(&key) else {
+            return Ok(Cow::Borrowed(params));
+        };
+        let options = options.clone();
+        *count -= 1;
+        if *count == 0 {
+            self.pending.remove(&key);
+        }
+        let fields = options.ok_or_else(|| invalid(
+            "Ambiguous parallel spawn_agent options. No agent started for this call. Retry with model and reasoning_effort inside input.",
+        ))?;
+        if fields.is_empty() {
+            return Ok(Cow::Borrowed(params));
+        }
+        request.to_mut()["input"]
+            .as_object_mut()
+            .ok_or_else(|| invalid("Delegate input must be an object"))?
+            .extend(fields);
+        Ok(request)
+    }
 }
 
 impl ToolCatalog {
@@ -376,6 +439,30 @@ impl ToolCatalog {
         self.tools.values().filter(|t| !t.deferred).map(Tool::mcp_definition).collect()
     }
 
+    // Search results belong to this actor only. Resolve the alias before decoding
+    // arguments: a discovered schema must never override a declared tool.
+    fn discovered_alias(&self, alias: &str) -> bool {
+        self.search && !self.tools.contains_key(alias)
+    }
+
+    pub(super) fn catalog_for<'a>(&'a self, discovered: &'a Self, alias: &str) -> &'a Self {
+        if self.discovered_alias(alias) {
+            discovered
+        } else {
+            self
+        }
+    }
+
+    pub(super) fn session_mcp_definitions(&self, discovered: &Self) -> Vec<Value> {
+        let mut definitions = self.mcp_definitions();
+        definitions.extend(
+            discovered.tools.values()
+                .filter(|tool| self.discovered_alias(&tool.alias))
+                .map(Tool::mcp_definition),
+        );
+        definitions
+    }
+
     fn call_params<'a>(&self, params: &'a Value, mcp: bool) -> Result<Cow<'a, Value>, ServiceError> {
         let mut params = decode_delegate_input(params, "/input")?;
         // Antigravity injects toolSummary as presentation metadata unless the
@@ -400,13 +487,24 @@ impl ToolCatalog {
         self.call_item(&json!({"toolId":tool.alias,"input":{"plan":plan}}),id).ok()
     }
 
-    pub(super) fn accept_discovery(&mut self, tools:&Value)->Result<Value,ServiceError>{
-        let catalog=ToolCatalog::parse_declarations(Some(tools))?;
-        let definitions=catalog.delegate_definitions();
-        for (alias,tool) in catalog.tools {
-            self.tools.insert(alias,tool);
+    pub(super) fn accept_discovery(
+        &mut self, tools: &Value, changed: &mut BTreeSet<String>,
+    ) -> Result<Value, ServiceError> {
+        let catalog = Self::parse_declarations(Some(tools))?;
+        let definitions = catalog.delegate_definitions();
+        for (alias, tool) in catalog.tools {
+            if self.tools.get(&alias) != Some(&tool) {
+                changed.insert(alias.clone());
+                self.tools.insert(alias, tool);
+            }
         }
         Ok(json!({"instructions":"Use call_discovered_tool with the matching id as toolId and an input object.","tools":definitions}))
+    }
+
+    pub(super) fn delegate_updates(&self, discovered: &Self, changed: BTreeSet<String>) -> Vec<Value> {
+        changed.into_iter().filter(|alias| self.discovered_alias(alias))
+            .filter_map(|alias| discovered.tools.get(&alias).map(Tool::definition))
+            .collect()
     }
 
     pub(super) fn route_call(
@@ -416,18 +514,25 @@ impl ToolCatalog {
         discovered: &ToolCatalog,
         mcp: bool,
     ) -> Result<Value, ServiceError> {
+        let alias = params["toolId"].as_str().unwrap_or_default();
+        if self.discovered_alias(alias) {
+            let params = discovered.call_params(params, mcp)?;
+            return discovered.call_item(&params, id);
+        }
         let params = self.call_params(params, mcp)?;
-        if let Some(tool) = self.tools.get(params["toolId"].as_str().unwrap_or_default()).filter(|t|t.namespace.is_none()) {
+        if let Some(tool) = self.tools.get(alias).filter(|t| t.namespace.is_none()) {
             if self.lookup.as_ref() == Some(&tool.name) {
                 let (_, args) = self.checked_call(&params, false)?;
                 return Ok(self.page(&args));
             }
             if self.invoke.as_ref() == Some(&tool.name) {
                 let (_, args) = self.checked_call(&params, false)?;
-                if self.tools.get(args["toolId"].as_str().unwrap_or_default()).is_some_and(|t| t.deferred) {
-                    return self.call_item(&args, id);
+                let target = args["toolId"].as_str().unwrap_or_default();
+                let from_search = self.search && discovered.tools.contains_key(target);
+                if !from_search && !self.tools.get(target).is_some_and(|t| t.deferred) {
+                    return Err(invalid("Expected a tool id returned by search"));
                 }
-                return discovered.call_item(&args, id);
+                return self.catalog_for(discovered, target).call_item(&args, id);
             }
         }
         let mut item=self.call_item(&params,id)?;
@@ -533,21 +638,58 @@ impl ToolCatalog {
         }
         Ok(item)
     }
-    pub(super) fn validate_permission(&self, params: &Value) -> bool {
+    pub(super) fn validate_permission(
+        &self,
+        discovered: &Self,
+        pending: &mut SpawnOptions,
+        params: &Value,
+    ) -> bool {
         let Ok(params) = decode_delegate_input(params, "/toolCall/rawInput/input") else {
             return false;
         };
-        if bounded(&params).is_err() {
+        let call = &params["toolCall"];
+        if bounded(&params).is_err() || call["_meta"]["codebuddy.ai/toolName"] != "DelegateTool" {
             return false;
         }
-        let call = &params["toolCall"];
-        call["_meta"]["codebuddy.ai/toolName"] == "DelegateTool"
-            && call
-                .get("rawInput")
-                .is_some_and(|input| self.checked_call(input, true).is_ok())
-    }
-    pub(super) fn is_empty(&self) -> bool {
-        self.tools.is_empty()
+        let raw = &call["rawInput"];
+        let Some(alias) = raw["toolId"].as_str() else {
+            return false;
+        };
+        let catalog = self.catalog_for(discovered, alias);
+        let Some(tool) = catalog.tools.get(alias) else {
+            return false;
+        };
+        if tool.name != "spawn_agent"
+            || tool.custom
+            || !matches!(tool.namespace.as_deref(), None | Some("multi_agent_v1"))
+        {
+            return catalog.checked_call(raw, true).is_ok();
+        }
+        let Some(input) = raw["input"].as_object() else {
+            return false;
+        };
+        let mut normalized = Cow::Borrowed(raw);
+        let mut fields = Map::new();
+        for key in ["model", "reasoning_effort"] {
+            let Some(value) = raw.get(key) else { continue };
+            if tool.schema["properties"].get(key).is_none()
+                || input.get(key).is_some_and(|existing| existing != value)
+            {
+                return false;
+            }
+            let request = normalized.to_mut();
+            let Some(envelope) = request.as_object_mut() else {
+                return false;
+            };
+            envelope.remove(key);
+            request["input"][key] = value.clone();
+            fields.insert(key.to_owned(), value.clone());
+        }
+        if catalog.checked_call(&normalized, true).is_err() {
+            return false;
+        }
+        pending.record(digest(&json!([alias, input])), fields);
+        true
     }
 }
 
@@ -784,6 +926,11 @@ fn check_schema(root: &Value) -> Result<(), ServiceError> {
                         return Err(invalid("Schema enum must be nonempty"));
                     }
                 }
+                "pattern" => {
+                    let pattern = value.as_str().ok_or_else(|| invalid("Expected a JSON Schema pattern string"))?;
+                    regex::Regex::new(pattern).map_err(|_| invalid("Invalid or unsupported JSON Schema pattern"))?;
+                }
+                "format" if value == "uri" => {}
                 "const" | "default" | "examples" => {}
                 "minLength" | "maxLength" | "minItems" | "maxItems" | "minProperties"
                 | "maxProperties" => {
@@ -992,6 +1139,15 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
             }
         }
         if let Some(string) = value.as_str() {
+            if let Some(pattern) = schema.get("pattern").and_then(Value::as_str) {
+                let re = regex::Regex::new(pattern).map_err(|_| mismatch())?;
+                if !re.is_match(string) { return Err(mismatch()); }
+            }
+            if schema.get("format").and_then(Value::as_str) == Some("uri")
+                && (string.chars().any(|c| c.is_control() || c.is_whitespace()) || url::Url::parse(string).is_err())
+            {
+                return Err(mismatch());
+            }
             for (keyword, exceeds) in [("minLength", false), ("maxLength", true)] {
                 if let Some(bound) = schema.get(keyword) {
                     let n = schema_count(bound)? as usize;
@@ -1160,10 +1316,25 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
     let items = input
         .as_array()
         .ok_or_else(|| invalid("Responses input must be text or an array"))?;
-    for item in items {
-        check_item(item)?;
+    let mut normalized = Vec::with_capacity(items.len());
+    for original in items {
+        let mut item = original.clone();
+        // Codex dispatches subagent tasks and follow-ups as AgentMessage.
+        // Retain author/recipient for history identity, never infer a privileged role.
+        if item["type"] == "agent_message" {
+            let parts = item["content"].as_array().ok_or_else(|| invalid("Missing agent message content"))?;
+            if parts.is_empty() || parts.iter().any(|p| p["type"] != "input_text" || !p["text"].is_string())
+                || item.get("call_id").is_some()
+            {
+                return Err(invalid("Delegate agent messages require plaintext input_text parts"));
+            }
+            item["type"] = json!("message");
+            item["role"] = json!("user");
+        }
+        check_item(&item)?;
+        if !switch_notice(&item) { normalized.push(item); }
     }
-    Ok(items.iter().filter(|v| !switch_notice(v)).cloned().collect())
+    Ok(normalized)
 }
 pub(super) fn tool_results(items: &[Value]) -> Result<Vec<(String, Value)>, ServiceError> {
     let mut results = Vec::new();
@@ -1483,4 +1654,58 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
         }
     }
     String::from_utf8(output).map_err(|_| invalid("Invalid response event"))
+}
+
+#[cfg(test)]
+mod client_input_tests {
+    use super::*;
+
+    #[test]
+    fn codex_subagent_dispatch_and_followup_are_plain_user_turns() {
+        let mut body = json!({"input":[{"type":"agent_message","author":"root","recipient":"worker",
+            "content":[{"type":"input_text","text":"count"},{"type":"input_text","text":"again"}]}]});
+        let items = input_items(&body).unwrap();
+        assert!(fresh_user_turn(&items));
+        assert_eq!(user_prompt(&items).unwrap(), "count\nagain");
+        assert_eq!(items[0]["recipient"], "worker");
+        assert_eq!(items[0]["role"], "user");
+        body["input"][0]["content"][1] = json!({"type":"encrypted_content","encrypted_content":"opaque"});
+        assert!(input_items(&body).is_err());
+    }
+
+    #[test]
+    fn quoted_batch_ids_match_the_same_schema_at_approval_and_dispatch() {
+        let tools = json!([{"type":"function","name":"sample_cards","parameters":{
+            "type":"object","properties":{"batch":{"type":"integer","enum":[1,2,3]},
+                "key":{"type":"string"}},"required":["batch"],"additionalProperties":false}}]);
+        let catalog = ToolCatalog::from_tools(Some(&tools)).unwrap();
+        let alias = catalog.delegate_definitions()[0]["id"].as_str().unwrap().to_owned();
+        for (batch, valid) in [(json!("1"),true),(json!(2),true),(json!("01"),false),
+            (json!("1.0"),false),(json!("4"),false),(json!("bad"),false)] {
+            let input = json!({"batch":batch,"key":"007"});
+            let raw = json!({"toolId":alias,"input":input});
+            let permission = json!({"toolCall":{"_meta":{"codebuddy.ai/toolName":"DelegateTool"},"rawInput":raw}});
+            assert_eq!(catalog.validate_permission(&ToolCatalog::default(), &mut Default::default(), &permission), valid);
+            assert_eq!(catalog.valid_mcp_permission(&alias, &input), valid);
+            let result = catalog.call_item(&raw, "call_batch");
+            assert_eq!(result.is_ok(), valid);
+            if let Ok(call) = result {
+                let sent: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
+                assert_eq!(sent["key"], "007");
+                assert!(sent["batch"].is_i64());
+            }
+        }
+    }
+
+    #[test]
+    fn client_tool_constraints_are_checked_on_actual_arguments() {
+        let schema = json!({"type":"object","properties":{
+            "resumeFromRunId":{"type":"string","pattern":"^wf_[a-z0-9-]{6,}$"},
+            "url":{"type":"string","format":"uri"}}});
+        check_schema(&schema).unwrap();
+        validate_schema(&schema,&json!({"resumeFromRunId":"wf_abc123","url":"https://example.org/docs"})).unwrap();
+        assert!(validate_schema(&schema,&json!({"resumeFromRunId":"bad"})).is_err());
+        assert!(validate_schema(&schema,&json!({"url":"relative"})).is_err());
+        assert!(check_schema(&json!({"pattern":"["})).is_err());
+    }
 }

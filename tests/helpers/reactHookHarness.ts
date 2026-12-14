@@ -9,6 +9,7 @@ export function loadHookModule(file: URL, imports: Record<string, unknown>, glob
   const dependencies: (unknown[] | undefined)[] = [];
   const cleanups: (((() => void)) | undefined)[] = [];
   const effects: (() => void)[] = [];
+  const effectSetups: Array<() => void | (() => void)> = [];
   let cursor = 0;
   let dirty = false;
   let renderCurrent: (() => any) | undefined;
@@ -28,6 +29,7 @@ export function loadHookModule(file: URL, imports: Record<string, unknown>, glob
       const index = cursor++;
       if (same(dependencies[index], deps)) return;
       dependencies[index] = deps;
+      effectSetups[index] = effect;
       effects.push(() => { cleanups[index]?.(); cleanups[index] = effect() || undefined; });
     },
     useLayoutEffect(effect: () => void | (() => void), deps?: unknown[]) { hooks.useEffect(effect, deps); },
@@ -70,6 +72,11 @@ export function loadHookModule(file: URL, imports: Record<string, unknown>, glob
   }
   return { exports, hooks, flush, flushPending() { return dirty ? flush() : undefined; },
     render(callback: () => any) { renderCurrent = callback; return flush(); },
+    // StrictMode replays effect setup after cleanup while retaining state and refs.
+    replayEffects() {
+      cleanups.forEach((cleanup) => cleanup?.());
+      effectSetups.forEach((setup, index) => { cleanups[index] = setup() || undefined; });
+    },
     unmount() { cleanups.forEach((cleanup) => cleanup?.()); },
   };
 }

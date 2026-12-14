@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Etkinse platformun vekil sunucusunu, aksi hâlde varsayılan vekil sunucu ayarlarını kullanır."
   },
   "common": {
+    "weeklyResetSoonFirst": "En yakın haftalık sıfırlama",
     "remainingQuota": "Kalan kota",
     "secondUnit": "sn",
     "diagnosticOriginal": "Özgün hata iletisi",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "Bu profil güncel değil. Yeni bir profil oluşturmak için silip tekrar başlatın.",
       "managedKeyRotation": "Bu bağlantının anahtarını Codex yönetir. Anahtar ayrı olarak yenilenemez."
     },
+    "activeSwitch": {
+      "deferFailed": "Geçiş duraklatılamadı. Geri sayım sürüyor. Tekrar deneyin.",
+      "enable": "Görevler çalışırken otomatik hesap değişimine izin ver",
+      "hint": "Varsayılan masaüstü örneği yeniden başlatılınca yalnızca bu değişimle kesilen görevler sürdürülür. Oturum sürdürme istemi etkinse bu istem, değilse varsayılan istem kullanılır.",
+      "needsRestart": "Önce hesap değişiminde Codex uygulamasını başlatmayı etkinleştirin. Aksi takdirde Cockpit görevlerin bitmesini bekler.",
+      "prompt": "Mevcut ilerlemeyi kontrol et ve hesap değişimiyle kesilen görevi sürdür. Tamamlanmış işlemleri tekrarlama.",
+      "countdown": "Kota eşiğine ulaşıldı. Codex {{seconds}} sn sonra yeniden başlatılıp kesilen görevleri sürdürecek.",
+      "wait": "Görevlerin bitmesini bekle",
+      "results": "Oturum kurtarma sonuçları",
+      "native": "Codex görevi sürdürdü veya görev hâlâ çalışıyor",
+      "started": "Cockpit yeni bir tur başlattı",
+      "skipped": "Sürdürmeye gerek olmadığı için atlandı",
+      "pending": "Onay bekleniyor"
+    },
     "desktopResume": {
       "cancel": "Sürdürmeyi iptal et",
       "cancelled": "İstemci başlatıldı. Oturumu sürdürme işlemi iptal edildi.",
@@ -3478,6 +3493,8 @@
         "weekly": "Haftalık"
       },
       "sessionResume": {
+        "allRunning": "Durdurmadan önce çalışan tüm oturumlar",
+        "allRunningHint": "Yalnızca masaüstü örnekleri için. Codex’in görevleri sürdürmesi beklenir, ardından bu durdurma nedeniyle hâlâ kesintide olan her oturuma aşağıdaki istem bir kez gönderilir.",
         "title": "Oturumu sürdür",
         "enabled": "Bu örnek başlatıldığında devam istemi gönder",
         "cliHint": "Terminalde çalıştır seçeneği ayarlanan istemi gönderir. Önizleme, kopyalama ve özel komutlar her zamanki gibi çalışır. Geçiş bu örneği başlatacak şekilde ayarlandıysa istem arka planda gönderilir.",

@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Usa el proxy de la plataforma si está activado y la configuración de proxy predeterminada en caso contrario."
   },
   "common": {
+    "weeklyResetSoonFirst": "Reinicio semanal más próximo",
     "remainingQuota": "Cuota restante",
     "secondUnit": "s",
     "diagnosticOriginal": "Error original",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "Este perfil está obsoleto. Elimínalo y vuelve a iniciar para crear uno nuevo.",
       "managedKeyRotation": "Codex gestiona la clave de esta conexión. No se puede renovar por separado."
     },
+    "activeSwitch": {
+      "deferFailed": "No se pudo pausar el cambio. La cuenta atrás continúa. Vuelve a intentarlo.",
+      "enable": "Permitir el cambio automático de cuenta con tareas en curso",
+      "hint": "Al reiniciar la instancia de escritorio predeterminada, se reanudan solo las tareas interrumpidas por este cambio. Se usa la instrucción de reanudación de sesión si está habilitada o la predeterminada en caso contrario.",
+      "needsRestart": "Activa primero el inicio automático de Codex al cambiar de cuenta. De lo contrario, Cockpit esperará a que no haya tareas en curso.",
+      "prompt": "Revisa el progreso y continúa la tarea interrumpida por el cambio de cuenta. Evita repetir acciones ya completadas.",
+      "countdown": "Se alcanzó el umbral de cuota. Codex se reiniciará en {{seconds}} s y reanudará las tareas interrumpidas.",
+      "wait": "Esperar a que terminen las tareas",
+      "results": "Resultados de la recuperación de sesiones",
+      "native": "Codex reanudó la tarea o sigue en curso",
+      "started": "Cockpit inició un nuevo turno",
+      "skipped": "Omitida, no es necesario reanudarla",
+      "pending": "Pendiente de confirmación"
+    },
     "desktopResume": {
       "cancel": "Cancelar reanudación",
       "cancelled": "El cliente se inició. Se canceló la reanudación de la sesión.",
@@ -3478,6 +3493,8 @@
         "weekly": "Semanal"
       },
       "sessionResume": {
+        "allRunning": "Todas las sesiones en curso antes de detener la aplicación",
+        "allRunningHint": "Solo para instancias de escritorio. Tras esperar la reanudación automática de Codex, se envía una vez la instrucción siguiente a cada sesión que siga interrumpida por esta parada.",
         "title": "Reanudar sesión",
         "enabled": "Enviar un mensaje de continuación al iniciar esta instancia",
         "cliHint": "Ejecutar en el terminal envía el mensaje configurado. La vista previa, la copia y los comandos personalizados mantienen su funcionamiento. Si el cambio está configurado para iniciar esta instancia, el mensaje se envía en segundo plano.",

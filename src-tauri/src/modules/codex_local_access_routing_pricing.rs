@@ -162,6 +162,14 @@ fn resolve_subscription_expiry_ms(account: &CodexAccount) -> Option<i64> {
 }
 
 fn resolve_five_hour_reset_at(account: &CodexAccount, now: i64) -> Option<i64> {
+    resolve_quota_reset_at(account, now, 300)
+}
+
+fn resolve_weekly_reset_at(account: &CodexAccount, now: i64) -> Option<i64> {
+    resolve_quota_reset_at(account, now, 7 * 24 * 60)
+}
+
+fn resolve_quota_reset_at(account: &CodexAccount, now: i64, window: i64) -> Option<i64> {
     let quota = account.quota.as_ref()?;
     [
         (
@@ -176,7 +184,7 @@ fn resolve_five_hour_reset_at(account: &CodexAccount, now: i64) -> Option<i64> {
         ),
     ]
     .into_iter()
-    .filter(|(present, minutes, _)| *present != Some(false) && *minutes == Some(300))
+    .filter(|(present, minutes, _)| *present != Some(false) && minutes.is_some_and(|value| i64::from(value) == window))
     .filter_map(|(_, _, reset)| reset.filter(|reset| *reset > now))
     .min()
 }
@@ -193,6 +201,7 @@ fn build_routing_candidates(ordered_account_ids: &[String]) -> Vec<RoutingCandid
                 plan_rank: account.as_ref().and_then(resolve_plan_rank),
                 remaining_quota: account.as_ref().and_then(resolve_remaining_quota),
                 subscription_expiry_ms: account.as_ref().and_then(resolve_subscription_expiry_ms),
+                weekly_reset_at: account.as_ref().and_then(|account| resolve_weekly_reset_at(account, now)),
                 five_hour_reset_at: account
                     .as_ref()
                     .and_then(|account| resolve_five_hour_reset_at(account, now)),
@@ -253,6 +262,11 @@ fn compare_routing_candidates(
         }
         CodexLocalAccessRoutingStrategy::ExpirySoonFirst => {
             compare_option_i64_asc(left.subscription_expiry_ms, right.subscription_expiry_ms)
+                .then_with(|| compare_option_desc(left.plan_rank, right.plan_rank))
+                .then_with(|| compare_option_desc(left.remaining_quota, right.remaining_quota))
+        }
+        CodexLocalAccessRoutingStrategy::WeeklyResetSoonFirst => {
+            compare_option_i64_asc(left.weekly_reset_at, right.weekly_reset_at)
                 .then_with(|| compare_option_desc(left.plan_rank, right.plan_rank))
                 .then_with(|| compare_option_desc(left.remaining_quota, right.remaining_quota))
         }

@@ -23,6 +23,7 @@ const presetSummaryCache = new Map<
 >();
 let lastSyncedAtMs = 0;
 let dataDirRevision = 0;
+let snapshotRevision = 0;
 let inFlightIncrementalSync: {
   key: string;
   promise: Promise<DashboardBundleResponse>;
@@ -157,6 +158,15 @@ function isUnfilteredPresetQuery(q: DashboardQueryRequest): boolean {
   );
 }
 
+// A query can finish building a bundle from the old Rust snapshot after a
+// scan has published its replacement, even in the same data directory.
+function invalidateUsageSnapshot(): void {
+  snapshotRevision++;
+  queryBundleCache.clear();
+  presetSummaryCache.clear();
+  lastSyncedAtMs = Date.now();
+}
+
 function recordBundleInCache(
   q: DashboardQueryRequest,
   calendarKey: string,
@@ -198,12 +208,12 @@ export async function queryAntigravityTokenUsage(
   query: DashboardQueryRequest = {},
 ): Promise<DashboardBundleResponse> {
   const calendarKey = queryCalendarKey(query);
-  const revision = dataDirRevision;
+  const revision = snapshotRevision;
   const res = await invoke<DashboardBundleResponse>(
     'antigravity_query_token_usage',
     { query },
   );
-  if (revision === dataDirRevision) {
+  if (revision === snapshotRevision) {
     if (calendarKey !== queryCalendarKey(query)) {
       return queryAntigravityTokenUsage(query);
     }
@@ -241,9 +251,7 @@ export async function syncAntigravityTokenUsage(
       },
     );
     if (revision === dataDirRevision) {
-      queryBundleCache.clear();
-      presetSummaryCache.clear();
-      lastSyncedAtMs = Date.now();
+      invalidateUsageSnapshot();
       if (calendarKey !== queryCalendarKey(query)) {
         return queryAntigravityTokenUsage(query);
       }
@@ -292,9 +300,7 @@ export async function setAntigravityTokenUsageDataDir(
   );
   dataDirRevision++;
   inFlightIncrementalSync = null;
-  queryBundleCache.clear();
-  presetSummaryCache.clear();
-  lastSyncedAtMs = Date.now();
+  invalidateUsageSnapshot();
   if (calendarKey !== queryCalendarKey(query)) {
     return queryAntigravityTokenUsage(query);
   }

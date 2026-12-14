@@ -12,7 +12,7 @@ use std::sync::Arc;
 async fn live_acp_multistep_usage() {
     let model = std::env::var("COCKPIT_LIVE_POOL_MODEL").expect("explicit platform model required");
     assert!(model.starts_with("workbuddy/") || model.starts_with("antigravity/"));
-    let route = crate::modules::codex_local_access::live_acp_pool_test_route(&model, None, &[])
+    let route = crate::modules::codex_local_access::live_acp_pool_test_route(&model, None, None, &[])
         .await
         .unwrap();
     let root = tempfile::tempdir().unwrap();

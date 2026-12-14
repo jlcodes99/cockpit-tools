@@ -1990,7 +1990,7 @@ fn write_local_access_profile_client_models(
         .and_then(Value::as_array_mut)
     {
         for model in models {
-            model["prefer_websockets"] = json!(supports_websockets);
+            model["prefer_websockets"] = json!(catalog_model_websockets(model, supports_websockets));
         }
     }
     let catalog = json!({
@@ -2613,9 +2613,10 @@ fn collect_local_access_routing_sync_dirs(collection: &CodexLocalAccessCollectio
     dirs
 }
 
-fn profile_model_catalog_websocket_preference_matches(
+fn profile_model_catalog_matches(
     profile_dir: &Path,
     catalog_file: Option<&str>,
+    collection: &CodexLocalAccessCollection,
     expected: bool,
 ) -> bool {
     let catalog_file = catalog_file
@@ -2636,10 +2637,16 @@ fn profile_model_catalog_websocket_preference_matches(
         return false;
     };
 
-    !models.is_empty()
-        && models
-            .iter()
-            .all(|model| model.get("prefer_websockets").and_then(Value::as_bool) == Some(expected))
+    let key = collection.api_keys.iter().find(|key| key.enabled && key.key == collection.api_key);
+    !models.is_empty() && models.iter().all(|model| {
+        // Refresh old local catalogs that lost the ACP contract on restart.
+        if collection.gateway_mode == CodexLocalAccessGatewayMode::Native
+            && model["slug"].as_str().is_some_and(|slug| is_acp_pool_model(slug, key))
+        {
+            return model["tool_mode"] == "direct" && model["prefer_websockets"] == false;
+        }
+        model["prefer_websockets"].as_bool() == Some(expected)
+    })
 }
 
 fn local_access_profile_takeover_needs_sync(
@@ -2681,7 +2688,7 @@ fn local_access_profile_takeover_needs_sync(
 
     config_provider_name != Some(CODEX_LOCAL_ACCESS_RUNTIME_PROVIDER_NAME)
         || config_supports_websockets != Some(expected)
-        || !profile_model_catalog_websocket_preference_matches(profile_dir, catalog_file, expected)
+        || !profile_model_catalog_matches(profile_dir, catalog_file, collection, expected)
         || (profile_api_key_uses_oauth_realtime(collection, &collection.api_key)
             && config_doc.as_ref().is_some_and(|doc| {
                 doc.get("experimental_realtime_webrtc_call_base_url")

@@ -1,7 +1,13 @@
 const ANTIGRAVITY_ACP_PREFIX: &str = "antigravity/";
 const ANTIGRAVITY_ACP_SOURCE_PREFIX: &str = "antigravity-oauth:";
 const WORKBUDDY_ACP_PREFIX: &str = "workbuddy/";
-const ACP_CODEX_INSTRUCTIONS: &str = "You are a coding assistant in Codex. Follow the user and project instructions. Use Codex tools for local workspace actions. Codex handles permissions and approvals.";
+pub(crate) const ACP_CODEX_INSTRUCTIONS: &str = "You are a coding assistant in Codex. Follow the user and project instructions. Use Codex tools for local workspace actions. Codex handles permissions and approvals.
+
+For substantial multi-step tasks, send a brief progress message in the user's language before the first tool call explaining what you will check or do. \
+As work progresses, share useful findings, changes of plan, or a short update during longer stretches of work. \
+Use ordinary assistant text between tool calls and continue working without waiting for a reply. \
+Summarize verified progress and the next step. Group related actions and avoid narrating each command, repeating updates, or exposing private reasoning. \
+Skip progress messages for simple requests, strict output formats, or when the user asks for only the final answer.";
 
 fn antigravity_acp_model_id(value: &str) -> bool {
     !value.is_empty()
@@ -487,6 +493,14 @@ mod antigravity_pool_tests {
         assert!(models.windows(2).all(|m| m[0]["priority"].as_i64().unwrap() < m[1]["priority"].as_i64().unwrap()));
         assert_eq!(models[2]["priority"], 11);
         assert_eq!(models[6]["default_reasoning_level"], "low");
+        for model in &models[..3] {
+            assert!(model.get("base_instructions").is_none());
+            assert!(model.get("model_messages").is_none());
+        }
+        for model in &models[3..] {
+            assert_eq!(model["base_instructions"], ACP_CODEX_INSTRUCTIONS);
+            assert_eq!(model["model_messages"]["instructions_template"], ACP_CODEX_INSTRUCTIONS);
+        }
         let previous = catalog.clone();
         append_acp_pool_catalog(&mut catalog, &pool, Some(&key));
         assert_eq!(catalog, previous);

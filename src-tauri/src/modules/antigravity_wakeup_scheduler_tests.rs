@@ -306,3 +306,48 @@ fn quota_reset_cooldown_applies_only_to_ordinary_reset_tasks() {
         assert_eq!(schedule.quota_reset_cooldown_minutes, minutes);
     }
 }
+
+#[test]
+fn weekly_reset_uses_the_shared_gemini_window_for_neon() {
+    let model = "gemini-4-neon-medium";
+    let schedule = normalize_schedule(
+        serde_json::from_value(serde_json::json!({
+            "repeatMode": "daily",
+            "selectedAccounts": ["one@example.invalid", "two@example.invalid"],
+            "selectedModels": [model],
+            "wakeOnReset": true,
+            "weeklyResetOnly": true
+        }))
+        .unwrap(),
+    );
+    let mut state = ResetState::default();
+    let old = "2026-12-13T01:36:12Z";
+    let next = "2026-12-20T01:36:12Z";
+    let at = DateTime::parse_from_rfc3339(old)
+        .unwrap()
+        .timestamp_millis();
+    let snapshot = |id: &str, remaining: i32, reset: &str, updated: i64| {
+        let mut account = account(id, &[("gemini-weekly", remaining, reset)]);
+        account.quota.as_mut().unwrap().quota_summary_updated_at = Some(updated / 1000);
+        account
+    };
+    let before = [
+        snapshot("one", 0, old, at - 60_000),
+        snapshot("two", 45, next, at - 60_000),
+    ];
+    assert!(observe_weekly_resets(&before, &schedule, &mut state, at - 60_000).is_empty());
+    let after = [
+        snapshot("one", 100, next, at + 1000),
+        snapshot("two", 45, next, at + 1000),
+    ];
+    let targets = observe_weekly_resets(&after, &schedule, &mut state, at + 1000);
+    assert_eq!(
+        targets.len(),
+        1,
+        "only one account crossed its weekly reset"
+    );
+    let target = targets.values().next().unwrap();
+    assert_eq!(target.account_id, "one");
+    assert_eq!(target.model, model);
+    assert_eq!(target.completed_boundary, at);
+}

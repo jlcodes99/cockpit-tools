@@ -37,6 +37,30 @@
   gap: 8px;
 }
 
+.codex-recovery-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding-block: 8px;
+  border-top: 1px solid var(--border-light);
+}
+
+.codex-recovery-row > div {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codex-recovery-row strong {
+  display: block;
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .codex-instance-launch-footer .btn {
   display: inline-flex;
   align-items: center;

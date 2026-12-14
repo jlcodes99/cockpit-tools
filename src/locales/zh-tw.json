@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "啟用時使用平台代理伺服器，否則依照預設代理伺服器設定。"
   },
   "common": {
+    "weeklyResetSoonFirst": "優先選用週額度即將重設的帳號",
     "remainingQuota": "剩餘額度",
     "secondUnit": "秒",
     "diagnosticOriginal": "錯誤原文",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "此設定已失效。請刪除後重新啟動以建立新設定。",
       "managedKeyRotation": "此金鑰由 Codex 連線管理，無法單獨輪替。"
     },
+    "activeSwitch": {
+      "deferFailed": "無法暫停切換，倒數仍在繼續。請重試。",
+      "enable": "允許工作執行期間自動切換帳號",
+      "hint": "預設桌面執行個體重新啟動後，只接續本次切換中斷的工作。優先使用已啟用的工作階段接續提示詞，否則使用預設提示詞。",
+      "needsRestart": "請先啟用切換帳號時自動啟動 Codex App。未啟用時仍會等待閒置。",
+      "prompt": "請先確認目前進度，再繼續因切換帳號而中斷的工作，避免重複執行已完成的操作。",
+      "countdown": "額度已達門檻，{{seconds}} 秒後將重新啟動 Codex 並接續中斷的工作",
+      "wait": "等工作結束再切換",
+      "results": "工作階段復原結果",
+      "native": "Codex 已自動復原或仍在執行",
+      "started": "Cockpit 已接續並啟動新回合",
+      "skipped": "已略過，無需接續",
+      "pending": "待確認"
+    },
     "desktopResume": {
       "cancel": "取消接續",
       "cancelled": "用戶端已啟動，已取消接續原工作階段。",
@@ -3478,6 +3493,8 @@
         "weekly": "週"
       },
       "sessionResume": {
+        "allRunning": "停止前所有正在執行的工作階段",
+        "allRunningHint": "僅適用於桌面執行個體。先等待 Codex 自行復原，再對仍因本次停止而中斷的工作階段各傳送一次下方提示詞。",
         "title": "接續工作階段",
         "enabled": "此執行個體啟動時傳送接續提示",
         "cliHint": "按下「在終端機執行」時傳送設定的提示。預覽、複製與自訂命令沿用原行為。切換時若選擇啟動此執行個體，提示會在背景傳送。",

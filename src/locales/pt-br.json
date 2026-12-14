@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Usa o proxy da plataforma quando ativado e as configurações de proxy padrão nos demais casos."
   },
   "common": {
+    "weeklyResetSoonFirst": "Redefinição semanal mais próxima",
     "remainingQuota": "Cota restante",
     "secondUnit": "s",
     "diagnosticOriginal": "Erro original",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "Este perfil está desatualizado. Exclua-o e inicie novamente para criar um novo.",
       "managedKeyRotation": "O Codex gerencia a chave desta conexão. Não é possível alterá-la separadamente."
     },
+    "activeSwitch": {
+      "deferFailed": "Não foi possível pausar a troca. A contagem continua. Tente novamente.",
+      "enable": "Permitir troca automática de conta durante tarefas em andamento",
+      "hint": "Após reiniciar a instância padrão do aplicativo, retome apenas as tarefas interrompidas por esta troca. Use o prompt de retomada da sessão se estiver ativado ou o prompt padrão caso contrário.",
+      "needsRestart": "Ative primeiro a inicialização do Codex ao trocar de conta. Caso contrário, o Cockpit aguardará o fim das tarefas.",
+      "prompt": "Verifique o progresso e continue a tarefa interrompida pela troca de conta. Evite repetir ações já concluídas.",
+      "countdown": "O limite de cota foi atingido. O Codex reiniciará em {{seconds}} s e retomará as tarefas interrompidas.",
+      "wait": "Aguardar o fim das tarefas",
+      "results": "Resultados da recuperação de sessões",
+      "native": "O Codex retomou a tarefa ou ela ainda está em execução",
+      "started": "O Cockpit iniciou um novo turno",
+      "skipped": "Ignorada, não é necessário retomar",
+      "pending": "Aguardando confirmação"
+    },
     "desktopResume": {
       "cancel": "Cancelar retomada",
       "cancelled": "O cliente foi iniciado. A retomada da sessão foi cancelada.",
@@ -3478,6 +3493,8 @@
         "weekly": "Semanal"
       },
       "sessionResume": {
+        "allRunning": "Todas as sessões em andamento antes do encerramento",
+        "allRunningHint": "Somente para instâncias de desktop. Após aguardar a retomada automática do Codex, envia o prompt abaixo uma vez a cada sessão que continuar interrompida por este encerramento.",
         "title": "Retomar sessão",
         "enabled": "Enviar uma instrução de continuação ao iniciar esta instância",
         "cliHint": "Executar no terminal envia a instrução configurada. Prévia, cópia e comandos personalizados mantêm o comportamento habitual. Quando a troca está configurada para iniciar esta instância, a instrução é enviada em segundo plano.",

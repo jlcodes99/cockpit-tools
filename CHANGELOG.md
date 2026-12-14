@@ -10,6 +10,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-14
+
+### Added
+
+- **Codex** can optionally switch accounts during active tasks. Cancel the countdown or wait for idle, resume interrupted tasks together, and see the outcome for each conversation. Switching during tasks is off by default. [#3664](https://github.com/jlcodes99/cockpit-tools/pull/3664) [#3662](https://github.com/jlcodes99/cockpit-tools/issues/3662)
+- **Antigravity automatic switching and Codex API Service** can prioritize the earliest weekly quota reset. [#3648](https://github.com/jlcodes99/cockpit-tools/issues/3648)
+- GPT-6.3 Astra is now available in **Codex** benchmark and wake-up presets. [#3673](https://github.com/jlcodes99/cockpit-tools/issues/3673)
+
+### Changed
+
+- **Antigravity** sorts large account lists faster. [#3678](https://github.com/jlcodes99/cockpit-tools/pull/3678)
+- The **Antigravity** activity heatmap now has month labels and keyboard navigation. [#3679](https://github.com/jlcodes99/cockpit-tools/pull/3679)
+- **WorkBuddy** quota and current-account refresh intervals can be set up to seven days. [#3669](https://github.com/jlcodes99/cockpit-tools/issues/3669)
+- **WorkBuddy and Antigravity in Codex** now receive guidance to share a brief plan and progress updates during multi-step tasks in both the API Service and dedicated instances. Simple questions and requests for only the final result get a direct answer.
+
+### Fixed
+
+- Fixed excessive context growth when **WorkBuddy** viewed images returned by tools. [#3682](https://github.com/jlcodes99/cockpit-tools/issues/3682)
+- Fixed missing tool screenshots in **Antigravity**.
+- Improved context usage reporting for multi-step **Antigravity** tasks to reduce stale readings when resuming a conversation. [#3680](https://github.com/jlcodes99/cockpit-tools/issues/3680)
+- Fixed interrupted conversations when WorkBuddy or Antigravity passed integer tool arguments as quoted numbers.
+- Fixed HTTP 400 errors when **Codex** dispatched tasks to WorkBuddy and Antigravity subagents using a different model. [#3681](https://github.com/jlcodes99/cockpit-tools/issues/3681)
+- Fixed **WorkBuddy and Antigravity** rejecting tool definitions with regular expressions or URI constraints. [#3667](https://github.com/jlcodes99/cockpit-tools/issues/3667)
+- Fixed **T3 Code** sending compatibility aliases to direct third-party Responses providers. [#3674](https://github.com/jlcodes99/cockpit-tools/issues/3674)
+- Improved model selection when resuming **Codex** conversations after a provider change. [#3666](https://github.com/jlcodes99/cockpit-tools/issues/3666)
+- Improved local project recovery after **Codex** account switches. [#3671](https://github.com/jlcodes99/cockpit-tools/issues/3671)
+- Fixed detection of the main process in recent versions of **Codex** on macOS. [#3663](https://github.com/jlcodes99/cockpit-tools/pull/3663) [#3659](https://github.com/jlcodes99/cockpit-tools/issues/3659) [#3658](https://github.com/jlcodes99/cockpit-tools/issues/3658)
+- Fixed stale group counts and filter results after **Codex** account group changes. [#3670](https://github.com/jlcodes99/cockpit-tools/pull/3670)
+- Fixed **Antigravity** mixing five-hour and weekly quotas in older records. [#3676](https://github.com/jlcodes99/cockpit-tools/pull/3676)
+- Fixed missed **Antigravity** wake-ups after Gemini 4 Neon weekly quota resets. [#3660](https://github.com/jlcodes99/cockpit-tools/pull/3660)
+- Fixed older queries overwriting newly synchronized **Antigravity** session usage. [#3677](https://github.com/jlcodes99/cockpit-tools/pull/3677)
+- Improved startup responsiveness when macOS restores the app at login. [#3626](https://github.com/jlcodes99/cockpit-tools/pull/3626)
+- Fixed general settings autosave in development mode. [#3665](https://github.com/jlcodes99/cockpit-tools/pull/3665)
+- Fixed **2FA** codes being generated with default settings when supplied parameters were invalid. [#3612](https://github.com/jlcodes99/cockpit-tools/pull/3612)
+- Fixed stale version information during quota refreshes after upgrading **Antigravity CLI** on Windows when launched through a `.cmd` or `.bat` script. [#3643](https://github.com/jlcodes99/cockpit-tools/pull/3643)
+- Fixed premature context compaction in **Codex** when the provider gateway reduced the context window of GPT-6.3 Astra and other supported models to 128,000 tokens.
+- **Codex** now uses the tool search support reported by third-party Chat and Responses providers when fetching models. Tool search is restored when all eligible routes for a model support it.
+- Fixed an issue where **WorkBuddy and Antigravity** could interrupt a Codex conversation by rejecting tools found through search as unknown.
+- Fixed an issue where selecting a model for one **WorkBuddy** subagent in Codex could interrupt the entire parallel batch and cause a 409 error on the next request.
+- Fixed an issue where restarting the **API Service** could reset tool settings and select an unsupported reasoning level for WorkBuddy or Antigravity models in Codex.
+
 ## [1.6.0] - 2026-12-14
 
 ### Added

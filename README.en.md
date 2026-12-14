@@ -118,6 +118,10 @@ Codex also supports parallel multi-instance usage. For example, open two Codex i
 - **Isolated Accounts**: Each instance binds a different account and runs independently
 - **Parallel Projects**: Run multiple tasks/projects at the same time
 - **Argument Isolation**: Custom instance directory and launch arguments
+- **Batch resume** lets you choose **All sessions running before shutdown** in Multi-Instance → Session resume. Enable it for a desktop instance and enter a prompt. When Cockpit switches accounts, restarts the instance, or stops and later starts it, it checks foreground and background sessions individually. Only turns interrupted by that stop and still pending receive a prompt. Finished, superseded, active and waiting tasks are skipped.
+- **Automatic switching during tasks** is off by default. With auto-switch and launch on switch enabled for the default desktop, turn it on in Quick Settings. When a quota threshold is reached and an eligible account is available, the countdown lets you cancel or wait for idle. This switch targets interrupted sessions using the enabled resume prompt or a default prompt. The original four targets keep their behavior for other operations.
+
+Launch progress shows each result. Cancel pending prompts or retry an individual session after a confirmed failure. Check the original session if delivery is uncertain. Cockpit never resends an unconfirmed submission. These options require a desktop started by Cockpit. Incomplete activity checks defer automatic switching.
 
 > ![Codex Instances](docs/images/codex_instances.png)
 

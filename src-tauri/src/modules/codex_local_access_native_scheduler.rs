@@ -22,6 +22,7 @@ fn native_account_rank(
         quota: resolve_remaining_quota(account),
         expiry: resolve_subscription_expiry_ms(account),
         reset: resolve_five_hour_reset_at(account, now),
+        weekly_reset: resolve_weekly_reset_at(account, now),
     })
 }
 
@@ -31,6 +32,7 @@ struct NativeMemberMetrics {
     quota: Option<i32>,
     expiry: Option<i64>,
     reset: Option<i64>,
+    weekly_reset: Option<i64>,
 }
 
 fn native_member_rank(
@@ -40,7 +42,7 @@ fn native_member_rank(
     metrics: NativeMemberMetrics,
 ) -> NativeAccountRank {
     use CodexLocalAccessRoutingStrategy as Strategy;
-    let NativeMemberMetrics { plan, quota, expiry, reset } = metrics;
+    let NativeMemberMetrics { plan, quota, expiry, reset, weekly_reset } = metrics;
     let pinned = key.and_then(|k| k.priority_account_ids.iter().position(|v| v == id))
         .unwrap_or(usize::MAX);
     let rule = collection.custom_routing_rules.iter().find(|rule| rule.account_id == id);
@@ -55,6 +57,7 @@ fn native_member_rank(
             high_plan,
             high_quota,
         ),
+        Strategy::WeeklyResetSoonFirst => (weekly_reset.unwrap_or(i64::MAX), high_plan, high_quota),
         Strategy::FiveHourResetSoonFirst => (
             reset.unwrap_or(i64::MAX),
             high_plan,

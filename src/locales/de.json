@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Wenn aktiviert, wird der Plattform-Proxy verwendet. Sonst gelten die Standard-Proxy-Einstellungen."
   },
   "common": {
+    "weeklyResetSoonFirst": "Nächste wöchentliche Rücksetzung",
     "remainingQuota": "Restkontingent",
     "secondUnit": "Sek.",
     "diagnosticOriginal": "Originale Fehlermeldung",
@@ -3185,6 +3186,20 @@
       "profileOutdated": "Dieses Profil ist veraltet. Lösche es und starte erneut, um ein neues zu erstellen.",
       "managedKeyRotation": "Diese Verbindung wird von Codex verwaltet. Ihr Schlüssel kann nicht separat erneuert werden."
     },
+    "activeSwitch": {
+      "deferFailed": "Wechsel nicht angehalten. Der Countdown läuft weiter. Erneut versuchen.",
+      "enable": "Automatischen Kontowechsel bei laufenden Aufgaben erlauben",
+      "hint": "Nach dem Neustart der Standard-Desktopinstanz werden nur durch diesen Wechsel unterbrochene Aufgaben fortgesetzt. Bei aktivierter Sitzungsfortsetzung gilt deren Prompt, sonst der Standardprompt.",
+      "needsRestart": "Aktiviere zuerst den automatischen Start der Codex-App beim Kontowechsel. Andernfalls wartet Cockpit auf den Leerlauf.",
+      "prompt": "Prüfe den bisherigen Fortschritt und setze die durch den Kontowechsel unterbrochene Aufgabe fort. Wiederhole keine bereits abgeschlossenen Schritte.",
+      "countdown": "Kontingentschwelle erreicht. Codex startet in {{seconds}} s neu und setzt unterbrochene Aufgaben fort.",
+      "wait": "Auf Abschluss der Aufgaben warten",
+      "results": "Ergebnisse der Sitzungswiederherstellung",
+      "native": "Von Codex fortgesetzt oder noch aktiv",
+      "started": "Cockpit hat eine neue Runde gestartet",
+      "skipped": "Übersprungen, keine Fortsetzung nötig",
+      "pending": "Bestätigung ausstehend"
+    },
     "desktopResume": {
       "cancel": "Fortsetzen abbrechen",
       "cancelled": "Der Client wurde gestartet. Das Fortsetzen der Sitzung wurde abgebrochen.",
@@ -3478,6 +3493,8 @@
         "weekly": "Wöchentlich"
       },
       "sessionResume": {
+        "allRunning": "Alle vor dem Beenden laufenden Sitzungen",
+        "allRunningHint": "Nur für Desktopinstanzen. Cockpit wartet auf die automatische Wiederaufnahme durch Codex und sendet den folgenden Prompt einmal an jede dadurch noch unterbrochene Sitzung.",
         "title": "Sitzung fortsetzen",
         "enabled": "Beim Start dieser Instanz eine Aufforderung zum Fortsetzen senden",
         "cliHint": "Im Terminal ausführen sendet die konfigurierte Aufforderung. Vorschau, Kopieren und benutzerdefinierte Befehle funktionieren wie gewohnt. Wenn diese Instanz beim Wechsel gestartet werden soll, wird die Aufforderung im Hintergrund gesendet.",

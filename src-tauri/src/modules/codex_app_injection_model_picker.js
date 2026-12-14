@@ -21,6 +21,16 @@
   root.hostHeartbeatAt = Date.now();
   root.hostAvailable = true;
   root.mode = "deepseek-official-picker";
+  // Remember only IDs actually offered by this managed picker. A historical
+  // model can be stale after changing providers. Unknown user-defined IDs
+  // and explicit per-request selections must still pass through untouched.
+  const retired = root.retiredPickerModels || new Set();
+  for (const id of root.pickerModelIds || []) {
+    if (!modelMeta[id] && !shellToUpstream[id]) retired.add(id);
+  }
+  root.pickerModelIds = [...Object.keys(modelMeta), ...Object.keys(shellToUpstream)];
+  for (const id of root.pickerModelIds) retired.delete(id);
+  root.retiredPickerModels = retired;
   root.selectedModel = selectedModel;
   const staleBar = document.querySelector("[data-cockpit-deepseek-bar]");
   if (staleBar) staleBar.remove();
@@ -171,6 +181,9 @@
         const upstream = toUpstream(params.value);
         if (upstream) params.value = upstream;
       }
+    }
+    if (method === "thread/resume" && retired.has(normalize(params.model)) && modelMeta[normalize(selectedModel)]) {
+      params.model = selectedModel;
     }
     if (params.model) {
       if (reportable) reportSelected(params.model);

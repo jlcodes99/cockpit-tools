@@ -61,7 +61,7 @@ async fn switch_codex_account_with_path_recovery(
     path_recovery_managed: Option<bool>,
     launch_mode: Option<crate::models::InstanceLaunchMode>,
     model_routing: Option<crate::models::CodexInstanceModelRouting>,
-    automatic: Option<codex_account::CodexAutoSwitchSelection>,
+    automatic: Option<active_switch::Plan>,
 ) -> Result<CodexAccount, String> {
     let args = serde_json::json!({
         "accountId": account_id,

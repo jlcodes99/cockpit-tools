@@ -1831,6 +1831,11 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
     pids.sort();
     pids.dedup();
 
+    // 受管实例的 `--user-data-dir` 一定在 `ps` 里，`CODEX_HOME` 未必。
+    // 已知实例目录用于按哈希反查，但只在真的需要时才读实例存储：
+    // 这个函数在启动确认的 200ms 轮询里会被反复调用。
+    let mut known_codex_homes: Option<Vec<String>> = None;
+
     for pid in pids {
         let output = Command::new("ps")
             .args(["-Eww", "-p", &pid.to_string(), "-o", "command="])
@@ -1846,9 +1851,21 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
         if cmdline.is_empty() {
             continue;
         }
-        let Some(codex_home) = codex_macos_process_home(&cmdline) else {
+        let Some(hint) = codex_macos_profile_hint(&cmdline) else {
             continue;
         };
+        // 环境变量缺失时，用 `--user-data-dir` 的哈希反查实例目录。
+        let codex_home = hint.codex_home.or_else(|| {
+            let hash = hint.app_data_hash.as_deref()?;
+            let known = known_codex_homes
+                .get_or_insert_with(known_managed_codex_homes_for_match);
+            resolve_codex_home_from_app_data_hash(hash, known)
+        });
+        // Unknown managed directories include temporary OAuth instances. They
+        // must never be returned as an unmanaged default desktop.
+        if codex_home.is_none() && hint.app_data_hash.is_some() {
+            continue;
+        }
         if let Some(ref home) = codex_home {
             crate::modules::logger::log_info(&format!(
                 "[Codex Instances] pid={} CODEX_HOME={}",
@@ -1865,52 +1882,78 @@ pub fn collect_codex_process_entries() -> Vec<(u32, Option<String>)> {
 
 #[cfg(target_os = "macos")]
 fn codex_macos_process_home(cmdline: &str) -> Option<Option<String>> {
-    if !is_codex_macos_main_process_command_line(&cmdline.to_lowercase()) {
-        return None;
+    codex_macos_profile_hint(cmdline).map(|hint| hint.codex_home)
+}
+
+/// 找出以指定 `--user-data-dir` 启动的 Codex 主进程。
+///
+/// 用于启动确认超时后的自清理：此时无法靠 `CODEX_HOME` 匹配到进程，
+/// 但本次启动用的 user-data-dir 是确定的。
+#[cfg(target_os = "macos")]
+fn codex_pids_for_app_data_dir(user_data_dir: &str) -> Vec<u32> {
+    let target = user_data_dir.trim();
+    if target.is_empty() {
+        return Vec::new();
     }
-    let tokens = split_command_tokens(cmdline);
-    let mut args: Vec<String> = Vec::new();
-    let mut env_tokens: Vec<String> = Vec::new();
-    let mut saw_env = false;
-    for (idx, token) in tokens.into_iter().enumerate() {
-        if idx == 0 {
-            args.push(token);
+    let target_hash = codex_app_data_hash_from_user_data_dir(target);
+    let output = Command::new("ps")
+        .args(["-Eww", "-o", "pid=,command="])
+        .output();
+    let output = match output {
+        Ok(value) => value,
+        Err(_) => return Vec::new(),
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let mut pids = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let line = line.trim();
+        if line.is_empty() {
             continue;
         }
-        if !saw_env && is_env_token(&token) {
-            saw_env = true;
-            env_tokens.push(token);
+        let mut parts = line.splitn(2, |ch: char| ch.is_whitespace());
+        let pid = match parts.next().and_then(|value| value.trim().parse::<u32>().ok()) {
+            Some(pid) => pid,
+            None => continue,
+        };
+        let cmdline = parts.next().unwrap_or("").trim();
+        if cmdline.is_empty() {
             continue;
         }
-        if saw_env {
-            env_tokens.push(token);
-        } else {
-            args.push(token);
+        let Some(hint) = codex_macos_profile_hint(cmdline) else {
+            continue;
+        };
+        let Some(hash) = hint.app_data_hash else {
+            continue;
+        };
+        if Some(&hash) == target_hash.as_ref() {
+            pids.push(pid);
         }
     }
-    let args_lower = args.join(" ").to_lowercase();
-    let is_helper = args_lower.contains("--type=")
-        || args_lower.contains("helper")
-        || args_lower.contains("renderer")
-        || args_lower.contains("gpu")
-        || args_lower.contains("crashpad")
-        || args_lower.contains("utility")
-        || args_lower.contains("audio")
-        || args_lower.contains("sandbox");
-    if is_helper {
+    pids.sort();
+    pids.dedup();
+    pids
+}
+
+/// 用 `--user-data-dir` 里的哈希把 `CODEX_HOME` 还原出来。
+///
+/// `open --env` 注入的 `CODEX_HOME` 在 `ps -Eww` 里往往看不到，但
+/// `--user-data-dir=.../instances/codex-app-data/<md5(实例目录)>` 一定可见。
+/// 已知的受管实例目录都能按同一规则算出哈希，命中即可确认归属。
+#[cfg(any(target_os = "macos", test))]
+fn resolve_codex_home_from_app_data_hash(
+    app_data_hash: &str,
+    known_codex_homes: &[String],
+) -> Option<String> {
+    let wanted = app_data_hash.trim().to_ascii_lowercase();
+    if wanted.is_empty() {
         return None;
     }
-    let mut codex_home = extract_env_value_from_tokens(&env_tokens, "CODEX_HOME");
-    if codex_home.is_none() {
-        codex_home = env_tokens
-            .iter()
-            .find_map(|token| token.strip_prefix("CODEX_HOME="))
-            .map(|value| value.to_string());
-    }
-    if codex_home.is_none() {
-        codex_home = extract_env_value(cmdline, "CODEX_HOME");
-    }
-    Some(codex_home)
+    known_codex_homes.iter().find_map(|home| {
+        let candidate = codex_app_data_hash_for_home(home)?;
+        (candidate == wanted).then(|| home.clone())
+    })
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -2843,8 +2886,23 @@ pub fn start_codex_with_args_and_env_and_egress(
                     if let Some(resolved_pid) = resolve_codex_pid(None, Some(&codex_home_trimmed)) {
                         return Ok(resolved_pid);
                     }
+                    // `CODEX_HOME` 经 `open --env` 注入后在 `ps -Eww` 里通常看不到，
+                    // 临时登录（`codex-temp-login/<uuid>`）也不在实例存储里，
+                    // 哈希反查匹配不到。这里直接用本次启动的 user-data-dir 定向查找。
+                    if let Some(pid) = codex_pids_for_app_data_dir(&app_user_data_dir_string)
+                        .into_iter()
+                        .next()
+                    {
+                        crate::modules::logger::log_info(&format!(
+                            "[Codex Start] 按 user-data-dir 匹配到主进程 pid={}",
+                            pid
+                        ));
+                        return Ok(pid);
+                    }
                     thread::sleep(Duration::from_millis(200));
                 }
+                // A matching profile alone does not establish ownership of a
+                // late process. Leave it running when launch is unconfirmed.
                 return Err(format!(
                     "Codex 实例启动超时，未找到真实主进程（open launcher pid={}）",
                     open_pid

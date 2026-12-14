@@ -212,6 +212,10 @@ impl GroupStore {
         }
     }
 
+    pub(crate) fn revision(&self) -> Result<u64, String> {
+        Ok(self.state(&self.open()?)?.revision)
+    }
+
     pub(crate) fn snapshot(&self) -> Result<GroupSnapshot, String> {
         let (state, rows) = self.load()?;
         Ok(GroupSnapshot {

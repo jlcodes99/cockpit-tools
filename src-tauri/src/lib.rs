@@ -8,6 +8,8 @@ mod models;
 mod modules;
 mod utils;
 mod frontend_smoke;
+#[cfg(target_os = "macos")]
+mod macos_login_restore;
 
 #[cfg(windows)]
 pub fn try_run_antigravity_background_worker() -> Option<i32> {
@@ -259,6 +261,23 @@ fn apply_tray_visibility(app: &tauri::AppHandle, visible: bool) -> Result<(), St
     modules::tray::set_tray_visibility(app, visible)
 }
 
+fn finish_main_window_startup(
+    app: &tauri::AppHandle,
+    state: Option<modules::main_window_state::MainWindowState>,
+) {
+    // The initial size is already in the config. Restore placement before startup minimize.
+    if let (Some(main), Some(state)) = (app.get_webview_window("main"), state) {
+        modules::main_window_state::restore_saved_placement(&main, state);
+    }
+    apply_startup_minimized(app);
+}
+
+fn show_startup_floating_card(app: &tauri::AppHandle) {
+    if let Err(err) = modules::floating_card_window::show_floating_card_window_on_startup(app) {
+        logger::log_warn(&format!("[FloatingCard] 启动时显示悬浮卡片失败: {}", err));
+    }
+}
+
 fn handle_zcode_oauth_deep_links(args: &[String]) -> bool {
     let callbacks: Vec<String> = args
         .iter()
@@ -309,9 +328,10 @@ pub fn run() {
     if let Some(code) = modules::codex_continuity_worker::try_run() {
         std::process::exit(code);
     }
+    #[cfg(target_os = "macos")]
+    let launch_probe = macos_login_restore::probe();
     logger::init_logger();
     modules::diagnostics::install_panic_hook();
-    modules::diagnostics::start_frontend_ready_watchdog();
     raise_process_file_descriptor_limit();
     // 启动时先加载一次配置，确保进程级代理环境与用户设置同步。
     let _ = modules::config::get_user_config();
@@ -334,6 +354,15 @@ pub fn run() {
         .iter_mut()
         .find(|window| window.label == "main")
         .and_then(modules::main_window_state::apply_state_to_window_config);
+    #[cfg(target_os = "macos")]
+    let window_probe = macos_login_restore::prepare(context.config_mut(), launch_probe);
+    #[cfg(target_os = "macos")]
+    let defer_windows = window_probe.is_some();
+    #[cfg(not(target_os = "macos"))]
+    let defer_windows = false;
+    if !defer_windows {
+        modules::diagnostics::start_frontend_ready_watchdog();
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
@@ -692,10 +721,8 @@ pub fn run() {
                 }
             }
 
-            if let Err(err) =
-                modules::floating_card_window::show_floating_card_window_on_startup(&app.handle())
-            {
-                logger::log_warn(&format!("[FloatingCard] 启动时显示悬浮卡片失败: {}", err));
+            if !defer_windows {
+                show_startup_floating_card(app.handle());
             }
 
             let startup_args: Vec<String> = std::env::args().collect();
@@ -711,14 +738,14 @@ pub fn run() {
                 startup_external_import_handled
             ));
 
-            // The initial size is already in the config. Restore placement before startup minimize.
-            if let (Some(main), Some(state)) =
-                (app.get_webview_window("main"), startup_main_window_state)
-            {
-                modules::main_window_state::restore_saved_placement(&main, state);
+            if defer_windows {
+                #[cfg(target_os = "macos")]
+                if let Some(probe) = window_probe {
+                    macos_login_restore::schedule(app.handle(), startup_main_window_state, probe);
+                }
+            } else {
+                finish_main_window_startup(app.handle(), startup_main_window_state);
             }
-
-            apply_startup_minimized(&app.handle());
             modules::workbuddy_auto_checkin::start_auto_checkin_scheduler(app.handle().clone());
             modules::trae_auto_checkin::start_trae_auto_checkin_scheduler(app.handle().clone());
             modules::minimax_code_auto_checkin::start_auto_checkin_scheduler(app.handle().clone());
@@ -899,6 +926,7 @@ pub fn run() {
             commands::antigravity_proxy::antigravity_proxy_set_mode,
             commands::antigravity_proxy::antigravity_proxy_clear,
             commands::account::fetch_account_note_mail_url,
+            commands::account::load_account_group_revision,
             commands::account::load_account_group_snapshot,
             commands::account::seed_account_groups,
             commands::account::load_account_groups,
@@ -1228,6 +1256,7 @@ pub fn run() {
             commands::codex::force_refresh_codex_tokens,
             commands::codex::switch_codex_account,
             commands::codex::codex_cancel_account_switch,
+            commands::codex::active_switch::codex_defer_active_switch,
             commands::codex::list_codex_recycled_accounts,
             commands::codex::export_codex_recycled_accounts,
             commands::codex::restore_codex_recycled_account,
@@ -2013,6 +2042,7 @@ pub fn run() {
             commands::codex_instance::codex_open_session_rollout,
             commands::codex_instance::codex_get_session_resume_settings,
             commands::codex_instance::codex_retry_desktop_resume,
+            commands::codex_instance::codex_cancel_pending_resume,
             commands::codex_instance::codex_save_session_resume_settings,
             commands::codex_instance::codex_create_instance,
             commands::codex_instance::codex_update_instance,

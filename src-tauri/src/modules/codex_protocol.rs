@@ -43,7 +43,7 @@ pub(crate) fn derived_auto_compact_token_limit(context_window: i64) -> i64 {
 
 /// 为单个模型条目补齐压缩阈值：声明了 `context_window` 但缺少、非正或大于等于窗口的
 /// 压缩阈值时，按统一口径派生写入；合法的显式阈值保持原样。
-fn ensure_model_auto_compact_limit(object: &mut Map<String, Value>) -> bool {
+pub(crate) fn ensure_model_auto_compact_limit(object: &mut Map<String, Value>) -> bool {
     let Some(context_window) = object
         .get("context_window")
         .and_then(Value::as_i64)
@@ -616,9 +616,7 @@ fn filter_responses_lite_tools_in_object(object: &mut Map<String, Value>) -> boo
     changed
 }
 
-/// The hosted `tool_search` tool is a Codex-client capability. Third-party
-/// Responses APIs reject the tool type itself, so every declaration of it
-/// must be removed before the request reaches such an upstream.
+/// Used only when the selected Responses route cannot accept tool search.
 fn is_client_tool_search(tool: &Value) -> bool {
     tool.get("type")
         .and_then(Value::as_str)

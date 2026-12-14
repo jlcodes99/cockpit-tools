@@ -266,28 +266,25 @@ function buildMfaTotp(rawSecret: string): OTPAuth.TOTP | null {
   try {
     const parsed = OTPAuth.URI.parse(raw);
     if (parsed instanceof OTPAuth.TOTP) return parsed;
-  } catch {}
+    return null;
+  } catch {
+    // A malformed OTP URI must not fall through to the legacy bare query parser.
+    if (/^otpauth(?:-migration)?:/i.test(raw)) return null;
+  }
 
   const secretMatch = raw.match(/(?:^|[?&])secret=([^&\s]+)/i);
   if (secretMatch?.[1]) {
-    const secretPart = normalizeStrictBase32(decodeURIComponent(secretMatch[1]));
-    if (secretPart) {
-      const periodMatch = raw.match(/(?:^|[?&])period=(\d+)/i);
-      const digitsMatch = raw.match(/(?:^|[?&])digits=(\d+)/i);
-      const algorithmMatch = raw.match(/(?:^|[?&])algorithm=([^&\s]+)/i);
-      const period = Number(periodMatch?.[1] || 30);
-      const digits = Number(digitsMatch?.[1] || 6);
-      const algorithm = parseAlgorithm(decodeURIComponent(algorithmMatch?.[1] || ''));
-
-      try {
-        return new OTPAuth.TOTP({
-          secret: OTPAuth.Secret.fromBase32(secretPart),
-          period: Number.isFinite(period) && period > 0 ? period : 30,
-          digits: Number.isFinite(digits) && digits > 0 ? digits : 6,
-          algorithm,
-        });
-      } catch {}
-    }
+    const query = new URLSearchParams(raw.slice(raw.indexOf('?') + 1));
+    const params = new Map(Array.from(query, ([key, value]) => [key.toLowerCase(), value]));
+    const secretPart = normalizeStrictBase32(params.get('secret') || '');
+    const period = Number(params.get('period') ?? 30);
+    const digits = Number(params.get('digits') ?? 6);
+    const algorithm = parseAlgorithm(params.get('algorithm') ?? 'SHA1');
+    if (!secretPart || !algorithm || !Number.isSafeInteger(period) || period < 1 ||
+        !Number.isSafeInteger(digits) || digits < 1 || digits > 10) return null;
+    try {
+      return new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secretPart), period, digits, algorithm });
+    } catch { return null; }
   }
 
   const normalized = normalizeStrictBase32(raw);

@@ -553,6 +553,13 @@ pub(super) async fn fetch(
 // Share only the version of the current executable. No lock spans a process
 // launch, and a failed or cancelled probe leaves the cell uninitialized.
 fn version_probe(binary: &Path) -> Arc<OnceCell<String>> {
+    // The wrapper can remain unchanged when its target CLI is upgraded.
+    #[cfg(windows)]
+    if binary.extension().and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
+    {
+        return Arc::default();
+    }
     static LAST: Mutex<Option<(BinaryFingerprint, Arc<OnceCell<String>>)>> = Mutex::new(None);
     let Some(file) = binary_fingerprint(binary).filter(|file| file.modified.is_some()) else {
         return Arc::default();

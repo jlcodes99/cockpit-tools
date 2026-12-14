@@ -730,6 +730,7 @@ async fn native_load_accounts(
         let _permit = permit;
         codex_account::load_accounts_for_routing(&ids)
             .map(|mut account| {
+                crate::modules::codex_provider_tool_search::warm(&account);
                 if let Some(remote) = crate::modules::codex_remote_service::for_account(&account) {
                     for model in remote.image_models {
                         if !account.api_model_catalog.contains(&model) { account.api_model_catalog.push(model); }

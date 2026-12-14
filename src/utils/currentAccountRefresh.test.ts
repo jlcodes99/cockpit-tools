@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveCurrentAccountRefreshDescription } from './currentAccountRefresh.ts';
+import { resolveCurrentAccountRefreshDescription, sanitizeCurrentAccountRefreshMinutes } from './currentAccountRefresh.ts';
 
 test('resolveCurrentAccountRefreshDescription prioritizes active Quota Capsule for antigravity', () => {
   assert.equal(
@@ -40,4 +40,11 @@ test('resolveCurrentAccountRefreshDescription falls back cleanly when inactive o
     }),
     'settings.general.currentAccountRefreshRequiresAutoRefresh',
   );
+});
+
+test('WorkBuddy accepts daily and weekly refresh schedules without changing other platforms', () => {
+  assert.equal(sanitizeCurrentAccountRefreshMinutes(1440, 'workbuddy'), 1440);
+  assert.equal(sanitizeCurrentAccountRefreshMinutes(10080, 'workbuddy'), 10080);
+  assert.equal(sanitizeCurrentAccountRefreshMinutes(10081, 'workbuddy'), 10080);
+  assert.equal(sanitizeCurrentAccountRefreshMinutes(1440, 'codex'), 999);
 });

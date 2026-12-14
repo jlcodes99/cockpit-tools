@@ -54,15 +54,18 @@ mod diagnostics;
 mod resume;
 pub(crate) use resume::{
     capture_desktop_resume_anchor, clear_desktop_resume_retry, retry_desktop_resume,
-    run_desktop_resume, schedule_desktop_resume, DesktopResumeAnchor,
+    run_active_desktop_recovery, run_desktop_resume, schedule_desktop_resume,
+    take_pending as cancel_pending_resume, DesktopResumeAnchor,
 };
 
 #[path = "codex_app_injection_activity.rs"]
 mod activity;
 pub(crate) use activity::{
-    capture_before_desktop_stop, capture_default_desktop_thread,
+    capture_active_desktop_threads, capture_before_desktop_stop, capture_before_profile_switch,
+    capture_default_desktop_thread,
     capture_desktop_thread_for_guardian_repair, default_desktop_activity,
-    record_after_desktop_stop, reload_extensions, reopen_desktop_thread_after_switch, DesktopActivity,
+    record_after_desktop_stop, reload_extensions, reopen_desktop_thread_after_switch,
+    DesktopActivity, DesktopStop,
 };
 
 use crate::commands::codex::{

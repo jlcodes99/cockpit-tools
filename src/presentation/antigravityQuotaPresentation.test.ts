@@ -214,6 +214,30 @@ test('known quota summaries keep exhausted and unknown Gemini windows distinct f
   ]);
 });
 
+test('a weekly bucket cannot supply a missing 5h window on older snapshots', () => {
+  const fixture = account([model('gemini-weekly', 42), model('claude:weekly', 0)]);
+  const items = getAntigravityQuotaDisplayItems(fixture, []);
+  assert.deepEqual(items.map(({ key, percentage }) => [key, percentage]), [
+    ['claude:weekly', 0], ['gemini:weekly', 42],
+  ]);
+});
+
+test('free accounts never reuse a 5h bucket as weekly quota', () => {
+  const fixture = account([model('gemini:5h', 74), model('claude:5h', 48)]);
+  fixture.quota!.subscription_tier = 'FREE';
+  assert.deepEqual(getAntigravityQuotaDisplayItems(fixture, []), []);
+});
+
+test('legacy fallback skips dynamic pool IDs and keeps real model readings', () => {
+  const fixture = account([model('gemini-neon-weekly', 21), model('gemini-4-hydrogen', 65)]);
+  fixture.quota!.quota_summary_groups = [{
+    id: 'neon', name: 'Neon', windows: [{ id: 'gemini-neon-weekly', period: 'weekly', percentage: 21 }],
+  }];
+  assert.deepEqual(getAntigravityQuotaDisplayItems(fixture, []).map(({ key, percentage }) => [key, percentage]), [
+    ['gemini:5h', 65], ['gemini-neon:weekly', 21],
+  ]);
+});
+
 test('Carbon has a separate weekly quota and keeps its model-level rows', () => {
   const ultra = account([
     model('gemini-4-carbon-high', 7),

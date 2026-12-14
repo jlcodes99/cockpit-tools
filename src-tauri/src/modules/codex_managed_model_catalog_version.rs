@@ -28,7 +28,10 @@ use std::path::{Path, PathBuf};
 /// 16：刷新 GPT-6.1 Sol 的旧默认上下文和压缩阈值。
 /// 17：在自动默认目录中加入 GPT-6.2 Sol 与 Astra。
 /// 18：按官方 Codex 选择器顺序排列默认 GPT 模型。
-pub(crate) const MANAGED_MODEL_CATALOG_GENERATOR_VERSION: u32 = 18;
+/// 19：WorkBuddy 和 Antigravity 增加多步骤任务的进度提示。
+pub(crate) const MANAGED_MODEL_CATALOG_GENERATOR_VERSION: u32 = 19;
+
+const V18_ACP_INSTRUCTIONS: &str = "You are a coding assistant in Codex. Follow the user and project instructions. Use Codex tools for local workspace actions. Codex handles permissions and approvals.";
 
 const META_FILE_NAME: &str = "cockpit-model-catalog.meta.json";
 
@@ -84,23 +87,103 @@ pub(crate) fn remove_managed_catalog_meta(catalog_path: &Path) {
     }
 }
 
-/// 判断受管模型目录是否落后于当前生成逻辑。
-///
-/// - 目录文件不存在：返回 false（没有受管目录，无需重建）
-/// - 版本戳缺失 / 内容哈希不匹配 / 生成器版本落后：返回 true
+pub(crate) enum CatalogRefresh {
+    Current,
+    AcpInstructions(String),
+    Rebuild,
+}
+
 pub(crate) fn managed_catalog_needs_rebuild(catalog_path: &Path) -> bool {
-    if !catalog_path.exists() {
-        return false;
-    }
+    !matches!(catalog_refresh(catalog_path), CatalogRefresh::Current)
+}
+
+pub(crate) fn catalog_refresh(catalog_path: &Path) -> CatalogRefresh {
     let Ok(content) = fs::read_to_string(catalog_path) else {
-        return false;
+        return CatalogRefresh::Current;
     };
     let Ok(serialized) = fs::read_to_string(managed_catalog_meta_path(catalog_path)) else {
-        return true;
+        return CatalogRefresh::Rebuild;
     };
     let Ok(meta) = serde_json::from_str::<ManagedModelCatalogMeta>(&serialized) else {
-        return true;
+        return CatalogRefresh::Rebuild;
     };
-    meta.generator != MANAGED_MODEL_CATALOG_GENERATOR_VERSION
-        || meta.catalog_hash != managed_catalog_hash(&content)
+    if meta.catalog_hash != managed_catalog_hash(&content) {
+        return CatalogRefresh::Rebuild;
+    }
+    match meta.generator {
+        MANAGED_MODEL_CATALOG_GENERATOR_VERSION => CatalogRefresh::Current,
+        // v18 already has the correct model choices and capabilities. A full
+        // rebuild can lose instance-specific ranks before the gateway starts.
+        18 if MANAGED_MODEL_CATALOG_GENERATOR_VERSION == 19 => {
+            if content.contains(V18_ACP_INSTRUCTIONS) {
+                CatalogRefresh::AcpInstructions(content)
+            } else {
+                CatalogRefresh::Current
+            }
+        }
+        _ => CatalogRefresh::Rebuild,
+    }
+}
+
+pub(crate) fn refresh_acp_instructions(catalog: &mut serde_json::Value) -> bool {
+    let Some(models) = catalog.get_mut("models").and_then(serde_json::Value::as_array_mut) else {
+        return false;
+    };
+    let mut changed = false;
+    for model in models {
+        if model["base_instructions"] == V18_ACP_INSTRUCTIONS
+            && model["model_messages"]["instructions_template"] == V18_ACP_INSTRUCTIONS
+        {
+            let instructions = crate::modules::codex_local_access::ACP_CODEX_INSTRUCTIONS;
+            model["base_instructions"] = instructions.into();
+            model["model_messages"]["instructions_template"] = instructions.into();
+            changed = true;
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::{codex_account, codex_local_access::ACP_CODEX_INSTRUCTIONS};
+    use serde_json::{json, Value};
+
+    fn write_v18(path: &Path, catalog: &Value) {
+        let content = catalog.to_string();
+        fs::write(path, &content).unwrap();
+        let meta = json!({
+            "generator": 18, "appVersion": "1.6.0", "writtenAt": 0,
+            "catalogHash": managed_catalog_hash(&content)
+        });
+        fs::write(managed_catalog_meta_path(path), meta.to_string()).unwrap();
+    }
+
+    #[test]
+    fn upgrades_only_default_acp_prompts_once_without_reordering_or_resetting_models() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("cockpit-model-catalog.json");
+        let catalog = |instructions: &str| json!({"models":[
+            {"slug":"team/workbuddy/alpha", "priority":17, "default_reasoning_level":"max",
+             "base_instructions":instructions, "model_messages":{"instructions_template":instructions}},
+            {"slug":"gpt-6", "base_instructions":"official"},
+            {"slug":"antigravity/beta", "context_window":128000,
+             "base_instructions":instructions, "model_messages":{"instructions_template":instructions}},
+            {"slug":"workbuddy/custom", "base_instructions":V18_ACP_INSTRUCTIONS,
+             "model_messages":{"instructions_template":"custom"}}
+        ]});
+        write_v18(&path, &catalog(V18_ACP_INSTRUCTIONS));
+        assert!(codex_account::rebuild_stale_managed_model_catalog(home.path()).unwrap());
+        let actual: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(actual, catalog(ACP_CODEX_INSTRUCTIONS));
+        assert!(!codex_account::rebuild_stale_managed_model_catalog(home.path()).unwrap());
+    }
+
+    #[test]
+    fn v18_catalog_without_acp_needs_no_rewrite() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("cockpit-model-catalog.json");
+        write_v18(&path, &json!({"models":[{"slug":"gpt-6"}]}));
+        assert!(!managed_catalog_needs_rebuild(&path));
+    }
 }

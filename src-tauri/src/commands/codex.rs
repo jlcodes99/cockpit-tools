@@ -35,6 +35,8 @@ use tauri_plugin_opener::OpenerExt;
 // - codex_model_provider_commands.rs：模型供应商配置、连接测试和用量查询命令。
 // - codex_local_access_commands.rs：本地 API 服务、API Key 与网关管理命令。
 // 各片段中的公开命令仍由本模块统一导出，调用方无需改变。
+#[path = "codex_active_switch.rs"]
+pub(crate) mod active_switch;
 include!("codex_account_commands.rs");
 include!("codex_reset_automation_commands.rs");
 include!("codex_path_recovery_commands.rs");

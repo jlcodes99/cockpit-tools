@@ -291,6 +291,7 @@
     "inheritsPlatformHint": "Menggunakan proksi platform jika aktif, atau pengaturan proksi bawaan jika tidak aktif."
   },
   "common": {
+    "weeklyResetSoonFirst": "Reset mingguan terdekat",
     "remainingQuota": "Sisa kuota",
     "secondUnit": "dtk",
     "diagnosticOriginal": "Pesan kesalahan asli",
@@ -3232,6 +3233,20 @@
       "profileOutdated": "Profil ini sudah usang. Hapus lalu jalankan kembali untuk membuat profil baru.",
       "managedKeyRotation": "Kunci koneksi ini dikelola Codex dan tidak dapat diganti secara terpisah."
     },
+    "activeSwitch": {
+      "deferFailed": "Peralihan gagal dijeda. Hitung mundur berlanjut. Coba lagi.",
+      "enable": "Izinkan pergantian akun otomatis saat tugas berjalan",
+      "hint": "Setelah instans desktop default dimulai ulang, hanya tugas yang terputus karena pergantian ini yang dilanjutkan. Gunakan perintah untuk melanjutkan sesi jika diaktifkan, jika tidak gunakan perintah default.",
+      "needsRestart": "Aktifkan dulu peluncuran aplikasi Codex saat berganti akun. Jika tidak, Cockpit akan menunggu hingga tugas selesai.",
+      "prompt": "Periksa kemajuan saat ini, lalu lanjutkan tugas yang terputus karena pergantian akun. Jangan ulangi tindakan yang sudah selesai.",
+      "countdown": "Ambang kuota tercapai. Codex akan dimulai ulang dalam {{seconds}} dtk dan melanjutkan tugas yang terputus.",
+      "wait": "Tunggu hingga tugas selesai",
+      "results": "Hasil pemulihan sesi",
+      "native": "Codex telah melanjutkan tugas atau tugas masih berjalan",
+      "started": "Cockpit telah memulai giliran baru",
+      "skipped": "Dilewati karena tidak perlu dilanjutkan",
+      "pending": "Menunggu konfirmasi"
+    },
     "desktopResume": {
       "cancel": "Batalkan pelanjutan",
       "cancelled": "Klien sudah berjalan. Pelanjutan sesi dibatalkan.",
@@ -3525,6 +3540,8 @@
         "weekly": "Weekly​"
       },
       "sessionResume": {
+        "allRunning": "Semua sesi yang berjalan sebelum dihentikan",
+        "allRunningHint": "Khusus instans desktop. Setelah menunggu Codex melanjutkan tugas secara otomatis, kirim perintah di bawah sekali ke setiap sesi yang masih terputus akibat penghentian ini.",
         "title": "Lanjutkan sesi",
         "enabled": "Kirim perintah untuk melanjutkan saat instans ini dimulai",
         "cliHint": "Menjalankan di terminal akan mengirim perintah yang telah disetel. Pratinjau, penyalinan, dan perintah khusus berfungsi seperti biasa. Jika peralihan diatur untuk memulai instans ini, perintah dikirim di latar belakang.",

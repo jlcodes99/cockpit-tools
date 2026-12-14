@@ -409,6 +409,7 @@ impl Default for CodexWakeupState {
             tasks: Vec::new(),
             model_presets: default_model_presets(),
             model_preset_migrations: vec![
+                "preset-gpt-6-3-astra".into(),
                 GPT_5_6_MODEL_PRESETS_MIGRATION_ID.to_string(),
                 GPT_5_5_MODEL_PRESET_MIGRATION_ID.to_string(),
                 RETIRE_GPT_5_5_WAKEUP_MODEL_MIGRATION_ID.to_string(),
@@ -572,6 +573,7 @@ fn default_model_presets() -> Vec<CodexWakeupModelPreset> {
         ("preset-gpt-5-6-luna", "GPT-5.6 Luna", "gpt-5.6-luna"),
         ("preset-gpt-6-2-sol", "GPT-6.2 Sol", "gpt-6.2-sol"),
         ("preset-gpt-6-2-astra", "GPT-6.2 Astra", "gpt-6.2-astra"),
+        ("preset-gpt-6-3-astra", "GPT-6.3 Astra", "gpt-6.3-astra"),
     ];
 
     items
@@ -988,6 +990,14 @@ fn apply_model_preset_migrations(state: &mut CodexWakeupState) -> bool {
                 && !known_ids.contains(&preset.model)
         }));
         state.model_preset_migrations.push(GPT_6_2_MODEL_PRESETS_MIGRATION_ID.into());
+        changed = true;
+    }
+    const ASTRA_PRESET: &str = "preset-gpt-6-3-astra";
+    if !state.model_preset_migrations.iter().any(|id| id == ASTRA_PRESET) {
+        if !state.model_presets.iter().any(|p| p.id == ASTRA_PRESET || p.model.trim().eq_ignore_ascii_case("gpt-6.3-astra")) {
+            state.model_presets.extend(default_model_presets().into_iter().filter(|p| p.id == ASTRA_PRESET));
+        }
+        state.model_preset_migrations.push(ASTRA_PRESET.into());
         changed = true;
     }
     changed |= prefix_builtin_model_preset_names(state);

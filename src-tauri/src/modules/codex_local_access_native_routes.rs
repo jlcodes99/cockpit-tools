@@ -822,11 +822,19 @@ fn native_catalog(
     let remote_templates = native_catalog_remote_templates(accounts);
     if let Some(models) = value["models"].as_array_mut() {
         for model in models.iter_mut() {
-            if let Some((_, upstream, account, plan)) = selected
+            if let Some((exposed, upstream, account, plan)) = selected
                 .iter()
                 .find(|(id, _, _, _)| model["slug"].as_str() == Some(id.as_str()))
             {
-                native_apply_catalog_tool_capabilities(model, collection, key, plan, accounts);
+                native_apply_catalog_tool_capabilities(
+                    model, collection, key, plan, accounts, &remote_templates,
+                );
+                // A provider alias has already been resolved in the plan.
+                if key.is_some_and(|key| key.provider_gateway.is_some())
+                    && !exposed.eq_ignore_ascii_case(upstream)
+                {
+                    apply_provider_upstream_context(model, upstream);
+                }
                 model["prefer_websockets"] = json!(native_catalog_prefers_websockets(
                     collection, key, plan, account
                 ));
@@ -857,7 +865,9 @@ fn native_catalog(
                             .and_then(crate::modules::codex_model_catalog::recommended_model_rank)
                             .is_some();
                     for field in REMOTE_MODEL_FIELDS {
-                        if keep_recommended_priority && *field == "priority" {
+                        if *field == "supports_search_tool"
+                            || (keep_recommended_priority && *field == "priority")
+                        {
                             continue;
                         }
                         if let Some(value) = template.get(*field) { model[*field] = value.clone(); }

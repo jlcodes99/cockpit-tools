@@ -105,6 +105,7 @@ pub(crate) async fn fetch_provider_models(
     let mut url = reqwest::Url::parse(&raw).map_err(|_| "PROVIDER_BASE_URL_INVALID".to_string())?;
     let started = Instant::now();
     let mut models = Vec::new();
+    let mut search = Some(super::codex_provider_tool_search::Discovery::default());
     let mut seen = HashSet::new();
     let mut remaining_bytes = super::codex_model_catalog::MAX_CATALOG_BYTES;
     for page in 0..10 {
@@ -154,14 +155,23 @@ pub(crate) async fn fetch_provider_models(
         let page_models = match list_model_provider_models(&body) {
             Some(models) => models,
             None if launch_discovery => return Err("PROVIDER_MODELS_PARSE_FAILED".into()),
-            None => Vec::new(),
+            None => {
+                search = None;
+                Vec::new()
+            }
         };
+        if let Some(search) = &mut search {
+            search.add_page(&body);
+        }
         models.extend(
             page_models
                 .into_iter()
                 .filter(|model| seen.insert(model.id.to_ascii_lowercase())),
         );
         if body["has_more"] != true {
+            if let Some(search) = search {
+                search.publish(base_url, api_key, &protocol, &models).await;
+            }
             break;
         }
         let last = body["last_id"].as_str().filter(|id| !id.is_empty());

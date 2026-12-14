@@ -225,8 +225,9 @@ async function saveGroups(groups: CodexAccountGroup[]): Promise<void> {
 
 // ─── 公开 API ───────────────────────────────────────
 
-export async function getCodexAccountGroups(): Promise<CodexAccountGroup[]> {
+export async function getCodexAccountGroups(refresh = false): Promise<CodexAccountGroup[]> {
   return enqueue(async () => {
+    if (refresh) invalidateCodexGroupCache();
     const groups = await loadGroups();
     return groups.sort((a, b) => a.sortOrder - b.sortOrder);
   });

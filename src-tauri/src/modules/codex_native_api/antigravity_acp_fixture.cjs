@@ -9,6 +9,7 @@ const rpcFailure = fs.existsSync(failureFile) ? JSON.parse(fs.readFileSync(failu
 const acpLog = path.join(profile, 'antigravity-acp', 'log');
 const sessionId = 'fixture-session';
 let delegatedTools = [];
+let receivedImage = false;
 const pendingCalls = new Map();
 let toolSequence = 0;
 let selectedModel = 'fixture-model';
@@ -107,8 +108,19 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       const resume = process.env.COCKPIT_FIXTURE_ACCOUNT !== 'no-resume';
       return answer(id, { agentCapabilities: { mcpCapabilities: { http: true }, sessionCapabilities: resume ? { resume: {} } : {}, promptCapabilities: { image: true, embeddedContext: true }, loadSession: workbuddy && resume, delegateToolsSupport: workbuddy } });
     }
+    case 'session/steer':
+      receivedImage = workbuddy && params.sessionId === sessionId
+        && params.contentBlocks[1]?.type === 'image' && params.contentBlocks[1]?.data === 'YQ==';
+      return answer(id, {steered: receivedImage});
     case '_codebuddy.ai/delegateToolsChanged':
-      delegatedTools = params.tools;
+      // The wrapper roundtrip must still work if an incremental update is declined.
+      if (params.tools.some(t => t.name === 'fixture.inspect')) {
+        return send({ id, error: { code: -32602, message: 'Fixture declined incremental registration' } });
+      }
+      for (const tool of params.tools) {
+        delegatedTools = delegatedTools.filter(t => t.id !== tool.id);
+        delegatedTools.push(tool);
+      }
       return answer(id, {});
     case 'session/new':
     case 'session/load':
@@ -316,9 +328,14 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         const response = JSON.parse(await callCodexTool('tool_search', { query: 'inspect' }));
         const found = response.tools.find(t => t.name === 'fixture.inspect');
         const parts = await callCodexTool('call_discovered_tool', { toolId: found.id, input: { scene: 'test' } });
-        if (parts[0].text !== 'screen' || (workbuddy
-          ? parts[1]?.image_url?.url !== 'data:image/png;base64,YQ=='
-          : parts[1]?.type !== 'image' || parts[1]?.data !== 'YQ==')) throw Error('lost image');
+        if (parts[0].text !== 'screen' || parts[1]?.type !== 'text' ||
+            JSON.stringify(parts).includes('base64')) throw Error('image serialized as tool text');
+        if (!workbuddy) return answer(id, {stopReason:'end_turn'});
+      }
+      if (prompt.includes('protocol roundtrip fixture') || prompt.startsWith('These are the pending tool images')) {
+        if (!workbuddy) receivedImage = params.prompt[1]?.type === 'image' && params.prompt[1]?.data === 'YQ==';
+        if (!receivedImage) throw Error('lost image');
+        receivedImage = false;
         notify('plan', {entries:[{content:'Check screen',status:'completed'}]});
         notify('tool_call', {toolCallId:'search',title:workbuddy?'WebSearch':'Running search_web',rawInput:{query:'fixture only'}});
         notify('tool_call_update', {toolCallId:'search',status:'completed'});
@@ -328,6 +345,27 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         await new Promise(resolve=>setTimeout(resolve,60));
         notify('agent_message_chunk', {content:{type:'text',text:'plete{title="已核对页面"}\n\nscreen checked'}});
         writeState(stored);
+        return answer(id,{stopReason:'end_turn'});
+      }
+      if (prompt.includes('discovered agents fixture')) {
+        const page = JSON.parse(await callCodexTool('tool_search', { query: 'spawn_agent' }));
+        const tool = page.tools.find(t => t.name === 'multi_agent_v1.spawn_agent');
+        const replies = await Promise.all([1, 2, 3, 4].map(async i => {
+          const input = {message: 'task ' + i};
+          if (!workbuddy) input.toolSummary = 'start agent ' + i;
+          // WorkBuddy drops outer options between the permission and execution RPCs.
+          const rawInput = {toolId:tool.id, input};
+          if (i === 4) (workbuddy ? rawInput : input).model = 'alternate';
+          const toolCall = workbuddy
+            ? {_meta:{'codebuddy.ai/toolName':'DelegateTool'},rawInput}
+            : {kind:'other',title:'Run mcp_cockpit_' + tool.id,rawInput:input};
+          const perm = await clientRpc('session/request_permission', {
+            toolCall, options:[{kind:'allow_once',optionId:'yes'},{kind:'reject_once',optionId:'no'}]
+          });
+          if (perm.outcome.optionId !== 'yes') throw Error('discovered tool was denied');
+          return callCodexTool(tool.name, input);
+        }));
+        notify('agent_message_chunk',{content:{type:'text',text:replies.join(',')}});
         return answer(id,{stopReason:'end_turn'});
       }
       if (prompt.includes('parallel fixture')) {

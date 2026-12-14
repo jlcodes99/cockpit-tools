@@ -72,6 +72,7 @@ import {
   setAccountRefreshMinutes,
   removeAccountRefreshOverride,
   type AccountRefreshOverrides,
+  refreshLimit,
 } from '../utils/currentAccountRefresh';
 import { useGitHubCopilotAccountStore } from '../stores/useGitHubCopilotAccountStore';
 import { useWindsurfAccountStore } from '../stores/useWindsurfAccountStore';
@@ -281,6 +282,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   auto_switch_antigravity_enabled?: boolean;
   auto_switch_antigravity_threshold?: number | null;
   auto_switch_enabled: boolean;
+  auto_switch_weekly_reset_first?: boolean;
   auto_switch_threshold: number;
   auto_switch_window_thresholds_enabled?: boolean;
   auto_switch_five_hour_threshold?: number;
@@ -290,6 +292,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   auto_switch_account_scope_mode?: string;
   auto_switch_selected_account_ids?: string[];
   codex_auto_switch_enabled?: boolean;
+  codex_auto_switch_while_running?: boolean;
   codex_auto_switch_primary_threshold?: number;
   codex_auto_switch_secondary_threshold?: number;
   codex_auto_switch_account_scope_mode?: string;
@@ -770,6 +773,7 @@ export function useSettingsPageController() {
   const [topRightAdVisible, setTopRightAdVisible] = useState(true);
   const [antigravityDualSwitchNoRestartEnabled, setAntigravityDualSwitchNoRestartEnabled] = useState(false);
   const [autoSwitchEnabled, setAutoSwitchEnabled] = useState(false);
+  const [autoSwitchWeeklyResetFirst, setAutoSwitchWeeklyResetFirst] = useState(false);
   const [autoSwitchThreshold, setAutoSwitchThreshold] = useState('20');
   const [agFamilySettings, setAgFamilySettings] = useState<AntigravityAutoSwitchFamilyConfig>({});
   const [agWindowThresholdsEnabled, setAgWindowThresholdsEnabled] = useState(false);
@@ -781,6 +785,7 @@ export function useSettingsPageController() {
     useState<AutoSwitchAccountScopeMode>(AUTO_SWITCH_SCOPE_ALL_ACCOUNTS);
   const [autoSwitchSelectedAccountIds, setAutoSwitchSelectedAccountIds] = useState<string[]>([]);
   const [codexAutoSwitchEnabled, setCodexAutoSwitchEnabled] = useState(false);
+  const [codexAutoSwitchWhileRunning, setCodexAutoSwitchWhileRunning] = useState(false);
   const [codexAutoSwitchAccountScopeMode, setCodexAutoSwitchAccountScopeMode] =
     useState<AutoSwitchAccountScopeMode>(AUTO_SWITCH_SCOPE_ALL_ACCOUNTS);
   const [codexAutoSwitchSelectedAccountIds, setCodexAutoSwitchSelectedAccountIds] = useState<
@@ -1048,6 +1053,8 @@ export function useSettingsPageController() {
   }, []);
 
   useEffect(() => {
+    // StrictMode runs cleanup and setup again with the same ref.
+    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (unlockFireworksTimerRef.current !== null) {
@@ -1316,6 +1323,7 @@ export function useSettingsPageController() {
       antigravity_dual_switch_no_restart_enabled: antigravityDualSwitchNoRestartEnabled,
       ...agFamilySettings,
       auto_switch_enabled: autoSwitchEnabled,
+      auto_switch_weekly_reset_first: autoSwitchWeeklyResetFirst,
       auto_switch_threshold: Number.isNaN(parsedAutoSwitchThreshold)
         ? 20
         : parsedAutoSwitchThreshold,
@@ -1329,6 +1337,7 @@ export function useSettingsPageController() {
       auto_switch_account_scope_mode: autoSwitchAccountScopeMode,
       auto_switch_selected_account_ids: autoSwitchSelectedAccountIds,
       codex_auto_switch_account_scope_mode: codexAutoSwitchAccountScopeMode,
+      codex_auto_switch_while_running: codexAutoSwitchWhileRunning,
       codex_auto_switch_selected_account_ids: codexAutoSwitchSelectedAccountIds,
       quota_alert_enabled: quotaAlertEnabled,
       quota_alert_threshold: Number.isNaN(parsedQuotaAlertThreshold)
@@ -1613,6 +1622,7 @@ export function useSettingsPageController() {
     topRightAdVisible,
     antigravityDualSwitchNoRestartEnabled,
     autoSwitchEnabled,
+    autoSwitchWeeklyResetFirst,
     autoSwitchThreshold,
     agFamilySettings,
     agWindowThresholdsEnabled,
@@ -1623,6 +1633,7 @@ export function useSettingsPageController() {
     autoSwitchAccountScopeMode,
     autoSwitchSelectedAccountIds,
     codexAutoSwitchAccountScopeMode,
+    codexAutoSwitchWhileRunning,
     codexAutoSwitchSelectedAccountIds,
     quotaAlertEnabled,
     quotaAlertThreshold,
@@ -1988,6 +1999,7 @@ export function useSettingsPageController() {
         auto_switch_antigravity_enabled: config.auto_switch_antigravity_enabled ?? true,
         auto_switch_antigravity_threshold: config.auto_switch_antigravity_threshold ?? null,
       });
+      setAutoSwitchWeeklyResetFirst(config.auto_switch_weekly_reset_first ?? false);
       setAutoSwitchEnabled(config.auto_switch_enabled ?? false);
       setAutoSwitchThreshold(String(config.auto_switch_threshold ?? 20));
       setAgWindowThresholdsEnabled(config.auto_switch_window_thresholds_enabled ?? false);
@@ -2000,6 +2012,7 @@ export function useSettingsPageController() {
       );
       setAutoSwitchSelectedAccountIds(config.auto_switch_selected_account_ids ?? []);
       setCodexAutoSwitchEnabled(config.codex_auto_switch_enabled ?? false);
+      setCodexAutoSwitchWhileRunning(config.codex_auto_switch_while_running ?? false);
       setCodexAutoSwitchAccountScopeMode(
         normalizeAutoSwitchAccountScopeMode(config.codex_auto_switch_account_scope_mode),
       );
@@ -2680,7 +2693,7 @@ export function useSettingsPageController() {
                 <input
                   type="number"
                   min={1}
-                  max={999}
+                  max={refreshLimit(platform)}
                   className="settings-select settings-select--input-mode settings-select--with-unit"
                   value={value}
                   placeholder={t('quickSettings.inputMinutes', '输入分钟数')}
@@ -2688,14 +2701,14 @@ export function useSettingsPageController() {
                     setCurrentAccountRefreshValue(platform, sanitizeNumberInput(event.target.value), false)
                   }
                   onBlur={() => {
-                    const normalized = normalizeNumberInput(value, 1, 999);
+                    const normalized = normalizeNumberInput(value, 1, refreshLimit(platform));
                     setCurrentAccountRefreshValue(platform, normalized);
                     setCurrentAccountRefreshCustomModeValue(platform, false);
                   }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault();
-                      const normalized = normalizeNumberInput(value, 1, 999);
+                      const normalized = normalizeNumberInput(value, 1, refreshLimit(platform));
                       setCurrentAccountRefreshValue(platform, normalized);
                       setCurrentAccountRefreshCustomModeValue(platform, false);
                     }
@@ -3447,6 +3460,7 @@ export function useSettingsPageController() {
     autoSwitchCreditsThresholdCustomMode,
     autoSwitchCreditsThresholdIsPreset,
     autoSwitchEnabled,
+    autoSwitchWeeklyResetFirst,
     autoSwitchSelectedAccountIds,
     autoSwitchThreshold,
     agFamilySettings,
@@ -3496,6 +3510,7 @@ export function useSettingsPageController() {
     codexAutoRefreshCustomMode,
     codexAutoRefreshIsPreset,
     codexAutoSwitchAccountScopeMode,
+    codexAutoSwitchWhileRunning,
     codexAutoSwitchEnabled,
     codexAutoSwitchSelectedAccountIds,
     codexGroups,
@@ -3670,6 +3685,7 @@ export function useSettingsPageController() {
     setAutoRefresh,
     setAutoRefreshCustomMode,
     setAutoSwitchAccountScopeMode,
+    setAutoSwitchWeeklyResetFirst,
     setAutoSwitchCreditsEnabled,
     setAutoSwitchCreditsThreshold,
     setAutoSwitchCreditsThresholdCustomMode,
@@ -3710,6 +3726,7 @@ export function useSettingsPageController() {
     setCodexAutoRefreshPlanTypes,
     setCodexAutoRefreshCustomMode,
     setCodexAutoSwitchAccountScopeMode,
+    setCodexAutoSwitchWhileRunning,
     setCodexAutoSwitchSelectedAccountIds,
     setCodexHideRelayQuota,
     setCodexLaunchCandidates,
