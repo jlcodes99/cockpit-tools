@@ -130,7 +130,47 @@ pub(super) fn same_storage_path(left: &Path, right: &Path) -> bool {
             path.to_path_buf()
         }
     };
-    plain(left) == plain(right)
+    let (left, right) = (plain(left), plain(right));
+    #[cfg(windows)]
+    {
+        left == right || same_windows_rollout_path(&left, &right)
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
+}
+
+// Profile copy can store a canonical (verbatim) path in SQLite while discovery
+// starts from an ordinary path. Compare spellings only, never resolve links or
+// fold the case of filenames: two physical segments may share one thread ID.
+#[cfg(windows)]
+fn same_windows_rollout_path(left: &Path, right: &Path) -> bool {
+    use std::path::{Component, Prefix};
+
+    if !left.is_absolute() || !right.is_absolute() {
+        return false;
+    }
+    let (mut a, mut b) = (left.components(), right.components());
+    let (Some(Component::Prefix(p)), Some(Component::Prefix(q))) = (a.next(), b.next()) else {
+        return false;
+    };
+    let same_root = match (p.kind(), q.kind()) {
+        (Prefix::Disk(x), Prefix::VerbatimDisk(y)) | (Prefix::VerbatimDisk(x), Prefix::Disk(y)) => {
+            x.eq_ignore_ascii_case(&y)
+        }
+        (Prefix::UNC(s, h), Prefix::VerbatimUNC(t, k))
+        | (Prefix::VerbatimUNC(s, h), Prefix::UNC(t, k)) => s == t && h == k,
+        _ => false,
+    };
+    // A trailing dot/space can name a different entry in the verbatim namespace.
+    same_root
+        && a.clone().all(|component| match component {
+            Component::RootDir => true,
+            Component::Normal(name) => !matches!(name.as_encoded_bytes().last(), Some(b'.' | b' ')),
+            _ => false,
+        })
+        && a.eq(b)
 }
 
 pub(crate) fn materialize_bounded(source: &Path, target: &Path) -> io::Result<()> {
@@ -164,4 +204,73 @@ pub(crate) fn materialize_bounded(source: &Path, target: &Path) -> io::Result<()
         return Err(io::Error::other("rollout changed while preparing export"));
     }
     output.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_aliases_respect_directory_and_platform() {
+        let windows = cfg!(windows);
+        for (left, right, expected) in [
+            ("sessions/a.jsonl", "sessions/a.jsonl.zst", true),
+            ("sessions/a.jsonl", "archived_sessions/a.jsonl.zst", false),
+            (r"c:/项目/a.jsonl", r"\\?\C:\项目\a.jsonl.zst", windows),
+            (
+                r"\\host\share\a.jsonl",
+                r"\\?\UNC\host\share\a.jsonl",
+                windows,
+            ),
+        ] {
+            let (a, b) = (Path::new(left), Path::new(right));
+            assert_eq!(same_storage_path(a, b), expected, "{left} vs {right}");
+            assert_eq!(same_storage_path(b, a), expected, "{right} vs {left}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sqlite_verbatim_head_matches_compressed_rollout() {
+        let temp = tempfile::tempdir().unwrap();
+        let compressed = temp.path().join("rollout-current.jsonl.zst");
+        File::create(&compressed).unwrap();
+        // The database can reference the canonical plain path after compression.
+        let stored = compressed.canonicalize().unwrap().with_extension("");
+        let db = rusqlite::Connection::open(temp.path().join("state_5.sqlite")).unwrap();
+        db.execute("CREATE TABLE threads (id TEXT, rollout_path TEXT)", [])
+            .unwrap();
+        db.execute(
+            "INSERT INTO threads VALUES ('shared', ?1)",
+            [stored.to_str().unwrap()],
+        )
+        .unwrap();
+        drop(db);
+
+        let heads = current_heads(temp.path()).unwrap();
+        assert!(same_storage_path(&heads["shared"], &compressed));
+    }
+
+    #[test]
+    fn distinct_storage_paths_stay_distinct() {
+        let head = Path::new(r"\\?\C:\data\sessions\a.jsonl");
+        for other in [
+            r"D:\data\sessions\a.jsonl",
+            r"C:\data-2\sessions\a.jsonl",
+            r"C:\data\sessions\A.jsonl",
+            r"C:\data\sessions\b.jsonl.zst",
+            r"C:data\sessions\a.jsonl",
+            r"\\.\C:\data\sessions\a.jsonl",
+        ] {
+            assert!(!same_storage_path(head, Path::new(other)), "{other}");
+        }
+        assert!(!same_storage_path(
+            Path::new(r"\\?\UNC\host\share\a.jsonl"),
+            Path::new(r"\\host\other\a.jsonl"),
+        ));
+        assert!(!same_storage_path(
+            Path::new(r"\\?\C:\data.\a.jsonl"),
+            Path::new(r"C:\data.\a.jsonl"),
+        ));
+    }
 }
