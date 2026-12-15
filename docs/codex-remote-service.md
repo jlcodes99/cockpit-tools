@@ -1,5 +1,7 @@
 # Cockpit 远程服务与 Key 用量预算
 
+升级手动部署的服务时，可以用 [Codex Local API 升级检查](codex-api-upgrade-checks.md) 检查数据库迁移和 API 启动状态。
+
 ## 使用方式
 
 1. 电脑 A 在 API 服务页面开启局域网共享，并创建一个 Key。
