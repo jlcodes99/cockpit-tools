@@ -25,6 +25,7 @@ fn config() -> LaunchConfig {
         ),
     );
     LaunchConfig {
+        turn_idle_timeout: std::time::Duration::from_secs(300),
         inline_summary: false,
         local: None,
         shared_pool: false,
@@ -572,6 +573,9 @@ async fn antigravity_acp_native_gateway_streams_http_and_websocket_and_pins_fall
     ] {
         let mut body =
             json!({"type":"response.create","model":format!("{platform}/fixture-model"),"input":input});
+        // Codex can retain the previous model's effort when resuming a thread
+        // on a model whose route offers no reasoning selector.
+        body["reasoning"] = json!({"effort":"xhigh"});
         if let Some(id) = previous.take() {
             body["previous_response_id"] = id;
         }
@@ -935,39 +939,98 @@ fn assert_stream(events: &[Value]) {
     }
 }
 
+use super::super::contract::{Caller, Host, RequestReport, Route, RouteRequest, WorkbuddyDelegateSelection};
+use futures_util::future::BoxFuture;
+struct TimedHost(TransportHost, Mutex<Vec<(String, u64)>>, Duration);
+impl Host for TimedHost {
+    fn execution_policy(&self) -> BoxFuture<'_, Result<super::super::contract::ExecutionPolicy, ServiceError>> {
+        Box::pin(async { Ok(super::super::contract::ExecutionPolicy {
+            idle_timeout: self.2,
+            websocket_idle_timeout: Duration::from_secs(300),
+            ..Default::default()
+        }) })
+    }
+    fn antigravity_fixture(&self) -> bool { true }
+    fn authorize<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Caller, ServiceError>> {
+        self.0.authorize(key)
+    }
+    fn route<'a>(&'a self, caller: &'a Caller, request: RouteRequest)
+        -> BoxFuture<'a, Result<Route, ServiceError>> {
+        self.0.route(caller, request)
+    }
+    fn models<'a>(&'a self, caller: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
+        self.0.models(caller)
+    }
+    fn record(&self, report: RequestReport) -> BoxFuture<'_, ()> {
+        if let Some(ms) = report.diagnostics.and_then(|d| d.output_generation_ms) {
+            self.1.lock().unwrap().push((report.requested_model, ms));
+        }
+        Box::pin(async {})
+    }
+    fn workbuddy_delegate_route<'a>(
+        &'a self, caller: &'a Caller, model: &'a str, pinned: Option<&'a str>,
+        required: bool, effort: Option<&'a str>, excluded: &'a [String],
+    ) -> BoxFuture<'a, Result<Option<WorkbuddyDelegateSelection>, ServiceError>> {
+        self.0.workbuddy_delegate_route(caller, model, pinned, required, effort, excluded)
+    }
+}
+
+#[tokio::test]
+async fn acp_idle_policy_distinguishes_progress_silence_and_process_exit() {
+    let temp = tempfile::tempdir().unwrap();
+    let host = Arc::new(TimedHost(TransportHost(None), Mutex::default(), Duration::from_secs(1)));
+    let mut gateway = super::super::server::start(
+        "127.0.0.1:0".parse().unwrap(), host, temp.path().join("identity.sqlite"),
+        super::super::server::Options::default(),
+    ).await.unwrap();
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
+    let url = format!("http://{}/v1/responses", gateway.addr);
+    for platform in ["antigravity", "workbuddy"] {
+        let run = |mode: &'static str| {
+            let request = client.post(&url).bearer_auth("fixture-key")
+                .header("thread-id",format!("{platform}-{mode}"))
+                .json(&json!({"model":format!("{platform}/fixture-model"),"stream":true,
+                    "input":format!("acp idle probe {mode}")}));
+            async move {
+                let response = request.send().await.unwrap();
+                let status = response.status().as_u16();
+                let text = response.text().await.unwrap();
+                (status,text)
+            }
+        };
+        let (silent, same, plan, args, exit, streamed) = tokio::join!(
+            run("silent"), run("repeat-plan"), run("plan"), run("arguments"), run("exit"), run("streamed"));
+        for (status, text) in [silent, same] {
+            assert_eq!(status, 504, "{platform}: {text}");
+            assert!(text.contains(&format!("{platform}_acp_turn_timeout")), "{text}");
+        }
+        for (status, text) in [plan, args] {
+            assert_eq!(status, 200, "{platform}: {text}");
+            assert!(text.contains("response.completed"), "{text}");
+        }
+        assert_eq!(streamed.0, 200);
+        assert!(streamed.1.contains("response.failed") && streamed.1.contains("_acp_turn_timeout"));
+        assert!(!streamed.1.contains("response.completed"));
+        // The client may submit the same request after 504. Do not re-dispatch it,
+        // but a fresh question on the same thread must remain usable.
+        let duplicate = run("silent").await;
+        assert!(duplicate.1.contains("_acp_turn_interrupted"), "{duplicate:?}");
+        let next = client.post(&url).bearer_auth("fixture-key")
+            .header("thread-id", format!("{platform}-silent"))
+            .json(&json!({"model":format!("{platform}/fixture-model"), "input":"new question"}))
+            .send().await.unwrap();
+        assert_eq!(next.status().as_u16(), 200);
+        assert_eq!(exit.0, 502, "{platform}: {}",exit.1);
+        assert!(exit.1.contains(&format!("{platform}_acp_process_exited")), "{}",exit.1);
+    }
+    gateway.shutdown(Duration::from_secs(3)).await.unwrap();
+}
+
 #[tokio::test]
 async fn acp_streams_text_without_tool_payloads_on_both_transports() {
-    use super::super::contract::{Caller, Host, RequestReport, Route, RouteRequest, WorkbuddyDelegateSelection};
-    use futures_util::future::BoxFuture;
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::{connect_async, tungstenite::{client::IntoClientRequest, Message}};
-    struct TimedHost(TransportHost, Mutex<Vec<(String, u64)>>);
-    impl Host for TimedHost {
-        fn antigravity_fixture(&self) -> bool { true }
-        fn authorize<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Caller, ServiceError>> {
-            self.0.authorize(key)
-        }
-        fn route<'a>(&'a self, caller: &'a Caller, request: RouteRequest)
-            -> BoxFuture<'a, Result<Route, ServiceError>> {
-            self.0.route(caller, request)
-        }
-        fn models<'a>(&'a self, caller: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
-            self.0.models(caller)
-        }
-        fn record(&self, report: RequestReport) -> BoxFuture<'_, ()> {
-            if let Some(ms) = report.diagnostics.and_then(|d| d.output_generation_ms) {
-                self.1.lock().unwrap().push((report.requested_model, ms));
-            }
-            Box::pin(async {})
-        }
-        fn workbuddy_delegate_route<'a>(
-            &'a self, caller: &'a Caller, model: &'a str, pinned: Option<&'a str>,
-            required: bool, effort: Option<&'a str>, excluded: &'a [String],
-        ) -> BoxFuture<'a, Result<Option<WorkbuddyDelegateSelection>, ServiceError>> {
-            self.0.workbuddy_delegate_route(caller, model, pinned, required, effort, excluded)
-        }
-    }
-    let host = Arc::new(TimedHost(TransportHost(None), Mutex::default()));
+    let host = Arc::new(TimedHost(TransportHost(None), Mutex::default(), Duration::from_secs(300)));
     let temp = tempfile::tempdir().unwrap();
     let mut gateway = super::super::server::start(
         "127.0.0.1:0".parse().unwrap(), host.clone(),
@@ -1237,4 +1300,113 @@ fn acp_structured_output_preserves_json_and_rejects_missing_required_fields() {
     output[0]["content"][0]["text"] = json!(r#"{"title":"ready"}"#);
     protocol::check_structured_response(&request, &mut output).unwrap();
     assert_eq!(output[0]["content"][0]["text"], r#"{"title":"ready"}"#);
+}
+
+#[tokio::test]
+async fn acp_codex_grouped_encrypted_and_exec_tools_accept_a_plain_turn_over_http() {
+    use crate::modules::codex_native_api::{server, workbuddy_delegate_protocol::EXEC_GRAMMAR};
+    let workspace = tempfile::tempdir().unwrap();
+    let mut gateway = server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        Arc::new(TransportHost(None)),
+        workspace.path().join("identity.sqlite"),
+        server::Options::default(),
+    ).await.unwrap();
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
+    for platform in ["workbuddy", "antigravity"] {
+        let body = json!({"model":format!("{platform}/fixture-model"),"stream":true,"store":false,
+            "input":[
+                {"type":"additional_tools","role":"developer","id":"first","tools":[
+                    {"type":"namespace","name":"collaboration","tools":[
+                        {"type":"function","name":"send_message","parameters":{"type":"object",
+                            "properties":{"message":{"type":"string","encrypted":true}}}}
+                    ]}
+                ]},
+                {"type":"additional_tools","role":"developer","id":"second","tools":[
+                    {"type":"namespace","name":"functions","tools":[
+                        {"type":"custom","name":"exec","format":{"type":"grammar","syntax":"lark","definition":EXEC_GRAMMAR}}
+                    ]}
+                ]},
+                {"role":"user","content":"OK"}
+            ]});
+        let response = client.post(format!("http://{}/v1/responses", gateway.addr))
+            .bearer_auth("fixture-key").header("thread-id",format!("grouped-{platform}"))
+            .json(&body).send().await.unwrap();
+        let status = response.status();
+        let payload = response.text().await.unwrap();
+        assert_eq!(status, 200, "{platform}: {payload}");
+        assert!(payload.contains("response.completed") && payload.contains("response.output_text.delta"), "{platform}: {payload}");
+    }
+    gateway.shutdown(Duration::from_secs(3)).await.unwrap();
+}
+
+#[tokio::test]
+async fn antigravity_automation_runs_and_retry_history_reach_the_right_turn() {
+    let workspace = tempfile::tempdir().unwrap();
+    let mut gateway = super::super::server::start(
+        "127.0.0.1:0".parse().unwrap(), Arc::new(TransportHost(None)),
+        workspace.path().join("identity.sqlite"), super::super::server::Options::default(),
+    ).await.unwrap();
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
+    let event = json!({"type":"function_call_output","id":"fco_1","namespace":"agent","name":"automation_run",
+        "output":"<heartbeat>\n<automation_id>fixture</automation_id>\n<instructions>scheduled probe</instructions>\n</heartbeat>"});
+    let rules = json!({"type":"message","role":"developer","content":[{"type":"input_text",
+        "text":"<heartbeat_instructions>schedule fixture rules</heartbeat_instructions>"}]});
+    let manual = json!({"type":"message","role":"user","content":"ordinary question fixture"});
+    let extra = json!({"type":"additional_tools","role":"developer","tools":[
+        {"type":"function","name":"lookup","parameters":{"type":"object"}}]});
+    for (thread, input, expected) in [
+        ("schedule", json!([event, rules]), "received scheduled instruction"),
+        ("declarations", json!([extra,event,extra,rules,{"role":"developer","content":"time fixture"},
+            extra,manual,extra]), "received current question"),
+        ("retry", json!([{"role":"user","content":"earlier"},{"role":"assistant","content":"done"},
+            event,rules,{"role":"developer","content":"time fixture"},manual]), "received current question"),
+    ] {
+        let response = client.post(format!("http://{}/v1/responses",gateway.addr))
+            .bearer_auth("fixture-key").header("thread-id",thread)
+            .json(&json!({"model":"antigravity/fixture-model","input":input,"stream":true,"store":false}))
+            .send().await.unwrap();
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        assert_eq!(status,200,"{text}");
+        assert!(text.contains(expected) && text.contains("response.completed"),"{text}");
+    }
+    gateway.shutdown(Duration::from_secs(3)).await.unwrap();
+}
+
+#[test]
+fn antigravity_edge_tool_declarations_do_not_reactivate_a_failed_automation() {
+    let extra = json!({"type":"additional_tools","role":"developer","tools":[{"type":"function","name":"client_check"}]});
+    let mut body = json!({"model":"antigravity/fixture-model","input":[
+        {"type":"function_call_output","namespace":"agent","name":"automation_run",
+         "output":"<heartbeat><instructions>retired-task</instructions></heartbeat>"},
+        {"role":"developer","content":"<heartbeat_instructions>retired-rules</heartbeat_instructions>"},
+        extra,{"role":"user","content":"latest"},extra
+    ]});
+    super::super::client_tool_discovery::promote(&mut body).unwrap();
+    let items = protocol::input_items(&body).unwrap();
+    assert_eq!(protocol::user_prompt(&items).unwrap(), "latest");
+    assert!(protocol::fresh_user_turn(&items));
+    assert!(continuation::independent_message(&items));
+    assert!(!acp_prompt::turn(&items).unwrap().contains("retired-rules"));
+    assert!(ToolCatalog::from_request(&body).unwrap().supports("client_check"));
+}
+
+#[test]
+fn antigravity_edge_stale_response_only_allows_a_standalone_question_with_declarations() {
+    let extra = json!({"type":"additional_tools","role":"developer","tools":[]});
+    let user = json!({"type":"message","role":"user","content":"continue"});
+    let mut body = json!({"model":"antigravity/fixture-model","previous_response_id":"resp_wb_retired",
+        "input":[extra,user,extra]});
+    assert!(protocol::standalone_question(&body));
+    for boundary in [
+        json!({"type":"function_call_output","call_id":"pending","output":"result"}),
+        json!({"type":"function_call","call_id":"pending","name":"read","arguments":"{}"}),
+        json!({"type":"additional_tools","tools":[],"call_id":"pending"}),
+        json!({"type":"message","role":"assistant","content":"prior reply"}),
+        user.clone(),
+    ] {
+        body["input"] = json!([extra,boundary,user,extra]);
+        assert!(!protocol::standalone_question(&body));
+    }
 }

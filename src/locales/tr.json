@@ -39,6 +39,8 @@
     "seconds": "{{count}} sn."
   },
   "acpSwitch": {
+    "turnTimeout": "{{platform}} tarafından {{seconds}} saniye boyunca ilerleme bildirilmediği için istek zaman aşımına uğradı. Bu sohbette devam edebilirsiniz.",
+    "connectionClosed": "{{platform}} CLI bağlantısı beklenmedik şekilde kesildi. Bu sohbette devam edebilirsiniz.",
     "noFinalAnswer": "Model son bir yanıt vermedi. Bu sohbette devam edebilirsiniz.",
     "continuationConflict": "{{platform}} oturumu veya araç sonucunu doğrulayamadı. Devam etmek için bu sohbete mesaj gönderin. Önceki işlemler otomatik olarak tekrarlanmaz.",
     "noAnswer": "Geçmiş okunduktan sonra yanıt verilmeden işlem durdu. Bu sohbette devam edebilirsiniz.",
@@ -88,6 +90,7 @@
     "pathLabel": "Başlatma yolu",
     "switchAndCopy": "Değiştir ve kopyala",
     "sharedInstanceStart": "Ortak hesabı değiştir ve başlat",
+    "desktopSwitchHint": "Yalnızca geçiş, oturum bilgilerini günceller. Açık istemci önceki hesabı kullanmaya devam edebilir. Geçiş yapıp başlatmak istemciyi yeniden açar. Projeler yoksa hesabı ve örneği kontrol edin.",
     "desktopSignInHint": "Bu hesap için kayıtlı Google yetkilendirmesinde Antigravity masaüstü uygulamasının yeni sürümlerinin gerektirdiği bir izin eksik. Uygulama oturumunuzu kapatırsa hesabı Google ile yeniden yetkilendirin.",
     "ideSharedAccountHint": "Antigravity IDE 2.6 ve sonraki sürümlerde tüm örnekler aynı Google oturumunu paylaşır. Burada hesap değiştirmek diğer açık örnekleri de etkiler.",
     "sharedInstanceHint": "Diğer Antigravity örnekleri açık kalır ve yeni hesaba geçebilir.",
@@ -1292,6 +1295,8 @@
       "workingDir": "Çalışma dizini",
       "workingDirPlaceholder": "Varsayılan olarak mevcut yol",
       "workingDirDesc": "Başlangıçta önce bu dizine geçer",
+      "wslCommand": "Ayrı WSL komutu",
+      "wslCommandHint": "WSL terminalinde çalıştırın ve ilk kullanımda ayrıca oturum açın. Codex CLI bu örnek için ayrı bir klasör kullanır. Masaüstü WSL bağlantısı değişmez.",
       "codexQuickConfig": {
         "title": "Bağlam ve Kompakt Sınırlar",
         "presetLabel": "Yapılandırma Ön Ayarı",
@@ -2070,9 +2075,13 @@
         "usageTitle": "Yedek disk kullanımı",
         "usageDesc": "Zamanlanmış yedeklerin ve platform davranış anlık görüntülerinin yerel kullanımını gösterir.",
         "usageEmpty": "Yerel yedek dosyası bulunamadı.",
+        "repairUsage": "Zamanlanmış saklama süresinden bağımsız olarak her örneğin son 3 otomatik hızlı onarım yedeği tutulur. {{size}} boşaltılabilir.",
+        "cleanupRepair": "Eski onarımları temizle",
+        "repairConfirm": "Yaklaşık {{size}} boşaltılsın mı? Her örnek için son 3 otomatik onarım yedeği, elle alınan ve kaynağı bilinmeyen yedekler korunur.",
         "cleanupBehavior": "Eski davranış yedeklerini temizle",
-        "behaviorCleanupConfirm": "Eski davranış yedekleri temizlensin mi? Platform ve örnek başına yalnızca en yeni yedek tutulur; zamanlanmış JSON/ZIP silinmez.",
+        "behaviorCleanupConfirm": "Eski davranış yedekleri temizlensin mi? Platform ve örnek başına yalnızca en yeni yedek tutulur; zamanlanmış JSON/ZIP silinmez. Eski sürümlerin ve elle yapılan onarımların yedekleri de dahildir. Yeni Codex otomatik hızlı onarım yedekleri ayrı yönetilir.",
         "sources": {
+          "codexRepair": "Codex oturum onarımı",
           "scheduled": "Zamanlanmış JSON/ZIP",
           "behavior": "Davranış anlık görüntüleri",
           "claude": "Claude",
@@ -6910,6 +6919,8 @@
         "engineStep": "Motoru hazırlayın",
         "engineHint": "Mihomo, vekil düğümlerini ve gruplarını çalıştırır. İndirin veya yerel bir kurulum arşivi içe aktarın.",
         "addHint": "Vekil düğümleri eklemeden veya abonelikleri içe aktarmadan önce Mihomo’yu kurun.",
+        "readyHint": "Proxy motoru hazır. Proxy bağlantısını ayrıca test edin.",
+        "addReadyHint": "Bir proxy düğümü ekleyin veya abonelik içe aktarın, ardından bir hesaba proxy atayın.",
         "missing": "Vekil motoru hazır değil. Vekil ayarlarınız korundu; kullanmak için motoru kurun veya onarın.",
         "assignHint": "Motor hazır. Hesap seçmek için vekil listesindeki “Ata” düğmesini kullanın. Bağlantı ayrıca kontrol edilmelidir.",
         "manage": "Motor ayrıntıları",
@@ -7064,6 +7075,8 @@
       }
     },
     "requestDiagnostics": {
+      "clientOutcome": "İstemciye son yanıt",
+      "localOutcome": "İstemciye son yanıt (yerel olarak reddedildi)",
       "reasoning": {
         "client": "İstemci akıl yürütme modu",
         "upstream": "Gönderilen akıl yürütme modu",
@@ -8134,7 +8147,7 @@
         "4": "ayarlar"
       },
       "outcomes": {
-        "0": "Çoklu instance (kritik) ile nelerin çözüldüğünü anlayın.",
+        "0": "Her proje için çalışma klasörü ve hesap seçin.",
         "1": "Çoklu instance (kritik) içinde önerilen akışı kullanarak hataları azaltın.",
         "2": "Ölçeklemeden önce Çoklu instance (kritik) içinde bir başarılı çalıştırma doğrulayın."
       },
@@ -8143,7 +8156,7 @@
         "1": "Çoklu instance (kritik) için temel kurulum ve gerekli bağları tamamlayın.",
         "2": "Beklenen sonucu doğrulamak için Çoklu instance (kritik) içinde bir manuel işlem çalıştırın."
       },
-      "summary": "Bu bölüm, günlük akışta Çoklu instance (kritik) kullanımını açıklar.",
+      "summary": "Birden fazla istemci çalıştırın. Oturum ayrımı istemciye ve sürüme bağlıdır. Bağlamadan önce platform notlarını okuyun.",
       "title": "Çoklu instance (kritik)"
     },
     "navTitle": "Kullanım Kılavuzu",
@@ -8159,19 +8172,7 @@
         "3": "hesap",
         "4": "ayarlar",
         "5": "sorun giderme"
-      },
-      "outcomes": {
-        "0": "Codex / GitHub Copilot / Devin / Kiro ile nelerin çözüldüğünü anlayın.",
-        "1": "Codex / GitHub Copilot / Devin / Kiro içinde önerilen akışı kullanarak hataları azaltın.",
-        "2": "Ölçeklemeden önce Codex / GitHub Copilot / Devin / Kiro içinde bir başarılı çalıştırma doğrulayın."
-      },
-      "steps": {
-        "0": "Codex / GitHub Copilot / Devin / Kiro sayfasını açın.",
-        "1": "Codex / GitHub Copilot / Devin / Kiro için temel kurulum ve gerekli bağları tamamlayın.",
-        "2": "Beklenen sonucu doğrulamak için Codex / GitHub Copilot / Devin / Kiro içinde bir manuel işlem çalıştırın."
-      },
-      "summary": "Bu bölüm, günlük akışta Codex / GitHub Copilot / Devin / Kiro kullanımını açıklar.",
-      "title": "Codex / GitHub Copilot / Devin / Kiro platformları"
+      }
     },
     "quickStart": {
       "cautions": {
@@ -8183,20 +8184,7 @@
         "1": "rehber",
         "2": "akış",
         "3": "hesap"
-      },
-      "outcomes": {
-        "0": "Hızlı başlangıç (5 dakika) ile nelerin çözüldüğünü anlayın.",
-        "1": "Hızlı başlangıç (5 dakika) içinde önerilen akışı kullanarak hataları azaltın.",
-        "2": "Ölçeklemeden önce Hızlı başlangıç (5 dakika) içinde bir başarılı çalıştırma doğrulayın."
-      },
-      "steps": {
-        "0": "Hızlı başlangıç (5 dakika) sayfasını açın.",
-        "1": "Hızlı başlangıç (5 dakika) için temel kurulum ve gerekli bağları tamamlayın.",
-        "2": "Beklenen sonucu doğrulamak için Hızlı başlangıç (5 dakika) içinde bir manuel işlem çalıştırın.",
-        "3": "Troubleshooting için: Ayarlar -> Veri Dizini -> Aç, sonra logs klasörü."
-      },
-      "summary": "Bu bölüm, günlük akışta Hızlı başlangıç (5 dakika) kullanımını açıklar.",
-      "title": "Hızlı başlangıç (5 dakika)"
+      }
     },
     "resultCount": "Toplam {{count}} bölüm",
     "searchAria": "Kılavuzda ara",
@@ -8227,7 +8215,7 @@
       "summary": "Bu bölüm, günlük akışta Ayarlar ve sistem yetenekleri kullanımını açıklar.",
       "title": "Ayarlar ve sistem yetenekleri"
     },
-    "subtitle": "Görev senaryolarına göre düzenlenmiş rehber. Önce hedefi anlayın, sonra önerilen akışı izleyin.",
+    "subtitle": "Turu başlatın veya hesap ekleme, geçiş ve çoklu örnekleri arayın.",
     "title": "Kullanım Kılavuzu",
     "wakeup": {
       "cautions": {
@@ -11182,5 +11170,57 @@
       "libraryNote": "Ayarlar ve kimlik bilgileri yerel olarak saklanır. Hizmetler mevcut ayarları değiştirmeden seçilen platformlara eklenir veya etkinleştirilir.",
       "syncNote": "Eşitleme, komutları, bağımsız değişkenleri ve ortam değişkenleri ya da başlıklardaki kimlik bilgilerini yazar. İstemciyi yeniden başlatmak gerekebilir."
     }
+  },
+  "accountGuide": {
+    "status": {
+      "new": "Başlamadı",
+      "started": "Sürüyor",
+      "skipped": "Atlandı",
+      "complete": "Tamamlandı"
+    },
+    "methods": {
+      "standard": "Önce tarayıcıda yetki verin. Varsa belirteci veya JSON verisini yapıştırın. Yerel oturumu ya da yedeği içe aktarabilirsiniz.",
+      "codex": "Codex için resmi girişi veya tarayıcıyı kullanın. Belirteç, JSON veya API anahtarı sekmesini seçin ya da yerel oturumu aktarın.",
+      "kiro": "Kiro için kişisel hesaba izin verin veya kurum için IAM Identity Center kullanın. Belirteç, JSON ve yerel aktarım da desteklenir.",
+      "devin": "Devin için tarayıcıda yetki verip kodu yapıştırın. Anahtar, e-posta ve parola veya yerel aktarım da kullanılabilir.",
+      "key": "Yetki verin veya API anahtarı sekmesini seçin. İstemciden veya dosyadan aktarım yapabilirsiniz.",
+      "desktop": "Claude Desktop oturumu açın, ağ geçidini ayarlayın veya JSON yedeğini aktarın.",
+      "cli": "Yerel Claude Code oturumunu aktarın, giriş adımlarını izleyin veya API anahtarı ya da JSON kullanın.",
+      "login": "Giriş yönergelerini izleyin, yetki verdikten sonra buraya dönün.",
+      "token": "Yetki verin veya belirteç ya da JSON yapıştırın. Varsa yerel aktarımı kullanın.",
+      "link": "Kaynak hesabı seçip onaylayın. Liste boşsa önce kaynak platformda hesap ekleyip geri dönün."
+    },
+    "actions": {
+      "switch": "Geçiş için vurgulanan düğmeye tıklayın. Ayarlara ve platforma göre istemci başlatılabilir veya yeniden açılabilir.",
+      "choose": "Vurgulanan düğmeye tıklayıp hedefi ve başlatma biçimini onaylayın. İstemci yeniden başlayabilir.",
+      "launch": "Başlat düğmesine tıklayın, istemciyi seçip onaylayın.",
+      "cli": "Başlat düğmesine tıklayın, çalışma klasörünü seçip terminalde Claude CLI çalıştırın.",
+      "linked": "Bu satırda varsayılan hesabı kontrol edin veya bağlantıyı değiştirin. İstenirse yeniden başlatın.",
+      "picker": "Gemini hesap seçicisini açıp istemcide geçiş yapın."
+    },
+    "title": "İlk adımlar",
+    "add": "Hesap ekle",
+    "link": "Hesap bağla",
+    "method": "Giriş yöntemi seç",
+    "added": "Hesap eklendi",
+    "current": "Hesap etkin",
+    "use": "Bu hesabı kullan",
+    "complete": "Tur tamamlandı",
+    "auto": "Her platformun ilk kullanımında turu başlat",
+    "start": "Başlat",
+    "resume": "Sürdür",
+    "repeat": "Tekrarla",
+    "skip": "Atla",
+    "later": "Sonra",
+    "finish": "Turu bitir",
+    "showAction": "Düğmeleri göster",
+    "manual": "Platform seçip vurguları izleyerek hesap ekleyin, ardından geçiş yapın veya uygulamayı başlatın. Hesabınız varsa yalnızca düğmelere bakabilirsiniz.",
+    "replayHint": "Artının yanındaki soru işaretiyle turu tekrarlayın. Otomatik başlatma kapalıyken de buradan başlayabilirsiniz.",
+    "addHint": "Hesap ekleme penceresi için artıya tıklayın.",
+    "linkHint": "Kaynak platform satırındaki artıya tıklayın.",
+    "saved": "Yeni hesabı ve işlemleri görmek için listeye dönün.",
+    "currentHint": "Hesap zaten etkin. Tekrar geçiş gerekmez.",
+    "hidden": "Hesap görünmüyor. Aramayı, filtreleri ve grupları denetleyin veya listeyi yenileyin.",
+    "disabled": "Düğme ipucunu ve hesap durumunu kontrol edin."
   }
 }

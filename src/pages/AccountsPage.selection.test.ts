@@ -59,7 +59,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
       i18n: { language: 'en' },
     }) },
     '../stores/useAccountStore': {
-      useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: noop, fetchCurrentAccount: noop, refreshQuota }),
+      useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: async () => {}, fetchCurrentAccount: noop, refreshQuota }),
     },
     '../services/accountService': { ...accountService, importFromLocal: async () => accounts[0] },
     '../services/platformGroupService': {

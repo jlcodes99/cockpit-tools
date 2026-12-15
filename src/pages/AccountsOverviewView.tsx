@@ -1,3 +1,5 @@
+import { accountVerificationReason } from '../utils/accountFilters'
+import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
@@ -413,7 +415,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
           </div>
 
           <div className="toolbar-right">
-            <button
+            <button data-guide-add
               className="btn btn-primary icon-only"
               onClick={() => openAddModal('oauth')}
               title={t('accounts.addAccount')}
@@ -421,6 +423,9 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
             >
               <Plus size={14} />
             </button>
+            <AccountGuide platform="antigravity" ready={props.guideReady}
+              accounts={accounts} currentId={currentAccount?.id} items={filteredAccounts} pagination={pagination}
+              open={showAddModal} close={closeAddModal} busy={importing || savingPendingOAuthAccount} />
             <button
               className="btn btn-secondary icon-only"
               onClick={handleRefreshAll}
@@ -597,6 +602,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                 <Plus size={18} />
                 {t('accounts.empty.btn')}
               </button>
+              <EmptyGuide platform="antigravity" />
               {recycleBinButton}
               <button
                 className="btn btn-secondary"
@@ -663,7 +669,7 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
                   </span>
                 </div>
               )}
-              <div className="add-tabs">
+              <div data-guide-methods className="add-tabs">
                 <button
                   className={`add-tab ${addTab === 'oauth' ? 'active' : ''}`}
                   onClick={() => {
@@ -1706,15 +1712,18 @@ export function AccountsOverviewView(props: AccountsOverviewViewProps) {
         (() => {
           const account = accounts.find((a) => a.id === showVerificationErrorModal)
           if (!account) return null
-          const vReason = account.disabled_reason || verificationStatusMap[account.id]
-          const vDetail = verificationDetailMap[account.id]
+          const vReason = accountVerificationReason(account, verificationStatusMap)
+          const currentDenial = account.agy_quota_check?.error?.reason === 'TOS_VIOLATION' || account.quota_error?.reason === 'TOS_VIOLATION'
+          const vDetail = currentDenial ? undefined : verificationDetailMap[account.id]
           const isTos = vReason === 'tos_violation'
           const title = isTos
             ? t('wakeup.errorUi.tosViolationTitle', 'TOS 违规')
             : t('wakeup.errorUi.verificationRequiredTitle', '需要验证')
 
           const validationUrl = resolveValidationUrl(account)
-          const lastMessage = vDetail?.lastMessage || account.quota_error?.message
+          const lastMessage = account.agy_quota_check?.error?.reason === 'TOS_VIOLATION'
+            ? account.agy_quota_check.error.detail
+            : vDetail?.lastMessage || account.quota_error?.message
           const lastErrorCode = vDetail?.lastErrorCode || account.quota_error?.code
           const tierBadge = getAntigravityTierBadge(account.quota)
           const maskedEmail = maskAccountText(account.email)

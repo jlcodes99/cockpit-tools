@@ -40,7 +40,7 @@ function fixture() {
     if (value !== 'null') requests.push(JSON.parse(value));
   }};
   const dialog = runInNewContext(source('codex_app_injection_dialog.js'), {
-    document, window, Date: class extends Date { static now() { return now; } },
+    document, window, crypto, setTimeout, clearTimeout, Date: class extends Date { static now() { return now; } },
     antigravityTierBadge, quotaSelection: runInNewContext(source('t3code_app_injection_selection.js'), { labels }),
     accountCount: 1, availableAccountCount: 1, abnormalAccountCount: 0, cooldownAccountCount: 0,
     plans: [{plan: 'team', count: 1}], acpPools: [], balanceLines: [],
@@ -185,4 +185,83 @@ test('pagination and dismissal keep the list out of the overview height at 366 b
   f.input.allowChoice = false;
   f.root.render();
   assert.doesNotMatch(f.html(), /choice-trigger/);
+});
+
+async function draftFixture() {
+  const f = fixture();
+  const threadId = f.root.threadId;
+  const events: string[] = [];
+  const proto = {};
+  const manager = new Proxy(Object.create(proto), {
+    get(target, key) {
+      if (key in target) return target[key];
+      if (key === 'getHostId') return () => 'local';
+      if (key === 'startConversation') return async (_params: object, options: any) => {
+        await options.beforeFirstTurn({conversationId:threadId});
+        events.push('sent');
+      };
+    },
+  });
+  Object.assign(f.root,{threadId:'',draftPrototype:Promise.resolve(proto)});
+  f.root.render();
+  f.reply({accountChoice:auto});
+  assert.match(f.overview(), /账号\s+自动选择/);
+  f.click('choose');
+  assert.equal(f.requests.at(-1)?.threadId, null);
+  f.reply(page);
+  f.click('select',first);
+  await Promise.resolve();
+  assert.match(f.overview(),/New &lt;account&gt;/);
+  assert.equal(f.requests.some(q => q.choice?.target),false);
+  const send = () => manager.startConversation({useUserMessageAdmission:false},
+    {beforeFirstTurn:()=>events.push('native')});
+  return {...f, events, send, threadId};
+}
+
+test('home selection waits for the actual thread and binding acknowledgement before the first turn', async () => {
+  const f = await draftFixture();
+  f.dialog.cancel(f.root);
+  f.root.quotaDetailsOpen = false;
+  const sent = f.send();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(f.events,['native']);
+  const q = f.requests.at(-1)!;
+  assert.equal(q.threadId,f.threadId);
+  assert.equal(q.choice.target,'draft:' + first);
+  f.root.usageState.__dialog = {[q.requestToken]:{...q,available:true,accountChoice:{revision:1,selected:member}}};
+  f.dialog.query(f.root);
+  await sent;
+  await f.send();
+  assert.deepEqual(f.events,['native','sent','native','sent']);
+  assert.equal(f.requests.filter(q => q.choice?.target).length,1);
+});
+
+test('failed draft binding prevents an accidental automatic first turn', async () => {
+  const f = await draftFixture();
+  const sent = f.send();
+  await new Promise(resolve => setImmediate(resolve));
+  const q = f.requests.at(-1)!;
+  f.root.usageState.__dialog = {[q.requestToken]:{...q,available:false}};
+  f.dialog.query(f.root);
+  await assert.rejects(sent,/暂时无法确认账号选择/);
+  assert.deepEqual(f.events,['native']);
+});
+
+test('returning a draft to automatic leaves no preference for the next conversation', async () => {
+  const f = await draftFixture();
+  f.click('choose');
+  f.reply(page);
+  f.click('select','auto');
+  await Promise.resolve();
+  await f.send();
+  assert.deepEqual(f.events,['native','sent']);
+  assert.equal(f.requests.some(q => q.choice?.target),false);
+});
+
+test('leaving the home composer removes the pending first-turn hook', async () => {
+  const f = await draftFixture();
+  f.dialog.clearDraft(f.root);
+  await f.send();
+  assert.deepEqual(f.events,['native','sent']);
+  assert.equal(f.requests.some(q => q.choice?.target),false);
 });

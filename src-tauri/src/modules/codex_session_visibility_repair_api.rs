@@ -252,6 +252,10 @@ mod visibility_backup_failure_tests {
     }
 }
 
+pub(crate) fn repair_pending(home: &Path) -> bool {
+    local_projects::has_pending(home)
+}
+
 fn acquire_session_visibility_repair_lock() -> Result<MutexGuard<'static, ()>, String> {
     SESSION_VISIBILITY_REPAIR_LOCK
         .try_lock()
@@ -421,6 +425,7 @@ struct RolloutProviderChange {
 
 #[derive(Debug, Clone, Copy)]
 struct CodexSessionVisibilityRepairOptions {
+    automatic_quick: bool,
     mode: CodexSessionVisibilityRepairMode,
     launch_deadline: Option<Instant>,
     dry_run: bool,
@@ -526,6 +531,7 @@ impl CodexSessionVisibilityRepairOptions {
     fn official_state_db_only(mode: CodexSessionVisibilityRepairMode) -> Self {
         Self {
             mode,
+            automatic_quick: false,
             launch_deadline: None,
             dry_run: false,
             repair_rollout: false,
@@ -546,6 +552,7 @@ impl CodexSessionVisibilityRepairOptions {
     fn full_provider_migration() -> Self {
         Self {
             mode: CodexSessionVisibilityRepairMode::Deep,
+            automatic_quick: false,
             launch_deadline: None,
             dry_run: false,
             repair_rollout: true,
@@ -576,7 +583,7 @@ impl CodexSessionVisibilityRepairOptions {
 
     fn for_auto_repair_mode(mode: CodexSessionVisibilityAutoRepairMode) -> Self {
         let _ = mode;
-        Self::official_state_db_only(CodexSessionVisibilityRepairMode::Quick)
+        Self { automatic_quick: true, ..Self::official_state_db_only(CodexSessionVisibilityRepairMode::Quick) }
     }
 
     fn with_dry_run(mut self, dry_run: bool) -> Self {
@@ -727,7 +734,8 @@ pub(crate) fn repair_session_visibility_for_instance(
                 let mut options = CodexSessionVisibilityRepairOptions::for_auto_repair_mode(
                     CodexSessionVisibilityAutoRepairMode::Current,
                 );
-                options.repair_referenced_rollouts = mode == CodexAutomaticSessionRepair::Quick;
+                options.automatic_quick = mode == CodexAutomaticSessionRepair::Quick;
+                options.repair_referenced_rollouts = options.automatic_quick;
                 options.launch_deadline = Some(Instant::now() + LAUNCH_MAINTENANCE_BUDGET);
                 match repair_session_visibility_for_instances_with_options(
                     options, None, None, RepairTargetSelection::default(), vec![instance], true,

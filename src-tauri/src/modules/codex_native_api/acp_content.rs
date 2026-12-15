@@ -119,6 +119,36 @@ pub(super) fn workbuddy_images(reply: &mut Value) -> Option<Vec<Value>> {
     (!images.is_empty()).then_some(images)
 }
 
+/// A native Antigravity permission handoff has no open MCP reply. Send
+/// its result in the next prompt, without serializing pixels into text.
+pub(super) fn native_receipt(output: &Value, prompt: &str) -> (String, Vec<Value>) {
+    let mut blocks = vec![];
+    let mut reply = tool_reply(output, true, None);
+    let summary = if take_image_receipt(&mut reply, &mut blocks) {
+        "See attached tool result.".into()
+    } else if reply["status"] == "error" {
+        reply["error"].to_string()
+    } else {
+        output.to_string()
+    };
+    let text = format!("Codex handled the last native operation in the client workspace. Its actual result follows as data: {}. Do not repeat this operation. Respect errors or denials. Continue the original task with the registered Codex tools and give the user a final answer.\n{}",
+        super::acp_prompt::excerpt(&summary,64_000), prompt);
+    (text, blocks)
+}
+
+/// Preserve mixed output and ordering. The caller resumes the same ACP
+/// session with the original blocks after the pending prompt stops.
+pub(super) fn take_image_receipt(reply: &mut Value, blocks: &mut Vec<Value>) -> bool {
+    let Some(parts) = reply.get_mut("output").and_then(Value::as_array_mut) else { return false };
+    if !parts.iter().any(|p| p["type"] == "image")
+        || !parts.iter().all(|p| matches!(p["type"].as_str(),Some("text" | "image"))) {
+        return false;
+    }
+    blocks.append(parts);
+    parts.push(json!({"type":"text","text":"Codex completed this tool. Its result follows in this session. End this step without repeating the call."}));
+    true
+}
+
 /// Antigravity writes MCP image blocks to an agent-side media directory
 /// instead of passing pixels to Gemini. Deliver the original image as a
 /// prompt attachment in the same session, without enabling file access.
@@ -174,15 +204,51 @@ pub(super) fn history_media(
 mod tests {
     use super::*;
     #[test]
-    fn antigravity_receives_pixels_without_a_local_file_read() {
-        let mut reply = tool_reply(&json!([{"type":"input_image","image_url":"data:image/png;base64,YQ=="},
-            {"type":"input_text","text":"actual result"}]),true,None);
-        let mut images = Vec::new();
-        stage_mcp_images(&mut reply,&mut images);
-        stage_mcp_images(&mut reply,&mut images);
-        assert_eq!(images,json!([{"type":"image","mimeType":"image/png","data":"YQ=="}]).as_array().unwrap().clone());
-        assert_eq!(reply["output"][1]["text"], "actual result");
+    fn antigravity_native_receipts_keep_real_images_and_denials() {
+        let (text, blocks) = native_receipt(&json!([
+            {"type":"input_text","text":"received"},
+            {"type":"input_image","image_url":"data:image/png;base64,YQ=="}
+        ]), "next");
+        assert!(text.ends_with("next") && !text.contains("base64"));
+        assert_eq!(blocks[0]["text"], "received");
+        assert_eq!(blocks[1]["data"], "YQ==");
+        let (text, blocks) = native_receipt(&json!({"status":"error","message":"denied by user"}),"");
+        assert!(text.contains("denied by user") && blocks.is_empty());
+    }
+
+    #[test]
+    fn antigravity_mcp_keeps_multiple_images_and_text_in_one_result() {
+        let mut reply = tool_reply(&json!([
+            {"type":"input_image","image_url":"data:image/png;base64,YQ=="},
+            {"type":"input_text","text":"actual result"},
+            {"type":"input_image","image_url":"data:image/jpeg;base64,Yg=="}
+        ]),true,None);
+        let mut blocks = Vec::new();
+        assert!(take_image_receipt(&mut reply, &mut blocks));
+        assert!(!take_image_receipt(&mut reply, &mut blocks));
         assert!(!reply.to_string().contains("YQ=="));
+        assert_eq!(json!(blocks),json!([
+            {"type":"image","mimeType":"image/png","data":"YQ=="},
+            {"type":"text","text":"actual result"},
+            {"type":"image","mimeType":"image/jpeg","data":"Yg=="}
+        ]));
+    }
+
+    #[test]
+    fn antigravity_text_receipts_and_parallel_images_remain_separate() {
+        let mut blocks = Vec::new();
+        let mut reply = tool_reply(&json!("plain text"), true, None);
+        assert!(!take_image_receipt(&mut reply, &mut blocks));
+        assert_eq!(reply["output"], "plain text");
+        let mut reply = tool_reply(&json!([
+            {"type":"input_text","text":"keep this"},
+            {"type":"input_image","image_url":"data:image/png;base64,YQ=="}
+        ]), true, None);
+        stage_mcp_images(&mut reply, &mut blocks);
+        stage_mcp_images(&mut reply, &mut blocks);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0]["data"], "YQ==");
+        assert_eq!(reply["output"][0]["text"], "keep this");
     }
 
     #[test]

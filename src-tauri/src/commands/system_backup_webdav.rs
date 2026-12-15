@@ -927,8 +927,14 @@ pub fn cancel_backup_directory_change(migration_id: String) -> Result<bool, Stri
 
 /// 清理行为快照，只保留每个来源/实例/类型的最新一份。
 #[tauri::command]
-pub fn cleanup_behavior_backups() -> Result<modules::backup_storage::BackupCleanupResult, String> {
-    modules::backup_storage::cleanup_behavior_backups()
+pub async fn cleanup_behavior_backups(repair_only: Option<bool>) -> Result<modules::backup_storage::BackupCleanupResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if repair_only == Some(true) {
+            modules::backup_storage::cleanup_repair_backups()
+        } else {
+            modules::backup_storage::cleanup_behavior_backups()
+        }
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

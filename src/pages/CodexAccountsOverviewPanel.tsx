@@ -1,3 +1,4 @@
+import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { CodexAcpPoolQuota } from "../components/codex/CodexAcpPoolQuota";
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
@@ -601,13 +602,16 @@ export function CodexAccountsOverviewPanel(
               </ResponsiveDisclosure>
             </div>
             <div className="toolbar-right">
-              <button
+              <button data-guide-add
                 className="btn btn-primary icon-only"
                 onClick={() => openCodexAddModal("tempLogin")}
                 title={t("common.shared.addAccount", "添加账号")}
               >
                 <Plus size={14} />
               </button>
+              <AccountGuide platform="codex" active={props.active} ready={page.guideReady}
+                accounts={accounts} currentId={overviewCurrentAccountId} items={props.filteredAccounts} pagination={pagination}
+                open={props.showAddModal || props.batchImportOpen} close={props.closeCodexAddModal} busy={props.importing || props.addStatus === 'loading'} />
               <button
                 className="btn btn-secondary icon-only"
                 onClick={() => { void planOverview.reload(); handleRefreshAll(); }}
@@ -846,6 +850,7 @@ export function CodexAccountsOverviewPanel(
                   <Plus size={16} />
                   {t("common.shared.addAccount", "添加账号")}
                 </button>
+                <EmptyGuide platform="codex" />
                 {recycleBinButton}
                 <button
                   className="btn btn-secondary"

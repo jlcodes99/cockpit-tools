@@ -1032,7 +1032,7 @@ fn classify_gateway_error_kind(detail: &GatewayTrajectoryErrorDetail) -> &'stati
     if let Some(kind) = detail.restriction_kind {
         return kind;
     }
-    if detail.appeal_url.is_some() {
+    if detail.appeal_url.is_some() || modules::quota::is_tos_denial(&detail.message) {
         return "tos_violation";
     }
     if detail.validation_url.is_some() {

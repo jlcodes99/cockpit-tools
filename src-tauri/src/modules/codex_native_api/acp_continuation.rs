@@ -57,8 +57,7 @@ impl Registry {
             "workbuddy_prompt_failed"
                 | "antigravity_acp_prompt_failed"
                 | "workbuddy_conversation_expired"
-                | "antigravity_acp_turn_timeout"
-        );
+        ) || is_terminal_failure(failure.code);
         if !lost_connection
             && !matches!(
                 failure.code,
@@ -105,6 +104,21 @@ impl Registry {
         // dispatch cannot be retried as a new command on that evidence alone.
         if lost_connection && failure.code != "workbuddy_conversation_expired" {
             return result;
+        }
+        // A compactor can trim a prefix of the transcript. Do not deliver
+        // mismatched receipts to the old process. Summarize only messages
+        // from this request, with no tools or previous response attached.
+        if config.inline_summary && failure.code == "workbuddy_continuation_conflict"
+            && saved.account_id == config.account_id && !other_source
+            && body["tool_choice"] == "none"
+        {
+            let pending = saved.tool_step.as_ref().map_or(&[][..], |step| step.calls.as_slice());
+            if let Some(history) = super::super::acp_completed_history::messages(body, pending) {
+                let mut request = body.clone();
+                request["input"] = Value::Array(history);
+                if let Some(p) = progress { p.phase(Phase::Rebuilding); }
+                return Box::pin(self.respond_once(owner, config, &request, stop, false, progress, true)).await;
+            }
         }
         let items = protocol::input_items(body)?;
         if !new_intent(&saved, &items, config.turn_id.as_deref())

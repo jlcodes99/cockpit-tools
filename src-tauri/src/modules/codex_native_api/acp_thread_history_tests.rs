@@ -144,7 +144,7 @@ async fn acp_thread_history_handoff_discovers_official_tool_in_client() {
 }
 
 #[tokio::test]
-async fn acp_permissions_restart_only_for_verified_full_access_transitions() {
+async fn acp_only_workbuddy_changes_cli_permissions_on_verified_full_access_transitions() {
     for platform in ["workbuddy", "antigravity"] {
         for shared in [false, true] {
             let root = tempfile::tempdir().unwrap();
@@ -207,14 +207,14 @@ async fn acp_permissions_restart_only_for_verified_full_access_transitions() {
                     serde_json::from_str(doc["output"][0]["content"][0]["text"].as_str().unwrap())
                         .unwrap();
                 assert_eq!(
-                    result["fullAccess"], full,
+                    result["fullAccess"], full && platform == "workbuddy",
                     "{platform} shared={shared} turn={i}"
                 );
-                assert_eq!(result["project"], full && platform == "antigravity");
+                assert_eq!(result["project"], false);
                 if i > 0 {
                     assert_eq!(
                         pid != result["pid"],
-                        changed,
+                        changed && platform == "workbuddy",
                         "{platform} shared={shared} turn={i}"
                     );
                 }
@@ -238,6 +238,7 @@ async fn acp_permissions_from_real_codex_request() {
         tempfile::tempdir_in(std::env::var_os("COCKPIT_TOOLS_TEST_DATA_DIR").unwrap()).unwrap();
     let project = root.path().join("probe-project");
     std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("client-visible.txt"), "client-file\n").unwrap();
     let mut gateway = server::start(
         "127.0.0.1:0".parse().unwrap(),
         Arc::new(TransportHost(None)),
@@ -281,10 +282,11 @@ http_headers = {{ "{PROFILE_HEADER}" = "{grant}" }}
                 .current_dir(&project)
                 .args([
                     "exec",
+                    "--json",
                     "--skip-git-repo-check",
                     "--sandbox",
                     mode,
-                    "check permission mode",
+                    "check permission mode and check client records",
                 ])
                 .kill_on_drop(true);
             #[cfg(windows)]
@@ -301,10 +303,24 @@ http_headers = {{ "{PROFILE_HEADER}" = "{grant}" }}
                 "{platform} {mode}: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
-            let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let events: Vec<Value> = String::from_utf8_lossy(&output.stdout).lines()
+                .map(|line| serde_json::from_str(line).unwrap()).collect();
+            let completed: Vec<_> = events.iter().filter(|e| e["type"] == "item.completed")
+                .map(|e| &e["item"]).collect();
+            let commands: Vec<_> = completed.iter().filter(|item| item["type"] == "command_execution")
+                .map(|item| item["command"].as_str().unwrap()).collect();
+            if platform == "antigravity" {
+                assert_eq!(commands.len(), 2, "{mode}: {events:?}");
+                assert!(commands[0].contains("cat client-visible.txt"));
+                assert!(commands[1].contains("printf"));
+            } else {
+                assert!(commands.is_empty());
+            }
+            let answer = completed.iter().find(|item| item["type"] == "agent_message").unwrap();
+            let response: Value = serde_json::from_str(answer["text"].as_str().unwrap()).unwrap();
             assert_eq!(
                 response["fullAccess"],
-                mode == "danger-full-access",
+                mode == "danger-full-access" && platform == "workbuddy",
                 "{platform} {mode}"
             );
         }

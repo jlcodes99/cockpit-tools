@@ -63,6 +63,7 @@ test('desktop account switching uses the shared dialog and can still sync standa
   assert.equal(findControls(render(), 'input').length, 0);
 
   const withAcp = render(async () => { calls.push('sync-acp'); });
+  assert.ok(findControls(withAcp, 'p').some(({ children }) => children === 'antigravityLaunch.desktopSwitchHint'));
   const inputs = findControls(withAcp, 'input');
   assert.deepEqual(inputs.map(({ type }) => type), ['checkbox']);
   inputs[0].onChange?.({ currentTarget: { checked: true } });
@@ -213,6 +214,7 @@ test('isolated launch bypasses shared operations and retries with the latest dir
     onSyncStandaloneAcp: async () => { calls.push('acp'); },
     onClose: () => { calls.push('close'); },
   }));
+  assert.ok(!findControls(node, 'p').some(({ children }) => children === 'antigravityLaunch.desktopSwitchHint'));
   const [isolate, acp] = findControls(node, 'input');
   assert.ok(actionButton(node, 'antigravityLaunch.switchOnly'));
   acp.onChange?.({ currentTarget: { checked: true } });

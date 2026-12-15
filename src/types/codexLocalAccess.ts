@@ -494,6 +494,7 @@ export interface CodexRequestReasoning {
 }
 
 export interface CodexLocalAccessRequestAttempt {
+  clientOutcome?: { status: number; code: string; localRejection: boolean } | null;
   accountQuotaNote?: string;
   clientReasoning?: CodexRequestReasoning | null;
   upstreamReasoning?: CodexRequestReasoning | null;

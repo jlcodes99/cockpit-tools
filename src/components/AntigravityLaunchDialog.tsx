@@ -241,6 +241,9 @@ export function AntigravityLaunchDialog({
             </button>}
           </div>
           {renderClientDetails?.(client, disabled || !!pathRecovery)}
+          {client === 'antigravity' && onSwitchOnly && (
+            <p className="client-launch-hint">{t('antigravityLaunch.desktopSwitchHint')}</p>
+          )}
           {showDesktopSignInHint && (
             <p className="client-launch-hint" role="status">{t('antigravityLaunch.desktopSignInHint')}</p>
           )}

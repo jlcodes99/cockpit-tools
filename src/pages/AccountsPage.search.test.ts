@@ -32,7 +32,7 @@ function renderOverview() {
     '@tauri-apps/api/event': { listen: async () => noop },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
     '../stores/useAccountStore': {
-      useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: noop, fetchCurrentAccount: noop }),
+      useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: async () => {}, fetchCurrentAccount: noop }),
     },
     '../stores/useAntigravityProxyStore': { useAntigravityProxyStore: { getState: () => ({ reload: noop }) } },
     '../services/groupService': { getDisplayGroups: async () => [] },

@@ -419,6 +419,22 @@ fn repair_session_visibility_for_instances_with_options(
         summary.message.push_str("; ");
         summary.message.push_str(&message);
     }
+    // A successful provider write can still be followed by a project rollback.
+    // Only publish automatic snapshots once the entire repair has succeeded.
+    if options.automatic_quick && !summary.local_project_recovery_deferred && !summary.backup_dirs.is_empty() {
+        let homes = instances.iter().map(|instance| (
+            modules::backup_storage::scope_for_path(&instance.data_dir),
+            &instance.data_dir,
+        )).collect::<HashMap<_, _>>();
+        for dir in &summary.backup_dirs {
+            let path = Path::new(dir);
+            if let Some(home) = path.parent().and_then(Path::file_name)
+                .and_then(OsStr::to_str).and_then(|scope| homes.get(scope))
+            {
+                modules::backup_storage::repair_retention::finish(path, home);
+            }
+        }
+    }
     summary.local_project_recovery = Some(totals);
     report_repair_progress(
         reporter,

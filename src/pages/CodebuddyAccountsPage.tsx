@@ -1,3 +1,4 @@
+import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { AccountCard } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
@@ -547,7 +548,7 @@ export function CodebuddyAccountsPage() {
               refreshAt={getCodebuddyOfficialQuotaModel(account).updatedAt}
             />
             <div className="card-actions">
-              <button className="card-action-btn success" onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting}
+              <button className="card-action-btn success" data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting}
                 title={t('common.shared.switchAccount', '切换账号')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
@@ -598,7 +599,7 @@ export function CodebuddyAccountsPage() {
           </td>
           <td className="sticky-action-cell table-action-cell">
             <div className="action-buttons">
-              <button className="action-btn success" onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting} title={t('common.shared.switchAccount', '切换账号')}>
+              <button className="action-btn success" data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting} title={t('common.shared.switchAccount', '切换账号')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
               <button className="action-btn" onClick={() => handleRefresh(account.id)} disabled={refreshing === account.id} title={t('common.shared.refreshQuota', '刷新')}><RotateCw size={14} className={refreshing === account.id ? 'loading-spinner' : ''} /></button>
@@ -691,7 +692,10 @@ export function CodebuddyAccountsPage() {
           </ResponsiveDisclosure>
         </div>
         <div className="toolbar-right">
-          <button className="btn btn-primary icon-only" onClick={() => openAddModal('oauth')} title={t('common.shared.addAccount', '添加账号')}><Plus size={14} /></button>
+          <button data-guide-add className="btn btn-primary icon-only" onClick={() => openAddModal('oauth')} title={t('common.shared.addAccount', '添加账号')}><Plus size={14} /></button>
+          <AccountGuide platform="codebuddy" ready={page.guideReady}
+            accounts={accounts} currentId={currentAccountId} items={filteredAccounts} pagination={pagination}
+            open={showAddModal} close={closeAddModal} busy={addStatus === 'loading'} />
           <button className="btn btn-secondary icon-only" onClick={handleRefreshAll} disabled={refreshingAll || accounts.length === 0} title={t('common.shared.refreshAll', '刷新全部')}>
             <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
           </button>
@@ -745,6 +749,7 @@ export function CodebuddyAccountsPage() {
             <button className="btn btn-primary" onClick={() => openAddModal('oauth')}>
               <Plus size={16} /> {t('common.shared.addAccount', '添加账号')}
             </button>
+            <EmptyGuide platform="codebuddy" />
           </div>
         </div>
       ) : filteredAccounts.length === 0 ? (
@@ -831,7 +836,7 @@ export function CodebuddyAccountsPage() {
               <h2>{t('codebuddy.addAccount', '添加 CodeBuddy 账号')}</h2>
               <button className="modal-close" onClick={closeAddModal}><X size={18} /></button>
             </div>
-            <div className="modal-tabs">
+            <div data-guide-methods className="modal-tabs">
               <button className={`modal-tab ${addTab === 'oauth' ? 'active' : ''}`} onClick={() => openAddModal('oauth')}><Globe size={14} /> {t('common.shared.addModal.oauth', '授权登录')}</button>
               <button className={`modal-tab ${addTab === 'token' ? 'active' : ''}`} onClick={() => openAddModal('token')}><KeyRound size={14} />{t('common.shared.addModal.token', 'Token / JSON')}</button>
               <button className={`modal-tab ${addTab === 'json' ? 'active' : ''}`} onClick={() => openAddModal('json')}><Database size={14} />{t('common.shared.addModal.import', '本地导入')}</button>

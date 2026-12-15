@@ -18,7 +18,7 @@ export function AccountPageHeader({ children, version, onOpenManual, navigationC
       <div className="page-top-strip">
         <div className="page-top-strip-left">
           <span className="page-top-strip-label">{t('settings.general.accountManagement', 'Account')}</span>
-          <ManualHelpIconButton className="platform-header-help" onClick={onOpenManual} />
+          <ManualHelpIconButton book className="platform-header-help" onClick={onOpenManual} />
         </div>
         {version ? <div className="page-top-strip-right">{version}</div>
           : <div className="page-top-strip-right-placeholder" aria-hidden="true" />}

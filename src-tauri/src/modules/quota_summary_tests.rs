@@ -54,6 +54,11 @@ async fn model_list_forbidden_uses_quota_summary_and_keeps_ambiguous_denials_ret
             true, true, false,
         ),
         (
+            "This service has been disabled in this account for violation of Terms of Service.",
+            (StatusCode::OK, json!({"groups":[]})),
+            false, true, false,
+        ),
+        (
             "Subscription required",
             (StatusCode::OK, json!({"groups":[]})),
             false, true, false,

@@ -402,8 +402,12 @@ struct QuotaInfo {
     reset_time: Option<String>,
 }
 
+pub(crate) fn is_tos_denial(message: &str) -> bool {
+    message.to_ascii_lowercase().contains("this service has been disabled in this account for violation of terms of service")
+}
+
 pub(crate) fn is_explicit_quota_denial(reason: Option<&str>, validation_url: Option<&str>) -> bool {
-    matches!(reason, Some("VALIDATION_REQUIRED" | "SUBSCRIPTION_REQUIRED"))
+    matches!(reason, Some("VALIDATION_REQUIRED" | "SUBSCRIPTION_REQUIRED" | "TOS_VIOLATION"))
         || validation_url.is_some_and(|url| !url.trim().is_empty())
 }
 

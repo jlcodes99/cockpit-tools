@@ -57,6 +57,10 @@ impl Host for FixtureHost {
         request: RouteRequest,
     ) -> BoxFuture<'a, Result<Route, ServiceError>> {
         Box::pin(async move {
+            if request.capability_fallback_from.is_some() {
+                return Err(ServiceError::new(503, "capability_fallback_no_compatible_account",
+                    "No compatible account is available within this API key's model scope"));
+            }
             let index = (0..3)
                 .find(|index| {
                     let id = index.to_string();
@@ -67,6 +71,7 @@ impl Host for FixtureHost {
                         && !request.excluded_account_ids.contains(&id)
                 })
                 .ok_or_else(|| ServiceError::new(503, "no_available_account", "Pool exhausted"))?;
+            let wire_api = if request.model == "chat-only" { WireApi::Chat } else { WireApi::Responses };
             Ok(Route {
                 session_affinity: None,
                 continuity_account_id: None,
@@ -88,11 +93,23 @@ impl Host for FixtureHost {
                 proxy_route: None,
                 chatgpt: false,
                 chatgpt_plan: false,
-                wire_api: WireApi::Responses,
+                wire_api,
                 compact_endpoint: None,
                 websocket_endpoint: None,
                 default_service_tier: None,
                 permit: None,
+            })
+        })
+    }
+    fn capability_fallback_decision<'a>(
+        &'a self, _: &'a Caller, route: &'a Route, request: &'a RouteRequest,
+    ) -> BoxFuture<'a, Result<CapabilityFallbackDecision, ServiceError>> {
+        Box::pin(async move {
+            Ok(CapabilityFallbackDecision {
+                enabled: matches!(route.model.as_str(), "chat-only" | "responses-only"),
+                unsupported: request.required_capabilities.iter()
+                    .filter(|id| route.wire_api == WireApi::Chat && *id == "web_search")
+                    .cloned().collect(),
             })
         })
     }
@@ -125,10 +142,18 @@ async fn upstream(
     axum::Json(body): axum::Json<Value>,
 ) -> Response {
     let attempt = host.calls[index].fetch_add(1, Ordering::SeqCst);
+    let reject = body["model"] == "responses-only";
     host.requests.lock().unwrap().push((index, headers, body));
+    if reject {
+        return Response::builder().status(400).header("content-type", "application/json")
+            .body(Body::from(json!({"error":{"type":"invalid_request_error","code":"unsupported_tool",
+                "param":"tools[0]","message":"web_search is not supported"}}).to_string())).unwrap();
+    }
     let events = if index < host.failing && !(host.recover_on_same && attempt > 0) {
         let mut events = host.before_error.clone();
-        events.push(overload());
+        if !events.last().is_some_and(|v| v["type"] == "response.incomplete") {
+            events.push(overload());
+        }
         events
     } else {
         vec![json!({"type":"response.created","response":{"id":format!("account-{index}-response"),"status":"in_progress"}}), completed()]
@@ -185,6 +210,48 @@ async fn run_delayed(
     stream: bool,
     delayed_opening: u8,
 ) -> (Arc<FixtureHost>, u16, String) {
+    run_request(limit, before_error, failing, same_retry, stream, delayed_opening, false).await
+}
+
+async fn run_request(
+    limit: u16,
+    before_error: Vec<Value>,
+    failing: usize,
+    same_retry: bool,
+    stream: bool,
+    delayed_opening: u8,
+    chat: bool,
+) -> (Arc<FixtureHost>, u16, String) {
+    let (path, body) = if chat {
+        ("chat/completions", json!({"model":"model","messages":[{"role":"user","content":"test"}],"stream":stream}))
+    } else {
+        ("responses", json!({"model":"model","input":[],"stream":stream}))
+    };
+    run_endpoint(limit, before_error, failing, same_retry, delayed_opening, path, body).await
+}
+
+async fn run_endpoint(
+    limit: u16,
+    before_error: Vec<Value>,
+    failing: usize,
+    same_retry: bool,
+    delayed_opening: u8,
+    path: &str,
+    body: Value,
+) -> (Arc<FixtureHost>, u16, String) {
+    run_with_headers(limit, before_error, failing, same_retry, delayed_opening, path, body, HeaderMap::new()).await
+}
+
+async fn run_with_headers(
+    limit: u16,
+    before_error: Vec<Value>,
+    failing: usize,
+    same_retry: bool,
+    delayed_opening: u8,
+    path: &str,
+    body: Value,
+    headers: HeaderMap,
+) -> (Arc<FixtureHost>, u16, String) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let host = Arc::new(FixtureHost {
         base: format!("http://{}", listener.local_addr().unwrap()),
@@ -225,11 +292,12 @@ async fn run_delayed(
         .no_proxy()
         .build()
         .unwrap()
-        .post(format!("http://{}/v1/responses", handle.addr))
+        .post(format!("http://{}/v1/{path}", handle.addr))
         .bearer_auth("fixture")
         .header("session-id", "client-session")
         .header("thread-id", "client-thread")
-        .json(&json!({"model":"model","input":[],"stream":stream}))
+        .headers(headers)
+        .json(&body)
         .send()
         .await
         .unwrap();
@@ -358,20 +426,81 @@ fn input_faults_win_over_capacity_and_quota_hints() {
 }
 
 #[test]
-fn empty_incomplete_requires_explicit_zero_and_is_not_an_interrupt() {
-    let mut event =
-        json!({"type":"response.incomplete","response":{"output":[],"usage":{"output_tokens":0}}});
+fn empty_incomplete_rejects_only_unexplained_absent_or_zero_usage() {
+    let mut event = json!({"type":"response.incomplete","response":{"output":[]}});
     assert_eq!(rejection(&event).unwrap().0, 502);
-    event["response"]["incomplete_details"] = json!({"reason":"interrupted"});
-    assert!(rejection(&event).is_none());
-    event["response"]
-        .as_object_mut()
-        .unwrap()
-        .remove("incomplete_details");
+    for usage in [Value::Null, json!({"output_tokens":0}), json!({"input_tokens":0,"output_tokens":0})] {
+        event["response"]["usage"] = usage;
+        assert_eq!(rejection(&event).unwrap().0, 502);
+    }
+    for reason in ["interrupted","max_output_tokens","content_filter"] {
+        event["response"]["incomplete_details"] = json!({"reason":reason});
+        assert!(rejection(&event).is_none());
+    }
+    event["response"]["incomplete_details"] = json!({"reason":"unknown"});
     for value in [Value::Null, json!("0"), json!(0.5), json!(1)] {
         event["response"]["usage"]["output_tokens"] = value;
         assert!(rejection(&event).is_none());
     }
+    event["response"]["usage"] = json!({"input_tokens":1,"output_tokens":0});
+    assert!(rejection(&event).is_none());
+    event["response"]["usage"] = Value::Null;
+    event["response"]["output"] = json!([{"type":"function_call","name":"write"}]);
+    assert!(rejection(&event).is_none());
+}
+
+#[tokio::test]
+async fn buffered_incomplete_rejects_silent_terminal_but_keeps_semantic_results() {
+    for (reason, usage, expected) in [
+        ("unknown", Value::Null, 502),
+        ("", json!({"input_tokens":0,"output_tokens":0}), 502),
+        ("max_output_tokens",Value::Null,200),
+        ("content_filter",json!({"output_tokens":0}),200),
+        ("unknown",json!({"input_tokens":20,"output_tokens":0}),200),
+    ] {
+        // Leave the pre-business recovery window before the terminal event.
+        let events = vec![created(), json!({"type":"response.custom_metadata"}),
+            json!({"type":"response.incomplete","response":{"id":"temporary","status":"incomplete",
+                "incomplete_details":{"reason":reason},"usage":usage,"output":[]}})];
+        if expected == 502 {
+            let (_, chat_status, chat_text) = run_request(1,events.clone(),1,false,false,0,true).await;
+            assert_eq!(chat_status,502,"{chat_text}");
+            assert!(!chat_text.contains("finish_reason"),"{chat_text}");
+        }
+        let (host,status,text) = run(1,events,1,false,false).await;
+        assert_eq!(status,expected,"{text}");
+        assert!(text.contains(if expected == 502 {"empty_incomplete_stream"} else {"incomplete_details"}),"{text}");
+        assert_eq!(host.calls[1].load(Ordering::SeqCst), 0);
+    }
+}
+
+#[tokio::test]
+async fn final_local_rejection_preserves_actual_attempt_and_records_client_status() {
+    let (host, _, _) = run(1,vec![],0,false,false).await;
+    let (_keep, stop) = tokio::sync::watch::channel(false);
+    use super::super::lifecycle::{RequestTracker,StopSignal};
+    let mut tracker = RequestTracker::new(Default::default(),host.clone(),StopSignal(stop),None);
+    tracker.context("POST","/v1/responses",&HeaderMap::new(),false);
+    let caller = host.authorize("fixture").await.unwrap();
+    let route = host.route(&caller,RouteRequest {
+        model:"model".into(),session_id:None,thread_id:None,parent_thread_id:None,
+        preferred_account_id:None,soft_preferred_account_id:None,target_account_id:None,
+        force_refresh:false,image_generation_requested:false,image_input:false,
+        excluded_account_ids:vec![],requires_permit:false,auxiliary:None,
+        required_capabilities:vec![],capability_fallback_from:None,
+    }).await.unwrap();
+    tracker.routed(&caller, &route,"model");
+    tracker.begin_attempt("http");
+    tracker.attempt_error(&ServiceError::new(504,"upstream_connect_timeout","timeout"));
+    tracker.fail(&ServiceError::new(429,"usage_limit_reached","private fixture")).await;
+    let reports = host.reports.lock().unwrap();
+    let report = reports.last().unwrap();
+    assert_eq!(report.status,504);
+    let attempts = &report.diagnostics.as_ref().unwrap().attempts;
+    assert_eq!(attempts.len(),1);
+    assert_eq!(attempts[0].status,Some(504));
+    assert_eq!(json!(attempts[0])["clientOutcome"],
+        json!({"status":429,"code":"usage_limit_reached","localRejection":true}));
 }
 
 #[tokio::test]
@@ -404,3 +533,50 @@ mod nonofficial_pre_business_http_tests;
 
 #[path = "overload_http_tests.rs"]
 mod overload_http_tests;
+
+#[tokio::test]
+async fn capability_no_backup_explains_preflight_and_preserves_upstream_rejection() {
+    for (model, expected, sends) in [("chat-only", 503, 0), ("responses-only", 400, 1)] {
+        let body = json!({"model":model,"input":"hello","tools":[{"type":"web_search"}]});
+        let (host, status, text) = run_endpoint(1, vec![], 0, false, 0, "responses", body).await;
+        assert_eq!(host.requests.lock().unwrap().len(), sends, "{text}");
+        assert_eq!(status, expected, "{text}");
+        assert!(text.contains("web_search"), "{text}");
+        if sends == 0 {
+            assert!(text.contains("Chat") && text.contains("capability_fallback_no_compatible_account"), "{text}");
+        } else {
+            assert!(text.contains("unsupported_tool") && text.contains("tools[0]"), "{text}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn gpt_handoff_after_acp_compaction_never_forwards_tool_data_or_live_references() {
+    for kind in ["compaction", "turn"] {
+        for paired in [true, false] {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-codex-turn-metadata", json!({"request_kind":kind}).to_string().parse().unwrap());
+            let mut body = json!({"model":"gpt-6.3-astra","stream":true,"store":false,"tools":[],
+                "input":[{"role":"user","content":"Synthetic local test."},
+                  {"type":"function_call","name":"dummy","arguments":"{}","call_id":"call_wb_0123456789abcdef0123456789abcdef"},
+                  {"type":"function_call_output","call_id":"call_wb_0123456789abcdef0123456789abcdef","output":"PRIVATE_DUMMY_OUTPUT"},
+                  {"role":"user","content":"Summarize this test."}]});
+            if !paired {
+                body["input"].as_array_mut().unwrap().remove(2);
+            }
+            let (host, status, text) = run_with_headers(1, vec![], 0, false, 0, "responses", body, headers).await;
+            let requests = host.requests.lock().unwrap();
+            if paired {
+                assert_eq!(status, 200, "{text}");
+                assert_eq!(requests.len(), 1);
+                let upstream = requests[0].2.to_string();
+                assert!(upstream.contains("Summarize this test."));
+                assert!(!upstream.contains("call_wb_") && !upstream.contains("PRIVATE_DUMMY_OUTPUT"));
+            } else {
+                assert_eq!(status, 409);
+                assert!(text.contains("workbuddy_delegate_grant_unavailable"));
+                assert!(requests.is_empty());
+            }
+        }
+    }
+}

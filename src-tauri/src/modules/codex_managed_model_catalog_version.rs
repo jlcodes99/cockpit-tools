@@ -29,7 +29,8 @@ use std::path::{Path, PathBuf};
 /// 17：在自动默认目录中加入 GPT-6.2 Sol 与 Astra。
 /// 18：按官方 Codex 选择器顺序排列默认 GPT 模型。
 /// 19：WorkBuddy 和 Antigravity 增加多步骤任务的进度提示。
-pub(crate) const MANAGED_MODEL_CATALOG_GENERATOR_VERSION: u32 = 19;
+/// 20：清除无推理档位的 ACP 模型继承的通用档位。
+pub(crate) const MANAGED_MODEL_CATALOG_GENERATOR_VERSION: u32 = 20;
 
 const V18_ACP_INSTRUCTIONS: &str = "You are a coding assistant in Codex. Follow the user and project instructions. Use Codex tools for local workspace actions. Codex handles permissions and approvals.";
 
@@ -112,9 +113,8 @@ pub(crate) fn catalog_refresh(catalog_path: &Path) -> CatalogRefresh {
     }
     match meta.generator {
         MANAGED_MODEL_CATALOG_GENERATOR_VERSION => CatalogRefresh::Current,
-        // v18 already has the correct model choices and capabilities. A full
-        // rebuild can lose instance-specific ranks before the gateway starts.
-        18 if MANAGED_MODEL_CATALOG_GENERATOR_VERSION == 19 => {
+        // Keep instance-specific ranks and limits when upgrading ACP metadata.
+        18 | 19 => {
             if content.contains(V18_ACP_INSTRUCTIONS) {
                 CatalogRefresh::AcpInstructions(content)
             } else {
@@ -139,6 +139,16 @@ pub(crate) fn refresh_acp_instructions(catalog: &mut serde_json::Value) -> bool 
             model["model_messages"]["instructions_template"] = instructions.into();
             changed = true;
         }
+        // The old pool builder always supplied a default for nonempty levels.
+        // Only correct managed ACP entries carrying an explicit null default.
+        if model["base_instructions"] == crate::modules::codex_local_access::ACP_CODEX_INSTRUCTIONS
+            && model["model_messages"]["instructions_template"] == model["base_instructions"]
+            && model.get("default_reasoning_level").is_some_and(serde_json::Value::is_null)
+            && model["supported_reasoning_levels"].as_array().is_some_and(|levels| !levels.is_empty())
+        {
+            model["supported_reasoning_levels"] = serde_json::json!([]);
+            changed = true;
+        }
     }
     changed
 }
@@ -149,11 +159,11 @@ mod tests {
     use crate::modules::{codex_account, codex_local_access::ACP_CODEX_INSTRUCTIONS};
     use serde_json::{json, Value};
 
-    fn write_v18(path: &Path, catalog: &Value) {
+    fn write_legacy(path: &Path, generation: u32, catalog: &Value) {
         let content = catalog.to_string();
         fs::write(path, &content).unwrap();
         let meta = json!({
-            "generator": 18, "appVersion": "1.6.0", "writtenAt": 0,
+            "generator": generation, "appVersion": "1.6.0", "writtenAt": 0,
             "catalogHash": managed_catalog_hash(&content)
         });
         fs::write(managed_catalog_meta_path(path), meta.to_string()).unwrap();
@@ -172,7 +182,7 @@ mod tests {
             {"slug":"workbuddy/custom", "base_instructions":V18_ACP_INSTRUCTIONS,
              "model_messages":{"instructions_template":"custom"}}
         ]});
-        write_v18(&path, &catalog(V18_ACP_INSTRUCTIONS));
+        write_legacy(&path, 18, &catalog(V18_ACP_INSTRUCTIONS));
         assert!(codex_account::rebuild_stale_managed_model_catalog(home.path()).unwrap());
         let actual: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(actual, catalog(ACP_CODEX_INSTRUCTIONS));
@@ -180,10 +190,30 @@ mod tests {
     }
 
     #[test]
+    fn acp_upgrade_removes_inherited_levels_once_and_preserves_real_choices() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("cockpit-model-catalog.json");
+        let mut expected = json!({"models":[
+            {"slug":"team/antigravity/plain", "priority":3, "default_reasoning_level":null,
+             "supported_reasoning_levels":[{"effort":"xhigh"}], "base_instructions":ACP_CODEX_INSTRUCTIONS,
+             "model_messages":{"instructions_template":ACP_CODEX_INSTRUCTIONS}},
+            {"slug":"workbuddy/levels", "default_reasoning_level":"high",
+             "supported_reasoning_levels":[{"effort":"high"}], "base_instructions":ACP_CODEX_INSTRUCTIONS,
+             "model_messages":{"instructions_template":ACP_CODEX_INSTRUCTIONS}},
+            {"slug":"custom", "default_reasoning_level":null, "supported_reasoning_levels":[{"effort":"low"}]}
+        ]});
+        write_legacy(&path, 19, &expected);
+        expected["models"][0]["supported_reasoning_levels"] = json!([]);
+        assert!(codex_account::rebuild_stale_managed_model_catalog(home.path()).unwrap());
+        assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), expected);
+        assert!(!managed_catalog_needs_rebuild(&path));
+    }
+
+    #[test]
     fn v18_catalog_without_acp_needs_no_rewrite() {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join("cockpit-model-catalog.json");
-        write_v18(&path, &json!({"models":[{"slug":"gpt-6"}]}));
+        write_legacy(&path, 18, &json!({"models":[{"slug":"gpt-6"}]}));
         assert!(!managed_catalog_needs_rebuild(&path));
     }
 }

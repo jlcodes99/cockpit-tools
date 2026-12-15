@@ -26,12 +26,12 @@ pub(super) fn web_permission(params: &Value, antigravity: bool) -> bool {
 }
 
 impl Updates {
-    pub fn plan(&mut self, update: &Value, tools: &ToolCatalog) {
+    pub fn plan(&mut self, update: &Value, tools: &ToolCatalog, publish: bool) -> bool {
         let Some(entries) = update["entries"]
             .as_array()
             .or_else(|| update["plan"]["entries"].as_array())
         else {
-            return;
+            return false;
         };
         let mut active = false;
         let plan: Vec<_> = entries
@@ -52,13 +52,16 @@ impl Updates {
                 Some(json!({"step":step,"status":status}))
             })
             .collect();
+        if plan.is_empty() && self.last_plan.is_none() { return false; }
         let plan = Value::Array(plan);
         if self.last_plan.as_ref() == Some(&plan) {
-            return;
+            return false;
         }
         self.last_plan = Some(plan.clone());
+        if !publish { return true; }
         let id = format!("call_wb_{}", uuid::Uuid::new_v4().simple());
         self.next_plan = tools.plan_item(plan, &id);
+        true
     }
 
     pub fn search(&mut self, update: &Value) {

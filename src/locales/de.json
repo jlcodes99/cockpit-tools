@@ -39,6 +39,8 @@
     "seconds": "{{count}} Sek."
   },
   "acpSwitch": {
+    "turnTimeout": "Zeitüberschreitung nach {{seconds}} Sekunden ohne Fortschritt bei {{platform}}. Du kannst in diesem Chat fortfahren.",
+    "connectionClosed": "Die Verbindung zur CLI von {{platform}} wurde unerwartet getrennt. Du kannst in diesem Chat fortfahren.",
     "noFinalAnswer": "Das Modell hat keine abschließende Antwort geliefert. Sie können in diesem Chat fortfahren.",
     "continuationConflict": "{{platform}} konnte die Sitzung oder das Werkzeugergebnis nicht prüfen. Sende hier eine Nachricht, um fortzufahren. Frühere Aktionen werden nicht automatisch wiederholt.",
     "noAnswer": "Nach dem Lesen des Verlaufs blieb die Antwort aus. Sie können in diesem Chat fortfahren.",
@@ -88,6 +90,7 @@
     "pathLabel": "Startpfad",
     "switchAndCopy": "Wechseln und kopieren",
     "sharedInstanceStart": "Gemeinsames Konto wechseln und starten",
+    "desktopSwitchHint": "Beim reinen Wechsel werden die Anmeldedaten aktualisiert. Der offene Client kann das alte Konto weiter nutzen. Wechseln und starten öffnet ihn neu. Fehlen Projekte, prüfen Sie Konto und Instanz.",
     "desktopSignInHint": "Der gespeicherten Google-Autorisierung für dieses Konto fehlt eine Berechtigung, die neuere Versionen der Antigravity-Desktop-App benötigen. Wenn die App Sie abmeldet, autorisieren Sie das Konto erneut über Google.",
     "ideSharedAccountHint": "Ab Antigravity IDE 2.6 verwenden alle Instanzen dieselbe Google-Anmeldung. Ein Kontowechsel hier betrifft auch andere geöffnete Instanzen.",
     "sharedInstanceHint": "Andere Antigravity-Instanzen bleiben offen und können das neue Konto übernehmen.",
@@ -1292,6 +1295,8 @@
       "workingDir": "Arbeitsverzeichnis",
       "workingDirPlaceholder": "Standardmäßig aktueller Pfad",
       "workingDirDesc": "Beim Start wird zuerst in dieses Verzeichnis gewechselt",
+      "wslCommand": "Separater WSL-Start",
+      "wslCommandHint": "Im WSL-Terminal ausführen und beim ersten Mal separat anmelden. Codex CLI nutzt ein eigenes Verzeichnis für diese Instanz. Die WSL-Verbindung der Desktop-App bleibt unverändert.",
       "codexQuickConfig": {
         "title": "Kontext- und Kompaktgrenzen",
         "presetLabel": "Konfigurationsvoreinstellung",
@@ -2070,9 +2075,13 @@
         "usageTitle": "Backup-Speicherplatz",
         "usageDesc": "Lokaler Speicher für geplante Backups und Plattform-Snapshots.",
         "usageEmpty": "Keine lokalen Backups gefunden.",
+        "repairUsage": "Pro Instanz bleiben die letzten 3 automatischen Schnellreparatursicherungen unabhängig vom Sicherungszeitplan erhalten. {{size}} sind freigebbar.",
+        "cleanupRepair": "Alte Autosicherungen löschen",
+        "repairConfirm": "Etwa {{size}} freigeben? Die letzten 3 automatischen Reparatursicherungen je Instanz sowie manuelle und nicht zugeordnete Sicherungen bleiben erhalten.",
         "cleanupBehavior": "Alte Verhaltens-Backups löschen",
-        "behaviorCleanupConfirm": "Alte Verhaltens-Backups löschen? Pro Plattform und Instanz bleibt nur das neueste erhalten. Geplante JSON/ZIP-Dateien bleiben erhalten.",
+        "behaviorCleanupConfirm": "Alte Verhaltens-Backups löschen? Pro Plattform und Instanz bleibt nur das neueste erhalten. Geplante JSON/ZIP-Dateien bleiben erhalten. Dies betrifft auch ältere und manuelle Reparatursicherungen. Neue automatische Codex-Schnellreparatursicherungen werden separat verwaltet.",
         "sources": {
+          "codexRepair": "Codex-Sitzungsreparatur",
           "scheduled": "Geplante JSON/ZIP",
           "behavior": "Verhaltens-Snapshots",
           "claude": "Claude",
@@ -6910,6 +6919,8 @@
         "engineStep": "Proxy-Kern vorbereiten",
         "engineHint": "Mihomo betreibt Proxy-Knoten und -Gruppen. Lade es herunter oder importiere ein lokales Installationsarchiv.",
         "addHint": "Installiere Mihomo, bevor du Proxy-Knoten hinzufügst oder Abos importierst.",
+        "readyHint": "Die Proxy-Engine ist bereit. Testen Sie die Proxy-Verbindung separat.",
+        "addReadyHint": "Fügen Sie einen Proxy-Knoten hinzu oder importieren Sie ein Abonnement. Weisen Sie dann einem Konto einen Proxy zu.",
         "missing": "Der Proxy-Kern ist nicht bereit. Deine Proxy-Einstellungen bleiben erhalten. Installiere oder repariere den Kern, um sie zu nutzen.",
         "assignHint": "Der Proxy-Kern ist bereit. Wähle „Zuweisen“ in der Proxy-Liste, um Konten auszuwählen. Die Verbindung muss separat geprüft werden.",
         "manage": "Kern-Details",
@@ -7064,6 +7075,8 @@
       }
     },
     "requestDiagnostics": {
+      "clientOutcome": "Antwort an den Client",
+      "localOutcome": "Antwort an den Client (lokal abgelehnt)",
       "reasoning": {
         "client": "Denkmodus des Clients",
         "upstream": "Gesendeter Denkmodus",
@@ -8134,7 +8147,7 @@
         "4": "Einstellungen"
       },
       "outcomes": {
-        "0": "Verstehe, was dir Mehrfachinstanzen (wichtig) bringt.",
+        "0": "Für jedes Projekt Arbeitsordner und Konto auswählen.",
         "1": "Nutze den empfohlenen Ablauf in Mehrfachinstanzen (wichtig), um Fehler zu vermeiden.",
         "2": "Bestätige erst einen erfolgreichen Lauf in Mehrfachinstanzen (wichtig), bevor du skalierst."
       },
@@ -8143,7 +8156,7 @@
         "1": "Schließe Grundkonfiguration und erforderliche Bindungen für Mehrfachinstanzen (wichtig) ab.",
         "2": "Führe eine manuelle Aktion in Mehrfachinstanzen (wichtig) aus und prüfe das Ergebnis."
       },
-      "summary": "Dieser Abschnitt erklärt die Nutzung von Mehrfachinstanzen (wichtig) im täglichen Workflow.",
+      "summary": "Mehrere Apps gleichzeitig ausführen. Ob Anmeldungen getrennt sind, hängt von App und Version ab. Prüfen Sie vor der Verknüpfung die Plattformhinweise.",
       "title": "Mehrfachinstanzen (wichtig)"
     },
     "navTitle": "Benutzerhandbuch",
@@ -8159,19 +8172,7 @@
         "3": "Konto",
         "4": "Einstellungen",
         "5": "Fehleranalyse"
-      },
-      "outcomes": {
-        "0": "Verstehe, was dir Codex / GitHub Copilot / Devin / Kiro bringt.",
-        "1": "Nutze den empfohlenen Ablauf in Codex / GitHub Copilot / Devin / Kiro, um Fehler zu vermeiden.",
-        "2": "Bestätige erst einen erfolgreichen Lauf in Codex / GitHub Copilot / Devin / Kiro, bevor du skalierst."
-      },
-      "steps": {
-        "0": "Öffne die Seite für Codex / GitHub Copilot / Devin / Kiro.",
-        "1": "Schließe Grundkonfiguration und erforderliche Bindungen für Codex / GitHub Copilot / Devin / Kiro ab.",
-        "2": "Führe eine manuelle Aktion in Codex / GitHub Copilot / Devin / Kiro aus und prüfe das Ergebnis."
-      },
-      "summary": "Dieser Abschnitt erklärt die Nutzung von Codex / GitHub Copilot / Devin / Kiro im täglichen Workflow.",
-      "title": "Plattformen Codex / GitHub Copilot / Devin / Kiro"
+      }
     },
     "quickStart": {
       "cautions": {
@@ -8183,20 +8184,7 @@
         "1": "Leitfaden",
         "2": "Workflow",
         "3": "Konto"
-      },
-      "outcomes": {
-        "0": "Verstehe, was dir Schnellstart (5 Minuten) bringt.",
-        "1": "Nutze den empfohlenen Ablauf in Schnellstart (5 Minuten), um Fehler zu vermeiden.",
-        "2": "Bestätige erst einen erfolgreichen Lauf in Schnellstart (5 Minuten), bevor du skalierst."
-      },
-      "steps": {
-        "0": "Öffne die Seite für Schnellstart (5 Minuten).",
-        "1": "Schließe Grundkonfiguration und erforderliche Bindungen für Schnellstart (5 Minuten) ab.",
-        "2": "Führe eine manuelle Aktion in Schnellstart (5 Minuten) aus und prüfe das Ergebnis.",
-        "3": "Für Troubleshooting: Einstellungen -> Datenverzeichnis -> Öffnen, dann logs."
-      },
-      "summary": "Dieser Abschnitt erklärt die Nutzung von Schnellstart (5 Minuten) im täglichen Workflow.",
-      "title": "Schnellstart (5 Minuten)"
+      }
     },
     "resultCount": "Insgesamt {{count}} Abschnitte",
     "searchAria": "Handbuch durchsuchen",
@@ -8227,7 +8215,7 @@
       "summary": "Dieser Abschnitt erklärt die Nutzung von Einstellungen und Systemfunktionen im täglichen Workflow.",
       "title": "Einstellungen und Systemfunktionen"
     },
-    "subtitle": "Leitfaden nach Arbeitsszenarien. Erst Ziel verstehen, dann dem empfohlenen Ablauf folgen.",
+    "subtitle": "Tour starten oder nach Konten, Wechseln und mehreren Instanzen suchen.",
     "title": "Benutzerhandbuch",
     "wakeup": {
       "cautions": {
@@ -11182,5 +11170,57 @@
       "libraryNote": "Konfiguration und Zugangsdaten bleiben lokal. Auf gewählten Plattformen werden Dienste hinzugefügt oder aktiviert, bestehende Konfigurationen bleiben erhalten.",
       "syncNote": "Die Übertragung schreibt Befehle, Argumente und Zugangsdaten aus Umgebungsvariablen oder Headern. Ein Neustart des Clients kann nötig sein."
     }
+  },
+  "accountGuide": {
+    "status": {
+      "new": "Noch nicht gestartet",
+      "started": "Läuft",
+      "skipped": "Übersprungen",
+      "complete": "Abgeschlossen"
+    },
+    "methods": {
+      "standard": "Beginnen Sie mit der Browseranmeldung. Token oder JSON können Sie einfügen. Lokale Anmeldung oder Sicherung importieren Sie lokal.",
+      "codex": "Codex bietet die offizielle Anmeldung und die Browseranmeldung. Wählen Sie den Reiter für Token, JSON oder API-Schlüssel oder importieren Sie eine lokale Anmeldung.",
+      "kiro": "Bei Kiro nutzen Sie die persönliche Anmeldung oder IAM Identity Center für Organisationen. Auch Token, JSON und lokaler Import sind möglich.",
+      "devin": "Für Devin den Code nach der Browseranmeldung einfügen. Alternativ Schlüssel, E-Mail und Passwort oder lokalen Import nutzen.",
+      "key": "Melden Sie sich an oder wählen Sie den Reiter für API-Schlüssel. Import aus App oder Datei ist möglich.",
+      "desktop": "Bei Claude Desktop anmelden, Gateway konfigurieren oder JSON-Sicherung importieren.",
+      "cli": "Lokale Claude Code-Anmeldung importieren oder den Anweisungen folgen. API-Schlüssel und JSON sind ebenfalls möglich.",
+      "login": "Folgen Sie den Anweisungen zur Anmeldung und kehren Sie dann zurück.",
+      "token": "Anmelden oder Token bzw. JSON einfügen. Lokalen Import nutzen, falls verfügbar.",
+      "link": "Quellkonto wählen und bestätigen. Bei leerer Liste zuerst ein Konto auf der Quellplattform hinzufügen und dann zurückkehren."
+    },
+    "actions": {
+      "switch": "Zum Wechseln die markierte Schaltfläche anklicken. Je nach Plattform und Einstellungen kann die App starten oder neu starten.",
+      "choose": "Ziel und Startoptionen über die markierte Schaltfläche bestätigen. Ein Neustart ist möglich.",
+      "launch": "Auf Starten klicken, die App für dieses Konto wählen und bestätigen.",
+      "cli": "Starten wählen, Arbeitsordner angeben und Claude CLI im Terminal ausführen.",
+      "linked": "Standardkonto prüfen oder Verknüpfung in dieser Zeile ändern. Bei Aufforderung neu starten.",
+      "picker": "Die Kontoauswahl von Gemini öffnen und in der App wechseln."
+    },
+    "title": "Erste Schritte",
+    "add": "Konto hinzufügen",
+    "link": "Konto verknüpfen",
+    "method": "Anmeldung wählen",
+    "added": "Konto hinzugefügt",
+    "current": "Bereits aktiv",
+    "use": "Dieses Konto nutzen",
+    "complete": "Tour abgeschlossen",
+    "auto": "Tour bei neuen Plattformen automatisch starten",
+    "start": "Starten",
+    "resume": "Weiter",
+    "repeat": "Wiederholen",
+    "skip": "Überspringen",
+    "later": "Später",
+    "finish": "Tour beenden",
+    "showAction": "Aktionen zeigen",
+    "manual": "Plattform wählen, den Markierungen folgen, Konto hinzufügen und wechseln oder starten. Mit vorhandenem Konto genügt die Vorschau.",
+    "replayHint": "Das Fragezeichen neben dem Plus öffnet die Tour erneut. Auch ohne automatischen Start können Sie hier beginnen.",
+    "addHint": "Das Plus öffnet den Dialog zum Hinzufügen.",
+    "linkHint": "Klicken Sie auf das Plus bei der Quellplattform.",
+    "saved": "Zurück zur Übersicht, um die Aktionen des neuen Kontos zu sehen.",
+    "currentHint": "Dieses Konto ist aktiv. Ein Wechsel ist unnötig.",
+    "hidden": "Konto nicht sichtbar. Prüfen Sie Suche, Filter und Gruppen oder aktualisieren Sie die Liste.",
+    "disabled": "Prüfen Sie den Hinweis der Schaltfläche und den Kontostatus."
   }
 }

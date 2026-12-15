@@ -1,3 +1,4 @@
+import { guideUsed } from '../components/account-guide/model';
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Crosshair, X } from 'lucide-react';
 import { PlatformOverviewTabsHeader, PlatformOverviewTab } from '../components/platform/PlatformOverviewTabsHeader';
@@ -323,7 +324,10 @@ export function CodebuddyCnAccountsPage() {
           onInjectVscodeExt={() => handleInjectToVSCodeExt(launchAccount.id)}
           onInjectJetBrains={hasJetBrainsTarget ? () => handleInjectToJetBrains(launchAccount.id) : undefined}
           onInjectCli={() => handleInjectToCli(launchAccount.id)}
-          onClose={() => setLaunchAccountId(null)}
+          onClose={(launched) => {
+            if (launched) guideUsed('codebuddy_cn', launchAccount.id);
+            setLaunchAccountId(null);
+          }}
         />
       )}
     </div>

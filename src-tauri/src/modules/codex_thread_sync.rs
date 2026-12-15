@@ -71,6 +71,7 @@ struct ThreadSnapshot {
     merged_rollout_content: Option<String>,
     // None for a synthesized fallback, even when it has an updated_at value.
     indexed_activity_ms: Option<i128>,
+    has_index_entry: bool,
     session_index_entry: JsonValue,
     workspace_root: Option<String>,
     source_root: PathBuf,
@@ -94,7 +95,10 @@ struct ThreadSyncPlanItem {
 enum ThreadSyncAction {
     Create,
     Update(PathBuf),
-    IndexOnly,
+    IndexOnly {
+        previous: Option<JsonValue>,
+        digest: [u8; 32],
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -172,7 +176,7 @@ pub fn sync_threads_across_instances() -> Result<CodexInstanceThreadSyncSummary,
             };
             match item.action {
                 ThreadSyncAction::Create => added_thread_count += 1,
-                ThreadSyncAction::Update(_) | ThreadSyncAction::IndexOnly => {
+                ThreadSyncAction::Update(_) | ThreadSyncAction::IndexOnly { .. } => {
                     updated_thread_count += 1
                 }
             }
@@ -231,7 +235,7 @@ pub fn sync_threads_across_instances() -> Result<CodexInstanceThreadSyncSummary,
         )
     } else if mutated_running_instance_count > 0 {
         format!(
-            "已为 {} 个实例同步 {} 条会话（新增 {} 条，更新 {} 条），并已触发官方 Codex 重建会话索引；运行中的实例可能需要刷新或重启后显示",
+            "已为 {} 个实例同步 {} 条会话（新增 {} 条，更新 {} 条）；运行中的实例可能需要刷新或重启后显示",
             mutated_instance_count,
             total_synced_thread_count,
             total_added_thread_count,
@@ -239,7 +243,7 @@ pub fn sync_threads_across_instances() -> Result<CodexInstanceThreadSyncSummary,
         )
     } else {
         format!(
-            "已为 {} 个实例同步 {} 条会话（新增 {} 条，更新 {} 条），并已触发官方 Codex 重建会话索引",
+            "已为 {} 个实例同步 {} 条会话（新增 {} 条，更新 {} 条）",
             mutated_instance_count,
             total_synced_thread_count,
             total_added_thread_count,
@@ -510,6 +514,7 @@ fn load_thread_snapshots(instance: &CodexSyncInstance) -> Result<Vec<ThreadSnaps
                 rollout_modified_at,
                 merged_rollout_content: None,
                 indexed_activity_ms,
+                has_index_entry: index_entry.is_some(),
                 session_index_entry,
                 workspace_root,
                 source_root: instance.data_dir.clone(),
@@ -645,7 +650,7 @@ fn sync_thread_plan_to_instance_with_rebuild(
         let existing_path = match &item.action {
             ThreadSyncAction::Create => None,
             ThreadSyncAction::Update(path) => Some(path.as_path()),
-            ThreadSyncAction::IndexOnly => continue,
+            ThreadSyncAction::IndexOnly { .. } => continue,
         };
         let path = resolve_target_rollout_path(&item.snapshot, &target.data_dir, existing_path)?;
         let bytes = rollout_snapshot_bytes(&item.snapshot)?;
@@ -667,12 +672,13 @@ fn sync_thread_plan_to_instance_with_rebuild(
 
     let mut metadata_rebuild_failed = false;
     if !plan_items.is_empty() {
-        let snapshots = plan_items
+        upsert_session_index_entries(&target.data_dir, plan_items)?;
+        if plan_items
             .iter()
-            .map(|item| item.snapshot.clone())
-            .collect::<Vec<_>>();
-        upsert_session_index_entries(&target.data_dir, &snapshots)?;
-        metadata_rebuild_failed = !rebuild(target);
+            .any(|item| !matches!(item.action, ThreadSyncAction::IndexOnly { .. }))
+        {
+            metadata_rebuild_failed = !rebuild(target);
+        }
     }
     update_global_state_thread_workspaces(&target.data_dir, workspace_snapshots)?;
     let _ = modules::backup_storage::prune_behavior_backups(
@@ -830,12 +836,21 @@ fn plan_thread_sync(
     {
         return Ok(None);
     }
+    let Some(content) = expected.merged_rollout_content.as_deref() else {
+        return Ok(None);
+    };
+    use sha2::{Digest, Sha256};
     let mut snapshot = existing.clone();
     snapshot.indexed_activity_ms = expected.indexed_activity_ms;
     snapshot.session_index_entry = expected.session_index_entry.clone();
     Ok(Some(ThreadSyncPlanItem {
         snapshot,
-        action: ThreadSyncAction::IndexOnly,
+        action: ThreadSyncAction::IndexOnly {
+            previous: existing
+                .has_index_entry
+                .then(|| existing.session_index_entry.clone()),
+            digest: Sha256::digest(content.as_bytes()).into(),
+        },
     }))
 }
 
@@ -974,8 +989,11 @@ fn read_session_index_map(root_dir: &Path) -> Result<HashMap<String, JsonValue>,
             error
         )
     })?;
-    let mut entries = HashMap::new();
+    Ok(parse_session_index(&content))
+}
 
+fn parse_session_index(content: &str) -> HashMap<String, JsonValue> {
+    let mut entries = HashMap::new();
     for line in content.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -990,7 +1008,7 @@ fn read_session_index_map(root_dir: &Path) -> Result<HashMap<String, JsonValue>,
         entries.insert(id.to_string(), parsed);
     }
 
-    Ok(entries)
+    entries
 }
 
 fn build_fallback_session_index_entry(
@@ -1010,12 +1028,25 @@ fn build_fallback_session_index_entry(
 
 fn upsert_session_index_entries(
     root_dir: &Path,
-    snapshots: &[ThreadSnapshot],
+    plan: &[ThreadSyncPlanItem],
 ) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
     let path = root_dir.join(SESSION_INDEX_FILE);
-    let replacements = snapshots
+    // The desktop can keep writing while other instances are being synced.
+    for item in plan {
+        if let ThreadSyncAction::IndexOnly { digest, .. } = &item.action {
+            let current = read_rollout_content(&item.snapshot.rollout_path)?;
+            if Sha256::digest(current.as_bytes()).as_slice() != digest {
+                return Err(thread_sync_error(
+                    "codex.instance.errors.threadSyncTargetChanged",
+                ));
+            }
+        }
+    }
+    let replacements = plan
         .iter()
-        .map(|snapshot| {
+        .map(|item| {
+            let snapshot = &item.snapshot;
             serde_json::to_string(&snapshot.session_index_entry)
                 .map(|line| (snapshot.id.clone(), line))
                 .map_err(|error| format!("序列化 session_index 条目失败: {}", error))
@@ -1038,6 +1069,22 @@ fn upsert_session_index_entries(
         String::new()
     };
 
+    if plan
+        .iter()
+        .any(|item| matches!(item.action, ThreadSyncAction::IndexOnly { .. }))
+    {
+        let current = parse_session_index(&existing_content);
+        for item in plan {
+            if let ThreadSyncAction::IndexOnly { previous, .. } = &item.action {
+                let entry = current.get(&item.snapshot.id);
+                if entry != previous.as_ref() {
+                    return Err(thread_sync_error(
+                        "codex.instance.errors.threadSyncTargetChanged",
+                    ));
+                }
+            }
+        }
+    }
     let mut lines = Vec::new();
     let mut seen_ids = HashSet::new();
     for line in existing_content.lines() {

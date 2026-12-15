@@ -1,3 +1,4 @@
+import { guideAdded } from '../components/account-guide/model';
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import * as codexTempLoginService from "../services/codexTempLoginService";
@@ -166,6 +167,7 @@ export function useCodexTempLoginController(
         // 账号已经在后端落盘，读取列表失败只影响当前界面刷新。
         console.warn("[Codex Temp Login] 刷新账号列表失败:", error);
       }
+      guideAdded("codex", account ?? { id: accountId });
       setTimeout(() => {
         closeAddModal();
       }, 1200);

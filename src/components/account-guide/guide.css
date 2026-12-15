@@ -1,0 +1,210 @@
+.account-guide-ring,
+.account-guide-bubble {
+  position: fixed;
+  box-sizing: border-box;
+  z-index: 100000;
+  border-radius: var(--radius-md);
+  -webkit-app-region: no-drag;
+}
+
+.account-guide-ring {
+  pointer-events: none;
+  border: 2px solid var(--primary);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--text-primary) 18%, transparent);
+}
+
+.account-guide-bubble {
+  z-index: 100001;
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.account-guide-heading,
+.account-guide-actions,
+.account-guide-intro {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-guide-heading strong {
+  font-size: 15px;
+  min-width: 0;
+  flex: 1;
+}
+
+.account-guide-heading > span {
+  font-size: 12px;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.account-guide-heading .btn.icon-only {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.account-guide-bubble p,
+.account-guide-intro p,
+.manual-guide-notes {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.account-guide-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.account-guide-actions .btn,
+.btn.account-guide-auto {
+  height: auto;
+  min-height: 30px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  min-width: 0;
+  padding: 5px 9px;
+}
+
+.account-guide-actions .btn:first-child:not(:only-child) {
+  margin-inline-end: auto;
+}
+
+.btn.account-guide-auto {
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  justify-content: start;
+  text-align: start;
+  text-wrap: balance;
+  color: var(--text-secondary);
+  padding-inline: 8px;
+}
+
+.account-guide-bubble .btn.account-guide-auto {
+  width: 100%;
+}
+
+.btn.account-guide-auto span {
+  display: flex;
+  flex: 0 0 28px;
+  padding: 3px;
+  box-sizing: border-box;
+  background: var(--text-muted);
+  border-radius: var(--radius-full);
+}
+
+.btn.account-guide-auto span::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  background: var(--bg-surface);
+  border-radius: var(--radius-full);
+}
+
+.btn.account-guide-auto[aria-checked="true"] span {
+  justify-content: flex-end;
+  background: var(--primary);
+}
+
+.account-guide-empty,
+.account-guide-sources {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.empty-state :has(> .account-guide-replay) {
+  flex-wrap: wrap;
+}
+
+.empty-state .account-guide-sources svg,
+.empty-state .account-guide-replay svg {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.account-guide-intro {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.account-guide-intro p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+
+.account-guide-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 4px 14px;
+}
+
+.btn.account-guide-entry {
+  justify-content: flex-start;
+  min-width: 0;
+  height: auto;
+  padding: 9px 8px;
+  text-align: start;
+  font-size: 13px;
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+}
+
+.account-guide-entry > svg {
+  flex-shrink: 0;
+}
+
+.account-guide-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-guide-name strong,
+.account-guide-name small,
+.account-guide-start {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.account-guide-name small {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.account-guide-start {
+  color: var(--primary);
+  max-width: 45%;
+  font-size: 12px;
+}
+
+.account-guide-bubble .btn:focus-visible,
+.account-guide-directory .btn:focus-visible,
+.btn.account-guide-help:focus-visible,
+.btn.account-guide-replay:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}

@@ -663,10 +663,11 @@ where
             }
             let tail = match wire.finish(result).await {
                 Ok(events) => events,
-                // Codex retries streams without a terminal response. Expose a
-                // refusal, cancellation, or quota error as the original failure.
+                // Once HTTP headers have been sent, give Codex the actual
+                // terminal reason instead of a generic disconnected stream.
                 Err(error)
-                    if error.status < 500 && error.code != "workbuddy_conversation_expired" =>
+                    if (error.status < 500 && error.code != "workbuddy_conversation_expired")
+                        || super::workbuddy_delegate_runtime::is_terminal_failure(error.code) =>
                 {
                     let mut event =
                         super::output_error::responses_event(&error, true, wire.sequence as u64);

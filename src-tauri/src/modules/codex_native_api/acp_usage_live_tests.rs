@@ -26,6 +26,7 @@ async fn live_acp_multistep_usage() {
         thread_id: "usage-test".into(),
     };
     let source = LaunchConfig {
+        turn_idle_timeout: std::time::Duration::from_secs(300),
         inline_summary: false,
         shared_pool: true,
         local: None,

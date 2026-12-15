@@ -271,7 +271,7 @@ test('Antigravity switches quotas and shows only matching chat speed and cache w
 
 test('DeepSeek keeps its native picker hook current when the model payload changes', () => {
   const context = createContext({
-    window: {},
+    window: { electronBridge: { sendMessageFromView: (message: unknown) => message } },
     document: { querySelector: () => null },
   });
   runInContext(`
@@ -291,6 +291,11 @@ test('DeepSeek keeps its native picker hook current when the model payload chang
       const params = {model:id};
       rewrite(method, params);
       if (params.model !== expected) throw new Error(method + ' model mismatch');
+      const bridge = window.electronBridge;
+      const wrapped = bridge.sendMessageFromView({method, params:{model:id}});
+      if (wrapped.params.model !== expected) throw new Error(method + ' bridge model mismatch');
+      const request = bridge.sendMessageFromView({type:'request', request:{method,params:{model:id}}});
+      if (request.request.params.model !== expected) throw new Error(method + ' request model mismatch');
     }
     if (parse !== JSON.parse) throw new Error('picker hook was installed twice');
   `, context);

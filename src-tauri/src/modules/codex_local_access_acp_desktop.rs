@@ -146,12 +146,17 @@ fn acp_desktop_effort_allowed(key: &CodexLocalAccessApiKey, effort: &str) -> boo
     })
 }
 
+fn acp_requested_effort(requested: Option<&str>, has_levels: bool) -> Option<&str> {
+    requested.filter(|value| has_levels || CodexReasoningLevel::parse(value).is_none())
+}
+
 fn acp_desktop_select_effort(
     key: &CodexLocalAccessApiKey,
     model: &AcpPoolModel,
     requested: Option<&str>,
 ) -> Result<String, native_contract::ServiceError> {
-    if model.reasoning_efforts.is_empty() && matches!(requested, None | Some("none")) {
+    let requested = acp_requested_effort(requested, !model.reasoning_efforts.is_empty());
+    if model.reasoning_efforts.is_empty() && requested.is_none() {
         return Ok(String::new());
     }
     if let Some(effort) = requested {
@@ -428,6 +433,8 @@ mod acp_desktop_tests {
             "medium"
         );
         assert!(acp_desktop_select_effort(key, &visible[1], Some("low")).is_err());
+        assert_eq!(acp_desktop_select_effort(key, &visible[2], Some("xhigh")).unwrap(), "");
+        assert!(acp_desktop_select_effort(key, &visible[2], Some("invalid")).is_err());
         assert_eq!(
             acp_desktop_select_effort(key, &visible[2], Some("none")).unwrap(),
             ""

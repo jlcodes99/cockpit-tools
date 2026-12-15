@@ -39,6 +39,8 @@
     "seconds": "{{count}}s"
   },
   "acpSwitch": {
+    "turnTimeout": "No new progress from {{platform}} for {{seconds}} seconds. The request timed out. You can continue in this chat.",
+    "connectionClosed": "The {{platform}} CLI connection closed unexpectedly. You can continue in this chat.",
     "noFinalAnswer": "The model returned no final answer. You can continue in this chat.",
     "continuationConflict": "{{platform}} could not verify the session or tool result. Send a message in this chat to continue. Previous actions will not be replayed automatically.",
     "noAnswer": "The agent stopped after reading the history without answering. You can continue in this chat.",
@@ -88,6 +90,7 @@
     "pathLabel": "Launch path",
     "switchAndCopy": "Switch and copy",
     "sharedInstanceStart": "Switch shared account and launch",
+    "desktopSwitchHint": "Switch only updates sign-in credentials. An open client may keep using the previous account. Switch and launch reopens the client. If projects are missing, check the account and instance.",
     "desktopSignInHint": "This account's saved Google authorization lacks a permission required by newer versions of the Antigravity desktop app. If the app signs you out, reauthorize the account with Google.",
     "ideSharedAccountHint": "In Antigravity IDE 2.6 and later, all instances share one Google sign-in. Switching accounts here also affects other open instances.",
     "sharedInstanceHint": "Other Antigravity instances stay open and may also pick up the new account.",
@@ -1546,6 +1549,8 @@
       "extraArgs": "Custom launch args",
       "extraArgsPlaceholder": "e.g. --disable-gpu --log-level=2",
       "extraArgsDesc": "Separate args with spaces, quotes supported",
+      "wslCommand": "Isolated WSL command",
+      "wslCommandHint": "Run in a WSL terminal and sign in separately the first time. Codex CLI uses a separate directory for this instance. Desktop WSL connections are unchanged.",
       "codexQuickConfig": {
         "title": "Context & Compact Limits",
         "presetLabel": "Config Preset",
@@ -2273,9 +2278,13 @@
         "usageTitle": "Backup Disk Usage",
         "usageDesc": "Shows local usage for scheduled backups and platform behavior snapshots.",
         "usageEmpty": "No local backup files found.",
+        "repairUsage": "Each instance keeps its 3 latest automatic quick repair backups regardless of scheduled retention days. Reclaimable space is {{size}}.",
+        "cleanupRepair": "Clean old auto repairs",
+        "repairConfirm": "Remove about {{size}} of old automatic repair backups? The latest 3 per instance, manual backups and backups of unknown origin will be kept.",
         "cleanupBehavior": "Clean Behavior Backups",
-        "behaviorCleanupConfirm": "Clean old behavior backups? Only the newest backup per platform and instance will be kept. Scheduled JSON/ZIP files will not be deleted.",
+        "behaviorCleanupConfirm": "Clean old behavior backups? Only the newest backup per platform and instance will be kept. Scheduled JSON/ZIP files will not be deleted. This includes legacy and manual repair backups. New Codex automatic quick repair backups are managed separately.",
         "sources": {
+          "codexRepair": "Codex session repair",
           "scheduled": "Scheduled JSON/ZIP",
           "behavior": "Behavior snapshots",
           "claude": "Claude",
@@ -7155,6 +7164,8 @@
         "engineStep": "Prepare the engine",
         "engineHint": "Mihomo runs proxy nodes and groups. Download it or import a local archive.",
         "addHint": "Install Mihomo before adding proxy nodes or importing subscriptions.",
+        "readyHint": "The proxy engine is ready. Test proxy connectivity separately.",
+        "addReadyHint": "Add a proxy node or import a subscription, then assign a proxy to an account.",
         "missing": "The proxy engine is not ready. Your proxy settings are kept; install or repair the engine to use them.",
         "assignHint": "The engine is ready. Use Assign in the proxy list to choose accounts. Connectivity still needs a separate check.",
         "manage": "Engine details",
@@ -7309,6 +7320,8 @@
       }
     },
     "requestDiagnostics": {
+      "clientOutcome": "Final response to client",
+      "localOutcome": "Final response to client (rejected locally)",
       "reasoning": {
         "client": "Client reasoning",
         "upstream": "Upstream reasoning",
@@ -8504,7 +8517,7 @@
         "4": "initialization"
       },
       "outcomes": {
-        "0": "Isolate work/personal account environments.",
+        "0": "Choose a working directory and account for each project.",
         "1": "Run multiple accounts in parallel to reduce repeated login switching.",
         "2": "Validate new config in a test instance first, then return to main instance."
       },
@@ -8513,7 +8526,7 @@
         "1": "If you choose \"Blank Instance\", start once for initialization, then bind account.",
         "2": "After binding account, manage lifecycle via \"Start / Locate Window / Stop\"."
       },
-      "summary": "Used for account isolation and parallel running. Each instance has independent directory and state to avoid cross-contamination.",
+      "summary": "Run multiple clients at once. Sign-in isolation varies by client and version. Check the platform notes before binding accounts.",
       "title": "Multi-Instance (Key)"
     },
     "navTitle": "User Manual",
@@ -8529,19 +8542,7 @@
         "3": "kiro",
         "4": "inject",
         "5": "account switch"
-      },
-      "outcomes": {
-        "0": "Codex: account switching + quota refresh.",
-        "1": "GitHub Copilot/Devin/Kiro: support injection into VS Code chain.",
-        "2": "Each platform supports independent filtering, grouping, import, and export."
-      },
-      "steps": {
-        "0": "Complete OAuth or Token import first.",
-        "1": "Confirm plan/quota and reset time are visible in account list.",
-        "2": "Execute \"Switch/Inject\" and verify in client that it takes effect."
-      },
-      "summary": "The four platform pages share the same structure: account overview + multi-instance, with OAuth, Token/JSON import and switching.",
-      "title": "Codex / GitHub Copilot / Devin / Kiro Platforms"
+      }
     },
     "quickStart": {
       "cautions": {
@@ -8553,20 +8554,7 @@
         "1": "beginner",
         "2": "first run",
         "3": "onboarding"
-      },
-      "outcomes": {
-        "0": "First check global status on Dashboard, then operate on specific platform pages.",
-        "1": "Complete one full closed loop on one platform first, then scale to others.",
-        "2": "Understand that \"Account\" and \"multi-instance\" are two different workflows."
-      },
-      "steps": {
-        "0": "Open \"Dashboard\" and confirm the platforms you need are visible.",
-        "1": "Go to target platform page (for example Codex / GitHub Copilot), then add 1 account first.",
-        "2": "Use \"Switch/Inject\" button to verify account switching takes effect.",
-        "3": "Then go to \"Multi-Instance\" and create 1 instance to verify isolation and parallel running."
-      },
-      "summary": "Follow the first-run sequence: \"Check status -> Add account -> Switch account -> Create multi-instance\" to avoid getting lost.",
-      "title": "Quick Start (5 minutes)"
+      }
     },
     "resultCount": "{{count}} sections total",
     "searchAria": "Search manual",
@@ -8597,7 +8585,7 @@
       "summary": "Centralized management for language, theme, auto-refresh, alert threshold, app paths, and network service settings.",
       "title": "Settings & System Capabilities"
     },
-    "subtitle": "Built-in instructions organized by task scenarios: know \"why to use\" first, then follow steps to \"use immediately\".",
+    "subtitle": "Start a platform tour or search for tasks such as adding accounts, switching or running multiple instances.",
     "title": "User Manual",
     "wakeup": {
       "cautions": {
@@ -11182,5 +11170,57 @@
       "libraryNote": "Settings and credentials are stored locally. Selected platforms keep existing configurations and only add or enable services.",
       "syncNote": "Sync writes commands, arguments and any credentials in environment variables or headers. You may need to restart the client."
     }
+  },
+  "accountGuide": {
+    "status": {
+      "new": "Not started",
+      "started": "In progress",
+      "skipped": "Skipped",
+      "complete": "Completed"
+    },
+    "methods": {
+      "standard": "Start with browser authorization. Paste a token or JSON if you have one. Use local import for a signed-in client or backup file.",
+      "codex": "For Codex, use official sign-in or browser authorization. Choose the matching tab for a token, JSON or API key, or import a local sign-in.",
+      "kiro": "For Kiro, authorize a personal account or use IAM Identity Center for your organization. Token, JSON and local imports are also available.",
+      "devin": "For Devin, authorize in a browser and paste the code. You can also use a key, email and password, or local import.",
+      "key": "Authorize your account or choose the API key tab. You can also import from the client or a file.",
+      "desktop": "Sign in to Claude Desktop, configure a gateway or import a JSON backup.",
+      "cli": "Import a local Claude Code sign-in, follow the login instructions or use an API key or JSON.",
+      "login": "Follow the sign-in prompts and return here after authorization.",
+      "token": "Authorize your account or paste a token or JSON. Use local import if available.",
+      "link": "Select a source account and confirm. If the list is empty, add one on the source platform first, then return to link it."
+    },
+    "actions": {
+      "switch": "Click the highlighted button to switch. The client may start or restart depending on the platform and settings.",
+      "choose": "Click the highlighted button to confirm the target and launch options. Launching may restart the client.",
+      "launch": "Click Start, select the client to use with this account and confirm.",
+      "cli": "Click Start, choose a working directory and run Claude CLI in the terminal.",
+      "linked": "Check the default account or change the link on this row. Restart if prompted.",
+      "picker": "Open the Gemini account picker and switch in the client."
+    },
+    "title": "Getting started",
+    "add": "Add an account",
+    "link": "Link an account",
+    "method": "Choose a sign-in method",
+    "added": "Account added",
+    "current": "Already in use",
+    "use": "Use this account",
+    "complete": "Tour complete",
+    "auto": "Start tours automatically on new platforms",
+    "start": "Start",
+    "resume": "Continue",
+    "repeat": "Replay",
+    "skip": "Skip",
+    "later": "Later",
+    "finish": "Finish tour",
+    "showAction": "Show controls",
+    "manual": "Choose a platform and follow the highlights to add an account, then switch or launch. Already have an account? You can preview the controls.",
+    "replayHint": "Replay from the question mark beside the plus button in Accounts. You can also start here with automatic tours off.",
+    "addHint": "Click the plus button to open the account dialog.",
+    "linkHint": "Find the source platform and click the plus button on its row.",
+    "saved": "Return to Accounts to see the new account and its controls.",
+    "currentHint": "This account is active. No need to switch again.",
+    "hidden": "Account not visible. Check search, filters and groups or refresh the list.",
+    "disabled": "Check the button hint and account status to see why this action is unavailable."
   }
 }

@@ -1,3 +1,4 @@
+import { guideUsed } from '../components/account-guide/model';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Crosshair, Sparkles } from 'lucide-react';
 import { PlatformOverviewTabsHeader, PlatformOverviewTab } from '../components/platform/PlatformOverviewTabsHeader';
@@ -275,7 +276,10 @@ export function WorkbuddyAccountsPage() {
           accountLabel={page.maskAccountText(getWorkbuddyAccountDisplayEmail(launchAccount))}
           maskAccountText={page.maskAccountText}
           badge={launchPlan && <span className={`tier-badge account-picker-plan ${launchPlan.className}`}>{launchPlan.label}</span>}
-          onLaunchOriginal={() => store.switchAccount(launchAccount.id)}
+          onLaunchOriginal={async () => {
+            await store.switchAccount(launchAccount.id);
+            guideUsed('workbuddy', launchAccount.id);
+          }}
           onClose={() => setLaunchAccountId(null)}
         />
       )}

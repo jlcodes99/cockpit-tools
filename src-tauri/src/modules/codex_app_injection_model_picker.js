@@ -169,11 +169,6 @@
   const rewriteOutgoing = (method, params) => {
     if (!params || typeof params !== "object") return;
     const reportable = switchMethods[method] === true;
-    if (method === "set-default-model-config-for-host" && params.model) {
-      reportSelected(params.model);
-      const upstream = toUpstream(params.model);
-      if (upstream) params.model = upstream;
-    }
     if (method === "config/value/write") {
       const key = String(params.key || params.path || params.name || "");
       if (key.toLowerCase().includes("model") && params.value != null) {
@@ -182,18 +177,16 @@
         if (upstream) params.value = upstream;
       }
     }
-    if (method === "thread/resume" && retired.has(normalize(params.model)) && modelMeta[normalize(selectedModel)]) {
-      params.model = selectedModel;
-    }
-    if (params.model) {
-      if (reportable) reportSelected(params.model);
-      const upstream = toUpstream(params.model);
-      if (upstream) params.model = upstream;
-    }
-    if (params.params && typeof params.params === "object" && params.params.model) {
-      if (reportable) reportSelected(params.params.model);
-      const upstream = toUpstream(params.params.model);
-      if (upstream) params.params.model = upstream;
+    // sendRequest passes the parameters directly. The desktop bridge can
+    // wrap those same parameters in a {method, params} envelope.
+    for (const target of [params, params.params]) {
+      if (!target || typeof target !== "object" || !target.model) continue;
+      if (method === "thread/resume" && retired.has(normalize(target.model)) && modelMeta[normalize(selectedModel)]) {
+        target.model = selectedModel;
+      }
+      if (reportable) reportSelected(target.model);
+      const upstream = toUpstream(target.model);
+      if (upstream) target.model = upstream;
     }
     if (params.request && typeof params.request === "object") rewriteOutgoing(params.request.method, params.request.params || params.request);
   };

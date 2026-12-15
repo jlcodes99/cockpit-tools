@@ -1,3 +1,4 @@
+import { guideUsed } from '../account-guide/model';
 import { useEffect, useRef, useState } from 'react';
 import { acpRuntimeIssue } from '../../utils/acpRuntime';
 import { AcpRuntimeHelp } from './AcpRuntimeHelp';
@@ -170,6 +171,8 @@ export function useCodexPlatformLaunch(
       if (cli && start) {
         await instances.executeCodexInstanceLaunchCommand(id, undefined, undefined, { afterSwitch: true });
       }
+      guideUsed(source.platform, source.sourceId);
+      guideUsed('codex', saved.id);
     } finally {
       void useCodexInstanceStore.getState().fetchInstances();
     }

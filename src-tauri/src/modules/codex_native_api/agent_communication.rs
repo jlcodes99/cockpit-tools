@@ -89,3 +89,64 @@ pub(super) fn portable_message(item: &mut Value) -> Result<(), &'static str> {
     object.insert("role".into(), json!("user"));
     Ok(())
 }
+
+/// History previews and diagnostic copies have no use for protected arguments.
+/// Keep the original wire items intact for execution and receipt matching.
+#[derive(Default)]
+pub(crate) struct ProtectedCalls(
+    std::collections::HashMap<String, std::collections::HashSet<String>>,
+);
+
+impl ProtectedCalls {
+    pub(crate) fn for_request(body: &Value) -> Self {
+        let mut calls = Self::default();
+        calls.add(&body["tools"], "");
+        for item in body["input"].as_array().into_iter().flatten() {
+            if matches!(
+                item["type"].as_str(),
+                Some("additional_tools" | "tool_search_output")
+            ) {
+                calls.add(&item["tools"], "");
+            }
+        }
+        calls
+    }
+
+    fn add(&mut self, tools: &Value, parent: &str) {
+        fn sensitive(value: &Value) -> bool {
+            match value {
+                Value::Object(map) => value["encrypted"] == true || map.values().any(sensitive),
+                Value::Array(items) => items.iter().any(sensitive),
+                _ => false,
+            }
+        }
+        for tool in tools.as_array().into_iter().flatten() {
+            let Some(name) = tool["name"].as_str() else {
+                continue;
+            };
+            if tool["type"] == "namespace" {
+                self.add(&tool["tools"], name);
+            } else if tool["type"] == "function" && sensitive(&tool["parameters"]) {
+                self.0
+                    .entry(tool["namespace"].as_str().unwrap_or(parent).to_owned())
+                    .or_default()
+                    .insert(name.to_owned());
+            }
+        }
+    }
+
+    pub(crate) fn contains(&self, item: &Value) -> bool {
+        if item["type"] != "function_call" {
+            return false;
+        }
+        let ns = item["namespace"].as_str().unwrap_or_default();
+        let name = item["name"].as_str().unwrap_or_default();
+        let marked = &item["encrypted_function_args"];
+        self.0.get(ns).is_some_and(|names| names.contains(name))
+            || !item["encrypted_content"].is_null()
+            || (!marked.is_null() && !marked.as_array().is_some_and(Vec::is_empty))
+            || (marked.is_null()
+                && matches!(ns, "" | "collaboration")
+                && matches!(name, "spawn_agent" | "send_message" | "followup_task"))
+    }
+}

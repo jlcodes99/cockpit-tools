@@ -35,7 +35,11 @@ pub(super) fn is_replacement(items: &[Value]) -> bool {
 
 // Only text can become Codex's next context. If the agent ended with no
 // answer, retain actual conversation excerpts, never a fabricated completion.
-pub(super) fn finish_summary(output: &mut Vec<Value>, items: &[Value]) -> Result<(), ServiceError> {
+pub(super) fn finish_summary(
+    output: &mut Vec<Value>,
+    items: &[Value],
+    body: &Value,
+) -> Result<(), ServiceError> {
     let mut summary = output
         .iter()
         .filter(|item| item["type"] == "message")
@@ -53,6 +57,7 @@ pub(super) fn finish_summary(output: &mut Vec<Value>, items: &[Value]) -> Result
                 .filter(|item| !matches!(item["role"].as_str(), Some("system" | "developer"))),
             false,
             false,
+            body,
         )?;
         history.append(&mut summary, &mut vec![], HISTORY_BYTES);
         if summary.is_empty() {
@@ -105,7 +110,7 @@ pub(super) fn excerpt(value: &str, bytes: usize) -> Cow<'_, str> {
 
 // Keep each line valid JSON. A very large result must not crowd out the
 // preceding user request or prevent walking back to earlier turns.
-fn tool_record(item: &Value) -> Option<Value> {
+fn tool_record(item: &Value, protected: &super::ProtectedCalls) -> Option<Value> {
     let id = item["call_id"].as_str().filter(|s| s.len() <= 256);
     let short = |v: &Value| excerpt(v.as_str().unwrap_or_default(), 2048).into_owned();
     Some(match item["type"].as_str()? {
@@ -113,6 +118,9 @@ fn tool_record(item: &Value) -> Option<Value> {
         "tool_search_output" => {
             json!({"historical_search_results":item["tools"].as_array()?.len()})
         }
+        "function_call" if protected.contains(item) => json!({
+            "historical_tool_request":short(&item["name"]),"call_id":id
+        }),
         "function_call" | "custom_tool_call" => json!({
             "historical_tool_request":short(&item["name"]),"call_id":id,
             "arguments":short(item.get("arguments").unwrap_or(&item["input"]))
@@ -147,7 +155,9 @@ impl History {
         items: impl IntoIterator<Item = &'a Value>,
         images: bool,
         embedded: bool,
+        body: &Value,
     ) -> Result<Self, ServiceError> {
+        let protected = super::ProtectedCalls::for_request(body);
         let mut history = Self::default();
         let mut room = HISTORY_BYTES - START.len() - END.len();
         let mut tools = TOOLS_BYTES;
@@ -206,7 +216,7 @@ impl History {
                 if tools < 64 {
                     continue;
                 }
-                let Some(record) = tool_record(item) else {
+                let Some(record) = tool_record(item, &protected) else {
                     continue;
                 };
                 let line = record.to_string();
@@ -306,7 +316,9 @@ pub(super) fn compose(
         text.push_str("\n\n");
     }
     let current = reserve + text.len();
-    let room = PROMPT_BYTES.saturating_sub(current).min(history_budget(context, current));
+    let room = PROMPT_BYTES
+        .saturating_sub(current)
+        .min(history_budget(context, current));
     let mut media = Vec::new();
     history.append(&mut text, &mut media, room);
     text.push_str(prompt);
@@ -335,7 +347,7 @@ mod tests {
         assert!(turn.contains("role developer message 0"));
         assert!(turn.contains("part 1 UTF8 bytes 15\n接下来呢？"));
         for size in [100, 120_000] {
-            let history = History::prepare(older, false, false).unwrap();
+            let history = History::prepare(older, false, false, &Value::Null).unwrap();
             let body = json!({"instructions":"规则".repeat(size),"text":{"format":{"type":"json_object"}}});
             let (text, _) = compose(
                 &body,
@@ -369,7 +381,7 @@ mod tests {
         items.push(json!({"role":"assistant","phase":"commentary","content":"transient"}));
         items.push(json!({"type":"function_call","name":"exec_command","arguments":"check foo.rs","call_id":"a"}));
         items.push(json!({"type":"function_call_output","call_id":"a","output":"exit code 1"}));
-        let history = History::prepare(&items, false, false).unwrap();
+        let history = History::prepare(&items, false, false, &Value::Null).unwrap();
         let (text, _) = compose(
             &json!({}),
             "",
@@ -399,9 +411,25 @@ mod tests {
             used_tokens: Some(73_000),
             estimated: false,
         };
-        let history = History::prepare(&items, false, false).unwrap();
+        let history = History::prepare(&items, false, false, &Value::Null).unwrap();
         let (text, _) = compose(&json!({}), "", "continue", "", history, &gauge);
         assert!(text.len() <= 2000 && text.contains("initial goal") && text.ends_with("continue"));
+    }
+
+    #[test]
+    fn acp_prompt_excludes_encrypted_arguments_from_history_and_summary() {
+        let body = json!({"tools":[{"type":"function","name":"private_call",
+            "parameters":{"properties":{"message":{"encrypted":true}}}}]});
+        let items = [
+            json!({"type":"function_call","name":"private_call","call_id":"a","arguments":"private-message"}),
+            json!({"type":"function_call","name":"exec_command","call_id":"b","arguments":"git status"}),
+        ];
+        let mut output = vec![];
+        finish_summary(&mut output, &items, &body).unwrap();
+        let summary = output[0]["content"][0]["text"].as_str().unwrap();
+        assert!(summary.contains("private_call") && summary.contains("git status"));
+        assert!(!summary.contains("private-message"));
+        assert_eq!(items[0]["arguments"], "private-message");
     }
 
     #[test]
@@ -431,7 +459,7 @@ mod tests {
             {"type":"input_file","file_id":"old-id"},
             {"type":"input_image","image_url":"data:image/png;base64,YQ=="}
         ]})];
-        let history = History::prepare(&items, true, true).unwrap();
+        let history = History::prepare(&items, true, true, &Value::Null).unwrap();
         let (text, media) = compose(
             &json!({}),
             "",

@@ -257,7 +257,7 @@ export function OrcaModals({
                   {onNavigate && (
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm orca-inline-link-btn"
+                      data-guide-methods={(isAdd && !matches.length) || undefined} className="btn btn-secondary btn-sm orca-inline-link-btn"
                       disabled={disabled}
                       onClick={() => {
                         onClose();
@@ -284,7 +284,7 @@ export function OrcaModals({
                       <button
                         key={account.id}
                         type="button"
-                        aria-pressed={isSelected}
+                        data-guide-methods={isAdd || undefined} aria-pressed={isSelected}
                         disabled={disabled}
                         className={`orca-picker-option${isSelected ? ' is-selected' : ''}`}
                         onClick={() => {

@@ -61,7 +61,7 @@ export async function refreshAllWindsurfTokens(): Promise<number> {
 }
 
 /** 通过 Devin 浏览器授权码添加账号 */
-export async function addWindsurfAccountWithDevinCode(code: string): Promise<void> {
+export async function addWindsurfAccountWithDevinCode(code: string): Promise<string> {
   return await invoke('add_windsurf_account_with_devin_code', { code });
 }
 

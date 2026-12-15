@@ -48,6 +48,7 @@ pub(super) enum QuotaError {
     AuthRequired,
     InvalidGrant,
     VerificationRequired,
+    TosViolation,
     SubscriptionRequired,
     RegionIneligible,
     IdentityMismatch,
@@ -65,6 +66,7 @@ impl QuotaError {
             Self::CliOutdated => "ANTIGRAVITY_QUOTA_CLI_OUTDATED",
             Self::AuthRequired => "ANTIGRAVITY_QUOTA_AUTH_REQUIRED",
             Self::InvalidGrant => "invalid_grant",
+            Self::TosViolation => "TOS_VIOLATION",
             Self::VerificationRequired => "VALIDATION_REQUIRED",
             Self::SubscriptionRequired => "SUBSCRIPTION_REQUIRED",
             Self::RegionIneligible => "ANTIGRAVITY_QUOTA_CLI_REGION_INELIGIBLE",
@@ -171,7 +173,9 @@ fn command_data<T: DeserializeOwned>(
                 .unwrap_or_default();
             let stderr = String::from_utf8_lossy(stderr);
             let message = format!("{error}\n{stderr}").to_ascii_lowercase();
-            return Err(if message.contains("invalid_grant") {
+            return Err(if super::quota::is_tos_denial(&message) {
+                QuotaError::TosViolation
+            } else if message.contains("invalid_grant") {
                 QuotaError::InvalidGrant
             } else if message.contains("validation_required")
                 || message.contains("verify your account")
@@ -684,6 +688,13 @@ async fn fetch_with_cli(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn explicit_service_denial_is_not_a_generic_cli_error() {
+        let text = b"This service has been disabled in this account for violation of Terms of Service.";
+        assert!(matches!(command_data::<CreditsData>(b"", text, false, "credits"), Err(QuotaError::TosViolation)));
+        assert!(!matches!(command_data::<CreditsData>(b"", b"Permission denied", false, "credits"), Err(QuotaError::TosViolation)));
+    }
+
     use super::*;
 
     #[cfg(unix)]

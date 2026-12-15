@@ -1,3 +1,4 @@
+import { guideAdded, guideUsed } from '../components/account-guide/model';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -79,6 +80,7 @@ async function retry(t: TestContext, state: object, onlySwitch = false, launchRe
   const detail = takePendingCodexOpenAddAccountRequest();
   assert.equal(detail?.targetAccountId, account.id);
   const context: Record<string, any> = {
+    guideAdded, guideUsed,
     window, CustomEvent, Error, isCodexLaunchUnconfirmed, shouldDispatchSwitchedCli,
     codexAccountsRef: { current: [account] }, explicitApiServiceChoiceRef: {},
     oauthAttemptSeqRef: { current: 1 }, addStatusRef: { current: 'idle' },
@@ -262,6 +264,7 @@ function preview(instanceId: string, launchMode = 'cli', failure?: string) {
   const window = new EventTarget();
   window.addEventListener('codex:instance-launch-transferred', () => events.push(['transfer', instanceId]));
   const context: Record<string, any> = {
+    guideAdded, guideUsed,
     window, CustomEvent, shouldDispatchSwitchedCli,
     activeLaunchPreviewAccount: account, launchPreviewInstanceId: instanceId, launchPreviewCliIntent: false,
     codexInstanceStore: { instances, fetchInstances: noop }, displayInstances: instances,

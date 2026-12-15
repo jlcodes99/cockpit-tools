@@ -148,7 +148,7 @@ export function T3codeModals({
                     </div>
                   )}
                   {onNavigate && (
-                    <button type="button" className="btn btn-secondary btn-sm t3code-inline-link-btn" disabled={disabled}
+                    <button type="button" data-guide-methods={(add && !matches.length) || undefined} className="btn btn-secondary btn-sm t3code-inline-link-btn" disabled={disabled}
                       onClick={() => {
                         onClose();
                         onNavigate(spec.navPage);
@@ -165,7 +165,7 @@ export function T3codeModals({
                     const isSelected = account.id === selectedId;
                     const label = formatAccountLabel(account, gatewayName, maskAccountText);
                     return (
-                      <button key={account.id} type="button" aria-pressed={isSelected} disabled={disabled}
+                      <button key={account.id} type="button" data-guide-methods={add || undefined} aria-pressed={isSelected} disabled={disabled}
                         className={`t3code-picker-option${isSelected ? ' is-selected' : ''}`}
                         onClick={() => {
                           modalError.clear();

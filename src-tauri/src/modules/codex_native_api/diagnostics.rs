@@ -199,9 +199,20 @@ impl ConnectionRecoveryDiagnostic {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientOutcome {
+    pub status: u16,
+    pub code: String,
+    pub local_rejection: bool,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticAttempt {
+    /// Only when the gateway ends the request differently after this attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_outcome: Option<ClientOutcome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_reasoning: Option<ReasoningSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

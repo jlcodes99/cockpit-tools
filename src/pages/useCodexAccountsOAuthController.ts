@@ -1,3 +1,4 @@
+import { guideAdded, guideUsed } from '../components/account-guide/model';
 import { browserErrorKey, openAuthorizationLink, type AuthorizationBrowser } from "../services/authorizationBrowserService";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useCodexAccountStore } from "../stores/useCodexAccountStore";
@@ -1321,6 +1322,8 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           }
         }
         if (!isCurrentSession()) return;
+        if (!reauthTargetAccountId) guideAdded("codex", account);
+        else if (!cliPrepared && (reauthRetrySwitch || reauthRetryInstance)) guideUsed("codex", reauthTargetAccountId);
         setAddStatus("success");
         setAddMessage(
           cliPrepared ? t("instances.messages.launchPrepared")

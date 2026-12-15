@@ -227,6 +227,14 @@ impl Activity {
     }
 
     pub fn show(&self, phase: Phase) {
+        self.show_since(phase, self.started);
+    }
+
+    pub fn waiting_since(&self, last_output: i64) {
+        self.show_since(Phase::Waiting, last_output);
+    }
+
+    fn show_since(&self, phase: Phase, started: i64) {
         // Startup can follow a switch faster than the renderer polls.
         // Keep its reason alongside the current phase until first output.
         let change = matches!(
@@ -264,7 +272,7 @@ impl Activity {
                 self.thread,
                 Row {
                     id: self.id,
-                    started: self.started,
+                    started,
                     change,
                     platform: self.platform,
                     model: self.model.clone(),
@@ -354,6 +362,12 @@ mod tests {
             assert_eq!(state[&id]["change"], "platform");
             assert_eq!(other.snapshot(), json!({}));
         }
+        first.clear();
+        first.waiting_since(12345);
+        let waiting = ui.snapshot();
+        assert_eq!(waiting[&id]["started"], 12345);
+        assert_eq!(waiting[&id]["phase"], "waiting");
+        assert!(waiting[&id]["change"].is_null());
         let second = Activity::new(&profile, &id, "WorkBuddy", "test").unwrap();
         second.show(Phase::Waiting);
         drop(first);

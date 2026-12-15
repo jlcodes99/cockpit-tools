@@ -1,3 +1,4 @@
+import { guideAdded, guideUsed } from '../components/account-guide/model';
 import { readMissingLaunchPathApp } from '../utils/appLaunchPath';
 import { containsWithScrollbar } from '../utils/scrollbarContainment';
 import { useDurableUiBooleanSetting } from './useDurableUiSetting';
@@ -486,6 +487,8 @@ const collectImportedAccountIds = (imported: unknown): string[] => {
 // ---------------------------------------------------------------------------
 
 export interface UseProviderAccountsPageReturn {
+  guideReady: boolean;
+  guidePlatform: ReturnType<typeof normalizeProviderPagePlatformId>;
   // i18n
   t: ReturnType<typeof useTranslation>['t'];
   locale: string;
@@ -1024,8 +1027,11 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
   }, [showTagFilter]);
 
   // ─── Fetch on mount ───────────────────────────────────────────────────
+  const [guideLoaded, setGuideLoaded] = useState(false);
   useEffect(() => {
-    fetchAccounts();
+    let mounted = true;
+    void fetchAccounts().then(() => { if (mounted) setGuideLoaded(true); });
+    return () => { mounted = false; };
   }, [fetchAccounts]);
 
   // ─── CRUD ─────────────────────────────────────────────────────────────
@@ -1179,6 +1185,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
           setCurrentAccountId(accountId);
           touchLastUsed?.(accountId);
         }
+        if (resolvedCurrentAccountId === accountId) guideUsed(platformId, accountId);
         if (platformId) {
           await emitCurrentAccountChanged({
             platformId,
@@ -1219,6 +1226,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
             setCurrentAccountId(accountId);
             touchLastUsed?.(accountId);
           }
+          if (resolvedCurrentAccountId === accountId) guideUsed(platformId, accountId);
           if (platformId) {
             await emitCurrentAccountChanged({
               platformId,
@@ -1761,6 +1769,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
       try {
         const imported = await importAccounts();
         syncSavedAccounts('import', fromLocal);
+        guideAdded(platformId, imported);
         setAddStatus('success');
         setAddMessage(
           t('common.shared.token.importSuccessMsg', {
@@ -1854,24 +1863,22 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     setAddMessage(t('common.shared.token.importing', '正在导入...'));
 
     try {
-      let importedCount = 0;
+      let imported: unknown[];
       // 「粘贴 JSON」页签只走 JSON 导入；Token/API Key 页签仍兼容 JSON 与纯 token
       const preferJsonOnly = addTab === 'paste';
       if (preferJsonOnly || trimmed.startsWith('{') || trimmed.startsWith('[')) {
-        const imported = await importJson(trimmed);
-        importedCount = imported.length;
+        imported = await importJson(trimmed);
       } else if (dataService.addWithToken) {
-        await dataService.addWithToken(trimmed);
-        importedCount = 1;
+        imported = [await dataService.addWithToken(trimmed)];
       } else {
-        const imported = await importJson(trimmed);
-        importedCount = imported.length;
+        imported = await importJson(trimmed);
       }
       syncSavedAccounts('import');
+      guideAdded(platformId, imported);
       setAddStatus('success');
       setAddMessage(
         t('common.shared.token.importSuccessMsg', {
-          count: importedCount,
+          count: imported.length,
           defaultValue: '成功导入 {{count}} 个账号',
         }),
       );
@@ -1965,13 +1972,14 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
     [oauthLogPrefix, t],
   );
 
-  const completeOauthSuccess = useCallback(async (attemptSeq: number) => {
+  const completeOauthSuccess = useCallback(async (attemptSeq: number, account: unknown) => {
     oauthLog('授权完成并保存成功', {
       loginId: oauthLoginIdRef.current,
     });
     oauthLoginIdRef.current = null;
     syncSavedAccounts('oauth');
     if (attemptSeq !== oauthAttemptSeqRef.current) return;
+    guideAdded(platformId, account);
     setAddStatus('success');
     setAddMessage(
       config.resolveOauthSuccessMessage?.() ?? t('common.shared.oauth.success', '授权成功'),
@@ -2075,7 +2083,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
         setOauthPolling(true);
         oauthCompletingRef.current = true;
         oauthActiveRef.current = false;
-        await service.completeLogin(resp.loginId);
+        const account = await service.completeLogin(resp.loginId);
 
         if (attemptSeq !== oauthAttemptSeqRef.current) {
           oauthLog('忽略过期 OAuth complete 成功回调', {
@@ -2086,7 +2094,7 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
         }
 
         setOauthPolling(false);
-        await completeOauthSuccess(attemptSeq);
+        await completeOauthSuccess(attemptSeq, account);
       } catch (e) {
         if (attemptSeq !== oauthAttemptSeqRef.current) {
           oauthLog('忽略过期 OAuth 异常回调', { attemptSeq });
@@ -2302,13 +2310,13 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
     service
       .completeLogin(loginId)
-      .then(async () => {
+      .then(async (account) => {
         if (attemptSeq !== oauthAttemptSeqRef.current) {
           oauthLog('忽略过期 OAuth 重试成功回调', { loginId, attemptSeq });
           return;
         }
         setOauthPolling(false);
-        await completeOauthSuccess(attemptSeq);
+        await completeOauthSuccess(attemptSeq, account);
       })
       .catch((e) => {
         if (attemptSeq !== oauthAttemptSeqRef.current) {
@@ -2451,6 +2459,8 @@ export function useProviderAccountsPage<TAccount extends ProviderAccountBase>(
 
   // ─── Return ───────────────────────────────────────────────────────────
   return {
+    guideReady: guideLoaded && !store.loading && !storeError,
+    guidePlatform: platformId,
     t,
     locale,
     privacyModeEnabled,

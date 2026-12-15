@@ -48,7 +48,10 @@ fn parse_google_api_error(status: u16, text: &str, email: Option<&str>) -> Quota
         }
     }
 
-    if reason.is_none() {
+    if status == 403 && (is_tos_denial(&message)
+        || matches!(reason.as_deref(), Some("TOS_VIOLATION" | "TERMS_OF_SERVICE"))) {
+        reason = Some("TOS_VIOLATION".into());
+    } else if reason.is_none() {
         if message.contains("Verify your account") {
             reason = Some("VALIDATION_REQUIRED".to_string());
         } else if message.contains("Subscription required") {
@@ -259,7 +262,7 @@ async fn fetch_quota_with_project_metadata(
                                     parsed.validation_url.as_deref(),
                                 )
                             } else {
-                                parsed.reason.as_deref() == Some("VALIDATION_REQUIRED")
+                                matches!(parsed.reason.as_deref(), Some("VALIDATION_REQUIRED" | "TOS_VIOLATION"))
                                     || parsed.validation_url.is_some()
                                     || parsed.message.contains("Verify your account")
                             };
@@ -287,6 +290,9 @@ async fn fetch_quota_with_project_metadata(
                     effective_project_id.clone(),
                 );
 
+                if quota_summary_error.as_ref().and_then(|err| err.reason.as_deref()) == Some("TOS_VIOLATION") {
+                    quota_data.is_forbidden = true;
+                }
                 if models_error.is_some() {
                     quota_data.is_forbidden = quota_summary_error.is_some();
                     if quota_data.models.is_empty() {

@@ -39,6 +39,8 @@
     "seconds": "{{count}} s"
   },
   "acpSwitch": {
+    "turnTimeout": "A solicitação expirou após {{seconds}} segundos sem progresso de {{platform}}. Você pode continuar nesta conversa.",
+    "connectionClosed": "A conexão com a CLI de {{platform}} foi encerrada inesperadamente. Você pode continuar nesta conversa.",
     "noFinalAnswer": "O modelo não retornou uma resposta final. Você pode continuar nesta conversa.",
     "continuationConflict": "{{platform}} não pôde verificar a sessão ou o resultado da ferramenta. Envie uma mensagem aqui para continuar. As ações anteriores não serão repetidas automaticamente.",
     "noAnswer": "O agente parou após ler o histórico sem responder. Você pode continuar nesta conversa.",
@@ -88,6 +90,7 @@
     "pathLabel": "Caminho de inicialização",
     "switchAndCopy": "Trocar e copiar",
     "sharedInstanceStart": "Trocar conta compartilhada e iniciar",
+    "desktopSwitchHint": "Apenas trocar atualiza as credenciais. O cliente aberto pode continuar usando a conta anterior. Trocar e iniciar reabre o cliente. Se faltarem projetos, verifique a conta e a instância.",
     "desktopSignInHint": "Falta à autorização do Google salva para esta conta uma permissão exigida pelas versões mais recentes do Antigravity para desktop. Se o aplicativo encerrar sua sessão, autorize a conta novamente com o Google.",
     "ideSharedAccountHint": "A partir do Antigravity IDE 2.6, todas as instâncias compartilham o mesmo login do Google. Trocar de conta aqui também afeta as outras instâncias abertas.",
     "sharedInstanceHint": "Outras instâncias do Antigravity ficam abertas e podem adotar a nova conta.",
@@ -1292,6 +1295,8 @@
       "workingDir": "Diretório de trabalho",
       "workingDirPlaceholder": "Usa o caminho atual por padrão",
       "workingDirDesc": "Ao iniciar, primeiro mudará para este diretório",
+      "wslCommand": "Comando isolado do WSL",
+      "wslCommandHint": "Execute no terminal WSL e entre separadamente na primeira vez. O Codex CLI usa uma pasta própria para esta instância. A conexão WSL do aplicativo permanece igual.",
       "codexQuickConfig": {
         "title": "Contexto e Limites Compactos",
         "presetLabel": "Predefinição de configuração",
@@ -2070,9 +2075,13 @@
         "usageTitle": "Espaço dos backups",
         "usageDesc": "Mostra o uso local dos backups agendados e snapshots das plataformas.",
         "usageEmpty": "Nenhum backup local encontrado.",
+        "repairUsage": "Cada instância mantém os 3 últimos backups de reparo rápido automático, independentemente do prazo agendado. É possível liberar {{size}}.",
+        "cleanupRepair": "Limpar reparos antigos",
+        "repairConfirm": "Liberar cerca de {{size}}? Serão mantidos os 3 últimos backups de reparo automático por instância e os manuais ou de origem desconhecida.",
         "cleanupBehavior": "Limpar backups de comportamento",
-        "behaviorCleanupConfirm": "Limpar backups antigos de comportamento? Será mantido o mais recente por plataforma e instância. JSON/ZIP agendados não serão excluídos.",
+        "behaviorCleanupConfirm": "Limpar backups antigos de comportamento? Será mantido o mais recente por plataforma e instância. JSON/ZIP agendados não serão excluídos. Inclui backups de reparos manuais e de versões anteriores. Os novos backups de reparo rápido automático do Codex são gerenciados separadamente.",
         "sources": {
+          "codexRepair": "Reparo de sessões do Codex",
           "scheduled": "JSON/ZIP agendados",
           "behavior": "Snapshots de comportamento",
           "claude": "Claude",
@@ -6910,6 +6919,8 @@
         "engineStep": "Preparar mecanismo",
         "engineHint": "O Mihomo executa nós e grupos de proxy. Baixe-o ou importe um pacote de instalação local.",
         "addHint": "Instale o Mihomo antes de adicionar nós de proxy ou importar assinaturas.",
+        "readyHint": "O mecanismo de proxy está pronto. Teste a conexão do proxy separadamente.",
+        "addReadyHint": "Adicione um nó de proxy ou importe uma assinatura e atribua um proxy a uma conta.",
         "missing": "O mecanismo proxy não está pronto. Suas configurações de proxy foram mantidas; instale ou repare o mecanismo para usá-las.",
         "assignHint": "O mecanismo está pronto. Use “Atribuir” na lista de proxies para escolher as contas. A conexão precisa de uma verificação separada.",
         "manage": "Detalhes do mecanismo",
@@ -7064,6 +7075,8 @@
       }
     },
     "requestDiagnostics": {
+      "clientOutcome": "Resposta final ao cliente",
+      "localOutcome": "Resposta final ao cliente (recusa local)",
       "reasoning": {
         "client": "Raciocínio do cliente",
         "upstream": "Raciocínio enviado",
@@ -8134,7 +8147,7 @@
         "4": "configurações"
       },
       "outcomes": {
-        "0": "Entenda o que Múltiplas instâncias (principal) ajuda a resolver.",
+        "0": "Escolha uma pasta de trabalho e uma conta por projeto.",
         "1": "Use o fluxo recomendado em Múltiplas instâncias (principal) para reduzir erros.",
         "2": "Valide uma execução bem-sucedida em Múltiplas instâncias (principal) antes de escalar."
       },
@@ -8143,7 +8156,7 @@
         "1": "Conclua configuração básica e vínculos necessários em Múltiplas instâncias (principal).",
         "2": "Execute uma operação manual em Múltiplas instâncias (principal) para verificar o resultado."
       },
-      "summary": "Esta seção explica como usar Múltiplas instâncias (principal) no fluxo diário.",
+      "summary": "Execute vários clientes ao mesmo tempo. O isolamento de login depende do cliente e da versão. Leia os avisos antes de vincular.",
       "title": "Múltiplas instâncias (principal)"
     },
     "navTitle": "Manual de uso",
@@ -8159,19 +8172,7 @@
         "3": "conta",
         "4": "configurações",
         "5": "diagnóstico"
-      },
-      "outcomes": {
-        "0": "Entenda o que Codex / GitHub Copilot / Devin / Kiro ajuda a resolver.",
-        "1": "Use o fluxo recomendado em Codex / GitHub Copilot / Devin / Kiro para reduzir erros.",
-        "2": "Valide uma execução bem-sucedida em Codex / GitHub Copilot / Devin / Kiro antes de escalar."
-      },
-      "steps": {
-        "0": "Abra a página de Codex / GitHub Copilot / Devin / Kiro.",
-        "1": "Conclua configuração básica e vínculos necessários em Codex / GitHub Copilot / Devin / Kiro.",
-        "2": "Execute uma operação manual em Codex / GitHub Copilot / Devin / Kiro para verificar o resultado."
-      },
-      "summary": "Esta seção explica como usar Codex / GitHub Copilot / Devin / Kiro no fluxo diário.",
-      "title": "Plataformas Codex / GitHub Copilot / Devin / Kiro"
+      }
     },
     "quickStart": {
       "cautions": {
@@ -8183,20 +8184,7 @@
         "1": "guia",
         "2": "fluxo",
         "3": "conta"
-      },
-      "outcomes": {
-        "0": "Entenda o que Início rápido (5 minutos) ajuda a resolver.",
-        "1": "Use o fluxo recomendado em Início rápido (5 minutos) para reduzir erros.",
-        "2": "Valide uma execução bem-sucedida em Início rápido (5 minutos) antes de escalar."
-      },
-      "steps": {
-        "0": "Abra a página de Início rápido (5 minutos).",
-        "1": "Conclua configuração básica e vínculos necessários em Início rápido (5 minutos).",
-        "2": "Execute uma operação manual em Início rápido (5 minutos) para verificar o resultado.",
-        "3": "Para troubleshooting: Configurações -> Diretório de dados -> Abrir, depois logs."
-      },
-      "summary": "Esta seção explica como usar Início rápido (5 minutos) no fluxo diário.",
-      "title": "Início rápido (5 minutos)"
+      }
     },
     "resultCount": "{{count}} seções no total",
     "searchAria": "Pesquisar manual",
@@ -8227,7 +8215,7 @@
       "summary": "Esta seção explica como usar Configurações e capacidades do sistema no fluxo diário.",
       "title": "Configurações e capacidades do sistema"
     },
-    "subtitle": "Guia por cenários de trabalho. Entenda o objetivo primeiro e siga o fluxo recomendado.",
+    "subtitle": "Inicie um guia ou pesquise como adicionar contas, trocar ou executar várias instâncias.",
     "title": "Manual de uso",
     "wakeup": {
       "cautions": {
@@ -11182,5 +11170,57 @@
       "libraryNote": "Configurações e credenciais ficam na biblioteca local. Nas plataformas selecionadas, os serviços são adicionados ou ativados sem substituir as configurações existentes.",
       "syncNote": "A sincronização grava comandos, argumentos e credenciais em variáveis de ambiente ou cabeçalhos. Talvez seja preciso reiniciar o cliente."
     }
+  },
+  "accountGuide": {
+    "status": {
+      "new": "Não iniciado",
+      "started": "Em andamento",
+      "skipped": "Ignorado",
+      "complete": "Concluído"
+    },
+    "methods": {
+      "standard": "Comece autorizando pelo navegador. Cole um token ou JSON se tiver. Importe localmente uma sessão ativa ou um backup.",
+      "codex": "No Codex, use o login oficial ou o navegador. Selecione a aba de token, JSON ou chave de API ou importe um login local.",
+      "kiro": "No Kiro, autorize a conta pessoal ou use o IAM Identity Center na organização. Também é possível importar token, JSON e sessão local.",
+      "devin": "No Devin, cole o código após autorizar no navegador. Também pode usar chave, e-mail e senha ou importação local.",
+      "key": "Autorize ou selecione a aba de chave de API. Também pode importar do cliente ou de um arquivo.",
+      "desktop": "Entre no Claude Desktop, configure um gateway ou importe um backup JSON.",
+      "cli": "Importe o login local do Claude Code, siga as instruções ou use chave de API ou JSON.",
+      "login": "Siga as instruções de login e volte após autorizar.",
+      "token": "Autorize ou cole um token ou JSON. Use a importação local se disponível.",
+      "link": "Selecione a conta de origem e confirme. Se a lista estiver vazia, adicione uma conta na plataforma de origem e volte."
+    },
+    "actions": {
+      "switch": "Clique no botão destacado para trocar. O cliente pode iniciar ou reiniciar conforme a plataforma e as configurações.",
+      "choose": "Clique no botão destacado e confirme o destino e a forma de iniciar. O cliente pode reiniciar.",
+      "launch": "Clique em Iniciar, selecione o cliente para esta conta e confirme.",
+      "cli": "Clique em Iniciar, escolha a pasta de trabalho e execute o Claude CLI no terminal.",
+      "linked": "Confira a conta padrão ou altere o vínculo nesta linha. Reinicie se solicitado.",
+      "picker": "Abra o seletor de contas do Gemini e troque no cliente."
+    },
+    "title": "Primeiros passos",
+    "add": "Adicionar conta",
+    "link": "Vincular conta",
+    "method": "Escolha como entrar",
+    "added": "Conta adicionada",
+    "current": "Conta já ativa",
+    "use": "Usar esta conta",
+    "complete": "Guia concluído",
+    "auto": "Mostrar o guia no primeiro uso de cada plataforma",
+    "start": "Iniciar",
+    "resume": "Continuar",
+    "repeat": "Rever",
+    "skip": "Pular",
+    "later": "Depois",
+    "finish": "Concluir guia",
+    "showAction": "Ver ações",
+    "manual": "Escolha a plataforma e siga os destaques para adicionar uma conta e trocar ou abrir o cliente. Se já tiver uma conta, pode apenas ver as ações.",
+    "replayHint": "Reveja o guia pela interrogação ao lado do botão de mais. Também pode iniciar aqui com o início automático desativado.",
+    "addHint": "Clique em mais para abrir a janela de adição.",
+    "linkHint": "Clique no sinal de mais na linha da plataforma de origem.",
+    "saved": "Volte à lista para ver a nova conta e as ações.",
+    "currentHint": "Esta conta já está ativa. Não é preciso trocar.",
+    "hidden": "Conta fora da lista. Verifique a busca, os filtros e grupos ou atualize a lista.",
+    "disabled": "Confira a dica do botão e o estado da conta."
   }
 }

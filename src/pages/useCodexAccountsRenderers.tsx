@@ -591,7 +591,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
               )}
               <button
                 className={`codex-compact-switch-btn ${!isCurrent ? "success" : ""}`}
-                onClick={() => handleSwitch(account.id)}
+                data-guide-use={account.id} onClick={() => handleSwitch(account.id)}
                 disabled={!!switching || Boolean(switchOrLaunchBlockedReason)}
                 title={switchOrLaunchBlockedReason || t("codex.switch", "切换")}
               >
@@ -1104,7 +1104,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   )}
                   <button
                     className={`card-action-btn ${!isCurrent ? "success" : ""}`}
-                    onClick={() => handleSwitch(account.id)}
+                    data-guide-use={account.id} onClick={() => handleSwitch(account.id)}
                     disabled={!!switching || Boolean(switchOrLaunchBlockedReason)}
                     title={
                       switchOrLaunchBlockedReason || t("codex.switch", "切换")
@@ -2286,7 +2286,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 </button>
                 <button
                   className={`action-btn ${!isCurrent ? "success" : ""}`}
-                  onClick={() => handleSwitch(account.id)}
+                  data-guide-use={account.id} onClick={() => handleSwitch(account.id)}
                   disabled={!!switching || Boolean(switchOrLaunchBlockedReason)}
                   title={switchOrLaunchBlockedReason || t("codex.switch", "切换")}
                 >

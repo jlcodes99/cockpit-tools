@@ -84,6 +84,26 @@ The default bind is loopback (`127.0.0.1`). The user can choose LAN scope
 Base URL host can be `localhost` or `127.0.0.1`; preserve this when rewriting a
 profile, especially for WSL.
 
+### Response IDs in native HTTP event streams
+
+A single HTTP stream can contain more than one upstream attempt. The gateway
+can publish a provisional `response.created` before it knows whether the
+upstream will produce output. If that attempt fails while recovery is still
+allowed, a replacement attempt may emit another `response.created` with a
+different ID. See [#3684](https://github.com/jlcodes99/cockpit-tools/issues/3684)
+and the test `published_created_retains_pre_business_recovery_after_visibility_budget`.
+
+- Before any content or tool operation, a new creation event starts a new
+  provisional response. Discard the previous provisional ID.
+- Associate output, tool calls and terminal usage with one response. Do not
+  combine them across IDs. A different ID on an in-progress or terminal event
+  without a replacement creation event is not a supported handoff. The gateway
+  does not enforce ID equality on every incoming frame, so clients should
+  reject ambiguous streams and avoid replaying side effects.
+- For a completed response, use its terminal ID for `previous_response_id`.
+  A keepalive comment carries no response identity. If the stream breaks
+  before completion, a provisional ID alone does not prove completion.
+
 ## Routing And Safety Rules
 
 - Account pools support auto, random distribution, single-account, quota/plan/

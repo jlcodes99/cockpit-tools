@@ -14,6 +14,9 @@ use std::time::SystemTime;
 
 use crate::modules::{account, backup_directory_recovery, codex_account, codex_instance, config};
 
+#[path = "backup_repair_retention.rs"]
+pub(crate) mod repair_retention;
+
 const DEFAULT_BACKUP_DIR_NAME: &str = "backups";
 const BEHAVIOR_DIR_NAME: &str = "behavior";
 const MIGRATION_STAGING_PREFIX: &str = ".cockpit-backup-migration-";
@@ -31,6 +34,7 @@ pub struct BackupUsageEntry {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct BackupUsageSummary {
+    pub repair_reclaimable_bytes: u64,
     pub total_file_count: u64,
     pub total_size_bytes: u64,
     pub entries: Vec<BackupUsageEntry>,
@@ -78,7 +82,7 @@ pub struct BackupDirectoryMigrationProgress {
     pub cancellable: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct BackupCleanupResult {
     pub deleted_file_count: u64,
     pub deleted_directory_count: u64,
@@ -1235,7 +1239,11 @@ fn scan_tree(path: &Path, source: &str, map: &mut HashMap<String, UsageAccumulat
         return;
     };
     for entry in entries.flatten() {
-        scan_tree(&entry.path(), source, map, depth + 1);
+        let repair = source == "codex" && depth == 1
+            && crate::modules::codex_session_visibility::is_session_visibility_repair_backup(
+                &entry.file_name().to_string_lossy(),
+            );
+        scan_tree(&entry.path(), if repair { "codexRepair" } else { source }, map, depth + 1);
     }
 }
 
@@ -1298,6 +1306,7 @@ pub fn get_backup_usage() -> Result<BackupUsageSummary, String> {
     let total_file_count = entries.iter().map(|entry| entry.file_count).sum();
     let total_size_bytes = entries.iter().map(|entry| entry.size_bytes).sum();
     Ok(BackupUsageSummary {
+        repair_reclaimable_bytes: repair_retention::all(&root, false)?.deleted_size_bytes,
         total_file_count,
         total_size_bytes,
         entries,
@@ -1323,6 +1332,7 @@ fn prune_operation_children(
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.is_dir())
+        .filter(|path| source != "codex" || !path.file_name().and_then(|s| s.to_str()).is_some_and(repair_retention::automatic))
         .collect::<Vec<_>>();
     if children.len() <= 1 {
         return Ok(result);
@@ -1433,6 +1443,10 @@ fn cleanup_managed_behavior_backups_at_root(
         }
     }
     Ok(result)
+}
+
+pub fn cleanup_repair_backups() -> Result<BackupCleanupResult, String> {
+    repair_retention::all(&get_backup_root_dir()?, true)
 }
 
 pub fn cleanup_behavior_backups() -> Result<BackupCleanupResult, String> {

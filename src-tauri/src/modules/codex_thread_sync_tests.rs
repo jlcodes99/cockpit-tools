@@ -101,8 +101,9 @@ fn missing_or_older_persisted_index_can_be_repaired_without_copying_history() {
         let pair = [snapshot(&a), snapshot(&b)];
         let merged = merge_thread_snapshots(&pair).unwrap();
         let item = plan_thread_sync(Some(&pair[1]), &merged).unwrap().unwrap();
-        assert!(matches!(item.action, ThreadSyncAction::IndexOnly));
-        upsert_session_index_entries(&b.data_dir, &[item.snapshot]).unwrap();
+        assert!(matches!(item.action, ThreadSyncAction::IndexOnly { .. }));
+        sync_thread_plan_to_instance_with_rebuild(&b, &[item], &[], |_| panic!("index only"))
+            .unwrap();
         assert_eq!(
             read_session_index_map(&b.data_dir).unwrap()["shared"],
             entry
@@ -126,7 +127,7 @@ fn create_and_append_keep_original_bytes_and_converge() {
     copy_prepared_rollout(&original, &path, META.as_bytes(), action, || Ok(())).unwrap();
     // The new copy gets a fallback catalog entry. It must not bounce back to
     // the unindexed source as another "update" on the next run.
-    upsert_session_index_entries(&b.data_dir, &[new.snapshot]).unwrap();
+    upsert_session_index_entries(&b.data_dir, &[new]).unwrap();
     assert_eq!(snapshot(&b).freshness.rollout_modified_ms, EVENT_MS as i128);
     assert_no_history_updates(&a, &b);
 
@@ -140,7 +141,7 @@ fn create_and_append_keep_original_bytes_and_converge() {
     let action = validate_rollout_copy_target(&item.snapshot, &path, &bytes).unwrap();
     assert!(matches!(action, RolloutCopyAction::Append(_)));
     copy_prepared_rollout(&item.snapshot, &path, &bytes, action, || Ok(())).unwrap();
-    upsert_session_index_entries(&b.data_dir, &[item.snapshot]).unwrap();
+    upsert_session_index_entries(&b.data_dir, &[item]).unwrap();
     assert_eq!(fs::read(path).unwrap(), full.as_bytes());
     assert_no_history_updates(&a, &b);
 }
@@ -172,4 +173,26 @@ fn equal_size_and_mtime_never_mask_a_fork() {
     let a = fixture(temp.path(), "a", &format!("{META}{{\"n\":1}}\n"), EVENT_MS);
     let b = fixture(temp.path(), "b", &format!("{META}{{\"n\":2}}\n"), EVENT_MS);
     assert!(merge_thread_snapshots(&[snapshot(&a), snapshot(&b)]).is_err());
+}
+
+#[test]
+fn planned_index_repair_does_not_revert_a_newer_title_or_changed_history() {
+    let temp = tempfile::tempdir().unwrap();
+    let a = fixture(temp.path(), "source", META, EVENT_MS);
+    let b = fixture(temp.path(), "target", META, EVENT_MS);
+    let source = json!({"id":"shared","thread_name":"source","updated_at":"2026-01-02T00:00:00Z"});
+    fs::write(a.data_dir.join(SESSION_INDEX_FILE), source.to_string()).unwrap();
+    let pair = [snapshot(&a), snapshot(&b)];
+    let merged = merge_thread_snapshots(&pair).unwrap();
+    let plan = [plan_thread_sync(Some(&pair[1]), &merged).unwrap().unwrap()];
+    let index = b.data_dir.join(SESSION_INDEX_FILE);
+    let newer = json!({"id":"shared","thread_name":"edited","updated_at":"2026-01-03T00:00:00Z"})
+        .to_string();
+    fs::write(&index, &newer).unwrap();
+    assert!(upsert_session_index_entries(&b.data_dir, &plan).is_err());
+    assert_eq!(fs::read_to_string(&index).unwrap(), newer);
+    fs::remove_file(&index).unwrap();
+    fs::write(&pair[1].rollout_path, META.replace("120Z", "121Z")).unwrap();
+    assert!(upsert_session_index_entries(&b.data_dir, &plan).is_err());
+    assert!(!index.exists());
 }

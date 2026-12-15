@@ -3,7 +3,44 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// One ledger entry spans multiple Responses handoffs. Count each period
+/// from the first model fragment until the agent asks for tools or finishes.
+/// Tool execution, approvals, retries and waiting for the next fragment do
+/// not advance this clock. A parallel batch can close a period only once.
+#[derive(Default)]
+pub(super) struct GenerationTime {
+    started: Option<Instant>,
+    elapsed: Duration,
+    incomplete: bool,
+}
+
+impl GenerationTime {
+    pub fn fragment(&mut self, now: Instant) {
+        self.started.get_or_insert(now);
+    }
+
+    pub fn tool_request(&mut self, now: Instant) {
+        // The agent can send only a complete tool call, with no timed
+        // fragments. Its output is still included in the final ledger.
+        self.incomplete |= self.started.is_none();
+        self.pause(now);
+    }
+
+    pub fn pause(&mut self, now: Instant) {
+        if let Some(first) = self.started.take() {
+            self.elapsed += now.saturating_duration_since(first);
+        }
+    }
+
+    pub fn milliseconds(&self) -> Option<u64> {
+        if self.incomplete || self.started.is_some() {
+            return None;
+        }
+        u64::try_from(self.elapsed.as_millis()).ok().filter(|ms| *ms > 0)
+    }
+}
 
 /// The running session size is independent of the billed counters. If an
 /// agent omits usage updates, estimate only the newly exchanged text.
@@ -76,8 +113,7 @@ pub(super) struct TurnUsage {
     last_message: Option<String>,
     request_credits: HashMap<String, f64>,
     message_credits: HashMap<String, f64>,
-    context: Option<u64>,
-    window: Option<u64>,
+    gauge: ContextGauge,
     cost: Option<(String, f64)>,
 }
 
@@ -148,15 +184,8 @@ fn tokens(value: &Value) -> Option<Value> {
 impl TurnUsage {
     pub fn observe(&mut self, update: &Value) {
         let meta = &update["_meta"];
-        self.context = update["used"]
-            .as_u64()
-            .or_else(|| meta["codebuddy.ai/contextUsed"].as_u64())
-            .or(self.context);
-        self.window = update["size"]
-            .as_u64()
-            .or_else(|| meta["codebuddy.ai/contextWindow"].as_u64())
-            .filter(|&s| s > 0)
-            .or(self.window);
+        self.gauge.observe(update);
+        self.gauge.observe(&update["usage"]["acp"]);
         let request = meta["codebuddy.ai/requestId"].as_str().unwrap_or_default();
         let id = meta["codebuddy.ai/messageId"]
             .as_str()
@@ -221,16 +250,12 @@ impl TurnUsage {
             }
         }
         let mut info = json!({});
-        self.context = result["_meta"]["codebuddy.ai/contextUsed"]
-            .as_u64()
-            .or(self.context);
-        self.window = result["_meta"]["codebuddy.ai/contextWindow"]
-            .as_u64()
-            .or(self.window);
-        if let Some(used) = self.context {
+        self.gauge.observe(result);
+        self.gauge.observe(&result["usage"]["acp"]);
+        if let Some(used) = self.gauge.used_tokens {
             info["context_used"] = json!(used);
         }
-        if let Some(size) = self.window {
+        if let Some(size) = self.gauge.max_tokens {
             info["context_window"] = json!(size);
         }
         let credits = if self.request_credits.is_empty() {
@@ -303,8 +328,14 @@ fn image_followup_preserves_last_context_and_sums_usage() {
 /// document carries only a measured inference, never a context gauge.
 pub(super) fn split_response_usage(document: &mut Value) -> Option<Value> {
     let mut usage = document.as_object_mut()?.remove("usage")?;
+    let generation = usage.as_object_mut()?.remove("_generation_ms");
     let measured = usage.as_object_mut()?.remove("_last_inference");
-    let mut current = measured.unwrap_or_else(|| usage.clone());
+    // An aggregate exceeding the measured occupancy is not a single inference.
+    // Keep it for billing, but do not send it as context if the agent omitted
+    // per-step counters. Never synthesize input/output from the occupancy.
+    let mut current = measured.unwrap_or_else(|| {
+        if antigravity_sample_needed(&usage).is_some() { Value::Null } else { usage.clone() }
+    });
     if ["input_tokens", "output_tokens", "total_tokens"]
         .iter()
         .all(|key| current[*key].is_u64())
@@ -313,6 +344,11 @@ pub(super) fn split_response_usage(document: &mut Value) -> Option<Value> {
             current["acp"] = info.clone();
         }
         document["usage"] = current;
+    }
+    // Keep this measurement local. It belongs to the full ledger, never to
+    // the last-inference usage sent to the Codex client.
+    if let Some(ms) = generation {
+        usage["acp"]["generation_ms"] = ms;
     }
     Some(usage)
 }
@@ -386,6 +422,44 @@ mod live;
 mod tests {
     use super::*;
     #[test]
+    fn acp_generation_pairs_the_whole_ledger_and_excludes_tool_waits() {
+        let mut clock = GenerationTime::default();
+        let t = Instant::now();
+        clock.pause(t);
+        assert_eq!(clock.milliseconds(), None);
+        clock.fragment(t);
+        clock.fragment(t + Duration::from_secs(1));
+        clock.tool_request(t + Duration::from_millis(619995));
+        clock.pause(t + Duration::from_secs(630)); // another parallel tool
+        clock.fragment(t + Duration::from_secs(900));
+        clock.pause(t + Duration::from_millis(905737));
+        assert_eq!(clock.milliseconds(), Some(625732));
+
+        let mut doc = json!({"usage":{
+            "input_tokens":33579117, "output_tokens":165820, "total_tokens":33744937,
+            "acp":{"credits":60.34}, "_generation_ms":clock.milliseconds(),
+            "_last_inference":{"input_tokens":200, "output_tokens":300, "total_tokens":500}
+        }});
+        let ledger = split_response_usage(&mut doc).unwrap();
+        assert_eq!(doc["usage"]["output_tokens"],300);
+        assert!(doc["usage"]["acp"].get("generation_ms").is_none());
+        assert!(doc["usage"].get("_generation_ms").is_none());
+        assert_eq!(ledger["acp"]["generation_ms"],625732);
+        assert_eq!(ledger["output_tokens"],165820);
+        assert_eq!(ledger["acp"]["credits"],60.34);
+    }
+
+    #[test]
+    fn acp_untimed_tool_cannot_inherit_the_final_response_duration() {
+        let mut clock = GenerationTime::default();
+        let start = Instant::now();
+        clock.tool_request(start);
+        clock.fragment(start + Duration::from_secs(10));
+        clock.pause(start + Duration::from_secs(15));
+        assert_eq!(clock.milliseconds(), None);
+    }
+
+    #[test]
     fn acp_snapshots_do_not_charge_twice_or_count_context_as_input() {
         let mut state = TurnUsage::default();
         for (id, n, c) in [("a", 4, 0.1), ("a", 6, 0.2), ("b", 3, 0.3)] {
@@ -414,6 +488,22 @@ mod tests {
             .unwrap()
             .get("input_tokens")
             .is_none());
+    }
+
+    #[test]
+    fn acp_usage_final_gauge_survives_missing_step_without_inflating_context() {
+        let mut turn = TurnUsage::default();
+        turn.observe(&json!({"used":5,"size":0}));
+        let ledger = turn.finish(&json!({"usage":{
+            "inputTokens":850000,"outputTokens":5000,"totalTokens":855000,
+            "acp":{"context_window":1048576,"context_used":51138}
+        }})).unwrap();
+        assert_eq!(ledger["acp"]["context_window"], 1048576);
+        assert_eq!(ledger["acp"]["context_used"], 51138);
+        let mut doc = json!({"usage":ledger});
+        assert_eq!(split_response_usage(&mut doc).unwrap()["total_tokens"], 855000);
+        assert!(doc.get("usage").is_none());
+        assert!(turn.finish(&json!({})).is_none());
     }
 
     #[test]

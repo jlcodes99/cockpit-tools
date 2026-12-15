@@ -156,13 +156,14 @@ pub async fn refresh_all_windsurf_tokens(app: AppHandle) -> Result<i32, String> 
 pub async fn add_windsurf_account_with_devin_code(
     app: AppHandle,
     code: String,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let payload = windsurf_oauth::build_payload_from_devin_code(&code).await?;
-    tauri::async_runtime::spawn_blocking(move || windsurf_account::upsert_account(payload))
-        .await
-        .map_err(|error| error.to_string())??;
+    let account =
+        tauri::async_runtime::spawn_blocking(move || windsurf_account::upsert_account(payload))
+            .await
+            .map_err(|error| error.to_string())??;
     let _ = crate::modules::tray::update_tray_menu(&app);
-    Ok(())
+    Ok(account.id)
 }
 
 #[tauri::command]

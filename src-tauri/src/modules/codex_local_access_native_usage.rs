@@ -135,9 +135,43 @@ mod acp_log_tests {
     use super::*;
 
     #[test]
+    fn acp_log_and_summary_agree_on_the_generation_window() {
+        let conn = open_local_access_logs_db_once(std::path::Path::new(":memory:"), true).unwrap();
+        for (id, member, paired, expected) in [
+            ("old", "workbuddy-oauth:one", None, None),
+            ("new", "workbuddy-oauth:one", Some(625732), Some(625732)),
+            ("ag", "antigravity-oauth:two", Some(65000), Some(65000)),
+            ("regular", "ordinary", None, Some(5737)),
+        ] {
+            let usage = native_usage_capture(&json!({
+                "input_tokens":100,"output_tokens":165820,"total_tokens":165920,
+                "acp":{"context_used":100,"generation_ms":paired}
+            }));
+            let event = CodexLocalAccessUsageEvent {
+                account_id: member.into(), request_id: id.into(), timestamp: 1000,
+                success: true, http_status: Some(200), output_generation_ms: Some(5737),
+                output_tokens: usage.output_tokens, token_breakdown: usage.token_breakdown,
+                ..Default::default()
+            };
+            insert_local_access_usage_event(&conn, &event).unwrap();
+            crate::modules::codex_request_summary::refresh_request(&conn, id).unwrap();
+            let raw = conn.query_row("SELECT * FROM request_logs WHERE request_id=?1",
+                [id], usage_event_from_row).unwrap();
+            let summary: String = conn.query_row(
+                "SELECT data_json FROM request_display_summaries WHERE request_id=?1",
+                [id], |row| row.get(0)).unwrap();
+            let data: Value = serde_json::from_str(&summary).unwrap();
+            assert_eq!(raw.output_generation_ms, expected);
+            assert_eq!(data["outputGenerationMs"].as_u64(), expected);
+            assert_eq!(data["acpGenerationMs"].as_u64(), paired);
+            assert_eq!(data["outputTokens"], 165820);
+        }
+    }
+
+    #[test]
     fn acp_request_log_roundtrip_preserves_context_and_credits_separately() {
         let value = json!({"input_tokens":30,"output_tokens":5,"total_tokens":35,
-            "acp":{"credits":1.25,"context_used":12600,"context_window":64000}});
+            "acp":{"credits":1.25,"context_used":12600,"context_window":64000,"generation_ms":5000}});
         let usage = native_usage_capture(&value);
         assert_eq!(usage.total_tokens,35);
         let encoded = serialize_token_breakdown_for_db(usage.token_breakdown.as_ref());
@@ -145,6 +179,7 @@ mod acp_log_tests {
         assert_eq!(stored.quality,"complete");
         let info = stored.acp.unwrap();
         assert_eq!(info.credits,Some(1.25));
+        assert_eq!(info.generation_ms,Some(5000));
         assert_eq!(info.context_used,Some(12600));
         assert_eq!(info.context_window,Some(64000));
         let gauge = native_usage_capture(&json!({"acp":{"context_used":200}}));

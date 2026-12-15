@@ -142,6 +142,8 @@ export function OrcaAccountsPage({ onNavigate }: OrcaAccountsPageProps = {}) {
       )}
 
       <OrcaOverviewSection
+        adding={modal?.kind === 'add'}
+        closeAdd={() => setModal(null)}
         workspace={controller.activeWorkspace}
         loading={controller.loading}
         busyKey={controller.busyKey}

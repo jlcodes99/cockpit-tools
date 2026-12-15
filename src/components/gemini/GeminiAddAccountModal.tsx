@@ -1,3 +1,4 @@
+import { guideAdded } from '../../components/account-guide/model';
 import { ExternalAuthorizationAction } from '../authorization/ExternalAuthorizationAction';
 import {
   Check,
@@ -140,8 +141,9 @@ export function GeminiAddAccountModal({ target, mask, onClose }: Props) {
     setWaiting(true);
     try {
       while (attempt.current === revision) {
+        let account: GeminiDesktopAccount;
         try {
-          await service.completeGeminiDesktopOAuth(session.login_id);
+          account = await service.completeGeminiDesktopOAuth(session.login_id);
         } catch (cause) {
           const code = extractErrorCode(cause);
           if (
@@ -160,6 +162,7 @@ export function GeminiAddAccountModal({ target, mask, onClose }: Props) {
         setCallback('');
         setCallbackError(null);
         setError(null);
+        if (!target) guideAdded('gemini_desktop', account);
         setSuccess(t('accounts.oauth.success'));
         scheduleAutoClose();
         return;
@@ -206,8 +209,9 @@ export function GeminiAddAccountModal({ target, mask, onClose }: Props) {
     setWaiting(true);
     try {
       while (attempt.current === revision) {
+        let account: GeminiDesktopAccount;
         try {
-          await service.completeGeminiDesktopWindowsLogin(session.login_id);
+          account = await service.completeGeminiDesktopWindowsLogin(session.login_id);
         } catch (cause) {
           const code = extractErrorCode(cause);
           if (
@@ -224,6 +228,7 @@ export function GeminiAddAccountModal({ target, mask, onClose }: Props) {
         if (attempt.current !== revision || !mounted.current) return;
         setWinSession(null);
         setError(null);
+        if (!target) guideAdded('gemini_desktop', account);
         setSuccess(t('accounts.oauth.success'));
         scheduleAutoClose();
         return;
@@ -376,7 +381,7 @@ export function GeminiAddAccountModal({ target, mask, onClose }: Props) {
               </div>
             ) : isWindowsClientAuth ? (
               <>
-                <p className="section-desc">{t('geminiDesktop.windowsLoginDesc')}</p>
+                <p data-guide-methods className="section-desc">{t('geminiDesktop.windowsLoginDesc')}</p>
 
                 {success ? (
                   <div className="add-status success" role="status">
@@ -419,7 +424,7 @@ export function GeminiAddAccountModal({ target, mask, onClose }: Props) {
               </>
             ) : (
               <>
-                <p className="section-desc">{t('accounts.oauth.hint')}</p>
+                <p data-guide-methods className="section-desc">{t('accounts.oauth.hint')}</p>
 
                 {success ? (
                   <div className="add-status success" role="status">

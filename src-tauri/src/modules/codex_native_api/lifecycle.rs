@@ -1549,6 +1549,22 @@ impl RequestTracker {
 
     pub(super) async fn fail(&mut self, error: &ServiceError) {
         let dispatched = self.dispatch_open;
+        // Retain the last real attempt for account attribution. A subsequent
+        // local decision can still change the error sent to the client.
+        if !dispatched && self.dispatch_count > 0 && error.code != "client_cancelled" {
+            if let Some(attempt) = self.diagnostics.as_mut().and_then(|ctx| ctx.attempts.last_mut())
+                .filter(|a| a.status.is_some() && (a.status != Some(error.status)
+                    || a.error_category.as_deref() != Some(error.code)))
+            {
+                attempt.client_outcome = Some(super::diagnostics::ClientOutcome {
+                    status: error.status,
+                    code: error.code.to_owned(),
+                    local_rejection: error.upstream_not_sent || error.local_rejected_account_id.is_some()
+                        || error.owner_quota.is_some()
+                        || matches!(error.code, "usage_limit_reached" | "account_cooling" | "no_available_account"),
+                });
+            }
+        }
         self.attempt_error(error);
         if error.code == super::network_recovery::CODE {
             // Keep each attempt's original transport error, but expose the

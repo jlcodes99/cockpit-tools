@@ -215,7 +215,13 @@ fn acp_idle_limits_distinguish_tool_wait_from_generation() {
     assert!(!core.expired_at(start + Duration::from_secs(600)));
     assert!(core.expired_at(start + READY_IDLE));
     core.ready = false;
-    assert!(core.expired_at(start + TURN_TIMEOUT));
+    core.turn_idle_timeout = Duration::from_secs(300);
+    assert!(!core.expired_at(start + Duration::from_secs(124)));
+    assert!(core.expired_at(start + Duration::from_secs(300)));
+    core.compacting = true;
+    assert!(!core.expired_at(start + Duration::from_secs(301)));
+    assert!(core.expired_at(start + COMPACT_TIMEOUT));
+    core.compacting = false;
     core.pending.insert("call".into(), Pending {
         rpc_id: json!("rpc"), item: Value::Null, announced: true, delivered: None, sequence: 0,
     });
@@ -866,6 +872,7 @@ fn acp_image_stream_keeps_the_text_budget_for_other_fields() {
 async fn acp_native_operations_round_trip_via_the_client_and_do_not_replay() {
     for (platform, prompt, result, expected) in [
         ("antigravity", "native file probe", "file-marker", "file-marker"),
+        ("antigravity", "native shell probe", "hello", "3 hello"),
         ("workbuddy", "native file probe", "file-marker", "file-marker"),
         ("workbuddy", "native shell probe", "hello", "3 hello"),
     ] {
@@ -966,4 +973,45 @@ async fn acp_discovered_agents_pass_permission_and_receive_their_own_results() {
         );
         reg.shutdown().await;
     }
+}
+
+async fn antigravity_queued_attachment(probe: &str, restart: bool) {
+    let temp = tempfile::tempdir().unwrap();
+    let mut reg = registry(temp.path());
+    let (_running, stop) = watch::channel(false);
+    let stop = StopSignal(stop);
+    let source = platform_config("antigravity");
+    let mut body = json!({"model":"antigravity/fixture-model","input":probe,"tools":tools()});
+    let first = exchange(&reg, &source, &body, &stop).await;
+    let call = first["output"].as_array().unwrap().iter().find(|c| c["name"]=="exec_command").unwrap();
+    if restart {
+        reg.shutdown().await;
+        reg = registry(temp.path());
+    }
+    body["previous_response_id"] = first["id"].clone();
+    body["input"] = json!([
+        {"type":"function_call_output","call_id":call["call_id"],"output":"checked-once"},
+        {"role":"user","content":[{"type":"input_text","text":"queued-attachment-note"},
+            {"type":"input_image","image_url":"data:image/png;base64,Yg=="}]}
+    ]);
+    let answer = exchange(&reg, &source, &body, &stop).await;
+    let retry = exchange(&reg, &source, &body, &stop).await;
+    assert_eq!(answer["id"], retry["id"]);
+    assert!(answer["output"].as_array().unwrap().iter().any(|v| v["content"][0]["text"]=="attachment received once"),"{answer}");
+    reg.shutdown().await;
+}
+
+#[tokio::test]
+async fn antigravity_edge_native_receipt_with_queued_attachment() {
+    antigravity_queued_attachment("native shell probe", false).await;
+}
+
+#[tokio::test]
+async fn antigravity_edge_mcp_receipt_with_queued_attachment() {
+    antigravity_queued_attachment("pending command with later input", false).await;
+}
+
+#[tokio::test]
+async fn antigravity_edge_restart_before_queued_attachment() {
+    antigravity_queued_attachment("pending command with later input", true).await;
 }

@@ -1,3 +1,4 @@
+import { CodexWslCommand } from "./codex/CodexWslCommand";
 import type { CodexServiceModelScope } from "../utils/codexModelRoutingValue";
 import { AccountOverviewToolbar } from './AccountOverviewToolbar';
 import { ResponsiveDisclosure } from './ResponsiveDisclosure';
@@ -3487,6 +3488,10 @@ export function InstancesManager<TAccount extends AccountLike>({
                   )}
                 </p>
               </div>
+
+              {isCodexApp && editing && !editing.isDefault && (
+                <CodexWslCommand key={editing.id} instanceId={editing.id} />
+              )}
 
               {isCodexApp && editing && (
                 <div className="form-group instance-codex-quick-config">

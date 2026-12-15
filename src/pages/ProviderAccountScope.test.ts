@@ -49,7 +49,7 @@ for (const platform of ['Codebuddy', 'Qoder']) {
       accounts: platform === 'Qoder'
         ? [...accounts, { ...accounts[0], id: 'cn', auth_user_plan_raw: { login_source: 'qoder_cn' } }]
         : accounts,
-      currentAccountId: 'b', fetchAccounts: noop,
+      currentAccountId: 'b', fetchAccounts: async () => {},
     };
     let overview: string[] = [];
     const page = renderPage(`${platform}AccountsPage`, {

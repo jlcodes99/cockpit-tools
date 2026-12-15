@@ -890,10 +890,15 @@ pub struct AcpPoolModel {
 
 impl AcpPoolModel {
     pub(crate) fn advertised_window(model: &serde_json::Value) -> Option<i64> {
-        [model, &model["_meta"]].into_iter().find_map(|fields| {
-            ["contextWindow", "context_window", "maxContextTokens", "codebuddy.ai/contextWindow"]
+        // A generation/output token limit is not the model context capacity.
+        [model, &model["_meta"], &model["model_info"]].into_iter().find_map(|fields| {
+            ["contextWindow", "context_window", "maxContextTokens", "codebuddy.ai/contextWindow",
+             "contextLength", "context_length", "maxContextWindow", "max_context_window"]
                 .iter()
-                .find_map(|key| fields[*key].as_i64().filter(|value| *value > 0))
+                .find_map(|key| {
+                    let value = &fields[*key];
+                    value.as_i64().or_else(|| value.as_str()?.trim().parse().ok()).filter(|n| *n > 0)
+                })
         })
     }
 }
@@ -1392,7 +1397,7 @@ pub struct CodexLocalAccessUsageEvent {
     /// Historical records remain None; this is not a generated-token metric.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_response_ms: Option<u64>,
-    /// Successful streaming attempt: first upstream fragment to executor completion.
+    /// Generation time paired with output_tokens. ACP totals span tool handoffs.
     /// Approximate output timing; absent on historical and unsupported paths.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_generation_ms: Option<u64>,
@@ -1459,6 +1464,9 @@ pub struct CodexTokenOutputBreakdown {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AcpUsageDetails {
+    /// Sum of the generation windows covered by this ACP usage record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation_ms: Option<u64>,
     pub context_used: Option<u64>,
     pub context_window: Option<u64>,
     pub credits: Option<f64>,
@@ -1616,6 +1624,8 @@ pub struct CodexSessionAffinity {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexLocalAccessRequestAttempt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_outcome: Option<crate::modules::codex_native_api::diagnostics::ClientOutcome>,
     /// Derived for the local detail dialog only, never part of request storage.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub account_quota_note: Option<String>,

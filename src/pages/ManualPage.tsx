@@ -1,3 +1,4 @@
+import { GuideDirectory, guideDirectory } from '../components/account-guide/GuideDirectory';
 import '../styles/pages/manual.css';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -51,22 +52,10 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
       {
         id: 'quick-start',
         icon: <Rocket size={18} />,
-        title: t('manual.quickStart.title', '快速开始（5 分钟）'),
-        summary: t(
-          'manual.quickStart.summary',
-          '按“看状态 -> 加账号 -> 切账号 -> 开多实例”的顺序完成首轮上手，避免迷路。',
-        ),
-        outcomes: [
-          t('manual.quickStart.outcomes.0', '先在仪表盘看全局状态，再进入具体平台页操作。'),
-          t('manual.quickStart.outcomes.1', '先完成一个平台的完整闭环，再扩展到其他平台。'),
-          t('manual.quickStart.outcomes.2', '理解“账号管理”和“应用多开”是两条不同工作流。'),
-        ],
-        steps: [
-          t('manual.quickStart.steps.0', '打开“仪表盘”，确认你需要管理的平台已经可见。'),
-          t('manual.quickStart.steps.1', '进入目标平台页（如 Codex / GitHub Copilot），先添加 1 个账号。'),
-          t('manual.quickStart.steps.2', '使用“切换/注入”按钮验证切号生效。'),
-          t('manual.quickStart.steps.3', '再进入“应用多开”创建 1 个实例，验证隔离和并行运行。'),
-        ],
+        title: t('accountGuide.title'),
+        summary: t('accountGuide.manual'),
+        outcomes: [],
+        steps: [],
         cautions: [
           t('manual.quickStart.cautions.0', '第一次上手建议只操作一个平台，先跑通流程再批量导入。'),
           t('manual.quickStart.cautions.1', '如果某平台启动路径缺失，先在设置里补路径再继续。'),
@@ -78,7 +67,7 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
           t('manual.quickStart.keywords.3', 'onboarding'),
         ],
         actions: [
-          { id: 'go-dashboard', kind: 'navigate', page: 'dashboard', label: t('manual.actions.goDashboard', '前往仪表盘'), primary: true },
+          { id: 'go-dashboard', kind: 'navigate', page: 'dashboard', label: t('manual.actions.goDashboard', '前往仪表盘') },
           { id: 'go-overview', kind: 'navigate', page: 'overview', label: t('manual.actions.goAntigravity', '前往 Antigravity IDE') },
           { id: 'go-settings', kind: 'navigate', page: 'settings', label: t('manual.actions.goSettings', '前往设置') },
         ],
@@ -147,29 +136,26 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
       {
         id: 'providers',
         icon: <BookOpen size={18} />,
-        title: t('manual.providers.title', 'Codex / GitHub Copilot / Windsurf / Kiro'),
-        summary: t(
-          'manual.providers.summary',
-          '四个平台页结构一致：账号总览 + 应用多开，支持 OAuth、Token/JSON 导入与切换。',
-        ),
+        title: t('accountGuide.method'),
+        summary: t('accountGuide.methods.standard'),
         outcomes: [
-          t('manual.providers.outcomes.0', 'Codex：账号切换 + 配额刷新。'),
-          t('manual.providers.outcomes.1', 'GitHub Copilot/Windsurf/Kiro：支持注入到 VS Code 链路。'),
-          t('manual.providers.outcomes.2', '每个平台都可独立做筛选、分组、导入导出。'),
+          t('accountGuide.methods.codex'),
+          t('accountGuide.methods.kiro'),
+          t('accountGuide.methods.devin'),
         ],
         steps: [
-          t('manual.providers.steps.0', '先完成 OAuth 或 Token 导入。'),
-          t('manual.providers.steps.1', '确认账号列表中能看到计划/配额和重置时间。'),
-          t('manual.providers.steps.2', '执行“切换/注入”并在客户端验证生效。'),
+          t('accountGuide.addHint'),
+          t('accountGuide.saved'),
+          t('accountGuide.actions.switch'),
         ],
         cautions: [
           t('manual.providers.cautions.0', '账号管理说明条里写了本地读写和权限范围，建议先读再操作。'),
           t('manual.providers.cautions.1', '部分平台或能力受系统限制，请按页面提示处理。'),
         ],
         keywords: [
-          t('manual.providers.keywords.0', 'codex'),
+          t('manual.providers.keywords.0'),
           t('manual.providers.keywords.1', 'github copilot'),
-          t('manual.providers.keywords.2', 'windsurf'),
+          t('manual.providers.keywords.2'),
           t('manual.providers.keywords.3', 'kiro'),
           t('manual.providers.keywords.4', '注入'),
           t('manual.providers.keywords.5', '切号'),
@@ -187,10 +173,10 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
         title: t('manual.instances.title', '应用多开（重点）'),
         summary: t(
           'manual.instances.summary',
-          '用于账号隔离和并行运行。每个实例有独立目录、独立状态，可避免互相污染。',
+          '可同时运行多个客户端。登录状态是否独立取决于客户端及版本，绑定前请查看平台说明。',
         ),
         outcomes: [
-          t('manual.instances.outcomes.0', '工作号/个人号环境隔离。'),
+          t('manual.instances.outcomes.0'),
           t('manual.instances.outcomes.1', '多账号并行运行，减少反复登录切换。'),
           t('manual.instances.outcomes.2', '新配置先在测试实例验证，再回主实例。'),
         ],
@@ -340,12 +326,15 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
         ...section.steps,
         ...section.cautions,
         ...section.keywords,
+        ...(section.id === 'quick-start'
+          ? [...guideDirectory(t).map(entry => entry.label), t('accountGuide.replayHint'), t('accountGuide.auto')]
+          : []),
       ]
         .join(' ')
         .toLowerCase();
       return payload.includes(normalizedQuery);
     });
-  }, [normalizedQuery, sections]);
+  }, [normalizedQuery, sections, t]);
 
   const filteredIds = useMemo(() => filteredSections.map((section) => section.id), [filteredSections]);
   const allExpanded = filteredIds.length > 0 && filteredIds.every((id) => expandedIds.has(id));
@@ -400,7 +389,11 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
           <input
             type="text"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setQuery(value);
+              if (value.trim()) setExpandedIds(prev => new Set(prev).add('quick-start'));
+            }}
             placeholder={t('manual.searchPlaceholder', '搜索功能、场景或关键词（如：多开、注入、唤醒）')}
             aria-label={t('manual.searchAria', '搜索手册')}
           />
@@ -449,32 +442,39 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
 
                 {expanded && (
                   <div className="manual-card-body">
-                    <div className="manual-info-grid">
-                      <section className="manual-info-block">
-                        <h4>💡 {t('manual.blocks.outcomes', '这个功能能帮你什么')}</h4>
-                        <ul>
-                          {section.outcomes.map((item, idx) => (
-                            <li key={`${section.id}-outcome-${idx}`}>{item}</li>
-                          ))}
-                        </ul>
-                      </section>
-                      <section className="manual-info-block">
-                        <h4>🎯 {t('manual.blocks.steps', '推荐操作步骤')}</h4>
-                        <ol>
-                          {section.steps.map((item, idx) => (
-                            <li key={`${section.id}-step-${idx}`}>{item}</li>
-                          ))}
-                        </ol>
-                      </section>
-                      <section className="manual-info-block caution">
-                        <h4>⚠️ {t('manual.blocks.cautions', '常见坑位 / 注意事项')}</h4>
-                        <ul>
-                          {section.cautions.map((item, idx) => (
-                            <li key={`${section.id}-caution-${idx}`}>{item}</li>
-                          ))}
-                        </ul>
-                      </section>
-                    </div>
+                    {section.id === 'quick-start' ? (
+                      <>
+                        <GuideDirectory onNavigate={onNavigate} query={normalizedQuery} />
+                        <div className="manual-guide-notes">{section.cautions.join(' ')}</div>
+                      </>
+                    ) : (
+                      <div className="manual-info-grid">
+                        <section className="manual-info-block">
+                          <h4>💡 {t('manual.blocks.outcomes', '这个功能能帮你什么')}</h4>
+                          <ul>
+                            {section.outcomes.map((item, idx) => (
+                              <li key={`${section.id}-outcome-${idx}`}>{item}</li>
+                            ))}
+                          </ul>
+                        </section>
+                        <section className="manual-info-block">
+                          <h4>🎯 {t('manual.blocks.steps', '推荐操作步骤')}</h4>
+                          <ol>
+                            {section.steps.map((item, idx) => (
+                              <li key={`${section.id}-step-${idx}`}>{item}</li>
+                            ))}
+                          </ol>
+                        </section>
+                        <section className="manual-info-block caution">
+                          <h4>⚠️ {t('manual.blocks.cautions', '常见坑位 / 注意事项')}</h4>
+                          <ul>
+                            {section.cautions.map((item, idx) => (
+                              <li key={`${section.id}-caution-${idx}`}>{item}</li>
+                            ))}
+                          </ul>
+                        </section>
+                      </div>
+                    )}
 
                     <div className="manual-keywords">
                       {section.keywords.map((keyword) => (

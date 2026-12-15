@@ -62,12 +62,13 @@ pub(crate) async fn read_idle_status(
 ) -> Option<bool> {
     let mut id = 0;
     initialize(&mut socket, &mut id).await?;
-    check_threads(&mut socket, &mut id).await
+    check_threads(&mut socket, &mut id, false).await
 }
 
 pub(crate) async fn check_threads(
     socket: &mut WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>,
     id: &mut u64,
+    allow_finished_error: bool,
 ) -> Option<bool> {
     let mut cursor = None::<String>;
     let mut visited = HashSet::new();
@@ -93,6 +94,9 @@ pub(crate) async fn check_threads(
             }
             match result.pointer("/thread/status/type")?.as_str()? {
                 "idle" => {}
+                // A failed turn can stay loaded after quota exhaustion. Continue
+                // scanning the remaining SSH threads before allowing a restart.
+                "systemError" if allow_finished_error => {}
                 "active" => return Some(false),
                 _ => return None,
             }
@@ -103,6 +107,73 @@ pub(crate) async fn check_threads(
                 cursor = Some(next.clone());
             }
             _ => return None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    async fn probe(replies: &[Value]) -> Option<bool> {
+        let (client, server) = tokio::io::duplex(4096);
+        let mut client = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
+        let mut server = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
+        let serve = async move {
+            for result in replies {
+                let Some(Ok(Message::Text(text))) = server.next().await else {
+                    break;
+                };
+                let request: Value = serde_json::from_str(&text).unwrap();
+                let reply = json!({ "id": request["id"], "result": result });
+                server
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .unwrap();
+            }
+        };
+        let check = async move {
+            let mut id = 0;
+            check_threads(&mut client, &mut id, true).await
+        };
+        tokio::join!(check, serve).0
+    }
+
+    fn thread(id: &str, status: &str) -> Value {
+        json!({ "thread": { "id": id, "status": { "type": status } } })
+    }
+
+    #[tokio::test]
+    async fn failed_turn_does_not_block_reload_after_quota_exhaustion() {
+        let replies = [
+            json!({ "data": ["done", "failed"] }),
+            thread("done", "idle"),
+            thread("failed", "systemError"),
+        ];
+        assert_eq!(probe(&replies).await, Some(true));
+    }
+
+    #[tokio::test]
+    async fn failed_turn_does_not_hide_active_work_on_another_page() {
+        let replies = [
+            json!({ "data": ["failed"], "nextCursor": "next" }),
+            thread("failed", "systemError"),
+            json!({ "data": ["running"], "nextCursor": null }),
+            thread("running", "active"),
+        ];
+        assert_eq!(probe(&replies).await, Some(false));
+    }
+
+    #[tokio::test]
+    async fn unknown_or_mismatched_thread_still_prevents_reload() {
+        for reply in [
+            thread("a", "notLoaded"),
+            thread("a", "unexpected"),
+            thread("other", "systemError"),
+            json!({}),
+        ] {
+            assert_eq!(probe(&[json!({ "data": ["a"] }), reply]).await, None);
         }
     }
 }

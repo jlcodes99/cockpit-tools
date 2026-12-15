@@ -1,3 +1,5 @@
+import { guideAdded } from '../components/account-guide/model';
+import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { AccountCard } from '../components/platform/AccountAppearance';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
@@ -382,7 +384,8 @@ export function WindsurfAccountsPage() {
     formatDate, normalizeTag,
   } = page;
 
-  const handleDevinAuthorized = useCallback(() => {
+  const handleDevinAuthorized = useCallback((accountId: string) => {
+    guideAdded('windsurf', { id: accountId }, true);
     void store.fetchAccounts().then(() => emitAccountsChanged({ platformId: 'windsurf', reason: 'oauth' }));
   }, [store.fetchAccounts]);
 
@@ -561,6 +564,7 @@ export function WindsurfAccountsPage() {
         platformId: 'windsurf',
         reason: 'import',
       });
+      guideAdded('windsurf', account);
       setAddStatus('success');
       setAddMessage(
         t('windsurf.password.success', {
@@ -661,6 +665,7 @@ export function WindsurfAccountsPage() {
 
       const failureSummary = formatPasswordBatchFailures(result.failures);
       if (result.failed_count === 0) {
+        guideAdded('windsurf', result.accounts);
         setAddStatus('success');
         setAddMessage(
           t('windsurf.password.batchSuccess', {
@@ -1231,7 +1236,7 @@ export function WindsurfAccountsPage() {
           <div className="card-footer">
             <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
             <div className="card-actions">
-              <button className="card-action-btn success" onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting} title={t('windsurf.injectToVSCode', '切换到 Windsurf')}>
+              <button className="card-action-btn success" data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting} title={t('windsurf.injectToVSCode', '切换到 Windsurf')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
               <button className="card-action-btn" onClick={() => openTagModal(account.id)} title={t('accounts.editTags', '编辑标签')}><Tag size={14} /></button>
@@ -1298,7 +1303,7 @@ export function WindsurfAccountsPage() {
           </td>
           <td className="sticky-action-cell table-action-cell">
             <div className="action-buttons">
-              <button className="action-btn success" onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting} title={t('windsurf.injectToVSCode', '切换到 Windsurf')}>
+              <button className="action-btn success" data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)} disabled={!!injecting} title={t('windsurf.injectToVSCode', '切换到 Windsurf')}>
                 {injecting === account.id ? <RefreshCw size={14} className="loading-spinner" /> : <Play size={14} />}
               </button>
               <button className="action-btn" onClick={() => handleRefresh(account.id)} disabled={refreshing === account.id} title={t('common.shared.refreshQuota', '刷新配额')}>
@@ -1435,7 +1440,10 @@ export function WindsurfAccountsPage() {
           </ResponsiveDisclosure>
         </div>
         <div className="toolbar-right">
-          <button className="btn btn-primary icon-only" onClick={() => openAddModal('devin')} title={t('common.shared.addAccount', '添加账号')}><Plus size={14} /></button>
+          <button data-guide-add className="btn btn-primary icon-only" onClick={() => openAddModal('devin')} title={t('common.shared.addAccount', '添加账号')}><Plus size={14} /></button>
+          <AccountGuide platform="windsurf" ready={page.guideReady}
+            accounts={accounts} currentId={currentAccountId} items={filteredAccounts} pagination={pagination}
+            open={showAddModal} close={handleCloseAddModal} busy={addStatus === 'loading'} />
           <button className="btn btn-secondary icon-only" onClick={handleRefreshAll} disabled={refreshingAll || accounts.length === 0} title={t('common.shared.refreshAll', '刷新全部')}>
             <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
           </button>
@@ -1488,6 +1496,7 @@ export function WindsurfAccountsPage() {
               <Plus size={16} />
               {t('common.shared.addAccount', '添加账号')}
             </button>
+            <EmptyGuide platform="windsurf" />
             <button className="btn btn-secondary" onClick={() => window.dispatchEvent(new CustomEvent('app-request-navigate', { detail: 'manual' }))}>
               <BookOpen size={16} />
               {t('manual.navTitle', '功能使用手册')}
@@ -1542,7 +1551,7 @@ export function WindsurfAccountsPage() {
       {showAddModal && (
         <div className="modal-overlay"><div className="modal-content ghcp-add-modal platform-account-add-modal windsurf-add-modal" onClick={(e) => e.stopPropagation()}>
           <div className="modal-header"><h2>{t('windsurf.addModal.title', '添加 Windsurf 账号')}</h2><button className="modal-close" onClick={handleCloseAddModal} aria-label={t('common.close', '关闭')}><X /></button></div>
-          <div className="modal-tabs">
+          <div data-guide-methods className="modal-tabs">
             <button className={`modal-tab ${addTab === 'devin' ? 'active' : ''}`} onClick={() => { if (addTab !== 'devin') openAddModal('devin'); }}><Globe size={14} />{t('common.shared.addModal.oauth', 'OAuth Authorization')}</button>
             <button className={`modal-tab ${addTab === 'token' ? 'active' : ''}`} onClick={() => openAddModal('token')}><KeyRound size={14} />{t('common.shared.addModal.token', 'Token / JSON')}</button>
             <button className={`modal-tab ${addTab === 'import' ? 'active' : ''}`} onClick={() => openAddModal('import')}><Database size={14} />{t('common.shared.addModal.import', '本地导入')}</button>

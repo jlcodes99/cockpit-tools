@@ -38,11 +38,20 @@ export function collectAvailableAccountTags(accounts: Account[]): string[] {
   return Array.from(values).sort((left, right) => left.localeCompare(right))
 }
 
+// Availability and remaining credits are independent. The CLI and the
+// fallback quota endpoint can disagree, even when both returned fresh data.
+export function accountVerificationReason(account: Account, verificationStatusMap: Record<string, string>) {
+  if (account.agy_quota_check?.error?.reason === 'TOS_VIOLATION' || account.quota_error?.reason === 'TOS_VIOLATION') {
+    return 'tos_violation'
+  }
+  return account.disabled_reason || verificationStatusMap[account.id]
+}
+
 export function isAccountVerificationRequired(
   account: Account,
   verificationStatusMap: Record<string, string>
 ): boolean {
-  const verificationStatus = account.disabled_reason || verificationStatusMap[account.id]
+  const verificationStatus = accountVerificationReason(account, verificationStatusMap)
   if (verificationStatus === 'verification_required') return true
   const qErr = account.quota_error
   if (qErr?.reason === 'VALIDATION_REQUIRED' || Boolean(qErr?.validation_url)) return true
@@ -59,7 +68,7 @@ export function accountMatchesTypeFilters(
 ): boolean {
   if (selectedTypes.size === 0) return true
 
-  const verificationStatus = account.disabled_reason || verificationStatusMap[account.id]
+  const verificationStatus = accountVerificationReason(account, verificationStatusMap)
   const tier = getSubscriptionTier(account.quota) as AccountFilterType
 
   if (
@@ -106,7 +115,7 @@ export function buildAccountTierCounts(
     else if (tier === 'FREE') counts.FREE++
     else counts.UNKNOWN++
 
-    const verificationStatus = account.disabled_reason || verificationStatusMap[account.id]
+    const verificationStatus = accountVerificationReason(account, verificationStatusMap)
     if (isAccountVerificationRequired(account, verificationStatusMap)) counts.VERIFICATION_REQUIRED++
     else if (verificationStatus === 'tos_violation') counts.TOS_VIOLATION++
   }

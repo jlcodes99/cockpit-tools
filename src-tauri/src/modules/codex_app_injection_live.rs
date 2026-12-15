@@ -235,7 +235,7 @@ fn binding_query(value: &Value) -> Option<Option<dialog_data::DialogQuery>> {
 
 fn delivery_script(value: &Value) -> String {
     // Serialize data as a JS value, never interpolate it into a quoted string.
-    format!("(()=>{{const r=window.__cockpitCodexInjection;if(!r||!r.quotaDetailsOpen)return;const v={value};if(r.dialogState?.pending?.requestToken!==v.requestToken)return;r.usageState=r.usageState||{{}};r.usageState.__dialog={{[v.requestToken]:v}};r.render?.();}})()")
+    format!("(()=>{{const r=window.__cockpitCodexInjection;const v={value};if(r?.firstTurnChoice?.query.requestToken===v.requestToken){{r.firstTurnChoice.accept(v);return;}}if(!r||!r.quotaDetailsOpen)return;if(r.dialogState?.pending?.requestToken!==v.requestToken)return;r.usageState=r.usageState||{{}};r.usageState.__dialog={{[v.requestToken]:v}};r.render?.();}})()")
 }
 
 async fn connection(
@@ -305,7 +305,7 @@ async fn connection(
                             connected = true;
                             let _ = events.send(Event::Ready(url.into(), generation)).await;
                             // Pick up an already-open dialog when the connection starts/reconnects.
-                            let script = format!("(()=>{{const r=window.__cockpitCodexInjection;const q=r?.dialogState?.pending;if(r?.quotaDetailsOpen&&q)window.{BINDING}(JSON.stringify(q));}})()");
+                            let script = format!("(()=>{{const r=window.__cockpitCodexInjection;const q=r?.firstTurnChoice?.query??(r?.quotaDetailsOpen?r.dialogState?.pending:null);if(q)window.{BINDING}(JSON.stringify(q));}})()");
                             acknowledgements.insert(0,Instant::now()+timing.timeout);
                             if !matches!(timeout(timing.timeout,socket.send(Message::Text(json!({"id":0,"method":"Runtime.evaluate","params":{"expression":script}}).to_string().into()))).await,Ok(Ok(()))) { return; }
                         } else if let Some(query) = binding_query(&value) {

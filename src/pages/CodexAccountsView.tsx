@@ -1,3 +1,4 @@
+import { hasGuideRequest } from '../components/account-guide/model';
 import { codexServiceModelScope } from "../utils/codexModelRoutingValue";
 import { openProxyManagement } from '../utils/proxyManagementNavigation';
 import { CodexDeviceRestrictions } from "../components/codex/CodexDeviceRestrictions";
@@ -214,6 +215,10 @@ export function CodexAccountsView(props: CodexAccountsViewProps) {
   const cliLaunchAccount = cliLaunchModal?.target === "account"
     ? accounts.find((entry) => entry.id === cliLaunchModal.accountId)
     : undefined;
+  useEffect(() => {
+    if (props.active && hasGuideRequest('codex')) setActiveTab('overview');
+  }, [props.active, setActiveTab]);
+
   const cliLaunchPlan = cliLaunchAccount ? buildCodexAccountPresentation(cliLaunchAccount, t) : null;
 
   return (

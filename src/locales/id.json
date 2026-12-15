@@ -39,6 +39,8 @@
     "seconds": "{{count}} dtk"
   },
   "acpSwitch": {
+    "turnTimeout": "Waktu permintaan habis setelah {{seconds}} detik tanpa kemajuan dari {{platform}}. Anda bisa melanjutkan di obrolan ini.",
+    "connectionClosed": "Koneksi ke CLI {{platform}} terputus tiba-tiba. Anda bisa melanjutkan di obrolan ini.",
     "noFinalAnswer": "Model tidak memberikan jawaban akhir. Anda dapat melanjutkan percakapan ini.",
     "continuationConflict": "{{platform}} tidak dapat memverifikasi sesi atau hasil alat. Kirim pesan di obrolan ini untuk melanjutkan. Tindakan sebelumnya tidak akan diulang otomatis.",
     "noAnswer": "Agen berhenti setelah membaca riwayat tanpa memberikan jawaban. Anda dapat melanjutkan di percakapan ini.",
@@ -88,6 +90,7 @@
     "pathLabel": "Jalur peluncuran",
     "switchAndCopy": "Ganti dan salin",
     "sharedInstanceStart": "Ganti akun bersama dan jalankan",
+    "desktopSwitchHint": "Beralih saja memperbarui kredensial. Aplikasi yang terbuka mungkin tetap memakai akun lama. Beralih dan jalankan membuka ulang aplikasi. Jika proyek tidak terlihat, periksa akun dan instans.",
     "desktopSignInHint": "Otorisasi Google yang tersimpan untuk akun ini tidak mencakup izin yang diperlukan oleh versi terbaru aplikasi desktop Antigravity. Jika aplikasi mengeluarkan Anda, otorisasi ulang akun melalui Google.",
     "ideSharedAccountHint": "Mulai Antigravity IDE 2.6, semua instans memakai satu sesi login Google. Mengganti akun di sini juga memengaruhi instans lain yang sedang terbuka.",
     "sharedInstanceHint": "Instans Antigravity lain tetap terbuka dan dapat beralih ke akun baru.",
@@ -1351,6 +1354,8 @@
       "workingDir": "Direktori kerja",
       "workingDirPlaceholder": "Default ke path saat ini",
       "workingDirDesc": "Saat startup, akan pindah ke direktori ini terlebih dulu",
+      "wslCommand": "Perintah WSL terpisah",
+      "wslCommandHint": "Jalankan di terminal WSL dan masuk secara terpisah saat pertama kali. Codex CLI memakai folder khusus untuk instans ini. Koneksi WSL aplikasi desktop tidak berubah.",
       "codexQuickConfig": {
         "title": "Konteks & Batasan Ringkas",
         "presetLabel": "Konfigurasi Preset",
@@ -2117,9 +2122,13 @@
         "usageTitle": "Penggunaan ruang cadangan",
         "usageDesc": "Menampilkan penggunaan lokal cadangan terjadwal dan snapshot perilaku platform.",
         "usageEmpty": "Tidak ada berkas cadangan lokal.",
+        "repairUsage": "Setiap instans menyimpan 3 cadangan perbaikan cepat otomatis terbaru terlepas dari masa simpan terjadwal. {{size}} dapat dikosongkan.",
+        "cleanupRepair": "Bersihkan perbaikan lama",
+        "repairConfirm": "Kosongkan sekitar {{size}}? Tiga cadangan perbaikan otomatis terbaru per instans serta cadangan manual dan yang tidak diketahui asalnya tetap disimpan.",
         "cleanupBehavior": "Bersihkan cadangan perilaku lama",
-        "behaviorCleanupConfirm": "Bersihkan cadangan perilaku lama? Hanya cadangan terbaru per platform dan instans yang dipertahankan. JSON/ZIP terjadwal tidak dihapus.",
+        "behaviorCleanupConfirm": "Bersihkan cadangan perilaku lama? Hanya cadangan terbaru per platform dan instans yang dipertahankan. JSON/ZIP terjadwal tidak dihapus. Termasuk cadangan perbaikan manual dan versi lama. Cadangan baru perbaikan cepat otomatis Codex dikelola terpisah.",
         "sources": {
+          "codexRepair": "Perbaikan sesi Codex",
           "scheduled": "JSON/ZIP terjadwal",
           "behavior": "Snapshot perilaku",
           "claude": "Claude",
@@ -6957,6 +6966,8 @@
         "engineStep": "Siapkan mesin",
         "engineHint": "Mihomo menjalankan simpul dan grup proksi. Unduh atau impor paket instalasi lokal.",
         "addHint": "Pasang Mihomo sebelum menambahkan simpul proksi atau mengimpor langganan.",
+        "readyHint": "Mesin proksi siap. Uji koneksi proksi secara terpisah.",
+        "addReadyHint": "Tambahkan simpul proksi atau impor langganan, lalu tetapkan proksi ke akun.",
         "missing": "Mesin proksi belum siap. Pengaturan proksi Anda tetap tersimpan; pasang atau perbaiki mesin untuk menggunakannya.",
         "assignHint": "Mesin siap. Gunakan “Tetapkan” pada daftar proksi untuk memilih akun. Koneksi tetap perlu diperiksa secara terpisah.",
         "manage": "Rincian mesin",
@@ -7111,6 +7122,8 @@
       }
     },
     "requestDiagnostics": {
+      "clientOutcome": "Respons akhir ke klien",
+      "localOutcome": "Respons akhir ke klien (ditolak secara lokal)",
       "reasoning": {
         "client": "Penalaran klien",
         "upstream": "Penalaran terkirim",
@@ -8306,7 +8319,7 @@
         "4": "initialization​"
       },
       "outcomes": {
-        "0": "Isolasi lingkungan akun kerja/pribadi.",
+        "0": "Pilih folder kerja dan akun untuk tiap proyek.",
         "1": "Jalankan beberapa akun secara paralel untuk mengurangi penggantian login berulang.",
         "2": "Validasi konfigurasi baru di instansi tes terlebih dahulu, lalu kembali ke instansi utama."
       },
@@ -8315,7 +8328,7 @@
         "1": "Jika Anda memilih \"Instansi Kosong\", mulai sekali untuk inisialisasi, lalu ikat akun.",
         "2": "Setelah mengikat akun, kelola siklus hidup melalui \"Mulai / Temukan Jendela / Hentikan\"."
       },
-      "summary": "Digunakan untuk isolasi akun dan menjalankan paralel. Setiap instansi memiliki direktori dan status independen untuk menghindari kontaminasi silang.",
+      "summary": "Jalankan beberapa aplikasi sekaligus. Pemisahan sesi bergantung pada aplikasi dan versi. Baca petunjuk sebelum menautkan.",
       "title": "Multi-Instansi (Kunci)"
     },
     "navTitle": "Panduan Pengguna",
@@ -8331,19 +8344,7 @@
         "3": "kiro​",
         "4": "inject​",
         "5": "account switch​"
-      },
-      "outcomes": {
-        "0": "Codex: penggantian akun + penyegaran kuota.",
-        "1": "GitHub Copilot/Devin/Kiro: mendukung injeksi ke rantai VS Code.",
-        "2": "Setiap platform mendukung filter independen, pengelompokan, impor, dan ekspor."
-      },
-      "steps": {
-        "0": "Selesaikan OAuth atau impor Token terlebih dahulu.",
-        "1": "Konfirmasi paket/kuota dan waktu reset terlihat di daftar akun.",
-        "2": "Jalankan \"Ganti/Injeksi\" dan verifikasi di klien bahwa itu berlaku."
-      },
-      "summary": "Keempat halaman platform berbagi struktur yang sama: ringkasan akun + multi-instansi, dengan OAuth, impor Token/JSON dan penggantian.",
-      "title": "Platform Codex / GitHub Copilot / Devin / Kiro"
+      }
     },
     "quickStart": {
       "cautions": {
@@ -8355,20 +8356,7 @@
         "1": "beginner​",
         "2": "first run​",
         "3": "onboarding​"
-      },
-      "outcomes": {
-        "0": "Pertama periksa status global di Dasbor, lalu operasikan di halaman platform spesifik.",
-        "1": "Selesaikan satu loop tertutup penuh di satu platform terlebih dahulu, lalu skala ke yang lain.",
-        "2": "Pahami bahwa \"Akun\" dan \"multi-instansi\" adalah dua alur kerja yang berbeda."
-      },
-      "steps": {
-        "0": "Buka \"Dasbor\" dan konfirmasi platform yang Anda butuhkan terlihat.",
-        "1": "Buka halaman platform target (misalnya Codex / GitHub Copilot), lalu tambahkan 1 akun terlebih dahulu.",
-        "2": "Gunakan tombol \"Ganti/Injeksi\" untuk memverifikasi penggantian akun berlaku.",
-        "3": "Kemudian buka \"Multi-Instansi\" dan buat 1 instansi untuk memverifikasi isolasi dan menjalankan paralel."
-      },
-      "summary": "Ikuti urutan pertama kali: \"Periksa status -> Tambah akun -> Ganti akun -> Buat multi-instansi\" untuk menghindari tersesat.",
-      "title": "Mulai Cepat (5 menit)"
+      }
     },
     "resultCount": "{{count}} bagian total",
     "searchAria": "Cari panduan",
@@ -8399,7 +8387,7 @@
       "summary": "Manajemen terpusat untuk bahasa, tema, penyegaran otomatis, ambang peringatan, jalur aplikasi, dan pengaturan layanan jaringan.",
       "title": "Settings & System Capabilities​"
     },
-    "subtitle": "Built-in instructions organized by task scenarios: know \"why to use\" first, then follow steps to \"use immediately\".​",
+    "subtitle": "Mulai panduan atau cari cara menambah akun, beralih atau menjalankan beberapa instans.",
     "title": "User Manual​",
     "wakeup": {
       "cautions": {
@@ -11182,5 +11170,57 @@
       "libraryNote": "Pengaturan dan kredensial disimpan secara lokal. Layanan ditambahkan atau diaktifkan tanpa mengganti konfigurasi yang ada.",
       "syncNote": "Sinkronisasi menulis perintah, argumen, dan kredensial dalam variabel lingkungan atau header. Klien mungkin perlu dimulai ulang."
     }
+  },
+  "accountGuide": {
+    "status": {
+      "new": "Belum dimulai",
+      "started": "Sedang berjalan",
+      "skipped": "Dilewati",
+      "complete": "Selesai"
+    },
+    "methods": {
+      "standard": "Mulai dengan otorisasi di peramban. Tempel token atau JSON jika ada. Impor lokal untuk sesi yang sudah masuk atau berkas cadangan.",
+      "codex": "Untuk Codex gunakan login resmi atau peramban. Pilih tab token, JSON atau kunci API, atau impor sesi lokal.",
+      "kiro": "Untuk Kiro otorisasi akun pribadi atau gunakan IAM Identity Center bagi organisasi. Token, JSON dan impor lokal juga tersedia.",
+      "devin": "Untuk Devin tempel kode setelah otorisasi di peramban. Anda juga bisa memakai kunci, surel dan sandi atau impor lokal.",
+      "key": "Lakukan otorisasi atau pilih tab kunci API. Anda juga bisa mengimpor dari aplikasi atau berkas.",
+      "desktop": "Masuk ke Claude Desktop, atur gerbang atau impor cadangan JSON.",
+      "cli": "Impor sesi Claude Code lokal, ikuti petunjuk masuk atau gunakan kunci API atau JSON.",
+      "login": "Ikuti petunjuk masuk dan kembali setelah otorisasi.",
+      "token": "Lakukan otorisasi atau tempel token atau JSON. Gunakan impor lokal jika tersedia.",
+      "link": "Pilih akun asal dan konfirmasi. Jika daftar kosong, tambah akun di platform asal lalu kembali."
+    },
+    "actions": {
+      "switch": "Klik tombol yang disorot untuk beralih. Aplikasi bisa dibuka atau dimulai ulang sesuai platform dan pengaturan.",
+      "choose": "Klik tombol yang disorot dan konfirmasi tujuan serta opsi mulai. Aplikasi bisa dimulai ulang.",
+      "launch": "Klik Mulai, pilih aplikasi untuk akun ini dan konfirmasi.",
+      "cli": "Klik Mulai, pilih folder kerja dan jalankan Claude CLI di terminal.",
+      "linked": "Periksa akun bawaan atau ubah tautan di baris ini. Mulai ulang jika diminta.",
+      "picker": "Buka pemilih akun Gemini dan beralih di aplikasi."
+    },
+    "title": "Panduan awal",
+    "add": "Tambah akun",
+    "link": "Tautkan akun",
+    "method": "Pilih cara masuk",
+    "added": "Akun ditambahkan",
+    "current": "Sudah aktif",
+    "use": "Gunakan akun ini",
+    "complete": "Panduan selesai",
+    "auto": "Tampilkan panduan saat pertama memakai tiap platform",
+    "start": "Mulai",
+    "resume": "Lanjut",
+    "repeat": "Ulangi",
+    "skip": "Lewati",
+    "later": "Nanti",
+    "finish": "Akhiri panduan",
+    "showAction": "Lihat tombol",
+    "manual": "Pilih platform dan ikuti sorotan untuk menambah akun lalu beralih atau membuka aplikasi. Jika sudah punya akun, Anda bisa melihat tombolnya saja.",
+    "replayHint": "Gunakan tanda tanya di sebelah tombol tambah untuk mengulang. Anda tetap bisa memulai di sini saat panduan otomatis mati.",
+    "addHint": "Klik tanda tambah untuk membuka jendela penambahan akun.",
+    "linkHint": "Klik tanda tambah di baris platform asal.",
+    "saved": "Kembali ke daftar untuk melihat akun baru dan tindakannya.",
+    "currentHint": "Akun ini sudah aktif. Tidak perlu beralih lagi.",
+    "hidden": "Akun tidak terlihat. Periksa pencarian, filter dan grup atau muat ulang daftar.",
+    "disabled": "Periksa petunjuk tombol dan status akun."
   }
 }

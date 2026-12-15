@@ -45,6 +45,7 @@ fn native_diagnostic_detail(
             .into_iter()
             .take(REQUEST_DIAGNOSTICS_MAX_ATTEMPTS)
             .map(|item| CodexLocalAccessRequestAttempt {
+                client_outcome: item.client_outcome,
                 account_quota_note: None,
                 client_reasoning: item.client_reasoning,
                 upstream_reasoning: item.upstream_reasoning,
@@ -143,6 +144,36 @@ fn native_diagnostic_detail(
     };
     detail = normalize_request_diagnostics(detail);
     detail
+}
+
+#[test]
+fn client_outcome_roundtrips_without_payload_capture() {
+    use crate::modules::codex_native_api::diagnostics::{ClientOutcome, DiagnosticAttempt};
+    let mut context = NativeDiagnosticContext::default();
+    context.request_id = "fixture-client-outcome".into();
+    context.started_at_ms = now_ms();
+    context.attempts.push(DiagnosticAttempt {
+        sequence: 1,
+        transport: "http".into(),
+        status: Some(504),
+        client_outcome: Some(ClientOutcome {
+            status: 429,
+            code: "usage_limit_reached".into(),
+            local_rejection: true,
+        }),
+        ..Default::default()
+    });
+    let detail = native_diagnostic_detail(context, false);
+    let id = detail.request_id.clone();
+    let db = Connection::open_in_memory().unwrap();
+    insert_request_diagnostic(&db, detail).unwrap();
+    let saved = read_request_diagnostic(&db, &id).unwrap().unwrap();
+    assert!(saved.payloads.is_empty());
+    assert_eq!(saved.attempts[0].status, Some(504));
+    let final_error = saved.attempts[0].client_outcome.as_ref().unwrap();
+    assert_eq!(final_error.status, 429);
+    assert!(final_error.local_rejection);
+    assert_eq!(final_error.code, "usage_limit_reached");
 }
 
 pub(crate) fn native_rejection_diagnostic(context: NativeDiagnosticContext) -> CodexLocalAccessRequestDetail {

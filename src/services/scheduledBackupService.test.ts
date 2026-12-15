@@ -94,3 +94,24 @@ test('token refresh backups serialize exports, coalesce the waiting account and 
   assert.equal((await third).path, '/fixture/latest');
   assert.deepEqual(written, [1, 3]);
 });
+
+test('repair cleanup explicitly selects the narrow command scope and preserves normal cleanup', async () => {
+  const calls: unknown[] = [];
+  const { exports: backup } = loadHookModule(new URL('./scheduledBackupService.ts', import.meta.url), {
+    '@tauri-apps/api/core': {
+      async invoke(command: string, options: unknown) {
+        calls.push({ command, options });
+        return { deleted_directory_count: 1, deleted_size_bytes: 4096 };
+      },
+    },
+    '../types/platform': { ALL_PLATFORM_IDS: [] },
+    './dataTransferService': {},
+    './webdavSyncService': {},
+  });
+  await backup.cleanupBehaviorBackups(true);
+  await backup.cleanupBehaviorBackups();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    { command: 'cleanup_behavior_backups', options: { repairOnly: true } },
+    { command: 'cleanup_behavior_backups', options: { repairOnly: false } },
+  ]);
+});

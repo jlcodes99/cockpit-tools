@@ -13,7 +13,13 @@ An optional Codex OAuth login supplies the client identity. The selected WorkBud
 
 ## Native tools in a Codex conversation
 
+In both full-access and approval modes, Antigravity starts in an isolated directory and uses the tools that Codex exposes through the cockpit MCP server for project work. Codex executes each requested operation under the current conversation’s permissions and displays its own activity records. Native notifications alone never trigger a second execution. Earlier operations performed outside Codex cannot be added to the chat retroactively.
+
 Both dedicated instances and the API Service use the tool list from the current request. WorkBuddy can send its native Read, Write, Edit, MultiEdit and Bash operations through the ACP file and terminal callbacks when the matching client tools are available. Antigravity can request native file, directory, search and command operations through its approval interface. For a supported request, Cockpit cancels execution inside the isolated Antigravity process, sends the operation to the client once and supplies the client's result to the same native session. Client approval and workspace rules still apply.
+
+The gateway accepts Codex tool declarations at the top level and in multiple `additional_tools` groups. It preserves boolean `encrypted` annotations on function properties. When a declaration marks an argument as encrypted, the gateway omits the call’s arguments from history excerpts and redacts them in request diagnostics. For the Codex `functions.exec` grammar, the client receives the original source including any `// @exec:` line. Cockpit does not evaluate the source.
+
+For Antigravity, the gateway identifies device and workspace tools by their Codex names, including the namespace. When Codex returns screenshots and text for the only outstanding MCP call, the gateway ends the waiting CLI prompt and passes the result blocks in order to the same session. This avoids asking the model to respond to an image placeholder first. Parallel calls keep their individual receipts and the images follow after the pending calls finish. No tool is executed again to retrieve its screenshot.
 
 With the standard Codex tools, a file read can appear as a shell command and an edit as an `apply_patch` call. A nonzero exit code is passed back to the agent. Use the client tools for background work, interactive sessions, subagents and plugins. Native web search follows the client's search setting. The gateway does not give external API callers a shell on the host.
 

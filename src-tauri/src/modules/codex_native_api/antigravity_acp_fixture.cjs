@@ -10,6 +10,7 @@ const acpLog = path.join(profile, 'antigravity-acp', 'log');
 const sessionId = 'fixture-session';
 let delegatedTools = [];
 let receivedImage = false;
+let waitingForImage;
 const pendingCalls = new Map();
 let toolSequence = 0;
 let selectedModel = 'fixture-model';
@@ -108,6 +109,12 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       const resume = process.env.COCKPIT_FIXTURE_ACCOUNT !== 'no-resume';
       return answer(id, { agentCapabilities: { mcpCapabilities: { http: true }, sessionCapabilities: resume ? { resume: {} } : {}, promptCapabilities: { image: true, embeddedContext: true }, loadSession: workbuddy && resume, delegateToolsSupport: workbuddy } });
     }
+    case 'session/cancel':
+      if (waitingForImage && params.sessionId === sessionId) {
+        answer(waitingForImage, {stopReason:'cancelled'});
+        waitingForImage = undefined;
+      }
+      return;
     case 'session/steer':
       receivedImage = workbuddy && params.sessionId === sessionId
         && params.contentBlocks[1]?.type === 'image' && params.contentBlocks[1]?.data === 'YQ==';
@@ -145,6 +152,45 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       const text = params.prompt[0].text;
       if (text.includes('legacy-tool-sentinel')) throw new Error('Recovered duplicate tool commentary');
       const prompt = text.split('End of historical conversation.\n\n').at(-1);
+      if (prompt.includes('ordinary question fixture') || prompt.includes('scheduled probe')) {
+        const manual = prompt.includes('ordinary question fixture');
+        const expected = manual
+          ? prompt.includes('time fixture') && !prompt.includes('scheduled probe') && !prompt.includes('schedule fixture rules')
+          : prompt.includes('role user') && prompt.includes('<heartbeat>') && prompt.includes('schedule fixture rules');
+        const reply = manual ? 'received current question' : 'received scheduled instruction';
+        notify('agent_message_chunk',{content:{type:'text',text:expected ? reply : 'wrong scope'}});
+        return answer(id,{stopReason:'end_turn'});
+      }
+      if (text.includes('queued-attachment-note')) {
+        const parts = JSON.stringify(params.prompt);
+        const ok = parts.split('checked-once').length === 2 && parts.split('queued-attachment-note').length === 2
+          && params.prompt.filter(p => p.type === 'image' && p.data === 'Yg==').length === 1;
+        notify('agent_message_chunk',{content:{type:'text',text:ok?'attachment received once':'lost or duplicate receipt'}});
+        return answer(id,{stopReason:'end_turn'});
+      }
+      if (prompt.includes('pending command with later input')) {
+        waitingForImage = id;
+        await callCodexTool('exec_command', {cmd:'printf checked'});
+        if (!waitingForImage) return;
+        notify('agent_message_chunk',{content:{type:'text',text:'attachment missing'}});
+        return answer(id,{stopReason:'end_turn'});
+      }
+      const idleProbe = prompt.match(/acp idle probe ([a-z-]+)/)?.[1];
+      if (idleProbe) {
+        if (idleProbe === 'exit') return process.exit(17);
+        if (idleProbe === 'streamed') notify('agent_message_chunk', {content:{type:'text',text:'started'}});
+        for (let i = 0; i < 6; i++) {
+          await new Promise(resolve => setTimeout(resolve, 450));
+          if (idleProbe.endsWith('plan')) notify('plan', { entries: [{
+            content: idleProbe === 'repeat-plan' ? 'same' : 'step ' + i, status: 'in_progress'
+          }] });
+          if (idleProbe === 'arguments') notify('tool_call_content_chunk', {
+            toolCallId: 'probe', content: { type: 'text', text: 'part-' + i }
+          });
+        }
+        notify('agent_message_chunk', {content:{type:'text',text:'finished'}});
+        return answer(id, {stopReason:'end_turn'});
+      }
       if (prompt.includes('search oversized catalog')) {
         const page = JSON.parse(await callCodexTool('tool_search', {query:'inventory.lookup_308'}));
         const tool = page.tools.find(item => item.name === 'inventory.lookup_308');
@@ -156,6 +202,16 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         const settings = workbuddy ? null : JSON.parse(fs.readFileSync(path.join(profile, 'antigravity-acp', 'settings.json')));
         if (settings && settings.allowNonWorkspaceAccess !== fullAccess) throw Error('profile mode mismatch');
         const project = path.basename(sessionCwd) === 'probe-project';
+        if (!workbuddy && (!process.argv.includes('--sandbox') || project || fullAccess)) {
+          throw Error('workspace operations must run in the Codex client');
+        }
+        if (!workbuddy && prompt.includes('check client records')) {
+          const read = await callCodexTool('exec_command', {cmd:'cat client-visible.txt'});
+          const ran = await callCodexTool('exec_command', {cmd:"printf 'client-command'"});
+          if (!JSON.stringify(read).includes('client-file') || !JSON.stringify(ran).includes('client-command')) {
+            throw Error('missing client results');
+          }
+        }
         notify('agent_message_chunk', {content:{type:'text',text:JSON.stringify({fullAccess, project, pid:process.pid})}});
         return answer(id, {stopReason:'end_turn'});
       }
@@ -200,12 +256,25 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         return answer(id,{stopReason:'end_turn'});
       }
       if (prompt.includes('Codex handled the last native operation')) {
+        if (prompt.includes('Process exited with code 3') && prompt.includes('hello')) {
+          notify('agent_message_chunk',{content:{type:'text',text:'3 hello'}});
+          return answer(id,{stopReason:'end_turn'});
+        }
         const edited = prompt.includes('Success. Updated the following files:');
         if (!edited && !prompt.includes('file-marker')) throw Error('missing native operation receipt');
         notify('agent_message_chunk',{content:{type:'text',text:edited?'edited via client':'file-marker'}});
         return answer(id,{stopReason:'end_turn'});
       }
       if (prompt.includes('native shell probe')) {
+        if (!workbuddy) {
+          const perm = await clientRpc('session/request_permission', {
+            toolCall:{name:'run_command',kind:'execute',toolCallId:'original-cmd',
+              rawInput:{CommandLine:'printf hello'}},
+            options:[{kind:'allow_once',optionId:'yes'},{kind:'reject_once',optionId:'no'}]
+          });
+          if (perm.outcome.outcome !== 'cancelled') throw Error('command was not handed to Codex');
+          return answer(id,{stopReason:'end_turn'});
+        }
         const {terminalId} = await clientRpc('terminal/create',{command:'printf hello'});
         const status = await clientRpc('terminal/wait_for_exit',{terminalId});
         const {output} = await clientRpc('terminal/output',{terminalId});
@@ -327,13 +396,20 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       if (prompt.includes('protocol roundtrip fixture')) {
         const response = JSON.parse(await callCodexTool('tool_search', { query: 'inspect' }));
         const found = response.tools.find(t => t.name === 'fixture.inspect');
+        if (!workbuddy) waitingForImage = id;
         const parts = await callCodexTool('call_discovered_tool', { toolId: found.id, input: { scene: 'test' } });
+        if (!workbuddy) {
+          if (waitingForImage || typeof parts !== 'string' || !parts.includes('Codex completed')) {
+            throw Error('expected bounded end of the pending MCP step before its receipt');
+          }
+          return;
+        }
         if (parts[0].text !== 'screen' || parts[1]?.type !== 'text' ||
             JSON.stringify(parts).includes('base64')) throw Error('image serialized as tool text');
-        if (!workbuddy) return answer(id, {stopReason:'end_turn'});
       }
       if (prompt.includes('protocol roundtrip fixture') || prompt.startsWith('These are the pending tool images')) {
-        if (!workbuddy) receivedImage = params.prompt[1]?.type === 'image' && params.prompt[1]?.data === 'YQ==';
+        if (!workbuddy) receivedImage = params.prompt[1]?.text === 'screen' &&
+          params.prompt[2]?.type === 'image' && params.prompt[2]?.data === 'YQ==';
         if (!receivedImage) throw Error('lost image');
         receivedImage = false;
         notify('plan', {entries:[{content:'Check screen',status:'completed'}]});
@@ -504,8 +580,6 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       writeState(stored);
       return answer(id, { stopReason: 'end_turn' });
     }
-    case 'session/cancel':
-      return;
     default:
       if (id) send({ id, error: { code: -32601, message: 'Unexpected fixture method' } });
   }

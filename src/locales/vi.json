@@ -39,6 +39,8 @@
     "seconds": "{{count}} giây"
   },
   "acpSwitch": {
+    "turnTimeout": "Yêu cầu đã hết thời gian chờ sau {{seconds}} giây không có tiến triển từ {{platform}}. Bạn có thể tiếp tục trong cuộc trò chuyện này.",
+    "connectionClosed": "Kết nối với CLI của {{platform}} bị ngắt đột ngột. Bạn có thể tiếp tục trong cuộc trò chuyện này.",
     "noFinalAnswer": "Mô hình không trả về câu trả lời cuối cùng. Bạn có thể tiếp tục trong cuộc trò chuyện này.",
     "continuationConflict": "{{platform}} không thể xác minh phiên hoặc kết quả công cụ. Hãy gửi tin nhắn trong cuộc trò chuyện này để tiếp tục. Các thao tác trước đó sẽ không tự động lặp lại.",
     "noAnswer": "Tác nhân đã dừng sau khi đọc lịch sử mà chưa trả lời. Bạn có thể tiếp tục trong cuộc trò chuyện này.",
@@ -88,6 +90,7 @@
     "pathLabel": "Đường dẫn khởi chạy",
     "switchAndCopy": "Chuyển và sao chép",
     "sharedInstanceStart": "Đổi tài khoản dùng chung và khởi chạy",
+    "desktopSwitchHint": "Chỉ chuyển tài khoản sẽ cập nhật thông tin đăng nhập. Ứng dụng đang mở có thể vẫn dùng tài khoản cũ. Chuyển và khởi chạy sẽ mở lại ứng dụng. Nếu thiếu dự án, hãy kiểm tra tài khoản và phiên bản đang chạy.",
     "desktopSignInHint": "Quyền truy cập Google đã lưu cho tài khoản này thiếu một quyền mà các phiên bản mới hơn của Antigravity trên máy tính yêu cầu. Nếu ứng dụng đăng xuất, hãy cấp lại quyền cho tài khoản qua Google.",
     "ideSharedAccountHint": "Từ Antigravity IDE 2.6, mọi phiên bản đang chạy đều dùng chung một phiên đăng nhập Google. Việc đổi tài khoản tại đây cũng ảnh hưởng đến các phiên bản khác đang mở.",
     "sharedInstanceHint": "Các phiên bản Antigravity khác vẫn mở và có thể chuyển sang tài khoản mới.",
@@ -1292,6 +1295,8 @@
       "workingDir": "Thư mục làm việc",
       "workingDirPlaceholder": "Mặc định dùng đường dẫn hiện tại",
       "workingDirDesc": "Khi khởi động sẽ chuyển vào thư mục này trước",
+      "wslCommand": "Lệnh WSL riêng",
+      "wslCommandHint": "Chạy trong cửa sổ dòng lệnh WSL và đăng nhập riêng lần đầu. Codex CLI dùng thư mục riêng cho phiên bản này. Kết nối WSL của ứng dụng máy tính không đổi.",
       "codexQuickConfig": {
         "title": "Giới hạn bối cảnh và nhỏ gọn",
         "presetLabel": "Cấu hình đặt trước",
@@ -2070,9 +2075,13 @@
         "usageTitle": "Dung lượng sao lưu",
         "usageDesc": "Hiển thị dung lượng cục bộ của bản sao định kỳ và snapshot hành vi nền tảng.",
         "usageEmpty": "Không tìm thấy tệp sao lưu cục bộ.",
+        "repairUsage": "Mỗi phiên bản giữ 3 bản sao lưu sửa nhanh tự động gần nhất, không phụ thuộc thời hạn lưu theo lịch. Có thể giải phóng {{size}}.",
+        "cleanupRepair": "Dọn bản sửa cũ",
+        "repairConfirm": "Giải phóng khoảng {{size}}? Giữ lại 3 bản sao lưu sửa tự động mới nhất cho mỗi phiên bản, các bản thủ công và không rõ nguồn gốc.",
         "cleanupBehavior": "Dọn bản sao hành vi cũ",
-        "behaviorCleanupConfirm": "Dọn bản sao hành vi cũ? Chỉ giữ bản mới nhất cho mỗi nền tảng và phiên bản; không xóa JSON/ZIP định kỳ.",
+        "behaviorCleanupConfirm": "Dọn bản sao hành vi cũ? Chỉ giữ bản mới nhất cho mỗi nền tảng và phiên bản; không xóa JSON/ZIP định kỳ. Bao gồm bản sao lưu sửa thủ công và của phiên bản cũ. Bản sao lưu sửa nhanh tự động mới của Codex được quản lý riêng.",
         "sources": {
+          "codexRepair": "Sửa phiên Codex",
           "scheduled": "JSON/ZIP định kỳ",
           "behavior": "Snapshot hành vi",
           "claude": "Claude",
@@ -6910,6 +6919,8 @@
         "engineStep": "Chuẩn bị bộ máy",
         "engineHint": "Mihomo chạy các nút và nhóm proxy. Tải xuống hoặc nhập gói cài đặt có sẵn trên máy.",
         "addHint": "Cài Mihomo trước khi thêm nút proxy hoặc nhập gói đăng ký.",
+        "readyHint": "Lõi proxy đã sẵn sàng. Hãy kiểm tra riêng kết nối proxy.",
+        "addReadyHint": "Thêm nút proxy hoặc nhập gói đăng ký, sau đó gán proxy cho tài khoản.",
         "missing": "Bộ máy proxy chưa sẵn sàng. Cấu hình proxy được giữ lại; hãy cài đặt hoặc sửa bộ máy để sử dụng.",
         "assignHint": "Bộ máy đã sẵn sàng. Chọn “Chỉ định” trong danh sách proxy để chọn tài khoản. Khả năng kết nối vẫn cần được kiểm tra riêng.",
         "manage": "Chi tiết bộ máy",
@@ -7064,6 +7075,8 @@
       }
     },
     "requestDiagnostics": {
+      "clientOutcome": "Phản hồi cuối cho máy khách",
+      "localOutcome": "Phản hồi cuối cho máy khách (bị từ chối cục bộ)",
       "reasoning": {
         "client": "Suy luận của máy khách",
         "upstream": "Suy luận gửi lên máy chủ",
@@ -8134,7 +8147,7 @@
         "4": "cài đặt"
       },
       "outcomes": {
-        "0": "Hiểu Đa instance (trọng tâm) giúp giải quyết điều gì.",
+        "0": "Chọn thư mục làm việc và tài khoản cho từng dự án.",
         "1": "Dùng quy trình đề xuất trong Đa instance (trọng tâm) để giảm lỗi thao tác.",
         "2": "Xác nhận một lần chạy thành công trong Đa instance (trọng tâm) trước khi mở rộng."
       },
@@ -8143,7 +8156,7 @@
         "1": "Hoàn tất cấu hình cơ bản và liên kết bắt buộc cho Đa instance (trọng tâm).",
         "2": "Chạy một thao tác thủ công trong Đa instance (trọng tâm) để xác minh kết quả."
       },
-      "summary": "Mục này giải thích cách dùng Đa instance (trọng tâm) trong quy trình hàng ngày.",
+      "summary": "Chạy nhiều ứng dụng cùng lúc. Việc tách phiên tùy thuộc ứng dụng và phiên bản. Đọc ghi chú trước khi liên kết.",
       "title": "Đa instance (trọng tâm)"
     },
     "navTitle": "Sổ tay sử dụng",
@@ -8159,19 +8172,7 @@
         "3": "tài khoản",
         "4": "cài đặt",
         "5": "khắc phục lỗi"
-      },
-      "outcomes": {
-        "0": "Hiểu Codex / GitHub Copilot / Devin / Kiro giúp giải quyết điều gì.",
-        "1": "Dùng quy trình đề xuất trong Codex / GitHub Copilot / Devin / Kiro để giảm lỗi thao tác.",
-        "2": "Xác nhận một lần chạy thành công trong Codex / GitHub Copilot / Devin / Kiro trước khi mở rộng."
-      },
-      "steps": {
-        "0": "Mở trang Codex / GitHub Copilot / Devin / Kiro.",
-        "1": "Hoàn tất cấu hình cơ bản và liên kết bắt buộc cho Codex / GitHub Copilot / Devin / Kiro.",
-        "2": "Chạy một thao tác thủ công trong Codex / GitHub Copilot / Devin / Kiro để xác minh kết quả."
-      },
-      "summary": "Mục này giải thích cách dùng Codex / GitHub Copilot / Devin / Kiro trong quy trình hàng ngày.",
-      "title": "Nền tảng Codex / GitHub Copilot / Devin / Kiro"
+      }
     },
     "quickStart": {
       "cautions": {
@@ -8183,20 +8184,7 @@
         "1": "hướng dẫn",
         "2": "quy trình",
         "3": "tài khoản"
-      },
-      "outcomes": {
-        "0": "Hiểu Bắt đầu nhanh (5 phút) giúp giải quyết điều gì.",
-        "1": "Dùng quy trình đề xuất trong Bắt đầu nhanh (5 phút) để giảm lỗi thao tác.",
-        "2": "Xác nhận một lần chạy thành công trong Bắt đầu nhanh (5 phút) trước khi mở rộng."
-      },
-      "steps": {
-        "0": "Mở trang Bắt đầu nhanh (5 phút).",
-        "1": "Hoàn tất cấu hình cơ bản và liên kết bắt buộc cho Bắt đầu nhanh (5 phút).",
-        "2": "Chạy một thao tác thủ công trong Bắt đầu nhanh (5 phút) để xác minh kết quả.",
-        "3": "Khi troubleshooting: Cài đặt -> Thư mục dữ liệu -> Mở, rồi vào logs."
-      },
-      "summary": "Mục này giải thích cách dùng Bắt đầu nhanh (5 phút) trong quy trình hàng ngày.",
-      "title": "Bắt đầu nhanh (5 phút)"
+      }
     },
     "resultCount": "Tổng {{count}} mục",
     "searchAria": "Tìm trong sổ tay",
@@ -8227,7 +8215,7 @@
       "summary": "Mục này giải thích cách dùng Cài đặt và năng lực hệ thống trong quy trình hàng ngày.",
       "title": "Cài đặt và năng lực hệ thống"
     },
-    "subtitle": "Hướng dẫn theo kịch bản công việc. Hiểu mục tiêu trước, sau đó làm theo quy trình đề xuất.",
+    "subtitle": "Bắt đầu hướng dẫn hoặc tìm cách thêm, chuyển tài khoản hay chạy nhiều phiên.",
     "title": "Sổ tay sử dụng",
     "wakeup": {
       "cautions": {
@@ -11182,5 +11170,57 @@
       "libraryNote": "Cấu hình và thông tin xác thực được lưu cục bộ. Dịch vụ được thêm hoặc bật mà vẫn giữ nguyên cấu hình hiện tại.",
       "syncNote": "Đồng bộ hóa sẽ ghi lệnh, tham số và thông tin xác thực từ biến môi trường hoặc tiêu đề. Có thể cần khởi động lại ứng dụng khách."
     }
+  },
+  "accountGuide": {
+    "status": {
+      "new": "Chưa bắt đầu",
+      "started": "Đang xem",
+      "skipped": "Đã bỏ qua",
+      "complete": "Đã xong"
+    },
+    "methods": {
+      "standard": "Hãy bắt đầu bằng việc cấp quyền trong trình duyệt. Dán mã truy cập hoặc JSON nếu có. Nhập cục bộ từ ứng dụng đã đăng nhập hoặc bản sao lưu.",
+      "codex": "Với Codex, dùng đăng nhập chính thức hoặc trình duyệt. Chọn thẻ mã truy cập, JSON hoặc khóa API, hoặc nhập phiên cục bộ.",
+      "kiro": "Với Kiro, cấp quyền cho tài khoản cá nhân hoặc dùng IAM Identity Center cho tổ chức. Có thể nhập mã truy cập, JSON hoặc phiên cục bộ.",
+      "devin": "Với Devin, cấp quyền trên trình duyệt rồi dán mã. Cũng có thể dùng khóa, email và mật khẩu hoặc nhập cục bộ.",
+      "key": "Cấp quyền hoặc chọn thẻ khóa API. Có thể nhập từ ứng dụng hoặc tệp.",
+      "desktop": "Đăng nhập Claude Desktop, cấu hình cổng hoặc nhập bản sao lưu JSON.",
+      "cli": "Nhập phiên Claude Code cục bộ, làm theo hướng dẫn đăng nhập hoặc dùng khóa API hay JSON.",
+      "login": "Làm theo hướng dẫn đăng nhập và quay lại sau khi cấp quyền.",
+      "token": "Cấp quyền hoặc dán mã truy cập hay JSON. Dùng nhập cục bộ nếu có.",
+      "link": "Chọn tài khoản nguồn rồi xác nhận. Nếu danh sách trống, thêm tài khoản trên nền tảng nguồn rồi quay lại."
+    },
+    "actions": {
+      "switch": "Nhấn nút được tô sáng để chuyển. Ứng dụng có thể mở hoặc khởi động lại tùy nền tảng và cài đặt.",
+      "choose": "Nhấn nút được tô sáng và xác nhận đích cùng cách mở. Ứng dụng có thể khởi động lại.",
+      "launch": "Nhấn Khởi chạy, chọn ứng dụng dùng tài khoản này và xác nhận.",
+      "cli": "Nhấn Khởi chạy, chọn thư mục làm việc và chạy Claude CLI trong cửa sổ dòng lệnh.",
+      "linked": "Xem tài khoản mặc định hoặc đổi liên kết trên dòng này. Khởi động lại nếu được yêu cầu.",
+      "picker": "Mở bộ chọn tài khoản Gemini rồi chuyển trong ứng dụng."
+    },
+    "title": "Hướng dẫn ban đầu",
+    "add": "Thêm tài khoản",
+    "link": "Liên kết tài khoản",
+    "method": "Chọn cách đăng nhập",
+    "added": "Đã thêm tài khoản",
+    "current": "Đang sử dụng",
+    "use": "Dùng tài khoản này",
+    "complete": "Đã xem xong",
+    "auto": "Tự hướng dẫn khi dùng từng nền tảng lần đầu",
+    "start": "Bắt đầu",
+    "resume": "Tiếp tục",
+    "repeat": "Xem lại",
+    "skip": "Bỏ qua",
+    "later": "Để sau",
+    "finish": "Kết thúc",
+    "showAction": "Xem nút",
+    "manual": "Chọn nền tảng, theo vùng tô sáng để thêm tài khoản rồi chuyển hoặc mở ứng dụng. Nếu đã có tài khoản, bạn có thể chỉ xem vị trí nút.",
+    "replayHint": "Xem lại bằng dấu hỏi cạnh dấu cộng. Bạn vẫn có thể bắt đầu tại đây khi tắt hướng dẫn tự động.",
+    "addHint": "Nhấn dấu cộng để mở cửa sổ thêm tài khoản.",
+    "linkHint": "Nhấn dấu cộng trên dòng nền tảng nguồn.",
+    "saved": "Trở về danh sách để xem tài khoản mới và các thao tác.",
+    "currentHint": "Tài khoản này đang hoạt động. Không cần chuyển lại.",
+    "hidden": "Không thấy tài khoản. Kiểm tra tìm kiếm, bộ lọc và nhóm hoặc tải lại danh sách.",
+    "disabled": "Xem gợi ý của nút và trạng thái tài khoản."
   }
 }

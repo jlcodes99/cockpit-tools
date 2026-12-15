@@ -417,6 +417,38 @@ fn dedicated_footer_scopes_generation_and_cache_to_the_dedicated_chat() {
     assert_eq!(current(), (None, None));
 }
 
+#[test]
+fn acp_speed_excludes_legacy_final_handoffs_without_losing_cache_or_quota() {
+    let conn = Connection::open_in_memory().unwrap();
+    crate::modules::codex_request_summary::ensure_schema(&conn).unwrap();
+    let metrics = DedicatedMetrics::new(Path::new("profiles/desk"), "account");
+    let chat = uuid::Uuid::new_v4().to_string();
+    for platform in ["workbuddy", "antigravity"] {
+        let account = format!("{platform}-oauth:test");
+        let data = serde_json::json!({
+            "success":true, "outputTokens":165820, "outputGenerationMs":5737,
+            "accountId":account, "inputTokens":100, "cachedTokens":80
+        });
+        conn.execute("INSERT INTO request_display_summaries
+            (log_id,request_id,timestamp,api_key_id,client_instance_id,client_thread_id,
+             client_identity_captured,client_identity_metadata_captured,dispatched,data_json)
+             VALUES (1,'r',1,'provider_gateway_account','desk',?1,1,1,1,?2)",
+             rusqlite::params![chat,data.to_string()]).unwrap();
+        let mut member = None;
+        let old = read_with_budget(&conn, &chat, &metrics.scope,
+            &OutputSpeedSelection::default(), Some(&mut member)).unwrap().unwrap();
+        assert_eq!(member, Some(account));
+        assert_eq!(old.samples, 0);
+        assert_eq!(old.avg_cache_hit_rate, Some(0.8));
+        conn.execute("UPDATE request_display_summaries SET data_json=json_set(data_json,
+            '$.acpGenerationMs',625732,'$.outputGenerationMs',625732)", []).unwrap();
+        let speed = metrics.query(&conn, &chat).unwrap().unwrap();
+        assert_eq!(speed.samples, 1);
+        assert!((speed.tokens_per_second - 265.0).abs() < 0.01);
+        conn.execute("DELETE FROM request_display_summaries", []).unwrap();
+    }
+}
+
 fn read_with_budget(
     conn: &Connection,
     thread: &str,
@@ -466,7 +498,7 @@ fn summary_query() -> &'static str {
             json_extract(s.data_json,'$.responseServiceTier'),
             json_extract(s.data_json,'$.inputTokens'),
             json_extract(s.data_json,'$.cachedTokens'),
-            json_extract(s.data_json,'$.accountId')
+            json_extract(s.data_json,'$.accountId'),json_extract(s.data_json,'$.acpGenerationMs')
         FROM request_display_summaries AS s INDEXED BY idx_request_display_chat
         WHERE s.api_key_id=?1 AND s.client_instance_id=?2 AND s.client_thread_id=?3
             AND s.dispatched=1 AND length(CAST(s.data_json AS BLOB))<=16384
@@ -497,10 +529,10 @@ fn legacy_query(conn: &Connection) -> Result<String, String> {
             d.client_identity_metadata_captured,d.client_installation_id,
             recent.request_id,recent.model_id,recent.requested_model,
             recent.requested_service_tier,recent.response_service_tier,
-            recent.input_tokens,recent.cached_tokens,recent.account_id
+            recent.input_tokens,recent.cached_tokens,recent.account_id,recent.acp_generation_ms
         FROM (SELECT id,timestamp,client_instance_id,success,error_category,
-                     output_tokens,output_generation_ms,request_id,{},{},{},{},{},{},{}
-              FROM request_logs INDEXED BY idx_codex_local_access_logs_api_key
+                     output_tokens,output_generation_ms,request_id,{},{},{},{},{},{},{},{}
+              FROM request_logs AS l INDEXED BY idx_codex_local_access_logs_api_key
               WHERE api_key_id=?1 ORDER BY timestamp DESC,id DESC LIMIT ?2) AS recent
         LEFT JOIN request_diagnostics AS d INDEXED BY sqlite_autoindex_request_diagnostics_1
             ON d.request_id=recent.request_id
@@ -511,7 +543,8 @@ fn legacy_query(conn: &Connection) -> Result<String, String> {
         optional("response_service_tier"),
         optional("input_tokens"),
         optional("cached_tokens"),
-        optional("account_id")
+        optional("account_id"),
+        crate::modules::codex_request_summary::acp_generation_column(&columns)
     ))
 }
 
@@ -582,14 +615,18 @@ fn read_samples_with_selection(
         let success: i64 = row.get(2).map_err(|error| error.to_string())?;
         let error_category: String = row.get(3).map_err(|error| error.to_string())?;
         let output_tokens: Option<i64> = row.get(4).map_err(|error| error.to_string())?;
-        let output_ms: Option<i64> = row.get(5).map_err(|error| error.to_string())?;
+        let account = row.get::<_, Option<String>>(17).map_err(|error| error.to_string())?;
+        let output_ms: Option<i64> = crate::modules::codex_request_summary::paired_generation_ms(
+            account.as_deref(), row.get(5).map_err(|e| e.to_string())?,
+            row.get(18).map_err(|e| e.to_string())?,
+        );
         if success != 1 || !error_category.is_empty() {
             continue;
         }
         // The first successful scoped request owns this chat, even when a
         // short tool turn did not produce a measurable speed or cache ratio.
         if let Some(target) = member.take() {
-            *target = row.get::<_, Option<String>>(17).ok().flatten().filter(|id|
+            *target = account.filter(|id|
                 super::codex_local_access::injection_acp_member(id).is_some());
             has_member = target.is_some();
         }

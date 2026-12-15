@@ -39,6 +39,8 @@
     "seconds": "{{count}} s"
   },
   "acpSwitch": {
+    "turnTimeout": "Richiesta scaduta dopo {{seconds}} secondi senza progressi da {{platform}}. Puoi continuare in questa chat.",
+    "connectionClosed": "La connessione alla CLI di {{platform}} si è chiusa in modo imprevisto. Puoi continuare in questa chat.",
     "noFinalAnswer": "Il modello non ha fornito una risposta finale. Puoi continuare in questa chat.",
     "continuationConflict": "{{platform}} non ha potuto verificare la sessione o il risultato dello strumento. Invia un messaggio qui per continuare. Le azioni precedenti non verranno ripetute automaticamente.",
     "noAnswer": "L’agente si è fermato dopo aver letto la cronologia senza rispondere. Puoi continuare in questa chat.",
@@ -88,6 +90,7 @@
     "pathLabel": "Percorso di avvio",
     "switchAndCopy": "Cambia e copia",
     "sharedInstanceStart": "Cambia account condiviso e avvia",
+    "desktopSwitchHint": "Il solo cambio aggiorna le credenziali. Il client aperto può mantenere il vecchio account. Cambia e avvia riapre il client. Se mancano progetti, controlla account e istanza.",
     "desktopSignInHint": "All’autorizzazione Google salvata per questo account manca un permesso richiesto dalle versioni più recenti di Antigravity per desktop. Se l’app ti disconnette, autorizza di nuovo l’account tramite Google.",
     "ideSharedAccountHint": "Da Antigravity IDE 2.6 tutte le istanze condividono lo stesso accesso a Google. Cambiare account qui influisce anche sulle altre istanze aperte.",
     "sharedInstanceHint": "Le altre istanze di Antigravity restano aperte e potrebbero usare il nuovo account.",
@@ -1292,6 +1295,8 @@
       "workingDir": "Directory di lavoro",
       "workingDirPlaceholder": "Per default usa il percorso corrente",
       "workingDirDesc": "All'avvio passerà prima a questa directory",
+      "wslCommand": "Comando WSL isolato",
+      "wslCommandHint": "Esegui nel terminale WSL e accedi separatamente la prima volta. Codex CLI usa una cartella dedicata per questa istanza. La connessione WSL del desktop non cambia.",
       "codexQuickConfig": {
         "title": "Contesto e limiti compatti",
         "presetLabel": "Preimpostazione di configurazione",
@@ -2070,9 +2075,13 @@
         "usageTitle": "Spazio dei backup",
         "usageDesc": "Mostra lo spazio locale dei backup pianificati e degli snapshot delle piattaforme.",
         "usageEmpty": "Nessun backup locale trovato.",
+        "repairUsage": "Ogni istanza conserva gli ultimi 3 backup di riparazione rapida automatica indipendentemente dai giorni pianificati. Spazio recuperabile di {{size}}.",
+        "cleanupRepair": "Pulisci vecchie riparazioni",
+        "repairConfirm": "Liberare circa {{size}}? Verranno mantenuti gli ultimi 3 backup di riparazione automatica per istanza e quelli manuali o di origine sconosciuta.",
         "cleanupBehavior": "Pulisci backup comportamento",
-        "behaviorCleanupConfirm": "Pulire i vecchi backup del comportamento? Verrà conservato il più recente per piattaforma e istanza. I JSON/ZIP pianificati non saranno eliminati.",
+        "behaviorCleanupConfirm": "Pulire i vecchi backup del comportamento? Verrà conservato il più recente per piattaforma e istanza. I JSON/ZIP pianificati non saranno eliminati. Sono inclusi i backup delle riparazioni manuali e delle versioni precedenti. I nuovi backup di riparazione rapida automatica di Codex sono gestiti separatamente.",
         "sources": {
+          "codexRepair": "Riparazione sessioni Codex",
           "scheduled": "JSON/ZIP pianificati",
           "behavior": "Snapshot comportamento",
           "claude": "Claude",
@@ -6910,6 +6919,8 @@
         "engineStep": "Prepara il motore",
         "engineHint": "Mihomo esegue i nodi e i gruppi proxy. Scaricalo o importa un archivio di installazione locale.",
         "addHint": "Installa Mihomo prima di aggiungere nodi proxy o importare abbonamenti.",
+        "readyHint": "Il motore proxy è pronto. Verifica separatamente la connessione al proxy.",
+        "addReadyHint": "Aggiungi un nodo proxy o importa un abbonamento, poi assegna un proxy a un account.",
         "missing": "Il motore proxy non è pronto. Le impostazioni proxy sono conservate; installa o ripara il motore per usarle.",
         "assignHint": "Il motore è pronto. Usa «Assegna» nell’elenco proxy per scegliere gli account. La connessione va verificata separatamente.",
         "manage": "Dettagli del motore",
@@ -7064,6 +7075,8 @@
       }
     },
     "requestDiagnostics": {
+      "clientOutcome": "Risposta finale al client",
+      "localOutcome": "Risposta finale al client (rifiuto locale)",
       "reasoning": {
         "client": "Ragionamento del client",
         "upstream": "Ragionamento inviato",
@@ -8134,7 +8147,7 @@
         "4": "impostazioni"
       },
       "outcomes": {
-        "0": "Capisci cosa può fare Multi-istanza (chiave) per te.",
+        "0": "Scegli una cartella di lavoro e un account per ogni progetto.",
         "1": "Usa il flusso consigliato in Multi-istanza (chiave) per ridurre errori.",
         "2": "Conferma un’esecuzione riuscita in Multi-istanza (chiave) prima di scalare."
       },
@@ -8143,7 +8156,7 @@
         "1": "Completa setup base e collegamenti richiesti in Multi-istanza (chiave).",
         "2": "Esegui un’operazione manuale in Multi-istanza (chiave) per verificare il risultato."
       },
-      "summary": "Questa sezione spiega come usare Multi-istanza (chiave) nel flusso quotidiano.",
+      "summary": "Esegui più client insieme. L’isolamento degli accessi dipende da client e versione. Consulta le note prima di collegare gli account.",
       "title": "Multi-istanza (chiave)"
     },
     "navTitle": "Manuale utente",
@@ -8159,19 +8172,7 @@
         "3": "account",
         "4": "impostazioni",
         "5": "diagnosi"
-      },
-      "outcomes": {
-        "0": "Capisci cosa può fare Codex / GitHub Copilot / Devin / Kiro per te.",
-        "1": "Usa il flusso consigliato in Codex / GitHub Copilot / Devin / Kiro per ridurre errori.",
-        "2": "Conferma un’esecuzione riuscita in Codex / GitHub Copilot / Devin / Kiro prima di scalare."
-      },
-      "steps": {
-        "0": "Apri la pagina di Codex / GitHub Copilot / Devin / Kiro.",
-        "1": "Completa setup base e collegamenti richiesti in Codex / GitHub Copilot / Devin / Kiro.",
-        "2": "Esegui un’operazione manuale in Codex / GitHub Copilot / Devin / Kiro per verificare il risultato."
-      },
-      "summary": "Questa sezione spiega come usare Codex / GitHub Copilot / Devin / Kiro nel flusso quotidiano.",
-      "title": "Piattaforme Codex / GitHub Copilot / Devin / Kiro"
+      }
     },
     "quickStart": {
       "cautions": {
@@ -8183,20 +8184,7 @@
         "1": "guida",
         "2": "flusso",
         "3": "account"
-      },
-      "outcomes": {
-        "0": "Capisci cosa può fare Avvio rapido (5 minuti) per te.",
-        "1": "Usa il flusso consigliato in Avvio rapido (5 minuti) per ridurre errori.",
-        "2": "Conferma un’esecuzione riuscita in Avvio rapido (5 minuti) prima di scalare."
-      },
-      "steps": {
-        "0": "Apri la pagina di Avvio rapido (5 minuti).",
-        "1": "Completa setup base e collegamenti richiesti in Avvio rapido (5 minuti).",
-        "2": "Esegui un’operazione manuale in Avvio rapido (5 minuti) per verificare il risultato.",
-        "3": "Per troubleshooting: Impostazioni -> Directory dati -> Apri, poi logs."
-      },
-      "summary": "Questa sezione spiega come usare Avvio rapido (5 minuti) nel flusso quotidiano.",
-      "title": "Avvio rapido (5 minuti)"
+      }
     },
     "resultCount": "{{count}} sezioni totali",
     "searchAria": "Cerca nel manuale",
@@ -8227,7 +8215,7 @@
       "summary": "Questa sezione spiega come usare Impostazioni e capacità di sistema nel flusso quotidiano.",
       "title": "Impostazioni e capacità di sistema"
     },
-    "subtitle": "Guida per scenari operativi. Prima capisci l’obiettivo, poi segui il flusso consigliato.",
+    "subtitle": "Avvia una guida o cerca come aggiungere account, cambiarli o usare più istanze.",
     "title": "Manuale utente",
     "wakeup": {
       "cautions": {
@@ -11182,5 +11170,57 @@
       "libraryNote": "Le impostazioni e le credenziali sono salvate in locale. I servizi vengono aggiunti o attivati preservando le configurazioni esistenti.",
       "syncNote": "La sincronizzazione scrive comandi, argomenti e credenziali delle variabili di ambiente o delle intestazioni. Potrebbe essere necessario riavviare il client."
     }
+  },
+  "accountGuide": {
+    "status": {
+      "new": "Da iniziare",
+      "started": "In corso",
+      "skipped": "Saltata",
+      "complete": "Completata"
+    },
+    "methods": {
+      "standard": "Inizia con l’autorizzazione nel browser. Incolla un token o JSON se disponibile. Importa in locale una sessione aperta o un backup.",
+      "codex": "Per Codex scegli l’accesso ufficiale o il browser. Usa la scheda per token, JSON o chiave API oppure importa una sessione locale.",
+      "kiro": "Per Kiro autorizza il tuo account personale o usa IAM Identity Center per l’organizzazione. Puoi anche importare token, JSON o sessioni locali.",
+      "devin": "Per Devin incolla il codice dopo l’autorizzazione nel browser. Puoi anche usare chiave, email e password o importazione locale.",
+      "key": "Autorizza o scegli la scheda della chiave API. Puoi importare anche dal client o da un file.",
+      "desktop": "Accedi a Claude Desktop, configura un gateway o importa un backup JSON.",
+      "cli": "Importa una sessione locale di Claude Code, segui le istruzioni o usa una chiave API o JSON.",
+      "login": "Segui i passaggi di accesso e torna qui dopo l’autorizzazione.",
+      "token": "Autorizza o incolla un token o JSON. Se disponibile, usa l’importazione locale.",
+      "link": "Seleziona e conferma l’account di origine. Se l’elenco è vuoto, aggiungilo nella piattaforma di origine e torna qui."
+    },
+    "actions": {
+      "switch": "Premi il pulsante evidenziato per cambiare. Il client può avviarsi o riavviarsi in base a piattaforma e impostazioni.",
+      "choose": "Premi il pulsante evidenziato e conferma destinazione e avvio. Il client potrebbe riavviarsi.",
+      "launch": "Premi Avvia, scegli il client per questo account e conferma.",
+      "cli": "Premi Avvia, scegli la cartella di lavoro ed esegui Claude CLI nel terminale.",
+      "linked": "Controlla l’account predefinito o modifica il collegamento nella riga. Riavvia se richiesto.",
+      "picker": "Apri il selettore di Gemini e cambia account nel client."
+    },
+    "title": "Primi passi",
+    "add": "Aggiungi account",
+    "link": "Collega account",
+    "method": "Scegli come accedere",
+    "added": "Account aggiunto",
+    "current": "Account già attivo",
+    "use": "Usa questo account",
+    "complete": "Guida completata",
+    "auto": "Mostra la guida al primo uso di ogni piattaforma",
+    "start": "Avvia",
+    "resume": "Riprendi",
+    "repeat": "Rivedi",
+    "skip": "Salta",
+    "later": "Più tardi",
+    "finish": "Termina guida",
+    "showAction": "Vedi comandi",
+    "manual": "Scegli la piattaforma e segui i passaggi evidenziati per aggiungere un account e cambiare o avviare il client. Se hai già un account puoi vedere solo i comandi.",
+    "replayHint": "Rivedi la guida dal punto interrogativo accanto al più. Puoi avviarla qui anche con l’avvio automatico disattivato.",
+    "addHint": "Premi il più per aprire la finestra di aggiunta.",
+    "linkHint": "Premi il più nella riga della piattaforma di origine.",
+    "saved": "Torna all’elenco per vedere il nuovo account e i comandi.",
+    "currentHint": "Questo account è già attivo. Non occorre cambiarlo.",
+    "hidden": "Account non visibile. Controlla ricerca, filtri e gruppi o aggiorna l’elenco.",
+    "disabled": "Verifica il suggerimento del pulsante e lo stato dell’account."
   }
 }

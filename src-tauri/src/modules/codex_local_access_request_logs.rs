@@ -234,6 +234,7 @@ fn create_request_logs_table(
         "#
     );
     conn.execute_batch(create_table_sql.as_str())?;
+    acp_windows::ensure_schema(conn)?;
     Ok(())
 }
 
@@ -884,6 +885,7 @@ fn insert_local_access_usage_event_with_identity(conn:&Connection,event:&CodexLo
         )
         .map_err(|e| format!("写入 API 服务请求日志失败: {}", e))?;
     }
+    acp_windows::record_insert(conn, event).map_err(|error| error.to_string())?;
     ensure_request_logs_column(conn, "authorization_route", "authorization_route TEXT NOT NULL DEFAULT ''").map_err(|error| error.to_string())?;
     if let Some(route) = event.authorization_route.as_deref().filter(|route| matches!(*route, "official" | "local_gateway")) {
         conn.execute("UPDATE request_logs SET authorization_route=?1 WHERE event_key=?2 AND authorization_route=''", params![route, local_access_log_event_key(event)]).map_err(|error| error.to_string())?;
@@ -1807,6 +1809,10 @@ fn usage_event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CodexLocalA
         output_usd_per_million: row.get("output_usd_per_million")?,
         cached_input_usd_per_million: row.get("cached_input_usd_per_million")?,
     };
+    event.output_generation_ms = crate::modules::codex_request_summary::paired_generation_ms(
+        Some(&event.account_id), event.output_generation_ms,
+        event.token_breakdown.as_ref().and_then(|b| b.acp.as_ref()).and_then(|a| a.generation_ms),
+    );
     // A background migration may not have reached this row yet. Decode the
     // same category on either side of its checkpoint, without another scan.
     normalize_request_log_event_category(&mut event);

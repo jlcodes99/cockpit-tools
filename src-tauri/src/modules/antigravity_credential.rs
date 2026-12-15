@@ -811,6 +811,39 @@ mod instance_credential_tests {
     }
 
     #[test]
+    fn desktop_switch_preserves_project_and_conversation_files() {
+        let root = tempfile::tempdir().unwrap();
+        let account = account_with_id_token(None);
+        let files = ["antigravity/conversations/thread.pb", "antigravity/brain/thread/task.md",
+            "antigravity/projects.json"];
+        for path in files {
+            let file = root.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, path).unwrap();
+        }
+        for unified in [false, true] {
+            if unified {
+                std::fs::write(root.path().join("antigravity-unified-session"), "").unwrap();
+            }
+            let slot = std::cell::RefCell::new(r#"{"token":{"refresh_token":"old"}}"#.to_owned());
+            switch_windows_desktop(
+                root.path(),
+                &account,
+                || Ok(Some(slot.borrow().clone())),
+                |value| {
+                    slot.replace(value.to_owned());
+                    Ok(())
+                },
+                || sync_windows_desktop_stores(root.path(), &account, |_| Ok(())),
+            )
+            .unwrap();
+            for path in files {
+                assert_eq!(std::fs::read_to_string(root.path().join(path)).unwrap(), path);
+            }
+        }
+    }
+
+    #[test]
     fn unified_switch_propagates_partial_failure() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("antigravity-unified-session"), "").unwrap();

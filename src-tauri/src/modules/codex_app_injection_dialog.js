@@ -182,6 +182,99 @@
   const binding = root => typeof root.usageState?.__binding?.binding === 'string' ? root.usageState.__binding.binding : null;
   const retryDelays = [2000, 5000, 10000];
 
+  // The home composer has no server thread yet. Keep its selection in this
+  // renderer until the desktop manager supplies the actual conversation ID.
+  function clearDraft(root) {
+    root.draftChoice?.detach();
+    delete root.draftChoice;
+    if (root.dialogState?.accountChoice && !root.dialogState.threadId) {
+      root.dialogState.accountChoice = {revision:0,selected:null};
+    }
+  }
+  function bindFirstTurn(root, draft, threadId) {
+    return new Promise((resolve, reject) => {
+      const failed = () => reject(new Error(label('choiceFailed')));
+      if (binding(root) !== draft.binding || root.firstTurnChoice || !threadId) return failed();
+      const query = { requestToken:'first-' + crypto.randomUUID(), threadId, binding:draft.binding,
+        scope:'chat', period:'week', cursor:null, view:'accounts',
+        choice:{driver:draft.selected.driver, page:0, target:'draft:' + draft.selected.reference, revision:0} };
+      const finish = response => {
+        if (root.firstTurnChoice?.query !== query) return;
+        clearTimeout(timer);
+        delete root.firstTurnChoice;
+        if (!response?.available || response.threadId !== threadId || response.binding !== draft.binding
+          || !response.accountChoice?.selected) return failed();
+        if (root.dialogState?.threadId === threadId && binding(root) === draft.binding) {
+          root.dialogState.accountChoice = response.accountChoice;
+        }
+        resolve();
+      };
+      const timer = setTimeout(finish, 5000);
+      root.firstTurnChoice = {query, accept:finish};
+      try { window.__cockpitUsageRequest?.(JSON.stringify(query)); } catch { /* host polling */ }
+    });
+  }
+
+  // The desktop RPC stub resolves method names through its prototype. Intercept
+  // only the foreground composer start, leaving prewarming and turn retries alone.
+  function armDraft(root, selected, proto) {
+    clearDraft(root);
+    if (!selected) return;
+    const draft = {selected, binding:binding(root), detach() {
+      if (Object.getOwnPropertyDescriptor(proto,'startConversation')?.value === start) delete proto.startConversation;
+    }};
+    function start(params, options, ...rest) {
+      draft.detach();
+      const original = this.startConversation;
+      if (!Object.hasOwn(params || {},'useUserMessageAdmission') || params.sideConversation || !options
+        || binding(root) !== draft.binding) {
+        if (binding(root) === draft.binding) install();
+        else clearDraft(root);
+        return original(params, options, ...rest);
+      }
+      clearDraft(root);
+      let timer;
+      const host = Promise.race([
+        Promise.resolve(this.getHostId()).catch(() => null),
+        new Promise(resolve => { timer = setTimeout(() => resolve(null), 3000); }),
+      ]).finally(() => clearTimeout(timer));
+      return original(params, {...options, beforeFirstTurn:async context => {
+        await options.beforeFirstTurn?.(context);
+        const id = await host;
+        if (!id) throw Error(label('choiceFailed'));
+        if (id === 'local') await bindFirstTurn(root, draft, context.conversationId);
+      }}, ...rest);
+    }
+    function install() {
+      Object.defineProperty(proto,'startConversation',{configurable:true,value:start});
+    }
+    install();
+    root.draftChoice = draft;
+  }
+
+  async function draftPrototype() {
+    const scripts = [...document.scripts].map(script => script.src)
+      .filter(url => /^app:\/\/-\/assets\/\d+\.[a-f0-9]+\.js$/.test(url));
+    let timer;
+    const entries = await Promise.race([
+      Promise.allSettled(scripts.map(url => import(url))),
+      new Promise(resolve => { timer = setTimeout(() => resolve([]), 3000); }),
+    ]).finally(() => clearTimeout(timer));
+    for (const entry of entries) {
+      const runtime = entry.value?.__webpack_require__;
+      const proto = runtime?.c?.ZG9f?.exports?.AX?.prototype;
+      if (proto && typeof proto.onRpcBroken === 'function' && typeof proto.dup === 'function'
+        && runtime.c.Dgwo?.exports?.V && !('startConversation' in proto)) return proto;
+    }
+    throw Error(label('choiceFailed'));
+  }
+  function draftSelection(root, s, value) {
+    if (!s.threadId && value && root.draftChoice?.binding === s.binding) {
+      return {...value,selected:root.draftChoice.selected};
+    }
+    return value;
+  }
+
   function state(root) {
     if (!root.dialogState || root.dialogState.threadId !== (root.threadId || null) || root.dialogState.binding !== binding(root)) {
       if (root.dialogState) cancel(root);
@@ -207,7 +300,7 @@
     s.unavailableReason = null;
     // The persistent CDP binding is optional. A disconnected binding leaves the
     // same token available to the bounded host poller, rather than losing it.
-    if (typeof window.__cockpitUsageRequest === 'function') {
+    if (!root.firstTurnChoice && typeof window.__cockpitUsageRequest === 'function') {
       try { window.__cockpitUsageRequest(JSON.stringify(s.pending)); } catch { /* Poll fallback. */ }
     }
   }
@@ -242,7 +335,7 @@
           : reason === 'choice_unavailable' ? 'choiceUnavailable' : 'choiceFailed';
         return;
       }
-      s.accountChoice = response.accountChoice;
+      s.accountChoice = draftSelection(root,s,response.accountChoice);
       if (q.choice.target) {
         s.picker = null;
         s.returnToChoice = true;
@@ -274,7 +367,7 @@
       s.loaded = true;
     }
     if (q.view === 'overview') {
-      s.accountChoice = response.accountChoice || null;
+      s.accountChoice = draftSelection(root,s,response.accountChoice || null);
       if (response.choiceReadFailed) s.choiceError = 'dataFailed';
       s.summary = response.summary || null;
       s.summaryCaches[s.period] = s.summary;
@@ -282,6 +375,12 @@
     if (q.view === 'overview') s.session = response.session?.threadId === s.threadId && s.threadId ? response.session : null;
   }
   function query(root) {
+    if (root.firstTurnChoice) {
+      const {query,accept} = root.firstTurnChoice;
+      const reply = root.usageState?.__dialog?.[query.requestToken];
+      if (!reply || reply.loading) return query;
+      accept(reply);
+    }
     if (!root.quotaDetailsOpen) return null;
     const s = state(root);
     accept(root);
@@ -311,7 +410,7 @@
   }
   function loading(s) { return Boolean(s.pending && s.handled !== s.pending.requestToken); }
   function cancel(root) {
-    if (typeof window.__cockpitUsageRequest === 'function') {
+    if (!root.firstTurnChoice && typeof window.__cockpitUsageRequest === 'function') {
       try { window.__cockpitUsageRequest('null'); } catch { /* Disconnected host. */ }
     }
     if (root.dialogState) {
@@ -467,8 +566,11 @@
   const choiceDriver = kind => ['antigravity','workbuddy'].includes(kind) ? kind : 'codex';
   function openPicker(root, page = 0) {
     const s = state(root);
-    if (!s.accountChoice || !s.binding || !s.threadId || saving(s) || root.hostAvailable === false) return;
+    if (!s.accountChoice || !s.binding || saving(s) || root.hostAvailable === false) return;
     const driver = choiceDriver(s.poolKind);
+    if (!s.threadId && !root.draftPrototype) {
+      root.draftPrototype = draftPrototype().catch(() => null);
+    }
     s.picker = {driver, page, items:[]};
     issue(root,null,false,'accounts',{driver,page});
   }
@@ -490,7 +592,7 @@
     const identity = recent ? '<div class="choice-recent"><span title="' + esc(label('recentAccountHint')) + '">'
       + esc(label('recentAccount')) + '</span>' + identityLabel({name:recent,plan:s.session?.plan,
         driver:s.session?.accountPlatform?.toLowerCase()}) + '</div>' : '';
-    if (!input.allowChoice || !s.accountChoice || !s.binding || !s.threadId || s.available !== true) {
+    if (!input.allowChoice || !s.accountChoice || !s.binding || s.available !== true) {
       return identity ? '<div class="session-accounts">' + identity + '</div>' : '';
     }
     const selected = s.accountChoice.selected;
@@ -498,9 +600,9 @@
     const inactive = selected?.unavailable || selected?.paused
       || (selected?.driver && selected.driver !== choiceDriver(input.badgeKind));
     return '<div class="session-accounts">' + identity
-      + '<div class="choice-next"><span>' + esc(label('choiceNext')) + '</span>'
+      + '<div class="choice-next"><span>' + esc(label(s.threadId ? 'choiceNext' : 'account')) + '</span>'
       + '<button class="choice-trigger" type="button" data-cockpit-dialog-action="choose" aria-haspopup="dialog" aria-expanded="'
-      + Boolean(s.picker) + '" aria-label="' + esc(label('choiceNext') + ' · ' + (selected?.name || label(selected ? 'choiceUnknown' : 'choiceAuto')))
+      + Boolean(s.picker) + '" aria-label="' + esc(label(s.threadId ? 'choiceNext' : 'account') + ' · ' + (selected?.name || label(selected ? 'choiceUnknown' : 'choiceAuto')))
       + '"' + (saving(s) || root.hostAvailable === false ? ' disabled' : '') + '>'
       + value + '<i class="pool-chevron" aria-hidden="true"></i></button></div></div>'
       + (inactive ? '<p class="choice-inactive">' + esc(label('choiceUnavailable')) + '</p>' : '');
@@ -542,7 +644,7 @@
     };
     const pageButton = (key,index,blocked) => '<button class="choice-page" type="button" data-cockpit-dialog-action="account-page" data-value="'
       + index + '"' + (blocked || disabled ? ' disabled' : '') + '>' + esc(label(key)) + '</button>';
-    return '<div class="choice-popover" role="dialog" aria-label="' + esc(label('choiceNext')) + '">'
+    return '<div class="choice-popover" role="dialog" aria-label="' + esc(label(s.threadId ? 'choiceNext' : 'account')) + '">'
       + '<div class="choice-top"><span>' + esc(label('choiceHint')) + '</span><button class="close" type="button" data-cockpit-dialog-action="account-close" aria-label="' + esc(closeLabel) + '">×</button></div>'
       + '<div class="choice-list" aria-busy="' + pending + '">' + option(null) + picker.items.map(option).join('')
       + (!pending && !s.choiceError && !picker.items.length ? '<p class="empty-state">' + esc(label('choiceEmpty')) + '</p>' : '') + '</div>'
@@ -737,6 +839,22 @@
         else if (action === 'select' && s.picker && !loading(s) && !s.choiceError && root.hostAvailable !== false) {
           if (value !== 'auto' && !s.picker.items.some(item => item.reference === value && !item.paused && !item.unavailable)) return;
           if (button.getAttribute('aria-pressed') === 'true') { dismissPicker(root); return; }
+          if (!s.threadId) {
+            const picker = s.picker;
+            const selected = picker.items.find(item => item.reference === value) || null;
+            root.draftPrototype?.then(proto => {
+              if (s !== root.dialogState || picker !== s.picker || binding(root) !== s.binding) return;
+              if (!proto) delete root.draftPrototype;
+              try {
+                armDraft(root,selected,proto);
+                s.accountChoice = {revision:0,selected};
+                s.picker = null;
+                s.returnToChoice = true;
+              } catch { s.choiceError = 'choiceFailed'; }
+              root.render();
+            });
+            return;
+          }
           issue(root,null,false,'accounts',{driver:s.picker.driver,page:s.picker.page,target:value,revision:s.accountChoice.revision});
         }
         else if (action === 'pool' && Object.hasOwn(s, 'openPools')) {
@@ -783,5 +901,5 @@
       };
     });
   }
-  return {render, place, query, reset, cancel, refresh, dismissPicker, rowSpeed, quotaTone, badge, accountBadge, platformKind, poolFields};
+  return {render, place, query, clearDraft, reset, cancel, refresh, dismissPicker, rowSpeed, quotaTone, badge, accountBadge, platformKind, poolFields};
 })()

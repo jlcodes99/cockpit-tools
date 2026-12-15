@@ -297,10 +297,9 @@ async fn dispatch_inner(
         if !input.body["reasoning"].is_object() { input.body["reasoning"] = json!({}); }
         input.body["reasoning"]["effort"] = json!(selection.effort);
     }
-    if selection.antigravity_source.is_some() && !selection.shared_model_catalog
-        && selection.effort.is_empty() && input.body.pointer("/reasoning/effort").and_then(Value::as_str) == Some("none")
-    {
-        if let Some(reasoning) = input.body["reasoning"].as_object_mut() {
+    if selection.effort.is_empty() {
+        // Antigravity also reads the body when reusing an existing ACP session.
+        if let Some(reasoning) = input.body.get_mut("reasoning").and_then(Value::as_object_mut) {
             reasoning.remove("effort");
         }
     }
@@ -399,6 +398,7 @@ async fn dispatch_inner(
         thread_id,
     };
     let config = LaunchConfig {
+        turn_idle_timeout: super::retry::execution_policy(state).await?.idle_timeout,
         inline_summary,
         local: local.cloned(),
         shared_pool: selection.shared_model_catalog,
@@ -560,6 +560,7 @@ pub(crate) async fn workbuddy_delegate_catalog_for_model(
     let (_sender, receiver) = tokio::sync::watch::channel(false);
     runtime::catalog(
         LaunchConfig {
+            turn_idle_timeout: std::time::Duration::from_secs(300),
             inline_summary: false,
             local: None,
             shared_pool: false,
@@ -586,6 +587,7 @@ pub(crate) async fn antigravity_delegate_catalog(source: crate::models::Account,
     let (_sender, receiver) = tokio::sync::watch::channel(false);
     runtime::catalog(
         LaunchConfig {
+            turn_idle_timeout: std::time::Duration::from_secs(300),
             inline_summary: false,
             local: None,
             shared_pool: false,

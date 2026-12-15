@@ -39,6 +39,8 @@
     "seconds": "{{count}} s"
   },
   "acpSwitch": {
+    "turnTimeout": "Po {{seconds}} s bez odezvy od {{platform}} vypršel časový limit požadavku. Můžete pokračovat v tomto chatu.",
+    "connectionClosed": "Spojení s CLI {{platform}} bylo neočekávaně ukončeno. Můžete pokračovat v tomto chatu.",
     "noFinalAnswer": "Model nevrátil konečnou odpověď. Můžete pokračovat v této konverzaci.",
     "continuationConflict": "{{platform}} nemůže ověřit relaci nebo výsledek nástroje. Pokračujte zprávou v tomto chatu. Předchozí akce se automaticky nezopakují.",
     "noAnswer": "Po přečtení historie nepřišla žádná odpověď. Můžete pokračovat v této konverzaci.",
@@ -88,6 +90,7 @@
     "pathLabel": "Cesta ke spuštění",
     "switchAndCopy": "Přepnout a kopírovat",
     "sharedInstanceStart": "Přepnout sdílený účet a spustit",
+    "desktopSwitchHint": "Samotné přepnutí aktualizuje přihlašovací údaje. Otevřený klient může dál používat původní účet. Přepnutí se spuštěním klienta znovu otevře. Pokud chybí projekty, ověřte účet a instanci.",
     "desktopSignInHint": "V uloženém oprávnění tohoto účtu Google chybí přístup, který vyžadují novější verze aplikace Antigravity pro počítače. Pokud vás aplikace odhlásí, znovu účet autorizujte přes Google.",
     "ideSharedAccountHint": "Od verze Antigravity IDE 2.6 sdílejí všechny instance jedno přihlášení ke Googlu. Přepnutí účtu zde ovlivní i ostatní otevřené instance.",
     "sharedInstanceHint": "Ostatní instance Antigravity zůstanou otevřené a mohou převzít nový účet.",
@@ -1292,6 +1295,8 @@
       "workingDir": "Pracovní adresář",
       "workingDirPlaceholder": "Výchozí je aktuální cesta",
       "workingDirDesc": "Při spuštění se nejdřív přepne do tohoto adresáře",
+      "wslCommand": "Samostatný příkaz WSL",
+      "wslCommandHint": "Spusťte v terminálu WSL a poprvé se přihlaste zvlášť. Codex CLI používá pro tuto instanci vlastní složku. Připojení aplikace k WSL se nezmění.",
       "codexQuickConfig": {
         "title": "Kontext a kompaktní limity",
         "presetLabel": "Předvolba konfigurace",
@@ -2070,9 +2075,13 @@
         "usageTitle": "Využití místa záloh",
         "usageDesc": "Zobrazuje místní využití plánovaných záloh a snímků platforem.",
         "usageEmpty": "Nebyly nalezeny místní zálohy.",
+        "repairUsage": "Každá instance uchovává 3 poslední zálohy automatické rychlé opravy bez ohledu na plánovanou dobu uchování. Lze uvolnit {{size}}.",
+        "cleanupRepair": "Vyčistit staré opravy",
+        "repairConfirm": "Uvolnit asi {{size}}? Zůstanou 3 poslední zálohy automatických oprav každé instance, ruční zálohy a zálohy neznámého původu.",
         "cleanupBehavior": "Vyčistit staré zálohy chování",
-        "behaviorCleanupConfirm": "Vyčistit staré zálohy chování? Zachová se nejnovější záloha pro každou platformu a instanci. Plánované JSON/ZIP soubory se nesmažou.",
+        "behaviorCleanupConfirm": "Vyčistit staré zálohy chování? Zachová se nejnovější záloha pro každou platformu a instanci. Plánované JSON/ZIP soubory se nesmažou. Platí i pro starší zálohy a ruční opravy. Nové zálohy automatické rychlé opravy Codex se spravují samostatně.",
         "sources": {
+          "codexRepair": "Oprava relací Codex",
           "scheduled": "Plánované JSON/ZIP",
           "behavior": "Snímky chování",
           "claude": "Claude",
@@ -6910,6 +6919,8 @@
         "engineStep": "Připravit jádro",
         "engineHint": "Mihomo spouští uzly a skupiny proxy. Stáhněte jej nebo importujte místní instalační balíček.",
         "addHint": "Před přidáním uzlů proxy nebo importem předplatného nainstalujte Mihomo.",
+        "readyHint": "Jádro proxy je připraveno. Připojení k proxy otestujte zvlášť.",
+        "addReadyHint": "Přidejte uzel proxy nebo importujte předplatné a poté přiřaďte proxy k účtu.",
         "missing": "Jádro proxy není připraveno. Nastavení proxy jsou zachována; pro jejich použití nainstalujte nebo opravte jádro.",
         "assignHint": "Jádro je připravené. V seznamu proxy zvolte „Přiřadit“ a vyberte účty. Připojení je nutné ověřit zvlášť.",
         "manage": "Podrobnosti jádra",
@@ -7064,6 +7075,8 @@
       }
     },
     "requestDiagnostics": {
+      "clientOutcome": "Konečná odpověď klientovi",
+      "localOutcome": "Konečná odpověď klientovi (místní zamítnutí)",
       "reasoning": {
         "client": "Uvažování klienta",
         "upstream": "Odeslané uvažování",
@@ -8134,7 +8147,7 @@
         "4": "nastavení"
       },
       "outcomes": {
-        "0": "Pochopte, co vám Více instancí (klíčové) přináší.",
+        "0": "Vyberte pracovní složku a účet pro každý projekt.",
         "1": "Použijte doporučený postup v Více instancí (klíčové) a snižte chyby.",
         "2": "Než půjdete do hromadných akcí, ověřte jeden úspěšný běh v Více instancí (klíčové)."
       },
@@ -8143,7 +8156,7 @@
         "1": "Dokončete základní nastavení a potřebné vazby pro Více instancí (klíčové).",
         "2": "Proveďte jednu ruční operaci v Více instancí (klíčové) a ověřte výsledek."
       },
-      "summary": "Tato sekce vysvětluje, jak používat Více instancí (klíčové) v běžném workflow.",
+      "summary": "Spusťte více klientů současně. Oddělení přihlášení závisí na klientu a verzi. Před propojením si přečtěte pokyny platformy.",
       "title": "Více instancí (klíčové)"
     },
     "navTitle": "Uživatelská příručka",
@@ -8159,19 +8172,7 @@
         "3": "účet",
         "4": "nastavení",
         "5": "řešení problémů"
-      },
-      "outcomes": {
-        "0": "Pochopte, co vám Codex / GitHub Copilot / Devin / Kiro přináší.",
-        "1": "Použijte doporučený postup v Codex / GitHub Copilot / Devin / Kiro a snižte chyby.",
-        "2": "Než půjdete do hromadných akcí, ověřte jeden úspěšný běh v Codex / GitHub Copilot / Devin / Kiro."
-      },
-      "steps": {
-        "0": "Otevřete stránku Codex / GitHub Copilot / Devin / Kiro.",
-        "1": "Dokončete základní nastavení a potřebné vazby pro Codex / GitHub Copilot / Devin / Kiro.",
-        "2": "Proveďte jednu ruční operaci v Codex / GitHub Copilot / Devin / Kiro a ověřte výsledek."
-      },
-      "summary": "Tato sekce vysvětluje, jak používat Codex / GitHub Copilot / Devin / Kiro v běžném workflow.",
-      "title": "Platformy Codex / GitHub Copilot / Devin / Kiro"
+      }
     },
     "quickStart": {
       "cautions": {
@@ -8183,20 +8184,7 @@
         "1": "návod",
         "2": "postup",
         "3": "účet"
-      },
-      "outcomes": {
-        "0": "Pochopte, co vám Rychlý start (5 minut) přináší.",
-        "1": "Použijte doporučený postup v Rychlý start (5 minut) a snižte chyby.",
-        "2": "Než půjdete do hromadných akcí, ověřte jeden úspěšný běh v Rychlý start (5 minut)."
-      },
-      "steps": {
-        "0": "Otevřete stránku Rychlý start (5 minut).",
-        "1": "Dokončete základní nastavení a potřebné vazby pro Rychlý start (5 minut).",
-        "2": "Proveďte jednu ruční operaci v Rychlý start (5 minut) a ověřte výsledek.",
-        "3": "Pro troubleshooting: Nastavení -> Datový adresář -> Otevřít, pak logs."
-      },
-      "summary": "Tato sekce vysvětluje, jak používat Rychlý start (5 minut) v běžném workflow.",
-      "title": "Rychlý start (5 minut)"
+      }
     },
     "resultCount": "Celkem {{count}} sekcí",
     "searchAria": "Hledat v příručce",
@@ -8227,7 +8215,7 @@
       "summary": "Tato sekce vysvětluje, jak používat Nastavení a systémové možnosti v běžném workflow.",
       "title": "Nastavení a systémové možnosti"
     },
-    "subtitle": "Návod podle pracovních scénářů. Nejprve cíl, potom doporučený postup.",
+    "subtitle": "Spusťte průvodce nebo vyhledejte přidání účtu, přepínání či více instancí.",
     "title": "Uživatelská příručka",
     "wakeup": {
       "cautions": {
@@ -11182,5 +11170,57 @@
       "libraryNote": "Nastavení i přihlašovací údaje se uloží místně. Na vybraných platformách se služby přidají nebo povolí se zachováním stávajícího nastavení.",
       "syncNote": "Synchronizace zapíše příkazy, argumenty a přihlašovací údaje z proměnných prostředí nebo hlaviček. Může být nutné restartovat klienta."
     }
+  },
+  "accountGuide": {
+    "status": {
+      "new": "Nezahájeno",
+      "started": "Probíhá",
+      "skipped": "Přeskočeno",
+      "complete": "Dokončeno"
+    },
+    "methods": {
+      "standard": "Začněte přihlášením v prohlížeči. Máte-li token nebo JSON, vložte jej. Místní přihlášení nebo zálohu lze importovat.",
+      "codex": "V Codexu použijte oficiální přihlášení nebo prohlížeč. Vyberte kartu pro token, JSON či klíč API nebo importujte místní přihlášení.",
+      "kiro": "U Kiro povolte osobní účet nebo pro organizaci použijte IAM Identity Center. Lze importovat i token, JSON a místní účet.",
+      "devin": "U Devin vložte kód po ověření v prohlížeči. Lze použít klíč, e-mail a heslo či místní import.",
+      "key": "Přihlaste se nebo vyberte kartu klíče API. Lze importovat i z klienta nebo souboru.",
+      "desktop": "Přihlaste se do Claude Desktop, nastavte bránu nebo importujte zálohu JSON.",
+      "cli": "Importujte místní přihlášení Claude Code, postupujte podle pokynů nebo použijte klíč API či JSON.",
+      "login": "Postupujte podle pokynů k přihlášení a po ověření se vraťte.",
+      "token": "Přihlaste se nebo vložte token či JSON. Je-li dostupný místní import, můžete jej využít.",
+      "link": "Zvolte zdrojový účet a potvrďte. Pokud je seznam prázdný, přidejte účet na zdrojové platformě a vraťte se."
+    },
+    "actions": {
+      "switch": "Kliknutím na zvýrazněné tlačítko přepnete účet. Klient se může spustit či restartovat podle platformy a nastavení.",
+      "choose": "Klikněte na zvýrazněné tlačítko a potvrďte cíl a spuštění. Klient se může restartovat.",
+      "launch": "Klikněte na Spustit, vyberte klienta pro tento účet a potvrďte.",
+      "cli": "Klikněte na Spustit, vyberte pracovní složku a spusťte Claude CLI v terminálu.",
+      "linked": "Zkontrolujte výchozí účet nebo změňte propojení na tomto řádku. Po výzvě restartujte.",
+      "picker": "Otevřete výběr účtů Gemini a přepněte účet v klientu."
+    },
+    "title": "První kroky",
+    "add": "Přidat účet",
+    "link": "Propojit účet",
+    "method": "Zvolit přihlášení",
+    "added": "Účet přidán",
+    "current": "Účet je aktivní",
+    "use": "Použít tento účet",
+    "complete": "Průvodce dokončen",
+    "auto": "Spustit průvodce při prvním použití každé platformy",
+    "start": "Spustit",
+    "resume": "Pokračovat",
+    "repeat": "Zopakovat",
+    "skip": "Přeskočit",
+    "later": "Později",
+    "finish": "Dokončit",
+    "showAction": "Ukázat ovládání",
+    "manual": "Vyberte platformu a podle zvýraznění přidejte účet a přepněte jej nebo spusťte klienta. Pokud už účet máte, stačí si prohlédnout ovládání.",
+    "replayHint": "Otazník vedle plusu spustí průvodce znovu. Zde můžete začít i při vypnutém automatickém spuštění.",
+    "addHint": "Kliknutím na plus otevřete okno pro přidání účtu.",
+    "linkHint": "Klikněte na plus u zdrojové platformy.",
+    "saved": "Vraťte se do seznamu k novému účtu a jeho ovládání.",
+    "currentHint": "Účet je již aktivní. Nemusíte přepínat.",
+    "hidden": "Účet není vidět. Zkontrolujte hledání, filtry a skupiny nebo obnovte seznam.",
+    "disabled": "Zkontrolujte nápovědu tlačítka a stav účtu."
   }
 }

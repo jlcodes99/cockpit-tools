@@ -224,7 +224,9 @@ async fn dispatch_inner(
             return Err(error);
         }
         Ok(None) => {
-            if super::workbuddy_delegate::has_native_reference(&input.body) {
+            if super::workbuddy_delegate::has_native_reference(&input.body)
+                && (acp || input.raw_chat.is_some() || !super::acp_completed_history::handoff_to_gpt(&mut input.body))
+            {
                 let error = ServiceError::new(
                     409,
                     "workbuddy_delegate_grant_unavailable",
@@ -917,6 +919,11 @@ async fn forward_with_policy(
         }
         tracker.capture_upstream_error(status.as_u16(), value);
         if status.is_success() {
+            if super::events::silent_incomplete_termination(value) {
+                let error = empty_incomplete_error();
+                tracker.fail(&error).await;
+                return Err(error);
+            }
             if super::upstream_errors::chat_failure(value, 502).is_some() {
                 let error = super::output_error::event_failure(value, 502);
                 tracker.fail(&error).await;
@@ -1290,6 +1297,10 @@ pub(super) async fn read_bounded(
     }
 }
 
+fn empty_incomplete_error() -> ServiceError {
+    ServiceError::new(502, "empty_incomplete_stream", "Upstream returned an unexplained incomplete response without output")
+}
+
 async fn collect_sse(
     state: &Arc<AppState>,
     prepared: &mut Prepared,
@@ -1345,6 +1356,9 @@ async fn collect_sse(
                     }
                     let Some(mut event) = frame.value else { continue };
                     tracker.first_response_event(&event);
+                    if super::events::silent_incomplete_termination(&event) {
+                        return Err(empty_incomplete_error());
+                    }
                     if prepared.route.chatgpt_plan {
                         super::chatgpt_plan_wire::validate_event(frame.identity_event.as_ref().unwrap_or(&event))?;
                     }
@@ -1401,6 +1415,9 @@ async fn collect_sse(
                     }
                     let Some(mut event) = frame.value else { continue };
                     tracker.first_response_event(&event);
+                    if super::events::silent_incomplete_termination(&event) {
+                        return Err(empty_incomplete_error());
+                    }
                     if prepared.route.chatgpt_plan {
                         super::chatgpt_plan_wire::validate_event(frame.identity_event.as_ref().unwrap_or(&event))?;
                     }

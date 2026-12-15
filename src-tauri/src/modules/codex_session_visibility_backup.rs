@@ -505,7 +505,7 @@ fn backup_instance_files(
         &scope,
         &format!(
             "{}{}-{}{}",
-            SESSION_VISIBILITY_REPAIR_BACKUP_PREFIX,
+            if options.automatic_quick { "backup-auto-" } else { SESSION_VISIBILITY_REPAIR_BACKUP_PREFIX },
             Utc::now().format("%Y%m%d-%H%M%S"),
             uuid::Uuid::new_v4(),
             SESSION_VISIBILITY_REPAIR_BACKUP_SUFFIX

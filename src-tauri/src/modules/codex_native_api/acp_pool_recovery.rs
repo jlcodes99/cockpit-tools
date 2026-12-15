@@ -197,7 +197,7 @@ impl Registry {
         };
         let lock = tokio::select! {
             _ = stop.wait() => return Err(super::super::lifecycle::stopping_error()),
-            acquired = tokio::time::timeout(TURN_TIMEOUT, queue.lock_owned()) => acquired
+            acquired = tokio::time::timeout(TURN_QUEUE_TIMEOUT, queue.lock_owned()) => acquired
                 .map_err(|_| error(504, "acp_turn_queue_timeout", "Timed out waiting for the current conversation turn"))?,
         };
         Ok(TurnGuard { registry: self.clone(), key, local, lock })

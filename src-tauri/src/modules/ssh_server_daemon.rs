@@ -160,7 +160,7 @@ impl Plan {
         if self.interrupt {
             return Ok(());
         }
-        match rpc::check_threads(socket, id).await {
+        match rpc::check_threads(socket, id, true).await {
             Some(true) => Ok(()),
             Some(false) => {
                 self.busy_pid = Some(pid);

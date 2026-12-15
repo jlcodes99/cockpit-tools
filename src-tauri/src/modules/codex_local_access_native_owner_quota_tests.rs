@@ -1584,6 +1584,24 @@ fn conversation_choice_dialog_rechecks_scope_revision_and_account_metadata() {
     ] {
         assert!(!page.to_string().contains(secret));
     }
+    let mut draft = request.clone();
+    draft["threadId"] = Value::Null;
+    let draft_page = fixture_dialog(&profile, draft.clone());
+    let reference = draft_page["members"]["items"][0]["reference"].as_str().unwrap();
+    assert_ne!(items[0]["reference"], reference);
+    draft["choice"]["target"] = json!(format!("draft:{reference}"));
+    draft["choice"]["revision"] = json!(0);
+    assert!(parse_query(&draft).is_none());
+    let created = uuid::Uuid::new_v4().to_string();
+    draft["threadId"] = json!(created);
+    let bound = fixture_dialog(&profile, draft.clone());
+    assert_eq!(bound["accountChoice"]["revision"], 1, "{bound}");
+    let mut created_view = overview.clone();
+    created_view["threadId"] = json!(created);
+    assert_eq!(fixture_dialog(&profile, created_view)["accountChoice"], bound["accountChoice"]);
+    draft["choice"]["revision"] = json!(1);
+    assert!(parse_query(&draft).is_none());
+
     let mut next = request.clone();
     next["choice"]["page"] = json!(1);
     let next_page = fixture_dialog(&profile, next);

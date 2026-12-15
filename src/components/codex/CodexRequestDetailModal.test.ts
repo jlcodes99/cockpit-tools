@@ -50,6 +50,17 @@ function attempt(sequence: number, bytes?: number): CodexLocalAccessRequestAttem
   };
 }
 
+test('keeps the upstream failure separate from a subsequent local rejection', async () => {
+  const failed = { ...attempt(1), status: 504, success: false, errorCategory: 'upstream_connect_timeout' };
+  const result = await renderRequest([{
+    ...failed,
+    clientOutcome: { status: 429, code: 'usage_limit_reached', localRejection: true },
+  }], { success: false });
+  assert.match(result, /requestDiagnostics\.localOutcome HTTP 429.*usage_limit_reached/);
+  assert.match(result, /<li>.*HTTP 504.*<\/li>/);
+  assert.doesNotMatch(await renderRequest([failed]), /requestDiagnostics\.(localOutcome|clientOutcome)/);
+});
+
 test('shows recorded upstream sizes on their own attempts without a client size breakdown', async () => {
   const html = await renderRequest([attempt(1, 512), attempt(2, 2048), attempt(3), attempt(4, 0)]);
   const rows = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(match => match[1]);

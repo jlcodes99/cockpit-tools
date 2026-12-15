@@ -1,3 +1,4 @@
+import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { AccountCard } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
@@ -537,7 +538,7 @@ export function GitHubCopilotAccountsPage() {
             <div className="card-actions">
               <button
                 className="card-action-btn success"
-                onClick={() => handleInjectToVSCode?.(account.id)}
+                data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)}
                 disabled={!!injecting}
                 title={t('githubCopilot.injectToVSCode', 'Switch to VS Code')}
               >
@@ -703,7 +704,7 @@ export function GitHubCopilotAccountsPage() {
             <div className="action-buttons">
               <button
                 className="action-btn success"
-                onClick={() => handleInjectToVSCode?.(account.id)}
+                data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)}
                 disabled={!!injecting}
                 title={t('githubCopilot.injectToVSCode', 'Switch to VS Code')}
               >
@@ -950,7 +951,7 @@ export function GitHubCopilotAccountsPage() {
           </ResponsiveDisclosure>
         </div>
         <div className="toolbar-right">
-          <button
+          <button data-guide-add
             className="btn btn-primary icon-only"
             onClick={() => openAddModal('oauth')}
             title={t('common.shared.addAccount', '添加账号')}
@@ -958,6 +959,9 @@ export function GitHubCopilotAccountsPage() {
           >
             <Plus size={14} />
           </button>
+          <AccountGuide platform="github-copilot" ready={page.guideReady}
+            accounts={accounts} currentId={currentAccountId} items={filteredAccounts} pagination={pagination}
+            open={showAddModal} close={closeAddModal} busy={addStatus === 'loading'} />
           <button
             className="btn btn-secondary icon-only"
             onClick={handleRefreshAll}
@@ -1046,6 +1050,7 @@ export function GitHubCopilotAccountsPage() {
               <Plus size={16} />
               {t('common.shared.addAccount', '添加账号')}
             </button>
+            <EmptyGuide platform="github-copilot" />
             <button className="btn btn-secondary" onClick={() => window.dispatchEvent(new CustomEvent('app-request-navigate', { detail: 'manual' }))}>
               <BookOpen size={16} />
               {t('manual.navTitle', '功能使用手册')}
@@ -1168,7 +1173,7 @@ export function GitHubCopilotAccountsPage() {
               </button>
             </div>
 
-            <div className="modal-tabs">
+            <div data-guide-methods className="modal-tabs">
               <button
                 className={`modal-tab ${addTab === 'oauth' ? 'active' : ''}`}
                 onClick={() => openAddModal('oauth')}

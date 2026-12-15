@@ -123,20 +123,7 @@ impl Fence {
 
 /// Structured input faults take precedence over contradictory capacity hints.
 pub(super) fn rejection(event: &Value) -> Option<(u16, Value)> {
-    if event["type"] == "response.incomplete"
-        && event
-            .pointer("/response/incomplete_details/reason")
-            .and_then(Value::as_str)
-            != Some("interrupted")
-        && event
-            .pointer("/response/output")
-            .and_then(Value::as_array)
-            .is_none_or(Vec::is_empty)
-        && event
-            .pointer("/response/usage/output_tokens")
-            .and_then(Value::as_u64)
-            == Some(0)
-    {
+    if super::events::silent_incomplete_termination(event) {
         return Some((
             502,
             json!({"error":{"code":"empty_incomplete_stream",

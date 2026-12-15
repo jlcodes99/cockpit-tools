@@ -144,6 +144,8 @@ export function T3codeAccountLinkPage({ onNavigate }: T3codeAccountLinkPageProps
       )}
 
       <T3codeOverviewSection
+        adding={modal?.kind === 'add'}
+        closeAdd={() => setModal(null)}
         workspace={controller.activeWorkspace}
         instanceOptions={instanceOptions}
         targetId={controller.targetId}

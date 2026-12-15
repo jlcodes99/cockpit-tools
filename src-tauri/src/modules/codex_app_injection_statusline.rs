@@ -163,7 +163,7 @@ impl StatuslineLocale {
         }
         self.locale = locale.to_owned();
         // Replace a pre-update renderer even if the language stayed the same.
-        self.renderer_key = format!("footer-scoped-metrics-v6:{locale}");
+        self.renderer_key = format!("footer-client-tools-v8:{locale}");
         let translate = |key| i18n::translate(locale, key, &[]);
         self.labels = json!({
             "accountPoolLabel": translate("settings.general.codexAppUiInjectionPoolLabel"),

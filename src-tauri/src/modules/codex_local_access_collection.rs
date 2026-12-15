@@ -2393,6 +2393,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
             }
         }
 
+        acp_windows::schedule_backfill();
         ensure_stats_maintenance_started();
         if pricing_book_resealed {
             if let (Some(collection), Some(app)) =

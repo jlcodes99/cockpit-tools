@@ -19,7 +19,7 @@ function createAuthorizationUrl() {
   return url.toString();
 }
 
-export function DevinAuthorizationCodeForm({ onAuthorized }: { onAuthorized: () => void }) {
+export function DevinAuthorizationCodeForm({ onAuthorized }: { onAuthorized: (accountId: string) => void }) {
   const { t } = useTranslation();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -47,8 +47,9 @@ export function DevinAuthorizationCodeForm({ onAuthorized }: { onAuthorized: () 
     setAuthorized(false);
     setCodeRejected(false);
     error.clear();
+    let accountId: string;
     try {
-      await addWindsurfAccountWithDevinCode(authorizationCode);
+      accountId = await addWindsurfAccountWithDevinCode(authorizationCode);
     } catch (failure) {
       switch (failure) {
         case 'devin_desktop_code_rejected':
@@ -73,7 +74,7 @@ export function DevinAuthorizationCodeForm({ onAuthorized }: { onAuthorized: () 
     setCode('');
     setAuthorizationUrl(createAuthorizationUrl());
     setAuthorized(true);
-    onAuthorized();
+    onAuthorized(accountId);
   }
 
   return (

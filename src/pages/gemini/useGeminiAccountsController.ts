@@ -1,3 +1,4 @@
+import { guideUsed } from '../../components/account-guide/model';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buildPaginationPageSizeStorageKey, usePagination } from '../../hooks/usePagination';
@@ -192,6 +193,7 @@ export function useGeminiAccountsController() {
     const result = await store.switchAccount(id);
     if (!result.switched) throw new Error('GEMINI_SWITCH_FAILED');
     const notice = getGeminiSwitchSessionNotice(result);
+    if (notice?.kind !== 'error') guideUsed('gemini_desktop', id);
     setFeedback(notice
       ? { kind: notice.kind, text: t(notice.key) }
       : { kind: 'success', text: t('geminiDesktop.switchSucceeded') });

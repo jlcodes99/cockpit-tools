@@ -1,3 +1,5 @@
+import { guideAdded, guideUsed } from '../components/account-guide/model';
+import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { AccountCard } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
@@ -480,8 +482,9 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
     };
   }, [syncPrivacyMode]);
 
+  const [guideLoaded, setGuideLoaded] = useState(false);
   useEffect(() => {
-    void fetchAccounts();
+    void fetchAccounts().then(() => setGuideLoaded(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -807,6 +810,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
         await qoderService.injectQoderNative(id, client, options);
         void globalStore.fetchAccounts();
       }
+      guideUsed(platformId, id);
       setMessage({
         text: options.launch
           ? t('accounts.switchSuccess', '切换成功')
@@ -939,15 +943,17 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
     setAddMessage(null);
     setImportNeedsOpen(false);
     try {
+      let imported: QoderAccount[];
       if (importClient === 'ide') {
         if (region === 'cn') throw new Error(t('qoder.cn.nativeOnly', '国内账号请选择桌面端或 CLI。'));
-        await service.importQoderFromLocal();
+        imported = await service.importQoderFromLocal();
       } else {
-        await service.importQoderNative(region, importClient);
+        imported = await service.importQoderNative(region, importClient);
       }
       await store.fetchAccounts();
       await new Promise((resolve) => setTimeout(resolve, 180));
       await store.fetchAccounts();
+      guideAdded(platformId, imported, true);
       setAddStatus('success');
       setAddMessage(
         region === 'cn'
@@ -984,8 +990,9 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
       setAddMessage(null);
       try {
         const content = await file.text();
-        await service.importQoderFromJson(content, region);
+        const imported = await service.importQoderFromJson(content, region);
         await store.fetchAccounts();
+        guideAdded(platformId, imported, true);
         setAddStatus('success');
         setAddMessage(t('accounts.importJsonSuccess', 'JSON 导入成功'));
       } catch (error) {
@@ -1009,6 +1016,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
     try {
       const imported = await service.importQoderFromJson(payload, region);
       await store.fetchAccounts();
+      guideAdded(platformId, imported, true);
       setAddStatus('success');
       setAddMessage(
         t('common.shared.token.importSuccessMsg', '成功导入 {{count}} 个账号', {
@@ -1092,6 +1100,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               return;
             }
 
+            guideAdded(platformId, completedAccount);
             setAddStatus('success');
             setAddMessage(t('common.shared.oauth.success', '授权成功'));
             setOauthError(null);
@@ -1575,7 +1584,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               <div className="card-actions">
                 <button
                   className="card-action-btn success"
-                  onClick={() => void handleSwitch(account.id)}
+                  data-guide-use={account.id} onClick={() => void handleSwitch(account.id)}
                   title={t('dashboard.switch', '切换')}
                   disabled={isInjecting || deleting}
                 >
@@ -1731,7 +1740,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               <div className="action-buttons">
                 <button
                   className="action-btn success"
-                  onClick={() => void handleSwitch(account.id)}
+                  data-guide-use={account.id} onClick={() => void handleSwitch(account.id)}
                   title={t('dashboard.switch', '切换')}
                   disabled={isInjecting || deleting}
                 >
@@ -2075,13 +2084,16 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
               </ResponsiveDisclosure>
             </div>
             <div className="toolbar-right">
-              <button
+              <button data-guide-add
                 className="btn btn-primary icon-only"
                 onClick={() => openAddModal('oauth')}
                 title={t('common.shared.addAccount')}
               >
                 <Plus size={14} />
               </button>
+              <AccountGuide platform={platformId} ready={guideLoaded && !loading && !store.error}
+                accounts={accounts} currentId={currentAccountId} items={filteredAccounts} pagination={pagination}
+                open={showAddModal} close={() => setShowAddModal(false)} busy={addStatus === 'loading'} />
               <button
                 className="btn btn-secondary icon-only"
                 onClick={() => void handleRefreshAll()}
@@ -2178,6 +2190,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 <Plus size={16} />
                 {t('common.shared.addAccount')}
               </button>
+              <EmptyGuide platform={platformId} />
             </div>
           ) : filteredAccounts.length === 0 ? (
             <div className="empty-state">
@@ -2215,7 +2228,7 @@ export function QoderAccountsPage({ region = 'global' }: { region?: QoderRegion 
                 <X />
               </button>
             </div>
-            <div className="modal-tabs">
+            <div data-guide-methods className="modal-tabs">
               <button
                 className={`modal-tab ${addTab === 'oauth' ? 'active' : ''}`}
                 onClick={() => openAddModal('oauth')}

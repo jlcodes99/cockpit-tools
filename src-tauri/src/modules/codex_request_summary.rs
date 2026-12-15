@@ -203,6 +203,29 @@ fn optional_text(row: &rusqlite::Row<'_>, name: &str) -> rusqlite::Result<Option
     }
 }
 
+// Older ACP rows combine the entire prompt's usage with the last HTTP
+// request's duration. No turn identifier was persisted to reconstruct it.
+// Only accept the duration recorded alongside the measured ACP usage.
+pub(crate) fn paired_generation_ms<T>(account: Option<&str>, request: Option<T>, acp: Option<T>) -> Option<T> {
+    if account.and_then(super::codex_local_access::injection_acp_member).is_some() {
+        acp
+    } else {
+        request
+    }
+}
+
+pub(crate) const ACP_GENERATION_MS: &str = "CASE
+    WHEN length(CAST(l.token_breakdown_json AS BLOB))<=16384 AND json_valid(l.token_breakdown_json)
+    THEN json_extract(l.token_breakdown_json,'$.acp.generation_ms') END AS acp_generation_ms";
+
+pub(crate) fn acp_generation_column(columns: &HashSet<String>) -> &'static str {
+    if columns.contains("token_breakdown_json") {
+        ACP_GENERATION_MS
+    } else {
+        "NULL AS acp_generation_ms"
+    }
+}
+
 /// Both historical read-only fallback and write-time summaries use this exact
 /// allowlist. No account file I/O or mutable current-plan lookup happens here.
 pub(crate) fn display_row(row: &rusqlite::Row<'_>) -> Result<Value, String> {
@@ -235,7 +258,11 @@ pub(crate) fn display_row(row: &rusqlite::Row<'_>) -> Result<Value, String> {
             .or(authorization_route(row.get("authorization_route")?));
         let adaptation = service_tier_adaptation(&raw)
             .filter(|trace| trace.is_valid_for_route(route.as_deref()));
-        Ok(json!({
+        let acp_ms = numeric(row, "acp_generation_ms", true)?;
+        let generation_ms = paired_generation_ms(
+            account.as_deref(), numeric(row, "output_generation_ms", true)?, acp_ms,
+        );
+        let mut data = json!({
             "id": row.get::<_, i64>("id")?.to_string(),
             "requestId": text(row.get("request_id")?),
             "timestamp": numeric(row,"timestamp",false)?,
@@ -262,11 +289,15 @@ pub(crate) fn display_row(row: &rusqlite::Row<'_>) -> Result<Value, String> {
             "totalTokens": numeric(row,"total_tokens",false)?,
             "firstResponseMs": numeric(row,"first_response_ms",false)?,
             "latencyMs": numeric(row,"latency_ms",false)?,
-            "outputGenerationMs": numeric(row,"output_generation_ms",true)?,
+            "outputGenerationMs": generation_ms,
             "recovered": success && attempts.iter().any(|attempt| attempt
                 .authorization_fallback.as_ref()
                 .is_some_and(AuthorizationFallback::is_recorded_same_account_fallback))
-        }))
+        });
+        if let Some(ms) = acp_ms {
+            data["acpGenerationMs"] = json!(ms);
+        }
+        Ok(data)
     };
     let data = read().map_err(|error| error.to_string())?;
     encode_display_data(&data)?;
@@ -393,6 +424,7 @@ fn pending_rows(conn: &Connection, request_id: &str) -> Result<Vec<Summary>, Str
     ] {
         selected.push(projection(&diagnostics, "d", name, true));
     }
+    selected.push(acp_generation_column(&logs).into());
     let join = if diagnostics.is_empty() {
         selected.push("NULL AS diagnostic_request_id".into());
         selected.push("'[]' AS attempts".into());

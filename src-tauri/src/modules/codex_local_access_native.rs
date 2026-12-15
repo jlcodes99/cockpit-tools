@@ -1685,6 +1685,12 @@ impl native_contract::Host for NativeHostBridge {
                 usage["acp"].is_object() || ["input_tokens", "output_tokens", "prompt_tokens", "completion_tokens", "total_tokens"].iter()
                     .any(|field| usage.get(*field).is_some_and(|value| !value.is_null()))
             }).map(native_usage_capture);
+            // A delegated prompt may span several HTTP/WS requests. The last
+            // request's diagnostics measure only the final handoff.
+            let output_generation_ms = crate::modules::codex_request_summary::paired_generation_ms(
+                Some(&report.account_id), diagnostics.and_then(|d| d.output_generation_ms),
+                usage.as_ref().and_then(|u| u.token_breakdown.as_ref()?.acp.as_ref()?.generation_ms),
+            );
             let connection_source = match report.peer_ip {
                 Some(peer) => Some(classify_native_request_peer(peer).await),
                 None => None,
@@ -1713,7 +1719,7 @@ impl native_contract::Host for NativeHostBridge {
                     request_id: diagnostics.map(|d| d.request_id.as_str()),
                     client_instance_id: diagnostics.and_then(|d| d.client_instance_id.as_deref()),
                     first_response_ms: diagnostics.and_then(|d| d.first_response_ms),
-                    output_generation_ms: diagnostics.and_then(|d| d.output_generation_ms),
+                    output_generation_ms,
                     input_text_characters: report.input_text_characters,
                     service_tier: effective_billing_service_tier(
                         report.requested_service_tier.as_deref(),

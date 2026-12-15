@@ -1,3 +1,4 @@
+import { guideAdded, guideUsed } from '../components/account-guide/model';
 import { resolveOpenAIUsageConfig, resolveAccountUsageBaseUrl, isOpenAIOfficialUsageAccount } from '../utils/openaiOfficialUsage';
 import { prepareCodexServiceJoins } from "../utils/codexServiceJoin";
 import { scrollElementIntoView } from "../utils/reducedMotion";
@@ -755,6 +756,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
             );
             await codexInstanceStore.fetchInstances();
             if (deferred) return { projectStateDeferred: true };
+            guideUsed("codex", account.id);
             setLaunchPreviewAccount(null);
             return true;
           }
@@ -767,6 +769,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
               ...(modelRouting && { modelRouting }),
             },
           });
+          guideUsed("codex", account.id);
           await openSwitchedTerminal();
           await codexInstanceStore.fetchInstances();
           return true;
@@ -774,6 +777,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         setLaunchPreviewAccount(null);
         const switchDefault = async () => {
           await executeCodexAccountSwitch(launchAccount.id, { launchAfterSwitch, launchMode, modelRouting });
+          guideUsed("codex", account.id);
           await openSwitchedTerminal();
         };
         try {
@@ -1560,6 +1564,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     };
 
     const reportCodexLocalImportSuccess = (account: CodexAccount) => {
+      guideAdded("codex", account);
       page.setAddStatus("success");
       page.setAddMessage(
         t("codex.import.successMsg", "导入成功: {{email}}").replace(
@@ -2015,6 +2020,8 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
 
         if (warnings.length) {
           setBatchImportError(warnings.join("\n"));
+        } else if (!result.cancelled && !result.failed.length) {
+          guideAdded("codex", result.imported);
         }
         cleanupBatchImportListeners();
         try {
@@ -2582,6 +2589,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           );
           return;
         }
+        guideAdded("codex", account);
         page.setAddStatus("success");
         page.setAddMessage(
           `${t("codex.import.successMsg", "导入成功: {{email}}").replace(
@@ -2698,6 +2706,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           page.setAddMessage(warnings.join("\n"));
           return;
         }
+        guideAdded("codex", imported);
         page.setAddStatus("success");
         page.setAddMessage(t("common.shared.token.importSuccessMsg", { count: imported.length }));
         if (addedToService) {

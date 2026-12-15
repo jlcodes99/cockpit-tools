@@ -6,6 +6,7 @@ export function useClaudeJsonImport(
   reload: () => Promise<void>,
   setError: (error: string | null) => void,
   setMessage: (message: { text: string; tone?: 'error' } | null) => void,
+  onImported?: (accounts: { id: string }[]) => void,
 ) {
   const { t } = useTranslation();
   const [importing, setImporting] = useState(false);
@@ -42,7 +43,10 @@ export function useClaudeJsonImport(
       }
       if (!imported.length) return reportError(t('modals.import.noAccountsFound'));
       setMessage({ text: success });
-      if (request.inModal) close();
+      if (request.inModal) {
+        onImported?.(imported);
+        close();
+      }
     } catch (error) {
       reportError(String(error).replace(/^Error:\s*/, ''));
     } finally {

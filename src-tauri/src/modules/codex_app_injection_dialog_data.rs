@@ -66,7 +66,7 @@ pub(in crate::modules) fn parse_query(value: &Value) -> Option<DialogQuery> {
         || !matches!(query.view.as_str(), "overview" | "logs" | "openLogs" | "accounts")
         || (query.view == "accounts") != query.choice.is_some()
         || query.choice.as_ref().is_some_and(|request| {
-            !request.valid() || query.thread_id.is_none() || query.binding.is_none() || query.scope != "chat"
+            !request.valid(query.thread_id.is_some()) || query.binding.is_none() || query.scope != "chat"
         })
         || query.binding.as_ref().is_some_and(|binding| {
             binding.len() != 64 || !binding.bytes().all(|b| b.is_ascii_hexdigit())
@@ -153,7 +153,7 @@ pub(super) fn read_dialog_data(profile: &Path, query: &DialogQuery) -> Result<Va
     if let Some(data_dir) = data_dir {
         enrich_account_display_names(data_dir, &mut output, latest);
         enrich_gpt_api_key_count(data_dir, &scope, query, &cache_identity, &mut output);
-        if query.view == "overview" && query.binding.is_some() && chat_available(&scope, query.thread_id.as_deref()) {
+        if query.view == "overview" && query.binding.is_some() && choice_available(&scope, query.thread_id.as_deref()) {
             // A busy routing store must not hide the already loaded statistics.
             match choice::overview(data_dir, &scope, query) {
                 Ok(Some(value)) => output["accountChoice"] = value,
@@ -394,12 +394,16 @@ fn unsent_predicate() -> String {
 }
 
 fn chat_available(scope: &RequestScope, thread: Option<&str>) -> bool {
+    thread.is_some() && choice_available(scope, thread)
+}
+
+fn choice_available(scope: &RequestScope, thread: Option<&str>) -> bool {
     !scope.key_id.is_empty()
         && scope
             .instance_id
             .as_deref()
             .is_some_and(|id| !id.is_empty())
-        && thread.is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+        && thread.is_none_or(|id| uuid::Uuid::parse_str(id).is_ok())
 }
 
 fn read_data(
@@ -581,6 +585,7 @@ fn read_page(
     .iter()
     .map(|name| projection(schema, name, 256))
     .collect::<Vec<_>>();
+    selected.push(crate::modules::codex_request_summary::acp_generation_column(&schema.logs).into());
     for name in ["http_status", "first_response_ms", "output_generation_ms"] {
         selected.push(if schema.logs.contains(name) {
             format!("l.{name}")

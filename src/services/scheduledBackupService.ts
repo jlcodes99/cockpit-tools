@@ -32,6 +32,7 @@ export interface BackupUsageEntry {
 }
 
 export interface BackupUsageSummary {
+  repair_reclaimable_bytes: number;
   total_file_count: number;
   total_size_bytes: number;
   entries: BackupUsageEntry[];
@@ -244,8 +245,8 @@ export async function cancelBackupDirectoryChange(migrationId: string): Promise<
   return invoke<boolean>('cancel_backup_directory_change', { migrationId });
 }
 
-export async function cleanupBehaviorBackups(): Promise<BackupCleanupResult> {
-  const result = await invoke<BackupCleanupResult>('cleanup_behavior_backups');
+export async function cleanupBehaviorBackups(repairOnly = false): Promise<BackupCleanupResult> {
+  const result = await invoke<BackupCleanupResult>('cleanup_behavior_backups', { repairOnly });
   dispatchAutoBackupStateChanged();
   return result;
 }

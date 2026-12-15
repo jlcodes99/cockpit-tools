@@ -134,6 +134,7 @@ export function CodexRequestDetailModal({ event, accounts, accountDisplayNames =
       if (active.current && version.current === currentVersion) { setError(formatRequestDiagnosticError(cause, t)); setErrorScrollKey((value) => value + 1); }
     }
   };
+  const clientOutcome = detail?.attempts.find(attempt => attempt.clientOutcome)?.clientOutcome;
   const clientReasoning = detail?.attempts.find(attempt => attempt.clientReasoning)?.clientReasoning;
   const hasDisabled = includesDisabled(clientReasoning)
     || detail?.attempts.some(attempt => includesDisabled(attempt.upstreamReasoning));
@@ -268,6 +269,12 @@ export function CodexRequestDetailModal({ event, accounts, accountDisplayNames =
           <CodexRequestIdentityHeaders detail={detail} t={t} accountDisplayNames={accountDisplayNames} maskAccountText={maskAccountText} onCopy={copy} />
           <section className="codex-request-detail-section" aria-labelledby="codex-request-attempts-title">
             <h4 id="codex-request-attempts-title"><Route size={16} aria-hidden="true" />{t('codex.requestDiagnostics.attempts')}<span className="codex-request-section-count">{detail.attempts.length}</span></h4>
+            {clientOutcome && (
+              <p className="codex-request-diagnostics-hint">
+                {t(clientOutcome.localRejection ? 'codex.requestDiagnostics.localOutcome' : 'codex.requestDiagnostics.clientOutcome')}
+                {' '}HTTP {clientOutcome.status} · <code>{clientOutcome.code}</code>
+              </p>
+            )}
             {clientReasoning && <ReasoningTrace label={t('codex.requestDiagnostics.reasoning.client')} snapshot={clientReasoning} t={t} />}
             {hasDisabled && <p className="codex-request-diagnostics-hint">{t('codex.requestDiagnostics.reasoning.disabledHint')}</p>}
             {detail.attempts.length === 0 ? <p className="codex-request-diagnostics-hint">{t('codex.requestDiagnostics.noAttempts')}</p> : <ol className="codex-request-attempts">

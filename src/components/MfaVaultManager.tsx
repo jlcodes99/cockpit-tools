@@ -3,9 +3,9 @@ import { ResponsiveDisclosure } from './ResponsiveDisclosure';
 import { type ChangeEvent, type ClipboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Check, Copy, Download, History, Info, Key, Pencil, QrCode, Save, Search, Trash2, Upload, X } from 'lucide-react';
-import { isTauri } from '@tauri-apps/api/core';
-import { save, open, confirm } from '@tauri-apps/plugin-dialog';
-import { writeTextFile, readTextFile } from '@tauri-apps/plugin-fs';
+import { saveExportFile } from '../services/mfaExport';
+import { open, confirm } from '@tauri-apps/plugin-dialog';
+import { readTextFile } from '@tauri-apps/plugin-fs';
 import jsQR from 'jsqr';
 import {
   clearMfaHistoryRecords,
@@ -46,22 +46,6 @@ type ListTab = 'saved' | 'history';
 type MigrationBatchState = GoogleAuthenticatorMigrationBatch & {
   parts: Record<number, GoogleAuthenticatorMigrationBatch>;
 };
-
-async function saveExportFile(content: string, filename: string, extension: string, mime: string) {
-  if (isTauri()) {
-    const path = await save({ filters: [{ name: extension.toUpperCase(), extensions: [extension] }], defaultPath: filename });
-    if (path) await writeTextFile(path, content);
-    return;
-  }
-  const url = URL.createObjectURL(new Blob([content], { type: mime }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 async function decodeQrTextFromImage(file: Blob): Promise<string | null> {
   const imageUrl = URL.createObjectURL(file);

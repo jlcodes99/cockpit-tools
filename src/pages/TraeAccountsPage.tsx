@@ -1,3 +1,4 @@
+import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { AccountCard } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
@@ -1028,7 +1029,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
               <div className="card-actions">
                 <button
                   className="card-action-btn success"
-                  onClick={() => handleInjectToVSCode?.(account.id)}
+                  data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)}
                   disabled={injecting === account.id}
                   title={t('dashboard.switch', '切换')}
                 >
@@ -1187,7 +1188,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
               <div className="action-buttons">
                 <button
                   className="action-btn success"
-                  onClick={() => handleInjectToVSCode?.(account.id)}
+                  data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)}
                   disabled={injecting === account.id}
                   title={t('dashboard.switch', '切换')}
                 >
@@ -1498,7 +1499,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
             </div>
 
             <div className="toolbar-right">
-              <button
+              <button data-guide-add
                 className="btn btn-primary icon-only"
                 onClick={() => openAddModal('oauth')}
                 title={t('common.shared.addAccount')}
@@ -1506,6 +1507,9 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
               >
                 <Plus size={14} />
               </button>
+              <AccountGuide platform={platformId} ready={page.guideReady}
+                accounts={accounts} currentId={currentAccountId} items={filteredAccounts} pagination={pagination}
+                open={showAddModal} close={closeAddModal} busy={addStatus === 'loading'} />
               <button
                 className="btn btn-secondary icon-only"
                 onClick={handleRefreshAll}
@@ -1619,6 +1623,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                   <Plus size={16} />
                   {t('common.shared.addAccount')}
                 </button>
+                <EmptyGuide platform={platformId} />
                 <button
                   className="btn btn-secondary"
                   onClick={() =>
@@ -1753,7 +1758,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                   </button>
                 </div>
 
-                <div className="modal-tabs">
+                <div data-guide-methods className="modal-tabs">
                   <button
                     className={`modal-tab ${addTab === 'oauth' ? 'active' : ''}`}
                     onClick={() => openAddModal('oauth')}

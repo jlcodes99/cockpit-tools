@@ -63,6 +63,9 @@ pub(super) fn read_page(
             .map_err(|error| error.to_string())?
             .to_string());
         value["timestamp"] = json!(row.get::<_, i64>(1).map_err(|error| error.to_string())?);
+        value["outputGenerationMs"] = crate::modules::codex_request_summary::paired_generation_ms(
+            value["accountId"].as_str(), value["outputGenerationMs"].as_u64(), value["acpGenerationMs"].as_u64(),
+        ).into();
         values.push(value);
     }
     let more = values.len() > limit;

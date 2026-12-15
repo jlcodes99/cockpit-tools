@@ -1,3 +1,4 @@
+import { AccountGuide, EmptyGuide } from '../account-guide/AccountGuide';
 import { getSnapshotPlanBadge } from '../../presentation/platformPlanBadge';
 import { AccountOverviewToolbar } from '../AccountOverviewToolbar';
 import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
@@ -17,6 +18,8 @@ import { T3codeQuotaSection } from './t3codePresentation';
 import type { T3codeProviderRowView } from './useT3codeWorkspaceController';
 
 interface T3codeOverviewSectionProps {
+  adding: boolean;
+  closeAdd: () => void;
   workspace: T3CodeProviderWorkspaceView | null;
   instanceOptions: SingleSelectOption[];
   targetId: string;
@@ -44,6 +47,7 @@ interface T3codeOverviewSectionProps {
 }
 
 export function T3codeOverviewSection({
+  adding, closeAdd,
   workspace, instanceOptions, targetId, onSelectTarget,
   providers, t3Running, injectionConnected, loading, busyInstanceId,
   refreshingAll, restarting, gatewayName, privacyModeEnabled, onTogglePrivacyMode,
@@ -92,6 +96,7 @@ export function T3codeOverviewSection({
 
   const privacyLabel = t(privacyModeEnabled ? 'privacy.showSensitive' : 'privacy.hideSensitive');
   const refreshLabel = t('common.shared.refreshAll');
+  const linkedAccounts = workspace?.providerInstances.filter(instance => instance.boundAccountId || instance.boundAccountEmail || !instance.isBuiltinDefault).map(instance => ({ id: instance.instanceId })) ?? [];
   const launchLabel = t(t3Running ? 'instances.actions.restart' : 'instances.actions.start');
   const defaultLabel = t('t3code.providerWorkspace.builtinTag');
   const LaunchIcon = restarting ? RefreshCw : t3Running ? RotateCw : Play;
@@ -129,6 +134,8 @@ export function T3codeOverviewSection({
           )}
         </div>
         <div className="toolbar-right">
+          <AccountGuide platform="t3code" ready={Boolean(workspace) && !loading} accounts={linkedAccounts}
+            open={adding} close={closeAdd} busy={busy} />
           <button
             type="button"
             className="btn btn-primary btn-sm t3code-overview-launch"
@@ -160,9 +167,22 @@ export function T3codeOverviewSection({
           <p>{t('common.loading')}</p>
         </div>
       )}
+      {workspace && linkedAccounts.length === 0 && <div className="account-guide-empty"><EmptyGuide platform="t3code" /></div>}
       {workspace && groups.length === 0 && (
         <div className="empty-state">
-          <h3>{t('common.shared.noMatch.title')}</h3>
+          {search.trim() ? <h3>{t('common.shared.noMatch.title')}</h3> : (
+            <>
+              <p>{t('accountGuide.methods.link')}</p>
+              <div className="account-guide-sources">
+                {getOrderedT3codePlatforms(savedOrder).map(spec => (
+                  <button key={spec.driver} type="button" className="btn btn-secondary btn-sm"
+                    data-guide-add disabled={busy} onClick={() => onAdd(spec.driver)}>
+                    <Plus size={14} />{spec.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       )}
       {groups.length > 0 && (
@@ -185,7 +205,7 @@ export function T3codeOverviewSection({
                   <span className="t3code-overview-platform-name" title={spec.label}>{spec.label}</span>
                   <span className={`t3code-overview-count${count > 0 ? ' is-active' : ''}`}>{count}</span>
                 </h3>
-                <button type="button" className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-add-btn"
+                <button type="button" data-guide-add className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-add-btn"
                   disabled={busy} onClick={() => onAdd(spec.driver)}>
                   <Plus size={14} />
                   {t('t3code.providerWorkspace.addAccount')}
@@ -254,9 +274,9 @@ export function T3codeOverviewSection({
                     </div>
                     <div className="t3code-overview-entry-actions">
                       {isDefault ? (
-                        <span className="tag-pill t3code-overview-default-tag" title={defaultLabel}>{defaultLabel}</span>
+                        <span data-guide-use={instance.instanceId} className="tag-pill t3code-overview-default-tag" title={defaultLabel}>{defaultLabel}</span>
                       ) : instance.boundAccountId && (
-                        <button type="button" className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-default-btn"
+                        <button type="button" data-guide-use={instance.instanceId} className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-default-btn"
                           disabled={busy} aria-busy={pending} title={t('t3code.overview.defaultAffectsExisting')}
                           aria-label={`${setDefaultLabel} · ${primary}`} onClick={() => onSetDefault(instance)}>
                           {pending && <RefreshCw size={13} className="loading-spinner" />}
@@ -264,7 +284,7 @@ export function T3codeOverviewSection({
                         </button>
                       )}
                       {supportsSwitch && (
-                        <button type="button" className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-switch"
+                        <button type="button" data-guide-use={instance.instanceId} className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-switch"
                           disabled={busy} aria-label={`${switchLabel} · ${primary}`} onClick={() => onSwitch(instance)}>
                           {switchLabel}
                         </button>

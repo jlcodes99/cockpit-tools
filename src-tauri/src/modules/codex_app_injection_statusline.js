@@ -2,7 +2,7 @@
 (() => {
   const root = window.__cockpitCodexInjection || (window.__cockpitCodexInjection = {});
   const ownSelector = '[data-cockpit-quota-footer], [data-cockpit-quota-details], [data-cockpit-quota-style]';
-  if (root.statuslineVersion !== 22) {
+  if (root.statuslineVersion !== 24) {
     root.activity?.remove();
     root.activity = null;
     root.observer?.disconnect();
@@ -28,7 +28,7 @@
     root.nativeSpeedState = null;
     root.visibleModelFooter = null;
     usageDialog.reset(root);
-    root.statuslineVersion = 22;
+    root.statuslineVersion = 24;
   }
   const staleBalanceRoot = window.__cockpitDeepSeekBalance;
   if (staleBalanceRoot) {
@@ -187,6 +187,10 @@
     let details = document.querySelector('[data-cockpit-quota-details]');
     const card = usageMetrics.visibleCard(root.card);
     const nextThreadId = card ? usageMetrics.threadId(card) : '';
+    const home = !nextThreadId && card?.closest('[data-codex-composer-root]')?.getAttribute('data-composer-placement') === 'home';
+    if (root.draftChoice && (nextThreadId || (card && !home) || root.draftChoice.binding !== usageState.__binding?.binding)) {
+      usageDialog.clearDraft(root);
+    }
     const footer = usageMetrics.composerFooter(card);
     const permissions = footer && [...footer.querySelectorAll('[data-composer-navigation-target="permissions"]')].find(node => node.getClientRects().length > 0);
     if (!card || !permissions) {
@@ -429,7 +433,7 @@
     if (root.quotaDetailsOpen) {
       usageDialog.render(root, details, {
         badgeKind, selectedModel, speed, averageSpeed, cache, averageCache, formatMoney, shortProductLabel,
-        allowChoice: !platform && !usageState.__remoteService && Boolean(binding?.binding),
+        allowChoice: (home || Boolean(nextThreadId)) && !platform && !usageState.__remoteService && Boolean(binding?.binding),
         direct: platform?.direct, locale: platform?.locale, showSessionMetrics: !platform || measured != null,
         contextLabel: platform?.contextLabel, contextDetail: context?.amount,
         accountBadge: platform && usageDialog.accountBadge(platform.direct.plan, badgeKind),

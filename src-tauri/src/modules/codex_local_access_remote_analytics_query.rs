@@ -218,12 +218,15 @@ fn query_remote_key_requests(
     };
     let sql=format!("SELECT l.id,l.timestamp,substr(l.request_id,1,128),substr(l.requested_model,1,256),substr(l.request_kind,1,32),l.success,
         l.http_status,substr(l.error_category,1,64),l.latency_ms,l.first_response_ms,l.input_tokens,l.output_tokens,l.cached_tokens,l.total_tokens,
-        l.estimated_cost_usd,l.settled_microusd,substr(l.settlement_status,1,32),l.settled_at,l.output_generation_ms FROM {source}
-        WHERE {} ORDER BY {order} LIMIT ?",clauses.join(" AND "));
+        l.estimated_cost_usd,l.settled_microusd,substr(l.settlement_status,1,32),l.settled_at,l.output_generation_ms,l.account_id,{} FROM {source}
+        WHERE {} ORDER BY {order} LIMIT ?",crate::modules::codex_request_summary::ACP_GENERATION_MS, clauses.join(" AND "));
     let mut statement = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let mut items=statement.query_map(rusqlite::params_from_iter(values),|r| {
         let success:bool=r.get(5)?;
         let category:String=r.get(7)?;
+        let generation_ms = crate::modules::codex_request_summary::paired_generation_ms(
+            r.get::<_, Option<String>>(19)?.as_deref(), r.get::<_, Option<i64>>(18)?, r.get(20)?,
+        );
         // Error codes are chosen here; no upstream text reaches the caller.
         let outcome=if success {"success"} else {match category.as_str() {
             "client_canceled"=>"canceled", "stream_incomplete"=>"incomplete",
@@ -235,7 +238,7 @@ fn query_remote_key_requests(
             "firstResponseMs":r.get::<_,Option<i64>>(9)?,"inputTokens":r.get::<_,i64>(10)?,
             "outputTokens":r.get::<_,i64>(11)?,"cachedTokens":r.get::<_,i64>(12)?,"totalTokens":r.get::<_,i64>(13)?,
             "estimatedCostUsd":r.get::<_,f64>(14)?,"settledMicrousd":r.get::<_,Option<i64>>(15)?,
-            "settlementStatus":r.get::<_,String>(16)?,"settledAt":r.get::<_,Option<i64>>(17)?,"outputGenerationMs":r.get::<_,Option<i64>>(18)?}))
+            "settlementStatus":r.get::<_,String>(16)?,"settledAt":r.get::<_,Option<i64>>(17)?,"outputGenerationMs":generation_ms}))
     }).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
     let more = items.len() > limit;
     items.truncate(limit);

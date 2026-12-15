@@ -683,13 +683,16 @@ pub(super) fn silent_incomplete_termination(event: &Value) -> bool {
     if explained {
         return false;
     }
-    response
-        .get("usage")
-        .filter(|usage| !usage.is_null())
-        .map_or(true, |usage| {
-            usage.pointer("/input_tokens").and_then(Value::as_u64).unwrap_or(0) == 0
-                && usage.pointer("/output_tokens").and_then(Value::as_u64).unwrap_or(0) == 0
-        })
+    if response.get("output").is_some_and(|v| !v.is_null() && !v.as_array().is_some_and(Vec::is_empty))
+        || response["output_text"].as_str().is_some_and(|text| !text.is_empty())
+    {
+        return false;
+    }
+    let usage = &response["usage"];
+    usage.is_null() || (usage.is_object() && [
+        "/input_tokens", "/output_tokens", "/total_tokens", "/output_tokens_details/reasoning_tokens",
+    ].iter().all(|path| usage.pointer(path).is_none_or(|v| v.as_u64() == Some(0))))
+
 }
 
 fn event_too_large() -> ServiceError {

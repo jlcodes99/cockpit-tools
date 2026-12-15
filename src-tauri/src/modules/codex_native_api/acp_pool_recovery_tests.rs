@@ -1071,7 +1071,6 @@ fn acp_aborted_antigravity_launch_clears_only_ephemeral_credentials() {
             Some(files.clone()),
             root.path().join("nonexistent-fixture-cli"),
             true,
-            false,
         )
     };
     // A configuration failure after the OAuth write must also clear the files.
@@ -1420,6 +1419,31 @@ async fn acp_concurrent_identical_tool_prompts_share_one_response_until_delivery
         let one = one.unwrap();
         assert_eq!(one,two.unwrap());
         assert_eq!(one["output"].as_array().unwrap().iter().filter(|item|item["type"]=="function_call").count(),1);
+        reg.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn acp_inline_compaction_recovers_trimmed_history_without_executing_old_tools() {
+    for platform in ["workbuddy", "antigravity"] {
+        let root = tempfile::tempdir().unwrap();
+        let (_keep, stop) = watch::channel(false);
+        let stop = StopSignal(stop);
+        let owner = Owner { caller_id: "api".into(), thread_id: "trimmed-history".into() };
+        let reg = registry(root.path());
+        let mut config = shared(platform, "fixture-account");
+        let first = committed(&reg, &owner, config.clone(), pending_request(platform), &stop).await;
+        let call = first["output"].as_array().unwrap().iter().find(|v| v["type"] == "function_call").unwrap();
+        config.inline_summary = true;
+        let body = json!({"model":format!("{platform}/fixture-model"), "tools":[], "tool_choice":"none",
+            "input":[{"role":"user","content":"shortened initial goal"}, call,
+                {"type":"function_call_output","call_id":call["call_id"],"output":"PRIVATE".repeat(6000)},
+                {"role":"user","content":"CONTEXT CHECKPOINT COMPACTION"}]});
+        let summary = committed(&reg, &owner, config, body, &stop).await;
+        let out = summary["output"].as_array().unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0]["type"], "message");
+        assert!(!out[0].to_string().contains("PRIVATE"));
         reg.shutdown().await;
     }
 }

@@ -121,7 +121,15 @@ pub(super) async fn select(
         let mut target = match route(state, caller, request.clone()).await {
             Ok(target) => target,
             Err(error) if error.status == 503 && last_incompatible.is_some() => break,
-            Err(error) => return Err(error),
+            Err(mut error) => {
+                if error.code == "capability_fallback_no_compatible_account" && !decision.unsupported.is_empty() {
+                    error.message = format!(
+                        "The selected {:?} provider does not support {}. {}. Use a model that supports these capabilities or omit the unsupported features.",
+                        selected.wire_api, decision.unsupported.join(", "), error.message
+                    );
+                }
+                return Err(error);
+            }
         };
         if request.excluded_account_ids.contains(&target.account_id) {
             return Err(capabilities::failure(
@@ -221,7 +229,7 @@ async fn retry_inner(state: &AppState, prepared: &mut Prepared) -> Result<bool, 
     let headers = prepared.replay_headers().clone();
     let context = inspect_mode(state, &prepared.caller, &headers, &body, true).await?;
     prepared.route.permit = None;
-    let selection = select(
+    let selection = match select(
         state,
         &prepared.caller,
         &headers,
@@ -233,7 +241,14 @@ async fn retry_inner(state: &AppState, prepared: &mut Prepared) -> Result<bool, 
         true,
         "upstream_unsupported",
     )
-    .await?;
+    .await
+    {
+        Ok(selection) => selection,
+        // The caller still owns the original pre-execution rejection. Keep its
+        // status, tool parameter and explanation if no replacement was found.
+        Err(error) if error.code == "capability_fallback_no_compatible_account" => return Ok(false),
+        Err(error) => return Err(error),
+    };
     if selection.trace.is_none() {
         return Ok(false);
     }

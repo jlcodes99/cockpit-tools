@@ -244,6 +244,24 @@ impl Bridge {
             return None;
         }
         let id = call_id();
+        // Codex clients may advertise shell_command instead of exec_command.
+        // Never drop an explicit working directory or switch tools after a refusal.
+        let client_command = |cmd: &str, cwd: Option<&str>| {
+            if catalog.supports("exec_command") {
+                return exec(catalog, &id, cmd, cwd);
+            }
+            if !catalog.client_field("shell_command", "command") {
+                return None;
+            }
+            let mut args = json!({"command":cmd});
+            if let Some(dir) = cwd {
+                if !catalog.client_field("shell_command", "workdir") {
+                    return None;
+                }
+                args["workdir"] = json!(dir);
+            }
+            catalog.client_item("shell_command", args, &id)
+        };
         // Use the exact proposed diff when provided, including the original
         // lines. Codex will reject an edit if its context no longer matches.
         if call["kind"] == "edit" {
@@ -283,7 +301,7 @@ impl Bridge {
                 let cmd = format!("ls -la -- {}", quote(dir));
                 #[cfg(windows)]
                 let cmd = format!("Get-ChildItem -Force -LiteralPath {}", quote(dir));
-                exec(catalog, &id, &cmd, None)
+                client_command(&cmd, None)
             }
             "grep_search" if call["kind"] == "search" => {
                 let query = input["Query"].as_str()?;
@@ -299,7 +317,7 @@ impl Bridge {
                     cmd.push_str(&format!(" -g {}", quote(glob.as_str()?)));
                 }
                 cmd.push_str(&format!(" -- {} {}", quote(query), quote(dir)));
-                exec(catalog, &id, &cmd, None)
+                client_command(&cmd, None)
             }
             "command" | "run_command" if call["kind"] == "execute" => {
                 let command = input
@@ -307,7 +325,7 @@ impl Bridge {
                     .or_else(|| input.get("Command"))?
                     .as_str()?;
                 let cwd = input.get("Cwd").and_then(|p| self.path(p));
-                exec(catalog, &id, command, cwd)
+                client_command(command, cwd)
             }
             "write_file" | "write_to_file" if call["kind"] == "edit" => {
                 let path = self.path(input.get("TargetFile").unwrap_or(&input["Path"]))?;
@@ -540,6 +558,27 @@ mod tests {
         assert_eq!(bridge.files["test.txt"], "new\n");
         bridge.reset();
         assert!(bridge.files.is_empty());
+    }
+
+    #[test]
+    fn antigravity_hands_commands_to_the_declared_codex_shell_once() {
+        let mut bridge = Bridge::default();
+        let mut tools = json!([{"type":"function","name":"shell_command","parameters":{
+            "type":"object","properties":{"command":{"type":"string"},"workdir":{"type":"string"}},
+            "required":["command"],"additionalProperties":false}}]);
+        let catalog = ToolCatalog::from_tools(Some(&tools)).unwrap();
+        let call = json!({"toolCallId":"cmd1","kind":"execute","name":"run_command",
+            "rawInput":{"CommandLine":"printf sample","Cwd":"project"}});
+        bridge.offer(&catalog, &call);
+        let item = bridge.handoff.take().unwrap();
+        assert_eq!(item["name"], "shell_command");
+        let args: Value = serde_json::from_str(item["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(args, json!({"command":"printf sample","workdir":"project"}));
+        bridge.offer(&catalog, &call);
+        assert!(bridge.handoff.is_none());
+        tools[0]["parameters"]["properties"].as_object_mut().unwrap().remove("workdir");
+        let catalog = ToolCatalog::from_tools(Some(&tools)).unwrap();
+        assert!(bridge.antigravity(&catalog, &call).is_none());
     }
 
     #[test]

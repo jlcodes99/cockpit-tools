@@ -1,3 +1,4 @@
+import { AccountGuide, EmptyGuide } from '../account-guide/AccountGuide';
 import { getSnapshotPlanBadge } from '../../presentation/platformPlanBadge';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
@@ -29,6 +30,8 @@ import { OrcaCommonSettings } from './OrcaNativeSettings';
 import { getOrderedOrcaPlatforms } from './orcaPlatformRegistry';
 
 interface OrcaOverviewSectionProps {
+  adding: boolean;
+  closeAdd: () => void;
   workspace: OrcaWorkspaceView | null;
   loading: boolean;
   busyKey: string | null;
@@ -56,6 +59,7 @@ interface OrcaOverviewSectionProps {
 }
 
 export function OrcaOverviewSection({
+  adding, closeAdd,
   workspace,
   loading,
   busyKey,
@@ -129,6 +133,7 @@ export function OrcaOverviewSection({
   const runtimeConnected = Boolean(workspace?.runtimeConnected);
   const privacyLabel = t(privacyModeEnabled ? 'privacy.showSensitive' : 'privacy.hideSensitive');
   const refreshLabel = t('common.shared.refreshAll');
+  const linkedAccounts = workspace?.bindings.map(binding => ({ id: binding.bindingId })) ?? [];
   const launchLabel = t(orcaRunning ? 'instances.actions.restart' : 'instances.actions.start');
   const defaultLabel = t('t3code.providerWorkspace.builtinTag');
   const LaunchIcon = restarting ? RefreshCw : orcaRunning ? RotateCw : Play;
@@ -158,6 +163,8 @@ export function OrcaOverviewSection({
           )}
         </div>
         <div className="toolbar-right">
+          <AccountGuide platform="orca" ready={Boolean(workspace) && !loading} accounts={linkedAccounts}
+            open={adding} close={closeAdd} busy={busy} />
           <button
             type="button"
             className="btn btn-primary btn-sm t3code-overview-launch orca-overview-launch"
@@ -219,16 +226,24 @@ export function OrcaOverviewSection({
         </div>
       )}
 
+      {workspace && linkedAccounts.length === 0 && <div className="account-guide-empty"><EmptyGuide platform="orca" /></div>}
       {workspace && groups.length === 0 && (
         <div className="empty-state">
-          <h3>
-            {search.trim()
-              ? t('common.shared.noMatch.title')
-              : t('orca.overview.noPlatformsAvailable')}
-          </h3>
+          {search.trim() ? <h3>{t('common.shared.noMatch.title')}</h3> : (
+            <>
+              <p>{t('accountGuide.methods.link')}</p>
+              <div className="account-guide-sources">
+                {getOrderedOrcaPlatforms(savedOrder).map(spec => (
+                  <button key={spec.driver} type="button" className="btn btn-secondary btn-sm"
+                    data-guide-add disabled={busy} onClick={() => onAdd(spec.driver)}>
+                    <Plus size={14} />{spec.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       )}
-
       {groups.length > 0 && (
         <div className="t3code-overview-list">
           <div className="t3code-overview-columns t3code-overview-aligned" aria-hidden="true">
@@ -285,7 +300,7 @@ export function OrcaOverviewSection({
                     </button>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-add-btn"
+                      data-guide-add className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-add-btn"
                       disabled={busy}
                       onClick={() => onAdd(spec.driver)}
                     >
@@ -395,7 +410,7 @@ export function OrcaOverviewSection({
                       <div className="t3code-overview-entry-actions">
                         {isDefault && (
                           <span
-                            className="tag-pill t3code-overview-default-tag"
+                            data-guide-use={binding.bindingId} className="tag-pill t3code-overview-default-tag"
                             title={defaultLabel}
                           >
                             {defaultLabel}
@@ -404,7 +419,7 @@ export function OrcaOverviewSection({
                         {(!isDefault || retrySync) && (
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-default-btn"
+                            data-guide-use={binding.bindingId} className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-default-btn"
                             disabled={busy}
                             aria-busy={rowBusy}
                             aria-label={`${setDefaultLabel} · ${primary}`}
@@ -417,7 +432,7 @@ export function OrcaOverviewSection({
                         {supportsSwitch && (
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-switch"
+                            data-guide-use={binding.bindingId} className="btn btn-secondary btn-sm t3code-overview-action t3code-overview-switch"
                             disabled={busy}
                             aria-label={`${switchLabel} · ${primary}`}
                             onClick={() => onSwitch(binding)}

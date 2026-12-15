@@ -22,15 +22,18 @@ pub(in crate::modules) struct Request {
 }
 
 impl Request {
-    pub(super) fn valid(&self) -> bool {
+    pub(super) fn valid(&self, has_thread: bool) -> bool {
         matches!(self.driver.as_str(), "codex" | "workbuddy" | "antigravity")
             && match (&self.target, self.revision) {
                 (None, None) => true,
                 (Some(target), Some(revision)) => {
-                    (0..=MAX_SAFE_INTEGER).contains(&revision)
+                    let reference = target.strip_prefix("draft:").unwrap_or(target);
+                    has_thread
+                        && (target == reference || revision == 0)
+                        && (0..=MAX_SAFE_INTEGER).contains(&revision)
                         && (target == "auto"
-                            || (target.len() == 64
-                                && target.bytes().all(|b| b.is_ascii_hexdigit())))
+                            || (reference.len() == 64
+                                && reference.bytes().all(|b| b.is_ascii_hexdigit())))
                 }
                 _ => false,
             }
@@ -57,11 +60,11 @@ impl<'a> Scope<'a> {
         scope: &'a RequestScope,
         query: &'a DialogQuery,
     ) -> Result<Option<Self>, String> {
-        let (Some(thread), Some(binding)) = (query.thread_id.as_deref(), query.binding.as_deref())
-        else {
+        let Some(binding) = query.binding.as_deref() else {
             return Ok(None);
         };
-        if !chat_available(scope, Some(thread)) {
+        let thread = query.thread_id.as_deref().unwrap_or("");
+        if !choice_available(scope, query.thread_id.as_deref()) {
             return Ok(None);
         }
         let raw = read_small_file(&data.join("codex_local_access.json"))?
@@ -98,9 +101,13 @@ impl<'a> Scope<'a> {
     }
 
     fn reference(&self, id: &str) -> String {
+        self.scoped_reference(self.thread, id)
+    }
+
+    fn scoped_reference(&self, thread: &str, id: &str) -> String {
         format!(
             "{:x}",
-            Sha256::digest(format!("{}\0{}\0{id}", self.binding, self.thread))
+            Sha256::digest(format!("{}\0{}\0{id}", self.binding, thread))
         )
     }
 
@@ -124,6 +131,9 @@ impl<'a> Scope<'a> {
     }
 
     fn current(&self) -> Result<Value, String> {
+        if self.thread.is_empty() {
+            return Ok(self.selection(ThreadChoice::default()));
+        }
         thread_choice::read(&self.conn, self.caller, self.thread)
             .map(|choice| self.selection(choice))
             .map_err(|e| e.to_string())
@@ -256,7 +266,10 @@ pub(super) fn query(
         let id = if target == "auto" {
             None
         } else {
-            let Some(id) = members.find(|id| session.reference(id) == *target) else {
+            let Some(id) = members.find(|id| match target.strip_prefix("draft:") {
+                Some(reference) => session.scoped_reference("", id) == reference,
+                None => session.reference(id) == *target,
+            }) else {
                 return Ok(unavailable(query, "choice_unavailable"));
             };
             let row = session.entry(id);
@@ -271,7 +284,7 @@ pub(super) fn query(
         let saved = thread_choice::set(
             &mut session.conn,
             session.caller,
-            session.thread,
+            query.thread_id.as_deref().ok_or("missing conversation")?,
             request.revision.ok_or("missing revision")?,
             id,
         )

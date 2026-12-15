@@ -1,3 +1,4 @@
+import { AccountGuide, EmptyGuide } from '../../components/account-guide/AccountGuide';
 import { AccountCard } from '../../components/platform/AccountAppearance';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -278,7 +279,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             <button
               type="button"
               className={`card-action-btn ${!usesAccountPicker && !isCurrent ? 'success' : ''}`}
-              onClick={() => void (usesAccountPicker ? controller.openAccountPicker(account.id) : controller.switchAccount(account.id))}
+              data-guide-use={account.id} onClick={() => void (usesAccountPicker ? controller.openAccountPicker(account.id) : controller.switchAccount(account.id))}
               disabled={switchDisabled}
               title={switchLabel}
               aria-label={switchLabel}
@@ -430,7 +431,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             <button
               type="button"
               className={`action-btn ${!usesAccountPicker && !isCurrent ? 'success' : ''}`}
-              onClick={() => void (usesAccountPicker ? controller.openAccountPicker(account.id) : controller.switchAccount(account.id))}
+              data-guide-use={account.id} onClick={() => void (usesAccountPicker ? controller.openAccountPicker(account.id) : controller.switchAccount(account.id))}
               disabled={switchDisabled}
               title={switchLabel}
               aria-label={switchLabel}
@@ -611,7 +612,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
         </div>
 
         <div className="toolbar-right">
-          <button
+          <button data-guide-add
             type="button"
             className="btn btn-primary icon-only"
             onClick={() => setDialog({ kind: 'add' })}
@@ -620,6 +621,9 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
           >
             <Plus size={14} />
           </button>
+          <AccountGuide platform="gemini_desktop" ready={controller.hasLoadedAccounts && !controller.error}
+            accounts={controller.accounts} currentId={controller.currentAccountId} items={controller.filtered} pagination={pagination}
+            open={dialog?.kind === 'add'} close={closeDialog} picker={usesAccountPicker} />
           {usesAccountPicker && (
             <button type="button" className="btn btn-secondary icon-only"
               onClick={() => void controller.openAccountPicker()}
@@ -713,6 +717,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
               <Plus size={16} />
               {t('common.shared.addAccount')}
             </button>
+            <EmptyGuide platform="gemini_desktop" />
             {recycleBinButton}
           </div>
         </div>

@@ -44,6 +44,7 @@ pub(crate) mod grok_thinking;
 mod grok_errors;
 mod grok_wire;
 mod http;
+mod acp_completed_history;
 mod workbuddy_delegate;
 mod antigravity_acp;
 mod antigravity_session;
@@ -103,6 +104,7 @@ mod websocket;
 mod websocket_io;
 
 pub use server::{start, Handle, Options};
+pub(crate) use agent_communication::ProtectedCalls;
 pub(crate) use workbuddy_delegate::{
     antigravity_delegate_catalog,
     workbuddy_delegate_catalog_for_model, workbuddy_delegate_catalog_for_source,
