@@ -67,9 +67,10 @@ struct CodexSyncInstance {
 struct ThreadSnapshot {
     id: String,
     rollout_path: PathBuf,
-    rollout_actual_modified_at: Option<SystemTime>,
     rollout_modified_at: Option<SystemTime>,
     merged_rollout_content: Option<String>,
+    // None for a synthesized fallback, even when it has an updated_at value.
+    indexed_activity_ms: Option<i128>,
     session_index_entry: JsonValue,
     workspace_root: Option<String>,
     source_root: PathBuf,
@@ -86,8 +87,14 @@ struct ThreadFreshness {
 #[derive(Debug, Clone)]
 struct ThreadSyncPlanItem {
     snapshot: ThreadSnapshot,
-    existing_rollout_path: Option<PathBuf>,
-    is_update: bool,
+    action: ThreadSyncAction,
+}
+
+#[derive(Debug, Clone)]
+enum ThreadSyncAction {
+    Create,
+    Update(PathBuf),
+    IndexOnly,
 }
 
 #[derive(Debug, Clone)]
@@ -158,32 +165,18 @@ pub fn sync_threads_across_instances() -> Result<CodexInstanceThreadSyncSummary,
             .filter_map(|id| thread_universe.get(id).cloned())
             .collect::<Vec<_>>();
 
-        for id in &universe_ids {
-            let Some(best_snapshot) = thread_universe.get(id) else {
+        for expected in &expected_snapshots {
+            let existing = existing_snapshots.get(&expected.id);
+            let Some(item) = plan_thread_sync(existing, expected)? else {
                 continue;
             };
-            match existing_snapshots.get(id) {
-                Some(existing)
-                    if existing.freshness >= best_snapshot.freshness
-                        && snapshot_rollout_matches(existing, best_snapshot)
-                        && snapshot_modified_time_matches(existing, best_snapshot) => {}
-                Some(existing) => {
-                    updated_thread_count += 1;
-                    plan_items.push(ThreadSyncPlanItem {
-                        snapshot: best_snapshot.clone(),
-                        existing_rollout_path: Some(existing.rollout_path.clone()),
-                        is_update: true,
-                    });
-                }
-                None => {
-                    added_thread_count += 1;
-                    plan_items.push(ThreadSyncPlanItem {
-                        snapshot: best_snapshot.clone(),
-                        existing_rollout_path: None,
-                        is_update: false,
-                    });
+            match item.action {
+                ThreadSyncAction::Create => added_thread_count += 1,
+                ThreadSyncAction::Update(_) | ThreadSyncAction::IndexOnly => {
+                    updated_thread_count += 1
                 }
             }
+            plan_items.push(item);
         }
 
         let missing_workspace_roots =
@@ -491,33 +484,32 @@ fn load_thread_snapshots(instance: &CodexSyncInstance) -> Result<Vec<ThreadSnaps
             {
                 continue;
             }
-            let freshness = build_thread_freshness(session_index_map.get(&id), &rollout_path);
-            let index_title = session_index_map.get(&id).and_then(session_index_title);
+            let index_entry = session_index_map.get(&id);
+            let indexed_activity_ms = index_entry.and_then(parse_session_index_updated_at_ms);
+            let freshness = build_thread_freshness(indexed_activity_ms, &rollout_path);
+            let index_title = index_entry.and_then(session_index_title);
             let title = display_context
                 .resolve_title(&id, index_title.as_deref())
                 .unwrap_or_else(|| id.clone());
-            let updated_at = session_index_map
-                .get(&id)
+            let updated_at = index_entry
                 .and_then(session_index_updated_at_text)
                 .or_else(|| format_timestamp_from_ms(freshness.activity_ms));
-            let session_index_entry = session_index_map.get(&id).cloned().unwrap_or_else(|| {
+            let session_index_entry = index_entry.cloned().unwrap_or_else(|| {
                 build_fallback_session_index_entry(&id, &title, updated_at.as_deref())
             });
             let workspace_root = session_meta_cwd(&session_meta);
-            let rollout_actual_modified_at =
-                modules::codex_session_file_time::read_modified_time(&rollout_path);
             let rollout_modified_at =
                 modules::codex_session_file_time::system_time_from_unix_millis(
                     freshness.activity_ms,
                 )
-                .or(rollout_actual_modified_at);
+                .or_else(|| modules::codex_session_file_time::read_modified_time(&rollout_path));
 
             snapshots.push(ThreadSnapshot {
                 id,
                 rollout_path,
-                rollout_actual_modified_at,
                 rollout_modified_at,
                 merged_rollout_content: None,
+                indexed_activity_ms,
                 session_index_entry,
                 workspace_root,
                 source_root: instance.data_dir.clone(),
@@ -622,8 +614,7 @@ fn sync_missing_threads_to_instance(
         .cloned()
         .map(|snapshot| ThreadSyncPlanItem {
             snapshot,
-            existing_rollout_path: None,
-            is_update: false,
+            action: ThreadSyncAction::Create,
         })
         .collect::<Vec<_>>();
     sync_thread_plan_to_instance(target, &plan_items, snapshots)
@@ -651,11 +642,12 @@ fn sync_thread_plan_to_instance_with_rebuild(
     // Validate the whole target plan before publishing any file or backup.
     let mut prepared = Vec::with_capacity(plan_items.len());
     for item in plan_items {
-        let path = resolve_target_rollout_path(
-            &item.snapshot,
-            &target.data_dir,
-            item.existing_rollout_path.as_deref(),
-        )?;
+        let existing_path = match &item.action {
+            ThreadSyncAction::Create => None,
+            ThreadSyncAction::Update(path) => Some(path.as_path()),
+            ThreadSyncAction::IndexOnly => continue,
+        };
+        let path = resolve_target_rollout_path(&item.snapshot, &target.data_dir, existing_path)?;
         let bytes = rollout_snapshot_bytes(&item.snapshot)?;
         let action = validate_rollout_copy_target(&item.snapshot, &path, &bytes)?;
         if matches!(action, RolloutCopyAction::Append(_)) {
@@ -665,7 +657,7 @@ fn sync_thread_plan_to_instance_with_rebuild(
     }
     let backup_dir = backup_instance_files(&target.data_dir)?;
     for (item, path, bytes, action) in prepared {
-        if item.is_update {
+        if matches!(item.action, ThreadSyncAction::Update(_)) {
             backup_existing_rollout_file(&backup_dir, &target.data_dir, &path, &item.snapshot.id)?;
         }
         copy_prepared_rollout(&item.snapshot, &path, &bytes, action, || {
@@ -735,17 +727,7 @@ fn merge_thread_snapshots(snapshots: &[ThreadSnapshot]) -> Result<ThreadSnapshot
         return Ok(merged);
     }
 
-    let merged_rollout_content = merge_rollout_contents(&ordered)?;
-    let (activity_ms, rollout_len) = rollout_content_activity_and_len(&merged_rollout_content);
-    merged.freshness = ThreadFreshness {
-        activity_ms: merged.freshness.activity_ms.max(activity_ms),
-        rollout_len,
-        rollout_modified_ms: ordered
-            .iter()
-            .map(|snapshot| snapshot.freshness.rollout_modified_ms)
-            .max()
-            .unwrap_or(merged.freshness.rollout_modified_ms),
-    };
+    merged.merged_rollout_content = Some(merge_rollout_contents(&ordered)?);
     merged.rollout_modified_at = ordered
         .iter()
         .filter_map(|snapshot| snapshot.rollout_modified_at)
@@ -755,8 +737,6 @@ fn merge_thread_snapshots(snapshots: &[ThreadSnapshot]) -> Result<ThreadSnapshot
                 .map(|duration| duration.as_nanos())
                 .unwrap_or(0)
         });
-    merged.rollout_actual_modified_at = merged.rollout_modified_at;
-    merged.merged_rollout_content = Some(merged_rollout_content);
     Ok(merged)
 }
 
@@ -819,31 +799,51 @@ fn parse_json_timestamp_ms(value: &JsonValue) -> Option<i128> {
     }
 }
 
-fn snapshot_rollout_matches(existing: &ThreadSnapshot, expected: &ThreadSnapshot) -> bool {
-    let Some(expected_content) = expected.merged_rollout_content.as_deref() else {
-        return paths_point_to_same_file(&existing.rollout_path, &expected.rollout_path)
-            || existing.freshness == expected.freshness;
+fn plan_thread_sync(
+    existing: Option<&ThreadSnapshot>,
+    expected: &ThreadSnapshot,
+) -> Result<Option<ThreadSyncPlanItem>, String> {
+    let Some(existing) = existing else {
+        return Ok(Some(ThreadSyncPlanItem {
+            snapshot: expected.clone(),
+            action: ThreadSyncAction::Create,
+        }));
     };
 
-    read_rollout_content(&existing.rollout_path)
-        .map(|content| content == expected_content)
-        .unwrap_or(false)
-}
+    // Freshness ranks sources, but neither mtime nor activity proves a byte change.
+    // A single snapshot already belongs to this instance. With multiple snapshots,
+    // compare against the exact decoded stream selected by the prefix check.
+    if let Some(content) = expected.merged_rollout_content.as_deref() {
+        if read_rollout_content(&existing.rollout_path)? != content {
+            return Ok(Some(ThreadSyncPlanItem {
+                snapshot: expected.clone(),
+                action: ThreadSyncAction::Update(existing.rollout_path.clone()),
+            }));
+        }
+    }
 
-fn snapshot_modified_time_matches(existing: &ThreadSnapshot, expected: &ThreadSnapshot) -> bool {
-    modules::codex_session_file_time::same_modified_time_millis(
-        existing.rollout_actual_modified_at,
-        expected.rollout_modified_at,
-    )
+    // Only a persisted index newer than the local activity warrants a repair.
+    // A fallback generated when creating a copy must not bounce back to its source.
+    if !expected
+        .indexed_activity_ms
+        .is_some_and(|time| time > existing.freshness.activity_ms)
+    {
+        return Ok(None);
+    }
+    let mut snapshot = existing.clone();
+    snapshot.indexed_activity_ms = expected.indexed_activity_ms;
+    snapshot.session_index_entry = expected.session_index_entry.clone();
+    Ok(Some(ThreadSyncPlanItem {
+        snapshot,
+        action: ThreadSyncAction::IndexOnly,
+    }))
 }
 
 fn build_thread_freshness(
-    session_index_entry: Option<&JsonValue>,
+    indexed_activity_ms: Option<i128>,
     rollout_path: &Path,
 ) -> ThreadFreshness {
-    let index_activity_ms = session_index_entry
-        .and_then(parse_session_index_updated_at_ms)
-        .unwrap_or(0);
+    let index_activity_ms = indexed_activity_ms.unwrap_or(0);
     let (rollout_modified_ms, stored_len) = rollout_file_metadata(rollout_path);
     let (rollout_activity_ms, rollout_len) = read_rollout_content(rollout_path)
         .map(|content| rollout_content_activity_and_len(&content))
@@ -1514,17 +1514,6 @@ fn backup_existing_rollout_file(
     Ok(())
 }
 
-fn paths_point_to_same_file(left: &Path, right: &Path) -> bool {
-    if left == right {
-        return true;
-    }
-
-    match (fs::canonicalize(left), fs::canonicalize(right)) {
-        (Ok(left), Ok(right)) => left == right,
-        _ => false,
-    }
-}
-
 fn sanitize_file_name(value: &str) -> String {
     value
         .chars()
@@ -1551,3 +1540,7 @@ fn format_timestamp_from_ms(timestamp_ms: i128) -> Option<String> {
     }
     format_timestamp(timestamp_ms as i64)
 }
+
+#[cfg(test)]
+#[path = "codex_thread_sync_tests.rs"]
+mod tests;
