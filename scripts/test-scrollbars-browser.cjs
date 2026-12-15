@@ -45,6 +45,44 @@ let socket;
     check(result.initial.find(x => x.id === 'textarea').hidden === null, 'Textarea should stay on the native scrollbar: ' + JSON.stringify(result.initial));
     check(result.initial.find(x => x.id === 'absolute').position === 'absolute', 'Position changed');
     check(result.initial.find(x => x.id === 'react-scroll').children === 20, 'React children changed');
+    // Background updates can keep replacing rows while animation frames are paused.
+    await ev(`(async () => {
+        const mount = document.getElementById('mount');
+        const raf = window.requestAnimationFrame;
+        window.requestAnimationFrame = () => -1; // Hold the scan until visibility changes.
+        window.restoreFrames = () => { window.requestAnimationFrame = raf; };
+        window.removedRows = [];
+        const replaceRow = () => {
+            const row = document.createElement('div');
+            mount.replaceChildren(row);
+            row.className = 'box';
+            row.innerHTML = '<div class="content"></div>';
+            row.dispatchEvent(new Event('animationend', { bubbles: true }));
+            window.removedRows.push(new WeakRef(row));
+        };
+        replaceRow();
+        await Promise.resolve(); // Queue a scan just before hiding.
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        for (let i = 0; i < 100; i++) replaceRow();
+        window.removedRows.pop(); // The last row is still mounted.
+    })()`);
+    await send('HeapProfiler.collectGarbage');
+    result.hiddenRows = await ev(`window.removedRows.filter(ref => ref.deref()).length`);
+    check(result.hiddenRows === 0, 'Detached rows retained until the next frame: ' + result.hiddenRows);
+    result.restored = await ev(`(async () => {
+        window.restoreFrames();
+        delete window.restoreFrames;
+        delete window.removedRows;
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+        await new Promise(requestAnimationFrame);
+        const mount = document.getElementById('mount');
+        const enhanced = mount.firstChild.hasAttribute('data-overlayscrollbars-viewport');
+        mount.replaceChildren();
+        return enhanced;
+    })()`);
+    check(result.restored, 'Missing scrollbar after restoring the window');
     const paintPoint = await ev(`(() => {
         const button = document.getElementById('paint-transition');
         const stats = window.fixtureTransitionStats = { fullScans: 0, properties: [] };
