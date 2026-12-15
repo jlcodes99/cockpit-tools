@@ -1,4 +1,5 @@
 import { OverlayScrollbars, type OverlayScrollbars as Scrollbars } from 'overlayscrollbars';
+import { isMainWindowContentVisible, subscribeMainWindowContentVisibility } from './mainWindowContentVisibility';
 import { registerScrollbarOwner } from './scrollbarContainment';
 
 interface Entry {
@@ -21,14 +22,14 @@ export function installAppScrollbars(doc: Document = document): () => void {
   doc.body.append(layer);
   let frame = 0;
   let scanFrame = 0;
-  let disposed = false;
+  let active = false;
 
   function isOwned(node: Node): boolean {
     return node === layer || layer.contains(node);
   }
 
   function schedulePosition(): void {
-    if (!frame && !disposed) frame = win.requestAnimationFrame(positionAll);
+    if (active && !frame) frame = win.requestAnimationFrame(positionAll);
   }
 
   function visibleAt(element: HTMLElement, x: number, y: number): boolean {
@@ -212,12 +213,24 @@ export function installAppScrollbars(doc: Document = document): () => void {
   }
 
   function scheduleScan(): void {
-    if (!scanFrame && !disposed) scanFrame = win.requestAnimationFrame(scan);
+    if (!active) {
+      // Frames can stop while background updates keep replacing rows. Remember
+      // only that the live tree needs a scan, never the detached rows.
+      pending.clear();
+      dirty.clear();
+      pending.add(doc.documentElement);
+      return;
+    }
+    if (!scanFrame) scanFrame = win.requestAnimationFrame(scan);
   }
 
   const observer = new MutationObserver(records => {
     for (const record of records) {
       if (isOwned(record.target)) continue;
+      if (!active) {
+        scheduleScan();
+        return;
+      }
       if (record.type === 'attributes' && record.attributeName === 'style'
         && entries.has(record.target as HTMLElement)) {
         // OverlayScrollbars updates its CSS variables on the viewport. Observe
@@ -285,13 +298,28 @@ export function installAppScrollbars(doc: Document = document): () => void {
   doc.addEventListener('animationend', localChange, true);
   doc.addEventListener('animationcancel', localChange, true);
   doc.fonts?.addEventListener('loadingdone', rescan);
-  rescan();
+  const syncVisibility = () => {
+    active = isMainWindowContentVisible();
+    if (!active) {
+      win.cancelAnimationFrame(frame);
+      win.cancelAnimationFrame(scanFrame);
+      frame = scanFrame = 0;
+    }
+    if (pending.size || dirty.size) scheduleScan();
+    else schedulePosition();
+  };
+  const unsubscribeVisibility = subscribeMainWindowContentVisibility(syncVisibility);
+  pending.add(doc.documentElement);
+  syncVisibility();
   return () => {
-    disposed = true;
+    active = false;
+    unsubscribeVisibility();
     win.cancelAnimationFrame(frame);
     win.cancelAnimationFrame(scanFrame);
     observer.disconnect();
     resize.disconnect();
+    pending.clear();
+    dirty.clear();
     win.removeEventListener('resize', rescan);
     doc.removeEventListener('scroll', schedulePosition, true);
     doc.removeEventListener('pointerover', schedulePosition, true);
