@@ -8,6 +8,7 @@ pub(crate) use super::super::codex_instance::terminal::build_codex_terminal_laun
 #[cfg(windows)]
 use super::super::codex_instance::terminal::is_powershell_program;
 use super::super::codex_instance::terminal::CodexTerminalLaunchPlan;
+use crate::modules::account::isolated_cli;
 use crate::{models::Account, modules};
 
 #[tauri::command]
@@ -70,6 +71,78 @@ pub(crate) async fn switch_antigravity_cli(
 }
 
 #[tauri::command]
+pub(crate) async fn launch_isolated_antigravity_cli(
+    account_id: String,
+    working_dir: Option<PathBuf>,
+    terminal: Option<String>,
+) -> Result<(), String> {
+    let status = modules::antigravity_cli_install::status(false).await;
+    let binary = status.resolved_path.ok_or("ANTIGRAVITY_CLI_NOT_FOUND")?;
+    if !status.ready {
+        return Err("ANTIGRAVITY_CLI_INCOMPATIBLE".into());
+    }
+    let account = modules::account::prepare_antigravity_switch(&account_id, false).await?;
+    let proxy = modules::antigravity_proxy::launch_proxy(&account.id).await?;
+    tokio::task::spawn_blocking(move || {
+        let dir = resolve_directory(working_dir)?;
+        let data = modules::account::get_data_dir()?;
+        let home = isolated_cli::home(&data, &account.id);
+        let command = isolated_command(Path::new(&binary), &dir, &home, &proxy)?;
+        let (terminal, plan) = terminal_plan(&command, terminal)?;
+        isolated_cli::prepare(&data, &account)?;
+        open_terminal(plan, &terminal)
+            .map_err(|error| format!("ANTIGRAVITY_CLI_TERMINAL_FAILED: {error}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+const ISOLATED_UNSET: &[&str] = &[
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_CLOUD_PROJECT",
+    "GOOGLE_CLOUD_LOCATION",
+    "GOOGLE_CLOUD_QUOTA_PROJECT",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+    "GCLOUD_PROJECT",
+    "CLOUDSDK_CORE_PROJECT",
+    "AGY_ADC_AUTH",
+    "JETSKI_OAUTH_TOKEN",
+    "ANTIGRAVITY_GEMINI_DIR",
+    "ANTIGRAVITY_APP_DATA_DIR",
+    "GOOGLE_GEMINI_BASE_URL",
+    "CLOUD_CODE_URL",
+];
+
+fn isolated_command(
+    binary: &Path,
+    dir: &Path,
+    home: &Path,
+    proxy: &modules::antigravity_proxy::LaunchProxy,
+) -> Result<String, String> {
+    check_terminal_proxy(proxy)?;
+    let mut pairs = antigravity_cli_proxy_pairs(proxy).unwrap_or_default();
+    let path = home.to_str().ok_or("ANTIGRAVITY_CLI_PROFILE_FAILED")?;
+    pairs.extend([
+        ("HOME".into(), path.to_owned()),
+        ("USERPROFILE".into(), path.to_owned()),
+        (
+            "GEMINI_HOME".into(),
+            home.join(".gemini").to_string_lossy().into_owned(),
+        ),
+        (isolated_cli::FORCE_PROFILE_TOKEN.into(), "1".into()),
+    ]);
+    Ok(build_terminal_command(
+        binary,
+        dir,
+        None,
+        Some(pairs),
+        ISOLATED_UNSET,
+    ))
+}
+
+#[tauri::command]
 pub(crate) async fn launch_antigravity_cli(
     working_dir: Option<PathBuf>,
     terminal: Option<String>,
@@ -92,6 +165,16 @@ pub(crate) async fn launch_antigravity_cli(
     .map_err(|error| error.to_string())?
 }
 
+fn terminal_plan(
+    command: &str,
+    terminal: Option<String>,
+) -> Result<(String, CodexTerminalLaunchPlan), String> {
+    let terminal = terminal.unwrap_or_else(|| modules::config::get_user_config().default_terminal);
+    let plan = build_codex_terminal_launch_plan(command, &terminal)
+        .map_err(|error| format!("ANTIGRAVITY_CLI_TERMINAL_FAILED: {error}"))?;
+    Ok((terminal, plan))
+}
+
 async fn prepare_terminal(
     working_dir: Option<PathBuf>,
     terminal: Option<String>,
@@ -100,11 +183,7 @@ async fn prepare_terminal(
 ) -> Result<(String, CodexTerminalLaunchPlan), String> {
     tokio::task::spawn_blocking(move || {
         let command = resolve_command(working_dir, custom_command, &launch_proxy)?;
-        let terminal =
-            terminal.unwrap_or_else(|| modules::config::get_user_config().default_terminal);
-        let plan = build_codex_terminal_launch_plan(&command, &terminal)
-            .map_err(|error| format!("ANTIGRAVITY_CLI_TERMINAL_FAILED: {error}"))?;
-        Ok((terminal, plan))
+        terminal_plan(&command, terminal)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -131,15 +210,29 @@ pub(crate) async fn antigravity_cli_launch_command(
         Some(id) => modules::antigravity_proxy::launch_proxy(&id).await?,
         None => modules::antigravity_proxy::LaunchProxy::Follow,
     };
-    if let modules::antigravity_proxy::LaunchProxy::Legacy(url) = &launch_proxy {
+    check_terminal_proxy(&launch_proxy)?;
+    tokio::task::spawn_blocking(move || resolve_command(working_dir, custom_command, &launch_proxy))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn check_terminal_proxy(
+    launch_proxy: &modules::antigravity_proxy::LaunchProxy,
+) -> Result<(), String> {
+    if let modules::antigravity_proxy::LaunchProxy::Legacy(url) = launch_proxy {
         let url = url::Url::parse(url).map_err(|_| "ANTIGRAVITY_PROXY_LEGACY_MIGRATE")?;
         if !url.username().is_empty() || url.password().is_some() {
             return Err("ANTIGRAVITY_PROXY_LEGACY_MIGRATE".into());
         }
     }
-    tokio::task::spawn_blocking(move || resolve_command(working_dir, custom_command, &launch_proxy))
-        .await
-        .map_err(|error| error.to_string())?
+    Ok(())
+}
+
+fn resolve_directory(working_dir: Option<PathBuf>) -> Result<PathBuf, String> {
+    working_dir
+        .or_else(dirs::home_dir)
+        .filter(|dir| dir.is_absolute() && dir.is_dir())
+        .ok_or_else(|| "ANTIGRAVITY_CLI_INVALID_DIRECTORY".into())
 }
 
 fn resolve_command(
@@ -147,10 +240,7 @@ fn resolve_command(
     custom_command: Option<String>,
     launch_proxy: &modules::antigravity_proxy::LaunchProxy,
 ) -> Result<String, String> {
-    let dir = working_dir
-        .or_else(dirs::home_dir)
-        .filter(|dir| dir.is_absolute() && dir.is_dir())
-        .ok_or("ANTIGRAVITY_CLI_INVALID_DIRECTORY")?;
+    let dir = resolve_directory(working_dir)?;
     let binary = find_cli().ok_or("ANTIGRAVITY_CLI_NOT_FOUND")?;
     Ok(build_command_with_proxy(
         &binary,
@@ -232,12 +322,22 @@ fn build_command_with_proxy(
     )
 }
 
-#[cfg(not(target_os = "windows"))]
 pub(crate) fn build_command_with_env(
     binary: &Path,
     dir: &Path,
     custom_command: Option<&str>,
     proxy_pairs: Option<Vec<(String, String)>>,
+) -> String {
+    build_terminal_command(binary, dir, custom_command, proxy_pairs, &[])
+}
+
+#[cfg(not(target_os = "windows"))]
+fn build_terminal_command(
+    binary: &Path,
+    dir: &Path,
+    custom_command: Option<&str>,
+    proxy_pairs: Option<Vec<(String, String)>>,
+    unset: &[&str],
 ) -> String {
     fn quote(path: &Path) -> String {
         format!("'{}'", path.to_string_lossy().replace('\'', "'\"'\"'"))
@@ -265,19 +365,29 @@ pub(crate) fn build_command_with_env(
         ),
         None => format!("{}{}", env_prefix, quote(binary)),
     };
-    format!("cd -- {} && {}", quote(dir), launch)
+    let env = if unset.is_empty() {
+        String::new()
+    } else {
+        format!("/usr/bin/env -u {} ", unset.join(" -u "))
+    };
+    format!("cd -- {} && {env}{launch}", quote(dir))
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn build_command_with_env(
+fn build_terminal_command(
     binary: &Path,
     dir: &Path,
     custom_command: Option<&str>,
     proxy_pairs: Option<Vec<(String, String)>>,
+    unset: &[&str],
 ) -> String {
     use super::super::claude::powershell_quote;
     use base64::{engine::general_purpose::STANDARD, Engine};
 
+    let clear = unset
+        .iter()
+        .map(|key| format!("$env:{key} = $null\n"))
+        .collect::<String>();
     let env_lines = match proxy_pairs {
         Some(pairs) if !pairs.is_empty() => pairs
             .iter()
@@ -295,7 +405,7 @@ pub(crate) fn build_command_with_env(
         None => format!("{}& {}", env_lines, powershell_quote(&binary.to_string_lossy())),
     };
     let script = format!(
-        "Set-Location -LiteralPath {} -ErrorAction Stop\n{}",
+        "Set-Location -LiteralPath {} -ErrorAction Stop\n{clear}{}",
         powershell_quote(&dir.to_string_lossy()),
         launch,
     );
@@ -373,6 +483,48 @@ mod proxy_pairs_tests {
     use modules::antigravity_proxy::LaunchProxy;
 
     #[test]
+    fn isolated_command_rejects_proxy_secrets_in_terminal_history() {
+        let result = isolated_command(
+            Path::new("agy"),
+            Path::new("project"),
+            Path::new("profile"),
+            &LaunchProxy::Legacy("http://user:password@localhost:8080".into()),
+        );
+        assert_eq!(result.unwrap_err(), "ANTIGRAVITY_PROXY_LEGACY_MIGRATE");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn isolated_powershell_clears_inherited_auth_before_starting_agy() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+
+        let command = isolated_command(
+            Path::new(r"C:\bin\agy.exe"),
+            Path::new(r"C:\project"),
+            Path::new(r"C:\user's home"),
+            &LaunchProxy::Direct,
+        )
+        .unwrap();
+        let bytes = STANDARD
+            .decode(command.split_whitespace().last().unwrap())
+            .unwrap();
+        let script = String::from_utf16(
+            &bytes
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        for key in ISOLATED_UNSET {
+            assert!(script.contains(&format!("$env:{key} = $null\n")));
+        }
+        assert!(script.contains(r"$env:USERPROFILE = 'C:\user''s home'"));
+        assert!(script.contains(r"$env:GEMINI_HOME = 'C:\user''s home\.gemini'"));
+        assert!(script.contains("$env:AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1'"));
+        assert!(script.ends_with(r"& 'C:\bin\agy.exe'"));
+    }
+
+    #[test]
     fn antigravity_cli_proxy_pairs_handle_entry_legacy_and_direct() {
         let entry =
             antigravity_cli_proxy_pairs(&LaunchProxy::Entry(40123))
@@ -423,6 +575,38 @@ mod proxy_pairs_tests {
 mod tests {
     use super::*;
     use modules::antigravity_proxy::LaunchProxy;
+
+    #[test]
+    fn isolated_cli_scopes_home_and_file_auth_to_the_child() {
+        let base = tempfile::tempdir().unwrap();
+        let home = base.path().join("profile ' $HOME");
+        let command = isolated_command(
+            Path::new("/usr/bin/env"),
+            base.path(),
+            &home,
+            &LaunchProxy::Entry(40123),
+        )
+        .unwrap();
+        let output = Command::new("/bin/sh")
+            .args(["-c", &format!("{command} && echo parent=$HOME")])
+            .env_clear()
+            .env("HOME", "original")
+            .envs(ISOLATED_UNSET.iter().map(|name| (name, "inherited")))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        for key in ["HOME", "USERPROFILE"] {
+            assert!(stdout
+                .lines()
+                .any(|line| line == format!("{key}={}", home.display())));
+        }
+        assert!(stdout.contains(&format!("GEMINI_HOME={}/.gemini", home.display())));
+        assert!(stdout.contains("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1"));
+        assert!(stdout.contains("HTTPS_PROXY=http://127.0.0.1:40123"));
+        assert!(!stdout.contains("inherited"));
+        assert!(stdout.ends_with("parent=original\n"));
+    }
 
     #[test]
     fn antigravity_cli_launch_uses_the_selected_working_directory_and_literal_paths() {

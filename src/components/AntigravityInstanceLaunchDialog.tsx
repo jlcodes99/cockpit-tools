@@ -87,7 +87,6 @@ export function AntigravityInstanceLaunchDialog({ source, onClose }: Props) {
         <strong title={label}>{label}</strong>
         {accountBadge(account)}
       </div>
-      {isCli && accountId && <p className="client-launch-hint">{t('antigravityLaunch.sharedHint')}</p>}
     </div>;
   }
 

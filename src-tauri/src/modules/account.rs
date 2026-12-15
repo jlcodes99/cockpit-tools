@@ -23,6 +23,8 @@ use account_auto_switch_groups::AutoSwitchGroups;
 #[path = "antigravity_auto_switch_notify.rs"]
 mod antigravity_auto_switch_notify;
 
+#[path = "antigravity_isolated_cli.rs"]
+pub(crate) mod isolated_cli;
 #[path = "antigravity_account_recycle_bin.rs"]
 pub(crate) mod recycle_bin;
 
