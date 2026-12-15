@@ -330,10 +330,11 @@ async function fetchClaudeWebProfileWithCookies(cookies, pageContextError) {
       '/app_start?statsig_hashing_algorithm=djb2&growthbook_format=sdk&include_system_prompts=false';
     await fetchEndpoint('bootstrapAppStart', bootstrapUrl, orgHeaders);
     const orgBase = `https://claude.ai/api/organizations/${encodeURIComponent(lastActiveOrg)}`;
+    // Keep the default `https://claude.ai/` referer: Cloudflare challenges these
+    // endpoints when a non-browser client claims to come from /settings/usage.
     const usageHeaders = {
       ...orgHeaders,
       origin: 'https://claude.ai',
-      referer: 'https://claude.ai/settings/usage',
     };
     await fetchEndpoint('organizationUsage', `${orgBase}/usage`, usageHeaders);
     await fetchEndpoint('subscriptionDetails', `${orgBase}/subscription_details`, usageHeaders);
