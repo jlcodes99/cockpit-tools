@@ -9,8 +9,25 @@ export async function listAccounts(): Promise<Account[]> {
     return await invoke('list_accounts');
 }
 
+export interface PowertoolsSyncReport {
+    skippedPendingSwitch: boolean;
+    importedToCockpit: number;
+    updatedInCockpit: number;
+    exportedToPowertools: number;
+    updatedInPowertools: number;
+    cockpitActiveUpdated: boolean;
+    powertoolsActiveUpdated: boolean;
+    skippedConflicts: number;
+    skippedIneligible: number;
+    warnings: string[];
+}
+
 export function syncAntigravityStandaloneAcp(accountId: string): Promise<void> {
     return invoke('sync_antigravity_standalone_acp', { accountId });
+}
+
+export function syncAgyPowertoolsAccounts(): Promise<PowertoolsSyncReport> {
+    return invoke('sync_agy_powertools_accounts');
 }
 
 export async function addAccountWithToken(refreshToken: string, refreshQuota = false): Promise<Account> {

@@ -10916,6 +10916,14 @@
         "cancelled": "{{host}} ile eşitleme iptal edildi."
       }
     },
+    "powertoolsSync": {
+      "title": "agy-powertools ile otomatik çift yönlü eşitleme",
+      "description": "Masaüstü hesap geçişlerinde ve arka plan kontrollerinde uygun Antigravity hesaplarını ve etkin oturumu Cockpit Tools ile agy-powertools arasında otomatik olarak eşitler.",
+      "syncNow": "Şimdi eşitle",
+      "pendingSwitch": "Powertools devam eden bir hesap geçişine sahip olduğu için eşitleme atlandı.",
+      "syncedSummary": "Eşitleme tamamlandı: Cockpit'e {{imported}} içe aktarıldı/güncellendi, Powertools'a {{exported}} eşitlendi.",
+      "syncFailed": "Eşitleme başarısız: {{error}}"
+    },
     "proxy": {
       "followHint": "Ayarlar'daki global proxy'yi kullanır; devre dışıysa varsayılan ağı kullanır.",
       "independentHint": "Yalnızca bu hesap için geçerlidir ve global proxy'ye göre önceliklidir.",

@@ -573,6 +573,9 @@ pub struct UserConfig {
     /// Antigravity 切号是否启用“本地落盘 + 扩展无感”且不重启
     #[serde(default = "default_antigravity_dual_switch_no_restart_enabled")]
     pub antigravity_dual_switch_no_restart_enabled: bool,
+    /// Antigravity 与 agy-powertools 自动双向同步开关
+    #[serde(default = "default_antigravity_powertools_auto_sync")]
+    pub antigravity_powertools_auto_sync: bool,
     /// 是否启用自动切号
     #[serde(default = "default_auto_switch_enabled")]
     pub auto_switch_enabled: bool,
@@ -1300,6 +1303,9 @@ fn default_top_right_ad_visible() -> bool {
 fn default_antigravity_dual_switch_no_restart_enabled() -> bool {
     false
 }
+fn default_antigravity_powertools_auto_sync() -> bool {
+    false
+}
 fn default_auto_switch_enabled() -> bool {
     false
 }
@@ -1634,6 +1640,7 @@ impl Default for UserConfig {
             top_right_ad_visible: default_top_right_ad_visible(),
             antigravity_dual_switch_no_restart_enabled:
                 default_antigravity_dual_switch_no_restart_enabled(),
+            antigravity_powertools_auto_sync: default_antigravity_powertools_auto_sync(),
             auto_switch_enabled: default_auto_switch_enabled(),
             auto_switch_weekly_reset_first: false,
             auto_switch_threshold: default_auto_switch_threshold(),

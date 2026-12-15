@@ -5,6 +5,7 @@ import { QoderLaunchPathFields } from '../components/QoderCnLaunchDialog';
 import { PlatformLaunchPathField } from '../components/PlatformLaunchPathField';
 import { AntigravityCommonSettingsVisibility, AntigravityDesktopSettingsFields } from '../components/antigravity/AntigravityDesktopSettings';
 import { AntigravitySshSyncSettingsControl } from '../components/antigravity/AntigravitySshSyncSettingsControl';
+import { AntigravityPowertoolsSyncControl } from '../components/antigravity/AntigravityPowertoolsSyncControl';
 import { LaunchPathSettingsButton } from '../components/LaunchPathSettingsButton';
 import { MenuBarLeftClickSetting } from '../components/MenuBarLeftClickSetting';
 import { invoke } from '@tauri-apps/api/core';
@@ -43,6 +44,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
   const {
     antigravityAccountGroups,
     antigravityDualSwitchNoRestartEnabled,
+    antigravityPowertoolsAutoSync,
     antigravityLaunchOnSwitch,
     antigravityDesktopSettings,
     antigravityScopeAccounts,
@@ -199,6 +201,7 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
     sanitizeNumberInput,
     saveGrokCliPath,
     setAntigravityDualSwitchNoRestartEnabled,
+    setAntigravityPowertoolsAutoSync,
     setAntigravityLaunchOnSwitch,
     setAntigravityDesktopSettings,
     setAppAutoLaunchEnabled,
@@ -1268,6 +1271,10 @@ export function SettingsGeneralPanel(props: SettingsPageViewProps) {
               </div>
 
               <AntigravitySshSyncSettingsControl />
+              <AntigravityPowertoolsSyncControl
+                autoSync={antigravityPowertoolsAutoSync}
+                onToggleAutoSync={setAntigravityPowertoolsAutoSync}
+              />
               <div className="settings-row"><PlatformLaunchPathField target="antigravity_legacy" /></div>
               <AntigravityCommonSettingsVisibility variant="general" />
               <AntigravityDesktopSettingsFields

@@ -565,6 +565,7 @@ pub fn get_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String
         top_right_ad_visible: user_config.top_right_ad_visible,
         antigravity_dual_switch_no_restart_enabled: user_config
             .antigravity_dual_switch_no_restart_enabled,
+        antigravity_powertools_auto_sync: user_config.antigravity_powertools_auto_sync,
         auto_switch_enabled: user_config.auto_switch_enabled,
         auto_switch_weekly_reset_first: user_config.auto_switch_weekly_reset_first,
         auto_switch_threshold: user_config.auto_switch_threshold,
@@ -696,6 +697,7 @@ pub fn patch_general_config(
     let mut t3code_injection_changed = false;
     let mut token_keeper_enabled_changed = false;
     let mut auto_import_from_local_enabled_changed = false;
+    let mut antigravity_powertools_auto_sync_changed = false;
     let mut floating_always_on_top_changed = false;
     let mut tray_visibility_changed = false;
     #[cfg(target_os = "macos")]
@@ -708,6 +710,7 @@ pub fn patch_general_config(
         let previous_t3code_injection_enabled = current.t3code_app_ui_injection_enabled;
         let previous_token_keeper_enabled = current.token_keeper_enabled;
         let previous_auto_import_from_local_enabled = current.auto_import_from_local_enabled;
+        let previous_powertools_auto_sync = current.antigravity_powertools_auto_sync;
         let previous_floating_always_on_top = current.floating_card_always_on_top;
         let previous_show_tray_icon = current.show_tray_icon;
         #[cfg(target_os = "macos")]
@@ -731,6 +734,8 @@ pub fn patch_general_config(
             previous_token_keeper_enabled != current.token_keeper_enabled;
         auto_import_from_local_enabled_changed =
             previous_auto_import_from_local_enabled != current.auto_import_from_local_enabled;
+        antigravity_powertools_auto_sync_changed =
+            previous_powertools_auto_sync != current.antigravity_powertools_auto_sync;
         floating_always_on_top_changed =
             previous_floating_always_on_top != current.floating_card_always_on_top;
         tray_visibility_changed = previous_show_tray_icon != current.show_tray_icon;
@@ -782,6 +787,10 @@ pub fn patch_general_config(
         modules::auto_local_import::notify_config_changed(
             new_config.auto_import_from_local_enabled,
         );
+    }
+
+    if antigravity_powertools_auto_sync_changed {
+        modules::auto_local_import::wake_powertools_sync();
     }
 
     if floating_always_on_top_changed {
