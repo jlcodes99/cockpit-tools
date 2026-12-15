@@ -98,7 +98,10 @@ export function isRetryableUpdaterError(error: unknown): boolean {
     return false;
   }
 
-  const raw = normalizeUpdaterErrorMessage(error).toLowerCase();
+  const raw = normalizeUpdaterErrorMessage(error)
+    .replace(URL_PATTERN, ' ')
+    .toLowerCase()
+    .trim();
   if (!raw) {
     return false;
   }
