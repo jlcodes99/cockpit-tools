@@ -939,6 +939,7 @@ pub fn run() {
             commands::account::load_platform_account_groups,
             commands::account::save_platform_account_groups,
             commands::account::sync_current_from_client,
+            commands::account::reconcile_antigravity_active_account,
             commands::account::sync_from_extension,
             // Device Commands
             // OAuth Commands

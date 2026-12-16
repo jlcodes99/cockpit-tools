@@ -27,6 +27,8 @@ mod antigravity_auto_switch_notify;
 pub(crate) mod isolated_cli;
 #[path = "antigravity_account_recycle_bin.rs"]
 pub(crate) mod recycle_bin;
+#[path = "antigravity_active_sync.rs"]
+pub(crate) mod active_sync;
 
 // The desktop and IDE entry points share the current-account index and may
 // target the same legacy client database.
@@ -989,6 +991,7 @@ pub fn upsert_account(
         index.current_account_id = Some(account.id.clone());
     }
     save_account_index_locked(&index)?;
+    active_sync::notify_account_catalog_updated();
     Ok(account)
 }
 

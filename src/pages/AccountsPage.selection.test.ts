@@ -19,6 +19,8 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
   const wakeups: string[] = [];
   const recycleMoves: string[][] = [];
   const assigned: string[][] = [];
+  const accountFetchCalls: unknown[] = [];
+  const currentFetchCalls: unknown[] = [];
   const errors: unknown[] = [];
   let onRefresh: (event: { payload: string }) => Promise<void>;
   const noop = () => {};
@@ -59,7 +61,13 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
       i18n: { language: 'en' },
     }) },
     '../stores/useAccountStore': {
-      useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: async () => {}, fetchCurrentAccount: noop, refreshQuota }),
+      useAccountStore: () => ({
+        accounts,
+        currentAccountsByTarget: {},
+        fetchAccounts: async (options?: unknown) => { accountFetchCalls.push(options ?? null); },
+        fetchCurrentAccount: async (...args: unknown[]) => { currentFetchCalls.push(args); },
+        refreshQuota,
+      }),
     },
     '../services/accountService': { ...accountService, importFromLocal: async () => accounts[0] },
     '../services/platformGroupService': {
@@ -114,6 +122,8 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
     wakeups,
     recycleMoves,
     assigned,
+    accountFetchCalls,
+    currentFetchCalls,
     refreshEvent: (payload: string) => onRefresh({ payload }),
     errors,
     unmount: controllerModule.unmount,
@@ -267,4 +277,34 @@ test('Antigravity batch actions share the filtered selection across pages of a f
   overview.setSearchQuery('');
   overview = fixture.flush();
   assert.equal(overview.selected.size, 0);
+});
+
+test('external credential and auto-local sync refresh active account quietly without quota storm', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  t.after(() => { clearMocks(); Reflect.deleteProperty(globalThis, 'window'); });
+  let foregroundQuotaRefreshes = 0;
+  const fixture = renderOverview(async () => { foregroundQuotaRefreshes++; });
+  t.after(fixture.unmount);
+
+  const baselineAccountFetches = fixture.accountFetchCalls.length;
+  const baselineCurrentFetches = fixture.currentFetchCalls.length;
+
+  await fixture.refreshEvent('auto_import_from_local');
+  await fixture.refreshEvent('external_credential_sync');
+
+  assert.equal(foregroundQuotaRefreshes, 0);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(fixture.accountFetchCalls.slice(baselineAccountFetches))),
+    [
+      { background: true, fresh: true },
+      { background: true, fresh: true },
+    ],
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(fixture.currentFetchCalls.slice(baselineCurrentFetches))),
+    [
+      ['ide', { fresh: true }],
+      ['ide', { fresh: true }],
+    ],
+  );
 });

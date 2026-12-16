@@ -1012,6 +1012,13 @@ pub async fn sync_current_from_client(_app: tauri::AppHandle) -> Result<Option<S
     Ok(None)
 }
 
+#[tauri::command]
+pub async fn reconcile_antigravity_active_account(
+    app: tauri::AppHandle,
+) -> Result<Option<String>, String> {
+    crate::modules::auto_local_import::reconcile_antigravity_now(&app).await
+}
+
 // ─── 账号分组持久化 ────────────────────────────────────────────
 
 use modules::account_groups_store::{self, GroupSnapshot};
