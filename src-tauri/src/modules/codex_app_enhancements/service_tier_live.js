@@ -1,6 +1,7 @@
 // Attach to the original picker only after the renderer has mounted a composer.
 (() => {
-  if (window.__cockpitServiceTierLive?.resolverVersion === 3) return;
+  const resolverVersion = 4;
+  if (window.__cockpitServiceTierLive?.resolverVersion === resolverVersion) return;
   let plan, preparing;
   const notice = "__cockpitServiceTierCaptured";
   const allowed = () => {
@@ -81,9 +82,16 @@
     return imports;
   }
 
+  // Rspack emits both (0, mod.fn)(...) and mod.fn(...). Normalize only the
+  // inspected text so the live binding names still come from the cached closure.
+  function directCalls(source) {
+    return source.replace(/\(0,\s*([A-Za-z_$][\w$]*\.[\w$]+)\)\(/g, "$1(");
+  }
+
   function findTarget(fn, source, imports) {
-    const matches = [...source.matchAll(
-      /\b(?:let|const|var)\s*\{\s*serviceTierAccess\s*:\s*[\w$]+\s*\}\s*=\s*\(0,\s*([A-Za-z_$][\w$]*)\.([\w$]+)\)\(/g
+    // The picker can destructure the retry callback in a later declarator.
+    const matches = [...directCalls(source).matchAll(
+      /(?:\b(?:let|const|var)|,)\s*\{\s*serviceTierAccess\s*:\s*[\w$]+\s*(?:,\s*retry\s*:\s*[\w$]+\s*)?\}\s*=\s*([A-Za-z_$][\w$]*)\.([\w$]+)\(/g
     )];
     if (matches.length !== 1) return null;
     const [, binding, key] = matches[0];
@@ -126,7 +134,7 @@
 
     // Use the client's own policy function referenced by the hook. Do not
     // synthesize capabilities from model names or run unknown module factories.
-    const calls = new Set(Array.from(hook.matchAll(/\(0,\s*[\w$]+\.([\w$]+)\)\(/g), m => m[1]));
+    const calls = new Set(Array.from(directCalls(hook).matchAll(/[\w$]+\.([\w$]+)\(/g), m => m[1]));
     const normalizers = new Set();
     for (const dep of importsOf(sourceOf(runtime.m[id]))) {
       if (!sourceOf(runtime.m[dep]).includes("featureRequirements")) continue;
@@ -227,7 +235,7 @@
   }
 
   window.__cockpitServiceTierLive = {
-    resolverVersion: 3,
+    resolverVersion,
     // A background window can resume after the host's evaluation deadline.
     // Reuse its in-flight lookup instead of issuing a second requirements read.
     prepare: () => preparing ??= prepare().finally(() => { preparing = undefined; }),
