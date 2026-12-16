@@ -1156,7 +1156,15 @@ async fn run(
                                     super::quota_exhaustion::record(&state, &mut tracker, &prepared.route, code, 429, wait, turn_deadline).await?;
                                 }
                             }
-                            if super::overload::event(&event) { tracker.observe_overload(); }
+                            if super::overload::event(&event) {
+                                tracker.observe_overload();
+                                tracing::info!(target: "codex_api",
+                                    event_status = super::upstream_errors::explicit_error_status(&event),
+                                    retry_after_ms_hint = super::overload::diagnostics::event_hint_ms(&event),
+                                    "[NativeAPI][recovery] request_id={} downstream=websocket upstream={} category=overload",
+                                    tracker.diagnostic_request_id(),
+                                    if upstream_local { "local" } else if upstream_http { "http" } else { "websocket" });
+                            }
                             if !probe_reused { tracker.overload.recovered(); }
                             if probe_reused {
                                 if !upstream_http && first_event_rejection(&UpstreamMessage::Text(text.clone()), false).is_some_and(|(error, _)| error.status == 400) {

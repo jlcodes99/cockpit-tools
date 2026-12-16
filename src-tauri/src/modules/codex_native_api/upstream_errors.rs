@@ -472,20 +472,9 @@ pub(crate) fn model_unavailable_message(status: u16, message: &str, model: &str)
     model_unavailable(status, &value, model)
 }
 
-pub(super) fn chat_failure(value: &Value, fallback: u16) -> Option<ServiceError> {
-    let kind = value
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if !["error", "response.error", "response.failed"]
-        .iter()
-        .any(|v| kind.eq_ignore_ascii_case(v))
-        && !has_error_payload(value, None)
-    {
-        return None;
-    }
-    let policy = policy_refusal(value);
-    let mut status = [
+/// Read only the upstream error envelope, before applying code-based fallbacks.
+pub(super) fn explicit_error_status(value: &Value) -> Option<u16> {
+    [
         "/status",
         "/status_code",
         "/body/status",
@@ -505,6 +494,22 @@ pub(super) fn chat_failure(value: &Value, fallback: u16) -> Option<ServiceError>
             .and_then(|s| u16::try_from(s).ok())
             .filter(|s| (400..=599).contains(s))
     })
+}
+
+pub(super) fn chat_failure(value: &Value, fallback: u16) -> Option<ServiceError> {
+    let kind = value
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if !["error", "response.error", "response.failed"]
+        .iter()
+        .any(|v| kind.eq_ignore_ascii_case(v))
+        && !has_error_payload(value, None)
+    {
+        return None;
+    }
+    let policy = policy_refusal(value);
+    let mut status = explicit_error_status(value)
     .filter(|status| !policy || (400..429).contains(status))
     .unwrap_or_else(|| {
         if policy {
