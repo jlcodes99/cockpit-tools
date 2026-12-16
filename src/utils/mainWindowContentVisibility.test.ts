@@ -6,6 +6,7 @@ import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import {
   isMainWindowContentVisible,
   subscribeMainWindowContentVisibility,
+  subscribeVisibleInterval,
 } from './mainWindowContentVisibility';
 
 const EVENT = 'main-window-content-visibility';
@@ -13,7 +14,7 @@ const EVENT = 'main-window-content-visibility';
 function setup(t: TestContext, platform: string, isShown: boolean | Promise<boolean> = true) {
   const page = Object.assign(new EventTarget(), { hidden: false });
   const globals = {
-    window: { crypto: globalThis.crypto },
+    window: { crypto: globalThis.crypto, setInterval, clearInterval },
     document: page,
     navigator: { platform },
     isTauri: true,
@@ -123,4 +124,60 @@ test('an event received while reading Windows visibility takes precedence over t
   assert.equal(isMainWindowContentVisible(), false);
   view.setDocumentHidden(false);
   assert.deepEqual(observed, [true, false, true]);
+});
+
+test('status polls wait for native visibility and never add a second read on restore', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const view = setup(t, 'Win32', false);
+  const poll = t.mock.fn();
+  const stop = subscribeVisibleInterval(poll, 750);
+  t.after(stop);
+  await settle();
+  t.mock.timers.tick(3_000);
+  assert.equal(poll.mock.callCount(), 0);
+  await emit(EVENT, true);
+  await emit(EVENT, true);
+  t.mock.timers.tick(749);
+  assert.equal(poll.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  assert.equal(poll.mock.callCount(), 1);
+  view.setDocumentHidden(true);
+  await emit(EVENT, false);
+  view.setDocumentHidden(false);
+  t.mock.timers.tick(3_000);
+  assert.equal(poll.mock.callCount(), 1);
+  await emit(EVENT, true);
+  t.mock.timers.tick(750);
+  assert.equal(poll.mock.callCount(), 2);
+  stop();
+  t.mock.timers.tick(750);
+  assert.equal(poll.mock.callCount(), 2);
+});
+
+test('a batch cannot start another usage query after hide, restore or disposal', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const view = setup(t, 'Win32');
+  const batches: Array<() => boolean> = [];
+  const stop = subscribeVisibleInterval((canContinue) => batches.push(canContinue), 30_000);
+  t.after(stop);
+  await settle();
+  t.mock.timers.tick(30_000);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0](), true);
+  await emit(EVENT, false);
+  assert.equal(batches[0](), false);
+  t.mock.timers.tick(60_000);
+  assert.equal(batches.length, 1);
+  await emit(EVENT, true);
+  assert.equal(batches[0](), false);
+  t.mock.timers.tick(30_000);
+  assert.equal(batches.length, 2);
+  assert.equal(batches[1](), true);
+  view.setDocumentHidden(true);
+  assert.equal(batches[1](), false);
+  view.setDocumentHidden(false);
+  t.mock.timers.tick(30_000);
+  assert.equal(batches.length, 3);
+  stop();
+  assert.equal(batches[2](), false);
 });
